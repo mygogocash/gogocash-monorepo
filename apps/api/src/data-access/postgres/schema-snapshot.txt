@@ -4,22 +4,70 @@
 # the migration that changed it.
 domain exact_decimal numeric
   constraint exact_decimal_finite CHECK (VALUE > '-Infinity'::numeric AND VALUE < 'Infinity'::numeric)
+relation all_brand_banners_seq kind S
 relation app_open_popup_sets_id_seq kind S
 relation attribution_events_row_id_seq kind S
+relation banners_seq kind S
+relation deeplinks_seq kind S
 relation discover_sections_seq_seq kind S
 relation fee_rates_row_id_seq kind S
 relation flash_sale_campaigns_seq_seq kind S
 relation gogosense_merchants_seq_seq kind S
+relation landing_rail_configs_seq kind S
 relation legal_document_revisions_write_order_seq kind S
 relation market_app_chrome_id_seq kind S
 relation market_home_layout_id_seq kind S
+relation offers_seq kind S
 relation ops_alert_deliveries_id_seq kind S
 relation partner_order_notices_id_seq kind S
 relation scheduled_flow_health_seq_seq kind S
 relation scheduler_heartbeats_seq_seq kind S
 relation shop_orders_watch_runs_id_seq kind S
+relation specific_page_banners_seq kind S
 relation sponsor_links_row_id_seq kind S
+relation terms_acceptances_seq_seq kind S
+relation top_brand_configs_seq_seq kind S
 relation untagged_order_alert_settings_row_id_seq kind S
+relation user_admins_seq kind S
+table admin_login_failures
+  column id text COLLATE "C" NOT NULL
+  column account text COLLATE "C"
+  column failures integer NOT NULL
+  column locked_until timestamp with time zone
+  column expires_at timestamp with time zone NOT NULL
+  column extra jsonb
+  constraint admin_login_failures_expires_at_not_null NOT NULL expires_at
+  constraint admin_login_failures_extra_object CHECK (extra IS NULL OR jsonb_typeof(extra) = 'object'::text)
+  constraint admin_login_failures_failures_min CHECK (failures >= 0)
+  constraint admin_login_failures_failures_not_null NOT NULL failures
+  constraint admin_login_failures_id_not_null NOT NULL id
+  constraint admin_login_failures_pkey PRIMARY KEY (id)
+  index admin_login_failures_account_idx CREATE INDEX admin_login_failures_account_idx ON <schema>.admin_login_failures USING btree (account)
+  index admin_login_failures_expires_at_idx CREATE INDEX admin_login_failures_expires_at_idx ON <schema>.admin_login_failures USING btree (expires_at)
+  index admin_login_failures_pkey CREATE UNIQUE INDEX admin_login_failures_pkey ON <schema>.admin_login_failures USING btree (id)
+table admin_regions
+  column id text COLLATE "C" NOT NULL
+  column slug text COLLATE "C" NOT NULL
+  column label text NOT NULL
+  column country_codes text[] COLLATE "C" NOT NULL
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint admin_regions_country_codes_not_null NOT NULL country_codes
+  constraint admin_regions_id_not_null NOT NULL id
+  constraint admin_regions_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint admin_regions_label_not_null NOT NULL label
+  constraint admin_regions_pkey PRIMARY KEY (id)
+  constraint admin_regions_slug_not_null NOT NULL slug
+  index admin_regions_pkey CREATE UNIQUE INDEX admin_regions_pkey ON <schema>.admin_regions USING btree (id)
+  index admin_regions_slug_idx CREATE UNIQUE INDEX admin_regions_slug_idx ON <schema>.admin_regions USING btree (slug)
+table admin_security_locks
+  column id text COLLATE "C" NOT NULL
+  column sequence bigint NOT NULL
+  constraint admin_security_locks_id_not_null NOT NULL id
+  constraint admin_security_locks_pkey PRIMARY KEY (id)
+  constraint admin_security_locks_sequence_min CHECK (sequence >= 0)
+  constraint admin_security_locks_sequence_not_null NOT NULL sequence
+  index admin_security_locks_pkey CREATE UNIQUE INDEX admin_security_locks_pkey ON <schema>.admin_security_locks USING btree (id)
 table affiliate_mint_reservations
   column id text COLLATE "C" NOT NULL
   column source text COLLATE "C"
@@ -123,6 +171,7 @@ table all_brand_banners
   column version integer
   column created_at timestamp with time zone
   column updated_at timestamp with time zone
+  column seq bigint
   constraint all_brand_banners_extra_object CHECK (extra IS NULL OR jsonb_typeof(extra) = 'object'::text)
   constraint all_brand_banners_id_not_null NOT NULL id
   constraint all_brand_banners_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
@@ -244,6 +293,7 @@ table banners
   column version integer
   column created_at timestamp with time zone
   column updated_at timestamp with time zone
+  column seq bigint
   constraint banners_extra_object CHECK (extra IS NULL OR jsonb_typeof(extra) = 'object'::text)
   constraint banners_id_not_null NOT NULL id
   constraint banners_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
@@ -354,7 +404,9 @@ table brands
   column switched_off jsonb
   column created_at timestamp with time zone
   column updated_at timestamp with time zone
+  column extra jsonb
   constraint brands_banner_asset_object CHECK (banner_asset IS NULL OR jsonb_typeof(banner_asset) = 'object'::text)
+  constraint brands_extra_object CHECK (extra IS NULL OR jsonb_typeof(extra) = 'object'::text)
   constraint brands_id_not_null NOT NULL id
   constraint brands_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
   constraint brands_logo_asset_object CHECK (logo_asset IS NULL OR jsonb_typeof(logo_asset) = 'object'::text)
@@ -558,6 +610,29 @@ table conversions
   index uniq_conversion_quest_payout_key CREATE UNIQUE INDEX uniq_conversion_quest_payout_key ON <schema>.conversions USING btree (quest_payout_key) NULLS NOT DISTINCT WHERE (quest_payout_key > ''::text)
   index uniq_conversion_reward_idempotency_key CREATE UNIQUE INDEX uniq_conversion_reward_idempotency_key ON <schema>.conversions USING btree (reward_idempotency_key) NULLS NOT DISTINCT WHERE (reward_idempotency_key > ''::text)
   index uniq_referral_bonus_payout CREATE UNIQUE INDEX uniq_referral_bonus_payout ON <schema>.conversions USING btree (referral_bonus_payout_key) NULLS NOT DISTINCT WHERE (referral_bonus_payout_key IS NOT NULL)
+table countries
+  column id text COLLATE "C" NOT NULL
+  column iso2 text COLLATE "C" NOT NULL
+  column name text NOT NULL
+  column timezone text COLLATE "C" NOT NULL
+  column locale_ids text[] COLLATE "C" NOT NULL
+  column payout_rails text[] COLLATE "C" NOT NULL
+  column fee_lane text COLLATE "C" NOT NULL
+  column updated_at timestamp with time zone NOT NULL
+  column updated_by text NOT NULL
+  constraint countries_fee_lane_not_null NOT NULL fee_lane
+  constraint countries_id_not_null NOT NULL id
+  constraint countries_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint countries_iso2_not_null NOT NULL iso2
+  constraint countries_locale_ids_not_null NOT NULL locale_ids
+  constraint countries_name_not_null NOT NULL name
+  constraint countries_payout_rails_not_null NOT NULL payout_rails
+  constraint countries_pkey PRIMARY KEY (id)
+  constraint countries_timezone_not_null NOT NULL timezone
+  constraint countries_updated_at_not_null NOT NULL updated_at
+  constraint countries_updated_by_not_null NOT NULL updated_by
+  index countries_pkey CREATE UNIQUE INDEX countries_pkey ON <schema>.countries USING btree (id)
+  index uniq_country_iso2 CREATE UNIQUE INDEX uniq_country_iso2 ON <schema>.countries USING btree (iso2)
 table coupons
   column id text COLLATE "C" NOT NULL
   column name text COLLATE "C"
@@ -648,6 +723,15 @@ table daily_checkins
   constraint uniq_daily_checkin_user_day UNIQUE (user_id, day_key)
   index daily_checkins_pkey CREATE UNIQUE INDEX daily_checkins_pkey ON <schema>.daily_checkins USING btree (id)
   index uniq_daily_checkin_user_day CREATE UNIQUE INDEX uniq_daily_checkin_user_day ON <schema>.daily_checkins USING btree (user_id, day_key)
+table data_export_claims
+  column id text COLLATE "C" NOT NULL
+  column claimed_at timestamp with time zone NOT NULL
+  column token text COLLATE "C" NOT NULL
+  constraint data_export_claims_claimed_at_not_null NOT NULL claimed_at
+  constraint data_export_claims_id_not_null NOT NULL id
+  constraint data_export_claims_pkey PRIMARY KEY (id)
+  constraint data_export_claims_token_not_null NOT NULL token
+  index data_export_claims_pkey CREATE UNIQUE INDEX data_export_claims_pkey ON <schema>.data_export_claims USING btree (id)
 table deeplinks
   column id text COLLATE "C" NOT NULL
   column offer_id bigint
@@ -670,6 +754,7 @@ table deeplinks
   column destination_hash_number double precision
   column created_at timestamp with time zone
   column updated_at timestamp with time zone
+  column seq bigint
   constraint deeplinks_click_date_kind_agrees CHECK (
 CASE
     WHEN click_date_kind IS NULL THEN click_date IS NULL AND click_date_scalar IS NULL
@@ -976,6 +1061,22 @@ table flash_sale_market_locks
   constraint flash_sale_market_locks_pkey PRIMARY KEY (id)
   constraint flash_sale_market_locks_rev_not_null NOT NULL rev
   index flash_sale_market_locks_pkey CREATE UNIQUE INDEX flash_sale_market_locks_pkey ON <schema>.flash_sale_market_locks USING btree (id)
+table floating_widget_sets
+  column id text COLLATE "C" NOT NULL
+  column key text COLLATE "C" NOT NULL
+  column market text COLLATE "C"
+  column widgets jsonb NOT NULL
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint floating_widget_sets_id_not_null NOT NULL id
+  constraint floating_widget_sets_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint floating_widget_sets_key_not_null NOT NULL key
+  constraint floating_widget_sets_pkey PRIMARY KEY (id)
+  constraint floating_widget_sets_widgets_array CHECK (jsonb_typeof(widgets) = 'array'::text)
+  constraint floating_widget_sets_widgets_not_null NOT NULL widgets
+  index floating_widget_sets_key_idx CREATE UNIQUE INDEX floating_widget_sets_key_idx ON <schema>.floating_widget_sets USING btree (key)
+  index floating_widget_sets_pkey CREATE UNIQUE INDEX floating_widget_sets_pkey ON <schema>.floating_widget_sets USING btree (id)
+  index uniq_floating_widget_set_market CREATE UNIQUE INDEX uniq_floating_widget_set_market ON <schema>.floating_widget_sets USING btree (market) WHERE (market IS NOT NULL)
 table gogopass_benefit_redemptions
   column id text COLLATE "C" NOT NULL
   column user_id text COLLATE "C" NOT NULL
@@ -1471,6 +1572,7 @@ table landing_rail_configs
   column version integer
   column created_at timestamp with time zone
   column updated_at timestamp with time zone
+  column seq bigint
   constraint landing_rail_configs_brands_array CHECK (brands IS NULL OR jsonb_typeof(brands) = 'array'::text)
   constraint landing_rail_configs_brands_desktop_array CHECK (brands_desktop IS NULL OR jsonb_typeof(brands_desktop) = 'array'::text)
   constraint landing_rail_configs_brands_mobile_array CHECK (brands_mobile IS NULL OR jsonb_typeof(brands_mobile) = 'array'::text)
@@ -1657,6 +1759,8 @@ table memberships
   column updated_at timestamp with time zone
   column stored_null_keys text[]
   column extra jsonb
+  column end_date_text text COLLATE "C"
+  column cancelled_at_text text COLLATE "C"
   constraint memberships_end_date_stored_null CHECK (stored_null_keys IS NULL OR NOT ('end_date'::text = ANY (stored_null_keys)) OR end_date IS NULL)
   constraint memberships_extra_object CHECK (extra IS NULL OR jsonb_typeof(extra) = 'object'::text)
   constraint memberships_id_not_null NOT NULL id
@@ -1810,6 +1914,40 @@ END IS TRUE)
   index missionorder_dedupe_key_unique CREATE UNIQUE INDEX missionorder_dedupe_key_unique ON <schema>.mission_orders USING btree (dedupe_key) NULLS NOT DISTINCT WHERE (dedupe_key IS NOT NULL)
   index missionorder_migration_provenance_unique CREATE UNIQUE INDEX missionorder_migration_provenance_unique ON <schema>.mission_orders USING btree (legacy_collection, legacy_id) NULLS NOT DISTINCT WHERE ((legacy_collection IS NOT NULL) AND (legacy_id IS NOT NULL))
   index missionorder_seed_record_key_unique CREATE UNIQUE INDEX missionorder_seed_record_key_unique ON <schema>.mission_orders USING btree (seed_record_key) NULLS NOT DISTINCT WHERE (seed_record_key IS NOT NULL)
+table mycashback_claim_otps
+  column id text COLLATE "C" NOT NULL
+  column user_id text COLLATE "C" NOT NULL
+  column channel text COLLATE "C" NOT NULL
+  column target text COLLATE "C" NOT NULL
+  column delivery_email text COLLATE "C"
+  column otp_hash text COLLATE "C" NOT NULL
+  column expires_at timestamp with time zone NOT NULL
+  column attempts integer NOT NULL
+  column verified boolean NOT NULL
+  column linked_mycashback_ids text[] COLLATE "C" NOT NULL
+  column conflicted_mycashback_ids text[] COLLATE "C" NOT NULL
+  column verified_at timestamp with time zone
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint mycashback_claim_otps_attempts_min CHECK (attempts >= 0)
+  constraint mycashback_claim_otps_attempts_not_null NOT NULL attempts
+  constraint mycashback_claim_otps_channel_check CHECK (channel = ANY (ARRAY['email'::text, 'phone'::text]))
+  constraint mycashback_claim_otps_channel_not_null NOT NULL channel
+  constraint mycashback_claim_otps_conflicted_mycashback_ids_not_null NOT NULL conflicted_mycashback_ids
+  constraint mycashback_claim_otps_expires_at_not_null NOT NULL expires_at
+  constraint mycashback_claim_otps_id_not_null NOT NULL id
+  constraint mycashback_claim_otps_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint mycashback_claim_otps_linked_mycashback_ids_not_null NOT NULL linked_mycashback_ids
+  constraint mycashback_claim_otps_otp_hash_not_null NOT NULL otp_hash
+  constraint mycashback_claim_otps_pkey PRIMARY KEY (id)
+  constraint mycashback_claim_otps_target_not_null NOT NULL target
+  constraint mycashback_claim_otps_user_id_not_null NOT NULL user_id
+  constraint mycashback_claim_otps_user_id_objectid CHECK (user_id ~ '^[0-9a-f]{24}$'::text)
+  constraint mycashback_claim_otps_verified_not_null NOT NULL verified
+  index mycashback_claim_otps_pkey CREATE UNIQUE INDEX mycashback_claim_otps_pkey ON <schema>.mycashback_claim_otps USING btree (id)
+  index mycashback_claim_otps_user_id_idx CREATE INDEX mycashback_claim_otps_user_id_idx ON <schema>.mycashback_claim_otps USING btree (user_id)
+  index uniq_live_mycashback_claim_contact CREATE UNIQUE INDEX uniq_live_mycashback_claim_contact ON <schema>.mycashback_claim_otps USING btree (channel, target) WHERE ((verified = false) AND (otp_hash <> 'consumed'::text))
+  index uniq_mycashback_claim_target CREATE UNIQUE INDEX uniq_mycashback_claim_target ON <schema>.mycashback_claim_otps USING btree (user_id, channel, target)
 table notification_campaigns
   column id text COLLATE "C" NOT NULL
   column name text
@@ -1877,6 +2015,56 @@ table notification_campaigns
   index notification_campaigns_market_recent CREATE INDEX notification_campaigns_market_recent ON <schema>.notification_campaigns USING btree (market, created_at DESC NULLS LAST)
   index notification_campaigns_pkey CREATE UNIQUE INDEX notification_campaigns_pkey ON <schema>.notification_campaigns USING btree (id)
   index notification_campaigns_schedule_due CREATE INDEX notification_campaigns_schedule_due ON <schema>.notification_campaigns USING btree (status, scheduled_at, schedule_lease_expires_at)
+table notification_deliveries
+  column id text COLLATE "C" NOT NULL
+  column user_id text COLLATE "C" NOT NULL
+  column event_key text COLLATE "C" NOT NULL
+  column channel text COLLATE "C" NOT NULL
+  column idempotency_key text COLLATE "C" NOT NULL
+  column status text COLLATE "C" NOT NULL
+  column skip_reason text COLLATE "C"
+  column undeliverable_reason text COLLATE "C"
+  column provider_message_id text COLLATE "C"
+  column sent_at timestamp with time zone
+  column provider_error_kind text COLLATE "C"
+  column vars jsonb
+  column provider_outcome jsonb
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint notification_deliveries_channel_not_null NOT NULL channel
+  constraint notification_deliveries_event_key_not_null NOT NULL event_key
+  constraint notification_deliveries_id_not_null NOT NULL id
+  constraint notification_deliveries_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint notification_deliveries_idempotency_key_not_null NOT NULL idempotency_key
+  constraint notification_deliveries_pkey PRIMARY KEY (id)
+  constraint notification_deliveries_skip_reason_check CHECK (skip_reason IS NULL OR skip_reason = 'undeliverable'::text)
+  constraint notification_deliveries_status_check CHECK (status = ANY (ARRAY['claimed'::text, 'sent'::text, 'failed'::text, 'skipped'::text]))
+  constraint notification_deliveries_status_not_null NOT NULL status
+  constraint notification_deliveries_user_id_not_null NOT NULL user_id
+  constraint notification_deliveries_user_id_objectid CHECK (user_id ~ '^[0-9a-f]{24}$'::text)
+  index notification_deliveries_pkey CREATE UNIQUE INDEX notification_deliveries_pkey ON <schema>.notification_deliveries USING btree (id)
+  index notification_deliveries_user_channel_created_idx CREATE INDEX notification_deliveries_user_channel_created_idx ON <schema>.notification_deliveries USING btree (user_id, channel, created_at DESC)
+  index notification_deliveries_user_created_idx CREATE INDEX notification_deliveries_user_created_idx ON <schema>.notification_deliveries USING btree (user_id, created_at DESC)
+  index uniq_notification_delivery_idempotency_key CREATE UNIQUE INDEX uniq_notification_delivery_idempotency_key ON <schema>.notification_deliveries USING btree (idempotency_key) WHERE (idempotency_key <> ''::text)
+table notification_preferences
+  column id text COLLATE "C" NOT NULL
+  column user_id text COLLATE "C" NOT NULL
+  column email_enabled boolean NOT NULL
+  column line_enabled boolean NOT NULL
+  column push_enabled boolean NOT NULL
+  column marketing_in_app_enabled boolean
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint notification_preferences_email_enabled_not_null NOT NULL email_enabled
+  constraint notification_preferences_id_not_null NOT NULL id
+  constraint notification_preferences_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint notification_preferences_line_enabled_not_null NOT NULL line_enabled
+  constraint notification_preferences_pkey PRIMARY KEY (id)
+  constraint notification_preferences_push_enabled_not_null NOT NULL push_enabled
+  constraint notification_preferences_user_id_not_null NOT NULL user_id
+  constraint notification_preferences_user_id_objectid CHECK (user_id ~ '^[0-9a-f]{24}$'::text)
+  index notification_preferences_pkey CREATE UNIQUE INDEX notification_preferences_pkey ON <schema>.notification_preferences USING btree (id)
+  index uniq_notification_preference_user CREATE UNIQUE INDEX uniq_notification_preference_user ON <schema>.notification_preferences USING btree (user_id)
 table offers
   column id text COLLATE "C" NOT NULL
   column offer_id bigint
@@ -2000,8 +2188,13 @@ table offers
   column offer_display_tags jsonb
   column created_at timestamp with time zone
   column updated_at timestamp with time zone
+  column seq bigint
+  column terms jsonb
+  column extra jsonb
+  column disabled_text text COLLATE "C"
   constraint offers_brand_id_objectid CHECK (brand_id IS NULL OR brand_id ~ '^[0-9a-f]{24}$'::text)
   constraint offers_confirm_mode_check CHECK (confirm_mode IS NULL OR (confirm_mode = ANY (ARRAY['auto'::text, 'manual'::text])))
+  constraint offers_extra_object CHECK (extra IS NULL OR jsonb_typeof(extra) = 'object'::text)
   constraint offers_flow_type_check CHECK (flow_type IS NULL OR (flow_type = ANY (ARRAY['three_step'::text, 'two_step'::text])))
   constraint offers_id_not_null NOT NULL id
   constraint offers_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
@@ -2015,9 +2208,11 @@ table offers
   constraint offers_tracking_hop_error_len CHECK (tracking_hop_error IS NULL OR char_length(tracking_hop_error) <= 200)
   constraint offers_tracking_liveness_applied_by_id_len CHECK (tracking_liveness_applied_by_id IS NULL OR char_length(tracking_liveness_applied_by_id) <= 128)
   constraint offers_tracking_liveness_applied_by_type_check CHECK (tracking_liveness_applied_by_type IS NULL OR (tracking_liveness_applied_by_type = ANY (ARRAY['admin'::text, 'system'::text])))
+  index categories_normalized_1 CREATE INDEX categories_normalized_1 ON <schema>.offers USING btree (categories_normalized)
   index manual_offer_provider_identity_unique_v1 CREATE UNIQUE INDEX manual_offer_provider_identity_unique_v1 ON <schema>.offers USING btree (source, provider_offer_id, provider_merchant_id) WHERE ((source = 'manual'::text) AND (provider_offer_id IS NOT NULL) AND (provider_merchant_id IS NOT NULL))
   index offer_source_provider_external_identity_unique CREATE UNIQUE INDEX offer_source_provider_external_identity_unique ON <schema>.offers USING btree (source, provider_external_id) NULLS NOT DISTINCT WHERE (provider_external_id IS NOT NULL)
   index offers_pkey CREATE UNIQUE INDEX offers_pkey ON <schema>.offers USING btree (id)
+  index policy_category_id_1 CREATE INDEX policy_category_id_1 ON <schema>.offers USING btree (policy_category_id)
   index source_1_offer_id_1 CREATE UNIQUE INDEX source_1_offer_id_1 ON <schema>.offers USING btree (source, offer_id) NULLS NOT DISTINCT
 table ops_alert_deliveries
   column id bigint NOT NULL GENERATED ALWAYS AS IDENTITY
@@ -2225,6 +2420,382 @@ table points
   index point_user_type_v1 CREATE INDEX point_user_type_v1 ON <schema>.points USING btree (user_id, user_id_kind, type)
   index points_pkey CREATE UNIQUE INDEX points_pkey ON <schema>.points USING btree (id)
   index uniq_point_idempotency_key CREATE UNIQUE INDEX uniq_point_idempotency_key ON <schema>.points USING btree (idempotency_key) WHERE (idempotency_key > ''::text)
+table policies
+  column id text COLLATE "C" NOT NULL
+  column category_id text COLLATE "C" NOT NULL
+  column banner jsonb
+  column terms jsonb
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint policies_category_id_not_null NOT NULL category_id
+  constraint policies_category_id_objectid CHECK (category_id ~ '^[0-9a-f]{24}$'::text)
+  constraint policies_id_not_null NOT NULL id
+  constraint policies_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint policies_pkey PRIMARY KEY (id)
+  index policies_category_id_1 CREATE UNIQUE INDEX policies_category_id_1 ON <schema>.policies USING btree (category_id)
+  index policies_pkey CREATE UNIQUE INDEX policies_pkey ON <schema>.policies USING btree (id)
+table policy_category_sources
+  column id text COLLATE "C" NOT NULL
+  column category_id text COLLATE "C" NOT NULL
+  column source text COLLATE "C" NOT NULL
+  column source_key text COLLATE "C" NOT NULL
+  column request_key text COLLATE "C" NOT NULL
+  column active boolean NOT NULL
+  column tombstoned boolean NOT NULL
+  column revision integer NOT NULL
+  column retired_at timestamp with time zone
+  column purged_at timestamp with time zone
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint policy_category_sources_active_not_null NOT NULL active
+  constraint policy_category_sources_category_id_not_null NOT NULL category_id
+  constraint policy_category_sources_category_id_objectid CHECK (category_id ~ '^[0-9a-f]{24}$'::text)
+  constraint policy_category_sources_id_not_null NOT NULL id
+  constraint policy_category_sources_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint policy_category_sources_pkey PRIMARY KEY (id)
+  constraint policy_category_sources_request_key_not_null NOT NULL request_key
+  constraint policy_category_sources_revision_min CHECK (revision >= 1)
+  constraint policy_category_sources_revision_not_null NOT NULL revision
+  constraint policy_category_sources_source_check CHECK (source = ANY (ARRAY['policy-admin'::text, 'involve'::text, 'legacy'::text]))
+  constraint policy_category_sources_source_key_not_null NOT NULL source_key
+  constraint policy_category_sources_source_not_null NOT NULL source
+  constraint policy_category_sources_tombstoned_not_null NOT NULL tombstoned
+  index policy_category_source_category_id_v2 CREATE INDEX policy_category_source_category_id_v2 ON <schema>.policy_category_sources USING btree (category_id)
+  index policy_category_source_identity_v2 CREATE UNIQUE INDEX policy_category_source_identity_v2 ON <schema>.policy_category_sources USING btree (source, source_key)
+  index policy_category_sources_pkey CREATE UNIQUE INDEX policy_category_sources_pkey ON <schema>.policy_category_sources USING btree (id)
+  index policy_category_sources_tombstoned_idx CREATE INDEX policy_category_sources_tombstoned_idx ON <schema>.policy_category_sources USING btree (tombstoned)
+table policy_integrity_states
+  column id text COLLATE "C" NOT NULL
+  column key text COLLATE "C" NOT NULL
+  column migration_version integer NOT NULL
+  column status text COLLATE "C" NOT NULL
+  column applied_at timestamp with time zone
+  column migration_attempt_token text COLLATE "C"
+  column migration_lease_expires_at timestamp with time zone
+  column counts jsonb
+  column quarantine jsonb
+  column last_error text
+  column write_epoch integer NOT NULL
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint policy_integrity_states_id_not_null NOT NULL id
+  constraint policy_integrity_states_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint policy_integrity_states_key_not_null NOT NULL key
+  constraint policy_integrity_states_migration_version_min CHECK (migration_version >= 1)
+  constraint policy_integrity_states_migration_version_not_null NOT NULL migration_version
+  constraint policy_integrity_states_pkey PRIMARY KEY (id)
+  constraint policy_integrity_states_status_check CHECK (status = ANY (ARRAY['applying'::text, 'ready'::text, 'failed'::text]))
+  constraint policy_integrity_states_status_not_null NOT NULL status
+  constraint policy_integrity_states_write_epoch_min CHECK (write_epoch >= 0)
+  constraint policy_integrity_states_write_epoch_not_null NOT NULL write_epoch
+  index policy_integrity_state_key_v2 CREATE UNIQUE INDEX policy_integrity_state_key_v2 ON <schema>.policy_integrity_states USING btree (key)
+  index policy_integrity_states_attempt_idx CREATE INDEX policy_integrity_states_attempt_idx ON <schema>.policy_integrity_states USING btree (migration_attempt_token)
+  index policy_integrity_states_lease_idx CREATE INDEX policy_integrity_states_lease_idx ON <schema>.policy_integrity_states USING btree (migration_lease_expires_at)
+  index policy_integrity_states_pkey CREATE UNIQUE INDEX policy_integrity_states_pkey ON <schema>.policy_integrity_states USING btree (id)
+  index policy_integrity_states_status_idx CREATE INDEX policy_integrity_states_status_idx ON <schema>.policy_integrity_states USING btree (status)
+table policy_lifecycle_commands
+  column id text COLLATE "C" NOT NULL
+  column request_key text COLLATE "C" NOT NULL
+  column payload_hash text COLLATE "C" NOT NULL
+  column category_id text COLLATE "C" NOT NULL
+  column operation text COLLATE "C"
+  column status text COLLATE "C" NOT NULL
+  column attempt_token text COLLATE "C" NOT NULL
+  column compensation_token text COLLATE "C"
+  column compensation_claimed_at timestamp with time zone
+  column lease_expires_at timestamp with time zone
+  column attempts integer NOT NULL
+  column upload_state text COLLATE "C"
+  column planned_asset jsonb
+  column response jsonb
+  column last_error text
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint policy_lifecycle_commands_attempt_token_not_null NOT NULL attempt_token
+  constraint policy_lifecycle_commands_attempts_min CHECK (attempts >= 0)
+  constraint policy_lifecycle_commands_attempts_not_null NOT NULL attempts
+  constraint policy_lifecycle_commands_category_id_not_null NOT NULL category_id
+  constraint policy_lifecycle_commands_category_id_objectid CHECK (category_id ~ '^[0-9a-f]{24}$'::text)
+  constraint policy_lifecycle_commands_id_not_null NOT NULL id
+  constraint policy_lifecycle_commands_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint policy_lifecycle_commands_operation_check CHECK (operation IS NULL OR (operation = ANY (ARRAY['aggregate-save'::text, 'delete-content'::text, 'retire'::text, 'purge'::text])))
+  constraint policy_lifecycle_commands_payload_hash_not_null NOT NULL payload_hash
+  constraint policy_lifecycle_commands_pkey PRIMARY KEY (id)
+  constraint policy_lifecycle_commands_request_key_not_null NOT NULL request_key
+  constraint policy_lifecycle_commands_status_check CHECK (status = ANY (ARRAY['processing'::text, 'compensating'::text, 'committed'::text, 'failed'::text]))
+  constraint policy_lifecycle_commands_status_not_null NOT NULL status
+  constraint policy_lifecycle_commands_upload_state_check CHECK (upload_state IS NULL OR (upload_state = ANY (ARRAY['planned'::text, 'confirmed'::text])))
+  index policy_lifecycle_commands_attempt_idx CREATE INDEX policy_lifecycle_commands_attempt_idx ON <schema>.policy_lifecycle_commands USING btree (attempt_token)
+  index policy_lifecycle_commands_category_id_idx CREATE INDEX policy_lifecycle_commands_category_id_idx ON <schema>.policy_lifecycle_commands USING btree (category_id)
+  index policy_lifecycle_commands_comp_token_idx CREATE INDEX policy_lifecycle_commands_comp_token_idx ON <schema>.policy_lifecycle_commands USING btree (compensation_token)
+  index policy_lifecycle_commands_lease_idx CREATE INDEX policy_lifecycle_commands_lease_idx ON <schema>.policy_lifecycle_commands USING btree (lease_expires_at)
+  index policy_lifecycle_commands_pkey CREATE UNIQUE INDEX policy_lifecycle_commands_pkey ON <schema>.policy_lifecycle_commands USING btree (id)
+  index policy_lifecycle_commands_request_key_1 CREATE UNIQUE INDEX policy_lifecycle_commands_request_key_1 ON <schema>.policy_lifecycle_commands USING btree (request_key)
+  index policy_lifecycle_commands_status_idx CREATE INDEX policy_lifecycle_commands_status_idx ON <schema>.policy_lifecycle_commands USING btree (status)
+table policy_media_asset_registry
+  column id text COLLATE "C" NOT NULL
+  column url_hash text COLLATE "C" NOT NULL
+  column url text COLLATE "C" NOT NULL
+  column state text COLLATE "C" NOT NULL
+  column revision integer NOT NULL
+  column provider text COLLATE "C" NOT NULL
+  column ownership text COLLATE "C" NOT NULL
+  column owner_key text COLLATE "C" NOT NULL
+  column owner_attempt_token text COLLATE "C" NOT NULL
+  column bucket text COLLATE "C" NOT NULL
+  column object_key text COLLATE "C" NOT NULL
+  column content_sha256 text COLLATE "C" NOT NULL
+  column original_name text NOT NULL
+  column content_type text COLLATE "C"
+  column delete_token text COLLATE "C"
+  column delete_lease_expires_at timestamp with time zone
+  column deleting_at timestamp with time zone
+  column deleted_at timestamp with time zone
+  column last_failure_at timestamp with time zone
+  column last_error text
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint policy_media_asset_registry_bucket_not_null NOT NULL bucket
+  constraint policy_media_asset_registry_content_sha256_not_null NOT NULL content_sha256
+  constraint policy_media_asset_registry_id_not_null NOT NULL id
+  constraint policy_media_asset_registry_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint policy_media_asset_registry_object_key_not_null NOT NULL object_key
+  constraint policy_media_asset_registry_original_name_not_null NOT NULL original_name
+  constraint policy_media_asset_registry_owner_attempt_token_not_null NOT NULL owner_attempt_token
+  constraint policy_media_asset_registry_owner_key_not_null NOT NULL owner_key
+  constraint policy_media_asset_registry_ownership_check CHECK (ownership = 'command-owned'::text)
+  constraint policy_media_asset_registry_ownership_not_null NOT NULL ownership
+  constraint policy_media_asset_registry_pkey PRIMARY KEY (id)
+  constraint policy_media_asset_registry_provider_check CHECK (provider = 'r2'::text)
+  constraint policy_media_asset_registry_provider_not_null NOT NULL provider
+  constraint policy_media_asset_registry_revision_min CHECK (revision >= 1)
+  constraint policy_media_asset_registry_revision_not_null NOT NULL revision
+  constraint policy_media_asset_registry_state_check CHECK (state = ANY (ARRAY['active'::text, 'deleting'::text, 'deleted'::text]))
+  constraint policy_media_asset_registry_state_not_null NOT NULL state
+  constraint policy_media_asset_registry_url_hash_not_null NOT NULL url_hash
+  constraint policy_media_asset_registry_url_not_null NOT NULL url
+  index policy_media_asset_registry_pkey CREATE UNIQUE INDEX policy_media_asset_registry_pkey ON <schema>.policy_media_asset_registry USING btree (id)
+  index policy_media_asset_registry_state_lease_v1 CREATE INDEX policy_media_asset_registry_state_lease_v1 ON <schema>.policy_media_asset_registry USING btree (state, delete_lease_expires_at)
+  index policy_media_asset_registry_url_hash_v1 CREATE UNIQUE INDEX policy_media_asset_registry_url_hash_v1 ON <schema>.policy_media_asset_registry USING btree (url_hash)
+table policy_media_cleanup
+  column id text COLLATE "C" NOT NULL
+  column category_id text COLLATE "C"
+  column owner_type text COLLATE "C"
+  column owner_id text COLLATE "C"
+  column request_key text COLLATE "C" NOT NULL
+  column payload_hash text COLLATE "C" NOT NULL
+  column attempt_token text COLLATE "C" NOT NULL
+  column reason text COLLATE "C" NOT NULL
+  column asset jsonb NOT NULL
+  column status text COLLATE "C" NOT NULL
+  column attempts integer NOT NULL
+  column reconciliation_required boolean NOT NULL
+  column worker_token text COLLATE "C"
+  column lease_expires_at timestamp with time zone
+  column last_error text
+  column deleted_at timestamp with time zone
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint policy_media_cleanup_asset_not_null NOT NULL asset
+  constraint policy_media_cleanup_attempt_token_not_null NOT NULL attempt_token
+  constraint policy_media_cleanup_attempts_min CHECK (attempts >= 0)
+  constraint policy_media_cleanup_attempts_not_null NOT NULL attempts
+  constraint policy_media_cleanup_category_id_objectid CHECK (category_id IS NULL OR category_id ~ '^[0-9a-f]{24}$'::text)
+  constraint policy_media_cleanup_id_not_null NOT NULL id
+  constraint policy_media_cleanup_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint policy_media_cleanup_owner_id_objectid CHECK (owner_id IS NULL OR owner_id ~ '^[0-9a-f]{24}$'::text)
+  constraint policy_media_cleanup_owner_type_check CHECK (owner_type IS NULL OR (owner_type = ANY (ARRAY['brand'::text, 'category'::text, 'offer'::text])))
+  constraint policy_media_cleanup_payload_hash_not_null NOT NULL payload_hash
+  constraint policy_media_cleanup_pkey PRIMARY KEY (id)
+  constraint policy_media_cleanup_reason_check CHECK (reason = ANY (ARRAY['precommit-failure'::text, 'replaced-after-commit'::text, 'retired-purge'::text, 'content-delete'::text, 'category-purge'::text, 'legacy-category-replaced'::text, 'offer-replaced'::text, 'ambiguous-upload'::text]))
+  constraint policy_media_cleanup_reason_not_null NOT NULL reason
+  constraint policy_media_cleanup_reconciliation_required_not_null NOT NULL reconciliation_required
+  constraint policy_media_cleanup_request_key_not_null NOT NULL request_key
+  constraint policy_media_cleanup_status_check CHECK (status = ANY (ARRAY['pending'::text, 'deleted'::text]))
+  constraint policy_media_cleanup_status_not_null NOT NULL status
+  index policy_media_cleanup_category_id_idx CREATE INDEX policy_media_cleanup_category_id_idx ON <schema>.policy_media_cleanup USING btree (category_id)
+  index policy_media_cleanup_dedup_key_v1 CREATE UNIQUE INDEX policy_media_cleanup_dedup_key_v1 ON <schema>.policy_media_cleanup USING btree (request_key, payload_hash, attempt_token, reason, ((asset ->> 'object_key'::text))) WHERE (jsonb_typeof((asset -> 'object_key'::text)) = 'string'::text)
+  index policy_media_cleanup_lease_idx CREATE INDEX policy_media_cleanup_lease_idx ON <schema>.policy_media_cleanup USING btree (lease_expires_at)
+  index policy_media_cleanup_owner_id_idx CREATE INDEX policy_media_cleanup_owner_id_idx ON <schema>.policy_media_cleanup USING btree (owner_id)
+  index policy_media_cleanup_pkey CREATE UNIQUE INDEX policy_media_cleanup_pkey ON <schema>.policy_media_cleanup USING btree (id)
+  index policy_media_cleanup_reconciliation_idx CREATE INDEX policy_media_cleanup_reconciliation_idx ON <schema>.policy_media_cleanup USING btree (reconciliation_required)
+table policy_media_write_commands
+  column id text COLLATE "C" NOT NULL
+  column request_key text COLLATE "C" NOT NULL
+  column payload_hash text COLLATE "C" NOT NULL
+  column owner_type text COLLATE "C" NOT NULL
+  column owner_id text COLLATE "C" NOT NULL
+  column operation text COLLATE "C" NOT NULL
+  column status text COLLATE "C" NOT NULL
+  column attempt_token text COLLATE "C" NOT NULL
+  column compensation_token text COLLATE "C"
+  column lease_expires_at timestamp with time zone
+  column attempts integer NOT NULL
+  column planned_assets jsonb NOT NULL
+  column response jsonb
+  column last_error text
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint policy_media_write_commands_attempt_token_not_null NOT NULL attempt_token
+  constraint policy_media_write_commands_attempts_min CHECK (attempts >= 1)
+  constraint policy_media_write_commands_attempts_not_null NOT NULL attempts
+  constraint policy_media_write_commands_id_not_null NOT NULL id
+  constraint policy_media_write_commands_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint policy_media_write_commands_operation_check CHECK (operation = ANY (ARRAY['brand-create'::text, 'brand-update'::text, 'offer-create'::text, 'offer-update'::text, 'category-update'::text]))
+  constraint policy_media_write_commands_operation_not_null NOT NULL operation
+  constraint policy_media_write_commands_owner_id_not_null NOT NULL owner_id
+  constraint policy_media_write_commands_owner_id_objectid CHECK (owner_id ~ '^[0-9a-f]{24}$'::text)
+  constraint policy_media_write_commands_owner_type_check CHECK (owner_type = ANY (ARRAY['brand'::text, 'category'::text, 'offer'::text]))
+  constraint policy_media_write_commands_owner_type_not_null NOT NULL owner_type
+  constraint policy_media_write_commands_payload_hash_not_null NOT NULL payload_hash
+  constraint policy_media_write_commands_pkey PRIMARY KEY (id)
+  constraint policy_media_write_commands_planned_assets_not_null NOT NULL planned_assets
+  constraint policy_media_write_commands_request_key_not_null NOT NULL request_key
+  constraint policy_media_write_commands_status_check CHECK (status = ANY (ARRAY['uploading'::text, 'committing'::text, 'compensating'::text, 'committed'::text, 'failed'::text]))
+  constraint policy_media_write_commands_status_not_null NOT NULL status
+  index policy_media_write_commands_attempt_idx CREATE INDEX policy_media_write_commands_attempt_idx ON <schema>.policy_media_write_commands USING btree (attempt_token)
+  index policy_media_write_commands_lease_idx CREATE INDEX policy_media_write_commands_lease_idx ON <schema>.policy_media_write_commands USING btree (lease_expires_at)
+  index policy_media_write_commands_owner_id_idx CREATE INDEX policy_media_write_commands_owner_id_idx ON <schema>.policy_media_write_commands USING btree (owner_id)
+  index policy_media_write_commands_pkey CREATE UNIQUE INDEX policy_media_write_commands_pkey ON <schema>.policy_media_write_commands USING btree (id)
+  index policy_media_write_commands_request_key_1 CREATE UNIQUE INDEX policy_media_write_commands_request_key_1 ON <schema>.policy_media_write_commands USING btree (request_key)
+  index policy_media_write_commands_status_idx CREATE INDEX policy_media_write_commands_status_idx ON <schema>.policy_media_write_commands USING btree (status)
+table product_access
+  column id text COLLATE "C" NOT NULL
+  column product text COLLATE "C" NOT NULL
+  column mode text COLLATE "C" NOT NULL
+  column updated_by text NOT NULL
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint product_access_id_not_null NOT NULL id
+  constraint product_access_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint product_access_mode_check CHECK (mode = ANY (ARRAY['off'::text, 'allowlist'::text, 'everyone'::text]))
+  constraint product_access_mode_not_null NOT NULL mode
+  constraint product_access_pkey PRIMARY KEY (id)
+  constraint product_access_product_check CHECK (product = ANY (ARRAY['spend'::text, 'compare'::text]))
+  constraint product_access_product_not_null NOT NULL product
+  constraint product_access_updated_by_not_null NOT NULL updated_by
+  index product_access_pkey CREATE UNIQUE INDEX product_access_pkey ON <schema>.product_access USING btree (id)
+  index product_access_product_idx CREATE UNIQUE INDEX product_access_product_idx ON <schema>.product_access USING btree (product)
+table product_access_grants
+  column id text COLLATE "C" NOT NULL
+  column product text COLLATE "C" NOT NULL
+  column user_id text COLLATE "C" NOT NULL
+  column granted_by text NOT NULL
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint product_access_grants_granted_by_not_null NOT NULL granted_by
+  constraint product_access_grants_id_not_null NOT NULL id
+  constraint product_access_grants_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint product_access_grants_pkey PRIMARY KEY (id)
+  constraint product_access_grants_product_check CHECK (product = ANY (ARRAY['spend'::text, 'compare'::text]))
+  constraint product_access_grants_product_not_null NOT NULL product
+  constraint product_access_grants_user_id_not_null NOT NULL user_id
+  constraint product_access_grants_user_id_objectid CHECK (user_id ~ '^[0-9a-f]{24}$'::text)
+  index product_access_grants_pkey CREATE UNIQUE INDEX product_access_grants_pkey ON <schema>.product_access_grants USING btree (id)
+  index product_access_grants_product_user_idx CREATE UNIQUE INDEX product_access_grants_product_user_idx ON <schema>.product_access_grants USING btree (product, user_id)
+  index product_access_grants_user_id_idx CREATE INDEX product_access_grants_user_id_idx ON <schema>.product_access_grants USING btree (user_id)
+table programme_rules
+  column id text COLLATE "C" NOT NULL
+  column source text COLLATE "C" NOT NULL
+  column programme_id text COLLATE "C" NOT NULL
+  column kind text COLLATE "C" NOT NULL
+  column sequence integer NOT NULL
+  column allowed_methods text[] COLLATE "C" NOT NULL
+  column prohibited_methods text[] COLLATE "C" NOT NULL
+  column status text COLLATE "C" NOT NULL
+  column recorded_at timestamp with time zone NOT NULL
+  column programme_name text
+  column terms_hash text COLLATE "C"
+  column terms_text text
+  column parse_status text COLLATE "C"
+  column offer_ref text COLLATE "C"
+  column source_url text
+  column checked_on timestamp with time zone
+  column note text
+  column recorded_by_id text COLLATE "C"
+  column recorded_by_label text
+  column against_terms_hash text COLLATE "C"
+  column contradicts_partner_terms boolean
+  constraint programme_rules_allowed_methods_not_null NOT NULL allowed_methods
+  constraint programme_rules_id_not_null NOT NULL id
+  constraint programme_rules_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint programme_rules_kind_check CHECK (kind = ANY (ARRAY['operator'::text, 'partner_terms'::text]))
+  constraint programme_rules_kind_not_null NOT NULL kind
+  constraint programme_rules_offer_ref_objectid CHECK (offer_ref IS NULL OR offer_ref ~ '^[0-9a-f]{24}$'::text)
+  constraint programme_rules_parse_status_check CHECK (parse_status IS NULL OR (parse_status = ANY (ARRAY['parsed'::text, 'unparsed'::text])))
+  constraint programme_rules_pkey PRIMARY KEY (id)
+  constraint programme_rules_programme_id_len CHECK (char_length(programme_id) <= 80)
+  constraint programme_rules_programme_id_not_null NOT NULL programme_id
+  constraint programme_rules_programme_name_len CHECK (programme_name IS NULL OR char_length(programme_name) <= 300)
+  constraint programme_rules_prohibited_methods_not_null NOT NULL prohibited_methods
+  constraint programme_rules_recorded_at_not_null NOT NULL recorded_at
+  constraint programme_rules_sequence_min CHECK (sequence >= 1)
+  constraint programme_rules_sequence_not_null NOT NULL sequence
+  constraint programme_rules_source_not_null NOT NULL source
+  constraint programme_rules_status_not_null NOT NULL status
+  index programme_rules_pkey CREATE UNIQUE INDEX programme_rules_pkey ON <schema>.programme_rules USING btree (id)
+  index programme_rules_sequence_unique_v1 CREATE UNIQUE INDEX programme_rules_sequence_unique_v1 ON <schema>.programme_rules USING btree (source, programme_id, kind, sequence DESC)
+table push_devices
+  column id text COLLATE "C" NOT NULL
+  column user_id text COLLATE "C" NOT NULL
+  column transport text COLLATE "C" NOT NULL
+  column token text COLLATE "C" NOT NULL
+  column subscription jsonb
+  column platform text COLLATE "C" NOT NULL
+  column locale text COLLATE "C" NOT NULL
+  column last_seen_at timestamp with time zone NOT NULL
+  column endpoint_refused_at timestamp with time zone
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint push_devices_id_not_null NOT NULL id
+  constraint push_devices_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint push_devices_last_seen_at_not_null NOT NULL last_seen_at
+  constraint push_devices_locale_not_null NOT NULL locale
+  constraint push_devices_pkey PRIMARY KEY (id)
+  constraint push_devices_platform_not_null NOT NULL platform
+  constraint push_devices_token_not_null NOT NULL token
+  constraint push_devices_transport_not_null NOT NULL transport
+  constraint push_devices_user_id_not_null NOT NULL user_id
+  constraint push_devices_user_id_objectid CHECK (user_id ~ '^[0-9a-f]{24}$'::text)
+  index push_devices_pkey CREATE UNIQUE INDEX push_devices_pkey ON <schema>.push_devices USING btree (id)
+  index push_devices_user_id_idx CREATE INDEX push_devices_user_id_idx ON <schema>.push_devices USING btree (user_id)
+  index uniq_push_device_token CREATE UNIQUE INDEX uniq_push_device_token ON <schema>.push_devices USING btree (token) WHERE (token <> ''::text)
+table push_outbox
+  column id text COLLATE "C" NOT NULL
+  column user_id text COLLATE "C" NOT NULL
+  column device_id text COLLATE "C" NOT NULL
+  column transport text COLLATE "C" NOT NULL
+  column idempotency_key text COLLATE "C" NOT NULL
+  column payload jsonb NOT NULL
+  column locale text COLLATE "C" NOT NULL
+  column status text COLLATE "C" NOT NULL
+  column attempts integer NOT NULL
+  column lease_token text COLLATE "C"
+  column lease_expires_at timestamp with time zone
+  column available_at timestamp with time zone NOT NULL
+  column completed_at timestamp with time zone
+  column error_class text COLLATE "C"
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint push_outbox_attempts_min CHECK (attempts >= 0)
+  constraint push_outbox_attempts_not_null NOT NULL attempts
+  constraint push_outbox_available_at_not_null NOT NULL available_at
+  constraint push_outbox_device_id_not_null NOT NULL device_id
+  constraint push_outbox_device_id_objectid CHECK (device_id ~ '^[0-9a-f]{24}$'::text)
+  constraint push_outbox_id_not_null NOT NULL id
+  constraint push_outbox_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint push_outbox_idempotency_key_not_null NOT NULL idempotency_key
+  constraint push_outbox_locale_not_null NOT NULL locale
+  constraint push_outbox_payload_not_null NOT NULL payload
+  constraint push_outbox_pkey PRIMARY KEY (id)
+  constraint push_outbox_status_not_null NOT NULL status
+  constraint push_outbox_transport_not_null NOT NULL transport
+  constraint push_outbox_user_id_not_null NOT NULL user_id
+  constraint push_outbox_user_id_objectid CHECK (user_id ~ '^[0-9a-f]{24}$'::text)
+  index push_outbox_dispatch CREATE INDEX push_outbox_dispatch ON <schema>.push_outbox USING btree (status, available_at, lease_expires_at, created_at)
+  index push_outbox_pkey CREATE UNIQUE INDEX push_outbox_pkey ON <schema>.push_outbox USING btree (id)
+  index push_outbox_retention CREATE INDEX push_outbox_retention ON <schema>.push_outbox USING btree (status, completed_at)
+  index uniq_push_outbox_idempotency_key CREATE UNIQUE INDEX uniq_push_outbox_idempotency_key ON <schema>.push_outbox USING btree (idempotency_key)
 table quest_conversion_score_events
   column id text COLLATE "C" NOT NULL
   column event_key text COLLATE "C" NOT NULL
@@ -2251,6 +2822,7 @@ table quest_conversion_score_events
   column replay_generation integer
   column created_at timestamp with time zone
   column updated_at timestamp with time zone
+  column version integer
   constraint quest_conversion_score_even_canonical_provider_identit_not_null NOT NULL canonical_provider_identity
   constraint quest_conversion_score_events_classification_not_null NOT NULL classification
   constraint quest_conversion_score_events_conversion_id_not_null NOT NULL conversion_id
@@ -2310,6 +2882,7 @@ table quest_conversion_score_states
   column source_transition_version integer
   column created_at timestamp with time zone
   column updated_at timestamp with time zone
+  column version integer
   constraint quest_conversion_score_states_id_not_null NOT NULL id
   constraint quest_conversion_score_states_pkey PRIMARY KEY (id)
   constraint quest_conversion_score_states_status_not_null NOT NULL status
@@ -2345,6 +2918,7 @@ table quest_provisional_score_jobs
   column last_error_code text COLLATE "C"
   column created_at timestamp with time zone
   column updated_at timestamp with time zone
+  column version integer
   constraint quest_provisional_score_jobs_available_at_stored_not_null NOT NULL available_at_stored
   constraint quest_provisional_score_jobs_id_not_null NOT NULL id
   constraint quest_provisional_score_jobs_job_key_not_null NOT NULL job_key
@@ -2396,6 +2970,47 @@ table quest_provisional_score_leases
   constraint quest_score_leases_reconciliation_high_water_id_objectid CHECK (reconciliation_high_water_id ~ '^[0-9a-f]{24}$'::text)
   index quest_provisional_score_leases_pkey CREATE UNIQUE INDEX quest_provisional_score_leases_pkey ON <schema>.quest_provisional_score_leases USING btree (id)
   index uniq_quest_provisional_score_lease CREATE UNIQUE INDEX uniq_quest_provisional_score_lease ON <schema>.quest_provisional_score_leases USING btree (lease_key) NULLS NOT DISTINCT
+table quest_task_activities
+  column id text COLLATE "C" NOT NULL
+  column quest_id text COLLATE "C" NOT NULL
+  column task_key text COLLATE "C" NOT NULL
+  column event_type text COLLATE "C" NOT NULL
+  column actor_key text COLLATE "C" NOT NULL
+  column actor_kind text COLLATE "C" NOT NULL
+  column day_bucket text COLLATE "C" NOT NULL
+  column dedupe_key text COLLATE "C" NOT NULL
+  column occurrences integer NOT NULL
+  column last_occurred_at timestamp with time zone NOT NULL
+  column task_type text COLLATE "C"
+  column surface text COLLATE "C"
+  column config_revision integer
+  column occurred_at timestamp with time zone NOT NULL
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint quest_task_activities_actor_key_not_null NOT NULL actor_key
+  constraint quest_task_activities_actor_kind_check CHECK (actor_kind = ANY (ARRAY['user'::text, 'anonymous'::text]))
+  constraint quest_task_activities_actor_kind_not_null NOT NULL actor_kind
+  constraint quest_task_activities_config_revision_min CHECK (config_revision IS NULL OR config_revision >= 0)
+  constraint quest_task_activities_day_bucket_not_null NOT NULL day_bucket
+  constraint quest_task_activities_dedupe_key_not_null NOT NULL dedupe_key
+  constraint quest_task_activities_event_type_check CHECK (event_type = ANY (ARRAY['view'::text, 'click'::text]))
+  constraint quest_task_activities_event_type_not_null NOT NULL event_type
+  constraint quest_task_activities_id_not_null NOT NULL id
+  constraint quest_task_activities_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint quest_task_activities_last_occurred_at_not_null NOT NULL last_occurred_at
+  constraint quest_task_activities_occurred_at_not_null NOT NULL occurred_at
+  constraint quest_task_activities_occurrences_min CHECK (occurrences >= 1)
+  constraint quest_task_activities_occurrences_not_null NOT NULL occurrences
+  constraint quest_task_activities_pkey PRIMARY KEY (id)
+  constraint quest_task_activities_quest_id_not_null NOT NULL quest_id
+  constraint quest_task_activities_quest_id_objectid CHECK (quest_id ~ '^[0-9a-f]{24}$'::text)
+  constraint quest_task_activities_surface_check CHECK (surface IS NULL OR (surface = ANY (ARRAY['quest_tasks'::text, 'quest_tasks_desktop'::text])))
+  constraint quest_task_activities_task_key_not_null NOT NULL task_key
+  index quest_task_activities_actor_timeline_idx CREATE INDEX quest_task_activities_actor_timeline_idx ON <schema>.quest_task_activities USING btree (quest_id, event_type, occurred_at DESC, actor_key)
+  index quest_task_activities_dedupe_key_idx CREATE UNIQUE INDEX quest_task_activities_dedupe_key_idx ON <schema>.quest_task_activities USING btree (dedupe_key)
+  index quest_task_activities_pkey CREATE UNIQUE INDEX quest_task_activities_pkey ON <schema>.quest_task_activities USING btree (id)
+  index quest_task_activities_quest_id_idx CREATE INDEX quest_task_activities_quest_id_idx ON <schema>.quest_task_activities USING btree (quest_id)
+  index quest_task_activities_task_timeline_idx CREATE INDEX quest_task_activities_task_timeline_idx ON <schema>.quest_task_activities USING btree (quest_id, event_type, task_key, occurred_at DESC)
 table quest_user_score_projections
   column id text COLLATE "C" NOT NULL
   column quest_id text COLLATE "C"
@@ -2512,7 +3127,11 @@ table quests
   column provisional_scoring_economics_epoch integer
   column created_at timestamp with time zone
   column updated_at timestamp with time zone
+  column extra jsonb
+  column title text
+  column provisional_scoring_frozen_at_is_null boolean
   constraint quests_banner_assets_object CHECK (banner_assets IS NULL OR jsonb_typeof(banner_assets) = 'object'::text)
+  constraint quests_extra_object CHECK (extra IS NULL OR jsonb_typeof(extra) = 'object'::text)
   constraint quests_id_not_null NOT NULL id
   constraint quests_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
   constraint quests_legacy_payout_config_checksum_match CHECK (legacy_payout_config_checksum IS NULL OR legacy_payout_config_checksum ~ '^[a-f0-9]{64}$'::text)
@@ -2771,6 +3390,7 @@ table specific_page_banners
   column version integer
   column created_at timestamp with time zone
   column updated_at timestamp with time zone
+  column seq bigint
   constraint specific_page_banners_extra_object CHECK (extra IS NULL OR jsonb_typeof(extra) = 'object'::text)
   constraint specific_page_banners_id_not_null NOT NULL id
   constraint specific_page_banners_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
@@ -3087,6 +3707,72 @@ table support_threads
   index retain_until_1__id_1 CREATE INDEX retain_until_1__id_1 ON <schema>.support_threads USING btree (retain_until NULLS FIRST, id NULLS FIRST)
   index status_1_last_message_at_-1 CREATE INDEX "status_1_last_message_at_-1" ON <schema>.support_threads USING btree (status NULLS FIRST, last_message_at DESC NULLS LAST)
   index support_threads_pkey CREATE UNIQUE INDEX support_threads_pkey ON <schema>.support_threads USING btree (id)
+table terms_acceptances
+  column id text COLLATE "C" NOT NULL
+  column seq bigint NOT NULL GENERATED ALWAYS AS IDENTITY
+  column user_id text COLLATE "C" NOT NULL
+  column version text COLLATE "C" NOT NULL
+  column content_sha256 text COLLATE "C" NOT NULL
+  column accepted_at timestamp with time zone NOT NULL
+  column source text COLLATE "C"
+  constraint terms_acceptances_accepted_at_not_null NOT NULL accepted_at
+  constraint terms_acceptances_content_sha256_not_null NOT NULL content_sha256
+  constraint terms_acceptances_id_not_null NOT NULL id
+  constraint terms_acceptances_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint terms_acceptances_pkey PRIMARY KEY (id)
+  constraint terms_acceptances_seq_not_null NOT NULL seq
+  constraint terms_acceptances_sha256_check CHECK (content_sha256 ~ '^[a-f0-9]{64}$'::text)
+  constraint terms_acceptances_source_check CHECK (source IS NULL OR (source = ANY (ARRAY['registration'::text, 'reauthenticated_acceptance'::text])))
+  constraint terms_acceptances_user_id_not_null NOT NULL user_id
+  constraint terms_acceptances_user_id_objectid CHECK (user_id ~ '^[0-9a-f]{24}$'::text)
+  constraint terms_acceptances_version_not_null NOT NULL version
+  index terms_acceptances_pkey CREATE UNIQUE INDEX terms_acceptances_pkey ON <schema>.terms_acceptances USING btree (id)
+  index terms_acceptances_user_id_idx CREATE INDEX terms_acceptances_user_id_idx ON <schema>.terms_acceptances USING btree (user_id)
+  index uniq_user_terms_acceptance CREATE UNIQUE INDEX uniq_user_terms_acceptance ON <schema>.terms_acceptances USING btree (user_id, version, content_sha256)
+table terms_decisions
+  column id text COLLATE "C" NOT NULL
+  column user_id text COLLATE "C" NOT NULL
+  column version text COLLATE "C" NOT NULL
+  column content_sha256 text COLLATE "C" NOT NULL
+  column decision text COLLATE "C" NOT NULL
+  column decided_at timestamp with time zone NOT NULL
+  column source text COLLATE "C" NOT NULL
+  constraint terms_decisions_content_sha256_not_null NOT NULL content_sha256
+  constraint terms_decisions_decided_at_not_null NOT NULL decided_at
+  constraint terms_decisions_decision_check CHECK (decision = ANY (ARRAY['accepted'::text, 'not_now'::text]))
+  constraint terms_decisions_decision_not_null NOT NULL decision
+  constraint terms_decisions_id_not_null NOT NULL id
+  constraint terms_decisions_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint terms_decisions_pkey PRIMARY KEY (id)
+  constraint terms_decisions_sha256_check CHECK (content_sha256 ~ '^[a-f0-9]{64}$'::text)
+  constraint terms_decisions_source_check CHECK (source = ANY (ARRAY['registration'::text, 'reauthentication_notice'::text]))
+  constraint terms_decisions_source_not_null NOT NULL source
+  constraint terms_decisions_user_id_not_null NOT NULL user_id
+  constraint terms_decisions_user_id_objectid CHECK (user_id ~ '^[0-9a-f]{24}$'::text)
+  constraint terms_decisions_version_not_null NOT NULL version
+  index terms_decision_revision_summary CREATE INDEX terms_decision_revision_summary ON <schema>.terms_decisions USING btree (version, decision, decided_at DESC)
+  index terms_decision_user_timeline CREATE INDEX terms_decision_user_timeline ON <schema>.terms_decisions USING btree (user_id, decided_at DESC)
+  index terms_decisions_pkey CREATE UNIQUE INDEX terms_decisions_pkey ON <schema>.terms_decisions USING btree (id)
+  index terms_decisions_user_id_idx CREATE INDEX terms_decisions_user_id_idx ON <schema>.terms_decisions USING btree (user_id)
+table top_brand_configs
+  column id text COLLATE "C" NOT NULL
+  column seq bigint NOT NULL GENERATED ALWAYS AS IDENTITY
+  column market text COLLATE "C"
+  column market_is_null boolean
+  column brands jsonb
+  column brands_desktop jsonb
+  column brands_mobile jsonb
+  column extra jsonb
+  column version integer
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint top_brand_configs_extra_object CHECK (extra IS NULL OR jsonb_typeof(extra) = 'object'::text)
+  constraint top_brand_configs_id_not_null NOT NULL id
+  constraint top_brand_configs_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint top_brand_configs_pkey PRIMARY KEY (id)
+  constraint top_brand_configs_seq_not_null NOT NULL seq
+  index top_brand_configs_market_idx CREATE INDEX top_brand_configs_market_idx ON <schema>.top_brand_configs USING btree (market)
+  index top_brand_configs_pkey CREATE UNIQUE INDEX top_brand_configs_pkey ON <schema>.top_brand_configs USING btree (id)
 table tracking_taps
   column id text COLLATE "C" NOT NULL
   column occurred_at timestamp with time zone
@@ -3197,7 +3883,11 @@ table user_admins
   column scope_country_codes text[] COLLATE "C"
   column created_at timestamp with time zone
   column updated_at timestamp with time zone
+  column seq bigint
+  column session_version_text text COLLATE "C"
+  column extra jsonb
   constraint user_admins_email_present CHECK (email <> ''::text)
+  constraint user_admins_extra_object CHECK (extra IS NULL OR jsonb_typeof(extra) = 'object'::text)
   constraint user_admins_id_not_null NOT NULL id
   constraint user_admins_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
   constraint user_admins_password_present CHECK (password <> ''::text)
@@ -3210,6 +3900,30 @@ table user_admins
   index user_admins_email_1 CREATE UNIQUE INDEX user_admins_email_1 ON <schema>.user_admins USING btree (email) NULLS NOT DISTINCT
   index user_admins_email_lower CREATE INDEX user_admins_email_lower ON <schema>.user_admins USING btree (lower(email))
   index user_admins_pkey CREATE UNIQUE INDEX user_admins_pkey ON <schema>.user_admins USING btree (id)
+table user_identities
+  column id text COLLATE "C" NOT NULL
+  column user_id text COLLATE "C" NOT NULL
+  column provider text COLLATE "C" NOT NULL
+  column external_user_id text COLLATE "C" NOT NULL
+  column released boolean NOT NULL
+  column verified_by text COLLATE "C"
+  column metadata jsonb
+  column linked_at timestamp with time zone
+  column released_at timestamp with time zone
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint user_identities_external_user_id_not_null NOT NULL external_user_id
+  constraint user_identities_id_not_null NOT NULL id
+  constraint user_identities_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint user_identities_metadata_object CHECK (metadata IS NULL OR jsonb_typeof(metadata) = 'object'::text)
+  constraint user_identities_pkey PRIMARY KEY (id)
+  constraint user_identities_provider_not_null NOT NULL provider
+  constraint user_identities_released_not_null NOT NULL released
+  constraint user_identities_user_id_not_null NOT NULL user_id
+  constraint user_identities_user_id_objectid CHECK (user_id ~ '^[0-9a-f]{24}$'::text)
+  index uniq_user_identity CREATE UNIQUE INDEX uniq_user_identity ON <schema>.user_identities USING btree (provider, external_user_id) WHERE (released = false)
+  index user_identities_pkey CREATE UNIQUE INDEX user_identities_pkey ON <schema>.user_identities USING btree (id)
+  index user_identity_user_id CREATE INDEX user_identity_user_id ON <schema>.user_identities USING btree (user_id)
 table user_mycashback_balances
   column user_mycashback_id text COLLATE "C" NOT NULL
   column balance_stored boolean NOT NULL
@@ -3284,10 +3998,12 @@ table user_mycashbacks
   column withdrawal_password text
   column created_at timestamp with time zone
   column updated_at timestamp with time zone
+  column extra jsonb
   constraint user_mycashbacks_balance_stored_not_null NOT NULL balance_stored
   constraint user_mycashbacks_banned_stored CHECK (banned_stored OR banned IS NULL)
   constraint user_mycashbacks_banned_stored_not_null NOT NULL banned_stored
   constraint user_mycashbacks_buyer_id_present CHECK (buyer_id <> ''::text)
+  constraint user_mycashbacks_extra_object CHECK (extra IS NULL OR jsonb_typeof(extra) = 'object'::text)
   constraint user_mycashbacks_gender_known CHECK (gender = ANY (ARRAY['M'::text, 'F'::text, 'O'::text, ''::text]))
   constraint user_mycashbacks_id_balance_stored_key UNIQUE (id, balance_stored)
   constraint user_mycashbacks_id_not_null NOT NULL id
@@ -3372,7 +4088,9 @@ table users
   column firebase_phones_pending_lookup text[]
   column created_at timestamp with time zone
   column updated_at timestamp with time zone
+  column extra jsonb
   constraint users_deletion_follows_user_id_objectid CHECK (deletion_follows_user_id ~ '^[0-9a-f]{24}$'::text)
+  constraint users_extra_object CHECK (extra IS NULL OR jsonb_typeof(extra) = 'object'::text)
   constraint users_id_firebase_not_null NOT NULL id_firebase
   constraint users_id_not_null NOT NULL id
   constraint users_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
@@ -3639,5 +4357,6 @@ table withdraws
   index uniq_withdraw_user_idempotency_key CREATE UNIQUE INDEX uniq_withdraw_user_idempotency_key ON <schema>.withdraws USING btree (user_id, idempotency_key) NULLS NOT DISTINCT WHERE (idempotency_key > ''::text)
   index user_id_1_withdraw_mode_1_status_1 CREATE UNIQUE INDEX user_id_1_withdraw_mode_1_status_1 ON <schema>.withdraws USING btree (user_id, withdraw_mode, status) NULLS NOT DISTINCT WHERE ((withdraw_mode = 'manual'::text) AND (status = 'pending'::text))
   index withdraws_pkey CREATE UNIQUE INDEX withdraws_pkey ON <schema>.withdraws USING btree (id)
+routine assign_row_seq()
 routine brands_main_links_ok(jsonb)
 routine brands_program_orders_ok(jsonb)

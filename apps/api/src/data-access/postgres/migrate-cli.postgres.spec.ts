@@ -143,6 +143,38 @@ const REAL_TABLES = [
   // 0042 (#6419 Part 4a): GoGoPass billing and pilot enrollment.
   'gogopass_billing_events',
   'gogopass_enrollment_permits',
+  // 0043: admin adapter insertion order, missing tables, and extra columns.
+  'top_brand_configs',
+  'admin_login_failures',
+  'admin_security_locks',
+  // 0044: terms acceptances/decisions, countries, admin regions, floating
+  // widgets, programme rules, and product access.
+  'terms_acceptances',
+  'terms_decisions',
+  'countries',
+  'admin_regions',
+  'floating_widget_sets',
+  'programme_rules',
+  'product_access',
+  'product_access_grants',
+  // 0045: user identities, MyCashback claim OTPs, quest task activities, PDPA
+  // export claims, and notification/push erasure targets.
+  'user_identities',
+  'mycashback_claim_otps',
+  'quest_task_activities',
+  'data_export_claims',
+  'notification_deliveries',
+  'push_devices',
+  'notification_preferences',
+  'push_outbox',
+  // 0046: policy, category integrity, and policy media lifecycle tables.
+  'policies',
+  'policy_category_sources',
+  'policy_integrity_states',
+  'policy_lifecycle_commands',
+  'policy_media_asset_registry',
+  'policy_media_cleanup',
+  'policy_media_write_commands',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',

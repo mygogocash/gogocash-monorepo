@@ -88,6 +88,7 @@ const BANNER_COLUMNS = [
   'version',
   'created_at',
   'updated_at',
+  'seq',
 ] as const;
 
 const PAGE_COLUMNS = ['id', 'target', ...BANNER_COLUMNS.slice(1)] as const;
@@ -115,6 +116,7 @@ const RAIL_COLUMNS = [
   'version',
   'created_at',
   'updated_at',
+  'seq',
 ] as const;
 
 const COLUMNS: Record<Table, readonly string[]> = {
@@ -142,6 +144,7 @@ const BRAND_A = 'd'.repeat(24);
 function filled(table: Table, partial: Row): Row {
   const row: Row = {};
   for (const column of COLUMNS[table]) {
+    if (column === 'seq') continue;
     row[column] = partial[column] ?? null;
   }
   return row;
@@ -231,6 +234,7 @@ describeLive(
 
     async function stored(table: Table): Promise<Row[]> {
       const list = COLUMNS[table]
+        .filter((column) => column !== 'seq')
         .map((column) =>
           TIMESTAMPS.has(column)
             ? `to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS ${column}`
@@ -1201,6 +1205,7 @@ describeLive(
         brands: 'jsonb',
         brands_desktop: 'jsonb',
         brands_mobile: 'jsonb',
+        seq: 'bigint',
       };
       for (let slot = 1; slot <= 5; slot += 1) {
         types[`link_${slot}`] = 'text';

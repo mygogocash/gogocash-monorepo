@@ -57,6 +57,7 @@ const BRAND_COLUMNS = [
   'switched_off',
   'created_at',
   'updated_at',
+  'extra',
 ] as const;
 
 const ROUTE_COLUMNS = [
@@ -1199,6 +1200,7 @@ describeLive('brands and brand_routes on PostgreSQL (#6412 Part 4a)', () => {
       column('brands', 'switched_off', 'jsonb', false),
       column('brands', 'created_at', 'timestamp with time zone', false),
       column('brands', 'updated_at', 'timestamp with time zone', false),
+      column('brands', 'extra', 'jsonb', false),
     ]);
   });
 

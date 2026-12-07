@@ -151,6 +151,10 @@ const COLUMNS = [
   'offer_display_tags',
   'created_at',
   'updated_at',
+  'seq',
+  'terms',
+  'extra',
+  'disabled_text',
 ] as const;
 
 type Column = (typeof COLUMNS)[number];
@@ -181,6 +185,7 @@ const BIGINT_COLUMNS = new Set<Column>([
   'tracking_hop_remap_next_offer_id',
   'tracking_relink_from_offer_id',
   'tracking_relink_to_offer_id',
+  'seq',
 ]);
 
 const DECIMAL_COLUMNS = new Set<Column>([
@@ -206,6 +211,8 @@ const JSONB_COLUMNS = new Set<Column>([
   'competitor_rates',
   'partner_currency_held',
   'offer_display_tags',
+  'terms',
+  'extra',
 ]);
 
 const EXPLICIT_C: readonly Column[] = [
@@ -232,6 +239,7 @@ const EXPLICIT_C: readonly Column[] = [
   'tracking_hop_class',
   'tracking_liveness_applied_by_type',
   'status',
+  'disabled_text',
 ];
 
 const ENUMS: ReadonlyArray<{
@@ -407,6 +415,10 @@ const COLUMN_TYPES: Record<Column, string> = {
   offer_display_tags: 'jsonb',
   created_at: 'timestamp with time zone',
   updated_at: 'timestamp with time zone',
+  seq: 'bigint',
+  terms: 'jsonb',
+  extra: 'jsonb',
+  disabled_text: 'text',
 };
 
 const LENGTHS: ReadonlyArray<{
@@ -581,9 +593,11 @@ describeLive('the offers table (#6412 Part 5a)', () => {
       ]),
     );
     expect([...defs.keys()].sort()).toEqual([
+      'categories_normalized_1',
       'manual_offer_provider_identity_unique_v1',
       'offer_source_provider_external_identity_unique',
       'offers_pkey',
+      'policy_category_id_1',
       'source_1_offer_id_1',
     ]);
     expect(defs.get('source_1_offer_id_1')).toContain('NULLS NOT DISTINCT');
@@ -702,7 +716,7 @@ describeLive('the offers table (#6412 Part 5a)', () => {
     await insert({ id: bareId });
     expect(await count()).toBe(before + 1);
     const [bare] = await stored([bareId]);
-    expect(bare).toEqual(bareRow(bareId));
+    expect(bare).toEqual({ ...bareRow(bareId), seq: expect.any(String) });
 
     const cleared = row({
       source: null,
@@ -920,14 +934,20 @@ describeLive('the offers table (#6412 Part 5a)', () => {
       },
       created_at: instant(12),
       updated_at: instant(13),
+      terms: { title: 'Terms' },
+      extra: { note: 'legacy' },
+      disabled_text: 'off',
     });
-    expect(Object.keys(full).sort()).toEqual([...COLUMNS].sort());
+    expect(Object.keys(full).sort()).toEqual(
+      COLUMNS.filter((column) => column !== 'seq').sort(),
+    );
     const before = await count();
     await insert(full);
     expect(await count()).toBe(before + 1);
     const [storedRow] = await stored([String(full.id)]);
     expect(storedRow).toEqual({
       ...full,
+      seq: expect.any(String),
       offer_id: '501',
       merchant_id: '502',
       provider_offer_id: '21',

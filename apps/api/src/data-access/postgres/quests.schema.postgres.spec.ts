@@ -110,6 +110,9 @@ const COLUMNS = [
   'provisional_scoring_economics_epoch',
   'created_at',
   'updated_at',
+  'extra',
+  'title',
+  'provisional_scoring_frozen_at_is_null',
 ] as const;
 
 type Column = (typeof COLUMNS)[number];
@@ -166,7 +169,13 @@ const EXACT_TEXT = [
  */
 const WINDOW_END_MARKER = 'provisional_scoring_window_end_exclusive_at_is_null';
 const SPECIAL_POINT_STAMP_MARKER = 'legacy_special_point_completed_at_is_null';
-const MARKERS = [WINDOW_END_MARKER, SPECIAL_POINT_STAMP_MARKER] as const;
+const FROZEN_AT_MARKER = 'provisional_scoring_frozen_at_is_null';
+const MARKERS = [
+  WINDOW_END_MARKER,
+  SPECIAL_POINT_STAMP_MARKER,
+  FROZEN_AT_MARKER,
+] as const;
+const UNSCHEMED = ['extra', 'title'] as const;
 
 const TASK_KEYS = [
   'task_key',
@@ -317,9 +326,11 @@ const BOOLEAN_COLUMNS = [
   'reward_status',
   WINDOW_END_MARKER,
   SPECIAL_POINT_STAMP_MARKER,
+  FROZEN_AT_MARKER,
 ] as const satisfies readonly Column[];
 
 function columnType(name: Column): string {
+  if (name === 'extra') return 'jsonb';
   if ((TIME_COLUMNS as readonly string[]).includes(name)) {
     return 'timestamp with time zone';
   }
@@ -497,9 +508,9 @@ describe('QuestSchema paths on the quests table (#6418 Part 8a)', () => {
     ];
     expect(new Set(columns).size).toBe(columns.length);
     expect(jsonbColumns.sort()).toEqual([...JSONB_COLUMNS].sort());
-    expect([...columns, ...jsonbColumns, ...MARKERS].sort()).toEqual(
-      [...COLUMNS].sort(),
-    );
+    expect(
+      [...columns, ...jsonbColumns, ...MARKERS, ...UNSCHEMED].sort(),
+    ).toEqual([...COLUMNS].sort());
   });
 });
 
@@ -768,6 +779,9 @@ describeLive('the quests table on PostgreSQL (#6418 Part 8a)', () => {
       ...full,
       [WINDOW_END_MARKER]: null,
       [SPECIAL_POINT_STAMP_MARKER]: null,
+      [FROZEN_AT_MARKER]: null,
+      extra: null,
+      title: null,
     };
     for (const column of TIME_COLUMNS) {
       const value = full[column];

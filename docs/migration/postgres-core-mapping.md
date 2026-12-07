@@ -297,6 +297,7 @@ is a column with no MongoDB field.
 | `updatedAt` | `users` | `updated_at` | `timestamp with time zone` | null | - | Date | Mongoose timestamps. |
 | `phone` | `users` | `phone` | `text COLLATE "C"` | null | `phone_1` | String | Not in the schema: production keeps a unique sparse index on it (#6348), so a stored value is kept with its rule. |
 | `wallet_address` | `users` | `wallet_address` | `text COLLATE "C"` | null | `wallet_address_1` | String | Not in the schema: production keeps a unique sparse index on it (#6348), so a stored value is kept with its rule. |
+| - | `users` | `extra` | `jsonb` | null | - | - | Keys the Mongoose schema does not name (0043). |
 | `__v` | - | - | - | - | - | Number | Not stored: the Mongoose version key, as in 0003_points.sql. |
 | - | `user_mycashback_links` | `user_id` | `text COLLATE "C"` | not null | `user_mycashback_links_pkey` | - | The member whose array the row belongs to. |
 | - | `user_mycashback_links` | `array_index` | `integer` | not null | `user_mycashback_links_pkey` | - | The element's place in the array, from 0. |

@@ -58,7 +58,7 @@ const ACCOUNTS = 'user_mycashbacks';
 const ENTRIES = 'user_mycashback_balances';
 type Table = typeof ACCOUNTS | typeof ENTRIES;
 type ColumnType =
-  'text' | 'boolean' | 'timestamptz' | 'exact_decimal' | 'integer';
+  'text' | 'boolean' | 'timestamptz' | 'exact_decimal' | 'integer' | 'jsonb';
 interface Column {
   table: Table;
   column: string;
@@ -166,6 +166,7 @@ const ENTRY_KEY: readonly Column[] = [
 const MARKERS: readonly Column[] = [
   account('balance_stored', 'boolean'),
   account('banned_stored', 'boolean'),
+  account('extra', 'jsonb'),
   entry('balance_stored', 'boolean'),
 ];
 
@@ -213,6 +214,7 @@ const CHECKS = [
   'user_mycashbacks_buyer_id_present',
   'user_mycashbacks_gender_known',
   'user_mycashbacks_banned_stored',
+  'user_mycashbacks_extra_object',
   'user_mycashback_balances_balance_stored',
   'user_mycashback_balances_entry_id_objectid',
   'user_mycashback_balances_array_index_min',
@@ -1457,6 +1459,22 @@ describeLive(
           accounts: [asStored(ACCOUNTS, { ...FULL, balance_stored: false })],
           entries: [],
         });
+      });
+
+      it('refuses a non-object extra value, by user_mycashbacks_extra_object', async () => {
+        await storeFull();
+        const refused = await outcome(
+          pool.query(
+            `INSERT INTO "${schema}".${ACCOUNTS} (id, buyer_id, balance_stored, banned_stored, extra)
+             VALUES ($1, $2, false, false, $3::jsonb)`,
+            [hex24(99), 'b99', JSON.stringify(['not-an-object'])],
+          ),
+        );
+        expect(answerOf(refused)).toEqual({
+          code: '23514',
+          constraint: 'user_mycashbacks_extra_object',
+        });
+        expect((await stored()).accounts).toEqual([asStored(ACCOUNTS, FULL)]);
       });
     });
   },
