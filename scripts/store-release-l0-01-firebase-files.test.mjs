@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import test from "node:test";
+import { sha256Hex } from "./lib/sha256-hex.mjs";
 
 import {
   EXPECTED_PRODUCTION_FIREBASE_PROJECT_ID,
@@ -73,7 +73,7 @@ test("L0-01 firebase files > given production Android JSON > then fingerprints A
   assert.equal(inspected.packageName, "co.gogocash.app");
   assert.equal(
     inspected.apiKeyFingerprintSha256,
-    createHash("sha256").update(ANDROID_API_KEY).digest("hex"),
+    sha256Hex(ANDROID_API_KEY),
   );
   assert.equal(inspected.webOAuthClientId, "347313000000-web.apps.googleusercontent.com");
   assert.deepEqual(inspected.androidOAuthCertificateSha1s, [
@@ -89,7 +89,7 @@ test("L0-01 firebase files > given production iOS plist > then fingerprints API 
   assert.equal(inspected.bundleId, "co.gogocash.app");
   assert.equal(
     inspected.apiKeyFingerprintSha256,
-    createHash("sha256").update(IOS_API_KEY).digest("hex"),
+    sha256Hex(IOS_API_KEY),
   );
   assert.equal(
     inspected.iosOAuthClientId,
@@ -124,11 +124,11 @@ test("L0-01 firebase files > given production pair > then ok and prints eas uplo
   assert.equal(result.errors.length, 0);
   assert.equal(
     result.android.apiKeyFingerprintSha256,
-    createHash("sha256").update(ANDROID_API_KEY).digest("hex"),
+    sha256Hex(ANDROID_API_KEY),
   );
   assert.equal(
     result.ios.apiKeyFingerprintSha256,
-    createHash("sha256").update(IOS_API_KEY).digest("hex"),
+    sha256Hex(IOS_API_KEY),
   );
   const commands = buildEasUploadCommands({
     androidPath: "./google-services.prod.json",

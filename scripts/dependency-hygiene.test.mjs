@@ -2038,7 +2038,7 @@ const PLAIN_TEXT = /^[\t -~]*$/;
 
 // A flag the test can read: no quote and no backslash. The parser removes both
 // from a flag, so `--from=""` is an empty --from.
-const READABLE_FLAG = /^--[!#-&(-[\]-~]*$/;
+const READABLE_FLAG = /^--[!#-&()*+,\-./0-9:;<=>?@A-Z[\]-~]*$/;
 
 // The arguments of a COPY or ADD after its flags: the exec (JSON) form when
 // they are a JSON list of strings, the shell form otherwise, as the parser
