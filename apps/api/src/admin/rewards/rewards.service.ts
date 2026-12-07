@@ -1,11 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import type { Model, PipelineStage } from 'mongoose';
-import { Types } from 'mongoose';
 
 import {
   ADMIN_V2_REWARD_HISTORY_STATUSES,
-  ADMIN_V2_REWARD_ROW_STATUSES,
   ADMIN_V2_REWARD_STATUS_MESSAGE,
   fromMinorUnits,
   type AdminV2RewardHistorySource,
@@ -14,8 +10,6 @@ import {
   type AdminV2RewardScheduleNotGivenCode,
 } from '@gogocash/contracts';
 
-import { QUARANTINE_STATUS } from 'src/involve/postback-attribution';
-import { User } from 'src/user/schemas/user.schema';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import {
   HQ_ACCESS,
@@ -23,48 +17,24 @@ import {
   isEmptyCountryAssignment,
   isHqCountrySet,
   marketCodesOf,
-  marketScopeFilter,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
-import { WalletAdjustment } from '../wallets/schemas/wallet-adjustment.schema';
 import {
-  REWARDS_READ_MAX_TIME_MS,
   optionalGiverId,
   optionalSearchPattern,
-  rewardGiverStages,
   rewardGiversFrom,
-  rewardSearchStage,
   type RewardGiver,
 } from './reward-history-filters';
+import { isRewardKind, type RewardKind } from './reward-record';
+import { RewardsReadPort } from './rewards-read.port';
 import {
-  REWARD_CONVERSION_OFFER_NAME,
-  REWARD_KINDS,
-  isRewardKind,
-  type RewardKind,
-} from './reward-record';
-import {
-  REWARD_SUMMARY_MAX_TIME_MS,
   bangkokRewardPeriods,
   rewardsSummaryFromFacet,
-  rewardsSummaryPipeline,
-  type RewardsSummaryFacet,
   type RewardsSummaryResponse,
 } from './rewards-summary';
 
-/** `@Schema({ collection })` of Conversion and the default for User. */
-const CONVERSIONS_COLLECTION = 'conversions';
-const USERS_COLLECTION = 'users';
-
 const MAX_PAGE = 10_000;
 const MAX_LIMIT = 100;
-/** #3504 S2b: ScheduledReward's `@Schema({ collection })`, the later payouts. */
-const SCHEDULED_REWARDS_COLLECTION = 'scheduled_rewards';
-/** The payout states a list row shows; a paid payout is listed as its record. */
-const UNPAID_PAYOUT_STATUSES = ADMIN_V2_REWARD_ROW_STATUSES.filter(
-  (status) => status !== 'given',
-);
-/** Matches nothing: a list of payouts alone reads no record or conversion. */
-const NO_ROWS = { _id: { $in: [] } };
 
 export type RewardHistoryQuery = {
   page?: string | number;
@@ -120,10 +90,7 @@ export type RewardHistoryRow = {
 @Injectable()
 export class RewardsService {
   constructor(
-    @InjectModel(WalletAdjustment.name)
-    private readonly walletAdjustmentModel: Model<WalletAdjustment>,
-    @InjectModel(User.name)
-    private readonly userModel: Model<User>,
+    private readonly rewardsRead: RewardsReadPort,
     private readonly adminActivity: AdminActivityService,
   ) {}
 
@@ -139,12 +106,10 @@ export class RewardsService {
     if (isEmptyCountryAssignment(access.countrySet)) {
       return rewardsSummaryFromFacet(undefined, now);
     }
-    const [facet] = (await this.walletAdjustmentModel
-      .aggregate(
-        rewardsSummaryPipeline(bangkokRewardPeriods(now), access.countrySet),
-        { maxTimeMS: REWARD_SUMMARY_MAX_TIME_MS },
-      )
-      .exec()) as RewardsSummaryFacet[];
+    const facet = await this.rewardsRead.rewardsSummary(
+      bangkokRewardPeriods(now),
+      access.countrySet,
+    );
     return rewardsSummaryFromFacet(facet, now);
   }
 
@@ -165,185 +130,24 @@ export class RewardsService {
       return { data: [], meta: { total: 0, page, limit, totalPages: 0 } };
     }
     if (userId && !isHqCountrySet(access.countrySet)) {
-      const member = await this.userModel.findById(userId).lean().exec();
+      const member = await this.rewardsRead.findMemberForScope(userId);
       assertInScope(
         marketCodesOf((member ?? {}) as { market?: unknown }),
         access.countrySet,
       );
     }
 
-    // #3107 D3-B: a partner restore line is a credit but not a reward.
-    const adjustmentMatch: Record<string, unknown> = {
-      type: 'credit',
-      partner_reversal: { $exists: false },
-    };
-    const conversionMatch: Record<string, unknown> = {
-      offer_name: REWARD_CONVERSION_OFFER_NAME,
-      // #4177 review L1: a postback that names the reward is quarantined and
-      // keeps the name (postback-attribution.ts). Held money is not a reward.
-      conversion_status: { $ne: QUARANTINE_STATUS },
-    };
-    if (userId) {
-      adjustmentMatch.user_id = new Types.ObjectId(userId);
-      conversionMatch.user_id = new Types.ObjectId(userId);
-    }
-    // #4178: each shape's own admin ID. Old conversions that kept none never
-    // match; their Given by is not recorded either.
-    if (giverId) {
-      adjustmentMatch.admin_id = giverId;
-      conversionMatch.reward_idempotency_actor_id = giverId;
-    }
-    if (range) {
-      adjustmentMatch.createdAt = range;
-      conversionMatch.datetime_conversion = range;
-    }
-    // #3504 S2b: `given` reads the two record shapes, as before; any other
-    // status reads the later payouts not (yet) paid in that state, and `all`
-    // reads both. Today's filters read a payout's member, the admin who
-    // scheduled it and its pay_at.
-    const withRecords = status === 'given' || status === 'all';
-    const payoutMatch: Record<string, unknown> = {
-      status: status === 'all' ? { $in: [...UNPAID_PAYOUT_STATUSES] } : status,
-    };
-    if (userId) payoutMatch.user_id = new Types.ObjectId(userId);
-    if (giverId) payoutMatch.admin_id = giverId;
-    if (range) payoutMatch.pay_at = range;
-
-    const scope = marketScopeFilter(access.countrySet);
-    const trimmedLower = (path: string) => ({
-      $toLower: { $trim: { input: { $ifNull: [path, ''] } } },
+    const { rows, total } = await this.rewardsRead.rewardHistoryPage({
+      status,
+      page,
+      limit,
+      countrySet: access.countrySet,
+      memberId: userId,
+      kind,
+      range,
+      giverId,
+      search,
     });
-    const pipeline: PipelineStage[] = [
-      { $match: withRecords ? adjustmentMatch : NO_ROWS },
-      {
-        $project: {
-          _id: 1,
-          user_id: 1,
-          amount: 1,
-          currency: { $ifNull: ['$currency', 'USD'] },
-          reason: 1,
-          reference: { $ifNull: ['$reference', null] },
-          given_by: '$admin_name',
-          // #3504 S2b: set only on a record a later payout paid.
-          scheduled_id: 1,
-          pay_at: 1,
-          late: 1,
-          given_at: '$createdAt',
-          source: { $literal: 'wallet_adjustment' },
-          reward_kind: {
-            $switch: {
-              branches: [
-                {
-                  case: { $in: ['$reward_kind', [...REWARD_KINDS]] },
-                  then: '$reward_kind',
-                },
-                {
-                  case: { $eq: [trimmedLower('$reason'), 'giveaway'] },
-                  then: 'giveaway',
-                },
-                {
-                  case: { $eq: [trimmedLower('$reason'), 'reward'] },
-                  then: 'prize',
-                },
-              ],
-              default: null,
-            },
-          },
-        },
-      },
-      {
-        $unionWith: {
-          coll: CONVERSIONS_COLLECTION,
-          pipeline: [
-            { $match: withRecords ? conversionMatch : NO_ROWS },
-            {
-              $project: {
-                _id: 1,
-                user_id: 1,
-                amount: '$payout',
-                currency: { $ifNull: ['$currency', 'THB'] },
-                reason: '$adv_sub1',
-                reference: { $literal: null },
-                given_by: { $literal: null },
-                given_at: '$datetime_conversion',
-                source: { $literal: 'reward_conversion' },
-                reward_kind: {
-                  $cond: [
-                    { $gt: [{ $strLenCP: { $ifNull: ['$adv_sub3', ''] } }, 0] },
-                    'prize',
-                    null,
-                  ],
-                },
-              },
-            },
-          ],
-        },
-      },
-      ...(status === 'given'
-        ? []
-        : [
-            {
-              $unionWith: {
-                coll: SCHEDULED_REWARDS_COLLECTION,
-                pipeline: [
-                  { $match: payoutMatch },
-                  {
-                    $project: {
-                      _id: 1,
-                      user_id: 1,
-                      amount_minor: 1,
-                      currency: 1,
-                      reason: 1,
-                      reference: { $ifNull: ['$reference', null] },
-                      admin_name: 1,
-                      given_at: { $literal: null },
-                      source: { $literal: 'scheduled_reward' },
-                      reward_kind: 1,
-                      status: 1,
-                      pay_at: 1,
-                      not_given_code: 1,
-                      cancelled_at: 1,
-                      cancelled_by: 1,
-                      cancel_reason: 1,
-                    },
-                  },
-                ],
-              },
-            },
-          ]),
-      ...(kind ? [{ $match: { reward_kind: kind } }] : []),
-      {
-        $lookup: {
-          from: USERS_COLLECTION,
-          localField: 'user_id',
-          foreignField: '_id',
-          as: 'member',
-        },
-      },
-      { $unwind: { path: '$member', preserveNullAndEmptyArrays: true } },
-      // Same market rule as every scoped list (`mergeMarketScope`), applied to
-      // the member: the home market also matches members with no market.
-      ...(scope ? [{ $match: { 'member.market': scope.market } }] : []),
-      // #4178: after the geo scope, so a search never finds a member outside
-      // the admin's markets, not even by a whole member ID.
-      ...(search ? [rewardSearchStage(search)] : []),
-      ...historyOrder(status),
-      {
-        $facet: {
-          rows: [{ $skip: (page - 1) * limit }, { $limit: limit }],
-          total: [{ $count: 'n' }],
-        },
-      },
-    ];
-
-    const [facet] = (await this.walletAdjustmentModel
-      .aggregate(pipeline, { maxTimeMS: REWARDS_READ_MAX_TIME_MS })
-      .exec()) as Array<{
-      rows?: Array<Record<string, unknown>>;
-      total?: Array<{ n?: number }>;
-    }>;
-    const rows = facet?.rows ?? [];
-    const total = Number(facet?.total?.[0]?.n ?? 0);
 
     const conversionIds = rows
       .filter((row) => row.source === 'reward_conversion')
@@ -402,51 +206,11 @@ export class RewardsService {
     access: AdminGeoAccess = HQ_ACCESS,
   ): Promise<{ data: RewardGiver[] }> {
     if (isEmptyCountryAssignment(access.countrySet)) return { data: [] };
-    const giverScope = marketScopeFilter(access.countrySet);
-    const giverPipeline: PipelineStage[] = [
-      { $match: { type: 'credit', partner_reversal: { $exists: false } } },
-      { $project: { _id: 0, user_id: 1, giver_id: '$admin_id' } },
-      {
-        $unionWith: {
-          coll: CONVERSIONS_COLLECTION,
-          pipeline: [
-            {
-              $match: {
-                offer_name: REWARD_CONVERSION_OFFER_NAME,
-                conversion_status: { $ne: QUARANTINE_STATUS },
-                reward_idempotency_actor_id: { $type: 'string' },
-              },
-            },
-            {
-              $project: {
-                _id: 0,
-                user_id: 1,
-                giver_id: '$reward_idempotency_actor_id',
-              },
-            },
-          ],
-        },
-      },
-      ...(giverScope
-        ? [
-            {
-              $lookup: {
-                from: USERS_COLLECTION,
-                localField: 'user_id',
-                foreignField: '_id',
-                as: 'member',
-              },
-            },
-            { $unwind: { path: '$member', preserveNullAndEmptyArrays: true } },
-            { $match: { 'member.market': giverScope.market } },
-          ]
-        : []),
-      ...rewardGiverStages(),
-    ];
-    const rows = (await this.walletAdjustmentModel
-      .aggregate(giverPipeline, { maxTimeMS: REWARDS_READ_MAX_TIME_MS })
-      .exec()) as Array<{ id?: unknown; username?: unknown }>;
-    return { data: rewardGiversFrom(rows) };
+    return {
+      data: rewardGiversFrom(
+        await this.rewardsRead.rewardGivers(access.countrySet),
+      ),
+    };
   }
 }
 
@@ -495,7 +259,7 @@ function optionalMemberId(value: unknown): string | undefined {
 function optionalRange(
   from: unknown,
   to: unknown,
-): { $gte?: Date; $lte?: Date } | undefined {
+): { from?: Date; to?: Date } | undefined {
   const parse = (value: unknown, field: string) => {
     if (value === undefined || value === '') return undefined;
     const date = new Date(typeof value === 'string' ? value : '');
@@ -511,8 +275,8 @@ function optionalRange(
   }
   if (!fromDate && !toDate) return undefined;
   return {
-    ...(fromDate ? { $gte: fromDate } : {}),
-    ...(toDate ? { $lte: toDate } : {}),
+    ...(fromDate ? { from: fromDate } : {}),
+    ...(toDate ? { to: toDate } : {}),
   };
 }
 
@@ -535,21 +299,6 @@ function historyStatus(value: unknown): AdminV2RewardHistoryStatus {
     throw new BadRequestException(ADMIN_V2_REWARD_STATUS_MESSAGE);
   }
   return status;
-}
-
-/**
- * #3504 S2b, the contract's order: `status=scheduled` is the next payout
- * first (pay_at, then id, ascending); every other status is newest first by
- * the row's time (given_at, else pay_at), then id, descending. `given` keeps
- * today's sort exactly.
- */
-function historyOrder(status: AdminV2RewardHistoryStatus): PipelineStage[] {
-  if (status === 'given') return [{ $sort: { given_at: -1, _id: -1 } }];
-  if (status === 'scheduled') return [{ $sort: { pay_at: 1, _id: 1 } }];
-  return [
-    { $addFields: { row_time: { $ifNull: ['$given_at', '$pay_at'] } } },
-    { $sort: { row_time: -1, _id: -1 } },
-  ];
 }
 
 /** On a record a later payout paid: the payout, its pay_at and late. */
