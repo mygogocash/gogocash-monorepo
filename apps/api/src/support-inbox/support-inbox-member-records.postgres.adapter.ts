@@ -380,7 +380,9 @@ export class PostgresSupportInboxMemberRecordsAdapter extends SupportInboxMember
       );
       return [];
     }
-    const idList = memberIds.map((id) => id.toHexString().toLowerCase());
+    const idList = [
+      ...new Set(memberIds.map((id) => id.toHexString().toLowerCase())),
+    ];
     const statuses = [...OPEN_DISPUTE_STATUSES];
     const rows = await this.db.query<{ user_id: string }>(pgSql`
       SELECT user_id

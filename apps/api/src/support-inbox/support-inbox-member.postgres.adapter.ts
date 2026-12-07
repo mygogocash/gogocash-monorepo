@@ -198,7 +198,9 @@ export class PostgresSupportInboxMemberAdapter extends SupportInboxMemberPort {
       );
       return [];
     }
-    const idList = ids.map((id) => id.toHexString().toLowerCase());
+    const idList = [
+      ...new Set(ids.map((id) => id.toHexString().toLowerCase())),
+    ];
     const selectCols = pgRaw(`
       id,
       merged_into_user_id,

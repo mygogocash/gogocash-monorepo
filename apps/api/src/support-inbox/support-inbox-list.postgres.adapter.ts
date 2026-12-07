@@ -186,7 +186,8 @@ function threadFilterSql(
     parts.push(pgSql`${channelCol} = ${filter.channel}`);
   }
   if (filter.statuses !== undefined) {
-    parts.push(pgSql`${statusCol} = ANY(${[...filter.statuses]}::text[])`);
+    const statuses = [...new Set(filter.statuses)];
+    parts.push(pgSql`${statusCol} = ANY(${statuses}::text[])`);
   }
   return pgJoin(parts, ' AND ');
 }

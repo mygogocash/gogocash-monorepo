@@ -94,9 +94,11 @@ export class PostgresSupportCampaignInboxPurgeAdapter extends SupportCampaignInb
     ids: readonly Types.ObjectId[],
   ): Promise<number> {
     if (ids.length === 0) return 0;
-    const hexIds = ids.map((id) =>
-      parseObjectIdHex(id.toHexString(), 'expiredId'),
-    );
+    const hexIds = [
+      ...new Set(
+        ids.map((id) => parseObjectIdHex(id.toHexString(), 'expiredId')),
+      ),
+    ];
     const table = this.tableOf(target);
     const timeWhere = this.expiryTimeWhere(target, cutoff);
     return await this.db.execute(pgSql`

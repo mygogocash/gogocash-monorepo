@@ -105,7 +105,9 @@ export class PostgresSupportInboxNotesAdapter extends SupportInboxNotesPort {
   async listMemberNotes(
     accountIds: readonly string[],
   ): Promise<StoredMemberNote[]> {
-    const ids = accountIds.map((id) => parseObjectIdHex(id, 'accountId'));
+    const ids = [
+      ...new Set(accountIds.map((id) => parseObjectIdHex(id, 'accountId'))),
+    ];
     if (ids.length === 0) return [];
     const rows = await this.db.runWithStatementTimeout(
       SUPPORT_NOTES_READ_TIMEOUT,
@@ -153,9 +155,11 @@ export class PostgresSupportInboxNotesAdapter extends SupportInboxNotesPort {
     accountIds: readonly string[],
   ): Promise<number> {
     const id = parseObjectIdHex(noteId, 'noteId');
-    const ids = accountIds.map((accountId) =>
-      parseObjectIdHex(accountId, 'accountId'),
-    );
+    const ids = [
+      ...new Set(
+        accountIds.map((accountId) => parseObjectIdHex(accountId, 'accountId')),
+      ),
+    ];
     if (ids.length === 0) return 0;
     return await this.db.execute(pgSql`
       DELETE FROM ${this.notesTable}

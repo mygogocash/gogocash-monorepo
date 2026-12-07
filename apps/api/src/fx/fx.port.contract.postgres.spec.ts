@@ -183,4 +183,35 @@ describePostgres('PostgresFxAdapter on PostgreSQL 19 (0051)', () => {
       expect(health?.last_failed_at).toEqual(fetchedAt);
     });
   });
+
+  it('short-circuits empty inputs and deduplicates repeated ids/pairs on refusal clears', async () => {
+    const broken = new PostgresFxAdapter(pool, brokenSchema);
+    await expect(broken.removeRefusedPairs([], ['USD:VND'])).resolves.toBe(0);
+    await expect(broken.removeRefusedPairs(['bot'], [])).resolves.toBe(0);
+    await expect(
+      broken.deleteClearedRefusals([], new Date('2026-11-15T05:12:34.567Z')),
+    ).resolves.toBeUndefined();
+
+    const adapter = new PostgresFxAdapter(pool, schema);
+    const at = new Date('2026-11-15T06:00:00.000Z');
+    await adapter.noteHealthRefusal(
+      'fallback-fx-refused:THB',
+      ['THB:USD', 'THB:EUR'],
+      at,
+    );
+    await expect(
+      adapter.removeRefusedPairs(
+        ['fallback-fx-refused:THB', 'fallback-fx-refused:THB'],
+        ['THB:USD', 'THB:USD', 'THB:EUR'],
+      ),
+    ).resolves.toBe(1);
+    await adapter.deleteClearedRefusals(
+      ['fallback-fx-refused:THB', 'fallback-fx-refused:THB'],
+      at,
+    );
+    const cleared = await pool.query(
+      `SELECT id FROM "${schema}".${HEALTH} WHERE id = 'fallback-fx-refused:THB'`,
+    );
+    expect(cleared.rows).toHaveLength(0);
+  });
 });

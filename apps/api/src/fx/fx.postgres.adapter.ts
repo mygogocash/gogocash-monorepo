@@ -185,8 +185,9 @@ export class PostgresFxAdapter extends FxPort {
     ids: readonly string[],
     pairs: readonly string[],
   ): Promise<number> {
-    const idList = [...ids];
-    const pairList = [...pairs];
+    const idList = [...new Set(ids)];
+    const pairList = [...new Set(pairs)];
+    if (idList.length === 0 || pairList.length === 0) return 0;
     return this.db.execute(pgSql`
       UPDATE ${this.health}
       SET refused_pairs = ARRAY(
@@ -200,9 +201,11 @@ export class PostgresFxAdapter extends FxPort {
   }
 
   async deleteClearedRefusals(ids: readonly string[], at: Date): Promise<void> {
+    const idList = [...new Set(ids)];
+    if (idList.length === 0) return;
     await this.db.execute(pgSql`
       DELETE FROM ${this.health}
-      WHERE id = ANY(${[...ids]}::text[])
+      WHERE id = ANY(${idList}::text[])
         AND refused_pairs IS NOT NULL
         AND cardinality(refused_pairs) = 0
         AND last_failed_at <= ${at.toISOString()}::timestamptz
