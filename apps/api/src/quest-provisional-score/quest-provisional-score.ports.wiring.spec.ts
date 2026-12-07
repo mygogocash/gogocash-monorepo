@@ -31,6 +31,7 @@ import {
 } from './quest-provisional-score.operator-runtime';
 import { MongoQuestProvisionalScoreQueueAdapter } from './quest-provisional-score.queue.mongo.adapter';
 import { QuestProvisionalScoreQueuePort } from './quest-provisional-score.queue.port';
+import { PostgresQuestProvisionalScoreQueueAdapter } from './quest-provisional-score.queue.postgres.adapter';
 import { QuestProvisionalScoreReadService } from './quest-provisional-score.read.service';
 import { QuestProvisionalScoreWorker } from './quest-provisional-score.worker';
 import { QuestConversionScoreEvent } from './schemas/quest-conversion-score-event.schema';
@@ -211,6 +212,9 @@ describe('the provisional-score ports in every context that builds their consume
       );
       expect(moduleRef.get(QuestProvisionalScoreEnginePort)).toBeInstanceOf(
         PostgresQuestProvisionalScoreEngineAdapter,
+      );
+      expect(moduleRef.get(QuestProvisionalScoreQueuePort)).toBeInstanceOf(
+        PostgresQuestProvisionalScoreQueueAdapter,
       );
       expect(moduleRef.get(TransactionPort)).toBeInstanceOf(
         PostgresTransactionAdapter,

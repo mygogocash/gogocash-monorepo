@@ -10,6 +10,14 @@ import {
 } from 'src/data-access/data-access.module';
 import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
+import { Point } from 'src/point/schemas/point.schema';
+
+import {
+  AD_DOUBLE_LEDGER_PORT_PROVIDER,
+  MongoAdDoubleLedgerAdapter,
+} from './ad-double-ledger.mongo.adapter';
+import { AdDoubleLedgerPort } from './ad-double-ledger.port';
+import { PostgresAdDoubleLedgerAdapter } from './ad-double-ledger.postgres.adapter';
 import { MongoRewardedAdPermitAdapter } from './rewarded-ad-permit.mongo.adapter';
 import { RewardedAdPermitPort } from './rewarded-ad-permit.port';
 import { PostgresRewardedAdPermitAdapter } from './rewarded-ad-permit.postgres.adapter';
@@ -99,4 +107,44 @@ describe('RewardedAds DATA_STORE store-provider wiring', () => {
       await expect(build(null)).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
     });
   }
+
+  it('RewardedAdsDoubleModule switches AdDoubleLedgerPort on DATA_STORE, failing closed without POSTGRES_POOL', async () => {
+    const imports = (Reflect.getMetadata(
+      MODULE_METADATA.IMPORTS,
+      RewardedAdsDoubleModule,
+    ) ?? []) as unknown[];
+    const providers = (Reflect.getMetadata(
+      MODULE_METADATA.PROVIDERS,
+      RewardedAdsDoubleModule,
+    ) ?? []) as Provider[];
+
+    expect(imports).toContain(DataAccessModule);
+    expect(providers).toContain(AD_DOUBLE_LEDGER_PORT_PROVIDER);
+
+    const build = (poolValue: Pool | null) =>
+      Test.createTestingModule({
+        providers: [
+          AD_DOUBLE_LEDGER_PORT_PROVIDER,
+          { provide: POSTGRES_POOL, useValue: poolValue },
+          { provide: getModelToken(Point.name), useValue: {} },
+        ],
+      }).compile();
+
+    delete process.env.DATA_STORE;
+    const mongoRef = await build(null);
+    expect(mongoRef.get(AdDoubleLedgerPort)).toBeInstanceOf(
+      MongoAdDoubleLedgerAdapter,
+    );
+    await mongoRef.close();
+
+    process.env.DATA_STORE = 'postgres';
+    process.env.POSTGRES_URL = VALID_POSTGRES_URL;
+    const pgRef = await build(fakePool);
+    expect(pgRef.get(AdDoubleLedgerPort)).toBeInstanceOf(
+      PostgresAdDoubleLedgerAdapter,
+    );
+    await pgRef.close();
+
+    await expect(build(null)).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
+  });
 });

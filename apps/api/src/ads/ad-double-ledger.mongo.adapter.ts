@@ -1,10 +1,14 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import {
   isMongoDuplicateKey,
   mongoSessionOf,
+  POSTGRES_POOL_MISSING_MESSAGE,
 } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import { pointLedgerKeyFilter } from 'src/point/point-ledger-idempotency';
@@ -16,6 +20,7 @@ import {
   type AdLedgerRow,
   type GrantCandidateQuery,
 } from './ad-double-ledger.port';
+import { PostgresAdDoubleLedgerAdapter } from './ad-double-ledger.postgres.adapter';
 
 /** A hydrated row as a plain row; a stand-in that answers plain rows passes through. */
 function plainEntry(doc: unknown): AdLedgerRow | null {
@@ -138,8 +143,29 @@ export class MongoAdDoubleLedgerAdapter extends AdDoubleLedgerPort {
   }
 }
 
-/** The double's ledger port, on MongoDB, for a module's providers. */
+/**
+ * The double's ledger port, switching on `DATA_STORE` (`mongo` default,
+ * `postgres` fail-closed when `POSTGRES_POOL` is missing).
+ */
 export const AD_DOUBLE_LEDGER_PORT_PROVIDER: Provider = {
   provide: AdDoubleLedgerPort,
-  useClass: MongoAdDoubleLedgerAdapter,
+  useFactory: (
+    pool?: Pool | null,
+    pointModel?: Model<Point>,
+  ): AdDoubleLedgerPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresAdDoubleLedgerAdapter(pool);
+    }
+    if (!pointModel) {
+      throw new Error('AdDoubleLedgerPort requires Point model on MongoDB.');
+    }
+    return new MongoAdDoubleLedgerAdapter(pointModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Point.name), optional: true },
+  ],
 };

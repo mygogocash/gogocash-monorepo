@@ -1,6 +1,7 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
 import {
   type InvolveDuplicateRead,
@@ -8,7 +9,12 @@ import {
   involveDuplicateFilter,
   rowsSplitFromDuplicateOf,
 } from 'src/admin/brand-grouping/involve-duplicate';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import {
+  mongoSessionOf,
+  POSTGRES_POOL_MISSING_MESSAGE,
+} from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 
 import { Offer } from '../offer/schemas/offer.schema';
@@ -38,6 +44,7 @@ import {
   type StoredProgramRow,
   type WholeBrandRow,
 } from './brand-routes.port';
+import { PostgresBrandRoutesAdapter } from './brand-routes.postgres.adapter';
 import { BrandRoute } from './schemas/brand-route.schema';
 import { Brand } from './schemas/brand.schema';
 
@@ -616,8 +623,35 @@ export class MongoBrandRoutesAdapter extends BrandRoutesPort {
   }
 }
 
-/** The brand routes port, on MongoDB, for BrandModule's providers. */
+/**
+ * The brand routes port, switching on `DATA_STORE` (`mongo` default,
+ * `postgres` fail-closed when `POSTGRES_POOL` is missing).
+ */
 export const BRAND_ROUTES_PORT_PROVIDER: Provider = {
   provide: BrandRoutesPort,
-  useClass: MongoBrandRoutesAdapter,
+  useFactory: (
+    pool?: Pool | null,
+    brandRouteModel?: Model<BrandRoute>,
+    brandModel?: Model<Brand>,
+    offerModel?: Model<Offer>,
+  ): BrandRoutesPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresBrandRoutesAdapter(pool);
+    }
+    if (!brandRouteModel || !brandModel || !offerModel) {
+      throw new Error(
+        'BrandRoutesPort requires BrandRoute, Brand, and Offer models on MongoDB.',
+      );
+    }
+    return new MongoBrandRoutesAdapter(brandRouteModel, brandModel, offerModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(BrandRoute.name), optional: true },
+    { token: getModelToken(Brand.name), optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+  ],
 };
