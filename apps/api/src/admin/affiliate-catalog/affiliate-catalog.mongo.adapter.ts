@@ -1,7 +1,11 @@
-import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { Injectable, type Provider } from '@nestjs/common';
+import { InjectModel, getModelToken } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
+import type { Pool } from 'pg';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { plainRows } from 'src/offer/offer-plain-rows';
 import { Offer } from 'src/offer/schemas/offer.schema';
 
@@ -9,6 +13,7 @@ import {
   AffiliateCatalogPort,
   type CatalogueCoverageRow,
 } from './affiliate-catalog.port';
+import { PostgresAffiliateCatalogAdapter } from './affiliate-catalog.postgres.adapter';
 
 type CoverageAggRow = {
   _id: unknown;
@@ -84,7 +89,19 @@ export class MongoAffiliateCatalogAdapter extends AffiliateCatalogPort {
   }
 }
 
-export const AFFILIATE_CATALOG_PORT_PROVIDER = {
+export const AFFILIATE_CATALOG_PORT_PROVIDER: Provider = {
   provide: AffiliateCatalogPort,
-  useClass: MongoAffiliateCatalogAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    offerModel: Model<Offer>,
+  ): AffiliateCatalogPort => {
+    if (resolveDataStoreConfig(process.env).store !== 'postgres') {
+      return new MongoAffiliateCatalogAdapter(offerModel);
+    }
+    if (!pool) {
+      throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+    }
+    return new PostgresAffiliateCatalogAdapter(pool);
+  },
+  inject: [{ token: POSTGRES_POOL, optional: true }, getModelToken(Offer.name)],
 };

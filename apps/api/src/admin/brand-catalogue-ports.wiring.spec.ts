@@ -7,9 +7,12 @@ import {
 } from '@nestjs/common/constants';
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
+import type { Pool } from 'pg';
 
 import { AffiliateProviderRegistry } from 'src/affiliate/affiliate-provider.registry';
 import { Brand } from 'src/brand/schemas/brand.schema';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { OfferPendingReviewAlertService } from 'src/ops-alert/offer-pending-review-alert.service';
 import { OptimiseService } from 'src/optimise/optimise.service';
@@ -23,6 +26,7 @@ import {
   MongoAffiliateCatalogAdapter,
 } from './affiliate-catalog/affiliate-catalog.mongo.adapter';
 import { AffiliateCatalogPort } from './affiliate-catalog/affiliate-catalog.port';
+import { PostgresAffiliateCatalogAdapter } from './affiliate-catalog/affiliate-catalog.postgres.adapter';
 import {
   BRAND_MATCH_PORT_PROVIDER,
   MongoBrandMatchAdapter,
@@ -208,6 +212,55 @@ describe('the brand and catalogue ports wiring (#6402 Part 41)', () => {
     expect(moduleRef.get(CommissionManagementPort)).toBeInstanceOf(
       MongoCommissionManagementAdapter,
     );
+  });
+
+  it('switches AffiliateCatalogPort on DATA_STORE and fails closed without POSTGRES_POOL', async () => {
+    const prevStore = process.env.DATA_STORE;
+    const prevUrl = process.env.POSTGRES_URL;
+    const fakePool = {
+      query: jest.fn(),
+      connect: jest.fn(),
+      end: jest.fn(),
+    } as unknown as Pool;
+
+    const buildCatalog = (poolValue?: Pool | null) =>
+      Test.createTestingModule({
+        providers: [
+          AFFILIATE_CATALOG_PORT_PROVIDER,
+          ...(poolValue === undefined
+            ? []
+            : [{ provide: POSTGRES_POOL, useValue: poolValue }]),
+          { provide: getModelToken(Offer.name), useValue: {} },
+        ],
+      }).compile();
+
+    try {
+      delete process.env.DATA_STORE;
+      const mongoRef = await buildCatalog(null);
+      expect(mongoRef.get(AffiliateCatalogPort)).toBeInstanceOf(
+        MongoAffiliateCatalogAdapter,
+      );
+
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL =
+        'postgresql://test_user:test_password@db.example.test:5432/gogocash?sslmode=verify-full';
+      const pgRef = await buildCatalog(fakePool);
+      expect(pgRef.get(AffiliateCatalogPort)).toBeInstanceOf(
+        PostgresAffiliateCatalogAdapter,
+      );
+
+      await expect(buildCatalog(undefined)).rejects.toThrow(
+        POSTGRES_POOL_MISSING_MESSAGE,
+      );
+      await expect(buildCatalog(null)).rejects.toThrow(
+        POSTGRES_POOL_MISSING_MESSAGE,
+      );
+    } finally {
+      if (prevStore === undefined) delete process.env.DATA_STORE;
+      else process.env.DATA_STORE = prevStore;
+      if (prevUrl === undefined) delete process.env.POSTGRES_URL;
+      else process.env.POSTGRES_URL = prevUrl;
+    }
   });
 
   it.each([
