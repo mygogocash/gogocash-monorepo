@@ -33,6 +33,15 @@ import {
   proxyResponse,
   type ProxyEnv,
 } from "./proxy.ts";
+import {
+  cacheKeyForRequest,
+  defaultEdgeCache,
+  isCacheableEdgeResponse,
+  isEligibleCacheRequest,
+  type CacheLike,
+  type ExecutionContextLike,
+} from "./cache.ts";
+import { conditionalResponse } from "./conditional.ts";
 import { responseHeaders } from "./headers.ts";
 import {
   redirectFor,
@@ -139,14 +148,20 @@ function assetRequest(
   });
 }
 
+export interface HandleOptions {
+  cache?: CacheLike | null;
+  ctx?: ExecutionContextLike;
+}
+
 export async function handle(
   request: Request,
   env: Env,
   send: Fetch = (r) => fetch(r),
+  options: HandleOptions = {},
 ): Promise<Response> {
   const known: { rule?: LocationRule } = {};
   try {
-    return await handleRequest(request, env, send, known);
+    return await handleRequest(request, env, send, known, options);
   } catch {
     // No stack, no upstream name, no cause: the log of the platform has them.
     try {
@@ -167,6 +182,7 @@ async function handleRequest(
   env: Env,
   send: Fetch,
   known: { rule?: LocationRule },
+  options: HandleOptions,
 ): Promise<Response> {
   const rawTarget = rawTargetOf(request.url);
   if (rawTarget === undefined) return badRequest();
@@ -212,6 +228,20 @@ async function handleRequest(
   }
   if (rule.kind === "status" && rule.returns)
     return errorResponse(rule, rule.returns.status, "Not Found");
+  const cache =
+    options.cache !== undefined ? options.cache : defaultEdgeCache();
+  const canCache = cache !== null && isEligibleCacheRequest(request, rule);
+  const cacheKey = canCache
+    ? cacheKeyForRequest(request, path, rawTarget)
+    : undefined;
+  if (cache && cacheKey) {
+    try {
+      const hit = await cache.match(cacheKey);
+      if (hit) return conditionalResponse(request, hit);
+    } catch {
+      // Cache lookup errors fail open to ASSETS.
+    }
+  }
   let asset: Response;
   try {
     asset = await env.ASSETS.fetch(assetRequest(request, path, rawTarget));
@@ -226,10 +256,22 @@ async function handleRequest(
     assetMissing(asset)
   )
     return notFoundBody(rule);
-  return withRuleHeaders(asset, rule, path);
+  const decorated = withRuleHeaders(asset, rule, path);
+  if (cache && cacheKey && isCacheableEdgeResponse(request, rule, decorated)) {
+    const putPromise = cache.put(cacheKey, decorated.clone()).catch(() => {});
+    if (options.ctx) {
+      options.ctx.waitUntil(putPromise);
+    } else {
+      void putPromise;
+    }
+  }
+  return conditionalResponse(request, decorated);
 }
 
 export default {
-  fetch: (request: Request, env: Env): Promise<Response> =>
-    handle(request, env),
+  fetch: (
+    request: Request,
+    env: Env,
+    ctx?: ExecutionContextLike,
+  ): Promise<Response> => handle(request, env, undefined, { ctx }),
 };

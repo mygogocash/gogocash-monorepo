@@ -27,6 +27,8 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+export const MAX_WORKER_BUNDLE_BYTES = 131_072;
+
 export interface WranglerAssetsConfig {
   directory: string;
   binding: string;
@@ -654,6 +656,12 @@ export function runDeployReadinessCheck(
     if (bundledCode.length === 0) {
       throw new Error("wrangler deploy --dry-run emitted an empty worker.js");
     }
+    const bundledBytes = Buffer.byteLength(bundledCode, "utf8");
+    if (bundledBytes > MAX_WORKER_BUNDLE_BYTES) {
+      throw new Error(
+        `Worker bundle size ${bundledBytes} bytes exceeds ${MAX_WORKER_BUNDLE_BYTES} byte W.4 budget`,
+      );
+    }
     if (bundledCode.includes(".example.invalid")) {
       throw new Error(
         "Dry-run bundle still contains placeholder .example.invalid host string",
@@ -667,7 +675,7 @@ export function runDeployReadinessCheck(
       usedFixtureAssets: !hasRealAssets,
       bundleOnly,
       proxyVars,
-      bundledBytes: Buffer.byteLength(bundledCode, "utf8"),
+      bundledBytes,
       wranglerOutput: `${output.stdout}${output.stderr}`.trim(),
     };
   } finally {

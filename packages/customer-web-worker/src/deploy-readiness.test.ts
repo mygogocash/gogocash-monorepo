@@ -3,6 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import {
+  MAX_WORKER_BUNDLE_BYTES,
   buildDeployDryRunConfig,
   parseShareApiHostFromUrl,
   parseWranglerConfig,
@@ -241,6 +242,7 @@ test("wrangler deploy --dry-run bundles dist/worker.js with concrete preview hos
 
   assert.equal(result.usedFixtureAssets, true);
   assert.equal(result.bundledBytes > 1000, true);
+  assert.equal(result.bundledBytes <= MAX_WORKER_BUNDLE_BYTES, true);
   assert.deepEqual(result.proxyVars, {
     FIREBASE_HELPER_HOST: "gogocash-preview.firebaseapp.com",
     SHARE_API_HOST: "api-preview.gogocash.co",

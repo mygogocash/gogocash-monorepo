@@ -62,7 +62,10 @@ function stripJsonc(raw: string): string {
 }
 
 function createHarness(options?: {
-  assetFiles?: Record<string, { body: string; contentType: string; status?: number }>;
+  assetFiles?: Record<
+    string,
+    { body: string; contentType: string; status?: number }
+  >;
   assetMode?: "spa-fallback" | "404";
   upstream?: (req: Request) => Response | Promise<Response>;
 }) {
@@ -113,7 +116,9 @@ function createHarness(options?: {
 test("wrangler.jsonc W.2 config: main, ASSETS binding, run_worker_first, no routes/secrets, fail-closed .invalid vars", () => {
   const wranglerUrl = new URL("../wrangler.jsonc", import.meta.url);
   const tsconfigUrl = new URL("../tsconfig.json", import.meta.url);
-  const wrangler = JSON.parse(stripJsonc(readFileSync(wranglerUrl, "utf8"))) as {
+  const wrangler = JSON.parse(
+    stripJsonc(readFileSync(wranglerUrl, "utf8")),
+  ) as {
     name?: string;
     main?: string;
     compatibility_date?: string;
@@ -128,7 +133,9 @@ test("wrangler.jsonc W.2 config: main, ASSETS binding, run_worker_first, no rout
     vars?: Record<string, string>;
     [key: string]: unknown;
   };
-  const tsconfig = JSON.parse(stripJsonc(readFileSync(tsconfigUrl, "utf8"))) as {
+  const tsconfig = JSON.parse(
+    stripJsonc(readFileSync(tsconfigUrl, "utf8")),
+  ) as {
     compilerOptions?: { outDir?: string };
   };
 
@@ -164,10 +171,10 @@ test("wrangler.jsonc W.2 config: main, ASSETS binding, run_worker_first, no rout
   }
 
   // Only the two non-secret host placeholders with .invalid TLD.
-  assert.deepEqual(
-    Object.keys(wrangler.vars ?? {}).sort(),
-    ["FIREBASE_HELPER_HOST", "SHARE_API_HOST"],
-  );
+  assert.deepEqual(Object.keys(wrangler.vars ?? {}).sort(), [
+    "FIREBASE_HELPER_HOST",
+    "SHARE_API_HOST",
+  ]);
   for (const [k, v] of Object.entries(wrangler.vars ?? {})) {
     assert.match(v, /\.invalid$/, `${k} must stay .invalid fail-closed`);
   }
@@ -265,7 +272,9 @@ test("end-to-end proxy parity across all 7 proxy prefixes", async () => {
         method: "GET",
         headers: {
           cookie: "session=abc",
-          referer: c.kept.find(([k]) => k === "referer")?.[1] ?? "https://app.gogocash.co/",
+          referer:
+            c.kept.find(([k]) => k === "referer")?.[1] ??
+            "https://app.gogocash.co/",
           "cf-connecting-ip": "203.0.113.9",
           "x-forwarded-for": "198.51.100.1",
         },
@@ -343,7 +352,11 @@ test("missing trailing-slash 301s across all 7 proxy prefixes", async () => {
 
   for (const [from, to, authHeaders] of slashCases) {
     const h = createHarness();
-    const res = await handle(new Request(`${CANONICAL_ORIGIN}${from}`), h.env, h.send);
+    const res = await handle(
+      new Request(`${CANONICAL_ORIGIN}${from}`),
+      h.env,
+      h.send,
+    );
     assert.equal(res.status, 301, from);
     assert.equal(res.headers.get("location"), to, from);
     assert.equal(h.assetCalls.length, 0, from);
@@ -356,7 +369,11 @@ test("missing trailing-slash 301s across all 7 proxy prefixes", async () => {
         "max-age=31536000; includeSubDomains",
         from,
       );
-      assert.match(res.headers.get("content-security-policy") ?? "", /frame-ancestors/, from);
+      assert.match(
+        res.headers.get("content-security-policy") ?? "",
+        /frame-ancestors/,
+        from,
+      );
     } else {
       assert.equal(res.headers.get("cache-control"), null, from);
       assert.equal(res.headers.get("content-security-policy"), null, from);
@@ -367,10 +384,22 @@ test("missing trailing-slash 301s across all 7 proxy prefixes", async () => {
 test("beta host 308 and legacy legal 301 redirects", async () => {
   const betaCases: Array<[url: string, location: string]> = [
     ["https://beta.gogocash.co/", "https://app.gogocash.co/"],
-    ["https://beta.gogocash.co/shop/lazada?ref=1", "https://app.gogocash.co/shop/lazada?ref=1"],
-    ["https://BETA.gogocash.co:8443/q?ref=1", "https://app.gogocash.co/q?ref=1"],
-    ["https://beta.gogocash.co/privacy-policy", "https://app.gogocash.co/privacy-policy"],
-    ["https://beta.gogocash.co/a%2Fb//c?x=%7B", "https://app.gogocash.co/a%2Fb//c?x=%7B"],
+    [
+      "https://beta.gogocash.co/shop/lazada?ref=1",
+      "https://app.gogocash.co/shop/lazada?ref=1",
+    ],
+    [
+      "https://BETA.gogocash.co:8443/q?ref=1",
+      "https://app.gogocash.co/q?ref=1",
+    ],
+    [
+      "https://beta.gogocash.co/privacy-policy",
+      "https://app.gogocash.co/privacy-policy",
+    ],
+    [
+      "https://beta.gogocash.co/a%2Fb//c?x=%7B",
+      "https://app.gogocash.co/a%2Fb//c?x=%7B",
+    ],
   ];
   for (const [url, location] of betaCases) {
     const h = createHarness();
@@ -384,7 +413,11 @@ test("beta host 308 and legacy legal 301 redirects", async () => {
   // Bad request targets on beta host still return 400 before redirecting.
   {
     const h = createHarness();
-    const res = await handle(new Request("https://beta.gogocash.co/bad%zz"), h.env, h.send);
+    const res = await handle(
+      new Request("https://beta.gogocash.co/bad%zz"),
+      h.env,
+      h.send,
+    );
     assert.equal(res.status, 400);
     assert.equal(res.headers.get("location"), null);
   }
@@ -396,7 +429,11 @@ test("beta host 308 and legacy legal 301 redirects", async () => {
   ];
   for (const [from, to] of legalCases) {
     const h = createHarness();
-    const res = await handle(new Request(`${CANONICAL_ORIGIN}${from}`), h.env, h.send);
+    const res = await handle(
+      new Request(`${CANONICAL_ORIGIN}${from}`),
+      h.env,
+      h.send,
+    );
     assert.equal(res.status, 301, from);
     assert.equal(res.headers.get("location"), to, from);
     assert.equal(h.assetCalls.length, 0, from);
@@ -432,13 +469,33 @@ test("exact-404 files never fall back to SPA HTML and return 404 with nosniff", 
   for (const assetMode of ["spa-fallback", "404"] as const) {
     for (const p of exact404Paths) {
       const h = createHarness({ assetMode });
-      const res = await handle(new Request(`${CANONICAL_ORIGIN}${p}`), h.env, h.send);
+      const res = await handle(
+        new Request(`${CANONICAL_ORIGIN}${p}`),
+        h.env,
+        h.send,
+      );
       assert.equal(res.status, 404, `${p} (${assetMode})`);
-      assert.equal(res.headers.get("x-content-type-options"), "nosniff", `${p} (${assetMode})`);
-      assert.equal(res.headers.get("cache-control"), null, `${p} (${assetMode})`);
+      assert.equal(
+        res.headers.get("x-content-type-options"),
+        "nosniff",
+        `${p} (${assetMode})`,
+      );
+      assert.equal(
+        res.headers.get("cache-control"),
+        null,
+        `${p} (${assetMode})`,
+      );
       assert.equal(res.headers.get("expires"), null, `${p} (${assetMode})`);
-      assert.equal(res.headers.get("content-security-policy"), null, `${p} (${assetMode})`);
-      assert.doesNotMatch(res.headers.get("content-type") ?? "", /html/i, `${p} (${assetMode})`);
+      assert.equal(
+        res.headers.get("content-security-policy"),
+        null,
+        `${p} (${assetMode})`,
+      );
+      assert.doesNotMatch(
+        res.headers.get("content-type") ?? "",
+        /html/i,
+        `${p} (${assetMode})`,
+      );
       const body = await res.text();
       assert.equal(body, "Not Found\n", `${p} (${assetMode})`);
     }
@@ -447,9 +504,18 @@ test("exact-404 files never fall back to SPA HTML and return 404 with nosniff", 
   // When present (non-HTML asset), those files answer 200 with their expected cache & security headers.
   const present = createHarness({
     assetFiles: {
-      "/robots.txt": { body: "User-agent: *\nAllow: /\n", contentType: "text/plain; charset=utf-8" },
-      "/ads.txt": { body: "google.com, pub-1, DIRECT\n", contentType: "text/plain" },
-      "/sw.js": { body: "self.addEventListener('push', () => {});", contentType: "application/javascript" },
+      "/robots.txt": {
+        body: "User-agent: *\nAllow: /\n",
+        contentType: "text/plain; charset=utf-8",
+      },
+      "/ads.txt": {
+        body: "google.com, pub-1, DIRECT\n",
+        contentType: "text/plain",
+      },
+      "/sw.js": {
+        body: "self.addEventListener('push', () => {});",
+        contentType: "application/javascript",
+      },
       "/.well-known/apple-app-site-association": {
         body: '{"applinks":{}}',
         contentType: "application/json",
@@ -462,7 +528,11 @@ test("exact-404 files never fall back to SPA HTML and return 404 with nosniff", 
     "/sw.js",
     "/.well-known/apple-app-site-association",
   ]) {
-    const res = await handle(new Request(`${CANONICAL_ORIGIN}${p}`), present.env, present.send);
+    const res = await handle(
+      new Request(`${CANONICAL_ORIGIN}${p}`),
+      present.env,
+      present.send,
+    );
     assert.equal(res.status, 200, p);
     assert.equal(res.headers.get("cache-control"), "no-cache", p);
     assert.equal(res.headers.get("x-content-type-options"), "nosniff", p);
@@ -470,9 +540,18 @@ test("exact-404 files never fall back to SPA HTML and return 404 with nosniff", 
 });
 
 test("internal /_md/ tree and .map source maps are blocked at 404 without hitting ASSETS", async () => {
-  for (const p of ["/_md/", "/_md/index.md", "/_md/faqs.md", "/_md/nested/doc.md"]) {
+  for (const p of [
+    "/_md/",
+    "/_md/index.md",
+    "/_md/faqs.md",
+    "/_md/nested/doc.md",
+  ]) {
     const h = createHarness();
-    const res = await handle(new Request(`${CANONICAL_ORIGIN}${p}`), h.env, h.send);
+    const res = await handle(
+      new Request(`${CANONICAL_ORIGIN}${p}`),
+      h.env,
+      h.send,
+    );
     assert.equal(res.status, 404, p);
     assert.equal(h.assetCalls.length, 0, p);
     assert.equal(h.upstreamCalls.length, 0, p);
@@ -483,9 +562,17 @@ test("internal /_md/ tree and .map source maps are blocked at 404 without hittin
     assert.equal(await res.text(), "Not Found\n", p);
   }
 
-  for (const p of ["/app.js.map", "/_expo/static/js/app.js.map", "/assets/x.MAP"]) {
+  for (const p of [
+    "/app.js.map",
+    "/_expo/static/js/app.js.map",
+    "/assets/x.MAP",
+  ]) {
     const h = createHarness();
-    const res = await handle(new Request(`${CANONICAL_ORIGIN}${p}`), h.env, h.send);
+    const res = await handle(
+      new Request(`${CANONICAL_ORIGIN}${p}`),
+      h.env,
+      h.send,
+    );
     assert.equal(res.status, 404, p);
     assert.equal(h.assetCalls.length, 0, p);
     assert.equal(h.upstreamCalls.length, 0, p);
@@ -495,7 +582,11 @@ test("internal /_md/ tree and .map source maps are blocked at 404 without hittin
 test("SPA HTML security and cache headers on canonical pages", async () => {
   for (const p of ["/", "/shops", "/shop/lazada", "/missing-client-route"]) {
     const h = createHarness();
-    const res = await handle(new Request(`${CANONICAL_ORIGIN}${p}`), h.env, h.send);
+    const res = await handle(
+      new Request(`${CANONICAL_ORIGIN}${p}`),
+      h.env,
+      h.send,
+    );
     assert.equal(res.status, 200, p);
     assert.equal(await res.text(), SPA_SHELL, p);
     assert.equal(res.headers.get("cache-control"), "no-cache", p);
@@ -506,7 +597,11 @@ test("SPA HTML security and cache headers on canonical pages", async () => {
       p,
     );
     assert.equal(res.headers.get("x-content-type-options"), "nosniff", p);
-    assert.equal(res.headers.get("referrer-policy"), "strict-origin-when-cross-origin", p);
+    assert.equal(
+      res.headers.get("referrer-policy"),
+      "strict-origin-when-cross-origin",
+      p,
+    );
     assert.equal(
       res.headers.get("link"),
       '</.well-known/api-catalog>; rel="api-catalog", <https://docs.gogocash.co/>; rel="service-doc", </llms.txt>; rel="describedby"; type="text/plain"',
@@ -518,10 +613,18 @@ test("SPA HTML security and cache headers on canonical pages", async () => {
   // Non-safe asset status drops Cache-Control while keeping all `always` security headers.
   const errHarness = createHarness({
     assetFiles: {
-      "/": { body: "err", contentType: "text/html; charset=utf-8", status: 500 },
+      "/": {
+        body: "err",
+        contentType: "text/html; charset=utf-8",
+        status: 500,
+      },
     },
   });
-  const errRes = await handle(new Request(`${CANONICAL_ORIGIN}/`), errHarness.env, errHarness.send);
+  const errRes = await handle(
+    new Request(`${CANONICAL_ORIGIN}/`),
+    errHarness.env,
+    errHarness.send,
+  );
   assert.equal(errRes.status, 500);
   assert.equal(errRes.headers.get("cache-control"), null);
   assert.equal(errRes.headers.get("content-security-policy"), PAGE_CSP);
@@ -530,7 +633,9 @@ test("SPA HTML security and cache headers on canonical pages", async () => {
 
 test("default Worker export works end-to-end and fails closed with .invalid vars", async () => {
   const wranglerUrl = new URL("../wrangler.jsonc", import.meta.url);
-  const wrangler = JSON.parse(stripJsonc(readFileSync(wranglerUrl, "utf8"))) as {
+  const wrangler = JSON.parse(
+    stripJsonc(readFileSync(wranglerUrl, "utf8")),
+  ) as {
     vars: { FIREBASE_HELPER_HOST: string; SHARE_API_HOST: string };
   };
   const baseEnv: Env = {
@@ -547,17 +652,26 @@ test("default Worker export works end-to-end and fails closed with .invalid vars
   };
 
   // SPA route works via default export.
-  const spa = await workerDefault.fetch(new Request(`${CANONICAL_ORIGIN}/`), baseEnv);
+  const spa = await workerDefault.fetch(
+    new Request(`${CANONICAL_ORIGIN}/`),
+    baseEnv,
+  );
   assert.equal(spa.status, 200);
   assert.equal(spa.headers.get("content-security-policy"), PAGE_CSP);
 
   // Missing exact-404 file does not leak SPA shell.
-  const robots = await workerDefault.fetch(new Request(`${CANONICAL_ORIGIN}/robots.txt`), baseEnv);
+  const robots = await workerDefault.fetch(
+    new Request(`${CANONICAL_ORIGIN}/robots.txt`),
+    baseEnv,
+  );
   assert.equal(robots.status, 404);
   assert.equal(robots.headers.get("x-content-type-options"), "nosniff");
 
   // Unconfigured .invalid proxy vars fail closed with 502 (never resolves externally).
-  const share = await workerDefault.fetch(new Request(`${CANONICAL_ORIGIN}/q/abc`), baseEnv);
+  const share = await workerDefault.fetch(
+    new Request(`${CANONICAL_ORIGIN}/q/abc`),
+    baseEnv,
+  );
   assert.equal(share.status, 502);
   const auth = await workerDefault.fetch(
     new Request(`${CANONICAL_ORIGIN}/__/auth/handler`),

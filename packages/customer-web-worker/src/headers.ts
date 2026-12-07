@@ -36,9 +36,17 @@ const UNITS: Record<string, number> = {
   y: 31536000,
 };
 
+// The validity check for `expires`. The grammar is `(\d+ unit?)+`, but that form
+// nests a quantifier: a long run of digits can be split into groups in
+// exponentially many ways, so a failing input (`"1111...1!"`) backtracks without
+// end (CodeQL js/polynomial-redos, #116). The language is the same as this one,
+// in which every position has one reading: digits first, then each unit must be
+// followed by digits or by the end. Only the table decides which units exist.
+const EXPIRES_SHAPE = /^\d+(?:(?:ms|[smhdwMy])(?:\d+|$))*$/;
+
 /** Seconds of an `expires` time such as `1y`, `7d` or `1h30m`. Throws on the rest (`epoch`, `max`, negative, `@`). */
 export function expiresSeconds(expires: string): number {
-  if (!/^(\d+(ms|s|m|h|d|w|M|y)?)+$/.test(expires))
+  if (!EXPIRES_SHAPE.test(expires))
     throw new Error(`unsupported expires value: "${expires}"`);
   let total = 0;
   for (const [, n, unit] of expires.matchAll(/(\d+)(ms|s|m|h|d|w|M|y)?/g))
