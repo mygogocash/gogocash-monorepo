@@ -94,7 +94,11 @@ describeLocalMongo(
           address: string,
           now?: Date,
         ) => Promise<number>
-      ).call({ userModel: users }, address, now);
+      ).call(
+        { userAccountPort: new MongoUserAccountAdapter(users) },
+        address,
+        now,
+      );
 
     // The two writers that store a code-proven address (#5724 review round 1,
     // M1), called on a stand-in `this` with the account port over the real

@@ -197,6 +197,22 @@ class SteppingPort extends AdminMoneyOperationsPort {
   ): Promise<MoneyOperationConversionRow | null> {
     return this.inner.findConversion(conversionId);
   }
+  aggregateCohortStats(cohort: string): Promise<Record<string, unknown>[]> {
+    return this.inner.aggregateCohortStats(cohort);
+  }
+  listStrandedMyCashbackAccounts(): Promise<Record<string, unknown>[]> {
+    return this.inner.listStrandedMyCashbackAccounts();
+  }
+  findMemberUsernamesByIds(
+    ids: readonly unknown[],
+  ): Promise<Array<{ _id: unknown; username?: unknown }>> {
+    return this.inner.findMemberUsernamesByIds(ids);
+  }
+  findContestUsersByIds(
+    ids: readonly string[],
+  ): Promise<Record<string, unknown>[]> {
+    return this.inner.findContestUsersByIds(ids);
+  }
 }
 
 function deferred() {

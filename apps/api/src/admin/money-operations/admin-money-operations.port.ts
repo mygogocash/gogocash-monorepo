@@ -236,4 +236,22 @@ export abstract class AdminMoneyOperationsPort {
   abstract findConversion(
     conversionId: string,
   ): Promise<MoneyOperationConversionRow | null>;
+
+  /** Aggregated cohort stats for Involve audit (`cohortStats`). */
+  abstract aggregateCohortStats(
+    cohort: string,
+  ): Promise<Record<string, unknown>[]>;
+
+  /** Funded MyCashback accounts unlinked from any member (`listStrandedMyCashbackAccounts`). */
+  abstract listStrandedMyCashbackAccounts(): Promise<Record<string, unknown>[]>;
+
+  /** Member `_id` + `username` for held conversion rows. */
+  abstract findMemberUsernamesByIds(
+    ids: readonly unknown[],
+  ): Promise<Array<{ _id: unknown; username?: unknown }>>;
+
+  /** Contested MyCashback link candidate users by id. */
+  abstract findContestUsersByIds(
+    ids: readonly string[],
+  ): Promise<Record<string, unknown>[]>;
 }

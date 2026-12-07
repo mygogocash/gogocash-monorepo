@@ -1,9 +1,9 @@
 {
-  "file": "admin/membership/membership-tier-assignment-migration.ts",
+  "file": "admin/membership/membership-tier-assignment-migration.mongo.adapter.ts",
   "module": "admin/membership",
   "calls": 4,
   "inTransaction": 0,
-  "moved": false,
+  "moved": true,
   "locked": false,
   "models": [
     {

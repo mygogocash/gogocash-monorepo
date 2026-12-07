@@ -1633,7 +1633,7 @@ export class UserService {
    * Returns how many accounts were cleared. Logs nothing.
    */
   clearEmailUndeliverable(address: string, now = new Date()): Promise<number> {
-    return clearUndeliverableMark(this.userModel, address, now);
+    return clearUndeliverableMark(this.userAccountPort, address, now);
   }
 
   /**

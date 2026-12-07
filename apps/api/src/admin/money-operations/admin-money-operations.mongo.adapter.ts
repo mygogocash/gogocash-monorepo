@@ -1,9 +1,12 @@
-import { Injectable, type Provider } from '@nestjs/common';
+import { Injectable, Optional, type Provider } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import type { Model } from 'mongoose';
+import { Types, type Model } from 'mongoose';
 
 import { ORDER_NUMBER_KEY_FIELDS } from 'src/admin/rewards/compensation-order';
+import { buildCohortAggregationPipeline } from 'src/involve/involve-pending-audit.util';
 import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
+import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
+import { User } from 'src/user/schemas/user.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 
 import {
@@ -104,6 +107,12 @@ export class MongoAdminMoneyOperationsAdapter extends AdminMoneyOperationsPort {
     private readonly conversionModel: Model<Conversion>,
     @InjectModel(MissionOrder.name)
     private readonly claimModel: Model<MissionOrder>,
+    @Optional()
+    @InjectModel(User.name)
+    private readonly userModel?: Model<User>,
+    @Optional()
+    @InjectModel(UserMyCashback.name)
+    private readonly myCashbackModel?: Model<UserMyCashback>,
   ) {
     super();
   }
@@ -353,6 +362,88 @@ export class MongoAdminMoneyOperationsAdapter extends AdminMoneyOperationsPort {
       .findOne({ conversion_id: conversionId } as never)
       .lean()
       .exec()) as unknown as MoneyOperationConversionRow | null;
+  }
+
+  /** Main: `cohortStats`. */
+  async aggregateCohortStats(
+    cohort: string,
+  ): Promise<Record<string, unknown>[]> {
+    return (await this.conversionModel
+      .aggregate(
+        buildCohortAggregationPipeline({ source: 'involve', cohort }) as never,
+      )
+      .exec()) as Record<string, unknown>[];
+  }
+
+  /** Main: `listStrandedMyCashbackAccounts`. */
+  async listStrandedMyCashbackAccounts(): Promise<Record<string, unknown>[]> {
+    if (!this.myCashbackModel || !this.userModel) {
+      throw new Error(
+        'MongoAdminMoneyOperationsAdapter requires userModel and myCashbackModel',
+      );
+    }
+    return (await this.myCashbackModel
+      .aggregate([
+        {
+          $lookup: {
+            from: this.userModel.collection.collectionName,
+            localField: '_id',
+            foreignField: 'mycashback_linked_ids',
+            pipeline: [{ $project: { _id: 1 } }],
+            as: 'owners',
+          },
+        },
+        { $match: { owners: { $size: 0 }, 'balance.0': { $exists: true } } },
+        {
+          $project: {
+            _id: 1,
+            buyerId: 1,
+            phoneNumber: 1,
+            email: 1,
+            balance: 1,
+          },
+        },
+        { $sort: { _id: 1 } },
+      ])
+      .exec()) as Record<string, unknown>[];
+  }
+
+  /** Main: `heldMemberNames`. */
+  async findMemberUsernamesByIds(
+    ids: readonly unknown[],
+  ): Promise<Array<{ _id: unknown; username?: unknown }>> {
+    if (!this.userModel) {
+      throw new Error('MongoAdminMoneyOperationsAdapter requires userModel');
+    }
+    return (await this.userModel
+      .find({ _id: { $in: [...ids] } } as never)
+      .select('username')
+      .lean()
+      .exec()) as unknown as Array<{ _id: unknown; username?: unknown }>;
+  }
+
+  /** Main: `observeContest`. */
+  async findContestUsersByIds(
+    ids: readonly string[],
+  ): Promise<Record<string, unknown>[]> {
+    if (!this.userModel) {
+      throw new Error('MongoAdminMoneyOperationsAdapter requires userModel');
+    }
+    return (await this.userModel
+      .find({ _id: { $in: ids.map((id) => new Types.ObjectId(id)) } })
+      .select({
+        _id: 1,
+        mobile: 1,
+        email: 1,
+        verified_phone_e164: 1,
+        createdAt: 1,
+        disabled: 1,
+        mycashback_linked_ids: 1,
+        anonymized_at: 1,
+        deletion_requested_at: 1,
+      })
+      .lean()
+      .exec()) as unknown as Record<string, unknown>[];
   }
 }
 

@@ -4,6 +4,8 @@ import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 
 import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
+import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
+import { User } from 'src/user/schemas/user.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 
 import { AdminModule } from '../admin.module';
@@ -77,6 +79,8 @@ describe('AdminMoneyOperationsPort wiring (#6405 Part 3)', () => {
       getModelToken(AdminMoneyOperationPreview.name),
       getModelToken(Conversion.name),
       getModelToken(MissionOrder.name),
+      getModelToken(User.name),
+      getModelToken(UserMyCashback.name),
     ]);
   });
 
@@ -93,6 +97,8 @@ describe('AdminMoneyOperationsPort wiring (#6405 Part 3)', () => {
     // #6405 Part 4b: and the conversion and claim models it reads.
     expect(tokens).toContain(getModelToken(Conversion.name));
     expect(tokens).toContain(getModelToken(MissionOrder.name));
+    expect(tokens).toContain(getModelToken(User.name));
+    expect(tokens).toContain(getModelToken(UserMyCashback.name));
   });
 
   it('resolves the port with the run model and the preview model each in its place', async () => {

@@ -94,7 +94,9 @@
 
 {"file":"apps/api/src/admin/missing-orders/missing-orders.mongo.adapter.ts","aggregations":[{"enclosing":"MongoMissingOrdersAdapter.countClaimsByStatus","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"MongoMissingOrdersAdapter.averageResolutionHours","ordinal":1,"stages":["$match","$project","$group"],"nestedStages":[],"pipeline":"in call"}],"countedUses":[{"kind":"array-match","enclosing":"MongoMissingOrdersAdapter.findMemberLinkTaps","count":1},{"kind":"find-and-update","enclosing":"MongoMissingOrdersAdapter.appendNote","count":1},{"kind":"find-and-update","enclosing":"MongoMissingOrdersAdapter.markSubmitted","count":1}]}
 
-{"file":"apps/api/src/admin/money-operations/admin-money-operations.service.ts","aggregations":[{"enclosing":"AdminMoneyOperationsService.listStrandedMyCashbackAccounts","ordinal":1,"stages":["$lookup","$match","$project","$sort"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"AdminMoneyOperationsService.cohortStats","ordinal":1,"stages":["$match","$project","$match","$group","$sort"],"nestedStages":[],"pipeline":"followed"}],"rawDriverCalls":[{"enclosing":"AdminMoneyOperationsService.evidenceLookups","ordinal":1,"via":"collection kept","target":""},{"enclosing":"AdminMoneyOperationsService.evidenceLookups","ordinal":2,"via":"collection kept","target":""}]}
+{"file":"apps/api/src/admin/money-operations/admin-money-operations.mongo.adapter.ts","aggregations":[{"enclosing":"MongoAdminMoneyOperationsAdapter.aggregateCohortStats","ordinal":1,"stages":["$match","$project","$match","$group","$sort"],"nestedStages":[],"pipeline":"followed"},{"enclosing":"MongoAdminMoneyOperationsAdapter.listStrandedMyCashbackAccounts","ordinal":1,"stages":["$lookup","$match","$project","$sort"],"nestedStages":[],"pipeline":"in call"}]}
+
+{"file":"apps/api/src/admin/money-operations/admin-money-operations.service.ts","rawDriverCalls":[{"enclosing":"AdminMoneyOperationsService.evidenceLookups","ordinal":1,"via":"collection kept","target":""},{"enclosing":"AdminMoneyOperationsService.evidenceLookups","ordinal":2,"via":"collection kept","target":""}]}
 
 {"file":"apps/api/src/admin/money-operations/schemas/admin-money-operation.schema.ts","expiryIndexes":[{"enclosing":"(module)","ordinal":1,"on":"AdminMoneyOperationPreviewSchema","fields":["expires_at"],"time":"0","resolvedTime":"0","partialFilter":""}],"countedUses":[{"kind":"free-form-field","enclosing":"AdminMoneyOperation","count":4},{"kind":"free-form-field","enclosing":"AdminMoneyOperationPreview","count":1}]}
 
@@ -172,7 +174,7 @@
 
 {"file":"apps/api/src/admin/withdraw-fee-coupons/withdraw-fee-coupons.mongo.adapter.ts","countedUses":[{"kind":"pattern-match","enclosing":"couponListFilter","count":2}]}
 
-{"file":"apps/api/src/admin/withdraw-reservation-release.ts","countedUses":[{"kind":"find-and-update","enclosing":"releaseWithdrawReservation","count":2},{"kind":"increment","enclosing":"releaseWithdrawReservation","count":1}]}
+{"file":"apps/api/src/admin/withdraw-reservation-release.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"deleteGoGoPassRedemption","count":1},{"kind":"find-and-update","enclosing":"deleteWithdrawFeeCouponRedemption","count":1},{"kind":"increment","enclosing":"decrementCouponQuantityUsed","count":1}]}
 
 {"file":"apps/api/src/ads/ad-double-ledger.mongo.adapter.ts","countedUses":[{"kind":"upsert","enclosing":"MongoAdDoubleLedgerAdapter.insertReversal","count":2}]}
 
@@ -336,7 +338,7 @@
 
 {"file":"apps/api/src/involve/legacy-quarantine-census.ts","rawDriverCalls":[{"enclosing":"read","ordinal":1,"via":"collection()","target":"name"}]}
 
-{"file":"apps/api/src/involve/provider-shop-backfill.ts","countedUses":[{"kind":"bulk-write","enclosing":"flush","count":1}]}
+{"file":"apps/api/src/involve/provider-shop-backfill.mongo.adapter.ts","countedUses":[{"kind":"bulk-write","enclosing":"applyBatch","count":1}]}
 
 {"file":"apps/api/src/involve/rejection-reason-index.migration.ts","rawDriverCalls":[{"enclosing":"migrateRejectionReasonIndexes","ordinal":1,"via":"collection()","target":"required.collection"}]}
 

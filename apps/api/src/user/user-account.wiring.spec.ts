@@ -120,6 +120,7 @@ function recordingPort(answers: PortAnswers) {
     exists: answer('exists'),
     modifyById: answer('modifyById'),
     modifyOne: answer('modifyOne'),
+    clearMemberAddressUndeliverable: answer('clearMemberAddressUndeliverable'),
   };
   return { port, calls };
 }

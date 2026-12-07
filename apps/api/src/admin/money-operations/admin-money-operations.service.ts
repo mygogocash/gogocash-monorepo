@@ -46,7 +46,6 @@ import {
   UNATTRIBUTED_LINK_REASON,
 } from 'src/involve/postback-attribution';
 import {
-  buildCohortAggregationPipeline,
   compileAuditSummary,
   type CohortAuditStats,
 } from 'src/involve/involve-pending-audit.util';
@@ -1183,30 +1182,7 @@ export class AdminMoneyOperationsService {
   ): Promise<AdminV2StrandedAccountsResponse> {
     this.assertHq(access);
     const search = typeof q === 'string' ? q.trim() : '';
-    const rows = (await this.myCashbackModel
-      .aggregate([
-        {
-          $lookup: {
-            from: this.userModel.collection.collectionName,
-            localField: '_id',
-            foreignField: 'mycashback_linked_ids',
-            pipeline: [{ $project: { _id: 1 } }],
-            as: 'owners',
-          },
-        },
-        { $match: { owners: { $size: 0 }, 'balance.0': { $exists: true } } },
-        {
-          $project: {
-            _id: 1,
-            buyerId: 1,
-            phoneNumber: 1,
-            email: 1,
-            balance: 1,
-          },
-        },
-        { $sort: { _id: 1 } },
-      ])
-      .exec()) as Record<string, unknown>[];
+    const rows = await this.moneyOperations.listStrandedMyCashbackAccounts();
 
     const funded = rows
       .map((row) => ({ row, thb: myCashbackThb(row.balance) }))
@@ -2816,11 +2792,7 @@ export class AdminMoneyOperationsService {
     if (ids.length === 0) return usernames;
     let users: Array<{ _id: unknown; username?: unknown }>;
     try {
-      users = (await this.userModel
-        .find({ _id: { $in: ids } } as never)
-        .select('username')
-        .lean()
-        .exec()) as unknown as Array<{ _id: unknown; username?: unknown }>;
+      users = await this.moneyOperations.findMemberUsernamesByIds(ids);
     } catch (error) {
       this.logger.warn(
         `held_member_name_read_failed members=${ids.length} error=${logErrorText(error)}`,
@@ -3020,23 +2992,7 @@ export class AdminMoneyOperationsService {
         ].filter((id): id is string => typeof id === 'string' && id.length > 0),
       ),
     ].sort();
-    const users = (await this.userModel
-      .find({ _id: { $in: ids.map((id) => new Types.ObjectId(id)) } })
-      .select({
-        _id: 1,
-        mobile: 1,
-        email: 1,
-        verified_phone_e164: 1,
-        createdAt: 1,
-        disabled: 1,
-        mycashback_linked_ids: 1,
-        // #4786: the preview and Link refuse an erased member, and one who
-        // asked for deletion (MYCASHBACK_LINK_SUBJECT_PROJECTION).
-        anonymized_at: 1,
-        deletion_requested_at: 1,
-      })
-      .lean()
-      .exec()) as unknown as Record<string, unknown>[];
+    const users = await this.moneyOperations.findContestUsersByIds(ids);
     const byId = new Map(users.map((user) => [String(user._id), user]));
     const accountKey = String(observation.account._id);
 
@@ -3118,11 +3074,7 @@ export class AdminMoneyOperationsService {
   }
 
   private async cohortStats(cohort: string) {
-    const raw = (await this.conversionModel
-      .aggregate(
-        buildCohortAggregationPipeline({ source: 'involve', cohort }) as never,
-      )
-      .exec()) as Record<string, unknown>[];
+    const raw = await this.moneyOperations.aggregateCohortStats(cohort);
     const stats: CohortAuditStats[] = raw.map((doc) => ({
       cohort: String(doc._id),
       totalCount: Number(doc.totalCount ?? 0),

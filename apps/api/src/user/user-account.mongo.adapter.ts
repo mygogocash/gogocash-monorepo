@@ -4,6 +4,7 @@ import type { HydratedDocument, Model } from 'mongoose';
 
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
 import { isMongoDuplicateKey } from 'src/data-access/transaction.mongo.adapter';
+import { UNDELIVERABLE_MARK_UNSET } from 'src/email/email-undeliverable';
 
 import { User } from './schemas/user.schema';
 import {
@@ -140,6 +141,24 @@ export class MongoUserAccountAdapter extends UserAccountPort {
     update: Record<string, unknown>,
   ): Promise<void> {
     await this.users.updateMany(filter, update);
+  }
+
+  async clearMemberAddressUndeliverable(input: {
+    addresses: readonly string[];
+    fingerprint: string;
+    clearedAt: Date;
+  }): Promise<number> {
+    const result = await this.users.updateMany(
+      {
+        email: { $in: [...input.addresses] },
+        email_undeliverable_fingerprint: input.fingerprint,
+      },
+      {
+        $set: { email_undeliverable_cleared_at: input.clearedAt },
+        $unset: { ...UNDELIVERABLE_MARK_UNSET },
+      },
+    );
+    return result.modifiedCount;
   }
 
   private plainRead(row: HydratedDocument<User>): Record<string, unknown> {

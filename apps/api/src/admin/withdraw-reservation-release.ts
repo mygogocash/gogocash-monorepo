@@ -8,6 +8,10 @@ import { isReleasedWithdrawStatus } from 'src/withdraw/withdraw-status';
 
 import type { AdminActivityService } from './activity/admin-activity.service';
 import { shouldRestoreWithdrawFeeCoupon } from './restore-withdraw-fee-coupon';
+import {
+  createMongoWithdrawReservationReleaseStore,
+  type WithdrawReservationReleaseStore,
+} from './withdraw-reservation-release.mongo.adapter';
 
 /**
  * Who a release is written as. An admin's reject keeps the admin's identity;
@@ -53,19 +57,30 @@ export interface ReservationReleaseInput {
  * runs for a released next status; the coupon step runs only for a move into
  * rejected or returned from a status that held the reservation.
  */
+export interface ReservationReleaseStoreDeps {
+  readonly store: WithdrawReservationReleaseStore;
+  readonly adminActivity: AdminActivityService;
+}
+
 export async function releaseWithdrawReservation(
-  models: ReservationReleaseModels,
+  depsOrModels: ReservationReleaseModels | ReservationReleaseStoreDeps,
   input: ReservationReleaseInput,
 ): Promise<void> {
+  const store =
+    'store' in depsOrModels
+      ? depsOrModels.store
+      : createMongoWithdrawReservationReleaseStore(depsOrModels);
+  const { adminActivity } = depsOrModels;
   const { withdrawId, session, actor } = input;
   const entityId = String(withdrawId);
 
   if (isReleasedWithdrawStatus(input.nextStatus)) {
-    const redemption = await models.goGoPassBenefitRedemptionModel
-      .findOneAndDelete({ withdraw_id: withdrawId }, { session })
-      .exec();
+    const redemption = await store.deleteGoGoPassRedemption(
+      withdrawId,
+      session,
+    );
     if (redemption) {
-      await models.adminActivity.appendRequired(
+      await adminActivity.appendRequired(
         {
           ...actor,
           action: 'withdraw.gogopass_benefit.released',
@@ -98,26 +113,21 @@ export async function releaseWithdrawReservation(
   ) {
     // findOneAndDelete is the idempotency claim: only the transaction that
     // actually consumes the redemption may restore one inventory unit.
-    const redemption = await models.withdrawFeeCouponRedemptionModel
-      .findOneAndDelete({ withdraw_id: withdrawId }, { session })
-      .exec();
+    const redemption = await store.deleteWithdrawFeeCouponRedemption(
+      withdrawId,
+      session,
+    );
     if (redemption) {
-      const inventory = await models.withdrawFeeCouponModel
-        .updateOne(
-          {
-            _id: redemption.coupon_id,
-            quantity_used: { $gt: 0 },
-          },
-          { $inc: { quantity_used: -1 } },
-          { session },
-        )
-        .exec();
-      if (inventory.modifiedCount !== 1) {
+      const modifiedCount = await store.decrementCouponQuantityUsed(
+        redemption.coupon_id,
+        session,
+      );
+      if (modifiedCount !== 1) {
         throw new ConflictException(
           'Coupon inventory could not be restored safely.',
         );
       }
-      await models.adminActivity.appendRequired(
+      await adminActivity.appendRequired(
         {
           ...actor,
           action: 'withdraw.fee_coupon.restored',

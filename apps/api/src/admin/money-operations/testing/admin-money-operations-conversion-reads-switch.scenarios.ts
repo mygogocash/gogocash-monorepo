@@ -53,6 +53,10 @@ const PORT_METHODS = new Set<string>([
   'findInvolveConversionStatus',
   'countConversionsMadeBetween',
   'findConversion',
+  'aggregateCohortStats',
+  'listStrandedMyCashbackAccounts',
+  'findMemberUsernamesByIds',
+  'findContestUsersByIds',
 ]);
 
 /** The port, with every other member refused: a model call is not a port call. */

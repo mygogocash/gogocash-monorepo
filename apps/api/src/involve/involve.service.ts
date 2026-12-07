@@ -3625,12 +3625,8 @@ export class InvolveService implements OnModuleInit {
     const claimedFeedOfferIds = await relinkMissingInvolveTrackingIdentities(
       {
         // The relink's one write, by the row's id as read, in this run.
-        updateOne: (filter, update) =>
-          this.catalogueSync.relinkTrackingIdentity(
-            filter._id,
-            update.$set as Record<string, unknown>,
-            tx,
-          ),
+        applyRelinkPatch: (id, setFields) =>
+          this.catalogueSync.relinkTrackingIdentity(id, setFields, tx),
       },
       catalog,
       feedRows,

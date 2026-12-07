@@ -460,6 +460,8 @@ function build(
       previews as never,
       conversionModel as never,
       {} as never,
+      userModel as never,
+      myCashbackModel as never,
     ),
     conversionModel as never,
     deeplinkModel as never,
