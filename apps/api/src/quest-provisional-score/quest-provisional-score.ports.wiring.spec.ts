@@ -25,6 +25,9 @@ import { QuestProvisionalScoreCoordinator } from './quest-provisional-score.coor
 import { QuestProvisionalScoreEnginePort } from './quest-provisional-score.engine.port';
 import { PostgresQuestProvisionalScoreEngineAdapter } from './quest-provisional-score.engine.postgres.adapter';
 import { QuestProvisionalScoreModule } from './quest-provisional-score.module';
+import { MongoQuestProvisionalScoreOperatorAdapter } from './quest-provisional-score.operator.mongo.adapter';
+import { QuestProvisionalScoreOperatorPort } from './quest-provisional-score.operator.port';
+import { PostgresQuestProvisionalScoreOperatorAdapter } from './quest-provisional-score.operator.postgres.adapter';
 import {
   operatorModule,
   QUEST_PROVISIONAL_SCORE_OPERATOR_MODELS,
@@ -235,6 +238,55 @@ describe('the provisional-score ports in every context that builds their consume
       ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
     } finally {
       if (moduleRef) await moduleRef.close();
+      if (previousDataStore === undefined) delete process.env.DATA_STORE;
+      else process.env.DATA_STORE = previousDataStore;
+      if (previousPostgresUrl === undefined) delete process.env.POSTGRES_URL;
+      else process.env.POSTGRES_URL = previousPostgresUrl;
+    }
+  });
+
+  it('operatorModule resolves QuestProvisionalScoreOperatorPort to Mongo by default, Postgres when DATA_STORE=postgres, and fails closed without a pool', async () => {
+    const previousDataStore = process.env.DATA_STORE;
+    const previousPostgresUrl = process.env.POSTGRES_URL;
+    const fakePool = { query: jest.fn(), end: jest.fn() } as unknown as Pool;
+    const modelNames = QUEST_PROVISIONAL_SCORE_OPERATOR_MODELS.map(
+      (model) => model.name,
+    );
+    let mongoRef: TestingModule | undefined;
+    let pgRef: TestingModule | undefined;
+
+    try {
+      delete process.env.DATA_STORE;
+      ({ moduleRef: mongoRef } = await build(
+        [operatorModule('mongodb://127.0.0.1:27017/unused')],
+        modelNames,
+      ));
+      expect(mongoRef.get(QuestProvisionalScoreOperatorPort)).toBeInstanceOf(
+        MongoQuestProvisionalScoreOperatorAdapter,
+      );
+
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL =
+        'postgresql://postgres:postgres@127.0.0.1:5432/postgres?sslmode=require';
+      ({ moduleRef: pgRef } = await build(
+        [operatorModule('mongodb://127.0.0.1:27017/unused')],
+        modelNames,
+        { value: fakePool },
+      ));
+      expect(pgRef.get(QuestProvisionalScoreOperatorPort)).toBeInstanceOf(
+        PostgresQuestProvisionalScoreOperatorAdapter,
+      );
+
+      await expect(
+        build(
+          [operatorModule('mongodb://127.0.0.1:27017/unused')],
+          modelNames,
+          { value: null },
+        ),
+      ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
+    } finally {
+      if (mongoRef) await mongoRef.close();
+      if (pgRef) await pgRef.close();
       if (previousDataStore === undefined) delete process.env.DATA_STORE;
       else process.env.DATA_STORE = previousDataStore;
       if (previousPostgresUrl === undefined) delete process.env.POSTGRES_URL;
