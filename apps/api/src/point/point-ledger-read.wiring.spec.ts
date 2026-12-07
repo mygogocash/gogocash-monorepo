@@ -33,9 +33,9 @@ describe('PointLedgerReadPort wiring', () => {
         unknown[] | undefined) ?? [];
     expect(providers).toContain(POINT_LEDGER_READ_PORT_PROVIDER);
     expect(providers).toContain(PointService);
-    expect(POINT_LEDGER_READ_PORT_PROVIDER).toEqual({
+    expect(POINT_LEDGER_READ_PORT_PROVIDER).toMatchObject({
       provide: PointLedgerReadPort,
-      useClass: MongoPointLedgerReadAdapter,
+      useFactory: expect.any(Function),
     });
   });
 

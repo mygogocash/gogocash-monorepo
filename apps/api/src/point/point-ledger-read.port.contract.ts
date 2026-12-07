@@ -37,6 +37,11 @@ type Harness = {
   slowPort(): PointLedgerReadPort;
   reset(): Promise<void>;
   seed(rows: PointLedgerSeed): Promise<void>;
+  capabilities?: {
+    distinctLookupCollection?: boolean;
+  };
+  isTimeLimitError?: (error: unknown) => boolean;
+  refusal?: () => Record<string, unknown>;
 };
 
 const id = (n: number) => new Types.ObjectId(n.toString(16).padStart(24, '0'));
@@ -197,7 +202,8 @@ export function describePointLedgerReadPortContract(
           () => null,
           (thrown: unknown) => thrown,
         );
-      expect(isMaxTimeMSExpired(error)).toBe(true);
+      const checkTimeout = harness().isTimeLimitError ?? isMaxTimeMSExpired;
+      expect(checkTimeout(error)).toBe(true);
     }, 30_000);
 
     it('hasOtherPurchaseCredit finds a purchase credit of the conversion under each stored form and any other key', async () => {
@@ -626,17 +632,33 @@ export function describePointLedgerReadPortContract(
         action: 'rewarded_ad',
         createdAt: start,
       });
+      const distinctLookup =
+        harness().capabilities?.distinctLookupCollection ?? true;
       await seed({
-        conversion: [
-          conversion(9001, at('2026-10-05T00:00:00.000Z')),
-          conversion(9002, at('2026-09-01T00:00:00.000Z')),
-          conversion(9005, start),
-          conversion(9006, new Date(start.getTime() - 1)),
-          conversion(9007, end),
-          conversion(9008, new Date(end.getTime() + 1)),
-        ],
-        // Only `conversion` is joined: a row here leaves 9004 unmatched.
-        conversions: [conversion(9004, at('2026-10-05T00:00:00.000Z'))],
+        ...(distinctLookup
+          ? {
+              conversion: [
+                conversion(9001, at('2026-10-05T00:00:00.000Z')),
+                conversion(9002, at('2026-09-01T00:00:00.000Z')),
+                conversion(9005, start),
+                conversion(9006, new Date(start.getTime() - 1)),
+                conversion(9007, end),
+                conversion(9008, new Date(end.getTime() + 1)),
+              ],
+              // Only `conversion` is joined: a row here leaves 9004 unmatched.
+              conversions: [conversion(9004, at('2026-10-05T00:00:00.000Z'))],
+            }
+          : {
+              // Single `conversions` table in SQL: 9004 omitted so its point row stays unmatched.
+              conversions: [
+                conversion(9001, at('2026-10-05T00:00:00.000Z')),
+                conversion(9002, at('2026-09-01T00:00:00.000Z')),
+                conversion(9005, start),
+                conversion(9006, new Date(start.getTime() - 1)),
+                conversion(9007, end),
+                conversion(9008, new Date(end.getTime() + 1)),
+              ],
+            }),
         points: [
           byConversion,
           onTheFirstInstant,
@@ -765,9 +787,10 @@ export function describePointLedgerReadPortContract(
           ],
         ];
       it.each(refusals)('%s propagates a refused read', async (_name, call) => {
-        await expect(call(harness().brokenPort())).rejects.toMatchObject({
-          code: 2,
-        });
+        const expected = harness().refusal?.() ?? { code: 2 };
+        await expect(call(harness().brokenPort())).rejects.toMatchObject(
+          expected,
+        );
       });
     });
   });

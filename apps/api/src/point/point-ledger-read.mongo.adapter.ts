@@ -1,7 +1,11 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 import { approvedConversionStatusMongoMatchUserScoped } from 'src/common/conversion-status';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { User } from 'src/user/schemas/user.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import {
@@ -277,7 +281,49 @@ export class MongoPointLedgerReadAdapter extends PointLedgerReadPort {
   }
 }
 
+import { PointLedgerReadPostgresAdapter } from './point-ledger-read.postgres.adapter';
+
 export const POINT_LEDGER_READ_PORT_PROVIDER: Provider = {
   provide: PointLedgerReadPort,
-  useClass: MongoPointLedgerReadAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    userModel: Model<User> | undefined,
+    pointModel: Model<Point> | undefined,
+    conversionModel: Model<Conversion> | undefined,
+    referralPayoutModel: Model<ReferralPayout> | undefined,
+    questModel: Model<Quest> | undefined,
+  ): PointLedgerReadPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PointLedgerReadPostgresAdapter(pool);
+    }
+    if (
+      !userModel ||
+      !pointModel ||
+      !conversionModel ||
+      !referralPayoutModel ||
+      !questModel
+    ) {
+      throw new Error(
+        'MongoPointLedgerReadAdapter requires User, Point, Conversion, ReferralPayout, and Quest models when DATA_STORE is mongo.',
+      );
+    }
+    return new MongoPointLedgerReadAdapter(
+      userModel,
+      pointModel,
+      conversionModel,
+      referralPayoutModel,
+      questModel,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(User.name), optional: true },
+    { token: getModelToken(Point.name), optional: true },
+    { token: getModelToken(Conversion.name), optional: true },
+    { token: getModelToken(ReferralPayout.name), optional: true },
+    { token: getModelToken(Quest.name), optional: true },
+  ],
 };
