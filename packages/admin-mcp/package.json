@@ -26,12 +26,12 @@
     "lint:ci": "oxlint --deny-warnings ."
   },
   "dependencies": {
-    "@cloudflare/workers-oauth-provider": "^1.2.4",
+    "@cloudflare/workers-oauth-provider": "^1.4.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "oxlint": "^1.94.0",
     "typescript": "^7.0.2"
   }
