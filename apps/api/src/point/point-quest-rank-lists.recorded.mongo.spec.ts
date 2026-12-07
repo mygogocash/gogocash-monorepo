@@ -53,6 +53,7 @@ import {
 
 import { PointController } from './point.controller';
 import { PointService } from './point.service';
+import { POINT_LEDGER_READ_PORT_PROVIDER } from './point-ledger-read.mongo.adapter';
 import { QuestEconomicMutationPolicy } from './quest-economic-mutation-policy.service';
 import { QuestMediaQaService } from './quest-media-qa.service';
 import { QuestMediaWriteService } from './quest-media-write.service';
@@ -778,6 +779,7 @@ function changedCollections(connection: () => Connection): EffectSource {
   controllers: [PointController],
   providers: [
     PointService,
+    POINT_LEDGER_READ_PORT_PROVIDER,
     AdminActivityService,
     ADMIN_ACTIVITY_PORT_PROVIDER,
     { provide: AnalyticsService, useValue: { capture: async () => undefined } },
