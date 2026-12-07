@@ -2423,6 +2423,7 @@ table gogosense_user_settings
   column version integer
   column created_at timestamp with time zone
   column updated_at timestamp with time zone
+  column stored_absent_keys text[] COLLATE "C"
   constraint gogosense_settings_background_prompts_enabled_presence CHECK (background_prompts_enabled_present OR background_prompts_enabled IS NULL)
   constraint gogosense_settings_enabled_presence CHECK (enabled_present OR enabled IS NULL)
   constraint gogosense_settings_extra_object CHECK (extra IS NULL OR jsonb_typeof(extra) = 'object'::text)
@@ -3080,6 +3081,8 @@ table missingorders
   column updated_at timestamp with time zone
   column version integer
   column extra jsonb
+  column stored_absent_keys text[] COLLATE "C"
+  column stored_null_keys text[] COLLATE "C"
   constraint missingorders_extra_object CHECK (extra IS NULL OR jsonb_typeof(extra) = 'object'::text)
   constraint missingorders_id_not_null NOT NULL id
   constraint missingorders_pkey PRIMARY KEY (id)
@@ -3365,7 +3368,11 @@ table notification_deliveries
   column created_at timestamp with time zone
   column updated_at timestamp with time zone
   column provider_outcome_is_null boolean
+  column stored_absent_keys text[] COLLATE "C"
+  column stored_null_keys text[] COLLATE "C"
+  column extra jsonb
   constraint notification_deliveries_channel_not_null NOT NULL channel
+  constraint notification_deliveries_extra_object CHECK (extra IS NULL OR jsonb_typeof(extra) = 'object'::text) NOT VALID
   constraint notification_deliveries_id_not_null NOT NULL id
   constraint notification_deliveries_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
   constraint notification_deliveries_pkey PRIMARY KEY (id)
@@ -3592,10 +3599,10 @@ table offers
 table ops_alert_deliveries
   column id bigint NOT NULL GENERATED ALWAYS AS IDENTITY
   column event_key text COLLATE "C" NOT NULL
-  column recipient text COLLATE "C" NOT NULL
+  column recipient text COLLATE "C"
   column channel text COLLATE "C" NOT NULL
   column idempotency_key text COLLATE "C"
-  column status text COLLATE "C" NOT NULL
+  column status text COLLATE "C"
   column provider_message_id text COLLATE "C"
   column sent_at timestamp with time zone
   column provider_error_kind text COLLATE "C"
@@ -3604,19 +3611,23 @@ table ops_alert_deliveries
   column created_at timestamp with time zone NOT NULL
   column updated_at timestamp with time zone NOT NULL
   column provider_outcome_is_null boolean
+  column object_id_hex text COLLATE "C"
+  column stored_absent_keys text[] COLLATE "C"
+  column stored_null_keys text[] COLLATE "C"
+  column extra jsonb
   constraint ops_alert_deliveries_batch_size_non_negative CHECK (batch_size IS NULL OR batch_size >= 0)
   constraint ops_alert_deliveries_channel_not_null NOT NULL channel
   constraint ops_alert_deliveries_channel_present CHECK (channel <> ''::text)
   constraint ops_alert_deliveries_created_at_not_null NOT NULL created_at
   constraint ops_alert_deliveries_event_key_not_null NOT NULL event_key
   constraint ops_alert_deliveries_event_key_present CHECK (event_key <> ''::text)
+  constraint ops_alert_deliveries_extra_object CHECK (extra IS NULL OR jsonb_typeof(extra) = 'object'::text) NOT VALID
   constraint ops_alert_deliveries_id_not_null NOT NULL id
+  constraint ops_alert_deliveries_object_id_hex CHECK (object_id_hex IS NULL OR object_id_hex ~ '^[0-9a-f]{24}$'::text) NOT VALID
   constraint ops_alert_deliveries_pkey PRIMARY KEY (id)
   constraint ops_alert_deliveries_provider_outcome_object CHECK (provider_outcome IS NULL OR jsonb_typeof(provider_outcome) = 'object'::text)
-  constraint ops_alert_deliveries_recipient_not_null NOT NULL recipient
   constraint ops_alert_deliveries_recipient_present CHECK (recipient <> ''::text)
   constraint ops_alert_deliveries_status_known CHECK (status = ANY (ARRAY['claimed'::text, 'sent'::text, 'failed'::text]))
-  constraint ops_alert_deliveries_status_not_null NOT NULL status
   constraint ops_alert_deliveries_updated_at_not_null NOT NULL updated_at
   index ops_alert_deliveries_event_key_channel_created_at_idx CREATE INDEX ops_alert_deliveries_event_key_channel_created_at_idx ON <schema>.ops_alert_deliveries USING btree (event_key, channel, created_at)
   index ops_alert_deliveries_event_key_created_at_idx CREATE INDEX ops_alert_deliveries_event_key_created_at_idx ON <schema>.ops_alert_deliveries USING btree (event_key, created_at DESC)
@@ -4043,6 +4054,7 @@ table points
   column created_at_raw jsonb
   column stored_null_keys text[] COLLATE "C"
   column extra jsonb
+  column stored_absent_keys text[] COLLATE "C"
   constraint point_action_present CHECK (action <> ''::text)
   constraint point_conversion_id_not_nan CHECK (conversion_id <> 'NaN'::double precision)
   constraint point_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
@@ -4651,11 +4663,19 @@ table quest_conversion_score_states
   column created_at timestamp with time zone
   column updated_at timestamp with time zone
   column version integer
+  column score_active_kind text COLLATE "C"
+  column score_active_raw jsonb
+  column source_payload_hash_kind text COLLATE "C"
+  column source_payload_hash_raw jsonb
+  column stored_absent_keys text[] COLLATE "C"
+  column stored_null_keys text[] COLLATE "C"
+  column extra jsonb
   constraint quest_conversion_score_states_id_not_null NOT NULL id
   constraint quest_conversion_score_states_pkey PRIMARY KEY (id)
   constraint quest_conversion_score_states_status_not_null NOT NULL status
   constraint quest_score_states_conversion_id_objectid CHECK (conversion_id ~ '^[0-9a-f]{24}$'::text)
   constraint quest_score_states_epoch_min CHECK (epoch IS NULL OR epoch >= 0)
+  constraint quest_score_states_extra_object CHECK (extra IS NULL OR jsonb_typeof(extra) = 'object'::text) NOT VALID
   constraint quest_score_states_frozen_score_min CHECK (frozen_score IS NULL OR frozen_score::numeric >= 0::numeric)
   constraint quest_score_states_fx_rate_min CHECK (fx_rate_to_thb IS NULL OR fx_rate_to_thb::numeric >= 0::numeric)
   constraint quest_score_states_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
@@ -6614,45 +6634,49 @@ table terms_acceptances
   column id text COLLATE "C" NOT NULL
   column seq bigint NOT NULL GENERATED ALWAYS AS IDENTITY
   column user_id text COLLATE "C" NOT NULL
-  column version text COLLATE "C" NOT NULL
-  column content_sha256 text COLLATE "C" NOT NULL
-  column accepted_at timestamp with time zone NOT NULL
+  column version text COLLATE "C"
+  column content_sha256 text COLLATE "C"
+  column accepted_at timestamp with time zone
   column source text COLLATE "C"
-  constraint terms_acceptances_accepted_at_not_null NOT NULL accepted_at
-  constraint terms_acceptances_content_sha256_not_null NOT NULL content_sha256
+  column user_id_kind text COLLATE "C"
+  column stored_absent_keys text[] COLLATE "C"
+  column stored_null_keys text[] COLLATE "C"
+  column extra jsonb
+  constraint terms_acceptances_extra_object CHECK (extra IS NULL OR jsonb_typeof(extra) = 'object'::text) NOT VALID
   constraint terms_acceptances_id_not_null NOT NULL id
   constraint terms_acceptances_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
   constraint terms_acceptances_pkey PRIMARY KEY (id)
   constraint terms_acceptances_seq_not_null NOT NULL seq
   constraint terms_acceptances_sha256_check CHECK (content_sha256 ~ '^[a-f0-9]{64}$'::text)
   constraint terms_acceptances_source_check CHECK (source IS NULL OR (source = ANY (ARRAY['registration'::text, 'reauthenticated_acceptance'::text])))
+  constraint terms_acceptances_user_id_kind_check CHECK (user_id_kind IS NULL OR (user_id_kind = ANY (ARRAY['objectid'::text, 'string'::text]))) NOT VALID
   constraint terms_acceptances_user_id_not_null NOT NULL user_id
   constraint terms_acceptances_user_id_objectid CHECK (user_id ~ '^[0-9a-f]{24}$'::text)
-  constraint terms_acceptances_version_not_null NOT NULL version
   index terms_acceptances_pkey CREATE UNIQUE INDEX terms_acceptances_pkey ON <schema>.terms_acceptances USING btree (id)
   index terms_acceptances_user_id_idx CREATE INDEX terms_acceptances_user_id_idx ON <schema>.terms_acceptances USING btree (user_id)
   index uniq_user_terms_acceptance CREATE UNIQUE INDEX uniq_user_terms_acceptance ON <schema>.terms_acceptances USING btree (user_id, version, content_sha256)
 table terms_decisions
   column id text COLLATE "C" NOT NULL
   column user_id text COLLATE "C" NOT NULL
-  column version text COLLATE "C" NOT NULL
-  column content_sha256 text COLLATE "C" NOT NULL
-  column decision text COLLATE "C" NOT NULL
-  column decided_at timestamp with time zone NOT NULL
-  column source text COLLATE "C" NOT NULL
-  constraint terms_decisions_content_sha256_not_null NOT NULL content_sha256
-  constraint terms_decisions_decided_at_not_null NOT NULL decided_at
+  column version text COLLATE "C"
+  column content_sha256 text COLLATE "C"
+  column decision text COLLATE "C"
+  column decided_at timestamp with time zone
+  column source text COLLATE "C"
+  column user_id_kind text COLLATE "C"
+  column stored_absent_keys text[] COLLATE "C"
+  column stored_null_keys text[] COLLATE "C"
+  column extra jsonb
   constraint terms_decisions_decision_check CHECK (decision = ANY (ARRAY['accepted'::text, 'not_now'::text]))
-  constraint terms_decisions_decision_not_null NOT NULL decision
+  constraint terms_decisions_extra_object CHECK (extra IS NULL OR jsonb_typeof(extra) = 'object'::text) NOT VALID
   constraint terms_decisions_id_not_null NOT NULL id
   constraint terms_decisions_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
   constraint terms_decisions_pkey PRIMARY KEY (id)
   constraint terms_decisions_sha256_check CHECK (content_sha256 ~ '^[a-f0-9]{64}$'::text)
   constraint terms_decisions_source_check CHECK (source = ANY (ARRAY['registration'::text, 'reauthentication_notice'::text]))
-  constraint terms_decisions_source_not_null NOT NULL source
+  constraint terms_decisions_user_id_kind_check CHECK (user_id_kind IS NULL OR (user_id_kind = ANY (ARRAY['objectid'::text, 'string'::text]))) NOT VALID
   constraint terms_decisions_user_id_not_null NOT NULL user_id
   constraint terms_decisions_user_id_objectid CHECK (user_id ~ '^[0-9a-f]{24}$'::text)
-  constraint terms_decisions_version_not_null NOT NULL version
   index terms_decision_revision_summary CREATE INDEX terms_decision_revision_summary ON <schema>.terms_decisions USING btree (version, decision, decided_at DESC)
   index terms_decision_user_timeline CREATE INDEX terms_decision_user_timeline ON <schema>.terms_decisions USING btree (user_id, decided_at DESC)
   index terms_decisions_pkey CREATE UNIQUE INDEX terms_decisions_pkey ON <schema>.terms_decisions USING btree (id)
@@ -6978,6 +7002,7 @@ table user_mycashbacks
   column extra jsonb
   column created_at_kind text COLLATE "C"
   column created_at_raw jsonb
+  column stored_absent_keys text[] COLLATE "C"
   constraint user_mycashbacks_balance_stored_not_null NOT NULL balance_stored
   constraint user_mycashbacks_banned_stored CHECK (banned_stored OR banned IS NULL)
   constraint user_mycashbacks_banned_stored_not_null NOT NULL banned_stored

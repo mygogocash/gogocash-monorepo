@@ -58,7 +58,13 @@ const ACCOUNTS = 'user_mycashbacks';
 const ENTRIES = 'user_mycashback_balances';
 type Table = typeof ACCOUNTS | typeof ENTRIES;
 type ColumnType =
-  'text' | 'boolean' | 'timestamptz' | 'exact_decimal' | 'integer' | 'jsonb';
+  | 'text'
+  | 'text[]'
+  | 'boolean'
+  | 'timestamptz'
+  | 'exact_decimal'
+  | 'integer'
+  | 'jsonb';
 interface Column {
   table: Table;
   column: string;
@@ -169,6 +175,7 @@ const MARKERS: readonly Column[] = [
   account('extra', 'jsonb'),
   account('created_at_kind', 'text'),
   account('created_at_raw', 'jsonb'),
+  account('stored_absent_keys', 'text[]'),
   entry('balance_stored', 'boolean'),
 ];
 
@@ -609,6 +616,7 @@ describeLive(
           `${ACCOUNTS}.publisher_id`,
           `${ACCOUNTS}.gender`,
           `${ACCOUNTS}.created_at_kind`,
+          `${ACCOUNTS}.stored_absent_keys`,
           `${ENTRIES}.user_mycashback_id`,
           `${ENTRIES}.entry_id`,
           `${ENTRIES}.currency`,
@@ -674,6 +682,7 @@ describeLive(
             `${ACCOUNTS}.publisher_id C`,
             `${ACCOUNTS}.gender C`,
             `${ACCOUNTS}.created_at_kind C`,
+            `${ACCOUNTS}.stored_absent_keys C`,
             `${ENTRIES}.user_mycashback_id C`,
             `${ENTRIES}.entry_id C`,
             `${ENTRIES}.currency C`,
