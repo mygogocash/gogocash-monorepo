@@ -9,6 +9,8 @@ import { AdminRoleModule } from '../admin/roles/admin-role.module';
 import { AdminScopeModule } from '../admin/scope/admin-scope.module';
 import { FirebaseAuthGuard } from '../auth/firebase-auth.guard';
 import { RateLimitGuard } from '../auth/rate-limit.guard';
+import { DataAccessModule } from '../data-access/data-access.module';
+import { createStorePortProvider } from '../data-access/postgres/store-provider';
 import {
   CampaignInboxCursor,
   CampaignInboxCursorSchema,
@@ -50,28 +52,45 @@ import {
 import { SUPPORT_CAMPAIGN_INBOX_PURGE_PORT_PROVIDER } from './support-campaign-inbox-purge.mongo.adapter';
 import { SupportChatContextService } from './support-chat-context.service';
 import { SupportChatController } from './support-chat.controller';
-import { SUPPORT_CHAT_PORT_PROVIDER } from './support-chat.mongo.adapter';
+import { MongoSupportChatAdapter } from './support-chat.mongo.adapter';
+import { SupportChatPort } from './support-chat.port';
+import { PostgresSupportChatAdapter } from './support-chat.postgres.adapter';
 import { SupportChatService } from './support-chat.service';
-import { SUPPORT_INBOX_LIST_PORT_PROVIDER } from './support-inbox-list.mongo.adapter';
+import { MongoSupportInboxListAdapter } from './support-inbox-list.mongo.adapter';
+import { SupportInboxListPort } from './support-inbox-list.port';
+import { PostgresSupportInboxListAdapter } from './support-inbox-list.postgres.adapter';
 import { SUPPORT_INBOX_MEMBER_RECORDS_PORT_PROVIDER } from './support-inbox-member-records.mongo.adapter';
 import { SUPPORT_INBOX_MEMBER_PORT_PROVIDER } from './support-inbox-member.mongo.adapter';
 import { SUPPORT_INBOX_NOTES_PORT_PROVIDER } from './support-inbox-notes.mongo.adapter';
 import { SupportInboxNotesService } from './support-inbox-notes.service';
-import { SUPPORT_INBOX_SEND_PORT_PROVIDER } from './support-inbox-send.mongo.adapter';
-import { SUPPORT_INBOX_STORE_PORT_PROVIDER } from './support-inbox-store.mongo.adapter';
-import { SUPPORT_INBOX_THREAD_PORT_PROVIDER } from './support-inbox-thread.mongo.adapter';
+import { MongoSupportInboxSendAdapter } from './support-inbox-send.mongo.adapter';
+import { SupportInboxSendPort } from './support-inbox-send.port';
+import { PostgresSupportInboxSendAdapter } from './support-inbox-send.postgres.adapter';
+import { MongoSupportInboxStoreAdapter } from './support-inbox-store.mongo.adapter';
+import { SupportInboxStorePort } from './support-inbox-store.port';
+import { PostgresSupportInboxStoreAdapter } from './support-inbox-store.postgres.adapter';
+import { MongoSupportInboxThreadAdapter } from './support-inbox-thread.mongo.adapter';
+import { SupportInboxThreadPort } from './support-inbox-thread.port';
+import { PostgresSupportInboxThreadAdapter } from './support-inbox-thread.postgres.adapter';
 import { SupportInboxService } from './support-inbox.service';
-import { SUPPORT_LINE_AUTO_ACK_PORT_PROVIDER } from './support-line-auto-ack.mongo.adapter';
+import { MongoSupportLineAutoAckAdapter } from './support-line-auto-ack.mongo.adapter';
+import { SupportLineAutoAckPort } from './support-line-auto-ack.port';
+import { PostgresSupportLineAutoAckAdapter } from './support-line-auto-ack.postgres.adapter';
 import { SupportRetentionCron } from './support-retention.cron';
-import { SUPPORT_RETENTION_PORT_PROVIDER } from './support-retention.mongo.adapter';
+import { MongoSupportRetentionAdapter } from './support-retention.mongo.adapter';
+import { SupportRetentionPort } from './support-retention.port';
+import { PostgresSupportRetentionAdapter } from './support-retention.postgres.adapter';
 import { SupportRetentionService } from './support-retention.service';
 import { SupportWakePushService } from './support-wake-push';
-import { SUPPORT_WAKE_PUSH_PORT_PROVIDER } from './support-wake-push.mongo.adapter';
+import { MongoSupportWakePushAdapter } from './support-wake-push.mongo.adapter';
+import { SupportWakePushPort } from './support-wake-push.port';
+import { PostgresSupportWakePushAdapter } from './support-wake-push.postgres.adapter';
 import { SupportWebhookController } from './support-webhook.controller';
 
 @Module({
   imports: [
     JwtModule.register({ secret: process.env.JWT_SECRET }),
+    DataAccessModule,
     // G4: lets RolesGuard resolve a custom role's catalog permissions
     // (`inbox:view` / `inbox:manage`); without it custom roles are refused.
     AdminRoleModule,
@@ -113,14 +132,46 @@ import { SupportWebhookController } from './support-webhook.controller';
   ],
   providers: [
     SUPPORT_INBOX_NOTES_PORT_PROVIDER,
-    SUPPORT_WAKE_PUSH_PORT_PROVIDER,
-    SUPPORT_RETENTION_PORT_PROVIDER,
-    SUPPORT_CHAT_PORT_PROVIDER,
-    SUPPORT_LINE_AUTO_ACK_PORT_PROVIDER,
-    SUPPORT_INBOX_LIST_PORT_PROVIDER,
-    SUPPORT_INBOX_THREAD_PORT_PROVIDER,
-    SUPPORT_INBOX_SEND_PORT_PROVIDER,
-    SUPPORT_INBOX_STORE_PORT_PROVIDER,
+    ...createStorePortProvider(
+      SupportWakePushPort,
+      MongoSupportWakePushAdapter,
+      (pool) => new PostgresSupportWakePushAdapter(pool),
+    ),
+    ...createStorePortProvider(
+      SupportRetentionPort,
+      MongoSupportRetentionAdapter,
+      (pool) => new PostgresSupportRetentionAdapter(pool),
+    ),
+    ...createStorePortProvider(
+      SupportChatPort,
+      MongoSupportChatAdapter,
+      (pool) => new PostgresSupportChatAdapter(pool),
+    ),
+    ...createStorePortProvider(
+      SupportLineAutoAckPort,
+      MongoSupportLineAutoAckAdapter,
+      (pool) => new PostgresSupportLineAutoAckAdapter(pool),
+    ),
+    ...createStorePortProvider(
+      SupportInboxListPort,
+      MongoSupportInboxListAdapter,
+      (pool) => new PostgresSupportInboxListAdapter(pool),
+    ),
+    ...createStorePortProvider(
+      SupportInboxThreadPort,
+      MongoSupportInboxThreadAdapter,
+      (pool) => new PostgresSupportInboxThreadAdapter(pool),
+    ),
+    ...createStorePortProvider(
+      SupportInboxSendPort,
+      MongoSupportInboxSendAdapter,
+      (pool) => new PostgresSupportInboxSendAdapter(pool),
+    ),
+    ...createStorePortProvider(
+      SupportInboxStorePort,
+      MongoSupportInboxStoreAdapter,
+      (pool) => new PostgresSupportInboxStoreAdapter(pool),
+    ),
     // #6468 Part 10a: the services' member reads.
     SUPPORT_INBOX_MEMBER_PORT_PROVIDER,
     // #6468 Part 10b: the members' claims, withdrawals and conversions.

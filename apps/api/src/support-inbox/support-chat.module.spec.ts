@@ -7,6 +7,11 @@ import {
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 
+import {
+  DataAccessModule,
+  POSTGRES_POOL,
+} from '../data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from '../data-access/transaction.mongo.adapter';
 import { EmailService } from '../email/email.service';
 import { TermsAcceptanceGuard } from '../legal-documents/terms-acceptance.guard';
 import { NotificationModule } from '../notification/notification.module';
@@ -32,9 +37,11 @@ import { SupportChatContextService } from './support-chat-context.service';
 import { SupportChatController } from './support-chat.controller';
 import { MongoSupportChatAdapter } from './support-chat.mongo.adapter';
 import { SupportChatPort } from './support-chat.port';
+import { PostgresSupportChatAdapter } from './support-chat.postgres.adapter';
 import { SupportChatService } from './support-chat.service';
 import { MongoSupportInboxListAdapter } from './support-inbox-list.mongo.adapter';
 import { SupportInboxListPort } from './support-inbox-list.port';
+import { PostgresSupportInboxListAdapter } from './support-inbox-list.postgres.adapter';
 import {
   MongoSupportInboxMemberRecordsAdapter,
   SUPPORT_INBOX_MEMBER_RECORDS_PORT_PROVIDER,
@@ -50,24 +57,27 @@ import { SupportInboxNotesPort } from './support-inbox-notes.port';
 import { SupportInboxNotesService } from './support-inbox-notes.service';
 import { MongoSupportInboxSendAdapter } from './support-inbox-send.mongo.adapter';
 import { SupportInboxSendPort } from './support-inbox-send.port';
-import {
-  MongoSupportInboxStoreAdapter,
-  SUPPORT_INBOX_STORE_PORT_PROVIDER,
-} from './support-inbox-store.mongo.adapter';
+import { PostgresSupportInboxSendAdapter } from './support-inbox-send.postgres.adapter';
+import { MongoSupportInboxStoreAdapter } from './support-inbox-store.mongo.adapter';
 import { SupportInboxStorePort } from './support-inbox-store.port';
+import { PostgresSupportInboxStoreAdapter } from './support-inbox-store.postgres.adapter';
 import { MongoSupportInboxThreadAdapter } from './support-inbox-thread.mongo.adapter';
 import { SupportInboxThreadPort } from './support-inbox-thread.port';
+import { PostgresSupportInboxThreadAdapter } from './support-inbox-thread.postgres.adapter';
 import { SupportInboxModule } from './support-inbox.module';
 import { SupportInboxService } from './support-inbox.service';
 import { MongoSupportLineAutoAckAdapter } from './support-line-auto-ack.mongo.adapter';
 import { SupportLineAutoAckPort } from './support-line-auto-ack.port';
+import { PostgresSupportLineAutoAckAdapter } from './support-line-auto-ack.postgres.adapter';
 import { SupportRetentionCron } from './support-retention.cron';
 import { MongoSupportRetentionAdapter } from './support-retention.mongo.adapter';
 import { SupportRetentionPort } from './support-retention.port';
+import { PostgresSupportRetentionAdapter } from './support-retention.postgres.adapter';
 import { SupportRetentionService } from './support-retention.service';
 import { SupportWakePushService } from './support-wake-push';
 import { MongoSupportWakePushAdapter } from './support-wake-push.mongo.adapter';
 import { SupportWakePushPort } from './support-wake-push.port';
+import { PostgresSupportWakePushAdapter } from './support-wake-push.postgres.adapter';
 import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
 import { MemberGuardAccountsModule } from 'src/auth/member-guard-accounts.module';
 
@@ -610,9 +620,87 @@ describe('SupportInboxModule wiring (S10)', () => {
     expect(registered).toContain(getModelToken(SupportThread.name));
     expect(registered).toContain(getModelToken(SupportMessage.name));
     expect(injectedTokensOf(SupportInboxService)).toEqual([]);
-    expect(providersOf(SupportInboxModule)).toContain(
-      SUPPORT_INBOX_STORE_PORT_PROVIDER,
+    expect(importsOf(SupportInboxModule)).toContain(DataAccessModule);
+    const storeProvider = providersOf(SupportInboxModule).find(
+      (
+        entry,
+      ): entry is {
+        provide: unknown;
+        useFactory: (...args: unknown[]) => unknown;
+      } =>
+        typeof entry === 'object' &&
+        entry !== null &&
+        'provide' in entry &&
+        (entry as { provide?: unknown }).provide === SupportInboxStorePort &&
+        'useFactory' in entry,
     );
+    expect(storeProvider).toBeDefined();
+    expect(providersOf(SupportInboxModule)).toContain(
+      MongoSupportInboxStoreAdapter,
+    );
+  });
+
+  it('switches the eight 0023-backed ports to direct-pg Postgres adapters when DATA_STORE=postgres and fails closed when POSTGRES_POOL is missing', () => {
+    const previousStore = process.env.DATA_STORE;
+    const previousUrl = process.env.POSTGRES_URL;
+    try {
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL =
+        'postgres://postgres:postgres@127.0.0.1:5432/gogocash?sslmode=require';
+      const fakePool = { query: jest.fn(), connect: jest.fn() };
+      const providers = providersOf(SupportInboxModule);
+      const factoryFor = (token: unknown) =>
+        providers.find(
+          (
+            entry,
+          ): entry is {
+            provide: unknown;
+            useFactory: (pool: unknown, mongo: unknown) => unknown;
+          } =>
+            typeof entry === 'object' &&
+            entry !== null &&
+            'provide' in entry &&
+            (entry as { provide?: unknown }).provide === token &&
+            'useFactory' in entry,
+        );
+
+      const expected: Array<[unknown, new (...args: never[]) => unknown]> = [
+        [SupportWakePushPort, PostgresSupportWakePushAdapter],
+        [SupportRetentionPort, PostgresSupportRetentionAdapter],
+        [SupportChatPort, PostgresSupportChatAdapter],
+        [SupportLineAutoAckPort, PostgresSupportLineAutoAckAdapter],
+        [SupportInboxListPort, PostgresSupportInboxListAdapter],
+        [SupportInboxThreadPort, PostgresSupportInboxThreadAdapter],
+        [SupportInboxSendPort, PostgresSupportInboxSendAdapter],
+        [SupportInboxStorePort, PostgresSupportInboxStoreAdapter],
+      ];
+
+      for (const [token, PostgresClass] of expected) {
+        const provider = factoryFor(token);
+        expect(provider).toBeDefined();
+        expect(provider!.useFactory(fakePool, {})).toBeInstanceOf(
+          PostgresClass,
+        );
+        expect(() => provider!.useFactory(null, {})).toThrow(
+          POSTGRES_POOL_MISSING_MESSAGE,
+        );
+      }
+
+      expect(
+        providersOf(DataAccessModule).some(
+          (entry) =>
+            typeof entry === 'object' &&
+            entry !== null &&
+            'provide' in entry &&
+            (entry as { provide?: unknown }).provide === POSTGRES_POOL,
+        ),
+      ).toBe(true);
+    } finally {
+      if (previousStore === undefined) delete process.env.DATA_STORE;
+      else process.env.DATA_STORE = previousStore;
+      if (previousUrl === undefined) delete process.env.POSTGRES_URL;
+      else process.env.POSTGRES_URL = previousUrl;
+    }
   });
 
   // #6468 Part 10a: the member adapter injects the member model alone; the
