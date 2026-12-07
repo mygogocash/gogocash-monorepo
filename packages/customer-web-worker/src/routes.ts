@@ -424,6 +424,12 @@ function compile(rule: LocationRule): Compiled {
 }
 
 const compiled = locationRules.map(compile);
+const nestedCompiled = new WeakMap<LocationRule, Compiled[]>();
+for (const entry of compiled) {
+  if (entry.rule.nested) {
+    nestedCompiled.set(entry.rule, entry.rule.nested.map(compile));
+  }
+}
 
 function pick(list: Compiled[], pathname: string): LocationRule | undefined {
   const exact = list.find((c) => c.modifier === "=" && c.path === pathname);
@@ -451,7 +457,8 @@ export function resolveNormalizedLocation(
   pathname: string,
 ): LocationRule | undefined {
   const rule = pick(compiled, pathname);
-  if (rule?.nested) return pick(rule.nested.map(compile), pathname) ?? rule;
+  const nested = rule ? nestedCompiled.get(rule) : undefined;
+  if (nested) return pick(nested, pathname) ?? rule;
   return rule;
 }
 

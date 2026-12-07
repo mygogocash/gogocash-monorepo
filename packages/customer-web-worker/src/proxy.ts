@@ -117,6 +117,10 @@ export const proxySpecs: ProxySpec[] = [
   share("/share/og/", "/share/og/"),
 ];
 
+const PROXY_SPEC_BY_MATCH = new Map<string, ProxySpec>(
+  proxySpecs.map((p) => [p.match, p]),
+);
+
 const pins = (host: string, limit?: string): string[] => [
   ...(limit ? [`limit_req ${limit}`] : []),
   "proxy_ssl_server_name on",
@@ -208,6 +212,7 @@ const IP_TEXT = /^[0-9a-f:.]{2,45}$/i;
 // written as %XX in upper case. Escaping more than nginx never changes what a
 // server decodes; it only keeps a decoded `?`, `#` or `%` from changing meaning.
 const SAFE = /[A-Za-z0-9\-._~!$&'()*+,;=:@/]/;
+const TEXT_ENCODER = new TextEncoder();
 
 export function escapePath(decoded: string): string {
   const hex = (b: number) =>
@@ -217,7 +222,7 @@ export function escapePath(decoded: string): string {
     const code = c.codePointAt(0)!;
     if (SAFE.test(c)) out += c;
     else if (code <= 0xff) out += hex(code);
-    else for (const b of new TextEncoder().encode(c)) out += hex(b);
+    else for (const b of TEXT_ENCODER.encode(c)) out += hex(b);
   }
   return out;
 }
@@ -284,9 +289,14 @@ export async function proxyRequest(
   target: { path: string; rawTarget: string },
   env: ProxyEnv,
 ): Promise<Request | Response> {
-  const s = proxySpecs.find((p) => p.match === rule.match);
+  const s = PROXY_SPEC_BY_MATCH.get(rule.match);
   if (!s) return errorResponse(rule, 502, "Bad Gateway");
-  const host = "literal" in s.host ? s.host.literal : env[s.host.env];
+  const host =
+    "literal" in s.host
+      ? s.host.literal
+      : Object.hasOwn(env, s.host.env)
+        ? env[s.host.env]
+        : undefined;
   if (typeof host !== "string" || !HOSTNAME.test(host))
     return errorResponse(rule, 502, "Bad Gateway");
 

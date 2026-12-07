@@ -43,28 +43,44 @@ const UNITS: Record<string, number> = {
 // in which every position has one reading: digits first, then each unit must be
 // followed by digits or by the end. Only the table decides which units exist.
 const EXPIRES_SHAPE = /^\d+(?:(?:ms|[smhdwMy])(?:\d+|$))*$/;
+const EXPIRES_TOKEN_RE = /(\d+)(ms|s|m|h|d|w|M|y)?/g;
 
 /** Seconds of an `expires` time such as `1y`, `7d` or `1h30m`. Throws on the rest (`epoch`, `max`, negative, `@`). */
 export function expiresSeconds(expires: string): number {
   if (!EXPIRES_SHAPE.test(expires))
     throw new Error(`unsupported expires value: "${expires}"`);
   let total = 0;
-  for (const [, n, unit] of expires.matchAll(/(\d+)(ms|s|m|h|d|w|M|y)?/g))
-    total += Number(n) * UNITS[unit ?? "s"]!;
+  for (const [, n, unit] of expires.matchAll(EXPIRES_TOKEN_RE)) {
+    const unitKey = unit ?? "s";
+    const multiplier = Object.hasOwn(UNITS, unitKey) ? UNITS[unitKey]! : 1;
+    total += Number(n) * multiplier;
+  }
   return Math.floor(total);
 }
 
 /** An HTTP date, as nginx writes `Expires`. */
 export const httpDate = (date: Date): string => date.toUTCString();
 
+const JS_CONTENT_ENCODING_MAP = mapDirectives.find(
+  (m) => m.variable === "$js_content_encoding",
+)!;
+const JS_CONTENT_ENCODING_RULES: Array<{ regex: RegExp; value: string }> =
+  JS_CONTENT_ENCODING_MAP.entries
+    .filter(([pattern]) => pattern!.startsWith("~"))
+    .map(([pattern, value]) => ({
+      regex: pcre(pattern!.slice(1)),
+      value: value!,
+    }));
+const JS_CONTENT_ENCODING_DEFAULT = JS_CONTENT_ENCODING_MAP.entries.find(
+  ([p]) => p === "default",
+)![1]!;
+
 /** The `$js_content_encoding` map: `br` only for a served `.js.br` file. */
 export function jsContentEncoding(servedUri: string): string {
-  const map = mapDirectives.find((m) => m.variable === "$js_content_encoding")!;
-  for (const [pattern, value] of map.entries) {
-    if (pattern!.startsWith("~") && pcre(pattern!.slice(1)).test(servedUri))
-      return value!;
+  for (const entry of JS_CONTENT_ENCODING_RULES) {
+    if (entry.regex.test(servedUri)) return entry.value;
   }
-  return map.entries.find(([p]) => p === "default")![1]!;
+  return JS_CONTENT_ENCODING_DEFAULT;
 }
 
 export interface Options {

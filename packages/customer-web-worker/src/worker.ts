@@ -66,10 +66,14 @@ export type Fetch = (request: Request) => Promise<Response>;
  * would make a `Location` header write throw, and one in U+0080 to U+00FF would
  * put a non-ASCII byte in a header, so both are refused before anything is built.
  */
+const RAW_TARGET_RE = /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*([^#]*)/i;
+// eslint-disable-next-line no-control-regex -- the range is all of ASCII: this refuses any non-ASCII character
+const NON_ASCII_RE = /[^\x00-\x7f]/;
+const HTML_CONTENT_TYPE_RE = /^\s*(text\/html|application\/xhtml\+xml)\b/;
+
 export function rawTargetOf(url: string): string | undefined {
-  const m = /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*([^#]*)/i.exec(url);
-  // eslint-disable-next-line no-control-regex -- the range is all of ASCII: this refuses any non-ASCII character
-  if (!m || /[^\x00-\x7f]/.test(m[1]!)) return undefined;
+  const m = RAW_TARGET_RE.exec(url);
+  if (!m || NON_ASCII_RE.test(m[1]!)) return undefined;
   const rest = m[1]!;
   return rest === "" ? "/" : rest.startsWith("?") ? `/${rest}` : rest;
 }
@@ -127,7 +131,7 @@ function withRuleHeaders(
 function assetMissing(res: Response): boolean {
   if (res.status === 404) return true;
   const type = (res.headers.get("content-type") ?? "").toLowerCase();
-  return /^\s*(text\/html|application\/xhtml\+xml)\b/.test(type);
+  return HTML_CONTENT_TYPE_RE.test(type);
 }
 
 const notFoundBody = (rule: LocationRule): Response =>
@@ -138,11 +142,11 @@ function assetRequest(
   request: Request,
   path: string,
   rawTarget: string,
+  origin: string,
 ): Request {
   const q = rawTarget.indexOf("?");
   const query = q < 0 || q === rawTarget.length - 1 ? "" : rawTarget.slice(q);
-  const url = new URL(request.url);
-  return new Request(`${url.origin}${escapePath(path)}${query}`, {
+  return new Request(`${origin}${escapePath(path)}${query}`, {
     method: request.method,
     headers: request.headers,
   });
@@ -195,13 +199,13 @@ async function handleRequest(
   if (resolved.outcome === "bad-request") return badRequest();
 
   // 2. Redirects: the beta host first, then the location's own.
-  let host: string;
+  let parsedUrl: URL;
   try {
-    host = new URL(request.url).host;
+    parsedUrl = new URL(request.url);
   } catch {
     return badRequest();
   }
-  const redirect = redirectFor(host, rawTarget);
+  const redirect = redirectFor(parsedUrl.host, rawTarget);
   if (redirect) {
     const res = new Response(null, {
       status: redirect.status,
@@ -232,7 +236,7 @@ async function handleRequest(
     options.cache !== undefined ? options.cache : defaultEdgeCache();
   const canCache = cache !== null && isEligibleCacheRequest(request, rule);
   const cacheKey = canCache
-    ? cacheKeyForRequest(request, path, rawTarget)
+    ? cacheKeyForRequest(request, path, rawTarget, parsedUrl.origin)
     : undefined;
   if (cache && cacheKey) {
     try {
@@ -244,7 +248,9 @@ async function handleRequest(
   }
   let asset: Response;
   try {
-    asset = await env.ASSETS.fetch(assetRequest(request, path, rawTarget));
+    asset = await env.ASSETS.fetch(
+      assetRequest(request, path, rawTarget, parsedUrl.origin),
+    );
   } catch {
     return errorResponse(rule, 502, "Bad Gateway");
   }

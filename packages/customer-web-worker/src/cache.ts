@@ -112,16 +112,17 @@ export function cacheKeyForRequest(
   request: Request,
   normalizedPath: string,
   rawTarget: string,
+  origin?: string,
 ): Request {
   const q = rawTarget.indexOf("?");
   const query = q < 0 || q === rawTarget.length - 1 ? "" : rawTarget.slice(q);
-  const url = new URL(request.url);
+  const resolvedOrigin = origin ?? new URL(request.url).origin;
   const headers = new Headers();
   const acceptEncoding = request.headers.get("accept-encoding");
   if (acceptEncoding !== null) {
     headers.set("accept-encoding", acceptEncoding);
   }
-  return new Request(`${url.origin}${escapePath(normalizedPath)}${query}`, {
+  return new Request(`${resolvedOrigin}${escapePath(normalizedPath)}${query}`, {
     method: "GET",
     headers,
   });
