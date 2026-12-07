@@ -1,11 +1,15 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { TrackingTap, TrackingTapSchema } from './schemas/tracking-tap.schema';
 import { TRACKING_TAP_DROP_COUNT_PORT_PROVIDER } from './tracking-tap-drop-count.mongo.adapter';
 import { TrackingTapMemberDataService } from './tracking-tap-member-data.service';
-import { TRACKING_TAP_PORT_PROVIDER } from './tracking-tap.mongo.adapter';
+import { MongoTrackingTapAdapter } from './tracking-tap.mongo.adapter';
+import { TrackingTapPort } from './tracking-tap.port';
+import { PostgresTrackingTapAdapter } from './tracking-tap.postgres.adapter';
 import { TrackingTapService } from './tracking-tap.service';
 
 /**
@@ -18,13 +22,18 @@ import { TrackingTapService } from './tracking-tap.service';
  */
 @Module({
   imports: [
+    DataAccessModule,
     MongooseModule.forFeature([
       { name: TrackingTap.name, schema: TrackingTapSchema },
       { name: Offer.name, schema: OfferSchema },
     ]),
   ],
   providers: [
-    TRACKING_TAP_PORT_PROVIDER,
+    ...createStorePortProvider(
+      TrackingTapPort,
+      MongoTrackingTapAdapter,
+      (pool) => new PostgresTrackingTapAdapter(pool),
+    ),
     TRACKING_TAP_DROP_COUNT_PORT_PROVIDER,
     TrackingTapService,
     TrackingTapMemberDataService,

@@ -1,4 +1,4 @@
-import { Injectable, type Provider } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
 
@@ -162,8 +162,3 @@ export class MongoTrackingTapAdapter extends TrackingTapPort {
     return result.deletedCount ?? 0;
   }
 }
-
-export const TRACKING_TAP_PORT_PROVIDER: Provider = {
-  provide: TrackingTapPort,
-  useClass: MongoTrackingTapAdapter,
-};

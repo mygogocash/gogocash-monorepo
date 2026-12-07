@@ -11,7 +11,10 @@ import { NOTIFICATION_DELIVERY_PORT_PROVIDER } from 'src/notification/notificati
 import { NOTIFICATION_PREFERENCE_PORT_PROVIDER } from 'src/notification/notification-preference.mongo.adapter';
 import { CAMPAIGN_OUTBOX_PORT_PROVIDER } from './campaign-outbox.mongo.adapter';
 import { CAMPAIGN_RECIPIENT_PORT_PROVIDER } from './campaign-recipient.mongo.adapter';
+import { MongoNotificationCampaignAdapter } from './notification-campaign.mongo.adapter';
 import { NotificationCampaignModule } from './notification-campaign.module';
+import { NotificationCampaignPort } from './notification-campaign.port';
+import { PostgresNotificationCampaignAdapter } from './notification-campaign.postgres.adapter';
 
 /**
  * Boot guard for the campaign drain's model dependencies.
@@ -127,5 +130,45 @@ describe('NotificationCampaignModule wiring', () => {
       .map((provider) => (provider as { provide?: unknown }).provide);
     expect(modelTokens).toContain(getModelToken(NotificationDelivery.name));
     expect(modelTokens).toContain(getModelToken(NotificationPreference.name));
+  });
+
+  it('wires NotificationCampaignPort via createStorePortProvider for Mongo and Postgres', () => {
+    const providers = Reflect.getMetadata(
+      MODULE_METADATA.PROVIDERS,
+      NotificationCampaignModule,
+    ) as unknown[];
+    expect(providers).toContain(MongoNotificationCampaignAdapter);
+    const portProvider = providers.find(
+      (
+        entry,
+      ): entry is {
+        provide: unknown;
+        useFactory: (...args: unknown[]) => unknown;
+      } =>
+        typeof entry === 'object' &&
+        entry !== null &&
+        'provide' in entry &&
+        entry.provide === NotificationCampaignPort &&
+        'useFactory' in entry,
+    );
+    expect(portProvider).toBeDefined();
+    const mongoStub = {} as MongoNotificationCampaignAdapter;
+    const prevStore = process.env.DATA_STORE;
+    const prevUrl = process.env.POSTGRES_URL;
+    try {
+      delete process.env.DATA_STORE;
+      expect(portProvider?.useFactory(null, mongoStub)).toBe(mongoStub);
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL =
+        'postgresql://test_user:test_password@db.example.test:5432/gogocash?sslmode=verify-full';
+      expect(
+        portProvider?.useFactory({ query: jest.fn() }, mongoStub),
+      ).toBeInstanceOf(PostgresNotificationCampaignAdapter);
+    } finally {
+      if (prevStore === undefined) delete process.env.DATA_STORE;
+      else process.env.DATA_STORE = prevStore;
+      if (prevUrl === undefined) delete process.env.POSTGRES_URL;
+      else process.env.POSTGRES_URL = prevUrl;
+    }
   });
 });

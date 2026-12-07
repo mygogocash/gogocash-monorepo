@@ -62,7 +62,9 @@ import { CampaignOutboxConsumerService } from './campaign-outbox-consumer.servic
 import { CampaignUpdatesController } from './campaign-updates.controller';
 import { CampaignUpdatesService } from './campaign-updates.service';
 import { NotificationCampaignAdminController } from './notification-campaign-admin.controller';
-import { NOTIFICATION_CAMPAIGN_PORT_PROVIDER } from './notification-campaign.mongo.adapter';
+import { MongoNotificationCampaignAdapter } from './notification-campaign.mongo.adapter';
+import { NotificationCampaignPort } from './notification-campaign.port';
+import { PostgresNotificationCampaignAdapter } from './notification-campaign.postgres.adapter';
 import { NotificationCampaignService } from './notification-campaign.service';
 import {
   CampaignInboxCursor,
@@ -168,7 +170,11 @@ import {
     // queries.
     CAMPAIGN_INBOX_ITEM_PORT_PROVIDER,
     CAMPAIGN_INBOX_CURSOR_PORT_PROVIDER,
-    NOTIFICATION_CAMPAIGN_PORT_PROVIDER,
+    ...createStorePortProvider(
+      NotificationCampaignPort,
+      MongoNotificationCampaignAdapter,
+      (pool) => new PostgresNotificationCampaignAdapter(pool),
+    ),
     // The outbox consumer claims and settles its batches through this port
     // (#6400 Part 15), and NotificationCampaignService sets up its indexes,
     // enqueues its batches and ends a cancelled campaign's rows through it
