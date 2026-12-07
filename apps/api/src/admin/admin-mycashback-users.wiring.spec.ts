@@ -34,7 +34,7 @@ import { UserAdmin } from './user-admin/schemas/user-admin.schema';
  * #6402 Part 12: the admin MyCashback-users port is wired as production
  * wires it. `AdminModule` (and the recorded offer routes' module, which the
  * MyCashback-user recordings boot) lists the provider; `AdminService` takes
- * the port in the UserMyCashback model's place (index 11), so no positional
+ * the port in the UserMyCashback model's place (index 10), so no positional
  * argument moves and the service keeps its 39 arguments, and not as
  * `@Optional()`, so a module without the provider fails to boot; the service
  * no longer injects the UserMyCashback model and still injects the User
@@ -113,38 +113,37 @@ describe("the admin MyCashback-users port's wiring (#6402 Part 12)", () => {
     }
   });
 
-  it("gives AdminService the port in the UserMyCashback model's place (index 11), once, of 40 arguments, and not as optional", () => {
+  it("gives AdminService the port in the UserMyCashback model's place (index 10), once, of 37 arguments, and not as optional", () => {
     const params = Reflect.getMetadata(
       'design:paramtypes',
       AdminService,
     ) as unknown[];
-    expect(params.indexOf(AdminMyCashbackUsersPort)).toBe(11);
-    // Part 19 appends the transaction runner: 39 arguments became 40.
-    expect(params.length).toBe(40);
+    expect(params.indexOf(AdminMyCashbackUsersPort)).toBe(10);
+    expect(params.length).toBe(37);
     expect(
       params.filter((param) => param === AdminMyCashbackUsersPort),
     ).toHaveLength(1);
     // Its neighbour keeps its place: the banners port at 12.
-    expect(params.indexOf(AdminBannersPort)).toBe(12);
+    expect(params.indexOf(AdminBannersPort)).toBe(11);
     const optional = (Reflect.getMetadata(
       OPTIONAL_DEPS_METADATA,
       AdminService,
     ) ?? []) as number[];
-    expect(optional).not.toContain(11);
+    expect(optional).not.toContain(10);
   });
 
-  it('no longer injects the UserMyCashback model into AdminService, still injects the User model (5), and keeps Conversion at 10', () => {
+  it('no longer injects the UserMyCashback model into AdminService, still injects the User model (5), and keeps Conversion at 9', () => {
     const declared = declaredOf(AdminService);
     expect(
       declared.find((d) => d.param === getModelToken(UserMyCashback.name)),
     ).toBeUndefined();
-    expect(declared.find((d) => d.index === 11)).toBeUndefined();
+    expect(declared.find((d) => d.index === 10)).toBeUndefined();
     expect(
       declared.find((d) => d.param === getModelToken(User.name))?.index,
     ).toBe(5);
     expect(
       declared.find((d) => d.param === getModelToken(Conversion.name))?.index,
-    ).toBe(10);
+    ).toBe(9);
   });
 
   it('refuses to build AdminService in a module without the port provider, naming the port', async () => {

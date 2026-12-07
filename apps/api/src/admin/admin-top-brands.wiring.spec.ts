@@ -75,15 +75,12 @@ describe("the admin Top brands port's wiring (#6402 Part 27c)", () => {
     }
   });
 
-  it('gives AdminService the port at its fixed index 37, once, and not as optional', () => {
+  it('gives AdminService the port at index 34, once, and not as optional', () => {
     const params = Reflect.getMetadata(
       'design:paramtypes',
       AdminService,
     ) as unknown[];
-    // Part 27c appended it as the last argument; Part 43 appends the offer
-    // save port after it (admin-offer-save.wiring.spec.ts), so the index is
-    // what stays fixed, not "last".
-    expect(params.indexOf(AdminTopBrandsPort)).toBe(37);
+    expect(params.indexOf(AdminTopBrandsPort)).toBe(34);
     expect(params.filter((param) => param === AdminTopBrandsPort)).toHaveLength(
       1,
     );
@@ -91,7 +88,7 @@ describe("the admin Top brands port's wiring (#6402 Part 27c)", () => {
       OPTIONAL_DEPS_METADATA,
       AdminService,
     ) ?? []) as number[];
-    expect(optional).not.toContain(37);
+    expect(optional).not.toContain(34);
   });
 
   it('refuses to build AdminService in a module without the port provider, naming the port', async () => {
@@ -104,15 +101,10 @@ describe("the admin Top brands port's wiring (#6402 Part 27c)", () => {
     ).rejects.toThrow(/AdminTopBrandsPort/);
   });
 
-  it('keeps the TopBrandConfig and Brand models of AdminService at their own indexes (13 and 8)', () => {
-    const declared = declaredOf(AdminService);
-    expect(
-      declared.find((d) => d.param === getModelToken(TopBrandConfig.name))
-        ?.index,
-    ).toBe(13);
-    expect(
-      declared.find((d) => d.param === getModelToken(Brand.name))?.index,
-    ).toBe(8);
+  it('injects the TopBrandConfig and Brand models only into the adapter', () => {
+    const serviceTokens = declaredOf(AdminService).map(({ param }) => param);
+    expect(serviceTokens).not.toContain(getModelToken(TopBrandConfig.name));
+    expect(serviceTokens).not.toContain(getModelToken(Brand.name));
   });
 
   it("injects the adapter's three models by their own tokens, in order", () => {
