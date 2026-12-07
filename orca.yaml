@@ -4,15 +4,16 @@
 # `set -e`, in the worktree, with ORCA_ROOT_PATH = the primary checkout and ORCA_WORKTREE_PATH = the
 # new worktree.
 #
-# It clones the primary checkout's node_modules (root, apps/*, packages/*) into the worktree as APFS
-# copy-on-write clones, so a new worktree can typecheck and test with no npm install. The guards and
-# the failure behaviour (skip when package-lock.json differs, undo on any problem, never touch the
-# primary checkout) live in scripts/orca/clone-shared-paths.sh. This stays a single line on purpose:
-# Orca asks for approval of a yaml setup command by its content hash, so a one-line command is
-# approved once and edits to the script do not ask again.
+# It prepares node_modules for the new worktree: first trying APFS copy-on-write clones via
+# scripts/orca/clone-shared-paths.sh from the first lockfile-matching checkout (primary checkout,
+# local nm donor, or another git worktree), and falling back to `npm ci` with the npm version pinned
+# in package.json `packageManager` if none matches. It never copies .env files and never writes to
+# the primary checkout. This stays a single line on purpose: Orca asks for approval of a yaml setup
+# command by its content hash, so a one-line command is approved once and edits to the script do not
+# ask again.
 #
 # Orca only uses this file when the repository's Orca setting "Command source" is "orca.yaml only".
 # With "Local only", Orca ignores it and runs the local setup command instead.
 scripts:
   setup: |
-    bash "$ORCA_WORKTREE_PATH/scripts/orca/clone-shared-paths.sh"
+    bash "$ORCA_WORKTREE_PATH/scripts/orca/setup-worktree.sh"
