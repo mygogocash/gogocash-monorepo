@@ -217,7 +217,22 @@ export class CommerceService {
       ],
     });
 
-    await this.reserveInventory(order._id, validatedUserId, cart.items);
+    try {
+      await this.reserveInventory(order._id, validatedUserId, cart.items);
+    } catch (error) {
+      // Cancel the newly created pending_payment order when stock reservation fails
+      // so the member is not blocked from retrying checkout (#7317).
+      await this.orders.markOrderCancelled(
+        order._id,
+        orderHistoryEntryForStatus(
+          'cancelled',
+          { kind: 'system' },
+          'Inventory reservation failed',
+          new Date(),
+        ),
+      );
+      throw error;
+    }
 
     const { successUrl, cancelUrl } = buildCheckoutRedirectUrls(
       String(order._id),
