@@ -1,11 +1,12 @@
 import { Types } from 'mongoose';
 import type { RevenueCatOptions } from 'src/customer-billing/revenuecat.types';
 import { expectExactPortRow } from 'src/test-support/mongo-port-contract';
-import type {
-  CreditScoreListQuery,
-  CreditScoresPort,
-  CreditTierCount,
-  ScoreChangeInput,
+import {
+  DEFAULT_CREDIT_SCORE_TIERS,
+  type CreditScoreListQuery,
+  type CreditScoresPort,
+  type CreditTierCount,
+  type ScoreChangeInput,
 } from './credit-scores.port';
 
 /**
@@ -1624,7 +1625,7 @@ export function describeCreditScoresPortContract(
           'weights',
         ]);
         expect(rows[0]).toMatchObject({
-          tiers: [],
+          tiers: DEFAULT_CREDIT_SCORE_TIERS,
           weights: SAVED_WEIGHTS,
           max_score: 1000,
           __v: 0,
@@ -1632,25 +1633,25 @@ export function describeCreditScoresPortContract(
         expectStampedSince(rows[0].createdAt, before);
         expectStampedSince(rows[0].updatedAt, before);
         expect(saved).toStrictEqual({
-          tiers: [],
+          tiers: DEFAULT_CREDIT_SCORE_TIERS,
           weights: SAVED_WEIGHTS,
           max_score: 1000,
         });
         expectExactPortRow(saved, ['tiers', 'weights', 'max_score']);
       });
 
-      it('stores the shipped weights and no bands beside a ceiling saved alone when none is stored', async () => {
+      it('stores the shipped weights and default bands beside a ceiling saved alone when none is stored', async () => {
         const saved = await port().saveConfig({ max_score: 500 });
 
         const rows = await harness.rows('configs');
         expect(rows).toHaveLength(1);
         expect(rows[0]).toMatchObject({
-          tiers: [],
+          tiers: DEFAULT_CREDIT_SCORE_TIERS,
           weights: SHIPPED_WEIGHTS,
           max_score: 500,
         });
         expect(saved).toStrictEqual({
-          tiers: [],
+          tiers: DEFAULT_CREDIT_SCORE_TIERS,
           weights: SHIPPED_WEIGHTS,
           max_score: 500,
         });

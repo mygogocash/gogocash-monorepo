@@ -21,6 +21,7 @@ import { ADMIN_V2_SUMMARY_MAX_TIME_MS } from '../summary/admin-v2-summary';
 import { mergeMarketScope } from '../scope/admin-geo-scope';
 import {
   CreditScoresPort,
+  DEFAULT_CREDIT_SCORE_TIERS,
   NO_CREDIT_TIER,
   type BoostMembershipRow,
   type CreditScoreConfigPatch,
@@ -389,12 +390,12 @@ export class MongoCreditScoresAdapter extends CreditScoresPort {
   saveConfig(
     patch: CreditScoreConfigPatch,
   ): Promise<CreditScoreConfigRow | null> {
+    const update: Record<string, unknown> = { $set: patch };
+    if (patch.tiers === undefined) {
+      update.$setOnInsert = { tiers: DEFAULT_CREDIT_SCORE_TIERS };
+    }
     return this.creditScoreConfigModel
-      .findOneAndUpdate(
-        {},
-        { $set: patch },
-        { returnDocument: 'after', upsert: true },
-      )
+      .findOneAndUpdate({}, update, { returnDocument: 'after', upsert: true })
       .lean()
       .exec()
       .then((row) => pickedOrNull<CreditScoreConfigRow>(row, CONFIG_FIELDS));

@@ -26,6 +26,7 @@ import {
 import type { AdminCountrySet } from '../scope/admin-geo-scope';
 import {
   CreditScoresPort,
+  DEFAULT_CREDIT_SCORE_TIERS,
   NO_CREDIT_TIER,
   type BoostMembershipRow,
   type CreditScoreConfigPatch,
@@ -766,7 +767,7 @@ export class PostgresCreditScoresAdapter extends CreditScoresPort {
       }
 
       const id = newObjectIdHex();
-      const tiers = patch.tiers ?? [];
+      const tiers = patch.tiers ?? DEFAULT_CREDIT_SCORE_TIERS;
       const weights: CreditScoreWeights = {
         ...SHIPPED_WEIGHTS,
         ...(patch.weights ?? {}),
