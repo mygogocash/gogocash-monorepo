@@ -7,7 +7,6 @@ import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import { Types } from 'mongoose';
 
-import { Brand } from 'src/brand/schemas/brand.schema';
 import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import { Category } from 'src/offer/schemas/category.schema';
@@ -28,7 +27,7 @@ import { AdminOfferRoutesRecordedModule } from './testing/offer-routes-recording
  * #6402 Part 28: the admin category port is wired as production wires it.
  * `AdminModule` (and the recorded offer routes' module, which the category
  * recordings boot) lists the provider; `AdminService` takes the port in the
- * Category model's place (index 9), so no positional argument moves and the
+ * Category model's place (index 8), so no positional argument moves and the
  * service keeps its 39 arguments, and not as `@Optional()`, so a module
  * without the provider fails to boot; the service no longer injects the
  * Category model. The adapter gets the Category model by its own token: the
@@ -67,7 +66,7 @@ async function wired() {
     providers: [
       ADMIN_CATEGORY_PORT_PROVIDER,
       { provide: getModelToken(Category.name), useValue: store.categoryModel },
-      ...[Brand.name, Offer.name, Conversion.name].map((model) => ({
+      ...[Offer.name, Conversion.name].map((model) => ({
         provide: getModelToken(model),
         useValue: crossed(model),
       })),
@@ -98,14 +97,13 @@ describe("the admin category port's wiring (#6402 Part 28)", () => {
     }
   });
 
-  it("gives AdminService the port in the Category model's place (index 9), once, of 40 arguments, and not as optional", () => {
+  it("gives AdminService the port in the Category model's place (index 8), once, of 37 arguments, and not as optional", () => {
     const params = Reflect.getMetadata(
       'design:paramtypes',
       AdminService,
     ) as unknown[];
-    expect(params.indexOf(AdminCategoryPort)).toBe(9);
-    // Part 19 appends the transaction runner: 39 arguments became 40.
-    expect(params.length).toBe(40);
+    expect(params.indexOf(AdminCategoryPort)).toBe(8);
+    expect(params.length).toBe(37);
     expect(params.filter((param) => param === AdminCategoryPort)).toHaveLength(
       1,
     );
@@ -113,21 +111,18 @@ describe("the admin category port's wiring (#6402 Part 28)", () => {
       OPTIONAL_DEPS_METADATA,
       AdminService,
     ) ?? []) as number[];
-    expect(optional).not.toContain(9);
+    expect(optional).not.toContain(8);
   });
 
-  it('no longer injects the Category model into AdminService, and keeps its neighbours at their indexes (Brand 8, Conversion 10)', () => {
+  it('no longer injects the Category model into AdminService, and keeps the Conversion model at index 9', () => {
     const declared = declaredOf(AdminService);
     expect(
       declared.find((d) => d.param === getModelToken(Category.name)),
     ).toBeUndefined();
-    expect(declared.find((d) => d.index === 9)).toBeUndefined();
-    expect(
-      declared.find((d) => d.param === getModelToken(Brand.name))?.index,
-    ).toBe(8);
+    expect(declared.find((d) => d.index === 8)).toBeUndefined();
     expect(
       declared.find((d) => d.param === getModelToken(Conversion.name))?.index,
-    ).toBe(10);
+    ).toBe(9);
   });
 
   it('refuses to build AdminService in a module without the port provider, naming the port', async () => {

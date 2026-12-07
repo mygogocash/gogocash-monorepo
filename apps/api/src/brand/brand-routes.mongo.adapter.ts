@@ -13,12 +13,16 @@ import type { TransactionToken } from 'src/data-access/transaction.port';
 
 import { Offer } from '../offer/schemas/offer.schema';
 import {
+  type BrandDefaultCountryRow,
   type BrandRouteKey,
   type BrandRouteModeRow,
   type BrandRouteSettings,
   BrandRoutesPort,
+  type BulkImpactProgramRow,
+  type BulkImportBrandRow,
   type EnabledRouteCountryRow,
   type ImpactLinkRef,
+  type ImpactProgramRatesRef,
   type LiveProgramCountriesRow,
   type NewProgramRow,
   type ProgramClaim,
@@ -68,7 +72,7 @@ function sessionOption(tx: TransactionToken | null) {
 }
 
 /**
- * `BrandRoutesPort` on MongoDB (#6464 Parts 8 to 11). Each method sends the
+ * `BrandRoutesPort` on MongoDB (#6464 Parts 8 to 12). Each method sends the
  * Mongoose call `BrandService` made before the move, and nothing else:
  *
  * - the integration check of `upsertRoute` is `offerModel.findOne({ _id,
@@ -146,6 +150,25 @@ function sessionOption(tx: TransactionToken | null) {
  *   service projected before (`projectIntegrationMutationResponse`), schema
  *   defaults included. The new Impact program is stored through
  *   `createProgram`.
+ *
+ * #6464 Part 12 adds the Impact CSV bulk import's calls, each as
+ * `classifyBulkImpactRows` and `commitBulkImpactAttach` sent it, all
+ * outside any run:
+ *
+ * - the live brands are `brandModel.find({ disabled: false, brand_name:
+ *   { $in: names } }).select('_id brand_name default_country shop_slug
+ *   shop_visible').lean()`;
+ * - their Impact programs are `offerModel.find({ brand_id: { $in: brandIds },
+ *   source: 'impact' }).select('_id brand_id tracking_link
+ *   provider_external_id offer_id fee_mode').lean()`;
+ * - a matched brand's default country is `brandModel.findById(brandId)
+ *   .select('default_country').lean()`;
+ * - the shop slug check is `brandModel.findOne({ shop_slug: slug, _id:
+ *   { $ne: brandId } }).select('_id').lean()`, answered as a boolean;
+ * - the commission write is `offerModel.findOneAndUpdate({ _id, brand_id,
+ *   source: 'impact', fee_mode? }, { $set }, { returnDocument: 'before',
+ *   runValidators: true }).lean()`, where `fee_mode` is `{ $ne: 'manual' }`
+ *   for the pinned write and `'manual'` for its partner-only retry.
  *
  * `session` is in the options (or `.session()` is chained) only when a
  * token is given, as the service spread `...(session ? { session } : {})`
@@ -463,6 +486,74 @@ export class MongoBrandRoutesAdapter extends BrandRoutesPort {
     if (tx) existingQuery = existingQuery.session(mongoSessionOf(tx));
     const existing = await existingQuery;
     return existing ? plainRow<StoredProgramRow>(existing) : null;
+  }
+
+  async listLiveBrandsNamed(
+    names: readonly string[],
+  ): Promise<BulkImportBrandRow[]> {
+    return (await this.brandModel
+      .find({
+        disabled: false,
+        brand_name: { $in: [...names] },
+      })
+      .select('_id brand_name default_country shop_slug shop_visible')
+      .lean()) as BulkImportBrandRow[];
+  }
+
+  async listImpactProgramsOfBrands(
+    brandIds: readonly Types.ObjectId[],
+  ): Promise<BulkImpactProgramRow[]> {
+    return (await this.offerModel
+      .find({
+        brand_id: { $in: [...brandIds] },
+        source: 'impact',
+      })
+      .select(
+        '_id brand_id tracking_link provider_external_id offer_id fee_mode',
+      )
+      .lean()) as BulkImpactProgramRow[];
+  }
+
+  async findBrandDefaultCountry(
+    brandId: Types.ObjectId,
+  ): Promise<BrandDefaultCountryRow | null> {
+    return (await this.brandModel
+      .findById(brandId)
+      .select('default_country')
+      .lean()) as BrandDefaultCountryRow | null;
+  }
+
+  async isShopSlugHeldByAnother(
+    slug: string,
+    brandId: Types.ObjectId,
+  ): Promise<boolean> {
+    const holder = await this.brandModel
+      .findOne({ shop_slug: slug, _id: { $ne: brandId } })
+      .select('_id')
+      .lean();
+    return Boolean(holder);
+  }
+
+  async setImpactProgramRates(
+    ref: ImpactProgramRatesRef,
+    set: Record<string, unknown>,
+  ): Promise<StoredProgramRow | null> {
+    const filter = {
+      _id: ref.programId,
+      brand_id: ref.brandId,
+      source: 'impact' as const,
+    };
+    return (await this.offerModel
+      .findOneAndUpdate(
+        ref.feeMode === 'not-manual'
+          ? { ...filter, fee_mode: { $ne: 'manual' } }
+          : ref.feeMode === 'manual'
+            ? { ...filter, fee_mode: 'manual' }
+            : filter,
+        { $set: set },
+        { returnDocument: 'before', runValidators: true },
+      )
+      .lean()) as StoredProgramRow | null;
   }
 }
 

@@ -8,7 +8,6 @@ import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
-import { TopBrandConfig } from 'src/offer/schemas/top-brand-config.schema';
 
 import {
   ADMIN_DEEP_LINK_LIST_PORT_PROVIDER,
@@ -23,7 +22,7 @@ import { AdminOfferRoutesRecordedModule } from './testing/offer-routes-recording
  * #6402 Part 31: the deep-link list port is wired as production wires it.
  * `AdminModule` (and the recorded offer routes' module, which the deep-link
  * list recordings boot) lists the provider; `AdminService` takes the port in
- * the Deeplink model's place (index 15), so no positional argument moves and
+ * the Deeplink model's place (index 13), so no positional argument moves and
  * the service keeps its 39 arguments, and not as `@Optional()`, so a module
  * without the provider fails to boot; the service no longer injects the
  * Deeplink model. The adapter gets the Deeplink model by its own token.
@@ -50,14 +49,13 @@ describe("the admin deep-link list port's wiring (#6402 Part 31)", () => {
     }
   });
 
-  it("gives AdminService the port in the Deeplink model's place (index 15), once, of 40 arguments, and not as optional", () => {
+  it('gives AdminService the port at index 13, once, of 37 arguments, and not as optional', () => {
     const params = Reflect.getMetadata(
       'design:paramtypes',
       AdminService,
     ) as unknown[];
-    expect(params.indexOf(AdminDeepLinkListPort)).toBe(15);
-    // Part 19 appends the transaction runner: 39 arguments became 40.
-    expect(params.length).toBe(40);
+    expect(params.indexOf(AdminDeepLinkListPort)).toBe(13);
+    expect(params.length).toBe(37);
     expect(
       params.filter((param) => param === AdminDeepLinkListPort),
     ).toHaveLength(1);
@@ -65,19 +63,15 @@ describe("the admin deep-link list port's wiring (#6402 Part 31)", () => {
       OPTIONAL_DEPS_METADATA,
       AdminService,
     ) ?? []) as number[];
-    expect(optional).not.toContain(15);
+    expect(optional).not.toContain(13);
   });
 
-  it('no longer injects the Deeplink model into AdminService, and keeps its neighbour at its index (TopBrandConfig 13)', () => {
+  it('no longer injects the Deeplink model into AdminService, and keeps the port free of a model token', () => {
     const declared = declaredOf(AdminService);
     expect(
       declared.find((d) => d.param === getModelToken(Deeplink.name)),
     ).toBeUndefined();
-    expect(declared.find((d) => d.index === 15)).toBeUndefined();
-    expect(
-      declared.find((d) => d.param === getModelToken(TopBrandConfig.name))
-        ?.index,
-    ).toBe(13);
+    expect(declared.find((d) => d.index === 13)).toBeUndefined();
   });
 
   it('refuses to build AdminService in a module without the port provider, naming the port', async () => {
