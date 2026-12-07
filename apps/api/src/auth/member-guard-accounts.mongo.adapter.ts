@@ -1,7 +1,11 @@
-import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { Injectable, type FactoryProvider } from '@nestjs/common';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { User } from 'src/user/schemas/user.schema';
 
 import {
@@ -11,6 +15,7 @@ import {
   type MemberMergedLoginHopRow,
   type MemberSessionStateRow,
 } from './member-guard-accounts.port';
+import { PostgresMemberGuardAccountsAdapter } from './member-guard-accounts.postgres.adapter';
 
 /**
  * The guard's login read projection (G3 and G4), in main's key order. A new
@@ -108,7 +113,26 @@ export class MongoMemberGuardAccountsAdapter extends MemberGuardAccountsPort {
 }
 
 /** The member guard's port, as `MemberGuardAccountsModule` provides it. */
-export const MEMBER_GUARD_ACCOUNTS_PORT_PROVIDER: Provider = {
-  provide: MemberGuardAccountsPort,
-  useClass: MongoMemberGuardAccountsAdapter,
-};
+export const MEMBER_GUARD_ACCOUNTS_PORT_PROVIDER: FactoryProvider<MemberGuardAccountsPort> =
+  {
+    provide: MemberGuardAccountsPort,
+    inject: [
+      { token: POSTGRES_POOL, optional: true },
+      { token: getModelToken(User.name), optional: true },
+    ],
+    useFactory: (
+      pool: Pool | null | undefined,
+      userModel: Model<User> | undefined,
+    ): MemberGuardAccountsPort => {
+      if (resolveDataStoreConfig(process.env).store === 'postgres') {
+        if (!pool) {
+          throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+        }
+        return new PostgresMemberGuardAccountsAdapter(pool);
+      }
+      if (!userModel) {
+        throw new Error('User model is missing for MongoDB guard accounts.');
+      }
+      return new MongoMemberGuardAccountsAdapter(userModel);
+    },
+  };

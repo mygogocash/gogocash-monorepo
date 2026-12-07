@@ -1,6 +1,7 @@
 import { Global, Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 
+import { DataAccessModule } from 'src/data-access/data-access.module';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 
 import { MEMBER_GUARD_ACCOUNTS_PORT_PROVIDER } from './member-guard-accounts.mongo.adapter';
@@ -19,6 +20,7 @@ import { MemberGuardAccountsPort } from './member-guard-accounts.port';
 @Global()
 @Module({
   imports: [
+    DataAccessModule,
     MongooseModule.forFeature([{ name: User.name, schema: UserSchema }]),
   ],
   providers: [MEMBER_GUARD_ACCOUNTS_PORT_PROVIDER],

@@ -13,7 +13,14 @@ import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import { Types } from 'mongoose';
 
+import type { Pool } from 'pg';
+
 import { AppModule } from 'src/app.module';
+import {
+  DataAccessModule,
+  POSTGRES_POOL,
+} from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { TelegramBotModule } from 'src/telegram-bot/telegram-bot.module';
 import { TelegramBotService } from 'src/telegram-bot/telegram-bot.service';
 import {
@@ -30,6 +37,7 @@ import {
 } from './member-guard-accounts.mongo.adapter';
 import { MemberGuardAccountsModule } from './member-guard-accounts.module';
 import { MemberGuardAccountsPort } from './member-guard-accounts.port';
+import { PostgresMemberGuardAccountsAdapter } from './member-guard-accounts.postgres.adapter';
 import { OptionalFirebaseAuthGuard } from './optional-firebase-auth.guard';
 import { FakeUserLoginModel } from './testing/fake-user-login-model';
 
@@ -109,6 +117,7 @@ describe("the member guard's and the Telegram login's port wiring (#6399 Part 10
     expect(
       Reflect.getMetadata(MODULE_METADATA.EXPORTS, MemberGuardAccountsModule),
     ).toEqual([MemberGuardAccountsPort]);
+    expect(importsOf(MemberGuardAccountsModule)).toContain(DataAccessModule);
     expect(importsOf(AppModule)).toContain(MemberGuardAccountsModule);
   });
 
@@ -185,6 +194,54 @@ describe("the member guard's and the Telegram login's port wiring (#6399 Part 10
     const port = moduleRef.get(TelegramMemberPort);
     expect(port).toBeInstanceOf(MongoTelegramMemberAdapter);
     expect((port as unknown as { userModel: unknown }).userModel).toBe(users);
+  });
+
+  it('switches MemberGuardAccountsPort between Mongo and Postgres via DATA_STORE and fails closed without POSTGRES_POOL', async () => {
+    const previousStore = process.env.DATA_STORE;
+    const previousUrl = process.env.POSTGRES_URL;
+    try {
+      delete process.env.DATA_STORE;
+      delete process.env.POSTGRES_URL;
+      const mongoRef = await Test.createTestingModule({
+        providers: [
+          MEMBER_GUARD_ACCOUNTS_PORT_PROVIDER,
+          { provide: getModelToken(User.name), useValue: {} },
+        ],
+      }).compile();
+      expect(mongoRef.get(MemberGuardAccountsPort)).toBeInstanceOf(
+        MongoMemberGuardAccountsAdapter,
+      );
+
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL = [
+        'postgresql://test_user',
+        ':test_password',
+        '@localhost:5432/test_db?sslmode=require',
+      ].join('');
+      const pgRef = await Test.createTestingModule({
+        providers: [
+          MEMBER_GUARD_ACCOUNTS_PORT_PROVIDER,
+          {
+            provide: POSTGRES_POOL,
+            useValue: { query: jest.fn() } as unknown as Pool,
+          },
+        ],
+      }).compile();
+      expect(pgRef.get(MemberGuardAccountsPort)).toBeInstanceOf(
+        PostgresMemberGuardAccountsAdapter,
+      );
+
+      await expect(
+        Test.createTestingModule({
+          providers: [MEMBER_GUARD_ACCOUNTS_PORT_PROVIDER],
+        }).compile(),
+      ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
+    } finally {
+      if (previousStore === undefined) delete process.env.DATA_STORE;
+      else process.env.DATA_STORE = previousStore;
+      if (previousUrl === undefined) delete process.env.POSTGRES_URL;
+      else process.env.POSTGRES_URL = previousUrl;
+    }
   });
 
   /**

@@ -37,7 +37,12 @@ import { MyCashbackClaimOtp } from './schemas/mycashback-claim-otp.schema';
 import { UserIdentity } from './schemas/user-identity.schema';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
 import { User } from './schemas/user.schema';
-import { USER_ACCOUNT_PORT_PROVIDER } from './user-account.mongo.adapter';
+import {
+  MongoUserAccountAdapter,
+  USER_ACCOUNT_PORT_PROVIDER,
+} from './user-account.mongo.adapter';
+import { UserAccountPort } from './user-account.port';
+import { PostgresUserAccountAdapter } from './user-account.postgres.adapter';
 import { MongoUserErasureAdapter } from './user-erasure.mongo.adapter';
 import { UserErasurePort } from './user-erasure.port';
 import { PostgresUserErasureAdapter } from './user-erasure.postgres.adapter';
@@ -119,6 +124,12 @@ describe('UserModule small-service ports', () => {
       token: UserErasurePort,
       mongoAdapter: MongoUserErasureAdapter,
       postgresAdapter: PostgresUserErasureAdapter,
+    },
+    {
+      name: 'UserAccountPort',
+      token: UserAccountPort,
+      mongoAdapter: MongoUserAccountAdapter,
+      postgresAdapter: PostgresUserAccountAdapter,
     },
     {
       name: 'MyCashbackClaimPort',

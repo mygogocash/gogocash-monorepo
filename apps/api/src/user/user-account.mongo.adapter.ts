@@ -1,9 +1,15 @@
-import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { Injectable, type FactoryProvider } from '@nestjs/common';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { HydratedDocument, Model } from 'mongoose';
+import type { Pool } from 'pg';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
-import { isMongoDuplicateKey } from 'src/data-access/transaction.mongo.adapter';
+import {
+  isMongoDuplicateKey,
+  POSTGRES_POOL_MISSING_MESSAGE,
+} from 'src/data-access/transaction.mongo.adapter';
 import { UNDELIVERABLE_MARK_UNSET } from 'src/email/email-undeliverable';
 
 import { User } from './schemas/user.schema';
@@ -13,6 +19,7 @@ import {
   type UserAccountReadRow,
   type UserAccountWriteOptions,
 } from './user-account.port';
+import { PostgresUserAccountAdapter } from './user-account.postgres.adapter';
 
 /**
  * `UserAccountPort` on MongoDB, collection `users` (#6399 Part 7a).
@@ -246,8 +253,26 @@ export class MongoUserAccountAdapter extends UserAccountPort {
   }
 }
 
-/** The account port, on MongoDB, for UserModule's providers. */
-export const USER_ACCOUNT_PORT_PROVIDER: Provider = {
+/** The account port for UserModule's providers. */
+export const USER_ACCOUNT_PORT_PROVIDER: FactoryProvider<UserAccountPort> = {
   provide: UserAccountPort,
-  useClass: MongoUserAccountAdapter,
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(User.name), optional: true },
+  ],
+  useFactory: (
+    pool: Pool | null | undefined,
+    users: Model<User> | undefined,
+  ): UserAccountPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresUserAccountAdapter(pool);
+    }
+    if (!users) {
+      throw new Error('User model is missing for MongoDB user-account port.');
+    }
+    return new MongoUserAccountAdapter(users);
+  },
 };
