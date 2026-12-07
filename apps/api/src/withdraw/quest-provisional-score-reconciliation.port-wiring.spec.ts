@@ -156,6 +156,7 @@ const ROWS = [2, 3].map((n) => ({
 /** A port stand-in that keeps every call it is asked, in order. */
 class RecordingLeasePort extends QuestProvisionalScoreReconciliationPort {
   readonly calls: unknown[][] = [];
+  rows = ROWS;
 
   constructor(
     private readonly taken: Partial<QuestProvisionalScoreReconciliationLease> = {},
@@ -188,6 +189,22 @@ class RecordingLeasePort extends QuestProvisionalScoreReconciliationPort {
   async markGraceClosedIncomplete(token: string, now: Date) {
     this.calls.push(['markGraceClosedIncomplete', token, now]);
   }
+  async isScopeQuestEligible() {
+    return true;
+  }
+  async latestCandidate() {
+    return { _id: HIGH_WATER, conversion_id: 999 };
+  }
+  async candidates() {
+    return this.rows;
+  }
+  async assertLeaseFenceInRun() {
+    return true;
+  }
+  async assertLeaseFenceHeld() {
+    return true;
+  }
+  async persistFailure() {}
 }
 
 function query(value: unknown) {
@@ -226,18 +243,7 @@ describe('QuestProvisionalScoreReconciliationService lease through QuestProvisio
   });
 
   function serviceOver(port: RecordingLeasePort) {
-    const unreached = {
-      updateOne: () => {
-        throw new Error('the lease model is not reached');
-      },
-    };
     return new QuestProvisionalScoreReconciliationService(
-      { findOne: () => query({ _id: 1 }) } as never,
-      {
-        findOne: () => query({ _id: HIGH_WATER, conversion_id: 999 }),
-        find: () => query(ROWS),
-      } as never,
-      unreached as never,
       {
         syncConversionByConversionId: jest.fn(async () => ({ fetched: 1 })),
       } as never,
@@ -273,11 +279,7 @@ describe('QuestProvisionalScoreReconciliationService lease through QuestProvisio
       conversion_id: 200 + n,
     }));
     const service = serviceOver(port);
-    (
-      service as unknown as {
-        conversionModel: { find: () => ReturnType<typeof query> };
-      }
-    ).conversionModel.find = () => query(ten);
+    port.rows = ten;
 
     await expect(service.reconcileOnce(RUN_AT)).resolves.toBe(10);
 

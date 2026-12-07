@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 import type { Pool } from 'pg';
 
+import { DirectPgTransactionAdapter } from 'src/data-access/postgres/pg-sql';
 import { applyAllMigrations } from 'src/data-access/postgres/money-core.testing';
 import { sqlStateOf } from 'src/data-access/postgres/transaction-retry';
 import {
@@ -199,6 +200,119 @@ describePostgres(
       'PostgreSQL 19',
       () => createHarness(pool, schema, brokenSchema),
     );
+
+    describe('Part 19b reads, write fence, and backoff persistence (PostgreSQL 19)', () => {
+      it('checks quest scope eligibility, reads candidate windows, enforces lease fence in tx, and persists failure backoff', async () => {
+        const adapter = new PostgresQuestProvisionalScoreReconciliationAdapter(
+          pool,
+          schema,
+        );
+        const txAdapter = new DirectPgTransactionAdapter(pool);
+        const questId = new Types.ObjectId(
+          '651000000000000000000001',
+        ).toHexString();
+        const winStart = new Date('2026-03-01T00:00:00.000Z');
+        const winEnd = new Date('2026-04-01T00:00:00.000Z');
+        const graceEnd = new Date('2026-04-05T00:00:00.000Z');
+
+        await pool.query(
+          `INSERT INTO ${schema}.quests (
+             id, name, provisional_scoring_policy, provisional_scoring_state,
+             provisional_scoring_projection_version, provisional_scoring_window_start_at,
+             provisional_scoring_window_end_exclusive_at, provisional_scoring_arrival_grace_end_at,
+             provisional_scoring_frozen_at
+           ) VALUES ($1, 'Scope Quest', 'tracked_pending', 'shadow', 1, $2, $3, $4, NULL)`,
+          [questId, winStart, winEnd, graceEnd],
+        );
+
+        expect(
+          await adapter.isScopeQuestEligible({
+            questId,
+            policy: 'tracked_pending',
+            states: ['shadow', 'live'],
+            projectionVersion: 1,
+            windowStartAt: winStart,
+            windowEndExclusiveAt: winEnd,
+            arrivalGraceEndAt: graceEnd,
+          }),
+        ).toBe(true);
+
+        const c1 = new Types.ObjectId('651000000000000000000011').toHexString();
+        const c2 = new Types.ObjectId('651000000000000000000012').toHexString();
+        const cSynth = new Types.ObjectId(
+          '651000000000000000000013',
+        ).toHexString();
+        await pool.query(
+          `INSERT INTO ${schema}.conversions (
+             id, conversion_id, offer_id, offer_name, merchant_id,
+             datetime_conversion, conversion_status, currency, sale_amount, payout,
+             quest_synthetic_reward, source
+           ) VALUES
+           ($1, 1001, 1, 'Shop', 1, '2026-03-10T00:00:00.000Z', 'pending', 'THB', '100', '10', FALSE, 'involve'),
+           ($2, 1002, 1, 'Shop', 1, '2026-03-15T00:00:00.000Z', 'yet_to_consume', 'THB', '100', '10', FALSE, NULL),
+           ($3, 1003, 1, 'Shop', 1, '2026-03-20T00:00:00.000Z', 'pending', 'THB', '100', '10', TRUE, 'involve')`,
+          [c1, c2, cSynth],
+        );
+
+        const filter = {
+          windowStart: winStart,
+          windowEnd: winEnd,
+          statuses: ['pending', 'yet_to_consume'],
+        };
+        const latest = await adapter.latestCandidate(filter);
+        expect(latest?.conversion_id).toBe(1002);
+
+        const batch = await adapter.candidates(
+          filter,
+          new Types.ObjectId(c2),
+          new Types.ObjectId(c1),
+          10,
+        );
+        expect(batch.map((r) => r.conversion_id)).toEqual([1002]);
+
+        await pool.query(
+          `DELETE FROM ${schema}.quest_provisional_score_leases`,
+        );
+        const now = new Date('2026-04-02T00:00:00.000Z');
+        const taken = await adapter.takeLease(
+          'tok-1',
+          now,
+          new Date(now.getTime() + 60_000),
+          new Date(now.getTime() - 60_000),
+        );
+        expect(taken?.owner_token).toBe('tok-1');
+
+        expect(await adapter.assertLeaseFenceHeld('tok-1')).toBe(true);
+        expect(await adapter.assertLeaseFenceHeld('tok-other')).toBe(false);
+
+        const fenced = await txAdapter.run(async (tx) =>
+          adapter.assertLeaseFenceInRun(
+            'tok-1',
+            new Date(now.getTime() + 120_000),
+            tx,
+          ),
+        );
+        expect(fenced).toBe(true);
+
+        const backoffAt = new Date(now.getTime() + 30_000);
+        await adapter.persistFailure('tok-1', {
+          expiresAt: now,
+          backoffUntil: backoffAt,
+          backoffAttempts: 2,
+          lastErrorCode: 'provider_rate_limited',
+        });
+        const { rows } = await pool.query<{
+          backoff_attempts: number;
+          last_error_code: string;
+        }>(
+          `SELECT backoff_attempts, last_error_code FROM ${schema}.quest_provisional_score_leases WHERE owner_token = 'tok-1'`,
+        );
+        expect(rows[0]).toEqual({
+          backoff_attempts: 2,
+          last_error_code: 'provider_rate_limited',
+        });
+      });
+    });
 
     describeZones(`non-UTC TimeZone (${ZONE})`, () => {
       let zonedPool: Pool;

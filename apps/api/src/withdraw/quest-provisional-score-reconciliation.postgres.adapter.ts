@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import {
+  pgDirectExecutorOf,
   pgSql,
   pgTable,
   toPgExecutor,
@@ -9,11 +10,17 @@ import {
   type PgQueryExecutor,
   type PgRawSql,
 } from 'src/data-access/postgres/pg-sql';
+import { postgresExecutorOf } from 'src/data-access/postgres/transaction.postgres.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 
 import {
   QuestProvisionalScoreReconciliationPort,
   RECONCILIATION_LEASE_KEY,
   type QuestProvisionalScoreReconciliationLease,
+  type ReconciliationCandidate,
+  type ReconciliationCandidateFilter,
+  type ReconciliationFailureUpdate,
+  type ReconciliationScopeQuery,
 } from './quest-provisional-score-reconciliation.port';
 
 type LeaseSqlRow = {
@@ -90,11 +97,15 @@ function mapLeaseRow(
 export class PostgresQuestProvisionalScoreReconciliationAdapter extends QuestProvisionalScoreReconciliationPort {
   private readonly db: PgQueryExecutor;
   private readonly table: PgRawSql;
+  private readonly questsTable: PgRawSql;
+  private readonly conversionsTable: PgRawSql;
 
   constructor(connection: PgConnection, schema?: string) {
     super();
     this.db = toPgExecutor(connection);
     this.table = pgTable('quest_provisional_score_leases', schema);
+    this.questsTable = pgTable('quests', schema);
+    this.conversionsTable = pgTable('conversions', schema);
   }
 
   async takeLease(
@@ -248,6 +259,145 @@ export class PostgresQuestProvisionalScoreReconciliationAdapter extends QuestPro
             SET expires_at = ${now.toISOString()}::timestamptz,
                 expires_at_stored = TRUE,
                 last_error_code = 'grace_closed_incomplete',
+                updated_at = ${clockIso}::timestamptz
+            WHERE lease_key = ${RECONCILIATION_LEASE_KEY}
+              AND owner_token = ${ownerToken}`,
+    );
+  }
+
+  async isScopeQuestEligible(
+    scope: ReconciliationScopeQuery,
+  ): Promise<boolean> {
+    const questHex = String(scope.questId).toLowerCase();
+    const row = await this.db.queryOne<{ id: string }>(
+      pgSql`SELECT id
+            FROM ${this.questsTable}
+            WHERE id = ${questHex}
+              AND provisional_scoring_policy = ${scope.policy}
+              AND provisional_scoring_state = ANY(${[...scope.states]}::text[])
+              AND provisional_scoring_projection_version = ${scope.projectionVersion}
+              AND provisional_scoring_window_start_at = ${scope.windowStartAt.toISOString()}::timestamptz
+              AND provisional_scoring_window_end_exclusive_at = ${scope.windowEndExclusiveAt.toISOString()}::timestamptz
+              AND provisional_scoring_arrival_grace_end_at = ${scope.arrivalGraceEndAt.toISOString()}::timestamptz
+              AND provisional_scoring_frozen_at IS NULL
+            LIMIT 1`,
+    );
+    return row !== null;
+  }
+
+  async latestCandidate(
+    filter: ReconciliationCandidateFilter,
+  ): Promise<ReconciliationCandidate | null> {
+    const row = await this.db.queryOne<{
+      id: string;
+      conversion_id: string | number;
+    }>(
+      pgSql`SELECT id, conversion_id
+            FROM ${this.conversionsTable}
+            WHERE datetime_conversion >= ${filter.windowStart.toISOString()}::timestamptz
+              AND datetime_conversion < ${filter.windowEnd.toISOString()}::timestamptz
+              AND conversion_id >= 1
+              AND conversion_status = ANY(${[...filter.statuses]}::text[])
+              AND quest_synthetic_reward IS DISTINCT FROM TRUE
+              AND (source = 'involve' OR source IS NULL)
+            ORDER BY id DESC
+            LIMIT 1`,
+    );
+    return row
+      ? {
+          _id: new Types.ObjectId(row.id),
+          conversion_id: Number(row.conversion_id),
+        }
+      : null;
+  }
+
+  async candidates(
+    filter: ReconciliationCandidateFilter,
+    highWater: Types.ObjectId,
+    cursor?: Types.ObjectId,
+    limit: number = 10,
+  ): Promise<ReconciliationCandidate[]> {
+    const highWaterHex = highWater.toHexString();
+    const cursorClause = cursor
+      ? pgSql`AND id > ${cursor.toHexString()}`
+      : pgSql``;
+    const rows = await this.db.query<{
+      id: string;
+      conversion_id: string | number;
+    }>(
+      pgSql`SELECT id, conversion_id
+            FROM ${this.conversionsTable}
+            WHERE datetime_conversion >= ${filter.windowStart.toISOString()}::timestamptz
+              AND datetime_conversion < ${filter.windowEnd.toISOString()}::timestamptz
+              AND conversion_id >= 1
+              AND conversion_status = ANY(${[...filter.statuses]}::text[])
+              AND quest_synthetic_reward IS DISTINCT FROM TRUE
+              AND (source = 'involve' OR source IS NULL)
+              ${cursorClause}
+              AND id <= ${highWaterHex}
+            ORDER BY id ASC
+            LIMIT ${limit}`,
+    );
+    return rows.map((row) => ({
+      _id: new Types.ObjectId(row.id),
+      conversion_id: Number(row.conversion_id),
+    }));
+  }
+
+  async assertLeaseFenceInRun(
+    ownerToken: string,
+    expiresAt: Date,
+    sessionOrTx: unknown,
+  ): Promise<boolean> {
+    if (!sessionOrTx || typeof sessionOrTx !== 'object') {
+      throw new Error('A write fence check needs an open transaction.');
+    }
+    let txDb: PgQueryExecutor;
+    try {
+      txDb = pgDirectExecutorOf(sessionOrTx as TransactionToken);
+    } catch {
+      try {
+        txDb = postgresExecutorOf(sessionOrTx as TransactionToken);
+      } catch {
+        throw new Error('A write fence check needs an open transaction.');
+      }
+    }
+    const clockIso = new Date().toISOString();
+    const matched = await txDb.execute(
+      pgSql`UPDATE ${this.table}
+            SET expires_at = ${expiresAt.toISOString()}::timestamptz,
+                expires_at_stored = TRUE,
+                fenced_writes = COALESCE(fenced_writes, 0) + 1,
+                updated_at = ${clockIso}::timestamptz
+            WHERE lease_key = ${RECONCILIATION_LEASE_KEY}
+              AND owner_token = ${ownerToken}`,
+    );
+    return matched === 1;
+  }
+
+  async assertLeaseFenceHeld(ownerToken: string): Promise<boolean> {
+    const row = await this.db.queryOne<{ one: number }>(
+      pgSql`SELECT 1 AS one
+            FROM ${this.table}
+            WHERE lease_key = ${RECONCILIATION_LEASE_KEY}
+              AND owner_token = ${ownerToken}
+            LIMIT 1`,
+    );
+    return row !== null;
+  }
+
+  async persistFailure(
+    ownerToken: string,
+    update: ReconciliationFailureUpdate,
+  ): Promise<void> {
+    const clockIso = new Date().toISOString();
+    await this.db.execute(
+      pgSql`UPDATE ${this.table}
+            SET expires_at = ${update.expiresAt.toISOString()}::timestamptz,
+                expires_at_stored = TRUE,
+                backoff_until = ${update.backoffUntil.toISOString()}::timestamptz,
+                backoff_attempts = ${update.backoffAttempts},
+                last_error_code = ${update.lastErrorCode},
                 updated_at = ${clockIso}::timestamptz
             WHERE lease_key = ${RECONCILIATION_LEASE_KEY}
               AND owner_token = ${ownerToken}`,

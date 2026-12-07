@@ -562,15 +562,14 @@ describe('the partner pull jobs and the write fence (#6358 Part 2 A4)', () => {
         })),
       };
       const service = new QuestProvisionalScoreReconciliationService(
-        { findOne: () => query({ _id: 1 }) } as never,
-        {
-          findOne: () => query(candidate),
-          find: () => query([candidate]),
-        } as never,
-        leaseModel as never,
         { syncConversionByConversionId: jest.fn(sync) } as never,
         new MongoQuestProvisionalScoreReconciliationAdapter(
           leaseModel as never,
+          { findOne: () => query({ _id: 1 }) } as never,
+          {
+            findOne: () => query(candidate),
+            find: () => query([candidate]),
+          } as never,
         ),
       );
       return { service, leaseModel, leaseUpdates };

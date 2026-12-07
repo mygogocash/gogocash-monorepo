@@ -23,15 +23,37 @@ export type QuestProvisionalScoreReconciliationLease = {
   [field: string]: unknown;
 };
 
+export type ReconciliationScopeQuery = {
+  questId: Types.ObjectId | string;
+  policy: string;
+  states: readonly string[];
+  projectionVersion: number;
+  windowStartAt: Date;
+  windowEndExclusiveAt: Date;
+  arrivalGraceEndAt: Date;
+};
+
+export type ReconciliationCandidateFilter = {
+  windowStart: Date;
+  windowEnd: Date;
+  statuses: readonly string[];
+};
+
+export type ReconciliationCandidate = {
+  _id: Types.ObjectId;
+  conversion_id: number;
+};
+
+export type ReconciliationFailureUpdate = {
+  expiresAt: Date;
+  backoffUntil: Date;
+  backoffAttempts: number;
+  lastErrorCode: string;
+};
+
 /**
- * #6405 Part 19a: the lease of the quest provisional-score re-pull, which
- * `QuestProvisionalScoreReconciliationService` takes, renews, checkpoints and
- * gives back through this port.
- * `MongoQuestProvisionalScoreReconciliationAdapter` holds the model. Every
- * write names the lease by its key and the owner token of the run that took
- * it, so a run whose lease another run took changes nothing. A store failure
- * rejects. Part 19b adds the write fence, the backoff write and the quest and
- * conversion reads.
+ * #6405 Part 19a & 19b: the lease, scope eligibility read, candidate conversion
+ * reads, write fence, and backoff write of `QuestProvisionalScoreReconciliationService`.
  */
 export abstract class QuestProvisionalScoreReconciliationPort {
   /**
@@ -106,5 +128,43 @@ export abstract class QuestProvisionalScoreReconciliationPort {
   abstract markGraceClosedIncomplete(
     ownerToken: string,
     now: Date,
+  ): Promise<void>;
+
+  /** #6405 Part 19b: true when the pinned scope quest is eligible to reconcile. */
+  abstract isScopeQuestEligible(
+    scope: ReconciliationScopeQuery,
+  ): Promise<boolean>;
+
+  /** #6405 Part 19b: newest unresolved candidate conversion in the window. */
+  abstract latestCandidate(
+    filter: ReconciliationCandidateFilter,
+  ): Promise<ReconciliationCandidate | null>;
+
+  /** #6405 Part 19b: ascending batch of candidate conversions up to `highWater`. */
+  abstract candidates(
+    filter: ReconciliationCandidateFilter,
+    highWater: Types.ObjectId,
+    cursor?: Types.ObjectId,
+    limit?: number,
+  ): Promise<ReconciliationCandidate[]>;
+
+  /** #6405 Part 19b: in-transaction compare-and-set lease fence check. */
+  abstract assertLeaseFenceInRun(
+    ownerToken: string,
+    expiresAt: Date,
+    sessionOrTx: unknown,
+    callTimeoutMs?: number,
+  ): Promise<boolean>;
+
+  /** #6405 Part 19b: out-of-transaction lease ownership check. */
+  abstract assertLeaseFenceHeld(
+    ownerToken: string,
+    callTimeoutMs?: number,
+  ): Promise<boolean>;
+
+  /** #6405 Part 19b: releases the lease with backoff state after a failed run. */
+  abstract persistFailure(
+    ownerToken: string,
+    update: ReconciliationFailureUpdate,
   ): Promise<void>;
 }

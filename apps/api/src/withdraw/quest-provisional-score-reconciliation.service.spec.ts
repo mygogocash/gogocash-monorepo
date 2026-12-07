@@ -77,11 +77,12 @@ function makeHarness(input?: {
       : jest.fn().mockResolvedValue({ fetched: 1 }),
   };
   const service = new QuestProvisionalScoreReconciliationService(
-    questModel as never,
-    conversionModel as never,
-    leaseModel as never,
     jobService as never,
-    new MongoQuestProvisionalScoreReconciliationAdapter(leaseModel as never),
+    new MongoQuestProvisionalScoreReconciliationAdapter(
+      leaseModel as never,
+      questModel as never,
+      conversionModel as never,
+    ),
   );
   return {
     service,

@@ -6,18 +6,21 @@ import {
   Optional,
   type OnModuleInit,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
 import {
   ADMIN_V2_REFERRAL_HOLD_REASON_NEEDS_HOLD_MESSAGE,
   adminV2ReferralHoldReasonText,
 } from '@gogocash/contracts';
-import type { ClientSession, Model } from 'mongoose';
 
 import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
+import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import { TransactionPort } from 'src/data-access/transaction.port';
 
-import type { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { REFERRAL_BONUS_DEFAULT_PERCENT } from './referral-bonus';
+import {
+  ReferralProgrammePort,
+  type ReferralProgrammeUpdateSpec,
+} from './referral-programme.port';
 import { planStartLineStamp, readStoredDate } from './referral-bonus-launch';
 import { isReferralV2Enabled } from 'src/quest-task-engine/referral-v2';
 import {
@@ -263,10 +266,9 @@ export class ReferralProgrammeService implements OnModuleInit {
   private readonly logger = new Logger(ReferralProgrammeService.name);
 
   constructor(
-    @InjectModel('FeeRate')
-    private readonly feeRateModel: Model<FeeRate>,
-    @InjectModel(ReferralProgramme.name)
-    private readonly programmeModel: Model<ReferralProgramme>,
+    private readonly programmePort: ReferralProgrammePort,
+    @Optional()
+    private readonly tx?: TransactionPort,
     /*
      * The admin activity log (#2598). Every operator change to the programme
      * lands there with who, which setting, from what and to what, committed in
@@ -279,11 +281,7 @@ export class ReferralProgrammeService implements OnModuleInit {
   ) {}
 
   private async percent(): Promise<number> {
-    const row = (await this.feeRateModel
-      .findOne()
-      .select('referral_bonus_percent')
-      .lean()) as { referral_bonus_percent?: unknown } | null;
-    const value = row?.referral_bonus_percent;
+    const value = await this.programmePort.readReferralBonusPercent();
     return typeof value === 'number' && Number.isFinite(value)
       ? value
       : REFERRAL_BONUS_DEFAULT_PERCENT;
@@ -291,9 +289,7 @@ export class ReferralProgrammeService implements OnModuleInit {
 
   /** #5263: the stored record's `updatedAt` as an ISO string, or null. */
   private async storedUpdatedAt(): Promise<string | null> {
-    const row = (await this.programmeModel.findOne().lean()) as unknown as {
-      updatedAt?: unknown;
-    } | null;
+    const row = await this.programmePort.readProgrammeRow();
     const at = row?.updatedAt;
     return at instanceof Date && !Number.isNaN(at.getTime())
       ? at.toISOString()
@@ -301,9 +297,7 @@ export class ReferralProgrammeService implements OnModuleInit {
   }
 
   private async stored(): Promise<ReferralProgrammeCopy> {
-    const row = (await this.programmeModel
-      .findOne()
-      .lean()) as unknown as Record<string, unknown> | null;
+    const row = await this.programmePort.readProgrammeRow();
     if (!row) return {};
     const copy: ReferralProgrammeCopy = {};
     for (const field of REFERRAL_COPY_FIELDS) {
@@ -323,9 +317,7 @@ export class ReferralProgrammeService implements OnModuleInit {
    * skipped field falls back in `resolveInviterRewardSettings`.
    */
   private async storedReward(): Promise<Partial<InviterRewardSettings>> {
-    const row = (await this.programmeModel
-      .findOne()
-      .lean()) as unknown as Record<string, unknown> | null;
+    const row = await this.programmePort.readProgrammeRow();
     if (!row) return {};
     const out: Record<string, unknown> = {};
     for (const field of REFERRAL_REWARD_FIELDS) {
@@ -365,9 +357,7 @@ export class ReferralProgrammeService implements OnModuleInit {
 
   /** The campaign's stored fields, before resolution. */
   private async storedCampaign(): Promise<Record<string, unknown>> {
-    const row = (await this.programmeModel
-      .findOne()
-      .lean()) as unknown as Record<string, unknown> | null;
+    const row = await this.programmePort.readProgrammeRow();
     if (!row) return {};
     const out: Record<string, unknown> = {};
     for (const field of REFERRAL_CAMPAIGN_FIELDS) {
@@ -433,25 +423,11 @@ export class ReferralProgrammeService implements OnModuleInit {
        * to do but read it. Same idiom as the audit write in
        * referral-bonus-writer.ts, where E11000 means a successful replay.
        */
-      await this.ensureSingletonDocument();
-
-      /*
-       * Then draw the line with NO upsert. An update that cannot insert cannot
-       * duplicate, whatever it matches or fails to match; and the null filter
-       * still refuses to move a line that another process already drew.
-       */
-      await this.programmeModel.updateOne(
-        { inviter_bonus_started_at: null },
-        { $set: { inviter_bonus_started_at: stamp } },
+      const drawn = await this.programmePort.ensureSingletonAndSetStartLine(
+        REFERRAL_PROGRAMME_SINGLETON_KEY,
+        'inviter_bonus_started_at',
+        stamp,
       );
-
-      /*
-       * Report what the database now holds rather than what this process
-       * intended. When two boots race, one of them drew the line and the other
-       * matched nothing, and the loser must not tell its caller — or its log —
-       * a moment that was never stored.
-       */
-      const drawn = (await this.rewardSettings()).inviter_bonus_started_at;
       if (drawn) {
         this.logger.log(
           `Referral programme start line drawn at ${drawn.toISOString()}. ` +
@@ -468,49 +444,10 @@ export class ReferralProgrammeService implements OnModuleInit {
     }
   }
 
-  /**
-   * The one settings document, keyed, whichever process gets there first.
-   * See the two-write note in `ensureStartLine`: the filter is `{}` and a
-   * lost insert race (E11000) means the other process created it.
-   */
-  private async ensureSingletonDocument(): Promise<void> {
-    try {
-      await this.programmeModel.updateOne(
-        {},
-        { $set: { singleton_key: REFERRAL_PROGRAMME_SINGLETON_KEY } },
-        { upsert: true },
-      );
-    } catch (error) {
-      if ((error as { code?: number })?.code !== 11000) throw error;
-    }
-  }
-
-  /**
-   * #2586 — draw the REFERRAL_V2_ENABLED start line if it has never been drawn.
-   *
-   * Friends who joined before this moment stay on the old referral rules
-   * (owner decision 5); the quest engine reads the line through
-   * REFERRAL_V2_START_LINE_PROVIDER. Same rules as the bonus line above: drawn
-   * only while the switch is on, never moved once drawn, two writes so two
-   * boots cannot leave two documents, and NEVER THROWS — a line that cannot be
-   * written leaves every friend on the old rules until the next boot or
-   * nightly run, which is the behaviour with the switch off.
-   *
-   * Switching the rules off and on again keeps the original line, so a friend
-   * who joined while they were off is judged by the approved rules once they
-   * are back on.
-   */
   async ensureReferralV2StartLine(now: Date): Promise<Date | null> {
     try {
-      const readLine = async () =>
-        readStoredDate(
-          (
-            (await this.programmeModel.findOne().lean()) as {
-              referral_v2_started_at?: unknown;
-            } | null
-          )?.referral_v2_started_at,
-        );
-      const current = await readLine();
+      const row = await this.programmePort.readProgrammeRow();
+      const current = readStoredDate(row?.referral_v2_started_at);
       const stamp = planStartLineStamp({
         enabled: isReferralV2Enabled(),
         storedStartedAt: current,
@@ -518,13 +455,11 @@ export class ReferralProgrammeService implements OnModuleInit {
       });
       if (!stamp) return current;
 
-      await this.ensureSingletonDocument();
-      await this.programmeModel.updateOne(
-        { referral_v2_started_at: null },
-        { $set: { referral_v2_started_at: stamp } },
+      const drawn = await this.programmePort.ensureSingletonAndSetStartLine(
+        REFERRAL_PROGRAMME_SINGLETON_KEY,
+        'referral_v2_started_at',
+        stamp,
       );
-
-      const drawn = await readLine();
       if (drawn) {
         this.logger.log(
           `Referral v2 start line drawn at ${drawn.toISOString()}. ` +
@@ -1014,100 +949,73 @@ export class ReferralProgrammeService implements OnModuleInit {
     hold: HoldSave | null = null,
     loadedVersion?: Date,
   ): Promise<void> {
-    /*
-     * #5263: with a version, the write matches on it and never upserts, so a
-     * record another save changed (or created) since the page read it is not
-     * written and the save is refused with 409. The compare and the write are
-     * one operation, so two saves holding the same version cannot both land.
-     * Without a version the filter is empty and the write upserts, as before.
-     */
-    const filter: Record<string, unknown> = loadedVersion
-      ? { updatedAt: loadedVersion }
-      : {};
-    const writeOptions = { upsert: !loadedVersion };
-    const startSession = (
-      this.programmeModel as unknown as {
-        db?: { startSession?: () => Promise<ClientSession> };
-      }
-    ).db?.startSession;
-    if (!this.adminActivity || typeof startSession !== 'function') {
-      const result = await this.programmeModel.updateOne(
-        filter,
-        update,
-        writeOptions,
-      );
-      if (loadedVersion && result?.matchedCount === 0) {
+    const typedUpdate = update as ReferralProgrammeUpdateSpec;
+    if (!this.adminActivity || !this.tx) {
+      const result = await this.programmePort.updateProgramme({
+        filterVersion: loadedVersion,
+        update: typedUpdate,
+      });
+      if (loadedVersion && result.matchedCount === 0) {
         throw referralProgrammeChanged();
       }
       return;
     }
 
-    const session = await startSession.call(
-      (this.programmeModel as unknown as { db: unknown }).db,
-    );
-    try {
-      await session.withTransaction(async () => {
-        // Built afresh on each attempt: withTransaction reruns this on a
-        // transient error, and the hold's before value can differ by then.
-        const rowChanges = [...changes];
-        const clauses: string[] = [];
-        if (hold) {
-          const before = (await this.programmeModel
-            .findOneAndUpdate(filter, update, {
-              ...writeOptions,
-              session,
-              returnDocument: 'before',
-            })
-            .lean()) as { referral_bonus_paused?: unknown } | null;
-          // No match with a version sent: nothing was written, no row follows.
-          if (loadedVersion && !before) throw referralProgrammeChanged();
-          // Resolved as the engine reads it: anything but true is running.
-          const was = before?.referral_bonus_paused === true;
-          if (was !== hold.to) {
-            rowChanges.push({
-              field: 'referral_bonus_paused',
-              from: was,
-              to: hold.to,
-            });
-          } else if (hold.reason !== null) {
-            clauses.push(`referral_bonus_paused stays ${String(was)}`);
-          }
-          if (hold.reason !== null) {
-            rowChanges.push({
-              field: 'hold_reason',
-              from: null,
-              to: hold.reason,
-            });
-          }
-        } else {
-          const result = await this.programmeModel.updateOne(filter, update, {
-            ...writeOptions,
-            session,
+    await this.tx.run(async (tx) => {
+      const rowChanges = [...changes];
+      const clauses: string[] = [];
+      if (hold) {
+        const res =
+          await this.programmePort.updateProgrammeReturningPauseBefore({
+            filterVersion: loadedVersion,
+            update: typedUpdate,
+            tx,
           });
-          if (loadedVersion && result?.matchedCount === 0) {
-            throw referralProgrammeChanged();
-          }
+        if (loadedVersion && !res.matched) throw referralProgrammeChanged();
+        const was = res.beforePaused;
+        if (was !== hold.to) {
+          rowChanges.push({
+            field: 'referral_bonus_paused',
+            from: was,
+            to: hold.to,
+          });
+        } else if (hold.reason !== null) {
+          clauses.push(`referral_bonus_paused stays ${String(was)}`);
         }
-        if (!rowChanges.length) return;
-        clauses.push(...rowChanges.map(summaryClause));
-        await this.adminActivity!.appendRequired(
-          {
-            actor_type: 'admin',
-            actor_id: actor.id,
-            actor_label: actor.label,
-            action: 'referral_programme.updated',
-            entity_type: 'referral_programme',
-            entity_id: REFERRAL_PROGRAMME_SINGLETON_KEY,
-            summary: `Referral programme: ${clauses.join('; ')}`,
-            metadata: { changes: rowChanges },
-            occurred_at: new Date(),
-          },
-          session,
-        );
-      });
-    } finally {
-      await session.endSession();
-    }
+        if (hold.reason !== null) {
+          rowChanges.push({
+            field: 'hold_reason',
+            from: null,
+            to: hold.reason,
+          });
+        }
+      } else {
+        const result = await this.programmePort.updateProgramme({
+          filterVersion: loadedVersion,
+          update: typedUpdate,
+          tx,
+        });
+        if (loadedVersion && result.matchedCount === 0) {
+          throw referralProgrammeChanged();
+        }
+      }
+      if (!rowChanges.length) return;
+      clauses.push(...rowChanges.map(summaryClause));
+      await this.adminActivity!.appendRequired(
+        {
+          actor_type: 'admin',
+          actor_id: actor.id,
+          actor_label: actor.label,
+          action: 'referral_programme.updated',
+          entity_type: 'referral_programme',
+          entity_id: REFERRAL_PROGRAMME_SINGLETON_KEY,
+          summary: `Referral programme: ${clauses.join('; ')}`,
+          metadata: { changes: rowChanges },
+          occurred_at: new Date(),
+        },
+        mongoSessionOf(tx),
+      );
+    });
   }
 }
 

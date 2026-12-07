@@ -10,6 +10,7 @@ import { MongoQuestAutoCloseAdapter } from './quest-auto-close.mongo.adapter';
 import { QuestAutoClosePort } from './quest-auto-close.port';
 import { QuestAutoClosePostgresAdapter } from './quest-auto-close.postgres.adapter';
 import { DataAccessModule } from 'src/data-access/data-access.module';
+import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
 import { MongooseModule } from '@nestjs/mongoose';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
@@ -43,6 +44,7 @@ import {
   ReferralProgrammeSchema,
 } from './schemas/referral-programme.schema';
 import { ReferralProgrammeService } from './referral-programme.service';
+import { REFERRAL_PROGRAMME_PORT_PROVIDER } from './referral-programme.mongo.adapter';
 import { MediaModule } from 'src/media/media.module';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { NotificationModule } from 'src/notification/notification.module';
@@ -242,6 +244,8 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
     // rather than in AdminModule because it reads the same referral rules the
     // payout engine does, and those live in this module.
     ReferralProgrammeService,
+    REFERRAL_PROGRAMME_PORT_PROVIDER,
+    TRANSACTION_PORT_PROVIDER,
     RateLimitGuard,
     // FirebaseAuthGuard is required so OptionalFirebaseAuthGuard can compose it;
     // User + JwtService deps are already registered above.

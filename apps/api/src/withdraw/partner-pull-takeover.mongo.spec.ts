@@ -526,11 +526,12 @@ describeLocalMongo(
       );
       const rePull = () =>
         new QuestProvisionalScoreReconciliationService(
-          quests as never,
-          conversions as never,
-          leases as never,
           jobs,
-          new MongoQuestProvisionalScoreReconciliationAdapter(leases as never),
+          new MongoQuestProvisionalScoreReconciliationAdapter(
+            leases as never,
+            quests as never,
+            conversions as never,
+          ),
         );
       return { involve, ingest, jobs, tasks, rePull, opsAlerts };
     }
