@@ -1,4 +1,5 @@
 import { bangkokDayKey } from '../ads/rewarded-ads-day';
+import type { ReferralPort } from './referral.port';
 import type { ReferralVisitDevice } from './referral-device';
 import type { ReferralLinkShape } from './referral-link-open';
 import { REFERRAL_VIEW_RETENTION_DAYS } from './referral-view-id';
@@ -122,26 +123,13 @@ export function referralVisitFurthestStep(
   return furthest < 0 ? null : REFERRAL_VISIT_STEPS[furthest];
 }
 
-/** Only the field this module reads back; the rest of the row is not its business. */
-export interface ReferralVisitBefore {
-  steps_reached?: string[] | null;
-}
-
 export interface ReferralVisitDeps {
-  visitModel: {
-    findOneAndUpdate(
-      filter: Record<string, unknown>,
-      update: Record<string, unknown>,
-      options?: Record<string, unknown>,
-    ): Promise<ReferralVisitBefore | null>;
-  };
-  funnelModel: {
-    updateOne(
-      filter: Record<string, unknown>,
-      update: Record<string, unknown>,
-      options?: Record<string, unknown>,
-    ): Promise<unknown>;
-  };
+  /**
+   * #6467 Part 6: the visit record and the day tally are written through
+   * this port. There is no fallback over the models here: the visit schema
+   * imports this file, so this file cannot import the MongoDB adapter.
+   */
+  referrals: Pick<ReferralPort, 'writeVisitStep' | 'countFunnelStep'>;
 }
 
 export interface ReferralVisitInput {
@@ -188,43 +176,30 @@ export async function recordReferralVisitStep(
     let firstTimeAtThisStep = true;
 
     if (viewId) {
-      const update: VisitUpdate = {
+      // The pre-image is what says whether this step is new to this person.
+      // The tally must count people, not requests: it is the only thing that
+      // outlives the visit, so a double count is permanent.
+      const before = await deps.referrals.writeVisitStep({
+        key: { referral_code: code, view_id: viewId },
         // Idempotent by construction: a replayed beacon adds no second entry
         // and needs no read-then-write to be safe under concurrency.
-        $addToSet: { steps_reached: input.step },
-        $set: {
-          consent_granted: input.consentGranted,
-          device: input.device,
-          last_seen_at: now,
-        },
-      };
-
-      if (input.consentGranted) {
-        update.$push = {
-          trail: {
-            $each: [{ at: now, step: input.step }],
-            $slice: -REFERRAL_VISIT_TRAIL_CAP,
-          },
-        };
-      }
-
-      const before = await writeVisit(
-        deps,
-        { referral_code: code, view_id: viewId },
-        update,
-        {
+        step: input.step,
+        consent_granted: input.consentGranted,
+        device: input.device,
+        at: now,
+        // The timed trail is kept only for a friend who agreed to it.
+        trailCap: input.consentGranted ? REFERRAL_VISIT_TRAIL_CAP : null,
+        visitor: {
           // Rolling, not fixed: ninety days of SILENCE expires a trail, not
           // ninety days of age. Founder's decision — a friend who opens the
           // link again on day eighty is still deciding.
-          expiresAt: new Date(
+          expires_at: new Date(
             now.getTime() + REFERRAL_VIEW_RETENTION_DAYS * MS_DAY,
           ),
-          onInsert: {
-            first_seen_at: now,
-            link_shape: input.linkShape ?? null,
-          },
+          first_seen_at: now,
+          link_shape: input.linkShape ?? null,
         },
-      );
+      });
       const reached = before?.steps_reached;
       firstTimeAtThisStep =
         !Array.isArray(reached) || !reached.includes(input.step);
@@ -232,88 +207,22 @@ export async function recordReferralVisitStep(
 
     if (!firstTimeAtThisStep) return;
 
-    await deps.funnelModel.updateOne(
-      {
-        consent_granted: input.consentGranted,
-        day: bangkokDayKey(now),
-        device: input.device,
-        step: input.step,
-      },
-      { $inc: { count: 1 } },
-      { upsert: true },
-    );
+    await deps.referrals.countFunnelStep({
+      consent_granted: input.consentGranted,
+      day: bangkokDayKey(now),
+      device: input.device,
+      step: input.step,
+    });
   } catch {
     /*
      * Deliberately silent: see the contract above. Worth naming the one error
      * that looks alarming and is not — a duplicate key on the unique
      * (view_id, referral_code) index that gets this far has already been
-     * retried once in `writeVisit`. It means the record changed hands between
-     * two writes milliseconds apart, such as a sign-up landing mid-beacon.
+     * retried once in `writeVisitStep` (`referral.mongo.adapter.ts`). It
+     * means the record changed hands between two writes milliseconds apart,
+     * such as a sign-up landing mid-beacon.
      * Dropping that one beacon costs one step of funnel data and never makes a
      * second row for the same person.
      */
   }
-}
-
-type VisitUpdate = { $set: Record<string, unknown> } & Record<string, unknown>;
-
-/**
- * The one write a beacon makes to its (view id × invite code) record, shaped
- * by whose record it is.
- *
- * A VISITOR's record is upserted and its ninety days start again from this
- * click. A record LINKED to an account at sign-up (`converted_user_id`, see
- * `referral-visit-conversion.ts`) gets the same steps, trail and tally, but
- * never an expiry and never an unlink: it is kept until the account is
- * deleted. A beacon does reach it — the same phone opening the same invite
- * again while signed out still resolves to the same view id.
- *
- * The visitor filter refuses a linked record, so on one the upsert tries to
- * insert a second row for the same pair and the unique index rejects it. That
- * rejection is the signal to write the linked record instead. Each write
- * carries its own condition, so there is no read-then-write window for a
- * sign-up to fall into.
- *
- * The same rejection is also what two first beacons from one visitor racing
- * each other look like. Mongo retries that case by itself only when the filter
- * is nothing but the unique key, which the visitor filter no longer is. So
- * when no linked record answers, the visitor write is made once more, and now
- * finds the row the other request created.
- */
-async function writeVisit(
-  deps: ReferralVisitDeps,
-  key: { referral_code: string; view_id: string },
-  update: VisitUpdate,
-  visitorOnly: { expiresAt: Date; onInsert: Record<string, unknown> },
-): Promise<ReferralVisitBefore | null> {
-  // The pre-image is what says whether this step is new to this person. The
-  // tally must count people, not requests: it is the only thing that outlives
-  // the visit, so a double count is permanent.
-  const writeVisitorRecord = () =>
-    deps.visitModel.findOneAndUpdate(
-      { ...key, converted_user_id: { $exists: false } },
-      {
-        ...update,
-        $set: { ...update.$set, expires_at: visitorOnly.expiresAt },
-        $setOnInsert: visitorOnly.onInsert,
-      },
-      { returnDocument: 'before', upsert: true },
-    );
-
-  try {
-    return await writeVisitorRecord();
-  } catch (error) {
-    if (!isDuplicateKeyError(error)) throw error;
-  }
-
-  const linked = await deps.visitModel.findOneAndUpdate(
-    { ...key, converted_user_id: { $exists: true } },
-    update,
-    { returnDocument: 'before' },
-  );
-  return linked ?? writeVisitorRecord();
-}
-
-function isDuplicateKeyError(error: unknown): boolean {
-  return (error as { code?: unknown } | null)?.code === 11000;
 }

@@ -109,7 +109,11 @@ import {
   settledWithdrawStatusMongoMatch,
 } from './withdraw-status';
 import { withdrawSlaPauseFields } from './withdraw-sla-clock';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import { TransactionPort } from 'src/data-access/transaction.port';
 import { MongoWithdrawReadAdapter } from './withdraw-read.mongo.adapter';
+import { MongoAccountClosurePayoutAdapter } from './account-closure-payout.mongo.adapter';
+import { AccountClosurePayoutPort } from './account-closure-payout.port';
 import { WithdrawReadPort, type WithdrawMemberRow } from './withdraw-read.port';
 import {
   type WithdrawLedgerSums,
@@ -670,6 +674,18 @@ export class WithdrawService {
     @Optional()
     @Inject(WithdrawReadPort)
     withdrawReadPort?: WithdrawReadPort | null,
+    // #6405 Part 20b: the cancel of an account-closure payout reads and
+    // writes through AccountClosurePayoutPort, in one TransactionPort run.
+    // The withdraw module provides both. @Optional() and last for the same
+    // reason as withdrawReadPort: a module or spec that builds this service
+    // without them gets the MongoDB adapters over the models and the
+    // connection above, which send the same commands.
+    @Optional()
+    @Inject(AccountClosurePayoutPort)
+    accountClosurePayoutPort?: AccountClosurePayoutPort | null,
+    @Optional()
+    @Inject(TransactionPort)
+    transactionPort?: TransactionPort | null,
   ) {
     this.withdrawReads =
       withdrawReadPort ??
@@ -681,10 +697,23 @@ export class WithdrawService {
         walletAdjustmentModel,
         userMyCashbackModel,
       );
+    this.accountClosurePayouts =
+      accountClosurePayoutPort ??
+      new MongoAccountClosurePayoutAdapter(
+        userModel,
+        withdrawModel,
+        withdrawMethodModel,
+      );
+    this.transactions =
+      transactionPort ?? new MongoTransactionAdapter(connection);
   }
 
   /** The balance gate's reads (#6405 Part 25a). Never undefined. */
   private readonly withdrawReads: WithdrawReadPort;
+  /** #6405 Part 20b: the account-closure payout cancel's reads and writes. */
+  private readonly accountClosurePayouts: AccountClosurePayoutPort;
+  /** #6405 Part 20b: the account-closure payout cancel's transaction. */
+  private readonly transactions: TransactionPort;
 
   /**
    * Runtime payout rails. Missing CountriesService (unit tests that
@@ -5987,9 +6016,8 @@ export class WithdrawService {
   ): Promise<AccountClosurePayoutCancelOutcome> {
     return rejectPendingAccountClosurePayout(
       {
-        withdrawModel: this.withdrawModel,
-        userModel: this.userModel,
-        connection: this.connection,
+        store: this.accountClosurePayouts,
+        transactions: this.transactions,
         adminActivity: this.adminActivity,
         goGoPassBenefitRedemptionModel: this.gogopassBenefitRedemptionModel,
         withdrawFeeCouponRedemptionModel: this.withdrawFeeCouponRedemptionModel,

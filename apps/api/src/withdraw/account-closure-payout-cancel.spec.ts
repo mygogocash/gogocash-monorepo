@@ -1,11 +1,13 @@
 import { ConflictException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import {
   WriteFenceLostError,
   runWithWriteFence,
 } from 'src/common/scheduler-lock/scheduler-fence';
 
+import { MongoAccountClosurePayoutAdapter } from './account-closure-payout.mongo.adapter';
 import { ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY } from './account-closure-payout';
 import {
   ACCOUNT_CLOSURE_PAYOUT_CANCEL_ACTOR_ID,
@@ -124,9 +126,14 @@ function world(rows: Doc[], members: Doc[] = [cancelledMember()]) {
   const cancel = (source?: 'cancel' | 'daily_sweep') =>
     rejectPendingAccountClosurePayout(
       {
-        withdrawModel,
-        userModel,
-        connection,
+        // #6405 Part 20b: the cancel reads and writes through the port's
+        // adapter, in one TransactionPort run, over the stand-ins above.
+        store: new MongoAccountClosurePayoutAdapter(
+          userModel as never,
+          withdrawModel as never,
+          {} as never,
+        ),
+        transactions: new MongoTransactionAdapter(connection as never),
         adminActivity,
         goGoPassBenefitRedemptionModel,
         withdrawFeeCouponRedemptionModel,
@@ -435,13 +442,21 @@ describe('findClosurePayoutsOfCancelledDeletions (#5862 L-6)', () => {
     return { withdrawModel, userModel };
   }
 
+  /** #6405 Part 20b: the sweep's read goes through the port's adapter. */
+  const store = (f: ReturnType<typeof finder>) =>
+    new MongoAccountClosurePayoutAdapter(
+      f.userModel as never,
+      f.withdrawModel as never,
+      {} as never,
+    );
+
   it('reads the unsent closure payouts, then keeps the members whose deletion is neither pending nor done', async () => {
     const a = new Types.ObjectId();
     const b = new Types.ObjectId();
     const f = finder([a, b], [b]);
 
     await expect(
-      findClosurePayoutsOfCancelledDeletions(f as never),
+      findClosurePayoutsOfCancelledDeletions(store(f)),
     ).resolves.toEqual([b.toHexString()]);
 
     expect(f.withdrawModel.distinct).toHaveBeenCalledWith('user_id', {
@@ -463,7 +478,7 @@ describe('findClosurePayoutsOfCancelledDeletions (#5862 L-6)', () => {
     const f = finder([a, 'not-an-id' as never, '' as never], [a]);
 
     await expect(
-      findClosurePayoutsOfCancelledDeletions(f as never),
+      findClosurePayoutsOfCancelledDeletions(store(f)),
     ).resolves.toEqual([a.toHexString()]);
 
     expect(f.userModel.find).toHaveBeenCalledWith(
@@ -476,7 +491,7 @@ describe('findClosurePayoutsOfCancelledDeletions (#5862 L-6)', () => {
     const f = finder([], []);
 
     await expect(
-      findClosurePayoutsOfCancelledDeletions(f as never),
+      findClosurePayoutsOfCancelledDeletions(store(f)),
     ).resolves.toEqual([]);
 
     expect(f.userModel.find).not.toHaveBeenCalled();

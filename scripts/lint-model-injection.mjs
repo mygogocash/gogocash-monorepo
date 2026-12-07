@@ -220,21 +220,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6398 Part 8. Explore and commission-xtra sync read and write only through
   // InvolveXtraPort; Offer and FeeRate are injected only inside the adapter.
   'involve-xtra',
-  // #6398 Part 7a: the catalogue visibility and cap-currency helpers only
-  // (other affiliate files stay out until Part 7b).
-  'affiliate/catalogue-visibility.ts',
-  'affiliate/cap-currency-guard.ts',
-  // #6398 Part 7b, PR B: the mint target read and the catalogue auto-return
-  // go through AffiliateCataloguePort.
-  'affiliate/affiliate-tracking.service.ts',
-  'affiliate/catalogue-auto-return.service.ts',
-  // #6398 Part 7c, PR B: the backup partner and the programme auto-live go
-  // through the same port. Its adapter injects Brand beside Offer.
-  'affiliate/backup-partner.ts',
-  'affiliate/programme-auto-live.service.ts',
-  // #6398 Part 8, PR B: the multi-link rate refresh goes through the same
-  // port. Its adapter injects FeeRate (optional) for the Manual fee flag.
-  'affiliate/multi-link-rate-refresh.service.ts',
+  // #6398 Parts 7a to 8: every affiliate call is in an adapter file behind
+  // AffiliateCataloguePort, so one folder entry covers the folder (#8092).
+  'affiliate',
   // #6397 Part 5, the last Part of the catalogue modules for sponsor. Every
   // sponsor service reads through a port, and the models are injected only
   // inside the sponsor adapters, so no named exception is needed.
@@ -656,9 +644,14 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'withdraw/stablecoin-withdraw-fee.seed.ts',
   // #6405 Part 20a, PR B: one file. The account-closure payout plan's
   // member, closure-key and saved-method reads go through
-  // AccountClosurePayoutPort. Two named exceptions keep the User and
-  // Withdraw models for the daily sweep's read until Part 20b.
+  // AccountClosurePayoutPort. Since Part 20b the daily sweep's read does
+  // too, and the service injects no model. No named exception.
   'withdraw/account-closure-payout.service.ts',
+  // #6405 Part 20b, PR B: one file. The cancel of a closure payout reads and
+  // writes the members and the withdrawals only through
+  // AccountClosurePayoutPort, in TransactionPort's run. Two named exceptions
+  // below hand the run's session to the callers that still take one.
+  'withdraw/account-closure-payout-cancel.ts',
   // #6405 Part 18: two files. The withdraw cronjob reads Conversion and
   // MissionOrder only through WithdrawCronjobPort, and the partner re-read
   // health reads and writes its rows only through PartnerRereadHealthPort
@@ -677,6 +670,21 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // RewardsReadPort. The reward key store (Part 15b) stays out until its own
   // PR. No named exception.
   'admin/rewards/rewards.service.ts',
+  // #6405 Part 19a: one file. The quest provisional-score re-pull takes,
+  // renews, checkpoints and gives back its lease only through
+  // QuestProvisionalScoreReconciliationPort. Three named exceptions keep the
+  // Quest, Conversion and lease models for the reads, the write fence and the
+  // backoff write until Part 19b.
+  'withdraw/quest-provisional-score-reconciliation.service.ts',
+  // #6467 Part 6: the funnel writes. The visit steps, the member steps, the
+  // day tally, the link opens and the typed codes are written only through
+  // ReferralPort; their models are injected only inside the adapter. The
+  // share create and the conversion and erasure writes stay until #6467
+  // Part 7. No named exception.
+  'user/referral-visit.ts',
+  'user/referral-member-step.ts',
+  'user/referral-link-open.ts',
+  'user/referral-code-entry.ts',
 ]);
 
 /**
@@ -1142,18 +1150,38 @@ export const EXCEPTIONS = Object.freeze([
     ticket: '#6402',
     why: "The coupon create, edit and archive write their Platform activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the coupon write's run. The admin activity module moves behind the layer in #6402.",
   },
-  // #6405 Part 20a, PR B
+  // #6405 Part 20b, PR B: the cancel keeps one sessionOf for each caller
+  // that still takes a MongoDB session.
   {
-    file: 'withdraw/account-closure-payout.service.ts',
-    call: '@InjectModel(User.name)',
+    file: 'withdraw/account-closure-payout-cancel.ts',
+    call: 'mongoSessionOf(tx)',
     ticket: '#6405',
-    why: "The plan's member read is behind AccountClosurePayoutPort (Part 20a). The daily sweep still hands the model to findClosurePayoutsOfCancelledDeletions (account-closure-payout-cancel.ts), which moves in Part 20b.",
+    why: "releaseWithdrawReservation (admin/withdraw-reservation-release.ts) still takes a MongoDB session, so the GoGoPass slot and the fee coupon are given back in the reject's transaction. The helper moves behind the layer in #6405 Part 33d.",
   },
   {
-    file: 'withdraw/account-closure-payout.service.ts',
-    call: '@InjectModel(Withdraw.name)',
+    file: 'withdraw/account-closure-payout-cancel.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: "The reject writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the reject's transaction. The admin activity module moves behind the layer in #6402 Part 3.",
+  },
+  // #6405 Part 19a
+  {
+    file: 'withdraw/quest-provisional-score-reconciliation.service.ts',
+    call: '@InjectModel(Quest.name)',
     ticket: '#6405',
-    why: "The plan's closure-key read is behind AccountClosurePayoutPort (Part 20a). The daily sweep still hands the model to findClosurePayoutsOfCancelledDeletions (account-closure-payout-cancel.ts), which moves in Part 20b.",
+    why: "The lease's take, renewal, checkpoints and give-backs are behind QuestProvisionalScoreReconciliationPort (Part 19a). The pinned quest's eligibility read moves in Part 19b.",
+  },
+  {
+    file: 'withdraw/quest-provisional-score-reconciliation.service.ts',
+    call: '@InjectModel(Conversion.name)',
+    ticket: '#6405',
+    why: "The lease's take, renewal, checkpoints and give-backs are behind QuestProvisionalScoreReconciliationPort (Part 19a). The candidate conversion reads (the newest candidate and each batch) move in Part 19b.",
+  },
+  {
+    file: 'withdraw/quest-provisional-score-reconciliation.service.ts',
+    call: '@InjectModel(QuestProvisionalScoreLease.name)',
+    ticket: '#6405',
+    why: "The lease's take, renewal, checkpoints and give-backs are behind QuestProvisionalScoreReconciliationPort (Part 19a). The write fence (its in-session compare-and-set and its read) and the backoff write move in Part 19b.",
   },
 ]);
 

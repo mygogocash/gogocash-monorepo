@@ -1,0 +1,20 @@
+{
+  "file": "admin/admin-withdraw.mongo.adapter.ts",
+  "module": "admin",
+  "calls": 6,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Withdraw",
+      "calls": 5,
+      "passingSession": 0
+    },
+    {
+      "model": "User",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

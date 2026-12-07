@@ -37,6 +37,7 @@ import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 
 import { DAILY_POINTS_PORT_PROVIDER } from './daily-points.mongo.adapter';
 import { PointService } from './point.service';
+import { MongoPointLedgerReadAdapter } from './point-ledger-read.mongo.adapter';
 import { ReferralProgrammeService } from './referral-programme.service';
 import { Point, PointSchema } from './schemas/point.schema';
 import {
@@ -236,7 +237,13 @@ function treeModule(name: TreeName): DynamicModule {
             {} as never,
             {} as never,
             {} as never,
-            {} as never,
+            new MongoPointLedgerReadAdapter(
+              {} as never,
+              pointModel,
+              {} as never,
+              {} as never,
+              {} as never,
+            ),
             undefined,
           ),
       },

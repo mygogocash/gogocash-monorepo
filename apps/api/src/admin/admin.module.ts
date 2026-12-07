@@ -40,6 +40,7 @@ import { ADMIN_DEEP_LINK_LIST_PORT_PROVIDER } from './admin-deep-link-list.mongo
 import { ADMIN_MYCASHBACK_USERS_PORT_PROVIDER } from './admin-mycashback-users.mongo.adapter';
 import { ADMIN_OFFER_REVIEW_PORT_PROVIDER } from './admin-offer-review.mongo.adapter';
 import { ADMIN_MONEY_PORT_PROVIDER } from './admin-money.mongo.adapter';
+import { ADMIN_WITHDRAW_PORT_PROVIDER } from './admin-withdraw.mongo.adapter';
 import { ADMIN_OFFER_SAVE_PORT_PROVIDER } from './admin-offer-save.mongo.adapter';
 import { ADMIN_TOP_BRANDS_PORT_PROVIDER } from './admin-top-brands.mongo.adapter';
 import { UserAdminService } from './user-admin/user-admin-service';
@@ -691,10 +692,10 @@ import {
     // BrandTermsVersion models). Nothing injects it until Part 33 moves
     // AdminService's fee calls onto it.
     ADMIN_MONEY_PORT_PROVIDER,
-    // #6405 Part 32b: the conversion reads' port, first slice (the
-    // Conversion model). Nothing injects it until Part 33a moves
-    // AdminService's conversion list and export reads onto it.
-    ADMIN_CONVERSION_PORT_PROVIDER,
+    // #6405 Part 32d: the withdrawal list and summary reads' port (the
+    // Withdraw and User models). Nothing injects it until Part 33c moves
+    // AdminService's list and summary reads onto it.
+    ADMIN_WITHDRAW_PORT_PROVIDER,
     // #6405 Part 17c: the compensation order helper's port (the Offer,
     // WalletAdjustment, Conversion and MissionOrder models). Nothing injects
     // it until Part 17c PR C moves the helper's four reads onto it.
