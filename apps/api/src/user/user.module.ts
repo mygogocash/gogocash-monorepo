@@ -64,7 +64,11 @@ import {
   GoGoPassEnrollmentPermit,
   GoGoPassEnrollmentPermitSchema,
 } from 'src/customer-billing/schemas/gogopass-enrollment-permit.schema';
-import { GOGOPASS_ACCOUNT_LIFECYCLE_PORT_PROVIDER } from './gogopass-account-lifecycle.mongo.adapter';
+import { MongoGoGoPassAccountLifecycleAdapter } from './gogopass-account-lifecycle.mongo.adapter';
+import { GoGoPassAccountLifecyclePort } from './gogopass-account-lifecycle.port';
+import { PostgresGoGoPassAccountLifecycleAdapter } from './gogopass-account-lifecycle.postgres.adapter';
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
 import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
 import { USER_ACCOUNT_PORT_PROVIDER } from './user-account.mongo.adapter';
 import { MYCASHBACK_CLAIM_PORT_PROVIDER } from './mycashback-claim.mongo.adapter';
@@ -209,6 +213,7 @@ import { SpendDataErasureService } from './spend-data-erasure.service';
         schema: SpendBankConnectionSchema,
       },
     ]),
+    DataAccessModule,
     MediaModule,
     EmailModule,
     LegalDocumentModule,
@@ -258,7 +263,11 @@ import { SpendDataErasureService } from './spend-data-erasure.service';
     USER_ERASURE_PORT_PROVIDER,
     REFERRAL_PORT_PROVIDER,
     UserIdentityService,
-    GOGOPASS_ACCOUNT_LIFECYCLE_PORT_PROVIDER,
+    ...createStorePortProvider(
+      GoGoPassAccountLifecyclePort,
+      MongoGoGoPassAccountLifecycleAdapter,
+      (pool) => new PostgresGoGoPassAccountLifecycleAdapter(pool),
+    ),
     GoGoPassAccountLifecycleService,
     ReferralReconcileService,
     ReferralReconcileCron,
