@@ -31,6 +31,7 @@ import {
   MongoGoGoPassIndexReadinessAdapter,
 } from './gogopass-index-readiness.mongo.adapter';
 import { GoGoPassIndexReadinessPort } from './gogopass-index-readiness.port';
+import { PostgresGoGoPassIndexReadinessAdapter } from './gogopass-index-readiness.postgres.adapter';
 import { RevenueCatConfigurationModule } from './revenuecat-configuration.module';
 import { GoGoPassBillingEvent } from './schemas/gogopass-billing-ledger.schema';
 import {
@@ -101,6 +102,12 @@ describe('customer-billing port wiring (#6404 Part 1b)', () => {
       GoGoPassBillingMemberDataPort,
       MongoGoGoPassBillingMemberDataAdapter,
     ],
+    [
+      'RevenueCatConfigurationModule',
+      RevenueCatConfigurationModule,
+      GoGoPassIndexReadinessPort,
+      MongoGoGoPassIndexReadinessAdapter,
+    ],
   ])(
     '%s imports DataAccessModule, wires %s via createStorePortProvider, and does not export it',
     (_name, mod, port, mongoAdapter) => {
@@ -113,27 +120,22 @@ describe('customer-billing port wiring (#6404 Part 1b)', () => {
     },
   );
 
-  it('RevenueCatConfigurationModule provides GoGoPassIndexReadinessPort to Mongo and does not export it', () => {
-    expect(providersOf(RevenueCatConfigurationModule)).toContain(
-      GOGOPASS_INDEX_READINESS_PORT_PROVIDER,
-    );
+  it('RevenueCatConfigurationModule keeps GOGOPASS_INDEX_READINESS_PORT_PROVIDER shape for Mongo compatibility', () => {
     expect(GOGOPASS_INDEX_READINESS_PORT_PROVIDER).toStrictEqual({
       provide: GoGoPassIndexReadinessPort,
       useClass: MongoGoGoPassIndexReadinessAdapter,
     });
     expect(exportsOf(RevenueCatConfigurationModule)).not.toContain(
-      GoGoPassIndexReadinessPort,
-    );
-    expect(exportsOf(RevenueCatConfigurationModule)).not.toContain(
       GOGOPASS_INDEX_READINESS_PORT_PROVIDER,
     );
   });
 
-  it('switches billing account, ledger, and member data ports on DATA_STORE and fails closed without POSTGRES_POOL', async () => {
+  it('switches billing account, ledger, member data, and index readiness ports on DATA_STORE and fails closed without POSTGRES_POOL', async () => {
     const prevDataStore = process.env.DATA_STORE;
     const prevPostgresUrl = process.env.POSTGRES_URL;
     const billingProviders = providersOf(CustomerBillingModule);
     const ledgerDataProviders = providersOf(GoGoPassBillingLedgerDataModule);
+    const configProviders = providersOf(RevenueCatConfigurationModule);
     const fakePool = {
       query: jest.fn(),
       connect: jest.fn(),
@@ -149,6 +151,10 @@ describe('customer-billing port wiring (#6404 Part 1b)', () => {
             provide: getModelToken(GoGoPassBillingEvent.name),
             useValue: new FakeLedgerModel(),
           },
+          {
+            provide: getConnectionToken(),
+            useValue: new FakeIndexConnection(),
+          },
           MongoCustomerBillingAccountAdapter,
           findFactoryProvider(billingProviders, CustomerBillingAccountPort),
           MongoGoGoPassBillingLedgerAdapter,
@@ -158,6 +164,8 @@ describe('customer-billing port wiring (#6404 Part 1b)', () => {
             ledgerDataProviders,
             GoGoPassBillingMemberDataPort,
           ),
+          MongoGoGoPassIndexReadinessAdapter,
+          findFactoryProvider(configProviders, GoGoPassIndexReadinessPort),
         ],
       }).compile();
 
@@ -173,6 +181,9 @@ describe('customer-billing port wiring (#6404 Part 1b)', () => {
       expect(mongoRef.get(GoGoPassBillingMemberDataPort)).toBeInstanceOf(
         MongoGoGoPassBillingMemberDataAdapter,
       );
+      expect(mongoRef.get(GoGoPassIndexReadinessPort)).toBeInstanceOf(
+        MongoGoGoPassIndexReadinessAdapter,
+      );
 
       process.env.DATA_STORE = 'postgres';
       process.env.POSTGRES_URL = VALID_POSTGRES_URL;
@@ -185,6 +196,9 @@ describe('customer-billing port wiring (#6404 Part 1b)', () => {
       );
       expect(pgRef.get(GoGoPassBillingMemberDataPort)).toBeInstanceOf(
         PostgresGoGoPassBillingMemberDataAdapter,
+      );
+      expect(pgRef.get(GoGoPassIndexReadinessPort)).toBeInstanceOf(
+        PostgresGoGoPassIndexReadinessAdapter,
       );
 
       await expect(buildAll(null)).rejects.toThrow(

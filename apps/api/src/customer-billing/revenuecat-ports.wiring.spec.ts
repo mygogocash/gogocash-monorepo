@@ -27,6 +27,7 @@ import {
   REVENUECAT_WEBHOOK_INBOX_PORT_PROVIDER,
 } from './revenuecat-webhook-inbox.mongo.adapter';
 import { RevenueCatWebhookInboxPort } from './revenuecat-webhook-inbox.port';
+import { PostgresRevenueCatWebhookInboxAdapter } from './revenuecat-webhook-inbox.postgres.adapter';
 import { RevenueCatWebhookService } from './revenuecat-webhook.service';
 import { REVENUECAT_OPTIONS } from './revenuecat.types';
 import { GoGoPassEnrollmentPermit } from './schemas/gogopass-enrollment-permit.schema';
@@ -97,10 +98,14 @@ const declaredTokens = (service: object): unknown[] =>
   ).map((dep) => dep.param);
 
 describe('RevenueCat webhook and refresh port wiring (#6404 Part 5)', () => {
-  it('CustomerBillingModule provides the webhook inbox port beside its service, and exports neither', () => {
+  it('CustomerBillingModule provides RevenueCatWebhookInboxPort via createStorePortProvider and exports neither', () => {
+    expect(importsOf(CustomerBillingModule)).toContain(DataAccessModule);
     const providers = providersOf(CustomerBillingModule);
     expect(providers).toContain(RevenueCatWebhookService);
-    expect(providers).toContain(REVENUECAT_WEBHOOK_INBOX_PORT_PROVIDER);
+    expect(providers).toContain(MongoRevenueCatWebhookInboxAdapter);
+    expect(
+      findFactoryProvider(providers, RevenueCatWebhookInboxPort),
+    ).toBeDefined();
     expect(REVENUECAT_WEBHOOK_INBOX_PORT_PROVIDER).toStrictEqual({
       provide: RevenueCatWebhookInboxPort,
       useClass: MongoRevenueCatWebhookInboxAdapter,
@@ -109,8 +114,54 @@ describe('RevenueCat webhook and refresh port wiring (#6404 Part 5)', () => {
       RevenueCatWebhookInboxPort,
     );
     expect(exportsOf(CustomerBillingModule)).not.toContain(
-      REVENUECAT_WEBHOOK_INBOX_PORT_PROVIDER,
+      MongoRevenueCatWebhookInboxAdapter,
     );
+  });
+
+  it('switches RevenueCatWebhookInboxPort on DATA_STORE and fails closed without POSTGRES_POOL', async () => {
+    const prevDataStore = process.env.DATA_STORE;
+    const prevPostgresUrl = process.env.POSTGRES_URL;
+    const providers = providersOf(CustomerBillingModule);
+    const store = fakeRevenueCatStore();
+    const fakePool = {
+      query: jest.fn(),
+      connect: jest.fn(),
+      end: jest.fn(),
+    } as unknown as Pool;
+
+    const buildInbox = (poolValue: Pool | null) =>
+      Test.createTestingModule({
+        providers: [
+          { provide: POSTGRES_POOL, useValue: poolValue },
+          MongoRevenueCatWebhookInboxAdapter,
+          findFactoryProvider(providers, RevenueCatWebhookInboxPort),
+          ...modelProviders(store),
+        ],
+      }).compile();
+
+    try {
+      delete process.env.DATA_STORE;
+      const mongoRef = await buildInbox(null);
+      expect(mongoRef.get(RevenueCatWebhookInboxPort)).toBeInstanceOf(
+        MongoRevenueCatWebhookInboxAdapter,
+      );
+
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL = VALID_POSTGRES_URL;
+      const pgRef = await buildInbox(fakePool);
+      expect(pgRef.get(RevenueCatWebhookInboxPort)).toBeInstanceOf(
+        PostgresRevenueCatWebhookInboxAdapter,
+      );
+
+      await expect(buildInbox(null)).rejects.toThrow(
+        POSTGRES_POOL_MISSING_MESSAGE,
+      );
+    } finally {
+      if (prevDataStore === undefined) delete process.env.DATA_STORE;
+      else process.env.DATA_STORE = prevDataStore;
+      if (prevPostgresUrl === undefined) delete process.env.POSTGRES_URL;
+      else process.env.POSTGRES_URL = prevPostgresUrl;
+    }
   });
 
   it('CustomerBillingModule imports DataAccessModule, wires RevenueCatEntitlementRefreshPort via createStorePortProvider, and exports neither', () => {
@@ -206,7 +257,11 @@ describe('RevenueCat webhook and refresh port wiring (#6404 Part 5)', () => {
     const moduleRef = await Test.createTestingModule({
       providers: [
         { provide: POSTGRES_POOL, useValue: null },
-        REVENUECAT_WEBHOOK_INBOX_PORT_PROVIDER,
+        MongoRevenueCatWebhookInboxAdapter,
+        findFactoryProvider(
+          providersOf(CustomerBillingModule),
+          RevenueCatWebhookInboxPort,
+        ),
         MongoRevenueCatEntitlementRefreshAdapter,
         findFactoryProvider(
           providersOf(CustomerBillingModule),
@@ -250,7 +305,11 @@ describe('RevenueCat webhook and refresh port wiring (#6404 Part 5)', () => {
       providers: [
         { provide: POSTGRES_POOL, useValue: null },
         RevenueCatWebhookService,
-        REVENUECAT_WEBHOOK_INBOX_PORT_PROVIDER,
+        MongoRevenueCatWebhookInboxAdapter,
+        findFactoryProvider(
+          providersOf(CustomerBillingModule),
+          RevenueCatWebhookInboxPort,
+        ),
         RevenueCatEntitlementRefreshService,
         MongoRevenueCatEntitlementRefreshAdapter,
         findFactoryProvider(

@@ -33,6 +33,7 @@ import {
   SUPPORT_CAMPAIGN_INBOX_PURGE_PORT_PROVIDER,
 } from './support-campaign-inbox-purge.mongo.adapter';
 import { SupportCampaignInboxPurgePort } from './support-campaign-inbox-purge.port';
+import { PostgresSupportCampaignInboxPurgeAdapter } from './support-campaign-inbox-purge.postgres.adapter';
 import { SupportChatContextService } from './support-chat-context.service';
 import { SupportChatController } from './support-chat.controller';
 import { MongoSupportChatAdapter } from './support-chat.mongo.adapter';
@@ -54,6 +55,7 @@ import {
 import { SupportInboxMemberPort } from './support-inbox-member.port';
 import { MongoSupportInboxNotesAdapter } from './support-inbox-notes.mongo.adapter';
 import { SupportInboxNotesPort } from './support-inbox-notes.port';
+import { PostgresSupportInboxNotesAdapter } from './support-inbox-notes.postgres.adapter';
 import { SupportInboxNotesService } from './support-inbox-notes.service';
 import { MongoSupportInboxSendAdapter } from './support-inbox-send.mongo.adapter';
 import { SupportInboxSendPort } from './support-inbox-send.port';
@@ -640,7 +642,7 @@ describe('SupportInboxModule wiring (S10)', () => {
     );
   });
 
-  it('switches the eight 0023-backed ports to direct-pg Postgres adapters when DATA_STORE=postgres and fails closed when POSTGRES_POOL is missing', () => {
+  it('switches the ten PG-backed ports to direct-pg Postgres adapters when DATA_STORE=postgres and fails closed when POSTGRES_POOL is missing', () => {
     const previousStore = process.env.DATA_STORE;
     const previousUrl = process.env.POSTGRES_URL;
     try {
@@ -665,6 +667,11 @@ describe('SupportInboxModule wiring (S10)', () => {
         );
 
       const expected: Array<[unknown, new (...args: never[]) => unknown]> = [
+        [SupportInboxNotesPort, PostgresSupportInboxNotesAdapter],
+        [
+          SupportCampaignInboxPurgePort,
+          PostgresSupportCampaignInboxPurgeAdapter,
+        ],
         [SupportWakePushPort, PostgresSupportWakePushAdapter],
         [SupportRetentionPort, PostgresSupportRetentionAdapter],
         [SupportChatPort, PostgresSupportChatAdapter],
@@ -796,8 +803,15 @@ describe('SupportInboxModule wiring (S10)', () => {
     const registered = registeredModelTokens();
     expect(registered).toContain(getModelToken(CampaignInboxItem.name));
     expect(registered).toContain(getModelToken(CampaignInboxCursor.name));
+    expect(SUPPORT_CAMPAIGN_INBOX_PURGE_PORT_PROVIDER).toEqual({
+      provide: SupportCampaignInboxPurgePort,
+      useClass: MongoSupportCampaignInboxPurgeAdapter,
+    });
     expect(providersOf(SupportInboxModule)).toContain(
-      SUPPORT_CAMPAIGN_INBOX_PURGE_PORT_PROVIDER,
+      MongoSupportCampaignInboxPurgeAdapter,
+    );
+    expect(providersOf(SupportInboxModule)).toContainEqual(
+      expect.objectContaining({ provide: SupportCampaignInboxPurgePort }),
     );
     const paramTypes = Reflect.getMetadata(
       PARAMTYPES_METADATA,

@@ -49,7 +49,9 @@ import {
   SupportThread,
   SupportThreadSchema,
 } from './schemas/support-thread.schema';
-import { SUPPORT_CAMPAIGN_INBOX_PURGE_PORT_PROVIDER } from './support-campaign-inbox-purge.mongo.adapter';
+import { MongoSupportCampaignInboxPurgeAdapter } from './support-campaign-inbox-purge.mongo.adapter';
+import { SupportCampaignInboxPurgePort } from './support-campaign-inbox-purge.port';
+import { PostgresSupportCampaignInboxPurgeAdapter } from './support-campaign-inbox-purge.postgres.adapter';
 import { SupportChatContextService } from './support-chat-context.service';
 import { SupportChatController } from './support-chat.controller';
 import { MongoSupportChatAdapter } from './support-chat.mongo.adapter';
@@ -61,7 +63,9 @@ import { SupportInboxListPort } from './support-inbox-list.port';
 import { PostgresSupportInboxListAdapter } from './support-inbox-list.postgres.adapter';
 import { SUPPORT_INBOX_MEMBER_RECORDS_PORT_PROVIDER } from './support-inbox-member-records.mongo.adapter';
 import { SUPPORT_INBOX_MEMBER_PORT_PROVIDER } from './support-inbox-member.mongo.adapter';
-import { SUPPORT_INBOX_NOTES_PORT_PROVIDER } from './support-inbox-notes.mongo.adapter';
+import { MongoSupportInboxNotesAdapter } from './support-inbox-notes.mongo.adapter';
+import { SupportInboxNotesPort } from './support-inbox-notes.port';
+import { PostgresSupportInboxNotesAdapter } from './support-inbox-notes.postgres.adapter';
 import { SupportInboxNotesService } from './support-inbox-notes.service';
 import { MongoSupportInboxSendAdapter } from './support-inbox-send.mongo.adapter';
 import { SupportInboxSendPort } from './support-inbox-send.port';
@@ -131,7 +135,11 @@ import { SupportWebhookController } from './support-webhook.controller';
     SupportChatController,
   ],
   providers: [
-    SUPPORT_INBOX_NOTES_PORT_PROVIDER,
+    ...createStorePortProvider(
+      SupportInboxNotesPort,
+      MongoSupportInboxNotesAdapter,
+      (pool) => new PostgresSupportInboxNotesAdapter(pool),
+    ),
     ...createStorePortProvider(
       SupportWakePushPort,
       MongoSupportWakePushAdapter,
@@ -177,7 +185,11 @@ import { SupportWebhookController } from './support-webhook.controller';
     // #6468 Part 10b: the members' claims, withdrawals and conversions.
     SUPPORT_INBOX_MEMBER_RECORDS_PORT_PROVIDER,
     // #6468 Part 10c: the retention sweep's "GoGoCash updates" purge.
-    SUPPORT_CAMPAIGN_INBOX_PURGE_PORT_PROVIDER,
+    ...createStorePortProvider(
+      SupportCampaignInboxPurgePort,
+      MongoSupportCampaignInboxPurgeAdapter,
+      (pool) => new PostgresSupportCampaignInboxPurgeAdapter(pool),
+    ),
     SupportInboxService,
     SupportInboxNotesService,
     SupportChatService,

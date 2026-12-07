@@ -33,7 +33,9 @@ import {
 } from './customer-billing.types';
 import { RevenueCatApiEntitlementProvider } from './revenuecat-entitlement.provider';
 import { RevenueCatWebhookController } from './revenuecat-webhook.controller';
-import { REVENUECAT_WEBHOOK_INBOX_PORT_PROVIDER } from './revenuecat-webhook-inbox.mongo.adapter';
+import { MongoRevenueCatWebhookInboxAdapter } from './revenuecat-webhook-inbox.mongo.adapter';
+import { RevenueCatWebhookInboxPort } from './revenuecat-webhook-inbox.port';
+import { PostgresRevenueCatWebhookInboxAdapter } from './revenuecat-webhook-inbox.postgres.adapter';
 import { RevenueCatWebhookService } from './revenuecat-webhook.service';
 import {
   RevenueCatWebhookInbox,
@@ -96,9 +98,11 @@ import { Quest, QuestSchema } from 'src/point/schemas/quest.schema';
       (pool) => new PostgresCustomerEntitlementAdapter(pool),
     ),
     RevenueCatWebhookService,
-    // #6404 Part 5: the webhook's seven inbox calls, on MongoDB.
-    // Deferred to DDL Batch 2 (revenuecat_webhook_inbox table missing).
-    REVENUECAT_WEBHOOK_INBOX_PORT_PROVIDER,
+    ...createStorePortProvider(
+      RevenueCatWebhookInboxPort,
+      MongoRevenueCatWebhookInboxAdapter,
+      (pool) => new PostgresRevenueCatWebhookInboxAdapter(pool),
+    ),
     GoGoPassBillingLedgerService,
     ...createStorePortProvider(
       GoGoPassBillingLedgerPort,

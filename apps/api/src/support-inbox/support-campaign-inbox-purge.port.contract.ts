@@ -47,6 +47,8 @@ export interface SupportCampaignInboxPurgeContractHarness {
   storedCursorIds(): Promise<string[]>;
   /** A port whose database fails every read and refuses every write. */
   brokenPort(): SupportCampaignInboxPurgePort;
+  /** Set false on typed SQL schemas where `created_at`/`read_through_at` are `timestamptz NOT NULL`. */
+  supportsNonTimestampDates?: boolean;
 }
 
 /**
@@ -143,9 +145,11 @@ async function storeItemWorld(
   await h.storeItem(item(ITEM_SAME_SECOND, ms(-1), 3));
   await h.storeItem(item(ITEM_OLD, ms(-400 * DAY_MS), 1));
   await h.storeItem(item(ITEM_ON_LINE, CUTOFF, 4));
-  await h.storeItem(item(ITEM_NO_TIME, undefined, 5));
-  await h.storeItem(item(ITEM_NULL_TIME, null, 6));
-  await h.storeItem(item(ITEM_TEXT_TIME, ms(-DAY_MS).toISOString(), 7));
+  if (h.supportsNonTimestampDates !== false) {
+    await h.storeItem(item(ITEM_NO_TIME, undefined, 5));
+    await h.storeItem(item(ITEM_NULL_TIME, null, 6));
+    await h.storeItem(item(ITEM_TEXT_TIME, ms(-DAY_MS).toISOString(), 7));
+  }
   await h.storeItem(item(ITEM_NEW, ms(DAY_MS), 8));
 }
 
@@ -160,34 +164,37 @@ async function storeCursorWorld(
   );
   await h.storeCursor(cursor(CURSOR_READ_ON_LINE, CUTOFF, ms(-1), 4));
   await h.storeCursor(cursor(CURSOR_WRITTEN_ON_LINE, ms(-1), CUTOFF, 5));
-  await h.storeCursor(cursor(CURSOR_NO_READ, undefined, ms(-1), 6));
+  if (h.supportsNonTimestampDates !== false) {
+    await h.storeCursor(cursor(CURSOR_NO_READ, undefined, ms(-1), 6));
+    await h.storeCursor(
+      cursor(CURSOR_TEXT_READ, ms(-DAY_MS).toISOString(), ms(-1), 8),
+    );
+  }
   await h.storeCursor(cursor(CURSOR_NO_WRITE, ms(-1), undefined, 7));
-  await h.storeCursor(
-    cursor(CURSOR_TEXT_READ, ms(-DAY_MS).toISOString(), ms(-1), 8),
-  );
 }
 
 /** Every stored id, in id order (hex order is id order). */
-const ALL_ITEMS = [
-  ITEM_OLD,
-  ITEM_INSIDE,
-  ITEM_SAME_SECOND,
-  ITEM_ON_LINE,
-  ITEM_NO_TIME,
-  ITEM_NULL_TIME,
-  ITEM_TEXT_TIME,
-  ITEM_NEW,
-].sort();
-const ALL_CURSORS = [
-  CURSOR_OLD,
-  CURSOR_INSIDE,
-  CURSOR_READ_ON_LINE,
-  CURSOR_WRITTEN_ON_LINE,
-  CURSOR_NO_READ,
-  CURSOR_NO_WRITE,
-  CURSOR_TEXT_READ,
-  CURSOR_NEW_ID,
-].sort();
+const itemsInWorld = (includeNonTimestamp: boolean) =>
+  [
+    ITEM_OLD,
+    ITEM_INSIDE,
+    ITEM_SAME_SECOND,
+    ITEM_ON_LINE,
+    ...(includeNonTimestamp
+      ? [ITEM_NO_TIME, ITEM_NULL_TIME, ITEM_TEXT_TIME]
+      : []),
+    ITEM_NEW,
+  ].sort();
+const cursorsInWorld = (includeNonTimestamp: boolean) =>
+  [
+    CURSOR_OLD,
+    CURSOR_INSIDE,
+    CURSOR_READ_ON_LINE,
+    CURSOR_WRITTEN_ON_LINE,
+    ...(includeNonTimestamp ? [CURSOR_NO_READ, CURSOR_TEXT_READ] : []),
+    CURSOR_NO_WRITE,
+    CURSOR_NEW_ID,
+  ].sort();
 const without = (all: string[], gone: string[]) =>
   all.filter((id) => !gone.includes(id));
 const hexOf = (ids: readonly Types.ObjectId[]) =>
@@ -324,6 +331,10 @@ export function describeSupportCampaignInboxPurgePortContract(
         await storeItemWorld(h);
         await storeCursorWorld(h);
         const port = h.port();
+        const allItems = itemsInWorld(h.supportsNonTimestampDates !== false);
+        const allCursors = cursorsInWorld(
+          h.supportsNonTimestampDates !== false,
+        );
         await expect(
           port.deleteExpired('items', CUTOFF, [
             oid(ITEM_OLD),
@@ -331,14 +342,14 @@ export function describeSupportCampaignInboxPurgePortContract(
           ]),
         ).resolves.toBe(2);
         expect(await h.storedItemIds()).toEqual(
-          without(ALL_ITEMS, [ITEM_OLD, ITEM_INSIDE]),
+          without(allItems, [ITEM_OLD, ITEM_INSIDE]),
         );
-        expect(await h.storedCursorIds()).toEqual(ALL_CURSORS);
+        expect(await h.storedCursorIds()).toEqual(allCursors);
         await expect(
           port.deleteExpired('cursors', CUTOFF, [oid(CURSOR_NEW_ID)]),
         ).resolves.toBe(1);
         expect(await h.storedCursorIds()).toEqual(
-          without(ALL_CURSORS, [CURSOR_NEW_ID]),
+          without(allCursors, [CURSOR_NEW_ID]),
         );
       });
 
@@ -346,6 +357,9 @@ export function describeSupportCampaignInboxPurgePortContract(
         await storeItemWorld(h);
         await storeCursorWorld(h);
         const port = h.port();
+        const nonTs = h.supportsNonTimestampDates !== false;
+        const allItems = itemsInWorld(nonTs);
+        const allCursors = cursorsInWorld(nonTs);
         // Every decoy listed, with one expired row each, and one expired row
         // of each target left off the list.
         await expect(
@@ -353,49 +367,53 @@ export function describeSupportCampaignInboxPurgePortContract(
             oid(CURSOR_INSIDE),
             oid(CURSOR_READ_ON_LINE),
             oid(CURSOR_WRITTEN_ON_LINE),
-            oid(CURSOR_NO_READ),
+            ...(nonTs ? [oid(CURSOR_NO_READ), oid(CURSOR_TEXT_READ)] : []),
             oid(CURSOR_NO_WRITE),
-            oid(CURSOR_TEXT_READ),
           ]),
         ).resolves.toBe(1);
         expect(await h.storedCursorIds()).toEqual(
-          without(ALL_CURSORS, [CURSOR_INSIDE]),
+          without(allCursors, [CURSOR_INSIDE]),
         );
         await expect(
           port.deleteExpired('items', CUTOFF, [
             oid(ITEM_INSIDE),
             oid(ITEM_ON_LINE),
-            oid(ITEM_NO_TIME),
-            oid(ITEM_NULL_TIME),
-            oid(ITEM_TEXT_TIME),
+            ...(nonTs
+              ? [oid(ITEM_NO_TIME), oid(ITEM_NULL_TIME), oid(ITEM_TEXT_TIME)]
+              : []),
             oid(ITEM_NEW),
           ]),
         ).resolves.toBe(1);
         expect(await h.storedItemIds()).toEqual(
-          without(ALL_ITEMS, [ITEM_INSIDE]),
+          without(allItems, [ITEM_INSIDE]),
         );
       });
 
       it('tests a listed item again on its delivery time alone, as the sweep did: an id from the cutoff second still goes', async () => {
         await storeItemWorld(h);
+        const allItems = itemsInWorld(h.supportsNonTimestampDates !== false);
         await expect(
           h.port().deleteExpired('items', CUTOFF, [oid(ITEM_SAME_SECOND)]),
         ).resolves.toBe(1);
         expect(await h.storedItemIds()).toEqual(
-          without(ALL_ITEMS, [ITEM_SAME_SECOND]),
+          without(allItems, [ITEM_SAME_SECOND]),
         );
       });
 
       it('deletes nothing and answers 0 for an empty list or ids that are not stored', async () => {
         await storeItemWorld(h);
         await storeCursorWorld(h);
+        const allItems = itemsInWorld(h.supportsNonTimestampDates !== false);
+        const allCursors = cursorsInWorld(
+          h.supportsNonTimestampDates !== false,
+        );
         const port = h.port();
         await expect(port.deleteExpired('items', CUTOFF, [])).resolves.toBe(0);
         await expect(
           port.deleteExpired('cursors', CUTOFF, [oid(idAt(-9, 99))]),
         ).resolves.toBe(0);
-        expect(await h.storedItemIds()).toEqual(ALL_ITEMS);
-        expect(await h.storedCursorIds()).toEqual(ALL_CURSORS);
+        expect(await h.storedItemIds()).toEqual(allItems);
+        expect(await h.storedCursorIds()).toEqual(allCursors);
       });
     });
 
