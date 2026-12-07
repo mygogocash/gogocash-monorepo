@@ -29,6 +29,10 @@ const ALLOWED = [
   'involve/conversion-ingest.port.contract.ts',
   'involve/involve-shopee-shop.ts',
   'involve/provider-shop-backfill.ts',
+  // Wave 3D-2 (#6403 Part 9b): PostgresConversionLifecycleAdapter maps the full
+  // `0006_core_conversions.sql` column set (schema mirror of
+  // `conversion.schema.ts`), reading no shop field for any money/status path.
+  'quest-task-engine/conversion-lifecycle.postgres.adapter.ts',
   'withdraw/schemas/conversion.schema.ts',
 ];
 
