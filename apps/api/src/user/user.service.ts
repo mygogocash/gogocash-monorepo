@@ -162,6 +162,7 @@ import {
   HQ_ACCESS,
   assertInScope,
   clampRequestedMarket,
+  isHqCountrySet,
   marketCodesOf,
   mergeMemberMarketScope,
   type AdminGeoAccess,
@@ -4265,7 +4266,18 @@ export class UserService {
     if (!user) {
       throw new UnauthorizedException('User not found');
     }
-    assertInScope(marketCodesOf(user), access.countrySet);
+    // #6962: `UserAccountPort.findOne` returns a hydrated Mongoose document
+    // whose schema default (`market: 'TH'`) fills a missing stored market.
+    // For country/region-scoped admin reads, read the stored `market` via
+    // `findOneSelect` (`.lean()` on Mongo, raw column on Postgres) so a
+    // member with no stored market fails closed with 403.
+    if (!isHqCountrySet(access.countrySet)) {
+      const leanMarket = await this.userAccountPort.findOneSelect(
+        { _id: new Types.ObjectId(userId) },
+        'market',
+      );
+      assertInScope(marketCodesOf(leanMarket ?? {}), access.countrySet);
+    }
     // The old "no email AND no mobile => no match" guard is gone with the
     // heuristic it protected (#810). It existed because a phone-OTP customer has
     // no email and the email lookup then built `$regex: undefined`, which
