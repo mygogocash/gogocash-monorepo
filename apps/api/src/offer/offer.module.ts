@@ -42,9 +42,13 @@ import {
 } from './schemas/landing-rail-config.schema';
 import { LandingRailMarketIndexReporter } from './landing-rail-market-index.reporter';
 import { MISSING_ORDER_CLAIM_PORT_PROVIDER } from './missing-order-claim.mongo.adapter';
-import { OFFER_BROWSE_READ_PORT_PROVIDER } from './offer-browse-read.mongo.adapter';
+import { MongoOfferBrowseReadAdapter } from './offer-browse-read.mongo.adapter';
+import { OfferBrowseReadPort } from './offer-browse-read.port';
+import { PostgresOfferBrowseReadAdapter } from './offer-browse-read.postgres.adapter';
 import { OFFER_CATALOGUE_READ_PORT_PROVIDER } from './offer-catalogue-read.mongo.adapter';
-import { OFFER_CATEGORY_READ_PORT_PROVIDER } from './offer-category-read.mongo.adapter';
+import { MongoOfferCategoryReadAdapter } from './offer-category-read.mongo.adapter';
+import { OfferCategoryReadPort } from './offer-category-read.port';
+import { PostgresOfferCategoryReadAdapter } from './offer-category-read.postgres.adapter';
 import { OFFER_COUPON_READ_PORT_PROVIDER } from './offer-coupon-read.mongo.adapter';
 import { OFFER_COUPON_WRITE_PORT_PROVIDER } from './offer-coupon-write.mongo.adapter';
 import { OFFER_CREATE_PORT_PROVIDER } from './offer-create.mongo.adapter';
@@ -90,7 +94,9 @@ import { CouponInsightsController } from './coupon-insights.controller';
 import { COUPON_INSIGHTS_PORT_PROVIDER } from './coupon-insights.mongo.adapter';
 import { CouponInsightsService } from './coupon-insights.service';
 import { HomeFeedController } from './home-feed.controller';
-import { HOME_FEED_PORT_PROVIDER } from './home-feed.mongo.adapter';
+import { MongoHomeFeedAdapter } from './home-feed.mongo.adapter';
+import { HomeFeedPort } from './home-feed.port';
+import { PostgresHomeFeedAdapter } from './home-feed.postgres.adapter';
 import { HomeFeedService } from './home-feed.service';
 import {
   InvolveCampaign,
@@ -105,6 +111,7 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
 import { AdminRoleModule } from 'src/admin/roles/admin-role.module';
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
 import { DataAccessModule } from 'src/data-access/data-access.module';
+import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
 import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 
 @Module({
@@ -185,11 +192,19 @@ import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.ada
     // claim-brand options and the category summary counts (#6463 Part 9). The
     // catalogue port also answers the shown names of a member's linked offers
     // (Part 11), and the current GGQ quest and a member's links page (Part 18).
-    OFFER_CATEGORY_READ_PORT_PROVIDER,
+    ...createStorePortProvider(
+      OfferCategoryReadPort,
+      MongoOfferCategoryReadAdapter,
+      (pool) => new PostgresOfferCategoryReadAdapter(pool),
+    ),
     OFFER_CATALOGUE_READ_PORT_PROVIDER,
     // The browse list and its count, the market dedupe candidates, the
     // mintability lookup, the shop page and the admin detail (#6463 Part 10).
-    OFFER_BROWSE_READ_PORT_PROVIDER,
+    ...createStorePortProvider(
+      OfferBrowseReadPort,
+      MongoOfferBrowseReadAdapter,
+      (pool) => new PostgresOfferBrowseReadAdapter(pool),
+    ),
     // A member's favorites: the toggle, the list and its count (#6463 Part 11).
     OFFER_FAVORITE_PORT_PROVIDER,
     // A member's missing-order claims: the open-claim check, the tap a claim
@@ -229,7 +244,11 @@ import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.ada
     RateLimitGuard,
     JwtService,
     TasksService,
-    HOME_FEED_PORT_PROVIDER,
+    ...createStorePortProvider(
+      HomeFeedPort,
+      MongoHomeFeedAdapter,
+      (pool) => new PostgresHomeFeedAdapter(pool),
+    ),
     HomeFeedService,
     OFFER_CASHBACK_ALLOWED_PORT_PROVIDER,
     BRAND_NAME_LOOKUP_PORT_PROVIDER,

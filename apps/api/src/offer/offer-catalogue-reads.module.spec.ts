@@ -1,3 +1,4 @@
+import type { Provider } from '@nestjs/common';
 import 'reflect-metadata';
 import {
   MODULE_METADATA,
@@ -5,7 +6,13 @@ import {
 } from '@nestjs/common/constants';
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
+import type { Pool } from 'pg';
 
+import {
+  DataAccessModule,
+  POSTGRES_POOL,
+} from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { Quest } from 'src/point/schemas/quest.schema';
 
@@ -19,6 +26,7 @@ import {
   OFFER_CATEGORY_READ_PORT_PROVIDER,
 } from './offer-category-read.mongo.adapter';
 import { OfferCategoryReadPort } from './offer-category-read.port';
+import { PostgresOfferCategoryReadAdapter } from './offer-category-read.postgres.adapter';
 import { OfferModule } from './offer.module';
 import { Category } from './schemas/category.schema';
 import { Offer } from './schemas/offer.schema';
@@ -38,18 +46,83 @@ describe('Offer read ports wiring (#6463 Part 9)', () => {
   const metadata = (key: string): unknown[] =>
     (Reflect.getMetadata(key, OfferModule) as unknown[] | undefined) ?? [];
 
-  it('lists the Mongo adapters as the port providers in OfferModule', () => {
-    const providers = metadata(MODULE_METADATA.PROVIDERS);
-    expect(providers).toContain(OFFER_CATEGORY_READ_PORT_PROVIDER);
+  it('registers OfferCategoryReadPort via createStorePortProvider and OfferCatalogueReadPort in OfferModule', () => {
+    const providers = metadata(MODULE_METADATA.PROVIDERS) as Provider[];
+    expect(metadata(MODULE_METADATA.IMPORTS)).toContain(DataAccessModule);
+    expect(providers).toContain(MongoOfferCategoryReadAdapter);
+    expect(providers).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ provide: OfferCategoryReadPort }),
+      ]),
+    );
     expect(providers).toContain(OFFER_CATALOGUE_READ_PORT_PROVIDER);
-    expect(OFFER_CATEGORY_READ_PORT_PROVIDER).toEqual({
-      provide: OfferCategoryReadPort,
-      useClass: MongoOfferCategoryReadAdapter,
-    });
     expect(OFFER_CATALOGUE_READ_PORT_PROVIDER).toEqual({
       provide: OfferCatalogueReadPort,
       useClass: MongoOfferCatalogueReadAdapter,
     });
+  });
+
+  it('switches OfferCategoryReadPort between Mongo and Postgres based on DATA_STORE', async () => {
+    const providers = metadata(MODULE_METADATA.PROVIDERS) as Provider[];
+    const storeProviders = providers.filter(
+      (provider) =>
+        provider === MongoOfferCategoryReadAdapter ||
+        (typeof provider === 'object' &&
+          'provide' in provider &&
+          provider.provide === OfferCategoryReadPort),
+    );
+    const modelProviders = [
+      { provide: getModelToken(Category.name), useValue: {} },
+    ];
+    const savedStore = process.env.DATA_STORE;
+    const savedPgUrl = process.env.POSTGRES_URL;
+    try {
+      delete process.env.DATA_STORE;
+      const mongoRef = await Test.createTestingModule({
+        providers: [...storeProviders, ...modelProviders],
+      }).compile();
+      expect(mongoRef.get(OfferCategoryReadPort)).toBeInstanceOf(
+        MongoOfferCategoryReadAdapter,
+      );
+      await mongoRef.close();
+
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL = [
+        'postgresql://test_user',
+        ':test_password',
+        '@db.example.test:5432/gogocash?sslmode=verify-full',
+      ].join('');
+      const fakePool = {
+        query: jest.fn(),
+        connect: jest.fn(),
+      } as unknown as Pool;
+      const pgRef = await Test.createTestingModule({
+        providers: [
+          { provide: POSTGRES_POOL, useValue: fakePool },
+          ...storeProviders,
+          ...modelProviders,
+        ],
+      }).compile();
+      expect(pgRef.get(OfferCategoryReadPort)).toBeInstanceOf(
+        PostgresOfferCategoryReadAdapter,
+      );
+      await pgRef.close();
+
+      await expect(
+        Test.createTestingModule({
+          providers: [
+            { provide: POSTGRES_POOL, useValue: null },
+            ...storeProviders,
+            ...modelProviders,
+          ],
+        }).compile(),
+      ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
+    } finally {
+      if (savedStore === undefined) delete process.env.DATA_STORE;
+      else process.env.DATA_STORE = savedStore;
+      if (savedPgUrl === undefined) delete process.env.POSTGRES_URL;
+      else process.env.POSTGRES_URL = savedPgUrl;
+    }
   });
 
   it('registers the four models the adapters inject', () => {
