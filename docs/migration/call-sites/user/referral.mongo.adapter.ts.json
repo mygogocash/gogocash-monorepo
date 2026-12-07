@@ -1,14 +1,29 @@
 {
   "file": "user/referral.mongo.adapter.ts",
   "module": "user",
-  "calls": 10,
+  "calls": 15,
   "inTransaction": 0,
   "moved": true,
   "locked": true,
   "models": [
     {
       "model": "ReferralVisit",
-      "calls": 8,
+      "calls": 10,
+      "passingSession": 0
+    },
+    {
+      "model": "ReferralCodeEntry",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "ReferralFunnelDay",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "ReferralLinkOpen",
+      "calls": 1,
       "passingSession": 0
     },
     {

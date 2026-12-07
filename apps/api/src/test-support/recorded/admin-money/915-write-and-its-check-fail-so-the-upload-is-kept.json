@@ -1,0 +1,183 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-request-withdraw",
+    "headers": {
+      "content-type": "multipart/form-data; boundary=SyntheticBoundary31a"
+    },
+    "body": "--SyntheticBoundary31a\r\nContent-Disposition: form-data; name=\"id\"\r\n\r\n6405031a0200000000000018\r\n--SyntheticBoundary31a\r\nContent-Disposition: form-data; name=\"status\"\r\n\r\napproved\r\n--SyntheticBoundary31a\r\nContent-Disposition: form-data; name=\"file\"; filename=\"slip-24.png\"\r\nContent-Type: image/png\r\n\r\nsynthetic image bytes of slip-24.png\r\n--SyntheticBoundary31a--\r\n"
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "255",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ff-5UgGYrkFp/eqIYvS0FulQ/EMGKM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "The withdrawal evidence update may have committed, but its outcome could not be confirmed. Do not retry or replace the evidence; contact support.",
+      "timestamp": "2026-11-15T20:15:00.000Z",
+      "path": "/admin/update-request-withdraw"
+    }
+  },
+  "effects": {
+    "wire": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"6405031a0100000000000001\"}},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"6405031a0200000000000018\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true,\"autocommit\":false,\"startTransaction\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"parent_withdraw_id\":{\"$oid\":\"6405031a0200000000000018\"},\"mycashback_voided_at\":null},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"autocommit\":false}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"6405031a0100000000000001\"},\"wallet_frozen\":{\"$ne\":true},\"merged_into_user_id\":null},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-15T20:15:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}},\"autocommit\":false}"
+    ],
+    "ordered": [
+      {
+        "op": "find",
+        "collection": "withdraws",
+        "filter": {
+          "_id": {
+            "$oid": "6405031a0200000000000018"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "return_reason": 0,
+          "return_evidence_file": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "6405031a0100000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "6405031a0100000000000001"
+          },
+          "wallet_frozen": {
+            "$ne": true
+          },
+          "merged_into_user_id": null
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T20:15:00.000Z"
+            }
+          },
+          "$inc": {
+            "withdraw_lock_seq": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "withdraws",
+        "filter": {
+          "parent_withdraw_id": {
+            "$oid": "6405031a0200000000000018"
+          },
+          "mycashback_voided_at": null
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "return_reason": 0,
+          "return_evidence_file": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "rows": {},
+    "activity": [],
+    "media": [
+      [
+        "upload",
+        {
+          "originalname": "slip-24.png",
+          "mimetype": "image/png",
+          "size": 36,
+          "bytes": "synthetic image bytes of slip-24.png",
+          "folder": "withdraw-slips"
+        }
+      ]
+    ],
+    "outside": [],
+    "fx": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-request-withdraw -> 503: The withdrawal evidence update may have committed, but its outcome could not be confirmed. Do not retry or replace the evidence; contact support.",
+          "ServiceUnavailableException: The withdrawal evidence update may have committed, but its outcome could not be confirmed. Do not retry or replace the evidence; contact support."
+        ]
+      }
+    ],
+    "failures": [
+      {
+        "model": "Withdraw",
+        "method": "findById",
+        "nth": 2,
+        "call": [
+          "6405031a0200000000000018"
+        ]
+      },
+      [
+        {
+          "model": "Withdraw",
+          "method": "findOneAndUpdate",
+          "nth": 1,
+          "call": [
+            {
+              "_id": "6405031a0200000000000018",
+              "status": "pending",
+              "$or": [
+                {
+                  "slip_file": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "slip_file": null
+                },
+                {
+                  "slip_file": ""
+                }
+              ]
+            },
+            {
+              "$set": {
+                "status": "approved",
+                "slip_file": "withdraw-slips/synthetic-uploaded-slip-24.png",
+                "approved_by": "recorder-admin",
+                "approved_at": "2026-11-15T20:15:00.000Z"
+              }
+            },
+            {
+              "returnDocument": "after",
+              "session": "<the transaction>"
+            }
+          ]
+        }
+      ]
+    ]
+  }
+}

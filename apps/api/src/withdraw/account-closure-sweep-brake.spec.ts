@@ -1,6 +1,9 @@
 import { Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+
+import { MongoAccountClosurePayoutAdapter } from './account-closure-payout.mongo.adapter';
 import { ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY } from './account-closure-payout';
 import { rejectPendingAccountClosurePayout } from './account-closure-payout-cancel';
 import { AccountClosurePayoutService } from './account-closure-payout.service';
@@ -52,9 +55,12 @@ function arrangeSweep(memberIds: readonly string[]) {
   };
   const unused = {} as never;
   const service = new AccountClosurePayoutService(
-    userModel as never,
-    withdrawModel as never,
-    unused,
+    // #6405 Part 20b: the sweep's read goes through the port's adapter.
+    new MongoAccountClosurePayoutAdapter(
+      userModel as never,
+      withdrawModel as never,
+      unused,
+    ),
     withdrawService as never,
     unused,
     unused,
@@ -268,9 +274,14 @@ function arrangeReject() {
   const reject = (source: 'cancel' | 'daily_sweep') =>
     rejectPendingAccountClosurePayout(
       {
-        withdrawModel,
-        userModel,
-        connection,
+        // #6405 Part 20b: the cancel reads and writes through the port's
+        // adapter, in one TransactionPort run, over the stand-ins above.
+        store: new MongoAccountClosurePayoutAdapter(
+          userModel as never,
+          withdrawModel as never,
+          {} as never,
+        ),
+        transactions: new MongoTransactionAdapter(connection as never),
         adminActivity,
         goGoPassBenefitRedemptionModel: { findOneAndDelete: jest.fn(nothing) },
         withdrawFeeCouponRedemptionModel: {

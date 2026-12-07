@@ -81,6 +81,7 @@ import { QuestTaskInsightsService } from './quest-task-insights.service';
 import { QUEST_BRAND_POPULARITY_PORT_PROVIDER } from './quest-brand-popularity.mongo.adapter';
 import { QUEST_TASK_ACTIVITY_PORT_PROVIDER } from './quest-task-activity.mongo.adapter';
 import { DAILY_POINTS_PORT_PROVIDER } from './daily-points.mongo.adapter';
+import { POINT_LEDGER_READ_PORT_PROVIDER } from './point-ledger-read.mongo.adapter';
 import { QuestTaskInsightsController } from './quest-task-insights.controller';
 import { QuestProvisionalScoreModule } from 'src/quest-provisional-score/quest-provisional-score.module';
 import {
@@ -160,6 +161,8 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
   // TasksService) was vestigial.
   providers: [
     PointService,
+    // #6403 Part 11c-1: PointService's ledger reads.
+    POINT_LEDGER_READ_PORT_PROVIDER,
     TasksService,
     QuestAutoCloseCron,
     QUEST_AUTO_CLOSE_PORT_PROVIDER,

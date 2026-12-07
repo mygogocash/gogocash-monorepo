@@ -184,6 +184,10 @@ describe('UserService referral port wiring (#6467 Part 4)', () => {
       appendConsentedConvertedTrail: async (...args: unknown[]) => {
         calls.push(['appendConsentedConvertedTrail', ...args]);
       },
+      // #6467 Part 6: the day tally is on the port too.
+      countFunnelStep: async () => {
+        calls.push(['countFunnelStep']);
+      },
     };
     const summary = await advanceReferralMemberSteps(
       {
@@ -247,6 +251,10 @@ describe('UserService referral write wiring (#6467 Part 7)', () => {
       },
       appendConsentedConvertedTrail: async (...args: unknown[]) => {
         calls.push(['port.appendConsentedConvertedTrail', ...args]);
+      },
+      // #6467 Part 6: the member step's day tally is on the port too.
+      countFunnelStep: async (...args: unknown[]) => {
+        calls.push(['port.countFunnelStep', ...args]);
       },
       convertAnonymousVisitsOfView: async (...args: unknown[]) => {
         calls.push(['port.convertAnonymousVisitsOfView', ...args]);
@@ -326,6 +334,15 @@ describe('UserService referral write wiring (#6467 Part 7)', () => {
           TRAIL_CAP,
         ],
         [
+          'port.countFunnelStep',
+          {
+            consent_granted: true,
+            day: expect.any(String),
+            device: 'ios',
+            step: 'phone_verified',
+          },
+        ],
+        [
           'port.convertAnonymousVisitsOfView',
           {
             at: expect.any(Date),
@@ -336,10 +353,11 @@ describe('UserService referral write wiring (#6467 Part 7)', () => {
         ],
         ['port.deleteAnonymousVisitsOfView', VIEW_ID],
       ]);
-      // The counters stay on the funnel model until #6467 Part 6.
+      // #6467 Part 6 moved the member step's counter to the port; the
+      // conversion's counter stays on the funnel model.
       expect(
         calls.filter(([name]) => name === 'funnel.updateOne'),
-      ).toHaveLength(2);
+      ).toHaveLength(1);
     } finally {
       await module.close();
     }

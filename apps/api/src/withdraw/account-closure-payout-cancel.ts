@@ -1,18 +1,18 @@
 import { ConflictException } from '@nestjs/common';
-import type { ClientSession, Connection, Model } from 'mongoose';
 import { Types } from 'mongoose';
 
-import type { AdminActivityService } from 'src/admin/activity/admin-activity.service';
-import { currentWriteFence } from 'src/common/scheduler-lock/scheduler-fence';
-import type { User } from 'src/user/schemas/user.schema';
+import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import type {
+  TransactionPort,
+  TransactionToken,
+} from 'src/data-access/transaction.port';
 import {
   releaseWithdrawReservation,
   type ReservationReleaseModels,
 } from 'src/admin/withdraw-reservation-release';
 
 import { ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY } from './account-closure-payout';
-import type { Withdraw } from './schemas/withdraw.schema';
-import { liveCompanionMongoFilter } from './withdraw-dual-payout';
+import type { AccountClosurePayoutPort } from './account-closure-payout.port';
 import { assertWithdrawalsEnabledForJob } from './withdraw-gate';
 import {
   AWAITING_PAYOUT_DETAILS,
@@ -75,6 +75,12 @@ import {
  * #6758: the daily sweep's reject also reads the master brake
  * (`WITHDRAWALS_ENABLED=false`) as the last step of its transaction, so a
  * brake set while it runs aborts it whole. The member's own cancel does not.
+ *
+ * #6405 Part 20b: the sweep's two reads and the reject's reads and writes go
+ * through `AccountClosurePayoutPort` (the fence too, as the first write), and
+ * the reject's transaction is `TransactionPort.run`'s. The reservation
+ * release and the activity row still take the run's MongoDB session
+ * (`mongoSessionOf`), so they commit and abort with it.
  */
 export const ACCOUNT_CLOSURE_PAYOUT_CANCEL_ACTOR_ID =
   'system:account-closure-payout-cancel';
@@ -94,12 +100,24 @@ export type AccountClosurePayoutCancelOutcome =
 /** #5862 L-6: who asked for the reject, named on its activity row. */
 export type AccountClosurePayoutCancelSource = 'cancel' | 'daily_sweep';
 
-export type AccountClosurePayoutCancelDeps = ReservationReleaseModels & {
-  withdrawModel: Model<Withdraw>;
-  userModel: Model<User>;
-  connection: Pick<Connection, 'startSession'>;
-  adminActivity: Pick<AdminActivityService, 'appendRequired'>;
-};
+/**
+ * An interface, not an intersection, so the transaction inventory reads
+ * `deps.transactions` as a `TransactionPort` (#6405 Part 20b).
+ */
+export interface AccountClosurePayoutCancelDeps extends ReservationReleaseModels {
+  /** The reject's reads and writes and the fence (#6405 Part 20b). */
+  store: Pick<
+    AccountClosurePayoutPort,
+    | 'assertWriteFence'
+    | 'closurePayoutInTransaction'
+    | 'lockMemberWithNoDeletion'
+    | 'rejectClosurePayoutInStatus'
+    | 'liveHalvesOf'
+    | 'rejectLiveHalvesInStatus'
+  >;
+  /** The reject's one transaction. */
+  transactions: TransactionPort;
+}
 
 /** The two statuses a closure payout can still be taken back from. */
 const UNSENT_STATUSES = ['pending', AWAITING_PAYOUT_DETAILS] as const;
@@ -113,40 +131,24 @@ const UNSENT_STATUSES = ['pending', AWAITING_PAYOUT_DETAILS] as const;
  * most one per account, and only while it waits for the accountant. Each one
  * the reject takes back leaves the set.
  */
-export async function findClosurePayoutsOfCancelledDeletions(deps: {
-  withdrawModel: Pick<Model<Withdraw>, 'distinct'>;
-  userModel: Pick<Model<User>, 'find'>;
-}): Promise<string[]> {
-  const stored = (await deps.withdrawModel
-    .distinct('user_id', {
-      idempotency_key: ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
-      status: { $in: [...UNSENT_STATUSES] },
-    })
-    .exec()) as unknown[];
+export async function findClosurePayoutsOfCancelledDeletions(
+  store: Pick<
+    AccountClosurePayoutPort,
+    'closurePayoutOwnersInStatuses' | 'membersWithNoDeletion'
+  >,
+): Promise<string[]> {
+  const stored = await store.closurePayoutOwnersInStatuses(
+    ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
+    UNSENT_STATUSES,
+  );
   // Only member ids: one malformed stored value must not stop the sweep.
   const memberIds = stored.filter(
     (id): id is Types.ObjectId => id instanceof Types.ObjectId,
   );
   if (memberIds.length === 0) return [];
-  const cancelled = (await deps.userModel
-    .find(
-      {
-        _id: { $in: memberIds },
-        deletion_requested_at: null,
-        anonymized_at: null,
-      },
-      { _id: 1 },
-    )
-    .lean()
-    .exec()) as Array<{ _id: unknown }>;
+  const cancelled = await store.membersWithNoDeletion(memberIds);
   return cancelled.map((member) => String(member._id));
 }
-
-type StoredPayout = {
-  _id: Types.ObjectId;
-  status?: unknown;
-  coupon_id?: unknown;
-};
 
 export async function rejectPendingAccountClosurePayout(
   deps: AccountClosurePayoutCancelDeps,
@@ -154,48 +156,37 @@ export async function rejectPendingAccountClosurePayout(
   source: AccountClosurePayoutCancelSource = 'cancel',
 ): Promise<AccountClosurePayoutCancelOutcome> {
   const ownerId = new Types.ObjectId(userId);
-  const session = await deps.connection.startSession();
   let outcome: AccountClosurePayoutCancelOutcome = { kind: 'absent' };
-  try {
-    await session.withTransaction(async () => {
-      // Reset what an aborted attempt captured (gogocash-money-write, 5).
-      outcome = { kind: 'absent' };
-      // #6358 Part 2 D: the first write, before the member lock. Only the
-      // daily sweep's run carries a fence; the member's own cancel has none.
-      await currentWriteFence()?.assertInSession(session);
-      outcome = await rejectInSession(deps, ownerId, source, session);
-      // #6758: the daily sweep is a worker job, so it honours the master
-      // brake in its own process. Read as the last step before the commit:
-      // a brake set while this reject ran throws here, the driver aborts the
-      // transaction, and nothing of it commits (no status, no MyCashback
-      // half, no reservation given back, no member-lock bump, no activity
-      // row). The member's own cancel is an API route and is not braked, as
-      // the admin reject on the API is not.
-      if (source === 'daily_sweep') assertWithdrawalsEnabledForJob();
-    });
-  } finally {
-    await session.endSession();
-  }
+  await deps.transactions.run(async (tx) => {
+    // Reset what an aborted attempt captured (gogocash-money-write, 5).
+    outcome = { kind: 'absent' };
+    // #6358 Part 2 D: the first write, before the member lock. Only the
+    // daily sweep's run carries a fence; the member's own cancel has none.
+    await deps.store.assertWriteFence(tx);
+    outcome = await rejectInTransaction(deps, ownerId, source, tx);
+    // #6758: the daily sweep is a worker job, so it honours the master
+    // brake in its own process. Read as the last step before the commit:
+    // a brake set while this reject ran throws here, the driver aborts the
+    // transaction, and nothing of it commits (no status, no MyCashback
+    // half, no reservation given back, no member-lock bump, no activity
+    // row). The member's own cancel is an API route and is not braked, as
+    // the admin reject on the API is not.
+    if (source === 'daily_sweep') assertWithdrawalsEnabledForJob();
+  });
   return outcome;
 }
 
-async function rejectInSession(
+async function rejectInTransaction(
   deps: AccountClosurePayoutCancelDeps,
   ownerId: Types.ObjectId,
   source: AccountClosurePayoutCancelSource,
-  session: ClientSession,
+  tx: TransactionToken,
 ): Promise<AccountClosurePayoutCancelOutcome> {
-  const payout = (await deps.withdrawModel
-    .findOne(
-      {
-        user_id: ownerId,
-        idempotency_key: ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
-      },
-      { _id: 1, status: 1, coupon_id: 1 },
-    )
-    .session(session)
-    .lean()
-    .exec()) as StoredPayout | null;
+  const payout = await deps.store.closurePayoutInTransaction(
+    tx,
+    ownerId,
+    ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
+  );
   if (!payout) return { kind: 'absent' };
   const status = canonicalWithdrawStatus(payout.status);
   if (isReleasedWithdrawStatus(status)) {
@@ -206,29 +197,15 @@ async function rejectInSession(
   // #5862 L-6: the member lock, before the first write, on a member whose
   // deletion is neither pending nor done. No match: the member asked to
   // delete again since (the payout is that deletion's now) or was erased.
-  const member = await deps.userModel
-    .findOneAndUpdate(
-      { _id: ownerId, deletion_requested_at: null, anonymized_at: null },
-      { $inc: { withdraw_lock_seq: 1 } },
-      { session, projection: { _id: 1 } },
-    )
-    .lean()
-    .exec();
+  const member = await deps.store.lockMemberWithNoDeletion(tx, ownerId);
   if (!member) return { kind: 'deletion_pending' };
 
-  const ended = await deps.withdrawModel
-    .findOneAndUpdate(
-      { _id: payout._id, status: payout.status },
-      {
-        $set: {
-          status: 'rejected',
-          rejection_reason: ACCOUNT_CLOSURE_PAYOUT_CANCELLED_REASON,
-        },
-      },
-      { returnDocument: 'after', runValidators: true, session },
-    )
-    .lean()
-    .exec();
+  const ended = await deps.store.rejectClosurePayoutInStatus(
+    tx,
+    payout._id,
+    payout.status,
+    ACCOUNT_CLOSURE_PAYOUT_CANCELLED_REASON,
+  );
   // Its status moved since the read in this same transaction: an accountant
   // acted. Nothing is written; the caller logs it.
   if (!ended) {
@@ -239,11 +216,7 @@ async function rejectInSession(
 
   // Every MyCashback half still unsent moves with the parent; a half reserved
   // in a settled status would stay reserved, so that is refused.
-  const companions = (await deps.withdrawModel
-    .find(liveCompanionMongoFilter(payout._id), { _id: 1, status: 1 })
-    .session(session)
-    .lean()
-    .exec()) as Array<{ status?: unknown }>;
+  const companions = await deps.store.liveHalvesOf(tx, payout._id);
   if (
     companions.some(
       (row) =>
@@ -258,14 +231,12 @@ async function rejectInSession(
   const unsent = companions.filter(
     (row) => canonicalWithdrawStatus(row.status) === status,
   ).length;
-  const moved = await deps.withdrawModel
-    .updateMany(
-      { ...liveCompanionMongoFilter(payout._id), status: payout.status },
-      { $set: { status: 'rejected' } },
-      { session },
-    )
-    .exec();
-  if (Number(moved.matchedCount ?? 0) !== unsent) {
+  const moved = await deps.store.rejectLiveHalvesInStatus(
+    tx,
+    payout._id,
+    payout.status,
+  );
+  if (moved !== unsent) {
     throw new ConflictException(
       'A MyCashback half of the closure payout could not be cancelled with it.',
     );
@@ -282,7 +253,8 @@ async function rejectInSession(
     nextStatus: 'rejected',
     releaseLabel: 'a cancelled account deletion',
     actor,
-    session,
+    // The release still writes through the run's MongoDB session.
+    session: mongoSessionOf(tx),
   });
   await deps.adminActivity.appendRequired(
     {
@@ -300,7 +272,8 @@ async function rejectInSession(
         source,
       },
     },
-    session,
+    // The activity row still commits in the run's MongoDB session.
+    mongoSessionOf(tx),
   );
   return {
     kind: 'rejected',

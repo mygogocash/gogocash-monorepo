@@ -22,6 +22,7 @@ import {
 } from './cronjob/partner-reread-health';
 import { PartnerRereadHealthService } from './cronjob/partner-reread-health.service';
 import { MongoPartnerRereadHealthAdapter } from './cronjob/partner-reread-health.mongo.adapter';
+import { MongoQuestProvisionalScoreReconciliationAdapter } from './quest-provisional-score-reconciliation.mongo.adapter';
 import { QuestProvisionalScoreReconciliationService } from './quest-provisional-score-reconciliation.service';
 import { TasksService } from './tasksService';
 
@@ -568,6 +569,9 @@ describe('the partner pull jobs and the write fence (#6358 Part 2 A4)', () => {
         } as never,
         leaseModel as never,
         { syncConversionByConversionId: jest.fn(sync) } as never,
+        new MongoQuestProvisionalScoreReconciliationAdapter(
+          leaseModel as never,
+        ),
       );
       return { service, leaseModel, leaseUpdates };
     }

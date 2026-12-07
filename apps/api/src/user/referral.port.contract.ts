@@ -2,7 +2,7 @@ import { Types } from 'mongoose';
 
 import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 
-import type { ReferralPort } from './referral.port';
+import type { ReferralPort, ReferralVisitStepWrite } from './referral.port';
 
 type Row = Record<string, unknown> & { _id: Types.ObjectId };
 
@@ -30,6 +30,13 @@ export type ReferralContractHarness = {
    * own spec pins that stamp).
    */
   storedVisits(): Promise<Row[]>;
+  /*
+   * #6467 Part 6: the rows the funnel writes left in the other stores, read
+   * outside the port, in `_id` order.
+   */
+  storedFunnelDays(): Promise<Row[]>;
+  storedLinkOpens(): Promise<Row[]>;
+  storedCodeEntries(): Promise<Row[]>;
 };
 
 const id = (n: number) =>
@@ -809,6 +816,464 @@ export function describeReferralPortContract(
         ).rejects.toBeInstanceOf(TypeError);
         expect(await harness.storedUsers()).toStrictEqual(byId(users));
       });
+    });
+    describeFunnelWrites(harness);
+  });
+}
+
+/*
+ * #6467 Part 6: the funnel writes. The stores add fields of their own (the
+ * MongoDB schemas stamp `createdAt` and `updatedAt`), so each case compares
+ * the fields the funnel owns. A field the write left out must stay out.
+ */
+const VISIT_FIELDS = [
+  'view_id',
+  'referral_code',
+  'link_shape',
+  'device',
+  'consent_granted',
+  'steps_reached',
+  'trail',
+  'first_seen_at',
+  'last_seen_at',
+  'converted_user_id',
+  'converted_at',
+  'expires_at',
+];
+const CELL_FIELDS = ['consent_granted', 'day', 'device', 'step', 'count'];
+const OPEN_FIELDS = ['referral_code', 'link_shape', 'resolved', 'expires_at'];
+const ENTRY_FIELDS = ['user_id', 'typed', 'resolved_inviter_id', 'source'];
+
+function fieldsOf(
+  rows: Row[],
+  fields: string[],
+): Array<Record<string, unknown>> {
+  return rows.map((row) =>
+    Object.fromEntries(
+      fields.filter((field) => field in row).map((f) => [f, row[f]]),
+    ),
+  );
+}
+
+/** Rows that keep their seeded `_id`, compared with it. */
+const withIds = (rows: Row[]) => fieldsOf(byId(rows), ['_id', ...VISIT_FIELDS]);
+
+const KEY = { referral_code: 'P6CODE01', view_id: 'view-p6' };
+const T1 = day(10);
+const T2 = day(11);
+
+function beacon(
+  over: Partial<ReferralVisitStepWrite> = {},
+): ReferralVisitStepWrite {
+  return {
+    key: { ...KEY },
+    step: 'link_opened',
+    consent_granted: false,
+    device: 'android',
+    at: T1,
+    trailCap: null,
+    visitor: { expires_at: day(28), first_seen_at: T1, link_shape: 'ref' },
+    ...over,
+  };
+}
+
+/* The same view under another code, and the same code under another view. */
+const sameViewOtherCode: Row = {
+  _id: id(70),
+  view_id: KEY.view_id,
+  referral_code: 'P6CODE99',
+  device: 'web',
+  consent_granted: false,
+  steps_reached: ['link_opened'],
+  trail: [],
+  first_seen_at: day(1),
+  last_seen_at: day(1),
+  expires_at: day(20),
+};
+const sameCodeOtherView: Row = {
+  ...sameViewOtherCode,
+  _id: id(71),
+  view_id: 'view-p6-other',
+  referral_code: KEY.referral_code,
+};
+const visitorRecord: Row = {
+  _id: id(72),
+  ...KEY,
+  link_shape: 'ref',
+  device: 'web',
+  consent_granted: true,
+  steps_reached: ['link_opened'],
+  trail: [
+    { step: 'link_opened', at: day(1) },
+    { step: 'inviter_shown', at: day(2) },
+  ],
+  first_seen_at: day(1),
+  last_seen_at: day(2),
+  expires_at: day(20),
+};
+const linkedRecord: Row = {
+  _id: id(73),
+  ...KEY,
+  device: 'ios',
+  consent_granted: true,
+  steps_reached: ['link_opened', 'signup_completed'],
+  trail: [],
+  first_seen_at: day(1),
+  last_seen_at: day(2),
+  converted_user_id: member,
+  converted_at: day(2),
+};
+
+/* Rows of the member-step writes: one per kind of row the filters split. */
+const memberDeclined: Row = {
+  _id: id(9),
+  view_id: 'view-e',
+  referral_code: 'P4CODE09',
+  consent_granted: false,
+  steps_reached: ['signup_completed'],
+  trail: [],
+  converted_user_id: member,
+};
+const otherConsenting: Row = {
+  _id: id(10),
+  view_id: 'view-f',
+  referral_code: 'P4CODE10',
+  consent_granted: true,
+  trail: [],
+  converted_user_id: other,
+};
+const textConsenting: Row = {
+  _id: id(11),
+  view_id: 'view-g',
+  referral_code: 'P4CODE11',
+  consent_granted: true,
+  trail: [],
+  converted_user_id: String(member),
+};
+const MEMBER_ROWS: Row[] = [
+  ...VISITS,
+  memberDeclined,
+  otherConsenting,
+  textConsenting,
+];
+
+const CELL = {
+  consent_granted: true,
+  day: '2099-01-10',
+  device: 'android',
+  step: 'link_opened',
+};
+
+const cellKey = (row: Record<string, unknown>) =>
+  [row.day, row.device, row.step, row.consent_granted].join('|');
+
+function describeFunnelWrites(harness: ReferralContractHarness): void {
+  describe('writeVisitStep', () => {
+    it('creates one visitor record for a new view and code, and answers null', async () => {
+      await harness.seedVisits([sameViewOtherCode, sameCodeOtherView]);
+      expect(await harness.port().writeVisitStep(beacon())).toBeNull();
+      const created = (await harness.storedVisits()).filter(
+        (row) =>
+          row.view_id === KEY.view_id &&
+          row.referral_code === KEY.referral_code,
+      );
+      expect(fieldsOf(created, VISIT_FIELDS)).toStrictEqual([
+        {
+          ...KEY,
+          link_shape: 'ref',
+          device: 'android',
+          consent_granted: false,
+          steps_reached: ['link_opened'],
+          trail: [],
+          first_seen_at: T1,
+          last_seen_at: T1,
+          expires_at: day(28),
+        },
+      ]);
+      const rest = (await harness.storedVisits()).filter(
+        (row) => !created.some((made) => String(made._id) === String(row._id)),
+      );
+      expect(withIds(rest)).toStrictEqual(
+        withIds([sameViewOtherCode, sameCodeOtherView]),
+      );
+    });
+
+    it("answers a visitor record's steps and rolls its expiry forward, keeping its first sight", async () => {
+      await harness.seedVisits([
+        { ...visitorRecord, trail: [] },
+        sameViewOtherCode,
+      ]);
+      const port = harness.port();
+      const before = await port.writeVisitStep(
+        beacon({
+          step: 'inviter_shown',
+          at: T2,
+          visitor: {
+            expires_at: day(29),
+            first_seen_at: T2,
+            link_shape: 'liff_state',
+          },
+        }),
+      );
+      expectPlainRow(before);
+      expect(before).toStrictEqual({ steps_reached: ['link_opened'] });
+      expect(
+        await port.writeVisitStep(beacon({ step: 'inviter_shown', at: T2 })),
+      ).toStrictEqual({ steps_reached: ['link_opened', 'inviter_shown'] });
+      expect(withIds(await harness.storedVisits())).toStrictEqual(
+        withIds([
+          {
+            ...visitorRecord,
+            device: 'android',
+            consent_granted: false,
+            steps_reached: ['link_opened', 'inviter_shown'],
+            trail: [],
+            last_seen_at: T2,
+            expires_at: day(28),
+          },
+          sameViewOtherCode,
+        ]),
+      );
+    });
+
+    it('appends a timed trail entry only when asked, keeping the last trailCap entries', async () => {
+      await harness.seedVisits([visitorRecord]);
+      const port = harness.port();
+      await port.writeVisitStep(
+        beacon({ step: 'consent_shown', consent_granted: true, trailCap: 2 }),
+      );
+      await port.writeVisitStep(
+        beacon({ step: 'consent_accepted', consent_granted: true, at: T2 }),
+      );
+      const [row] = await harness.storedVisits();
+      expect(row.trail).toStrictEqual([
+        { step: 'inviter_shown', at: day(2) },
+        { step: 'consent_shown', at: T1 },
+      ]);
+      expect(row.steps_reached).toStrictEqual([
+        'link_opened',
+        'consent_shown',
+        'consent_accepted',
+      ]);
+    });
+
+    it('writes a linked record without an expiry, and answers its steps', async () => {
+      await harness.seedVisits([linkedRecord, sameViewOtherCode]);
+      const before = await harness.port().writeVisitStep(
+        beacon({
+          step: 'consent_shown',
+          consent_granted: true,
+          trailCap: 50,
+        }),
+      );
+      expectPlainRow(before);
+      expect(before).toStrictEqual({
+        steps_reached: ['link_opened', 'signup_completed'],
+      });
+      expect(withIds(await harness.storedVisits())).toStrictEqual(
+        withIds([
+          {
+            ...linkedRecord,
+            device: 'android',
+            steps_reached: ['link_opened', 'signup_completed', 'consent_shown'],
+            trail: [{ step: 'consent_shown', at: T1 }],
+            last_seen_at: T1,
+          },
+          sameViewOtherCode,
+        ]),
+      );
+    });
+
+    it('two first beacons at once make one record, and exactly one answers null', async () => {
+      const port = harness.port();
+      const answers = await Promise.all([
+        port.writeVisitStep(beacon({ step: 'link_opened' })),
+        port.writeVisitStep(beacon({ step: 'inviter_shown' })),
+      ]);
+      expect(answers.filter((answer) => answer === null)).toHaveLength(1);
+      const rows = await harness.storedVisits();
+      expect(rows).toHaveLength(1);
+      expect([...(rows[0].steps_reached as string[])].sort()).toStrictEqual([
+        'inviter_shown',
+        'link_opened',
+      ]);
+    });
+
+    it('writeVisitStep propagates the store error', async () => {
+      await harness.seedVisits([visitorRecord]);
+      await expect(
+        harness.brokenPort().writeVisitStep(beacon()),
+      ).rejects.toMatchObject({ name: 'MongoServerError' });
+    });
+  });
+
+  /*
+   * Part 6's step case, on Part 7's method: a member's row is stepped
+   * whatever its consent, and a repeat keeps the step once.
+   */
+  describe('addConvertedVisitStep, on the member-step rows', () => {
+    it("adds the step once to each of the member's rows and stamps their last sight", async () => {
+      await harness.seedVisits(MEMBER_ROWS);
+      const port = harness.port();
+      await port.addConvertedVisitStep(member, 'phone_verified', T1);
+      await port.addConvertedVisitStep(member, 'phone_verified', T2);
+      expect(withIds(await harness.storedVisits())).toStrictEqual(
+        withIds(
+          MEMBER_ROWS.map((row) => {
+            if (row === memberFull) {
+              return {
+                ...row,
+                steps_reached: [
+                  'link_opened',
+                  'signup_completed',
+                  'phone_verified',
+                ],
+                last_seen_at: T2,
+              };
+            }
+            if (row === memberLegacy) {
+              return {
+                ...row,
+                steps_reached: ['phone_verified'],
+                last_seen_at: T2,
+              };
+            }
+            if (row === memberDeclined) {
+              return {
+                ...row,
+                steps_reached: ['signup_completed', 'phone_verified'],
+                last_seen_at: T2,
+              };
+            }
+            return row;
+          }),
+        ),
+      );
+    });
+  });
+
+  describe('countFunnelStep', () => {
+    it('counts a new cell as one, then the same cell up by one', async () => {
+      const port = harness.port();
+      await port.countFunnelStep({ ...CELL });
+      expect(
+        fieldsOf(await harness.storedFunnelDays(), CELL_FIELDS),
+      ).toStrictEqual([{ ...CELL, count: 1 }]);
+      await port.countFunnelStep({ ...CELL });
+      expect(
+        fieldsOf(await harness.storedFunnelDays(), CELL_FIELDS),
+      ).toStrictEqual([{ ...CELL, count: 2 }]);
+    });
+
+    it('keeps cells apart by day, device, step and consent', async () => {
+      const port = harness.port();
+      const cells = [
+        CELL,
+        { ...CELL, day: '2099-01-11' },
+        { ...CELL, device: 'web' },
+        { ...CELL, step: 'inviter_shown' },
+        { ...CELL, consent_granted: false },
+      ];
+      for (const cell of cells) await port.countFunnelStep({ ...cell });
+      const stored = fieldsOf(await harness.storedFunnelDays(), CELL_FIELDS);
+      expect(
+        [...stored].sort((a, b) => cellKey(a).localeCompare(cellKey(b))),
+      ).toStrictEqual(
+        cells
+          .map((cell) => ({ ...cell, count: 1 }))
+          .sort((a, b) => cellKey(a).localeCompare(cellKey(b))),
+      );
+    });
+
+    it('two counts of a new cell at once count two', async () => {
+      const port = harness.port();
+      await Promise.all([
+        port.countFunnelStep({ ...CELL }),
+        port.countFunnelStep({ ...CELL }),
+      ]);
+      expect(
+        fieldsOf(await harness.storedFunnelDays(), CELL_FIELDS),
+      ).toStrictEqual([{ ...CELL, count: 2 }]);
+    });
+
+    it('countFunnelStep propagates the store error', async () => {
+      await expect(
+        harness.brokenPort().countFunnelStep({ ...CELL }),
+      ).rejects.toMatchObject({ name: 'MongoServerError' });
+    });
+  });
+
+  describe('recordLinkOpen', () => {
+    it('stores one row per open, as given', async () => {
+      const port = harness.port();
+      const open = {
+        referral_code: 'P6CODE01',
+        link_shape: 'liff_state',
+        resolved: true,
+        expires_at: day(28),
+      };
+      await port.recordLinkOpen({ ...open });
+      await port.recordLinkOpen({ ...open, resolved: false });
+      expect(
+        fieldsOf(await harness.storedLinkOpens(), OPEN_FIELDS),
+      ).toStrictEqual([open, { ...open, resolved: false }]);
+    });
+
+    it('recordLinkOpen propagates the store error', async () => {
+      await expect(
+        harness.brokenPort().recordLinkOpen({
+          referral_code: 'P6CODE01',
+          link_shape: 'ref',
+          resolved: true,
+          expires_at: day(28),
+        }),
+      ).rejects.toMatchObject({ name: 'MongoServerError' });
+    });
+  });
+
+  describe('recordCodeEntry', () => {
+    it('stores an entry with its resolved inviter', async () => {
+      await harness.port().recordCodeEntry({
+        resolved_inviter_id: other,
+        source: 'signup',
+        typed: 'K7M2QX',
+        user_id: member,
+      });
+      expect(
+        fieldsOf(await harness.storedCodeEntries(), ENTRY_FIELDS),
+      ).toStrictEqual([
+        {
+          user_id: member,
+          typed: 'K7M2QX',
+          resolved_inviter_id: other,
+          source: 'signup',
+        },
+      ]);
+    });
+
+    it('stores an unresolved entry without an inviter field', async () => {
+      await harness.port().recordCodeEntry({
+        resolved_inviter_id: null,
+        source: 'referral_page',
+        typed: 'K7M2QQ',
+        user_id: member,
+      });
+      expect(
+        fieldsOf(await harness.storedCodeEntries(), ENTRY_FIELDS),
+      ).toStrictEqual([
+        { user_id: member, typed: 'K7M2QQ', source: 'referral_page' },
+      ]);
+    });
+
+    it('recordCodeEntry propagates the store error', async () => {
+      await expect(
+        harness.brokenPort().recordCodeEntry({
+          resolved_inviter_id: null,
+          source: 'signup',
+          typed: 'K7M2QX',
+          user_id: member,
+        }),
+      ).rejects.toMatchObject({ name: 'MongoServerError' });
     });
   });
 }

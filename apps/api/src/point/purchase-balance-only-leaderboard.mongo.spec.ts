@@ -5,6 +5,7 @@ import {
 } from 'src/test-support/local-mongo-uri';
 import { Point, PointSchema } from './schemas/point.schema';
 import { PointService } from './point.service';
+import { MongoPointLedgerReadAdapter } from './point-ledger-read.mongo.adapter';
 
 /*
  * #3100 slice 3: closed leaderboard months stay frozen, so the payout repair
@@ -58,7 +59,13 @@ suite(
         {} as never,
         {} as never,
         {} as never,
-        {} as never,
+        new MongoPointLedgerReadAdapter(
+          {} as never,
+          pointModel,
+          {} as never,
+          {} as never,
+          questModel as never,
+        ),
         undefined,
       );
       jest
