@@ -8,7 +8,7 @@ import {
   toPgPoolExecutor,
   type PgPoolConnection,
   type PgPoolExecutor,
-  type PgQueryExecutor,
+  type PgRawSql,
   type PgSqlFragment,
 } from 'src/data-access/postgres/pg-sql';
 
@@ -17,17 +17,19 @@ import type { AdminCountrySet } from '../scope/admin-geo-scope';
 import { REWARDS_READ_MAX_TIME_MS } from './reward-history-filters';
 import {
   RewardsReadPort,
-  type MemberSummary,
   type RewardGiverRow,
   type RewardHistoryPage,
   type RewardHistoryPageQuery,
-  type RewardHistoryRow,
 } from './rewards-read.port';
 import {
   REWARD_SUMMARY_MAX_TIME_MS,
-  type RewardPeriods,
   type RewardsSummaryFacet,
 } from './rewards-summary';
+
+type RewardPeriods = Parameters<RewardsReadPort['rewardsSummary']>[0];
+type MemberSummary = Record<string, unknown>;
+type RewardHistoryRow = Record<string, unknown>;
+type PgFragment = PgSqlFragment | PgRawSql;
 
 const DEFAULT_MARKET = 'TH';
 const MAX_GIVERS = 200;
@@ -102,7 +104,7 @@ function buildMember(row: {
   return member;
 }
 
-interface RawHistoryRow {
+type RawHistoryRow = Record<string, unknown> & {
   id: string;
   user_id: string;
   source: 'wallet_adjustment' | 'reward_conversion' | 'scheduled_reward';
@@ -129,7 +131,7 @@ interface RawHistoryRow {
   member_email: string | null;
   member_username: string | null;
   member_country: string | null;
-}
+};
 
 function mapHistoryRow(row: RawHistoryRow): RewardHistoryRow {
   const member = row.member_id
@@ -218,18 +220,24 @@ export class PostgresRewardsReadAdapter extends RewardsReadPort {
     this.schema = schema;
   }
 
-  private t(tableName: string): PgSqlFragment {
+  private t(tableName: string): PgRawSql {
     return pgTable(tableName, this.schema);
   }
 
   private runWithTimeout<T>(
     ms: number,
-    fn: (exec: PgQueryExecutor) => Promise<T>,
+    fn: (
+      exec: Parameters<PgPoolExecutor['runWithStatementTimeout']>[1] extends (
+        arg: infer A,
+      ) => unknown
+        ? A
+        : never,
+    ) => Promise<T>,
   ): Promise<T> {
     return this.poolExec.runWithStatementTimeout(`${ms}ms`, fn);
   }
 
-  private marketScopeSql(countrySet?: AdminCountrySet | null): PgSqlFragment {
+  private marketScopeSql(countrySet?: AdminCountrySet | null): PgFragment {
     if (!countrySet || countrySet === 'all') {
       return pgRaw('TRUE');
     }
@@ -244,7 +252,7 @@ export class PostgresRewardsReadAdapter extends RewardsReadPort {
 
   override async findMemberForScope(
     memberId: string,
-    countrySet: AdminCountrySet,
+    countrySet: AdminCountrySet = 'all',
   ): Promise<MemberSummary | null> {
     if (!OBJECT_ID_PATTERN.test(memberId)) {
       return null;
@@ -392,7 +400,7 @@ export class PostgresRewardsReadAdapter extends RewardsReadPort {
           ? []
           : [status];
 
-    const branches: PgSqlFragment[] = [];
+    const branches: PgFragment[] = [];
 
     if (includeGiven) {
       branches.push(pgSql`

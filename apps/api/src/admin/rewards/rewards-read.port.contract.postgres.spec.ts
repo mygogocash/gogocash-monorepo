@@ -3,10 +3,7 @@ import { Types } from 'mongoose';
 import type { Pool, PoolClient, QueryResult, QueryResultRow } from 'pg';
 
 import { applyAllMigrations } from 'src/data-access/postgres/money-core.testing';
-import type {
-  PgPoolClient,
-  PgPoolConnection,
-} from 'src/data-access/postgres/pg-sql';
+import type { PgPoolConnection } from 'src/data-access/postgres/pg-sql';
 import { sqlStateOf } from 'src/data-access/postgres/transaction-retry';
 import {
   externalPostgresConfigured,
@@ -19,9 +16,10 @@ import {
   describeRewardsReadPortContract,
   type RewardsReadContractHarness,
   type RewardsReadStore,
-  type Row,
 } from './rewards-read.port.contract';
 import { PostgresRewardsReadAdapter } from './rewards-read.postgres.adapter';
+
+type Row = Record<string, unknown>;
 
 const skipReason = postgresTestSkipReason();
 jest.setTimeout(15_000);
@@ -66,13 +64,9 @@ function makeRecordingPool(
   sent: Array<number | undefined>,
 ): PgPoolConnection {
   return {
-    async query<R extends QueryResultRow = QueryResultRow>(
-      text: string,
-      values?: unknown[],
-    ): Promise<QueryResult<R>> {
-      return pool.query<R>(text, values);
-    },
-    async connect(): Promise<PgPoolClient> {
+    query: (...args: unknown[]) =>
+      (pool.query as (...a: unknown[]) => unknown)(...args),
+    async connect() {
       const client: PoolClient = await pool.connect();
       return {
         async query<R extends QueryResultRow = QueryResultRow>(
@@ -100,7 +94,7 @@ function makeRecordingPool(
         },
       };
     },
-  };
+  } as unknown as PgPoolConnection;
 }
 
 function makeHarness(
