@@ -1,0 +1,5 @@
+# A date range read across several sources needs, for each source, a stored row outside each end
+
+- Lesson: When one read applies a date range to several sources (records by their time, conversions by theirs, later payouts by `pay_at`), store for each source a row one millisecond before `from` and one after `to`, each matching every other condition of the case, and ask the range with both ends, with `from` alone and with `to` alone for each source. Rows that all sit on the range ends, or a source the range cases never read, cannot fail when that source's range is dropped. Then drop the range at each source on its own and show each drop fail a named contract case on the fake and on MongoDB.
+- Why: On #8003 the contract's only payout range sub-case read two scheduled payouts that sat exactly on its ends, and its other sub-cases read records only, so removing `pay_at` from the payout match (mutant A15) passed both contract legs; only a PR A answer and a mock shape test saw it. Fix round 3 stores a scheduled payout on each side and adds a `from`-only and a `to`-only payout sub-case, and A15 now fails the range case on both legs.
+- Source: #8003

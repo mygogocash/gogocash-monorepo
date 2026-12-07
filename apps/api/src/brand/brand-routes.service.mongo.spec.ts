@@ -32,7 +32,10 @@ import { Brand, BrandSchema } from './schemas/brand.schema';
  * the same way. #6464 Part 10: so does the whole Attach (its brand read,
  * its program claim, its Involve duplicate hold), and the legacy Attach's
  * put-back restores the program when its duplicate went to another brand
- * meanwhile. Skipped unless QA_LOCAL_MONGO_URI is a loopback URI
+ * meanwhile. #6464 Part 11: so does the Attach of a pasted Impact link (its
+ * read of the program the link already has, its new Impact program, its
+ * routes), and a second Attach of that link answers the stored program and
+ * stores no second one. Skipped unless QA_LOCAL_MONGO_URI is a loopback URI
  * (`npm run test:mongo`).
  */
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
@@ -465,6 +468,98 @@ suite(
       expect(putBackAt).not.toEqual(STORED_AT);
       expect(after.routes).toEqual([]);
       expect(after.activity).toEqual([]);
+    });
+
+    /** #6464 Part 11: a route-priority brand with no program, and an Impact click URL. */
+    async function seedImpactAttach() {
+      const brandId = new Types.ObjectId();
+      const campaign = 650_000 + Math.floor(Math.random() * 9_000);
+      await brandModel.collection.insertOne({
+        _id: brandId,
+        brand_name: `Impact ${brandId.toHexString()}`,
+        brand_slug: `impact-${brandId.toHexString()}`,
+        default_country: 'TH',
+        disabled: false,
+        route_mode: 'route-priority',
+      });
+      const dto = {
+        source: 'impact',
+        sync_mode: 'manual',
+        tracking_link: `https://shop.example/c/6999675/1/${campaign}`,
+        countries: ['Thailand'],
+      };
+      return { brandId, campaign, dto };
+    }
+
+    it('a fenced Impact Attach commits the new Impact program, its route and the activity row together', async () => {
+      const { brandId, campaign, dto } = await seedImpactAttach();
+
+      const answer = await service.attachIntegration(
+        String(brandId),
+        dto as never,
+        ACTOR,
+      );
+
+      const after = await snapshot(brandId);
+      expect(after.offers).toHaveLength(1);
+      expect(after.offers[0]).toMatchObject({
+        offer_id: campaign,
+        provider_external_id: String(campaign),
+        source: 'impact',
+        sync_mode: 'manual',
+        status: 'pending_review',
+        disabled: true,
+        tracking_link: dto.tracking_link,
+        countries: 'Thailand',
+      });
+      expect(String(answer._id)).toBe(String(after.offers[0]._id));
+      expect(
+        after.routes.map((row) => [String(row.integration_id), row.country]),
+      ).toEqual([[String(after.offers[0]._id), 'Thailand']]);
+      expect(
+        await activityModel.collection.countDocuments({
+          action: 'brand.integration.attached',
+          entity_id: String(after.offers[0]._id),
+        }),
+      ).toBe(1);
+    });
+
+    it('a fenced Impact Attach that fails at the activity append stores no Impact program and no route', async () => {
+      const { brandId, dto } = await seedImpactAttach();
+      const before = await snapshot(brandId);
+      const failure = new Error(
+        'the activity append fails after the Impact program',
+      );
+      jest.spyOn(activity, 'appendRequired').mockRejectedValueOnce(failure);
+
+      await expect(
+        service.attachIntegration(String(brandId), dto as never, ACTOR),
+      ).rejects.toBe(failure);
+
+      expect(await snapshot(brandId)).toStrictEqual(before);
+      expect(before.offers).toEqual([]);
+      expect(before.routes).toEqual([]);
+    });
+
+    it('a second Attach of the same Impact link answers the stored program and stores no second program or route', async () => {
+      const { brandId, dto } = await seedImpactAttach();
+      const first = await service.attachIntegration(
+        String(brandId),
+        dto as never,
+        ACTOR,
+      );
+      const afterFirst = await snapshot(brandId);
+
+      const second = await service.attachIntegration(
+        String(brandId),
+        { ...dto, countries: ['Vietnam'] } as never,
+        ACTOR,
+      );
+
+      const afterSecond = await snapshot(brandId);
+      expect(String(second._id)).toBe(String(first._id));
+      expect(afterSecond.offers).toStrictEqual(afterFirst.offers);
+      expect(afterSecond.routes).toStrictEqual(afterFirst.routes);
     });
   },
 );

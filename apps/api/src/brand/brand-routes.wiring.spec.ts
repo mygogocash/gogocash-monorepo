@@ -32,7 +32,9 @@ import { openTransactionSession } from './testing/open-transaction-session';
  * so do the route coverage helpers both call (the legacy-coverage backfill
  * and the offer's country mirror). #6464 Part 10: so do the Attach's brand
  * read, its program reads and writes, and its Involve duplicate read and
- * hold. The models here allow no call at all:
+ * hold. #6464 Part 11: so do the Attach helpers' reads (the go-live state,
+ * the stored member rates, the Impact program a pasted link already has)
+ * and the new Impact program. The models here allow no call at all:
  * every model access throws. A read or write inside the integrity mutation
  * must join it through a token for that very session; one on the legacy
  * branch goes out with no token.
@@ -133,6 +135,12 @@ function serviceWith(options: {
   split?: string[];
   /** Part 10: whether the put-back matches (default: true). */
   putBack?: boolean;
+  /** Part 11: the go-live state the port reads (default: a pending, off program). */
+  goLive?: Record<string, unknown> | null;
+  /** Part 11: the stored member rates the port reads (default: a 4% program). */
+  memberRates?: Record<string, unknown> | null;
+  /** Part 11: the Impact program the pasted link already has (default: none). */
+  impactExisting?: Record<string, unknown> | null;
 }) {
   const log: string[] = [];
   const session = openTransactionSession({
@@ -280,6 +288,42 @@ function serviceWith(options: {
       return options.putBack ?? true;
     },
   );
+  // Part 11: the Attach helpers' calls, with their tokens kept apart.
+  const helperTokens: Array<{ call: string; tx: TransactionToken | null }> = [];
+  const findProgramGoLiveState = jest.fn(
+    async (_brandId: unknown, _programId: unknown) => {
+      log.push('port.findProgramGoLiveState');
+      return options.goLive === undefined
+        ? {
+            _id: PROGRAM,
+            status: 'pending_review',
+            disabled: true,
+            cashback_allowed: true,
+          }
+        : options.goLive;
+    },
+  );
+  const findProgramMemberRates = jest.fn(async (_ref: unknown) => {
+    log.push('port.findProgramMemberRates');
+    return options.memberRates === undefined
+      ? { _id: PROGRAM, source: 'impact', commission_store: 4 }
+      : options.memberRates;
+  });
+  const findImpactProgramForLink = jest.fn(
+    async (_brandId: unknown, _link: unknown, tx: TransactionToken | null) => {
+      log.push('port.findImpactProgramForLink');
+      helperTokens.push({ call: 'findImpactProgramForLink', tx });
+      return options.impactExisting ?? null;
+    },
+  );
+  createProgram.mockImplementation(
+    async (program: Record<string, unknown>, tx: TransactionToken | null) => {
+      log.push('port.createProgram');
+      attachTokens.push({ call: 'createProgram', tx });
+      helperTokens.push({ call: 'createProgram', tx });
+      return { ...program, createdAt: CLAIMED_AT, updatedAt: CLAIMED_AT };
+    },
+  );
   const deps = {
     categoryIntegrity: {
       withNormalWrite: jest.fn(
@@ -327,6 +371,9 @@ function serviceWith(options: {
     claimProgram,
     programsSplitFromInvolveDuplicate,
     restoreClaimedProgram,
+    findProgramGoLiveState,
+    findProgramMemberRates,
+    findImpactProgramForLink,
   };
   return {
     service: service as unknown as BrandService,
@@ -351,6 +398,10 @@ function serviceWith(options: {
     claimProgram,
     programsSplitFromInvolveDuplicate,
     restoreClaimedProgram,
+    helperTokens,
+    findProgramGoLiveState,
+    findProgramMemberRates,
+    findImpactProgramForLink,
   };
 }
 
@@ -1068,5 +1119,236 @@ describe('BrandService runs the Attach through BrandRoutesPort (#6464 Part 10)',
       expect.objectContaining({ cashback_allowed: true }),
       expect.anything(),
     );
+  });
+});
+
+describe('BrandService runs the Attach helpers through BrandRoutesPort (#6464 Part 11)', () => {
+  let priorIndexesReady: string | undefined;
+
+  beforeEach(() => {
+    priorIndexesReady = process.env.BRAND_AFFILIATE_INDEXES_READY;
+    process.env.BRAND_AFFILIATE_INDEXES_READY = 'true';
+  });
+
+  afterEach(() => {
+    if (priorIndexesReady === undefined) {
+      delete process.env.BRAND_AFFILIATE_INDEXES_READY;
+    } else {
+      process.env.BRAND_AFFILIATE_INDEXES_READY = priorIndexesReady;
+    }
+  });
+
+  const IMPACT_LINK = 'https://shop.example/c/6999675/1/640930';
+  const IMPACT_DTO = {
+    source: 'impact',
+    sync_mode: 'manual',
+    tracking_link: IMPACT_LINK,
+    countries: ['Thailand'],
+  };
+  type Helpers = {
+    assertIntegrationGoLiveAnswered: (
+      brandId: Types.ObjectId,
+      integrationId: Types.ObjectId,
+      dto: Record<string, unknown>,
+    ) => Promise<void>;
+    checkMemberRateCeiling: (
+      input: Record<string, unknown>,
+    ) => Promise<boolean>;
+  };
+  const helpersOf = (service: BrandService) => service as unknown as Helpers;
+
+  it("attaches a pasted Impact link on the fenced branch: the existing-program read and the new program in the integrity mutation's run, then its routes", async () => {
+    const h = serviceWith({});
+
+    const answer = await h.service.attachIntegration(
+      BRAND.toHexString(),
+      IMPACT_DTO as never,
+      ACTOR,
+    );
+
+    expect(h.findImpactProgramForLink).toHaveBeenCalledWith(
+      BRAND,
+      { trackingLink: IMPACT_LINK, campaignId: 640930 },
+      expect.anything(),
+    );
+    expect(h.createProgram).toHaveBeenCalledTimes(1);
+    const [program] = h.createProgram.mock.calls[0];
+    expect(program).toMatchObject({
+      offer_id: 640930,
+      merchant_id: 640930,
+      provider_external_id: '640930',
+      offer_name: 'Lazada',
+      source: 'impact',
+      sync_mode: 'manual',
+      affiliate_network_id: 'impact',
+      status: 'pending_review',
+      disabled: true,
+      brand_id: BRAND,
+      tracking_link: IMPACT_LINK,
+      countries: 'Thailand',
+      countries_iso: ['TH'],
+    });
+    expect(program._id).toBeInstanceOf(Types.ObjectId);
+    expect(h.helperTokens.map((each) => each.call)).toEqual([
+      'findImpactProgramForLink',
+      'createProgram',
+    ]);
+    for (const { tx } of h.helperTokens) {
+      expect(tx).not.toBeNull();
+      expect(mongoSessionOf(tx!)).toBe(h.session);
+    }
+    expect(h.log).toEqual([
+      'port.findLiveBrand',
+      'port.findImpactProgramForLink',
+      'port.createProgram',
+      'port.upsertRoute Thailand',
+      'port.listEnabledRouteCountries',
+      'port.mirrorProgramCountries',
+      'port.setRoutePriorityMode',
+      'activity.appendRequired',
+    ]);
+    expect(h.upsertRoute.mock.calls[0][0]).toEqual({
+      brandId: BRAND,
+      programId: program._id,
+      country: 'Thailand',
+    });
+    expect(answer).toMatchObject({ _id: program._id, source: 'impact' });
+  });
+
+  it('answers the Impact program the link already has, and creates nothing and writes no route', async () => {
+    const existing = {
+      _id: PROGRAM,
+      source: 'impact',
+      sync_mode: 'manual',
+      offer_id: 640930,
+      brand_id: BRAND,
+      tracking_link: IMPACT_LINK,
+    };
+    const h = serviceWith({ impactExisting: existing });
+
+    const answer = await h.service.attachIntegration(
+      BRAND.toHexString(),
+      IMPACT_DTO as never,
+      ACTOR,
+    );
+
+    expect(h.createProgram).not.toHaveBeenCalled();
+    expect(h.upsertRoute).not.toHaveBeenCalled();
+    expect(answer).toMatchObject({ _id: PROGRAM, offer_id: 640930 });
+    expect(h.deps.adminActivity.appendRequired).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads and creates the Impact program with no token on the legacy branch', async () => {
+    const h = serviceWith({});
+    h.deps.categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+      legacy(),
+    );
+
+    await h.service.attachIntegration(
+      BRAND.toHexString(),
+      IMPACT_DTO as never,
+      ACTOR,
+    );
+
+    expect(h.helperTokens).toEqual([
+      { call: 'findImpactProgramForLink', tx: null },
+      { call: 'createProgram', tx: null },
+    ]);
+    expect(h.log[h.log.length - 1]).toBe('activity.append');
+  });
+
+  it('refuses a link that is not an Impact click URL before any program read or write', async () => {
+    const h = serviceWith({});
+
+    await expect(
+      h.service.attachIntegration(
+        BRAND.toHexString(),
+        {
+          ...IMPACT_DTO,
+          tracking_link: 'https://shop.example/no-click',
+        } as never,
+        ACTOR,
+      ),
+    ).rejects.toThrow('Tracking link is not a trusted Impact click URL');
+
+    expect(h.findImpactProgramForLink).not.toHaveBeenCalled();
+    expect(h.createProgram).not.toHaveBeenCalled();
+  });
+
+  it('reads the go-live state through the port, by the brand and the program', async () => {
+    const h = serviceWith({});
+
+    await helpersOf(h.service).assertIntegrationGoLiveAnswered(BRAND, PROGRAM, {
+      approved: true,
+    });
+
+    expect(h.findProgramGoLiveState).toHaveBeenCalledWith(BRAND, PROGRAM);
+    expect(h.log).toEqual(['port.findProgramGoLiveState']);
+  });
+
+  it('answers 404 when the port finds no go-live state', async () => {
+    const h = serviceWith({ goLive: null });
+
+    await expect(
+      helpersOf(h.service).assertIntegrationGoLiveAnswered(BRAND, PROGRAM, {
+        approved: true,
+      }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('refuses an approval when the go-live state the port read has no cashback answer', async () => {
+    const h = serviceWith({
+      goLive: {
+        _id: PROGRAM,
+        status: 'pending_review',
+        disabled: true,
+        cashback_allowed: null,
+      },
+    });
+
+    await expect(
+      helpersOf(h.service).assertIntegrationGoLiveAnswered(BRAND, PROGRAM, {
+        approved: true,
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('reads the stored member rates through the port with the program the caller names, the bulk import with its impact source', async () => {
+    const h = serviceWith({});
+
+    const wouldRefuse = await helpersOf(h.service).checkMemberRateCeiling({
+      program: { programId: PROGRAM, brandId: BRAND, source: 'impact' },
+      patch: { commission_store: 3 },
+      feePercent: 20,
+      mode: 'dry-run',
+      offerId: PROGRAM.toHexString(),
+      path: 'bulk-commit',
+    });
+
+    expect(h.findProgramMemberRates).toHaveBeenCalledWith({
+      programId: PROGRAM,
+      brandId: BRAND,
+      source: 'impact',
+    });
+    expect(wouldRefuse).toBe(false);
+  });
+
+  it('answers false, refusing nothing, when the port finds no program for the member-rate check', async () => {
+    const h = serviceWith({ memberRates: null });
+
+    await expect(
+      helpersOf(h.service).checkMemberRateCeiling({
+        program: { programId: PROGRAM, brandId: BRAND },
+        patch: { commission_store: 99 },
+        feePercent: 20,
+        mode: 'refuse',
+        offerId: PROGRAM.toHexString(),
+        path: 'integration-patch',
+      }),
+    ).resolves.toBe(false);
+    expect(h.findProgramMemberRates).toHaveBeenCalledWith({
+      programId: PROGRAM,
+      brandId: BRAND,
+    });
   });
 });

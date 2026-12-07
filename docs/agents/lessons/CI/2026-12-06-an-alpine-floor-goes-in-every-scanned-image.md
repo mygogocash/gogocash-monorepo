@@ -1,0 +1,5 @@
+# An Alpine CVE floor goes in every image the Images job scans, not only the one that failed
+
+- Lesson: the Images job scans both gogocash-app-web (nginx:alpine) and gogocash-api (node:alpine), and both bases ship Alpine's busybox. When a base package CVE fails one candidate, add the floor to the runtime `apk add --no-cache --upgrade` line of every scanned Dockerfile (`images=(...)` in `.depot/workflows/images.yml`), not only the one in the failing log. The API runtime copies the build stage's node_modules whole. If `npm ls <pkg> --omit=dev` is empty and nothing imports the package at runtime, delete it from the root and API node_modules in the build stage after `npm run build -w gogocash-api`, as for braces (#3872).
+- Why: #7634 floored busybox for app-web on 5 Dec 2026. After main 760cec5cb8 the api candidate failed on the same CVE-2026-140044, plus 19 HIGH in the dev-only tar 7.5.22, so the preview repin was skipped again. Railway loses runtime-stage delete whiteouts, so deleting a package there can pass the image scan while deployed containers still ship it.
+- Source: #7891

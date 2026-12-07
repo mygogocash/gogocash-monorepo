@@ -1,3 +1,4 @@
+import { MongoConversionTermsStoreAdapter } from './conversion-terms-store.mongo.adapter';
 import {
   PURCHASE_TERMS_SNAPSHOT_FIELDS,
   buildPurchaseTermsSnapshot,
@@ -94,10 +95,20 @@ const newPurchase = (extra: Doc = {}): Doc => ({
 });
 
 function deps(rows: Doc[], offers: Doc[], fee: Doc | null) {
+  const conversionModel = memoryStore(rows);
+  const offerModel = offerStore(offers);
+  const feeRateModel = feeStore(fee);
   return {
-    conversionModel: memoryStore(rows),
-    offerModel: offerStore(offers),
-    feeRateModel: feeStore(fee),
+    // #6405 Part 34a, PR B: the stamp reads and writes through the store,
+    // built over the same stand-ins the cases inspect.
+    store: new MongoConversionTermsStoreAdapter(
+      conversionModel as never,
+      offerModel as never,
+      feeRateModel as never,
+    ),
+    conversionModel,
+    offerModel,
+    feeRateModel,
     cutoff: CUTOFF,
     now: NOW,
   };

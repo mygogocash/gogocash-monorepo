@@ -1,5 +1,84 @@
-vulnerabilities: []
+vulnerabilities:
+  - id: CVE-2026-144302
+    purls:
+      - "pkg:npm/websocket-driver@0.8.2"
+    expired_at: 2026-12-10
+    statement: >-
+      Reachability derived 2026-12-06 from the lockfile, the installed source
+      and the first-party code; independent review is on the PR.
+      GHSA-pgmr-8h6h-x8vv: a websocket-driver SERVER keeps buffering message
+      data a client sends after the server's Close frame, so the client can
+      exhaust memory. 0.8.3 fixes it, but it was published 2026-12-01T19:39Z
+      and min-release-age=7 refuses it until 9 Dec 02:39 ICT; the hold is not
+      lifted. The one copy, node_modules/websocket-driver 0.8.2, is loaded only
+      by faye-websocket 0.11.4, which only @firebase/database requires, and
+      only its Node build does so, as a WebSocket CLIENT (Websocket.Client,
+      driver.client); the browser build never requires it. No first-party code
+      loads the Realtime Database SDK, faye-websocket or websocket-driver, so
+      no process runs websocket-driver as a server. Exit: bump the root
+      websocket-driver override to 0.8.3 with the regenerated lockfile once it
+      clears the hold, and delete this entry, its ACCEPTED_TRIVY_EXCEPTIONS row
+      and the waiver pins in dependency-hygiene.test.mjs in the same PR.
+      Expires 2026-12-10: do not extend.
+  - id: CVE-2026-144303
+    purls:
+      - "pkg:npm/websocket-driver@0.8.2"
+    expired_at: 2026-12-10
+    statement: >-
+      Reachability derived 2026-12-06 from the lockfile, the installed source
+      and the first-party code; independent review is on the PR.
+      GHSA-mxfr-rg9v-vp3c: a websocket-driver SERVER crashes when a client
+      sends message data in the same TCP chunk as its request headers. 0.8.3
+      fixes it, but it was published 2026-12-01T19:39Z and min-release-age=7
+      refuses it until 9 Dec 02:39 ICT; the hold is not lifted. The one copy, node_modules/websocket-driver 0.8.2, is loaded only
+      by faye-websocket 0.11.4, which only @firebase/database requires, and
+      only its Node build does so, as a WebSocket CLIENT (Websocket.Client,
+      driver.client); the browser build never requires it. No first-party code
+      loads the Realtime Database SDK, faye-websocket or websocket-driver, so
+      no process runs websocket-driver as a server. Exit: bump the root
+      websocket-driver override to 0.8.3 with the regenerated lockfile once it
+      clears the hold, and delete this entry, its ACCEPTED_TRIVY_EXCEPTIONS row
+      and the waiver pins in dependency-hygiene.test.mjs in the same PR.
+      Expires 2026-12-10: do not extend.
 
+# CVE-2026-144302 (GHSA-pgmr-8h6h-x8vv) and CVE-2026-144303
+# (GHSA-mxfr-rg9v-vp3c), websocket-driver 0.8.2, waived 2026-12-06, expire
+# 2026-12-10 (#7934). Both were published 2026-12-04T21:54Z and fixed in 0.8.3:
+# the first lets a client exhaust a server's memory by sending message data
+# after the server's Close frame, the second crashes a server when a client
+# sends message data in the same TCP chunk as the request headers. DevSecOps
+# trivy-fs has failed on main since 6dab8113dc (6 Dec 09:22 ICT); Trivy 0.72.0
+# reports exactly these two HIGH findings, both in package-lock.json. No fix
+# applies before 9 Dec 02:39 ICT: 0.8.3 was published 2026-12-01T19:39Z and
+# .npmrc min-release-age=7 refuses it until then. The hold stays
+# (scripts/dependabot-dos-sep2026.test.mjs).
+#
+# Reachability. Both advisories need websocket-driver acting as a WebSocket
+# SERVER (driver.http on an incoming request). Chains from package-lock.json,
+# peer edges dropped:
+#   apps/api > firebase-admin 14.5.1 > @firebase/database-compat 2.1.6 >
+#     @firebase/database 1.1.4 > faye-websocket 0.11.4 > websocket-driver 0.8.2
+#   apps/app > @react-native-firebase/app 26.4.0 > firebase 12.17.1 >
+#     (@firebase/database-compat 2.1.6 >) @firebase/database 1.1.4 > the same
+#   apps/admin and apps/app > firebase 12.19.0 > (@firebase/database-compat
+#     2.1.7 >) firebase/node_modules/@firebase/database 1.1.5 > the same
+# The two @firebase/database copies are the only packages that depend on
+# faye-websocket, and faye-websocket is the only package that depends on
+# websocket-driver. @firebase/database requires faye-websocket only in its Node
+# build (dist/index.node.cjs.js: setWebSocketImpl(Websocket.Client)), and
+# faye-websocket's Client builds its driver with driver.client; the browser and
+# React Native builds use the global WebSocket. firebase-admin loads
+# @firebase/database-compat only from lib/database. On main at b8713e6065,
+#   grep -rnE "firebase/database|firebase-admin/database|getDatabase\(|\.database\(\)|faye-websocket|websocket-driver" apps/*/src apps/*/app packages apps/api/scripts --include=*.ts --include=*.tsx --include=*.js --include=*.mjs
+# prints nothing (exit 1), and apps/api imports only firebase-admin/app and
+# firebase-admin/auth. The lockfile half is pinned by the waiver tests in
+# dependency-hygiene.test.mjs.
+# Exit: once 0.8.3 clears the hold, bump the root "websocket-driver": "0.8.2"
+# override to 0.8.3 and regenerate the lockfile, then delete these two entries,
+# their ACCEPTED_TRIVY_EXCEPTIONS rows and the waiver pins in the same PR. If
+# the bump has not landed by 2026-12-10 the entries expire and trivy-fs fails
+# again: re-derive reachability before any renewal.
+#
 # CVE-2026-112366 (picomatch 2.3.2 and 4.0.7, GHSA-fc5q-39xc-vjpf) waived
 # 2026-11-18, expires 2026-11-25. Advisory: picomatch through 4.0.7 skips
 # single-branch repeated extglobs in analyzeRepeatedExtglob (lib/parse.js), so

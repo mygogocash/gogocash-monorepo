@@ -1,23 +1,23 @@
 {
-  "file": "withdraw/purchase-terms-snapshot.ts",
+  "file": "withdraw/conversion-terms-store.mongo.adapter.ts",
   "module": "withdraw",
-  "calls": 4,
+  "calls": 6,
   "inTransaction": 0,
-  "moved": false,
+  "moved": true,
   "locked": true,
   "models": [
     {
-      "model": "conversionModel",
-      "calls": 2,
+      "model": "Conversion",
+      "calls": 4,
       "passingSession": 0
     },
     {
-      "model": "feeRateModel",
+      "model": "FeeRate",
       "calls": 1,
       "passingSession": 0
     },
     {
-      "model": "offerModel",
+      "model": "Offer",
       "calls": 1,
       "passingSession": 0
     }
