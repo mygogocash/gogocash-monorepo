@@ -32,8 +32,12 @@ import { User } from 'src/user/schemas/user.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 
-import { MongoConversionLifecycleAdapter } from './conversion-lifecycle.mongo.adapter';
+import {
+  CONVERSION_LIFECYCLE_PORT_PROVIDER,
+  MongoConversionLifecycleAdapter,
+} from './conversion-lifecycle.mongo.adapter';
 import { ConversionLifecyclePort } from './conversion-lifecycle.port';
+import { PostgresConversionLifecycleAdapter } from './conversion-lifecycle.postgres.adapter';
 import { QuestConversionLifecycleService } from './conversion-lifecycle.service';
 import { MongoQuestConfigFenceAdapter } from './quest-config-fence.mongo.adapter';
 import {
@@ -49,8 +53,12 @@ import {
 } from './quest-outbox-drain.port';
 import { PostgresQuestOutboxDrainAdapter } from './quest-outbox-drain.postgres.adapter';
 import { QuestOutboxPort } from './quest-outbox.port';
-import { MongoQuestReconciliationAdapter } from './quest-reconciliation.mongo.adapter';
+import {
+  MongoQuestReconciliationAdapter,
+  QUEST_RECONCILIATION_PORT_PROVIDER,
+} from './quest-reconciliation.mongo.adapter';
 import { QuestReconciliationPort } from './quest-reconciliation.port';
+import { PostgresQuestReconciliationAdapter } from './quest-reconciliation.postgres.adapter';
 import { QuestReconciliationService } from './quest-reconciliation.service';
 import {
   MongoQuestReferralEarningsAdapter,
@@ -386,15 +394,68 @@ describe('QuestTaskEngineModule outbox drain wiring (#6403 Part 3c-1)', () => {
 });
 
 describe('QuestTaskEngineModule reconciliation wiring (#6403 Part 3c-2)', () => {
-  it('provides the Mongo reconciliation adapter', () => {
-    const providers: unknown[] = Reflect.getMetadata(
+  const previousDataStore = process.env.DATA_STORE;
+  const previousPostgresUrl = process.env.POSTGRES_URL;
+
+  afterEach(() => {
+    if (previousDataStore === undefined) delete process.env.DATA_STORE;
+    else process.env.DATA_STORE = previousDataStore;
+    if (previousPostgresUrl === undefined) delete process.env.POSTGRES_URL;
+    else process.env.POSTGRES_URL = previousPostgresUrl;
+  });
+
+  it('provides the store-switched reconciliation adapter', async () => {
+    const providers = Reflect.getMetadata(
       MODULE_METADATA.PROVIDERS,
       QuestTaskEngineModule,
+    ) as Provider[];
+    expect(providers).toContain(QUEST_RECONCILIATION_PORT_PROVIDER);
+    const factoryProvider = findFactoryProvider(
+      providers,
+      QuestReconciliationPort,
+    )!;
+    expect(factoryProvider).toBeDefined();
+
+    const fakePool = {
+      query: jest.fn(),
+      connect: jest.fn(),
+      end: jest.fn(),
+    } as unknown as Pool;
+    const modelTokens = [
+      QuestAccountTransition,
+      QuestConversionTransition,
+      QuestConversionQuarantine,
+      Conversion,
+      FeeRate,
+    ].map(({ name }) => ({ provide: getModelToken(name), useValue: {} }));
+    const buildModule = (poolValue: Pool | null) =>
+      Test.createTestingModule({
+        providers: [
+          { provide: POSTGRES_POOL, useValue: poolValue },
+          { provide: getConnectionToken(), useValue: {} },
+          ...modelTokens,
+          factoryProvider,
+        ],
+      }).compile();
+
+    delete process.env.DATA_STORE;
+    const mongoRef = await buildModule(null);
+    expect(mongoRef.get(QuestReconciliationPort)).toBeInstanceOf(
+      MongoQuestReconciliationAdapter,
     );
-    expect(providers).toContainEqual({
-      provide: QuestReconciliationPort,
-      useClass: MongoQuestReconciliationAdapter,
-    });
+    await mongoRef.close();
+
+    process.env.DATA_STORE = 'postgres';
+    process.env.POSTGRES_URL = VALID_POSTGRES_URL;
+    const pgRef = await buildModule(fakePool);
+    expect(pgRef.get(QuestReconciliationPort)).toBeInstanceOf(
+      PostgresQuestReconciliationAdapter,
+    );
+    await pgRef.close();
+
+    await expect(buildModule(null)).rejects.toThrow(
+      POSTGRES_POOL_MISSING_MESSAGE,
+    );
   });
 
   it('injects the connection and each registered model into its own reconciliation adapter slot', () => {
@@ -437,15 +498,27 @@ describe('QuestTaskEngineModule reconciliation wiring (#6403 Part 3c-2)', () => 
 });
 
 describe('QuestTaskEngineModule conversion lifecycle wiring (#6403 Part 9b)', () => {
-  it('provides the Mongo lifecycle adapter over the conversion, journal and quarantine models and the connection', () => {
-    const providers: unknown[] = Reflect.getMetadata(
+  const previousDataStore = process.env.DATA_STORE;
+  const previousPostgresUrl = process.env.POSTGRES_URL;
+
+  afterEach(() => {
+    if (previousDataStore === undefined) delete process.env.DATA_STORE;
+    else process.env.DATA_STORE = previousDataStore;
+    if (previousPostgresUrl === undefined) delete process.env.POSTGRES_URL;
+    else process.env.POSTGRES_URL = previousPostgresUrl;
+  });
+
+  it('provides the store-switched lifecycle adapter over the conversion, journal and quarantine models and the connection', async () => {
+    const providers = Reflect.getMetadata(
       MODULE_METADATA.PROVIDERS,
       QuestTaskEngineModule,
-    );
-    expect(providers).toContainEqual({
-      provide: ConversionLifecyclePort,
-      useClass: MongoConversionLifecycleAdapter,
-    });
+    ) as Provider[];
+    expect(providers).toContain(CONVERSION_LIFECYCLE_PORT_PROVIDER);
+    const factoryProvider = findFactoryProvider(
+      providers,
+      ConversionLifecyclePort,
+    )!;
+    expect(factoryProvider).toBeDefined();
     expect(declaredDependencies(MongoConversionLifecycleAdapter)).toEqual([
       { index: 0, param: getModelToken(Conversion.name) },
       { index: 1, param: getModelToken(QuestConversionTransition.name) },
@@ -453,6 +526,46 @@ describe('QuestTaskEngineModule conversion lifecycle wiring (#6403 Part 9b)', ()
       { index: 3, param: getModelToken(QuestOutbox.name) },
       { index: 4, param: getConnectionToken() },
     ]);
+
+    const fakePool = {
+      query: jest.fn(),
+      connect: jest.fn(),
+      end: jest.fn(),
+    } as unknown as Pool;
+    const modelTokens = [
+      Conversion,
+      QuestConversionTransition,
+      QuestConversionQuarantine,
+      QuestOutbox,
+    ].map(({ name }) => ({ provide: getModelToken(name), useValue: {} }));
+    const buildModule = (poolValue: Pool | null) =>
+      Test.createTestingModule({
+        providers: [
+          { provide: POSTGRES_POOL, useValue: poolValue },
+          { provide: getConnectionToken(), useValue: {} },
+          ...modelTokens,
+          factoryProvider,
+        ],
+      }).compile();
+
+    delete process.env.DATA_STORE;
+    const mongoRef = await buildModule(null);
+    expect(mongoRef.get(ConversionLifecyclePort)).toBeInstanceOf(
+      MongoConversionLifecycleAdapter,
+    );
+    await mongoRef.close();
+
+    process.env.DATA_STORE = 'postgres';
+    process.env.POSTGRES_URL = VALID_POSTGRES_URL;
+    const pgRef = await buildModule(fakePool);
+    expect(pgRef.get(ConversionLifecyclePort)).toBeInstanceOf(
+      PostgresConversionLifecycleAdapter,
+    );
+    await pgRef.close();
+
+    await expect(buildModule(null)).rejects.toThrow(
+      POSTGRES_POOL_MISSING_MESSAGE,
+    );
   });
 
   it('requires the lifecycle port in the service, right after the connection, and no model', () => {

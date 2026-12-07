@@ -1,7 +1,18 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectConnection, InjectModel } from '@nestjs/mongoose';
+import {
+  getConnectionToken,
+  getModelToken,
+  InjectConnection,
+  InjectModel,
+} from '@nestjs/mongoose';
 import type { Connection, Model } from 'mongoose';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import type { Pool } from 'pg';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import {
+  mongoSessionOf,
+  POSTGRES_POOL_MISSING_MESSAGE,
+} from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import {
   Conversion,
@@ -18,6 +29,7 @@ import {
   type LegacyUpdateConditions,
   type MerchantOrderClaimRow,
 } from './conversion-lifecycle.port';
+import { PostgresConversionLifecycleAdapter } from './conversion-lifecycle.postgres.adapter';
 import {
   MERCHANT_ORDER_CLAIMS_COLLECTION,
   type MerchantOrderIdentity,
@@ -463,5 +475,45 @@ function firstWriteFilter(
 
 export const CONVERSION_LIFECYCLE_PORT_PROVIDER: Provider = {
   provide: ConversionLifecyclePort,
-  useClass: MongoConversionLifecycleAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    conversions: Model<ConversionDocument> | null | undefined,
+    transitions: Model<QuestConversionTransitionDocument> | null | undefined,
+    quarantines: Model<QuestConversionQuarantineDocument> | null | undefined,
+    outbox: Model<QuestOutboxDocument> | null | undefined,
+    connection: Connection | null | undefined,
+  ): ConversionLifecyclePort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresConversionLifecycleAdapter(pool);
+    }
+    if (
+      !conversions ||
+      !transitions ||
+      !quarantines ||
+      !outbox ||
+      !connection
+    ) {
+      throw new Error(
+        'Mongoose connection or models are missing for ConversionLifecyclePort',
+      );
+    }
+    return new MongoConversionLifecycleAdapter(
+      conversions,
+      transitions,
+      quarantines,
+      outbox,
+      connection,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Conversion.name), optional: true },
+    { token: getModelToken(QuestConversionTransition.name), optional: true },
+    { token: getModelToken(QuestConversionQuarantine.name), optional: true },
+    { token: getModelToken(QuestOutbox.name), optional: true },
+    { token: getConnectionToken(), optional: true },
+  ],
 };
