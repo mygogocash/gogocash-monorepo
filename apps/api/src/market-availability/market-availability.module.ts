@@ -7,6 +7,8 @@ import { AdminScopeModule } from '../admin/scope/admin-scope.module';
 import { CountriesModule } from '../countries/countries.module';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
+import { DataAccessModule } from '../data-access/data-access.module';
+import { createStorePortProvider } from '../data-access/postgres/store-provider';
 import {
   LegalDocument,
   LegalDocumentSchema,
@@ -15,9 +17,13 @@ import { User, UserSchema } from '../user/schemas/user.schema';
 import { FeeRate, FeeRateSchema } from '../withdraw/schemas/feeRate.schema';
 import { Withdraw, WithdrawSchema } from '../withdraw/schemas/withdraw.schema';
 import { AdminMarketAvailabilityController } from './admin-market-availability.controller';
-import { MARKET_AVAILABILITY_PORT_PROVIDER } from './market-availability.mongo.adapter';
+import { MongoMarketAvailabilityAdapter } from './market-availability.mongo.adapter';
+import { MarketAvailabilityPort } from './market-availability.port';
+import { PostgresMarketAvailabilityAdapter } from './market-availability.postgres.adapter';
 import { MarketAvailabilityService } from './market-availability.service';
-import { MARKETS_SUMMARY_PORT_PROVIDER } from './markets-summary.mongo.adapter';
+import { MongoMarketsSummaryAdapter } from './markets-summary.mongo.adapter';
+import { MarketsSummaryPort } from './markets-summary.port';
+import { PostgresMarketsSummaryAdapter } from './markets-summary.postgres.adapter';
 import { MarketsSummaryService } from './markets-summary.service';
 import {
   MarketAvailabilityEntry,
@@ -31,6 +37,7 @@ import {
  */
 @Module({
   imports: [
+    DataAccessModule,
     JwtModule.register({ secret: process.env.JWT_ADMIN_SECRET }),
     MongooseModule.forFeature([
       {
@@ -55,9 +62,17 @@ import {
   ],
   controllers: [AdminMarketAvailabilityController],
   providers: [
-    MARKET_AVAILABILITY_PORT_PROVIDER,
+    ...createStorePortProvider(
+      MarketAvailabilityPort,
+      MongoMarketAvailabilityAdapter,
+      (pool) => new PostgresMarketAvailabilityAdapter(pool),
+    ),
     MarketAvailabilityService,
-    MARKETS_SUMMARY_PORT_PROVIDER,
+    ...createStorePortProvider(
+      MarketsSummaryPort,
+      MongoMarketsSummaryAdapter,
+      (pool) => new PostgresMarketsSummaryAdapter(pool),
+    ),
     MarketsSummaryService,
     AuthAdminGuard,
     RolesGuard,
