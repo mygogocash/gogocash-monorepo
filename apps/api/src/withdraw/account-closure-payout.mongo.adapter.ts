@@ -1,10 +1,16 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 import { User } from 'src/user/schemas/user.schema';
 
 import { currentWriteFence } from 'src/common/scheduler-lock/scheduler-fence';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import {
+  mongoSessionOf,
+  POSTGRES_POOL_MISSING_MESSAGE,
+} from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import {
   type AccountClosureMember,
@@ -13,6 +19,7 @@ import {
   type AccountClosurePayoutUnderReject,
   type AccountClosureSavedMethod,
 } from './account-closure-payout.port';
+import { PostgresAccountClosurePayoutAdapter } from './account-closure-payout.postgres.adapter';
 import { Withdraw } from './schemas/withdraw.schema';
 import { liveCompanionMongoFilter } from './withdraw-dual-payout';
 import { WithdrawMethod } from './schemas/withdrawMethod.schema';
@@ -179,5 +186,31 @@ export class MongoAccountClosurePayoutAdapter extends AccountClosurePayoutPort {
 
 export const ACCOUNT_CLOSURE_PAYOUT_PORT_PROVIDER: Provider = {
   provide: AccountClosurePayoutPort,
-  useClass: MongoAccountClosurePayoutAdapter,
+  useFactory: (
+    pool?: Pool | null,
+    userModel?: Model<User>,
+    withdrawModel?: Model<Withdraw>,
+    withdrawMethodModel?: Model<WithdrawMethod>,
+  ): AccountClosurePayoutPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      return new PostgresAccountClosurePayoutAdapter(pool);
+    }
+    if (!userModel || !withdrawModel || !withdrawMethodModel) {
+      throw new Error(
+        'User, Withdraw, and WithdrawMethod models are required when DATA_STORE is mongo',
+      );
+    }
+    return new MongoAccountClosurePayoutAdapter(
+      userModel,
+      withdrawModel,
+      withdrawMethodModel,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(User.name), optional: true },
+    { token: getModelToken(Withdraw.name), optional: true },
+    { token: getModelToken(WithdrawMethod.name), optional: true },
+  ],
 };

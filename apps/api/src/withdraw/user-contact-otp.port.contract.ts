@@ -38,7 +38,7 @@ function memberDoc(id: Types.ObjectId, extra: Row = {}): Row {
     id_firebase: `fb-otp-${id.toHexString().slice(-4)}`,
     market: 'TH',
     email: `member-${id.toHexString().slice(-4)}@example.com`,
-    mobile: '0811111111',
+    mobile: `08111111${id.toHexString().slice(-2)}`,
     provider: 'password',
     ...extra,
   };

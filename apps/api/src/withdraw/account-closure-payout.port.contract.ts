@@ -29,8 +29,12 @@ export type AccountClosurePayoutSeed = {
 
 export type AccountClosurePayoutHarness = {
   port(): AccountClosurePayoutPort;
-  /** Every collection refuses every read (code 2). */
+  /** Every collection refuses every read (code 2 on Mongo). */
   brokenPort(): AccountClosurePayoutPort;
+  /** Optional matcher for store-down read errors (defaults to Mongo `{ code: 2 }`). */
+  readErrorMatch?: Record<string, unknown>;
+  /** Whether the store allows two rows with the same `(user_id.hex, idempotency_key)` differing only in BSON ObjectId vs string type (defaults true). */
+  supportsMixedBsonTypeSameUserIdKey?: boolean;
   reset(): Promise<void>;
   seed(rows: AccountClosurePayoutSeed): Promise<void>;
 };
@@ -191,12 +195,18 @@ export function describeAccountClosurePayoutPortContract(
     });
 
     it('filedClosurePayout answers only the _id of the member closure payout, whatever its status', async () => {
-      const { port, seed } = harness();
+      const {
+        port,
+        seed,
+        supportsMixedBsonTypeSameUserIdKey = true,
+      } = harness();
       await seed({
         withdraws: [
           // Decoys, each differing from the filed payout in one clause.
           withdrawRow(oid(0x101), { user_id: OTHER_MEMBER }),
-          withdrawRow(oid(0x102), { user_id: MEMBER.toHexString() }),
+          ...(supportsMixedBsonTypeSameUserIdKey
+            ? [withdrawRow(oid(0x102), { user_id: MEMBER.toHexString() })]
+            : []),
           withdrawRow(oid(0x103), { idempotency_key: 'account-closure:v2' }),
           withdrawRow(oid(0x104), { idempotency_key: KEY.toUpperCase() }),
           withdrawRow(oid(0x105), { idempotency_key: undefined }),
@@ -281,21 +291,24 @@ export function describeAccountClosurePayoutPortContract(
     });
 
     it('closureMember propagates a refused member read', async () => {
-      await expect(
-        harness().brokenPort().closureMember(MEMBER),
-      ).rejects.toMatchObject({ code: 2 });
+      const h = harness();
+      await expect(h.brokenPort().closureMember(MEMBER)).rejects.toMatchObject(
+        h.readErrorMatch ?? { code: 2 },
+      );
     });
 
     it('filedClosurePayout propagates a refused withdrawal read', async () => {
+      const h = harness();
       await expect(
-        harness().brokenPort().filedClosurePayout(MEMBER, KEY),
-      ).rejects.toMatchObject({ code: 2 });
+        h.brokenPort().filedClosurePayout(MEMBER, KEY),
+      ).rejects.toMatchObject(h.readErrorMatch ?? { code: 2 });
     });
 
     it('savedMethods propagates a refused method read', async () => {
-      await expect(
-        harness().brokenPort().savedMethods(MEMBER),
-      ).rejects.toMatchObject({ code: 2 });
+      const h = harness();
+      await expect(h.brokenPort().savedMethods(MEMBER)).rejects.toMatchObject(
+        h.readErrorMatch ?? { code: 2 },
+      );
     });
   });
 }

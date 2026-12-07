@@ -1,12 +1,16 @@
 import { Injectable, Optional, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { ClientSession, Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import {
   duplicateIn,
   isMongoDuplicateKey,
   mongoSessionOf,
+  POSTGRES_POOL_MISSING_MESSAGE,
 } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import { Offer } from 'src/offer/schemas/offer.schema';
@@ -32,6 +36,7 @@ import {
   type MarkerWriteOutcome,
   type PartnerReversalRow,
 } from './partner-reversal.port';
+import { PostgresPartnerReversalAdapter } from './partner-reversal.postgres.adapter';
 import { storedRowFilter } from './purchase-terms-snapshot';
 import { Conversion } from './schemas/conversion.schema';
 import { FeeRate } from './schemas/feeRate.schema';
@@ -308,8 +313,44 @@ export class MongoPartnerReversalAdapter extends PartnerReversalPort {
   }
 }
 
-/** The partner reversal port, on MongoDB, for a module's providers. */
+/** The partner reversal port provider, selected by DATA_STORE. */
 export const PARTNER_REVERSAL_PORT_PROVIDER: Provider = {
   provide: PartnerReversalPort,
-  useClass: MongoPartnerReversalAdapter,
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Conversion.name), optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+    { token: getModelToken(WalletAdjustment.name), optional: true },
+    { token: getModelToken(FeeRate.name), optional: true },
+    { token: getModelToken(User.name), optional: true },
+  ],
+  useFactory: (
+    pool?: Pool,
+    conversionModel?: Model<Conversion>,
+    offerModel?: Model<Offer>,
+    walletAdjustmentModel?: Model<WalletAdjustment>,
+    feeRateModel?: Model<FeeRate>,
+    userModel?: Model<User>,
+  ): PartnerReversalPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      return new PostgresPartnerReversalAdapter(pool, {
+        hasWalletAdjustments: Boolean(walletAdjustmentModel),
+        hasFeeRates: Boolean(feeRateModel),
+        hasUsers: Boolean(userModel),
+      });
+    }
+    if (!conversionModel || !offerModel) {
+      throw new Error(
+        'Conversion and Offer models are required when DATA_STORE is mongo',
+      );
+    }
+    return new MongoPartnerReversalAdapter(
+      conversionModel,
+      offerModel,
+      walletAdjustmentModel,
+      feeRateModel,
+      userModel,
+    );
+  },
 };

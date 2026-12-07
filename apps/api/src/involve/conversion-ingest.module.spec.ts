@@ -75,9 +75,8 @@ describe('ConversionIngestPort wiring (#6466 Parts 4 to 7)', () => {
     expect(metadata(MODULE_METADATA.PROVIDERS)).toContain(
       PARTNER_REVERSAL_PORT_PROVIDER,
     );
-    expect(PARTNER_REVERSAL_PORT_PROVIDER).toEqual({
+    expect(PARTNER_REVERSAL_PORT_PROVIDER).toMatchObject({
       provide: PartnerReversalPort,
-      useClass: MongoPartnerReversalAdapter,
     });
     const tokens = metadata(MODULE_METADATA.IMPORTS).flatMap(
       (imported) =>

@@ -418,8 +418,7 @@ import { WITHDRAW_CRONJOB_PORT_PROVIDER } from 'src/withdraw/cronjob/withdraw-cr
 import { PointModule } from 'src/point/point.module';
 import { MarketAvailabilityModule } from 'src/market-availability/market-availability.module';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
-import { MongoWithdrawReadAdapter } from 'src/withdraw/withdraw-read.mongo.adapter';
-import { WithdrawReadPort } from 'src/withdraw/withdraw-read.port';
+import { WITHDRAW_READ_PORT_PROVIDER } from 'src/withdraw/withdraw-read.mongo.adapter';
 import { AnalyticsModule } from 'src/analytics/analytics.module';
 import { CategoryIntegrityModule } from 'src/policy/category-integrity.module';
 import { NotificationModule } from 'src/notification/notification.module';
@@ -943,7 +942,7 @@ import {
     WITHDRAW_CRONJOB_PORT_PROVIDER,
     WithdrawService,
     // #6405 Part 25a: WithdrawService's balance gate reads through it.
-    { provide: WithdrawReadPort, useClass: MongoWithdrawReadAdapter },
+    WITHDRAW_READ_PORT_PROVIDER,
     RateLimitGuard,
     AuthAdminGuard,
     RolesGuard,

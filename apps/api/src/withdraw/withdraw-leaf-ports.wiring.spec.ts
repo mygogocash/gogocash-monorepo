@@ -17,6 +17,7 @@ import {
 } from './payout-shadow-histogram.mongo.adapter';
 import { PayoutShadowHistogramModule } from './payout-shadow-histogram.module';
 import { PayoutShadowHistogramStorePort } from './payout-shadow-histogram.port';
+import { PostgresPayoutShadowHistogramAdapter } from './payout-shadow-histogram.postgres.adapter';
 import { FeeRate } from './schemas/feeRate.schema';
 import { StablecoinWithdrawFeeSeed } from './stablecoin-withdraw-fee.seed';
 import {
@@ -33,11 +34,17 @@ import { WithdrawModule } from './withdraw.module';
  * the two callers take the port, not the model or the connection.
  */
 describe('withdraw leaf ports wiring (#6405 Part 8)', () => {
-  it('PayoutShadowHistogramModule provides the Mongo adapter under PayoutShadowHistogramStorePort', () => {
-    expect(PAYOUT_SHADOW_HISTOGRAM_STORE_PORT_PROVIDER).toEqual({
+  it('PayoutShadowHistogramModule imports DataAccessModule and switches PayoutShadowHistogramStorePort via DATA_STORE', async () => {
+    expect(PAYOUT_SHADOW_HISTOGRAM_STORE_PORT_PROVIDER).toMatchObject({
       provide: PayoutShadowHistogramStorePort,
-      useClass: MongoPayoutShadowHistogramAdapter,
+      useFactory: expect.any(Function),
     });
+    const imports =
+      Reflect.getMetadata(
+        MODULE_METADATA.IMPORTS,
+        PayoutShadowHistogramModule,
+      ) ?? [];
+    expect(imports).toContain(DataAccessModule);
     const providers =
       Reflect.getMetadata(
         MODULE_METADATA.PROVIDERS,
@@ -49,6 +56,43 @@ describe('withdraw leaf ports wiring (#6405 Part 8)', () => {
         MongoPayoutShadowHistogramStore,
       ]),
     );
+
+    const fakePool = {
+      query: jest.fn(),
+      connect: jest.fn(),
+      end: jest.fn(),
+    } as unknown as Pool;
+    const savedStore = process.env.DATA_STORE;
+    const savedUrl = process.env.POSTGRES_URL;
+    try {
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL =
+        'postgresql://test_user:test_password@db.example.test:5432/gogocash?sslmode=verify-full';
+      const pgRef = await Test.createTestingModule({
+        providers: [
+          PAYOUT_SHADOW_HISTOGRAM_STORE_PORT_PROVIDER,
+          { provide: POSTGRES_POOL, useValue: fakePool },
+        ],
+      }).compile();
+      expect(pgRef.get(PayoutShadowHistogramStorePort)).toBeInstanceOf(
+        PostgresPayoutShadowHistogramAdapter,
+      );
+      await pgRef.close();
+
+      await expect(
+        Test.createTestingModule({
+          providers: [
+            PAYOUT_SHADOW_HISTOGRAM_STORE_PORT_PROVIDER,
+            { provide: POSTGRES_POOL, useValue: null },
+          ],
+        }).compile(),
+      ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
+    } finally {
+      if (savedStore === undefined) delete process.env.DATA_STORE;
+      else process.env.DATA_STORE = savedStore;
+      if (savedUrl === undefined) delete process.env.POSTGRES_URL;
+      else process.env.POSTGRES_URL = savedUrl;
+    }
   });
 
   it('MongoPayoutShadowHistogramStore takes the port only', () => {

@@ -43,6 +43,16 @@ export type AccountClosureCancelHarness = {
   transactions(): TransactionPort;
   /** The transaction runner of the broken store. */
   brokenTransactions(): TransactionPort;
+  /** Optional matcher for store-down read/write/null-increment errors (defaults to Mongo codes). */
+  readErrorMatch?: Record<string, unknown>;
+  writeErrorMatch?: Record<string, unknown>;
+  nullIncrementErrorMatch?: Record<string, unknown>;
+  /** Whether the store allows two rows with the same `(user_id.hex, idempotency_key)` differing only in BSON ObjectId vs string type (defaults true). */
+  supportsMixedBsonTypeSameUserIdKey?: boolean;
+  /** Optional extractor returning the session/token forwarded into `assertInSession` (defaults to `mongoSessionOf`). */
+  sessionTokenOf?: (
+    tx: import('src/data-access/transaction.port').TransactionToken,
+  ) => unknown;
   reset(): Promise<void>;
   seed(rows: AccountClosureCancelSeed): Promise<void>;
   /** The committed rows of one collection, read outside any transaction. */
@@ -156,7 +166,14 @@ export function describeAccountClosureCancelPortContract(
     // --- the daily sweep's reads ---------------------------------------
 
     it('closurePayoutOwnersInStatuses answers each owner of a closure payout in the statuses once, as stored', async () => {
-      const { port, seed } = harness();
+      const {
+        port,
+        seed,
+        supportsMixedBsonTypeSameUserIdKey = true,
+      } = harness();
+      const textUser = supportsMixedBsonTypeSameUserIdKey
+        ? MEMBER.toHexString()
+        : UNKNOWN_MEMBER.toHexString();
       await seed({
         withdraws: [
           payoutRow(oid(0x110), { user_id: MEMBER }),
@@ -164,8 +181,8 @@ export function describeAccountClosureCancelPortContract(
             user_id: OTHER_MEMBER,
             status: 'awaiting_payout_details',
           }),
-          // The same member stored as text: another value, kept as stored.
-          payoutRow(oid(0x112), { user_id: MEMBER.toHexString() }),
+          // A member stored as text: another value, kept as stored.
+          payoutRow(oid(0x112), { user_id: textUser }),
           // Decoys, each differing from a kept payout in one clause.
           payoutRow(oid(0x120), { user_id: oid(0x21), status: 'approved' }),
           payoutRow(oid(0x121), { user_id: oid(0x22), status: 'PENDING' }),
@@ -184,11 +201,7 @@ export function describeAccountClosureCancelPortContract(
       const owners = await port().closurePayoutOwnersInStatuses(KEY, UNSENT);
 
       expect(owners.map(typed).sort()).toStrictEqual(
-        [
-          typed(MEMBER),
-          typed(OTHER_MEMBER),
-          typed(MEMBER.toHexString()),
-        ].sort(),
+        [typed(MEMBER), typed(OTHER_MEMBER), typed(textUser)].sort(),
       );
     });
 
@@ -272,12 +285,19 @@ export function describeAccountClosureCancelPortContract(
     // --- the reject's reads, inside the run ----------------------------
 
     it('closurePayoutInTransaction answers _id, status and coupon_id of the member closure payout, as stored', async () => {
-      const { port, transactions, seed } = harness();
+      const {
+        port,
+        transactions,
+        seed,
+        supportsMixedBsonTypeSameUserIdKey = true,
+      } = harness();
       await seed({
         withdraws: [
           // Decoys, each differing from the payout in one clause.
           payoutRow(oid(0x150), { user_id: OTHER_MEMBER }),
-          payoutRow(oid(0x151), { user_id: MEMBER.toHexString() }),
+          ...(supportsMixedBsonTypeSameUserIdKey
+            ? [payoutRow(oid(0x151), { user_id: MEMBER.toHexString() })]
+            : []),
           payoutRow(oid(0x152), { idempotency_key: 'withdraw:ordinary' }),
           payoutRow(PAYOUT, { status: 'PENDING', coupon_id: 'coupon-as-text' }),
         ],
@@ -438,7 +458,9 @@ export function describeAccountClosureCancelPortContract(
           await port().lockMemberWithNoDeletion(tx, OTHER_MEMBER);
           await port().lockMemberWithNoDeletion(tx, MEMBER);
         }),
-      ).rejects.toMatchObject({ code: 14 });
+      ).rejects.toMatchObject(
+        harness().nullIncrementErrorMatch ?? { code: 14 },
+      );
       expect(await stored('users')).toStrictEqual(before);
     });
 
@@ -629,7 +651,9 @@ export function describeAccountClosureCancelPortContract(
       const runSession = await runWithWriteFence(fence, () =>
         transactions().run(async (tx) => {
           await port().assertWriteFence(tx);
-          return mongoSessionOf(tx);
+          return harness().sessionTokenOf
+            ? harness().sessionTokenOf!(tx)
+            : mongoSessionOf(tx);
         }),
       );
 
@@ -671,44 +695,50 @@ export function describeAccountClosureCancelPortContract(
     // --- refusals ------------------------------------------------------
 
     it('closurePayoutOwnersInStatuses propagates a refused withdrawal read', async () => {
+      const h = harness();
       await expect(
-        harness().brokenPort().closurePayoutOwnersInStatuses(KEY, UNSENT),
-      ).rejects.toMatchObject({ code: 2 });
+        h.brokenPort().closurePayoutOwnersInStatuses(KEY, UNSENT),
+      ).rejects.toMatchObject(h.readErrorMatch ?? { code: 2 });
     });
 
     it('membersWithNoDeletion propagates a refused member read', async () => {
+      const h = harness();
       await expect(
-        harness().brokenPort().membersWithNoDeletion([MEMBER]),
-      ).rejects.toMatchObject({ code: 2 });
+        h.brokenPort().membersWithNoDeletion([MEMBER]),
+      ).rejects.toMatchObject(h.readErrorMatch ?? { code: 2 });
     });
 
     it('closurePayoutInTransaction propagates a refused read through the run', async () => {
-      const { brokenPort, brokenTransactions } = harness();
+      const h = harness();
+      const { brokenPort, brokenTransactions } = h;
       await expect(
         brokenTransactions().run((tx) =>
           brokenPort().closurePayoutInTransaction(tx, MEMBER, KEY),
         ),
-      ).rejects.toMatchObject({ code: 2 });
+      ).rejects.toMatchObject(h.readErrorMatch ?? { code: 2 });
     });
 
     it('liveHalvesOf propagates a refused read through the run', async () => {
-      const { brokenPort, brokenTransactions } = harness();
+      const h = harness();
+      const { brokenPort, brokenTransactions } = h;
       await expect(
         brokenTransactions().run((tx) => brokenPort().liveHalvesOf(tx, PAYOUT)),
-      ).rejects.toMatchObject({ code: 2 });
+      ).rejects.toMatchObject(h.readErrorMatch ?? { code: 2 });
     });
 
     it('lockMemberWithNoDeletion propagates a refused write through the run', async () => {
-      const { brokenPort, brokenTransactions } = harness();
+      const h = harness();
+      const { brokenPort, brokenTransactions } = h;
       await expect(
         brokenTransactions().run((tx) =>
           brokenPort().lockMemberWithNoDeletion(tx, MEMBER),
         ),
-      ).rejects.toMatchObject({ code: 166 });
+      ).rejects.toMatchObject(h.writeErrorMatch ?? { code: 166 });
     });
 
     it('rejectClosurePayoutInStatus propagates a refused write through the run', async () => {
-      const { brokenPort, brokenTransactions } = harness();
+      const h = harness();
+      const { brokenPort, brokenTransactions } = h;
       await expect(
         brokenTransactions().run((tx) =>
           brokenPort().rejectClosurePayoutInStatus(
@@ -718,16 +748,17 @@ export function describeAccountClosureCancelPortContract(
             REASON,
           ),
         ),
-      ).rejects.toMatchObject({ code: 166 });
+      ).rejects.toMatchObject(h.writeErrorMatch ?? { code: 166 });
     });
 
     it('rejectLiveHalvesInStatus propagates a refused write through the run', async () => {
-      const { brokenPort, brokenTransactions } = harness();
+      const h = harness();
+      const { brokenPort, brokenTransactions } = h;
       await expect(
         brokenTransactions().run((tx) =>
           brokenPort().rejectLiveHalvesInStatus(tx, PAYOUT, 'pending'),
         ),
-      ).rejects.toMatchObject({ code: 166 });
+      ).rejects.toMatchObject(h.writeErrorMatch ?? { code: 166 });
     });
   });
 }

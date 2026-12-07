@@ -37,6 +37,7 @@ import {
   USER_CONTACT_OTP_PORT_PROVIDER,
 } from './user-contact-otp.mongo.adapter';
 import { UserContactOtpPort } from './user-contact-otp.port';
+import { PostgresUserContactOtpAdapter } from './user-contact-otp.postgres.adapter';
 import { UserContactOtpService } from './user-contact-otp.service';
 import { WithdrawModule } from './withdraw.module';
 
@@ -72,15 +73,41 @@ describe('WithdrawModule member contact OTP and erasure wiring (#6405)', () => {
     else process.env.POSTGRES_URL = savedPostgresUrl;
   });
 
-  it('provides UserContactOtpPort, AdminMemberErasurePort, and TransactionPort in WithdrawModule', () => {
-    expect(USER_CONTACT_OTP_PORT_PROVIDER).toEqual({
+  it('provides UserContactOtpPort, AdminMemberErasurePort, and TransactionPort in WithdrawModule', async () => {
+    expect(USER_CONTACT_OTP_PORT_PROVIDER).toMatchObject({
       provide: UserContactOtpPort,
-      useClass: MongoUserContactOtpAdapter,
+      useFactory: expect.any(Function),
     });
     expect(ADMIN_MEMBER_ERASURE_PORT_PROVIDER).toMatchObject({
       provide: AdminMemberErasurePort,
       useFactory: expect.any(Function),
     });
+    const fakePool = {
+      query: jest.fn(),
+      connect: jest.fn(),
+      end: jest.fn(),
+    } as unknown as Pool;
+    process.env.DATA_STORE = 'postgres';
+    process.env.POSTGRES_URL = VALID_POSTGRES_URL;
+    const pgRef = await Test.createTestingModule({
+      providers: [
+        USER_CONTACT_OTP_PORT_PROVIDER,
+        { provide: POSTGRES_POOL, useValue: fakePool },
+      ],
+    }).compile();
+    expect(pgRef.get(UserContactOtpPort)).toBeInstanceOf(
+      PostgresUserContactOtpAdapter,
+    );
+    await pgRef.close();
+    await expect(
+      Test.createTestingModule({
+        providers: [
+          USER_CONTACT_OTP_PORT_PROVIDER,
+          { provide: POSTGRES_POOL, useValue: null },
+        ],
+      }).compile(),
+    ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
+    delete process.env.DATA_STORE;
     const imports =
       Reflect.getMetadata(MODULE_METADATA.IMPORTS, WithdrawModule) ?? [];
     expect(imports).toContain(DataAccessModule);

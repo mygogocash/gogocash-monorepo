@@ -1,7 +1,11 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { UserIdentity } from 'src/user/schemas/user-identity.schema';
 import { User } from 'src/user/schemas/user.schema';
 import { isDuplicateKeyError } from 'src/user/unique-contact-fields';
@@ -19,6 +23,7 @@ import {
   type ContactSaveUpdate,
   type UserContactOtpSession,
 } from './user-contact-otp.port';
+import { PostgresUserContactOtpAdapter } from './user-contact-otp.postgres.adapter';
 
 const MEMBER_ROW_FIELDS = [
   'market',
@@ -227,5 +232,27 @@ export class MongoUserContactOtpAdapter extends UserContactOtpPort {
 
 export const USER_CONTACT_OTP_PORT_PROVIDER: Provider = {
   provide: UserContactOtpPort,
-  useClass: MongoUserContactOtpAdapter,
+  useFactory: (
+    pool?: Pool | null,
+    otpModel?: Model<UserContactOtp>,
+    userModel?: Model<User>,
+    identityModel?: Model<UserIdentity>,
+  ): UserContactOtpPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      return new PostgresUserContactOtpAdapter(pool);
+    }
+    if (!otpModel || !userModel || !identityModel) {
+      throw new Error(
+        'UserContactOtp, User, and UserIdentity models are required when DATA_STORE is mongo',
+      );
+    }
+    return new MongoUserContactOtpAdapter(otpModel, userModel, identityModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(UserContactOtp.name), optional: true },
+    { token: getModelToken(User.name), optional: true },
+    { token: getModelToken(UserIdentity.name), optional: true },
+  ],
 };
