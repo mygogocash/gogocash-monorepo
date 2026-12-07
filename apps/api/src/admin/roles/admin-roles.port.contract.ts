@@ -42,6 +42,8 @@ export interface AdminRolesContractHarness {
   brokenPort(): AdminRolesPort;
   /** True only for the broken store's own failure, never for another error. */
   isStoreDownError(error: unknown): boolean;
+  /** Optional Postgres flag: omit Mongoose `__v` on returned/stored rows. */
+  readonly omitVersion?: boolean;
 }
 
 /**
@@ -190,7 +192,12 @@ export function describeAdminRolesPortContract(
     });
 
     /** A stored row as a read answers it: whole, the id the store's own. */
-    const asStored = (row: SeedRole) => ({ ...row, _id: h.idOf(row._id) });
+    const asStored = (row: SeedRole): Record<string, unknown> => {
+      const base: Record<string, unknown> = { ...row, _id: h.idOf(row._id) };
+      if (!h.omitVersion) return base;
+      const { __v: _omit, ...rest } = base;
+      return rest;
+    };
     /** The catalog fields of every stored row, in stored order. */
     const storedCatalog = async () =>
       (await h.storedRoles()).map((row) => pick(row, CATALOG_FIELDS));

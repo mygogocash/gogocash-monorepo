@@ -59,10 +59,10 @@ describe("the admin roles port's wiring (#6402 Part 18)", () => {
     expect(
       Reflect.getMetadata(MODULE_METADATA.IMPORTS, AdminRoleModule),
     ).toContain(DataAccessModule);
-    expect(ADMIN_ROLES_PORT_PROVIDER).toEqual({
+    expect(ADMIN_ROLES_PORT_PROVIDER).toMatchObject({
       provide: AdminRolesPort,
-      useClass: MongoAdminRolesAdapter,
     });
+    expect('useFactory' in ADMIN_ROLES_PORT_PROVIDER).toBe(true);
   });
 
   it('gives the service the roles port (required) and the transaction port, and no model or connection', () => {
