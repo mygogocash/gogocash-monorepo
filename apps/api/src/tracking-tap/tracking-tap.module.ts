@@ -5,7 +5,9 @@ import { DataAccessModule } from 'src/data-access/data-access.module';
 import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { TrackingTap, TrackingTapSchema } from './schemas/tracking-tap.schema';
-import { TRACKING_TAP_DROP_COUNT_PORT_PROVIDER } from './tracking-tap-drop-count.mongo.adapter';
+import { MongoTrackingTapDropCountAdapter } from './tracking-tap-drop-count.mongo.adapter';
+import { TrackingTapDropCountPort } from './tracking-tap-drop-count.port';
+import { PostgresTrackingTapDropCountAdapter } from './tracking-tap-drop-count.postgres.adapter';
 import { TrackingTapMemberDataService } from './tracking-tap-member-data.service';
 import { MongoTrackingTapAdapter } from './tracking-tap.mongo.adapter';
 import { TrackingTapPort } from './tracking-tap.port';
@@ -34,7 +36,11 @@ import { TrackingTapService } from './tracking-tap.service';
       MongoTrackingTapAdapter,
       (pool) => new PostgresTrackingTapAdapter(pool),
     ),
-    TRACKING_TAP_DROP_COUNT_PORT_PROVIDER,
+    ...createStorePortProvider(
+      TrackingTapDropCountPort,
+      MongoTrackingTapDropCountAdapter,
+      (pool) => new PostgresTrackingTapDropCountAdapter(pool),
+    ),
     TrackingTapService,
     TrackingTapMemberDataService,
   ],
