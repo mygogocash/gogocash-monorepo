@@ -66,7 +66,7 @@ export class PostgresAlertSweepsAdapter extends AlertSweepsPort {
 
   async stampOffersAlerted(ids: readonly string[], at: Date): Promise<void> {
     if (ids.length === 0) return;
-    const normalized = ids.map((id) => id.toLowerCase());
+    const normalized = [...new Set(ids.map((id) => id.toLowerCase()))];
     await this.db.execute(
       pgSql`UPDATE ${this.offersTable}
             SET ops_alerted_at = ${at.toISOString()}::timestamptz
@@ -117,7 +117,7 @@ export class PostgresAlertSweepsAdapter extends AlertSweepsPort {
     await this.db.execute(
       pgSql`UPDATE ${this.reservationsTable}
             SET ops_alerted_at = ${at.toISOString()}::timestamptz
-            WHERE id = ANY(${[...ids]}::text[])`,
+            WHERE id = ANY(${[...new Set(ids)]}::text[])`,
     );
   }
 
@@ -132,7 +132,7 @@ export class PostgresAlertSweepsAdapter extends AlertSweepsPort {
     }>(
       pgSql`SELECT offer_id, offer_name, offer_name_display
             FROM ${this.offersTable}
-            WHERE offer_id = ANY(${[...offerIds]}::bigint[])`,
+            WHERE offer_id = ANY(${[...new Set(offerIds)]}::bigint[])`,
     );
     return rows.map((row) => ({
       offer_id: Number(row.offer_id),

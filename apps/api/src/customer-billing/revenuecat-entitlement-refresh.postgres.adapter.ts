@@ -51,8 +51,9 @@ export class PostgresRevenueCatEntitlementRefreshAdapter extends RevenueCatEntit
   async findMembershipsDue(
     query: RefreshMembershipQuery,
   ): Promise<RefreshMembershipCandidate[]> {
+    const productIds = [...new Set(query.productIds)];
+    if (productIds.length === 0) return [];
     const tierId = normalizeObjectIdHex(query.tierId);
-    const productIds = [...query.productIds];
     const verifiedBeforeIso = query.verifiedBefore.toISOString();
     const limitClause =
       Number.isFinite(query.limit) && query.limit !== 0

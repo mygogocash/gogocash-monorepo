@@ -302,7 +302,7 @@ export class PostgresTapReportsAdapter extends TapReportsPort {
     }>(
       pgSql`SELECT offer_id, source, offer_name, offer_name_display
             FROM ${this.offersTable}
-            WHERE offer_id = ANY(${[...offerIds]}::bigint[])`,
+            WHERE offer_id = ANY(${[...new Set(offerIds)]}::bigint[])`,
     );
     return rows.map((row) => ({
       offer_id: Number(row.offer_id),

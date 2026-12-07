@@ -200,6 +200,13 @@ export function describeRevenueCatEntitlementRefreshPortContract(
           [],
         );
       });
+
+      it('answers an empty list when productIds is empty', async () => {
+        await h.store('memberships', membership(61));
+        await expect(
+          h.port().findMembershipsDue({ ...QUERY, productIds: [] }),
+        ).resolves.toStrictEqual([]);
+      });
     });
 
     describe('findPendingPurchases', () => {
