@@ -1,10 +1,10 @@
 {
   "counts": {
-    "rows": 190,
+    "rows": 192,
     "apiScripts": 151,
-    "rootScripts": 39,
-    "keepAndPort": 188,
-    "keepAndPortReadOnly": 58,
+    "rootScripts": 41,
+    "keepAndPort": 190,
+    "keepAndPortReadOnly": 60,
     "keepAndPortWriting": 130,
     "keepAndPortWritingOnlyThroughImports": 58,
     "retire": 0,
@@ -2222,10 +2222,11 @@
       ],
       "writesOnlyThroughImports": false,
       "callers": [
+        "another script",
         "document"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: document."
+      "reason": "Named by: another script, document."
     },
     {
       "file": "scripts/migration/freeze-runner.test.mjs",
@@ -2299,13 +2300,35 @@
       "reason": "A test: it follows prod-facts.cjs."
     },
     {
-      "file": "scripts/migration/verify-mongo-pg-parity.mjs",
+      "file": "scripts/migration/stage3-rehearsal.mjs",
+      "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
+      "writesOnlyThroughImports": true,
+      "callers": [],
+      "verdict": "ask",
+      "reason": "Nothing in the repo names it, and its name does not say."
+    },
+    {
+      "file": "scripts/migration/stage3-rehearsal.test.mjs",
       "writes": false,
       "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [],
       "verdict": "ask",
-      "reason": "Nothing in the repo names it, and its name does not say."
+      "reason": "A test: it follows stage3-rehearsal.mjs."
+    },
+    {
+      "file": "scripts/migration/verify-mongo-pg-parity.mjs",
+      "writes": false,
+      "writesBecause": [],
+      "writesOnlyThroughImports": false,
+      "callers": [
+        "another script"
+      ],
+      "verdict": "keep-and-port",
+      "reason": "Named by: another script."
     },
     {
       "file": "scripts/migration/verify-mongo-pg-parity.test.mjs",
@@ -2313,7 +2336,7 @@
       "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [],
-      "verdict": "ask",
+      "verdict": "keep-and-port",
       "reason": "A test: it follows verify-mongo-pg-parity.mjs."
     },
     {

@@ -12,8 +12,8 @@ the founder confirms the retire list first.
 
 | What | Count |
 | --- | --- |
-| Files that name MongoDB | 190 (151 in `apps/api/scripts`, 39 in `scripts`) |
-| Keep and port | 188 (58 read only, 130 that write) |
+| Files that name MongoDB | 192 (151 in `apps/api/scripts`, 41 in `scripts`) |
+| Keep and port | 190 (60 read only, 130 that write) |
 | Retire (proposed) | 0 |
 | Ask | 2 |
 
@@ -219,7 +219,7 @@ ask rows are not in this estimate.
 | `scripts/figma-brand-logos/sync-offer-media-from-manifest.test.mjs` | keep-and-port | no | A test: it follows sync-offer-media-from-manifest.mjs. |
 | `scripts/involve-partner-row-contamination-audit.cjs` | keep-and-port | no | Named by: API source or test, document. |
 | `scripts/involve-partner-row-contamination-audit.test.mjs` | keep-and-port | no | A test: it follows involve-partner-row-contamination-audit.cjs. |
-| `scripts/migration/freeze-runner.mjs` | keep-and-port | yes (write method) | Named by: document. |
+| `scripts/migration/freeze-runner.mjs` | keep-and-port | yes (write method) | Named by: another script, document. |
 | `scripts/migration/freeze-runner.test.mjs` | keep-and-port | no | A test: it follows freeze-runner.mjs. |
 | `scripts/migration/mongo-readonly-drill.mjs` | keep-and-port | yes (write method) | Named by: document. |
 | `scripts/migration/mongo-readonly-drill.test.mjs` | keep-and-port | no | A test: it follows mongo-readonly-drill.mjs. |
@@ -227,8 +227,10 @@ ask rows are not in this estimate.
 | `scripts/migration/mongo-to-pg-copy.test.mjs` | keep-and-port | no | A test: it follows mongo-to-pg-copy.mjs. |
 | `scripts/migration/prod-facts.cjs` | keep-and-port | no | Named by: document. |
 | `scripts/migration/prod-facts.test.mjs` | keep-and-port | no | A test: it follows prod-facts.cjs. |
-| `scripts/migration/verify-mongo-pg-parity.mjs` | ask | no | Nothing in the repo names it, and its name does not say. |
-| `scripts/migration/verify-mongo-pg-parity.test.mjs` | ask | no | A test: it follows verify-mongo-pg-parity.mjs. |
+| `scripts/migration/stage3-rehearsal.mjs` | ask | yes (write method) | Nothing in the repo names it, and its name does not say. |
+| `scripts/migration/stage3-rehearsal.test.mjs` | ask | no | A test: it follows stage3-rehearsal.mjs. |
+| `scripts/migration/verify-mongo-pg-parity.mjs` | keep-and-port | no | Named by: another script. |
+| `scripts/migration/verify-mongo-pg-parity.test.mjs` | keep-and-port | no | A test: it follows verify-mongo-pg-parity.mjs. |
 | `scripts/mongo-compare.mjs` | keep-and-port | no | Named by: document. |
 | `scripts/mongo-compare.test.mjs` | keep-and-port | no | A test: it follows mongo-compare.mjs. |
 | `scripts/mongo-test-replset.mjs` | keep-and-port | no | Named by: API source or test, another script, document, package script, skill, workflow. |
