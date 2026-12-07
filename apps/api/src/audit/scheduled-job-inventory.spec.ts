@@ -141,6 +141,7 @@ analytics/erased-member-registry.ts#refreshOnInterval | Reads the erased-member 
 analytics/person-profile-sync.service.ts#nightlyPersonProfileSync | Reads conversions and sends person properties to PostHog.
 analytics/posthog-person-deletion.service.ts#scheduledProcessDue | Deletes erased members from PostHog; touches its own queue only.
 customer-billing/revenuecat-entitlement-refresh.service.ts#refreshOnSchedule | Syncs membership entitlements from RevenueCat; no wallet row.
+data-access/postgres/expiry-sweep/postgres-expiry-sweep.cron.ts#run | Sweeps expired ephemeral Postgres rows replacing MongoDB TTL indexes (#6421); no money table.
 involve-xtra/commissions-xtra.scheduler.ts#nightlyShopeeXtra | Upserts Xtra shop catalogue rows; reads offers, writes none.
 involve-xtra/commissions-xtra.scheduler.ts#dailyCampaigns | Upserts Xtra campaign catalogue rows; reads offers, writes none.
 involve/involve-token-prewarm.cron.ts#run | Signs in to refresh the cached Involve API token.

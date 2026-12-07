@@ -57,6 +57,7 @@ import { FlashSaleModule } from './flash-sale/flash-sale.module';
 import { FloatingWidgetModule } from './floating-widget/floating-widget.module';
 import { isTelegramPollerEnabled } from './common/telegram-poller-gate';
 import { ShutdownModule } from './common/shutdown/shutdown.module';
+import { PostgresExpirySweepModule } from './data-access/postgres/expiry-sweep/postgres-expiry-sweep.module';
 
 @Module({
   imports: [
@@ -148,6 +149,7 @@ import { ShutdownModule } from './common/shutdown/shutdown.module';
     // Smart links `/share/{q,s,i}/...` and their Open Graph images.
     ShareModule,
     LegalDocumentModule,
+    PostgresExpirySweepModule,
   ],
   controllers: [AppController],
   providers: [AppService],
