@@ -2,19 +2,9 @@ import {
   BadRequestException,
   ConflictException,
   NotFoundException,
-  ServiceUnavailableException,
 } from '@nestjs/common';
-import { createHash } from 'node:crypto';
 import { createConnection, Types } from 'mongoose';
-import { hashOtp, verifyOtpHash } from 'src/common/otp-hash';
-import {
-  codeInEmail,
-  emailServiceWithFakeResend,
-  settleOnFakeClock,
-} from 'src/email/testing/fake-resend';
-import type { EmailService } from 'src/email/email.service';
-import { EmailDeliveryError } from 'src/email/email-delivery-error';
-import { heldSends, otpRowStore } from 'src/test-support/otp-row-store';
+import { hashOtp } from 'src/common/otp-hash';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { UserContactOtpService } from './user-contact-otp.service';
 import { MongoUserContactOtpAdapter } from './user-contact-otp.mongo.adapter';
@@ -22,16 +12,14 @@ import { OWN_MEMBER_CONTACT_FORBIDDEN_MESSAGE } from 'src/admin/two-person-appro
 import { passwordSignInRetired } from 'src/auth/retired-password-login';
 
 /**
- * #5724 review round 2, F1: a save that stores a code-proven email lifts the
- * undeliverable mark and stamps when (`MARK_LIFTED` in `$set`, `MARK_UNSET` in
- * `$unset`); a save that clears the email drops the mark with it.
+ * #5724 review round 2, F1: a save that clears the email drops the
+ * undeliverable mark with it (`MARK_UNSET` in `$unset`).
  */
 const MARK_UNSET = {
   email_undeliverable_at: '',
   email_undeliverable_reason: '',
   email_undeliverable_fingerprint: '',
 };
-const MARK_LIFTED = { email_undeliverable_cleared_at: expect.any(Date) };
 
 /** The `find().select().lean().exec()` chain the identity read uses. */
 const identityQuery = (rows: unknown[]) => ({
@@ -108,192 +96,19 @@ describe('UserContactOtpService (#424)', () => {
     );
   });
 
-  it('sendOtp > given a valid email target > then emails the inserted address and upserts a session', async () => {
-    const result = await service.sendOtp({
-      userId,
-      channel: 'email',
-      target: ' New.User@Example.com ',
-    });
-
-    expect(result).toEqual({ success: true, message: 'OTP sent' });
-    expect(emailService.sendOtp).toHaveBeenCalledWith(
-      'new.user@example.com',
-      expect.stringMatching(/^\d{6}$/),
-      // #5722: this code lives 10 minutes, and the email must say so.
-      10,
-    );
-    expect(otpModel.findOneAndUpdate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        channel: 'email',
-        target: 'new.user@example.com',
-      }),
-      expect.objectContaining({
-        $set: expect.objectContaining({
-          verified: false,
-          attempts: 0,
-        }),
-      }),
-      expect.any(Object),
-    );
-  });
-
-  it('sendOtp > given email delivery failure > then deletes the session', async () => {
-    emailService.sendOtp.mockRejectedValue(new Error('resend down'));
+  it('sendOtp > given email channel > then refuses with ADMIN_EMAIL_SAVE_DISABLED, storing no code and sending no email (#6335)', async () => {
     await expect(
       service.sendOtp({
         userId,
         channel: 'email',
-        target: 'a@b.co',
+        target: ' New.User@Example.com ',
       }),
-    ).rejects.toThrow('resend down');
-    expect(otpModel.deleteOne).toHaveBeenCalled();
-  });
-
-  /**
-   * #5722 slice 1.3b (#5747 review L3): Resend took the code email, but its
-   * answer did not come back inside the send's time limit. The member most
-   * likely has the email, so the code it carries must keep working.
-   */
-  describe('sendOtp > through the real EmailService and a fake Resend', () => {
-    const serviceSendingWith = (emailServiceForTest: EmailService) =>
-      new UserContactOtpService(
-        new MongoUserContactOtpAdapter(
-          otpModel as never,
-          userModel as never,
-          identityModel as never,
-        ),
-        emailServiceForTest,
-        notifications as never,
-        userService as never,
-      );
-
-    it('given Resend accepts the email and then times out > then the code is kept, still works, and the answer says to check the inbox', async () => {
-      const { emailService: real, requests } = emailServiceWithFakeResend(
-        'accepts-then-times-out',
-      );
-      const sender = serviceSendingWith(real);
-
-      const outcome = await settleOnFakeClock(() =>
-        sender.sendOtp({ userId, channel: 'email', target: 'a@b.co' }),
-      );
-
-      expect(requests.length).toBeGreaterThan(0);
-      expect(otpModel.deleteOne).not.toHaveBeenCalled();
-      const storedHash = (
-        otpModel.findOneAndUpdate.mock.calls[0][1] as {
-          $set: { otpHash: string };
-        }
-      ).$set.otpHash;
-      await expect(
-        verifyOtpHash(codeInEmail(requests[0]), storedHash),
-      ).resolves.toBe(true);
-      expect(outcome.error).toBeInstanceOf(ServiceUnavailableException);
-      expect((outcome.error as ServiceUnavailableException).getStatus()).toBe(
-        503,
-      );
-      expect((outcome.error as Error).message).toBe(
-        'We could not confirm that the code email was sent. Ask the member to check their inbox and spam folder: if it arrived, the code works for 10 minutes. If it has not arrived, send the code again shortly.',
-      );
+    ).rejects.toMatchObject({
+      status: 400,
+      response: { code: 'ADMIN_EMAIL_SAVE_DISABLED' },
     });
-
-    it.each([
-      ['a 400 refusal', { statusCode: 400, name: 'validation_error' }],
-      ['a used-up quota', { statusCode: 429, name: 'daily_quota_exceeded' }],
-      ['a missing key', { statusCode: 401, name: 'missing_api_key' }],
-    ])(
-      'given %s (the email was certainly not sent) > then the code is deleted and the answer is the usual 503',
-      async (_label, refuses) => {
-        const { emailService: real } = emailServiceWithFakeResend({ refuses });
-        const sender = serviceSendingWith(real);
-
-        const outcome = await settleOnFakeClock(() =>
-          sender.sendOtp({ userId, channel: 'email', target: 'a@b.co' }),
-        );
-
-        // #5722 (#5765 review L3): only the code this request wrote.
-        const storedHash = (
-          otpModel.findOneAndUpdate.mock.calls[0][1] as {
-            $set: { otpHash: string };
-          }
-        ).$set.otpHash;
-        expect(otpModel.deleteOne).toHaveBeenCalledWith({
-          userId: expect.anything(),
-          channel: 'email',
-          target: 'a@b.co',
-          otpHash: storedHash,
-        });
-        expect((outcome.error as Error).message).toBe(
-          'Email delivery is temporarily unavailable. Please try again, or contact an administrator if it continues.',
-        );
-      },
-    );
-  });
-
-  /**
-   * #5722 (#5765 review L3): a double submit. The first request's send is
-   * still waiting on Resend when the second request replaces the code and
-   * its email goes out. The first send then fails for certain, and its clean
-   * up must not delete the newer code the member is holding.
-   */
-  it('sendOtp > given a double submit whose first send certainly failed after the second code was sent > then only the first code is given up, and the second code still works', async () => {
-    const store = otpRowStore();
-    const sends = heldSends();
-    const sender = new UserContactOtpService(
-      new MongoUserContactOtpAdapter(
-        store as never,
-        userModel as never,
-        identityModel as never,
-      ),
-      {
-        sendOtp: jest.fn((_to: string, code: string) => sends.hold(code)),
-      } as never,
-      notifications as never,
-      userService as never,
-    );
-    const request = () =>
-      sender.sendOtp({ userId, channel: 'email', target: 'a@b.co' });
-
-    const first = request();
-    await sends.waitFor(1);
-    const second = request();
-    await sends.waitFor(2);
-    sends.held[1].deliver();
-    await expect(second).resolves.toEqual({
-      success: true,
-      message: 'OTP sent',
-    });
-    sends.held[0].fail(new EmailDeliveryError('rejected'));
-    await expect(first).rejects.toBeInstanceOf(EmailDeliveryError);
-
-    expect(store.rows).toHaveLength(1);
-    expect(store.rows[0].otpHash).toBe(store.writes[1].otpHash);
-    await expect(
-      verifyOtpHash(sends.held[1].code, store.rows[0].otpHash as string),
-    ).resolves.toBe(true);
-  });
-
-  it('sendOtp > given a single request whose send certainly failed > then its code is deleted', async () => {
-    const store = otpRowStore();
-    const sends = heldSends();
-    const sender = new UserContactOtpService(
-      new MongoUserContactOtpAdapter(
-        store as never,
-        userModel as never,
-        identityModel as never,
-      ),
-      {
-        sendOtp: jest.fn((_to: string, code: string) => sends.hold(code)),
-      } as never,
-      notifications as never,
-      userService as never,
-    );
-
-    const only = sender.sendOtp({ userId, channel: 'email', target: 'a@b.co' });
-    await sends.waitFor(1);
-    sends.held[0].fail(new EmailDeliveryError('rejected'));
-    await expect(only).rejects.toBeInstanceOf(EmailDeliveryError);
-
-    expect(store.rows).toHaveLength(0);
+    expect(otpModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(emailService.sendOtp).not.toHaveBeenCalled();
   });
 
   it('sendOtp > given mobile channel > then returns a clear unavailable error (route exists)', async () => {
@@ -680,107 +495,45 @@ describe('UserContactOtpService (#424)', () => {
     );
   });
 
-  it('updateWithdrawUser > given new email without OTP proof > then 400', async () => {
-    otpModel.findOne.mockReturnValue({
-      exec: jest.fn().mockResolvedValue(null),
-    });
-    await expect(
-      service.updateWithdrawUser({
-        userId,
-        emails: ['new@example.com'],
-      }),
-    ).rejects.toThrow(/Verify the new email/);
-  });
-
-  it('updateWithdrawUser > given new email with OTP proof > then persists and consumes proof', async () => {
+  it('updateWithdrawUser > given new or changed email (even with OTP proof or taken email) > then refuses FIRST with ADMIN_EMAIL_SAVE_DISABLED (#6335)', async () => {
     otpModel.findOne.mockReturnValue({
       exec: jest.fn().mockResolvedValue({
         verified: true,
         expiresAt: new Date(Date.now() + 60_000),
       }),
     });
-
-    const result = await service.updateWithdrawUser({
-      userId,
-      emails: [' New@Example.com '],
+    userModel.findOne.mockReturnValue({
+      select: jest.fn().mockReturnValue({
+        lean: jest.fn().mockReturnValue({
+          exec: jest.fn().mockResolvedValue({ _id: new Types.ObjectId() }),
+        }),
+      }),
     });
 
-    expect(result.success).toBe(true);
-    expect(userModel.findOneAndUpdate).toHaveBeenCalledWith(
-      expect.anything(),
-      {
-        $set: expect.objectContaining({
-          email: 'new@example.com',
-          email_verified: true,
-        }),
-        $unset: MARK_UNSET,
-      },
-      { returnDocument: 'after' },
-    );
-    expect(otpModel.deleteOne).toHaveBeenCalled();
+    await expect(
+      service.updateWithdrawUser({
+        userId,
+        emails: [' New@Example.com '],
+      }),
+    ).rejects.toMatchObject({
+      status: 400,
+      response: { code: 'ADMIN_EMAIL_SAVE_DISABLED' },
+    });
+    expect(userModel.findOne).not.toHaveBeenCalled();
+    expect(otpModel.findOne).not.toHaveBeenCalled();
+    expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(otpModel.deleteOne).not.toHaveBeenCalled();
+    expect(userService.incrementSessionVersion).not.toHaveBeenCalled();
+    expect(notifications.dispatch).not.toHaveBeenCalled();
   });
 
-  // #5724 review round 2, F1: this save stores an address only after a code to
-  // it (requireVerifiedProof), the same proof as the member's own change and
-  // link. So it lifts any undeliverable mark and stamps the clear time in the
-  // same write; otherwise X to Y to X brings X's old mark back and skips the
-  // save's own security alert and every later notice.
+  // #5724 review round 2, F1: clearing the email removes any undeliverable mark.
   describe('undeliverable mark (#5724 review round 2, F1)', () => {
     const lastUpdate = () =>
       userModel.findOneAndUpdate.mock.lastCall?.[1] as {
         $set?: Record<string, unknown>;
         $unset?: Record<string, unknown>;
       };
-    const storedMember = (fields: Record<string, unknown>) =>
-      userModel.findById.mockReturnValue({
-        exec: jest.fn().mockResolvedValue({ _id: userId, ...fields }),
-      });
-
-    it('given a code-proven new email > then the same write lifts the mark and stamps email_undeliverable_cleared_at', async () => {
-      storedMember({
-        email: 'old@example.com',
-        id_firebase: 'uid-old',
-        id_password: 'uid-password',
-      });
-      otpModel.findOne.mockReturnValue({
-        exec: jest.fn().mockResolvedValue({
-          verified: true,
-          expiresAt: new Date(Date.now() + 60_000),
-        }),
-      });
-      const before = Date.now();
-
-      await service.updateWithdrawUser({ userId, emails: ['new@example.com'] });
-
-      const update = lastUpdate();
-      expect(update.$set).toMatchObject({
-        email: 'new@example.com',
-        email_verified: true,
-        email_undeliverable_cleared_at: expect.any(Date),
-      });
-      const clearedAt = update.$set!.email_undeliverable_cleared_at as Date;
-      expect(clearedAt.getTime()).toBeGreaterThanOrEqual(before);
-      expect(clearedAt.getTime()).toBeLessThanOrEqual(Date.now());
-      // The old address's password login goes too (#4406); the mark fields
-      // sit beside it, never in place of it.
-      expect(update.$unset).toEqual({ id_password: '', ...MARK_UNSET });
-    });
-
-    it('given a first email for a member with none > then the mark lifts too', async () => {
-      storedMember({ id_firebase: 'uid-old' });
-      otpModel.findOne.mockReturnValue({
-        exec: jest.fn().mockResolvedValue({
-          verified: true,
-          expiresAt: new Date(Date.now() + 60_000),
-        }),
-      });
-
-      await service.updateWithdrawUser({ userId, emails: ['new@example.com'] });
-
-      const update = lastUpdate();
-      expect(update.$set).toHaveProperty('email_undeliverable_cleared_at');
-      expect(update.$unset).toEqual(MARK_UNSET);
-    });
 
     it('given emails: [] > then the mark goes with the address, and no clear time is stamped (no code proved anything)', async () => {
       await service.updateWithdrawUser({ userId, emails: [] });
@@ -799,22 +552,6 @@ describe('UserContactOtpService (#424)', () => {
 
       expect(lastUpdate()).toEqual({ $set: { username: 'Ada Lovelace' } });
     });
-  });
-
-  it('updateWithdrawUser > given email taken by another user > then 409', async () => {
-    userModel.findOne.mockReturnValue({
-      select: jest.fn().mockReturnValue({
-        lean: jest.fn().mockReturnValue({
-          exec: jest.fn().mockResolvedValue({ _id: new Types.ObjectId() }),
-        }),
-      }),
-    });
-    await expect(
-      service.updateWithdrawUser({
-        userId,
-        emails: ['taken@example.com'],
-      }),
-    ).rejects.toBeInstanceOf(ConflictException);
   });
 
   // #2812 — production's UNIQUE sparse email_1 / mobile_1 skip only MISSING
@@ -1080,36 +817,23 @@ describe('UserContactOtpService (#424)', () => {
       );
     });
 
-    it('given a blank mobile on an email_ account and an OTP-verified email change > then the save goes ahead', async () => {
+    it('given a blank mobile on an email_ account and the email is left unchanged > then the save goes ahead and unsets the blank mobile', async () => {
       storedMember({
         email: 'old@example.com',
         mobile: '',
         id_firebase: 'email_6f2c',
       });
-      otpModel.findOne.mockReturnValue({
-        exec: jest.fn().mockResolvedValue({
-          verified: true,
-          expiresAt: new Date(Date.now() + 60_000),
-        }),
-      });
 
       await expect(
         service.updateWithdrawUser({
           userId,
-          emails: ['new@example.com'],
+          emails: ['old@example.com'],
           mobiles: [],
         }),
       ).resolves.toMatchObject({ success: true });
       expect(userModel.findOneAndUpdate).toHaveBeenCalledWith(
         expect.anything(),
-        {
-          $set: {
-            email: 'new@example.com',
-            email_verified: true,
-            ...MARK_LIFTED,
-          },
-          $unset: { mobile: '', ...MARK_UNSET },
-        },
+        { $unset: { mobile: '' } },
         { returnDocument: 'after' },
       );
     });
@@ -1162,80 +886,7 @@ describe('UserContactOtpService (#424)', () => {
 
   // Security notification: changing the verified email changes who can recover
   // the account, so the new address gets an unconditional confirmation.
-  describe('security notification on email change', () => {
-    const withVerifiedProof = () => {
-      otpModel.findOne.mockReturnValue({
-        exec: jest.fn().mockResolvedValue({
-          verified: true,
-          expiresAt: new Date(Date.now() + 60_000),
-        }),
-      });
-    };
-
-    it('given the verified email changes > then it dispatches security.email_changed', async () => {
-      withVerifiedProof();
-
-      await service.updateWithdrawUser({
-        userId,
-        emails: [' New@Example.com '],
-      });
-
-      expect(notifications.dispatch).toHaveBeenCalledWith({
-        userId,
-        event: 'security.email_changed',
-        // Keyed on the new address so re-running the same change is idempotent
-        // but a later change to a different address still notifies. #5862:
-        // keyed on a sha256 of the trimmed, lower-cased address, so the
-        // delivery ledger never stores the address itself.
-        occurrenceId: `email:${userId}:${createHash('sha256').update('new@example.com').digest('hex')}`,
-        // #5722: an ISO instant the copy catalog shows on the Bangkok clock.
-        vars: {
-          occurredAt: expect.stringMatching(
-            /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/,
-          ),
-        },
-      });
-    });
-
-    it('#5862: given the same address twice, in another case and with spaces > then both sends carry the same key, and the key holds no part of the address', async () => {
-      withVerifiedProof();
-      await service.updateWithdrawUser({ userId, emails: ['new@example.com'] });
-      userModel.findById.mockReturnValue({
-        exec: jest.fn().mockResolvedValue({
-          _id: userId,
-          email: 'old@example.com',
-        }),
-      });
-      await service.updateWithdrawUser({
-        userId,
-        emails: ['  NEW@Example.COM '],
-      });
-
-      const keys = notifications.dispatch.mock.calls.map(
-        ([input]: [{ occurrenceId: string }]) => input.occurrenceId,
-      );
-      expect(keys).toHaveLength(2);
-      expect(keys[0]).toBe(keys[1]);
-      expect(keys[0]).toMatch(new RegExp(`^email:${userId}:[0-9a-f]{64}$`));
-      expect(keys[0].toLowerCase()).not.toContain('new@');
-      expect(keys[0].toLowerCase()).not.toContain('example');
-    });
-
-    it('#5862: given two different addresses > then the keys differ, so a later change still notifies', async () => {
-      withVerifiedProof();
-      await service.updateWithdrawUser({ userId, emails: ['new@example.com'] });
-      await service.updateWithdrawUser({
-        userId,
-        emails: ['other@example.com'],
-      });
-
-      const keys = notifications.dispatch.mock.calls.map(
-        ([input]: [{ occurrenceId: string }]) => input.occurrenceId,
-      );
-      expect(keys).toHaveLength(2);
-      expect(keys[0]).not.toBe(keys[1]);
-    });
-
+  describe('security notification on email clear / unchanged (#6335)', () => {
     it('given the email is unchanged > then nothing is dispatched', async () => {
       await service.updateWithdrawUser({
         userId,
@@ -1250,15 +901,6 @@ describe('UserContactOtpService (#424)', () => {
       await service.updateWithdrawUser({ userId, emails: [] });
 
       expect(notifications.dispatch).not.toHaveBeenCalled();
-    });
-
-    it('given dispatch rejects > then the profile update still succeeds', async () => {
-      withVerifiedProof();
-      notifications.dispatch.mockRejectedValue(new Error('mail exploded'));
-
-      await expect(
-        service.updateWithdrawUser({ userId, emails: ['new@example.com'] }),
-      ).resolves.toMatchObject({ success: true });
     });
   });
 
@@ -1299,15 +941,6 @@ describe('UserContactOtpService (#424)', () => {
       return stored;
     };
 
-    const withVerifiedProof = () => {
-      otpModel.findOne.mockReturnValue({
-        exec: jest.fn().mockResolvedValue({
-          verified: true,
-          expiresAt: new Date(Date.now() + 60_000),
-        }),
-      });
-    };
-
     /** The one write the save made. */
     const theWrite = (): Update => {
       expect(userModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
@@ -1328,28 +961,22 @@ describe('UserContactOtpService (#424)', () => {
       return next;
     };
 
-    it('given a password login linked from Profile > then the change queues it for removal and unsets id_password, in the same write', async () => {
+    it('given a password login linked from Profile > then clearing email queues it for removal and unsets id_password, in the same write', async () => {
       member({ id_firebase: 'line_U1', id_password: 'pw-old' });
-      withVerifiedProof();
 
-      await service.updateWithdrawUser({ userId, emails: ['new@example.com'] });
+      await service.updateWithdrawUser({ userId, emails: [] });
 
       expect(theWrite()).toEqual({
-        $set: {
-          email: 'new@example.com',
-          email_verified: true,
-          ...MARK_LIFTED,
-        },
-        $unset: { id_password: '', ...MARK_UNSET },
+        $set: { email_verified: false },
+        $unset: { email: '', id_password: '', ...MARK_UNSET },
         $addToSet: { firebase_uids_pending_delete: { $each: ['pw-old'] } },
       });
     });
 
-    it('given that login > then after the change no sign-in field names it, so its password no longer reaches the account', async () => {
+    it('given that login > then after clearing email no sign-in field names it, so its password no longer reaches the account', async () => {
       const stored = member({ id_firebase: 'line_U1', id_password: 'pw-old' });
-      withVerifiedProof();
 
-      await service.updateWithdrawUser({ userId, emails: ['new@example.com'] });
+      await service.updateWithdrawUser({ userId, emails: [] });
 
       const next = after(stored, theWrite());
       // signInFirebase looks a password token up by id_firebase, the linked
@@ -1363,28 +990,23 @@ describe('UserContactOtpService (#424)', () => {
       expect(next.firebase_uids_pending_delete).toEqual(['pw-old']);
     });
 
-    it('given a password sign-up with another way in > then its login is retired, and its password sign-ins are refused after the change', async () => {
+    it('given a password sign-up with another way in > then its login is retired, and its password sign-ins are refused after clearing email', async () => {
       const stored = member({
         id_firebase: 'pw-signup',
         provider: 'password',
         verified_phone_e164: '+66811111111',
       });
-      withVerifiedProof();
       // Before the change, the old address and password sign in.
       expect(passwordSignInRetired(stored, 'pw-signup', 'password')).toBe(
         false,
       );
 
-      await service.updateWithdrawUser({ userId, emails: ['new@example.com'] });
+      await service.updateWithdrawUser({ userId, emails: [] });
 
       const update = theWrite();
       expect(update).toEqual({
-        $set: {
-          email: 'new@example.com',
-          email_verified: true,
-          ...MARK_LIFTED,
-        },
-        $unset: MARK_UNSET,
+        $set: { email_verified: false },
+        $unset: { email: '', ...MARK_UNSET },
         $addToSet: { retired_password_uids: { $each: ['pw-signup'] } },
       });
       const next = after(stored, update);
@@ -1394,24 +1016,19 @@ describe('UserContactOtpService (#424)', () => {
       );
     });
 
-    it('given the same uid is also the linked Google login > then it is retired and unset, and Google still signs in', async () => {
+    it('given the same uid is also the linked Google login > then clearing email retires and unsets it, and Google still signs in', async () => {
       const stored = member({
         id_firebase: 'line_U1',
         id_google: 'shared-uid',
         id_password: 'shared-uid',
       });
-      withVerifiedProof();
 
-      await service.updateWithdrawUser({ userId, emails: ['new@example.com'] });
+      await service.updateWithdrawUser({ userId, emails: [] });
 
       const update = theWrite();
       expect(update).toEqual({
-        $set: {
-          email: 'new@example.com',
-          email_verified: true,
-          ...MARK_LIFTED,
-        },
-        $unset: { id_password: '', ...MARK_UNSET },
+        $set: { email_verified: false },
+        $unset: { email: '', id_password: '', ...MARK_UNSET },
         $addToSet: { retired_password_uids: { $each: ['shared-uid'] } },
       });
       const next = after(stored, update);
@@ -1421,85 +1038,31 @@ describe('UserContactOtpService (#424)', () => {
       );
     });
 
-    it('given a password sign-up with no other way in > then 422 LAST_SIGN_IN_METHOD, and nothing is written, spent or sent', async () => {
-      member({ id_firebase: 'pw-signup', provider: 'password' });
-      withVerifiedProof();
-
-      await expect(
-        service.updateWithdrawUser({ userId, emails: ['new@example.com'] }),
-      ).rejects.toMatchObject({
-        status: 422,
-        response: { code: 'LAST_SIGN_IN_METHOD' },
-      });
-      expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
-      expect(otpModel.deleteOne).not.toHaveBeenCalled();
-      expect(notifications.dispatch).not.toHaveBeenCalled();
-    });
-
-    // A password sign-up that never stored an email has no address to replace,
-    // so adding the first one takes no login away (#4406).
-    it.each([
-      ['no email', undefined],
-      ['a blank email', ''],
-    ])(
-      'given a password sign-up with a phone and %s > then adding the email retires nothing and writes only the email',
-      async (_label, email) => {
-        member({
-          email,
-          id_firebase: 'pw-signup',
-          provider: 'password',
-          verified_phone_e164: '+66811111111',
-        });
-        withVerifiedProof();
-
-        await service.updateWithdrawUser({
-          userId,
-          emails: ['new@example.com'],
-        });
-
-        expect(theWrite()).toEqual({
-          $set: {
-            email: 'new@example.com',
-            email_verified: true,
-            ...MARK_LIFTED,
-          },
-          $unset: MARK_UNSET,
-        });
-      },
-    );
-
-    it.each([
-      ['no email', undefined],
-      ['a blank email', ''],
-    ])(
-      'given a password-only sign-up with %s > then adding the email is not refused',
-      async (_label, email) => {
-        member({ email, id_firebase: 'pw-signup', provider: 'password' });
-        withVerifiedProof();
+    it.each(['password', 'minipay', 'line', 'telegram', 'email'])(
+      'given { id_firebase: "pw-signup", provider: %s } with no other way in > then 422 LAST_SIGN_IN_METHOD, and nothing is written, spent or sent (#5169)',
+      async (provider) => {
+        member({ id_firebase: 'pw-signup', provider });
 
         await expect(
-          service.updateWithdrawUser({ userId, emails: ['new@example.com'] }),
-        ).resolves.toMatchObject({ success: true });
-        expect(theWrite()).toEqual({
-          $set: {
-            email: 'new@example.com',
-            email_verified: true,
-            ...MARK_LIFTED,
-          },
-          $unset: MARK_UNSET,
+          service.updateWithdrawUser({ userId, emails: [] }),
+        ).rejects.toMatchObject({
+          status: 422,
+          response: { code: 'LAST_SIGN_IN_METHOD' },
         });
+        expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
+        expect(otpModel.deleteOne).not.toHaveBeenCalled();
+        expect(notifications.dispatch).not.toHaveBeenCalled();
       },
     );
 
     // The save unsets id_password. The stand-in id_firebase (email_) is not a
     // sign-in, so the linked password login is the only way in, and the guard
     // must refuse the save.
-    it('given the linked password login is the only real sign-in > then changing the email is refused with 422 and nothing is written', async () => {
+    it('given the linked password login is the only real sign-in > then clearing the email is refused with 422 and nothing is written', async () => {
       member({ id_firebase: 'email_6f2c', id_password: 'pw-old' });
-      withVerifiedProof();
 
       await expect(
-        service.updateWithdrawUser({ userId, emails: ['new@example.com'] }),
+        service.updateWithdrawUser({ userId, emails: [] }),
       ).rejects.toMatchObject({
         status: 422,
         response: { code: 'LAST_SIGN_IN_METHOD' },
@@ -1533,52 +1096,41 @@ describe('UserContactOtpService (#424)', () => {
           }),
         ),
       });
-      withVerifiedProof();
 
-      await service.updateWithdrawUser({ userId, emails: ['new@example.com'] });
+      await service.updateWithdrawUser({ userId, emails: [] });
 
       expect(theWrite()).toEqual(
         expect.objectContaining({
-          $unset: { id_password: '', ...MARK_UNSET },
+          $unset: { email: '', id_password: '', ...MARK_UNSET },
           $addToSet: { firebase_uids_pending_delete: { $each: ['pw-old'] } },
         }),
       );
     });
 
-    it('given a member whose provider reads Google > then the change retires that login for password sign-ins and changes nothing else (#4430 item 1)', async () => {
+    it('given a member whose provider reads Google > then clearing email retires that login for password sign-ins and changes nothing else (#4430 item 1)', async () => {
       member({ id_firebase: 'google-uid', provider: 'google.com' });
-      withVerifiedProof();
 
-      await service.updateWithdrawUser({ userId, emails: ['new@example.com'] });
+      await service.updateWithdrawUser({ userId, emails: [] });
 
       expect(theWrite()).toEqual({
-        $set: {
-          email: 'new@example.com',
-          email_verified: true,
-          ...MARK_LIFTED,
-        },
-        $unset: MARK_UNSET,
+        $set: { email_verified: false },
+        $unset: { email: '', ...MARK_UNSET },
         $addToSet: { retired_password_uids: { $each: ['google-uid'] } },
       });
     });
 
-    it('given a password sign-up whose last sign-in was Google, with no other way in > then the save lands and the old password no longer signs in (#4430 item 1)', async () => {
+    it('given a password sign-up whose last sign-in was Google, with no other way in > then clearing email lands and the old password no longer signs in (#4430 item 1)', async () => {
       const stored = member({
         id_firebase: 'pw-signup',
         provider: 'google.com',
       });
-      withVerifiedProof();
 
-      await service.updateWithdrawUser({ userId, emails: ['new@example.com'] });
+      await service.updateWithdrawUser({ userId, emails: [] });
 
       const update = theWrite();
       expect(update).toEqual({
-        $set: {
-          email: 'new@example.com',
-          email_verified: true,
-          ...MARK_LIFTED,
-        },
-        $unset: MARK_UNSET,
+        $set: { email_verified: false },
+        $unset: { email: '', ...MARK_UNSET },
         $addToSet: { retired_password_uids: { $each: ['pw-signup'] } },
       });
       const next = after(stored, update);
@@ -1600,25 +1152,15 @@ describe('UserContactOtpService (#424)', () => {
       });
     };
 
-    const withProof = () => {
-      otpModel.findOne.mockReturnValue({
-        exec: jest.fn().mockResolvedValue({
-          verified: true,
-          expiresAt: new Date(Date.now() + 60_000),
-        }),
-      });
-    };
-
-    it('given an email change > then the write is filtered on _id and every sign-in field as read, a missing one as not set', async () => {
+    it('given an email clear > then the write is filtered on _id and every sign-in field as read, a missing one as not set', async () => {
       storedAs({
         _id: userId,
         email: 'old@example.com',
         id_firebase: 'line_U1',
         id_password: 'pw-old',
       });
-      withProof();
 
-      await service.updateWithdrawUser({ userId, emails: ['new@example.com'] });
+      await service.updateWithdrawUser({ userId, emails: [] });
 
       expect(userModel.findOneAndUpdate).toHaveBeenCalledWith(
         {
@@ -1635,12 +1177,8 @@ describe('UserContactOtpService (#424)', () => {
           id_telegram: NOT_SET,
         },
         {
-          $set: {
-            email: 'new@example.com',
-            email_verified: true,
-            ...MARK_LIFTED,
-          },
-          $unset: { id_password: '', ...MARK_UNSET },
+          $set: { email_verified: false },
+          $unset: { email: '', id_password: '', ...MARK_UNSET },
           $addToSet: { firebase_uids_pending_delete: { $each: ['pw-old'] } },
         },
         { returnDocument: 'after' },
@@ -1654,13 +1192,12 @@ describe('UserContactOtpService (#424)', () => {
         id_firebase: 'line_U1',
         id_password: 'pw-old',
       });
-      withProof();
       userModel.findOneAndUpdate.mockReturnValue({
         exec: jest.fn().mockResolvedValue(null),
       });
 
       await expect(
-        service.updateWithdrawUser({ userId, emails: ['new@example.com'] }),
+        service.updateWithdrawUser({ userId, emails: [] }),
       ).rejects.toMatchObject({
         status: 409,
         response: {
@@ -1706,9 +1243,8 @@ describe('UserContactOtpService (#424)', () => {
         mobile: '',
         id_firebase: 'line_U1',
       });
-      withProof();
 
-      await service.updateWithdrawUser({ userId, emails: ['new@example.com'] });
+      await service.updateWithdrawUser({ userId, emails: [] });
 
       expect(userModel.findOneAndUpdate).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1748,9 +1284,8 @@ describe('UserContactOtpService (#424)', () => {
           provider: 'line',
         }),
       );
-      withProof();
 
-      await service.updateWithdrawUser({ userId, emails: ['new@example.com'] });
+      await service.updateWithdrawUser({ userId, emails: [] });
 
       expect(userModel.findOneAndUpdate).toHaveBeenCalledWith(
         expect.objectContaining({

@@ -58,6 +58,23 @@ import {
 /** The contact code's lifetime; the code email states the same minutes (#5722). */
 const OTP_TTL_MINUTES = 10;
 const OTP_TTL_MS = OTP_TTL_MINUTES * 60_000;
+
+const ADMIN_EMAIL_SAVE_DISABLED_CODE = 'ADMIN_EMAIL_SAVE_DISABLED';
+const ADMIN_EMAIL_SAVE_DISABLED_MESSAGE =
+  'Adding or changing a member email from admin is disabled (#6335). You can clear an email or edit other profile fields.';
+
+/**
+ * Providers that never sign in with a password on `id_firebase` (#5169):
+ * if `id_firebase` is retired for password sign-ins, none of these providers
+ * keeps `id_firebase` usable as a password login.
+ */
+const NON_FIREBASE_MAIN_PROVIDERS = new Set([
+  'password',
+  'minipay',
+  'line',
+  'telegram',
+  'email',
+]);
 /** How long a successful verify may be used as proof for a profile save. */
 const VERIFIED_PROOF_TTL_MS = 30 * 60_000;
 const MAX_ATTEMPTS = 5;
@@ -130,11 +147,12 @@ function withoutRetiredPasswordSignUp(
 ): SignInFields {
   const signUp =
     typeof user.id_firebase === 'string' ? user.id_firebase.trim() : '';
-  // provider is rewritten by every sign-in (auth.service.ts signInFirebase), so a Google sign-up whose last sign-in used a password can get a false 422. That fails closed; #4417 replaces this with a creation-time provider.
-  const byPassword =
+  const nonFirebaseMainProvider =
     typeof user.provider === 'string' &&
-    user.provider.trim().toLowerCase() === 'password';
-  if (!signUp || !byPassword || !retire.includes(signUp)) return after;
+    NON_FIREBASE_MAIN_PROVIDERS.has(user.provider.trim().toLowerCase());
+  if (!signUp || !nonFirebaseMainProvider || !retire.includes(signUp)) {
+    return after;
+  }
   return { ...after, id_firebase: undefined };
 }
 
@@ -197,6 +215,14 @@ export class UserContactOtpService {
       throw new BadRequestException(
         'Phone OTP delivery is not available yet. Verify email contacts for now, or contact an engineer to enable SMS.',
       );
+    }
+    // #6335 Option A: admin email add/change is disabled until the runbook's
+    // 7-day wait and member alert (#4417) ship.
+    if (channel === 'email') {
+      throw new BadRequestException({
+        code: ADMIN_EMAIL_SAVE_DISABLED_CODE,
+        message: ADMIN_EMAIL_SAVE_DISABLED_MESSAGE,
+      });
     }
 
     const otp = randomInt(100000, 1_000_000).toString();
@@ -346,24 +372,12 @@ export class UserContactOtpService {
         .trim()
         .toLowerCase();
       if (nextEmail && nextEmail !== currentEmail) {
-        await this.assertEmailAvailable(nextEmail, userId);
-        await this.requireVerifiedProof(userId, 'email', nextEmail);
-        proofsToConsume.push({
-          userId,
-          channel: 'email',
-          target: nextEmail,
+        // #6335 Option A: refuse adding or changing email first (before
+        // assertEmailAvailable and requireVerifiedProof).
+        throw new BadRequestException({
+          code: ADMIN_EMAIL_SAVE_DISABLED_CODE,
+          message: ADMIN_EMAIL_SAVE_DISABLED_MESSAGE,
         });
-        patch.email = nextEmail;
-        patch.email_verified = true;
-        // #5724 review round 2, F1: the address is stored only after a code
-        // to it, so, as in the member's own change and link, the same write
-        // lifts any undeliverable mark and stamps when. The code (verifyOtp)
-        // ran while the account held another address, so the verify-otp
-        // clear could not find it: without this, X to Y to X brought X's old
-        // mark back and skipped this save's own security alert.
-        markSet = { email_undeliverable_cleared_at: new Date() };
-        markUnset = UNDELIVERABLE_MARK_UNSET;
-        if (String(user.email ?? '').trim() !== '') releaseOldPasswordLogins();
       } else if (!nextEmail && user.email !== undefined) {
         // #2812 — remove, never blank. Production's UNIQUE sparse `email_1`
         // skips only a MISSING field; '' and null are real keys that the first
