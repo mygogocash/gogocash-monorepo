@@ -67,7 +67,7 @@ describe("the admin banners port's wiring (#6402 Part 27)", () => {
       'design:paramtypes',
       AdminService,
     ) as unknown[];
-    expect(params.indexOf(AdminBannersPort)).toBe(12);
+    expect(params.indexOf(AdminBannersPort)).toBe(11);
     expect(params.filter((param) => param === AdminBannersPort)).toHaveLength(
       1,
     );

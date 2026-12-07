@@ -535,7 +535,9 @@ export class BrandService {
     // #6464 Part 8: the route write path (the integration check of the
     // route save, the route upserts and the brand's route mode); Part 9
     // adds the route coverage helpers (the legacy-coverage backfill and the
-    // offer's country mirror). Required like the other ports; the `?` keeps
+    // offer's country mirror). Parts 10 and 11 add the Attach and its
+    // helpers; Part 12 the Impact CSV bulk import's brand and program reads
+    // and its commission write. Required like the other ports; the `?` keeps
     // older hand-built constructions typed.
     private readonly brandRoutes?: BrandRoutesPort,
   ) {}
@@ -1988,10 +1990,9 @@ export class BrandService {
         if (row.will_attach_tracking && row.tracking_link) {
           const brandCountries =
             countriesFallback.length > 0 ? countriesFallback : undefined;
-          const brand = await this.brandModel
-            .findById(row.brand_id)
-            .select('default_country')
-            .lean();
+          const brand = await this.brandRoutes.findBrandDefaultCountry(
+            requireObjectId(row.brand_id, 'brand id'),
+          );
           const countries =
             brandCountries && brandCountries.length > 0
               ? brandCountries
@@ -2048,10 +2049,9 @@ export class BrandService {
               path: 'bulk-commit',
             });
           }
-          const integrationFilter = {
-            _id: requireObjectId(integrationId, 'integration id'),
-            brand_id: requireObjectId(row.brand_id, 'brand id'),
-            source: 'impact' as const,
+          const integration = {
+            programId: requireObjectId(integrationId, 'integration id'),
+            brandId: requireObjectId(row.brand_id, 'brand id'),
           };
           // #4969: with PROGRAM_MANUAL_FEE_ENABLED=1 a member rate is written
           // only while the program is still not Manual. One set to Manual
@@ -2063,24 +2063,16 @@ export class BrandService {
           // version below names the values this row replaced, even when
           // another save lands at the same moment. Read raw, as the brand-page
           // save reads its before.
-          let replaced = await this.offerModel
-            .findOneAndUpdate(
-              pinned
-                ? { ...integrationFilter, fee_mode: { $ne: 'manual' } }
-                : integrationFilter,
-              { $set: patch },
-              { returnDocument: 'before', runValidators: true },
-            )
-            .lean();
+          let replaced = await this.brandRoutes.setImpactProgramRates(
+            pinned ? { ...integration, feeMode: 'not-manual' } : integration,
+            patch,
+          );
           if (!replaced && pinned) {
             const { commission_store: _typedRateKept, ...partnerOnly } = patch;
-            replaced = await this.offerModel
-              .findOneAndUpdate(
-                { ...integrationFilter, fee_mode: 'manual' },
-                { $set: partnerOnly },
-                { returnDocument: 'before', runValidators: true },
-              )
-              .lean();
+            replaced = await this.brandRoutes.setImpactProgramRates(
+              { ...integration, feeMode: 'manual' },
+              partnerOnly,
+            );
             written = partnerOnly;
           }
           if (!replaced) {
@@ -2237,13 +2229,7 @@ export class BrandService {
     const brands =
       names.length === 0
         ? []
-        : await this.brandModel
-            .find({
-              disabled: false,
-              brand_name: { $in: names },
-            })
-            .select('_id brand_name default_country shop_slug shop_visible')
-            .lean();
+        : await this.brandRoutes.listLiveBrandsNamed(names);
     const brandByExactName = new Map(
       brands.map((brand) => [brand.brand_name, brand]),
     );
@@ -2252,15 +2238,7 @@ export class BrandService {
     const existingImpact =
       brandIds.length === 0
         ? []
-        : await this.offerModel
-            .find({
-              brand_id: { $in: brandIds },
-              source: 'impact',
-            })
-            .select(
-              '_id brand_id tracking_link provider_external_id offer_id fee_mode',
-            )
-            .lean();
+        : await this.brandRoutes.listImpactProgramsOfBrands(brandIds);
 
     const proposedSlugsInBatch = new Map<string, number>();
 
@@ -2435,13 +2413,10 @@ export class BrandService {
         }
         // Same universe as assertSlugAvailability: include disabled brands so
         // dry-run and commit cannot disagree on conflicts.
-        const conflict = await this.brandModel
-          .findOne({
-            shop_slug: proposedSlug,
-            _id: { $ne: brand._id },
-          })
-          .select('_id')
-          .lean();
+        const conflict = await this.brandRoutes.isShopSlugHeldByAnother(
+          proposedSlug,
+          brand._id,
+        );
         if (conflict) {
           slug_conflict.push({
             ...base,

@@ -25,6 +25,7 @@ import { CONVERSION_INGEST_PORT_PROVIDER } from './conversion-ingest.mongo.adapt
 import { INVOLVE_MINT_QUOTA_PORT_PROVIDER } from './involve-mint-quota.mongo.adapter';
 import { MINT_LEDGER_RETENTION_PORT_PROVIDER } from './mint-ledger-retention.mongo.adapter';
 import { REJECTION_REASON_PORT_PROVIDER } from './rejection-reason.mongo.adapter';
+import { PARTNER_REVERSAL_PORT_PROVIDER } from 'src/withdraw/partner-reversal.mongo.adapter';
 import { CacheModule } from '@nestjs/cache-manager';
 import { MongooseModule } from '@nestjs/mongoose';
 import { Offer, OfferSchema } from '../offer/schemas/offer.schema';
@@ -224,6 +225,11 @@ import {
     // bootstrap, because the service injects the port non-optionally;
     // conversion-ingest.module.spec pins the wiring.
     CONVERSION_INGEST_PORT_PROVIDER,
+    // #6405 Part 34b: the partner reversal line helper's order, marker, fee,
+    // offer, member and line calls (the helper runs inside
+    // ConversionIngestService's reversal). Nothing injects it until PR C
+    // moves the helper onto it; conversion-ingest.module.spec pins the wiring.
+    PARTNER_REVERSAL_PORT_PROVIDER,
     // #3131 — injected @Optional() into ConversionIngestService, so
     // involve.module.spec asserts it stays registered here.
     // #6398 Part 3: rejection reason reads and writes through its port.
