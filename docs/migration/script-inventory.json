@@ -1,11 +1,11 @@
 {
   "counts": {
-    "rows": 192,
-    "apiScripts": 151,
+    "rows": 193,
+    "apiScripts": 152,
     "rootScripts": 41,
-    "keepAndPort": 190,
+    "keepAndPort": 191,
     "keepAndPortReadOnly": 60,
-    "keepAndPortWriting": 130,
+    "keepAndPortWriting": 131,
     "keepAndPortWritingOnlyThroughImports": 58,
     "retire": 0,
     "ask": 2
@@ -35,10 +35,11 @@
       ],
       "writesOnlyThroughImports": false,
       "callers": [
+        "API source or test",
         "package script"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: package script."
+      "reason": "Named by: API source or test, package script."
     },
     {
       "file": "apps/api/scripts/archive-partner-reread-month.ts",
@@ -698,10 +699,11 @@
       "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
+        "API source or test",
         "document"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: document."
+      "reason": "Named by: API source or test, document."
     },
     {
       "file": "apps/api/scripts/check-post-release-partner-syncs.ts",
@@ -765,10 +767,11 @@
       ],
       "writesOnlyThroughImports": false,
       "callers": [
+        "API source or test",
         "package script"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: package script."
+      "reason": "Named by: API source or test, package script."
     },
     {
       "file": "apps/api/scripts/configure-quest-provisional-scoring.ts",
@@ -778,10 +781,11 @@
       ],
       "writesOnlyThroughImports": false,
       "callers": [
+        "API source or test",
         "package script"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: package script."
+      "reason": "Named by: API source or test, package script."
     },
     {
       "file": "apps/api/scripts/count-account-closure-payouts.ts",
@@ -906,10 +910,11 @@
       "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
+        "API source or test",
         "package script"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: package script."
+      "reason": "Named by: API source or test, package script."
     },
     {
       "file": "apps/api/scripts/map-gototrack-merchants.ts",
@@ -1716,10 +1721,11 @@
       ],
       "writesOnlyThroughImports": false,
       "callers": [
+        "API source or test",
         "package script"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: package script."
+      "reason": "Named by: API source or test, package script."
     },
     {
       "file": "apps/api/scripts/reconcile-legacy-quest-rewards.ts",
@@ -1773,10 +1779,11 @@
       ],
       "writesOnlyThroughImports": false,
       "callers": [
+        "API source or test",
         "package script"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: package script."
+      "reason": "Named by: API source or test, package script."
     },
     {
       "file": "apps/api/scripts/repair-poisoned-affiliate-adoptions.cjs",
@@ -1830,12 +1837,13 @@
       ],
       "writesOnlyThroughImports": false,
       "callers": [
+        "API source or test",
         "another script",
         "document",
         "package script"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: another script, document, package script."
+      "reason": "Named by: API source or test, another script, document, package script."
     },
     {
       "file": "apps/api/scripts/review-quarantined-attribution.ts",
@@ -1848,6 +1856,19 @@
       ],
       "verdict": "keep-and-port",
       "reason": "Named by: API source or test, package script."
+    },
+    {
+      "file": "apps/api/scripts/rotate-partner-signing-kek.ts",
+      "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
+      "writesOnlyThroughImports": false,
+      "callers": [
+        "package script"
+      ],
+      "verdict": "keep-and-port",
+      "reason": "Named by: package script."
     },
     {
       "file": "apps/api/scripts/seed-e2e-fixtures.ts",
