@@ -1,0 +1,142 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/referrals/6405d1000000000000000001/attribution-repairs"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1611",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"64b-Z8WzCtt1QL1zoSi11T1eIP9G0s0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "items": [
+        {
+          "id": "6405d2000000000000000001",
+          "seq": 1,
+          "action": "set",
+          "friend_id": "6405d1000000000000000001",
+          "from_inviter": null,
+          "to_inviter": "6405d1000000000000000004",
+          "actor_id": "earlier-admin",
+          "actor_label": "earlier@example.test",
+          "reason": "Synthetic earlier reason 1",
+          "occurred_at": "2026-11-23T06:20:00.000Z",
+          "reverts": null,
+          "prev_hash": null,
+          "hash": "6005f0f5a2ffaf5304faef7b3a46d6029fd73c132c8ffc32166523206ea3f047",
+          "hash_ok": true,
+          "undone": true,
+          "from_inviter_name": "",
+          "to_inviter_name": ""
+        },
+        {
+          "id": "6405d2000000000000000002",
+          "seq": 2,
+          "action": "undo",
+          "friend_id": "6405d1000000000000000001",
+          "from_inviter": "6405d1000000000000000004",
+          "to_inviter": null,
+          "actor_id": "earlier-admin",
+          "actor_label": "earlier@example.test",
+          "reason": "Synthetic earlier reason 2",
+          "occurred_at": "2026-11-23T06:21:00.000Z",
+          "reverts": "6405d2000000000000000001",
+          "prev_hash": "6005f0f5a2ffaf5304faef7b3a46d6029fd73c132c8ffc32166523206ea3f047",
+          "hash": "f2ce2460d5ef4ec77d8b9f8dd63e55a4319d8d63d221fbd19011665c73fdcfae",
+          "hash_ok": true,
+          "undone": false,
+          "from_inviter_name": "",
+          "to_inviter_name": ""
+        },
+        {
+          "id": "6405d2000000000000000003",
+          "seq": 3,
+          "action": "set",
+          "friend_id": "6405d1000000000000000001",
+          "from_inviter": null,
+          "to_inviter": "6405d1000000000000000002",
+          "actor_id": "earlier-admin",
+          "actor_label": "earlier@example.test",
+          "reason": "Synthetic earlier reason 3",
+          "occurred_at": "2026-11-23T06:22:00.000Z",
+          "reverts": null,
+          "prev_hash": "f2ce2460d5ef4ec77d8b9f8dd63e55a4319d8d63d221fbd19011665c73fdcfae",
+          "hash": "234b37621afc6b21374c30ff79bd160cde86808943a0c7e55dd5b315cac8c450",
+          "hash_ok": true,
+          "undone": false,
+          "from_inviter_name": "",
+          "to_inviter_name": "Synthetic Inviter"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d1000000000000000001"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "referral_attribution_repairs",
+        "command": "find",
+        "body": {
+          "find": "referral_attribution_repairs",
+          "filter": {
+            "friend_id": "6405d1000000000000000001"
+          },
+          "sort": {
+            "seq": {
+              "$numberInt": "1"
+            }
+          }
+        }
+      },
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$in": [
+                {
+                  "$oid": "6405d1000000000000000004"
+                },
+                {
+                  "$oid": "6405d1000000000000000002"
+                }
+              ]
+            },
+            "market": {
+              "$in": ["TH", null]
+            }
+          },
+          "projection": {
+            "username": {
+              "$numberInt": "1"
+            }
+          }
+        }
+      }
+    ],
+    "rows": {},
+    "programme_reads": [],
+    "failures": [],
+    "logs": []
+  }
+}

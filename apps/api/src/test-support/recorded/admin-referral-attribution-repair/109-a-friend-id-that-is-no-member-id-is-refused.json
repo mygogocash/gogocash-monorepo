@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/referrals/not-an-id/attribution-repairs"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "166",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a6-taq0yCtbBLHCMtIjxzbwIqWLz2Q\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The friend id you provided is not valid.",
+      "timestamp": "2026-12-07T04:49:00.000Z",
+      "path": "/admin/referrals/not-an-id/attribution-repairs"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "programme_reads": [],
+    "failures": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/referrals/not-an-id/attribution-repairs -> 400: The friend id you provided is not valid.",
+          "BadRequestException: The friend id you provided is not valid."
+        ]
+      }
+    ]
+  }
+}

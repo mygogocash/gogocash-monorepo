@@ -1,0 +1,172 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/referrals/6405d1000000000000000007/attribution-repairs",
+    "body": {
+      "inviter": "6405d1000000000000000002",
+      "reason": "Support ticket 6405: the invite link was lost at sign-up."
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "316",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"13c-hBadLJS+WyEJTNobqlpFG2phrs4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This friend already has an inviter. The only repair allowed is adding a missing inviter — moving a friend from one inviter to another is ruled out (owner decision on #2608).",
+      "timestamp": "2026-12-07T08:11:00.000Z",
+      "path": "/admin/referrals/6405d1000000000000000007/attribution-repairs"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d1000000000000000007"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d1000000000000000007"
+            }
+          },
+          "projection": {
+            "referred_by": {
+              "$numberInt": "1"
+            },
+            "username": {
+              "$numberInt": "1"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true,
+          "autocommit": false,
+          "startTransaction": true
+        }
+      },
+      {
+        "concurrent": [
+          {
+            "collection": "referralpayouts",
+            "command": "aggregate",
+            "body": {
+              "aggregate": "referralpayouts",
+              "pipeline": [
+                {
+                  "$match": {
+                    "referee_id": {
+                      "$oid": "6405d1000000000000000007"
+                    }
+                  }
+                },
+                {
+                  "$group": {
+                    "_id": null,
+                    "count": {
+                      "$sum": {
+                        "$numberInt": "1"
+                      }
+                    },
+                    "total": {
+                      "$sum": "$bonus_amount"
+                    }
+                  }
+                }
+              ],
+              "cursor": {},
+              "autocommit": false
+            }
+          },
+          {
+            "collection": "users",
+            "command": "find",
+            "body": {
+              "find": "users",
+              "filter": {
+                "_id": {
+                  "$oid": "6405d1000000000000000003"
+                }
+              },
+              "projection": {
+                "referred_by": {
+                  "$numberInt": "1"
+                },
+                "username": {
+                  "$numberInt": "1"
+                }
+              },
+              "limit": {
+                "$numberInt": "1"
+              },
+              "singleBatch": true,
+              "autocommit": false
+            }
+          }
+        ]
+      },
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d1000000000000000002"
+            }
+          },
+          "projection": {
+            "referred_by": {
+              "$numberInt": "1"
+            },
+            "username": {
+              "$numberInt": "1"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "$transaction",
+        "command": "abortTransaction"
+      }
+    ],
+    "rows": {},
+    "programme_reads": [["rewardSettings"]],
+    "failures": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/referrals/6405d1000000000000000007/attribution-repairs -> 409: This friend already has an inviter. The only repair allowed is adding a missing inviter — moving a friend from one inviter to another is ruled out (owner decision on #2608).",
+          "ConflictException: This friend already has an inviter. The only repair allowed is adding a missing inviter — moving a friend from one inviter to another is ruled out (owner decision on #2608)."
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,459 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/referral-attribution-repairs/6405d2000000000000000004/undo",
+    "body": {
+      "reason": "Wrong friend picked: putting it back as it was."
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "544",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"220-llU4Wl8/EgHovYCI5ixlusZK1fI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "status": "undone",
+      "repair": {
+        "id": "6b167ef00305060402000001",
+        "seq": 5,
+        "action": "undo",
+        "friend_id": "6405d1000000000000000001",
+        "from_inviter": "6405d1000000000000000002",
+        "to_inviter": null,
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "reason": "Wrong friend picked: putting it back as it was.",
+        "occurred_at": "2026-12-07T09:40:00.000Z",
+        "reverts": "6405d2000000000000000004",
+        "prev_hash": "c5f669b29b529a026b5f9e2e9b9fd305b864b78bacc64fc52b86ed256e40258d",
+        "hash": "6994e5170bbb0b332f43568bc8557d497b918896943e97ad1497c24a258494af"
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "collection": "referral_attribution_repairs",
+        "command": "find",
+        "body": {
+          "find": "referral_attribution_repairs",
+          "filter": {
+            "_id": {
+              "$oid": "6405d2000000000000000004"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d1000000000000000001"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "referral_attribution_repairs",
+        "command": "find",
+        "body": {
+          "find": "referral_attribution_repairs",
+          "filter": {
+            "_id": {
+              "$oid": "6405d2000000000000000004"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true,
+          "autocommit": false,
+          "startTransaction": true
+        }
+      },
+      {
+        "collection": "referral_attribution_repairs",
+        "command": "find",
+        "body": {
+          "find": "referral_attribution_repairs",
+          "filter": {
+            "reverts": "6405d2000000000000000004"
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "referralpayouts",
+        "command": "aggregate",
+        "body": {
+          "aggregate": "referralpayouts",
+          "pipeline": [
+            {
+              "$match": {
+                "referee_id": {
+                  "$oid": "6405d1000000000000000001"
+                },
+                "referrer_id": {
+                  "$oid": "6405d1000000000000000002"
+                }
+              }
+            },
+            {
+              "$group": {
+                "_id": null,
+                "count": {
+                  "$sum": {
+                    "$numberInt": "1"
+                  }
+                },
+                "total": {
+                  "$sum": "$bonus_amount"
+                }
+              }
+            }
+          ],
+          "cursor": {},
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "quest_task_progress",
+        "command": "find",
+        "body": {
+          "find": "quest_task_progress",
+          "filter": {
+            "$or": [
+              {
+                "active_award": true
+              },
+              {
+                "completed": true
+              },
+              {
+                "award_epoch": {
+                  "$gt": {
+                    "$numberInt": "0"
+                  }
+                }
+              }
+            ],
+            "progress_scope_key": {
+              "$in": [
+                "referrer:6405d1000000000000000002:referee:6405d1000000000000000001:stage:joined",
+                "referrer:6405d1000000000000000002:referee:6405d1000000000000000001:stage:purchased"
+              ]
+            }
+          },
+          "projection": {
+            "_id": {
+              "$numberInt": "1"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "quest_outbox",
+        "command": "find",
+        "body": {
+          "find": "quest_outbox",
+          "filter": {
+            "source_type": "account_registration",
+            "aggregate_id": "6405d1000000000000000001",
+            "status": {
+              "$in": ["pending", "leased", "retryable"]
+            }
+          },
+          "projection": {
+            "_id": {
+              "$numberInt": "1"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "users",
+        "command": "update",
+        "body": {
+          "update": "users",
+          "updates": [
+            {
+              "q": {
+                "_id": {
+                  "$oid": "6405d1000000000000000001"
+                },
+                "referred_by": "6405d1000000000000000002"
+              },
+              "u": {
+                "$set": {
+                  "updatedAt": {
+                    "$date": {
+                      "$numberLong": "1796636400000"
+                    }
+                  }
+                },
+                "$unset": {
+                  "referred_by": ""
+                }
+              }
+            }
+          ],
+          "ordered": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "referral_attribution_repairs",
+        "command": "find",
+        "body": {
+          "find": "referral_attribution_repairs",
+          "filter": {},
+          "sort": {
+            "seq": {
+              "$numberInt": "-1"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "referral_attribution_repairs",
+        "command": "insert",
+        "body": {
+          "insert": "referral_attribution_repairs",
+          "documents": [
+            {
+              "seq": {
+                "$numberInt": "5"
+              },
+              "action": "undo",
+              "friend_id": "6405d1000000000000000001",
+              "from_inviter": "6405d1000000000000000002",
+              "to_inviter": null,
+              "actor_id": "recorder-admin",
+              "actor_label": "recorder@example.invalid",
+              "reason": "Wrong friend picked: putting it back as it was.",
+              "occurred_at": {
+                "$date": {
+                  "$numberLong": "1796636400000"
+                }
+              },
+              "reverts": "6405d2000000000000000004",
+              "prev_hash": "c5f669b29b529a026b5f9e2e9b9fd305b864b78bacc64fc52b86ed256e40258d",
+              "hash": "6994e5170bbb0b332f43568bc8557d497b918896943e97ad1497c24a258494af",
+              "_id": {
+                "$oid": "6b167ef00305060402000001"
+              },
+              "__v": {
+                "$numberInt": "0"
+              }
+            }
+          ],
+          "ordered": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "admin_activity_events",
+        "command": "insert",
+        "body": {
+          "insert": "admin_activity_events",
+          "documents": [
+            {
+              "occurred_at": {
+                "$date": {
+                  "$numberLong": "1796636400000"
+                }
+              },
+              "actor_type": "admin",
+              "actor_id": "recorder-admin",
+              "actor_label": "recorder@example.invalid",
+              "action": "referral.attribution_repair_undone",
+              "entity_type": "user",
+              "entity_id": "6405d1000000000000000001",
+              "summary": "Undid inviter repair 6405d2000000000000000004 for 6405d1000000000000000001",
+              "metadata": {
+                "repair_id": "6b167ef00305060402000001",
+                "repair_seq": {
+                  "$numberInt": "5"
+                },
+                "repair_hash": "6994e5170bbb0b332f43568bc8557d497b918896943e97ad1497c24a258494af",
+                "reverts": "6405d2000000000000000004",
+                "from_inviter": "6405d1000000000000000002",
+                "to_inviter": null,
+                "reason": "Wrong friend picked: putting it back as it was.",
+                "subject_ids": [
+                  "6405d1000000000000000001",
+                  "6405d1000000000000000002"
+                ],
+                "actor_role": "superadmin"
+              },
+              "_id": {
+                "$oid": "6b167ef00305060402000002"
+              },
+              "__v": {
+                "$numberInt": "0"
+              }
+            }
+          ],
+          "ordered": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "$transaction",
+        "command": "commitTransaction"
+      }
+    ],
+    "rows": {
+      "users": [
+        {
+          "op": "updated",
+          "before": {
+            "_id": {
+              "$oid": "6405d1000000000000000001"
+            },
+            "createdAt": {
+              "$date": {
+                "$numberLong": "1795402860000"
+              }
+            },
+            "id_firebase": "synthetic-firebase-uid-1",
+            "market": "TH",
+            "referred_by": "6405d1000000000000000002",
+            "updatedAt": {
+              "$date": {
+                "$numberLong": "1795402860000"
+              }
+            },
+            "username": "Synthetic Friend"
+          },
+          "after": {
+            "_id": {
+              "$oid": "6405d1000000000000000001"
+            },
+            "createdAt": {
+              "$date": {
+                "$numberLong": "1795402860000"
+              }
+            },
+            "id_firebase": "synthetic-firebase-uid-1",
+            "market": "TH",
+            "updatedAt": {
+              "$date": {
+                "$numberLong": "1796636400000"
+              }
+            },
+            "username": "Synthetic Friend"
+          }
+        }
+      ],
+      "referral_attribution_repairs": [
+        {
+          "op": "inserted",
+          "row": {
+            "__v": {
+              "$numberInt": "0"
+            },
+            "_id": {
+              "$oid": "6b167ef00305060402000001"
+            },
+            "action": "undo",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "friend_id": "6405d1000000000000000001",
+            "from_inviter": "6405d1000000000000000002",
+            "hash": "6994e5170bbb0b332f43568bc8557d497b918896943e97ad1497c24a258494af",
+            "occurred_at": {
+              "$date": {
+                "$numberLong": "1796636400000"
+              }
+            },
+            "prev_hash": "c5f669b29b529a026b5f9e2e9b9fd305b864b78bacc64fc52b86ed256e40258d",
+            "reason": "Wrong friend picked: putting it back as it was.",
+            "reverts": "6405d2000000000000000004",
+            "seq": {
+              "$numberInt": "5"
+            },
+            "to_inviter": null
+          }
+        }
+      ],
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "__v": {
+              "$numberInt": "0"
+            },
+            "_id": {
+              "$oid": "6b167ef00305060402000002"
+            },
+            "action": "referral.attribution_repair_undone",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "actor_type": "admin",
+            "entity_id": "6405d1000000000000000001",
+            "entity_type": "user",
+            "metadata": {
+              "repair_id": "6b167ef00305060402000001",
+              "repair_seq": {
+                "$numberInt": "5"
+              },
+              "repair_hash": "6994e5170bbb0b332f43568bc8557d497b918896943e97ad1497c24a258494af",
+              "reverts": "6405d2000000000000000004",
+              "from_inviter": "6405d1000000000000000002",
+              "to_inviter": null,
+              "reason": "Wrong friend picked: putting it back as it was.",
+              "subject_ids": [
+                "6405d1000000000000000001",
+                "6405d1000000000000000002"
+              ],
+              "actor_role": "superadmin"
+            },
+            "occurred_at": {
+              "$date": {
+                "$numberLong": "1796636400000"
+              }
+            },
+            "summary": "Undid inviter repair 6405d2000000000000000004 for 6405d1000000000000000001"
+          }
+        }
+      ]
+    },
+    "programme_reads": [["rewardSettings"]],
+    "failures": [],
+    "logs": []
+  }
+}

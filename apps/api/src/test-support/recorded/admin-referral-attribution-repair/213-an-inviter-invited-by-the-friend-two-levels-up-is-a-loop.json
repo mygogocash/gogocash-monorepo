@@ -1,0 +1,193 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/referrals/6405d1000000000000000001/attribution-repairs/preview",
+    "body": {
+      "inviter": "6405d100000000000000000d"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "459",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1cb-QONZjzZMg5gfr60Px1NKA9PL1IM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "friend": {
+        "id": "6405d1000000000000000001",
+        "username": "Synthetic Friend"
+      },
+      "current_inviter": null,
+      "proposed_inviter": {
+        "id": "6405d100000000000000000d",
+        "username": "Synthetic Chain Top"
+      },
+      "credited": {
+        "count": 0,
+        "total": 0
+      },
+      "allowed": false,
+      "blocked": {
+        "code": "cycle",
+        "message": "That would create a referral loop: the proposed inviter was themselves invited, directly or further up, by this friend."
+      },
+      "effects": {
+        "pays_now": 0,
+        "future_paying_conversions": 0,
+        "summary": []
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d1000000000000000001"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d1000000000000000001"
+            }
+          },
+          "projection": {
+            "referred_by": {
+              "$numberInt": "1"
+            },
+            "username": {
+              "$numberInt": "1"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "referralpayouts",
+        "command": "aggregate",
+        "body": {
+          "aggregate": "referralpayouts",
+          "pipeline": [
+            {
+              "$match": {
+                "referee_id": {
+                  "$oid": "6405d1000000000000000001"
+                }
+              }
+            },
+            {
+              "$group": {
+                "_id": null,
+                "count": {
+                  "$sum": {
+                    "$numberInt": "1"
+                  }
+                },
+                "total": {
+                  "$sum": "$bonus_amount"
+                }
+              }
+            }
+          ],
+          "cursor": {}
+        }
+      },
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d100000000000000000d"
+            }
+          },
+          "projection": {
+            "referred_by": {
+              "$numberInt": "1"
+            },
+            "username": {
+              "$numberInt": "1"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d100000000000000000d"
+            }
+          },
+          "projection": {
+            "referred_by": {
+              "$numberInt": "1"
+            },
+            "username": {
+              "$numberInt": "1"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d100000000000000000c"
+            }
+          },
+          "projection": {
+            "referred_by": {
+              "$numberInt": "1"
+            },
+            "username": {
+              "$numberInt": "1"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true
+        }
+      }
+    ],
+    "rows": {},
+    "programme_reads": [["rewardSettings"]],
+    "failures": [],
+    "logs": []
+  }
+}

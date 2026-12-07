@@ -1,0 +1,142 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/referrals/6405d1000000000000000001/attribution-repairs/preview",
+    "body": {
+      "inviter": "6405d100000000000000dead"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "321",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"141-UIds9PCXKg9O6k9qprs2rsIAN3s\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "friend": {
+        "id": "6405d1000000000000000001",
+        "username": "Synthetic Friend"
+      },
+      "current_inviter": null,
+      "proposed_inviter": null,
+      "credited": {
+        "count": 0,
+        "total": 0
+      },
+      "allowed": false,
+      "blocked": {
+        "code": "inviter_not_found",
+        "message": "No member matches that inviter."
+      },
+      "effects": {
+        "pays_now": 0,
+        "future_paying_conversions": 0,
+        "summary": []
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d1000000000000000001"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d1000000000000000001"
+            }
+          },
+          "projection": {
+            "referred_by": {
+              "$numberInt": "1"
+            },
+            "username": {
+              "$numberInt": "1"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "referralpayouts",
+        "command": "aggregate",
+        "body": {
+          "aggregate": "referralpayouts",
+          "pipeline": [
+            {
+              "$match": {
+                "referee_id": {
+                  "$oid": "6405d1000000000000000001"
+                }
+              }
+            },
+            {
+              "$group": {
+                "_id": null,
+                "count": {
+                  "$sum": {
+                    "$numberInt": "1"
+                  }
+                },
+                "total": {
+                  "$sum": "$bonus_amount"
+                }
+              }
+            }
+          ],
+          "cursor": {}
+        }
+      },
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d100000000000000dead"
+            }
+          },
+          "projection": {
+            "referred_by": {
+              "$numberInt": "1"
+            },
+            "username": {
+              "$numberInt": "1"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true
+        }
+      }
+    ],
+    "rows": {},
+    "programme_reads": [["rewardSettings"]],
+    "failures": [],
+    "logs": []
+  }
+}

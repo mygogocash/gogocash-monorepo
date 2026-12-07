@@ -1,0 +1,113 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/referral-attribution-repairs/6405d2000000000000000001/undo",
+    "body": {
+      "reason": "Wrong friend picked: putting it back as it was."
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "526",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"20e-oynxmtRBxnrqOE2aoXIJLDCfDmc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "status": "already_undone",
+      "repair": {
+        "id": "6405d2000000000000000002",
+        "seq": 2,
+        "action": "undo",
+        "friend_id": "6405d1000000000000000001",
+        "from_inviter": "6405d1000000000000000002",
+        "to_inviter": null,
+        "actor_id": "earlier-admin",
+        "actor_label": "earlier@example.test",
+        "reason": "Synthetic earlier reason 2",
+        "occurred_at": "2026-11-23T06:21:00.000Z",
+        "reverts": "6405d2000000000000000001",
+        "prev_hash": "9561958f8d2090b5f87f89a8181ef709a120c3ab360b3435941a5586b82ebe4b",
+        "hash": "a17f03dda730b092df7529f36f02ba43a8f1441f561b8547efb879b7037f2e4c"
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "collection": "referral_attribution_repairs",
+        "command": "find",
+        "body": {
+          "find": "referral_attribution_repairs",
+          "filter": {
+            "_id": {
+              "$oid": "6405d2000000000000000001"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d1000000000000000001"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "referral_attribution_repairs",
+        "command": "find",
+        "body": {
+          "find": "referral_attribution_repairs",
+          "filter": {
+            "_id": {
+              "$oid": "6405d2000000000000000001"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true,
+          "autocommit": false,
+          "startTransaction": true
+        }
+      },
+      {
+        "collection": "referral_attribution_repairs",
+        "command": "find",
+        "body": {
+          "find": "referral_attribution_repairs",
+          "filter": {
+            "reverts": "6405d2000000000000000001"
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "$transaction",
+        "command": "commitTransaction"
+      }
+    ],
+    "rows": {},
+    "programme_reads": [["rewardSettings"]],
+    "failures": [],
+    "logs": []
+  }
+}

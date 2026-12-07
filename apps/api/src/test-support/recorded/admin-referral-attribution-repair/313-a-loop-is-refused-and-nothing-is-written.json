@@ -1,0 +1,193 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/referrals/6405d1000000000000000001/attribution-repairs",
+    "body": {
+      "inviter": "6405d100000000000000000d",
+      "reason": "Support ticket 6405: the invite link was lost at sign-up."
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "260",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"104-grg8B7uJaNiLo4Ufsa7a5HfoKrQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "That would create a referral loop: the proposed inviter was themselves invited, directly or further up, by this friend.",
+      "timestamp": "2026-12-07T08:13:00.000Z",
+      "path": "/admin/referrals/6405d1000000000000000001/attribution-repairs"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d1000000000000000001"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d1000000000000000001"
+            }
+          },
+          "projection": {
+            "referred_by": {
+              "$numberInt": "1"
+            },
+            "username": {
+              "$numberInt": "1"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true,
+          "autocommit": false,
+          "startTransaction": true
+        }
+      },
+      {
+        "collection": "referralpayouts",
+        "command": "aggregate",
+        "body": {
+          "aggregate": "referralpayouts",
+          "pipeline": [
+            {
+              "$match": {
+                "referee_id": {
+                  "$oid": "6405d1000000000000000001"
+                }
+              }
+            },
+            {
+              "$group": {
+                "_id": null,
+                "count": {
+                  "$sum": {
+                    "$numberInt": "1"
+                  }
+                },
+                "total": {
+                  "$sum": "$bonus_amount"
+                }
+              }
+            }
+          ],
+          "cursor": {},
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d100000000000000000d"
+            }
+          },
+          "projection": {
+            "referred_by": {
+              "$numberInt": "1"
+            },
+            "username": {
+              "$numberInt": "1"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d100000000000000000d"
+            }
+          },
+          "projection": {
+            "referred_by": {
+              "$numberInt": "1"
+            },
+            "username": {
+              "$numberInt": "1"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d100000000000000000c"
+            }
+          },
+          "projection": {
+            "referred_by": {
+              "$numberInt": "1"
+            },
+            "username": {
+              "$numberInt": "1"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "$transaction",
+        "command": "abortTransaction"
+      }
+    ],
+    "rows": {},
+    "programme_reads": [["rewardSettings"]],
+    "failures": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/referrals/6405d1000000000000000001/attribution-repairs -> 409: That would create a referral loop: the proposed inviter was themselves invited, directly or further up, by this friend.",
+          "ConflictException: That would create a referral loop: the proposed inviter was themselves invited, directly or further up, by this friend."
+        ]
+      }
+    ]
+  }
+}

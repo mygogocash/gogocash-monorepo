@@ -1,0 +1,57 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/referrals/6405d100000000000000dead/attribution-repairs",
+    "body": {
+      "inviter": "6405d1000000000000000002",
+      "reason": "Support ticket 6405: the invite link was lost at sign-up."
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "180",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b4-zzE2Iq8NCuhfNCKGl3iA7HcNWEs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "User 6405d100000000000000dead not found",
+      "timestamp": "2026-12-07T08:24:00.000Z",
+      "path": "/admin/referrals/6405d100000000000000dead/attribution-repairs"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d100000000000000dead"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true
+        }
+      }
+    ],
+    "rows": {},
+    "programme_reads": [],
+    "failures": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/referrals/6405d100000000000000dead/attribution-repairs -> 404: User 6405d100000000000000dead not found",
+          "NotFoundException: User 6405d100000000000000dead not found"
+        ]
+      }
+    ]
+  }
+}

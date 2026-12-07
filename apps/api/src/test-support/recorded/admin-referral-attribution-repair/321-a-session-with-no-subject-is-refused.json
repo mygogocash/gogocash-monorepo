@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/referrals/6405d1000000000000000001/attribution-repairs",
+    "body": {
+      "inviter": "6405d1000000000000000002",
+      "reason": "Support ticket 6405: the invite link was lost at sign-up."
+    }
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "205",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"cd-jnLV3a0+O1fC6p0gAgso3Xos6Gk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Your admin session is missing an identity. Please sign in again.",
+      "timestamp": "2026-12-07T08:21:00.000Z",
+      "path": "/admin/referrals/6405d1000000000000000001/attribution-repairs"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "programme_reads": [],
+    "failures": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/referrals/6405d1000000000000000001/attribution-repairs -> 401: Your admin session is missing an identity. Please sign in again.",
+          "UnauthorizedException: Your admin session is missing an identity. Please sign in again."
+        ]
+      }
+    ]
+  }
+}

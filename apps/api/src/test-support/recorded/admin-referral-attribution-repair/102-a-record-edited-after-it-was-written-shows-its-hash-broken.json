@@ -1,0 +1,117 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/referrals/6405d1000000000000000001/attribution-repairs"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1089",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"441-qwbDPqNVvIU88YOd/LxhQ8remhc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "items": [
+        {
+          "id": "6405d2000000000000000001",
+          "seq": 1,
+          "action": "set",
+          "friend_id": "6405d1000000000000000001",
+          "from_inviter": null,
+          "to_inviter": "6405d1000000000000000002",
+          "actor_id": "earlier-admin",
+          "actor_label": "earlier@example.test",
+          "reason": "Edited after it was written",
+          "occurred_at": "2026-11-23T06:20:00.000Z",
+          "reverts": null,
+          "prev_hash": null,
+          "hash": "9561958f8d2090b5f87f89a8181ef709a120c3ab360b3435941a5586b82ebe4b",
+          "hash_ok": false,
+          "undone": true,
+          "from_inviter_name": "",
+          "to_inviter_name": "Synthetic Inviter"
+        },
+        {
+          "id": "6405d2000000000000000002",
+          "seq": 2,
+          "action": "undo",
+          "friend_id": "6405d1000000000000000001",
+          "from_inviter": "6405d1000000000000000002",
+          "to_inviter": null,
+          "actor_id": "earlier-admin",
+          "actor_label": "earlier@example.test",
+          "reason": "Synthetic earlier reason 2",
+          "occurred_at": "2026-11-23T06:21:00.000Z",
+          "reverts": "6405d2000000000000000001",
+          "prev_hash": "9561958f8d2090b5f87f89a8181ef709a120c3ab360b3435941a5586b82ebe4b",
+          "hash": "a17f03dda730b092df7529f36f02ba43a8f1441f561b8547efb879b7037f2e4c",
+          "hash_ok": true,
+          "undone": false,
+          "from_inviter_name": "Synthetic Inviter",
+          "to_inviter_name": ""
+        }
+      ]
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d1000000000000000001"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "referral_attribution_repairs",
+        "command": "find",
+        "body": {
+          "find": "referral_attribution_repairs",
+          "filter": {
+            "friend_id": "6405d1000000000000000001"
+          },
+          "sort": {
+            "seq": {
+              "$numberInt": "1"
+            }
+          }
+        }
+      },
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$in": [
+                {
+                  "$oid": "6405d1000000000000000002"
+                }
+              ]
+            }
+          },
+          "projection": {
+            "username": {
+              "$numberInt": "1"
+            }
+          }
+        }
+      }
+    ],
+    "rows": {},
+    "programme_reads": [],
+    "failures": [],
+    "logs": []
+  }
+}

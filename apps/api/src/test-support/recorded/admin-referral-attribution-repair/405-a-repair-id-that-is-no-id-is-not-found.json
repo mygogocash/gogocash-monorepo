@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/referral-attribution-repairs/not-a-repair-id/undo",
+    "body": {
+      "reason": "Wrong friend picked: putting it back as it was."
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "163",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a3-NswLpzKl9JipnidarrOssSDeupg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "That repair does not exist.",
+      "timestamp": "2026-12-07T09:45:00.000Z",
+      "path": "/admin/referral-attribution-repairs/not-a-repair-id/undo"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "programme_reads": [["rewardSettings"]],
+    "failures": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/referral-attribution-repairs/not-a-repair-id/undo -> 404: That repair does not exist.",
+          "NotFoundException: That repair does not exist."
+        ]
+      }
+    ]
+  }
+}

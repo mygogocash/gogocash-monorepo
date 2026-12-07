@@ -1,0 +1,143 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/referral-attribution-repairs/6405d2000000000000000001/undo",
+    "body": {
+      "reason": "Wrong friend picked: putting it back as it was."
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "342",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"156-iothkabP9Z3Do+fT0mQ6V19jlII\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "The repaired inviter has 1 referral bonus(es) recorded for this friend (paid, waiting or voided). Undoing now would leave them attributed to a member who is no longer the inviter, so it is blocked.",
+      "timestamp": "2026-12-07T09:46:00.000Z",
+      "path": "/admin/referral-attribution-repairs/6405d2000000000000000001/undo"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "collection": "referral_attribution_repairs",
+        "command": "find",
+        "body": {
+          "find": "referral_attribution_repairs",
+          "filter": {
+            "_id": {
+              "$oid": "6405d2000000000000000001"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d1000000000000000001"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "referral_attribution_repairs",
+        "command": "find",
+        "body": {
+          "find": "referral_attribution_repairs",
+          "filter": {
+            "_id": {
+              "$oid": "6405d2000000000000000001"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true,
+          "autocommit": false,
+          "startTransaction": true
+        }
+      },
+      {
+        "collection": "referral_attribution_repairs",
+        "command": "find",
+        "body": {
+          "find": "referral_attribution_repairs",
+          "filter": {
+            "reverts": "6405d2000000000000000001"
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "referralpayouts",
+        "command": "aggregate",
+        "body": {
+          "aggregate": "referralpayouts",
+          "pipeline": [
+            {
+              "$match": {
+                "referee_id": {
+                  "$oid": "6405d1000000000000000001"
+                },
+                "referrer_id": {
+                  "$oid": "6405d1000000000000000002"
+                }
+              }
+            },
+            {
+              "$group": {
+                "_id": null,
+                "count": {
+                  "$sum": {
+                    "$numberInt": "1"
+                  }
+                },
+                "total": {
+                  "$sum": "$bonus_amount"
+                }
+              }
+            }
+          ],
+          "cursor": {},
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "$transaction",
+        "command": "abortTransaction"
+      }
+    ],
+    "rows": {},
+    "programme_reads": [["rewardSettings"]],
+    "failures": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/referral-attribution-repairs/6405d2000000000000000001/undo -> 409: The repaired inviter has 1 referral bonus(es) recorded for this friend (paid, waiting or voided). Undoing now would leave them attributed to a member who is no longer the inviter, so it is blocked.",
+          "ConflictException: The repaired inviter has 1 referral bonus(es) recorded for this friend (paid, waiting or voided). Undoing now would leave them attributed to a member who is no longer the inviter, so it is blocked."
+        ]
+      }
+    ]
+  }
+}

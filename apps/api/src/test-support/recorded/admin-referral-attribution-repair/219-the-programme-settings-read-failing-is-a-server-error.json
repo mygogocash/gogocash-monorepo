@@ -1,0 +1,56 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/referrals/6405d1000000000000000001/attribution-repairs/preview",
+    "body": {
+      "inviter": "6405d1000000000000000002"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "170",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"aa-6DcHyySumHqYpL3AcpXZZNHGSZc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-12-07T06:39:00.000Z",
+      "path": "/admin/referrals/6405d1000000000000000001/attribution-repairs/preview"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d1000000000000000001"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true
+        }
+      }
+    ],
+    "rows": {},
+    "programme_reads": [["rewardSettings"]],
+    "failures": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/referrals/6405d1000000000000000001/attribution-repairs/preview -> 500: synthetic programme settings read failure",
+          "Error: synthetic programme settings read failure"
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,173 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/referrals/6405d1000000000000000001/attribution-repairs/preview",
+    "body": {
+      "inviter": "6405d1000000000000000002"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "807",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"327-QpNE2h33i6mlH3f2/Me0Y2fTzIA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "friend": {
+        "id": "6405d1000000000000000001",
+        "username": "Synthetic Friend"
+      },
+      "current_inviter": null,
+      "proposed_inviter": {
+        "id": "6405d1000000000000000002",
+        "username": "Synthetic Inviter"
+      },
+      "credited": {
+        "count": 0,
+        "total": 0
+      },
+      "allowed": true,
+      "blocked": null,
+      "effects": {
+        "pays_now": 0,
+        "future_paying_conversions": 4,
+        "summary": [
+          "Synthetic Inviter becomes the recorded inviter of Synthetic Friend.",
+          "No cash is paid now. Purchases already settled are not reopened.",
+          "The inviter can earn on up to 4 of this friend's future approved purchases.",
+          "The friend appears in the inviter’s friend list, and both members’ credit scores may change.",
+          "Quest join points are not queued: the repair join-points switch is off.",
+          "Undo stays possible only until the inviter has a referral bonus or quest points recorded for this friend."
+        ]
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d1000000000000000001"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d1000000000000000001"
+            }
+          },
+          "projection": {
+            "referred_by": {
+              "$numberInt": "1"
+            },
+            "username": {
+              "$numberInt": "1"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "referralpayouts",
+        "command": "aggregate",
+        "body": {
+          "aggregate": "referralpayouts",
+          "pipeline": [
+            {
+              "$match": {
+                "referee_id": {
+                  "$oid": "6405d1000000000000000001"
+                }
+              }
+            },
+            {
+              "$group": {
+                "_id": null,
+                "count": {
+                  "$sum": {
+                    "$numberInt": "1"
+                  }
+                },
+                "total": {
+                  "$sum": "$bonus_amount"
+                }
+              }
+            }
+          ],
+          "cursor": {}
+        }
+      },
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d1000000000000000002"
+            }
+          },
+          "projection": {
+            "referred_by": {
+              "$numberInt": "1"
+            },
+            "username": {
+              "$numberInt": "1"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d1000000000000000002"
+            }
+          },
+          "projection": {
+            "referred_by": {
+              "$numberInt": "1"
+            },
+            "username": {
+              "$numberInt": "1"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true
+        }
+      }
+    ],
+    "rows": {},
+    "programme_reads": [["rewardSettings"]],
+    "failures": [],
+    "logs": []
+  }
+}

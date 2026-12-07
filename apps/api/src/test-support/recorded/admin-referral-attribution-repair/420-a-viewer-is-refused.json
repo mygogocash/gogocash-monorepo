@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/referral-attribution-repairs/6405d2000000000000000001/undo",
+    "body": {
+      "reason": "Wrong friend picked: putting it back as it was."
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "228",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e4-dBVp4atsFzq/GrsgJh5C6WMY09g\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You don't have permission for this action. Ask an administrator if you need access.",
+      "timestamp": "2026-12-07T10:00:00.000Z",
+      "path": "/admin/referral-attribution-repairs/6405d2000000000000000001/undo"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "programme_reads": [],
+    "failures": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/referral-attribution-repairs/6405d2000000000000000001/undo -> 403: You don't have permission for this action. Ask an administrator if you need access.",
+          "ForbiddenException: You don't have permission for this action. Ask an administrator if you need access."
+        ]
+      }
+    ]
+  }
+}

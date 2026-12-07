@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/referrals/6405d1000000000000000001/attribution-repairs",
+    "body": {
+      "inviter": "6405d1000000000000000002",
+      "reason": "Support ticket 6405: the invite link was lost at sign-up."
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "224",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e0-2upoliWh0uYzKr858AVbsfOoS9c\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You don't have permission for this action. Ask an administrator if you need access.",
+      "timestamp": "2026-12-07T08:20:00.000Z",
+      "path": "/admin/referrals/6405d1000000000000000001/attribution-repairs"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "programme_reads": [],
+    "failures": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/referrals/6405d1000000000000000001/attribution-repairs -> 403: You don't have permission for this action. Ask an administrator if you need access.",
+          "ForbiddenException: You don't have permission for this action. Ask an administrator if you need access."
+        ]
+      }
+    ]
+  }
+}

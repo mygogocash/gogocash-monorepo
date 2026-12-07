@@ -1,0 +1,272 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/referrals/6405d1000000000000000001/attribution-repairs",
+    "body": {
+      "inviter": "6405d1000000000000000002",
+      "reason": "Support ticket 6405: the invite link was lost at sign-up."
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "162",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a2-lvC4Ub2oWfx4kOGMwUH9w5DtABQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-12-07T08:31:00.000Z",
+      "path": "/admin/referrals/6405d1000000000000000001/attribution-repairs"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d1000000000000000001"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d1000000000000000001"
+            }
+          },
+          "projection": {
+            "referred_by": {
+              "$numberInt": "1"
+            },
+            "username": {
+              "$numberInt": "1"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true,
+          "autocommit": false,
+          "startTransaction": true
+        }
+      },
+      {
+        "collection": "referralpayouts",
+        "command": "aggregate",
+        "body": {
+          "aggregate": "referralpayouts",
+          "pipeline": [
+            {
+              "$match": {
+                "referee_id": {
+                  "$oid": "6405d1000000000000000001"
+                }
+              }
+            },
+            {
+              "$group": {
+                "_id": null,
+                "count": {
+                  "$sum": {
+                    "$numberInt": "1"
+                  }
+                },
+                "total": {
+                  "$sum": "$bonus_amount"
+                }
+              }
+            }
+          ],
+          "cursor": {},
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d1000000000000000002"
+            }
+          },
+          "projection": {
+            "referred_by": {
+              "$numberInt": "1"
+            },
+            "username": {
+              "$numberInt": "1"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d1000000000000000002"
+            }
+          },
+          "projection": {
+            "referred_by": {
+              "$numberInt": "1"
+            },
+            "username": {
+              "$numberInt": "1"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "users",
+        "command": "update",
+        "body": {
+          "update": "users",
+          "updates": [
+            {
+              "q": {
+                "$or": [
+                  {
+                    "referred_by": {
+                      "$exists": false
+                    }
+                  },
+                  {
+                    "referred_by": ""
+                  },
+                  {
+                    "referred_by": null
+                  }
+                ],
+                "_id": {
+                  "$oid": "6405d1000000000000000001"
+                }
+              },
+              "u": {
+                "$set": {
+                  "referred_by": "6405d1000000000000000002",
+                  "updatedAt": {
+                    "$date": {
+                      "$numberLong": "1796632260000"
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "ordered": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "quest_outbox",
+        "command": "update",
+        "body": {
+          "update": "quest_outbox",
+          "updates": [
+            {
+              "q": {
+                "source_type": "account_registration",
+                "source_event_id": "account:6405d1000000000000000001:attribution_repaired:v1"
+              },
+              "u": {
+                "$set": {
+                  "updatedAt": {
+                    "$date": {
+                      "$numberLong": "1796632260000"
+                    }
+                  }
+                },
+                "$setOnInsert": {
+                  "source_type": "account_registration",
+                  "source_event_id": "account:6405d1000000000000000001:attribution_repaired:v1",
+                  "aggregate_id": "6405d1000000000000000001",
+                  "event_type": "attribution_repaired",
+                  "transition_version": {
+                    "$numberInt": "1"
+                  },
+                  "occurred_at": {
+                    "$date": {
+                      "$numberLong": "1796632260000"
+                    }
+                  },
+                  "payload": {
+                    "user_id": "6405d1000000000000000001",
+                    "referrer_id": "6405d1000000000000000002",
+                    "base_referral_reconciliation_required": true
+                  },
+                  "status": "pending",
+                  "attempts": {
+                    "$numberInt": "0"
+                  },
+                  "available_at": {
+                    "$date": {
+                      "$numberLong": "1796632260000"
+                    }
+                  },
+                  "__v": {
+                    "$numberInt": "0"
+                  },
+                  "createdAt": {
+                    "$date": {
+                      "$numberLong": "1796632260000"
+                    }
+                  }
+                }
+              },
+              "upsert": true
+            }
+          ],
+          "ordered": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "$transaction",
+        "command": "abortTransaction"
+      }
+    ],
+    "rows": {},
+    "programme_reads": [["rewardSettings"]],
+    "failures": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/referrals/6405d1000000000000000001/attribution-repairs -> 500: Plan executor error during update :: caused by :: Document failed validation",
+          "MongoServerError: Plan executor error during update :: caused by :: Document failed validation"
+        ]
+      }
+    ]
+  }
+}

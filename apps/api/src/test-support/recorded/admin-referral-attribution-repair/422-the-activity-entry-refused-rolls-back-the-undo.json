@@ -1,0 +1,340 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/referral-attribution-repairs/6405d2000000000000000001/undo",
+    "body": {
+      "reason": "Wrong friend picked: putting it back as it was."
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "166",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a6-3KeVsKM6ODtZ8FVhetlLCJDp34Q\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-12-07T10:02:00.000Z",
+      "path": "/admin/referral-attribution-repairs/6405d2000000000000000001/undo"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "collection": "referral_attribution_repairs",
+        "command": "find",
+        "body": {
+          "find": "referral_attribution_repairs",
+          "filter": {
+            "_id": {
+              "$oid": "6405d2000000000000000001"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d1000000000000000001"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "referral_attribution_repairs",
+        "command": "find",
+        "body": {
+          "find": "referral_attribution_repairs",
+          "filter": {
+            "_id": {
+              "$oid": "6405d2000000000000000001"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true,
+          "autocommit": false,
+          "startTransaction": true
+        }
+      },
+      {
+        "collection": "referral_attribution_repairs",
+        "command": "find",
+        "body": {
+          "find": "referral_attribution_repairs",
+          "filter": {
+            "reverts": "6405d2000000000000000001"
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "referralpayouts",
+        "command": "aggregate",
+        "body": {
+          "aggregate": "referralpayouts",
+          "pipeline": [
+            {
+              "$match": {
+                "referee_id": {
+                  "$oid": "6405d1000000000000000001"
+                },
+                "referrer_id": {
+                  "$oid": "6405d1000000000000000002"
+                }
+              }
+            },
+            {
+              "$group": {
+                "_id": null,
+                "count": {
+                  "$sum": {
+                    "$numberInt": "1"
+                  }
+                },
+                "total": {
+                  "$sum": "$bonus_amount"
+                }
+              }
+            }
+          ],
+          "cursor": {},
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "quest_task_progress",
+        "command": "find",
+        "body": {
+          "find": "quest_task_progress",
+          "filter": {
+            "$or": [
+              {
+                "active_award": true
+              },
+              {
+                "completed": true
+              },
+              {
+                "award_epoch": {
+                  "$gt": {
+                    "$numberInt": "0"
+                  }
+                }
+              }
+            ],
+            "progress_scope_key": {
+              "$in": [
+                "referrer:6405d1000000000000000002:referee:6405d1000000000000000001:stage:joined",
+                "referrer:6405d1000000000000000002:referee:6405d1000000000000000001:stage:purchased"
+              ]
+            }
+          },
+          "projection": {
+            "_id": {
+              "$numberInt": "1"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "quest_outbox",
+        "command": "find",
+        "body": {
+          "find": "quest_outbox",
+          "filter": {
+            "source_type": "account_registration",
+            "aggregate_id": "6405d1000000000000000001",
+            "status": {
+              "$in": ["pending", "leased", "retryable"]
+            }
+          },
+          "projection": {
+            "_id": {
+              "$numberInt": "1"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "users",
+        "command": "update",
+        "body": {
+          "update": "users",
+          "updates": [
+            {
+              "q": {
+                "_id": {
+                  "$oid": "6405d1000000000000000001"
+                },
+                "referred_by": "6405d1000000000000000002"
+              },
+              "u": {
+                "$set": {
+                  "updatedAt": {
+                    "$date": {
+                      "$numberLong": "1796637720000"
+                    }
+                  }
+                },
+                "$unset": {
+                  "referred_by": ""
+                }
+              }
+            }
+          ],
+          "ordered": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "referral_attribution_repairs",
+        "command": "find",
+        "body": {
+          "find": "referral_attribution_repairs",
+          "filter": {},
+          "sort": {
+            "seq": {
+              "$numberInt": "-1"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "referral_attribution_repairs",
+        "command": "insert",
+        "body": {
+          "insert": "referral_attribution_repairs",
+          "documents": [
+            {
+              "seq": {
+                "$numberInt": "2"
+              },
+              "action": "undo",
+              "friend_id": "6405d1000000000000000001",
+              "from_inviter": "6405d1000000000000000002",
+              "to_inviter": null,
+              "actor_id": "recorder-admin",
+              "actor_label": "recorder@example.invalid",
+              "reason": "Wrong friend picked: putting it back as it was.",
+              "occurred_at": {
+                "$date": {
+                  "$numberLong": "1796637720000"
+                }
+              },
+              "reverts": "6405d2000000000000000001",
+              "prev_hash": "9561958f8d2090b5f87f89a8181ef709a120c3ab360b3435941a5586b82ebe4b",
+              "hash": "2438e376777b0ccb2ed6e7892ea13a6105da9492b0969885e18ec6d107d25645",
+              "_id": {
+                "$oid": "6b1684180305060402000001"
+              },
+              "__v": {
+                "$numberInt": "0"
+              }
+            }
+          ],
+          "ordered": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "admin_activity_events",
+        "command": "insert",
+        "body": {
+          "insert": "admin_activity_events",
+          "documents": [
+            {
+              "occurred_at": {
+                "$date": {
+                  "$numberLong": "1796637720000"
+                }
+              },
+              "actor_type": "admin",
+              "actor_id": "recorder-admin",
+              "actor_label": "recorder@example.invalid",
+              "action": "referral.attribution_repair_undone",
+              "entity_type": "user",
+              "entity_id": "6405d1000000000000000001",
+              "summary": "Undid inviter repair 6405d2000000000000000001 for 6405d1000000000000000001",
+              "metadata": {
+                "repair_id": "6b1684180305060402000001",
+                "repair_seq": {
+                  "$numberInt": "2"
+                },
+                "repair_hash": "2438e376777b0ccb2ed6e7892ea13a6105da9492b0969885e18ec6d107d25645",
+                "reverts": "6405d2000000000000000001",
+                "from_inviter": "6405d1000000000000000002",
+                "to_inviter": null,
+                "reason": "Wrong friend picked: putting it back as it was.",
+                "subject_ids": [
+                  "6405d1000000000000000001",
+                  "6405d1000000000000000002"
+                ],
+                "actor_role": "superadmin"
+              },
+              "_id": {
+                "$oid": "6b1684180305060402000002"
+              },
+              "__v": {
+                "$numberInt": "0"
+              }
+            }
+          ],
+          "ordered": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "$transaction",
+        "command": "abortTransaction"
+      }
+    ],
+    "rows": {},
+    "programme_reads": [["rewardSettings"]],
+    "failures": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/referral-attribution-repairs/6405d2000000000000000001/undo -> 500: Document failed validation",
+          "MongoServerError: Document failed validation"
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,183 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/referral-attribution-repairs/6405d2000000000000000001/undo",
+    "body": {
+      "reason": "Wrong friend picked: putting it back as it was."
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "299",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"12b-tfpc66S2XUUvCAZgi07ITL4BVkY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "The repaired inviter has quest points recorded for this friend. Undoing now would leave them with a member who is no longer the inviter, so it is blocked.",
+      "timestamp": "2026-12-07T09:48:00.000Z",
+      "path": "/admin/referral-attribution-repairs/6405d2000000000000000001/undo"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "collection": "referral_attribution_repairs",
+        "command": "find",
+        "body": {
+          "find": "referral_attribution_repairs",
+          "filter": {
+            "_id": {
+              "$oid": "6405d2000000000000000001"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d1000000000000000001"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "referral_attribution_repairs",
+        "command": "find",
+        "body": {
+          "find": "referral_attribution_repairs",
+          "filter": {
+            "_id": {
+              "$oid": "6405d2000000000000000001"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true,
+          "autocommit": false,
+          "startTransaction": true
+        }
+      },
+      {
+        "collection": "referral_attribution_repairs",
+        "command": "find",
+        "body": {
+          "find": "referral_attribution_repairs",
+          "filter": {
+            "reverts": "6405d2000000000000000001"
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "referralpayouts",
+        "command": "aggregate",
+        "body": {
+          "aggregate": "referralpayouts",
+          "pipeline": [
+            {
+              "$match": {
+                "referee_id": {
+                  "$oid": "6405d1000000000000000001"
+                },
+                "referrer_id": {
+                  "$oid": "6405d1000000000000000002"
+                }
+              }
+            },
+            {
+              "$group": {
+                "_id": null,
+                "count": {
+                  "$sum": {
+                    "$numberInt": "1"
+                  }
+                },
+                "total": {
+                  "$sum": "$bonus_amount"
+                }
+              }
+            }
+          ],
+          "cursor": {},
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "quest_task_progress",
+        "command": "find",
+        "body": {
+          "find": "quest_task_progress",
+          "filter": {
+            "$or": [
+              {
+                "active_award": true
+              },
+              {
+                "completed": true
+              },
+              {
+                "award_epoch": {
+                  "$gt": {
+                    "$numberInt": "0"
+                  }
+                }
+              }
+            ],
+            "progress_scope_key": {
+              "$in": [
+                "referrer:6405d1000000000000000002:referee:6405d1000000000000000001:stage:joined",
+                "referrer:6405d1000000000000000002:referee:6405d1000000000000000001:stage:purchased"
+              ]
+            }
+          },
+          "projection": {
+            "_id": {
+              "$numberInt": "1"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "$transaction",
+        "command": "abortTransaction"
+      }
+    ],
+    "rows": {},
+    "programme_reads": [["rewardSettings"]],
+    "failures": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/referral-attribution-repairs/6405d2000000000000000001/undo -> 409: The repaired inviter has quest points recorded for this friend. Undoing now would leave them with a member who is no longer the inviter, so it is blocked.",
+          "ConflictException: The repaired inviter has quest points recorded for this friend. Undoing now would leave them with a member who is no longer the inviter, so it is blocked."
+        ]
+      }
+    ]
+  }
+}

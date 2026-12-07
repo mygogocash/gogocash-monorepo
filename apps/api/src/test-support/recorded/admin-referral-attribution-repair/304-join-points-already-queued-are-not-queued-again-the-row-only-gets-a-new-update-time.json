@@ -1,0 +1,577 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/referrals/6405d1000000000000000001/attribution-repairs",
+    "body": {
+      "inviter": "6405d1000000000000000002",
+      "reason": "Support ticket 6405: the invite link was lost at sign-up."
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "501",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1f5-MU2phI794oM9sByIqH5Gj4o3aRs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "status": "applied",
+      "repair": {
+        "id": "6b1668700305060402000001",
+        "seq": 1,
+        "action": "set",
+        "friend_id": "6405d1000000000000000001",
+        "from_inviter": null,
+        "to_inviter": "6405d1000000000000000002",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "reason": "Support ticket 6405: the invite link was lost at sign-up.",
+        "occurred_at": "2026-12-07T08:04:00.000Z",
+        "reverts": null,
+        "prev_hash": null,
+        "hash": "07f70fa7e85a28e9ea763ec096c5dca7d2554d4fdc78a2da7dacac608b74ff90"
+      },
+      "join_points": "already_queued"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d1000000000000000001"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d1000000000000000001"
+            }
+          },
+          "projection": {
+            "referred_by": {
+              "$numberInt": "1"
+            },
+            "username": {
+              "$numberInt": "1"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true,
+          "autocommit": false,
+          "startTransaction": true
+        }
+      },
+      {
+        "collection": "referralpayouts",
+        "command": "aggregate",
+        "body": {
+          "aggregate": "referralpayouts",
+          "pipeline": [
+            {
+              "$match": {
+                "referee_id": {
+                  "$oid": "6405d1000000000000000001"
+                }
+              }
+            },
+            {
+              "$group": {
+                "_id": null,
+                "count": {
+                  "$sum": {
+                    "$numberInt": "1"
+                  }
+                },
+                "total": {
+                  "$sum": "$bonus_amount"
+                }
+              }
+            }
+          ],
+          "cursor": {},
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d1000000000000000002"
+            }
+          },
+          "projection": {
+            "referred_by": {
+              "$numberInt": "1"
+            },
+            "username": {
+              "$numberInt": "1"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d1000000000000000002"
+            }
+          },
+          "projection": {
+            "referred_by": {
+              "$numberInt": "1"
+            },
+            "username": {
+              "$numberInt": "1"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "users",
+        "command": "update",
+        "body": {
+          "update": "users",
+          "updates": [
+            {
+              "q": {
+                "$or": [
+                  {
+                    "referred_by": {
+                      "$exists": false
+                    }
+                  },
+                  {
+                    "referred_by": ""
+                  },
+                  {
+                    "referred_by": null
+                  }
+                ],
+                "_id": {
+                  "$oid": "6405d1000000000000000001"
+                }
+              },
+              "u": {
+                "$set": {
+                  "referred_by": "6405d1000000000000000002",
+                  "updatedAt": {
+                    "$date": {
+                      "$numberLong": "1796630640000"
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "ordered": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "quest_outbox",
+        "command": "update",
+        "body": {
+          "update": "quest_outbox",
+          "updates": [
+            {
+              "q": {
+                "source_type": "account_registration",
+                "source_event_id": "account:6405d1000000000000000001:attribution_repaired:v1"
+              },
+              "u": {
+                "$set": {
+                  "updatedAt": {
+                    "$date": {
+                      "$numberLong": "1796630640000"
+                    }
+                  }
+                },
+                "$setOnInsert": {
+                  "source_type": "account_registration",
+                  "source_event_id": "account:6405d1000000000000000001:attribution_repaired:v1",
+                  "aggregate_id": "6405d1000000000000000001",
+                  "event_type": "attribution_repaired",
+                  "transition_version": {
+                    "$numberInt": "1"
+                  },
+                  "occurred_at": {
+                    "$date": {
+                      "$numberLong": "1796630640000"
+                    }
+                  },
+                  "payload": {
+                    "user_id": "6405d1000000000000000001",
+                    "referrer_id": "6405d1000000000000000002",
+                    "base_referral_reconciliation_required": true
+                  },
+                  "status": "pending",
+                  "attempts": {
+                    "$numberInt": "0"
+                  },
+                  "available_at": {
+                    "$date": {
+                      "$numberLong": "1796630640000"
+                    }
+                  },
+                  "__v": {
+                    "$numberInt": "0"
+                  },
+                  "createdAt": {
+                    "$date": {
+                      "$numberLong": "1796630640000"
+                    }
+                  }
+                }
+              },
+              "upsert": true
+            }
+          ],
+          "ordered": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "referral_attribution_repairs",
+        "command": "find",
+        "body": {
+          "find": "referral_attribution_repairs",
+          "filter": {},
+          "sort": {
+            "seq": {
+              "$numberInt": "-1"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "referral_attribution_repairs",
+        "command": "insert",
+        "body": {
+          "insert": "referral_attribution_repairs",
+          "documents": [
+            {
+              "seq": {
+                "$numberInt": "1"
+              },
+              "action": "set",
+              "friend_id": "6405d1000000000000000001",
+              "from_inviter": null,
+              "to_inviter": "6405d1000000000000000002",
+              "actor_id": "recorder-admin",
+              "actor_label": "recorder@example.invalid",
+              "reason": "Support ticket 6405: the invite link was lost at sign-up.",
+              "occurred_at": {
+                "$date": {
+                  "$numberLong": "1796630640000"
+                }
+              },
+              "reverts": null,
+              "prev_hash": null,
+              "hash": "07f70fa7e85a28e9ea763ec096c5dca7d2554d4fdc78a2da7dacac608b74ff90",
+              "_id": {
+                "$oid": "6b1668700305060402000001"
+              },
+              "__v": {
+                "$numberInt": "0"
+              }
+            }
+          ],
+          "ordered": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "admin_activity_events",
+        "command": "insert",
+        "body": {
+          "insert": "admin_activity_events",
+          "documents": [
+            {
+              "occurred_at": {
+                "$date": {
+                  "$numberLong": "1796630640000"
+                }
+              },
+              "actor_type": "admin",
+              "actor_id": "recorder-admin",
+              "actor_label": "recorder@example.invalid",
+              "action": "referral.attribution_repaired",
+              "entity_type": "user",
+              "entity_id": "6405d1000000000000000001",
+              "summary": "Recorded 6405d1000000000000000002 as the inviter of 6405d1000000000000000001",
+              "metadata": {
+                "repair_id": "6b1668700305060402000001",
+                "repair_seq": {
+                  "$numberInt": "1"
+                },
+                "repair_hash": "07f70fa7e85a28e9ea763ec096c5dca7d2554d4fdc78a2da7dacac608b74ff90",
+                "from_inviter": null,
+                "to_inviter": "6405d1000000000000000002",
+                "reason": "Support ticket 6405: the invite link was lost at sign-up.",
+                "subject_ids": [
+                  "6405d1000000000000000001",
+                  "6405d1000000000000000002"
+                ],
+                "join_points": "already_queued",
+                "actor_role": "superadmin"
+              },
+              "_id": {
+                "$oid": "6b1668700305060402000002"
+              },
+              "__v": {
+                "$numberInt": "0"
+              }
+            }
+          ],
+          "ordered": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "$transaction",
+        "command": "commitTransaction"
+      }
+    ],
+    "rows": {
+      "users": [
+        {
+          "op": "updated",
+          "before": {
+            "_id": {
+              "$oid": "6405d1000000000000000001"
+            },
+            "createdAt": {
+              "$date": {
+                "$numberLong": "1795402860000"
+              }
+            },
+            "id_firebase": "synthetic-firebase-uid-1",
+            "market": "TH",
+            "updatedAt": {
+              "$date": {
+                "$numberLong": "1795402860000"
+              }
+            },
+            "username": "Synthetic Friend"
+          },
+          "after": {
+            "_id": {
+              "$oid": "6405d1000000000000000001"
+            },
+            "createdAt": {
+              "$date": {
+                "$numberLong": "1795402860000"
+              }
+            },
+            "id_firebase": "synthetic-firebase-uid-1",
+            "market": "TH",
+            "referred_by": "6405d1000000000000000002",
+            "updatedAt": {
+              "$date": {
+                "$numberLong": "1796630640000"
+              }
+            },
+            "username": "Synthetic Friend"
+          }
+        }
+      ],
+      "referral_attribution_repairs": [
+        {
+          "op": "inserted",
+          "row": {
+            "__v": {
+              "$numberInt": "0"
+            },
+            "_id": {
+              "$oid": "6b1668700305060402000001"
+            },
+            "action": "set",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "friend_id": "6405d1000000000000000001",
+            "from_inviter": null,
+            "hash": "07f70fa7e85a28e9ea763ec096c5dca7d2554d4fdc78a2da7dacac608b74ff90",
+            "occurred_at": {
+              "$date": {
+                "$numberLong": "1796630640000"
+              }
+            },
+            "prev_hash": null,
+            "reason": "Support ticket 6405: the invite link was lost at sign-up.",
+            "reverts": null,
+            "seq": {
+              "$numberInt": "1"
+            },
+            "to_inviter": "6405d1000000000000000002"
+          }
+        }
+      ],
+      "quest_outbox": [
+        {
+          "op": "updated",
+          "before": {
+            "_id": {
+              "$oid": "6405d4000000000000000002"
+            },
+            "aggregate_id": "6405d1000000000000000001",
+            "attempts": {
+              "$numberInt": "0"
+            },
+            "available_at": {
+              "$date": {
+                "$numberLong": "1795420920000"
+              }
+            },
+            "createdAt": {
+              "$date": {
+                "$numberLong": "1795420920000"
+              }
+            },
+            "event_type": "attribution_repaired",
+            "occurred_at": {
+              "$date": {
+                "$numberLong": "1795420920000"
+              }
+            },
+            "payload": {
+              "user_id": "6405d1000000000000000001"
+            },
+            "source_event_id": "account:6405d1000000000000000001:attribution_repaired:v1",
+            "source_type": "account_registration",
+            "status": "done",
+            "transition_version": {
+              "$numberInt": "1"
+            },
+            "updatedAt": {
+              "$date": {
+                "$numberLong": "1795420920000"
+              }
+            }
+          },
+          "after": {
+            "_id": {
+              "$oid": "6405d4000000000000000002"
+            },
+            "aggregate_id": "6405d1000000000000000001",
+            "attempts": {
+              "$numberInt": "0"
+            },
+            "available_at": {
+              "$date": {
+                "$numberLong": "1795420920000"
+              }
+            },
+            "createdAt": {
+              "$date": {
+                "$numberLong": "1795420920000"
+              }
+            },
+            "event_type": "attribution_repaired",
+            "occurred_at": {
+              "$date": {
+                "$numberLong": "1795420920000"
+              }
+            },
+            "payload": {
+              "user_id": "6405d1000000000000000001"
+            },
+            "source_event_id": "account:6405d1000000000000000001:attribution_repaired:v1",
+            "source_type": "account_registration",
+            "status": "done",
+            "transition_version": {
+              "$numberInt": "1"
+            },
+            "updatedAt": {
+              "$date": {
+                "$numberLong": "1796630640000"
+              }
+            }
+          }
+        }
+      ],
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "__v": {
+              "$numberInt": "0"
+            },
+            "_id": {
+              "$oid": "6b1668700305060402000002"
+            },
+            "action": "referral.attribution_repaired",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "actor_type": "admin",
+            "entity_id": "6405d1000000000000000001",
+            "entity_type": "user",
+            "metadata": {
+              "repair_id": "6b1668700305060402000001",
+              "repair_seq": {
+                "$numberInt": "1"
+              },
+              "repair_hash": "07f70fa7e85a28e9ea763ec096c5dca7d2554d4fdc78a2da7dacac608b74ff90",
+              "from_inviter": null,
+              "to_inviter": "6405d1000000000000000002",
+              "reason": "Support ticket 6405: the invite link was lost at sign-up.",
+              "subject_ids": [
+                "6405d1000000000000000001",
+                "6405d1000000000000000002"
+              ],
+              "join_points": "already_queued",
+              "actor_role": "superadmin"
+            },
+            "occurred_at": {
+              "$date": {
+                "$numberLong": "1796630640000"
+              }
+            },
+            "summary": "Recorded 6405d1000000000000000002 as the inviter of 6405d1000000000000000001"
+          }
+        }
+      ]
+    },
+    "programme_reads": [["rewardSettings"]],
+    "failures": [],
+    "logs": []
+  }
+}

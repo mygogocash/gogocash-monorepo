@@ -1,0 +1,188 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/referrals/6405d1000000000000000001/attribution-repairs",
+    "body": {
+      "inviter": "6405d1000000000000000002",
+      "reason": "Support ticket 6405: the invite link was lost at sign-up."
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "200",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c8-jXjNjQx/fPAOdT+ZfdWN2dANM04\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "That member is already recorded as this friend’s inviter.",
+      "timestamp": "2026-12-07T08:09:00.000Z",
+      "path": "/admin/referrals/6405d1000000000000000001/attribution-repairs"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d1000000000000000001"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d1000000000000000001"
+            }
+          },
+          "projection": {
+            "referred_by": {
+              "$numberInt": "1"
+            },
+            "username": {
+              "$numberInt": "1"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true,
+          "autocommit": false,
+          "startTransaction": true
+        }
+      },
+      {
+        "concurrent": [
+          {
+            "collection": "referralpayouts",
+            "command": "aggregate",
+            "body": {
+              "aggregate": "referralpayouts",
+              "pipeline": [
+                {
+                  "$match": {
+                    "referee_id": {
+                      "$oid": "6405d1000000000000000001"
+                    }
+                  }
+                },
+                {
+                  "$group": {
+                    "_id": null,
+                    "count": {
+                      "$sum": {
+                        "$numberInt": "1"
+                      }
+                    },
+                    "total": {
+                      "$sum": "$bonus_amount"
+                    }
+                  }
+                }
+              ],
+              "cursor": {},
+              "autocommit": false
+            }
+          },
+          {
+            "collection": "users",
+            "command": "find",
+            "body": {
+              "find": "users",
+              "filter": {
+                "_id": {
+                  "$oid": "6405d1000000000000000002"
+                }
+              },
+              "projection": {
+                "referred_by": {
+                  "$numberInt": "1"
+                },
+                "username": {
+                  "$numberInt": "1"
+                }
+              },
+              "limit": {
+                "$numberInt": "1"
+              },
+              "singleBatch": true,
+              "autocommit": false
+            }
+          }
+        ]
+      },
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d1000000000000000002"
+            }
+          },
+          "projection": {
+            "referred_by": {
+              "$numberInt": "1"
+            },
+            "username": {
+              "$numberInt": "1"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "referral_attribution_repairs",
+        "command": "find",
+        "body": {
+          "find": "referral_attribution_repairs",
+          "filter": {
+            "friend_id": "6405d1000000000000000001"
+          },
+          "sort": {
+            "seq": {
+              "$numberInt": "1"
+            }
+          },
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "$transaction",
+        "command": "abortTransaction"
+      }
+    ],
+    "rows": {},
+    "programme_reads": [["rewardSettings"]],
+    "failures": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/referrals/6405d1000000000000000001/attribution-repairs -> 409: That member is already recorded as this friend’s inviter.",
+          "ConflictException: That member is already recorded as this friend’s inviter."
+        ]
+      }
+    ]
+  }
+}

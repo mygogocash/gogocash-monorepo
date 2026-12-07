@@ -1,0 +1,5 @@
+# A decoy in the shared seed can trip an earlier refusal, so read each recorded answer against the step name
+
+- Lesson: When a route checks its refusals in a fixed order (the inviter repair checks `rewards_already_credited` before `inviter_already_recorded`), a decoy row stored in the seed every step shares must not belong to any member a step names as the subject. Put shared decoys on members no step targets, and add the rows a refusal needs in that step's own seed. After the first `RECORD_RESPONSES=1` run, print each recording's status and refusal code beside its step name, and re-record any step whose answer is not the one its name claims.
+- Why: in #6405 Part Q1d-1 PR A, the shared seed held a referral bonus on the already-referred friend as a "decoy" for the credited-bonus read. Steps 207 and 311, named for `inviter_already_recorded`, recorded `rewards_already_credited` instead, and every replay passed, because a recording keeps whatever the code answered. Only reading the answers against the names caught it.
+- Source: #6405 Part Q1d-1, PR A

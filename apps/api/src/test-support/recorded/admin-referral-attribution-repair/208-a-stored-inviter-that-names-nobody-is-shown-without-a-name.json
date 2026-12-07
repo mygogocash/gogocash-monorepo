@@ -1,0 +1,176 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/referrals/6405d1000000000000000008/attribution-repairs/preview",
+    "body": {
+      "inviter": "6405d1000000000000000002"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "584",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"248-1vuVgZXxywJU4XjrlULK/HW1LLA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "friend": {
+        "id": "6405d1000000000000000008",
+        "username": "Synthetic Orphaned Friend"
+      },
+      "current_inviter": {
+        "id": "6405d100000000000000dead",
+        "username": ""
+      },
+      "proposed_inviter": {
+        "id": "6405d1000000000000000002",
+        "username": "Synthetic Inviter"
+      },
+      "credited": {
+        "count": 0,
+        "total": 0
+      },
+      "allowed": false,
+      "blocked": {
+        "code": "inviter_already_recorded",
+        "message": "This friend already has an inviter. The only repair allowed is adding a missing inviter — moving a friend from one inviter to another is ruled out (owner decision on #2608)."
+      },
+      "effects": {
+        "pays_now": 0,
+        "future_paying_conversions": 0,
+        "summary": []
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d1000000000000000008"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d1000000000000000008"
+            }
+          },
+          "projection": {
+            "referred_by": {
+              "$numberInt": "1"
+            },
+            "username": {
+              "$numberInt": "1"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true
+        }
+      },
+      {
+        "concurrent": [
+          {
+            "collection": "referralpayouts",
+            "command": "aggregate",
+            "body": {
+              "aggregate": "referralpayouts",
+              "pipeline": [
+                {
+                  "$match": {
+                    "referee_id": {
+                      "$oid": "6405d1000000000000000008"
+                    }
+                  }
+                },
+                {
+                  "$group": {
+                    "_id": null,
+                    "count": {
+                      "$sum": {
+                        "$numberInt": "1"
+                      }
+                    },
+                    "total": {
+                      "$sum": "$bonus_amount"
+                    }
+                  }
+                }
+              ],
+              "cursor": {}
+            }
+          },
+          {
+            "collection": "users",
+            "command": "find",
+            "body": {
+              "find": "users",
+              "filter": {
+                "_id": {
+                  "$oid": "6405d100000000000000dead"
+                }
+              },
+              "projection": {
+                "referred_by": {
+                  "$numberInt": "1"
+                },
+                "username": {
+                  "$numberInt": "1"
+                }
+              },
+              "limit": {
+                "$numberInt": "1"
+              },
+              "singleBatch": true
+            }
+          }
+        ]
+      },
+      {
+        "collection": "users",
+        "command": "find",
+        "body": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405d1000000000000000002"
+            }
+          },
+          "projection": {
+            "referred_by": {
+              "$numberInt": "1"
+            },
+            "username": {
+              "$numberInt": "1"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true
+        }
+      }
+    ],
+    "rows": {},
+    "programme_reads": [["rewardSettings"]],
+    "failures": [],
+    "logs": []
+  }
+}
