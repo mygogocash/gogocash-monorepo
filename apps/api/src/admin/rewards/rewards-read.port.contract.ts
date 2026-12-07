@@ -57,6 +57,16 @@ export interface RewardsReadContractHarness {
     port: RewardsReadPort;
     maxTimeMSSent(): Array<number | undefined>;
   };
+  /**
+   * Optional override for checking whether a slow-port rejection is the
+   * store's timeout error (defaults to Mongo's `isMaxTimeMSExpired`).
+   */
+  isTimeLimitError?: (error: unknown) => boolean;
+  /**
+   * Optional override for `TODAY_DIFFERS` when a store computes `cutMoneyToMinor`
+   * with exact decimal arithmetic instead of IEEE-754 double multiply.
+   */
+  todayDiffers?: Record<string, number>;
   /** Empties every store. */
   reset(): Promise<void>;
   /** Writes rows exactly as given, outside the port, in the order given. */
@@ -788,8 +798,9 @@ export function describeRewardsReadPortContract(
         const byCurrency = new Map(
           kinds.map((row) => [String(row.currency), row]),
         );
+        const overrides = harness.todayDiffers ?? TODAY_DIFFERS;
         const expected = vectors.flatMap((vector, index) => {
-          const minor = TODAY_DIFFERS[vector.input] ?? vector.minor;
+          const minor = overrides[vector.input] ?? vector.minor;
           return ['W', 'C'].map((prefix) => ({
             input: vector.input,
             currency: code(prefix, index),
@@ -807,8 +818,8 @@ export function describeRewardsReadPortContract(
         ).toEqual(expected);
         // Every other vector is the rule's own answer.
         expect(
-          vectors.filter((vector) => vector.input in TODAY_DIFFERS),
-        ).toHaveLength(Object.keys(TODAY_DIFFERS).length);
+          vectors.filter((vector) => vector.input in overrides),
+        ).toHaveLength(Object.keys(overrides).length);
       });
 
       it('cuts each amount before adding them, so two 0.019 add to 2 minor units, not 3, in a credit and in a conversion (D11)', async () => {
@@ -858,7 +869,9 @@ export function describeRewardsReadPortContract(
             () => 'resolved',
             (thrown: unknown) => thrown,
           );
-        expect(isMaxTimeMSExpired(error)).toBe(true);
+        expect((harness.isTimeLimitError ?? isMaxTimeMSExpired)(error)).toBe(
+          true,
+        );
       });
 
       it('rejects when the store fails', async () => {
@@ -1388,7 +1401,9 @@ export function describeRewardsReadPortContract(
             () => 'resolved',
             (thrown: unknown) => thrown,
           );
-        expect(isMaxTimeMSExpired(error)).toBe(true);
+        expect((harness.isTimeLimitError ?? isMaxTimeMSExpired)(error)).toBe(
+          true,
+        );
       });
 
       it('rejects when the store fails', async () => {
@@ -1575,7 +1590,9 @@ export function describeRewardsReadPortContract(
             () => 'resolved',
             (thrown: unknown) => thrown,
           );
-        expect(isMaxTimeMSExpired(error)).toBe(true);
+        expect((harness.isTimeLimitError ?? isMaxTimeMSExpired)(error)).toBe(
+          true,
+        );
       });
 
       it('rejects when the store fails', async () => {

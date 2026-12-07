@@ -1,5 +1,12 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
+import type { Pool } from 'pg';
+
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
+
+import { PostgresRewardsReadAdapter } from './rewards-read.postgres.adapter';
 import type { Model, PipelineStage } from 'mongoose';
 import { Types } from 'mongoose';
 
@@ -336,5 +343,27 @@ function historyOrder(
 /** The module lists this so Nest injects the adapter for the port. */
 export const REWARDS_READ_PORT_PROVIDER: Provider = {
   provide: RewardsReadPort,
-  useClass: MongoRewardsReadAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    walletAdjustmentModel: Model<WalletAdjustment> | undefined,
+    userModel: Model<User> | undefined,
+  ): RewardsReadPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresRewardsReadAdapter(pool);
+    }
+    if (!walletAdjustmentModel || !userModel) {
+      throw new Error(
+        'WalletAdjustment and User Mongoose models are required when DATA_STORE is mongo',
+      );
+    }
+    return new MongoRewardsReadAdapter(walletAdjustmentModel, userModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(WalletAdjustment.name), optional: true },
+    { token: getModelToken(User.name), optional: true },
+  ],
 };
