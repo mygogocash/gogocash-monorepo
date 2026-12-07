@@ -6,6 +6,10 @@ import { Brand } from 'src/brand/schemas/brand.schema';
 import { plainRows } from 'src/offer/offer-plain-rows';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { TopBrandConfig } from 'src/offer/schemas/top-brand-config.schema';
+import {
+  mirrorTopBrandExtraStoreFlags,
+  syncOfferTopBrandMembership,
+} from 'src/offer/top-brand-membership';
 
 import {
   AdminTopBrandsPort,
@@ -63,6 +67,19 @@ export class MongoAdminTopBrandsAdapter extends AdminTopBrandsPort {
     @InjectModel(Brand.name) private readonly brandModel: Model<Brand>,
   ) {
     super();
+  }
+
+  async syncOfferTopBrandMembership(
+    offerId: string,
+    enabled: boolean,
+  ): Promise<void> {
+    await syncOfferTopBrandMembership(this.configModel, offerId, enabled);
+  }
+
+  async mirrorTopBrandExtraStoreFlags(
+    memberOfferIds: readonly string[],
+  ): Promise<void> {
+    await mirrorTopBrandExtraStoreFlags(this.offerModel, memberOfferIds);
   }
 
   async topBrandConfig(

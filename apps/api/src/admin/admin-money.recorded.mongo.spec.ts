@@ -1,7 +1,7 @@
 import path from 'node:path';
 
 import { Global, Module } from '@nestjs/common';
-import mongoose, { Types, type Connection } from 'mongoose';
+import mongoose, { Types, type ClientSession, type Connection } from 'mongoose';
 
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { AdminForwarderGuard } from 'src/auth/admin-forwarder.guard';
@@ -1161,6 +1161,42 @@ describeLocalMongo(
         return () => spy.mockRestore();
       };
 
+    /**
+     * The first session the service opens commits for real, then its
+     * `withTransaction` rejects, as a driver that loses the commit's reply
+     * does. Part 33dA: the service must then find this attempt's own evidence
+     * in the stored row and answer that row, keeping the upload.
+     */
+    const commitThenReject = (): Install => () => {
+      const target = booted() as unknown as {
+        startSession: (...args: unknown[]) => Promise<ClientSession>;
+      };
+      const original = target.startSession.bind(target);
+      let opened = 0;
+      const spy = jest.spyOn(target, 'startSession').mockImplementation(((
+        ...args: unknown[]
+      ) =>
+        original(...args).then((session) => {
+          opened += 1;
+          if (opened !== 1) return session;
+          const commit = session.withTransaction.bind(session);
+          session.withTransaction = (async (
+            ...callArgs: Parameters<ClientSession['withTransaction']>
+          ) => {
+            await commit(...callArgs);
+            sessionFailures.record({
+              session: 1,
+              method: 'withTransaction',
+              after: 'its commit',
+              error: 'commit reply lost',
+            });
+            throw new Error('commit reply lost');
+          }) as ClientSession['withTransaction'];
+          return session;
+        })) as never);
+      return () => spy.mockRestore();
+    };
+
     /** The nth call of a service method rejects, as a store that is down does. */
     const failService =
       (target: object, method: string, nth = 1): Install =>
@@ -2108,6 +2144,28 @@ describeLocalMongo(
       step('914-coupon-restore-fails-and-nothing-is-written', reject(21), {
         installs: [failInSession(couponModel, 'updateOne', 1)],
       });
+
+      // ---- the evidence reconciliation after an uncertain outcome (Part 33dA)
+      step(
+        '915-write-and-its-check-fail-so-the-upload-is-kept',
+        updateWithFile({ id: id(24), status: 'approved' }, 'slip-24.png'),
+        {
+          installs: [
+            failInSession(withdrawModel, 'findOneAndUpdate', 1),
+            failOn(withdrawModel, 'findById', 2),
+          ],
+        },
+      );
+      step(
+        '916-commit-then-error-answers-the-stored-slip',
+        updateWithFile({ id: id(24), status: 'approved' }, 'slip-24.png'),
+        { installs: [commitThenReject()] },
+      );
+      step(
+        '917-commit-then-error-answers-the-stored-return-evidence',
+        returned(25),
+        { installs: [commitThenReject()] },
+      );
     });
   },
 );

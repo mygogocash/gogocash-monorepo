@@ -148,7 +148,7 @@ import { REFERRAL_BONUS_DEFAULT_PERCENT } from 'src/point/referral-bonus';
 import { StoredMediaService } from 'src/media/stored-media.service';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
 import { Offer } from 'src/offer/schemas/offer.schema';
-import { Brand } from 'src/brand/schemas/brand.schema';
+import type { Brand } from 'src/brand/schemas/brand.schema';
 import { projectIntegrationWithBrandPresentation } from 'src/brand/brand-presentation';
 import { OfferDisplayTags } from 'src/offer/offer-display-tags.util';
 import { assertMaxCapNotNegative } from 'src/offer/negative-max-cap';
@@ -193,7 +193,6 @@ import {
   type AdminCmsMarket,
 } from 'src/utils/strict-cms-market';
 import { requireSpecificPageBannerTarget } from 'src/offer/specific-page-banner.contract';
-import { TopBrandConfig } from 'src/offer/schemas/top-brand-config.schema';
 import {
   MAX_TOP_BRANDS,
   normalizeTopBrandEntries,
@@ -208,11 +207,7 @@ import {
   normalizeLandingRailsForSave,
   sortLandingRails,
 } from 'src/offer/landing-rail.contract';
-import {
-  mirrorTopBrandExtraStoreFlags,
-  syncOfferTopBrandMembership,
-  topBrandMemberIds,
-} from 'src/offer/top-brand-membership';
+import { topBrandMemberIds } from 'src/offer/top-brand-membership';
 import { UserService } from 'src/user/user.service';
 import { JobService } from 'src/withdraw/cronjob/job.service';
 import { anomalousApprovedConversionStatusMongoMatch } from 'src/common/conversion-status';
@@ -367,7 +362,6 @@ import {
   refusesAboveLimit,
 } from 'src/offer/member-rate-refusal';
 import { programFeeModePatch } from 'src/offer/program-fee-mode';
-import { InvolveShop } from 'src/involve-xtra/schemas/involve-shop.schema';
 import type { CompetitorRate } from 'src/offer/competitor-rates';
 import { ProgrammeRulesService } from 'src/programme-rules/programme-rules.service';
 import { buildSuggestedAppDeeplink } from './commission-management/commission-partner.util';
@@ -928,31 +922,22 @@ export class AdminService {
     @InjectModel(User.name) private userModel: Model<User>,
     @InjectModel(FeeRate.name) private feeRateModel: Model<FeeRate>,
     @InjectModel(Offer.name) private offerModel: Model<Offer>,
-    @InjectModel(Brand.name) private brandModel: Model<Brand>,
     // #6402 Part 28: the categories the update methods read and save, only
-    // through their port. In the Category model's place, so no positional
-    // argument moves. Required: a module without
+    // through their port. Required: a module without
     // ADMIN_CATEGORY_PORT_PROVIDER fails to boot.
     private readonly adminCategory: AdminCategoryPort,
     @InjectModel(Conversion.name) private conversionModel: Model<Conversion>,
-    // #6402 Part 12: the MyCashback accounts and the members the
-    // MyCashback-user methods read, only through their port. In the
-    // UserMyCashback model's place, so no positional argument moves.
-    // Required: a module without ADMIN_MYCASHBACK_USERS_PORT_PROVIDER fails
-    // to boot.
+    // #6402 Part 12: the MyCashback accounts and members are read through
+    // their port. Nest requires ADMIN_MYCASHBACK_USERS_PORT_PROVIDER.
     private readonly myCashbackUsers: AdminMyCashbackUsersPort,
     // #6402 Part 27: the home, page and legacy all-brand banners, read and
     // written only through their port (the three banner models).
     private readonly banners: AdminBannersPort,
-    @InjectModel(TopBrandConfig.name)
-    private topBrandConfigModel: Model<TopBrandConfig>,
     // #6402 Part 27b: the landing rails and the curated-list offer check, read
     // and written only through their port (the LandingRailConfig model).
     private readonly curatedLists: AdminCuratedListsPort,
-    // #6402 Part 31: the deep-link list, read only through its port (the
-    // Deeplink model). In the model's place, so no positional argument
-    // moves. Required: a module without ADMIN_DEEP_LINK_LIST_PORT_PROVIDER
-    // fails to boot.
+    // #6402 Part 31: the deep-link list is read through its port.
+    // Nest requires ADMIN_DEEP_LINK_LIST_PORT_PROVIDER.
     private readonly deepLinkList: AdminDeepLinkListPort,
 
     private readonly storedMediaService: StoredMediaService,
@@ -987,12 +972,6 @@ export class AdminService {
     @Optional()
     @InjectModel(BrandTermsVersion.name)
     private readonly brandTermsVersionModel?: Model<BrandTermsVersion>,
-    // #3129 item 4: the save warning reads linked Xtra shops. Optional so a
-    // spec that does not register the model still flags catalogue rates.
-    // Registered in AdminModule. Read only: a flag never writes a shop.
-    @Optional()
-    @InjectModel(InvolveShop.name)
-    private readonly involveShopModel?: Model<InvolveShop>,
     // #4262: resolve custom role ids on PATCH /admin/:id. Optional so specs
     // that construct AdminService without AdminRoleModule still compile.
     @Optional() private readonly adminRoles?: AdminRoleService,
@@ -1007,13 +986,8 @@ export class AdminService {
     // ADMIN_OFFER_REVIEW_PORT_PROVIDER fails to boot; the `?` only lets the
     // older positional constructions that stop before it compile.
     private readonly offerReview?: AdminOfferReviewPort,
-    // #6402 Part 27c: the Top brands config and the offer and brand reads
-    // around it, read and written only through their port. Last, so no
-    // positional argument moves (the TopBrandConfig and Brand models stay in
-    // their places until Part 44, the first for the offer module's membership
-    // bridge). Not `@Optional()`: a module without
-    // ADMIN_TOP_BRANDS_PORT_PROVIDER fails to boot; the `?` only lets the
-    // older positional constructions that stop before it compile.
+    // #6402 Parts 27c and 44b: Top brands config, membership and flag writes,
+    // and the offer and brand reads around them. Nest requires the provider.
     private readonly topBrands?: AdminTopBrandsPort,
     // #6402 Part 43: the offer save's reads and writes (the brand page's
     // save, its checks and the programme history's before, the partner
@@ -3653,7 +3627,7 @@ export class AdminService {
       // #475 — enable Top Brand only after curated list accepts the offer
       // (throws at max capacity before we persist a divergent extra_store flag).
       if (updateData.extra_store === true) {
-        await syncOfferTopBrandMembership(this.topBrandConfigModel, id, true);
+        await this.topBrands.syncOfferTopBrandMembership(id, true);
       }
       let legacyProgrammeBefore = null as Record<string, unknown> | null;
       const updated = await this.categoryIntegrity.withNormalWrite({
@@ -3669,11 +3643,11 @@ export class AdminService {
           this.updateOfferWithIntegrity(id, updateData, actor, programmeAudit),
       });
       if (updateData.extra_store === false) {
-        await syncOfferTopBrandMembership(this.topBrandConfigModel, id, false);
+        await this.topBrands.syncOfferTopBrandMembership(id, false);
       }
       // #479 — disabling an offer pulls it out of curated Top brands.
       if (updateData.disabled === true) {
-        await syncOfferTopBrandMembership(this.topBrandConfigModel, id, false);
+        await this.topBrands.syncOfferTopBrandMembership(id, false);
       }
       return { updated, legacyProgrammeBefore };
     } catch (error) {
@@ -5958,8 +5932,7 @@ export class AdminService {
         persistedDesktop,
         persistedMobile,
       );
-      await mirrorTopBrandExtraStoreFlags(
-        this.offerModel,
+      await this.topBrands.mirrorTopBrandExtraStoreFlags(
         topBrandMemberIds(brandsDesktop, brandsMobile),
       );
       if (actor?.id) {
@@ -6017,8 +5990,7 @@ export class AdminService {
       persistedBrands,
       persistedBrands,
     );
-    await mirrorTopBrandExtraStoreFlags(
-      this.offerModel,
+    await this.topBrands.mirrorTopBrandExtraStoreFlags(
       topBrandMemberIds(normalizedBrands, normalizedBrands),
     );
     if (actor?.id) {
@@ -6530,7 +6502,7 @@ export class AdminService {
     if (!updated) {
       throw new HttpException('Offer not found', 404);
     }
-    await syncOfferTopBrandMembership(this.topBrandConfigModel, offerId, false);
+    await this.topBrands.syncOfferTopBrandMembership(offerId, false);
     await this.adminActivity.append({
       actor_type: 'admin',
       actor_id: adminId,

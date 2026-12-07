@@ -605,11 +605,12 @@ export class UserService {
     @Inject(UserErasurePort)
     userErasurePort?: UserErasurePort | null,
     /**
-     * #6467 Parts 4 and 7: the funnel reads, the programme hold read and
-     * the conversion and privacy writes. UserModule provides it; a build
-     * without it (the many specs that construct this service by hand) gets
-     * the MongoDB adapter over the two models above, which sends the same
-     * commands. The model guards stay in each method.
+     * #6467 Parts 4, 6 and 7: the funnel reads, the programme hold read,
+     * the funnel writes (Part 6) and the conversion and privacy writes
+     * (Part 7). UserModule provides it; a build without it (the many specs
+     * that construct this service by hand) gets the MongoDB adapter over the
+     * referral models above, which sends the same commands. The model guards
+     * stay in each method.
      */
     @Optional()
     @Inject(ReferralPort)
@@ -633,6 +634,10 @@ export class UserService {
       new MongoReferralAdapter(
         referralVisitModel as Model<ReferralVisit>,
         referralProgrammeModel,
+        undefined,
+        referralFunnelDayModel,
+        referralLinkOpenModel,
+        referralCodeEntryModel as never,
       );
   }
 
@@ -761,11 +766,15 @@ export class UserService {
     // the wild — so letting an unauthenticated body assert it would let anyone
     // write whichever answer they liked into the funnel.
     const card = await resolveReferrerCard(this.userModel, input.value);
-    await recordReferralLinkOpen(this.referralLinkOpenModel, {
-      linkShape: input.linkShape,
-      resolved: card !== null,
-      value: input.value,
-    });
+    await recordReferralLinkOpen(
+      this.referralLinkOpenModel,
+      {
+        linkShape: input.linkShape,
+        resolved: card !== null,
+        value: input.value,
+      },
+      this.referralPort,
+    );
     await this.recordReferralVisitArrival({
       ...input,
       resolved: card !== null,
@@ -798,10 +807,7 @@ export class UserService {
     const referralCode = normalizeReferralLinkValue(input.value);
     if (!referralCode) return;
 
-    const deps = {
-      funnelModel: this.referralFunnelDayModel,
-      visitModel: this.referralVisitModel,
-    };
+    const deps = { referrals: this.referralPort };
     const base = {
       consentGranted: await this.hasReferralTrackingConsent(input.consentId),
       device: referralVisitDevice(input.userAgent),
@@ -843,10 +849,7 @@ export class UserService {
     if (!referralCode) return;
 
     await recordReferralVisitStep(
-      {
-        funnelModel: this.referralFunnelDayModel,
-        visitModel: this.referralVisitModel,
-      },
+      { referrals: this.referralPort },
       {
         consentGranted: await this.hasReferralTrackingConsent(input.consentId),
         device: referralVisitDevice(input.userAgent),
@@ -1135,7 +1138,7 @@ export class UserService {
      */
     if (this.referralCodeEntryModel) {
       await recordReferralCodeEntry(
-        { entryModel: this.referralCodeEntryModel },
+        { referrals: this.referralPort },
         {
           resolvedInviterId: resolvedInviterId?.toHexString() ?? null,
           // The DTO already refuses anything else; checked again here so a

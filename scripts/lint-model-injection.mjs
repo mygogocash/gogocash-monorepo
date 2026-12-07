@@ -220,21 +220,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6398 Part 8. Explore and commission-xtra sync read and write only through
   // InvolveXtraPort; Offer and FeeRate are injected only inside the adapter.
   'involve-xtra',
-  // #6398 Part 7a: the catalogue visibility and cap-currency helpers only
-  // (other affiliate files stay out until Part 7b).
-  'affiliate/catalogue-visibility.ts',
-  'affiliate/cap-currency-guard.ts',
-  // #6398 Part 7b, PR B: the mint target read and the catalogue auto-return
-  // go through AffiliateCataloguePort.
-  'affiliate/affiliate-tracking.service.ts',
-  'affiliate/catalogue-auto-return.service.ts',
-  // #6398 Part 7c, PR B: the backup partner and the programme auto-live go
-  // through the same port. Its adapter injects Brand beside Offer.
-  'affiliate/backup-partner.ts',
-  'affiliate/programme-auto-live.service.ts',
-  // #6398 Part 8, PR B: the multi-link rate refresh goes through the same
-  // port. Its adapter injects FeeRate (optional) for the Manual fee flag.
-  'affiliate/multi-link-rate-refresh.service.ts',
+  // #6398 Parts 7a to 8: every affiliate call is in an adapter file behind
+  // AffiliateCataloguePort, so one folder entry covers the folder (#8092).
+  'affiliate',
   // #6397 Part 5, the last Part of the catalogue modules for sponsor. Every
   // sponsor service reads through a port, and the models are injected only
   // inside the sponsor adapters, so no named exception is needed.
@@ -688,6 +676,15 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // Quest, Conversion and lease models for the reads, the write fence and the
   // backoff write until Part 19b.
   'withdraw/quest-provisional-score-reconciliation.service.ts',
+  // #6467 Part 6: the funnel writes. The visit steps, the member steps, the
+  // day tally, the link opens and the typed codes are written only through
+  // ReferralPort; their models are injected only inside the adapter. The
+  // share create and the conversion and erasure writes stay until #6467
+  // Part 7. No named exception.
+  'user/referral-visit.ts',
+  'user/referral-member-step.ts',
+  'user/referral-link-open.ts',
+  'user/referral-code-entry.ts',
 ]);
 
 /**
@@ -952,7 +949,7 @@ export const EXCEPTIONS = Object.freeze([
   },
   // #6402 Part 44: the root admin service. One exception per reference, each
   // naming the ticket that moves it: #6405 for the money half, #6402 for the
-  // offer calls and the leftovers that the offer Parts did not remove.
+  // activity session bridge that still serves the offer and money paths.
   {
     file: 'admin/admin.service.ts',
     call: '@InjectModel(Withdraw.name)',
@@ -993,25 +990,13 @@ export const EXCEPTIONS = Object.freeze([
     file: 'admin/admin.service.ts',
     call: '@InjectModel(Offer.name)',
     ticket: '#6405',
-    why: 'The manual conversion (addManualConversion) reads Offer, which is the money half. saveTopBrands also hands the model to mirrorTopBrandExtraStoreFlags, an offer call that #6402 has not yet moved behind AdminTopBrandsPort (see the next-steps note of #6402 Part 44), so #6405 removes this reference only after that call has moved.',
-  },
-  {
-    file: 'admin/admin.service.ts',
-    call: '@InjectModel(Brand.name)',
-    ticket: '#6402',
-    why: 'No method reads brandModel any more: the offer Parts moved its last read. The parameter keeps its place because the constructor takes the next ports by position (AdminCategoryPort follows it). A later #6402 Part removes it with the constructor change.',
+    why: 'The manual conversion (addManualConversion) reads Offer. #6405 moves that money path behind the layer.',
   },
   {
     file: 'admin/admin.service.ts',
     call: '@InjectModel(Conversion.name)',
     ticket: '#6405',
     why: 'The conversion list, summary, export, quarantine release, created-conversion reads and the manual conversion (addManualConversion) read and write Conversion. The money half of this service stays here until #6405 moves it behind the layer.',
-  },
-  {
-    file: 'admin/admin.service.ts',
-    call: '@InjectModel(TopBrandConfig.name)',
-    ticket: '#6402',
-    why: 'writeOfferUpdate and rejectOffer hand the model to syncOfferTopBrandMembership, which pulls a disabled or rejected offer out of the curated Top brands. Offer Parts 42 and 43 left this call. A later #6402 Part moves it onto AdminTopBrandsPort.',
   },
   {
     file: 'admin/admin.service.ts',
@@ -1030,12 +1015,6 @@ export const EXCEPTIONS = Object.freeze([
     call: '@InjectModel(BrandTermsVersion.name)',
     ticket: '#6405',
     why: "The fee rate save (updateFeeRate) appends a brand_terms_versions row in the save's transaction when the fee or the global cap changes. The money half of this service stays here until #6405 moves it behind the layer.",
-  },
-  {
-    file: 'admin/admin.service.ts',
-    call: '@InjectModel(InvolveShop.name)',
-    ticket: '#6402',
-    why: "No method reads involveShopModel any more: the offer Parts moved the save warning's shop read. The parameter is optional and last of the models, and a spec that builds the service by position passes the next argument after it. A later #6402 Part removes it with the constructor change.",
   },
   {
     file: 'admin/admin.service.ts',
