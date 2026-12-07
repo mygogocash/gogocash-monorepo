@@ -42,7 +42,7 @@ export const PARTNER_ARCHIVE_READ_PORT_PROVIDER: Provider = {
     pool?: Pool,
     connection?: Connection,
   ): PartnerArchiveReadPort => {
-    if (resolveDataStoreConfig(process.env).dataStore === 'postgres') {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
       if (!pool) throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
       return new PostgresPartnerArchiveReadAdapter(pool);
     }

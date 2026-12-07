@@ -17,6 +17,7 @@ import { AccountClosurePayoutPort } from './account-closure-payout.port';
 import { Withdraw } from './schemas/withdraw.schema';
 import { WithdrawMethod } from './schemas/withdrawMethod.schema';
 import { WithdrawModule } from './withdraw.module';
+import { WithdrawStorePort } from './withdraw-store.port';
 import { WithdrawService } from './withdraw.service';
 
 /**
@@ -86,6 +87,7 @@ describe('WithdrawModule account closure payout cancel wiring (#6405 Part 20b)',
     const moduleRef = await Test.createTestingModule({
       providers: [
         WithdrawService,
+        ...(moduleProviderFor(WithdrawStorePort) as never[]),
         // Taken from WithdrawModule's metadata, so a provider the module
         // drops is missing here too.
         ...(moduleProviderFor(AccountClosurePayoutPort) as never[]),

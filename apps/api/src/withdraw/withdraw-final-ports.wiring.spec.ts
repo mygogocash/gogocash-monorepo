@@ -5,7 +5,14 @@ import { Test } from '@nestjs/testing';
 
 import { AdminModule } from 'src/admin/admin.module';
 import { TasksModule } from 'src/tasks/tasks.module';
+import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
+import { Membership } from 'src/admin/membership/schemas/membership.schema';
+import {
+  RewardKeyRefusal,
+  RewardKeyRelease,
+} from 'src/admin/rewards/schemas/reward-key.schema';
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
+import { Quest } from 'src/point/schemas/quest.schema';
 import {
   DataAccessModule,
   POSTGRES_POOL,
@@ -69,6 +76,16 @@ import {
 } from './withdraw-read.mongo.adapter';
 import { WithdrawReadPort } from './withdraw-read.port';
 import { PostgresWithdrawReadAdapter } from './withdraw-read.postgres.adapter';
+import {
+  MongoWithdrawStoreAdapter,
+  WITHDRAW_STORE_PORT_PROVIDER,
+} from './withdraw-store.mongo.adapter';
+import { WithdrawStorePort } from './withdraw-store.port';
+import { PostgresWithdrawStoreAdapter } from './withdraw-store.postgres.adapter';
+import { GoGoPassBenefitRedemption } from './schemas/gogopass-benefit-redemption.schema';
+import { RewardList } from './schemas/rewardList.schema';
+import { WithdrawFeeCouponRedemption } from './schemas/withdraw-fee-coupon-redemption.schema';
+import { WithdrawFeeCoupon } from './schemas/withdraw-fee-coupon.schema';
 import { WithdrawModule } from './withdraw.module';
 
 const importsOf = (mod: object): unknown[] =>
@@ -110,6 +127,7 @@ describe('withdraw final Postgres ports wiring (Wave 4F-2)', () => {
       'WithdrawModule',
       WithdrawModule,
       [
+        WITHDRAW_STORE_PORT_PROVIDER,
         WITHDRAW_READ_PORT_PROVIDER,
         USER_CONTACT_OTP_PORT_PROVIDER,
         ACCOUNT_CLOSURE_PAYOUT_PORT_PROVIDER,
@@ -120,12 +138,20 @@ describe('withdraw final Postgres ports wiring (Wave 4F-2)', () => {
     [
       'TasksModule',
       TasksModule,
-      [WITHDRAW_CRONJOB_PORT_PROVIDER, WITHDRAW_READ_PORT_PROVIDER],
+      [
+        WITHDRAW_CRONJOB_PORT_PROVIDER,
+        WITHDRAW_STORE_PORT_PROVIDER,
+        WITHDRAW_READ_PORT_PROVIDER,
+      ],
     ],
     [
       'AdminModule',
       AdminModule,
-      [WITHDRAW_CRONJOB_PORT_PROVIDER, WITHDRAW_READ_PORT_PROVIDER],
+      [
+        WITHDRAW_CRONJOB_PORT_PROVIDER,
+        WITHDRAW_STORE_PORT_PROVIDER,
+        WITHDRAW_READ_PORT_PROVIDER,
+      ],
     ],
     ['InvolveModule', InvolveModule, [PARTNER_REVERSAL_PORT_PROVIDER]],
   ])(
@@ -223,6 +249,33 @@ describe('withdraw final Postgres ports wiring (Wave 4F-2)', () => {
         getModelToken(Withdraw.name),
         getModelToken(WalletAdjustment.name),
         getModelToken(UserMyCashback.name),
+      ],
+    },
+    {
+      name: 'WithdrawStorePort',
+      provider: WITHDRAW_STORE_PORT_PROVIDER,
+      token: WithdrawStorePort,
+      mongoClass: MongoWithdrawStoreAdapter,
+      postgresClass: PostgresWithdrawStoreAdapter,
+      modelTokens: [
+        getModelToken(User.name),
+        getModelToken(Withdraw.name),
+        getModelToken(FeeRate.name),
+        getModelToken(Offer.name),
+        getModelToken(Conversion.name),
+        getModelToken(RewardList.name),
+        getModelToken(Quest.name),
+        getModelToken(WithdrawMethod.name),
+        getModelToken(UserMyCashback.name),
+        getModelToken(WithdrawFeeCoupon.name),
+        getModelToken(WithdrawFeeCouponRedemption.name),
+        getModelToken(GoGoPassBenefitRedemption.name),
+        getModelToken(Membership.name),
+        getModelToken(WalletAdjustment.name),
+        getConnectionToken(),
+        AdminActivityService,
+        getModelToken(RewardKeyRefusal.name),
+        getModelToken(RewardKeyRelease.name),
       ],
     },
   ])(

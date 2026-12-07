@@ -98,6 +98,7 @@ import { QuestTaskActivityPort } from './quest-task-activity.port';
 import { QuestTaskActivityPostgresAdapter } from './quest-task-activity.postgres.adapter';
 import { DAILY_POINTS_PORT_PROVIDER } from './daily-points.mongo.adapter';
 import { POINT_LEDGER_READ_PORT_PROVIDER } from './point-ledger-read.mongo.adapter';
+import { POINT_STORE_PORT_PROVIDER } from './point-store.mongo.adapter';
 import { QuestTaskInsightsController } from './quest-task-insights.controller';
 import { QuestProvisionalScoreModule } from 'src/quest-provisional-score/quest-provisional-score.module';
 import {
@@ -180,6 +181,7 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
     PointService,
     // #6403 Part 11c-1: PointService's ledger reads.
     POINT_LEDGER_READ_PORT_PROVIDER,
+    POINT_STORE_PORT_PROVIDER,
     TasksService,
     QuestAutoCloseCron,
     ...createStorePortProvider(

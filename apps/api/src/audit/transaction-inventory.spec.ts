@@ -474,9 +474,9 @@ describe('transaction inventory', () => {
     expect(
       inventory.sites.some(
         (s) =>
-          s.file === 'point/referral-programme.service.ts' &&
+          s.file === 'catalog/commerce-orders.mongo.adapter.ts' &&
           s.via === 'withTransaction' &&
-          s.enclosing === 'ReferralProgrammeService.writeWithAudit',
+          s.enclosing === 'MongoCommerceOrdersAdapter.commitOrderStatusUpdate',
       ),
     ).toBe(true);
   });
@@ -515,12 +515,15 @@ describe('transaction inventory', () => {
       inventory.wrappers.some(
         (w) =>
           w.name === 'runSerializedWithdraw' &&
-          w.file === 'withdraw/withdraw.service.ts',
+          w.file === 'withdraw/withdraw-store.mongo.adapter.ts',
       ),
     ).toBe(true);
     expect(
       inventory.sites.filter(
-        (s) => s.kind === 'wrapper-caller' && s.via === 'runSerializedWithdraw',
+        (s) =>
+          s.kind === 'wrapper-caller' &&
+          (s.via === 'runSerializedWithdraw' ||
+            s.via.endsWith('.runSerializedWithdraw')),
       ).length,
     ).toBeGreaterThan(0);
   });
@@ -624,7 +627,7 @@ describe('transaction inventory', () => {
         'MongoRewardListAdapter.payRow',
         'MongoScheduledRewardPayoutAdapter.payClaimed',
         'WalletsService.adjust',
-        'WithdrawService.grantRewardRecord',
+        'MongoWithdrawStoreAdapter.grantRewardRecord',
       ]),
     );
   });
@@ -1455,7 +1458,12 @@ describe('transaction inventory', () => {
         enclosing,
         unresolved: false,
       });
-      expect(site?.models).toContain('questModel');
+      expect(site?.sessionPassedTo).toEqual(
+        expect.arrayContaining([
+          'persist',
+          'this.adminActivity.appendRequired',
+        ]),
+      );
     }
   });
 

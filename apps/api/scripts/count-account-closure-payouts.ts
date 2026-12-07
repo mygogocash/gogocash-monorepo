@@ -141,6 +141,8 @@ import {
   WithdrawMethodSchema,
 } from '../src/withdraw/schemas/withdrawMethod.schema';
 import { WithdrawService } from '../src/withdraw/withdraw.service';
+import { WITHDRAW_READ_PORT_PROVIDER } from '../src/withdraw/withdraw-read.mongo.adapter';
+import { WITHDRAW_STORE_PORT_PROVIDER } from '../src/withdraw/withdraw-store.mongo.adapter';
 import { resolveScriptDataStore } from './pg-script-client';
 import {
   describeMongoTarget,
@@ -541,6 +543,8 @@ export function closureCountModule(uri: string): DynamicModule {
         ],
       },
       WithdrawService,
+      WITHDRAW_STORE_PORT_PROVIDER,
+      WITHDRAW_READ_PORT_PROVIDER,
       {
         provide: MarketAvailabilityService,
         useFactory: (

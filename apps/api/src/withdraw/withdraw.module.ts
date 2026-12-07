@@ -3,6 +3,7 @@ import { StablecoinWithdrawFeeSeed } from './stablecoin-withdraw-fee.seed';
 import { STABLECOIN_WITHDRAW_FEE_SEED_PORT_PROVIDER } from './stablecoin-withdraw-fee-seed.mongo.adapter';
 import { WithdrawService } from './withdraw.service';
 import { WITHDRAW_READ_PORT_PROVIDER } from './withdraw-read.mongo.adapter';
+import { WITHDRAW_STORE_PORT_PROVIDER } from './withdraw-store.mongo.adapter';
 import { WithdrawController } from './withdraw.controller';
 import { JwtService } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
@@ -203,6 +204,7 @@ import { QuestProvisionalScoreModule } from 'src/quest-provisional-score/quest-p
   controllers: [WithdrawController, AccountClosurePayoutController],
   providers: [
     WithdrawService,
+    WITHDRAW_STORE_PORT_PROVIDER,
     // #6405 Part 25a: WithdrawService's balance gate reads through it.
     WITHDRAW_READ_PORT_PROVIDER,
     StablecoinWithdrawFeeSeed,

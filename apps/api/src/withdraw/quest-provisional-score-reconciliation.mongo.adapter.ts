@@ -253,7 +253,7 @@ export class MongoQuestProvisionalScoreReconciliationAdapter extends QuestProvis
           scope.windowEndExclusiveAt,
         'provisional_scoring.arrival_grace_end_at': scope.arrivalGraceEndAt,
         'provisional_scoring.frozen_at': null,
-      })
+      } as never)
       .select('_id')
       .lean();
     return Boolean(quest);

@@ -3,9 +3,12 @@ import { MODULE_METADATA } from '@nestjs/common/constants';
 import { getModelToken } from '@nestjs/mongoose';
 import type { Pool } from 'pg';
 
+import { MembershipTier } from 'src/admin/membership/schemas/membership-tier.schema';
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
+import { Brand } from 'src/brand/schemas/brand.schema';
 import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
+import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { User } from 'src/user/schemas/user.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
@@ -24,6 +27,12 @@ import {
 import { PointLedgerReadPort } from './point-ledger-read.port';
 import { PointLedgerReadPostgresAdapter } from './point-ledger-read.postgres.adapter';
 import { PointModule } from './point.module';
+import {
+  MongoPointStoreAdapter,
+  POINT_STORE_PORT_PROVIDER,
+} from './point-store.mongo.adapter';
+import { PointStorePort } from './point-store.port';
+import { PostgresPointStoreAdapter } from './point-store.postgres.adapter';
 import {
   MongoQuestMediaCleanupAdapter,
   QUEST_MEDIA_CLEANUP_PORT_PROVIDER,
@@ -47,6 +56,7 @@ import { Quest } from './schemas/quest.schema';
 import { QuestMediaCleanup } from './schemas/quest-media-cleanup.schema';
 import { QuestMediaWriteCommand } from './schemas/quest-media-write-command.schema';
 import { ReferralPayout } from './schemas/referral-payout.schema';
+import { SocialReward } from './schemas/social-reward.schema';
 
 type PortSpec = {
   label: string;
@@ -125,6 +135,24 @@ const PORTS: readonly PortSpec[] = [
       getModelToken(Quest.name),
     ],
   },
+  {
+    label: 'PointStorePort',
+    token: PointStorePort,
+    provider: POINT_STORE_PORT_PROVIDER as FactoryProvider,
+    mongoClass: MongoPointStoreAdapter as never,
+    pgClass: PostgresPointStoreAdapter as never,
+    requiredModelTokens: [
+      getModelToken(User.name),
+      getModelToken(Point.name),
+      getModelToken(Conversion.name),
+      getModelToken(Offer.name),
+      getModelToken(Quest.name),
+      getModelToken(SocialReward.name),
+      getModelToken(Deeplink.name),
+      getModelToken(MembershipTier.name),
+    ],
+    optionalModelTokens: [getModelToken(Brand.name)],
+  },
 ];
 
 const stubPool = {
@@ -145,7 +173,7 @@ describe('PointModule final 5 PG port providers', () => {
     else process.env.POSTGRES_URL = savedUrl;
   });
 
-  it('registers all 5 FactoryProviders on PointModule alongside DataAccessModule', () => {
+  it('registers all final PG FactoryProviders on PointModule alongside DataAccessModule', () => {
     const providers =
       (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, PointModule) as
         unknown[] | undefined) ?? [];

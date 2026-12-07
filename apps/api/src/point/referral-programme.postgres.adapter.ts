@@ -1,6 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import type {
+  AdminActivityService,
+  AppendActivityInput,
+} from 'src/admin/activity/admin-activity.service';
 import {
   pgDirectExecutorOf,
   pgSql,
@@ -132,12 +136,14 @@ export class PostgresReferralProgrammeAdapter extends ReferralProgrammePort {
   private readonly db: PgQueryExecutor;
   private readonly feeRates: PgRawSql;
   private readonly programmes: PgRawSql;
+  private readonly adminActivityEvents: PgRawSql;
 
   constructor(connection: PgConnection, schema?: string) {
     super();
     this.db = toPgExecutor(connection);
     this.feeRates = pgTable('fee_rates', schema);
     this.programmes = pgTable('referralprogrammes', schema);
+    this.adminActivityEvents = pgTable('admin_activity_events', schema);
   }
 
   async readReferralBonusPercent(): Promise<number | null> {
@@ -424,5 +430,44 @@ export class PostgresReferralProgrammeAdapter extends ReferralProgrammePort {
                 WHERE id = ${row.id}`,
         );
     return { matchedCount: matched };
+  }
+
+  async recordUpdatedAudit(params: {
+    adminActivity: AdminActivityService;
+    entry: AppendActivityInput;
+    tx: TransactionToken;
+  }): Promise<void> {
+    const db = resolveExecutor(params.tx, this.db);
+    const id = new Types.ObjectId().toHexString();
+    const occurredAt = params.entry.occurred_at ?? new Date();
+    const metadataJson =
+      params.entry.metadata === undefined
+        ? null
+        : JSON.stringify(params.entry.metadata);
+    await db.execute(pgSql`
+      INSERT INTO ${this.adminActivityEvents} (
+        id,
+        occurred_at,
+        actor_type,
+        actor_id,
+        actor_label,
+        action,
+        entity_type,
+        entity_id,
+        summary,
+        metadata
+      ) VALUES (
+        ${id},
+        ${occurredAt.toISOString()}::timestamptz,
+        ${params.entry.actor_type},
+        ${params.entry.actor_id ?? null},
+        ${params.entry.actor_label ?? null},
+        ${params.entry.action},
+        ${params.entry.entity_type},
+        ${params.entry.entity_id ?? null},
+        ${params.entry.summary},
+        ${metadataJson}::jsonb
+      )
+    `);
   }
 }

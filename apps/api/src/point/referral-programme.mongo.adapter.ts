@@ -4,6 +4,10 @@ import type { Model } from 'mongoose';
 import type { Pool } from 'pg';
 
 import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import type {
+  AdminActivityService,
+  AppendActivityInput,
+} from 'src/admin/activity/admin-activity.service';
 import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import {
   mongoSessionOf,
@@ -67,10 +71,9 @@ export class MongoReferralProgrammeAdapter extends ReferralProgrammePort {
       { $set: { [field]: stamp } },
     );
 
-    const row = (await this.programmeModel.findOne().lean()) as Record<
-      string,
-      unknown
-    > | null;
+    const row = (await this.programmeModel
+      .findOne()
+      .lean()) as unknown as Record<string, unknown> | null;
     const raw = row?.[field];
     return raw instanceof Date && !Number.isNaN(raw.getTime()) ? raw : null;
   }
@@ -117,6 +120,17 @@ export class MongoReferralProgrammeAdapter extends ReferralProgrammePort {
       beforePaused: before?.referral_bonus_paused === true,
     };
   }
+
+  async recordUpdatedAudit(params: {
+    adminActivity: AdminActivityService;
+    entry: AppendActivityInput;
+    tx: TransactionToken;
+  }): Promise<void> {
+    await params.adminActivity.appendRequired(
+      params.entry,
+      mongoSessionOf(params.tx),
+    );
+  }
 }
 
 export const REFERRAL_PROGRAMME_PORT_PROVIDER: Provider = {
@@ -131,7 +145,7 @@ export const REFERRAL_PROGRAMME_PORT_PROVIDER: Provider = {
     feeRateModel?: Model<FeeRate>,
     programmeModel?: Model<ReferralProgramme>,
   ): ReferralProgrammePort => {
-    if (resolveDataStoreConfig(process.env).dataStore === 'postgres') {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
       if (!pool) throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
       return new PostgresReferralProgrammeAdapter(pool);
     }

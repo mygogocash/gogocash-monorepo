@@ -207,16 +207,6 @@ class RecordingLeasePort extends QuestProvisionalScoreReconciliationPort {
   async persistFailure() {}
 }
 
-function query(value: unknown) {
-  const chain = {
-    sort: () => chain,
-    limit: () => chain,
-    select: () => chain,
-    lean: async () => value,
-  };
-  return chain;
-}
-
 describe('QuestProvisionalScoreReconciliationService lease through QuestProvisionalScoreReconciliationPort (#6405 Part 19a)', () => {
   const KEYS = [
     'QUEST_PROVISIONAL_SCORE_MODE',

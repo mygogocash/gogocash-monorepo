@@ -52,6 +52,7 @@ import { adminPointLedgerKey } from './admin-point-grant';
 import { PointController } from './point.controller';
 import { PointService } from './point.service';
 import { POINT_LEDGER_READ_PORT_PROVIDER } from './point-ledger-read.mongo.adapter';
+import { POINT_STORE_PORT_PROVIDER } from './point-store.mongo.adapter';
 import { QuestEconomicMutationPolicy } from './quest-economic-mutation-policy.service';
 import { QuestMediaQaService } from './quest-media-qa.service';
 import { QuestMediaWriteService } from './quest-media-write.service';
@@ -448,6 +449,7 @@ let projectionFails = false;
     PointService,
     // #6403 Part 11c-1: PointService's ledger reads, over the real models.
     POINT_LEDGER_READ_PORT_PROVIDER,
+    POINT_STORE_PORT_PROVIDER,
     // The grant's audit row, on its real model inside the grant transaction.
     AdminActivityService,
     // #7389: AdminActivityService writes through this port.

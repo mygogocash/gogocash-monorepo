@@ -38,6 +38,7 @@ import { CountriesModule } from 'src/countries/countries.module';
 import { MarketAvailabilityModule } from 'src/market-availability/market-availability.module';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
 import { WITHDRAW_READ_PORT_PROVIDER } from 'src/withdraw/withdraw-read.mongo.adapter';
+import { WITHDRAW_STORE_PORT_PROVIDER } from 'src/withdraw/withdraw-store.mongo.adapter';
 import { Withdraw } from 'src/withdraw/entities/withdraw.entity';
 import { WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
 import {
@@ -199,6 +200,7 @@ import { TASKS_PORT_PROVIDER } from './tasks.mongo.adapter';
     // the claim months come back empty, as before).
     WITHDRAW_CRONJOB_PORT_PROVIDER,
     WithdrawService,
+    WITHDRAW_STORE_PORT_PROVIDER,
     // #6405 Part 25a: WithdrawService's balance gate reads through it.
     WITHDRAW_READ_PORT_PROVIDER,
   ],

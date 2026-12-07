@@ -547,6 +547,15 @@ describe('scheduled job inventory (#6358)', () => {
         'utf8',
       ),
     );
+    const mongoAdapter = codeOnly(
+      readFileSync(
+        path.join(
+          API_SRC,
+          'withdraw/quest-provisional-score-reconciliation.mongo.adapter.ts',
+        ),
+        'utf8',
+      ),
+    );
     expect([
       // Built once per run, from the lease it took, behind the switch.
       /const fence = isSchedulerLockEnabled\(\)\s*\?\s*this\.leaseFence\(ownerToken, clock\)\s*:\s*null;/.test(
@@ -556,17 +565,19 @@ describe('scheduled job inventory (#6358)', () => {
       /runWithWriteFence\(fence, \(\) =>\s*this\.jobService\.syncConversionByConversionId\(/.test(
         service,
       ),
-      // The check: the lease filter, the renewal and the counter, in the session.
-      /lease_key: RECONCILIATION_LEASE_KEY,\s*owner_token: ownerToken,/.test(
+      // The service delegates the session check to the port and aborts if lost.
+      /const ok = await this\.leaseStore\.assertLeaseFenceInRun\(\s*ownerToken,\s*new Date\(clock\(\)\.getTime\(\) \+ RECONCILIATION_LEASE_MS\),\s*session,\s*LEASE_FENCE_CALL_MS,?\s*\);\s*if \(!ok\) throw new WriteFenceLostError\(\);/.test(
         service,
       ),
-      /\$set: \{\s*expires_at: new Date\(\s*clock\(\)\.getTime\(\) \+ RECONCILIATION_LEASE_MS,?\s*\),?\s*\},\s*\$inc: \{ fenced_writes: 1 \},\s*\},\s*\{ session \},/.test(
-        service,
+      // The check in the Mongo adapter: the lease filter, the renewal and the counter, in the session.
+      /\{ lease_key: RECONCILIATION_LEASE_KEY, owner_token: ownerToken \},/.test(
+        mongoAdapter,
       ),
-      /if \(fenced\.matchedCount !== 1\) throw new WriteFenceLostError\(\);/.test(
-        service,
+      /\$set: \{ expires_at: expiresAt \},\s*\$inc: \{ fenced_writes: 1 \},\s*\},\s*\{ session \},/.test(
+        mongoAdapter,
       ),
-    ]).toEqual([true, true, true, true, true]);
+      /return fenced\.matchedCount === 1;/.test(mongoAdapter),
+    ]).toEqual([true, true, true, true, true, true]);
   });
 
   it('names the write fence on every fenced job, and its cron method runs under one fence', () => {

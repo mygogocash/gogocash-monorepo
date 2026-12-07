@@ -13,7 +13,6 @@ import {
 
 import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import { TransactionPort } from 'src/data-access/transaction.port';
 
 import { REFERRAL_BONUS_DEFAULT_PERCENT } from './referral-bonus';
@@ -32,10 +31,7 @@ import {
   type ReferralProgrammeCopy,
   type ReferralProgrammeOverrides,
 } from './referral-programme-copy';
-import {
-  REFERRAL_PROGRAMME_SINGLETON_KEY,
-  ReferralProgramme,
-} from './schemas/referral-programme.schema';
+import { REFERRAL_PROGRAMME_SINGLETON_KEY } from './schemas/referral-programme.schema';
 import {
   resolveInviterRewardSettings,
   validateBonusPeriodPatch,
@@ -1001,8 +997,9 @@ export class ReferralProgrammeService implements OnModuleInit {
       }
       if (!rowChanges.length) return;
       clauses.push(...rowChanges.map(summaryClause));
-      await this.adminActivity!.appendRequired(
-        {
+      await this.programmePort.recordUpdatedAudit({
+        adminActivity: this.adminActivity!,
+        entry: {
           actor_type: 'admin',
           actor_id: actor.id,
           actor_label: actor.label,
@@ -1013,8 +1010,8 @@ export class ReferralProgrammeService implements OnModuleInit {
           metadata: { changes: rowChanges },
           occurred_at: new Date(),
         },
-        mongoSessionOf(tx),
-      );
+        tx,
+      });
     });
   }
 }

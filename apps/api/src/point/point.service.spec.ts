@@ -14,6 +14,7 @@ import {
   MongoPointLedgerReadAdapter,
   POINT_LEDGER_READ_PORT_PROVIDER,
 } from './point-ledger-read.mongo.adapter';
+import { POINT_STORE_PORT_PROVIDER } from './point-store.mongo.adapter';
 import { User } from 'src/user/schemas/user.schema';
 import { Point } from './schemas/point.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
@@ -242,6 +243,7 @@ describe('PointService', () => {
     const moduleRef: TestingModule = await Test.createTestingModule({
       providers: [
         PointService,
+        POINT_STORE_PORT_PROVIDER,
         POINT_LEDGER_READ_PORT_PROVIDER,
         { provide: getModelToken(User.name), useValue: userModel },
         { provide: getModelToken(Point.name), useValue: pointModel },

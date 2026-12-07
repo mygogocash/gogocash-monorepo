@@ -1,30 +1,30 @@
 {
-  "file": "point/point.service.ts",
+  "file": "point/point-store.mongo.adapter.ts",
   "module": "point",
-  "calls": 59,
-  "inTransaction": 9,
-  "moved": false,
+  "calls": 52,
+  "inTransaction": 7,
+  "moved": true,
   "locked": true,
   "models": [
     {
       "model": "Quest",
-      "calls": 21,
+      "calls": 19,
       "passingSession": 3
     },
     {
       "model": "Point",
-      "calls": 13,
+      "calls": 11,
       "passingSession": 2
-    },
-    {
-      "model": "User",
-      "calls": 9,
-      "passingSession": 1
     },
     {
       "model": "SocialReward",
       "calls": 6,
       "passingSession": 0
+    },
+    {
+      "model": "User",
+      "calls": 6,
+      "passingSession": 1
     },
     {
       "model": "Conversion",
@@ -34,7 +34,7 @@
     {
       "model": "Offer",
       "calls": 4,
-      "passingSession": 2
+      "passingSession": 0
     },
     {
       "model": "Deeplink",

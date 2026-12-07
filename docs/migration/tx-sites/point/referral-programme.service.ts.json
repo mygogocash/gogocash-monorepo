@@ -6,14 +6,16 @@
       "kind": "opening",
       "file": "point/referral-programme.service.ts",
       "enclosing": "ReferralProgrammeService.writeWithAudit",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
         "programmeModel"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "this.adminActivity!.appendRequired"
+        "ReferralProgrammePort.recordUpdatedAudit",
+        "ReferralProgrammePort.updateProgramme",
+        "ReferralProgrammePort.updateProgrammeReturningPauseBefore"
       ],
       "unresolved": false
     }

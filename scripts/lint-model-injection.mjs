@@ -672,8 +672,10 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // health reads and writes its rows only through PartnerRereadHealthPort
   // (each model is injected only inside its adapter). The archive upload
   // waits for its own PR. No named exception.
-  'withdraw/cronjob/job.service.ts',
-  'withdraw/cronjob/partner-reread-health.service.ts',
+  // #6405 Part 14 + Wave 4D-4b: all withdraw/cronjob services read and write
+  // only through WithdrawCronjobPort, PartnerRereadHealthPort, and
+  // PartnerArchiveReadPort. No named exception.
+  'withdraw/cronjob',
   // #6399 Part 12: one file. The member MyCashback claim reads the accounts,
   // links them and stores its email codes only through MyCashbackClaimPort;
   // MyCashbackClaimOtp, User and UserMyCashback are injected only inside its
@@ -685,12 +687,14 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // RewardsReadPort. The reward key store (Part 15b) stays out until its own
   // PR. No named exception.
   'admin/rewards/rewards.service.ts',
-  // #6405 Part 19a: one file. The quest provisional-score re-pull takes,
-  // renews, checkpoints and gives back its lease only through
-  // QuestProvisionalScoreReconciliationPort. Three named exceptions keep the
-  // Quest, Conversion and lease models for the reads, the write fence and the
-  // backoff write until Part 19b.
+  // #6405 Part 19b: all reads, lease ops, write fences and backoff live behind
+  // QuestProvisionalScoreReconciliationPort with zero exceptions.
   'withdraw/quest-provisional-score-reconciliation.service.ts',
+  // Wave 4D-4b: withdraw & point core services behind ports with zero
+  // Mongoose / session / duplicate-key exceptions.
+  'withdraw/withdraw.service.ts',
+  'point/point.service.ts',
+  'point/referral-programme.service.ts',
   // #6467 Part 6: the funnel writes. The visit steps, the member steps, the
   // day tally, the link opens and the typed codes are written only through
   // ReferralPort; their models are injected only inside the adapter. The
@@ -1044,25 +1048,6 @@ export const EXCEPTIONS = Object.freeze([
     call: 'mongoSessionOf(tx)',
     ticket: '#6402',
     why: "The reject writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the reject's transaction. The admin activity module moves behind the layer in #6402 Part 3.",
-  },
-  // #6405 Part 19a
-  {
-    file: 'withdraw/quest-provisional-score-reconciliation.service.ts',
-    call: '@InjectModel(Quest.name)',
-    ticket: '#6405',
-    why: "The lease's take, renewal, checkpoints and give-backs are behind QuestProvisionalScoreReconciliationPort (Part 19a). The pinned quest's eligibility read moves in Part 19b.",
-  },
-  {
-    file: 'withdraw/quest-provisional-score-reconciliation.service.ts',
-    call: '@InjectModel(Conversion.name)',
-    ticket: '#6405',
-    why: "The lease's take, renewal, checkpoints and give-backs are behind QuestProvisionalScoreReconciliationPort (Part 19a). The candidate conversion reads (the newest candidate and each batch) move in Part 19b.",
-  },
-  {
-    file: 'withdraw/quest-provisional-score-reconciliation.service.ts',
-    call: '@InjectModel(QuestProvisionalScoreLease.name)',
-    ticket: '#6405',
-    why: "The lease's take, renewal, checkpoints and give-backs are behind QuestProvisionalScoreReconciliationPort (Part 19a). The write fence (its in-session compare-and-set and its read) and the backoff write move in Part 19b.",
   },
   // #6405: AdminMemberErasureService keeps one sessionOf for AdminActivityService.appendRequired.
   {

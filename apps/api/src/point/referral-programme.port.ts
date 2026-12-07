@@ -1,3 +1,7 @@
+import type {
+  AdminActivityService,
+  AppendActivityInput,
+} from 'src/admin/activity/admin-activity.service';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 
 export type ReferralProgrammeStartLineField =
@@ -33,4 +37,10 @@ export abstract class ReferralProgrammePort {
     update: ReferralProgrammeUpdateSpec;
     tx: TransactionToken;
   }): Promise<{ matched: boolean; beforePaused: boolean }>;
+
+  abstract recordUpdatedAudit(params: {
+    adminActivity: AdminActivityService;
+    entry: AppendActivityInput;
+    tx: TransactionToken;
+  }): Promise<void>;
 }
