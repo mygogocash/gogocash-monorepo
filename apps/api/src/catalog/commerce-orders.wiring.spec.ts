@@ -42,9 +42,9 @@ describe('CommerceOrdersPort wiring (Stage 1)', () => {
         unknown[] | undefined) ?? [];
     expect(providers).toContain(CommerceService);
     expect(providers).toContain(COMMERCE_ORDERS_PORT_PROVIDER);
-    expect(COMMERCE_ORDERS_PORT_PROVIDER).toEqual({
+    expect(COMMERCE_ORDERS_PORT_PROVIDER).toMatchObject({
       provide: CommerceOrdersPort,
-      useClass: MongoCommerceOrdersAdapter,
+      useFactory: expect.any(Function),
     });
 
     const params = (Reflect.getMetadata(PARAMTYPES_METADATA, CommerceService) ??

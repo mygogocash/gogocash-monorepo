@@ -1,9 +1,19 @@
 import { Injectable, Optional, type Provider } from '@nestjs/common';
-import { InjectConnection, InjectModel } from '@nestjs/mongoose';
+import {
+  InjectConnection,
+  InjectModel,
+  getConnectionToken,
+  getModelToken,
+} from '@nestjs/mongoose';
 import type { ClientSession, Connection, Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { mongoEq, mongoFilter } from 'src/common/mongo-query';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { User } from 'src/user/schemas/user.schema';
+import { PostgresCommerceOrdersAdapter } from './commerce-orders.postgres.adapter';
 
 import type { InventoryReservationItem } from './catalog-products.port';
 import type { StoredOrderHistoryEntry } from './commerce-order-history';
@@ -324,8 +334,38 @@ export class MongoCommerceOrdersAdapter extends CommerceOrdersPort {
   }
 }
 
-/** Registers the MongoDB adapter as `CommerceOrdersPort`. */
+/** Registers `CommerceOrdersPort` for the active data store. */
 export const COMMERCE_ORDERS_PORT_PROVIDER: Provider = {
   provide: CommerceOrdersPort,
-  useClass: MongoCommerceOrdersAdapter,
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(CommerceOrder.name), optional: true },
+    { token: getModelToken(InventoryReservation.name), optional: true },
+    { token: getModelToken(PaymentAttempt.name), optional: true },
+    { token: getModelToken(User.name), optional: true },
+    { token: getConnectionToken(), optional: true },
+  ],
+  useFactory: (
+    pool: Pool | null | undefined,
+    orderModel: Model<CommerceOrder> | undefined,
+    reservationModel: Model<InventoryReservation> | undefined,
+    paymentAttemptModel: Model<PaymentAttempt> | undefined,
+    userModel: Model<User> | undefined,
+    connection: Connection | undefined,
+  ): CommerceOrdersPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      return new PostgresCommerceOrdersAdapter(pool);
+    }
+    if (!orderModel || !reservationModel || !paymentAttemptModel) {
+      throw new Error('CommerceOrder models are not registered');
+    }
+    return new MongoCommerceOrdersAdapter(
+      orderModel,
+      reservationModel,
+      paymentAttemptModel,
+      userModel,
+      connection,
+    );
+  },
 };

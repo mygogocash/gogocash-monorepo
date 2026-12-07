@@ -1,6 +1,12 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { InjectModel, getModelToken } from '@nestjs/mongoose';
 import type { ClientSession, Model, QueryFilter, Types } from 'mongoose';
+import type { Pool } from 'pg';
+
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
+import { PostgresCatalogProductsAdapter } from './catalog-products.postgres.adapter';
 
 import {
   mongoCaseInsensitiveRegex,
@@ -334,8 +340,26 @@ export class MongoCatalogProductsAdapter extends CatalogProductsPort {
   }
 }
 
-/** Registers the MongoDB adapter as `CatalogProductsPort`. */
+/** Registers `CatalogProductsPort` for the active data store. */
 export const CATALOG_PRODUCTS_PORT_PROVIDER: Provider = {
   provide: CatalogProductsPort,
-  useClass: MongoCatalogProductsAdapter,
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(CatalogProduct.name), optional: true },
+  ],
+  useFactory: (
+    pool: Pool | null | undefined,
+    productModel: Model<CatalogProduct> | undefined,
+  ): CatalogProductsPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      return new PostgresCatalogProductsAdapter(pool);
+    }
+    if (!productModel) {
+      throw new Error(
+        'CatalogProduct model is required when DATA_STORE is mongo.',
+      );
+    }
+    return new MongoCatalogProductsAdapter(productModel);
+  },
 };
