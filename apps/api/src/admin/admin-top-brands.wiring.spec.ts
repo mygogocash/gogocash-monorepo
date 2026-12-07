@@ -75,12 +75,12 @@ describe("the admin Top brands port's wiring (#6402 Part 27c)", () => {
     }
   });
 
-  it('gives AdminService the port at index 34, once, and not as optional', () => {
+  it('gives AdminService the port at index 26, once, and not as optional', () => {
     const params = Reflect.getMetadata(
       'design:paramtypes',
       AdminService,
     ) as unknown[];
-    expect(params.indexOf(AdminTopBrandsPort)).toBe(34);
+    expect(params.indexOf(AdminTopBrandsPort)).toBe(26);
     expect(params.filter((param) => param === AdminTopBrandsPort)).toHaveLength(
       1,
     );
@@ -88,7 +88,7 @@ describe("the admin Top brands port's wiring (#6402 Part 27c)", () => {
       OPTIONAL_DEPS_METADATA,
       AdminService,
     ) ?? []) as number[];
-    expect(optional).not.toContain(34);
+    expect(optional).not.toContain(26);
   });
 
   it('refuses to build AdminService in a module without the port provider, naming the port', async () => {

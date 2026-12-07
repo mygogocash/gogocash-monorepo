@@ -53,13 +53,6 @@ function makeService(userAdminModel: {
     {} as never,
     {} as never,
     {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
     {} as never, // ProgrammeRulesService (#3130 slice D)
   );
 }

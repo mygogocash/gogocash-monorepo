@@ -49,13 +49,13 @@ describe("the admin deep-link list port's wiring (#6402 Part 31)", () => {
     }
   });
 
-  it('gives AdminService the port at index 13, once, of 37 arguments, and not as optional', () => {
+  it('gives AdminService the port at index 7, once, of 29 arguments, and not as optional', () => {
     const params = Reflect.getMetadata(
       'design:paramtypes',
       AdminService,
     ) as unknown[];
-    expect(params.indexOf(AdminDeepLinkListPort)).toBe(13);
-    expect(params.length).toBe(37);
+    expect(params.indexOf(AdminDeepLinkListPort)).toBe(7);
+    expect(params.length).toBe(29);
     expect(
       params.filter((param) => param === AdminDeepLinkListPort),
     ).toHaveLength(1);
@@ -63,7 +63,7 @@ describe("the admin deep-link list port's wiring (#6402 Part 31)", () => {
       OPTIONAL_DEPS_METADATA,
       AdminService,
     ) ?? []) as number[];
-    expect(optional).not.toContain(13);
+    expect(optional).not.toContain(7);
   });
 
   it('no longer injects the Deeplink model into AdminService, and keeps the port free of a model token', () => {
@@ -71,7 +71,7 @@ describe("the admin deep-link list port's wiring (#6402 Part 31)", () => {
     expect(
       declared.find((d) => d.param === getModelToken(Deeplink.name)),
     ).toBeUndefined();
-    expect(declared.find((d) => d.index === 13)).toBeUndefined();
+    expect(declared.find((d) => d.index === 7)).toBeUndefined();
   });
 
   it('refuses to build AdminService in a module without the port provider, naming the port', async () => {

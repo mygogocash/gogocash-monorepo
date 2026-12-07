@@ -1,6 +1,6 @@
-import { Injectable, type Provider } from '@nestjs/common';
+import { Injectable, Optional, type Provider } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import type { Model, UpdateQuery } from 'mongoose';
+import type { Model, Types, UpdateQuery } from 'mongoose';
 
 import {
   duplicateIn,
@@ -8,9 +8,23 @@ import {
   mongoSessionOf,
 } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
+import { NOT_MERGED, refuseIfMerged } from 'src/user/merged-account-lock';
 import { User } from 'src/user/schemas/user.schema';
+import { GoGoPassBenefitRedemption } from 'src/withdraw/schemas/gogopass-benefit-redemption.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
+import { WithdrawFeeCoupon } from 'src/withdraw/schemas/withdraw-fee-coupon.schema';
+import { WithdrawFeeCouponRedemption } from 'src/withdraw/schemas/withdraw-fee-coupon-redemption.schema';
 import { liveCompanionMongoFilter } from 'src/withdraw/withdraw-dual-payout';
+import {
+  payoutMethodIdsForAccounts,
+  type PayoutAccountRef,
+} from 'src/withdraw/withdraw-returned';
+import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
+
+import {
+  createMongoWithdrawReservationReleaseStore,
+  type WithdrawReservationReleaseStore,
+} from './withdraw-reservation-release.mongo.adapter';
 
 import {
   AdminWithdrawPort,
@@ -25,7 +39,10 @@ import {
 
 /** A document as a plain row: its `toObject()`, a populated member included. */
 function rowOf(found: unknown): AdminWithdrawPageRow {
-  return (found as { toObject(): AdminWithdrawPageRow }).toObject();
+  const doc = found as { toObject?: () => AdminWithdrawPageRow };
+  return typeof doc.toObject === 'function'
+    ? doc.toObject()
+    : (found as AdminWithdrawPageRow);
 }
 
 /**
@@ -97,6 +114,18 @@ export class MongoAdminWithdrawAdapter extends AdminWithdrawPort {
     @InjectModel(Withdraw.name)
     private readonly withdrawModel: Model<Withdraw>,
     @InjectModel(User.name) private readonly userModel: Model<User>,
+    @Optional()
+    @InjectModel(WithdrawMethod.name)
+    private readonly withdrawMethodModel?: Model<WithdrawMethod>,
+    @Optional()
+    @InjectModel(GoGoPassBenefitRedemption.name)
+    private readonly goGoPassBenefitRedemptionModel?: Model<GoGoPassBenefitRedemption>,
+    @Optional()
+    @InjectModel(WithdrawFeeCouponRedemption.name)
+    private readonly withdrawFeeCouponRedemptionModel?: Model<WithdrawFeeCouponRedemption>,
+    @Optional()
+    @InjectModel(WithdrawFeeCoupon.name)
+    private readonly withdrawFeeCouponModel?: Model<WithdrawFeeCoupon>,
   ) {
     super();
   }
@@ -234,6 +263,129 @@ export class MongoAdminWithdrawAdapter extends AdminWithdrawPort {
       update,
     );
     return Number(result.matchedCount ?? result.modifiedCount ?? 0);
+  }
+
+  async findWithdrawOwnerInRun(
+    tx: TransactionToken,
+    userId: unknown,
+  ): Promise<Record<string, unknown> | null> {
+    return (await this.userModel
+      .findById(userId)
+      .session(mongoSessionOf(tx))
+      .lean()
+      .exec()) as unknown as Record<string, unknown> | null;
+  }
+
+  async lockApprovedWithdrawMemberInRun(
+    tx: TransactionToken,
+    userId: unknown,
+  ): Promise<'locked' | 'frozen' | 'not_found'> {
+    const session = mongoSessionOf(tx);
+    const payoutUser = await this.userModel
+      .findOneAndUpdate(
+        {
+          _id: userId,
+          wallet_frozen: { $ne: true },
+          ...NOT_MERGED,
+        },
+        { $inc: { withdraw_lock_seq: 1 } },
+        { returnDocument: 'after', session },
+      )
+      .exec();
+    if (payoutUser) return 'locked';
+    if (userId) {
+      await refuseIfMerged(this.userModel, userId as Types.ObjectId, session);
+    }
+    const currentUser = await this.userModel
+      .findById(userId)
+      .session(session)
+      .exec();
+    return currentUser?.wallet_frozen ? 'frozen' : 'not_found';
+  }
+
+  async lockReturnedWithdrawMemberInRun(
+    tx: TransactionToken,
+    userId: unknown,
+  ): Promise<void> {
+    try {
+      await this.userModel
+        .updateOne(
+          { _id: userId },
+          { $inc: { withdraw_lock_seq: 1 } },
+          { session: mongoSessionOf(tx) },
+        )
+        .exec();
+    } catch (error) {
+      throw writeFailure(error, tx);
+    }
+  }
+
+  async flagReturnedPayoutMethodsInRun(
+    tx: TransactionToken,
+    userId: unknown,
+    accounts: readonly PayoutAccountRef[],
+    now: Date,
+  ): Promise<number> {
+    if (!this.withdrawMethodModel) return 0;
+    const session = mongoSessionOf(tx);
+    const savedMethods = (await this.withdrawMethodModel
+      .find({ user_id: userId }, { account_no: 1, bank_name: 1 })
+      .session(session)
+      .lean()
+      .exec()) as Array<{
+      _id: Types.ObjectId;
+      account_no?: unknown;
+      bank_name?: unknown;
+    }>;
+    const methodIds = payoutMethodIdsForAccounts(savedMethods, accounts);
+    if (methodIds.length === 0) return 0;
+    try {
+      const flagged = await this.withdrawMethodModel
+        .updateMany(
+          { _id: { $in: methodIds }, user_id: userId },
+          {
+            $set: {
+              needs_update_at: now,
+              needs_update_reason: 'transfer_returned',
+            },
+          },
+          { session },
+        )
+        .exec();
+      return Number(flagged.modifiedCount ?? 0);
+    } catch (error) {
+      throw writeFailure(error, tx);
+    }
+  }
+
+  async findAuthoritativeWithdraw(
+    withdrawId: unknown,
+    includeReturnEvidence: boolean,
+  ): Promise<AdminWithdrawRow | null> {
+    const authoritativeQuery = this.withdrawModel.findById(withdrawId);
+    const authoritative = await (
+      includeReturnEvidence
+        ? authoritativeQuery.select('+return_evidence_file')
+        : authoritativeQuery
+    )
+      .read('primary')
+      .exec();
+    return authoritative ? rowOf(authoritative) : null;
+  }
+
+  reservationReleaseStore(): WithdrawReservationReleaseStore | undefined {
+    if (
+      !this.goGoPassBenefitRedemptionModel ||
+      !this.withdrawFeeCouponRedemptionModel ||
+      !this.withdrawFeeCouponModel
+    ) {
+      return undefined;
+    }
+    return createMongoWithdrawReservationReleaseStore({
+      goGoPassBenefitRedemptionModel: this.goGoPassBenefitRedemptionModel,
+      withdrawFeeCouponRedemptionModel: this.withdrawFeeCouponRedemptionModel,
+      withdrawFeeCouponModel: this.withdrawFeeCouponModel,
+    });
   }
 
   /** The companion `updateMany` both companion writes send. */

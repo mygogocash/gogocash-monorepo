@@ -50,7 +50,7 @@ describe('AdminWithdrawPort wiring (#6405 Part 32d)', () => {
     expect(tokens).toContain(getModelToken(User.name));
   });
 
-  it('resolves the port with each model in its place, neither optional', async () => {
+  it('resolves the port with the required models and marks trailing models optional', async () => {
     const store = FakeAdminWithdrawStore.working();
     const moduleRef = await Test.createTestingModule({
       providers: [
@@ -74,7 +74,12 @@ describe('AdminWithdrawPort wiring (#6405 Part 32d)', () => {
       'User.find',
     ]);
     expect(
-      Reflect.getMetadata(OPTIONAL_DEPS_METADATA, MongoAdminWithdrawAdapter),
-    ).toBeUndefined();
+      [
+        ...((Reflect.getMetadata(
+          OPTIONAL_DEPS_METADATA,
+          MongoAdminWithdrawAdapter,
+        ) ?? []) as number[]),
+      ].sort((a, b) => a - b),
+    ).toEqual([2, 3, 4, 5]);
   });
 });

@@ -947,81 +947,8 @@ export const EXCEPTIONS = Object.freeze([
     ticket: '#6402',
     why: "Creating, editing or deleting a custom role writes its activity event through the controller's recorder, AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the transaction of the catalog change (recordIn). The admin activity module moves behind the layer in #6402 Part 3.",
   },
-  // #6402 Part 44: the root admin service. One exception per reference, each
-  // naming the ticket that moves it: #6405 for the money half, #6402 for the
-  // activity session bridge that still serves the offer and money paths.
-  {
-    file: 'admin/admin.service.ts',
-    call: '@InjectModel(Withdraw.name)',
-    ticket: '#6405',
-    why: 'The withdrawal approval (updateRequestWithdraw) and the withdrawal list, search and summary (getWithdrawAll, getWithdrawSummary, buildWithdrawSearchClauses) read and write Withdraw. The money half of this service stays here until #6405 moves it behind the layer.',
-  },
-  {
-    file: 'admin/admin.service.ts',
-    call: '@InjectModel(WithdrawFeeCoupon.name)',
-    ticket: '#6405',
-    why: "The withdrawal approval hands the model to releaseWithdrawReservation, which gives a rejected or returned withdrawal's fee coupon back. The money half of this service stays here until #6405 moves it behind the layer.",
-  },
-  {
-    file: 'admin/admin.service.ts',
-    call: '@InjectModel(WithdrawFeeCouponRedemption.name)',
-    ticket: '#6405',
-    why: "The withdrawal approval hands the model to releaseWithdrawReservation, which releases the coupon's redemption row. The money half of this service stays here until #6405 moves it behind the layer.",
-  },
-  {
-    file: 'admin/admin.service.ts',
-    call: '@InjectModel(GoGoPassBenefitRedemption.name)',
-    ticket: '#6405',
-    why: 'The withdrawal approval hands the model to releaseWithdrawReservation, which gives the GoGoPass benefit slot back. The money half of this service stays here until #6405 moves it behind the layer.',
-  },
-  {
-    file: 'admin/admin.service.ts',
-    call: '@InjectModel(User.name)',
-    ticket: '#6405',
-    why: 'The withdrawal approval (payout user and merge refusal), the withdrawal search, the Involve conversion list and the manual conversion (addManualConversion) read User. The money half of this service stays here until #6405 moves it behind the layer.',
-  },
-  {
-    file: 'admin/admin.service.ts',
-    call: '@InjectModel(FeeRate.name)',
-    ticket: '#6405',
-    why: 'The fee rate and referral bonus reads and writes (getFeeRate, getReferralBonusPercent, updateFeeRate) and the conversion list and export read FeeRate. The money half of this service stays here until #6405 moves it behind the layer.',
-  },
-  {
-    file: 'admin/admin.service.ts',
-    call: '@InjectModel(Offer.name)',
-    ticket: '#6405',
-    why: 'The manual conversion (addManualConversion) reads Offer. #6405 moves that money path behind the layer.',
-  },
-  {
-    file: 'admin/admin.service.ts',
-    call: '@InjectModel(Conversion.name)',
-    ticket: '#6405',
-    why: 'The conversion list, summary, export, quarantine release, created-conversion reads and the manual conversion (addManualConversion) read and write Conversion. The money half of this service stays here until #6405 moves it behind the layer.',
-  },
-  {
-    file: 'admin/admin.service.ts',
-    call: '@InjectConnection()',
-    ticket: '#6405',
-    why: 'The withdrawal approval (updateRequestWithdraw) and the fee rate save (updateFeeRate) open their own transactions with connection.startSession. #6405 moves both onto TransactionPort.run with the rest of the money half.',
-  },
-  {
-    file: 'admin/admin.service.ts',
-    call: '@InjectModel(WithdrawMethod.name)',
-    ticket: '#6405',
-    why: 'The withdrawal approval flags a saved payout method when a transfer to it comes back (updateRequestWithdraw). The money half of this service stays here until #6405 moves it behind the layer.',
-  },
-  {
-    file: 'admin/admin.service.ts',
-    call: '@InjectModel(BrandTermsVersion.name)',
-    ticket: '#6405',
-    why: "The fee rate save (updateFeeRate) appends a brand_terms_versions row in the save's transaction when the fee or the global cap changes. The money half of this service stays here until #6405 moves it behind the layer.",
-  },
-  {
-    file: 'admin/admin.service.ts',
-    call: 'created.save({session})',
-    ticket: '#6405',
-    why: 'updateFeeRate creates a fee rate row with created.save({ session }) inside its transaction. #6405 moves the fee rate save behind the layer with the rest of the money half.',
-  },
+  // #6402 Part 44: the root admin service. The activity session bridge stays
+  // until #6402 moves callers off sessions.
   {
     file: 'admin/admin.service.ts',
     call: 'mongoSessionOf(tx)',

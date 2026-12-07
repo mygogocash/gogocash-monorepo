@@ -1,7 +1,26 @@
 {
   "file": "admin/admin.service.ts",
-  "wrappers": [],
+  "wrappers": [
+    {
+      "name": "runInTx",
+      "file": "admin/admin.service.ts",
+      "reach": "private"
+    }
+  ],
   "sites": [
+    {
+      "kind": "wrapper",
+      "file": "admin/admin.service.ts",
+      "enclosing": "AdminService.runInTx",
+      "via": "TransactionPort.run",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "fn (work passed in)"
+      ],
+      "unresolved": true
+    },
     {
       "kind": "opening",
       "file": "admin/admin.service.ts",
@@ -25,26 +44,28 @@
       "unresolved": false
     },
     {
-      "kind": "opening",
+      "kind": "wrapper-caller",
       "file": "admin/admin.service.ts",
       "enclosing": "AdminService.updateRequestWithdraw",
-      "via": "withTransaction",
+      "via": "runInTx",
       "ordinal": 1,
-      "models": [
-        "goGoPassBenefitRedemptionModel",
-        "userModel",
-        "withdrawFeeCouponModel",
-        "withdrawFeeCouponRedemptionModel",
-        "withdrawMethodModel",
-        "withdrawModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "refuseIfMerged",
         "releaseWithdrawReservation",
-        "this.adminActivity.appendRequired"
+        "this.appendActivityInRun",
+        "this.runSessionOf",
+        "this.withdrawPort().casWithdrawInRun",
+        "this.withdrawPort().correctCompanionPayoutsInRun",
+        "this.withdrawPort().findWithdrawOwnerInRun",
+        "this.withdrawPort().flagReturnedPayoutMethodsInRun",
+        "this.withdrawPort().liveCompanionsInRun",
+        "this.withdrawPort().lockApprovedWithdrawMemberInRun",
+        "this.withdrawPort().lockReturnedWithdrawMemberInRun",
+        "this.withdrawPort().moveCompanionStatusInRun",
+        "this.withdrawPort().withdrawInRun"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "opening",
@@ -69,21 +90,21 @@
       "unresolved": false
     },
     {
-      "kind": "opening",
+      "kind": "wrapper-caller",
       "file": "admin/admin.service.ts",
       "enclosing": "AdminService.updateFeeRate",
-      "via": "withTransaction",
+      "via": "runInTx",
       "ordinal": 1,
-      "models": [
-        "brandTermsVersionModel",
-        "feeRateModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "created.save",
-        "this.adminActivity.appendRequired"
+        "this.appendActivityInRun",
+        "this.moneyPort().addFeeTermsVersion",
+        "this.moneyPort().createFeeRate",
+        "this.moneyPort().feeRateInRun",
+        "this.moneyPort().setFeeRate"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",

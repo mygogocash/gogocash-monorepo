@@ -78,12 +78,12 @@ describe("the admin offer review port's wiring (#6402 Part 42)", () => {
     }
   });
 
-  it('gives AdminService the port at its fixed index 33, once, and not as optional', () => {
+  it('gives AdminService the port at index 25, once, and not as optional', () => {
     const params = Reflect.getMetadata(
       'design:paramtypes',
       AdminService,
     ) as unknown[];
-    expect(params.indexOf(AdminOfferReviewPort)).toBe(33);
+    expect(params.indexOf(AdminOfferReviewPort)).toBe(25);
     expect(
       params.filter((param) => param === AdminOfferReviewPort),
     ).toHaveLength(1);
@@ -91,7 +91,7 @@ describe("the admin offer review port's wiring (#6402 Part 42)", () => {
       OPTIONAL_DEPS_METADATA,
       AdminService,
     ) ?? []) as number[];
-    expect(optional).not.toContain(33);
+    expect(optional).not.toContain(25);
   });
 
   it('refuses to build AdminService in a module without the port provider, naming the port', async () => {

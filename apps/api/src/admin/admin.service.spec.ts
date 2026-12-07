@@ -41,8 +41,10 @@ import {
 } from 'src/test-support/payout-new-evaluator';
 import { AdminController } from './admin.controller';
 import { ADMIN_BANNERS_PORT_PROVIDER } from './admin-banners.mongo.adapter';
+import { ADMIN_CONVERSION_PORT_PROVIDER } from './admin-conversion.mongo.adapter';
 import { ADMIN_CURATED_LISTS_PORT_PROVIDER } from './admin-curated-lists.mongo.adapter';
 import { ADMIN_DEEP_LINK_LIST_PORT_PROVIDER } from './admin-deep-link-list.mongo.adapter';
+import { ADMIN_MONEY_PORT_PROVIDER } from './admin-money.mongo.adapter';
 import { ADMIN_MYCASHBACK_USERS_PORT_PROVIDER } from './admin-mycashback-users.mongo.adapter';
 import {
   ADMIN_OFFER_REVIEW_PORT_PROVIDER,
@@ -51,6 +53,7 @@ import {
 import { ADMIN_TOP_BRANDS_PORT_PROVIDER } from './admin-top-brands.mongo.adapter';
 import { ADMIN_OFFER_SAVE_PORT_PROVIDER } from './admin-offer-save.mongo.adapter';
 import { ADMIN_CATEGORY_PORT_PROVIDER } from './admin-category.mongo.adapter';
+import { ADMIN_WITHDRAW_PORT_PROVIDER } from './admin-withdraw.mongo.adapter';
 import { ADMIN_ACCOUNTS_PORT_PROVIDER } from './user-admin/admin-accounts.mongo.adapter';
 import { AdminService } from './admin.service';
 import { FakeTopBrandStore } from './testing/fake-admin-top-brands-models';
@@ -685,6 +688,9 @@ describe('AdminService', () => {
         // over the session stand-in, so the roster specs keep their
         // stand-ins and expectations.
         ADMIN_ACCOUNTS_PORT_PROVIDER,
+        ADMIN_CONVERSION_PORT_PROVIDER,
+        ADMIN_MONEY_PORT_PROVIDER,
+        ADMIN_WITHDRAW_PORT_PROVIDER,
         TRANSACTION_PORT_PROVIDER,
         { provide: AdminScopeService, useValue: adminScope },
         { provide: getModelToken(UserAdmin.name), useValue: userAdminModel },

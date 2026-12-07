@@ -19,9 +19,12 @@ import {
   type FeeTermsVersionRecord,
 } from './admin-money.port';
 
-/** A document as a plain row: its `toObject()`. */
+/** A document as a plain row: its `toObject()`, or the plain row as returned. */
 function rowOf(found: unknown): FeeRateRow {
-  return (found as { toObject(): FeeRateRow }).toObject();
+  const doc = found as { toObject?: () => FeeRateRow };
+  return typeof doc.toObject === 'function'
+    ? doc.toObject()
+    : (found as FeeRateRow);
 }
 
 /**

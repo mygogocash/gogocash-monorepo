@@ -71,7 +71,7 @@ describe("the admin curated-lists port's wiring (#6402 Part 27b)", () => {
       'design:paramtypes',
       AdminService,
     ) as unknown[];
-    expect(params.indexOf(AdminCuratedListsPort)).toBe(12);
+    expect(params.indexOf(AdminCuratedListsPort)).toBe(6);
     expect(
       params.filter((param) => param === AdminCuratedListsPort),
     ).toHaveLength(1);

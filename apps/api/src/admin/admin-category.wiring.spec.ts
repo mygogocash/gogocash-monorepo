@@ -97,13 +97,13 @@ describe("the admin category port's wiring (#6402 Part 28)", () => {
     }
   });
 
-  it("gives AdminService the port in the Category model's place (index 8), once, of 37 arguments, and not as optional", () => {
+  it('gives AdminService the port at index 2, once, of 29 arguments, and not as optional', () => {
     const params = Reflect.getMetadata(
       'design:paramtypes',
       AdminService,
     ) as unknown[];
-    expect(params.indexOf(AdminCategoryPort)).toBe(8);
-    expect(params.length).toBe(37);
+    expect(params.indexOf(AdminCategoryPort)).toBe(2);
+    expect(params.length).toBe(29);
     expect(params.filter((param) => param === AdminCategoryPort)).toHaveLength(
       1,
     );
@@ -111,18 +111,18 @@ describe("the admin category port's wiring (#6402 Part 28)", () => {
       OPTIONAL_DEPS_METADATA,
       AdminService,
     ) ?? []) as number[];
-    expect(optional).not.toContain(8);
+    expect(optional).not.toContain(2);
   });
 
-  it('no longer injects the Category model into AdminService, and keeps the Conversion model at index 9', () => {
+  it('no longer injects the Category or Conversion model into AdminService', () => {
     const declared = declaredOf(AdminService);
     expect(
       declared.find((d) => d.param === getModelToken(Category.name)),
     ).toBeUndefined();
-    expect(declared.find((d) => d.index === 8)).toBeUndefined();
+    expect(declared.find((d) => d.index === 2)).toBeUndefined();
     expect(
-      declared.find((d) => d.param === getModelToken(Conversion.name))?.index,
-    ).toBe(9);
+      declared.find((d) => d.param === getModelToken(Conversion.name)),
+    ).toBeUndefined();
   });
 
   it('refuses to build AdminService in a module without the port provider, naming the port', async () => {

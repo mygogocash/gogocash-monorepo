@@ -113,37 +113,37 @@ describe("the admin MyCashback-users port's wiring (#6402 Part 12)", () => {
     }
   });
 
-  it("gives AdminService the port in the UserMyCashback model's place (index 10), once, of 37 arguments, and not as optional", () => {
+  it('gives AdminService the port at index 4, once, of 29 arguments, and not as optional', () => {
     const params = Reflect.getMetadata(
       'design:paramtypes',
       AdminService,
     ) as unknown[];
-    expect(params.indexOf(AdminMyCashbackUsersPort)).toBe(10);
-    expect(params.length).toBe(37);
+    expect(params.indexOf(AdminMyCashbackUsersPort)).toBe(4);
+    expect(params.length).toBe(29);
     expect(
       params.filter((param) => param === AdminMyCashbackUsersPort),
     ).toHaveLength(1);
-    // Its neighbour keeps its place: the banners port at 12.
-    expect(params.indexOf(AdminBannersPort)).toBe(11);
+    // Its neighbour keeps its place: the banners port at 5.
+    expect(params.indexOf(AdminBannersPort)).toBe(5);
     const optional = (Reflect.getMetadata(
       OPTIONAL_DEPS_METADATA,
       AdminService,
     ) ?? []) as number[];
-    expect(optional).not.toContain(10);
+    expect(optional).not.toContain(4);
   });
 
-  it('no longer injects the UserMyCashback model into AdminService, still injects the User model (5), and keeps Conversion at 9', () => {
+  it('no longer injects the UserMyCashback, User, or Conversion model into AdminService', () => {
     const declared = declaredOf(AdminService);
     expect(
       declared.find((d) => d.param === getModelToken(UserMyCashback.name)),
     ).toBeUndefined();
-    expect(declared.find((d) => d.index === 10)).toBeUndefined();
+    expect(declared.find((d) => d.index === 4)).toBeUndefined();
     expect(
-      declared.find((d) => d.param === getModelToken(User.name))?.index,
-    ).toBe(5);
+      declared.find((d) => d.param === getModelToken(User.name)),
+    ).toBeUndefined();
     expect(
-      declared.find((d) => d.param === getModelToken(Conversion.name))?.index,
-    ).toBe(9);
+      declared.find((d) => d.param === getModelToken(Conversion.name)),
+    ).toBeUndefined();
   });
 
   it('refuses to build AdminService in a module without the port provider, naming the port', async () => {

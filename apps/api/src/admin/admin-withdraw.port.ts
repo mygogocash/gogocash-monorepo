@@ -49,6 +49,9 @@
  * throws at once, and none logs.
  */
 import type { TransactionToken } from 'src/data-access/transaction.port';
+import type { PayoutAccountRef } from 'src/withdraw/withdraw-returned';
+
+import type { WithdrawReservationReleaseStore } from './withdraw-reservation-release.mongo.adapter';
 
 /** A Mongo filter on the `withdraws` collection, as the service builds it. */
 export type WithdrawFilter = Record<string, unknown>;
@@ -233,4 +236,43 @@ export abstract class AdminWithdrawPort {
     status: unknown,
     update: WithdrawUpdate,
   ): Promise<number>;
+
+  /** Inside the run: lean owner user row for market scope and two-person checks. */
+  abstract findWithdrawOwnerInRun(
+    tx: TransactionToken,
+    userId: unknown,
+  ): Promise<Record<string, unknown> | null>;
+
+  /**
+   * Inside the run: serializes payout approval on the member row when not
+   * merged and not frozen. Rejects with `ConflictException` when merged.
+   */
+  abstract lockApprovedWithdrawMemberInRun(
+    tx: TransactionToken,
+    userId: unknown,
+  ): Promise<'locked' | 'frozen' | 'not_found'>;
+
+  /** Inside the run: increments withdraw_lock_seq when recording a bank return. */
+  abstract lockReturnedWithdrawMemberInRun(
+    tx: TransactionToken,
+    userId: unknown,
+  ): Promise<void>;
+
+  /** Inside the run: flags saved payout methods matching `accounts` as returned. */
+  abstract flagReturnedPayoutMethodsInRun(
+    tx: TransactionToken,
+    userId: unknown,
+    accounts: readonly PayoutAccountRef[],
+    now: Date,
+  ): Promise<number>;
+
+  /** Primary-read authoritative withdrawal document after an uncertain commit. */
+  abstract findAuthoritativeWithdraw(
+    withdrawId: unknown,
+    includeReturnEvidence: boolean,
+  ): Promise<AdminWithdrawRow | null>;
+
+  /** Reservation-release store backed by the withdrawal reservation models, when wired. */
+  abstract reservationReleaseStore():
+    WithdrawReservationReleaseStore | undefined;
 }

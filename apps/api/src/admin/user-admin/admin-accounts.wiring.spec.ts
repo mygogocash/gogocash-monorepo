@@ -136,7 +136,7 @@ describe("the admin accounts port's wiring (#6402 Part 14)", () => {
     ) as unknown[];
     expect(params.indexOf(AdminAccountsPort)).toBe(0);
     expect(params.indexOf(TransactionPort)).toBe(params.length - 1);
-    expect(params.length).toBe(37);
+    expect(params.length).toBe(29);
     expect(params.filter((param) => param === AdminAccountsPort)).toHaveLength(
       1,
     );

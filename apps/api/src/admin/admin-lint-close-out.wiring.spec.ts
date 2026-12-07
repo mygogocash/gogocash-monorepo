@@ -44,18 +44,6 @@ const SERVICE_EXCEPTIONS = [
 
 /** What the money half and the activity session bridge still hold. */
 const EXPECTED_EXCEPTIONS: Array<[string, string]> = [
-  ['@InjectModel(Withdraw.name)', '#6405'],
-  ['@InjectModel(WithdrawFeeCoupon.name)', '#6405'],
-  ['@InjectModel(WithdrawFeeCouponRedemption.name)', '#6405'],
-  ['@InjectModel(GoGoPassBenefitRedemption.name)', '#6405'],
-  ['@InjectModel(User.name)', '#6405'],
-  ['@InjectModel(FeeRate.name)', '#6405'],
-  ['@InjectModel(Offer.name)', '#6405'],
-  ['@InjectModel(Conversion.name)', '#6405'],
-  ['@InjectConnection()', '#6405'],
-  ['@InjectModel(WithdrawMethod.name)', '#6405'],
-  ['@InjectModel(BrandTermsVersion.name)', '#6405'],
-  ['created.save({session})', '#6405'],
   ['mongoSessionOf(tx)', '#6402'],
 ];
 
