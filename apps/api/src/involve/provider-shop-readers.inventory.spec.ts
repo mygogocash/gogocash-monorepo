@@ -14,6 +14,10 @@ const ALLOWED = [
   // `.spec.ts` suffix, stores conversions with these fields to pin the
   // Shops page count on every store. It reads no order for any path.
   'admin/shop-links/shop-links.port.contract.ts',
+  // #6408, #6529 (2A): the canonical `conversions` Postgres repository maps the
+  // full `0006_core_conversions.sql` column set (schema mirror of
+  // `conversion.schema.ts`), reading no shop field for any money/status path.
+  'data-access/postgres/repos/pg-conversions.repo.ts',
   // #6398 Part 10a: the Shopee shop stamp's write moved here from the ingest
   // helper (`involve-shopee-shop.ts`). The adapter names the shop id only in
   // that write's guard (`provider_shop_id: null`), and reads no shop field
