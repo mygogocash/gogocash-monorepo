@@ -2505,21 +2505,35 @@ export class PostgresConversionIngestAdapter extends ConversionIngestPort {
     );
   }
 
+  hasActivationEvents(): boolean {
+    return true;
+  }
+
   async lockConfirmedCashback(
     conversion: StoredConversionRow,
     stage: CashbackLockStage,
     logger: CashbackLockLogger,
     failClosed: boolean,
+    tx?: TransactionToken | null,
   ): Promise<void> {
+    const txExec =
+      tx &&
+      typeof tx === 'object' &&
+      (tx as { kind?: unknown }).kind === 'transaction-token'
+        ? executorForTx(this.pool, tx)
+        : null;
     const conversionModel = {
       findOne: (filter: Row) => ({
         lean: async () => {
-          const row = await this.findOneConversionByAddress(filter);
+          const row = await this.findOneConversionByAddress(
+            filter,
+            txExec ?? undefined,
+          );
           return row ? selectPaths(row, LOCK_READ_PATHS) : null;
         },
       }),
       updateOne: async (filter: Row, update: Row) => {
-        return this.runTx(async (exec) => {
+        const applyUpdate = async (exec: PgQueryExecutor) => {
           const idVal = filter._id;
           const before = await this.findOneConversionByAddress(
             idVal !== undefined ? { _id: idVal } : filter,
@@ -2535,7 +2549,8 @@ export class PostgresConversionIngestAdapter extends ConversionIngestPort {
             applyConversionMongoUpdate(before, update),
           );
           return { acknowledged: true, matchedCount: 1, modifiedCount: 1 };
-        });
+        };
+        return txExec ? applyUpdate(txExec) : this.runTx(applyUpdate);
       },
     };
     const feeRateModel = {
@@ -2558,13 +2573,22 @@ export class PostgresConversionIngestAdapter extends ConversionIngestPort {
   async applyPartnerReversal(
     conversion: StoredConversionRow,
     notice: PartnerReversalNotice,
+    tx?: TransactionToken | null,
   ): Promise<PartnerReversalVerdict> {
+    const txExec =
+      tx &&
+      typeof tx === 'object' &&
+      (tx as { kind?: unknown }).kind === 'transaction-token'
+        ? executorForTx(this.pool, tx)
+        : null;
+    const dbExec = txExec ?? this.db;
     const conversionModel = {
       findOne: (filter: Row) => ({
-        lean: async () => this.findOneConversionByAddress(filter),
+        lean: async () =>
+          this.findOneConversionByAddress(filter, txExec ?? undefined),
       }),
       updateOne: async (filter: Row, update: Row) => {
-        return this.runTx(async (exec) => {
+        const applyUpdate = async (exec: PgQueryExecutor) => {
           const before = await this.findOneConversionByAddress(
             filter._id !== undefined ? { _id: filter._id } : filter,
             exec,
@@ -2579,7 +2603,8 @@ export class PostgresConversionIngestAdapter extends ConversionIngestPort {
             applyConversionMongoUpdate(before, update),
           );
           return { acknowledged: true, matchedCount: 1, modifiedCount: 1 };
-        });
+        };
+        return txExec ? applyUpdate(txExec) : this.runTx(applyUpdate);
       },
     };
     const feeRateModel = {
@@ -2590,7 +2615,7 @@ export class PostgresConversionIngestAdapter extends ConversionIngestPort {
     const walletAdjustmentModel = {
       findOne: (filter: Row) => ({
         lean: async () => {
-          const rows = await readPgWalletAdjustmentRows(this.db, this.schema);
+          const rows = await readPgWalletAdjustmentRows(dbExec, this.schema);
           return rows.find((r) => matchesMongoFilter(r, filter)) ?? null;
         },
       }),
@@ -2602,7 +2627,7 @@ export class PostgresConversionIngestAdapter extends ConversionIngestPort {
           ...d,
         }));
         try {
-          await storePgWalletAdjustmentRows(this.db, this.schema, withTimes);
+          await storePgWalletAdjustmentRows(dbExec, this.schema, withTimes);
         } catch (error) {
           if (isPgUniqueViolation(error)) {
             throw Object.assign(
@@ -2622,7 +2647,7 @@ export class PostgresConversionIngestAdapter extends ConversionIngestPort {
       findById: (id: unknown) => {
         const load = async () => {
           const idHex = toObjectIdHex(id);
-          const row = await this.db.queryOne<{
+          const row = await dbExec.queryOne<{
             id: string;
             merged_into_user_id: string | null;
             merged_into_user_id_raw: unknown;

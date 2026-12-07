@@ -280,7 +280,11 @@ describePostgres('PostgresUserServiceAuxAdapter on PostgreSQL', () => {
     await pool.query(
       `INSERT INTO "${schema}".users (id, id_firebase, merged_into_user_id_raw)
        VALUES ($1, $2, $3::jsonb)`,
-      [id.toHexString(), `fb-${id.toHexString()}`, JSON.stringify('corrupt-pointer')],
+      [
+        id.toHexString(),
+        `fb-${id.toHexString()}`,
+        JSON.stringify('corrupt-pointer'),
+      ],
     );
     const rawLink = await adapter.rawMergeLinkLoader(id);
     expect(rawLink?.merged_into_user_id).toBe('corrupt-pointer');
@@ -300,7 +304,10 @@ describePostgres('PostgresUserServiceAuxAdapter on PostgreSQL', () => {
         },
       },
     );
-    const updated = (await adapter.findUserById(id)) as Record<string, unknown>;
+    const updated = (await adapter.findUserById(id)) as unknown as Record<
+      string,
+      unknown
+    >;
     expect(updated.wallet_frozen).toBe(true);
     expect((updated.wallet_frozen_at as Date).toISOString()).toBe(
       now.toISOString(),

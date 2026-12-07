@@ -620,7 +620,9 @@ export class PostgresUserServiceAuxAdapter extends UserServiceAuxPort {
       .map((id) => toObjectIdHex(id))
       .filter((hex): hex is string => hex !== null);
     if (hexIds.length === 0) return [];
-    const accounts = await this.prisma.$queryRaw<Array<Record<string, unknown>>>(
+    const accounts = await this.prisma.$queryRaw<
+      Array<Record<string, unknown>>
+    >(
       pgSql`SELECT id, buyer_id, buyer_token, phone_number, email, publisher_id,
                    balance_stored, ${raw(utcCol('created_at'))}, ${raw(utcCol('updated_at'))}
             FROM ${this.myCashbackTable}
