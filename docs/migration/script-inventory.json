@@ -1,14 +1,14 @@
 {
   "counts": {
-    "rows": 186,
+    "rows": 190,
     "apiScripts": 151,
-    "rootScripts": 35,
-    "keepAndPort": 186,
-    "keepAndPortReadOnly": 56,
+    "rootScripts": 39,
+    "keepAndPort": 188,
+    "keepAndPortReadOnly": 58,
     "keepAndPortWriting": 130,
     "keepAndPortWritingOnlyThroughImports": 58,
     "retire": 0,
-    "ask": 0
+    "ask": 2
   },
   "rows": [
     {
@@ -2259,6 +2259,26 @@
       "reason": "A test: it follows mongo-readonly-drill.mjs."
     },
     {
+      "file": "scripts/migration/mongo-to-pg-copy.mjs",
+      "writes": false,
+      "writesBecause": [],
+      "writesOnlyThroughImports": false,
+      "callers": [
+        "another script"
+      ],
+      "verdict": "keep-and-port",
+      "reason": "Named by: another script."
+    },
+    {
+      "file": "scripts/migration/mongo-to-pg-copy.test.mjs",
+      "writes": false,
+      "writesBecause": [],
+      "writesOnlyThroughImports": false,
+      "callers": [],
+      "verdict": "keep-and-port",
+      "reason": "A test: it follows mongo-to-pg-copy.mjs."
+    },
+    {
       "file": "scripts/migration/prod-facts.cjs",
       "writes": false,
       "writesBecause": [],
@@ -2277,6 +2297,24 @@
       "callers": [],
       "verdict": "keep-and-port",
       "reason": "A test: it follows prod-facts.cjs."
+    },
+    {
+      "file": "scripts/migration/verify-mongo-pg-parity.mjs",
+      "writes": false,
+      "writesBecause": [],
+      "writesOnlyThroughImports": false,
+      "callers": [],
+      "verdict": "ask",
+      "reason": "Nothing in the repo names it, and its name does not say."
+    },
+    {
+      "file": "scripts/migration/verify-mongo-pg-parity.test.mjs",
+      "writes": false,
+      "writesBecause": [],
+      "writesOnlyThroughImports": false,
+      "callers": [],
+      "verdict": "ask",
+      "reason": "A test: it follows verify-mongo-pg-parity.mjs."
     },
     {
       "file": "scripts/mongo-compare.mjs",

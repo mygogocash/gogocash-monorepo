@@ -12,14 +12,14 @@ the founder confirms the retire list first.
 
 | What | Count |
 | --- | --- |
-| Files that name MongoDB | 186 (151 in `apps/api/scripts`, 35 in `scripts`) |
-| Keep and port | 186 (56 read only, 130 that write) |
+| Files that name MongoDB | 190 (151 in `apps/api/scripts`, 39 in `scripts`) |
+| Keep and port | 188 (58 read only, 130 that write) |
 | Retire (proposed) | 0 |
-| Ask | 0 |
+| Ask | 2 |
 
 ## Size of the port
 
-**40 to 77 Parts** for the kept scripts. The assumption: one
+**41 to 77 Parts** for the kept scripts. The assumption: one
 Part ports 5 to 8 read-only scripts, or 2 to 4 scripts that write. A
 writing script also needs its dry run and its safety checks ported. The
 ask rows are not in this estimate.
@@ -223,8 +223,12 @@ ask rows are not in this estimate.
 | `scripts/migration/freeze-runner.test.mjs` | keep-and-port | no | A test: it follows freeze-runner.mjs. |
 | `scripts/migration/mongo-readonly-drill.mjs` | keep-and-port | yes (write method) | Named by: document. |
 | `scripts/migration/mongo-readonly-drill.test.mjs` | keep-and-port | no | A test: it follows mongo-readonly-drill.mjs. |
+| `scripts/migration/mongo-to-pg-copy.mjs` | keep-and-port | no | Named by: another script. |
+| `scripts/migration/mongo-to-pg-copy.test.mjs` | keep-and-port | no | A test: it follows mongo-to-pg-copy.mjs. |
 | `scripts/migration/prod-facts.cjs` | keep-and-port | no | Named by: document. |
 | `scripts/migration/prod-facts.test.mjs` | keep-and-port | no | A test: it follows prod-facts.cjs. |
+| `scripts/migration/verify-mongo-pg-parity.mjs` | ask | no | Nothing in the repo names it, and its name does not say. |
+| `scripts/migration/verify-mongo-pg-parity.test.mjs` | ask | no | A test: it follows verify-mongo-pg-parity.mjs. |
 | `scripts/mongo-compare.mjs` | keep-and-port | no | Named by: document. |
 | `scripts/mongo-compare.test.mjs` | keep-and-port | no | A test: it follows mongo-compare.mjs. |
 | `scripts/mongo-test-replset.mjs` | keep-and-port | no | Named by: API source or test, another script, document, package script, skill, workflow. |
