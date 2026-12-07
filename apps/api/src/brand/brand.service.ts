@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import { ClientSession, Types } from 'mongoose';
 import { createHash, randomUUID } from 'node:crypto';
-import { requireObjectId } from 'src/common/mongo-query';
+import { requireObjectId, requirePlainString } from 'src/common/mongo-query';
 import {
   countriesToIso2Tokens,
   countryIsoInTokens,
@@ -3138,15 +3138,19 @@ export class BrandService {
       'accesstrade',
       'impact',
     ] as const;
+    const safeSource =
+      source !== undefined ? requirePlainString(source, 'source') : undefined;
     if (
-      source &&
-      !managedSources.includes(source as (typeof managedSources)[number])
+      safeSource &&
+      !managedSources.includes(safeSource as (typeof managedSources)[number])
     ) {
       throw new BadRequestException('Unknown managed affiliate source.');
     }
+    const safeSearch =
+      search !== undefined ? requirePlainString(search, 'search') : undefined;
     const rows = await this.ops().findUnlinkedIntegrationCandidates({
-      source,
-      search,
+      source: safeSource,
+      search: safeSearch,
     });
     return rows.map(({ commission_store, product_type, ...row }) => ({
       ...row,

@@ -7,6 +7,10 @@ import { BrandGrouping } from 'src/admin/brand-grouping/brand-grouping.schema';
 import {
   mongoCaseInsensitiveRegex,
   mongoSetUpdate,
+  requireObjectIdValue,
+  requireOneOf,
+  requirePlainString,
+  sanitizeMongoRecord,
 } from 'src/common/mongo-query';
 import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import { resolveDataStoreConfig } from 'src/config/data-store.config';
@@ -131,8 +135,20 @@ export class MongoBrandOpsAdapter extends BrandOpsPort {
     brandId: Types.ObjectId,
     status?: 'pending_review' | 'approved' | 'rejected',
   ): Promise<AffiliateProductImport[]> {
+    const safeBrandId = requireObjectIdValue(brandId, 'brand id');
+    const safeStatus =
+      status !== undefined
+        ? requireOneOf(
+            requirePlainString(status, 'status'),
+            ['pending_review', 'approved', 'rejected'] as const,
+            'status',
+          )
+        : undefined;
     return this.productImportModel
-      .find({ brand_id: brandId, ...(status ? { status } : {}) })
+      .find({
+        brand_id: safeBrandId,
+        ...(safeStatus ? { status: safeStatus } : {}),
+      })
       .sort({ updatedAt: -1 })
       .lean() as Promise<AffiliateProductImport[]>;
   }
@@ -141,18 +157,28 @@ export class MongoBrandOpsAdapter extends BrandOpsPort {
     source?: string;
     search?: string;
   }): Promise<Array<Record<string, unknown>>> {
+    const safeSource =
+      input.source !== undefined
+        ? requireOneOf(
+            requirePlainString(input.source, 'source'),
+            MANAGED_SOURCES,
+            'source',
+          )
+        : undefined;
+    const safeSearch =
+      input.search !== undefined
+        ? requirePlainString(input.search, 'search')
+        : undefined;
     const filter: QueryFilter<Offer> = {
       $and: [{ $or: [{ brand_id: { $exists: false } }, { brand_id: null }] }],
-      source: input.source
-        ? (input.source as (typeof MANAGED_SOURCES)[number])
-        : { $in: [...MANAGED_SOURCES] },
+      source: safeSource ? safeSource : { $in: [...MANAGED_SOURCES] },
       sync_mode: { $ne: 'manual' },
       status: 'pending_review',
       partner_availability: { $ne: 'unavailable' },
     };
-    if (input.search?.trim()) {
-      const matcher = mongoCaseInsensitiveRegex(input.search);
-      const numericId = Number(input.search.trim());
+    if (safeSearch?.trim()) {
+      const matcher = mongoCaseInsensitiveRegex(safeSearch);
+      const numericId = Number(safeSearch.trim());
       const searchOr: QueryFilter<Offer>[] = [
         { partner_display_name: matcher },
         { offer_name: matcher },
@@ -181,19 +207,29 @@ export class MongoBrandOpsAdapter extends BrandOpsPort {
     externalProductId: string,
     setFields: Record<string, unknown>,
   ): Promise<AffiliateProductImport | null> {
+    const safeBrandId = requireObjectIdValue(brandId, 'brand id');
+    const safeIntegrationId = requireObjectIdValue(
+      integrationId,
+      'integration id',
+    );
+    const safeExternalProductId = requirePlainString(
+      externalProductId,
+      'external_product_id',
+    );
+    const safeSet = sanitizeMongoRecord(setFields, 'product import fields');
     return (await this.productImportModel
       .findOneAndUpdate(
         {
-          brand_id: brandId,
-          integration_id: integrationId,
-          external_product_id: externalProductId,
+          brand_id: safeBrandId,
+          integration_id: safeIntegrationId,
+          external_product_id: safeExternalProductId,
         },
         {
-          $set: setFields,
+          $set: safeSet,
           $setOnInsert: {
-            brand_id: brandId,
-            integration_id: integrationId,
-            external_product_id: externalProductId,
+            brand_id: safeBrandId,
+            integration_id: safeIntegrationId,
+            external_product_id: safeExternalProductId,
             status: 'pending_review',
           },
         },

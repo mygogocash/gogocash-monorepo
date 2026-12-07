@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { isValidObjectId, Model, Types, type QueryFilter } from 'mongoose';
 
@@ -388,12 +388,22 @@ export class MongoCustomerEntitlementAdapter extends CustomerEntitlementPort {
     userId: string,
     attemptId: string,
   ): Promise<boolean> {
+    if (typeof userId !== 'string' || !isValidObjectId(userId)) {
+      throw new BadRequestException('The user id you provided is not valid.');
+    }
+    if (typeof attemptId !== 'string') {
+      throw new BadRequestException(
+        'The attempt id you provided is not valid.',
+      );
+    }
+    const safeUserId = new Types.ObjectId(userId);
+    const safeAttemptId = String(attemptId);
     const released = await this.enrollmentPermitModel
       .findOneAndUpdate(
         {
-          reservation_attempt_id: attemptId,
+          reservation_attempt_id: safeAttemptId,
           status: 'reserved',
-          user_id: new Types.ObjectId(userId),
+          user_id: safeUserId,
         },
         {
           $set: { status: 'available' },
@@ -420,18 +430,44 @@ export class MongoCustomerEntitlementAdapter extends CustomerEntitlementPort {
   async startPurchase(
     reservation: PermitIdentity & { attemptId: string; now: Date },
   ): Promise<EntitlementPermit | null> {
+    if (typeof reservation.appUserId !== 'string') {
+      throw new BadRequestException(
+        'The app user id you provided is not valid.',
+      );
+    }
+    if (typeof reservation.attemptId !== 'string') {
+      throw new BadRequestException(
+        'The attempt id you provided is not valid.',
+      );
+    }
+    if (
+      !(reservation.now instanceof Date) ||
+      !Number.isFinite(reservation.now.getTime())
+    ) {
+      throw new BadRequestException('The now you provided is not valid.');
+    }
+    if (
+      typeof reservation.userId !== 'string' ||
+      !isValidObjectId(reservation.userId)
+    ) {
+      throw new BadRequestException('The user id you provided is not valid.');
+    }
+    const safeAppUserId = String(reservation.appUserId);
+    const safeAttemptId = String(reservation.attemptId);
+    const safeNow = reservation.now;
+    const safeUserId = new Types.ObjectId(reservation.userId);
     const permit = await this.enrollmentPermitModel
       .findOneAndUpdate(
         {
-          app_user_id: reservation.appUserId,
-          reservation_attempt_id: reservation.attemptId,
-          reserved_until: { $gt: reservation.now },
+          app_user_id: safeAppUserId,
+          reservation_attempt_id: safeAttemptId,
+          reserved_until: { $gt: safeNow },
           status: 'reserved',
-          user_id: new Types.ObjectId(reservation.userId),
+          user_id: safeUserId,
         },
         {
           $set: {
-            purchase_started_at: reservation.now,
+            purchase_started_at: safeNow,
             status: 'purchase_started',
           },
           $unset: { reserved_until: '' },

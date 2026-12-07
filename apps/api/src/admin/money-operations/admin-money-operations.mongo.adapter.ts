@@ -13,6 +13,12 @@ import {
 } from 'mongoose';
 import type { Pool } from 'pg';
 
+import {
+  requirePlainString,
+  requireStrictFiniteNumber,
+  requireValidDate,
+  sanitizeMongoRecord,
+} from 'src/common/mongo-query';
 import { resolveDataStoreConfig } from 'src/config/data-store.config';
 import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
@@ -182,24 +188,27 @@ export class MongoAdminMoneyOperationsAdapter extends AdminMoneyOperationsPort {
 
   /** Main: `requirePreview`. */
   async findPreview(token: string): Promise<MoneyOperationPreviewRow | null> {
+    const safeToken = requirePlainString(token, 'token');
     return (await this.previewModel
-      .findOne({ token } as never)
+      .findOne({ token: safeToken } as never)
       .lean()
       .exec()) as unknown as MoneyOperationPreviewRow | null;
   }
 
   /** Main: `runApply` (the replay lookup and the raced re-read) and `replay`. */
   async findRun(idempotencyKey: string): Promise<MoneyOperationRunRow | null> {
+    const safeKey = requirePlainString(idempotencyKey, 'idempotency key');
     return (await this.operationModel
-      .findOne({ idempotency_key: idempotencyKey } as never)
+      .findOne({ idempotency_key: safeKey } as never)
       .lean()
       .exec()) as unknown as MoneyOperationRunRow | null;
   }
 
   /** Main: `abandonStaleLock`. */
   async findRunningRun(lockKey: string): Promise<MoneyOperationRunRow | null> {
+    const safeLockKey = requirePlainString(lockKey, 'lock key');
     return (await this.operationModel
-      .findOne({ lock_key: lockKey, status: 'running' } as never)
+      .findOne({ lock_key: safeLockKey, status: 'running' } as never)
       .lean()
       .exec()) as unknown as MoneyOperationRunRow | null;
   }
@@ -231,9 +240,11 @@ export class MongoAdminMoneyOperationsAdapter extends AdminMoneyOperationsPort {
     idempotencyKey: string,
     entry: Record<string, unknown>,
   ): Promise<void> {
+    const safeKey = requirePlainString(idempotencyKey, 'idempotency key');
+    const safeEntry = sanitizeMongoRecord(entry, 'progress entry');
     await this.operationModel
-      .updateOne({ idempotency_key: idempotencyKey } as never, {
-        $push: { progress: entry },
+      .updateOne({ idempotency_key: safeKey } as never, {
+        $push: { progress: safeEntry },
       })
       .exec();
   }
@@ -243,11 +254,15 @@ export class MongoAdminMoneyOperationsAdapter extends AdminMoneyOperationsPort {
     idempotencyKey: string,
     outcome: MoneyOperationOutcome,
   ): Promise<'finished' | 'not_running'> {
+    const safeKey = requirePlainString(idempotencyKey, 'idempotency key');
+    const safeOutcome = sanitizeMongoRecord(
+      outcome as unknown as Record<string, unknown>,
+      'outcome',
+    );
     const finished = await this.operationModel
-      .updateOne(
-        { idempotency_key: idempotencyKey, status: 'running' } as never,
-        { $set: outcome },
-      )
+      .updateOne({ idempotency_key: safeKey, status: 'running' } as never, {
+        $set: safeOutcome,
+      })
       .exec();
     return finished.matchedCount !== 0 ? 'finished' : 'not_running';
   }
@@ -257,11 +272,15 @@ export class MongoAdminMoneyOperationsAdapter extends AdminMoneyOperationsPort {
     idempotencyKey: string,
     outcome: MoneyOperationOutcome,
   ): Promise<void> {
+    const safeKey = requirePlainString(idempotencyKey, 'idempotency key');
+    const safeOutcome = sanitizeMongoRecord(
+      outcome as unknown as Record<string, unknown>,
+      'outcome',
+    );
     await this.operationModel
-      .updateOne(
-        { idempotency_key: idempotencyKey, status: 'abandoned' } as never,
-        { $set: { late_outcome: outcome } },
-      )
+      .updateOne({ idempotency_key: safeKey, status: 'abandoned' } as never, {
+        $set: { late_outcome: safeOutcome },
+      })
       .exec();
   }
 
@@ -271,17 +290,20 @@ export class MongoAdminMoneyOperationsAdapter extends AdminMoneyOperationsPort {
     startedBefore: Date,
     now: Date,
   ): Promise<void> {
+    const safeKey = requirePlainString(idempotencyKey, 'idempotency key');
+    const safeStartedBefore = requireValidDate(startedBefore, 'startedBefore');
+    const safeNow = requireValidDate(now, 'now');
     await this.operationModel
       .updateMany(
         {
-          idempotency_key: idempotencyKey,
+          idempotency_key: safeKey,
           status: 'running',
-          started_at: { $lt: startedBefore },
+          started_at: { $lt: safeStartedBefore },
         } as never,
         {
           $set: {
             status: 'abandoned',
-            finished_at: now,
+            finished_at: safeNow,
             error: 'lock expired',
           },
         },
@@ -298,10 +320,11 @@ export class MongoAdminMoneyOperationsAdapter extends AdminMoneyOperationsPort {
     reasons: readonly string[],
     limit: number,
   ): Promise<MoneyOperationConversionRow[]> {
+    const safeReasons = reasons.map((r) => requirePlainString(r, 'reason'));
     return (await this.conversionModel
       .find({
         conversion_status: QUARANTINED,
-        flag_reason: { $in: [...reasons] },
+        flag_reason: { $in: safeReasons },
       } as never)
       .select(HELD_FIELDS)
       .sort({ createdAt: 1 })
@@ -315,9 +338,10 @@ export class MongoAdminMoneyOperationsAdapter extends AdminMoneyOperationsPort {
     flagReason: string,
     page: MoneyOperationPage,
   ): Promise<{ rows: MoneyOperationConversionRow[]; total: number }> {
+    const safeFlagReason = requirePlainString(flagReason, 'flag reason');
     const filter = {
       conversion_status: QUARANTINED,
-      flag_reason: flagReason,
+      flag_reason: safeFlagReason,
     };
     const [found, total] = await Promise.all([
       this.conversionModel
@@ -354,9 +378,10 @@ export class MongoAdminMoneyOperationsAdapter extends AdminMoneyOperationsPort {
   async findInvolveConversionOrderKeys(
     conversionId: string,
   ): Promise<MoneyOperationConversionRow | null> {
+    const safeConversionId = requirePlainString(conversionId, 'conversion id');
     return (await this.conversionModel
       .findOne({
-        conversion_id: conversionId,
+        conversion_id: safeConversionId,
         source: { $in: ['involve', null] },
       } as never)
       .select(ORDER_NUMBER_KEY_FIELDS.join(' '))
@@ -368,10 +393,14 @@ export class MongoAdminMoneyOperationsAdapter extends AdminMoneyOperationsPort {
   async findInvolveConversionStatus(
     conversionId: number,
   ): Promise<{ conversion_status?: unknown } | null> {
+    const safeConversionId = requireStrictFiniteNumber(
+      conversionId,
+      'conversion id',
+    );
     return (await this.conversionModel
       .findOne(
         {
-          conversion_id: conversionId,
+          conversion_id: safeConversionId,
           // Involve rows only; legacy Involve rows have no `source`.
           source: { $in: ['involve', null] },
         } as never,
@@ -388,11 +417,16 @@ export class MongoAdminMoneyOperationsAdapter extends AdminMoneyOperationsPort {
     to: Date;
     offerId?: number;
   }): Promise<number> {
+    const safeSource = requirePlainString(filter.source, 'source');
+    const safeFrom = requireValidDate(filter.from, 'from');
+    const safeTo = requireValidDate(filter.to, 'to');
     const match: Record<string, unknown> = {
-      source: filter.source,
-      datetime_conversion: { $gte: filter.from, $lte: filter.to },
+      source: safeSource,
+      datetime_conversion: { $gte: safeFrom, $lte: safeTo },
     };
-    if (filter.offerId !== undefined) match.offer_id = filter.offerId;
+    if (filter.offerId !== undefined) {
+      match.offer_id = requireStrictFiniteNumber(filter.offerId, 'offer id');
+    }
     return this.conversionModel.countDocuments(match).exec();
   }
 
@@ -400,8 +434,9 @@ export class MongoAdminMoneyOperationsAdapter extends AdminMoneyOperationsPort {
   async findConversion(
     conversionId: string,
   ): Promise<MoneyOperationConversionRow | null> {
+    const safeConversionId = requirePlainString(conversionId, 'conversion id');
     return (await this.conversionModel
-      .findOne({ conversion_id: conversionId } as never)
+      .findOne({ conversion_id: safeConversionId } as never)
       .lean()
       .exec()) as unknown as MoneyOperationConversionRow | null;
   }

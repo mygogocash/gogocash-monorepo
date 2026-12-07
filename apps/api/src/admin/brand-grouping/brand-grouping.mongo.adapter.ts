@@ -3,6 +3,10 @@ import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Types, type ClientSession, type Model } from 'mongoose';
 import type { Pool } from 'pg';
 
+import {
+  requirePlainString,
+  requireStrictFiniteNumber,
+} from 'src/common/mongo-query';
 import { resolveDataStoreConfig } from 'src/config/data-store.config';
 import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import { Brand } from 'src/brand/schemas/brand.schema';
@@ -176,8 +180,9 @@ export class MongoBrandGroupingAdapter extends BrandGroupingPort {
   // -------------------------------------------------------------------
 
   async findGroupingByRequest(requestId: string): Promise<GroupingRow | null> {
+    const safeRequestId = requirePlainString(requestId, 'request id');
     const row = await this.groupingModel
-      .findOne({ request_id: requestId })
+      .findOne({ request_id: safeRequestId })
       .lean();
     return row ? rowOf<GroupingRow>(row) : null;
   }
@@ -191,15 +196,19 @@ export class MongoBrandGroupingAdapter extends BrandGroupingPort {
     scope: GroupingScope,
     limit: number,
   ): Promise<GroupingRow[]> {
+    const safeLimit = requireStrictFiniteNumber(limit, 'limit');
     const filter: Record<string, unknown> = {};
-    if (scope.by === 'market') filter.country = scope.market;
-    else if (scope.by === 'markets') {
-      filter.country = { $in: [...scope.markets] };
+    if (scope.by === 'market') {
+      filter.country = requirePlainString(scope.market, 'market');
+    } else if (scope.by === 'markets') {
+      filter.country = {
+        $in: scope.markets.map((m) => requirePlainString(m, 'market')),
+      };
     }
     const rows = await this.groupingModel
       .find(filter)
       .sort({ applied_at: -1 })
-      .limit(limit)
+      .limit(safeLimit)
       .lean();
     return rowsOf<GroupingRow>(rows);
   }

@@ -4,6 +4,10 @@ import type { AnyBulkWriteOperation, Model } from 'mongoose';
 import type { Pool } from 'pg';
 
 import { escapeRegexLiteral } from 'src/common/escape-regex';
+import {
+  assertSafeMongoRecord,
+  requirePlainString,
+} from 'src/common/mongo-query';
 import { resolveDataStoreConfig } from 'src/config/data-store.config';
 import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import {
@@ -157,11 +161,21 @@ export class MongoShopLinksAdapter extends ShopLinksPort {
     id: unknown,
     changes: ShopLinkChanges,
   ): Promise<ShopLinkUpdated> {
+    const safeId =
+      typeof id === 'string' && /^[0-9a-fA-F]{24}$/.test(id)
+        ? id
+        : typeof id === 'object' && id !== null && '_bsontype' in id
+          ? id
+          : requirePlainString(id, 'shop link id');
+    assertSafeMongoRecord(
+      changes as unknown as Record<string, unknown>,
+      'shop link changes',
+    );
     let row: ShopLinkRow | null;
     try {
       row = (await this.shopLinkModel
         .findOneAndUpdate(
-          { _id: id },
+          { _id: safeId },
           { $set: changes },
           { returnDocument: 'after' },
         )
@@ -180,8 +194,9 @@ export class MongoShopLinksAdapter extends ShopLinksPort {
   }
 
   async findProgramme(id: string): Promise<ShopLinkProgrammeRow | null> {
+    const safeId = requirePlainString(id, 'programme id');
     return this.offerModel
-      .findById(id)
+      .findById(safeId)
       .select(PROGRAMME_FIELDS)
       .lean() as unknown as Promise<ShopLinkProgrammeRow | null>;
   }
@@ -189,8 +204,9 @@ export class MongoShopLinksAdapter extends ShopLinksPort {
   async findProgrammes(
     ids: readonly string[],
   ): Promise<ShopLinkProgrammeRow[]> {
+    const safeIds = ids.map((id) => requirePlainString(id, 'programme id'));
     return this.offerModel
-      .find({ _id: { $in: [...ids] } }, PROGRAMME_FIELDS)
+      .find({ _id: { $in: safeIds } }, PROGRAMME_FIELDS)
       .lean() as unknown as Promise<ShopLinkProgrammeRow[]>;
   }
 

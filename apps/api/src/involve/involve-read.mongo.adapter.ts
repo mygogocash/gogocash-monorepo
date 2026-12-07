@@ -3,6 +3,11 @@ import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { type Model, Types } from 'mongoose';
 import type { Pool } from 'pg';
 
+import {
+  requireObjectId,
+  requireStrictFiniteNumber,
+  requireValidDate,
+} from 'src/common/mongo-query';
 import { resolveDataStoreConfig } from 'src/config/data-store.config';
 import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
@@ -330,11 +335,13 @@ export class MongoInvolveReadAdapter extends InvolveReadPort {
     offerId: number,
     merchantId: number,
   ): Promise<LegacyMintOfferRow | null> {
+    const safeOfferId = requireStrictFiniteNumber(offerId, 'offer id');
+    const safeMerchantId = requireStrictFiniteNumber(merchantId, 'merchant id');
     const offer = await this.offerModel
       .findOne({
         $or: [{ source: AFFILIATE_SOURCE }, { source: { $exists: false } }],
-        offer_id: offerId,
-        merchant_id: merchantId,
+        offer_id: safeOfferId,
+        merchant_id: safeMerchantId,
         ...ACTIVE_OFFER_FILTER,
       })
       .select(
@@ -353,10 +360,11 @@ export class MongoInvolveReadAdapter extends InvolveReadPort {
   }
 
   async findXtraOffer(offerId: number): Promise<XtraOfferRow | null> {
+    const safeOfferId = requireStrictFiniteNumber(offerId, 'offer id');
     const offer = await this.offerModel
       .findOne(
         {
-          offer_id: offerId,
+          offer_id: safeOfferId,
           source: AFFILIATE_SOURCE,
           disabled: { $ne: true },
           status: { $nin: ['pending_review', 'rejected'] },
@@ -382,17 +390,20 @@ export class MongoInvolveReadAdapter extends InvolveReadPort {
   }
 
   async findActiveXtraShop(read: XtraShopRead): Promise<XtraShopRow | null> {
+    const safeShopId = requireStrictFiniteNumber(read.shopId, 'shop id');
+    const safeOfferId = requireObjectId(read.offerId, 'offer id');
+    const safeNow = requireValidDate(read.now, 'now');
     const shop = await this.involveShopModel
       .findOne(
         {
           source: INVOLVE_SHOP_SOURCE,
-          shopId: read.shopId,
-          offerId: new Types.ObjectId(read.offerId),
+          shopId: safeShopId,
+          offerId: safeOfferId,
           active: true,
           $or: [
             { periodEnd: null },
             { periodEnd: { $exists: false } },
-            { periodEnd: { $gte: read.now } },
+            { periodEnd: { $gte: safeNow } },
           ],
         },
         'trackingLink shopName',
@@ -402,10 +413,11 @@ export class MongoInvolveReadAdapter extends InvolveReadPort {
   }
 
   async findManualOffer(offerId: number): Promise<ManualOfferRow | null> {
+    const safeOfferId = requireStrictFiniteNumber(offerId, 'offer id');
     const offer = await this.offerModel
       .findOne(
         {
-          offer_id: offerId,
+          offer_id: safeOfferId,
           source: 'manual',
           status: 'approved',
           disabled: { $ne: true },

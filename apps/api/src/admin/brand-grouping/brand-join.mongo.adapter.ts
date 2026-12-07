@@ -4,6 +4,10 @@ import { Types, type ClientSession, type Model } from 'mongoose';
 import type { Pool } from 'pg';
 import type { AdminV2BrandMatchPartner } from '@gogocash/contracts';
 
+import {
+  requirePlainString,
+  requireStrictFiniteNumber,
+} from 'src/common/mongo-query';
 import { resolveDataStoreConfig } from 'src/config/data-store.config';
 import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import { Brand } from 'src/brand/schemas/brand.schema';
@@ -122,7 +126,10 @@ export class MongoBrandJoinAdapter extends BrandJoinPort {
   // -------------------------------------------------------------------
 
   async joinByRequest(requestId: string): Promise<JoinRow | null> {
-    const row = await this.joinModel.findOne({ request_id: requestId }).lean();
+    const safeRequestId = requirePlainString(requestId, 'request id');
+    const row = await this.joinModel
+      .findOne({ request_id: safeRequestId })
+      .lean();
     return row ? rowOf<JoinRow>(row) : null;
   }
 
@@ -135,9 +142,15 @@ export class MongoBrandJoinAdapter extends BrandJoinPort {
     partner: AdminV2BrandMatchPartner,
     campaignId: number,
   ): Promise<ProgramRow[]> {
-    const source = partner === 'involve' ? { $in: ['involve', null] } : partner;
+    const safePartner = requirePlainString(
+      partner,
+      'partner',
+    ) as AdminV2BrandMatchPartner;
+    const safeCampaignId = requireStrictFiniteNumber(campaignId, 'campaign id');
+    const source =
+      safePartner === 'involve' ? { $in: ['involve', null] } : safePartner;
     const rows = await this.offerModel
-      .find({ source, offer_id: campaignId } as Record<string, unknown>)
+      .find({ source, offer_id: safeCampaignId } as Record<string, unknown>)
       .select(CAMPAIGN_FIELDS)
       .limit(2)
       .lean()

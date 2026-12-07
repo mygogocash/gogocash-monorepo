@@ -9,6 +9,11 @@ import {
   involveDuplicateFilter,
   rowsSplitFromDuplicateOf,
 } from 'src/admin/brand-grouping/involve-duplicate';
+import {
+  requireObjectIdValue,
+  requirePlainString,
+  sanitizeMongoRecord,
+} from 'src/common/mongo-query';
 import { resolveDataStoreConfig } from 'src/config/data-store.config';
 import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import {
@@ -371,7 +376,15 @@ export class MongoBrandRoutesAdapter extends BrandRoutesPort {
     source: Offer['source'],
     tx: TransactionToken | null,
   ): Promise<StoredProgramRow | null> {
-    let candidateQuery = this.offerModel.findOne({ _id: programId, source });
+    const safeProgramId = requireObjectIdValue(programId, 'program id');
+    const safeSource =
+      source === null || source === undefined
+        ? source
+        : requirePlainString(source, 'source');
+    let candidateQuery = this.offerModel.findOne({
+      _id: safeProgramId,
+      source: safeSource as Offer['source'],
+    });
     if (tx) candidateQuery = candidateQuery.session(mongoSessionOf(tx));
     return (await candidateQuery.lean()) as StoredProgramRow | null;
   }
@@ -381,20 +394,27 @@ export class MongoBrandRoutesAdapter extends BrandRoutesPort {
     set: Record<string, unknown>,
     tx: TransactionToken | null,
   ): Promise<StoredProgramRow | null> {
+    const safeProgramId = requireObjectIdValue(claim.programId, 'program id');
+    const safeBrandId = requireObjectIdValue(claim.brandId, 'brand id');
+    const safeSource =
+      claim.source === null || claim.source === undefined
+        ? claim.source
+        : requirePlainString(claim.source, 'source');
+    const safeSet = sanitizeMongoRecord(set, 'claim update');
     const updated = await this.offerModel.findOneAndUpdate(
       {
-        _id: claim.programId,
-        source: claim.source,
+        _id: safeProgramId,
+        source: safeSource as Offer['source'],
         sync_mode: { $ne: 'manual' },
         partner_availability: { $ne: 'unavailable' },
         $or: [
           { brand_id: { $exists: false } },
           { brand_id: null },
-          { brand_id: claim.brandId },
+          { brand_id: safeBrandId },
         ],
         ...(claim.onlyWithoutCashbackAnswer ? { cashback_allowed: null } : {}),
       },
-      { $set: set },
+      { $set: safeSet },
       {
         returnDocument: 'after',
         runValidators: true,

@@ -3,6 +3,11 @@ import { InjectModel } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
 
 import {
+  requirePlainString,
+  sanitizeMongoRecord,
+} from 'src/common/mongo-query';
+
+import {
   ShopOrdersWatchRunsPort,
   type ShopOrdersWatchRunWrite,
 } from './shop-orders-watch-runs.port';
@@ -26,13 +31,19 @@ export class MongoShopOrdersWatchRunsAdapter extends ShopOrdersWatchRunsPort {
   }
 
   async replaceDay(doc: ShopOrdersWatchRunWrite): Promise<void> {
+    const safeId = requirePlainString(doc._id, 'day');
+    const safeDoc = sanitizeMongoRecord(
+      doc as unknown as Record<string, unknown>,
+      'watch run',
+    ) as unknown as ShopOrdersWatchRunWrite;
     await this.runModel
-      .replaceOne({ _id: doc._id }, doc, { upsert: true })
+      .replaceOne({ _id: safeId }, safeDoc, { upsert: true })
       .exec();
   }
 
   async deleteOlderThan(beforeDay: string): Promise<void> {
-    await this.runModel.deleteMany({ _id: { $lt: beforeDay } }).exec();
+    const safeBeforeDay = requirePlainString(beforeDay, 'day');
+    await this.runModel.deleteMany({ _id: { $lt: safeBeforeDay } }).exec();
   }
 
   async listNewest(): Promise<Array<Record<string, unknown>>> {
@@ -46,8 +57,9 @@ export class MongoShopOrdersWatchRunsAdapter extends ShopOrdersWatchRunsPort {
   }
 
   async findDay(day: string): Promise<Record<string, unknown> | null> {
+    const safeDay = requirePlainString(day, 'day');
     return (await this.runModel
-      .findOne({ _id: day })
+      .findOne({ _id: safeDay })
       .maxTimeMS(3000)
       .lean()
       .exec()) as unknown as Record<string, unknown> | null;

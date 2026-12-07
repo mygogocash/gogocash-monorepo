@@ -25,6 +25,7 @@ import {
   mongoCaseInsensitiveRegex,
   requireObjectId,
   requireOneOf,
+  requirePlainString,
 } from 'src/common/mongo-query';
 import { bangkokDayRange, isCalendarDay } from 'src/common/bangkok-calendar';
 import {
@@ -825,11 +826,13 @@ export class ReferralsService {
     assertInScope([REFERRAL_LIST_MARKET], access.countrySet);
     if (!this.referrals.hasClaimsDep()) return { items: [], total: 0 };
 
-    const status = REFERRAL_CLAIM_STATUSES.includes(
-      query?.status as (typeof REFERRAL_CLAIM_STATUSES)[number],
-    )
-      ? (query.status as string)
-      : 'pending';
+    const status =
+      typeof query?.status === 'string' &&
+      REFERRAL_CLAIM_STATUSES.includes(
+        query.status as (typeof REFERRAL_CLAIM_STATUSES)[number],
+      )
+        ? requirePlainString(query.status, 'status')
+        : 'pending';
     const filter =
       status === 'pending'
         ? { status: { $in: [...REFERRAL_CLAIM_WAITING] } }

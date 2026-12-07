@@ -3,6 +3,11 @@ import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import type { Pool } from 'pg';
 
+import {
+  assertSafeMongoRecord,
+  requirePlainString,
+} from 'src/common/mongo-query';
+
 import { resolveDataStoreConfig } from 'src/config/data-store.config';
 import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
@@ -120,22 +125,29 @@ export class MongoSearchRulesAdapter extends SearchRulesPort {
     id: string,
     fields: SearchRuleFields,
   ): Promise<SearchRuleRow | null> {
+    const safeId = requirePlainString(id, 'rule id');
+    const safeFields = assertSafeMongoRecord(
+      fields as unknown as Record<string, unknown>,
+      'search rule fields',
+    ) as unknown as SearchRuleFields;
     // `fields` goes out as the caller's own object, as the service's patch did.
     const updated = await this.ruleModel.findByIdAndUpdate(
-      new Types.ObjectId(id),
-      { $set: fields },
+      new Types.ObjectId(safeId),
+      { $set: safeFields },
       { returnDocument: 'after' },
     );
     return updated ? documentRow<SearchRuleRow>(updated) : null;
   }
 
   async deleteRule(id: string): Promise<void> {
-    await this.ruleModel.findByIdAndDelete(new Types.ObjectId(id));
+    const safeId = requirePlainString(id, 'rule id');
+    await this.ruleModel.findByIdAndDelete(new Types.ObjectId(safeId));
   }
 
   async offerMarkets(id: string): Promise<OfferMarketsRow | null> {
+    const safeId = requirePlainString(id, 'offer id');
     const row = await this.offerModel
-      .findById(id)
+      .findById(safeId)
       .select('countries_iso countries')
       .lean();
     return row ? withTextId<OfferMarketsRow>(row) : null;
@@ -144,6 +156,7 @@ export class MongoSearchRulesAdapter extends SearchRulesPort {
   async offersWithNamesAndMarkets(
     ids: readonly string[],
   ): Promise<OfferNamesAndMarketsRow[]> {
+    for (const id of ids) requirePlainString(id, 'offer id');
     const rows = await this.offerModel
       .find({ _id: { $in: ids as string[] } })
       .select('offer_name offer_name_display countries_iso countries')
@@ -152,6 +165,7 @@ export class MongoSearchRulesAdapter extends SearchRulesPort {
   }
 
   async offerNames(ids: readonly string[]): Promise<OfferNamesRow[]> {
+    for (const id of ids) requirePlainString(id, 'offer id');
     const rows = await this.offerModel
       .find({ _id: { $in: ids as string[] } })
       .select('offer_name offer_name_display')

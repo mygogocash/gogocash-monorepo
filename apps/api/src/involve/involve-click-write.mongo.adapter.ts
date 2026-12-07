@@ -3,6 +3,12 @@ import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { type Model, Types } from 'mongoose';
 import type { Pool } from 'pg';
 
+import {
+  requireObjectId,
+  requirePlainString,
+  requireStrictFiniteNumber,
+  requireValidDate,
+} from 'src/common/mongo-query';
 import { resolveDataStoreConfig } from 'src/config/data-store.config';
 import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
@@ -96,22 +102,40 @@ export class MongoInvolveClickWriteAdapter extends InvolveClickWritePort {
   }
 
   async findMemberIdByEmail(email: string): Promise<string | null> {
-    const user = await this.userModel.findOne({ email: email });
+    const safeEmail = requirePlainString(email, 'email');
+    const user = await this.userModel.findOne({ email: safeEmail });
     return user ? user._id.toString() : null;
   }
 
   async createDestinationLink(
     link: NewDestinationLink,
   ): Promise<DestinationLinkCreated> {
+    const safeOfferId = requireStrictFiniteNumber(link.offerId, 'offer id');
+    const safeMerchantId = requireStrictFiniteNumber(
+      link.merchantId,
+      'merchant id',
+    );
+    const safeUserId = requireObjectId(link.userId, 'user id');
+    const safeDeeplink = requirePlainString(link.deeplink, 'deeplink');
+    const safeSource = requirePlainString(link.source, 'source');
+    const safeDestinationUrl = requirePlainString(
+      link.destinationUrl,
+      'destination url',
+    );
+    const safeDestinationHash = requirePlainString(
+      link.destinationHash,
+      'destination hash',
+    );
+    const safeClickedAt = requireValidDate(link.clickedAt, 'clickedAt');
     const document = {
-      offer_id: link.offerId,
-      merchant_id: link.merchantId,
-      user_id: new Types.ObjectId(link.userId),
-      deeplink: link.deeplink,
-      source: link.source,
-      destination_url: link.destinationUrl,
-      destination_hash: link.destinationHash,
-      click_date: [link.clickedAt],
+      offer_id: safeOfferId,
+      merchant_id: safeMerchantId,
+      user_id: safeUserId,
+      deeplink: safeDeeplink,
+      source: safeSource,
+      destination_url: safeDestinationUrl,
+      destination_hash: safeDestinationHash,
+      click_date: [safeClickedAt],
     };
     let created: unknown;
     try {
@@ -124,23 +148,30 @@ export class MongoInvolveClickWriteAdapter extends InvolveClickWritePort {
   }
 
   async recordXtraClick(click: XtraClick): Promise<void> {
-    const member = new Types.ObjectId(click.userId);
+    const member = requireObjectId(click.userId, 'user id');
+    const safeOfferId = requireStrictFiniteNumber(click.offerId, 'offer id');
+    const safeMerchantId = requireStrictFiniteNumber(
+      click.merchantId,
+      'merchant id',
+    );
+    const safeDeeplink = requirePlainString(click.deeplink, 'deeplink');
+    const safeClickedAt = requireValidDate(click.clickedAt, 'clickedAt');
     await this.deeplinkModel.updateOne(
       {
         source: XTRA_CLICK_SOURCE,
         user_id: member,
-        offer_id: click.offerId,
-        merchant_id: click.merchantId,
+        offer_id: safeOfferId,
+        merchant_id: safeMerchantId,
       },
       {
         $setOnInsert: {
           source: XTRA_CLICK_SOURCE,
           user_id: member,
-          offer_id: click.offerId,
-          merchant_id: click.merchantId,
-          deeplink: click.deeplink,
+          offer_id: safeOfferId,
+          merchant_id: safeMerchantId,
+          deeplink: safeDeeplink,
         },
-        $push: { click_date: click.clickedAt },
+        $push: { click_date: safeClickedAt },
       },
       { upsert: true },
     );

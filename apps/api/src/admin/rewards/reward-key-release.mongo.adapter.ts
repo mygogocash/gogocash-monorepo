@@ -3,6 +3,7 @@ import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Types, type ClientSession, type Model } from 'mongoose';
 import type { Pool } from 'pg';
 
+import { requireObjectId, requirePlainString } from 'src/common/mongo-query';
 import { resolveDataStoreConfig } from 'src/config/data-store.config';
 import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import {
@@ -215,6 +216,8 @@ export class MongoRewardKeyReleaseAdapter extends RewardKeyReleasePort {
     refusal: RewardKeyRefusalRecord,
   ): Promise<'recorded' | 'kept'> {
     const model: Model<RewardKeyRefusal> = this.refusals();
+    const safeKey = requirePlainString(refusal.key, 'idempotency key');
+    const safeUserId = requireObjectId(refusal.userId.toLowerCase(), 'user id');
     // As main: the index build and the upsert share one catch. A racing
     // refusal of the same key does not reach it: the server (MongoDB 4.2 and
     // later) retries an upsert on the unique key, so the loser answers 'kept'
@@ -225,10 +228,10 @@ export class MongoRewardKeyReleaseAdapter extends RewardKeyReleasePort {
       await ensureRewardKeyIndexes(model);
       const result = await model
         .updateOne(
-          { idempotency_key: refusal.key },
+          { idempotency_key: safeKey },
           {
             $setOnInsert: {
-              user_id: new Types.ObjectId(refusal.userId.toLowerCase()),
+              user_id: safeUserId,
               actor_id: refusal.actorId,
               actor_label: refusal.actorLabel,
               code: refusal.code,
@@ -248,8 +251,9 @@ export class MongoRewardKeyReleaseAdapter extends RewardKeyReleasePort {
 
   async isReleased(key: string, session: ClientSession): Promise<boolean> {
     const model: Model<RewardKeyRelease> = this.releases();
+    const safeKey = requirePlainString(key, 'idempotency key');
     const released = await model
-      .findOne({ idempotency_key: key }, { _id: 1 }, { session })
+      .findOne({ idempotency_key: safeKey }, { _id: 1 }, { session })
       .lean()
       .exec();
     return Boolean(released);
@@ -260,8 +264,9 @@ export class MongoRewardKeyReleaseAdapter extends RewardKeyReleasePort {
     session: ClientSession,
   ): Promise<RewardKeyRefusalHolder | null> {
     const model: Model<RewardKeyRefusal> = this.refusals();
+    const safeKey = requirePlainString(key, 'idempotency key');
     return (await model
-      .findOne({ idempotency_key: key }, { user_id: 1 }, { session })
+      .findOne({ idempotency_key: safeKey }, { user_id: 1 }, { session })
       .lean()
       .exec()) as RewardKeyRefusalHolder | null;
   }

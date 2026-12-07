@@ -5,6 +5,10 @@ import type { ClientSession, Model, QueryFilter, Types } from 'mongoose';
 import type { AdminV2MaxCapCurrency } from '@gogocash/contracts';
 import { Brand, type BrandMainLink } from 'src/brand/schemas/brand.schema';
 import {
+  requirePlainString,
+  requireStrictFiniteNumber,
+} from 'src/common/mongo-query';
+import {
   BRAND_MINT_CIRCUIT_COOLDOWN_MS,
   BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD,
 } from 'src/involve/brand-mint-circuit';
@@ -561,15 +565,21 @@ export class MongoAffiliateCatalogueAdapter extends AffiliateCataloguePort {
     merchantId: number;
     maxTimeMs: number;
   }): Promise<BackupLinkRow | null> {
+    const safeSource = requirePlainString(input.source, 'source');
+    const safeOfferId = requireStrictFiniteNumber(input.offerId, 'offer id');
+    const safeMerchantId = requireStrictFiniteNumber(
+      input.merchantId,
+      'merchant id',
+    );
     const sourceFilter: Record<string, unknown> =
-      input.source === 'involve'
+      safeSource === 'involve'
         ? { $or: [{ source: 'involve' }, { source: { $exists: false } }] }
-        : { source: input.source };
+        : { source: safeSource };
     return (await this.offerModel
       .findOne({
         ...sourceFilter,
-        offer_id: input.offerId,
-        merchant_id: input.merchantId,
+        offer_id: safeOfferId,
+        merchant_id: safeMerchantId,
       })
       .select(BACKUP_PRIMARY_PROJECTION)
       .maxTimeMS(input.maxTimeMs)
@@ -581,13 +591,17 @@ export class MongoAffiliateCatalogueAdapter extends AffiliateCataloguePort {
     programmeIds: readonly number[];
     maxTimeMs: number;
   }): Promise<boolean> {
+    const safeSource = requirePlainString(input.source, 'source');
+    const safeProgrammeIds = input.programmeIds.map((id) =>
+      requireStrictFiniteNumber(id, 'programme id'),
+    );
     const flagged = await this.offerModel
       .exists({
         source: {
-          $in: input.source === 'involve' ? ['involve', null] : [input.source],
+          $in: safeSource === 'involve' ? ['involve', null] : [safeSource],
         },
         cashback_allowed: false,
-        $or: input.programmeIds.flatMap((id) => [
+        $or: safeProgrammeIds.flatMap((id) => [
           { offer_id: id },
           { provider_offer_id: id },
         ]),

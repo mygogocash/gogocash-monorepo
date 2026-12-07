@@ -3,6 +3,7 @@ import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import type { Pool } from 'pg';
 
+import { sanitizeAllowlistedMongoFilter } from 'src/common/mongo-query';
 import { resolveDataStoreConfig } from 'src/config/data-store.config';
 import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
@@ -313,14 +314,19 @@ export class MongoAdminReferralsAdapter extends AdminReferralsPort {
     skip: number;
     limit: number;
   }): Promise<{ rows: Record<string, unknown>[]; total: number }> {
+    const safeFilter = sanitizeAllowlistedMongoFilter(
+      input.filter,
+      new Set(['status']),
+      'referral claim filter',
+    );
     const [rows, total] = await Promise.all([
-      this.referralClaimModel!.find(input.filter)
+      this.referralClaimModel!.find(safeFilter)
         .sort({ createdAt: 1 })
         .skip(input.skip)
         .limit(input.limit)
         .lean()
         .exec(),
-      this.referralClaimModel!.countDocuments(input.filter).exec(),
+      this.referralClaimModel!.countDocuments(safeFilter).exec(),
     ]);
     return {
       rows: rows as unknown as Record<string, unknown>[],
