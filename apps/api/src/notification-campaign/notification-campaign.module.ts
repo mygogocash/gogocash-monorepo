@@ -47,17 +47,29 @@ import { OpsAlertDeliveryPort } from 'src/ops-alert/ops-alert-delivery.port';
 import { PostgresOpsAlertDeliveryAdapter } from 'src/ops-alert/ops-alert-delivery.postgres.adapter';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 
-import { ADMIN_EMAIL_ROSTER_PORT_PROVIDER } from './admin-email-roster.mongo.adapter';
+import { AdminEmailRosterPort } from './admin-email-roster.port';
+import { MongoAdminEmailRosterAdapter } from './admin-email-roster.mongo.adapter';
+import { PostgresAdminEmailRosterAdapter } from './admin-email-roster.postgres.adapter';
 import { AdminEmailCountsController } from './admin-email-counts.controller';
 import { AdminEmailCountsService } from './admin-email-counts.service';
 import { AdminEmailPreviewService } from './admin-email-preview.service';
 import { AdminEmailsController } from './admin-emails.controller';
 import { AdminEmailsService } from './admin-emails.service';
-import { CAMPAIGN_INBOX_CURSOR_PORT_PROVIDER } from './campaign-inbox-cursor.mongo.adapter';
-import { CAMPAIGN_INBOX_ITEM_PORT_PROVIDER } from './campaign-inbox-item.mongo.adapter';
-import { CAMPAIGN_MEMBER_READ_PORT_PROVIDER } from './campaign-member-read.mongo.adapter';
-import { CAMPAIGN_OUTBOX_PORT_PROVIDER } from './campaign-outbox.mongo.adapter';
-import { CAMPAIGN_RECIPIENT_PORT_PROVIDER } from './campaign-recipient.mongo.adapter';
+import { MongoCampaignInboxCursorAdapter } from './campaign-inbox-cursor.mongo.adapter';
+import { CampaignInboxCursorPort } from './campaign-inbox-cursor.port';
+import { PostgresCampaignInboxCursorAdapter } from './campaign-inbox-cursor.postgres.adapter';
+import { MongoCampaignInboxItemAdapter } from './campaign-inbox-item.mongo.adapter';
+import { CampaignInboxItemPort } from './campaign-inbox-item.port';
+import { PostgresCampaignInboxItemAdapter } from './campaign-inbox-item.postgres.adapter';
+import { MongoCampaignMemberReadAdapter } from './campaign-member-read.mongo.adapter';
+import { CampaignMemberReadPort } from './campaign-member-read.port';
+import { PostgresCampaignMemberReadAdapter } from './campaign-member-read.postgres.adapter';
+import { MongoCampaignOutboxAdapter } from './campaign-outbox.mongo.adapter';
+import { CampaignOutboxPort } from './campaign-outbox.port';
+import { PostgresCampaignOutboxAdapter } from './campaign-outbox.postgres.adapter';
+import { MongoCampaignRecipientAdapter } from './campaign-recipient.mongo.adapter';
+import { CampaignRecipientPort } from './campaign-recipient.port';
+import { PostgresCampaignRecipientAdapter } from './campaign-recipient.postgres.adapter';
 import { CampaignOutboxConsumerService } from './campaign-outbox-consumer.service';
 import { CampaignUpdatesController } from './campaign-updates.controller';
 import { CampaignUpdatesService } from './campaign-updates.service';
@@ -168,8 +180,16 @@ import {
     // data module (CampaignInboxDataModule) provides its own instances of the
     // same stateless adapters: no state is shared, and both send the same
     // queries.
-    CAMPAIGN_INBOX_ITEM_PORT_PROVIDER,
-    CAMPAIGN_INBOX_CURSOR_PORT_PROVIDER,
+    ...createStorePortProvider(
+      CampaignInboxItemPort,
+      MongoCampaignInboxItemAdapter,
+      (pool) => new PostgresCampaignInboxItemAdapter(pool),
+    ),
+    ...createStorePortProvider(
+      CampaignInboxCursorPort,
+      MongoCampaignInboxCursorAdapter,
+      (pool) => new PostgresCampaignInboxCursorAdapter(pool),
+    ),
     ...createStorePortProvider(
       NotificationCampaignPort,
       MongoNotificationCampaignAdapter,
@@ -179,18 +199,34 @@ import {
     // (#6400 Part 15), and NotificationCampaignService sets up its indexes,
     // enqueues its batches and ends a cancelled campaign's rows through it
     // (Part 16); the model behind it stays registered above for the adapter.
-    CAMPAIGN_OUTBOX_PORT_PROVIDER,
+    ...createStorePortProvider(
+      CampaignOutboxPort,
+      MongoCampaignOutboxAdapter,
+      (pool) => new PostgresCampaignOutboxAdapter(pool),
+    ),
     // The outbox consumer claims each member and records what was sent through
     // this port, and NotificationCampaignService builds its index (#6400
     // Part 17); the model behind it stays registered above for the adapter.
-    CAMPAIGN_RECIPIENT_PORT_PROVIDER,
+    ...createStorePortProvider(
+      CampaignRecipientPort,
+      MongoCampaignRecipientAdapter,
+      (pool) => new PostgresCampaignRecipientAdapter(pool),
+    ),
     // The outbox consumer's audience page and email rows, the member feed's
     // locale read and the admin email member list read `users` through this
     // port, and the ops routing roster reads `useradmins` through the next
     // (#6400 Part 24b); the User and UserAdmin models stay registered above
     // for the adapters and NotificationCampaignService.
-    CAMPAIGN_MEMBER_READ_PORT_PROVIDER,
-    ADMIN_EMAIL_ROSTER_PORT_PROVIDER,
+    ...createStorePortProvider(
+      CampaignMemberReadPort,
+      MongoCampaignMemberReadAdapter,
+      (pool) => new PostgresCampaignMemberReadAdapter(pool),
+    ),
+    ...createStorePortProvider(
+      AdminEmailRosterPort,
+      MongoAdminEmailRosterAdapter,
+      (pool) => new PostgresAdminEmailRosterAdapter(pool),
+    ),
     // Writes inbox items during fan-out and serves every member read of them.
     CampaignUpdatesService,
     // Drains `campaign_outbox` on an @Interval. Gated by CRON_ENABLED (which

@@ -1,5 +1,5 @@
 import type { NotificationCampaignScheduleReviewReason } from '@gogocash/contracts';
-import { Injectable, type Provider } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
 
@@ -482,9 +482,3 @@ export class MongoNotificationCampaignAdapter extends NotificationCampaignPort {
     return result?.matchedCount === 1 ? 'applied' : 'lost';
   }
 }
-
-/** The campaign port, on MongoDB, for a module's providers. */
-export const NOTIFICATION_CAMPAIGN_PORT_PROVIDER: Provider = {
-  provide: NotificationCampaignPort,
-  useClass: MongoNotificationCampaignAdapter,
-};
