@@ -1040,12 +1040,10 @@ function encodeUserRow(doc: Row): {
     doc.merged_into_user_id !== undefined && doc.merged_into_user_id !== null
       ? tryHex(doc.merged_into_user_id)
       : null;
-  const mergedIntoRaw =
+  const hasMergedIntoRaw =
     doc.merged_into_user_id !== undefined &&
     doc.merged_into_user_id !== null &&
-    !mergedIntoHex
-      ? { value: doc.merged_into_user_id }
-      : null;
+    !mergedIntoHex;
   const id =
     doc._id !== undefined ? castObjectIdHex(doc._id) : newObjectIdHex();
   const columns = [
@@ -1067,7 +1065,7 @@ function encodeUserRow(doc: Row): {
     pgSql`${id}`,
     pgSql`${String(doc.id_firebase ?? '')}`,
     pgSql`${mergedIntoHex}`,
-    pgSql`${mergedIntoRaw ? JSON.stringify(mergedIntoRaw) : null}::jsonb`,
+    pgSql`${hasMergedIntoRaw ? JSON.stringify(encodeForJsonb(doc.merged_into_user_id)) : null}::jsonb`,
     pgSql`${mergedAccountIds}::text[]`,
     pgSql`${doc.quest_task_award_lock_seq !== undefined && doc.quest_task_award_lock_seq !== null ? Number(doc.quest_task_award_lock_seq) : null}`,
     utcDateOrNullBind(doc.deletion_requested_at as Date | undefined),
@@ -1093,8 +1091,9 @@ function decodeUserRow(r: Row): Row {
   );
   const mergedIntoVal = nullSet.has('merged_into_user_id')
     ? null
-    : r.merged_into_user_id_raw && typeof r.merged_into_user_id_raw === 'object'
-      ? (r.merged_into_user_id_raw as Row).value
+    : r.merged_into_user_id_raw !== null &&
+        r.merged_into_user_id_raw !== undefined
+      ? reviverForJsonValues(r.merged_into_user_id_raw)
       : r.merged_into_user_id
         ? toObjectId(String(r.merged_into_user_id))
         : null;

@@ -1299,12 +1299,10 @@ export async function storePgMemberRows(
       row.merged_into_user_id !== undefined && row.merged_into_user_id !== null
         ? tryHex(row.merged_into_user_id)
         : null;
-    const mergedRaw =
+    const hasMergedRaw =
       row.merged_into_user_id !== undefined &&
       row.merged_into_user_id !== null &&
-      !mergedHex
-        ? { value: row.merged_into_user_id }
-        : null;
+      !mergedHex;
     await exec.execute(pgSql`
       INSERT INTO ${table} (
         id, id_firebase, merged_into_user_id, merged_into_user_id_raw
@@ -1312,7 +1310,7 @@ export async function storePgMemberRows(
         ${id},
         ${String(row.id_firebase ?? id)},
         ${mergedHex},
-        ${mergedRaw ? JSON.stringify(mergedRaw) : null}::jsonb
+        ${hasMergedRaw ? JSON.stringify(encodeJsonValue(row.merged_into_user_id)) : null}::jsonb
       )
     `);
   }
@@ -2627,7 +2625,7 @@ export class PostgresConversionIngestAdapter extends ConversionIngestPort {
           const row = await this.db.queryOne<{
             id: string;
             merged_into_user_id: string | null;
-            merged_into_user_id_raw: Row | null;
+            merged_into_user_id_raw: unknown;
             stored_null_keys: string[] | null;
           }>(pgSql`
               SELECT id, merged_into_user_id, merged_into_user_id_raw, stored_null_keys
@@ -2639,8 +2637,13 @@ export class PostgresConversionIngestAdapter extends ConversionIngestPort {
           const out: Row = { _id: toObjectId(row.id) };
           if (row.stored_null_keys?.includes('merged_into_user_id')) {
             out.merged_into_user_id = null;
-          } else if (row.merged_into_user_id_raw) {
-            out.merged_into_user_id = row.merged_into_user_id_raw.value;
+          } else if (
+            row.merged_into_user_id_raw !== null &&
+            row.merged_into_user_id_raw !== undefined
+          ) {
+            out.merged_into_user_id = decodeJsonValue(
+              row.merged_into_user_id_raw,
+            );
           } else if (row.merged_into_user_id) {
             out.merged_into_user_id = toObjectId(row.merged_into_user_id);
           }

@@ -16,6 +16,7 @@ import {
   type TestPostgres,
 } from 'src/test-support/local-postgres';
 
+import { MergedAccountUnresolvedError } from 'src/user/merged-account';
 import {
   describeConversionIngestPortContract,
   type ConversionIngestContractHarness,
@@ -308,6 +309,65 @@ describePostgres(
         const lines = await harness.storedAdjustments();
         expect(lines).toHaveLength(1);
         expect(String(lines[0]!.user_id)).toBe(MERGE_USER_ID);
+
+        // #622: users.merged_into_user_id_raw stores & reads raw JSONB directly without { value } wrapping.
+        const BAD_MERGE_USER_ID = '6466b0000000000000000211';
+        const BAD_EMPTY_USER_ID = '6466b0000000000000000212';
+        await pool.query(
+          `
+          INSERT INTO "${schema}".users (id, id_firebase, merged_into_user_id, merged_into_user_id_raw)
+          VALUES ($1, $1, NULL, '"not-an-id"'::jsonb)
+          `,
+          [BAD_MERGE_USER_ID],
+        );
+        await storePgMemberRows(toPgExecutor(pool), schema, [
+          {
+            _id: new Types.ObjectId(BAD_EMPTY_USER_ID),
+            id_firebase: BAD_EMPTY_USER_ID,
+            merged_into_user_id: '',
+          },
+        ]);
+        const storedEmpty = await pool.query<{ raw: unknown }>(
+          `SELECT merged_into_user_id_raw AS raw FROM "${schema}".users WHERE id = $1`,
+          [BAD_EMPTY_USER_ID],
+        );
+        expect(storedEmpty.rows[0]?.raw).toBe('');
+
+        await harness.storeConversions([
+          {
+            _id: new Types.ObjectId('6466b0000000000000000213'),
+            conversion_id: 8802,
+            offer_id: 42,
+            offer_name: 'Shop',
+            merchant_id: 1,
+            source: 'involve',
+            user_id: new Types.ObjectId(BAD_MERGE_USER_ID),
+            conversion_status: 'approved',
+            currency: 'THB',
+            sale_amount: 500,
+            payout: 50,
+            datetime_conversion: new Date('2026-11-01T00:00:00.000Z'),
+          } as never,
+        ]);
+        await expect(
+          port.applyPartnerReversal(
+            {
+              conversion_id: 8802,
+              offer_id: 42,
+              merchant_id: 1,
+              offer_name: 'Shop',
+              source: 'involve',
+              user_id: new Types.ObjectId(BAD_MERGE_USER_ID),
+              conversion_status: 'rejected',
+              rejection_reason_type: 'cancelled_or_returned',
+              currency: 'THB',
+              sale_amount: 500,
+              payout: 50,
+              datetime_conversion: new Date('2026-11-01T00:00:00.000Z'),
+            } as never,
+            { adapter: 'postback', authoritative: false },
+          ),
+        ).rejects.toThrow(MergedAccountUnresolvedError);
       });
     });
   },

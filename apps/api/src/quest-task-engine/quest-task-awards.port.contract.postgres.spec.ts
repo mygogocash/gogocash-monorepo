@@ -1,3 +1,4 @@
+import { ConflictException } from '@nestjs/common';
 import { Types } from 'mongoose';
 import type { Pool } from 'pg';
 
@@ -291,6 +292,58 @@ describePostgres('PostgresQuestTaskAwardsAdapter on real PostgreSQL 19', () => {
         brand_id: { raw: 'legacy-brand' },
         logo: null,
       });
+
+      // #622: users.merged_into_user_id_raw stores & decodes raw JSONB scalars directly (no { value } wrapper),
+      // failing closed on '"not-an-id"'::jsonb and falsy JSONB scalars ('""', '0', 'false').
+      const RAW_STR_USER = '6466c0000000000000000311';
+      const RAW_EMPTY_USER = '6466c0000000000000000312';
+      const RAW_ZERO_USER = '6466c0000000000000000313';
+      const RAW_FALSE_USER = '6466c0000000000000000314';
+      await pool.query(
+        `
+        INSERT INTO "${schema}".users (
+          id, id_firebase, merged_into_user_id, merged_into_user_id_raw
+        ) VALUES
+          ($1, $1, NULL, '"not-an-id"'::jsonb),
+          ($2, $2, NULL, '""'::jsonb),
+          ($3, $3, NULL, '0'::jsonb),
+          ($4, $4, NULL, 'false'::jsonb)
+        `,
+        [RAW_STR_USER, RAW_EMPTY_USER, RAW_ZERO_USER, RAW_FALSE_USER],
+      );
+      await expect(
+        port.refuseMerged(new Types.ObjectId(RAW_STR_USER), null),
+      ).rejects.toThrow(ConflictException);
+      await expect(
+        port.mergeLinkLoader(null)(new Types.ObjectId(RAW_STR_USER)),
+      ).resolves.toMatchObject({ merged_into_user_id: 'not-an-id' });
+      for (const [idHex, expectedVal] of [
+        [RAW_EMPTY_USER, ''],
+        [RAW_ZERO_USER, 0],
+        [RAW_FALSE_USER, false],
+      ] as const) {
+        await expect(
+          port.refuseMerged(new Types.ObjectId(idHex), null),
+        ).rejects.toThrow(ConflictException);
+        await expect(
+          port.mergeLinkLoader(null)(new Types.ObjectId(idHex)),
+        ).resolves.toMatchObject({ merged_into_user_id: expectedVal });
+      }
+
+      const WRITTEN_RAW_USER = '6466c0000000000000000315';
+      await insertAwardRow(toPgExecutor(pool), schema, 'users', {
+        _id: new Types.ObjectId(WRITTEN_RAW_USER),
+        id_firebase: WRITTEN_RAW_USER,
+        merged_into_user_id: 'not-an-id',
+      });
+      const rawStored = await pool.query<{ raw: unknown }>(
+        `SELECT merged_into_user_id_raw AS raw FROM "${schema}".users WHERE id = $1`,
+        [WRITTEN_RAW_USER],
+      );
+      expect(rawStored.rows[0]?.raw).toBe('not-an-id');
+      await expect(
+        port.refuseMerged(new Types.ObjectId(WRITTEN_RAW_USER), null),
+      ).rejects.toThrow(ConflictException);
     });
   });
 });
