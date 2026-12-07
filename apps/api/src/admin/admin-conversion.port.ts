@@ -14,7 +14,14 @@
  *   `countCreatedConversions`;
  * - `updateConversionDataByConversionId`: `storedInvolveMarket`.
  *
- * Part 32c adds the single-record and manual-conversion reads.
+ * Part 32c adds the single-record and manual-conversion reads, on the
+ * Conversion, User and Offer models:
+ * - `releaseQuarantinedConversion`: `findConversionByConversionId`;
+ * - `getConversionInvolveAll`: `findInvolveConversionMember`, once per row;
+ * - `addManualConversion`: `findMemberForManualConversion`, then
+ *   `findInvolveOffer` and, when it answers null, `findLegacyOffer`, then
+ *   `findConversionByMerchantOrder`.
+ *
  * `MongoAdminConversionAdapter` is the MongoDB side; every adapter runs
  * `admin-conversion.port.contract.ts`. `AdminService` keeps sending its own
  * calls until Part 33a moves it onto this port.
@@ -28,7 +35,8 @@
  * given. An aggregate casts nothing (a Conversion ID given as text never
  * matches a stored number); a `find`, a `findOne` and a count of
  * `countCreatedConversions` cast the filter to the conversion schema, as
- * Mongoose casts it.
+ * Mongoose casts it. The member and offer reads cast theirs to the member
+ * and offer schemas.
  *
  * Order: a page and the export are newest `datetime_conversion` first, the
  * only sort key. Rows that share a `datetime_conversion` come back in an
@@ -36,12 +44,16 @@
  *
  * Rows are plain objects (no document methods), each value as stored: an id
  * stays the store's id (an ObjectId on MongoDB) and a date a date. A field
- * the row lacks is absent, never null or a default.
+ * the row lacks is absent, never null or a default. The one exception is
+ * `findInvolveConversionMember`, whose three fields are read through the
+ * member schema, as main's hydrated read gives them.
  *
  * Failures: a store failure rejects with the store's own error, unchanged;
  * no method answers zero, null or an empty list for a database that is down.
  * No method throws at once, and none logs. No method writes.
  */
+
+import type { Types } from 'mongoose';
 
 /** A filter the service built, sent to the store as it is. */
 export type ConversionFilter = Readonly<Record<string, unknown>>;
@@ -72,6 +84,42 @@ export type ConversionExportRow = Readonly<Record<string, unknown>>;
 
 /** The stored market of an Involve conversion: `market` only, absent when the row has none. */
 export type StoredConversionMarket = { readonly market?: unknown };
+
+/**
+ * The member the Involve conversion list shows beside a row: the three
+ * fields `getConversionInvolveAll` reads from the hydrated member, each as
+ * the member schema reads it back (a username or email stored as a number
+ * reads as text). `username` or `email` is absent when the member has none.
+ */
+export type InvolveConversionMember = {
+  readonly _id: unknown;
+  readonly username?: unknown;
+  readonly email?: unknown;
+};
+
+/** A stored member, lean: every stored field as stored, no schema default added. */
+export type StoredMemberRow = Readonly<Record<string, unknown>>;
+
+/**
+ * A catalogue offer cut to `offer_name merchant_id currency`: `_id` and each
+ * of those fields the row stores, as stored; a field it lacks is absent.
+ */
+export type ManualConversionOffer = {
+  readonly _id: unknown;
+  readonly offer_name?: unknown;
+  readonly merchant_id?: unknown;
+  readonly currency?: unknown;
+};
+
+/**
+ * A stored conversion cut to `_id conversion_id conversion_status`, as
+ * stored; a field the row lacks is absent.
+ */
+export type MerchantOrderConversion = {
+  readonly _id: unknown;
+  readonly conversion_id?: unknown;
+  readonly conversion_status?: unknown;
+};
 
 export abstract class AdminConversionPort {
   /**
@@ -158,4 +206,71 @@ export abstract class AdminConversionPort {
   abstract storedInvolveMarket(
     numericId: number,
   ): Promise<StoredConversionMarket | null>;
+
+  /**
+   * The conversion a quarantine release names (`releaseQuarantinedConversion`):
+   * the first the store finds whose `conversion_id` is `conversionId`, the
+   * text cast to the schema's number (so `'640532001'` finds the stored
+   * number), whole as stored. Null when none matches. Text that is not a
+   * number rejects with Mongoose's CastError for `conversion_id`, before
+   * any read, as main's own call does.
+   */
+  abstract findConversionByConversionId(
+    conversionId: string,
+  ): Promise<ConversionRow | null>;
+
+  /**
+   * The member whose `_id` is `memberId` (`getConversionInvolveAll`, the
+   * id the service makes from a row's `aff_sub1`), read hydrated as main
+   * reads it and cut to `_id`, `username` and `email`. Null when no member
+   * has the id.
+   */
+  abstract findInvolveConversionMember(
+    memberId: Types.ObjectId,
+  ): Promise<InvolveConversionMember | null>;
+
+  /**
+   * The member a manual conversion credits (`addManualConversion`): the
+   * member whose `_id` is `memberId`, the id as the request gave it, cast
+   * to an ObjectId as `findById` casts it. Read lean: every stored field,
+   * no schema default added. Null when no member has the id. An id that is
+   * no ObjectId rejects with Mongoose's CastError for `_id`, before any
+   * read.
+   */
+  abstract findMemberForManualConversion(
+    memberId: string,
+  ): Promise<StoredMemberRow | null>;
+
+  /**
+   * The Involve offer with catalogue id `offerId` (`addManualConversion`):
+   * the first stored offer whose `source` is `'involve'` and `offer_id` is
+   * `offerId`. Null when none is stored; an offer with no `source`, a null
+   * one or another network's is never read here.
+   */
+  abstract findInvolveOffer(
+    offerId: number,
+  ): Promise<ManualConversionOffer | null>;
+
+  /**
+   * The legacy offer with catalogue id `offerId` (`addManualConversion`,
+   * asked only when `findInvolveOffer` answers null): the first stored
+   * offer that has no `source` field at all and whose `offer_id` is
+   * `offerId`. Null when none is stored; a `source` stored as null is a
+   * source, so that offer is not read here.
+   */
+  abstract findLegacyOffer(
+    offerId: number,
+  ): Promise<ManualConversionOffer | null>;
+
+  /**
+   * The manual conversion's duplicate pre-check (`addManualConversion`):
+   * the first stored conversion whose `merchant_id` is `merchantId` and
+   * `adv_sub2` is `orderId`. The same order id under another merchant is
+   * not a match. Null when none matches. When several match, which one
+   * comes back is the store's choice; no order is promised.
+   */
+  abstract findConversionByMerchantOrder(
+    merchantId: number,
+    orderId: string,
+  ): Promise<MerchantOrderConversion | null>;
 }

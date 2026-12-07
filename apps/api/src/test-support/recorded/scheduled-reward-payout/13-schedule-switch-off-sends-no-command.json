@@ -1,0 +1,22 @@
+{
+  "call": {
+    "call": "ScheduledRewardPayoutService.payDue",
+    "now": "2099-11-15T05:00:00.000Z",
+    "env": {
+      "REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED": "1",
+      "REWARD_CONVERSION_IDEMPOTENCY_INDEX_READY": "true"
+    }
+  },
+  "output": {
+    "paid": 0,
+    "not_given": 0,
+    "failed": 0,
+    "retried": 0,
+    "skipped": 0
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": []
+  }
+}

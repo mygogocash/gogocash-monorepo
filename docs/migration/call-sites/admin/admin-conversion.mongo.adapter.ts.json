@@ -1,14 +1,24 @@
 {
   "file": "admin/admin-conversion.mongo.adapter.ts",
   "module": "admin",
-  "calls": 8,
+  "calls": 14,
   "inTransaction": 0,
   "moved": true,
   "locked": false,
   "models": [
     {
       "model": "Conversion",
-      "calls": 8,
+      "calls": 10,
+      "passingSession": 0
+    },
+    {
+      "model": "Offer",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "User",
+      "calls": 2,
       "passingSession": 0
     }
   ]

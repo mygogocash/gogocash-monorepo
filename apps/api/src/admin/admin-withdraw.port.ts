@@ -9,7 +9,11 @@
  * - the summary's parent rows (`getWithdrawSummary`);
  * - the live MyCashback companions of a set of parents, read by both.
  *
- * Later slices (32e, 32f) add the approval transaction's reads and writes.
+ * The second slice (32e1) adds the withdrawal reads and writes of the
+ * approval transaction (`updateRequestWithdraw`), each inside its run: the
+ * withdrawal, its live companions, the status compare-and-set, and the two
+ * companion updates. Later slices (32e2, 32f) add the member lock and the
+ * saved-method, reservation and authoritative calls.
  * `MongoAdminWithdrawAdapter` is the MongoDB side; every adapter runs
  * `admin-withdraw.port.contract.ts`. `AdminService` keeps sending its own
  * calls until Part 33c moves it onto this port.
@@ -33,10 +37,18 @@
  * other list comes in the order the store returns it, which no caller may
  * rely on.
  *
+ * Transactions: the approval transaction's calls run only inside its run,
+ * so each takes `tx: TransactionToken` first. A read with the token sees the
+ * run's own writes; a write with the token commits or aborts with the run.
+ * A duplicate key a write meets inside the run rejects with
+ * `DuplicateKeyError`, spoils the token and ends the run, even when the
+ * caller swallows it (#6557, #7278).
+ *
  * Failures: a store failure rejects as the store threw it; no method answers
- * an empty list or a zero count for a database that is down. No method throws
- * at once, and none logs.
+ * an empty list, null or a zero count for a database that is down. No method
+ * throws at once, and none logs.
  */
+import type { TransactionToken } from 'src/data-access/transaction.port';
 
 /** A Mongo filter on the `withdraws` collection, as the service builds it. */
 export type WithdrawFilter = Record<string, unknown>;
@@ -90,6 +102,17 @@ export type PopulatedWithdrawer = Readonly<{
 /** A page row: an `AdminWithdrawRow` whose `user_id` is the populated member. */
 export type AdminWithdrawPageRow = AdminWithdrawRow &
   Readonly<{ user_id: PopulatedWithdrawer }>;
+
+/**
+ * An update of the approval transaction, as the service builds it: the
+ * fields to set, and the payout-details clock fields to remove when the
+ * write is an ask (`withPayoutCorrectionClockReset`). The store casts each
+ * field to its path's type and stamps `updatedAt`.
+ */
+export type WithdrawUpdate = Readonly<{
+  $set: Readonly<Record<string, unknown>>;
+  $unset?: Readonly<Record<string, ''>>;
+}>;
 
 export abstract class AdminWithdrawPort {
   /**
@@ -146,4 +169,68 @@ export abstract class AdminWithdrawPort {
   abstract withdrawSummaryParents(
     filter: WithdrawFilter,
   ): Promise<AdminWithdrawRow[]>;
+
+  /**
+   * Inside the run: the withdrawal with this `_id`, through the withdrawal
+   * schema (its defaults and casts, every stored field but the two the
+   * schema hides from every default read: `return_reason`,
+   * `return_evidence_file`), as the hydrated document's `toObject()`. Null
+   * when none has the id.
+   */
+  abstract withdrawInRun(
+    tx: TransactionToken,
+    id: unknown,
+  ): Promise<AdminWithdrawRow | null>;
+
+  /**
+   * Inside the run: the companions of this parent that still settle (its
+   * `parent_withdraw_id`, `mycashback_voided_at` null or missing), in any
+   * status. Lean: each row as stored, without the two hidden return fields.
+   * An empty list when none matches.
+   */
+  abstract liveCompanionsInRun(
+    tx: TransactionToken,
+    parentId: unknown,
+  ): Promise<AdminWithdrawRow[]>;
+
+  /**
+   * Inside the run: applies `update` to the first withdrawal `cas` matches
+   * (the service's compare-and-set: its `_id`, the status it read, and the
+   * slip it read), and answers that withdrawal after the write, read as
+   * `withdrawInRun` reads it. Null, with nothing written, when none matches:
+   * the status or the slip changed since the read.
+   */
+  abstract casWithdrawInRun(
+    tx: TransactionToken,
+    cas: WithdrawFilter,
+    update: WithdrawUpdate,
+  ): Promise<AdminWithdrawRow | null>;
+
+  /**
+   * Inside the run: applies `update` to every live companion of this parent
+   * whose `status` is `status` (a payout-details re-ask on the parent, which
+   * keeps its status). A non-live companion, or one in another status, is
+   * left as it is. Answers nothing: the re-ask does not read the count.
+   */
+  abstract correctCompanionPayoutsInRun(
+    tx: TransactionToken,
+    parentId: unknown,
+    status: unknown,
+    update: WithdrawUpdate,
+  ): Promise<void>;
+
+  /**
+   * Inside the run: applies `update` to every live companion of this parent
+   * whose `status` is `status` (the parent's status move), and answers how
+   * many companions matched: the store's matched count, which counts a
+   * companion the update left unchanged; its modified count when the store
+   * answers no matched count; zero when it answers neither. A non-live
+   * companion, or one in another status, is left as it is.
+   */
+  abstract moveCompanionStatusInRun(
+    tx: TransactionToken,
+    parentId: unknown,
+    status: unknown,
+    update: WithdrawUpdate,
+  ): Promise<number>;
 }

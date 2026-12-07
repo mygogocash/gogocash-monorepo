@@ -1,9 +1,11 @@
 import { Injectable, type Provider } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import type { Model, PipelineStage } from 'mongoose';
+import type { Model, PipelineStage, Types } from 'mongoose';
 
 import { adminPaidOnlyFactsProjection } from 'src/common/awaiting-partner-payment';
 import { adminPartnerReversalProjection } from 'src/common/partner-reversal';
+import { Offer } from 'src/offer/schemas/offer.schema';
+import { User } from 'src/user/schemas/user.schema';
 import { buildConversionOfferLookupVariables } from 'src/withdraw/conversion-offer-identity.util';
 import { buildConversionPayoutStages } from 'src/withdraw/conversion-payout-stages';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
@@ -16,17 +18,25 @@ import {
   type ConversionListFee,
   type ConversionPaging,
   type ConversionRow,
+  type InvolveConversionMember,
+  type ManualConversionOffer,
+  type MerchantOrderConversion,
   type StoredConversionMarket,
+  type StoredMemberRow,
 } from './admin-conversion.port';
 import { CONVERSION_EXPORT_PROJECTION } from './conversion-export';
 
 /** The first row of a `$count` aggregate, or none when nothing matched. */
 type Counted = { total: number };
 
+/** The offer fields `addManualConversion` selects, in both of its offer reads. */
+const MANUAL_CONVERSION_OFFER_FIELDS = 'offer_name merchant_id currency';
+
 /**
  * `AdminConversionPort` on MongoDB (#6405 Part 32b, the list and export
- * reads): the conversion reads `AdminService` sends (`admin.service.ts` at
- * `e91a2fe4fa`), each the call main sends, call for call:
+ * reads; Part 32c, the single-record reads): the reads `AdminService`
+ * sends (`admin.service.ts` at `e91a2fe4fa`), each the call main sends,
+ * call for call:
  * - `conversionPage`: `aggregate([$match, $sort, $skip, $limit, offer join
  *   and payout stages, $project]).exec()` (`getConversionAll`);
  * - `countConversions`: `aggregate([$match, $count]).exec()`
@@ -44,6 +54,22 @@ type Counted = { total: number };
  * - `storedInvolveMarket`: `findOne(filter, { market: 1, _id: 0 }).lean()
  *   .exec()` (`storedInvolveMarket`).
  *
+ * Part 32c, the single-record reads (`admin.service.ts` at `0e7fedbee0`),
+ * on the Conversion, User and Offer models:
+ * - `findConversionByConversionId`: `conversionModel.findOne({
+ *   conversion_id }).lean().exec()` (`releaseQuarantinedConversion`);
+ * - `findInvolveConversionMember`: `userModel.findById(id)`, awaited and
+ *   hydrated, then cut to `_id`, `username` and `email`
+ *   (`getConversionInvolveAll`);
+ * - `findMemberForManualConversion`: `userModel.findById(id).lean()`,
+ *   awaited (`addManualConversion`);
+ * - `findInvolveOffer` and `findLegacyOffer`: `offerModel.findOne({ source:
+ *   'involve' | { $exists: false }, offer_id }).select('offer_name
+ *   merchant_id currency').lean()`, awaited (`addManualConversion`);
+ * - `findConversionByMerchantOrder`: `conversionModel.findOne({
+ *   merchant_id, adv_sub2 }).select('_id conversion_id conversion_status')
+ *   .lean()`, awaited (`addManualConversion`).
+ *
  * The offer join and the member cashback are main's
  * `conversionListOfferPayoutStages`, built fresh on every call (Mongoose
  * mutates a pipeline), with the Max cap start, the upsize cap start and the
@@ -56,6 +82,8 @@ export class MongoAdminConversionAdapter extends AdminConversionPort {
   constructor(
     @InjectModel(Conversion.name)
     private readonly conversionModel: Model<Conversion>,
+    @InjectModel(User.name) private readonly userModel: Model<User>,
+    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
   ) {
     super();
   }
@@ -203,6 +231,66 @@ export class MongoAdminConversionAdapter extends AdminConversionPort {
       )
       .lean()
       .exec()) as StoredConversionMarket | null;
+  }
+
+  async findConversionByConversionId(
+    conversionId: string,
+  ): Promise<ConversionRow | null> {
+    return (await this.conversionModel
+      .findOne({ conversion_id: conversionId } as never)
+      .lean()
+      .exec()) as unknown as ConversionRow | null;
+  }
+
+  async findInvolveConversionMember(
+    memberId: Types.ObjectId,
+  ): Promise<InvolveConversionMember | null> {
+    // Hydrated, as main reads it: the member schema casts each field.
+    const member = await this.userModel.findById(memberId);
+    if (!member) return null;
+    const answer: Record<string, unknown> = { _id: member._id };
+    if (member.username !== undefined) answer.username = member.username;
+    if (member.email !== undefined) answer.email = member.email;
+    return answer as InvolveConversionMember;
+  }
+
+  async findMemberForManualConversion(
+    memberId: string,
+  ): Promise<StoredMemberRow | null> {
+    return (await this.userModel
+      .findById(memberId)
+      .lean()) as unknown as StoredMemberRow | null;
+  }
+
+  async findInvolveOffer(
+    offerId: number,
+  ): Promise<ManualConversionOffer | null> {
+    return (await this.offerModel
+      .findOne({ source: 'involve', offer_id: offerId })
+      .select(MANUAL_CONVERSION_OFFER_FIELDS)
+      .lean()) as ManualConversionOffer | null;
+  }
+
+  async findLegacyOffer(
+    offerId: number,
+  ): Promise<ManualConversionOffer | null> {
+    return (await this.offerModel
+      .findOne({
+        source: { $exists: false },
+        offer_id: offerId,
+      })
+      .select(MANUAL_CONVERSION_OFFER_FIELDS)
+      .lean()) as ManualConversionOffer | null;
+  }
+
+  async findConversionByMerchantOrder(
+    merchantId: number,
+    orderId: string,
+  ): Promise<MerchantOrderConversion | null> {
+    return (await this.conversionModel
+      .findOne({ merchant_id: merchantId, adv_sub2: orderId })
+      .select('_id conversion_id conversion_status')
+      .lean()) as MerchantOrderConversion | null;
   }
 
   /**

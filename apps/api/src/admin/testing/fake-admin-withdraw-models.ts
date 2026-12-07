@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import mongoose, { Types } from 'mongoose';
 
 import { mongoFilterMatches } from 'src/test-support/mongo-filter-match';
@@ -8,15 +10,20 @@ import type { AdminWithdrawStore } from '../admin-withdraw.port.contract';
 
 /**
  * In-memory stand-ins for the two models `MongoAdminWithdrawAdapter` holds
- * (Withdraw and User), so the REAL adapter runs the port's contract in CI,
- * where the real-MongoDB specs skip (#6405 Part 32d).
+ * (Withdraw and User), and for the connection the real
+ * `MongoTransactionAdapter` opens sessions on, so the REAL adapter and the
+ * real transaction adapter run the port's contract in CI, where the
+ * real-MongoDB specs skip (#6405 Part 32d, Part 32e1).
  *
  * Each model answers exactly the calls the adapter sends, the way Mongoose 9
  * answers them, and refuses any other method, any chain step it does not
  * send, and any argument more than the adapter passes:
  * - Withdraw: `distinct('user_id', filter)`, awaited as it is;
- *   `countDocuments(filter)` with `exec`; and `find(filter)` with `select`,
- *   `populate`, `skip`, `limit`, `sort`, `lean` and `exec`.
+ *   `countDocuments(filter)` with `exec`; `find(filter)` with `select`,
+ *   `populate`, `skip`, `limit`, `sort`, `session`, `lean` and `exec`;
+ *   `findById(id)` with `session` and `exec`; `findOneAndUpdate(filter,
+ *   update, { returnDocument: 'after', session })` with `exec`; and
+ *   `updateMany(filter, update, { session })` with `exec`.
  * - User: `find(filter)` with `select`, `lean` and `exec`.
  * - A filter is read by `mongoFilterMatches` (equality with null matching a
  *   missing field, `$in`, `$or`, `$and`, `$regex` with `$options`), which
@@ -37,10 +44,32 @@ import type { AdminWithdrawStore } from '../admin-withdraw.port.contract';
  *   lacks reads as its default), or to null when no member has it. A lean
  *   read that populates sets the member's stored fields alone, with no
  *   default, as Mongoose's lean populate does.
- * - Seeds refuse what the schemas' unique keys refuse: a second `_id` in
- *   either store, and a second member `id_firebase` (a missing one counts as
- *   null, as the key is not sparse). The withdrawal schema's other unique
- *   keys are partial on fields the contract never stores.
+ * - An update takes `$set` and `$unset` of paths the withdrawal schema
+ *   declares (any other path or operator is refused). Each `$set` value is
+ *   cast to its path's type by the real schema (`castObject`), `updatedAt`
+ *   is stamped with Mongoose's clock (`mongoose.now()`), and each `$unset`
+ *   path is removed, as Mongoose's update with timestamps sends it. A row the
+ *   update leaves as it was is matched and not modified. The answer of
+ *   `findOneAndUpdate` is the first matching row in the order stored, after
+ *   the write, hydrated as a read is; null when none matches.
+ * - Seeds and writes refuse what the schemas' unique keys refuse: a second
+ *   `_id` in either store, a second member `id_firebase` (a missing one
+ *   counts as null, as the key is not sparse), and a second pending manual
+ *   withdrawal of one member (the partial key on `user_id`, `withdraw_mode`
+ *   and `status`): MongoDB's duplicate key error (11000), with nothing of the
+ *   write kept. The withdrawal schema's other unique keys are partial on
+ *   fields the contract never stores.
+ * - A session's transaction keeps its writes apart until it commits: a read
+ *   in the session sees them (its rows are copied from the committed rows at
+ *   its first use, as MongoDB takes its snapshot), a read outside it does
+ *   not, a callback that throws leaves the stores as they were, and a commit
+ *   applies only the rows the transaction wrote. A commit meets a write
+ *   conflict, and the transaction runs again from the start (as the driver
+ *   runs a transaction again after a transient error), when a row it wrote
+ *   was committed by another transaction since its copy, or when its rows
+ *   and the rows committed since would break the pending-manual key; after
+ *   `RUNS_PER_TRANSACTION` runs it rejects with the conflict. Writes run only
+ *   in a transaction. A call's session shows in `calls` as `IN_THE_RUN`.
  *
  * Every call is kept in `calls`, in the order made. A broken store fails
  * every call when it runs, never when it is built.
@@ -58,6 +87,29 @@ export type FakeAdminWithdrawCall = {
 };
 
 const STORE_DOWN = 'database unavailable';
+
+/** How a session shows in a call's arguments. */
+export const IN_THE_RUN = '<the run session>';
+
+/** The partial unique key of the withdrawal schema the contract stores: one pending manual withdrawal per member. */
+const MANUAL_PENDING_KEY = 'user_id_1_withdraw_mode_1_status_1';
+
+/** How many times a fake transaction runs before a write conflict ends it. */
+const RUNS_PER_TRANSACTION = 10;
+
+/** MongoDB's write conflict: transient, so the driver runs the transaction again. */
+const WRITE_CONFLICT = () =>
+  Object.assign(
+    new Error(
+      'WriteConflict error: this operation conflicted with another operation',
+    ),
+    {
+      name: 'MongoServerError',
+      code: 112,
+      codeName: 'WriteConflict',
+      errorLabels: ['TransientTransactionError'],
+    },
+  );
 
 /** True for the failure a broken store's call rejects with. */
 export function isFakeStoreFailure(error: unknown): boolean {
@@ -81,6 +133,160 @@ function copy<T>(value: T): T {
     ) as T;
   }
   return value;
+}
+
+/** A value as a call log keeps it: copied, with a fake session shown as `IN_THE_RUN`. */
+function logged(value: unknown): unknown {
+  if (value instanceof FakeSession) return IN_THE_RUN;
+  if (value instanceof Date || value instanceof Types.ObjectId) return value;
+  if (value instanceof RegExp) return value;
+  if (Array.isArray(value)) return value.map((item) => logged(item));
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, inner]) => [key, logged(inner)]),
+    );
+  }
+  return value;
+}
+
+/**
+ * A session of `MongoTransactionAdapter` on the fake connection. Its
+ * transaction stages writes on a copy of the committed rows, taken at its
+ * first use, and its commit applies only the rows it wrote, or meets a
+ * write conflict and runs the transaction again.
+ */
+class FakeSession {
+  private staged: Record<AdminWithdrawStore, Row[]> | null = null;
+  /** Each committed row as the copy saw it: a commit replaces a row with a new object. */
+  private seen: Record<AdminWithdrawStore, Map<string, Row>> | null = null;
+  private written: Record<AdminWithdrawStore, Set<string>> | null = null;
+  active = false;
+
+  constructor(
+    readonly owner: object,
+    private readonly committed: Record<AdminWithdrawStore, Row[]>,
+  ) {}
+
+  /** The rows the transaction reads and writes. */
+  rows(kind: AdminWithdrawStore): Row[] {
+    if (!this.active) refuse('a session outside its transaction');
+    if (!this.staged) {
+      this.seen = {
+        withdraws: new Map(
+          this.committed.withdraws.map((row) => [String(row._id), row]),
+        ),
+        users: new Map(
+          this.committed.users.map((row) => [String(row._id), row]),
+        ),
+      };
+      this.staged = {
+        withdraws: this.committed.withdraws.map((row) => copy(row)),
+        users: this.committed.users.map((row) => copy(row)),
+      };
+    }
+    return this.staged[kind];
+  }
+
+  /** Marks a row as written by the transaction, so the commit applies it. */
+  wrote(kind: AdminWithdrawStore, id: unknown): void {
+    this.written![kind].add(String(id));
+  }
+
+  async withTransaction(fn: () => Promise<unknown>): Promise<unknown> {
+    if (this.active) refuse('a transaction inside a transaction');
+    for (let run = 1; ; run += 1) {
+      this.begin();
+      try {
+        const result = await fn();
+        this.commit();
+        return result;
+      } catch (error) {
+        if (!isWriteConflict(error) || run >= RUNS_PER_TRANSACTION) {
+          throw error;
+        }
+      } finally {
+        this.end();
+      }
+    }
+  }
+
+  async endSession(): Promise<void> {
+    this.end();
+  }
+
+  private begin(): void {
+    this.active = true;
+    this.staged = null;
+    this.seen = null;
+    this.written = { withdraws: new Set(), users: new Set() };
+  }
+
+  private end(): void {
+    this.active = false;
+    this.staged = null;
+    this.seen = null;
+    this.written = null;
+  }
+
+  /**
+   * Applies the rows the transaction wrote, all or none: a write conflict
+   * when another transaction committed one of them since the copy, or when
+   * the rows after the commit would break the pending-manual key.
+   */
+  private commit(): void {
+    const staged = this.staged;
+    if (!staged || !this.seen || !this.written) return;
+    const next: Record<AdminWithdrawStore, Row[]> = {
+      withdraws: [...this.committed.withdraws],
+      users: [...this.committed.users],
+    };
+    for (const kind of KINDS) {
+      for (const id of this.written[kind]) {
+        const row = staged[kind].find((one) => String(one._id) === id);
+        if (!row) continue;
+        const at = next[kind].findIndex((one) => String(one._id) === id);
+        const now = at === -1 ? undefined : next[kind][at];
+        if (now !== this.seen[kind].get(id)) throw WRITE_CONFLICT();
+        if (at === -1) next[kind].push(copy(row));
+        else next[kind][at] = copy(row);
+      }
+    }
+    try {
+      assertOneManualPending(next.withdraws);
+    } catch {
+      throw WRITE_CONFLICT();
+    }
+    for (const kind of KINDS) {
+      this.committed[kind].splice(
+        0,
+        this.committed[kind].length,
+        ...next[kind],
+      );
+    }
+  }
+}
+
+function isWriteConflict(error: unknown): boolean {
+  return (error as { code?: unknown } | null)?.code === 112;
+}
+
+/**
+ * Runs `fn` with Mongoose's clock (`mongoose.now()`, which stamps
+ * `updatedAt` on an update, and which the fake stamps with too) held at
+ * `at`, and lets it go when `fn` settles.
+ */
+export async function withFrozenMongooseClock<T>(
+  at: Date,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const clock = jest
+    .spyOn(mongoose, 'now')
+    .mockImplementation(() => new Date(at.getTime()));
+  try {
+    return await fn();
+  } finally {
+    clock.mockRestore();
+  }
 }
 
 /** Documents made through the real schemas, on a connection that never opens. */
@@ -163,6 +369,7 @@ const PROBES = new Set([
 
 /** The chain steps each call takes, and how many arguments each step takes. */
 const STEP_ARITY: Record<string, number> = {
+  session: 1,
   select: 1,
   populate: 2,
   skip: 1,
@@ -179,9 +386,13 @@ const CHAINS: Record<string, readonly string[]> = {
     'skip',
     'limit',
     'sort',
+    'session',
     'lean',
     'exec',
   ],
+  'Withdraw.findById': ['session', 'exec'],
+  'Withdraw.findOneAndUpdate': ['exec'],
+  'Withdraw.updateMany': ['exec'],
   'User.find': ['select', 'lean', 'exec'],
 };
 
@@ -200,10 +411,15 @@ export class FakeAdminWithdrawStore {
 
   readonly withdrawModel: unknown;
   readonly userModel: unknown;
+  /** The connection `MongoTransactionAdapter` opens its sessions on. */
+  readonly connection: { startSession(): Promise<FakeSession> };
 
   private constructor(private readonly down: boolean) {
     this.withdrawModel = this.withdraws();
     this.userModel = this.users();
+    this.connection = {
+      startSession: async () => new FakeSession(this, this.committed),
+    };
   }
 
   static working(): FakeAdminWithdrawStore {
@@ -237,6 +453,7 @@ export class FakeAdminWithdrawStore {
           throw DUPLICATE_KEY('id_firebase_1');
         }
       }
+      if (kind === 'withdraws') assertOneManualPending([...kept, row]);
       kept.push(copy(row));
     }
   }
@@ -272,7 +489,7 @@ export class FakeAdminWithdrawStore {
     const call: FakeAdminWithdrawCall = {
       model,
       method,
-      args: args.map((arg) => copy(arg)),
+      args: args.map((arg) => logged(arg)),
       chain: [],
     };
     this.calls.push(call);
@@ -298,6 +515,9 @@ export class FakeAdminWithdrawStore {
         if (args.length !== STEP_ARITY[step]) {
           refuse(`${step} with ${args.length} arguments`);
         }
+        if (step === 'session' && !(args[0] instanceof FakeSession)) {
+          refuse('a session that is not a fake session');
+        }
         call.chain.push(step);
         steps.set(step, args);
         return query;
@@ -320,13 +540,65 @@ export class FakeAdminWithdrawStore {
     return query;
   }
 
-  private matching(kind: AdminWithdrawStore, filter: unknown): Row[] {
+  /**
+   * The rows a call reads: the session's transaction's rows when it passed
+   * a session, the committed rows otherwise. Checked when the call runs, so
+   * a broken store fails first.
+   */
+  private view(kind: AdminWithdrawStore, session?: unknown): Row[] {
+    if (session === undefined) return this.committed[kind];
+    if (!(session instanceof FakeSession) || session.owner !== this) {
+      refuse('a session of another store');
+    }
+    return session.rows(kind);
+  }
+
+  private matching(
+    kind: AdminWithdrawStore,
+    filter: unknown,
+    session?: unknown,
+  ): Row[] {
     if (!filter || typeof filter !== 'object' || Array.isArray(filter)) {
       refuse(`the filter ${String(filter)}`);
     }
-    return this.committed[kind].filter((row) =>
+    return this.view(kind, session).filter((row) =>
       mongoFilterMatches(row, filter as Row),
     );
+  }
+
+  /**
+   * An update in the run of `session`: each matching row is updated (all of
+   * them, or the first in the order stored), the withdrawal schema's unique
+   * keys are checked over the run's rows, and the rows the update changed
+   * are staged. A refused write keeps nothing.
+   */
+  private updateInRun(
+    filter: unknown,
+    update: unknown,
+    session: unknown,
+    many: boolean,
+  ): { matched: Row[]; modified: number } {
+    if (!(session instanceof FakeSession)) refuse('a write without a session');
+    const rows = this.view('withdraws', session);
+    const found = this.matching('withdraws', filter, session);
+    const matched = many ? found : found.slice(0, 1);
+    const next = matched.map((row) => updated(row, update));
+    const after = rows.map((row) => {
+      const at = matched.indexOf(row);
+      return at === -1 ? row : next[at];
+    });
+    assertOneManualPending(after);
+    // A matched row the update leaves as it was is counted and not written,
+    // as MongoDB skips a write that changes nothing: it stages nothing, so
+    // it never meets a write conflict at the commit.
+    let modified = 0;
+    matched.forEach((row, at) => {
+      if (isDeepStrictEqual(row, next[at])) return;
+      modified += 1;
+      rows[rows.indexOf(row)] = next[at];
+      session.wrote('withdraws', row._id);
+    });
+    return { matched: next, modified };
   }
 
   private withdraws(): unknown {
@@ -366,7 +638,11 @@ export class FakeAdminWithdrawStore {
         if (args.length !== 1) refuse(`find with ${args.length} arguments`);
         const call = this.log('Withdraw', 'find', args);
         return this.query(call, (steps) => {
-          let rows = this.matching('withdraws', args[0]);
+          let rows = this.matching(
+            'withdraws',
+            args[0],
+            steps.get('session')?.[0],
+          );
           const sort = steps.get('sort')?.[0];
           if (sort !== undefined) rows = sortedByCreatedAt(rows, sort);
           const skip = steps.get('skip')?.[0];
@@ -395,7 +671,71 @@ export class FakeAdminWithdrawStore {
           });
         });
       },
+      ...this.withdrawRunCalls(),
     });
+  }
+
+  /** `findById`, `findOneAndUpdate` and `updateMany`, the approval transaction's calls. */
+  private withdrawRunCalls(): Record<string, unknown> {
+    return {
+      findById: (...args: unknown[]) => {
+        if (args.length !== 1) refuse(`findById with ${args.length} arguments`);
+        const call = this.log('Withdraw', 'findById', args);
+        return this.query(call, (steps) => {
+          const [found] = this.matching(
+            'withdraws',
+            { _id: args[0] },
+            steps.get('session')?.[0],
+          );
+          return found
+            ? models().withdraws.hydrate(selected(found, undefined))
+            : null;
+        });
+      },
+      findOneAndUpdate: (...args: unknown[]) => {
+        if (args.length !== 3) {
+          refuse(`findOneAndUpdate with ${args.length} arguments`);
+        }
+        const options = runOptions(args[2], ['returnDocument', 'session']);
+        if (options.returnDocument !== 'after') {
+          refuse(`returnDocument ${String(options.returnDocument)}`);
+        }
+        const call = this.log('Withdraw', 'findOneAndUpdate', args);
+        return this.query(call, () => {
+          const { matched } = this.updateInRun(
+            args[0],
+            args[1],
+            options.session,
+            false,
+          );
+          return matched[0]
+            ? models().withdraws.hydrate(selected(matched[0], undefined))
+            : null;
+        });
+      },
+      updateMany: (...args: unknown[]) => {
+        if (args.length !== 3) {
+          refuse(`updateMany with ${args.length} arguments`);
+        }
+        const options = runOptions(args[2], ['session']);
+        const call = this.log('Withdraw', 'updateMany', args);
+        return this.query(call, () => {
+          const { matched, modified } = this.updateInRun(
+            args[0],
+            args[1],
+            options.session,
+            true,
+          );
+          return {
+            acknowledged: true,
+            matchedCount: matched.length,
+            modifiedCount: modified,
+            upsertedCount: 0,
+            upsertedId: null,
+          };
+        });
+      },
+    };
   }
 
   /**
@@ -477,4 +817,72 @@ function sortedByCreatedAt(rows: readonly Row[], sort: unknown): Row[] {
       ? row.createdAt.getTime()
       : refuse('a sort over a createdAt that is not a date');
   return [...rows].sort((a, b) => (time(a) - time(b)) * direction);
+}
+
+/** A write's options: exactly the keys given, a session among them. */
+function runOptions(value: unknown, keys: readonly string[]): Row {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    refuse(`the options ${String(value)}`);
+  }
+  const given = Object.keys(value);
+  if (
+    given.length !== keys.length ||
+    given.some((key) => !keys.includes(key))
+  ) {
+    refuse(`the options ${given.join(', ')}`);
+  }
+  return value as Row;
+}
+
+/** A path the withdrawal schema declares, or a refusal. */
+function declaredPath(path: string): string {
+  if (path === '_id' || !WithdrawSchema.path(path)) {
+    refuse(`an update of the path ${path}`);
+  }
+  return path;
+}
+
+/**
+ * One withdrawal after an update, as Mongoose sends it with timestamps:
+ * each `$set` value cast by the schema (a null kept as null), `updatedAt` stamped with
+ * `mongoose.now()`, and each `$unset` path removed.
+ */
+function updated(row: Row, update: unknown): Row {
+  if (!update || typeof update !== 'object' || Array.isArray(update)) {
+    refuse(`the update ${String(update)}`);
+  }
+  const { $set, $unset, ...rest } = update as Row;
+  if (Object.keys(rest).length > 0) {
+    refuse(`the update operators ${Object.keys(rest).join(', ')}`);
+  }
+  if (!$set || typeof $set !== 'object') refuse('an update without $set');
+  const set = Object.fromEntries(
+    Object.keys($set).map((path) => {
+      const value = ($set as Row)[path];
+      if (value === undefined) refuse(`an undefined $set value at ${path}`);
+      return [declaredPath(path), value];
+    }),
+  );
+  const cast = models().withdraws.castObject(copy(set)) as unknown as Row;
+  const next: Row = { ...copy(row) };
+  // `castObject` leaves out a null value; an update stores it as null.
+  for (const path of Object.keys(set)) {
+    next[path] = set[path] === null ? null : cast[path];
+  }
+  next.updatedAt = mongoose.now();
+  for (const path of Object.keys(($unset as Row | undefined) ?? {})) {
+    delete next[declaredPath(path)];
+  }
+  return next;
+}
+
+/** Refuses a second pending manual withdrawal of one member, as the schema's partial unique key does. */
+function assertOneManualPending(rows: readonly Row[]): void {
+  const seen = new Set<string>();
+  for (const row of rows) {
+    if (row.withdraw_mode !== 'manual' || row.status !== 'pending') continue;
+    const owner = `${typeof row.user_id}:${String(row.user_id)}`;
+    if (seen.has(owner)) throw DUPLICATE_KEY(MANUAL_PENDING_KEY);
+    seen.add(owner);
+  }
 }
