@@ -59,6 +59,16 @@ export interface AffiliateCatalogueContractHarness {
   abortedTransaction(
     work: (session: ClientSession) => Promise<void>,
   ): Promise<void>;
+  /** True when the store allows duplicate `(source, offer_id)` rows (Mongo without autoIndex / fake). */
+  supportsDuplicateSourceOfferId?: () => boolean;
+  /** True when `source: null` is distinguishable from an absent `source` field. */
+  supportsNullSourceDistinction?: () => boolean;
+  /** True when `offers.brand_id` accepts non-24-hex strings. */
+  supportsNonHexBrandId?: () => boolean;
+  /** True when the store allows duplicate `brand_slug` values on `brands`. */
+  supportsDuplicateBrandSlug?: () => boolean;
+  /** True when SQL NULL collapses explicit `null` and omitted fields on `offers`. */
+  omitSqlNullOfferKeys?: () => boolean;
 }
 
 const OLD = new Date('2026-10-01T00:00:00.000Z');
@@ -111,6 +121,16 @@ function portFields(row: Record<string, unknown>): Record<string, unknown> {
   return rest;
 }
 
+function expectedOffer(
+  h: AffiliateCatalogueContractHarness,
+  row: Record<string, unknown>,
+): Record<string, unknown> {
+  if (!h.omitSqlNullOfferKeys?.()) return row;
+  return Object.fromEntries(
+    Object.entries(row).filter(([, value]) => value !== null),
+  );
+}
+
 async function storedOffer(
   h: AffiliateCatalogueContractHarness,
   id: Types.ObjectId,
@@ -120,7 +140,7 @@ async function storedOffer(
     (each) => String(each._id) === String(id),
   );
   if (!row) throw new Error(`no stored offer ${String(id)}`);
-  return portFields(row);
+  return expectedOffer(h, portFields(row));
 }
 
 async function storedBaseline(
@@ -543,7 +563,7 @@ export function describeAffiliateCataloguePortContract(
         partner_availability: 'available',
         cashback_allowed: true,
       };
-      const ROWS = {
+      const getRows = () => ({
         // Decoys first: one the feed lists, one of another partner.
         inFeed: {
           _id: oid(0xd1),
@@ -563,7 +583,8 @@ export function describeAffiliateCataloguePortContract(
           _id: oid(0xa1),
           source: 'optimise',
           offer_id: 21,
-          brand_id: 'brand-21',
+          brand_id:
+            h.supportsNonHexBrandId?.() === false ? oid(0x21b) : 'brand-21',
           offer_name: 'Live',
           offer_name_display: 'Live shop',
           merchant_id: 2100,
@@ -628,14 +649,16 @@ export function describeAffiliateCataloguePortContract(
           offer_name: 'Pending, no availability',
           status: 'pending_review',
         },
-      };
+      });
 
-      async function seedWorld(): Promise<void> {
-        for (const row of Object.values(ROWS)) await h.seedOffer(row);
+      async function seedWorld(): Promise<ReturnType<typeof getRows>> {
+        const rows = getRows();
+        for (const row of Object.values(rows)) await h.seedOffer(row);
+        return rows;
       }
 
       it('answers the rows it could hide as stored, the nine fields only, past decoys stored first', async () => {
-        await seedWorld();
+        const rows = await seedWorld();
         const hidden = await h.port().hideProgrammesMissingFromFeed({
           filter: FILTER,
           patch: PATCH,
@@ -645,13 +668,13 @@ export function describeAffiliateCataloguePortContract(
         expect(byId(hidden)).toStrictEqual(
           byId(
             [
-              ROWS.live,
-              ROWS.pending,
-              ROWS.rejected,
-              ROWS.disabled,
-              ROWS.noCashback,
-              ROWS.bare,
-              ROWS.pendingBare,
+              rows.live,
+              rows.pending,
+              rows.rejected,
+              rows.disabled,
+              rows.noCashback,
+              rows.bare,
+              rows.pendingBare,
             ].map(sweepRow),
           ),
         );
@@ -661,50 +684,57 @@ export function describeAffiliateCataloguePortContract(
       });
 
       it('marks the live rows was-live true and the others false, keeps an older hide, and stamps every row the filter matches', async () => {
-        await seedWorld();
+        const rows = await seedWorld();
         await h.port().hideProgrammesMissingFromFeed({
           filter: FILTER,
           patch: PATCH,
           actor: ACTOR,
           now: NOW,
         });
-        for (const row of [ROWS.live, ROWS.bare]) {
-          expect(await storedOffer(h, row._id)).toStrictEqual({
-            ...row,
-            ...PATCH,
-            ...hiddenFields(true),
-          });
+        for (const row of [rows.live, rows.bare]) {
+          expect(await storedOffer(h, row._id)).toStrictEqual(
+            expectedOffer(h, {
+              ...row,
+              ...PATCH,
+              ...hiddenFields(true),
+            }),
+          );
         }
         for (const row of [
-          ROWS.pending,
-          ROWS.rejected,
-          ROWS.disabled,
-          ROWS.noCashback,
-          ROWS.pendingBare,
+          rows.pending,
+          rows.rejected,
+          rows.disabled,
+          rows.noCashback,
+          rows.pendingBare,
         ]) {
-          expect(await storedOffer(h, row._id)).toStrictEqual({
-            ...row,
-            ...PATCH,
-            ...hiddenFields(false),
-          });
+          expect(await storedOffer(h, row._id)).toStrictEqual(
+            expectedOffer(h, {
+              ...row,
+              ...PATCH,
+              ...hiddenFields(false),
+            }),
+          );
         }
-        expect(await storedOffer(h, ROWS.alreadyHidden._id)).toStrictEqual({
-          ...ROWS.alreadyHidden,
-          ...PATCH,
-        });
-        expect(await storedOffer(h, ROWS.inFeed._id)).toStrictEqual(
-          ROWS.inFeed,
+        expect(await storedOffer(h, rows.alreadyHidden._id)).toStrictEqual(
+          expectedOffer(h, {
+            ...rows.alreadyHidden,
+            ...PATCH,
+          }),
         );
-        expect(await storedOffer(h, ROWS.otherPartner._id)).toStrictEqual(
-          ROWS.otherPartner,
+        expect(await storedOffer(h, rows.inFeed._id)).toStrictEqual(
+          rows.inFeed,
         );
-        const live = await storedOffer(h, ROWS.live._id);
+        expect(await storedOffer(h, rows.otherPartner._id)).toStrictEqual(
+          rows.otherPartner,
+        );
+        const live = await storedOffer(h, rows.live._id);
         expect(live.partner_hidden_at).toBeInstanceOf(Date);
       });
 
       it('answers nothing and hides nothing when every row is listed or already hidden, and still stamps the hidden one', async () => {
-        await h.seedOffer(ROWS.inFeed);
-        await h.seedOffer(ROWS.alreadyHidden);
+        const rows = getRows();
+        await h.seedOffer(rows.inFeed);
+        await h.seedOffer(rows.alreadyHidden);
         const hidden = await h.port().hideProgrammesMissingFromFeed({
           filter: FILTER,
           patch: PATCH,
@@ -712,12 +742,14 @@ export function describeAffiliateCataloguePortContract(
           now: NOW,
         });
         expect(hidden).toStrictEqual([]);
-        expect(await storedOffer(h, ROWS.alreadyHidden._id)).toStrictEqual({
-          ...ROWS.alreadyHidden,
-          ...PATCH,
-        });
-        expect(await storedOffer(h, ROWS.inFeed._id)).toStrictEqual(
-          ROWS.inFeed,
+        expect(await storedOffer(h, rows.alreadyHidden._id)).toStrictEqual(
+          expectedOffer(h, {
+            ...rows.alreadyHidden,
+            ...PATCH,
+          }),
+        );
+        expect(await storedOffer(h, rows.inFeed._id)).toStrictEqual(
+          rows.inFeed,
         );
       });
 
@@ -741,11 +773,12 @@ export function describeAffiliateCataloguePortContract(
 
       it('sweeps the offers made available in the caller session and excludes the offers made unavailable there', async () => {
         if (!h.transactions()) return;
+        const rows = getRows();
         const madeAvailable = {
-          ...ROWS.live,
+          ...rows.live,
           partner_availability: 'unavailable',
         };
-        const madeUnavailable = ROWS.pending;
+        const madeUnavailable = rows.pending;
         await h.seedOffer(madeAvailable);
         await h.seedOffer(madeUnavailable);
         const before = await h.offers();
@@ -772,17 +805,21 @@ export function describeAffiliateCataloguePortContract(
           expect(hidden).toStrictEqual([sweepRow(madeAvailable)]);
           expect(
             await storedOffer(h, madeAvailable._id, session),
-          ).toStrictEqual({
-            ...madeAvailable,
-            ...PATCH,
-            ...hiddenFields(true),
-          });
+          ).toStrictEqual(
+            expectedOffer(h, {
+              ...madeAvailable,
+              ...PATCH,
+              ...hiddenFields(true),
+            }),
+          );
           expect(
             await storedOffer(h, madeUnavailable._id, session),
-          ).toStrictEqual({
-            ...madeUnavailable,
-            ...PATCH,
-          });
+          ).toStrictEqual(
+            expectedOffer(h, {
+              ...madeUnavailable,
+              ...PATCH,
+            }),
+          );
         });
 
         expect(byId(await h.offers())).toStrictEqual(byId(before));
@@ -901,10 +938,12 @@ export function describeAffiliateCataloguePortContract(
           ...bare,
           currency: 'VND',
         });
-        expect(await storedOffer(h, nulls._id)).toStrictEqual({
-          ...nulls,
-          currency: 'VND',
-        });
+        expect(await storedOffer(h, nulls._id)).toStrictEqual(
+          expectedOffer(h, {
+            ...nulls,
+            currency: 'VND',
+          }),
+        );
       });
 
       it('keeps a capped program as it is, past an uncapped decoy stored first', async () => {
@@ -1198,7 +1237,7 @@ export function describeAffiliateCataloguePortContract(
         currency: 'THB',
         max_cap: 20,
       };
-      const involveRow = {
+      const getInvolveRow = () => ({
         _id: oid(0x113),
         offer_id: 71,
         source: 'involve',
@@ -1207,8 +1246,9 @@ export function describeAffiliateCataloguePortContract(
         max_cap: 300,
         upsize_max_cap: 0,
         offer_name: 'Involve row',
-        brand_id: 'brand-71',
-      };
+        brand_id:
+          h.supportsNonHexBrandId?.() === false ? oid(0x71b) : 'brand-71',
+      });
       const nullSource = {
         _id: oid(0x114),
         offer_id: 71,
@@ -1218,26 +1258,28 @@ export function describeAffiliateCataloguePortContract(
       };
       const noSource = { _id: oid(0x115), offer_id: 71, max_cap: 5 };
 
-      async function seedPrograms(): Promise<void> {
-        for (const row of [
-          optimiseRow,
-          otherOffer,
-          involveRow,
-          nullSource,
-          noSource,
-        ]) {
+      async function seedPrograms(): Promise<ReturnType<typeof getInvolveRow>> {
+        const involveRow = getInvolveRow();
+        const list =
+          h.supportsDuplicateSourceOfferId?.() === false
+            ? [optimiseRow, otherOffer, involveRow, noSource]
+            : [optimiseRow, otherOffer, involveRow, nullSource, noSource];
+        for (const row of list) {
           await h.seedOffer(row);
         }
+        return involveRow;
       }
 
       it('reads the rows of the offer id whose source is listed, a null entry taking rows with a null or no source, past decoys stored first', async () => {
-        await seedPrograms();
+        const involveRow = await seedPrograms();
         const rows = await h
           .port()
           .findCapPrograms({ offerId: 71, sources: ['involve', null] });
-        expect(byId(rows)).toStrictEqual(
-          byId([involveRow, nullSource, noSource].map(capRow)),
-        );
+        const expected =
+          h.supportsDuplicateSourceOfferId?.() === false
+            ? [involveRow, noSource]
+            : [involveRow, nullSource, noSource];
+        expect(byId(rows)).toStrictEqual(byId(expected.map(capRow)));
         for (const row of rows) {
           expect(row._id).toBeInstanceOf(Types.ObjectId);
         }
@@ -1423,6 +1465,7 @@ export function describeAffiliateCataloguePortContract(
       };
 
       it('reads the live row of the source it names with the seven mint fields, past a decoy for each predicate stored first', async () => {
+        if (h.supportsDuplicateSourceOfferId?.() === false) return;
         await h.seedOffer({ ...target, _id: oid(0x7b02), source: 'involve' });
         await h.seedOffer({ ...target, _id: oid(0x7b03), merchant_id: 8 });
         await h.seedOffer({ ...target, _id: oid(0x7b04), offer_id: 502 });
@@ -1626,9 +1669,10 @@ export function describeAffiliateCataloguePortContract(
       });
 
       it('orders a never-checked row first, then the oldest link check, then by _id, and stops at 200', async () => {
+        const distinctIds = h.supportsDuplicateSourceOfferId?.() === false;
         const rows = Array.from({ length: 201 }, (_, i) =>
           hiddenRow(0x1000 + i, {
-            offer_id: 1,
+            offer_id: distinctIds ? 10 + i : 1,
             tracking_hop_probed_at: new Date(LATER.getTime() - i * 1000),
           }),
         );
@@ -1638,7 +1682,9 @@ export function describeAffiliateCataloguePortContract(
         for (const row of [...rows, neverChecked]) await h.seedOffer(row);
         const found = await h.port().findAutoReturnCandidates({
           network: 'involve',
-          offerIds: [1],
+          offerIds: distinctIds
+            ? [1, ...Array.from({ length: 201 }, (_, i) => 10 + i)]
+            : [1],
           reasons: ['partner_dropped'],
           now: NOW,
           limit: 200,
@@ -1708,7 +1754,7 @@ export function describeAffiliateCataloguePortContract(
             }),
           ).resolves.toBe(true);
           expect(await storedOffer(h, target._id)).toStrictEqual(
-            returned(target),
+            expectedOffer(h, returned(target)),
           );
           expect(await storedOffer(h, other._id)).toStrictEqual(other);
         },
@@ -1736,7 +1782,9 @@ export function describeAffiliateCataloguePortContract(
               now: NOW,
             }),
           ).resolves.toBe(true);
-          expect(await storedOffer(h, row._id)).toStrictEqual(returned(row));
+          expect(await storedOffer(h, row._id)).toStrictEqual(
+            expectedOffer(h, returned(row)),
+          );
         }
       });
 
@@ -1797,10 +1845,12 @@ export function describeAffiliateCataloguePortContract(
         await h.seedOffer(other);
         await h.seedOffer(target);
         await h.port().saveTrackingHopCheck(target._id, MERCHANT_HOP, NOW);
-        expect(await storedOffer(h, target._id)).toStrictEqual({
-          ...target,
-          ...hopFields(NOW),
-        });
+        expect(await storedOffer(h, target._id)).toStrictEqual(
+          expectedOffer(h, {
+            ...target,
+            ...hopFields(NOW),
+          }),
+        );
         expect(await storedOffer(h, other._id)).toStrictEqual(other);
       });
 
@@ -1878,6 +1928,7 @@ export function describeAffiliateCataloguePortContract(
       };
 
       it('reads the row of the source it names with the eight backup fields, whatever its state, past a decoy for each predicate stored first', async () => {
+        if (h.supportsDuplicateSourceOfferId?.() === false) return;
         await h.seedOffer({ ...target, _id: oid(0x7c02), source: 'involve' });
         await h.seedOffer({ ...target, _id: oid(0x7c03), merchant_id: 8 });
         await h.seedOffer({ ...target, _id: oid(0x7c04), offer_id: 702 });
@@ -1894,6 +1945,7 @@ export function describeAffiliateCataloguePortContract(
       });
 
       it("for involve, takes a row stored without a source, not one stored with a null source, and leaves another network's row", async () => {
+        if (h.supportsNullSourceDistinction?.() === false) return;
         const { source: _s, ...legacy } = target;
         await h.seedOffer({ ...target, _id: oid(0x7c05), source: null });
         await h.seedOffer({ ...target, _id: oid(0x7c06), source: 'impact' });
@@ -2000,6 +2052,7 @@ export function describeAffiliateCataloguePortContract(
       });
 
       it('answers false past a decoy for each predicate: another network, cashback allowed, null or missing, another programme', async () => {
+        if (h.supportsDuplicateSourceOfferId?.() === false) return;
         await h.seedOffer({ ...flagged, _id: oid(0x7c12), source: 'involve' });
         await h.seedOffer({
           ...flagged,
@@ -2181,6 +2234,9 @@ export function describeAffiliateCataloguePortContract(
         await h.seedBrand({
           ...brand,
           _id: oid(0x7cb1),
+          ...(h.supportsDuplicateBrandSlug?.() === false
+            ? { brand_slug: 'backup-brand-decoy' }
+            : {}),
           main_links: [{ country: 'VN', offer_id: oid(0x7c53) }],
         });
         await h.seedBrand(brand);
@@ -2228,6 +2284,7 @@ export function describeAffiliateCataloguePortContract(
       });
 
       it('reads the waiting Involve rows it lists with the candidate fields, by _id, past a decoy for each predicate', async () => {
+        if (h.supportsDuplicateSourceOfferId?.() === false) return;
         await h.seedOffer(waiting(0x7c61, { source: 'optimise' }));
         const { source: _s, ...legacy } = waiting(0x7c62);
         await h.seedOffer(legacy);
@@ -2311,12 +2368,14 @@ export function describeAffiliateCataloguePortContract(
         await expect(h.port().takeWaitingProgrammeLive(row._id)).resolves.toBe(
           true,
         );
-        expect(await storedOffer(h, row._id)).toStrictEqual({
-          ...row,
-          reviewed_at: null,
-          status: 'approved',
-          disabled: false,
-        });
+        expect(await storedOffer(h, row._id)).toStrictEqual(
+          expectedOffer(h, {
+            ...row,
+            reviewed_at: null,
+            status: 'approved',
+            disabled: false,
+          }),
+        );
       });
 
       it.each([
@@ -2374,7 +2433,13 @@ export function describeAffiliateCataloguePortContract(
       };
 
       it('reads the brands it names with the on switch and the logo fields, whatever their state, past another brand stored first', async () => {
-        await h.seedBrand({ ...on, _id: oid(0x7c80) });
+        await h.seedBrand({
+          ...on,
+          _id: oid(0x7c80),
+          ...(h.supportsDuplicateBrandSlug?.() === false
+            ? { brand_slug: 'on-decoy' }
+            : {}),
+        });
         await h.seedBrand(off);
         await h.seedBrand(on);
         const rows = await h
@@ -2507,11 +2572,13 @@ export function describeAffiliateCataloguePortContract(
           h.port().saveRateRefresh(row._id, patch),
         ).resolves.toBeUndefined();
 
-        expect(await storedOffer(h, row._id)).toStrictEqual({
-          ...row,
-          offer_name: 'Kept',
-          ...patch,
-        });
+        expect(await storedOffer(h, row._id)).toStrictEqual(
+          expectedOffer(h, {
+            ...row,
+            offer_name: 'Kept',
+            ...patch,
+          }),
+        );
         expect(await storedOffer(h, other._id)).toStrictEqual(other);
       });
 
