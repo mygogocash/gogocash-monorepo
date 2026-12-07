@@ -3474,10 +3474,14 @@ test('staging smoke tests the preview environment through its own addresses and 
     STAGING_SMOKE_JOB_KEYS,
     'the smoke job keeps exactly these keys: a job-level env:, container: or defaults: would change what a pinned step does',
   );
-  assert.match(
-    checkout,
-    /^ {6}- uses: actions\/checkout@\S+\s*$/,
-    'the checkout takes no with:, so no other ref or repository can supply railway-acceptance.sh',
+  assert.deepEqual(
+    stepLines(checkout),
+    [
+      '      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1',
+      '        with:',
+      '          persist-credentials: false',
+    ],
+    'the checkout sets only persist-credentials: false, so no other ref or repository can supply railway-acceptance.sh and no Git credential stays in .git/config',
   );
 });
 
@@ -4874,7 +4878,7 @@ test('devsecops gitleaks uses a pinned, redacted, deterministic HEAD baseline', 
 // The zizmor scan rides the gitleaks job rather than a job of its own: every
 // job starts its own runner, and this one already installs a pinned release
 // the same way (#7439).
-const ZIZMOR_SCAN_STEP = 'Workflow scan (zizmor, fails on High findings)';
+const ZIZMOR_SCAN_STEP = 'Workflow scan (zizmor, fails on Medium+ findings)';
 
 test('devsecops installs a pinned, checksummed zizmor, runs both scans before the one step that runs checked-out code, and skips them when a lane push reuses the main verdict (#7439)', () => {
   const raw = read(DEVSECOPS);
@@ -4909,10 +4913,15 @@ test('devsecops installs a pinned, checksummed zizmor, runs both scans before th
     `name: ${ZIZMOR_SCAN_STEP}`,
     'name: Validate redacted baseline + rotation contract',
   ]);
-  // Nothing for that last step to read: no job-level env, which every step
-  // would get (#7439 review L3), and no Git credential left by the checkout
-  // (#7439 review L7).
-  assert.doesNotMatch(gitleaks, /^ {4}env:/m, 'the gitleaks job must set no job-level env');
+  // Nothing for that last step to read: no job/workflow env, shell, or
+  // defaults overrides (#7439 review L3/N3/N4), and no Git credential kept by
+  // the checkout (#7439 review L7).
+  assert.doesNotMatch(raw, /^['"]?(?:env|defaults)['"]?:/m, 'devsecops must set no top-level env or defaults');
+  assert.doesNotMatch(
+    gitleaks,
+    /^ {4}['"]?(?:env|defaults|shell|continue-on-error)['"]?:/m,
+    'the gitleaks job must set no job-level env, defaults, shell, or continue-on-error',
+  );
   const checkout = gitleaks.split(/^(?= {6}- )/m).find((step) => /^ {6}- uses: actions\/checkout@/.test(step));
   assert.match(checkout, /^ {10}persist-credentials: false\s*$/m, 'the gitleaks checkout must not keep its Git credential');
   for (const name of ['Install zizmor', ZIZMOR_SCAN_STEP]) {
@@ -4925,7 +4934,11 @@ test('devsecops installs a pinned, checksummed zizmor, runs both scans before th
     // zizmor runs --offline: it makes no network call and needs no token. The
     // step still runs with the job token Depot CI puts in every job's
     // environment (docs/depot.md); it must add no other.
-    assert.doesNotMatch(step, /^ {8}env:|secrets\.|github\.token/m, `${name} must add no env, secret or GitHub token`);
+    assert.doesNotMatch(
+      step,
+      /^ {8}['"]?(?:env|shell|continue-on-error)['"]?:|secrets\.|github\.token/m,
+      `${name} must add no env, shell, continue-on-error, secret or GitHub token`,
+    );
   }
 });
 
@@ -4947,7 +4960,7 @@ const runZizmorStep = (cwd, code = 0) => {
     rmSync(bin, { recursive: true, force: true });
   }
 };
-const ZIZMOR_FLAGS = ['--offline', '--no-config', '--no-ignores', '--strict-collection', '--min-severity', 'high'];
+const ZIZMOR_FLAGS = ['--offline', '--no-config', '--no-ignores', '--strict-collection', '--min-severity', 'medium'];
 // The local composite actions in the repo: action.yml or action.yaml, one
 // folder deep under .depot/actions and .github/actions.
 const localActionFiles = () =>
@@ -4988,7 +5001,7 @@ test('the zizmor step gives zizmor every active workflow and local action, fails
     .filter((line) => line && !line.startsWith('#'));
   assert.equal(
     commands.at(-1),
-    'zizmor --offline --no-config --no-ignores --strict-collection --min-severity high "${inputs[@]}"',
+    'zizmor --offline --no-config --no-ignores --strict-collection --min-severity medium "${inputs[@]}"',
     'zizmor is the last command, so its exit status is the step\'s',
   );
   const gitleaks = jobBlock(read(DEVSECOPS), 'gitleaks');
@@ -5042,7 +5055,7 @@ test('every local action or workflow that a scanned file uses is scanned too (#7
   const scanned = runZizmorStep(repoRoot).argv.slice(6);
   const seen = [];
   for (const file of scanned) {
-    for (const [, target] of stripComments(read(file)).matchAll(/\buses\b["']?[ \t]*:[ \t]*["']?\.\/([^\s"'@]*)/g)) {
+    for (const [, target] of stripComments(read(file)).matchAll(/\buses\b["']?[ \t]*:\s*["']?\.\/([^\s"'@]*)/g)) {
       const path = target.replace(/\/$/, '');
       const candidates = /\.ya?ml$/.test(path)
         ? [path]
@@ -5055,6 +5068,29 @@ test('every local action or workflow that a scanned file uses is scanned too (#7
   }
   // The check reads something: eight Depot workflows run the shared composite.
   assert.ok(seen.includes(SETUP), 'no local uses was read');
+});
+
+test('every active workflow checkout sets persist-credentials: false (#7439 Part B)', () => {
+  let checked = 0;
+  for (const file of activeWorkflowFiles()) {
+    const raw = stripComments(read(file));
+    const jobsBody = raw.slice(raw.search(/^jobs:\s*$/m));
+    const names = [...jobsBody.matchAll(/^ {2}([a-zA-Z0-9_-]+):\s*$/gm)].map((match) => match[1]);
+    assert.ok(names.length > 0, `${file}: expected at least one job`);
+    for (const jobName of names) {
+      const steps = jobSteps(jobBlock(raw, jobName));
+      for (const step of steps) {
+        if (!/^actions\/checkout@/.test(actionOf(step))) continue;
+        checked += 1;
+        assert.match(
+          step,
+          /^ {10}persist-credentials: false\s*$/m,
+          `${file} (${jobName}): actions/checkout must set persist-credentials: false so Git credentials do not stay in .git/config`,
+        );
+      }
+    }
+  }
+  assert.ok(checked >= 50, `expected at least 50 active checkouts, found ${checked}`);
 });
 
 /**
@@ -5969,8 +6005,8 @@ test('secret-bearing manual workflows execute only immutable main code', () => {
   );
   assert.match(
     railway,
-    /actions\/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\s*\n\s*with:\s*\n\s*ref:\s*\$\{\{\s*github\.sha\s*\}\}/,
-    'Railway drift must checkout the immutable trusted main SHA',
+    /actions\/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\s*\n\s*with:\s*\n\s*ref:\s*\$\{\{\s*github\.sha\s*\}\}\s*\n\s*fetch-depth:\s*0\s*\n\s*persist-credentials:\s*false/,
+    'Railway drift must checkout the immutable trusted main SHA without persisting credentials',
   );
 });
 
@@ -7077,7 +7113,15 @@ const HIDDEN_CODE_AT_SHA = 'node scripts/check-hidden-code.mjs --ref "$GITHUB_SH
 const assertChecksOutTheScannedCommit = (steps) => {
   const checkouts = steps.filter((step) => /^actions\/checkout@/.test(actionOf(step)));
   assert.equal(checkouts.length, 1, 'one checkout, of the commit the scan reads');
-  assert.doesNotMatch(checkouts[0], /^\s*with:/m, "the checkout takes no input, so it checks out the run's own commit");
+  assert.deepEqual(
+    stepLines(checkouts[0]),
+    [
+      '      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1',
+      '        with:',
+      '          persist-credentials: false',
+    ],
+    "the checkout sets only persist-credentials: false (no ref or repository), so it checks out the run's own commit without keeping credentials",
+  );
 };
 // The non-blank lines of a step that jobSteps read (its comments are already
 // stripped), with trailing spaces trimmed.

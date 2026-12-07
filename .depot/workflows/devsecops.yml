@@ -135,7 +135,7 @@ jobs:
           tar -xzf /tmp/zizmor.tgz -C /tmp zizmor
           sudo mv /tmp/zizmor /usr/local/bin/zizmor
           zizmor --version
-      - name: Workflow scan (zizmor, fails on High findings)
+      - name: Workflow scan (zizmor, fails on Medium+ findings)
         if: steps.reuse.outputs.reused != 'true'
         run: |
           set -euo pipefail
@@ -158,7 +158,7 @@ jobs:
           # --strict-collection: a file zizmor cannot parse fails the step
           # instead of being skipped. zizmor is the last command, so its exit
           # status is the step's.
-          zizmor --offline --no-config --no-ignores --strict-collection --min-severity high "${inputs[@]}"
+          zizmor --offline --no-config --no-ignores --strict-collection --min-severity medium "${inputs[@]}"
       - name: Validate redacted baseline + rotation contract
         if: steps.reuse.outputs.reused != 'true'
         # node directly, not `npm run test:security`: this runner has no
@@ -377,6 +377,8 @@ jobs:
           } | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.reuse.outputs.reused != 'true' && steps.pr-reuse.outputs.reused != 'true'
+        with:
+          persist-credentials: false
       - name: Run Semgrep (owasp + typescript)
         if: steps.reuse.outputs.reused != 'true' && steps.pr-reuse.outputs.reused != 'true'
         run: |
@@ -457,6 +459,8 @@ jobs:
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.reuse.outputs.reused != 'true'
+        with:
+          persist-credentials: false
       # Node 26.5.1, as in hidden-code and provenance below. Without this step
       # the node --test step ran on the runner image's own Node, where a test
       # that passed in every Node 26.5.1 job failed only here (#6969). The npm
@@ -651,6 +655,8 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "26.5.1"
@@ -665,6 +671,8 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "26.5.1"
