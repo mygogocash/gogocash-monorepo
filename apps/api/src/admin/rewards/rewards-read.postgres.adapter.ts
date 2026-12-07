@@ -156,7 +156,7 @@ function mapHistoryRow(row: RawHistoryRow): RewardHistoryRow {
       source: 'scheduled_reward',
       reward_kind: row.reward_kind ?? null,
       status: row.status ?? 'scheduled',
-      pay_at: toDate(row.pay_at),
+      pay_at: row.pay_at !== null ? toDate(row.pay_at) : null,
     };
     if (row.status !== 'scheduled' && row.row_time) {
       out.row_time = toDate(row.row_time);
@@ -200,7 +200,9 @@ function mapHistoryRow(row: RawHistoryRow): RewardHistoryRow {
   };
   if (row.scheduled_id) {
     out.scheduled_id = new Types.ObjectId(row.scheduled_id);
-    out.pay_at = toDate(row.pay_at);
+    if (row.pay_at !== null) {
+      out.pay_at = toDate(row.pay_at);
+    }
     out.late = Boolean(row.late);
   }
   if (member) out.member = member;

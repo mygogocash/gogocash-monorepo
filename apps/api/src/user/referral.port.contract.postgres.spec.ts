@@ -427,5 +427,37 @@ describePostgres(
       'postgres',
       harness(() => pool, schema, brokenSchema),
     );
+
+    it('clears stale referral_code/updatedAt/updated_at stored_null_keys when setReferralCodeIfUnset writes a code', async () => {
+      const userId = new Types.ObjectId();
+      await pool.query(
+        `INSERT INTO "${schema}".users (id, id_firebase, stored_null_keys)
+         VALUES ($1, $2, $3::text[])`,
+        [
+          userId.toHexString(),
+          `fb-${userId.toHexString()}`,
+          ['referral_code', 'updatedAt', 'updated_at', 'email'],
+        ],
+      );
+      const port = new PostgresReferralAdapter(pool, schema);
+      await expect(
+        port.setReferralCodeIfUnset(userId, 'GOGO9999'),
+      ).resolves.toBe('set');
+
+      const { rows } = await pool.query<{
+        referral_code: string | null;
+        stored_null_keys: string[] | null;
+        updated_at: Date | null;
+      }>(
+        `SELECT referral_code, stored_null_keys, updated_at
+         FROM "${schema}".users WHERE id = $1`,
+        [userId.toHexString()],
+      );
+      expect(rows[0]).toEqual({
+        referral_code: 'GOGO9999',
+        stored_null_keys: ['email'],
+        updated_at: expect.any(Date),
+      });
+    });
   },
 );

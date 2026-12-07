@@ -158,8 +158,7 @@ function harness(
             absentKeys.push(key);
           }
         }
-        const extra =
-          absentKeys.length > 0 ? { absent_keys: absentKeys } : null;
+        const storedAbsentKeys = absentKeys.length > 0 ? absentKeys : null;
 
         await exec().execute(pgSql`
           INSERT INTO ${conversionsTable} (
@@ -208,7 +207,7 @@ function harness(
             updated_at,
             updated_at_kind,
             updated_at_raw,
-            extra
+            stored_absent_keys
           )
           VALUES (
             ${id},
@@ -256,7 +255,7 @@ function harness(
             ${updatedAtIsDate ? row.updatedAt : null},
             ${updatedAtKind},
             ${updatedAtKind === 'raw' ? JSON.stringify(row.updatedAt) : null}::jsonb,
-            ${extra ? JSON.stringify(extra) : null}::jsonb
+            ${storedAbsentKeys}::text[]
           )
         `);
       }

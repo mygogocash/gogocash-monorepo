@@ -556,7 +556,18 @@ export class PostgresReferralAdapter extends ReferralPort {
     try {
       const updated = await exec.query<{ id: string }>(pgSql`
         UPDATE ${this.usersTable}
-        SET referral_code = ${code}
+        SET referral_code = ${code},
+            updated_at = NOW(),
+            stored_null_keys = NULLIF(
+              array_remove(
+                array_remove(
+                  array_remove(stored_null_keys, 'referral_code'),
+                  'updatedAt'
+                ),
+                'updated_at'
+              ),
+              '{}'
+            )
         WHERE id = ${userId.toHexString()}
           AND (referral_code IS NULL OR referral_code = '')
         RETURNING id

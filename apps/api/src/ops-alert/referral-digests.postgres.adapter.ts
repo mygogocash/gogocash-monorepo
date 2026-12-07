@@ -86,6 +86,8 @@ type MarkedPurchaseRow = {
   locked_cashback: string | null;
   locked_cashback_kind: string | null;
   locked_cashback_raw: unknown;
+  stored_absent_keys: string[] | null;
+  stored_null_keys: string[] | null;
   extra: unknown;
 };
 
@@ -93,12 +95,17 @@ type OfferCapRow = {
   offer_id: string | number | null;
   source: string | null;
   max_cap: string | null;
+  max_cap_kind: string | null;
+  max_cap_raw: unknown;
   upsize_max_cap: string | null;
   upsize_max_cap_is_null: boolean | null;
+  upsize_max_cap_kind: string | null;
+  upsize_max_cap_raw: unknown;
   upsize_start_date: Date | null;
   upsize_end_date: Date | null;
   upsize_start_time: string | null;
   upsize_end_time: string | null;
+  stored_null_keys: string[] | null;
 };
 
 function offerJoinKey(source: unknown, offerId: unknown): string | null {
@@ -330,6 +337,8 @@ export class PostgresReferralDigestsAdapter extends ReferralDigestsPort {
         locked_cashback::text AS locked_cashback,
         locked_cashback_kind,
         locked_cashback_raw,
+        stored_absent_keys,
+        stored_null_keys,
         extra
       FROM ${this.conversionsTable}
       WHERE referral_bonus_dispatch_status IS NOT NULL
@@ -341,99 +350,190 @@ export class PostgresReferralDigestsAdapter extends ReferralDigestsPort {
         row.extra && typeof row.extra === 'object' && !Array.isArray(row.extra)
           ? (row.extra as Record<string, unknown>)
           : {};
-      const absentKeys = new Set(
-        Array.isArray(extraObj.absent_keys)
+      const absentKeys = new Set<string>([
+        ...(Array.isArray(row.stored_absent_keys)
+          ? row.stored_absent_keys
+          : []),
+        ...(Array.isArray(extraObj.absent_keys)
           ? (extraObj.absent_keys as string[])
-          : [],
+          : []),
+      ]);
+      const nullKeys = new Set<string>(
+        Array.isArray(row.stored_null_keys) ? row.stored_null_keys : [],
       );
       const out: Record<string, unknown> = {};
-      if (row.referral_bonus_dispatch_status_kind === 'null') {
+      if (
+        nullKeys.has('referral_bonus_dispatch_status') ||
+        row.referral_bonus_dispatch_status_kind === 'null'
+      ) {
         out.referral_bonus_dispatch_status = null;
       } else if (row.referral_bonus_dispatch_status_kind === 'raw') {
         out.referral_bonus_dispatch_status =
           row.referral_bonus_dispatch_status_raw;
-      } else if (row.referral_bonus_dispatch_status !== null) {
+      } else if (
+        row.referral_bonus_dispatch_status !== null &&
+        !absentKeys.has('referral_bonus_dispatch_status')
+      ) {
         out.referral_bonus_dispatch_status = row.referral_bonus_dispatch_status;
       }
 
-      if (row.referral_bonus_dispatch_outcome !== null) {
+      if (nullKeys.has('referral_bonus_dispatch_outcome')) {
+        out.referral_bonus_dispatch_outcome = null;
+      } else if (
+        row.referral_bonus_dispatch_outcome !== null &&
+        !absentKeys.has('referral_bonus_dispatch_outcome')
+      ) {
         out.referral_bonus_dispatch_outcome =
           row.referral_bonus_dispatch_outcome;
       }
-      if (row.referral_bonus_dispatch_next_attempt_at !== null) {
+      if (nullKeys.has('referral_bonus_dispatch_next_attempt_at')) {
+        out.referral_bonus_dispatch_next_attempt_at = null;
+      } else if (
+        row.referral_bonus_dispatch_next_attempt_at !== null &&
+        !absentKeys.has('referral_bonus_dispatch_next_attempt_at')
+      ) {
         out.referral_bonus_dispatch_next_attempt_at =
           row.referral_bonus_dispatch_next_attempt_at;
       }
-      if (row.referral_bonus_dispatch_percent !== null) {
+      if (nullKeys.has('referral_bonus_dispatch_percent')) {
+        out.referral_bonus_dispatch_percent = null;
+      } else if (
+        row.referral_bonus_dispatch_percent !== null &&
+        !absentKeys.has('referral_bonus_dispatch_percent')
+      ) {
         out.referral_bonus_dispatch_percent = Number(
           row.referral_bonus_dispatch_percent,
         );
       }
-      if (
+      if (nullKeys.has('conversion_status')) {
+        out.conversion_status = null;
+      } else if (
         row.conversion_status !== null &&
         !absentKeys.has('conversion_status')
       ) {
         out.conversion_status = row.conversion_status;
       }
-      if (row.payout !== null && !absentKeys.has('payout')) {
+      if (nullKeys.has('payout')) {
+        out.payout = null;
+      } else if (row.payout !== null && !absentKeys.has('payout')) {
         out.payout = Number(row.payout);
       }
-      if (
+      if (nullKeys.has('datetime_conversion')) {
+        out.datetime_conversion = null;
+      } else if (
         row.datetime_conversion !== null &&
         !absentKeys.has('datetime_conversion')
       ) {
         out.datetime_conversion = row.datetime_conversion;
       }
-      if (row.created_at !== null) {
+      if (nullKeys.has('createdAt') || nullKeys.has('created_at')) {
+        out.createdAt = null;
+      } else if (row.created_at !== null && !absentKeys.has('createdAt')) {
         out.createdAt = row.created_at;
       }
-      if (row.updated_at_kind === 'null') {
+      if (
+        row.updated_at_kind === 'null' ||
+        nullKeys.has('updatedAt') ||
+        nullKeys.has('updated_at')
+      ) {
         out.updatedAt = null;
       } else if (row.updated_at_kind === 'raw') {
         out.updatedAt = row.updated_at_raw;
-      } else if (row.updated_at !== null) {
+      } else if (row.updated_at !== null && !absentKeys.has('updatedAt')) {
         out.updatedAt = row.updated_at;
       }
 
-      if (row.offer_id !== null && !absentKeys.has('offer_id')) {
+      if (nullKeys.has('offer_id')) {
+        out.offer_id = null;
+      } else if (row.offer_id !== null && !absentKeys.has('offer_id')) {
         out.offer_id = Number(row.offer_id);
       }
-      if (row.source !== null) {
+      if (nullKeys.has('source')) {
+        out.source = null;
+      } else if (row.source !== null && !absentKeys.has('source')) {
         out.source = row.source;
       }
-      if (row.catalog_offer_id !== null) {
+      if (nullKeys.has('catalog_offer_id')) {
+        out.catalog_offer_id = null;
+      } else if (
+        row.catalog_offer_id !== null &&
+        !absentKeys.has('catalog_offer_id')
+      ) {
         out.catalog_offer_id = Number(row.catalog_offer_id);
       }
-      if (row.catalog_offer_source !== null) {
+      if (nullKeys.has('catalog_offer_source')) {
+        out.catalog_offer_source = null;
+      } else if (
+        row.catalog_offer_source !== null &&
+        !absentKeys.has('catalog_offer_source')
+      ) {
         out.catalog_offer_source = row.catalog_offer_source;
       }
-      if (row.attribution_source !== null) {
+      if (nullKeys.has('attribution_source')) {
+        out.attribution_source = null;
+      } else if (
+        row.attribution_source !== null &&
+        !absentKeys.has('attribution_source')
+      ) {
         out.attribution_source = row.attribution_source;
       }
-      if (row.catalog_max_cap !== null) {
+      if (nullKeys.has('catalog_max_cap')) {
+        out.catalog_max_cap = null;
+      } else if (
+        row.catalog_max_cap !== null &&
+        !absentKeys.has('catalog_max_cap')
+      ) {
         out.catalog_max_cap = Number(row.catalog_max_cap);
       }
-      if (row.upsize_window_matched_is_null === true) {
+      if (
+        row.upsize_window_matched_is_null === true ||
+        nullKeys.has('upsize_window_matched')
+      ) {
         out.upsize_window_matched = null;
-      } else if (row.upsize_window_matched !== null) {
+      } else if (
+        row.upsize_window_matched !== null &&
+        !absentKeys.has('upsize_window_matched')
+      ) {
         out.upsize_window_matched = row.upsize_window_matched;
       }
-      if (row.upsize_max_cap_snapshot !== null) {
+      if (nullKeys.has('upsize_max_cap_snapshot')) {
+        out.upsize_max_cap_snapshot = null;
+      } else if (
+        row.upsize_max_cap_snapshot !== null &&
+        !absentKeys.has('upsize_max_cap_snapshot')
+      ) {
         out.upsize_max_cap_snapshot = Number(row.upsize_max_cap_snapshot);
       }
-      if (row.terms_fee_percent_is_null === true) {
+      if (
+        row.terms_fee_percent_is_null === true ||
+        nullKeys.has('terms_fee_percent')
+      ) {
         out.terms_fee_percent = null;
-      } else if (row.terms_fee_percent !== null) {
+      } else if (
+        row.terms_fee_percent !== null &&
+        !absentKeys.has('terms_fee_percent')
+      ) {
         out.terms_fee_percent = Number(row.terms_fee_percent);
       }
-      if (row.terms_max_cap !== null) {
+      if (nullKeys.has('terms_max_cap')) {
+        out.terms_max_cap = null;
+      } else if (
+        row.terms_max_cap !== null &&
+        !absentKeys.has('terms_max_cap')
+      ) {
         out.terms_max_cap = Number(row.terms_max_cap);
       }
-      if (row.locked_cashback_kind === 'null') {
+      if (
+        row.locked_cashback_kind === 'null' ||
+        nullKeys.has('locked_cashback')
+      ) {
         out.locked_cashback = null;
       } else if (row.locked_cashback_kind === 'raw') {
         out.locked_cashback = row.locked_cashback_raw;
-      } else if (row.locked_cashback !== null) {
+      } else if (
+        row.locked_cashback !== null &&
+        !absentKeys.has('locked_cashback')
+      ) {
         out.locked_cashback = Number(row.locked_cashback);
       }
 
@@ -471,27 +571,54 @@ export class PostgresReferralDigestsAdapter extends ReferralDigestsPort {
         offer_id,
         source,
         max_cap::text AS max_cap,
+        max_cap_kind,
+        max_cap_raw,
         upsize_max_cap::text AS upsize_max_cap,
         upsize_max_cap_is_null,
+        upsize_max_cap_kind,
+        upsize_max_cap_raw,
         upsize_start_date,
         upsize_end_date,
         upsize_start_time,
-        upsize_end_time
+        upsize_end_time,
+        stored_null_keys
       FROM ${this.offersTable}
       WHERE offer_id = ANY(${[...offerIds]}::bigint[])
       ORDER BY ctid ASC
     `);
 
     for (const offer of rows) {
+      const offerNullKeys = new Set<string>(
+        Array.isArray(offer.stored_null_keys) ? offer.stored_null_keys : [],
+      );
       const numericOfferId =
-        offer.offer_id !== null ? Number(offer.offer_id) : undefined;
-      const key = offerJoinKey(offer.source ?? 'involve', numericOfferId);
+        !offerNullKeys.has('offer_id') && offer.offer_id !== null
+          ? Number(offer.offer_id)
+          : undefined;
+      const offerSource = offerNullKeys.has('source') ? null : offer.source;
+      const key = offerJoinKey(offerSource ?? 'involve', numericOfferId);
       if (key !== null && !index.has(key)) {
+        let maxCap: unknown = undefined;
+        if (offer.max_cap_kind === 'null' || offerNullKeys.has('max_cap')) {
+          maxCap = null;
+        } else if (offer.max_cap_kind === 'raw') {
+          maxCap = offer.max_cap_raw;
+        } else if (offer.max_cap !== null) {
+          maxCap = Number(offer.max_cap);
+        }
+
         const fields: OfferCapFields = {
-          max_cap: offer.max_cap !== null ? Number(offer.max_cap) : undefined,
+          max_cap: maxCap as OfferCapFields['max_cap'],
         };
-        if (offer.upsize_max_cap_is_null === true) {
+        if (
+          offer.upsize_max_cap_is_null === true ||
+          offer.upsize_max_cap_kind === 'null' ||
+          offerNullKeys.has('upsize_max_cap')
+        ) {
           fields.upsize_max_cap = null;
+        } else if (offer.upsize_max_cap_kind === 'raw') {
+          fields.upsize_max_cap =
+            offer.upsize_max_cap_raw as OfferCapFields['upsize_max_cap'];
         } else if (offer.upsize_max_cap !== null) {
           fields.upsize_max_cap = Number(offer.upsize_max_cap);
         }

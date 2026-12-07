@@ -4,7 +4,10 @@ import { Test } from '@nestjs/testing';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import type { Pool } from 'pg';
 
-import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import {
+  DataAccessModule,
+  POSTGRES_POOL,
+} from 'src/data-access/data-access.module';
 import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { User } from 'src/user/schemas/user.schema';
 
@@ -51,9 +54,12 @@ describe('Catalog Wave 4F-3 port wiring', () => {
     else process.env.POSTGRES_URL = prevPgUrl;
   });
 
-  it('registers all four port providers in CatalogModule', () => {
+  it('registers DataAccessModule and all four port providers in CatalogModule', () => {
+    const imports =
+      (Reflect.getMetadata('imports', CatalogModule) as unknown[]) ?? [];
     const providers =
       (Reflect.getMetadata('providers', CatalogModule) as unknown[]) ?? [];
+    expect(imports).toContain(DataAccessModule);
     expect(providers).toContain(CATALOG_BANNERS_PORT_PROVIDER);
     expect(providers).toContain(CATALOG_PRODUCTS_PORT_PROVIDER);
     expect(providers).toContain(COMMERCE_CART_PORT_PROVIDER);

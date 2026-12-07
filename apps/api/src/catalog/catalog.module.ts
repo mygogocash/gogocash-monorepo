@@ -13,6 +13,7 @@ import { AdminRoleModule } from '../admin/roles/admin-role.module';
 import { AdminActivityModule } from '../admin/activity/admin-activity.module';
 import { FirebaseAuthGuard } from '../auth/firebase-auth.guard';
 import { RateLimitGuard } from '../auth/rate-limit.guard';
+import { DataAccessModule } from '../data-access/data-access.module';
 import { MediaModule } from '../media/media.module';
 import { User, UserSchema } from '../user/schemas/user.schema';
 import { UserDataModule } from '../user/user-data.module';
@@ -58,6 +59,7 @@ import {
     AdminRoleModule,
     AdminActivityModule,
     BrandReadModule,
+    DataAccessModule,
     MediaModule,
     // #6464 Part K6: the order owner's market read goes through UserReadPort.
     UserDataModule,
