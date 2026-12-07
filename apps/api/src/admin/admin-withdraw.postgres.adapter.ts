@@ -19,6 +19,12 @@ import {
 } from 'src/withdraw/withdraw-returned';
 
 import {
+  applyCompatField,
+  decodeStoredUserCompatRow,
+  pgPatchTextArrayKeysSql,
+  type StoredUserCompatSqlRow,
+} from 'src/common/pg-row-decoders';
+import {
   castError,
   compileMongoFilterToPg,
   decodeDateColumn,
@@ -467,14 +473,7 @@ function decodeWithdrawRow(
     if (key === 'return_reason' && !options.includeReturnReason) return;
     if (key === 'return_evidence_file' && !options.includeReturnEvidence)
       return;
-    if (absent.has(key)) return;
-    if (nulls.has(key) || explicitNull) {
-      out[key] = null;
-      return;
-    }
-    if (value !== undefined && value !== null) {
-      out[key] = value;
-    }
+    applyCompatField(out, key, value, { nulls, absent, explicitNull });
   };
 
   const numOrRaw = (
@@ -888,25 +887,15 @@ function compileWithdrawUpdate(
   removeAbsentKeys.push('updatedAt', 'updated_at');
 
   if (addNullKeys.length > 0 || removeNullKeys.length > 0) {
-    let expr = pgSql`COALESCE(stored_null_keys, '{}'::text[])`;
-    for (const k of removeNullKeys) {
-      expr = pgSql`array_remove(${expr}, ${k})`;
-    }
-    for (const k of addNullKeys) {
-      expr = pgSql`CASE WHEN ${k} = ANY(${expr}) THEN ${expr} ELSE array_append(${expr}, ${k}) END`;
-    }
-    fragments.push(pgSql`stored_null_keys = NULLIF(${expr}, '{}'::text[])`);
+    fragments.push(
+      pgSql`stored_null_keys = ${pgPatchTextArrayKeysSql('stored_null_keys', removeNullKeys, addNullKeys)}`,
+    );
   }
 
   if (addAbsentKeys.length > 0 || removeAbsentKeys.length > 0) {
-    let expr = pgSql`COALESCE(stored_absent_keys, '{}'::text[])`;
-    for (const k of removeAbsentKeys) {
-      expr = pgSql`array_remove(${expr}, ${k})`;
-    }
-    for (const k of addAbsentKeys) {
-      expr = pgSql`CASE WHEN ${k} = ANY(${expr}) THEN ${expr} ELSE array_append(${expr}, ${k}) END`;
-    }
-    fragments.push(pgSql`stored_absent_keys = NULLIF(${expr}, '{}'::text[])`);
+    fragments.push(
+      pgSql`stored_absent_keys = ${pgPatchTextArrayKeysSql('stored_absent_keys', removeAbsentKeys, addAbsentKeys)}`,
+    );
   }
 
   return pgJoin(fragments, ', ');
@@ -1293,30 +1282,7 @@ export class PostgresAdminWithdrawAdapter extends AdminWithdrawPort {
   ): Promise<Record<string, unknown> | null> {
     const exec = resolvePgExecutor(this.connection, tx);
     const idHex = requireObjectIdHex(userId, '_id');
-    const row = await exec.queryOne<{
-      id: string;
-      id_firebase: string;
-      email: string | null;
-      username: string | null;
-      username_kind: string | null;
-      username_raw: unknown;
-      address: string | null;
-      country: string | null;
-      market: string | null;
-      locale: string | null;
-      disabled: boolean | null;
-      disabled_text: string | null;
-      wallet_frozen: boolean | null;
-      merged_into_user_id: string | null;
-      merged_into_user_id_raw: unknown;
-      withdraw_lock_seq: string | null;
-      created_at: string | null;
-      created_at_kind: string | null;
-      created_at_raw: unknown;
-      updated_at: string | null;
-      stored_null_keys: string[] | null;
-      extra: unknown;
-    }>(pgSql`
+    const row = await exec.queryOne<StoredUserCompatSqlRow>(pgSql`
       SELECT id, id_firebase, email, username, username_kind, username_raw,
         address, country, market, locale, disabled, disabled_text, wallet_frozen,
         merged_into_user_id, merged_into_user_id_raw,
@@ -1327,57 +1293,12 @@ export class PostgresAdminWithdrawAdapter extends AdminWithdrawPort {
       WHERE id = ${idHex}
       LIMIT 1
     `);
-    if (!row) return null;
-
-    const nulls = new Set(row.stored_null_keys ?? []);
-    const out: Record<string, unknown> = {
-      _id: new Types.ObjectId(row.id),
-      id_firebase: row.id_firebase,
-    };
-    const setVal = (k: string, v: unknown) => {
-      if (nulls.has(k)) out[k] = null;
-      else if (v !== null && v !== undefined) out[k] = v;
-    };
-    if (nulls.has('username')) out.username = null;
-    else if (
-      row.username_kind === 'number' &&
-      row.username_raw !== null &&
-      row.username_raw !== undefined
-    ) {
-      out.username = row.username_raw;
-    } else if (row.username !== null) out.username = row.username;
-
-    setVal('email', row.email);
-    setVal('address', row.address);
-    setVal('country', row.country);
-    setVal('market', row.market);
-    setVal('locale', row.locale);
-    setVal(
-      'disabled',
-      row.disabled_text !== null ? row.disabled_text : row.disabled,
-    );
-    setVal('wallet_frozen', row.wallet_frozen);
-    setVal(
-      'merged_into_user_id',
-      row.merged_into_user_id !== null
-        ? decodeObjectIdValue(row.merged_into_user_id)
-        : row.merged_into_user_id_raw !== null &&
-            row.merged_into_user_id_raw !== undefined
-          ? row.merged_into_user_id_raw
-          : undefined,
-    );
-    setVal('withdraw_lock_seq', decodeNumericValue(row.withdraw_lock_seq));
-    setVal(
-      'createdAt',
-      decodeDateColumn(row.created_at, row.created_at_kind, row.created_at_raw),
-    );
-    setVal('updatedAt', fromUtcIso(row.updated_at));
-    if (isPlainObject(row.extra)) {
-      for (const [k, v] of Object.entries(row.extra)) {
-        if (!(k in out)) out[k] = decodeJsonExtraValue(v);
-      }
-    }
-    return out;
+    return row
+      ? decodeStoredUserCompatRow(row, {
+          includeAddress: true,
+          includeWithdrawLockSeq: true,
+        })
+      : null;
   }
 
   async lockApprovedWithdrawMemberInRun(
@@ -1389,10 +1310,7 @@ export class PostgresAdminWithdrawAdapter extends AdminWithdrawPort {
     const updated = await exec.queryOne<{ id: string }>(pgSql`
       UPDATE ${this.usersTable}
       SET withdraw_lock_seq = COALESCE(withdraw_lock_seq, 0) + 1,
-          stored_null_keys = NULLIF(
-            array_remove(COALESCE(stored_null_keys, '{}'::text[]), 'withdraw_lock_seq'),
-            '{}'::text[]
-          )
+          stored_null_keys = ${pgPatchTextArrayKeysSql('stored_null_keys', ['withdraw_lock_seq'])}
       WHERE id = ${idHex}
         AND (
           COALESCE(wallet_frozen, false) IS NOT TRUE
@@ -1442,10 +1360,7 @@ export class PostgresAdminWithdrawAdapter extends AdminWithdrawPort {
       await exec.execute(pgSql`
         UPDATE ${this.usersTable}
         SET withdraw_lock_seq = COALESCE(withdraw_lock_seq, 0) + 1,
-            stored_null_keys = NULLIF(
-              array_remove(COALESCE(stored_null_keys, '{}'::text[]), 'withdraw_lock_seq'),
-              '{}'::text[]
-            )
+            stored_null_keys = ${pgPatchTextArrayKeysSql('stored_null_keys', ['withdraw_lock_seq'])}
         WHERE id = ${idHex}
       `);
     } catch (error) {
@@ -1498,32 +1413,21 @@ export class PostgresAdminWithdrawAdapter extends AdminWithdrawPort {
         SET needs_update_at = ${now.toISOString()}::timestamptz,
             needs_update_reason = 'transfer_returned',
             updated_at = ${this.clock().toISOString()}::timestamptz,
-            stored_null_keys = NULLIF(
-              array_remove(
-                array_remove(
-                  array_remove(
-                    array_remove(COALESCE(stored_null_keys, '{}'::text[]), 'needs_update_at'),
-                    'needs_update_reason'
-                  ),
-                  'updatedAt'
-                ),
-                'updated_at'
-              ),
-              '{}'::text[]
-            ),
-            stored_absent_keys = NULLIF(
-              array_remove(
-                array_remove(
-                  array_remove(
-                    array_remove(COALESCE(stored_absent_keys, '{}'::text[]), 'needs_update_at'),
-                    'needs_update_reason'
-                  ),
-                  'updatedAt'
-                ),
-                'updated_at'
-              ),
-              '{}'::text[]
-            )
+            stored_null_keys = ${pgPatchTextArrayKeysSql('stored_null_keys', [
+              'needs_update_at',
+              'needs_update_reason',
+              'updatedAt',
+              'updated_at',
+            ])},
+            stored_absent_keys = ${pgPatchTextArrayKeysSql(
+              'stored_absent_keys',
+              [
+                'needs_update_at',
+                'needs_update_reason',
+                'updatedAt',
+                'updated_at',
+              ],
+            )}
         WHERE id = ANY(${methodIds}::text[])
           AND user_id = ${userHex}
           AND (user_id_kind IS NULL OR user_id_kind = 'objectid')

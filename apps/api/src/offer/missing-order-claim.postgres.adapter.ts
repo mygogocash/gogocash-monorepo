@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 
 import { escapeRegexLiteral } from 'src/common/escape-regex';
+import { isPlainObject, utcColSql as utcCol } from 'src/common/pg-row-decoders';
 import {
   pgJoin,
   pgRaw,
@@ -38,11 +39,6 @@ import { MISSION_ORDER_SCHEMA_VERSION } from './schemas/missing-order.schema';
 const OBJECT_ID_HEX = /^[0-9a-fA-F]{24}$/;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const TAP_SNAPSHOT_STATEMENT_TIMEOUT = '500ms';
-const UTC_FMT = `'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'`;
-
-function utcCol(col: string, alias: string = col): string {
-  return `to_char(${col} AT TIME ZONE 'UTC', ${UTC_FMT}) AS ${alias}`;
-}
 
 function toUtcDate(value: string, label: string): Date {
   const parsed = new Date(value);
@@ -94,10 +90,6 @@ function deferQuery<T>(run: () => Promise<T>): Promise<T> {
     },
     [Symbol.toStringTag]: 'Promise',
   } as Promise<T>;
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function hasOwn(obj: object, key: string): boolean {

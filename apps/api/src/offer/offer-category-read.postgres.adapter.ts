@@ -1,4 +1,5 @@
 import { ADMIN_V2_SUMMARY_MAX_TIME_MS } from 'src/admin/summary/admin-v2-summary';
+import { utcColSql as utcCol } from 'src/common/pg-row-decoders';
 import {
   pgRaw,
   pgSql,
@@ -18,12 +19,6 @@ import {
 
 /** #4968: the shop detail's terms category read; a slow read names none. */
 const TERMS_CATEGORY_READ_MAX_TIME_MS = 2_000;
-
-const UTC_FMT = `'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'`;
-
-function utcCol(col: string, alias: string = col): string {
-  return `to_char(${col} AT TIME ZONE 'UTC', ${UTC_FMT}) AS ${alias}`;
-}
 
 const FULL_COLUMNS = pgRaw(
   `id,

@@ -1,6 +1,10 @@
 import { Types } from 'mongoose';
 
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
+import {
+  decodeJsonExtraValue,
+  utcColSql as utcCol,
+} from 'src/common/pg-row-decoders';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import {
   pgDirectExecutorOf,
@@ -20,13 +24,6 @@ import {
   type OfferHistoryKey,
   type StoredOfferRow,
 } from './offer-delete.port';
-
-const UTC_FMT = `'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'`;
-const HEX_24 = /^[0-9a-f]{24}$/i;
-
-function utcCol(col: string, alias: string = col): string {
-  return `to_char(${col} AT TIME ZONE 'UTC', ${UTC_FMT}) AS ${alias}`;
-}
 
 function asObjectIdHex(value: string): string {
   return new Types.ObjectId(value).toHexString();
@@ -164,27 +161,7 @@ const SKIP_OFFER_COLUMNS = new Set([
 ]);
 
 function decodeExtraValue(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map(decodeExtraValue);
-  }
-  if (value && typeof value === 'object') {
-    const record = value as Record<string, unknown>;
-    const keys = Object.keys(record);
-    if (
-      keys.length === 1 &&
-      keys[0] === '$oid' &&
-      typeof record.$oid === 'string' &&
-      HEX_24.test(record.$oid)
-    ) {
-      return new Types.ObjectId(record.$oid);
-    }
-    const decoded: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(record)) {
-      decoded[k] = decodeExtraValue(v);
-    }
-    return decoded;
-  }
-  return value;
+  return decodeJsonExtraValue(value, { decodeExtendedOid: true });
 }
 
 function mapStoredOffer(row: Record<string, unknown>): StoredOfferRow {

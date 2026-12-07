@@ -1,6 +1,15 @@
 import { Types } from 'mongoose';
 
 import {
+  castError,
+  decodeDateColumn,
+  decodeJsonExtraValue,
+  decodeNumericValue,
+  decodeObjectIdValue,
+  encodeJsonExtraValue,
+  isPlainObject,
+} from 'src/common/pg-row-decoders';
+import {
   pgJoin,
   pgRaw,
   pgSql,
@@ -11,7 +20,15 @@ import {
   type PgSqlFragment,
 } from 'src/data-access/postgres/pg-sql';
 
-import { fromUtcIso } from './admin-b2-pg.helpers';
+export {
+  castError,
+  decodeDateColumn,
+  decodeJsonExtraValue,
+  decodeNumericValue,
+  decodeObjectIdValue,
+  encodeJsonExtraValue,
+  isPlainObject,
+};
 
 export type PgSqlValue = PgSqlFragment | PgRawSql;
 
@@ -28,106 +45,6 @@ export interface PgFilterFieldSpec {
   readonly rawJsonCol?: PgSqlValue;
   readonly textCol?: PgSqlValue;
   readonly isNullCol?: PgSqlValue;
-}
-
-export function castError(
-  kind: 'Number' | 'ObjectId' | 'Boolean' | 'Date',
-  path: string,
-  value: unknown,
-): Error {
-  const err = new Error(
-    `Cast to ${kind} failed for value "${String(value)}" at path "${path}"`,
-  ) as Error & { kind: string; path: string; value: unknown };
-  err.name = 'CastError';
-  err.kind = kind;
-  err.path = path;
-  err.value = value;
-  return err;
-}
-
-export function isPlainObject(
-  value: unknown,
-): value is Record<string, unknown> {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    !Array.isArray(value) &&
-    !(value instanceof Date) &&
-    !(value instanceof RegExp) &&
-    !(value instanceof Types.ObjectId)
-  );
-}
-
-/** Converts a numeric/exact_decimal Postgres value to a JS finite number when present. */
-export function decodeNumericValue(value: unknown): number | undefined {
-  if (value === null || value === undefined) return undefined;
-  if (typeof value === 'number') return value;
-  const parsed = Number(value);
-  return Number.isNaN(parsed) ? undefined : parsed;
-}
-
-/** Converts a stored 24-hex ObjectId string (or raw string) to `Types.ObjectId` when valid. */
-export function decodeObjectIdValue(value: unknown): unknown {
-  if (value === null || value === undefined) return undefined;
-  if (value instanceof Types.ObjectId) return value;
-  if (typeof value === 'string' && /^[0-9a-f]{24}$/i.test(value)) {
-    return new Types.ObjectId(value.toLowerCase());
-  }
-  return value;
-}
-
-/**
- * Decodes serialized JSON values inside `extra` or `raw`, restoring ISO dates
- * when marked or matching ISO-8601 strings where needed.
- */
-export function decodeJsonExtraValue(value: unknown): unknown {
-  if (
-    typeof value === 'object' &&
-    value !== null &&
-    !Array.isArray(value) &&
-    '__pgType' in value
-  ) {
-    const typed = value as { __pgType?: unknown; value?: unknown };
-    if (typed.__pgType === 'Date' && typeof typed.value === 'string') {
-      return new Date(typed.value);
-    }
-    if (typed.__pgType === 'ObjectId' && typeof typed.value === 'string') {
-      return new Types.ObjectId(typed.value);
-    }
-  }
-  if (Array.isArray(value)) {
-    return value.map((item) => decodeJsonExtraValue(item));
-  }
-  if (isPlainObject(value)) {
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value)) {
-      out[k] = decodeJsonExtraValue(v);
-    }
-    return out;
-  }
-  return value;
-}
-
-export function encodeJsonExtraValue(value: unknown): unknown {
-  if (value instanceof Date) {
-    return { __pgType: 'Date', value: value.toISOString() };
-  }
-  if (value instanceof Types.ObjectId) {
-    return { __pgType: 'ObjectId', value: value.toHexString() };
-  }
-  if (Array.isArray(value)) {
-    return value.map((item) => encodeJsonExtraValue(item));
-  }
-  if (isPlainObject(value)) {
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value)) {
-      if (v !== undefined) {
-        out[k] = encodeJsonExtraValue(v);
-      }
-    }
-    return out;
-  }
-  return value;
 }
 
 /** Applies statement timeout on pools (or runs directly on executors). */
@@ -615,16 +532,4 @@ export function compileMongoFilterToPg(
   return clauses.length === 1
     ? clauses[0]
     : pgSql`(${pgJoin(clauses, ' AND ')})`;
-}
-
-export function decodeDateColumn(
-  utcIso: string | null | undefined,
-  rawKind: string | null | undefined,
-  rawJson: unknown,
-): Date | string | number | null | undefined {
-  if (rawKind === 'null') return null;
-  if (rawKind === 'string' && typeof rawJson === 'string') return rawJson;
-  if (rawKind === 'number' && typeof rawJson === 'number') return rawJson;
-  if (utcIso) return fromUtcIso(utcIso) ?? null;
-  return undefined;
 }

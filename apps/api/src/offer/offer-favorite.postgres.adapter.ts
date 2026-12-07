@@ -1,5 +1,7 @@
 import { Types } from 'mongoose';
 
+import { utcColSql as utcCol } from 'src/common/pg-row-decoders';
+
 import {
   pgRaw,
   pgSql,
@@ -20,11 +22,6 @@ import {
 } from './offer-favorite.port';
 
 const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
-const UTC_FMT = `'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'`;
-
-function utcCol(col: string, alias: string = col): string {
-  return `to_char(${col} AT TIME ZONE 'UTC', ${UTC_FMT}) AS ${alias}`;
-}
 
 function asObjectIdHex(value: string): string {
   return new Types.ObjectId(value).toHexString();

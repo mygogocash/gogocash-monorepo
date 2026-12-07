@@ -1,3 +1,4 @@
+import { dedupeStrings, utcColSql as utcCol } from 'src/common/pg-row-decoders';
 import {
   pgRaw,
   pgSql,
@@ -18,12 +19,7 @@ import {
 } from './offer-search-catalogue-read.port';
 
 const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
-const UTC_FMT = `'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'`;
 const DATE_KEYS = new Set(['createdAt', 'updatedAt']);
-
-function utcCol(col: string, alias: string = col): string {
-  return `to_char(${col} AT TIME ZONE 'UTC', ${UTC_FMT}) AS ${alias}`;
-}
 
 function reviveDocDates(doc: unknown): Record<string, unknown> {
   if (!doc || typeof doc !== 'object' || Array.isArray(doc)) {
@@ -234,14 +230,10 @@ export class PostgresOfferSearchCatalogueReadAdapter extends OfferSearchCatalogu
   async findMarketDedupeBrands(
     brandIds: readonly string[],
   ): Promise<MarketDedupeBrandRow[]> {
-    if (brandIds.length === 0) return [];
-    const normalizedIds = [
-      ...new Set(
-        brandIds
-          .filter((id) => OBJECT_ID_HEX.test(id))
-          .map((id) => id.toLowerCase()),
-      ),
-    ];
+    const normalizedIds = dedupeStrings(brandIds, {
+      lowercase: true,
+      pattern: OBJECT_ID_HEX,
+    });
     if (normalizedIds.length === 0) return [];
 
     const rows = await this.db.query<MarketDedupeBrandSqlRow>(pgSql`

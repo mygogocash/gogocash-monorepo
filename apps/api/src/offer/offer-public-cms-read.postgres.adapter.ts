@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 
 import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
+import { dedupeStrings, utcColSql as utcCol } from 'src/common/pg-row-decoders';
 import {
   pgRaw,
   pgSql,
@@ -21,12 +22,6 @@ import {
   type PublicCmsRow,
 } from './offer-public-cms-read.port';
 import type { SpecificPageBannerTarget } from './specific-page-banner.contract';
-
-const UTC_FMT = `'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'`;
-
-function utcCol(col: string, alias: string = col): string {
-  return `to_char(${col} AT TIME ZONE 'UTC', ${UTC_FMT}) AS ${alias}`;
-}
 
 function asObjectIdHex(value: string): string {
   return new Types.ObjectId(value).toHexString();
@@ -577,7 +572,7 @@ export class PostgresOfferPublicCmsReadAdapter extends OfferPublicCmsReadPort {
   async findLiveCardOffersByIds(
     ids: readonly string[],
   ): Promise<PublicCmsRow[]> {
-    const hexIds = ids.map((id) => asObjectIdHex(id));
+    const hexIds = dedupeStrings(ids.map((id) => asObjectIdHex(id)));
     if (hexIds.length === 0) return [];
 
     const rows = await this.db.query<CardOfferSqlRow>(pgSql`
@@ -596,9 +591,13 @@ export class PostgresOfferPublicCmsReadAdapter extends OfferPublicCmsReadPort {
   async findLiveCardOffersByOfferIds(
     offerIds: readonly number[],
   ): Promise<PublicCmsRow[]> {
-    const intIds = offerIds.filter(
-      (id) => typeof id === 'number' && Number.isSafeInteger(id),
-    );
+    const intIds = [
+      ...new Set(
+        offerIds.filter(
+          (id) => typeof id === 'number' && Number.isSafeInteger(id),
+        ),
+      ),
+    ];
     if (intIds.length === 0) return [];
 
     const rows = await this.db.query<CardOfferSqlRow>(pgSql`
@@ -617,7 +616,7 @@ export class PostgresOfferPublicCmsReadAdapter extends OfferPublicCmsReadPort {
   }
 
   async findCardBrands(brandIds: readonly string[]): Promise<PublicCmsRow[]> {
-    const hexIds = brandIds.map((id) => asObjectIdHex(id));
+    const hexIds = dedupeStrings(brandIds.map((id) => asObjectIdHex(id)));
     if (hexIds.length === 0) return [];
 
     const rows = await this.db.query<CardBrandSqlRow>(pgSql`

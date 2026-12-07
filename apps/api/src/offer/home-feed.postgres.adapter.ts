@@ -1,3 +1,4 @@
+import { dedupeStrings, utcColSql as utcCol } from 'src/common/pg-row-decoders';
 import {
   pgRaw,
   pgSql,
@@ -18,12 +19,6 @@ import {
   type HomeFeedPlainRow,
   HomeFeedPort,
 } from './home-feed.port';
-
-const UTC_FMT = `'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'`;
-
-function utcCol(col: string, alias: string = col): string {
-  return `to_char(${col} AT TIME ZONE 'UTC', ${UTC_FMT}) AS ${alias}`;
-}
 
 const OFFER_COLUMNS = pgRaw(
   `id, brand_id, offer_id, merchant_id, offer_name, offer_name_display,
@@ -291,11 +286,12 @@ export class PostgresHomeFeedAdapter extends HomeFeedPort {
   }
 
   async findBrandsByIds(ids: readonly string[]): Promise<HomeFeedPlainRow[]> {
-    if (ids.length === 0) return [];
+    const uniqueIds = dedupeStrings(ids);
+    if (uniqueIds.length === 0) return [];
     const rows = await this.db.query<RawBrandRow>(
       pgSql`SELECT ${BRAND_COLUMNS}
             FROM ${this.brandsTable}
-            WHERE id = ANY(${[...ids]}::text[])
+            WHERE id = ANY(${uniqueIds}::text[])
               AND disabled IS NOT TRUE`,
     );
     return rows.map(toBrandRow);
@@ -305,7 +301,8 @@ export class PostgresHomeFeedAdapter extends HomeFeedPort {
     parentIds: readonly string[],
     now: Date,
   ): Promise<HomeFeedPlainRow[]> {
-    if (parentIds.length === 0) return [];
+    const uniqueParentIds = dedupeStrings(parentIds);
+    if (uniqueParentIds.length === 0) return [];
     const minEndDate = bangkokDayKey(now);
     const rows = await this.db.query<RawCouponRow>(
       pgSql`SELECT ${COUPON_COLUMNS}
@@ -313,7 +310,7 @@ export class PostgresHomeFeedAdapter extends HomeFeedPort {
             WHERE archived_at_present = false
               AND disabled IS NOT TRUE
               AND offer_id_present = true
-              AND offer_id = ANY(${[...parentIds]}::text[])
+              AND offer_id = ANY(${uniqueParentIds}::text[])
               AND end_date IS NOT NULL
               AND end_date >= ${minEndDate}
             ORDER BY end_date ASC, id ASC
@@ -328,7 +325,8 @@ export class PostgresHomeFeedAdapter extends HomeFeedPort {
     now: Date,
     horizon: Date,
   ): Promise<HomeFeedPlainRow[]> {
-    if (parentIds.length === 0) return [];
+    const uniqueParentIds = dedupeStrings(parentIds);
+    if (uniqueParentIds.length === 0) return [];
     const rows = await this.db.query<RawDealRow>(
       pgSql`SELECT ${DEAL_COLUMNS}
             FROM ${this.campaignsTable}
@@ -336,7 +334,7 @@ export class PostgresHomeFeedAdapter extends HomeFeedPort {
               AND country = ${xtraCountry}
               AND active IS TRUE
               AND offer_id_kind = 'objectid'
-              AND offer_id = ANY(${[...parentIds]}::text[])
+              AND offer_id = ANY(${uniqueParentIds}::text[])
               AND (date_end IS NULL OR date_end >= ${horizon.toISOString()}::timestamptz)
               AND (date_start IS NULL OR date_start <= ${now.toISOString()}::timestamptz)
             ORDER BY date_end ASC NULLS FIRST, id ASC

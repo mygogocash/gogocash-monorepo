@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 
+import { utcColSql } from 'src/common/pg-row-decoders';
 import {
   pgRaw,
   pgSql,
@@ -26,8 +27,6 @@ import {
 
 const HEX_OBJECT_ID = /^[0-9a-f]{24}$/i;
 
-const UTC_FMT = `'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'`;
-
 const REDEMPTION_COLUMNS = pgRaw(
   `id,
    coupon_id,
@@ -38,19 +37,22 @@ const REDEMPTION_COLUMNS = pgRaw(
    user_email,
    recorded_by_admin_id,
    recorded_by_admin_email,
-   to_char(occurred_at AT TIME ZONE 'UTC', ${UTC_FMT}) AS occurred_at_utc,
-   to_char(created_at AT TIME ZONE 'UTC', ${UTC_FMT}) AS created_at_utc,
-   to_char(updated_at AT TIME ZONE 'UTC', ${UTC_FMT}) AS updated_at_utc`,
+   ${utcColSql('occurred_at', 'occurred_at_utc')},
+   ${utcColSql('created_at', 'created_at_utc')},
+   ${utcColSql('updated_at', 'updated_at_utc')}`,
 );
 
 type ExistsRow = { found: number };
 type CountRow = { total: number };
 type IdRow = { id: string };
 
-type CouponScopeSqlRow = {
+type CouponScopeJoinSqlRow = {
   id: string;
   offer_id: string | null;
   offer_id_present: boolean;
+  matched_offer_id: string | null;
+  offer_countries_iso: unknown;
+  offer_countries: string | null;
 };
 
 type OfferScopeSqlRow = {
@@ -59,14 +61,13 @@ type OfferScopeSqlRow = {
   countries: string | null;
 };
 
-type CouponInsightsSqlRow = {
-  id: string;
+type CouponInsightsJoinSqlRow = CouponScopeJoinSqlRow & {
   name: string | null;
   code: string | null;
   discount: string | null;
   quantity_used: number | null;
-  offer_id: string | null;
-  offer_id_present: boolean;
+  offer_name: string | null;
+  offer_name_display: string | null;
 };
 
 type OfferInsightsSqlRow = OfferScopeSqlRow & {
@@ -185,31 +186,37 @@ export class PostgresCouponInsightsAdapter extends CouponInsightsPort {
     couponId: string,
   ): Promise<CouponOfferScopeRow | null> {
     const id = assertObjectIdHex(couponId);
-    const coupons = await this.db.query<CouponScopeSqlRow>(pgSql`
-      SELECT id, offer_id, offer_id_present
-      FROM ${this.couponsTable}
-      WHERE id = ${id}
+    const coupon = await this.db.queryOne<CouponScopeJoinSqlRow>(pgSql`
+      SELECT
+        c.id,
+        c.offer_id,
+        c.offer_id_present,
+        o.id AS matched_offer_id,
+        o.countries_iso AS offer_countries_iso,
+        o.countries AS offer_countries
+      FROM ${this.couponsTable} c
+      LEFT JOIN ${this.offersTable} o
+        ON c.offer_id_present IS TRUE
+       AND o.id = c.offer_id
+      WHERE c.id = ${id}
       LIMIT 1
     `);
-    const coupon = coupons[0];
     if (!coupon) return null;
 
     const out: CouponOfferScopeRow = { _id: coupon.id };
     if (!coupon.offer_id_present) {
       return out;
     }
-    if (coupon.offer_id === null) {
+    if (coupon.offer_id === null || coupon.matched_offer_id === null) {
       out.offer_id = null;
       return out;
     }
 
-    const offers = await this.db.query<OfferScopeSqlRow>(pgSql`
-      SELECT id, countries_iso, countries
-      FROM ${this.offersTable}
-      WHERE id = ${coupon.offer_id}
-      LIMIT 1
-    `);
-    out.offer_id = offers[0] ? mapOfferCountries(offers[0]) : null;
+    out.offer_id = mapOfferCountries({
+      id: coupon.matched_offer_id,
+      countries_iso: coupon.offer_countries_iso,
+      countries: coupon.offer_countries,
+    });
     return out;
   }
 
@@ -217,13 +224,27 @@ export class PostgresCouponInsightsAdapter extends CouponInsightsPort {
     couponId: string,
   ): Promise<CouponInsightsRow | null> {
     const id = assertObjectIdHex(couponId);
-    const coupons = await this.db.query<CouponInsightsSqlRow>(pgSql`
-      SELECT id, name, code, discount, quantity_used, offer_id, offer_id_present
-      FROM ${this.couponsTable}
-      WHERE id = ${id}
+    const coupon = await this.db.queryOne<CouponInsightsJoinSqlRow>(pgSql`
+      SELECT
+        c.id,
+        c.name,
+        c.code,
+        c.discount,
+        c.quantity_used,
+        c.offer_id,
+        c.offer_id_present,
+        o.id AS matched_offer_id,
+        o.offer_name AS offer_name,
+        o.offer_name_display AS offer_name_display,
+        o.countries_iso AS offer_countries_iso,
+        o.countries AS offer_countries
+      FROM ${this.couponsTable} c
+      LEFT JOIN ${this.offersTable} o
+        ON c.offer_id_present IS TRUE
+       AND o.id = c.offer_id
+      WHERE c.id = ${id}
       LIMIT 1
     `);
-    const coupon = coupons[0];
     if (!coupon) return null;
 
     const out: Record<string, unknown> = { _id: coupon.id };
@@ -233,17 +254,16 @@ export class PostgresCouponInsightsAdapter extends CouponInsightsPort {
     setIfNonNull(out, 'quantity_used', coupon.quantity_used);
 
     if (coupon.offer_id_present) {
-      if (coupon.offer_id === null) {
-        out.offer_id = null;
-      } else {
-        const offers = await this.db.query<OfferInsightsSqlRow>(pgSql`
-          SELECT id, offer_name, offer_name_display, countries_iso, countries
-          FROM ${this.offersTable}
-          WHERE id = ${coupon.offer_id}
-          LIMIT 1
-        `);
-        out.offer_id = offers[0] ? mapInsightsOffer(offers[0]) : null;
-      }
+      out.offer_id =
+        coupon.offer_id !== null && coupon.matched_offer_id !== null
+          ? mapInsightsOffer({
+              id: coupon.matched_offer_id,
+              offer_name: coupon.offer_name,
+              offer_name_display: coupon.offer_name_display,
+              countries_iso: coupon.offer_countries_iso,
+              countries: coupon.offer_countries,
+            })
+          : null;
     }
 
     return out as CouponInsightsRow;

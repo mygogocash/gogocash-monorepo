@@ -27,6 +27,11 @@ import {
 } from 'src/withdraw/withdraw-conversion-cap';
 
 import {
+  applyCompatField,
+  decodeStoredUserCompatRow,
+  type StoredUserCompatSqlRow,
+} from 'src/common/pg-row-decoders';
+import {
   castError,
   compileMongoFilterToPg,
   decodeDateColumn,
@@ -527,16 +532,8 @@ function decodeFullConversionRow(
     _id: row.id_kind === 'string' ? row.id : new Types.ObjectId(row.id),
   };
 
-  const setIfPresent = (key: string, value: unknown, explicitNull = false) => {
-    if (absent.has(key)) return;
-    if (nulls.has(key) || explicitNull) {
-      out[key] = null;
-      return;
-    }
-    if (value !== undefined && value !== null) {
-      out[key] = value;
-    }
-  };
+  const setIfPresent = (key: string, value: unknown, explicitNull = false) =>
+    applyCompatField(out, key, value, { nulls, absent, explicitNull });
 
   setIfPresent(
     'conversion_id',
@@ -1475,28 +1472,8 @@ export class PostgresAdminConversionAdapter extends AdminConversionPort {
       throw castError('ObjectId', '_id', userId);
     }
     const idHex = userId.toLowerCase();
-    const row = await toPgPoolExecutor(this.connection).queryOne<{
-      id: string;
-      id_firebase: string;
-      email: string | null;
-      username: string | null;
-      username_kind: string | null;
-      username_raw: unknown;
-      country: string | null;
-      market: string | null;
-      locale: string | null;
-      disabled: boolean | null;
-      disabled_text: string | null;
-      wallet_frozen: boolean | null;
-      merged_into_user_id: string | null;
-      merged_into_user_id_raw: unknown;
-      created_at: string | null;
-      created_at_kind: string | null;
-      created_at_raw: unknown;
-      updated_at: string | null;
-      stored_null_keys: string[] | null;
-      extra: unknown;
-    }>(pgSql`
+    const row = await toPgPoolExecutor(this.connection)
+      .queryOne<StoredUserCompatSqlRow>(pgSql`
       SELECT id, id_firebase, email, username, username_kind, username_raw,
         country, market, locale, disabled, disabled_text, wallet_frozen,
         merged_into_user_id, merged_into_user_id_raw,
@@ -1507,63 +1484,7 @@ export class PostgresAdminConversionAdapter extends AdminConversionPort {
       WHERE id = ${idHex}
       LIMIT 1
     `);
-    if (!row) return null;
-
-    const nulls = new Set(row.stored_null_keys ?? []);
-    const out: Record<string, unknown> = {
-      _id: new Types.ObjectId(row.id),
-      id_firebase: row.id_firebase,
-    };
-
-    const setVal = (k: string, v: unknown) => {
-      if (nulls.has(k)) out[k] = null;
-      else if (v !== null && v !== undefined) out[k] = v;
-    };
-
-    if (nulls.has('username')) {
-      out.username = null;
-    } else if (
-      row.username_kind === 'number' &&
-      row.username_raw !== null &&
-      row.username_raw !== undefined
-    ) {
-      out.username = row.username_raw;
-    } else if (row.username !== null) {
-      out.username = row.username;
-    }
-
-    setVal('email', row.email);
-    setVal('country', row.country);
-    setVal('market', row.market);
-    setVal('locale', row.locale);
-    setVal(
-      'disabled',
-      row.disabled_text !== null ? row.disabled_text : row.disabled,
-    );
-    setVal('wallet_frozen', row.wallet_frozen);
-    setVal(
-      'merged_into_user_id',
-      row.merged_into_user_id !== null
-        ? decodeObjectIdValue(row.merged_into_user_id)
-        : row.merged_into_user_id_raw !== null &&
-            row.merged_into_user_id_raw !== undefined
-          ? row.merged_into_user_id_raw
-          : undefined,
-    );
-    setVal(
-      'createdAt',
-      decodeDateColumn(row.created_at, row.created_at_kind, row.created_at_raw),
-    );
-    setVal('updatedAt', fromUtcIso(row.updated_at));
-
-    if (isPlainObject(row.extra)) {
-      for (const [k, v] of Object.entries(row.extra)) {
-        if (!(k in out)) {
-          out[k] = decodeJsonExtraValue(v);
-        }
-      }
-    }
-    return out;
+    return row ? decodeStoredUserCompatRow(row) : null;
   }
 
   private async findOfferBySource(

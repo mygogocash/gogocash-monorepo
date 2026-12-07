@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 
 import { ADMIN_V2_SUMMARY_MAX_TIME_MS } from 'src/admin/summary/admin-v2-summary';
+import { utcColSql as utcCol } from 'src/common/pg-row-decoders';
 import {
   pgRaw,
   pgSql,
@@ -23,11 +24,6 @@ import {
 } from './offer-catalogue-read.port';
 
 const OBJECT_ID_HEX = /^[0-9a-fA-F]{24}$/;
-const UTC_FMT = `'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'`;
-
-function utcCol(col: string, alias: string = col): string {
-  return `to_char(${col} AT TIME ZONE 'UTC', ${UTC_FMT}) AS ${alias}`;
-}
 
 const PUBLIC_LIST_COLUMNS = pgRaw(
   `id, offer_id, merchant_id, source, offer_name, offer_name_display,

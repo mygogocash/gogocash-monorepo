@@ -1,3 +1,4 @@
+import { dedupeStrings, utcColSql as utcCol } from 'src/common/pg-row-decoders';
 import {
   pgJoin,
   pgRaw,
@@ -18,12 +19,6 @@ import {
   type OfferBrowseQuery,
   type OfferBrowseRow,
 } from './offer-browse-read.port';
-
-const UTC_FMT = `'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'`;
-
-function utcCol(col: string, alias: string = col): string {
-  return `to_char(${col} AT TIME ZONE 'UTC', ${UTC_FMT}) AS ${alias}`;
-}
 
 const OBJECT_ID_HEX = /^[0-9a-fA-F]{24}$/;
 const PLAIN_INT = /^-?(0|[1-9][0-9]*)$/;
@@ -357,11 +352,12 @@ export class PostgresOfferBrowseReadAdapter extends OfferBrowseReadPort {
   }
 
   async findLiveOfferIds(ids: readonly string[]): Promise<string[]> {
-    if (ids.length === 0) return [];
+    const uniqueIds = dedupeStrings(ids);
+    if (uniqueIds.length === 0) return [];
     const rows = await this.db.query<{ id: string }>(
       pgSql`SELECT id
             FROM ${this.offersTable}
-            WHERE id = ANY(${[...ids]}::text[])
+            WHERE id = ANY(${uniqueIds}::text[])
               AND ${activeOfferPredicate()}`,
     );
     return rows.map((row) => row.id);
