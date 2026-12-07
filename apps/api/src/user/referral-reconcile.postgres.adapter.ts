@@ -31,11 +31,12 @@ interface VisitRow {
   id: string;
   converted_user_id: string | null;
   referral_code: string | null;
+  device: string | null;
   first_seen_at: Date | null;
   last_seen_at: Date | null;
   consent_granted: boolean | null;
   steps_reached: string[] | null;
-  step_trail: unknown;
+  trail: unknown;
 }
 
 interface UserRow {
@@ -67,9 +68,9 @@ export class PostgresReferralReconcileAdapter extends ReferralReconcilePort {
   ) {
     super();
     this.usersTable = pgTable('users', schema);
-    this.visitsTable = pgTable('referral_visits', schema);
-    this.claimsTable = pgTable('referral_claims', schema);
-    this.funnelTable = pgTable('referral_funnel_days', schema);
+    this.visitsTable = pgTable('referralvisits', schema);
+    this.claimsTable = pgTable('referralclaims', schema);
+    this.funnelTable = pgTable('referralfunneldays', schema);
     this.outboxTable = pgTable('quest_outbox', schema);
     this.reservationsTable = pgTable('affiliate_mint_reservations', schema);
     this.conversionsTable = pgTable('conversions', schema);
@@ -131,10 +132,10 @@ export class PostgresReferralReconcileAdapter extends ReferralReconcilePort {
     friendId: Types.ObjectId,
   ): Promise<Array<Record<string, unknown>>> {
     const rows = await this.prisma.$queryRaw<VisitRow[]>(
-      pgSql`SELECT id, converted_user_id, referral_code,
+      pgSql`SELECT id, converted_user_id, referral_code, device,
                    ${raw(utcCol('first_seen_at'))},
                    ${raw(utcCol('last_seen_at'))},
-                   consent_granted, steps_reached, step_trail
+                   consent_granted, steps_reached, trail
             FROM ${this.visitsTable}
             WHERE converted_user_id = ${friendId.toHexString()}`,
     );
@@ -148,7 +149,7 @@ export class PostgresReferralReconcileAdapter extends ReferralReconcilePort {
       last_seen_at: row.last_seen_at ?? undefined,
       consent_granted: row.consent_granted ?? false,
       steps_reached: row.steps_reached ?? [],
-      step_trail: Array.isArray(row.step_trail) ? row.step_trail : [],
+      trail: Array.isArray(row.trail) ? row.trail : [],
     }));
   }
 
@@ -209,21 +210,37 @@ export class PostgresReferralReconcileAdapter extends ReferralReconcilePort {
     const id = toObjectIdHex(doc._id) ?? new Types.ObjectId().toHexString();
     const sourceType = String(doc.source_type ?? '');
     const sourceEventId = String(doc.source_event_id ?? '');
+    const aggregateId = String(
+      doc.aggregate_id ?? toObjectIdHex(doc.user_id) ?? '',
+    );
+    const eventType = String(doc.event_type ?? 'referral_repaired');
+    const transitionVersion =
+      typeof doc.transition_version === 'number' &&
+      Number.isInteger(doc.transition_version)
+        ? doc.transition_version
+        : 1;
     const occurredAt =
       doc.occurred_at instanceof Date ? doc.occurred_at : new Date();
-    const userId = toObjectIdHex(doc.user_id) ?? '';
-    const referrerId = toObjectIdHex(doc.referrer_id);
+    const status = String(doc.status ?? 'pending');
+    const attempts =
+      typeof doc.attempts === 'number' && Number.isInteger(doc.attempts)
+        ? doc.attempts
+        : 0;
     await this.prisma.$executeRaw(
       pgSql`INSERT INTO ${this.outboxTable}
-              (id, source_type, source_event_id, user_id, referrer_id, occurred_at, payload)
+              (id, source_type, source_event_id, aggregate_id, event_type,
+               transition_version, occurred_at, payload, status, attempts)
             VALUES (
               ${id},
               ${sourceType},
               ${sourceEventId},
-              ${userId},
-              ${referrerId},
+              ${aggregateId},
+              ${eventType},
+              ${transitionVersion},
               ${occurredAt.toISOString()}::timestamptz,
-              ${JSON.stringify(doc)}::jsonb
+              ${JSON.stringify(doc)}::jsonb,
+              ${status},
+              ${attempts}
             )
             ON CONFLICT (source_type, source_event_id) DO NOTHING`,
     );
@@ -312,10 +329,10 @@ export class PostgresReferralReconcileAdapter extends ReferralReconcilePort {
 
     try {
       const rows = await this.prisma.$queryRaw<VisitRow[]>(
-        pgSql`SELECT id, converted_user_id, referral_code,
+        pgSql`SELECT id, converted_user_id, referral_code, device,
                      ${raw(utcCol('first_seen_at'))},
                      ${raw(utcCol('last_seen_at'))},
-                     consent_granted, steps_reached, step_trail
+                     consent_granted, steps_reached, trail
               FROM ${this.visitsTable}
               WHERE converted_user_id = ${hex}`,
       );
@@ -333,7 +350,7 @@ export class PostgresReferralReconcileAdapter extends ReferralReconcilePort {
             ? row.steps_reached
             : [...row.steps_reached, input.step]
           : [input.step];
-        const trail = Array.isArray(row.step_trail) ? [...row.step_trail] : [];
+        const trail = Array.isArray(row.trail) ? [...row.trail] : [];
         if (row.consent_granted === true) {
           trail.push({ step: input.step, at: now.toISOString() });
         }
@@ -343,30 +360,32 @@ export class PostgresReferralReconcileAdapter extends ReferralReconcilePort {
           pgSql`UPDATE ${this.visitsTable}
                 SET steps_reached = ${steps}::text[],
                     last_seen_at = ${now.toISOString()}::timestamptz,
-                    step_trail = ${JSON.stringify(trimmedTrail)}::jsonb
+                    trail = ${JSON.stringify(trimmedTrail)}::jsonb
                 WHERE id = ${row.id}`,
         );
       }
 
       if (!alreadyReached) {
         const day = bangkokDayKey(now);
-        const dayRows = await this.prisma.$queryRaw<
-          Array<{ step_counts: Record<string, number> | null }>
-        >(
-          pgSql`SELECT step_counts FROM ${this.funnelTable}
-                WHERE day = ${day}
-                LIMIT 1`,
-        );
-        const existingCounts = dayRows[0]?.step_counts ?? {};
-        const nextCounts = {
-          ...existingCounts,
-          [input.step]: (existingCounts[input.step] ?? 0) + 1,
-        };
+        const device = rows[0].device ?? 'web';
+        const consentGranted = rows[0].consent_granted === true;
+        const newId = new Types.ObjectId().toHexString();
         await this.prisma.$executeRaw(
-          pgSql`INSERT INTO ${this.funnelTable} (day, step_counts)
-                VALUES (${day}, ${JSON.stringify(nextCounts)}::jsonb)
-                ON CONFLICT (day) DO UPDATE
-                SET step_counts = ${JSON.stringify(nextCounts)}::jsonb`,
+          pgSql`INSERT INTO ${this.funnelTable}
+                  (id, day, device, step, consent_granted, count, created_at, updated_at)
+                VALUES (
+                  ${newId},
+                  ${day},
+                  ${device},
+                  ${input.step},
+                  ${consentGranted},
+                  1,
+                  ${now.toISOString()}::timestamptz,
+                  ${now.toISOString()}::timestamptz
+                )
+                ON CONFLICT (day, device, step, consent_granted) DO UPDATE
+                SET count = ${this.funnelTable}.count + 1,
+                    updated_at = ${now.toISOString()}::timestamptz`,
         );
       }
     } catch {

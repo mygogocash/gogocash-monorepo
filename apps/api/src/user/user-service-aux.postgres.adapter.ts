@@ -22,10 +22,20 @@ import { inviterChainReaches } from './referral-chain';
 import { REFERRAL_CLAIM_METHODS } from './referral-claim';
 import { type CreditReferralClaimInput } from './referral-claim-settle';
 import {
+  isReferralLinkShape,
+  normalizeReferralLinkValue,
+} from './referral-link-open';
+import {
   isReferralMemberStep,
   type ReferralMemberStep,
 } from './referral-member-step';
+import { isReferralShareChannel } from './referral-share';
+import {
+  REFERRAL_VIEW_RETENTION_DAYS,
+  resolveReferralViewId,
+} from './referral-view-id';
 import { REFERRAL_VISIT_TRAIL_CAP } from './referral-visit';
+import { REFERRAL_LINK_OPEN_RETENTION_DAYS } from './schemas/referral-link-open.schema';
 import { type ReferrerCard } from './referrer-card';
 import type { UserDocument } from './schemas/user.schema';
 import {
@@ -190,6 +200,7 @@ function buildWhereClauses(
 export class PostgresUserServiceAuxAdapter extends UserServiceAuxPort {
   private readonly usersTable: ReturnType<typeof raw>;
   private readonly myCashbackTable: ReturnType<typeof raw>;
+  private readonly myCashbackBalancesTable: ReturnType<typeof raw>;
   private readonly outboxTable: ReturnType<typeof raw>;
   private readonly sharesTable: ReturnType<typeof raw>;
   private readonly linkOpensTable: ReturnType<typeof raw>;
@@ -212,15 +223,16 @@ export class PostgresUserServiceAuxAdapter extends UserServiceAuxPort {
   ) {
     super();
     this.usersTable = pgTable('users', schema);
-    this.myCashbackTable = pgTable('user_my_cashbacks', schema);
+    this.myCashbackTable = pgTable('user_mycashbacks', schema);
+    this.myCashbackBalancesTable = pgTable('user_mycashback_balances', schema);
     this.outboxTable = pgTable('quest_outbox', schema);
-    this.sharesTable = pgTable('referral_shares', schema);
-    this.linkOpensTable = pgTable('referral_link_opens', schema);
-    this.visitsTable = pgTable('referral_visits', schema);
-    this.funnelTable = pgTable('referral_funnel_days', schema);
-    this.codeEntriesTable = pgTable('referral_code_entries', schema);
-    this.claimsTable = pgTable('referral_claims', schema);
-    this.programmeTable = pgTable('referral_programmes', schema);
+    this.sharesTable = pgTable('referralshares', schema);
+    this.linkOpensTable = pgTable('referrallinkopens', schema);
+    this.visitsTable = pgTable('referralvisits', schema);
+    this.funnelTable = pgTable('referralfunneldays', schema);
+    this.codeEntriesTable = pgTable('referralcodeentries', schema);
+    this.claimsTable = pgTable('referralclaims', schema);
+    this.programmeTable = pgTable('referralprogrammes', schema);
     this.questActivityTable = pgTable('quest_task_activities', schema);
     this.withdrawMethodTable = pgTable('withdraw_methods', schema);
     this.dataExportClaimTable = pgTable('data_export_claims', schema);
@@ -340,15 +352,10 @@ export class PostgresUserServiceAuxAdapter extends UserServiceAuxPort {
     );
   }
 
-  private async executeUserUpdate(
-    whereClause: ReturnType<typeof pgSql>,
-    update: Record<string, unknown>,
-  ): Promise<UserDocument | null> {
+  private buildSetAssignments(
+    setObj: Record<string, unknown>,
+  ): ReturnType<typeof pgSql>[] {
     const assignments: ReturnType<typeof pgSql>[] = [];
-    const setObj =
-      (update.$set as Record<string, unknown> | undefined) ??
-      (Object.keys(update).some((k) => k.startsWith('$')) ? {} : update);
-
     for (const [rawKey, value] of Object.entries(setObj)) {
       const col = mapColumnName(rawKey);
       if (!SAFE_COL.test(col)) continue;
@@ -368,6 +375,18 @@ export class PostgresUserServiceAuxAdapter extends UserServiceAuxPort {
         assignments.push(pgSql`${colRaw} = ${value}`);
       }
     }
+    return assignments;
+  }
+
+  private async executeUserUpdate(
+    whereClause: ReturnType<typeof pgSql>,
+    update: Record<string, unknown>,
+  ): Promise<UserDocument | null> {
+    const setObj =
+      (update.$set as Record<string, unknown> | undefined) ??
+      (Object.keys(update).some((k) => k.startsWith('$')) ? {} : update);
+    const assignments: ReturnType<typeof pgSql>[] =
+      this.buildSetAssignments(setObj);
 
     const unsetObj = update.$unset as Record<string, unknown> | undefined;
     if (unsetObj) {
@@ -446,11 +465,14 @@ export class PostgresUserServiceAuxAdapter extends UserServiceAuxPort {
     const whereClause =
       clauses.length > 0 ? pgSql`WHERE ${join(clauses, ' AND ')}` : empty;
     const setObj = (update.$set as Record<string, unknown> | undefined) ?? {};
-    const assignments: ReturnType<typeof pgSql>[] = [];
-    for (const [rawKey, value] of Object.entries(setObj)) {
-      const col = mapColumnName(rawKey);
-      if (!SAFE_COL.test(col)) continue;
-      assignments.push(pgSql`${raw(col)} = ${value}`);
+    const assignments = this.buildSetAssignments(setObj);
+    const unsetObj = update.$unset as Record<string, unknown> | undefined;
+    if (unsetObj) {
+      for (const rawKey of Object.keys(unsetObj)) {
+        const col = mapColumnName(rawKey);
+        if (!SAFE_COL.test(col)) continue;
+        assignments.push(pgSql`${raw(col)} = NULL`);
+      }
     }
     if (assignments.length === 0) return { modifiedCount: 0 };
     const modifiedCount = await this.prisma.$executeRaw(
@@ -525,13 +547,34 @@ export class PostgresUserServiceAuxAdapter extends UserServiceAuxPort {
       Array<{
         id: string;
         merged_into_user_id: string | null;
+        merged_into_user_id_raw: unknown;
+        stored_null_keys: string[] | null;
       }>
     >(
-      pgSql`SELECT id, merged_into_user_id FROM ${this.usersTable}
+      pgSql`SELECT id, merged_into_user_id, merged_into_user_id_raw, stored_null_keys
+            FROM ${this.usersTable}
             WHERE id = ${hex} LIMIT 1`,
     );
     const row = rows[0];
     if (!row) return null;
+    if (
+      row.merged_into_user_id_raw !== null &&
+      row.merged_into_user_id_raw !== undefined
+    ) {
+      return {
+        _id: row.id,
+        merged_into_user_id: row.merged_into_user_id_raw,
+      };
+    }
+    if (
+      Array.isArray(row.stored_null_keys) &&
+      row.stored_null_keys.includes('merged_into_user_id')
+    ) {
+      return {
+        _id: row.id,
+        merged_into_user_id: null,
+      };
+    }
     const mergedInto = storedObjectId(row.merged_into_user_id);
     return {
       _id: row.id,
@@ -577,9 +620,58 @@ export class PostgresUserServiceAuxAdapter extends UserServiceAuxPort {
       .map((id) => toObjectIdHex(id))
       .filter((hex): hex is string => hex !== null);
     if (hexIds.length === 0) return [];
-    return this.prisma.$queryRaw<Array<Record<string, unknown>>>(
-      pgSql`SELECT * FROM ${this.myCashbackTable} WHERE id IN (${join(hexIds)})`,
+    const accounts = await this.prisma.$queryRaw<Array<Record<string, unknown>>>(
+      pgSql`SELECT id, buyer_id, buyer_token, phone_number, email, publisher_id,
+                   balance_stored, ${raw(utcCol('created_at'))}, ${raw(utcCol('updated_at'))}
+            FROM ${this.myCashbackTable}
+            WHERE id IN (${join(hexIds)})`,
     );
+    if (accounts.length === 0) return [];
+    const balances = await this.prisma.$queryRaw<
+      Array<{
+        user_mycashback_id: string;
+        entry_id: string | null;
+        amount: string | null;
+        currency: string | null;
+        last_updated: Date | null;
+      }>
+    >(
+      pgSql`SELECT user_mycashback_id, entry_id, amount::text AS amount, currency,
+                   ${raw(utcCol('last_updated'))}
+            FROM ${this.myCashbackBalancesTable}
+            WHERE user_mycashback_id IN (${join(hexIds)})
+            ORDER BY user_mycashback_id COLLATE "C" ASC, array_index ASC`,
+    );
+    const balancesByAccount = new Map<string, Array<Record<string, unknown>>>();
+    for (const entry of balances) {
+      const list = balancesByAccount.get(entry.user_mycashback_id) ?? [];
+      const item: Record<string, unknown> = {};
+      if (entry.entry_id && Types.ObjectId.isValid(entry.entry_id)) {
+        item._id = new Types.ObjectId(entry.entry_id);
+      }
+      if (entry.amount !== null && entry.amount !== undefined) {
+        item.amount = Number(entry.amount);
+      }
+      if (entry.currency !== null && entry.currency !== undefined) {
+        item.currency = entry.currency;
+      }
+      if (entry.last_updated instanceof Date) {
+        item.last_updated = entry.last_updated;
+      }
+      list.push(item);
+      balancesByAccount.set(entry.user_mycashback_id, list);
+    }
+    return accounts.map((row) => {
+      const id = String(row.id);
+      const out: Record<string, unknown> = {
+        ...row,
+        _id: Types.ObjectId.isValid(id) ? new Types.ObjectId(id) : id,
+      };
+      if (row.balance_stored === true) {
+        out.balance = balancesByAccount.get(id) ?? [];
+      }
+      return out;
+    });
   }
 
   hasQuestOutbox(): boolean {
@@ -594,21 +686,41 @@ export class PostgresUserServiceAuxAdapter extends UserServiceAuxPort {
     const id = toObjectIdHex(record._id) ?? new Types.ObjectId().toHexString();
     const sourceType = String(record.source_type ?? '');
     const sourceEventId = String(record.source_event_id ?? '');
-    const userId = toObjectIdHex(record.user_id) ?? '';
-    const referrerId = toObjectIdHex(record.referrer_id);
+    const aggregateId =
+      toObjectIdHex(record.aggregate_id) ??
+      toObjectIdHex(record.user_id) ??
+      String(record.aggregate_id ?? '');
+    const eventType = String(record.event_type ?? sourceType);
+    const transitionVersion =
+      typeof record.transition_version === 'number' &&
+      Number.isFinite(record.transition_version)
+        ? Math.trunc(record.transition_version)
+        : 1;
     const occurredAt =
       record.occurred_at instanceof Date ? record.occurred_at : new Date();
+    const payload =
+      record.payload !== undefined && typeof record.payload === 'object'
+        ? record.payload
+        : doc;
+    const status = String(record.status ?? 'pending');
+    const attempts =
+      typeof record.attempts === 'number' && Number.isFinite(record.attempts)
+        ? Math.trunc(record.attempts)
+        : 0;
     await this.prisma.$executeRaw(
       pgSql`INSERT INTO ${this.outboxTable}
-              (id, source_type, source_event_id, user_id, referrer_id, occurred_at, payload)
+              (id, source_type, source_event_id, aggregate_id, event_type, transition_version, occurred_at, payload, status, attempts)
             VALUES (
               ${id},
               ${sourceType},
               ${sourceEventId},
-              ${userId},
-              ${referrerId},
+              ${aggregateId},
+              ${eventType},
+              ${transitionVersion},
               ${occurredAt.toISOString()}::timestamptz,
-              ${JSON.stringify(doc)}::jsonb
+              ${JSON.stringify(payload)}::jsonb,
+              ${status},
+              ${attempts}
             )
             ON CONFLICT (source_type, source_event_id) DO NOTHING`,
     );
@@ -623,17 +735,33 @@ export class PostgresUserServiceAuxAdapter extends UserServiceAuxPort {
     referralCode: string;
     referrerUserId: string;
   }): Promise<void> {
-    await this.prisma.$executeRaw(
-      pgSql`INSERT INTO ${this.sharesTable}
-              (id, channel, referral_code, referrer_user_id, created_at)
-            VALUES (
-              ${new Types.ObjectId().toHexString()},
-              ${input.channel},
-              ${input.referralCode},
-              ${input.referrerUserId},
-              ${new Date().toISOString()}::timestamptz
-            )`,
+    if (!isReferralShareChannel(input.channel)) return;
+    const referrerHex = toObjectIdHex(input.referrerUserId);
+    if (!referrerHex) return;
+    const code = normalizeReferralLinkValue(input.referralCode);
+    if (!code) return;
+    const now = new Date();
+    const expiresAt = new Date(
+      now.getTime() + REFERRAL_VIEW_RETENTION_DAYS * 86_400_000,
     );
+    try {
+      await this.prisma.$executeRaw(
+        pgSql`INSERT INTO ${this.sharesTable}
+                (id, referrer_id, referral_code, channel, shared_at, expires_at, created_at, updated_at)
+              VALUES (
+                ${new Types.ObjectId().toHexString()},
+                ${referrerHex},
+                ${code},
+                ${input.channel},
+                ${now.toISOString()}::timestamptz,
+                ${expiresAt.toISOString()}::timestamptz,
+                ${now.toISOString()}::timestamptz,
+                ${now.toISOString()}::timestamptz
+              )`,
+      );
+    } catch {
+      // Never throws: share beacon must not break user sharing.
+    }
   }
 
   hasReferralLinkOpen(): boolean {
@@ -645,17 +773,30 @@ export class PostgresUserServiceAuxAdapter extends UserServiceAuxPort {
     resolved: boolean;
     value?: string | null;
   }): Promise<void> {
-    await this.prisma.$executeRaw(
-      pgSql`INSERT INTO ${this.linkOpensTable}
-              (id, link_shape, resolved, value, created_at)
-            VALUES (
-              ${new Types.ObjectId().toHexString()},
-              ${input.linkShape ?? null},
-              ${input.resolved},
-              ${input.value ?? null},
-              ${new Date().toISOString()}::timestamptz
-            )`,
+    if (!isReferralLinkShape(input.linkShape)) return;
+    const code = normalizeReferralLinkValue(input.value);
+    if (!code) return;
+    const now = new Date();
+    const expiresAt = new Date(
+      now.getTime() + REFERRAL_LINK_OPEN_RETENTION_DAYS * 86_400_000,
     );
+    try {
+      await this.prisma.$executeRaw(
+        pgSql`INSERT INTO ${this.linkOpensTable}
+                (id, referral_code, link_shape, resolved, expires_at, created_at, updated_at)
+              VALUES (
+                ${new Types.ObjectId().toHexString()},
+                ${code},
+                ${input.linkShape},
+                ${input.resolved},
+                ${expiresAt.toISOString()}::timestamptz,
+                ${now.toISOString()}::timestamptz,
+                ${now.toISOString()}::timestamptz
+              )`,
+      );
+    } catch {
+      // Never throws: fire-and-forget beacon.
+    }
   }
 
   hasReferralVisits(): boolean {
@@ -674,21 +815,32 @@ export class PostgresUserServiceAuxAdapter extends UserServiceAuxPort {
     step: string;
     viewId: string | null;
   }): Promise<void> {
+    if (!input.viewId || !input.referralCode) return;
     const now = new Date();
+    const expiresAt = new Date(
+      now.getTime() + REFERRAL_VIEW_RETENTION_DAYS * 86_400_000,
+    );
+    const linkShape = isReferralLinkShape(input.linkShape)
+      ? input.linkShape
+      : null;
+    const device = input.device ?? 'unknown';
     await this.prisma.$executeRaw(
       pgSql`INSERT INTO ${this.visitsTable}
-              (id, view_id, referral_code, device, link_shape, consent_granted, first_seen_at, last_seen_at, steps_reached, step_trail)
+              (id, view_id, referral_code, link_shape, device, consent_granted, steps_reached, trail, first_seen_at, last_seen_at, expires_at, created_at, updated_at)
             VALUES (
               ${new Types.ObjectId().toHexString()},
               ${input.viewId},
               ${input.referralCode},
-              ${input.device},
-              ${input.linkShape ?? null},
+              ${linkShape},
+              ${device},
               ${input.consentGranted},
-              ${now.toISOString()}::timestamptz,
-              ${now.toISOString()}::timestamptz,
               ${[input.step]}::text[],
-              ${JSON.stringify(input.consentGranted ? [{ step: input.step, at: now.toISOString() }] : [])}::jsonb
+              ${JSON.stringify(input.consentGranted ? [{ step: input.step, at: now.toISOString() }] : [])}::jsonb,
+              ${now.toISOString()}::timestamptz,
+              ${now.toISOString()}::timestamptz,
+              ${expiresAt.toISOString()}::timestamptz,
+              ${now.toISOString()}::timestamptz,
+              ${now.toISOString()}::timestamptz
             )`,
     );
   }
@@ -700,14 +852,23 @@ export class PostgresUserServiceAuxAdapter extends UserServiceAuxPort {
     userId?: string | null;
   }): Promise<void> {
     const hex = toObjectIdHex(input.userId);
-    if (!hex || !input.consentId) return;
+    const viewId = input.consentId
+      ? resolveReferralViewId({
+          headers: { 'x-pdpa-consent-id': input.consentId },
+        })
+      : null;
+    if (!hex || !viewId) return;
+    const now = new Date();
     await this.prisma.$executeRaw(
       pgSql`UPDATE ${this.visitsTable}
             SET converted_user_id = ${hex},
+                converted_at = ${now.toISOString()}::timestamptz,
+                expires_at = NULL,
                 consent_granted = ${input.consentGranted},
                 device = COALESCE(device, ${input.device}),
-                last_seen_at = ${new Date().toISOString()}::timestamptz
-            WHERE consent_id = ${input.consentId}
+                last_seen_at = ${now.toISOString()}::timestamptz,
+                updated_at = ${now.toISOString()}::timestamptz
+            WHERE view_id = ${viewId}
               AND converted_user_id IS NULL`,
     );
   }
@@ -724,12 +885,13 @@ export class PostgresUserServiceAuxAdapter extends UserServiceAuxPort {
       const rows = await this.prisma.$queryRaw<
         Array<{
           id: string;
+          device: string | null;
           consent_granted: boolean | null;
           steps_reached: string[] | null;
-          step_trail: unknown;
+          trail: unknown;
         }>
       >(
-        pgSql`SELECT id, consent_granted, steps_reached, step_trail
+        pgSql`SELECT id, device, consent_granted, steps_reached, trail
               FROM ${this.visitsTable}
               WHERE converted_user_id = ${hex}`,
       );
@@ -745,7 +907,7 @@ export class PostgresUserServiceAuxAdapter extends UserServiceAuxPort {
             ? row.steps_reached
             : [...row.steps_reached, input.step]
           : [input.step];
-        const trail = Array.isArray(row.step_trail) ? [...row.step_trail] : [];
+        const trail = Array.isArray(row.trail) ? [...row.trail] : [];
         if (row.consent_granted === true) {
           trail.push({ step: input.step, at: now.toISOString() });
         }
@@ -753,27 +915,31 @@ export class PostgresUserServiceAuxAdapter extends UserServiceAuxPort {
           pgSql`UPDATE ${this.visitsTable}
                 SET steps_reached = ${steps}::text[],
                     last_seen_at = ${now.toISOString()}::timestamptz,
-                    step_trail = ${JSON.stringify(trail.slice(-REFERRAL_VISIT_TRAIL_CAP))}::jsonb
+                    trail = ${JSON.stringify(trail.slice(-REFERRAL_VISIT_TRAIL_CAP))}::jsonb,
+                    updated_at = ${now.toISOString()}::timestamptz
                 WHERE id = ${row.id}`,
         );
       }
       if (!alreadyReached) {
         const day = bangkokDayKey(now);
-        const dayRows = await this.prisma.$queryRaw<
-          Array<{ step_counts: Record<string, number> | null }>
-        >(
-          pgSql`SELECT step_counts FROM ${this.funnelTable} WHERE day = ${day} LIMIT 1`,
-        );
-        const existing = dayRows[0]?.step_counts ?? {};
-        const next = {
-          ...existing,
-          [input.step]: (existing[input.step] ?? 0) + 1,
-        };
+        const device = rows[0]?.device ?? 'unknown';
+        const consentGranted = rows[0]?.consent_granted === true;
         await this.prisma.$executeRaw(
-          pgSql`INSERT INTO ${this.funnelTable} (day, step_counts)
-                VALUES (${day}, ${JSON.stringify(next)}::jsonb)
-                ON CONFLICT (day) DO UPDATE
-                SET step_counts = ${JSON.stringify(next)}::jsonb`,
+          pgSql`INSERT INTO ${this.funnelTable}
+                  (id, day, device, step, consent_granted, count, created_at, updated_at)
+                VALUES (
+                  ${new Types.ObjectId().toHexString()},
+                  ${day},
+                  ${device},
+                  ${input.step},
+                  ${consentGranted},
+                  1,
+                  ${now.toISOString()}::timestamptz,
+                  ${now.toISOString()}::timestamptz
+                )
+                ON CONFLICT (day, device, step, consent_granted) DO UPDATE
+                SET count = ${this.funnelTable}.count + 1,
+                    updated_at = ${now.toISOString()}::timestamptz`,
         );
       }
     } catch {
@@ -800,32 +966,40 @@ export class PostgresUserServiceAuxAdapter extends UserServiceAuxPort {
   async previewReferralVisitRetention(input: {
     consentId?: string | null;
   }): Promise<{ deletesOn: Date | null; held: number }> {
-    if (!input.consentId) return { deletesOn: null, held: 0 };
+    const viewId = input.consentId
+      ? resolveReferralViewId({
+          headers: { 'x-pdpa-consent-id': input.consentId },
+        })
+      : null;
+    if (!viewId) return { deletesOn: null, held: 0 };
     const rows = await this.prisma.$queryRaw<
-      Array<{ count: string; max_seen: Date | null }>
+      Array<{ count: string; max_expires: Date | null }>
     >(
       pgSql`SELECT count(*)::text AS count,
-                   max(last_seen_at) AT TIME ZONE 'UTC' AS max_seen
+                   max(expires_at) AT TIME ZONE 'UTC' AS max_expires
             FROM ${this.visitsTable}
-            WHERE consent_id = ${input.consentId}
+            WHERE view_id = ${viewId}
               AND converted_user_id IS NULL`,
     );
     const held = Number(rows[0]?.count ?? '0');
-    const maxSeen = rows[0]?.max_seen;
+    const maxExpires = rows[0]?.max_expires;
     const deletesOn =
-      held > 0 && maxSeen instanceof Date
-        ? new Date(maxSeen.getTime() + 90 * 24 * 60 * 60 * 1000)
-        : null;
+      held > 0 && maxExpires instanceof Date ? maxExpires : null;
     return { deletesOn, held };
   }
 
   async purgeExpiredReferralVisits(input: {
     consentId?: string | null;
   }): Promise<{ deleted: number }> {
-    if (!input.consentId) return { deleted: 0 };
+    const viewId = input.consentId
+      ? resolveReferralViewId({
+          headers: { 'x-pdpa-consent-id': input.consentId },
+        })
+      : null;
+    if (!viewId) return { deleted: 0 };
     const deleted = await this.prisma.$executeRaw(
       pgSql`DELETE FROM ${this.visitsTable}
-            WHERE consent_id = ${input.consentId}
+            WHERE view_id = ${viewId}
               AND converted_user_id IS NULL`,
     );
     return { deleted };
@@ -877,7 +1051,7 @@ export class PostgresUserServiceAuxAdapter extends UserServiceAuxPort {
 
   async createReferralClaim(doc: Record<string, unknown>): Promise<void> {
     const id = toObjectIdHex(doc._id) ?? new Types.ObjectId().toHexString();
-    const claimantId = toObjectIdHex(doc.claimant_id) ?? '';
+    const claimantId = toObjectIdHex(doc.claimant_id);
     const inviterId = toObjectIdHex(doc.inviter_id) ?? '';
     const evidence = String(doc.evidence ?? '');
     const masked = typeof doc.masked === 'string' ? doc.masked : '';

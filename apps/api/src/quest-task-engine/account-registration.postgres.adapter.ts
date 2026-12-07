@@ -2,6 +2,7 @@ import { randomInt } from 'node:crypto';
 import type { Pool } from 'pg';
 
 import { normalizeReferralCode } from 'src/common/referral-code';
+import { MERGE_CHAIN_MAX_HOPS } from 'src/user/merged-account';
 
 import {
   pgJoin,
@@ -646,7 +647,7 @@ export class PostgresAccountRegistrationAdapter extends AccountRegistrationPort 
     const exec = execFor(this.pool, tx);
     const visited = new Set<string>();
     let currentId = toObjectIdHex(referrerId);
-    for (let depth = 0; depth < 10; depth += 1) {
+    for (let hop = 0; hop <= MERGE_CHAIN_MAX_HOPS; hop += 1) {
       if (visited.has(currentId)) return null;
       visited.add(currentId);
       const row = await exec.queryOne<{
@@ -662,12 +663,16 @@ export class PostgresAccountRegistrationAdapter extends AccountRegistrationPort 
       `);
       if (!row) return null;
       const nulls = new Set(row.stored_null_keys ?? []);
-      if (nulls.has('merged_into_user_id') || row.merged_into_user_id_raw) {
+      if (
+        row.merged_into_user_id_raw !== null &&
+        row.merged_into_user_id_raw !== undefined
+      ) {
+        return null;
+      }
+      if (nulls.has('merged_into_user_id') || !row.merged_into_user_id) {
         return row.id;
       }
-      if (!row.merged_into_user_id) {
-        return row.id;
-      }
+      if (hop === MERGE_CHAIN_MAX_HOPS) return null;
       currentId = row.merged_into_user_id;
     }
     return null;
@@ -708,7 +713,7 @@ export class PostgresAccountRegistrationAdapter extends AccountRegistrationPort 
         if (updated.length >= 0) return;
       } catch (error) {
         if (isPostgresUniqueViolation(error)) continue;
-        throw error;
+        return;
       }
     }
   }

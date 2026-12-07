@@ -483,6 +483,14 @@ describePostgres('PostgresAccountRegistrationAdapter on PostgreSQL 19', () => {
         inviterId,
       );
 
+      await pool.query(
+        `UPDATE "${schema}".users SET merged_into_user_id_raw = '"not-an-objectid"'::jsonb WHERE id = $1`,
+        [inviteeId],
+      );
+      await expect(
+        adapter.resolveKeptInviter(inviteeId, null),
+      ).resolves.toBeNull();
+
       await adapter.ensureReferralCode(inviteeId);
       const firstRow = await pool.query<{ referral_code: string | null }>(
         `SELECT referral_code FROM "${schema}".users WHERE id = $1`,
