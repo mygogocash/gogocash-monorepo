@@ -313,6 +313,75 @@ describe('script inventory', () => {
       });
     });
 
+    it('reads the MongoDB adapter an imported API file writes through, and nothing past it', () => {
+      write(
+        'apps/api/src/tool/tool.mongo.adapter.ts',
+        `export class ToolAdapter {\n  constructor(private readonly db: any) {}\n  put() {\n    return this.db.collection('x').updateOne({}, { $set: { a: 1 } });\n  }\n}\n`,
+      );
+      write(
+        'apps/api/src/tool/tool.helper.ts',
+        `import { MongoClient } from 'mongodb';\nimport { ToolAdapter } from './tool.mongo.adapter';\nexport const run = (db: unknown) => new ToolAdapter(db).put();\nexport const client = MongoClient;\n`,
+      );
+      // Two steps into API source: an adapter behind another API file.
+      write(
+        'apps/api/src/tool/far.mongo.adapter.ts',
+        `export const far = (db: any) => db.collection('y').deleteMany({});\n`,
+      );
+      write(
+        'apps/api/src/tool/reader.ts',
+        `export { far as read } from './far.mongo.adapter';\n`,
+      );
+      write(
+        'apps/api/src/tool/read-only.helper.ts',
+        `import { MongoClient } from 'mongodb';\nimport { read } from './reader';\nexport const look = read;\nexport const client = MongoClient;\n`,
+      );
+      write(
+        'apps/api/scripts/through-adapter.ts',
+        `import { run } from 'src/tool/tool.helper';\nrun(null);\n`,
+      );
+      write(
+        'apps/api/scripts/past-adapter.ts',
+        `import { look } from 'src/tool/read-only.helper';\nlook(null);\n`,
+      );
+      execFileSync('git', ['add', '-A'], { cwd: repo, env: scrubGitEnv() });
+      const rows = scanScripts(repo).rows;
+      expect(
+        rows.find((r) => r.file === 'apps/api/scripts/through-adapter.ts'),
+      ).toMatchObject({
+        writes: true,
+        writesBecause: ['write method'],
+        writesOnlyThroughImports: true,
+      });
+      expect(
+        rows.find((r) => r.file === 'apps/api/scripts/past-adapter.ts'),
+      ).toMatchObject({ writes: false, writesBecause: [] });
+    });
+
+    it('reads an adapter an API file imports, but not an adapter that adapter imports', () => {
+      write(
+        'apps/api/src/deep/writer.mongo.adapter.ts',
+        `export const put = (db: any) => db.collection('w').insertOne({});\n`,
+      );
+      write(
+        'apps/api/src/deep/reader.mongo.adapter.ts',
+        `import { put } from './writer.mongo.adapter';\nexport const kept = put;\nexport const look = (db: any) => db.collection('r').find({}).toArray();\n`,
+      );
+      write(
+        'apps/api/src/deep/deep.helper.ts',
+        `import { MongoClient } from 'mongodb';\nimport { look } from './reader.mongo.adapter';\nexport const see = look;\nexport const client = MongoClient;\n`,
+      );
+      write(
+        'apps/api/scripts/behind-two-adapters.ts',
+        `import { see } from 'src/deep/deep.helper';\nsee(null);\n`,
+      );
+      execFileSync('git', ['add', '-A'], { cwd: repo, env: scrubGitEnv() });
+      expect(
+        scanScripts(repo).rows.find(
+          (r) => r.file === 'apps/api/scripts/behind-two-adapters.ts',
+        ),
+      ).toMatchObject({ writes: false, writesBecause: [] });
+    });
+
     it('does not take a glob in a string for the start of a comment', () => {
       write(
         'scripts/glob.mjs',

@@ -385,7 +385,10 @@ function resolveTarget(file: string, target: string): string {
  * The code a script runs, as far as its own folder shows: the file itself,
  * the scripts it loads (and theirs, to any depth), and one step into the API
  * source. The count tools import a shared helper script that holds the
- * connection, so one step is not enough between scripts.
+ * connection, so one step is not enough between scripts. An API file that
+ * has moved behind the data-access layer (#6395) sends its writes through
+ * the MongoDB adapters it imports (`*.mongo.adapter.ts`), so those are read
+ * too, and followed no further.
  */
 function reachableCode(
   repoRoot: string,
@@ -396,8 +399,18 @@ function reachableCode(
   seen.add(file);
   const code = readCode(repoRoot, file);
   const reached = [code];
-  // Past the script folders, read the file but follow it no further.
-  if (!SCRIPT_DIRS.some((dir) => file.startsWith(`${dir}/`))) return reached;
+  // Past the script folders, read the file and its MongoDB adapters, but
+  // follow them no further.
+  if (!SCRIPT_DIRS.some((dir) => file.startsWith(`${dir}/`))) {
+    for (const target of importTargets(file, code)) {
+      const base = resolveTarget(file, target).replace(/\.(js|ts)$/, '');
+      const adapter = `${base}.ts`;
+      if (!base.endsWith('.mongo.adapter') || seen.has(adapter)) continue;
+      seen.add(adapter);
+      reached.push(readCode(repoRoot, adapter));
+    }
+    return reached.filter(Boolean);
+  }
   for (const target of importTargets(file, code)) {
     // `./connect.js` in TypeScript source means `./connect.ts`.
     const base = resolveTarget(file, target).replace(/\.(js|mjs|cjs)$/, '');

@@ -18,24 +18,21 @@ import { Logger } from '@nestjs/common';
 import type { ClientSession, Types } from 'mongoose';
 
 import {
-  PAYOUT_CONVERSION_PROJECTION,
-  PAYOUT_RECORDS_COLLECTION,
-  PAYOUT_RECORD_INDEXES,
-  PAYOUT_WALLET_PROJECTION,
+  hasOpenMongoTransaction,
+  mongoTokenFor,
+} from 'src/data-access/transaction.mongo.adapter';
+
+import {
   payoutRecordFromConversion,
   payoutRecordFromWalletAdjustment,
-  payoutRecordInsert,
-  payoutRecordKindMove,
-  payoutRecordStatusMove,
   planPayoutRecord,
   type PayoutRecordOrigin,
   type PayoutSkipReason,
 } from './payout-record';
+import { MongoPayoutRecordAdapter } from './payout-record.mongo.adapter';
+import type { PayoutRecordScope } from './payout-record.port';
 
 const PAYOUT_RECORD_DUAL_WRITE_ENV = 'PAYOUT_RECORD_DUAL_WRITE_ENABLED';
-
-/** NamespaceNotFound: the sync's apply step has not created the collection. */
-const NAMESPACE_NOT_FOUND = 26;
 
 export type PayoutRecordDualWriteMode = 'off' | 'dry-run' | 'apply';
 
@@ -99,18 +96,16 @@ function refTag(ref: PayoutSourceRef): string {
   return `origin=${ref.origin} ${key === '_id' ? 'id' : key}=${String(value)}`;
 }
 
-async function originIndexBuilt(db: PayoutDualWriteDb): Promise<boolean> {
-  const wanted = PAYOUT_RECORD_INDEXES.find((index) => index.unique);
-  const indexes = await db
-    .collection(PAYOUT_RECORDS_COLLECTION)
-    .listIndexes()
-    .toArray();
-  return indexes.some(
-    (index) =>
-      index.name === wanted.name &&
-      index.unique === true &&
-      JSON.stringify(index.key) === JSON.stringify(wanted.key),
-  );
+/**
+ * Where the dual-write's commands run (#6405 Part 7): inside the caller's
+ * open transaction (one token per call), on its idle session at once, or on
+ * none. Only the adapter reads the session back out of the token.
+ */
+function scopeOf(session: ClientSession | undefined): PayoutRecordScope {
+  if (!session) return { tx: null };
+  return hasOpenMongoTransaction(session)
+    ? { tx: mongoTokenFor(session) }
+    : { tx: null, idleSession: session };
 }
 
 /**
@@ -133,13 +128,14 @@ export async function resolvePayoutRecordDualWrite(
   }
   if (mode === 'dry-run') return 'dry-run';
   try {
-    if (await originIndexBuilt(db)) return 'apply';
+    if (await new MongoPayoutRecordAdapter(db).hasOriginIndex()) {
+      return 'apply';
+    }
     logger.warn('payout_record_dual_write_skipped reason=index_missing');
   } catch (error) {
+    // A missing collection (NamespaceNotFound) answers false above.
     logger.warn(
-      (error as { code?: unknown } | null)?.code === NAMESPACE_NOT_FOUND
-        ? 'payout_record_dual_write_skipped reason=index_missing'
-        : `payout_record_dual_write_skipped reason=index_unreadable error=${errorKind(error)}`,
+      `payout_record_dual_write_skipped reason=index_unreadable error=${errorKind(error)}`,
     );
   }
   return 'off';
@@ -159,17 +155,13 @@ export async function recordPayoutSource(
   ref: PayoutSourceRef,
   options: { mode: 'dry-run' | 'apply'; now: Date; session?: ClientSession },
 ): Promise<PayoutRecordDualWriteResult> {
-  const inSession = options.session ? { session: options.session } : {};
-  const source = db.collection(ref.origin);
-  const records = db.collection(PAYOUT_RECORDS_COLLECTION);
+  const port = new MongoPayoutRecordAdapter(db);
+  const scope = scopeOf(options.session);
   const id =
     '_id' in ref.match
       ? ref.match._id
-      : ((
-          await source
-            .find(ref.match, { projection: { _id: 1 }, limit: 1, ...inSession })
-            .toArray()
-        )[0]?._id as Types.ObjectId | undefined);
+      : ((await port.findSourceId(ref.origin, ref.match, scope)) as
+          Types.ObjectId | undefined);
   if (!id) {
     logger.warn(
       `payout_record_dual_write_skipped ${refTag(ref)} reason=source_missing`,
@@ -178,22 +170,8 @@ export async function recordPayoutSource(
   }
   const origin = { origin_collection: ref.origin, origin_id: id };
   const tag = `origin=${ref.origin} id=${String(id)}`;
-  const [record] = await records
-    .find(origin, { limit: 1, ...inSession })
-    .toArray();
-  const [row] = await source
-    .find(
-      { _id: id },
-      {
-        projection:
-          ref.origin === 'conversions'
-            ? PAYOUT_CONVERSION_PROJECTION
-            : PAYOUT_WALLET_PROJECTION,
-        limit: 1,
-        ...inSession,
-      },
-    )
-    .toArray();
+  const record = await port.findRecord(origin, scope);
+  const row = await port.findSourceRow(ref.origin, id, scope);
   if (!row) {
     logger.warn(
       `payout_record_dual_write_skipped ${tag} reason=source_missing`,
@@ -234,38 +212,30 @@ export async function recordPayoutSource(
     return { outcome: plan.action, written: false };
   }
   if (plan.action === 'insert') {
-    const write = payoutRecordInsert(plan.draft, options.now);
-    const result = await records.updateOne(write.filter, write.update, {
-      upsert: true,
-      ...inSession,
-    });
-    return { outcome: 'insert', written: (result.upsertedCount ?? 0) > 0 };
+    const inserted = await port.insertRecord(plan.draft, options.now, scope);
+    return { outcome: 'insert', written: inserted };
   }
   let written = false;
   if (plan.status) {
-    const write = payoutRecordStatusMove(
+    const moved = await port.moveRecordStatus(
       origin,
       plan.status.from,
       plan.status.to,
       options.now,
+      scope,
     );
-    const result = await records.updateOne(write.filter, write.update, {
-      ...inSession,
-    });
-    if ((result.modifiedCount ?? 0) > 0) written = true;
+    if (moved) written = true;
     else logger.log(`payout_record_dual_write_cas_lost ${tag} field=status`);
   }
   if (plan.kind) {
-    const write = payoutRecordKindMove(
+    const moved = await port.moveRecordKind(
       origin,
       plan.kind.from,
       plan.kind.to,
       options.now,
+      scope,
     );
-    const result = await records.updateOne(write.filter, write.update, {
-      ...inSession,
-    });
-    if ((result.modifiedCount ?? 0) > 0) written = true;
+    if (moved) written = true;
     else logger.log(`payout_record_dual_write_cas_lost ${tag} field=kind`);
   }
   return { outcome: 'move', written };

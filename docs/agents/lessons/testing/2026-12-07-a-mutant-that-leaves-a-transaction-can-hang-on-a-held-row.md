@@ -1,0 +1,5 @@
+# A mutant that moves a write out of a transaction can hang on a row the transaction holds
+
+- Lesson: A rollback case that makes two writes to one document inside a transaction cannot kill a mutant that sends the second write outside the transaction: on MongoDB that write waits for the lock the first write holds, the case hits the jest timeout, the suite's teardown times out too, and a mutation runner counts the run as broken, not killed. Give each such write its own rollback case (one write per document per case, `it.each` over the writes), so the mutant's write meets an unlocked document and fails a value assertion on both legs.
+- Why: On #6405 Part 7 the case "a writer transaction that then fails leaves a moved record as it was" moved a record's status and then its kind. The `dual-write-kind-move-drops-scope` mutant failed it on the in-memory leg (a WriteConflict) but hung on MongoDB 8.3.7 (`Exceeded timeout of 5000 ms`, then `Test suite failed to run`). After the split into a status case and a kind case, the status and kind mutants each fail their own case on both legs.
+- Source: #6405 Part 7 (`apps/api/src/withdraw/payout-record.port.contract.ts`)

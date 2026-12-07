@@ -1,0 +1,5 @@
+# A move hides a script's writes from the script inventory unless the scan reads the adapter
+
+- Lesson: The script inventory reads a script, the scripts it loads, and one step into API source. When a move takes an API file's driver writes into a `*.mongo.adapter.ts`, a script that imports that file stops showing a write method, and `script-inventory.spec.ts` fails its drift guard with the committed row's `writes: true` against the scan's `false`. Do not regenerate the inventory to `false` for a script that still writes: the scan now also reads the `*.mongo.adapter.ts` files an API file imports (one step, followed no further), so the row stays true.
+- Why: On #6405 Part 7 `apps/api/scripts/sync-payout-records.ts` (which writes `payout_records` with `--apply`) imports `withdraw/payout-record-sync.ts`. After its `updateOne` and `createIndex` calls moved into `MongoPayoutRecordAdapter`, the full API suite failed two script-inventory cases until the scan read the adapter.
+- Source: #6405 Part 7 (`apps/api/src/audit/script-inventory.ts`, `apps/api/src/audit/script-inventory.spec.ts`)

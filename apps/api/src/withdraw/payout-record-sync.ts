@@ -17,22 +17,16 @@
 import { isRejectedConversionStatus } from 'src/common/conversion-status';
 import {
   DecimalSum,
-  PAYOUT_CONVERSION_FILTER,
-  PAYOUT_CONVERSION_PROJECTION,
-  PAYOUT_RECORDS_COLLECTION,
-  PAYOUT_RECORD_INDEXES,
-  PAYOUT_WALLET_PROJECTION,
   payoutRecordFromConversion,
   payoutRecordFromWalletAdjustment,
-  payoutRecordInsert,
-  payoutRecordKindMove,
-  payoutRecordStatusMove,
   planPayoutRecord,
   type PayoutRecordDraft,
   type PayoutRecordOrigin,
   type PayoutRecordOriginRef,
   type PayoutSkipReason,
 } from './payout-record';
+import { MongoPayoutRecordAdapter } from './payout-record.mongo.adapter';
+import type { PayoutRecordPort } from './payout-record.port';
 
 type Row = Record<string, unknown>;
 
@@ -95,26 +89,14 @@ export type PayoutSyncReport = {
 
 const PAGE = 500;
 
+/** Reads page after page (`read` answers the rows after `after`'s `_id`). */
 async function eachPage(
-  collection: SyncCollection,
-  filter: Row,
-  projection: Readonly<Record<string, 1>> | undefined,
+  read: (after: unknown, limit: number) => Promise<Row[]>,
   visit: (rows: Row[]) => void,
 ): Promise<void> {
   let after: unknown;
   for (;;) {
-    const page = await collection
-      .find(
-        after === undefined
-          ? filter
-          : { $and: [filter, { _id: { $gt: after } }] },
-        {
-          ...(projection ? { projection } : {}),
-          sort: { _id: 1 },
-          limit: PAGE,
-        },
-      )
-      .toArray();
+    const page = await read(after, PAGE);
     if (page.length === 0) return;
     visit(page);
     after = page[page.length - 1]._id;
@@ -159,12 +141,10 @@ function totals(rows: Iterable<Row | PayoutRecordDraft>): GroupTotals {
   );
 }
 
-async function readRecords(db: PayoutSyncDb): Promise<Map<string, Row>> {
+async function readRecords(port: PayoutRecordPort): Promise<Map<string, Row>> {
   const records = new Map<string, Row>();
   await eachPage(
-    db.collection(PAYOUT_RECORDS_COLLECTION),
-    {},
-    undefined,
+    (after, limit) => port.pageRecords(after, limit),
     (rows) => {
       for (const row of rows) {
         records.set(originKey(row.origin_collection, row.origin_id), row);
@@ -186,6 +166,7 @@ export async function syncPayoutRecords(
   db: PayoutSyncDb,
   options: { apply: boolean; now: Date },
 ): Promise<PayoutSyncReport> {
+  const port = new MongoPayoutRecordAdapter(db);
   const drafts = new Map<string, PayoutRecordDraft>();
   const heldKeys = new Set<string>();
   const skipped: Record<string, number> = {};
@@ -199,11 +180,9 @@ export async function syncPayoutRecords(
   // #3114 S2b: the records before the source rows. A live writer (the dual-write)
   // that moves a record after this read makes the move below miss its
   // compare-and-set; read the other way round, the sync moved it back.
-  const allRecords = await readRecords(db);
+  const allRecords = await readRecords(port);
   await eachPage(
-    db.collection('conversions'),
-    PAYOUT_CONVERSION_FILTER,
-    PAYOUT_CONVERSION_PROJECTION,
+    (after, limit) => port.pagePayoutConversions(after, limit),
     (rows) => {
       for (const row of rows) {
         const mapped = payoutRecordFromConversion(row);
@@ -235,9 +214,7 @@ export async function syncPayoutRecords(
     },
   );
   await eachPage(
-    db.collection('walletadjustments'),
-    {},
-    PAYOUT_WALLET_PROJECTION,
+    (after, limit) => port.pageWalletAdjustments(after, limit),
     (rows) => {
       for (const row of rows) {
         const mapped = payoutRecordFromWalletAdjustment(row);
@@ -309,27 +286,20 @@ export async function syncPayoutRecords(
 
   const written = { inserted: 0, statusUpdated: 0, kindChanged: 0 };
   if (options.apply) {
-    const target = db.collection(PAYOUT_RECORDS_COLLECTION);
-    for (const index of PAYOUT_RECORD_INDEXES) {
-      await target.createIndex(
-        { ...index.key },
-        { name: index.name, ...(index.unique ? { unique: true } : {}) },
-      );
-    }
+    await port.buildRecordIndexes();
+    // The sync writes on no session (`null`): at once, one write at a time.
     for (const draft of inserts) {
-      const write = payoutRecordInsert(draft, options.now);
-      const result = await target.updateOne(write.filter, write.update, {
-        upsert: true,
-      });
-      written.inserted += result.upsertedCount ?? 0;
+      if (await port.insertRecord(draft, options.now, null)) {
+        written.inserted += 1;
+      }
     }
     for (const { origin, from, to } of statusUpdates) {
-      const write = payoutRecordStatusMove(origin, from, to, options.now);
-      const result = await target.updateOne(write.filter, write.update);
-      written.statusUpdated += result.modifiedCount ?? 0;
+      if (await port.moveRecordStatus(origin, from, to, options.now, null)) {
+        written.statusUpdated += 1;
+      }
     }
     for (const { draft, from } of kindUpdates) {
-      const write = payoutRecordKindMove(
+      const moved = await port.moveRecordKind(
         {
           origin_collection: draft.origin_collection,
           origin_id: draft.origin_id,
@@ -337,14 +307,14 @@ export async function syncPayoutRecords(
         from,
         draft.kind,
         options.now,
+        null,
       );
-      const result = await target.updateOne(write.filter, write.update);
-      written.kindChanged += result.modifiedCount ?? 0;
+      if (moved) written.kindChanged += 1;
     }
   }
 
   const after = options.apply
-    ? withoutHeld(await readRecords(db), heldKeys)
+    ? withoutHeld(await readRecords(port), heldKeys)
     : before;
   const sourceTotals = totals(drafts.values());
   const afterTotals = totals(after.values());

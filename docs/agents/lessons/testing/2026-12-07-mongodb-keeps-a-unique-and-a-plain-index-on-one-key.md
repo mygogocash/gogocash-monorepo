@@ -1,0 +1,5 @@
+# MongoDB keeps a unique and a plain index on one key, so an index-conflict decoy needs the same name
+
+- Lesson: To make an index build fail with IndexOptionsConflict or IndexKeySpecsConflict in a contract case, pre-build an index with the same name and other options (or another key). A non-unique index on the same key under another name is not a conflict: MongoDB 8 builds the unique one beside it. Write the stand-in's rule the same way (the same key and the same options under another name is code 85; a different uniqueness is allowed), and let the real-MongoDB leg be the judge of any such rule.
+- Why: On #6405 Part 7 the case "buildRecordIndexes propagates a refused origin index build" passed on the in-memory leg and failed on MongoDB 8.3.7 ("the call answered instead of rejecting"): the decoy was a plain `{ origin_collection: 1, origin_id: 1 }` index named `origin_plain`, and the server built `uniq_payout_record_origin` next to it.
+- Source: #6405 Part 7 (`apps/api/src/withdraw/payout-record.port.contract.ts`, `apps/api/src/withdraw/testing/fake-payout-record-store.ts`)
