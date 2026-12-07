@@ -1,11 +1,14 @@
 import type { PushNotificationPayload } from '@gogocash/contracts';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { maskPushToken, resolveExpoPushCredentials } from './push-enabled';
-import type {
-  PushReceiptOutcome,
-  PushSendResult,
-  PushTarget,
-  PushTransportAdapter,
+import {
+  DEFAULT_PUSH_SEND_TIMEOUT_MS,
+  PushSendTimeoutError,
+  withSendTimeout,
+  type PushReceiptOutcome,
+  type PushSendResult,
+  type PushTarget,
+  type PushTransportAdapter,
 } from './push-transport';
 
 /**
@@ -128,6 +131,8 @@ export class ExpoPushAdapter implements PushTransportAdapter {
       // instance, not logged, and not echoed in any error path below.
       return new Expo({ accessToken }) as unknown as ExpoPushClient;
     },
+    @Optional()
+    private readonly sendTimeoutMs: number = DEFAULT_PUSH_SEND_TIMEOUT_MS,
   ) {}
 
   isConfigured(env: NodeJS.Dict<string> = process.env): boolean {
@@ -186,17 +191,25 @@ export class ExpoPushAdapter implements PushTransportAdapter {
 
       let tickets: ExpoPushTicket[];
       try {
-        tickets = await client.sendPushNotificationsAsync(chunk);
+        tickets = await withSendTimeout(
+          client.sendPushNotificationsAsync(chunk),
+          this.sendTimeoutMs,
+          'Expo push',
+        );
       } catch (error) {
         // A whole-chunk failure is a transport failure, not a device failure:
         // every device in this chunk is still presumed live. Remaining chunks
         // continue, because one member's tablet must not cost them their phone.
+        const reason =
+          error instanceof PushSendTimeoutError
+            ? 'expo_timeout'
+            : 'expo_chunk_rejected';
         this.logger.warn(
           `Expo push chunk rejected (${chunkTargets.length} device(s)): ${
             error instanceof Error ? error.name : 'unknown error'
           }`,
         );
-        results.push(...this.allRetryable(chunkTargets, 'expo_chunk_rejected'));
+        results.push(...this.allRetryable(chunkTargets, reason));
         continue;
       }
 

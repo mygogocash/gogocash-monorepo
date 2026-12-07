@@ -17,9 +17,10 @@ import { PostgresMemberSummaryAdapter } from './member-summary.postgres.adapter'
 
 const MAX_TIME_MS = 5_000;
 
-/** The member's rows: the id as an ObjectId, or its text exactly as given. */
+/** The member's rows: the id as an ObjectId, or its canonical lowercase text (#6829). */
 function memberMatch(memberId: string) {
-  return { $in: [new Types.ObjectId(memberId), memberId] };
+  const canonical = memberId.toLowerCase();
+  return { $in: [new Types.ObjectId(canonical), canonical] };
 }
 
 /**

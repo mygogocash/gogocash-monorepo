@@ -148,8 +148,7 @@ export function describeAffiliateCatalogPortContract(
         ]);
       });
 
-      it('keeps a row with no source in a group of its own, apart from involve (#6844, kept)', async () => {
-        if (h.supportsNullSourceDistinction?.() === false) return;
+      it('files a row with no source under involve alongside null and empty text (#6844)', async () => {
         await store(
           programme(9, { source: undefined, status: 'rejected' }),
           programme(10),
@@ -157,8 +156,7 @@ export function describeAffiliateCatalogPortContract(
           programme(12, { source: '' }),
         );
         await expect(coverage()).resolves.toStrictEqual([
-          group(null, 1, 0, 0, 1),
-          group('involve', 3, 3, 0, 0),
+          group('involve', 4, 3, 0, 1),
         ]);
       });
 

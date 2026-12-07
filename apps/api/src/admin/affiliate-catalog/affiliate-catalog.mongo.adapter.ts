@@ -46,7 +46,10 @@ export class MongoAffiliateCatalogAdapter extends AffiliateCatalogPort {
           _id: {
             $cond: [
               {
-                $or: [{ $eq: ['$source', null] }, { $eq: ['$source', ''] }],
+                $or: [
+                  { $eq: [{ $ifNull: ['$source', null] }, null] },
+                  { $eq: ['$source', ''] },
+                ],
               },
               'involve',
               '$source',

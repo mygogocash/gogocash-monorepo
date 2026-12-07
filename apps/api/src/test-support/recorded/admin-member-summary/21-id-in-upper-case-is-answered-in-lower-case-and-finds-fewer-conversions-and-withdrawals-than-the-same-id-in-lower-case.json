@@ -6,9 +6,9 @@
   "response": {
     "status": 200,
     "headers": {
-      "content-length": "491",
+      "content-length": "494",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"1eb-nofxy54QgRx6jEAyGzvl4LlylWE\"",
+      "etag": "W/\"1ee-T5Dtbln6CMZwl1wljH0byef5Mas\"",
       "x-powered-by": "Express"
     },
     "body": {
@@ -18,19 +18,19 @@
       "status": "active",
       "membership": "gogopass",
       "counts": {
-        "conversions": 6,
-        "withdrawals": 3
+        "conversions": 7,
+        "withdrawals": 4
       },
       "money": [
         {
           "currency": "THB",
-          "cashback_total": 12.34,
+          "cashback_total": 19.44,
           "withdrawn_total": 300.01
         },
         {
           "currency": "USD",
           "cashback_total": 4.44,
-          "withdrawn_total": 0
+          "withdrawn_total": 10.5
         },
         {
           "currency": "unknown",
@@ -62,9 +62,7 @@
           "result_count": 1,
           "query_kind": "empty",
           "query_len": 0,
-          "subject_ids": [
-            "4c0b00000000000000000001"
-          ],
+          "subject_ids": ["4c0b00000000000000000001"],
           "market": "TH"
         },
         "access_kind": "read",
@@ -72,8 +70,8 @@
       }
     ],
     "commands": [
-      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"user_id\":{\"$in\":[{\"$oid\":\"4c0b00000000000000000001\"},\"4C0B00000000000000000001\"]},\"conversion_status\":{\"$ne\":\"rejected\"}}},{\"$group\":{\"_id\":{\"$ifNull\":[\"$currency\",\"THB\"]},\"count\":{\"$sum\":1},\"cashback_total\":{\"$sum\":{\"$ifNull\":[\"$locked_cashback\",0]}}}}],\"cursor\":{},\"maxTimeMS\":5000}",
-      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"user_id\":{\"$in\":[{\"$oid\":\"4c0b00000000000000000001\"},\"4C0B00000000000000000001\"]},\"status\":{\"$nin\":[\"rejected\",\"returned\"]},\"$or\":[{\"parent_withdraw_id\":null},{\"parent_withdraw_id\":{\"$exists\":false}}]}},{\"$group\":{\"_id\":{\"$ifNull\":[\"$currency\",\"THB\"]},\"count\":{\"$sum\":1},\"withdrawn_total\":{\"$sum\":{\"$ifNull\":[\"$amount_net\",0]}}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"user_id\":{\"$in\":[{\"$oid\":\"4c0b00000000000000000001\"},\"4c0b00000000000000000001\"]},\"conversion_status\":{\"$ne\":\"rejected\"}}},{\"$group\":{\"_id\":{\"$ifNull\":[\"$currency\",\"THB\"]},\"count\":{\"$sum\":1},\"cashback_total\":{\"$sum\":{\"$ifNull\":[\"$locked_cashback\",0]}}}}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"user_id\":{\"$in\":[{\"$oid\":\"4c0b00000000000000000001\"},\"4c0b00000000000000000001\"]},\"status\":{\"$nin\":[\"rejected\",\"returned\"]},\"$or\":[{\"parent_withdraw_id\":null},{\"parent_withdraw_id\":{\"$exists\":false}}]}},{\"$group\":{\"_id\":{\"$ifNull\":[\"$currency\",\"THB\"]},\"count\":{\"$sum\":1},\"withdrawn_total\":{\"$sum\":{\"$ifNull\":[\"$amount_net\",0]}}}}],\"cursor\":{},\"maxTimeMS\":5000}",
       "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"4c0b00000000000000000001\"}},\"projection\":{\"market\":1,\"createdAt\":1,\"disabled\":1,\"wallet_frozen\":1,\"membership_tier\":1,\"merged_into_user_id\":1,\"anonymized_at\":1,\"email_verified\":1,\"verified_phone_e164\":1,\"mycashback_linked_ids\":1,\"deletion_scheduled_for\":1},\"limit\":1,\"singleBatch\":true}"
     ],
     "logs": [],

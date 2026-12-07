@@ -38,10 +38,10 @@ function requireObjectIdHex(memberId: string): string {
   return memberId.toLowerCase();
 }
 
-function userMatchSql(lowerHex: string, exactMemberId: string) {
+function userMatchSql(lowerHex: string) {
   return pgSql`(
     ((user_id_kind IS NULL OR user_id_kind = 'objectid') AND user_id = ${lowerHex})
-    OR (user_id_kind = 'string' AND (user_id_raw #>> '{}') COLLATE "C" = ${exactMemberId})
+    OR (user_id_kind = 'string' AND (user_id_raw #>> '{}') COLLATE "C" = ${lowerHex})
   )`;
 }
 
@@ -113,7 +113,7 @@ export class PostgresMemberSummaryAdapter extends MemberSummaryPort {
           END
         )::text AS cashback_total
       FROM ${pgTable('conversions', this.schema)}
-      WHERE ${userMatchSql(lowerHex, memberId)}
+      WHERE ${userMatchSql(lowerHex)}
         AND (${CONVERSION_STATUS_SQL}) IS DISTINCT FROM 'rejected'
       GROUP BY 1
     `;
@@ -143,7 +143,7 @@ export class PostgresMemberSummaryAdapter extends MemberSummaryPort {
           END
         )::text AS withdrawn_total
       FROM ${pgTable('withdraws', this.schema)}
-      WHERE ${userMatchSql(lowerHex, memberId)}
+      WHERE ${userMatchSql(lowerHex)}
         AND ${WITHDRAW_STATUS_SQL} NOT IN ('rejected', 'returned')
         AND parent_withdraw_id IS NULL
         AND (
