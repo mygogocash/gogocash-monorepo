@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -9,8 +16,10 @@ import { fileURLToPath } from "node:url";
 
 import {
   CORE_TABLE_ORDER,
+  JSONB_NULL,
   TABLE_SPECS,
   classifyError,
+  isObjectIdLike,
   loadDrivers,
   resolveTableList,
   runCopy,
@@ -28,7 +37,10 @@ import {
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, "../..");
 const SCRIPT_PATH = path.join(HERE, "verify-mongo-pg-parity.mjs");
-const MIGRATIONS_DIR = path.join(REPO_ROOT, "apps/api/src/data-access/postgres/migrations");
+const MIGRATIONS_DIR = path.join(
+  REPO_ROOT,
+  "apps/api/src/data-access/postgres/migrations",
+);
 
 function makeIo() {
   let out = "";
@@ -90,7 +102,13 @@ async function allocatePort() {
 function findPg19BinDir() {
   const explicit = process.env.POSTGRES_TEST_BIN;
   if (explicit && existsSync(path.join(explicit, "postgres"))) return explicit;
-  const cached = path.join(os.homedir(), ".cache", "gogocash-pg19", "pgsql", "bin");
+  const cached = path.join(
+    os.homedir(),
+    ".cache",
+    "gogocash-pg19",
+    "pgsql",
+    "bin",
+  );
   if (existsSync(path.join(cached, "postgres"))) return cached;
   throw new Error(
     "PG19 binary not found; set POSTGRES_TEST_BIN or install ~/.cache/gogocash-pg19/pgsql/bin",
@@ -178,7 +196,9 @@ async function startThrowawayPg19() {
     for (const file of files) {
       const sql = readFileSync(path.join(MIGRATIONS_DIR, file), "utf8");
       await client.query("BEGIN");
-      await client.query("SELECT set_config('search_path', $1, true)", ["public"]);
+      await client.query("SELECT set_config('search_path', $1, true)", [
+        "public",
+      ]);
       await client.query(sql);
       await client.query("COMMIT");
     }
@@ -211,34 +231,66 @@ async function startThrowawayPg19() {
   };
 }
 
+function cmpParityVals(a, b) {
+  const rank = (v) => {
+    if (v === undefined || v === null) return [0, ""];
+    if (typeof v === "string") return [2, v];
+    if (isObjectIdLike(v)) return [7, toObjectIdHex(v)];
+    if (typeof v === "number" || typeof v === "bigint") return [1, Number(v)];
+    if (v instanceof Date) return [9, v.getTime()];
+    return [10, String(v)];
+  };
+  const [ta, ka] = rank(a);
+  const [tb, kb] = rank(b);
+  if (ta !== tb) return ta < tb ? -1 : 1;
+  return ka < kb ? -1 : ka > kb ? 1 : 0;
+}
+
+function matchParityFilter(doc, filter) {
+  if (!filter || typeof filter !== "object") return true;
+  if (Array.isArray(filter.$or)) {
+    if (!filter.$or.some((sub) => matchParityFilter(doc, sub))) return false;
+  }
+  for (const [k, cond] of Object.entries(filter)) {
+    if (k === "$or") continue;
+    if (
+      cond &&
+      typeof cond === "object" &&
+      !isObjectIdLike(cond) &&
+      !(cond instanceof Date)
+    ) {
+      if (cond.$gt !== undefined && !(cmpParityVals(doc[k], cond.$gt) > 0))
+        return false;
+      if (cond.$gte !== undefined && !(cmpParityVals(doc[k], cond.$gte) >= 0))
+        return false;
+    } else if (cmpParityVals(doc[k], cond) !== 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function makeFakeMongoClient(collectionsData) {
   const dbObj = {
     collection(name) {
       const docs = [...(collectionsData[name] ?? [])];
-      docs.sort((a, b) => {
-        const ah = toObjectIdHex(a._id);
-        const bh = toObjectIdHex(b._id);
-        return ah < bh ? -1 : ah > bh ? 1 : 0;
-      });
       return {
         async countDocuments() {
           return docs.length;
         },
         find(filter = {}) {
-          let filtered = docs;
-          if (filter._id) {
-            if (filter._id.$gt !== undefined) {
-              const gtHex = toObjectIdHex(filter._id.$gt);
-              filtered = filtered.filter((d) => toObjectIdHex(d._id) > gtHex);
-            }
-            if (filter._id.$gte !== undefined) {
-              const gteHex = toObjectIdHex(filter._id.$gte);
-              filtered = filtered.filter((d) => toObjectIdHex(d._id) >= gteHex);
-            }
-          }
+          const filtered = docs.filter((d) => matchParityFilter(d, filter));
+          let sortSpec = { _id: 1 };
           let limitCount = filtered.length;
           return {
-            sort() {
+            sort(spec) {
+              if (
+                spec &&
+                typeof spec === "object" &&
+                Object.keys(spec).length > 0
+              ) {
+                sortSpec = spec;
+              }
               return this;
             },
             limit(n) {
@@ -246,7 +298,15 @@ function makeFakeMongoClient(collectionsData) {
               return this;
             },
             async toArray() {
-              return filtered.slice(0, limitCount);
+              const entries = Object.entries(sortSpec);
+              const sorted = [...filtered].sort((a, b) => {
+                for (const [field, dir] of entries) {
+                  const cmp = cmpParityVals(a[field], b[field]);
+                  if (cmp !== 0) return dir < 0 ? -cmp : cmp;
+                }
+                return 0;
+              });
+              return sorted.slice(0, limitCount);
             },
           };
         },
@@ -264,7 +324,8 @@ function makeFakeMongoClient(collectionsData) {
 function makeParityFixtures() {
   const { mongodb } = loadDrivers();
   const { ObjectId, Decimal128, Long, Double } = mongodb;
-  const oid = (n) => new ObjectId(("aa" + n.toString(16).padStart(4, "0")).padEnd(24, "0"));
+  const oid = (n) =>
+    new ObjectId(("aa" + n.toString(16).padStart(4, "0")).padEnd(24, "0"));
   const t1 = new Date("2026-10-01T00:00:00.123Z");
   const t2 = new Date("2026-10-02T12:34:56.789Z");
 
@@ -560,9 +621,67 @@ test("SUM_SPECS, buildCanonicalRow, and buildPgSelectSql preserve key order & C 
     "withdraws",
     "wallet_adjustments",
     "points",
+    "quest_conversion_score_events",
+    "quest_conversion_score_states",
+    "quest_user_score_projections",
+    "quest_task_contributions",
+    "quest_task_conversion_state",
+    "quest_task_progress",
+    "partner_circuit_breaker_events",
+    "partner_event_receipts",
+    "rewarded_ad_permits",
   ]);
-  const sql = buildPgSelectSql("public", TABLE_SPECS.user_mycashback_links, { hasCursor: true });
-  assert.match(sql, /ORDER BY "user_id" COLLATE "C" ASC, "array_index" ASC LIMIT \$3/);
+  const sql = buildPgSelectSql("public", TABLE_SPECS.user_mycashback_links, {
+    hasCursor: true,
+  });
+  assert.match(
+    sql,
+    /ORDER BY "user_id" COLLATE "C" ASC, "array_index" ASC LIMIT \$3/,
+  );
+
+  const chromeSql = buildPgSelectSql("public", TABLE_SPECS.market_app_chrome, {
+    hasCursor: true,
+  });
+  assert.match(
+    chromeSql,
+    /ORDER BY "market" COLLATE "C" ASC, "slot" COLLATE "C" ASC LIMIT \$3/,
+  );
+
+  const keylessSql = buildPgSelectSql(
+    "public",
+    TABLE_SPECS.ops_alert_deliveries,
+    { hasCursor: true },
+  );
+  assert.match(
+    keylessSql,
+    /"id"::text AS "__cursor_id".*WHERE "id" > \$1::bigint ORDER BY "id" ASC LIMIT \$2/,
+  );
+
+  const smMongo = TABLE_SPECS.support_messages.mapDoc({
+    _id: "000000000000000000000931",
+    thread_id: "000000000000000000000930",
+    channel: "in_app",
+    provider_message_id: "pm:1",
+    direction: "outbound",
+    body: "hi",
+    system_vars: null,
+  });
+  const smSqlNull = { ...smMongo, system_vars: null };
+  assert.notEqual(
+    buildCanonicalRow(TABLE_SPECS.support_messages, smMongo, { fromPg: false })
+      .canonical,
+    buildCanonicalRow(TABLE_SPECS.support_messages, smSqlNull, { fromPg: true })
+      .canonical,
+  );
+  const smJsonbNullPg = { ...smMongo, system_vars: "null" };
+  assert.equal(
+    buildCanonicalRow(TABLE_SPECS.support_messages, smMongo, { fromPg: false })
+      .canonical,
+    buildCanonicalRow(TABLE_SPECS.support_messages, smJsonbNullPg, {
+      fromPg: true,
+    }).canonical,
+  );
+  assert.ok(JSONB_NULL);
 
   const convRowA = {
     ...TABLE_SPECS.conversions.mapDoc({
@@ -584,8 +703,12 @@ test("SUM_SPECS, buildCanonicalRow, and buildPgSelectSql preserve key order & C 
     sale_amount: "10.50",
     raw: '{"a":1,"b":2}',
   };
-  const cA = buildCanonicalRow(TABLE_SPECS.conversions, convRowA, { fromPg: false });
-  const cB = buildCanonicalRow(TABLE_SPECS.conversions, convRowB, { fromPg: true });
+  const cA = buildCanonicalRow(TABLE_SPECS.conversions, convRowA, {
+    fromPg: false,
+  });
+  const cB = buildCanonicalRow(TABLE_SPECS.conversions, convRowB, {
+    fromPg: true,
+  });
   assert.equal(cA.canonical, cB.canonical);
 });
 
@@ -597,7 +720,9 @@ test("real PG19 integration: parity passes across copied tables and detects coun
     const fixtures = makeParityFixtures();
     const mongoClient = makeFakeMongoClient(fixtures);
 
-    const allTables = resolveTableList(undefined, { includeDerivedChildren: true });
+    const allTables = resolveTableList(undefined, {
+      includeDerivedChildren: true,
+    });
     assert.ok(allTables.includes("user_mycashback_links"));
     assert.ok(allTables.includes("user_mycashback_balances"));
 
@@ -628,7 +753,11 @@ test("real PG19 integration: parity passes across copied tables and detects coun
       },
       passIo,
     );
-    assert.equal(passResult.ok, true, `Expected parity ok, got stderr: ${passIo.getErr()}`);
+    assert.equal(
+      passResult.ok,
+      true,
+      `Expected parity ok, got stderr: ${passIo.getErr()}`,
+    );
     assert.deepEqual(passResult.failedTables, []);
     assert.doesNotMatch(
       passIo.getOut() + passIo.getErr(),
@@ -749,9 +878,241 @@ test("real PG19 integration: parity passes across copied tables and detects coun
       edgeIo,
     );
     assert.equal(edgeRes.ok, false);
-    assert.deepEqual(edgeRes.failedTables, ["brand_terms_versions", "user_mycashback_links"]);
+    assert.deepEqual(edgeRes.failedTables, [
+      "brand_terms_versions",
+      "user_mycashback_links",
+    ]);
     assert.match(edgeIo.getErr(), /aa0551\.\.\.\[actor_id_is_null\]/);
     assert.match(edgeIo.getErr(), /aa0101\.\.\./);
+
+    // 6. Extended 0001..0056 parity: 2-col identity_key, keyless_identity, json key order, JSONB_NULL, text _id, exact_decimal SUM_SPECS, Batch 3 tables
+    const { Decimal128: Dec128 } = mongodb;
+    const tExt = new Date("2026-10-06T00:00:00.000Z");
+    const oidExt = (n) =>
+      new ObjectId(`bb${n.toString(16).padStart(4, "0")}`.padEnd(24, "0"));
+    const extData = {
+      market_app_chrome: [
+        {
+          _id: oidExt(2),
+          market: "TH",
+          slot: "z_tab",
+          destination: "/z",
+          updated_at: tExt,
+          updated_by: "adm",
+        },
+        {
+          _id: oidExt(1),
+          market: "TH",
+          slot: "a_tab",
+          destination: "/a",
+          updated_at: tExt,
+          updated_by: "adm",
+        },
+      ],
+      opsalertdeliveries: [
+        {
+          _id: oidExt(11),
+          event_key: "ev:1",
+          recipient: "ops",
+          channel: "email",
+          status: "sent",
+          createdAt: tExt,
+          updatedAt: tExt,
+        },
+        {
+          _id: oidExt(12),
+          event_key: "ev:2",
+          recipient: "ops",
+          channel: "email",
+          status: "sent",
+          createdAt: tExt,
+          updatedAt: tExt,
+        },
+      ],
+      featuredsearchterms: [
+        {
+          _id: oidExt(21),
+          term: "electronics",
+          sort_order: 1,
+          bKey: 1,
+          aKey: 2,
+          createdAt: tExt,
+          updatedAt: tExt,
+        },
+      ],
+      affiliate_mint_reservations: [
+        {
+          _id: "involve:ext:1",
+          source: null,
+          status: "committed",
+          createdAt: tExt,
+          updatedAt: tExt,
+        },
+      ],
+      quest_task_contributions: [
+        {
+          _id: oidExt(31),
+          quest_id: oidExt(30),
+          task_key: "spend",
+          progress_scope_key: "u:1",
+          source_type: "conversion",
+          source_aggregate_id: oidExt(39),
+          source_transition_version: 1,
+          source_event_id: "e1",
+          delta_value: Dec128.fromString("100.25"),
+          original_currency: "THB",
+          snapshot: { ok: true },
+          createdAt: tExt,
+          updatedAt: tExt,
+        },
+      ],
+      fx_rate_snapshots: [
+        {
+          _id: "MYR",
+          rates: { THB: 7.5 },
+          fetched_at: tExt,
+          source: "bot",
+          bot_day: null,
+        },
+      ],
+      support_messages: [
+        {
+          _id: oidExt(41),
+          thread_id: oidExt(40),
+          channel: "in_app",
+          provider_message_id: "pm:ext:1",
+          direction: "outbound",
+          body: "hello",
+          system_vars: null,
+          delivery_kind: "in_app",
+          delivery_state: "sent",
+          createdAt: tExt,
+          updatedAt: tExt,
+        },
+      ],
+      subscriptions: [
+        {
+          _id: oidExt(51),
+          user_id: oidExt(50),
+          plan_id: "plan-basic",
+          status: "active",
+          paused_at: null,
+          createdAt: tExt,
+          updatedAt: tExt,
+        },
+      ],
+      shop_links: [
+        {
+          _id: oidExt(61),
+          shop_name: "Parity Shop",
+          marketplace: "shopee",
+          country: "TH",
+          shop_url: "https://shopee.co.th/parity",
+          shop_key: "shopee:TH:parity",
+          offer_id: oidExt(60),
+          cashback_rate: Dec128.fromString("2.5"),
+          source: "admin",
+          enabled: true,
+          createdAt: tExt,
+          updatedAt: tExt,
+        },
+      ],
+      quest_reconciliation_cursors: [
+        {
+          _id: "quest-task-v2:outbox-reconciliation:v1",
+          owner_token: "parity-owner",
+          lease_expires_at: tExt,
+          account_high_water_id: oidExt(70),
+          updatedAt: tExt,
+        },
+      ],
+      spend_txs: [
+        {
+          _id: oidExt(81),
+          user_id: oidExt(50),
+          wallet_id: oidExt(82),
+          category_id: oidExt(83),
+          type: "expense",
+          amount_minor: Dec128.fromString("9900"),
+          occurred_on: "2026-10-06",
+          source: "manual",
+          fingerprint: "fp-parity-1",
+          tags: [],
+          createdAt: tExt,
+          updatedAt: tExt,
+        },
+      ],
+      notificationdeliveries: [
+        {
+          _id: oidExt(91),
+          channel: "email",
+          provider_message_id: "resend-parity-1",
+          provider_outcome: null,
+          createdAt: tExt,
+          updatedAt: tExt,
+        },
+      ],
+    };
+    const extMongo = makeFakeMongoClient(extData);
+    const extTables = [
+      "market_app_chrome",
+      "ops_alert_deliveries",
+      "featured_search_terms",
+      "affiliate_mint_reservations",
+      "quest_task_contributions",
+      "fx_rate_snapshots",
+      "support_messages",
+      "subscriptions",
+      "shop_links",
+      "quest_reconciliation_cursors",
+      "spend_txs",
+      "notification_deliveries",
+    ];
+    await runCopy(
+      {
+        mongoClient: extMongo,
+        pgPool: pg19.pool,
+        mongoDbName: "gogocash_test",
+        schema: "public",
+        tables: extTables,
+        batchSize: 1,
+        ObjectIdCtor: ObjectId,
+      },
+      makeIo(),
+    );
+    const extParity = await runParityVerification(
+      {
+        mongoClient: extMongo,
+        pgPool: pg19.pool,
+        mongoDbName: "gogocash_test",
+        schema: "public",
+        tables: extTables,
+        batchSize: 1,
+        ObjectIdCtor: ObjectId,
+      },
+      makeIo(),
+    );
+    assert.equal(
+      extParity.ok,
+      true,
+      JSON.stringify(extParity.results.filter((r) => !r.ok)),
+    );
+
+    // JSONB 'null'::jsonb vs SQL NULL drift caught cleanly on support_messages.system_vars
+    await pg19.pool.query(
+      "UPDATE support_messages SET system_vars = NULL WHERE provider_message_id = 'pm:ext:1'",
+    );
+    const jsonbNullDrift = await verifyTableParity({
+      mongoDb: extMongo.db("gogocash_test"),
+      pgPool: pg19.pool,
+      schema: "public",
+      tableName: "support_messages",
+      batchSize: 1,
+      ObjectIdCtor: ObjectId,
+      io: makeIo(),
+    });
+    assert.equal(jsonbNullDrift.ok, false);
+    assert.ok(jsonbNullDrift.drifts.some((d) => d.kind === "checksum_drift"));
   } finally {
     await pg19.close();
   }

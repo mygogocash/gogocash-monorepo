@@ -44,6 +44,7 @@ import {
   coded,
   confirmMatchesPgTarget,
   extractMongoDbName,
+  isObjectIdLike,
   loadDrivers,
   parseResumeFrom,
   readEnvUri,
@@ -58,34 +59,21 @@ import {
   verifyTableParity,
 } from "./verify-mongo-pg-parity.mjs";
 
-const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const MIGRATIONS_DIR = path.join(REPO_ROOT, "apps/api/src/data-access/postgres/migrations");
-const MAX_CORE_MIGRATION = 42;
+const REPO_ROOT = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../..",
+);
+const MIGRATIONS_DIR = path.join(
+  REPO_ROOT,
+  "apps/api/src/data-access/postgres/migrations",
+);
+const MAX_CORE_MIGRATION = 56;
 const DEFAULT_REHEARSAL_BATCH_SIZE = 2;
 
 const FORBIDDEN_CLI_URI_RE =
   /(?:mongodb(?:\+srv)?:\/\/|postgres(?:ql)?:\/\/|^--?(?:copy-mongo-uri|copy-pg-uri|freeze-mongo-uri|mongo-uri|pg-uri|uri)(?:=|$)|^(?:COPY_MONGO_URI|COPY_PG_URI|FREEZE_MONGO_URI)(?:_FILE)?=)/i;
 
-const REHEARSAL_TABLES = [
-  "users",
-  "points",
-  "daily_checkins",
-  "conversions",
-  "withdraws",
-  "wallet_adjustments",
-  "payout_records",
-  "withdraw_methods",
-  "withdraw_fee_coupons",
-  "fee_rates",
-  "memberships",
-  "user_mycashbacks",
-  "categories",
-  "brands",
-  "offers",
-  "coupons",
-  "quests",
-  "brand_terms_versions",
-];
+const REHEARSAL_TABLES = [...CORE_TABLE_ORDER];
 
 function takeFlagValue(argv, index, flag, errCode) {
   const arg = String(argv[index]);
@@ -161,7 +149,8 @@ export function parseRehearsalArgs(argv) {
 
     parsed = takeFlagValue(argv, i, "--batch-size", "BadBatchSize");
     if (parsed) {
-      if (!/^[1-9][0-9]*$/.test(parsed.value)) throw coded("BadBatchSize", "BadBatchSize");
+      if (!/^[1-9][0-9]*$/.test(parsed.value))
+        throw coded("BadBatchSize", "BadBatchSize");
       const n = Number(parsed.value);
       if (!Number.isSafeInteger(n) || n < 1 || n > MAX_BATCH_SIZE) {
         throw coded("BadBatchSize", "BadBatchSize");
@@ -202,7 +191,9 @@ export function parseRehearsalArgs(argv) {
     confirm: sawConfirm ? confirm : undefined,
     freezeConfirm: sawFreezeConfirm ? freezeConfirm : undefined,
     tablesRaw,
-    batchSize: batchSize ?? (selfContained ? DEFAULT_REHEARSAL_BATCH_SIZE : DEFAULT_BATCH_SIZE),
+    batchSize:
+      batchSize ??
+      (selfContained ? DEFAULT_REHEARSAL_BATCH_SIZE : DEFAULT_BATCH_SIZE),
     resumeFrom,
     schema,
     mongoDb,
@@ -226,7 +217,10 @@ export function validateEnvSafety({ args, env, argv = [] }) {
         ? readFreezeEnvUri(env, argv)
         : "";
     if (!args.dry && args.freezeConfirm !== undefined) {
-      if (!freezeUri || !confirmMatchesFreezeTarget(freezeUri, args.freezeConfirm)) {
+      if (
+        !freezeUri ||
+        !confirmMatchesFreezeTarget(freezeUri, args.freezeConfirm)
+      ) {
         throw coded("ConfirmTarget", "ConfirmTarget");
       }
     }
@@ -240,12 +234,24 @@ export function validateEnvSafety({ args, env, argv = [] }) {
     };
   }
 
-  const mongoUri = readEnvUri(env, "COPY_MONGO_URI", "COPY_MONGO_URI_FILE", /^mongodb(?:\+srv)?:\/\//, {
-    required: !args.dry,
-  });
-  const pgUri = readEnvUri(env, "COPY_PG_URI", "COPY_PG_URI_FILE", /^postgres(?:ql)?:\/\//, {
-    required: !args.dry,
-  });
+  const mongoUri = readEnvUri(
+    env,
+    "COPY_MONGO_URI",
+    "COPY_MONGO_URI_FILE",
+    /^mongodb(?:\+srv)?:\/\//,
+    {
+      required: !args.dry,
+    },
+  );
+  const pgUri = readEnvUri(
+    env,
+    "COPY_PG_URI",
+    "COPY_PG_URI_FILE",
+    /^postgres(?:ql)?:\/\//,
+    {
+      required: !args.dry,
+    },
+  );
   const freezeUri =
     env.FREEZE_MONGO_URI || env.FREEZE_MONGO_URI_FILE
       ? readFreezeEnvUri(env, argv)
@@ -256,7 +262,10 @@ export function validateEnvSafety({ args, env, argv = [] }) {
       throw coded("ConfirmTarget", "ConfirmTarget");
     }
     if (args.freezeConfirm !== undefined || freezeUri) {
-      if (!freezeUri || !confirmMatchesFreezeTarget(freezeUri, args.freezeConfirm)) {
+      if (
+        !freezeUri ||
+        !confirmMatchesFreezeTarget(freezeUri, args.freezeConfirm)
+      ) {
         throw coded("ConfirmTarget", "ConfirmTarget");
       }
     }
@@ -281,7 +290,13 @@ export function validateEnvSafety({ args, env, argv = [] }) {
 export function findPg19BinDir(env = process.env) {
   const explicit = env.POSTGRES_TEST_BIN;
   if (explicit && existsSync(path.join(explicit, "postgres"))) return explicit;
-  const cached = path.join(os.homedir(), ".cache", "gogocash-pg19", "pgsql", "bin");
+  const cached = path.join(
+    os.homedir(),
+    ".cache",
+    "gogocash-pg19",
+    "pgsql",
+    "bin",
+  );
   if (existsSync(path.join(cached, "postgres"))) return cached;
   throw coded(
     "Pg19BinaryMissing",
@@ -302,7 +317,11 @@ async function allocateFreePort() {
  */
 export async function applyCoreMigrations(
   pool,
-  { schema = DEFAULT_SCHEMA, maxMigration = MAX_CORE_MIGRATION, migrationsDir = MIGRATIONS_DIR } = {},
+  {
+    schema = DEFAULT_SCHEMA,
+    maxMigration = MAX_CORE_MIGRATION,
+    migrationsDir = MIGRATIONS_DIR,
+  } = {},
 ) {
   assertSchemaName(schema);
   const files = readdirSync(migrationsDir)
@@ -323,7 +342,9 @@ export async function applyCoreMigrations(
     for (const file of files) {
       const sql = readFileSync(path.join(migrationsDir, file), "utf8");
       await client.query("BEGIN");
-      await client.query("SELECT set_config('search_path', $1, true)", [schema]);
+      await client.query("SELECT set_config('search_path', $1, true)", [
+        schema,
+      ]);
       await client.query(sql);
       await client.query("COMMIT");
     }
@@ -351,7 +372,9 @@ export async function startThrowawayPg19({
   env = process.env,
 } = {}) {
   const binDir = findPg19BinDir(env);
-  const tmpDir = mkdtempSync(path.join(os.tmpdir(), "gogocash-stage3-rehearsal-"));
+  const tmpDir = mkdtempSync(
+    path.join(os.tmpdir(), "gogocash-stage3-rehearsal-"),
+  );
   const dataDir = path.join(tmpDir, "data");
   const pwFile = path.join(tmpDir, "pgpass");
   const secret = randomBytes(24).toString("hex");
@@ -438,7 +461,10 @@ export async function startThrowawayPg19({
       throw new Error("PG19 failed to start within 15s");
     }
 
-    const migrations = await applyCoreMigrations(pool, { schema, maxMigration });
+    const migrations = await applyCoreMigrations(pool, {
+      schema,
+      maxMigration,
+    });
     return {
       pool,
       pgUri,
@@ -462,7 +488,8 @@ export async function startThrowawayPg19({
 export function buildRehearsalFixtures() {
   const { mongodb } = loadDrivers();
   const { ObjectId, Decimal128, Long, Double } = mongodb;
-  const oid = (n) => new ObjectId(("aa" + n.toString(16).padStart(4, "0")).padEnd(24, "0"));
+  const oid = (n) =>
+    new ObjectId(("aa" + n.toString(16).padStart(4, "0")).padEnd(24, "0"));
 
   const t1 = new Date("2026-10-01T00:00:00.123Z");
   const t2 = new Date("2026-10-02T12:34:56.789Z");
@@ -843,6 +870,9 @@ export function buildRehearsalFixtures() {
         commissions: [{ label: "Default", rate: "5%" }],
         commission_tiers: [],
         max_cap: null,
+        terms: { min_spend: 100 },
+        disabled_text: "false",
+        legacy_offer_note: "0043-extra",
         createdAt: t1,
       },
     ],
@@ -877,7 +907,509 @@ export function buildRehearsalFixtures() {
         effective_from: t1,
       },
     ],
+    market_app_chrome: [
+      {
+        _id: oid(0xa02),
+        market: "TH",
+        slot: "tab_shop",
+        destination: "/shop",
+        badge: null,
+        updated_at: t2,
+        updated_by: "admin-reh",
+      },
+      {
+        _id: oid(0xa01),
+        market: "TH",
+        slot: "tab_home",
+        destination: "/home",
+        badge: "NEW",
+        updated_at: t1,
+        updated_by: "admin-reh",
+      },
+    ],
+    daily_checkin_first_claim_fences: [
+      {
+        _id: oid(0xa11),
+        user_id: user1,
+        claims: 1,
+      },
+    ],
+    opsalertdeliveries: [
+      {
+        _id: oid(0xa21),
+        event_key: "reh:ops:1",
+        recipient: "ops-alert-target",
+        channel: "email",
+        status: "sent",
+        sent_at: t1,
+        createdAt: t1,
+        updatedAt: t1,
+      },
+      {
+        _id: oid(0xa22),
+        event_key: "reh:ops:2",
+        recipient: "ops-alert-target",
+        channel: "email",
+        status: "failed",
+        provider_outcome: null,
+        createdAt: t2,
+        updatedAt: t2,
+      },
+    ],
+    scheduled_flow_health: [
+      {
+        _id: "daily_points",
+        last_run_at: t1,
+        last_outcome: "ok",
+        last_ok_at: t1,
+        createdAt: t1,
+        updatedAt: t1,
+      },
+    ],
+    scheduler_locks: [
+      {
+        _id: "legacy-scheduler:v1",
+        owner_token: "tok-reh-1",
+        counter: 3,
+        expires_at: t3,
+        incarnation: "inc-1",
+        fenced_writes: 2,
+      },
+    ],
+    affiliate_mint_reservations: [
+      {
+        _id: "involve:reh:hash1",
+        source: null,
+        user_id: user1,
+        offer_id: Decimal128.fromString("5001"),
+        status: "committed",
+        committed_at: t1,
+        createdAt: t1,
+        updatedAt: t1,
+      },
+    ],
+    featuredsearchterms: [
+      {
+        _id: oid(0xa31),
+        term: "travel",
+        sort_order: 1,
+        is_active: true,
+        createdAt: t1,
+        updatedAt: t1,
+      },
+    ],
+    banners: [
+      {
+        _id: oid(0xa41),
+        link_1: "/deals",
+        link_kind_1: "app",
+        image_1: null,
+        enabled_1: true,
+        market: null,
+        extra_banner_tag: "reh",
+        __v: 1,
+        createdAt: t1,
+        updatedAt: t1,
+      },
+    ],
+    support_messages: [
+      {
+        _id: oid(0xa51),
+        thread_id: oid(0xa50),
+        channel: "in_app",
+        provider_message_id: "in_app:reh:1",
+        direction: "outbound",
+        body: "Rehearsal reply",
+        system_vars: null,
+        delivery_kind: "in_app",
+        delivery_state: "sent",
+        context: {
+          type: "conversion",
+          ref_id: conv1,
+          snapshot: {
+            shop_name: "Shop A",
+            source_status: "pending",
+            amount_minor: 5000,
+            currency: "THB",
+            occurred_at: t1,
+          },
+        },
+        createdAt: t1,
+        updatedAt: t1,
+      },
+    ],
+    useradmins: [
+      {
+        _id: oid(0xa61),
+        username: "reh-admin",
+        password: "$2b$10$redactedhashnotarealpassword",
+        email: "reh-admin@example.com",
+        session_version: null,
+        role: "viewer",
+        scope: null,
+        createdAt: t1,
+        updatedAt: t1,
+      },
+    ],
+    admin_login_failures: [
+      {
+        _id: "reh-account:abcd1234",
+        account: "reh-account",
+        failures: 1,
+        expires_at: t3,
+        note: "rate-limited",
+      },
+    ],
+    topbrandconfigs: [
+      {
+        _id: oid(0xa71),
+        market: null,
+        brands: [{ brandId: brand1.toHexString() }],
+        createdAt: t1,
+        updatedAt: t1,
+      },
+    ],
+    admin_regions: [
+      {
+        _id: oid(0xa81),
+        slug: "sea",
+        label: "SEA",
+        countryCodes: ["TH", "MY"],
+        createdAt: t1,
+        updatedAt: t1,
+      },
+    ],
+    countries: [
+      {
+        _id: oid(0xa91),
+        iso2: "TH",
+        name: "Thailand",
+        timezone: "Asia/Bangkok",
+        locale_ids: ["th", "en"],
+        payout_rails: ["promptpay"],
+        fee_lane: "standard",
+        updated_at: t1,
+        updated_by: "admin-reh",
+      },
+    ],
+    programme_rules: [
+      {
+        _id: oid(0xaa1),
+        source: "involve",
+        programme_id: "5001",
+        kind: "operator",
+        sequence: 1,
+        allowed_methods: ["cashback"],
+        prohibited_methods: ["ppc"],
+        cashback: "allowed",
+        recorded_at: t1,
+      },
+    ],
+    mycashbackclaimotps: [
+      {
+        _id: oid(0xab1),
+        userId: user1,
+        channel: "email",
+        target: "m***@example.com",
+        otpHash: "sha256-otp-hash",
+        expiresAt: t3,
+        attempts: 0,
+        verified: false,
+        linkedMyCashbackIds: [mcb1],
+        conflictedMyCashbackIds: [],
+        createdAt: t1,
+        updatedAt: t1,
+      },
+    ],
+    notificationdeliveries: [
+      {
+        _id: oid(0xac1),
+        user_id: user1,
+        event_key: "conversion.confirmed",
+        channel: "push",
+        idempotency_key: "nd:reh:1",
+        status: "sent",
+        createdAt: t1,
+        updatedAt: t1,
+      },
+      {
+        _id: oid(0xac2),
+        channel: "email",
+        provider_message_id: "resend-msg-reh-1",
+        provider_outcome: null,
+        createdAt: t2,
+        updatedAt: t2,
+      },
+    ],
+    policies: [
+      {
+        _id: oid(0xad1),
+        category_id: cat1,
+        banner: { en: "Policy banner" },
+        createdAt: t1,
+        updatedAt: t1,
+      },
+    ],
+    quest_task_contributions: [
+      {
+        _id: oid(0xae1),
+        quest_id: quest1,
+        task_key: "spend",
+        progress_scope_key: `u:${user1.toHexString()}`,
+        source_type: "conversion",
+        source_aggregate_id: conv1,
+        source_transition_version: 1,
+        source_event_id: "evt-1",
+        delta_value: Decimal128.fromString("250.25"),
+        original_amount_minor: Decimal128.fromString("25025"),
+        original_currency: "THB",
+        normalized_thb_minor: Decimal128.fromString("25025"),
+        snapshot: { ok: true },
+        createdAt: t1,
+        updatedAt: t1,
+      },
+    ],
+    quest_task_progress: [
+      {
+        _id: oid(0xaf1),
+        quest_id: quest1,
+        task_key: "spend",
+        progress_scope_key: `u:${user1.toHexString()}`,
+        beneficiary_user_id: user1,
+        task_type: "conversion_amount",
+        current_value: Decimal128.fromString("250.25"),
+        target_value: Decimal128.fromString("500.00"),
+        completed: false,
+        active_award: false,
+        award_epoch: 0,
+        active_awarded_points: Decimal128.fromString("0"),
+        active_gogopass_bonus_points: Decimal128.fromString("0"),
+        cap_reached: false,
+        config_revision: 1,
+        createdAt: t1,
+        updatedAt: t1,
+      },
+    ],
+    quest_conversion_score_events: [
+      {
+        _id: oid(0xb01),
+        event_key: "qcse:reh:1",
+        quest_id: quest1,
+        conversion_id: conv1,
+        canonical_provider_identity: "involve:acc1:c1",
+        user_id: user1,
+        status: "scored",
+        classification: "eligible",
+        reason: "matched",
+        frozen_score: Decimal128.fromString("10.50"),
+        delta: Decimal128.fromString("10.50"),
+        epoch: 1,
+        fx_currency: "THB",
+        fx_rate_to_thb: Decimal128.fromString("1"),
+        fx_source: "bot",
+        fx_as_of: t1,
+        source_payload_hash: "h1",
+        score_input_hash: "h2",
+        score_conversion_at: t1,
+        observed_at: t1,
+        projection_version: 1,
+        createdAt: t1,
+        updatedAt: t1,
+      },
+    ],
+    partner_event_receipts: [
+      {
+        _id: oid(0xb11),
+        partner_key: "openquok",
+        credential_env: "live",
+        event_id: "pevt-1",
+        action_key: "signup",
+        outcome: "accepted",
+        user_id: user1,
+        amount_minor: Decimal128.fromString("1000"),
+        config_revision: 1,
+        createdAt: t1,
+        updatedAt: t1,
+      },
+    ],
+    "data-export-request": [
+      {
+        _id: oid(0xb21),
+        userId: user1,
+        requestedAt: t1,
+        status: "sent",
+        sizeBytes: Long.fromString("4096"),
+        mayHaveBeenDelivered: false,
+        createdAt: t1,
+        updatedAt: t1,
+      },
+    ],
+    rewarded_ad_permits: [
+      {
+        _id: oid(0xb31),
+        permit_id: "perm-1",
+        user_id: user1,
+        placement_id: "home-video",
+        status: "consumed",
+        day_key: "2026-10-01",
+        expires_at: t3,
+        reward_points: Decimal128.fromString("5"),
+        createdAt: t1,
+        updatedAt: t1,
+      },
+    ],
+    fx_rate_snapshots: [
+      {
+        _id: "USD",
+        rates: { THB: 33.5 },
+        fetched_at: t1,
+        source: "exchangerate",
+        bot_day: null,
+      },
+    ],
+    admin_roles: [
+      {
+        _id: oid(0xb41),
+        roleId: "ops_reviewer",
+        label: "Ops Reviewer",
+        description: "Rehearsal role",
+        system: false,
+        permissions: ["conversions:read"],
+        createdAt: t1,
+        updatedAt: t1,
+      },
+    ],
+    brand_groupings: [
+      {
+        _id: oid(0xb51),
+        request_id: "bg-req-1",
+        payload_hash: "bg-hash-1",
+        country: "TH",
+        brand_id: brand1,
+        brand_created: false,
+        links: [{ source: "involve", offer_id: "5001" }],
+        brand_after: { name: "Brand Rehearsal" },
+        status: "applied",
+        applied_by: { admin_id: "admin-reh" },
+        applied_at: t1,
+        createdAt: t1,
+        updatedAt: t1,
+      },
+    ],
+    subscriptions: [
+      {
+        _id: oid(0xb61),
+        user_id: user1,
+        plan_id: oid(0xb62),
+        status: "active",
+        current_period_start: t1,
+        current_period_end: t3,
+        paused_at: null,
+        cancelled_at: null,
+        createdAt: t1,
+        updatedAt: t1,
+      },
+    ],
+    shop_links: [
+      {
+        _id: oid(0xb71),
+        shop_name: "Rehearsal Shop",
+        marketplace: "shopee",
+        country: "TH",
+        shop_url: "https://shopee.co.th/shop/reh",
+        shop_key: "shopee:TH:reh-1",
+        offer_id: offer1,
+        cashback_rate: Decimal128.fromString("3.5"),
+        source: "admin",
+        enabled: true,
+        createdAt: t1,
+        updatedAt: t1,
+      },
+    ],
+    quest_reconciliation_cursors: [
+      {
+        _id: "quest-task-v2:outbox-reconciliation:v1",
+        owner_token: "reh-owner-1",
+        lease_expires_at: t3,
+        account_high_water_id: oid(0xb81),
+        updatedAt: t1,
+      },
+    ],
+    spend_txs: [
+      {
+        _id: oid(0xb91),
+        user_id: user1,
+        wallet_id: oid(0xb92),
+        category_id: oid(0xb93),
+        type: "expense",
+        amount_minor: Decimal128.fromString("12500"),
+        occurred_on: "2026-10-01",
+        source: "manual",
+        fingerprint: "fp-reh-1",
+        tags: ["food"],
+        createdAt: t1,
+        updatedAt: t1,
+      },
+    ],
+    commerce_orders: [
+      {
+        _id: oid(0xba1),
+        order_number: "ORD-REH-1",
+        user_id: user1.toHexString(),
+        items: [],
+        currency: "THB",
+        subtotal_amount: Decimal128.fromString("100.00"),
+        total_amount: Decimal128.fromString("100.00"),
+        status: "paid",
+        payment_status: "paid",
+        history: [],
+        createdAt: t1,
+        updatedAt: t1,
+      },
+    ],
   };
+}
+
+function compareFixtureVals(a, b) {
+  const rank = (v) => {
+    if (v === undefined || v === null) return [0, ""];
+    if (typeof v === "string") return [2, v];
+    if (isObjectIdLike(v)) return [7, toObjectIdHex(v)];
+    if (typeof v === "number" || typeof v === "bigint") return [1, Number(v)];
+    if (v instanceof Date) return [9, v.getTime()];
+    return [10, String(v)];
+  };
+  const [ta, ka] = rank(a);
+  const [tb, kb] = rank(b);
+  if (ta !== tb) return ta < tb ? -1 : 1;
+  return ka < kb ? -1 : ka > kb ? 1 : 0;
+}
+
+function matchesFixtureFilter(doc, filter) {
+  if (!filter || typeof filter !== "object") return true;
+  if (Array.isArray(filter.$or)) {
+    if (!filter.$or.some((sub) => matchesFixtureFilter(doc, sub))) return false;
+  }
+  for (const [k, cond] of Object.entries(filter)) {
+    if (k === "$or") continue;
+    if (
+      cond &&
+      typeof cond === "object" &&
+      !isObjectIdLike(cond) &&
+      !(cond instanceof Date)
+    ) {
+      if (cond.$gt !== undefined && !(compareFixtureVals(doc[k], cond.$gt) > 0))
+        return false;
+      if (
+        cond.$gte !== undefined &&
+        !(compareFixtureVals(doc[k], cond.$gte) >= 0)
+      )
+        return false;
+    } else if (compareFixtureVals(doc[k], cond) !== 0) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /** Strictly read-only MongoDB-shaped wrapper over rehearsal fixtures. */
@@ -885,30 +1417,23 @@ export function createFixtureMongoClient(collectionsData) {
   const dbObj = {
     collection(name) {
       const docs = [...(collectionsData[name] ?? [])];
-      docs.sort((a, b) => {
-        const ah = toObjectIdHex(a._id);
-        const bh = toObjectIdHex(b._id);
-        return ah < bh ? -1 : ah > bh ? 1 : 0;
-      });
       return {
         async countDocuments() {
           return docs.length;
         },
         find(filter = {}) {
-          let filtered = docs;
-          if (filter._id) {
-            if (filter._id.$gt !== undefined) {
-              const gtHex = toObjectIdHex(filter._id.$gt);
-              filtered = filtered.filter((d) => toObjectIdHex(d._id) > gtHex);
-            }
-            if (filter._id.$gte !== undefined) {
-              const gteHex = toObjectIdHex(filter._id.$gte);
-              filtered = filtered.filter((d) => toObjectIdHex(d._id) >= gteHex);
-            }
-          }
+          const filtered = docs.filter((d) => matchesFixtureFilter(d, filter));
+          let sortSpec = { _id: 1 };
           let limitCount = filtered.length;
           return {
-            sort() {
+            sort(spec) {
+              if (
+                spec &&
+                typeof spec === "object" &&
+                Object.keys(spec).length > 0
+              ) {
+                sortSpec = spec;
+              }
               return this;
             },
             limit(n) {
@@ -916,7 +1441,15 @@ export function createFixtureMongoClient(collectionsData) {
               return this;
             },
             async toArray() {
-              return filtered.slice(0, limitCount);
+              const entries = Object.entries(sortSpec);
+              const sorted = [...filtered].sort((a, b) => {
+                for (const [field, dir] of entries) {
+                  const cmp = compareFixtureVals(a[field], b[field]);
+                  if (cmp !== 0) return dir < 0 ? -cmp : cmp;
+                }
+                return 0;
+              });
+              return sorted.slice(0, limitCount);
             },
           };
         },
@@ -976,7 +1509,9 @@ async function runDriftProofSuite({
 
   if (copyTables.includes("points") && fixtures.points.length >= 2) {
     const targetHex = toObjectIdHex(fixtures.points[1]._id);
-    await pgPool.query(`DELETE FROM "${schema}"."points" WHERE id = $1`, [targetHex]);
+    await pgPool.query(`DELETE FROM "${schema}"."points" WHERE id = $1`, [
+      targetHex,
+    ]);
     const res = await verifyTableParity({
       mongoDb,
       pgPool,
@@ -989,7 +1524,10 @@ async function runDriftProofSuite({
     proofs.rowDriftDetected =
       res.ok === false && res.drifts.some((d) => d.kind === "count_drift");
     if (!proofs.rowDriftDetected) {
-      throw coded("DriftProofFailed", "DriftProofFailed:row_drift_not_detected");
+      throw coded(
+        "DriftProofFailed",
+        "DriftProofFailed:row_drift_not_detected",
+      );
     }
     io.stdout.write(
       `step: drift-proof-row detected (${redactId(targetHex)})\n`,
@@ -1040,9 +1578,14 @@ async function runDriftProofSuite({
     });
     proofs.centDriftDetected =
       centRes.ok === false &&
-      centRes.drifts.some((d) => d.kind === "sum_drift" && d.column === "amount_net");
+      centRes.drifts.some(
+        (d) => d.kind === "sum_drift" && d.column === "amount_net",
+      );
     if (!proofs.centDriftDetected) {
-      throw coded("DriftProofFailed", "DriftProofFailed:cent_drift_not_detected");
+      throw coded(
+        "DriftProofFailed",
+        "DriftProofFailed:cent_drift_not_detected",
+      );
     }
     io.stdout.write(
       `step: drift-proof-cent detected (${redactId(wdHex)}[amount_net])\n`,
@@ -1074,9 +1617,14 @@ async function runDriftProofSuite({
       !compRes.drifts.some((d) => d.kind === "sum_drift") &&
       compRes.drifts.some((d) => d.kind === "checksum_drift");
     if (!proofs.checksumDriftDetected) {
-      throw coded("DriftProofFailed", "DriftProofFailed:checksum_drift_not_detected");
+      throw coded(
+        "DriftProofFailed",
+        "DriftProofFailed:checksum_drift_not_detected",
+      );
     }
-    io.stdout.write("step: drift-proof-checksum detected compensating 0.01 drift\n");
+    io.stdout.write(
+      "step: drift-proof-checksum detected compensating 0.01 drift\n",
+    );
   }
 
   return proofs;
@@ -1086,15 +1634,13 @@ async function runDriftProofSuite({
  * Execute the full automated Stage 3 rehearsal (either self-contained on PG19 or
  * against validated external `COPY_MONGO_URI` + `COPY_PG_URI` targets).
  */
-export async function runRehearsal(
-  {
-    args,
-    env = process.env,
-    argv = [],
-    io = { stdout: process.stdout, stderr: process.stderr },
-    pgStarter = startThrowawayPg19,
-  },
-) {
+export async function runRehearsal({
+  args,
+  env = process.env,
+  argv = [],
+  io = { stdout: process.stdout, stderr: process.stderr },
+  pgStarter = startThrowawayPg19,
+}) {
   const safety = validateEnvSafety({ args, env, argv });
   const copyTables = args.selfContained
     ? resolveRehearsalCopyTables(args.tablesRaw, args.tablesRaw !== undefined)
@@ -1159,7 +1705,10 @@ export async function runRehearsal(
       );
 
       let resumeProof = { exercised: false, resumeFrom: null };
-      if (copyTables.includes("conversions") && fixtures.conversions.length >= 3) {
+      if (
+        copyTables.includes("conversions") &&
+        fixtures.conversions.length >= 3
+      ) {
         const resumeIdHex = toObjectIdHex(fixtures.conversions[2]._id);
         await pg19.pool.query(
           `DELETE FROM "${args.schema}"."conversions" WHERE id COLLATE "C" >= $1 COLLATE "C"`,
@@ -1279,7 +1828,9 @@ export async function runRehearsal(
       await freezeClient.connect();
       const helloRes = await freezeClient.db("admin").command({ hello: 1 });
       const counts = memberCounts(helloRes);
-      io.stdout.write(`step: freeze-check members=${counts.total} writable=${counts.writable}\n`);
+      io.stdout.write(
+        `step: freeze-check members=${counts.total} writable=${counts.writable}\n`,
+      );
     }
 
     const copyResults = await runCopy(
@@ -1330,7 +1881,9 @@ export async function runRehearsal(
   } finally {
     await Promise.all([
       mongoClient.close().catch(() => undefined),
-      freezeClient ? freezeClient.close().catch(() => undefined) : Promise.resolve(),
+      freezeClient
+        ? freezeClient.close().catch(() => undefined)
+        : Promise.resolve(),
       pgPool.end().catch(() => undefined),
     ]);
   }

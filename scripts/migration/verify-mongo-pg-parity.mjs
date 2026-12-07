@@ -4,6 +4,7 @@ import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import {
+  JSONB_NULL,
   TABLE_SPECS,
   addExactDecimals,
   assertSchemaName,
@@ -15,6 +16,7 @@ import {
   expandDecimalString,
   extractMongoDbName,
   formatScaledDecimal,
+  isObjectIdLike,
   loadDrivers,
   parseCommonArgs,
   parseExactDecimal,
@@ -27,7 +29,13 @@ import {
 export const SUM_SPECS = {
   conversions: {
     groupCols: ["currency", "conversion_status"],
-    sumCols: ["sale_amount", "payout", "base_payout", "bonus_payout", "locked_cashback"],
+    sumCols: [
+      "sale_amount",
+      "payout",
+      "base_payout",
+      "bonus_payout",
+      "locked_cashback",
+    ],
   },
   withdraws: {
     groupCols: ["currency", "status"],
@@ -49,10 +57,60 @@ export const SUM_SPECS = {
     sumCols: ["point"],
     isDoubleWithInf: true,
   },
+  quest_conversion_score_events: {
+    groupCols: ["status", "fx_currency"],
+    sumCols: ["frozen_score", "delta"],
+  },
+  quest_conversion_score_states: {
+    groupCols: ["status", "fx_currency"],
+    sumCols: ["frozen_score"],
+  },
+  quest_user_score_projections: {
+    groupCols: ["quest_id"],
+    sumCols: [
+      "conversion_points",
+      "merchant_bonus_points",
+      "threshold_bonus_points",
+      "referral_points",
+      "social_points",
+      "score",
+    ],
+  },
+  quest_task_contributions: {
+    groupCols: ["source_type", "original_currency"],
+    sumCols: ["delta_value", "original_amount_minor", "normalized_thb_minor"],
+  },
+  quest_task_conversion_state: {
+    groupCols: ["status"],
+    sumCols: ["active_value", "active_thb_minor"],
+  },
+  quest_task_progress: {
+    groupCols: ["task_type"],
+    sumCols: [
+      "current_value",
+      "target_value",
+      "active_awarded_points",
+      "active_gogopass_bonus_points",
+    ],
+  },
+  partner_circuit_breaker_events: {
+    groupCols: ["partner_key", "reason"],
+    sumCols: ["attempted_points", "cap_points"],
+  },
+  partner_event_receipts: {
+    groupCols: ["partner_key", "outcome"],
+    sumCols: ["amount_minor"],
+  },
+  rewarded_ad_permits: {
+    groupCols: ["status"],
+    sumCols: ["reward_points"],
+  },
 };
 
 function resolveParityTables(tablesRaw) {
-  const baseTables = resolveTableList(tablesRaw, { includeDerivedChildren: true });
+  const baseTables = resolveTableList(tablesRaw, {
+    includeDerivedChildren: true,
+  });
   if (tablesRaw === undefined) return baseTables;
   const expanded = [];
   const seen = new Set();
@@ -71,9 +129,23 @@ function resolveParityTables(tablesRaw) {
 }
 
 function canonicalColumnFragment(colSpec, val, { fromPg = false } = {}) {
+  if (colSpec.kind === "jsonb" || colSpec.kind === "json") {
+    if (val === JSONB_NULL) return "jsonb:null";
+    if (val === undefined || val === null) return "null";
+    if (fromPg) {
+      if (typeof val === "string" && val.trim() === "null") return "jsonb:null";
+      const parsed = typeof val === "string" ? JSON.parse(val) : val;
+      if (parsed === null) return "jsonb:null";
+      return colSpec.kind === "json"
+        ? JSON.stringify(parsed)
+        : canonicalJson(parsed);
+    }
+    return colSpec.kind === "json" ? JSON.stringify(val) : canonicalJson(val);
+  }
   if (val === undefined || val === null) return "null";
   switch (colSpec.kind) {
     case "objectid":
+    case "objectid_or_text":
     case "text":
     case "timestamptz":
     case "bigint":
@@ -85,24 +157,22 @@ function canonicalColumnFragment(colSpec, val, { fromPg = false } = {}) {
     case "exact_decimal":
       return JSON.stringify(expandDecimalString(String(val), colSpec.name));
     case "double": {
-      if (val === Infinity || val === "Infinity") return JSON.stringify("Infinity");
-      if (val === -Infinity || val === "-Infinity") return JSON.stringify("-Infinity");
-      const raw = typeof val === "number" && Object.is(val, -0) ? "0" : String(val);
+      if (val === Infinity || val === "Infinity")
+        return JSON.stringify("Infinity");
+      if (val === -Infinity || val === "-Infinity")
+        return JSON.stringify("-Infinity");
+      const raw =
+        typeof val === "number" && Object.is(val, -0) ? "0" : String(val);
       return JSON.stringify(canonicalizeDecimalString(raw, colSpec.name));
     }
     case "text[]":
     case "objectid[]":
+    case "objectid_or_text[]":
     case "bigint[]":
     case "timestamptz[]": {
-      if (!Array.isArray(val)) throw coded("ParityInvalidArray", `ParityInvalidArray:${colSpec.name}`);
+      if (!Array.isArray(val))
+        throw coded("ParityInvalidArray", `ParityInvalidArray:${colSpec.name}`);
       return `[${val.map((item) => JSON.stringify(String(item))).join(",")}]`;
-    }
-    case "jsonb": {
-      if (fromPg) {
-        const parsed = typeof val === "string" ? JSON.parse(val) : val;
-        return canonicalJson(parsed);
-      }
-      return canonicalJson(val);
     }
     default:
       throw coded("InternalColumnKind", `InternalColumnKind:${colSpec.kind}`);
@@ -118,13 +188,19 @@ export function buildCanonicalRow(spec, row, { fromPg = false } = {}) {
     colFragments[c.name] = frag;
     parts.push(`${JSON.stringify(c.name)}:${frag}`);
   }
+  const canonical = `{${parts.join(",")}}`;
+  if (spec.idKind === "keyless_identity") {
+    const key = createHash("sha256").update(canonical).digest("hex");
+    const primaryId = String(row.__cursor_id ?? row.id ?? key.slice(0, 12));
+    return { key, primaryId, canonical, colFragments };
+  }
   const keyCols = spec.orderByCols ?? ["id"];
   const key = keyCols.map((k) => String(row[k])).join(":");
   const primaryId = String(row[keyCols[0]]);
   return {
     key,
     primaryId,
-    canonical: `{${parts.join(",")}}`,
+    canonical,
     colFragments,
   };
 }
@@ -142,6 +218,7 @@ function selectColumnExpr(c) {
         `FROM unnest(${q}) WITH ORDINALITY AS u(v, ord)) END AS ${q}`
       );
     case "jsonb":
+    case "json":
     case "double":
     case "exact_decimal":
     case "bigint":
@@ -153,10 +230,23 @@ function selectColumnExpr(c) {
   }
 }
 
+const TEXT_SORT_KINDS = new Set(["text", "objectid", "objectid_or_text"]);
+
 export function buildPgSelectSql(schema, spec, { hasCursor = false } = {}) {
   assertSchemaName(schema);
   const activeCols = spec.columns.filter((c) => !c.identity);
-  const selectList = activeCols.map(selectColumnExpr).join(", ");
+  const selectParts = activeCols.map(selectColumnExpr);
+  if (spec.idKind === "keyless_identity") {
+    selectParts.unshift(`"id"::text AS "__cursor_id"`);
+    const whereClause = hasCursor ? `WHERE "id" > $1::bigint ` : "";
+    const limitParam = hasCursor ? "$2" : "$1";
+    return (
+      `SELECT ${selectParts.join(", ")} FROM "${schema}"."${spec.table}" ` +
+      `${whereClause}ORDER BY "id" ASC LIMIT ${limitParam}`
+    );
+  }
+
+  const selectList = selectParts.join(", ");
   const keyCols = spec.orderByCols ?? ["id"];
 
   if (keyCols.length === 1) {
@@ -171,31 +261,58 @@ export function buildPgSelectSql(schema, spec, { hasCursor = false } = {}) {
 
   if (keyCols.length === 2) {
     const k0 = `"${keyCols[0]}"`;
-    const k1 = `"${keyCols[1]}"`;
+    const k1Spec = activeCols.find((c) => c.name === keyCols[1]);
+    const k1Expr =
+      k1Spec && TEXT_SORT_KINDS.has(k1Spec.kind)
+        ? `"${keyCols[1]}" COLLATE "C"`
+        : `"${keyCols[1]}"`;
     const whereClause = hasCursor
-      ? `WHERE (${k0} COLLATE "C" > $1 OR (${k0} COLLATE "C" = $1 AND ${k1} > $2)) `
+      ? `WHERE (${k0} COLLATE "C" > $1 OR (${k0} COLLATE "C" = $1 AND ${k1Expr} > $2)) `
       : "";
     const limitParam = hasCursor ? "$3" : "$1";
     return (
       `SELECT ${selectList} FROM "${schema}"."${spec.table}" ` +
-      `${whereClause}ORDER BY ${k0} COLLATE "C" ASC, ${k1} ASC LIMIT ${limitParam}`
+      `${whereClause}ORDER BY ${k0} COLLATE "C" ASC, ${k1Expr} ASC LIMIT ${limitParam}`
     );
   }
 
   throw coded("UnsupportedKeyShape", `UnsupportedKeyShape:${spec.table}`);
 }
 
-async function* streamMongoCanonicalRows({ mongoDb, spec, batchSize, ObjectIdCtor }) {
+function buildMongoCursorFilter(mongoSortFields, lastCursorValues) {
+  if (!lastCursorValues) return {};
+  if (mongoSortFields.length === 1) {
+    const k0 = mongoSortFields[0];
+    return { [k0]: { $gt: lastCursorValues[0] } };
+  }
+  const [k0, k1] = mongoSortFields;
+  return {
+    $or: [
+      { [k0]: { $gt: lastCursorValues[0] } },
+      { [k0]: lastCursorValues[0], [k1]: { $gt: lastCursorValues[1] } },
+    ],
+  };
+}
+
+async function* streamMongoCanonicalRows({
+  mongoDb,
+  spec,
+  batchSize,
+  ObjectIdCtor,
+}) {
   const sourceName = spec.derivedFromParent ?? spec.table;
   const sourceSpec = TABLE_SPECS[sourceName];
+  const mongoIdKind = sourceSpec.mongoIdKind ?? sourceSpec.idKind ?? "objectid";
+  const sortSpec = sourceSpec.mongoSort ?? { _id: 1 };
+  const sortFields = Object.keys(sortSpec);
   const collection = mongoDb.collection(sourceSpec.collection);
-  let lastOid = null;
+  let lastCursorValues = null;
 
   for (;;) {
-    const filter = lastOid ? { _id: { $gt: lastOid } } : {};
+    const filter = buildMongoCursorFilter(sortFields, lastCursorValues);
     const docs = await collection
       .find(filter)
-      .sort({ _id: 1 })
+      .sort(sortSpec)
       .limit(batchSize)
       .toArray();
     if (docs.length === 0) break;
@@ -218,18 +335,39 @@ async function* streamMongoCanonicalRows({ mongoDb, spec, batchSize, ObjectIdCto
       }
     }
 
-    const lastHex = toObjectIdHex(docs[docs.length - 1]._id, `${sourceName}._id`);
-    lastOid = new ObjectIdCtor(lastHex);
+    const lastDoc = docs[docs.length - 1];
+    if (sortFields.length === 1 && sortFields[0] === "_id") {
+      if (mongoIdKind === "objectid") {
+        lastCursorValues = [
+          new ObjectIdCtor(toObjectIdHex(lastDoc._id, `${sourceName}._id`)),
+        ];
+      } else if (mongoIdKind === "mixed") {
+        lastCursorValues = [
+          isObjectIdLike(lastDoc._id)
+            ? new ObjectIdCtor(toObjectIdHex(lastDoc._id, `${sourceName}._id`))
+            : String(lastDoc._id),
+        ];
+      } else {
+        lastCursorValues = [String(lastDoc._id)];
+      }
+    } else {
+      lastCursorValues = sortFields.map((f) => lastDoc[f]);
+    }
     if (docs.length < batchSize) break;
   }
 }
 
 async function* streamPgCanonicalRows({ pgPool, schema, spec, batchSize }) {
-  const keyCols = spec.orderByCols ?? ["id"];
+  const keyCols =
+    spec.idKind === "keyless_identity"
+      ? ["__cursor_id"]
+      : (spec.orderByCols ?? ["id"]);
   let lastCursor = null;
 
   for (;;) {
-    const sql = buildPgSelectSql(schema, spec, { hasCursor: lastCursor !== null });
+    const sql = buildPgSelectSql(schema, spec, {
+      hasCursor: lastCursor !== null,
+    });
     const params = lastCursor ? [...lastCursor, batchSize] : [batchSize];
     const res = await pgPool.query(sql, params);
     if (res.rows.length === 0) break;
@@ -248,7 +386,9 @@ async function* streamPgCanonicalRows({ pgPool, schema, spec, batchSize }) {
 }
 
 function makeGroupKey(row, groupCols) {
-  return JSON.stringify(groupCols.map((c) => (row[c] === undefined ? null : row[c])));
+  return JSON.stringify(
+    groupCols.map((c) => (row[c] === undefined ? null : row[c])),
+  );
 }
 
 function initSumBucket(sumSpec, groupValues) {
@@ -269,7 +409,9 @@ function initSumBucket(sumSpec, groupValues) {
 }
 
 function accumulateRowSum(bucketMap, row, sumSpec) {
-  const groupValues = sumSpec.groupCols.map((c) => (row[c] === undefined ? null : row[c]));
+  const groupValues = sumSpec.groupCols.map((c) =>
+    row[c] === undefined ? null : row[c],
+  );
   const key = makeGroupKey(row, sumSpec.groupCols);
   let bucket = bucketMap.get(key);
   if (!bucket) {
@@ -288,11 +430,18 @@ function accumulateRowSum(bucketMap, row, sumSpec) {
         bucket.negInfCount[col] += 1n;
         continue;
       }
-      const str = typeof raw === "number" && Object.is(raw, -0) ? "0" : String(raw);
+      const str =
+        typeof raw === "number" && Object.is(raw, -0) ? "0" : String(raw);
       const expanded = expandDecimalString(str, col);
-      bucket.sums[col] = addExactDecimals(bucket.sums[col], parseExactDecimal(expanded, col));
+      bucket.sums[col] = addExactDecimals(
+        bucket.sums[col],
+        parseExactDecimal(expanded, col),
+      );
     } else {
-      bucket.sums[col] = addExactDecimals(bucket.sums[col], parseExactDecimal(String(raw), col));
+      bucket.sums[col] = addExactDecimals(
+        bucket.sums[col],
+        parseExactDecimal(String(raw), col),
+      );
     }
   }
 }
@@ -300,7 +449,9 @@ function accumulateRowSum(bucketMap, row, sumSpec) {
 function serializeSumBucket(bucket, sumSpec) {
   const out = {};
   for (const col of sumSpec.sumCols) {
-    out[col] = formatScaledDecimal(bucket.sums[col], { trimTrailingZeros: true });
+    out[col] = formatScaledDecimal(bucket.sums[col], {
+      trimTrailingZeros: true,
+    });
     if (sumSpec.isDoubleWithInf) {
       out[`${col}__pos_inf`] = bucket.posInfCount[col].toString();
       out[`${col}__neg_inf`] = bucket.negInfCount[col].toString();
@@ -335,22 +486,37 @@ async function queryPgSqlSums(pgPool, schema, tableName, sumSpec) {
     const key = makeGroupKey(row, sumSpec.groupCols);
     const out = {};
     for (const c of sumSpec.sumCols) {
-      out[c] = formatScaledDecimal(parseExactDecimal(row[c], c), { trimTrailingZeros: true });
+      out[c] = formatScaledDecimal(parseExactDecimal(row[c], c), {
+        trimTrailingZeros: true,
+      });
       if (sumSpec.isDoubleWithInf) {
         out[`${c}__pos_inf`] = String(row[`${c}__pos_inf`]);
         out[`${c}__neg_inf`] = String(row[`${c}__neg_inf`]);
       }
     }
     map.set(key, {
-      groupValues: sumSpec.groupCols.map((c) => (row[c] === undefined ? null : row[c])),
+      groupValues: sumSpec.groupCols.map((c) =>
+        row[c] === undefined ? null : row[c],
+      ),
       sums: out,
     });
   }
   return map;
 }
 
-function compareSumMaps(tableName, sumSpec, mongoMap, pgStreamMap, pgSqlMap, drifts) {
-  const allKeys = new Set([...mongoMap.keys(), ...pgStreamMap.keys(), ...pgSqlMap.keys()]);
+function compareSumMaps(
+  tableName,
+  sumSpec,
+  mongoMap,
+  pgStreamMap,
+  pgSqlMap,
+  drifts,
+) {
+  const allKeys = new Set([
+    ...mongoMap.keys(),
+    ...pgStreamMap.keys(),
+    ...pgSqlMap.keys(),
+  ]);
   const sortedKeys = [...allKeys].sort();
 
   for (const key of sortedKeys) {
@@ -359,7 +525,9 @@ function compareSumMaps(tableName, sumSpec, mongoMap, pgStreamMap, pgSqlMap, dri
     const pSqlBucket = pgSqlMap.get(key);
 
     const mVals = mBucket ? serializeSumBucket(mBucket, sumSpec) : null;
-    const pStreamVals = pStreamBucket ? serializeSumBucket(pStreamBucket, sumSpec) : null;
+    const pStreamVals = pStreamBucket
+      ? serializeSumBucket(pStreamBucket, sumSpec)
+      : null;
     const pSqlVals = pSqlBucket ? pSqlBucket.sums : null;
     const label = (mBucket ?? pStreamBucket ?? pSqlBucket).groupValues
       .map((v) => (v === null ? "<null>" : String(v)))
@@ -504,7 +672,9 @@ export async function verifyTableParity({
 
   let mongoExpectedCount = null;
   if (!spec.derivedFromParent) {
-    const rawCount = await mongoDb.collection(spec.collection).countDocuments({});
+    const rawCount = await mongoDb
+      .collection(spec.collection)
+      .countDocuments({});
     mongoExpectedCount = BigInt(rawCount);
     if (mongoExpectedCount !== pgCount) {
       drifts.push({
@@ -520,7 +690,12 @@ export async function verifyTableParity({
   const mongoSumMap = sumSpec ? new Map() : null;
   const pgStreamSumMap = sumSpec ? new Map() : null;
 
-  const mongoIter = streamMongoCanonicalRows({ mongoDb, spec, batchSize, ObjectIdCtor });
+  const mongoIter = streamMongoCanonicalRows({
+    mongoDb,
+    spec,
+    batchSize,
+    ObjectIdCtor,
+  });
   const pgIter = streamPgCanonicalRows({ pgPool, schema, spec, batchSize });
 
   const tableMongoHash = createHash("sha256");
@@ -541,8 +716,10 @@ export async function verifyTableParity({
     pgStreamCount += BigInt(pgChunk.length);
 
     if (sumSpec) {
-      for (const item of mongoChunk) accumulateRowSum(mongoSumMap, item.rawRow, sumSpec);
-      for (const item of pgChunk) accumulateRowSum(pgStreamSumMap, item.rawRow, sumSpec);
+      for (const item of mongoChunk)
+        accumulateRowSum(mongoSumMap, item.rawRow, sumSpec);
+      for (const item of pgChunk)
+        accumulateRowSum(pgStreamSumMap, item.rawRow, sumSpec);
     }
 
     const mongoDigest = hashChunk(mongoChunk);
@@ -589,8 +766,20 @@ export async function verifyTableParity({
   }
 
   if (sumSpec) {
-    const pgSqlSumMap = await queryPgSqlSums(pgPool, schema, tableName, sumSpec);
-    compareSumMaps(tableName, sumSpec, mongoSumMap, pgStreamSumMap, pgSqlSumMap, drifts);
+    const pgSqlSumMap = await queryPgSqlSums(
+      pgPool,
+      schema,
+      tableName,
+      sumSpec,
+    );
+    compareSumMaps(
+      tableName,
+      sumSpec,
+      mongoSumMap,
+      pgStreamSumMap,
+      pgSqlSumMap,
+      drifts,
+    );
   }
 
   const mongoTableSha = tableMongoHash.digest("hex");
@@ -673,17 +862,33 @@ export async function main(
   const args = parseCommonArgs(argv, { allowResume: false });
   const tables = resolveParityTables(args.tablesRaw);
 
-  const mongoUri = readEnvUri(env, "COPY_MONGO_URI", "COPY_MONGO_URI_FILE", /^mongodb(?:\+srv)?:\/\//, {
-    required: !args.dry,
-  });
-  const pgUri = readEnvUri(env, "COPY_PG_URI", "COPY_PG_URI_FILE", /^postgres(?:ql)?:\/\//, {
-    required: !args.dry,
-  });
+  const mongoUri = readEnvUri(
+    env,
+    "COPY_MONGO_URI",
+    "COPY_MONGO_URI_FILE",
+    /^mongodb(?:\+srv)?:\/\//,
+    {
+      required: !args.dry,
+    },
+  );
+  const pgUri = readEnvUri(
+    env,
+    "COPY_PG_URI",
+    "COPY_PG_URI_FILE",
+    /^postgres(?:ql)?:\/\//,
+    {
+      required: !args.dry,
+    },
+  );
 
   if (args.dry) {
-    io.stdout.write(`dry-run: schema=${args.schema} batch_size=${args.batchSize}\n`);
+    io.stdout.write(
+      `dry-run: schema=${args.schema} batch_size=${args.batchSize}\n`,
+    );
     io.stdout.write(`dry-run: tables=${tables.join(",")}\n`);
-    io.stdout.write(`dry-run: sum_tables=${tables.filter((t) => Boolean(SUM_SPECS[t])).join(",")}\n`);
+    io.stdout.write(
+      `dry-run: sum_tables=${tables.filter((t) => Boolean(SUM_SPECS[t])).join(",")}\n`,
+    );
     io.stdout.write(
       `dry-run: uris=${mongoUri && pgUri ? "validated" : "not-all-set"}\n`,
     );

@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -11,6 +18,7 @@ import {
   CORE_TABLE_ORDER,
   DEFAULT_BATCH_SIZE,
   DEFAULT_SCHEMA,
+  JSONB_NULL,
   MAX_BATCH_SIZE,
   TABLE_SPECS,
   addExactDecimals,
@@ -45,7 +53,10 @@ import {
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, "../..");
 const SCRIPT_PATH = path.join(HERE, "mongo-to-pg-copy.mjs");
-const MIGRATIONS_DIR = path.join(REPO_ROOT, "apps/api/src/data-access/postgres/migrations");
+const MIGRATIONS_DIR = path.join(
+  REPO_ROOT,
+  "apps/api/src/data-access/postgres/migrations",
+);
 
 function makeIo() {
   let out = "";
@@ -107,7 +118,13 @@ async function allocatePort() {
 function findPg19BinDir() {
   const explicit = process.env.POSTGRES_TEST_BIN;
   if (explicit && existsSync(path.join(explicit, "postgres"))) return explicit;
-  const cached = path.join(os.homedir(), ".cache", "gogocash-pg19", "pgsql", "bin");
+  const cached = path.join(
+    os.homedir(),
+    ".cache",
+    "gogocash-pg19",
+    "pgsql",
+    "bin",
+  );
   if (existsSync(path.join(cached, "postgres"))) return cached;
   throw new Error(
     "PG19 binary not found; set POSTGRES_TEST_BIN or install ~/.cache/gogocash-pg19/pgsql/bin",
@@ -195,7 +212,9 @@ async function startThrowawayPg19() {
     for (const file of files) {
       const sql = readFileSync(path.join(MIGRATIONS_DIR, file), "utf8");
       await client.query("BEGIN");
-      await client.query("SELECT set_config('search_path', $1, true)", ["public"]);
+      await client.query("SELECT set_config('search_path', $1, true)", [
+        "public",
+      ]);
       await client.query(sql);
       await client.query("COMMIT");
     }
@@ -228,34 +247,66 @@ async function startThrowawayPg19() {
   };
 }
 
+function cmpTestVals(a, b) {
+  const rank = (v) => {
+    if (v === undefined || v === null) return [0, ""];
+    if (typeof v === "string") return [2, v];
+    if (isObjectIdLike(v)) return [7, toObjectIdHex(v)];
+    if (typeof v === "number" || typeof v === "bigint") return [1, Number(v)];
+    if (v instanceof Date) return [9, v.getTime()];
+    return [10, String(v)];
+  };
+  const [ta, ka] = rank(a);
+  const [tb, kb] = rank(b);
+  if (ta !== tb) return ta < tb ? -1 : 1;
+  return ka < kb ? -1 : ka > kb ? 1 : 0;
+}
+
+function matchTestFilter(doc, filter) {
+  if (!filter || typeof filter !== "object") return true;
+  if (Array.isArray(filter.$or)) {
+    if (!filter.$or.some((sub) => matchTestFilter(doc, sub))) return false;
+  }
+  for (const [k, cond] of Object.entries(filter)) {
+    if (k === "$or") continue;
+    if (
+      cond &&
+      typeof cond === "object" &&
+      !isObjectIdLike(cond) &&
+      !(cond instanceof Date)
+    ) {
+      if (cond.$gt !== undefined && !(cmpTestVals(doc[k], cond.$gt) > 0))
+        return false;
+      if (cond.$gte !== undefined && !(cmpTestVals(doc[k], cond.$gte) >= 0))
+        return false;
+    } else if (cmpTestVals(doc[k], cond) !== 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function makeFakeMongoClient(collectionsData) {
   const dbObj = {
     collection(name) {
       const docs = [...(collectionsData[name] ?? [])];
-      docs.sort((a, b) => {
-        const ah = toObjectIdHex(a._id);
-        const bh = toObjectIdHex(b._id);
-        return ah < bh ? -1 : ah > bh ? 1 : 0;
-      });
       return {
         async countDocuments() {
           return docs.length;
         },
         find(filter = {}) {
-          let filtered = docs;
-          if (filter._id) {
-            if (filter._id.$gt !== undefined) {
-              const gtHex = toObjectIdHex(filter._id.$gt);
-              filtered = filtered.filter((d) => toObjectIdHex(d._id) > gtHex);
-            }
-            if (filter._id.$gte !== undefined) {
-              const gteHex = toObjectIdHex(filter._id.$gte);
-              filtered = filtered.filter((d) => toObjectIdHex(d._id) >= gteHex);
-            }
-          }
+          const filtered = docs.filter((d) => matchTestFilter(d, filter));
+          let sortSpec = { _id: 1 };
           let limitCount = filtered.length;
           return {
-            sort() {
+            sort(spec) {
+              if (
+                spec &&
+                typeof spec === "object" &&
+                Object.keys(spec).length > 0
+              ) {
+                sortSpec = spec;
+              }
               return this;
             },
             limit(n) {
@@ -263,7 +314,15 @@ function makeFakeMongoClient(collectionsData) {
               return this;
             },
             async toArray() {
-              return filtered.slice(0, limitCount);
+              const entries = Object.entries(sortSpec);
+              const sorted = [...filtered].sort((a, b) => {
+                for (const [field, dir] of entries) {
+                  const cmp = cmpTestVals(a[field], b[field]);
+                  if (cmp !== 0) return dir < 0 ? -cmp : cmp;
+                }
+                return 0;
+              });
+              return sorted.slice(0, limitCount);
             },
           };
         },
@@ -959,32 +1018,68 @@ test("env URI reading supports *_FILE, validates schema, parses args & resume-fr
   try {
     const mongoFile = path.join(tmpDir, "mongo.uri");
     const pgFile = path.join(tmpDir, "pg.uri");
-    writeFileSync(mongoFile, "mongodb://u:secret@mongo.internal:27017/gogocash\n");
-    writeFileSync(pgFile, "postgresql://u:secret@pg-a.internal:5432,pg-b.internal:5432/app\n");
+    writeFileSync(
+      mongoFile,
+      "mongodb://u:secret@mongo.internal:27017/gogocash\n",
+    );
+    writeFileSync(
+      pgFile,
+      "postgresql://u:secret@pg-a.internal:5432,pg-b.internal:5432/app\n",
+    );
 
     const env = cleanEnv({
       COPY_MONGO_URI_FILE: mongoFile,
       COPY_PG_URI_FILE: pgFile,
     });
-    const mUri = readEnvUri(env, "COPY_MONGO_URI", "COPY_MONGO_URI_FILE", /^mongodb(?:\+srv)?:\/\//);
-    const pUri = readEnvUri(env, "COPY_PG_URI", "COPY_PG_URI_FILE", /^postgres(?:ql)?:\/\//);
+    const mUri = readEnvUri(
+      env,
+      "COPY_MONGO_URI",
+      "COPY_MONGO_URI_FILE",
+      /^mongodb(?:\+srv)?:\/\//,
+    );
+    const pUri = readEnvUri(
+      env,
+      "COPY_PG_URI",
+      "COPY_PG_URI_FILE",
+      /^postgres(?:ql)?:\/\//,
+    );
     assert.equal(extractMongoDbName(mUri), "gogocash");
-    assert.deepEqual(parseUriHosts(pUri, "postgres(?:ql)?://"), ["pg-a.internal", "pg-b.internal"]);
-    assert.equal(confirmMatchesPgTarget(pUri, "pg-a.internal,pg-b.internal"), true);
+    assert.deepEqual(parseUriHosts(pUri, "postgres(?:ql)?://"), [
+      "pg-a.internal",
+      "pg-b.internal",
+    ]);
+    assert.equal(
+      confirmMatchesPgTarget(pUri, "pg-a.internal,pg-b.internal"),
+      true,
+    );
     assert.equal(confirmMatchesPgTarget(pUri, "pg-a.internal"), false);
 
     assert.equal(assertSchemaName("migration_shadow"), "migration_shadow");
-    assert.throws(() => assertSchemaName("bad-schema!"), (e) => classifyError(e) === "BadSchema");
+    assert.throws(
+      () => assertSchemaName("bad-schema!"),
+      (e) => classifyError(e) === "BadSchema",
+    );
 
-    const parsed = parseCommonArgs(["--tables=users", "--batch-size", "100", "--mongo-db=custom"]);
+    const parsed = parseCommonArgs([
+      "--tables=users",
+      "--batch-size",
+      "100",
+      "--mongo-db=custom",
+    ]);
     assert.equal(parsed.batchSize, 100);
     assert.equal(parsed.mongoDb, "custom");
 
     const tables = resolveTableList("user_mycashback_links,conversions");
     assert.deepEqual(tables, ["users", "conversions"]);
 
-    const resume = parseResumeFrom("conversions:65A1B2C3D4E5F60718293A4B", tables);
-    assert.deepEqual(resume, { table: "conversions", id: "65a1b2c3d4e5f60718293a4b" });
+    const resume = parseResumeFrom(
+      "conversions:65A1B2C3D4E5F60718293A4B",
+      tables,
+    );
+    assert.deepEqual(resume, {
+      table: "conversions",
+      id: "65a1b2c3d4e5f60718293a4b",
+    });
     assert.throws(
       () => parseResumeFrom("unknown:65a1b2c3d4e5f60718293a4b", tables),
       (e) => classifyError(e) === "UnknownTable",
@@ -999,16 +1094,31 @@ test("lossless exact_decimal, BigInt math, ObjectId, UTC ISO, JSONB & redaction 
   const { ObjectId, Decimal128, Long, Binary } = mongodb;
 
   assert.equal(isObjectIdLike(new ObjectId("65a1b2c3d4e5f60718293a4b")), true);
-  assert.equal(toObjectIdHex("65A1B2C3D4E5F60718293A4B"), "65a1b2c3d4e5f60718293a4b");
+  assert.equal(
+    toObjectIdHex("65A1B2C3D4E5F60718293A4B"),
+    "65a1b2c3d4e5f60718293a4b",
+  );
   assert.equal(redactId("65a1b2c3d4e5f60718293a4b"), "65a1b2...");
   assert.equal(coded("CustomCode", "secret info").codeName, "CustomCode");
 
   assert.equal(expandDecimalString("1e-7"), "0.0000001");
-  assert.equal(serializeExactDecimal(Decimal128.fromString("12345678901234567890.0050")), "12345678901234567890.0050");
+  assert.equal(
+    serializeExactDecimal(Decimal128.fromString("12345678901234567890.0050")),
+    "12345678901234567890.0050",
+  );
   assert.equal(serializeExactDecimal(0.1), "0.1");
-  assert.throws(() => serializeExactDecimal(NaN, "x"), (e) => classifyError(e) === "NonFiniteDecimal");
-  assert.throws(() => serializeExactDecimal(Infinity, "x"), (e) => classifyError(e) === "NonFiniteDecimal");
-  assert.throws(() => serializeExactDecimal(-Infinity, "x"), (e) => classifyError(e) === "NonFiniteDecimal");
+  assert.throws(
+    () => serializeExactDecimal(NaN, "x"),
+    (e) => classifyError(e) === "NonFiniteDecimal",
+  );
+  assert.throws(
+    () => serializeExactDecimal(Infinity, "x"),
+    (e) => classifyError(e) === "NonFiniteDecimal",
+  );
+  assert.throws(
+    () => serializeExactDecimal(-Infinity, "x"),
+    (e) => classifyError(e) === "NonFiniteDecimal",
+  );
 
   const d1 = parseExactDecimal("0.1");
   const d2 = parseExactDecimal("0.2");
@@ -1017,16 +1127,28 @@ test("lossless exact_decimal, BigInt math, ObjectId, UTC ISO, JSONB & redaction 
   assert.equal(formatScaledDecimal(sum), "9007199254740993.300001");
   assert.equal(canonicalizeDecimalString("0010.500"), "10.5");
 
-  assert.equal(toUtcIso(new Date("2026-05-01T00:00:00.5Z")), "2026-05-01T00:00:00.500Z");
+  assert.equal(
+    toUtcIso(new Date("2026-05-01T00:00:00.5Z")),
+    "2026-05-01T00:00:00.500Z",
+  );
 
   const converted = convertBsonToJsonValue({
     b: 2,
     a: Long.fromString("9007199254740995"),
     bin: new Binary(Buffer.from([0xde, 0xad])),
   });
-  assert.equal(canonicalJson(converted), '{"a":"9007199254740995","b":2,"bin":"3q0="}');
+  assert.equal(
+    canonicalJson(converted),
+    '{"a":"9007199254740995","b":2,"bin":"3q0="}',
+  );
 
-  const sql = buildUpsertSql("public", "fee_rates", TABLE_SPECS.fee_rates.columns, 1, ["id"]);
+  const sql = buildUpsertSql(
+    "public",
+    "fee_rates",
+    TABLE_SPECS.fee_rates.columns,
+    1,
+    ["id"],
+  );
   assert.match(sql, /ON CONFLICT \("id"\) DO UPDATE SET/);
   assert.doesNotMatch(sql, /"row_id"/);
 });
@@ -1057,7 +1179,7 @@ test("real PG19 integration: idempotent copy across core money & catalog tables,
 
     // Check child table user_mycashback_links & user_mycashback_balances
     const linksRes = await pg19.pool.query(
-      "SELECT user_id, array_index, mycashback_id FROM user_mycashback_links ORDER BY user_id COLLATE \"C\", array_index",
+      'SELECT user_id, array_index, mycashback_id FROM user_mycashback_links ORDER BY user_id COLLATE "C", array_index',
     );
     assert.equal(linksRes.rows.length, 3);
     assert.equal(linksRes.rows[0].array_index, 0);
@@ -1071,20 +1193,29 @@ test("real PG19 integration: idempotent copy across core money & catalog tables,
     assert.equal(balRes.rows[0].amount, "10.50");
 
     // Verify *_present and *_is_null markers
-    const couponRes = await pg19.pool.query("SELECT offer_id, offer_id_present FROM coupons");
+    const couponRes = await pg19.pool.query(
+      "SELECT offer_id, offer_id_present FROM coupons",
+    );
     assert.equal(couponRes.rows[0].offer_id, null);
     assert.equal(couponRes.rows[0].offer_id_present, true);
 
-    const btvRes = await pg19.pool.query("SELECT actor_id, actor_id_is_null FROM brand_terms_versions");
+    const btvRes = await pg19.pool.query(
+      "SELECT actor_id, actor_id_is_null FROM brand_terms_versions",
+    );
     assert.equal(btvRes.rows[0].actor_id, null);
     assert.equal(btvRes.rows[0].actor_id_is_null, true);
 
     // Verify no PII / emails / payout details appear in stdout/stderr
     const out = io.getOut() + io.getErr();
-    assert.doesNotMatch(out, /hidden-email-1@example\.com|Secret Payout Name|999000111222|pgtest_secret/);
+    assert.doesNotMatch(
+      out,
+      /hidden-email-1@example\.com|Secret Payout Name|999000111222|pgtest_secret/,
+    );
 
     // Test idempotent re-copy (ON CONFLICT DO UPDATE + child link shrink)
-    fixtures.users[0].mycashback_linked_ids = [new ObjectId("000000000000000000000202")];
+    fixtures.users[0].mycashback_linked_ids = [
+      new ObjectId("000000000000000000000202"),
+    ];
     fixtures.conversions[0].payout = Decimal128.fromString("11.75");
     await copyTable({
       mongoDb: mongoClient.db("gogocash_test"),
@@ -1135,12 +1266,468 @@ test("real PG19 integration: idempotent copy across core money & catalog tables,
       },
       resumeIo,
     );
-    const resumedPts = await pg19.pool.query("SELECT id FROM points ORDER BY id COLLATE \"C\"");
+    const resumedPts = await pg19.pool.query(
+      'SELECT id FROM points ORDER BY id COLLATE "C"',
+    );
     assert.deepEqual(
       resumedPts.rows.map((r) => r.id),
       ["000000000000000000000112", "000000000000000000000113"],
     );
+
+    // Additional edge-shape, 0043 ALTER, Batch 1, and Batch 2 PG19 copy coverage
+    const { Decimal128: Dec128 } = mongodb;
+    const tEdge = new Date("2026-10-05T08:00:00.000Z");
+    const oidEdge = (n) => new ObjectId(n.toString(16).padStart(24, "0"));
+    const edgeData = {
+      market_app_chrome: [
+        {
+          _id: oidEdge(0x902),
+          market: "TH",
+          slot: "shop",
+          destination: "/s",
+          updated_at: tEdge,
+          updated_by: "admin",
+        },
+        {
+          _id: oidEdge(0x901),
+          market: "TH",
+          slot: "home",
+          destination: "/h",
+          badge: "HOT",
+          updated_at: tEdge,
+          updated_by: "admin",
+        },
+      ],
+      opsalertdeliveries: [
+        {
+          _id: oidEdge(0x911),
+          event_key: "ops:1",
+          recipient: "r",
+          channel: "email",
+          status: "sent",
+          createdAt: tEdge,
+          updatedAt: tEdge,
+        },
+      ],
+      featuredsearchterms: [
+        {
+          _id: oidEdge(0x921),
+          term: "shoes",
+          sort_order: 2,
+          zFirstKey: 1,
+          aSecondKey: 2,
+          createdAt: tEdge,
+          updatedAt: tEdge,
+        },
+      ],
+      affiliate_mint_reservations: [
+        {
+          _id: "involve:u1:h1",
+          source: null,
+          user_id: oidEdge(0x101),
+          offer_id: Dec128.fromString("42"),
+          status: "committed",
+          createdAt: tEdge,
+          updatedAt: tEdge,
+        },
+      ],
+      support_messages: [
+        {
+          _id: oidEdge(0x931),
+          thread_id: oidEdge(0x930),
+          channel: "in_app",
+          provider_message_id: "pm:1",
+          direction: "outbound",
+          body: "hello",
+          system_vars: null,
+          delivery_kind: "in_app",
+          delivery_state: "sent",
+          createdAt: tEdge,
+          updatedAt: tEdge,
+        },
+      ],
+      useradmins: [
+        {
+          _id: oidEdge(0x941),
+          username: "uadm1",
+          password: "pw",
+          email: "uadm@example.com",
+          session_version: null,
+          role: null,
+          scope: null,
+          createdAt: tEdge,
+          updatedAt: tEdge,
+        },
+      ],
+      admin_login_failures: [
+        {
+          _id: "acct:123",
+          account: "acct",
+          failures: 2,
+          expires_at: tEdge,
+          extra_note: "keep",
+        },
+      ],
+      programme_rules: [
+        {
+          _id: oidEdge(0x951),
+          source: "involve",
+          programme_id: "100",
+          kind: "operator",
+          sequence: 1,
+          allowed_methods: ["cashback"],
+          prohibited_methods: [],
+          cashback: "allowed",
+          recorded_at: tEdge,
+        },
+      ],
+      fx_rate_snapshots: [
+        {
+          _id: "USD",
+          rates: { THB: 34.1 },
+          fetched_at: tEdge,
+          source: "bot",
+          bot_day: null,
+        },
+      ],
+      quest_task_contributions: [
+        {
+          _id: oidEdge(0x961),
+          quest_id: oidEdge(0x960),
+          task_key: "t1",
+          progress_scope_key: "u:1",
+          source_type: "conversion",
+          source_aggregate_id: oidEdge(0x301),
+          source_transition_version: 1,
+          source_event_id: "e1",
+          delta_value: Dec128.fromString("12.345"),
+          original_currency: "THB",
+          snapshot: { a: 1 },
+          createdAt: tEdge,
+          updatedAt: tEdge,
+        },
+      ],
+      admin_roles: [
+        {
+          _id: oidEdge(0x971),
+          roleId: "auditor",
+          label: "Auditor",
+          description: "Read-only",
+          system: false,
+          permissions: ["read"],
+          createdAt: tEdge,
+          updatedAt: tEdge,
+        },
+      ],
+      subscriptions: [
+        {
+          _id: oidEdge(0x981),
+          user_id: oidEdge(0x980),
+          plan_id: "plan-pro",
+          status: "active",
+          paused_at: null,
+          cancelled_at: undefined,
+          createdAt: tEdge,
+          updatedAt: tEdge,
+        },
+      ],
+      shop_links: [
+        {
+          _id: oidEdge(0x991),
+          shop_name: "Shop Edge",
+          marketplace: "lazada",
+          country: "TH",
+          shop_url: "https://lazada.co.th/edge",
+          shop_key: "lazada:TH:edge",
+          offer_id: oidEdge(0x990),
+          cashback_rate: Dec128.fromString("4.25"),
+          source: "admin",
+          enabled: true,
+          createdAt: tEdge,
+          updatedAt: tEdge,
+        },
+      ],
+      quest_reconciliation_cursors: [
+        {
+          _id: "quest-task-v2:outbox-reconciliation:v1",
+          owner_token: "edge-owner",
+          lease_expires_at: tEdge,
+          account_high_water_id: oidEdge(0x9a0),
+          updatedAt: tEdge,
+        },
+      ],
+      spend_txs: [
+        {
+          _id: oidEdge(0x9b1),
+          user_id: oidEdge(0x980),
+          wallet_id: oidEdge(0x9b2),
+          category_id: oidEdge(0x9b3),
+          type: "expense",
+          amount_minor: Dec128.fromString("5000"),
+          occurred_on: "2026-10-02",
+          source: "manual",
+          fingerprint: "fp-edge-1",
+          tags: ["coffee"],
+          createdAt: tEdge,
+          updatedAt: tEdge,
+        },
+      ],
+      notificationdeliveries: [
+        {
+          _id: oidEdge(0x9c1),
+          channel: "email",
+          provider_message_id: "resend-edge-1",
+          provider_outcome: null,
+          createdAt: tEdge,
+          updatedAt: tEdge,
+        },
+      ],
+    };
+    const edgeMongo = makeFakeMongoClient(edgeData);
+    await runCopy(
+      {
+        mongoClient: edgeMongo,
+        pgPool: pg19.pool,
+        mongoDbName: "gogocash_test",
+        schema: "public",
+        tables: [
+          "market_app_chrome",
+          "ops_alert_deliveries",
+          "featured_search_terms",
+          "affiliate_mint_reservations",
+          "support_messages",
+          "user_admins",
+          "admin_login_failures",
+          "programme_rules",
+          "fx_rate_snapshots",
+          "quest_task_contributions",
+          "admin_roles",
+          "subscriptions",
+          "shop_links",
+          "quest_reconciliation_cursors",
+          "spend_txs",
+          "notification_deliveries",
+        ],
+        batchSize: 1,
+        ObjectIdCtor: ObjectId,
+      },
+      makeIo(),
+    );
+    // Keyless table overwrite + 0-row mirror
+    await runCopy(
+      {
+        mongoClient: makeFakeMongoClient({ opsalertdeliveries: [] }),
+        pgPool: pg19.pool,
+        mongoDbName: "gogocash_test",
+        schema: "public",
+        tables: ["ops_alert_deliveries"],
+        batchSize: 2,
+        ObjectIdCtor: ObjectId,
+      },
+      makeIo(),
+    );
+    const opsCnt = await pg19.pool.query(
+      "SELECT COUNT(*)::int AS cnt FROM ops_alert_deliveries",
+    );
+    assert.equal(opsCnt.rows[0].cnt, 0);
+
+    const smRes = await pg19.pool.query(
+      "SELECT system_vars::text AS sv, delivery_kind FROM support_messages",
+    );
+    assert.equal(smRes.rows[0].sv, "null");
+    assert.equal(smRes.rows[0].delivery_kind, "in_app");
+
+    const amrRes = await pg19.pool.query(
+      "SELECT id, source_kind, source_raw::text AS sr FROM affiliate_mint_reservations",
+    );
+    assert.equal(amrRes.rows[0].id, "involve:u1:h1");
+    assert.equal(amrRes.rows[0].source_kind, "null");
+    assert.equal(amrRes.rows[0].sr, "null");
+
+    const uaRes = await pg19.pool.query(
+      "SELECT session_version_stored_null, role_stored_null, extra::text AS ex FROM user_admins",
+    );
+    assert.equal(uaRes.rows[0].session_version_stored_null, true);
+    assert.equal(uaRes.rows[0].role_stored_null, true);
+    assert.match(uaRes.rows[0].ex, /scope_stored_null/);
+
+    const prRes = await pg19.pool.query("SELECT status FROM programme_rules");
+    assert.equal(prRes.rows[0].status, "allowed");
+
+    const fxRes = await pg19.pool.query(
+      "SELECT id, bot_day_is_null FROM fx_rate_snapshots",
+    );
+    assert.deepEqual(fxRes.rows[0], { id: "USD", bot_day_is_null: true });
+
+    const fstRes = await pg19.pool.query(
+      "SELECT doc::text AS doc FROM featured_search_terms",
+    );
+    assert.ok(
+      fstRes.rows[0].doc.indexOf("zFirstKey") <
+        fstRes.rows[0].doc.indexOf("aSecondKey"),
+    );
+
+    const subRes = await pg19.pool.query(
+      "SELECT user_id_kind, plan_id_kind, paused_at_is_null, cancelled_at_is_null FROM subscriptions",
+    );
+    assert.deepEqual(subRes.rows[0], {
+      user_id_kind: "objectid",
+      plan_id_kind: "string",
+      paused_at_is_null: true,
+      cancelled_at_is_null: null,
+    });
+
+    const slRes = await pg19.pool.query(
+      "SELECT offer_id_kind, cashback_rate::text AS rate FROM shop_links",
+    );
+    assert.deepEqual(slRes.rows[0], {
+      offer_id_kind: "objectid",
+      rate: "4.25",
+    });
+
+    const qrcRes = await pg19.pool.query(
+      "SELECT id, owner_token FROM quest_reconciliation_cursors",
+    );
+    assert.deepEqual(qrcRes.rows[0], {
+      id: "quest-task-v2:outbox-reconciliation:v1",
+      owner_token: "edge-owner",
+    });
+
+    const ndRes = await pg19.pool.query(
+      "SELECT user_id, channel, provider_message_id, provider_outcome_is_null FROM notification_deliveries",
+    );
+    assert.deepEqual(ndRes.rows[0], {
+      user_id: null,
+      channel: "email",
+      provider_message_id: "resend-edge-1",
+      provider_outcome_is_null: true,
+    });
   } finally {
     await pg19.close();
   }
+});
+
+test("all 0001..0056 tables align with schema-snapshot.txt columns, kinds, and NOT NULL constraints", () => {
+  const migrationTables = new Set();
+  const migFiles = readdirSync(MIGRATIONS_DIR)
+    .filter(
+      (f) => /^\d{4}_[a-z0-9_]+\.sql$/.test(f) && Number(f.slice(0, 4)) <= 56,
+    )
+    .sort();
+  for (const f of migFiles) {
+    const sql = readFileSync(path.join(MIGRATIONS_DIR, f), "utf8");
+    for (const m of sql.matchAll(
+      /CREATE TABLE(?:\s+IF NOT EXISTS)?\s+([a-z0-9_]+)/gi,
+    )) {
+      migrationTables.add(m[1]);
+    }
+  }
+  assert.equal(migrationTables.size, 181);
+
+  const snapPath = path.join(
+    REPO_ROOT,
+    "apps/api/src/data-access/postgres/schema-snapshot.txt",
+  );
+  const snap = readFileSync(snapPath, "utf8");
+  const snapTables = {};
+  let cur = null;
+  for (const line of snap.split("\n")) {
+    const tm = line.match(/^table\s+([a-z0-9_]+)/);
+    if (tm) {
+      cur = tm[1];
+      snapTables[cur] = [];
+      continue;
+    }
+    if (!cur) continue;
+    const cm = line.match(/^  column\s+([a-z0-9_]+)\s+(.+)$/);
+    if (cm) {
+      const rest = cm[2];
+      snapTables[cur].push({
+        name: cm[1],
+        notNull: /\bNOT NULL\b/.test(rest),
+        identity: /GENERATED ALWAYS AS IDENTITY/.test(rest),
+        type: rest
+          .replace(/COLLATE "C"/g, "")
+          .replace(/NOT NULL/g, "")
+          .replace(/GENERATED ALWAYS AS IDENTITY/g, "")
+          .replace(/DEFAULT .*$/g, "")
+          .trim(),
+      });
+    }
+  }
+
+  const kindToPg = {
+    objectid: "text",
+    objectid_or_text: "text",
+    text: "text",
+    "objectid[]": "text[]",
+    "objectid_or_text[]": "text[]",
+    "text[]": "text[]",
+    bigint: "bigint",
+    integer: "integer",
+    exact_decimal: "exact_decimal",
+    double: "double precision",
+    boolean: "boolean",
+    timestamptz: "timestamp with time zone",
+    "bigint[]": "bigint[]",
+    "timestamptz[]": "timestamp with time zone[]",
+    jsonb: "jsonb",
+    json: "json",
+  };
+
+  for (const t of migrationTables) {
+    const spec = TABLE_SPECS[t];
+    assert.ok(spec, `Missing TABLE_SPECS entry for ${t}`);
+    if (!spec.derivedFromParent) {
+      assert.ok(
+        CORE_TABLE_ORDER.includes(t),
+        `Missing CORE_TABLE_ORDER entry for ${t}`,
+      );
+    }
+    const pgCols = snapTables[t];
+    assert.ok(pgCols, `Missing schema-snapshot table ${t}`);
+    assert.deepEqual(
+      spec.columns.map((c) => c.name).sort(),
+      pgCols.map((c) => c.name).sort(),
+      `Column list mismatch for ${t}`,
+    );
+    for (const pgc of pgCols) {
+      const spc = spec.columns.find((c) => c.name === pgc.name);
+      assert.equal(
+        kindToPg[spc.kind],
+        pgc.type,
+        `Type mismatch ${t}.${pgc.name}`,
+      );
+      if (pgc.identity) {
+        assert.equal(
+          Boolean(spc.identity),
+          true,
+          `Expected identity=true on ${t}.${pgc.name}`,
+        );
+      } else {
+        assert.equal(
+          Boolean(spc.notNull),
+          pgc.notNull,
+          `notNull mismatch on ${t}.${pgc.name}`,
+        );
+      }
+    }
+  }
+
+  assert.deepEqual(
+    parseResumeFrom("scheduler_locks:lock-1", ["scheduler_locks"]),
+    {
+      table: "scheduler_locks",
+      id: "lock-1",
+    },
+  );
+  const keylessSql = buildUpsertSql(
+    "public",
+    "ops_alert_deliveries",
+    TABLE_SPECS.ops_alert_deliveries.columns,
+    1,
+    null,
+  );
+  assert.doesNotMatch(keylessSql, /ON CONFLICT/);
+  assert.ok(JSONB_NULL);
 });

@@ -19,8 +19,14 @@ import {
   validateEnvSafety,
 } from "./stage3-rehearsal.mjs";
 
-const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const REHEARSAL_SCRIPT = path.join(REPO_ROOT, "scripts/migration/stage3-rehearsal.mjs");
+const REPO_ROOT = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../..",
+);
+const REHEARSAL_SCRIPT = path.join(
+  REPO_ROOT,
+  "scripts/migration/stage3-rehearsal.mjs",
+);
 
 function makeIo() {
   let out = "";
@@ -59,8 +65,10 @@ async function withTcpSpy(fn) {
 }
 
 test("CLI arg parser rejects any URI or URI env flag passed on argv without leaking it", () => {
-  const secretPg = "postgres://admin:super_secret_pw@db.example.com:5432/gogocash";
-  const secretMongo = "mongodb+srv://user:mongo_secret_pw@cluster.example.net/gogocash";
+  const secretPg =
+    "postgres://admin:super_secret_pw@db.example.com:5432/gogocash";
+  const secretMongo =
+    "mongodb+srv://user:mongo_secret_pw@cluster.example.net/gogocash";
 
   for (const badArg of [
     secretPg,
@@ -82,16 +90,31 @@ test("CLI arg parser rejects any URI or URI env flag passed on argv without leak
     }
     assert.ok(caught, `Expected UriArgument for ${badArg}`);
     assert.equal(caught.codeName, "UriArgument");
-    assert.doesNotMatch(String(caught.message), /super_secret_pw|mongo_secret_pw/);
+    assert.doesNotMatch(
+      String(caught.message),
+      /super_secret_pw|mongo_secret_pw/,
+    );
   }
 });
 
 test("CLI arg parser rejects invalid batch sizes, schema names, and unknown flags", () => {
   assert.throws(() => parseRehearsalArgs(["--batch-size=0"]), /BadBatchSize/);
-  assert.throws(() => parseRehearsalArgs(["--batch-size=100001"]), /BadBatchSize/);
-  assert.throws(() => parseRehearsalArgs(["--schema=bad-schema!"]), /BadSchema/);
-  assert.throws(() => parseRehearsalArgs(["--unknown-flag"]), /UnknownArgument/);
-  assert.throws(() => parseRehearsalArgs(["--confirm-target"]), /ConfirmTarget/);
+  assert.throws(
+    () => parseRehearsalArgs(["--batch-size=100001"]),
+    /BadBatchSize/,
+  );
+  assert.throws(
+    () => parseRehearsalArgs(["--schema=bad-schema!"]),
+    /BadSchema/,
+  );
+  assert.throws(
+    () => parseRehearsalArgs(["--unknown-flag"]),
+    /UnknownArgument/,
+  );
+  assert.throws(
+    () => parseRehearsalArgs(["--confirm-target"]),
+    /ConfirmTarget/,
+  );
 
   const parsed = parseRehearsalArgs([
     "--self-contained",
@@ -113,9 +136,18 @@ test("validateEnvSafety enforces env-only URIs, *_FILE support, and --confirm-ta
     const mongoFile = path.join(tmpDir, "mongo.uri");
     const pgFile = path.join(tmpDir, "pg.uri");
     const freezeFile = path.join(tmpDir, "freeze.uri");
-    writeFileSync(mongoFile, "mongodb://ro:secret@mongo.internal:27017/gogocash\n");
-    writeFileSync(pgFile, "postgres://cp:secret@ep-demo.ap-southeast-1.aws.neon.tech/gogocash\n");
-    writeFileSync(freezeFile, "mongodb://fr:secret@rs-node.internal:27017/admin\n");
+    writeFileSync(
+      mongoFile,
+      "mongodb://ro:secret@mongo.internal:27017/gogocash\n",
+    );
+    writeFileSync(
+      pgFile,
+      "postgres://cp:secret@ep-demo.ap-southeast-1.aws.neon.tech/gogocash\n",
+    );
+    writeFileSync(
+      freezeFile,
+      "mongodb://fr:secret@rs-node.internal:27017/admin\n",
+    );
 
     assert.throws(
       () =>
@@ -129,7 +161,10 @@ test("validateEnvSafety enforces env-only URIs, *_FILE support, and --confirm-ta
     assert.throws(
       () =>
         validateEnvSafety({
-          args: parseRehearsalArgs(["--self-contained", "--confirm-target=prod.example.com"]),
+          args: parseRehearsalArgs([
+            "--self-contained",
+            "--confirm-target=prod.example.com",
+          ]),
           env: {},
         }),
       /ConfirmTarget/,
@@ -218,7 +253,11 @@ test("--dry-run prints full rehearsal plan and opens zero DB connections or PG19
     assert.match(selfIo.getOut(), /dry-run: no change/);
 
     const extIo = makeIo();
-    const exitCode = await main(["--dry-run", "--tables=users,conversions,withdraws"], spyEnv, extIo);
+    const exitCode = await main(
+      ["--dry-run", "--tables=users,conversions,withdraws"],
+      spyEnv,
+      extIo,
+    );
     assert.equal(exitCode, 0);
     assert.match(extIo.getOut(), /dry-run: mode=external/);
     assert.match(extIo.getOut(), /dry-run: tables=users,conversions,withdraws/);
@@ -242,7 +281,11 @@ test("CLI process refuses missing --confirm-target cleanly without leaking URIs"
 
   const uriArgRes = spawnSync(
     process.execPath,
-    [REHEARSAL_SCRIPT, "--dry-run", "postgres://user:secret_pass@127.0.0.1:5432/postgres"],
+    [
+      REHEARSAL_SCRIPT,
+      "--dry-run",
+      "postgres://user:secret_pass@127.0.0.1:5432/postgres",
+    ],
     {
       cwd: REPO_ROOT,
       env: { ...process.env },
@@ -251,7 +294,10 @@ test("CLI process refuses missing --confirm-target cleanly without leaking URIs"
   );
   assert.notEqual(uriArgRes.status, 0);
   assert.match(uriArgRes.stderr, /stage3-rehearsal: refused \(UriArgument\)/);
-  assert.doesNotMatch(uriArgRes.stdout + uriArgRes.stderr, /secret_pass|postgres:\/\//);
+  assert.doesNotMatch(
+    uriArgRes.stdout + uriArgRes.stderr,
+    /secret_pass|postgres:\/\//,
+  );
 
   const dryRes = spawnSync(
     process.execPath,
@@ -266,13 +312,16 @@ test("CLI process refuses missing --confirm-target cleanly without leaking URIs"
   assert.match(dryRes.stdout, /dry-run: no change/);
 });
 
-test("real PG19 integration: end-to-end cutover rehearsal runs migrations 0001..0042, copy + --resume-from, parity & fail-closed drift proofs with zero PII leakage", async () => {
+test("real PG19 integration: end-to-end cutover rehearsal runs migrations 0001..0056, copy + --resume-from, parity & fail-closed drift proofs with zero PII leakage", async () => {
   assert.ok(findPg19BinDir(process.env));
 
   // Smoke-check exported fixture/client/migration helpers cleanly.
   const sampleFixtures = buildRehearsalFixtures();
   const sampleClient = createFixtureMongoClient(sampleFixtures);
-  assert.equal(await sampleClient.db("gogocash").collection("users").countDocuments(), 3);
+  assert.equal(
+    await sampleClient.db("gogocash").collection("users").countDocuments(),
+    3,
+  );
 
   const io = makeIo();
   const report = await runRehearsal({
@@ -285,9 +334,15 @@ test("real PG19 integration: end-to-end cutover rehearsal runs migrations 0001..
     io,
     pgStarter: async (opts) => {
       const pg19 = await startThrowawayPg19(opts);
-      assert.equal(pg19.migrations.appliedCount, 42);
-      assert.equal(pg19.migrations.firstMigration, "0001_market_app_chrome.sql");
-      assert.equal(pg19.migrations.lastMigration, "0042_gogopass_billing.sql");
+      assert.equal(pg19.migrations.appliedCount, 56);
+      assert.equal(
+        pg19.migrations.firstMigration,
+        "0001_market_app_chrome.sql",
+      );
+      assert.equal(
+        pg19.migrations.lastMigration,
+        "0056_brand_offer_coupon_deeplink_tap_score_markers.sql",
+      );
       // Verify re-running applyCoreMigrations helper check against empty schema path would fail closed if missing dir
       await assert.rejects(
         () =>
@@ -302,13 +357,25 @@ test("real PG19 integration: end-to-end cutover rehearsal runs migrations 0001..
 
   assert.equal(report.ok, true);
   assert.equal(report.mode, "self-contained");
-  assert.equal(report.migrations.appliedCount, 42);
+  assert.equal(report.migrations.appliedCount, 56);
+  assert.equal(Object.keys(report.initialCopy).length, 179);
   assert.equal(report.initialCopy.users.rows, 3);
   assert.equal(report.initialCopy.users.childRows, 2);
   assert.equal(report.initialCopy.conversions.rows, 4);
   assert.equal(report.initialCopy.usermycashbacks, undefined);
   assert.equal(report.initialCopy.user_mycashbacks.rows, 2);
   assert.equal(report.initialCopy.user_mycashbacks.childRows, 1);
+  assert.equal(report.initialCopy.market_app_chrome.rows, 2);
+  assert.equal(report.initialCopy.ops_alert_deliveries.rows, 2);
+  assert.equal(report.initialCopy.quest_task_contributions.rows, 1);
+  assert.equal(report.initialCopy.fx_rate_snapshots.rows, 1);
+  assert.equal(report.initialCopy.brand_groupings.rows, 1);
+  assert.equal(report.initialCopy.notification_deliveries.rows, 2);
+  assert.equal(report.initialCopy.subscriptions.rows, 1);
+  assert.equal(report.initialCopy.shop_links.rows, 1);
+  assert.equal(report.initialCopy.quest_reconciliation_cursors.rows, 1);
+  assert.equal(report.initialCopy.spend_txs.rows, 1);
+  assert.equal(report.initialCopy.commerce_orders.rows, 1);
   assert.equal(report.resumeProof.exercised, true);
   assert.equal(report.resumeProof.resumedRows, 2);
   assert.equal(report.parityClean.ok, true);
@@ -318,13 +385,25 @@ test("real PG19 integration: end-to-end cutover rehearsal runs migrations 0001..
   assert.equal(report.driftProofs.checksumDriftDetected, true);
 
   const combinedLogs = io.getOut() + "\n" + io.getErr();
-  assert.match(combinedLogs, /step: pg19 migrated 42 files/);
-  assert.match(combinedLogs, /step: resume-from verified \(conversions:aa0303\.\.\. rows=2\)/);
+  assert.match(combinedLogs, /step: pg19 migrated 56 files/);
+  assert.match(
+    combinedLogs,
+    /step: resume-from verified \(conversions:aa0303\.\.\. rows=2\)/,
+  );
   assert.match(combinedLogs, /step: parity verified clean/);
   assert.match(combinedLogs, /step: drift-proof-row detected \(aa0112\.\.\.\)/);
-  assert.match(combinedLogs, /step: drift-proof-row repaired and parity restored/);
-  assert.match(combinedLogs, /step: drift-proof-cent detected \(aa0401\.\.\.\[amount_net\]\)/);
-  assert.match(combinedLogs, /step: drift-proof-checksum detected compensating 0\.01 drift/);
+  assert.match(
+    combinedLogs,
+    /step: drift-proof-row repaired and parity restored/,
+  );
+  assert.match(
+    combinedLogs,
+    /step: drift-proof-cent detected \(aa0401\.\.\.\[amount_net\]\)/,
+  );
+  assert.match(
+    combinedLogs,
+    /step: drift-proof-checksum detected compensating 0\.01 drift/,
+  );
   assert.match(combinedLogs, /step: stage3 rehearsal complete/);
 
   // Zero PII, zero credentials, zero full 24-hex doc IDs in logs
