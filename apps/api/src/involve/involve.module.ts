@@ -30,7 +30,9 @@ import { PostgresInvolveMintQuotaAdapter } from './involve-mint-quota.postgres.a
 import { MongoMintLedgerRetentionAdapter } from './mint-ledger-retention.mongo.adapter';
 import { MintLedgerRetentionPort } from './mint-ledger-retention.port';
 import { PostgresMintLedgerRetentionAdapter } from './mint-ledger-retention.postgres.adapter';
-import { REJECTION_REASON_PORT_PROVIDER } from './rejection-reason.mongo.adapter';
+import { MongoRejectionReasonAdapter } from './rejection-reason.mongo.adapter';
+import { RejectionReasonPort } from './rejection-reason.port';
+import { PostgresRejectionReasonAdapter } from './rejection-reason.postgres.adapter';
 import { PARTNER_REVERSAL_PORT_PROVIDER } from 'src/withdraw/partner-reversal.mongo.adapter';
 import { CacheModule } from '@nestjs/cache-manager';
 import { MongooseModule } from '@nestjs/mongoose';
@@ -254,7 +256,11 @@ import {
     // #3131 — injected @Optional() into ConversionIngestService, so
     // involve.module.spec asserts it stays registered here.
     // #6398 Part 3: rejection reason reads and writes through its port.
-    REJECTION_REASON_PORT_PROVIDER,
+    ...createStorePortProvider(
+      RejectionReasonPort,
+      MongoRejectionReasonAdapter,
+      (pool) => new PostgresRejectionReasonAdapter(pool),
+    ),
     RejectionReasonService,
     // #3118 item 5: injected @Optional() into ConversionIngestService, so
     // involve.module.spec asserts it stays registered here.
