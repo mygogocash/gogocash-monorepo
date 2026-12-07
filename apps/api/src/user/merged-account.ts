@@ -2,6 +2,7 @@ import { Types, type ClientSession, type Model } from 'mongoose';
 import type { User } from './schemas/user.schema';
 import {
   createMongoMergeLinkStore,
+  isMergeLinkStore,
   type MergeLinkStore,
 } from './merged-account.mongo.adapter';
 
@@ -64,13 +65,11 @@ export function rawMergeLinkLoader(
   userModelOrStore: Pick<Model<User>, 'findById'> | MergeLinkStore,
   session?: ClientSession | null,
 ): MergeLinkLoader<MergeLinkRow> {
-  const candidate = userModelOrStore as Partial<MergeLinkStore>;
-  const store =
-    typeof candidate.findMergeLinkById === 'function'
-      ? (candidate as MergeLinkStore)
-      : createMongoMergeLinkStore(
-          userModelOrStore as Pick<Model<User>, 'findById'>,
-        );
+  const store = isMergeLinkStore(userModelOrStore)
+    ? userModelOrStore
+    : createMongoMergeLinkStore(
+        userModelOrStore as Pick<Model<User>, 'findById'>,
+      );
   return (id) => store.findMergeLinkById(id, session);
 }
 

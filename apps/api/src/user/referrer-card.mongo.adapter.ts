@@ -14,14 +14,26 @@ export interface ReferrerCardStore {
   ): Promise<ReferrerCardRow | null>;
 }
 
+const referrerCardStores = new WeakSet<object>();
+
+export function isReferrerCardStore(
+  value: unknown,
+): value is ReferrerCardStore {
+  return (
+    typeof value === 'object' && value !== null && referrerCardStores.has(value)
+  );
+}
+
 export function createMongoReferrerCardStore(
   userModel: Pick<Model<User>, 'findOne'>,
 ): ReferrerCardStore {
-  return {
+  const store: ReferrerCardStore = {
     async findReferrerByFilter(filter) {
       return (await userModel
         .findOne(filter, 'username avatar_url disabled')
         .lean()) as ReferrerCardRow | null;
     },
   };
+  referrerCardStores.add(store);
+  return store;
 }

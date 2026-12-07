@@ -4,6 +4,7 @@ import type { ClientSession, Model, Types } from 'mongoose';
 import { assertMemberNotErased } from './erased-member-refusal';
 import {
   createMongoMyCashbackLinkSubjectStore,
+  isMyCashbackLinkSubjectStore,
   type MyCashbackLinkSubjectStore,
 } from './mycashback-link-subject.mongo.adapter';
 import type { User } from './schemas/user.schema';
@@ -35,12 +36,8 @@ function myCashbackLinkSubjectStoreOf(
   usersOrStore:
     Pick<Model<User>, 'updateOne' | 'findOne'> | MyCashbackLinkSubjectStore,
 ): MyCashbackLinkSubjectStore {
-  const candidate = usersOrStore as Partial<MyCashbackLinkSubjectStore>;
-  if (
-    typeof candidate.claimEmptyLink === 'function' &&
-    typeof candidate.findLinkSubject === 'function'
-  ) {
-    return candidate as MyCashbackLinkSubjectStore;
+  if (isMyCashbackLinkSubjectStore(usersOrStore)) {
+    return usersOrStore;
   }
   return createMongoMyCashbackLinkSubjectStore(
     usersOrStore as Pick<Model<User>, 'updateOne' | 'findOne'>,

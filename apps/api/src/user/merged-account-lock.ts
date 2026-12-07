@@ -3,6 +3,7 @@ import type { ClientSession, Model, Types } from 'mongoose';
 
 import {
   createMongoMergedAccountLockStore,
+  isMergedAccountLockStore,
   type MergedAccountLockStore,
 } from './merged-account.mongo.adapter';
 import {
@@ -76,12 +77,8 @@ export function hasMergePointer(
 function mergedAccountLockStoreOf(
   userModelOrStore: Pick<Model<User>, 'findOne'> | MergedAccountLockStore,
 ): MergedAccountLockStore {
-  const candidate = userModelOrStore as Partial<MergedAccountLockStore>;
-  if (
-    typeof candidate.readMergePointerRow === 'function' &&
-    typeof candidate.readMergeLinkRow === 'function'
-  ) {
-    return candidate as MergedAccountLockStore;
+  if (isMergedAccountLockStore(userModelOrStore)) {
+    return userModelOrStore;
   }
   return createMongoMergedAccountLockStore(
     userModelOrStore as Pick<Model<User>, 'findOne'>,

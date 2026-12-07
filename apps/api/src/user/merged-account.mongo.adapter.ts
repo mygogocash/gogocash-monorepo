@@ -30,10 +30,29 @@ export interface MergeLinkStore {
   ): Promise<MergeLinkRow | null>;
 }
 
+const mergedAccountLockStores = new WeakSet<object>();
+const mergeLinkStores = new WeakSet<object>();
+
+export function isMergedAccountLockStore(
+  value: unknown,
+): value is MergedAccountLockStore {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    mergedAccountLockStores.has(value)
+  );
+}
+
+export function isMergeLinkStore(value: unknown): value is MergeLinkStore {
+  return (
+    typeof value === 'object' && value !== null && mergeLinkStores.has(value)
+  );
+}
+
 export function createMongoMergedAccountLockStore(
   userModel: Pick<Model<User>, 'findOne'>,
 ): MergedAccountLockStore {
-  return {
+  const store: MergedAccountLockStore = {
     async readMergePointerRow(userId, session) {
       return (await userModel.findOne(
         { _id: userId },
@@ -49,12 +68,14 @@ export function createMongoMergedAccountLockStore(
       )) as unknown as MergeLinkRow | null;
     },
   };
+  mergedAccountLockStores.add(store);
+  return store;
 }
 
 export function createMongoMergeLinkStore(
   userModel: Pick<Model<User>, 'findById'>,
 ): MergeLinkStore {
-  return {
+  const store: MergeLinkStore = {
     async findMergeLinkById(id, session) {
       return (await userModel.findById(id, MERGE_LINK_PROJECTION, {
         lean: true,
@@ -62,4 +83,6 @@ export function createMongoMergeLinkStore(
       })) as unknown as MergeLinkRow | null;
     },
   };
+  mergeLinkStores.add(store);
+  return store;
 }

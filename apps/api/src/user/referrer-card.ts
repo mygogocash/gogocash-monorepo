@@ -2,6 +2,7 @@ import { Model, Types, isValidObjectId } from 'mongoose';
 import { normalizeReferralCode } from 'src/common/referral-code';
 import {
   createMongoReferrerCardStore,
+  isReferrerCardStore,
   type ReferrerCardStore,
 } from './referrer-card.mongo.adapter';
 import type { User } from './schemas/user.schema';
@@ -35,9 +36,8 @@ const REFERRAL_ID_PATTERN = /^[0-9a-f]{24}$/i;
 function referrerCardStoreOf(
   userModelOrStore: Pick<Model<User>, 'findOne'> | ReferrerCardStore,
 ): ReferrerCardStore {
-  const candidate = userModelOrStore as Partial<ReferrerCardStore>;
-  if (typeof candidate.findReferrerByFilter === 'function') {
-    return candidate as ReferrerCardStore;
+  if (isReferrerCardStore(userModelOrStore)) {
+    return userModelOrStore;
   }
   return createMongoReferrerCardStore(
     userModelOrStore as Pick<Model<User>, 'findOne'>,

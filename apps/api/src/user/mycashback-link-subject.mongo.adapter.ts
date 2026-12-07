@@ -25,10 +25,22 @@ export interface MyCashbackLinkSubjectStore {
   } | null>;
 }
 
+const myCashbackLinkSubjectStores = new WeakSet<object>();
+
+export function isMyCashbackLinkSubjectStore(
+  value: unknown,
+): value is MyCashbackLinkSubjectStore {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    myCashbackLinkSubjectStores.has(value)
+  );
+}
+
 export function createMongoMyCashbackLinkSubjectStore(
   users: Pick<Model<User>, 'updateOne' | 'findOne'>,
 ): MyCashbackLinkSubjectStore {
-  return {
+  const store: MyCashbackLinkSubjectStore = {
     async claimEmptyLink(input) {
       return users
         .updateOne(
@@ -64,4 +76,6 @@ export function createMongoMyCashbackLinkSubjectStore(
       } | null;
     },
   };
+  myCashbackLinkSubjectStores.add(store);
+  return store;
 }
