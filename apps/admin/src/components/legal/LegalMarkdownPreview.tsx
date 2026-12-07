@@ -36,7 +36,7 @@ function inlineMarkdown(text: string): ReactNode[] {
             className="text-brand-600 dark:text-brand-400 underline"
             href={href}
             key={`${match.index}-link`}
-            rel="noreferrer"
+            rel="noopener noreferrer"
             target="_blank"
           >
             {link?.[1]}

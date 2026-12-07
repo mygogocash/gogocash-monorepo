@@ -1886,8 +1886,9 @@ function handleMockGET(
       (entry) => entry.offerId,
     );
     const unionIds = [...new Set([...orderDesktop, ...orderMobile])];
+    const offerById = new Map(mockOffers.map((o) => [o._id, o] as const));
     const items = unionIds
-      .map((id) => mockOffers.find((o) => o._id === id))
+      .map((id) => offerById.get(id))
       .filter((o) => o != null);
     const brandsDesktop = liveMockTopBrands(topBrandHomepageBrandsDesktop);
     const brandsMobile = liveMockTopBrands(topBrandHomepageBrandsMobile);
@@ -1912,8 +1913,9 @@ function handleMockGET(
         ]),
       ),
     ];
+    const offerById = new Map(mockOffers.map((o) => [o._id, o] as const));
     const items = unionIds
-      .map((id) => mockOffers.find((o) => o._id === id))
+      .map((id) => offerById.get(id))
       .filter((o) => o != null);
     return ok({
       rails: mockLandingRails

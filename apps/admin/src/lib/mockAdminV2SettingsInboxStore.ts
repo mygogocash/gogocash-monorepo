@@ -96,6 +96,8 @@
  * (the API reads the members); two fixture photos.
  */
 
+import { escapeHtml } from "@/lib/securityPrimitives";
+
 import {
   ADMIN_V2_CATALOG_PRODUCT_CHANGED_CODE,
   ADMIN_V2_CATALOG_PRODUCT_CHANGED_MESSAGE,
@@ -1774,14 +1776,6 @@ const PRACTICE_SIGN_OFF: Record<UserLocale, string> = {
   th: "ทีมงาน GoGoCash",
   vi: "Đội ngũ GoGoCash",
 };
-
-function escapeHtml(text: string): string {
-  return text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-}
 
 /**
  * The query value the API reads: absent is the default, one known value is

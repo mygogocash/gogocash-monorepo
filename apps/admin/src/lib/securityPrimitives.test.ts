@@ -4,9 +4,12 @@ import {
   cryptoRandomHex,
   cryptoRandomInt,
   cryptoRandomToken,
+  escapeHtml,
   escapeRegExp,
   isSimpleEmail,
   safeExternalHref,
+  safeHttpUrl,
+  safeHttpsUrl,
   safeMediaSrc,
   slugifyWithSeparator,
   trimEdgeChar,
@@ -75,5 +78,28 @@ describe("securityPrimitives", () => {
     ).toBeNull();
     expect(safeMediaSrc("data:image/svg+xml;base64,PHN2Zz4=")).toBeNull();
     expect(safeMediaSrc("javascript:alert(1)")).toBeNull();
+  });
+
+  it("escapes HTML special characters and validates https/http-only URLs", () => {
+    expect(escapeHtml(`<a href="x" title='y'>&</a>`)).toBe(
+      "&lt;a href=&quot;x&quot; title=&#39;y&#39;&gt;&amp;&lt;/a&gt;",
+    );
+
+    expect(safeHttpsUrl("https://cdn.gogocash.co/logo.png")).toBe(
+      "https://cdn.gogocash.co/logo.png",
+    );
+    expect(safeHttpsUrl("http://cdn.gogocash.co/logo.png")).toBeNull();
+    expect(safeHttpsUrl("mailto:support@gogocash.co")).toBeNull();
+    expect(safeHttpsUrl("/relative/logo.png")).toBeNull();
+    expect(safeHttpsUrl("https://cdn.gogocash.co/\nlogo.png")).toBeNull();
+
+    expect(safeHttpUrl("https://partner.example/rules")).toBe(
+      "https://partner.example/rules",
+    );
+    expect(safeHttpUrl("http://partner.example/rules")).toBe(
+      "http://partner.example/rules",
+    );
+    expect(safeHttpUrl("mailto:support@gogocash.co")).toBeNull();
+    expect(safeHttpUrl("javascript:alert(1)")).toBeNull();
   });
 });

@@ -104,6 +104,42 @@ export function isSimpleEmail(value: string): boolean {
 }
 
 /**
+ * Escapes HTML special characters (`&`, `<`, `>`, `"`, `'`) for safe inclusion
+ * inside HTML text or attribute contexts.
+ */
+export function escapeHtml(text: string): string {
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function hasControlChars(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
+function parseSafeAbsoluteUrl(
+  value: string | null | undefined,
+  allowedProtocols: readonly string[],
+): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed || hasControlChars(trimmed)) return null;
+  try {
+    const url = new URL(trimmed);
+    return allowedProtocols.includes(url.protocol) ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Validates external links (`https:`, `http:`, `mailto:`), returning a normalized
  * URL string or `null` for unsafe/unparseable schemes (`javascript:`, `data:`, etc.).
  */
@@ -111,18 +147,26 @@ export function safeExternalHref(
   value: string | null | undefined,
   options: { allowHttp?: boolean } = {},
 ): string | null {
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  try {
-    const url = new URL(trimmed);
-    const allowed = options.allowHttp
-      ? ["https:", "http:", "mailto:"]
-      : ["https:", "mailto:"];
-    return allowed.includes(url.protocol) ? url.href : null;
-  } catch {
-    return null;
-  }
+  return parseSafeAbsoluteUrl(
+    value,
+    options.allowHttp ? ["https:", "http:", "mailto:"] : ["https:", "mailto:"],
+  );
+}
+
+/**
+ * Validates `https:`-only absolute URLs (e.g., partner/brand logos),
+ * returning a normalized URL string or `null`.
+ */
+export function safeHttpsUrl(value: string | null | undefined): string | null {
+  return parseSafeAbsoluteUrl(value, ["https:"]);
+}
+
+/**
+ * Validates `https:` or `http:` web URLs (rejecting `mailto:`, `javascript:`, `data:`),
+ * returning a normalized URL string or `null`.
+ */
+export function safeHttpUrl(value: string | null | undefined): string | null {
+  return parseSafeAbsoluteUrl(value, ["https:", "http:"]);
 }
 
 /**
@@ -136,11 +180,7 @@ export function safeMediaSrc(
 ): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
-  if (!trimmed) return null;
-  for (let i = 0; i < trimmed.length; i += 1) {
-    const code = trimmed.charCodeAt(i);
-    if (code <= 0x1f || code === 0x7f) return null;
-  }
+  if (!trimmed || hasControlChars(trimmed)) return null;
   if (trimmed.startsWith("/")) {
     if (trimmed.startsWith("//") || trimmed.startsWith("/\\")) return null;
     try {

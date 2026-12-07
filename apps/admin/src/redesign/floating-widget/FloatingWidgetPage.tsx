@@ -156,25 +156,22 @@ export default function FloatingWidgetPage() {
       // Upload any blob: URLs before save (local object URLs from ImageUpload).
       const withUrls = await Promise.all(
         ordered.map(async (item) => {
-          let imageStaticUrl = item.imageStaticUrl;
-          let imageAnimatedUrl = item.imageAnimatedUrl;
-          if (imageStaticUrl.startsWith("blob:")) {
-            const blob = await fetch(imageStaticUrl).then((r) => r.blob());
-            const file = new File([blob], "still.webp", {
+          const uploadBlobUrl = async (
+            url: string,
+            filename: string,
+            kind: "static" | "animated",
+          ): Promise<string> => {
+            if (!url.startsWith("blob:")) return url;
+            const blob = await fetch(url).then((r) => r.blob());
+            const file = new File([blob], filename, {
               type: blob.type || "image/webp",
             });
-            imageStaticUrl = await uploadFloatingWidgetMedia(file, "static");
-          }
-          if (imageAnimatedUrl.startsWith("blob:")) {
-            const blob = await fetch(imageAnimatedUrl).then((r) => r.blob());
-            const file = new File([blob], "loop.webp", {
-              type: blob.type || "image/webp",
-            });
-            imageAnimatedUrl = await uploadFloatingWidgetMedia(
-              file,
-              "animated",
-            );
-          }
+            return uploadFloatingWidgetMedia(file, kind);
+          };
+          const [imageStaticUrl, imageAnimatedUrl] = await Promise.all([
+            uploadBlobUrl(item.imageStaticUrl, "still.webp", "static"),
+            uploadBlobUrl(item.imageAnimatedUrl, "loop.webp", "animated"),
+          ]);
           return { ...item, imageStaticUrl, imageAnimatedUrl };
         }),
       );
