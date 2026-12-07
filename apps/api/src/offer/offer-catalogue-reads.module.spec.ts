@@ -58,7 +58,13 @@ describe('Offer read ports wiring (#6463 Part 9)', () => {
     expect(providers).toContain(OFFER_CATALOGUE_READ_PORT_PROVIDER);
     expect(OFFER_CATALOGUE_READ_PORT_PROVIDER).toEqual({
       provide: OfferCatalogueReadPort,
-      useClass: MongoOfferCatalogueReadAdapter,
+      useFactory: expect.any(Function),
+      inject: [
+        { token: POSTGRES_POOL, optional: true },
+        { token: getModelToken(Offer.name), optional: true },
+        { token: getModelToken(Quest.name), optional: true },
+        { token: getModelToken(Deeplink.name), optional: true },
+      ],
     });
   });
 

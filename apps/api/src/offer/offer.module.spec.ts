@@ -56,10 +56,14 @@ describe('OfferModule data-access ports (#6463 Part 5)', () => {
     );
   });
 
-  it('binds cashback-allowed to MongoDB and brand-name lookup to DataAccess factory', () => {
+  it('binds cashback-allowed and brand-name lookup to DataAccess factory providers', () => {
     expect(OFFER_CASHBACK_ALLOWED_PORT_PROVIDER).toEqual({
       provide: OfferCashbackAllowedPort,
-      useClass: MongoOfferCashbackAllowedAdapter,
+      useFactory: expect.any(Function),
+      inject: [
+        { token: POSTGRES_POOL, optional: true },
+        { token: getModelToken(Offer.name), optional: true },
+      ],
     });
     expect(BRAND_NAME_LOOKUP_PORT_PROVIDER).toEqual({
       provide: BrandNameLookupPort,

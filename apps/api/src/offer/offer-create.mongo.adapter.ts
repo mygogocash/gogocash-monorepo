@@ -1,8 +1,12 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { type Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import {
+  POSTGRES_POOL_MISSING_MESSAGE,
   duplicateIn,
   isMongoDuplicateKey,
   mongoSessionOf,
@@ -14,6 +18,7 @@ import {
   type NewOfferFields,
   type StoredOfferRow,
 } from './offer-create.port';
+import { PostgresOfferCreateAdapter } from './offer-create.postgres.adapter';
 import { Offer } from './schemas/offer.schema';
 
 /**
@@ -70,8 +75,26 @@ export class MongoOfferCreateAdapter extends OfferCreatePort {
   }
 }
 
-/** The admin offer create port, on MongoDB, for OfferModule's providers. */
+/** The admin offer create port for OfferModule's providers. */
 export const OFFER_CREATE_PORT_PROVIDER: Provider = {
   provide: OfferCreatePort,
-  useClass: MongoOfferCreateAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    offerModel?: Model<Offer>,
+  ): OfferCreatePort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresOfferCreateAdapter(pool);
+    }
+    if (!offerModel) {
+      throw new Error('OfferCreatePort requires Offer model on MongoDB.');
+    }
+    return new MongoOfferCreateAdapter(offerModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+  ],
 };

@@ -10,7 +10,10 @@ import {
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 
-import { DataAccessModule } from 'src/data-access/data-access.module';
+import {
+  DataAccessModule,
+  POSTGRES_POOL,
+} from 'src/data-access/data-access.module';
 import {
   MongoTransactionAdapter,
   TRANSACTION_PORT_PROVIDER,
@@ -56,13 +59,18 @@ describe('Coupon writes wiring (#6463 Part 15)', () => {
       .sort((a, b) => a.index - b.index)
       .map((dep) => dep.param);
 
-  it('lists the Mongo adapter as the coupon write port provider in OfferModule', () => {
+  it('lists the coupon write factory provider in OfferModule', () => {
     expect(metadata(MODULE_METADATA.PROVIDERS)).toContain(
       OFFER_COUPON_WRITE_PORT_PROVIDER,
     );
     expect(OFFER_COUPON_WRITE_PORT_PROVIDER).toEqual({
       provide: OfferCouponWritePort,
-      useClass: MongoOfferCouponWriteAdapter,
+      useFactory: expect.any(Function),
+      inject: [
+        { token: POSTGRES_POOL, optional: true },
+        { token: getModelToken(Coupon.name), optional: true },
+        { token: getModelToken(Offer.name), optional: true },
+      ],
     });
   });
 
