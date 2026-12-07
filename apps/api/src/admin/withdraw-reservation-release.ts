@@ -66,10 +66,14 @@ export async function releaseWithdrawReservation(
   depsOrModels: ReservationReleaseModels | ReservationReleaseStoreDeps,
   input: ReservationReleaseInput,
 ): Promise<void> {
+  const storeCandidate = (depsOrModels as Partial<ReservationReleaseStoreDeps>)
+    .store;
   const store =
-    'store' in depsOrModels
-      ? depsOrModels.store
-      : createMongoWithdrawReservationReleaseStore(depsOrModels);
+    typeof storeCandidate?.deleteGoGoPassRedemption === 'function'
+      ? storeCandidate
+      : createMongoWithdrawReservationReleaseStore(
+          depsOrModels as ReservationReleaseModels,
+        );
   const { adminActivity } = depsOrModels;
   const { withdrawId, session, actor } = input;
   const entityId = String(withdrawId);
