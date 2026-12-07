@@ -230,6 +230,31 @@ describe('merchant-order claim (#3093)', () => {
         ],
       });
     });
+
+    it('matches exact Trip.com token or URL hostname without treating lookalike domains as Trip.com', () => {
+      const urlMatched = resolveMerchantOrderIdentity({
+        ...trip,
+        offer_name: 'https://www.trip.com/hotels',
+        provider_conversion_id: '782778421',
+        adv_sub1: '1128471234567',
+        adv_sub2: 'FlightInternate',
+      });
+      expect(urlMatched?.strategy).toBe('trip_booking');
+
+      for (const lookalike of [
+        'evil-trip.com - CPS',
+        'https://trip.com.evil.example',
+      ]) {
+        const spoofed = resolveMerchantOrderIdentity({
+          ...trip,
+          offer_name: lookalike,
+          provider_conversion_id: '782778421',
+          adv_sub1: '1128471234567',
+          adv_sub2: 'FlightInternate',
+        });
+        expect(spoofed?.strategy).not.toBe('trip_booking');
+      }
+    });
   });
 
   describe('line-item programmes (#3093)', () => {

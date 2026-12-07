@@ -479,21 +479,16 @@ describe('POSTGRES_TEST_URL without TLS', () => {
   // Fourth security review: with NODE_TLS_REJECT_UNAUTHORIZED=0 Node skips
   // the certificate check whatever the string says. The run is refused.
   it('refuses to run against a named server while Node is told not to check certificates', async () => {
-    const savedTls = process.env.NODE_TLS_REJECT_UNAUTHORIZED;
-    process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
-    try {
-      process.env.POSTGRES_TEST_URL = `${base}?sslmode=verify-full`;
-      for (const failure of [
-        await failureOf(() => postgresTestSkipReason()),
-        await failureOf(() => startTestPostgres()),
-      ]) {
-        expect(failure.message).toMatch(/NODE_TLS_REJECT_UNAUTHORIZED/);
-        expectNoSecrets(printable(failure), SECRETS);
-      }
-    } finally {
-      if (savedTls === undefined)
-        delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
-      else process.env.NODE_TLS_REJECT_UNAUTHORIZED = savedTls;
+    const env: NodeJS.ProcessEnv = {
+      POSTGRES_TEST_URL: `${base}?sslmode=verify-full`,
+      NODE_TLS_REJECT_UNAUTHORIZED: '0',
+    };
+    for (const failure of [
+      await failureOf(() => postgresTestSkipReason(env)),
+      await failureOf(() => startTestPostgres({ env })),
+    ]) {
+      expect(failure.message).toMatch(/NODE_TLS_REJECT_UNAUTHORIZED/);
+      expectNoSecrets(printable(failure), SECRETS);
     }
   });
 

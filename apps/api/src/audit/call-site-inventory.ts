@@ -4,6 +4,7 @@ import path from 'node:path';
 import { serializeRows } from './inventory-rows';
 import {
   byCodeUnit,
+  escapeMarkdownTableCell,
   loadTypeScript,
   nameText,
   nodeList,
@@ -1039,7 +1040,7 @@ export function callSiteShardPath(
 export function renderCallSiteInventoryMarkdown(
   inventory: CallSiteInventory,
 ): string {
-  const cell = (text: string) => text.replace(/\|/g, '\\|');
+  const cell = escapeMarkdownTableCell;
   const table = (head: string[], rows: string[][]) => [
     `| ${head.join(' | ')} |`,
     `| ${head.map(() => '---').join(' | ')} |`,
