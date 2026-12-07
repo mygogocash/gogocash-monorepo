@@ -27,6 +27,7 @@ import {
 import { createFailingView } from 'src/test-support/mongo-port-contract';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { lockConfirmedCashbackAndLog } from 'src/withdraw/cashback-lock';
+import { MongoConversionTermsStoreAdapter } from 'src/withdraw/conversion-terms-store.mongo.adapter';
 import { applyPartnerReversal } from 'src/withdraw/partner-reversal-line';
 import { stampPurchaseTermsSnapshot } from 'src/withdraw/purchase-terms-snapshot';
 import {
@@ -1703,7 +1704,10 @@ describeLocalMongo(
           old: () =>
             stampUpsizeMaxCapSnapshot(
               {
-                conversionModel: models().conversionModel as never,
+                store: new MongoConversionTermsStoreAdapter(
+                  models().conversionModel as never,
+                  models().offerModel as never,
+                ),
                 offerModel: models().offerModel as never,
                 enforceFrom: day(1),
               },
@@ -1723,9 +1727,12 @@ describeLocalMongo(
           old: () =>
             stampPurchaseTermsSnapshot(
               {
-                conversionModel: models().conversionModel as never,
+                store: new MongoConversionTermsStoreAdapter(
+                  models().conversionModel as never,
+                  models().offerModel as never,
+                  models().feeRateModel as never,
+                ),
                 offerModel: models().offerModel as never,
-                feeRateModel: models().feeRateModel as never,
                 termsVersionModel: models().termsVersionModel as never,
                 warn: () => undefined,
               },
@@ -1748,9 +1755,12 @@ describeLocalMongo(
           old: () =>
             stampPurchaseTermsSnapshot(
               {
-                conversionModel: models().conversionModel as never,
+                store: new MongoConversionTermsStoreAdapter(
+                  models().conversionModel as never,
+                  models().offerModel as never,
+                  models().feeRateModel as never,
+                ),
                 offerModel: models().offerModel as never,
-                feeRateModel: models().feeRateModel as never,
                 termsVersionModel: models().termsVersionModel as never,
                 warn: () => undefined,
               },

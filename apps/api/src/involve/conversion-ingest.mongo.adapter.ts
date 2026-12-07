@@ -23,6 +23,7 @@ import {
   type CashbackLockStage,
   lockConfirmedCashbackAndLog,
 } from 'src/withdraw/cashback-lock';
+import { MongoConversionTermsStoreAdapter } from 'src/withdraw/conversion-terms-store.mongo.adapter';
 import {
   applyPartnerReversal,
   type PartnerReversalVerdict,
@@ -560,13 +561,26 @@ export class MongoConversionIngestAdapter extends ConversionIngestPort {
     );
   }
 
+  /**
+   * #6405 Part 34a, PR B: the two stamps' conversion, Fee Structure and
+   * member-rate calls, over the models this adapter holds. Without a FeeRate
+   * model the terms stamp reads no Fee Structure, as before.
+   */
+  private termsStore(): MongoConversionTermsStoreAdapter {
+    return new MongoConversionTermsStoreAdapter(
+      this.conversionModel,
+      this.offerModel,
+      this.feeRateModel ?? null,
+    );
+  }
+
   async stampUpsizeSnapshot(
     conversion: StoredConversionRow,
     enforceFrom: Date | null,
   ): Promise<UpsizeSnapshotOutcome> {
     return stampUpsizeMaxCapSnapshot(
       {
-        conversionModel: this.conversionModel as never,
+        store: this.termsStore(),
         offerModel: this.offerModel as never,
         enforceFrom,
       },
@@ -581,9 +595,8 @@ export class MongoConversionIngestAdapter extends ConversionIngestPort {
   ): Promise<PurchaseTermsOutcome> {
     return stampPurchaseTermsSnapshot(
       {
-        conversionModel: this.conversionModel as never,
+        store: this.termsStore(),
         offerModel: this.offerModel as never,
-        feeRateModel: (this.feeRateModel ?? null) as never,
         termsVersionModel: (this.brandTermsVersionModel ?? null) as never,
         warn,
       },

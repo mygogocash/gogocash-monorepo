@@ -29,6 +29,7 @@ import {
   RewardKeyRelease,
   RewardKeyReleaseSchema,
 } from './schemas/reward-key.schema';
+import { MongoRewardsReadAdapter } from './rewards-read.mongo.adapter';
 import { RewardsService } from './rewards.service';
 import { ScheduledRewardCancelService } from './scheduled-reward-cancel.service';
 import { ScheduledRewardPayoutService } from './scheduled-reward-payout.service';
@@ -1095,8 +1096,10 @@ describeLocalMongo(
         NOW,
       );
       const read = new RewardsService(
-        adjustmentModel as never,
-        userModel as never,
+        new MongoRewardsReadAdapter(
+          adjustmentModel as never,
+          userModel as never,
+        ),
         activity(),
       );
 

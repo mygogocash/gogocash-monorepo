@@ -2,6 +2,9 @@ import { UnauthorizedException } from '@nestjs/common';
 import { createHash } from 'crypto';
 
 import { AuthService } from './auth.service';
+import { MongoMobileAuthHandoffAdapter } from './mobile-auth-handoff.mongo.adapter';
+import { MongoSiweNonceAdapter } from './siwe-nonce.mongo.adapter';
+import { MongoTelegramAuthReplayAdapter } from './telegram-auth-replay.mongo.adapter';
 
 const USER_ID = '507f191e810c19729de860ea';
 
@@ -57,7 +60,6 @@ function makeService() {
     verify: jest.fn(),
   };
 
-  const pointModel: any = jest.fn();
   const siweNonceModel = {
     create: jest.fn(),
     findOneAndDelete: jest.fn(),
@@ -100,10 +102,9 @@ function makeService() {
     config as any,
     userService as any,
     jwtService as any,
-    pointModel as any,
-    siweNonceModel as any,
-    telegramAuthReplayModel as any,
-    mobileAuthHandoffModel as any,
+    new MongoSiweNonceAdapter(siweNonceModel as any),
+    new MongoTelegramAuthReplayAdapter(telegramAuthReplayModel as any),
+    new MongoMobileAuthHandoffAdapter(mobileAuthHandoffModel as any),
     accountRegistration as any,
     {
       currentTermsTarget: jest.fn().mockResolvedValue({

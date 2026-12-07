@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { StablecoinWithdrawFeeSeed } from './stablecoin-withdraw-fee.seed';
 import { STABLECOIN_WITHDRAW_FEE_SEED_PORT_PROVIDER } from './stablecoin-withdraw-fee-seed.mongo.adapter';
 import { WithdrawService } from './withdraw.service';
+import { MongoWithdrawReadAdapter } from './withdraw-read.mongo.adapter';
+import { WithdrawReadPort } from './withdraw-read.port';
 import { WithdrawController } from './withdraw.controller';
 import { JwtService } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
@@ -25,6 +27,8 @@ import {
 import { UserContactOtpService } from './user-contact-otp.service';
 import { AdminMemberErasureService } from './admin-member-erasure.service';
 import { ACCOUNT_CLOSURE_PAYOUT_PORT_PROVIDER } from './account-closure-payout.mongo.adapter';
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import { AccountClosurePayoutService } from './account-closure-payout.service';
 import { AccountClosurePayoutController } from './account-closure-payout.controller';
 import { UserModule } from 'src/user/user.module';
@@ -59,6 +63,8 @@ import { PartnerRereadHealthService } from './cronjob/partner-reread-health.serv
 import { PartnerArchiveUploadService } from './cronjob/partner-archive-upload.service';
 import { TasksService } from './tasksService';
 import { JobService } from './cronjob/job.service';
+import { WITHDRAW_CRONJOB_PORT_PROVIDER } from './cronjob/withdraw-cronjob.mongo.adapter';
+import { PARTNER_REREAD_HEALTH_PORT_PROVIDER } from './cronjob/partner-reread-health.mongo.adapter';
 import { Quest, QuestSchema } from 'src/point/schemas/quest.schema';
 import { Point, PointSchema } from 'src/point/schemas/point.schema';
 import {
@@ -93,6 +99,7 @@ import {
   QuestProvisionalScoreLeaseSchema,
 } from 'src/quest-provisional-score/schemas/quest-provisional-score-lease.schema';
 import { QuestProvisionalScoreReconciliationService } from './quest-provisional-score-reconciliation.service';
+import { QUEST_PROVISIONAL_SCORE_RECONCILIATION_PORT_PROVIDER } from './quest-provisional-score-reconciliation.mongo.adapter';
 import {
   GoGoPassBenefitRedemption,
   GoGoPassBenefitRedemptionSchema,
@@ -143,6 +150,9 @@ import { QuestProvisionalScoreModule } from 'src/quest-provisional-score/quest-p
     // The rank-prize payout checks that every order behind a provisional-score
     // rank is approved. No cycle: that module imports only Mongoose features.
     QuestProvisionalScoreModule,
+    // #6405 Part 20b: the Postgres pool TRANSACTION_PORT_PROVIDER takes
+    // (none while the store is MongoDB).
+    DataAccessModule,
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
       { name: Deeplink.name, schema: DeeplinkSchema },
@@ -191,20 +201,31 @@ import { QuestProvisionalScoreModule } from 'src/quest-provisional-score/quest-p
   controllers: [WithdrawController, AccountClosurePayoutController],
   providers: [
     WithdrawService,
+    // #6405 Part 25a: WithdrawService's balance gate reads through it.
+    { provide: WithdrawReadPort, useClass: MongoWithdrawReadAdapter },
     StablecoinWithdrawFeeSeed,
     STABLECOIN_WITHDRAW_FEE_SEED_PORT_PROVIDER,
     UserContactOtpService,
     AdminMemberErasureService,
     // #6405 Part 20a: the closure plan's reads (AccountClosurePayoutPort).
+    // Part 20b: and the cancel's reads and writes, which WithdrawService runs
+    // in one TransactionPort run.
     ACCOUNT_CLOSURE_PAYOUT_PORT_PROVIDER,
+    TRANSACTION_PORT_PROVIDER,
     AccountClosurePayoutService,
     JwtService,
     TasksService,
     JobService,
+    // #6405 Part 18: JobService's Conversion and MissionOrder reads.
+    WITHDRAW_CRONJOB_PORT_PROVIDER,
     PartnerRereadHealthService,
+    // #6405 Part 18: PartnerRereadHealthService's health rows.
+    PARTNER_REREAD_HEALTH_PORT_PROVIDER,
     PartnerArchiveUploadService,
     GoogleDriveService,
     QuestProvisionalScoreReconciliationService,
+    // #6405 Part 19a: the quest score re-pull's lease.
+    QUEST_PROVISIONAL_SCORE_RECONCILIATION_PORT_PROVIDER,
     ReauthProofService,
   ],
   exports: [WithdrawService],

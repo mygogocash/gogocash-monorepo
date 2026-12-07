@@ -268,6 +268,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6403 Part 13b-1: the publish preflight reads quests and offers only
   // through QuestRevisionPort. quest-revision.service.ts moves in Part 13b-2.
   'point/quest-revision-preflight.service.ts',
+  // #6403 Part 13b-2: the revision service reads quests and offers and
+  // writes its drafts and publications only through QuestRevisionPort.
+  'point/quest-revision.service.ts',
   // #6403 Part 9a: one file. Quest-task awards read and write only through
   // QuestTaskAwardsPort. The rest of quest-task-engine/ has not moved, and
   // quest-referral-earnings.service.ts stays founder-locked.
@@ -472,6 +475,10 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // progress, name and awaiting-phone reads go through
   // QuestReferralEarningsPort.
   'quest-task-engine/quest-referral-earnings.service.ts',
+  // #6403 Part 9d, PR B: the module wiring. The programme reads of the four
+  // referral provider factories (the friend-joined hold, the window, the
+  // bonus switch and the V2 start line) go through QuestReferralProgrammePort.
+  'quest-task-engine/quest-task-engine.module.ts',
   // #6403 Part 6: the provisional-score engine. Quest, Conversion, Point and
   // Offer are owned by other modules and injected only inside the engine
   // adapter. The read service, the worker and the prize confirmation stay
@@ -545,6 +552,14 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // Part 11. No named exception.
   'auth/firebase-auth.guard.ts',
   'telegram-bot',
+  // #6399 Part 11: the sign-in service. AuthService reaches its three
+  // single-use stores only through SiweNoncePort, TelegramAuthReplayPort and
+  // MobileAuthHandoffPort; SiweNonce, TelegramAuthReplay and
+  // MobileAuthHandoff are injected only inside their three adapters, and the
+  // duplicate-key read moved into the replay adapter. The unused Point
+  // injection is gone. The rate-limit store waits for its own Part. No named
+  // exception.
+  'auth/auth.service.ts',
   // #6400 Part 24a: the notification folder. Its last member reads (User,
   // owned by the user module) moved into its own adapter,
   // NotificationMemberReadPort (#6402 question 2, option A). Every model is
@@ -621,6 +636,12 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // TransactionPort's run. Two named exceptions below hand the run's session
   // to the callers that still take one.
   'admin/member-merge/member-merge-write.ts',
+  // #6405 Part 15b: one file. The release of a refused reward key reads and
+  // writes its six models only through RewardKeyReleasePort, in
+  // TransactionPort's run. One named exception below hands the run's session
+  // to the activity event, which still takes one. The rest of admin/rewards
+  // waits for its own Parts.
+  'admin/rewards/reward-key-release.service.ts',
   // #6404 Part 7: the retained GoGoSpend erasure. The five Spend models are
   // injected only inside its adapter. No named exception.
   'user/spend-data-erasure.service.ts',
@@ -635,9 +656,38 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'withdraw/stablecoin-withdraw-fee.seed.ts',
   // #6405 Part 20a, PR B: one file. The account-closure payout plan's
   // member, closure-key and saved-method reads go through
-  // AccountClosurePayoutPort. Two named exceptions keep the User and
-  // Withdraw models for the daily sweep's read until Part 20b.
+  // AccountClosurePayoutPort. Since Part 20b the daily sweep's read does
+  // too, and the service injects no model. No named exception.
   'withdraw/account-closure-payout.service.ts',
+  // #6405 Part 20b, PR B: one file. The cancel of a closure payout reads and
+  // writes the members and the withdrawals only through
+  // AccountClosurePayoutPort, in TransactionPort's run. Two named exceptions
+  // below hand the run's session to the callers that still take one.
+  'withdraw/account-closure-payout-cancel.ts',
+  // #6405 Part 18: two files. The withdraw cronjob reads Conversion and
+  // MissionOrder only through WithdrawCronjobPort, and the partner re-read
+  // health reads and writes its rows only through PartnerRereadHealthPort
+  // (each model is injected only inside its adapter). The archive upload
+  // waits for its own PR. No named exception.
+  'withdraw/cronjob/job.service.ts',
+  'withdraw/cronjob/partner-reread-health.service.ts',
+  // #6399 Part 12: one file. The member MyCashback claim reads the accounts,
+  // links them and stores its email codes only through MyCashbackClaimPort;
+  // MyCashbackClaimOtp, User and UserMyCashback are injected only inside its
+  // adapter. The member check already reads through UserReadPort. No named
+  // exception.
+  'user/mycashback-claim.service.ts',
+  // #6405 Part 15c: one file. The Rewards history, its summary and its
+  // Given by list read the WalletAdjustment and User models only through
+  // RewardsReadPort. The reward key store (Part 15b) stays out until its own
+  // PR. No named exception.
+  'admin/rewards/rewards.service.ts',
+  // #6405 Part 19a: one file. The quest provisional-score re-pull takes,
+  // renews, checkpoints and gives back its lease only through
+  // QuestProvisionalScoreReconciliationPort. Three named exceptions keep the
+  // Quest, Conversion and lease models for the reads, the write fence and the
+  // backoff write until Part 19b.
+  'withdraw/quest-provisional-score-reconciliation.service.ts',
 ]);
 
 /**
@@ -843,6 +893,13 @@ export const EXCEPTIONS = Object.freeze([
     call: 'mongoSessionOf(tx)',
     ticket: '#6402',
     why: "The merge writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the merge's transaction. The admin activity module moves behind the layer in #6402 Part 3.",
+  },
+  // #6405 Part 15b
+  {
+    file: 'admin/rewards/reward-key-release.service.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: "A release writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the release's transaction. The admin activity module moves behind the layer in #6402 Part 3.",
   },
   // #6402 Part 39: the admin/brand-grouping folder is listed; each service
   // keeps its one sessionOf for the callers that still take a session.
@@ -1096,18 +1153,38 @@ export const EXCEPTIONS = Object.freeze([
     ticket: '#6402',
     why: "The coupon create, edit and archive write their Platform activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the coupon write's run. The admin activity module moves behind the layer in #6402.",
   },
-  // #6405 Part 20a, PR B
+  // #6405 Part 20b, PR B: the cancel keeps one sessionOf for each caller
+  // that still takes a MongoDB session.
   {
-    file: 'withdraw/account-closure-payout.service.ts',
-    call: '@InjectModel(User.name)',
+    file: 'withdraw/account-closure-payout-cancel.ts',
+    call: 'mongoSessionOf(tx)',
     ticket: '#6405',
-    why: "The plan's member read is behind AccountClosurePayoutPort (Part 20a). The daily sweep still hands the model to findClosurePayoutsOfCancelledDeletions (account-closure-payout-cancel.ts), which moves in Part 20b.",
+    why: "releaseWithdrawReservation (admin/withdraw-reservation-release.ts) still takes a MongoDB session, so the GoGoPass slot and the fee coupon are given back in the reject's transaction. The helper moves behind the layer in #6405 Part 33d.",
   },
   {
-    file: 'withdraw/account-closure-payout.service.ts',
-    call: '@InjectModel(Withdraw.name)',
+    file: 'withdraw/account-closure-payout-cancel.ts',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6402',
+    why: "The reject writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the reject's transaction. The admin activity module moves behind the layer in #6402 Part 3.",
+  },
+  // #6405 Part 19a
+  {
+    file: 'withdraw/quest-provisional-score-reconciliation.service.ts',
+    call: '@InjectModel(Quest.name)',
     ticket: '#6405',
-    why: "The plan's closure-key read is behind AccountClosurePayoutPort (Part 20a). The daily sweep still hands the model to findClosurePayoutsOfCancelledDeletions (account-closure-payout-cancel.ts), which moves in Part 20b.",
+    why: "The lease's take, renewal, checkpoints and give-backs are behind QuestProvisionalScoreReconciliationPort (Part 19a). The pinned quest's eligibility read moves in Part 19b.",
+  },
+  {
+    file: 'withdraw/quest-provisional-score-reconciliation.service.ts',
+    call: '@InjectModel(Conversion.name)',
+    ticket: '#6405',
+    why: "The lease's take, renewal, checkpoints and give-backs are behind QuestProvisionalScoreReconciliationPort (Part 19a). The candidate conversion reads (the newest candidate and each batch) move in Part 19b.",
+  },
+  {
+    file: 'withdraw/quest-provisional-score-reconciliation.service.ts',
+    call: '@InjectModel(QuestProvisionalScoreLease.name)',
+    ticket: '#6405',
+    why: "The lease's take, renewal, checkpoints and give-backs are behind QuestProvisionalScoreReconciliationPort (Part 19a). The write fence (its in-session compare-and-set and its read) and the backoff write move in Part 19b.",
   },
 ]);
 
