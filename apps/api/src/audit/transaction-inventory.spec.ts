@@ -621,8 +621,8 @@ describe('transaction inventory', () => {
       .map((s) => s.enclosing);
     expect(callers).toEqual(
       expect.arrayContaining([
-        'RewardListService.payRow',
-        'ScheduledRewardPayoutService.settle',
+        'MongoRewardListAdapter.payRow',
+        'MongoScheduledRewardPayoutAdapter.payClaimed',
         'WalletsService.adjust',
         'WithdrawService.grantRewardRecord',
       ]),

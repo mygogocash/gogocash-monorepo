@@ -1,9 +1,9 @@
 {
-  "file": "admin/rewards/scheduled-reward-payout.service.ts",
+  "file": "admin/rewards/scheduled-reward-payout.mongo.adapter.ts",
   "module": "admin/rewards",
   "calls": 8,
   "inTransaction": 3,
-  "moved": false,
+  "moved": true,
   "locked": true,
   "models": [
     {

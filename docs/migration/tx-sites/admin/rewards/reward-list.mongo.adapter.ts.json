@@ -1,11 +1,11 @@
 {
-  "file": "admin/rewards/reward-list.service.ts",
+  "file": "admin/rewards/reward-list.mongo.adapter.ts",
   "wrappers": [],
   "sites": [
     {
       "kind": "wrapper-caller",
-      "file": "admin/rewards/reward-list.service.ts",
-      "enclosing": "RewardListService.payRow",
+      "file": "admin/rewards/reward-list.mongo.adapter.ts",
+      "enclosing": "MongoRewardListAdapter.payRow",
       "via": "commitWalletAdjustmentWithOutcome",
       "ordinal": 1,
       "models": [
@@ -17,18 +17,18 @@
       "collections": [],
       "sessionPassedTo": [
         "assertRewardKeyOpen",
-        "grantedActivity (no session)",
         "this.conversionHoldsKey"
       ],
       "unresolved": false
     },
     {
       "kind": "opening",
-      "file": "admin/rewards/reward-list.service.ts",
-      "enclosing": "RewardListService.scheduleRow",
+      "file": "admin/rewards/reward-list.mongo.adapter.ts",
+      "enclosing": "MongoRewardListAdapter.scheduleRow",
       "via": "withTransaction",
       "ordinal": 1,
       "models": [
+        "conversionModel",
         "rewardKeyRefusalModel",
         "rewardKeyReleaseModel",
         "scheduledRewardModel",
@@ -37,14 +37,17 @@
       ],
       "collections": [],
       "sessionPassedTo": [
-        "this.keepPayout"
+        "assertRewardKeyOpen",
+        "refuseIfMerged",
+        "this.adminActivity.appendRequired",
+        "this.conversionHoldsKey"
       ],
       "unresolved": false
     },
     {
       "kind": "opening",
-      "file": "admin/rewards/reward-list.service.ts",
-      "enclosing": "RewardListService.recordList",
+      "file": "admin/rewards/reward-list.mongo.adapter.ts",
+      "enclosing": "MongoRewardListAdapter.recordListActivity",
       "via": "withTransaction",
       "ordinal": 1,
       "models": [],

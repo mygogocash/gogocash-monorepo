@@ -1,11 +1,11 @@
 {
-  "file": "admin/rewards/scheduled-reward-payout.service.ts",
+  "file": "admin/rewards/scheduled-reward-payout.mongo.adapter.ts",
   "wrappers": [],
   "sites": [
     {
       "kind": "wrapper-caller",
-      "file": "admin/rewards/scheduled-reward-payout.service.ts",
-      "enclosing": "ScheduledRewardPayoutService.settle",
+      "file": "admin/rewards/scheduled-reward-payout.mongo.adapter.ts",
+      "enclosing": "MongoScheduledRewardPayoutAdapter.payClaimed",
       "via": "commitWalletAdjustmentWithOutcome",
       "ordinal": 1,
       "models": [
@@ -15,17 +15,14 @@
       ],
       "collections": [],
       "sessionPassedTo": [
-        "assertRewardKeyNotReleased",
-        "paidActivity (no session)",
-        "this.markPaid",
-        "this.refuseConversionKey"
+        "assertRewardKeyNotReleased"
       ],
       "unresolved": false
     },
     {
       "kind": "opening",
-      "file": "admin/rewards/scheduled-reward-payout.service.ts",
-      "enclosing": "ScheduledRewardPayoutService.closeOut",
+      "file": "admin/rewards/scheduled-reward-payout.mongo.adapter.ts",
+      "enclosing": "MongoScheduledRewardPayoutAdapter.closeOut",
       "via": "withTransaction",
       "ordinal": 1,
       "models": [

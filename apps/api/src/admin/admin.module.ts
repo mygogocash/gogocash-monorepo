@@ -89,9 +89,12 @@ import { REWARDS_READ_PORT_PROVIDER } from './rewards/rewards-read.mongo.adapter
 import { RewardsService } from './rewards/rewards.service';
 import { RewardGiveController } from './rewards/reward-give.controller';
 import { RewardListService } from './rewards/reward-list.service';
+import { REWARD_LIST_PORT_PROVIDER } from './rewards/reward-list.mongo.adapter';
 import { ScheduledRewardPayoutService } from './rewards/scheduled-reward-payout.service';
+import { SCHEDULED_REWARD_PAYOUT_PORT_PROVIDER } from './rewards/scheduled-reward-payout.mongo.adapter';
 import { ScheduledRewardPayoutCron } from './rewards/scheduled-reward-payout.cron';
 import { ScheduledRewardCancelService } from './rewards/scheduled-reward-cancel.service';
+import { SCHEDULED_REWARD_CANCEL_PORT_PROVIDER } from './rewards/scheduled-reward-cancel.mongo.adapter';
 import { RewardKeyReleaseService } from './rewards/reward-key-release.service';
 import { REWARD_KEY_RELEASE_PORT_PROVIDER } from './rewards/reward-key-release.mongo.adapter';
 import { COMPENSATION_ORDER_PORT_PROVIDER } from './rewards/compensation-order.mongo.adapter';
@@ -808,11 +811,14 @@ import {
     // models).
     REWARDS_READ_PORT_PROVIDER,
     RewardListService,
+    REWARD_LIST_PORT_PROVIDER,
     // #3504 S2: pays later reward payouts on the stack that owns crons.
     ScheduledRewardPayoutService,
+    SCHEDULED_REWARD_PAYOUT_PORT_PROVIDER,
     ScheduledRewardPayoutCron,
     // #3504 S2b: cancels a later payout before it pays (no switch).
     ScheduledRewardCancelService,
+    SCHEDULED_REWARD_CANCEL_PORT_PROVIDER,
     // #5484: a money approver releases a refused reward key that never paid.
     RewardKeyReleaseService,
     // #6405 Part 15b: the release's port (RewardKeyRefusal, RewardKeyRelease,

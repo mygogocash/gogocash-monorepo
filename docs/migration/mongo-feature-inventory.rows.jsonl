@@ -116,13 +116,13 @@
 
 {"file":"apps/api/src/admin/rewards/reward-key-release.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoRewardKeyReleaseAdapter.lockMember","count":1},{"kind":"increment","enclosing":"MongoRewardKeyReleaseAdapter.lockMember","count":1},{"kind":"upsert","enclosing":"MongoRewardKeyReleaseAdapter.recordRefusal","count":2}]}
 
-{"file":"apps/api/src/admin/rewards/reward-list.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"RewardListService.keepPayout","count":1},{"kind":"increment","enclosing":"RewardListService.keepPayout","count":1}]}
+{"file":"apps/api/src/admin/rewards/reward-list.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoRewardListAdapter.scheduleRow","count":1},{"kind":"increment","enclosing":"MongoRewardListAdapter.scheduleRow","count":1}]}
 
 {"file":"apps/api/src/admin/rewards/rewards-read.mongo.adapter.ts","aggregations":[{"enclosing":"MongoRewardsReadAdapter.rewardsSummary","ordinal":1,"stages":["$match","$project","$unionWith","$lookup","$unwind","$match","$unset","$set","$facet"],"nestedStages":["$group"],"pipeline":"followed"},{"enclosing":"MongoRewardsReadAdapter.rewardHistoryPage","ordinal":1,"stages":["$match","$project","$unionWith","$unionWith","$match","$lookup","$unwind","$match","$match","$sort","$facet"],"nestedStages":["$addFields","$count","$limit","$skip"],"pipeline":"followed"},{"enclosing":"MongoRewardsReadAdapter.rewardGivers","ordinal":1,"stages":["$match","$project","$unionWith","$lookup","$unwind","$match","$group","$match","$lookup","$unwind","$project","$sort","$limit"],"nestedStages":[],"pipeline":"followed"}]}
 
-{"file":"apps/api/src/admin/rewards/scheduled-reward-cancel.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"ScheduledRewardCancelService.cancel","count":1}]}
+{"file":"apps/api/src/admin/rewards/scheduled-reward-cancel.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoScheduledRewardCancelAdapter.cancelInTransaction","count":1}]}
 
-{"file":"apps/api/src/admin/rewards/scheduled-reward-payout.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"ScheduledRewardPayoutService.claim","count":1},{"kind":"find-and-update","enclosing":"ScheduledRewardPayoutService.closeOut","count":1},{"kind":"find-and-update","enclosing":"ScheduledRewardPayoutService.markPaid","count":1},{"kind":"increment","enclosing":"ScheduledRewardPayoutService.claim","count":1}]}
+{"file":"apps/api/src/admin/rewards/scheduled-reward-payout.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoScheduledRewardPayoutAdapter.claimDue","count":1},{"kind":"find-and-update","enclosing":"MongoScheduledRewardPayoutAdapter.closeOut","count":1},{"kind":"find-and-update","enclosing":"MongoScheduledRewardPayoutAdapter.payClaimed","count":1},{"kind":"increment","enclosing":"MongoScheduledRewardPayoutAdapter.claimDue","count":1}]}
 
 {"file":"apps/api/src/admin/roles/admin-roles.mongo.adapter.ts","aggregations":[{"enclosing":"MongoAdminRolesAdapter.countHoldersByRole","ordinal":1,"stages":["$group"],"nestedStages":[],"pipeline":"in call"}],"countedUses":[{"kind":"find-and-update","enclosing":"MongoAdminRolesAdapter.updateCustomRole","count":1},{"kind":"upsert","enclosing":"MongoAdminRolesAdapter.upsertBuiltInRole","count":1}]}
 

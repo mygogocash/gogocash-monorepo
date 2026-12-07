@@ -1,9 +1,9 @@
 {
-  "file": "admin/rewards/scheduled-reward-cancel.service.ts",
+  "file": "admin/rewards/scheduled-reward-cancel.mongo.adapter.ts",
   "module": "admin/rewards",
   "calls": 3,
   "inTransaction": 3,
-  "moved": false,
+  "moved": true,
   "locked": true,
   "models": [
     {

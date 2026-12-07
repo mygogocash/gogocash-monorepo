@@ -39,6 +39,7 @@ import {
   WalletAdjustmentSchema,
 } from '../wallets/schemas/wallet-adjustment.schema';
 import { ScheduledRewardPayoutService } from './scheduled-reward-payout.service';
+import { MongoScheduledRewardPayoutAdapter } from './scheduled-reward-payout.mongo.adapter';
 import {
   RewardKeyRefusal,
   RewardKeyRefusalSchema,
@@ -788,15 +789,17 @@ describeLocalMongo(
         rival: () => side,
       };
       service = new ScheduledRewardPayoutService(
-        scheduled as never,
-        users as never,
-        adjustments as never,
-        conversions as never,
-        connection as never,
-        new AdminActivityService(
-          new MongoAdminActivityAdapter(activity as never),
+        new MongoScheduledRewardPayoutAdapter(
+          scheduled as never,
+          users as never,
+          adjustments as never,
+          conversions as never,
+          connection as never,
+          new AdminActivityService(
+            new MongoAdminActivityAdapter(activity as never),
+          ),
+          releases as never,
         ),
-        releases as never,
       );
     });
 

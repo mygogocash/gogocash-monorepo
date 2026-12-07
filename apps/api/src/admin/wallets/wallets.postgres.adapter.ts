@@ -364,7 +364,7 @@ function compileUserSearchFilter(
   return pgJoin(clauses, ' AND ');
 }
 
-function createPgPayoutDualWriteDb(
+export function createPgPayoutDualWriteDb(
   exec: PgQueryExecutor,
   walletAdjustmentsTable: PgRawSql,
   payoutRecordsTable: PgRawSql,

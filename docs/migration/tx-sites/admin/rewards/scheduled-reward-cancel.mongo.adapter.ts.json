@@ -1,11 +1,11 @@
 {
-  "file": "admin/rewards/scheduled-reward-cancel.service.ts",
+  "file": "admin/rewards/scheduled-reward-cancel.mongo.adapter.ts",
   "wrappers": [],
   "sites": [
     {
       "kind": "opening",
-      "file": "admin/rewards/scheduled-reward-cancel.service.ts",
-      "enclosing": "ScheduledRewardCancelService.cancel",
+      "file": "admin/rewards/scheduled-reward-cancel.mongo.adapter.ts",
+      "enclosing": "MongoScheduledRewardCancelAdapter.cancelInTransaction",
       "via": "withTransaction",
       "ordinal": 1,
       "models": [

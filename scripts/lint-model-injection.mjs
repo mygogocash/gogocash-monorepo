@@ -637,9 +637,14 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6405 Part 15b: one file. The release of a refused reward key reads and
   // writes its six models only through RewardKeyReleasePort, in
   // TransactionPort's run. One named exception below hands the run's session
-  // to the activity event, which still takes one. The rest of admin/rewards
-  // waits for its own Parts.
+  // to the activity event, which still takes one.
   'admin/rewards/reward-key-release.service.ts',
+  // Wave 4D-4a: the three remaining admin/rewards services read and write
+  // only through RewardListPort, ScheduledRewardPayoutPort, and
+  // ScheduledRewardCancelPort.
+  'admin/rewards/reward-list.service.ts',
+  'admin/rewards/scheduled-reward-payout.service.ts',
+  'admin/rewards/scheduled-reward-cancel.service.ts',
   // #6404 Part 7: the retained GoGoSpend erasure. The five Spend models are
   // injected only inside its adapter. No named exception.
   'user/spend-data-erasure.service.ts',
