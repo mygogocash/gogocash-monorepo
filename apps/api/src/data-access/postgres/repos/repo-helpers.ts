@@ -12,7 +12,14 @@ import {
 } from '../pg-sql';
 
 export type ColumnKind =
-  'scalar' | 'jsonb' | 'bigint' | 'decimal' | 'text[]' | 'timestamptz';
+  | 'scalar'
+  | 'jsonb'
+  | 'bigint'
+  | 'bigint[]'
+  | 'decimal'
+  | 'double'
+  | 'text[]'
+  | 'timestamptz';
 
 export interface ColumnSpec {
   readonly column: string;
@@ -42,8 +49,16 @@ function encodeValue(kind: ColumnKind, value: unknown): PgSqlFragment {
     }
     case 'bigint':
       return pgSql`${typeof value === 'bigint' ? value.toString() : value}::bigint`;
+    case 'bigint[]': {
+      const mapped = (value as ReadonlyArray<string | number | bigint>).map(
+        (v) => (typeof v === 'bigint' ? v.toString() : String(v)),
+      );
+      return pgSql`${mapped}::bigint[]`;
+    }
     case 'decimal':
       return pgSql`${typeof value === 'number' ? String(value) : value}::numeric`;
+    case 'double':
+      return pgSql`${typeof value === 'number' ? String(value) : value}::double precision`;
     case 'text[]':
       return pgSql`${value}::text[]`;
     case 'timestamptz':
@@ -87,16 +102,13 @@ function buildInsertSql(
 }
 
 /**
- * Builds a parameterized `UPDATE <table> SET ... WHERE id = $N` statement over
- * a whitelisted `ColumnSpec` list, or returns `null` if no whitelisted fields
- * are defined on `patch`.
+ * Builds parameterized `<col> = <val>` assignment fragments for whitelisted
+ * columns present on `patch` (excluding `id`).
  */
-function buildPatchByIdSql(
-  table: PgRawSql,
-  id: string,
+function buildSetClauses(
   specs: readonly ColumnSpec[],
   patch: Record<string, unknown>,
-): PgSqlFragment | null {
+): PgSqlFragment[] {
   const sets: PgSqlFragment[] = [];
   for (const spec of specs) {
     if (spec.column === 'id') continue;
@@ -107,8 +119,7 @@ function buildPatchByIdSql(
       pgSql`${pgRaw(quoteIdent(spec.column))} = ${encodeValue(spec.kind, rawVal)}`,
     );
   }
-  if (sets.length === 0) return null;
-  return pgSql`UPDATE ${table} SET ${pgJoin(sets, ', ')} WHERE id = ${id}`;
+  return sets;
 }
 
 /**
@@ -137,6 +148,33 @@ export async function insertWithDuplicateOutcome(
 }
 
 /**
+ * Executes an `UPDATE <table> SET ... WHERE <whereClause>` with `buildSetClauses`,
+ * poisoning `tx` on `23505` if running inside a transaction. Returns `true`
+ * when 1 row matched.
+ */
+export async function patchWhere(
+  db: PgQueryExecutor,
+  table: PgRawSql,
+  whereClause: PgSqlFragment,
+  specs: readonly ColumnSpec[],
+  patch: Record<string, unknown>,
+  tx: TransactionToken | null,
+): Promise<boolean> {
+  const sets = buildSetClauses(specs, patch);
+  if (sets.length === 0) return false;
+  const stmt = pgSql`UPDATE ${table} SET ${pgJoin(sets, ', ')} WHERE ${whereClause}`;
+  const exec = executorFor(db, tx);
+  try {
+    return (await exec.execute(stmt)) === 1;
+  } catch (error) {
+    if (tx && isPgUniqueViolation(error)) {
+      throw pgDirectDuplicateIn(tx, error);
+    }
+    throw error;
+  }
+}
+
+/**
  * Patches a row by `id`, poisoning `tx` on `23505` if running inside a
  * transaction. Returns `true` when 1 row matched.
  */
@@ -148,15 +186,5 @@ export async function patchById(
   patch: Record<string, unknown>,
   tx: TransactionToken | null,
 ): Promise<boolean> {
-  const stmt = buildPatchByIdSql(table, id, specs, patch);
-  if (!stmt) return false;
-  const exec = executorFor(db, tx);
-  try {
-    return (await exec.execute(stmt)) === 1;
-  } catch (error) {
-    if (tx && isPgUniqueViolation(error)) {
-      throw pgDirectDuplicateIn(tx, error);
-    }
-    throw error;
-  }
+  return patchWhere(db, table, pgSql`id = ${id}`, specs, patch, tx);
 }
