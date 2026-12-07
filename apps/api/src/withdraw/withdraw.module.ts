@@ -27,6 +27,8 @@ import {
 import { UserContactOtpService } from './user-contact-otp.service';
 import { AdminMemberErasureService } from './admin-member-erasure.service';
 import { ACCOUNT_CLOSURE_PAYOUT_PORT_PROVIDER } from './account-closure-payout.mongo.adapter';
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import { AccountClosurePayoutService } from './account-closure-payout.service';
 import { AccountClosurePayoutController } from './account-closure-payout.controller';
 import { UserModule } from 'src/user/user.module';
@@ -148,6 +150,9 @@ import { QuestProvisionalScoreModule } from 'src/quest-provisional-score/quest-p
     // The rank-prize payout checks that every order behind a provisional-score
     // rank is approved. No cycle: that module imports only Mongoose features.
     QuestProvisionalScoreModule,
+    // #6405 Part 20b: the Postgres pool TRANSACTION_PORT_PROVIDER takes
+    // (none while the store is MongoDB).
+    DataAccessModule,
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
       { name: Deeplink.name, schema: DeeplinkSchema },
@@ -203,7 +208,10 @@ import { QuestProvisionalScoreModule } from 'src/quest-provisional-score/quest-p
     UserContactOtpService,
     AdminMemberErasureService,
     // #6405 Part 20a: the closure plan's reads (AccountClosurePayoutPort).
+    // Part 20b: and the cancel's reads and writes, which WithdrawService runs
+    // in one TransactionPort run.
     ACCOUNT_CLOSURE_PAYOUT_PORT_PROVIDER,
+    TRANSACTION_PORT_PROVIDER,
     AccountClosurePayoutService,
     JwtService,
     TasksService,

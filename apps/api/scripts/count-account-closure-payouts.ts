@@ -517,10 +517,8 @@ export function closureCountModule(uri: string): DynamicModule {
           countries: CountriesService,
         ): AccountClosurePayoutService =>
           new AccountClosurePayoutService(
-            userModel,
-            withdrawModel,
             // #6405 Part 20a: the plan's member, closure-key and method reads
-            // moved into the adapter.
+            // moved into the adapter; Part 20b: the daily sweep's read too.
             new MongoAccountClosurePayoutAdapter(
               userModel,
               withdrawModel,

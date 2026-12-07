@@ -26,6 +26,10 @@
 
 {"file":"apps/api/src/admin/admin-top-brands.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoAdminTopBrandsAdapter.writeTopBrandLists","count":1},{"kind":"upsert","enclosing":"MongoAdminTopBrandsAdapter.writeTopBrandLists","count":1}]}
 
+{"file":"apps/api/src/admin/admin-withdraw.mongo.adapter.ts","countedUses":[{"kind":"distinct","enclosing":"MongoAdminWithdrawAdapter.withdrawerIds","count":1},{"kind":"populate","enclosing":"MongoAdminWithdrawAdapter.withdrawPage","count":1}]}
+
+{"file":"apps/api/src/admin/admin-withdraw.port.contract.ts","countedUses":[{"kind":"pattern-match","enclosing":"describeAdminWithdrawPortContract","count":1}]}
+
 {"file":"apps/api/src/admin/admin.service.ts","aggregations":[{"enclosing":"AdminService.getConversionAll","ordinal":1,"stages":["$match","$sort","$skip","$limit","$lookup","$unwind","$addFields","$addFields","$project"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"AdminService.getConversionAll","ordinal":2,"stages":["$match","$count"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"AdminService.conversionListSummary","ordinal":1,"stages":["$match","$count"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"AdminService.exportConversionList","ordinal":1,"stages":["$match","$count"],"nestedStages":[],"pipeline":"in call"},{"enclosing":"AdminService.exportConversionList","ordinal":2,"stages":["$match","$sort","$limit","$lookup","$unwind","$addFields","$addFields","$project"],"nestedStages":[],"pipeline":"in call"}],"countedUses":[{"kind":"distinct","enclosing":"AdminService.buildWithdrawSearchClauses","count":1},{"kind":"expression-filter","enclosing":"AdminService.conversionListOfferPayoutStages","count":1},{"kind":"find-and-update","enclosing":"AdminService.updateFeeRate","count":1},{"kind":"find-and-update","enclosing":"AdminService.updateRequestWithdraw","count":2},{"kind":"increment","enclosing":"AdminService.updateRequestWithdraw","count":2},{"kind":"pattern-match","enclosing":"AdminService.buildWithdrawSearchClauses","count":1},{"kind":"populate","enclosing":"AdminService.getWithdrawAll","count":1},{"kind":"upsert","enclosing":"AdminService.updateFeeRate","count":1}]}
 
 {"file":"apps/api/src/admin/affiliate-catalog/affiliate-catalog.mongo.adapter.ts","aggregations":[{"enclosing":"MongoAffiliateCatalogAdapter.coverageBySource","ordinal":1,"stages":["$group"],"nestedStages":[],"pipeline":"in call"}]}
@@ -638,8 +642,6 @@
 
 {"file":"apps/api/src/user/referral-claim-settle.ts","countedUses":[{"kind":"upsert","enclosing":"queueReferralJoinPoints","count":2}]}
 
-{"file":"apps/api/src/user/referral-member-step.ts","countedUses":[{"kind":"increment","enclosing":"recordReferralMemberStep","count":1},{"kind":"upsert","enclosing":"recordReferralMemberStep","count":1}]}
-
 {"file":"apps/api/src/user/referral-reconcile.service.ts","rawDriverCalls":[{"enclosing":"ReferralReconcileService.friendState","ordinal":1,"via":"collection()","target":"'affiliate_mint_reservations'"},{"enclosing":"ReferralReconcileService.friendState","ordinal":2,"via":"collection()","target":"'conversions'"}]}
 
 {"file":"apps/api/src/user/referral-reconcile.ts","countedUses":[{"kind":"upsert","enclosing":"reconcileReferralAttribution","count":2}]}
@@ -648,9 +650,7 @@
 
 {"file":"apps/api/src/user/referral-visit-converted-index.migration.ts","rawDriverCalls":[{"enclosing":"migrateReferralVisitConvertedIndex","ordinal":1,"via":"collection()","target":"REFERRAL_VISITS_COLLECTION"}]}
 
-{"file":"apps/api/src/user/referral-visit.ts","countedUses":[{"kind":"find-and-update","enclosing":"writeVisit","count":1},{"kind":"find-and-update","enclosing":"writeVisitorRecord","count":1},{"kind":"increment","enclosing":"recordReferralVisitStep","count":1},{"kind":"upsert","enclosing":"recordReferralVisitStep","count":1},{"kind":"upsert","enclosing":"writeVisitorRecord","count":2}]}
-
-{"file":"apps/api/src/user/referral.mongo.adapter.ts","countedUses":[{"kind":"distinct","enclosing":"MongoReferralAdapter.listConvertedMemberIds","count":1}]}
+{"file":"apps/api/src/user/referral.mongo.adapter.ts","countedUses":[{"kind":"distinct","enclosing":"MongoReferralAdapter.listConvertedMemberIds","count":1},{"kind":"find-and-update","enclosing":"MongoReferralAdapter.writeVisitStep","count":1},{"kind":"find-and-update","enclosing":"MongoReferralAdapter.writeVisitorRecord","count":1},{"kind":"increment","enclosing":"MongoReferralAdapter.countFunnelStep","count":1},{"kind":"upsert","enclosing":"MongoReferralAdapter.countFunnelStep","count":1},{"kind":"upsert","enclosing":"MongoReferralAdapter.writeVisitorRecord","count":2}]}
 
 {"file":"apps/api/src/user/referred-by-index.migration.ts","rawDriverCalls":[{"enclosing":"migrateReferredByIndex","ordinal":1,"via":"collection()","target":"REFERRED_BY_INDEX.collection"}]}
 
@@ -676,7 +676,7 @@
 
 {"file":"apps/api/src/user/user.service.ts","countedUses":[{"kind":"increment","enclosing":"UserService.incrementSessionVersion","count":1},{"kind":"increment","enclosing":"UserService.replaceVerifiedEmail","count":1},{"kind":"pattern-match","enclosing":"UserService.findAll","count":4},{"kind":"upsert","enclosing":"UserService.createFromFirebase","count":1},{"kind":"upsert","enclosing":"UserService.enqueueReferralPhoneVerifiedRecovery","count":2}]}
 
-{"file":"apps/api/src/withdraw/account-closure-payout-cancel.ts","countedUses":[{"kind":"distinct","enclosing":"findClosurePayoutsOfCancelledDeletions","count":1},{"kind":"find-and-update","enclosing":"rejectInSession","count":2},{"kind":"increment","enclosing":"rejectInSession","count":1}]}
+{"file":"apps/api/src/withdraw/account-closure-payout.mongo.adapter.ts","countedUses":[{"kind":"distinct","enclosing":"MongoAccountClosurePayoutAdapter.closurePayoutOwnersInStatuses","count":1},{"kind":"find-and-update","enclosing":"MongoAccountClosurePayoutAdapter.lockMemberWithNoDeletion","count":1},{"kind":"find-and-update","enclosing":"MongoAccountClosurePayoutAdapter.rejectClosurePayoutInStatus","count":1},{"kind":"increment","enclosing":"MongoAccountClosurePayoutAdapter.lockMemberWithNoDeletion","count":1}]}
 
 {"file":"apps/api/src/withdraw/admin-member-erasure.service.ts","countedUses":[{"kind":"find-and-update","enclosing":"AdminMemberErasureService.adoptFollowedDeletion","count":1},{"kind":"find-and-update","enclosing":"AdminMemberErasureService.scheduleErasure","count":1}]}
 
