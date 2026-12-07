@@ -31,9 +31,12 @@ import {
   type ProgramMemberRatesRow,
   type ProgramOfBrandRef,
   type ProgramRestore,
+  type ProgramSourceRow,
+  type ProgramTermsRow,
   type StoredBrandRouteRow,
   type LiveBrandRow,
   type StoredProgramRow,
+  type WholeBrandRow,
 } from './brand-routes.port';
 import { BrandRoute } from './schemas/brand-route.schema';
 import { Brand } from './schemas/brand.schema';
@@ -72,7 +75,7 @@ function sessionOption(tx: TransactionToken | null) {
 }
 
 /**
- * `BrandRoutesPort` on MongoDB (#6464 Parts 8 to 12). Each method sends the
+ * `BrandRoutesPort` on MongoDB (#6464 Parts 8 to 13). Each method sends the
  * Mongoose call `BrandService` made before the move, and nothing else:
  *
  * - the integration check of `upsertRoute` is `offerModel.findOne({ _id,
@@ -169,6 +172,21 @@ function sessionOption(tx: TransactionToken | null) {
  *   source: 'impact', fee_mode? }, { $set }, { returnDocument: 'before',
  *   runValidators: true }).lean()`, where `fee_mode` is `{ $ne: 'manual' }`
  *   for the pinned write and `'manual'` for its partner-only retry.
+ *
+ * #6464 Part 13 adds the integration save's calls, each as
+ * `updateIntegration` sent it, all outside any run:
+ *
+ * - the brand is `brandModel.findById(brandId).lean()`, read whole;
+ * - the program's source (read for an AccessTrade link only) is
+ *   `offerModel.findOne({ _id, brand_id }).select('source').lean()`;
+ * - the program's terms before the save are `offerModel.findOne({ _id,
+ *   brand_id }).select('source offer_id max_cap commission_store currency
+ *   cap_currency upsize_max_cap').lean()`, so each value stays as stored;
+ * - the save is `offerModel.findOneAndUpdate({ _id, brand_id }, { $set },
+ *   { returnDocument: 'after', runValidators: true })`, awaited without
+ *   `.exec()`, hydrated (not lean) and answered as its `toObject()`, which
+ *   is what `projectIntegrationMutationResponse` and the member-rate flag
+ *   turned the document into before the move.
  *
  * `session` is in the options (or `.session()` is chained) only when a
  * token is given, as the service spread `...(session ? { session } : {})`
@@ -554,6 +572,47 @@ export class MongoBrandRoutesAdapter extends BrandRoutesPort {
         { returnDocument: 'before', runValidators: true },
       )
       .lean()) as StoredProgramRow | null;
+  }
+
+  async findWholeBrand(brandId: Types.ObjectId): Promise<WholeBrandRow | null> {
+    return (await this.brandModel
+      .findById(brandId)
+      .lean()) as WholeBrandRow | null;
+  }
+
+  async findProgramSource(
+    brandId: Types.ObjectId,
+    programId: Types.ObjectId,
+  ): Promise<ProgramSourceRow | null> {
+    return (await this.offerModel
+      .findOne({ _id: programId, brand_id: brandId })
+      .select('source')
+      .lean()) as ProgramSourceRow | null;
+  }
+
+  async findProgramTerms(
+    brandId: Types.ObjectId,
+    programId: Types.ObjectId,
+  ): Promise<ProgramTermsRow | null> {
+    return (await this.offerModel
+      .findOne({ _id: programId, brand_id: brandId })
+      .select(
+        'source offer_id max_cap commission_store currency cap_currency upsize_max_cap',
+      )
+      .lean()) as ProgramTermsRow | null;
+  }
+
+  async setProgramOfBrand(
+    brandId: Types.ObjectId,
+    programId: Types.ObjectId,
+    set: Record<string, unknown>,
+  ): Promise<StoredProgramRow | null> {
+    const updated = await this.offerModel.findOneAndUpdate(
+      { _id: programId, brand_id: brandId },
+      { $set: set },
+      { returnDocument: 'after', runValidators: true },
+    );
+    return updated ? plainRow<StoredProgramRow>(updated) : null;
   }
 }
 

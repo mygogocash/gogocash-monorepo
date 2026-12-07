@@ -1,4 +1,4 @@
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import mongoose, { type ClientSession, Types } from 'mongoose';
 
 import { MongoAdminActivityAdapter } from 'src/admin/activity/admin-activity.mongo.adapter';
@@ -8,6 +8,10 @@ import {
   AdminActivityEventSchema,
 } from 'src/admin/activity/schemas/admin-activity-event.schema';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
+import {
+  BrandTermsVersion,
+  BrandTermsVersionSchema,
+} from 'src/withdraw/schemas/brand-terms-version.schema';
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 import {
   localMongoDatabaseUri,
@@ -40,7 +44,13 @@ import { Brand, BrandSchema } from './schemas/brand.schema';
  * Attach (one run) per row, so a row that fails leaves the rows before it
  * as committed and stores nothing for itself; its commission re-run writes
  * the rates on the brand's stored Impact program, and a program set to
- * Manual after the preview keeps its typed rate. Skipped unless
+ * Manual after the preview keeps its typed rate. #6464 Part 13: the
+ * integration save (`updateIntegration`) reads the brand, the program's
+ * source and its stored terms, and writes the program, through the port:
+ * a save writes the patched fields on that program only and appends one
+ * terms version; the same save sent twice appends no second version; two
+ * saves of different fields at once both land; a program of another brand
+ * and an AccessTrade link on a manual program write nothing. Skipped unless
  * QA_LOCAL_MONGO_URI is a loopback URI (`npm run test:mongo`).
  */
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
@@ -860,6 +870,235 @@ suite(
           await snapshot(taker.brandId),
           await snapshot(free.brandId),
         ]).toStrictEqual(before);
+      });
+    });
+    describe('the integration save (#6464 Part 13)', () => {
+      let termsModel: mongoose.Model<BrandTermsVersion>;
+      /** The same service, with the brand-terms history BrandModule registers. */
+      let historyService: BrandService;
+
+      beforeAll(async () => {
+        termsModel = connection.model<BrandTermsVersion>(
+          BrandTermsVersion.name,
+          BrandTermsVersionSchema,
+        );
+        await termsModel.createCollection();
+        historyService = Object.assign(
+          Object.create(BrandService.prototype),
+          service,
+          { brandTermsVersionModel: termsModel },
+        ) as BrandService;
+        // Fee Structure's fee is 20%, not the 30% fallback.
+        await feeRateModel.collection.deleteMany({});
+        await feeRateModel.collection.insertOne({ system: 20 });
+      });
+
+      /** A brand with two manual programs; the second is a decoy the save must not touch. */
+      async function seedSave() {
+        const { brandId, programId, otherProgramId } = await seed();
+        const offerId = 680_000 + Math.floor(Math.random() * 9_000);
+        await offerModel.collection.updateOne(
+          { _id: programId },
+          {
+            $set: {
+              offer_id: offerId,
+              commission_store: 3,
+              max_cap: 100,
+              currency: 'THB',
+              tracking_link: 'https://shop.example/before',
+            },
+          },
+        );
+        await offerModel.collection.updateOne(
+          { _id: otherProgramId },
+          { $set: { commission_store: 2, max_cap: 50 } },
+        );
+        return { brandId, programId, otherProgramId, offerId };
+      }
+
+      const versionsOf = (programId: Types.ObjectId) =>
+        termsModel.collection
+          .find({ offer_ref: programId })
+          .sort({ _id: 1 })
+          .toArray();
+      const updatesOf = (programId: Types.ObjectId) =>
+        activityModel.collection.countDocuments({
+          action: 'brand.integration.updated',
+          entity_id: String(programId),
+        });
+
+      it("writes the patched fields on the brand's program only, appends one terms version and one activity row, and answers the saved program", async () => {
+        const { brandId, programId, otherProgramId, offerId } =
+          await seedSave();
+        const otherBefore = await offerModel.collection.findOne({
+          _id: otherProgramId,
+        });
+
+        const answer = await historyService.updateIntegration(
+          String(brandId),
+          String(programId),
+          { commission_store: 4, max_cap: 150 } as never,
+          ACTOR,
+        );
+
+        expect(
+          await offerModel.collection.findOne({ _id: programId }),
+        ).toMatchObject({ commission_store: 4, max_cap: 150, currency: 'THB' });
+        expect(
+          await offerModel.collection.findOne({ _id: otherProgramId }),
+        ).toStrictEqual(otherBefore);
+        expect(answer).toMatchObject({
+          _id: programId,
+          brand_id: brandId,
+          commission_store: 4,
+          max_cap: 150,
+          offer_id: offerId,
+        });
+        const versions = await versionsOf(programId);
+        expect(versions).toHaveLength(1);
+        expect(versions[0]).toMatchObject({
+          scope: 'offer',
+          before: { max_cap: 100, member_rate: 3 },
+          after: { max_cap: 150, member_rate: 4 },
+          offer_source: 'manual',
+          offer_id: offerId,
+          actor_id: ACTOR.id,
+        });
+        expect(await updatesOf(programId)).toBe(1);
+      });
+
+      it('the same save sent twice changes the program once: no second terms version, and the second answer matches the first', async () => {
+        const { brandId, programId } = await seedSave();
+        const save = () =>
+          historyService.updateIntegration(
+            String(brandId),
+            String(programId),
+            { commission_store: 4 } as never,
+            ACTOR,
+          );
+
+        const first = (await save()) as unknown as Record<string, unknown>;
+        const storedAfterFirst = await offerModel.collection.findOne({
+          _id: programId,
+        });
+        const second = (await save()) as unknown as Record<string, unknown>;
+
+        const { updatedAt: _firstAt, ...firstBody } = first;
+        const { updatedAt: _secondAt, ...secondBody } = second;
+        expect(secondBody).toStrictEqual(firstBody);
+        const { updatedAt: _storedAt, ...storedFirst } = storedAfterFirst!;
+        const { updatedAt: _againAt, ...storedSecond } =
+          (await offerModel.collection.findOne({ _id: programId }))!;
+        expect(storedSecond).toStrictEqual(storedFirst);
+        expect(await versionsOf(programId)).toHaveLength(1);
+      });
+
+      it('two saves of different fields, started together, both land, and each appends its own terms version', async () => {
+        const { brandId, programId } = await seedSave();
+        let open!: () => void;
+        const barrier = new Promise<void>((resolve) => {
+          open = resolve;
+        });
+        const worker = async (dto: Record<string, unknown>) => {
+          await barrier;
+          return historyService.updateIntegration(
+            String(brandId),
+            String(programId),
+            dto as never,
+            ACTOR,
+          );
+        };
+        const rateSave = worker({ commission_store: 4 });
+        const capSave = worker({ max_cap: 150 });
+        open();
+
+        await Promise.all([rateSave, capSave]);
+
+        expect(
+          await offerModel.collection.findOne({ _id: programId }),
+        ).toMatchObject({ commission_store: 4, max_cap: 150 });
+        expect(await versionsOf(programId)).toHaveLength(2);
+        expect(await updatesOf(programId)).toBe(2);
+      });
+
+      it("answers 404 for a program of another brand, and writes nothing on either brand's program", async () => {
+        const first = await seedSave();
+        const second = await seedSave();
+        const before = [
+          await snapshot(first.brandId),
+          await snapshot(second.brandId),
+        ];
+
+        await expect(
+          historyService.updateIntegration(
+            String(first.brandId),
+            String(second.programId),
+            { commission_store: 4 } as never,
+            ACTOR,
+          ),
+        ).rejects.toThrow(
+          new NotFoundException('Affiliate integration not found.'),
+        );
+
+        expect([
+          await snapshot(first.brandId),
+          await snapshot(second.brandId),
+        ]).toStrictEqual(before);
+        expect(await versionsOf(second.programId)).toHaveLength(0);
+      });
+
+      it('answers 404 for a brand no row has, before any program read or write', async () => {
+        const { brandId, programId } = await seedSave();
+        const before = await snapshot(brandId);
+
+        await expect(
+          historyService.updateIntegration(
+            String(new Types.ObjectId()),
+            String(programId),
+            { commission_store: 4 } as never,
+            ACTOR,
+          ),
+        ).rejects.toThrow(new NotFoundException('Brand not found.'));
+
+        expect(await snapshot(brandId)).toStrictEqual(before);
+        expect(await versionsOf(programId)).toHaveLength(0);
+      });
+
+      it('refuses an AccessTrade link on a manual program with 422 and writes nothing, and saves it on an AccessTrade program', async () => {
+        const { brandId, programId, otherProgramId } = await seedSave();
+        await offerModel.collection.updateOne(
+          { _id: otherProgramId },
+          { $set: { source: 'accesstrade' } },
+        );
+        const before = await snapshot(brandId);
+
+        await expect(
+          historyService.updateIntegration(
+            String(brandId),
+            String(programId),
+            { tracking_link: 'https://atth.me/x' } as never,
+            ACTOR,
+          ),
+        ).rejects.toMatchObject({
+          status: 422,
+          response: expect.objectContaining({
+            code: 'AFFILIATE_MEMBER_TAG_UNAVAILABLE',
+          }),
+        });
+        expect(await snapshot(brandId)).toStrictEqual(before);
+
+        await historyService.updateIntegration(
+          String(brandId),
+          String(otherProgramId),
+          { tracking_link: 'https://atth.me/x' } as never,
+          ACTOR,
+        );
+        expect(
+          await offerModel.collection.findOne({ _id: otherProgramId }),
+        ).toMatchObject({
+          source: 'accesstrade',
+          tracking_link: 'https://atth.me/x',
+        });
       });
     });
   },

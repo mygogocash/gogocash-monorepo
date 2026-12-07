@@ -33,8 +33,10 @@ import { BrandSchema } from '../schemas/brand.schema';
  *   `find(filter).select(fields).lean()` (the bulk import's live brands by
  *   name) and `findOne({ shop_slug, _id }).select(fields).lean()` (its shop
  *   slug check), and on offers `findOneAndUpdate(...).lean()` (its commission
- *   write, answered as the plain row before the write). Any other option,
- *   filter operator or update operator is refused.
+ *   write, answered as the plain row before the write). #6464 Part 13 adds,
+ *   on brands, `findById(id).lean()` with no select (the integration save's
+ *   brand, read whole); its program reads and write use the offer calls
+ *   above. Any other option, filter operator or update operator is refused.
  * - **Filters as MongoDB reads them:** equality (a null matches a missing
  *   field too), `$ne`, `$nin`, `$in` (a null in the list matches a missing
  *   field), `$exists`, and a top-level `$or`.
@@ -298,19 +300,21 @@ function execQuery(run: () => Promise<unknown>) {
 /**
  * A lean read chain: `.select(fields)`, then `.session(s)` or not, then
  * `.lean()`, awaited (or, Part 10, `.exec()`-ed). `read(session, fields)`
- * answers the rows. A chain built with `whole` reads every field and takes
- * no select (Part 10's `findOne` reads).
+ * answers the rows. A chain built with `whole` `true` reads every field and
+ * takes no select (Part 10's `findOne` reads); with `'either'` it takes a
+ * select or none (Part 13's whole `findById` read beside Part 9's selected
+ * one).
  */
 function leanRead(
   log: (method: string, args: unknown[]) => void,
   read: (session: unknown, fields: string | undefined) => unknown,
-  whole = false,
+  whole: boolean | 'either' = false,
 ) {
   let fields: string | undefined;
   let session: unknown;
   const query = {
     select(projection: string) {
-      if (whole) {
+      if (whole === true) {
         throw new Error('the fake brand routes store reads this whole');
       }
       log('select', [projection]);
@@ -325,7 +329,7 @@ function leanRead(
     lean() {
       log('lean', []);
       const run = async () => {
-        if (fields === undefined && !whole) {
+        if (fields === undefined && whole === false) {
           throw new Error(
             'the fake brand routes store reads with a select only',
           );
@@ -631,6 +635,8 @@ export function fakeBrandRoutesStores(): FakeBrandRoutesStores {
         true,
       );
     },
+    // Part 9 and 12: a selected read. Part 13: the integration save's
+    // brand, read whole with no select.
     findById(id: unknown) {
       calls.push({ model: 'Brand', method: 'findById', args: [id] });
       return leanRead(
@@ -640,8 +646,10 @@ export function fakeBrandRoutesStores(): FakeBrandRoutesStores {
             throw new Error('the fake brand routes store takes an ObjectId id');
           }
           const row = view(session).brands.find((each) => same(each._id, id));
-          return row ? project(row, fields) : null;
+          if (!row) return null;
+          return fields === undefined ? cloneRow(row) : project(row, fields);
         },
+        'either',
       );
     },
     findByIdAndUpdate(id: unknown, update: Row, options: Row = {}) {

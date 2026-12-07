@@ -31,6 +31,10 @@ import type { Brand } from './schemas/brand.schema';
  * `commitBulkImpactAttach`): the live brands the CSV names, their Impact
  * programs, a matched brand's default country, whether another brand
  * holds a proposed shop slug, and the commission write on an Impact program.
+ * #6464 Part 13 adds the integration save's reads and its write
+ * (`updateIntegration`): the brand whole, disabled or not, the program's
+ * source (read for an AccessTrade link only), the program's stored terms
+ * before the save, and the save itself.
  * `MongoBrandRoutesAdapter` is the MongoDB side; every adapter runs
  * `brand-routes.port.contract.ts`.
  *
@@ -241,6 +245,44 @@ export type ImpactProgramRatesRef = {
   programId: Types.ObjectId;
   brandId: Types.ObjectId;
   feeMode?: 'manual' | 'not-manual';
+};
+
+/**
+ * A brand as stored, disabled or not (#6464 Part 13): plain, every stored
+ * field, each value as stored.
+ */
+export type WholeBrandRow = Brand & {
+  _id: Types.ObjectId;
+  createdAt?: Date;
+  updatedAt?: Date;
+  __v?: number;
+};
+
+/**
+ * A program's id and its `source` when it has one stored (#6464 Part 13),
+ * the value as stored.
+ */
+export type ProgramSourceRow = {
+  _id: Types.ObjectId;
+  source?: unknown;
+};
+
+/**
+ * A program's stored terms as the integration save reads them before it
+ * writes (#6464 Part 13): its id and those of these fields it has stored,
+ * each value exactly as stored and not cast by the offer schema (a Max cap
+ * or member rate stored as text stays text, a null stays null, and a field
+ * the row lacks stays absent, with no schema default).
+ */
+export type ProgramTermsRow = {
+  _id: Types.ObjectId;
+  source?: unknown;
+  offer_id?: unknown;
+  max_cap?: unknown;
+  commission_store?: unknown;
+  currency?: unknown;
+  cap_currency?: unknown;
+  upsize_max_cap?: unknown;
 };
 
 export abstract class BrandRoutesPort {
@@ -538,6 +580,55 @@ export abstract class BrandRoutesPort {
    */
   abstract setImpactProgramRates(
     ref: ImpactProgramRatesRef,
+    set: Record<string, unknown>,
+  ): Promise<StoredProgramRow | null>;
+
+  /**
+   * #6464 Part 13: the brand with this id, disabled or not, every stored
+   * field, each value as stored. Null when no brand has the id. Read
+   * outside any run.
+   */
+  abstract findWholeBrand(
+    brandId: Types.ObjectId,
+  ): Promise<WholeBrandRow | null>;
+
+  /**
+   * #6464 Part 13: the program with this id when it belongs to this brand,
+   * with `_id` and `source` (when it has one stored) only, no other field.
+   * Null for a program of another brand and an id no program has. Read
+   * outside any run.
+   */
+  abstract findProgramSource(
+    brandId: Types.ObjectId,
+    programId: Types.ObjectId,
+  ): Promise<ProgramSourceRow | null>;
+
+  /**
+   * #6464 Part 13: the program with this id when it belongs to this brand,
+   * with `_id`, `source`, `offer_id`, `max_cap`, `commission_store`,
+   * `currency`, `cap_currency` and `upsize_max_cap`, those it has stored and
+   * no other field, each value as stored (see `ProgramTermsRow`). Null for a
+   * program of another brand and an id no program has. Read outside any
+   * run.
+   */
+  abstract findProgramTerms(
+    brandId: Types.ObjectId,
+    programId: Types.ObjectId,
+  ): Promise<ProgramTermsRow | null>;
+
+  /**
+   * #6464 Part 13: sets `set` (cast and validated as the offer schema does,
+   * with a new `updatedAt`) on the program with this id when it belongs to
+   * this brand, in one atomic write, and answers the program as the offer
+   * schema reads it AFTER the write (a plain row of every stored field, with
+   * the schema's defaults for fields the row lacks). Fields `set` does not
+   * name keep their stored values. Null, writing nothing, for a program of
+   * another brand and an id no program has. A value the schema refuses
+   * rejects and writes nothing. Outside any run.
+   */
+  abstract setProgramOfBrand(
+    brandId: Types.ObjectId,
+    programId: Types.ObjectId,
     set: Record<string, unknown>,
   ): Promise<StoredProgramRow | null>;
 }

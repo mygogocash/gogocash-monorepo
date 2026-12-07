@@ -21,7 +21,7 @@ import { BrandRoute, BrandRouteSchema } from './schemas/brand-route.schema';
 import { Brand, BrandSchema } from './schemas/brand.schema';
 
 /**
- * #6464 Parts 8 to 12: the brand routes port on a real MongoDB replica set, with
+ * #6464 Parts 8 to 13: the brand routes port on a real MongoDB replica set, with
  * the real `MongoTransactionAdapter`. Skipped unless QA_LOCAL_MONGO_URI is a
  * loopback URI (`npm run test:mongo`).
  *
@@ -1264,6 +1264,108 @@ describeLocalMongo(
               await connection.collection('offers').findOne({ _id: PROGRAM }),
             ).toStrictEqual(storedBefore);
           }
+        });
+
+        // #6464 Part 13: the integration save's reads and its write.
+        it('findWholeBrand: the lean findById on brands with no select, outside any transaction', async () => {
+          await connection.collection('brands').insertOne({
+            _id: BRAND,
+            brand_name: 'Wire',
+            brand_slug: 'wire',
+            disabled: true,
+          });
+
+          let readBefore: unknown;
+          const before = await sent(async () => {
+            readBefore = await brands.findById(BRAND).lean();
+          });
+          let readAfter: unknown;
+          const after = await sent(async () => {
+            readAfter = await port().findWholeBrand(BRAND);
+          });
+
+          expect(after).toEqual(before);
+          expect(shapeOf(after)).toEqual(['find brands none']);
+          expect(readAfter).toStrictEqual(readBefore);
+        });
+
+        it('findProgramSource: the lean findOne on offers by _id and brand_id, with source only, outside any transaction', async () => {
+          await connection
+            .collection('offers')
+            .insertOne({ ...helperRow(), source: 'accesstrade' });
+
+          const before = await sent(() =>
+            offers
+              .findOne({ _id: PROGRAM, brand_id: BRAND })
+              .select('source')
+              .lean(),
+          );
+          const after = await sent(() =>
+            port().findProgramSource(BRAND, PROGRAM),
+          );
+
+          expect(after).toEqual(before);
+          expect(shapeOf(after)).toEqual(['find offers none']);
+        });
+
+        it('findProgramTerms: the lean findOne on offers by _id and brand_id, with the terms fields only, outside any transaction', async () => {
+          await connection.collection('offers').insertOne({
+            ...helperRow(),
+            max_cap: '5',
+            currency: 'THB',
+          });
+
+          let readBefore: unknown;
+          const before = await sent(async () => {
+            readBefore = await offers
+              .findOne({ _id: PROGRAM, brand_id: BRAND })
+              .select(
+                'source offer_id max_cap commission_store currency cap_currency upsize_max_cap',
+              )
+              .lean();
+          });
+          let readAfter: unknown;
+          const after = await sent(async () => {
+            readAfter = await port().findProgramTerms(BRAND, PROGRAM);
+          });
+
+          expect(after).toEqual(before);
+          expect(shapeOf(after)).toEqual(['find offers none']);
+          expect(readAfter).toStrictEqual(readBefore);
+        });
+
+        it('setProgramOfBrand: the hydrated findOneAndUpdate on offers by _id and brand_id, returning the row after the write, with run validators, outside any transaction, answered as its toObject()', async () => {
+          const set = { commission_store: 6.3, max_cap: 250, disabled: false };
+          const reseed = async () => {
+            await reset();
+            await connection.collection('offers').insertOne(helperRow());
+          };
+
+          await reseed();
+          let wroteBefore: unknown;
+          const before = await sent(async () => {
+            const updated = await offers.findOneAndUpdate(
+              { _id: PROGRAM, brand_id: BRAND },
+              { $set: set },
+              { returnDocument: 'after', runValidators: true },
+            );
+            wroteBefore = updated!.toObject();
+          });
+          const storedBefore = await connection
+            .collection('offers')
+            .findOne({ _id: PROGRAM });
+          await reseed();
+          let wroteAfter: unknown;
+          const after = await sent(async () => {
+            wroteAfter = await port().setProgramOfBrand(BRAND, PROGRAM, set);
+          });
+
+          expect(after).toEqual(before);
+          expect(shapeOf(after)).toEqual(['findAndModify offers none']);
+          expect(wroteAfter).toStrictEqual(wroteBefore);
+          expect(
+            await connection.collection('offers').findOne({ _id: PROGRAM }),
+          ).toStrictEqual(storedBefore);
         });
       });
     });

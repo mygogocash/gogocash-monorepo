@@ -537,8 +537,9 @@ export class BrandService {
     // adds the route coverage helpers (the legacy-coverage backfill and the
     // offer's country mirror). Parts 10 and 11 add the Attach and its
     // helpers; Part 12 the Impact CSV bulk import's brand and program reads
-    // and its commission write. Required like the other ports; the `?` keeps
-    // older hand-built constructions typed.
+    // and its commission write; Part 13 the integration save's brand and
+    // program reads and its write. Required like the other ports; the `?`
+    // keeps older hand-built constructions typed.
     private readonly brandRoutes?: BrandRoutesPort,
   ) {}
 
@@ -2609,7 +2610,7 @@ export class BrandService {
     // #2837: a negative Max cap is refused before any read or write.
     assertMaxCapNotNegative(dto.max_cap, 'Max cap');
     const auditActor = this.requireMutationActor(actor);
-    const brand = await this.brandModel.findById(brandId).lean();
+    const brand = await this.brandRoutes.findWholeBrand(brandId);
     if (!brand) throw new NotFoundException('Brand not found.');
     const patch: Record<string, unknown> = {};
     if (dto.tracking_link !== undefined) {
@@ -2640,10 +2641,10 @@ export class BrandService {
     // other cannot carry the member tag). The row is read only for an AccessTrade
     // link, and before any write. A missing row is left to the not-found answer.
     if (isAccesstradeTrackingLink(patch.tracking_link)) {
-      const row = await this.offerModel
-        .findOne({ _id: integrationId, brand_id: brandId })
-        .select('source')
-        .lean();
+      const row = await this.brandRoutes.findProgramSource(
+        brandId,
+        integrationId,
+      );
       if (row && row.source !== 'accesstrade') {
         throw accesstradeLinkRefused();
       }
@@ -2686,12 +2687,7 @@ export class BrandService {
       patch.max_cap !== undefined || patch.upsize_max_cap !== undefined;
     const termsBefore =
       this.brandTermsVersionModel || sendsCap
-        ? await this.offerModel
-            .findOne({ _id: integrationId, brand_id: brandId })
-            .select(
-              'source offer_id max_cap commission_store currency cap_currency upsize_max_cap',
-            )
-            .lean()
+        ? await this.brandRoutes.findProgramTerms(brandId, integrationId)
         : null;
     // Refused while the guard is 1 on a program whose caps keep another
     // currency; off and dry-run save and clear the record.
@@ -2700,10 +2696,10 @@ export class BrandService {
       patch,
       capCurrencyGuardMode(),
     );
-    const updated = await this.offerModel.findOneAndUpdate(
-      { _id: integrationId, brand_id: brandId },
-      { $set: { ...patch, ...capPatch } },
-      { returnDocument: 'after', runValidators: true },
+    const updated = await this.brandRoutes.setProgramOfBrand(
+      brandId,
+      integrationId,
+      { ...patch, ...capPatch },
     );
     if (!updated)
       throw new NotFoundException('Affiliate integration not found.');

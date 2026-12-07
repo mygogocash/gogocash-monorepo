@@ -36,7 +36,9 @@ import { openTransactionSession } from './testing/open-transaction-session';
  * the stored member rates, the Impact program a pasted link already has)
  * and the new Impact program. #6464 Part 12: so do the Impact CSV bulk
  * import's brand and program reads, its shop slug check and its commission
- * write. The models here allow no call at all:
+ * write. #6464 Part 13: so do the integration save's brand read, its
+ * program source and terms reads, and its write. The models here allow no
+ * call at all:
  * every model access throws. A read or write inside the integrity mutation
  * must join it through a token for that very session; one on the legacy
  * branch goes out with no token.
@@ -69,6 +71,36 @@ function partModel(
 }
 
 const CLAIMED_AT = new Date('2026-12-06T03:00:00.000Z');
+/** Part 13: a disabled brand the integration save reads whole. */
+const SAVE_BRAND: Record<string, unknown> = {
+  _id: BRAND,
+  brand_name: 'Saved Brand',
+  brand_slug: 'saved-brand',
+  disabled: true,
+  logo: 'https://media.example/saved-brand.png',
+};
+/** Part 13: the program's stored terms before a save. */
+const SAVE_TERMS: Record<string, unknown> = {
+  _id: PROGRAM,
+  source: 'manual',
+  offer_id: 641320,
+  max_cap: 100,
+  commission_store: 3,
+  currency: 'THB',
+};
+/** Part 13: the program as the save answers it, before the set is applied. */
+const SAVE_PROGRAM: Record<string, unknown> = {
+  _id: PROGRAM,
+  brand_id: BRAND,
+  source: 'manual',
+  offer_id: 641320,
+  offer_name: 'Saved program',
+  status: 'approved',
+  disabled: false,
+  commission_store: 3,
+  max_cap: 100,
+  currency: 'THB',
+};
 const TRACKING_LINK = 'https://invol.co/aff_m?offer_id=640820';
 /** Part 10: a live brand in route-priority mode, so no coverage backfill. */
 const ATTACH_BRAND: Record<string, unknown> = {
@@ -153,6 +185,14 @@ function serviceWith(options: {
   slugHeld?: boolean;
   /** Part 12: what each commission write answers, in turn (default: a stored row). */
   rateAnswers?: Array<Record<string, unknown> | null>;
+  /** Part 13: the brand the integration save reads (default: SAVE_BRAND). */
+  wholeBrand?: Record<string, unknown> | null;
+  /** Part 13: the program's source row (default: a manual program). */
+  programSource?: Record<string, unknown> | null;
+  /** Part 13: the program's terms before the save (default: SAVE_TERMS). */
+  programTerms?: Record<string, unknown> | null;
+  /** Part 13: whether the save matches the program (default: true). */
+  saves?: boolean;
 }) {
   const log: string[] = [];
   const session = openTransactionSession({
@@ -374,6 +414,38 @@ function serviceWith(options: {
           };
     },
   );
+  // Part 13: the integration save's calls.
+  const findWholeBrand = jest.fn(async (_brandId: unknown) => {
+    log.push('port.findWholeBrand');
+    return options.wholeBrand === undefined ? SAVE_BRAND : options.wholeBrand;
+  });
+  const findProgramSource = jest.fn(
+    async (_brandId: unknown, _programId: unknown) => {
+      log.push('port.findProgramSource');
+      return options.programSource === undefined
+        ? { _id: PROGRAM, source: 'manual' }
+        : options.programSource;
+    },
+  );
+  const findProgramTerms = jest.fn(
+    async (_brandId: unknown, _programId: unknown) => {
+      log.push('port.findProgramTerms');
+      return options.programTerms === undefined
+        ? SAVE_TERMS
+        : options.programTerms;
+    },
+  );
+  const setProgramOfBrand = jest.fn(
+    async (
+      _brandId: unknown,
+      _programId: unknown,
+      set: Record<string, unknown>,
+    ) => {
+      log.push('port.setProgramOfBrand');
+      if (options.saves === false) return null;
+      return { ...SAVE_PROGRAM, ...set, updatedAt: CLAIMED_AT };
+    },
+  );
   const deps = {
     categoryIntegrity: {
       withNormalWrite: jest.fn(
@@ -436,6 +508,10 @@ function serviceWith(options: {
     findBrandDefaultCountry,
     isShopSlugHeldByAnother,
     setImpactProgramRates,
+    findWholeBrand,
+    findProgramSource,
+    findProgramTerms,
+    setProgramOfBrand,
   };
   return {
     service: service as unknown as BrandService,
@@ -469,6 +545,10 @@ function serviceWith(options: {
     findBrandDefaultCountry,
     isShopSlugHeldByAnother,
     setImpactProgramRates,
+    findWholeBrand,
+    findProgramSource,
+    findProgramTerms,
+    setProgramOfBrand,
   };
 }
 
@@ -1605,6 +1685,118 @@ describe('BrandService runs the Impact CSV bulk import through BrandRoutesPort (
         row_index: 0,
         reason: 'Impact integration not found for commission update.',
       }),
+    ]);
+  });
+});
+
+describe('BrandService runs the integration save through BrandRoutesPort (#6464 Part 13)', () => {
+  it('reads the brand and the stored terms, then saves the patch on that program of that brand, in that order, with no model touched', async () => {
+    const h = serviceWith({});
+
+    const answer = await h.service.updateIntegration(
+      String(BRAND),
+      String(PROGRAM),
+      { commission_store: 4, max_cap: 150 } as never,
+      ACTOR,
+    );
+
+    expect(h.log).toEqual([
+      'port.findWholeBrand',
+      'port.findProgramTerms',
+      'port.setProgramOfBrand',
+      'activity.append',
+    ]);
+    expect(h.findWholeBrand.mock.calls).toEqual([[BRAND]]);
+    expect(h.findProgramTerms.mock.calls).toEqual([[BRAND, PROGRAM]]);
+    expect(h.setProgramOfBrand.mock.calls).toEqual([
+      [BRAND, PROGRAM, { commission_store: 4, max_cap: 150 }],
+    ]);
+    expect(answer).toMatchObject({
+      _id: PROGRAM,
+      commission_store: 4,
+      max_cap: 150,
+      updatedAt: CLAIMED_AT,
+    });
+  });
+
+  it('reads no stored terms when no cap is sent and no terms history is registered', async () => {
+    const h = serviceWith({});
+
+    await h.service.updateIntegration(
+      String(BRAND),
+      String(PROGRAM),
+      { commission_store: 4 } as never,
+      ACTOR,
+    );
+
+    expect(h.findProgramTerms).not.toHaveBeenCalled();
+    expect(h.setProgramOfBrand.mock.calls).toEqual([
+      [BRAND, PROGRAM, { commission_store: 4 }],
+    ]);
+  });
+
+  it("reads the program's source for an AccessTrade link only, and refuses one on a manual program before any write", async () => {
+    const h = serviceWith({});
+
+    await expect(
+      h.service.updateIntegration(
+        String(BRAND),
+        String(PROGRAM),
+        { tracking_link: 'https://atth.me/x' } as never,
+        ACTOR,
+      ),
+    ).rejects.toMatchObject({
+      status: 422,
+      response: expect.objectContaining({
+        code: 'AFFILIATE_MEMBER_TAG_UNAVAILABLE',
+      }),
+    });
+    expect(h.findProgramSource.mock.calls).toEqual([[BRAND, PROGRAM]]);
+    expect(h.setProgramOfBrand).not.toHaveBeenCalled();
+    expect(h.log).not.toContain('activity.append');
+
+    const other = serviceWith({});
+    await other.service.updateIntegration(
+      String(BRAND),
+      String(PROGRAM),
+      { tracking_link: 'https://shop.example/tracked' } as never,
+      ACTOR,
+    );
+    expect(other.findProgramSource).not.toHaveBeenCalled();
+    expect(other.setProgramOfBrand).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers 404 'Brand not found.' when the port finds no brand, and reads or writes no program", async () => {
+    const h = serviceWith({ wholeBrand: null });
+
+    await expect(
+      h.service.updateIntegration(
+        String(BRAND),
+        String(PROGRAM),
+        { max_cap: 150 } as never,
+        ACTOR,
+      ),
+    ).rejects.toThrow(new NotFoundException('Brand not found.'));
+    expect(h.log).toEqual(['port.findWholeBrand']);
+  });
+
+  it("answers 404 'Affiliate integration not found.' when the save matches no program of the brand, and appends no activity", async () => {
+    const h = serviceWith({ saves: false });
+
+    await expect(
+      h.service.updateIntegration(
+        String(BRAND),
+        String(PROGRAM),
+        { max_cap: 150 } as never,
+        ACTOR,
+      ),
+    ).rejects.toThrow(
+      new NotFoundException('Affiliate integration not found.'),
+    );
+    expect(h.log).toEqual([
+      'port.findWholeBrand',
+      'port.findProgramTerms',
+      'port.setProgramOfBrand',
     ]);
   });
 });
