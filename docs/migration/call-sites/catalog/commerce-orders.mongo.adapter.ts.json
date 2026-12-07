@@ -1,20 +1,15 @@
 {
-  "file": "catalog/commerce.service.ts",
+  "file": "catalog/commerce-orders.mongo.adapter.ts",
   "module": "catalog",
-  "calls": 30,
+  "calls": 19,
   "inTransaction": 1,
-  "moved": false,
+  "moved": true,
   "locked": true,
   "models": [
     {
       "model": "CommerceOrder",
-      "calls": 11,
+      "calls": 10,
       "passingSession": 1
-    },
-    {
-      "model": "CatalogProduct",
-      "calls": 8,
-      "passingSession": 0
     },
     {
       "model": "PaymentAttempt",
@@ -28,11 +23,6 @@
     },
     {
       "model": "User",
-      "calls": 2,
-      "passingSession": 0
-    },
-    {
-      "model": "Cart",
       "calls": 1,
       "passingSession": 0
     }

@@ -94,4 +94,7 @@ export abstract class CommerceCartPort {
     cartId: Types.ObjectId,
     key: CartLineKey,
   ): Promise<CartRow | null>;
+
+  /** Marks active carts for `userId` as `converted` after order payment succeeds. */
+  abstract markActiveConverted(userId: string): Promise<void>;
 }

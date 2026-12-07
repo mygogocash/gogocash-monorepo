@@ -1,11 +1,11 @@
 {
-  "file": "catalog/commerce.service.ts",
+  "file": "catalog/commerce-orders.mongo.adapter.ts",
   "wrappers": [],
   "sites": [
     {
       "kind": "opening",
-      "file": "catalog/commerce.service.ts",
-      "enclosing": "CommerceService.commitAdminStatusChange",
+      "file": "catalog/commerce-orders.mongo.adapter.ts",
+      "enclosing": "MongoCommerceOrdersAdapter.commitOrderStatusUpdate",
       "via": "withTransaction",
       "ordinal": 1,
       "models": [

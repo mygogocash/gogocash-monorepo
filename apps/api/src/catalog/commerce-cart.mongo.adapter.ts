@@ -156,6 +156,13 @@ export class MongoCommerceCartAdapter extends CommerceCartPort {
       .exec()) as CartRow | null;
   }
 
+  async markActiveConverted(userId: string): Promise<void> {
+    await this.cartModel.updateMany(
+      { user_id: userId, status: 'active' },
+      { status: 'converted' },
+    );
+  }
+
   /** The member's active cart, lean; null when there is none. */
   private async findActive(userId: string): Promise<CartRow | null> {
     return (await this.cartModel

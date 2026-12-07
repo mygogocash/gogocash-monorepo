@@ -548,6 +548,11 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // injection is gone. The rate-limit store waits for its own Part. No named
   // exception.
   'auth/auth.service.ts',
+  // #6464 Stage 1: every catalog service (including CommerceService, moved
+  // behind CommerceOrdersPort, CommerceCartPort, CatalogProductsPort and
+  // UserReadPort) now reads and writes through ports; all models live in
+  // catalog/*.mongo.adapter.ts only (#8092).
+  'catalog',
   // #6400 Part 24a: the notification folder. Its last member reads (User,
   // owned by the user module) moved into its own adapter,
   // NotificationMemberReadPort (#6402 question 2, option A). Every model is

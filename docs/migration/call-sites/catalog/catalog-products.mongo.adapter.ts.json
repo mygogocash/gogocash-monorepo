@@ -1,14 +1,14 @@
 {
   "file": "catalog/catalog-products.mongo.adapter.ts",
   "module": "catalog",
-  "calls": 9,
+  "calls": 17,
   "inTransaction": 1,
   "moved": true,
   "locked": true,
   "models": [
     {
       "model": "CatalogProduct",
-      "calls": 9,
+      "calls": 17,
       "passingSession": 1
     }
   ]

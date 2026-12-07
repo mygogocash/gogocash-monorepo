@@ -5,6 +5,7 @@ import { validateAdminOrderStatusTransition } from './commerce-order-status';
 import { escapeRegexLiteral } from '../common/escape-regex';
 import { CommerceService } from './commerce.service';
 import { MongoCommerceCartAdapter } from './commerce-cart.mongo.adapter';
+import { MongoCommerceOrdersAdapter } from './commerce-orders.mongo.adapter';
 import { MongoCatalogProductsAdapter } from './catalog-products.mongo.adapter';
 
 const TEST_USER_A = '507f1f77bcf86cd799439011';
@@ -129,14 +130,14 @@ describe('CommerceService.createCheckoutSession security', () => {
     };
 
     const service = new CommerceService(
-      cartModel,
-      productModel,
-      orderModel,
-      reservationModel,
-      paymentAttemptModel,
       paymentProvider as never,
       new MongoCommerceCartAdapter(cartModel as never),
       new MongoCatalogProductsAdapter(productModel as never),
+      new MongoCommerceOrdersAdapter(
+        orderModel,
+        reservationModel,
+        paymentAttemptModel,
+      ),
     );
 
     return { service, paymentAttemptModel, orderModel, paymentProvider };
@@ -224,14 +225,14 @@ describe('CommerceService.updateOrderStatus security', () => {
     };
 
     const service = new CommerceService(
-      {} as never,
-      {} as never,
-      orderModel as never,
-      {} as never,
-      {} as never,
       { createCheckoutSession: jest.fn(), parseWebhook: jest.fn() } as never,
       new MongoCommerceCartAdapter({} as never),
       new MongoCatalogProductsAdapter({} as never),
+      new MongoCommerceOrdersAdapter(
+        orderModel as never,
+        {} as never,
+        {} as never,
+      ),
     );
 
     await expect(

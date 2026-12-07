@@ -26,6 +26,7 @@ import {
 import { CATALOG_BANNERS_PORT_PROVIDER } from './catalog-banners.mongo.adapter';
 import { CATALOG_PRODUCTS_PORT_PROVIDER } from './catalog-products.mongo.adapter';
 import { COMMERCE_CART_PORT_PROVIDER } from './commerce-cart.mongo.adapter';
+import { COMMERCE_ORDERS_PORT_PROVIDER } from './commerce-orders.mongo.adapter';
 import { CatalogMediaService } from './media.service';
 import { CatalogService } from './catalog.service';
 import { CommerceService } from './commerce.service';
@@ -88,6 +89,7 @@ import {
     BRAND_WRITE_PORT_PROVIDER,
     CommerceService,
     COMMERCE_CART_PORT_PROVIDER,
+    COMMERCE_ORDERS_PORT_PROVIDER,
     CatalogMediaService,
     AuthAdminGuard,
     RolesGuard,

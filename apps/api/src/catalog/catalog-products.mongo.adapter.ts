@@ -7,12 +7,14 @@ import {
   mongoEq,
   mongoFilter,
   mongoSetUpdate,
+  requireObjectId,
 } from 'src/common/mongo-query';
 
 import {
   CatalogProductsPort,
   type AdminProductsQuery,
   type CatalogProductRow,
+  type InventoryReservationItem,
   type NewCatalogProduct,
   type ProductUpdateAtVersion,
   type PublishedProductByIdQuery,
@@ -147,6 +149,163 @@ export class MongoCatalogProductsAdapter extends CatalogProductsPort {
     if (session) query = query.session(session);
     const existing = await query.lean().exec();
     return Boolean(existing);
+  }
+
+  async reserveInventoryItem(item: InventoryReservationItem): Promise<boolean> {
+    const now = new Date();
+    const variantResult = await this.productModel
+      .updateOne(this.availableVariantFilter(now, item), {
+        $inc: { 'variants.$.reserved_quantity': item.quantity },
+      })
+      .exec();
+    if (variantResult.modifiedCount > 0) return true;
+
+    const defaultResult = await this.productModel
+      .updateOne(this.availableDefaultSkuFilter(now, item), {
+        $inc: { reserved_quantity: item.quantity },
+      })
+      .exec();
+    return defaultResult.modifiedCount > 0;
+  }
+
+  async commitReservedInventoryItem(
+    item: InventoryReservationItem,
+  ): Promise<void> {
+    const variantResult = await this.productModel
+      .updateOne(
+        { _id: item.product_id, 'variants.sku': item.variant_sku },
+        {
+          $inc: {
+            'variants.$.inventory_quantity': -item.quantity,
+            'variants.$.reserved_quantity': -item.quantity,
+          },
+        },
+      )
+      .exec();
+    if (variantResult.modifiedCount > 0) return;
+
+    await this.productModel
+      .updateOne(
+        { _id: item.product_id, default_sku: item.variant_sku },
+        {
+          $inc: {
+            inventory_quantity: -item.quantity,
+            reserved_quantity: -item.quantity,
+          },
+        },
+      )
+      .exec();
+  }
+
+  async releaseReservedInventoryItem(
+    item: InventoryReservationItem,
+  ): Promise<void> {
+    const variantResult = await this.productModel
+      .updateOne(
+        { _id: item.product_id, 'variants.sku': item.variant_sku },
+        { $inc: { 'variants.$.reserved_quantity': -item.quantity } },
+      )
+      .exec();
+    if (variantResult.modifiedCount > 0) return;
+
+    await this.productModel
+      .updateOne(
+        { _id: item.product_id, default_sku: item.variant_sku },
+        { $inc: { reserved_quantity: -item.quantity } },
+      )
+      .exec();
+  }
+
+  async restoreCommittedInventoryItem(
+    item: InventoryReservationItem,
+  ): Promise<void> {
+    const variantResult = await this.productModel
+      .updateOne(
+        { _id: item.product_id, 'variants.sku': item.variant_sku },
+        { $inc: { 'variants.$.inventory_quantity': item.quantity } },
+      )
+      .exec();
+    if (variantResult.modifiedCount > 0) return;
+
+    await this.productModel
+      .updateOne(
+        { _id: item.product_id, default_sku: item.variant_sku },
+        { $inc: { inventory_quantity: item.quantity } },
+      )
+      .exec();
+  }
+
+  private availableVariantFilter(
+    now: Date,
+    item: InventoryReservationItem,
+  ): QueryFilter<CatalogProduct> {
+    return {
+      ...mongoFilter(
+        this.publishedProductFilter(now, {
+          _id: requireObjectId(String(item.product_id), 'product id'),
+          variants: { $elemMatch: { sku: item.variant_sku, active: true } },
+        }),
+      ),
+      $expr: {
+        $gte: [
+          {
+            $let: {
+              vars: {
+                variant: {
+                  $first: {
+                    $filter: {
+                      input: '$variants',
+                      as: 'variant',
+                      cond: {
+                        $and: [
+                          { $eq: ['$$variant.sku', item.variant_sku] },
+                          { $eq: ['$$variant.active', true] },
+                        ],
+                      },
+                    },
+                  },
+                },
+              },
+              in: {
+                $subtract: [
+                  { $ifNull: ['$$variant.inventory_quantity', 0] },
+                  { $ifNull: ['$$variant.reserved_quantity', 0] },
+                ],
+              },
+            },
+          },
+          item.quantity,
+        ],
+      },
+    } as QueryFilter<CatalogProduct>;
+  }
+
+  private availableDefaultSkuFilter(
+    now: Date,
+    item: InventoryReservationItem,
+  ): QueryFilter<CatalogProduct> {
+    return {
+      ...mongoFilter(
+        this.publishedProductFilter(now, {
+          _id: requireObjectId(String(item.product_id), 'product id'),
+          default_sku: item.variant_sku,
+          variants: {
+            $not: { $elemMatch: { sku: item.variant_sku, active: true } },
+          },
+        }),
+      ),
+      $expr: {
+        $gte: [
+          {
+            $subtract: [
+              { $ifNull: ['$inventory_quantity', 0] },
+              { $ifNull: ['$reserved_quantity', 0] },
+            ],
+          },
+          item.quantity,
+        ],
+      },
+    } as QueryFilter<CatalogProduct>;
   }
 
   /** Published, and inside its schedule at `now` (moved from CatalogService). */
