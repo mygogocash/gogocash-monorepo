@@ -409,6 +409,21 @@ function compileInList(
   return pgSql`(${col} IS NULL OR NOT (${col} = ANY(${bindArrayParam(usable, spec.kind)})))`;
 }
 
+function compileRegexPredicate(
+  col: PgRawSql,
+  rawPattern: unknown,
+  options = '',
+): PgSqlFragment {
+  const pattern =
+    rawPattern instanceof RegExp ? rawPattern.source : String(rawPattern);
+  const caseInsensitive =
+    (rawPattern instanceof RegExp && rawPattern.flags.includes('i')) ||
+    options.includes('i');
+  return caseInsensitive
+    ? pgSql`${col} ~* ${pattern}`
+    : pgSql`${col} ~ ${pattern}`;
+}
+
 function compileOperatorCondition(
   spec: ColumnSpec,
   ops: Record<string, unknown>,
@@ -416,18 +431,8 @@ function compileOperatorCondition(
   const col = pgRaw(spec.column);
   const parts: PgSqlFragment[] = [];
   if ('$regex' in ops) {
-    const rawPattern = ops.$regex;
     const options = typeof ops.$options === 'string' ? ops.$options : '';
-    const pattern =
-      rawPattern instanceof RegExp ? rawPattern.source : String(rawPattern);
-    const caseInsensitive =
-      (rawPattern instanceof RegExp && rawPattern.flags.includes('i')) ||
-      options.includes('i');
-    parts.push(
-      caseInsensitive
-        ? pgSql`${col} ~* ${pattern}`
-        : pgSql`${col} ~ ${pattern}`,
-    );
+    parts.push(compileRegexPredicate(col, ops.$regex, options));
   }
   for (const [op, rawVal] of Object.entries(ops)) {
     if (op === '$regex' || op === '$options') continue;
@@ -530,7 +535,7 @@ function compileFilter(
       throw new TypeError(`Unsupported filter column: ${key}`);
     }
     if (value instanceof RegExp) {
-      clauses.push(compileOperatorCondition(spec, { $regex: value }));
+      clauses.push(compileRegexPredicate(pgRaw(spec.column), value));
     } else if (isPlainObject(value)) {
       clauses.push(compileOperatorCondition(spec, value));
     } else {
@@ -544,13 +549,13 @@ function compileFilter(
 }
 
 function splitUpdateDocument(update: Record<string, unknown>): {
-  $set: Record<string, unknown>;
-  $unset: Record<string, unknown>;
-  $setOnInsert: Record<string, unknown>;
+  setFields: Record<string, unknown>;
+  unsetFields: Record<string, unknown>;
+  insertOnlyFields: Record<string, unknown>;
 } {
   const hasOperators = Object.keys(update).some((k) => k.startsWith('$'));
   if (!hasOperators) {
-    return { $set: update, $unset: {}, $setOnInsert: {} };
+    return { setFields: update, unsetFields: {}, insertOnlyFields: {} };
   }
   for (const op of Object.keys(update)) {
     if (op !== '$set' && op !== '$unset' && op !== '$setOnInsert') {
@@ -558,9 +563,11 @@ function splitUpdateDocument(update: Record<string, unknown>): {
     }
   }
   return {
-    $set: isPlainObject(update.$set) ? update.$set : {},
-    $unset: isPlainObject(update.$unset) ? update.$unset : {},
-    $setOnInsert: isPlainObject(update.$setOnInsert) ? update.$setOnInsert : {},
+    setFields: isPlainObject(update.$set) ? update.$set : {},
+    unsetFields: isPlainObject(update.$unset) ? update.$unset : {},
+    insertOnlyFields: isPlainObject(update.$setOnInsert)
+      ? update.$setOnInsert
+      : {},
   };
 }
 
@@ -568,11 +575,11 @@ function buildUpdateAssignments(
   update: Record<string, unknown>,
   columns: Record<string, ColumnSpec>,
 ): PgSqlFragment[] {
-  const { $set, $unset } = splitUpdateDocument(update);
+  const { setFields, unsetFields } = splitUpdateDocument(update);
   const assignments: PgSqlFragment[] = [];
   const handled = new Set<string>();
 
-  for (const [key, value] of Object.entries($set)) {
+  for (const [key, value] of Object.entries(setFields)) {
     if (value === undefined) continue;
     const spec = columns[key];
     if (!spec) throw new TypeError(`Unsupported update column: ${key}`);
@@ -586,7 +593,7 @@ function buildUpdateAssignments(
     }
   }
 
-  for (const [key, value] of Object.entries($unset)) {
+  for (const [key, value] of Object.entries(unsetFields)) {
     if (!value) continue;
     const spec = columns[key];
     if (!spec) throw new TypeError(`Unsupported unset column: ${key}`);
@@ -1371,16 +1378,16 @@ export class PostgresQuestProvisionalScoreEngineAdapter extends QuestProvisional
     update: Record<string, unknown>,
     tx: TransactionToken,
   ): Promise<unknown> {
-    const { $set, $setOnInsert } = splitUpdateDocument(update);
+    const { setFields, insertOnlyFields } = splitUpdateDocument(update);
     const merged: Record<string, unknown> = {
       ...filter,
-      ...$setOnInsert,
-      ...$set,
+      ...insertOnlyFields,
+      ...setFields,
     };
     const idHex =
       tryObjectIdHex(merged._id) ?? new Types.ObjectId().toHexString();
     const updateAssignments = buildUpdateAssignments(
-      { $set },
+      { $set: setFields },
       PROJECTION_COLUMNS,
     );
     if (updateAssignments.length === 0) {
