@@ -1,0 +1,358 @@
+{
+  "call": {
+    "sweep": {
+      "apply": true,
+      "now": "2026-12-07T23:10:00.000Z"
+    },
+    "notices": ["failed"]
+  },
+  "output": {
+    "returned": {
+      "stamped": 0,
+      "noticed": 0,
+      "notice_failed": 0,
+      "notice_no_channel": 0,
+      "reminded": 0,
+      "remind_unsent": 1,
+      "expired": 0,
+      "refused": 0,
+      "blocked": 0,
+      "skipped": 0,
+      "clock_cleared": 0
+    }
+  },
+  "effects": {
+    "withdraws": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6405c1020000000000000001"
+          },
+          "user_id": {
+            "$oid": "6405c1010000000000000001"
+          },
+          "method": "bank_transfer",
+          "status": "awaiting_payout_details",
+          "currency": "THB",
+          "amount_total": 1234.56,
+          "amount_net": 1219.56,
+          "withdraw_fee_final": 15,
+          "payout_correction_requested_at": {
+            "$date": "2026-11-21T03:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-11-20T03:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-12-07T23:10:00.000Z"
+          },
+          "payout_correction_expires_at": {
+            "$date": "2026-12-10T17:00:00.000Z"
+          },
+          "payout_correction_noticed_at": {
+            "$date": "2026-11-25T16:00:00.000Z"
+          },
+          "payout_correction_reminded_at": {
+            "$date": "2026-12-07T23:10:00.000Z"
+          }
+        }
+      }
+    ],
+    "users": [],
+    "activity": [],
+    "gogopass": [],
+    "couponRedemptions": [],
+    "coupons": [],
+    "locks": [],
+    "notices": [
+      {
+        "userId": "6405c1010000000000000001",
+        "event": "withdrawal.payout_details_reminder",
+        "occurrenceId": "6405c1020000000000000001:2026-12-10T16:59:59.999Z",
+        "vars": {
+          "amount": "1219.56",
+          "currency": "THB",
+          "method": "bank_transfer",
+          "reference": "6405c1020000000000000001",
+          "dueAt": "2026-12-10T16:59:59.999Z"
+        }
+      }
+    ],
+    "alerts": [],
+    "logs": [],
+    "commands": [
+      {
+        "collection": "withdraws",
+        "command": {
+          "aggregate": "withdraws",
+          "pipeline": [
+            {
+              "$match": {
+                "status": "awaiting_payout_details",
+                "method": "bank_transfer",
+                "parent_withdraw_id": null
+              }
+            },
+            {
+              "$group": {
+                "_id": "$user_id",
+                "requests": {
+                  "$sum": {
+                    "$numberInt": "1"
+                  }
+                }
+              }
+            }
+          ],
+          "cursor": {}
+        }
+      },
+      {
+        "collection": "users",
+        "command": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$in": [
+                {
+                  "$oid": "6405c1010000000000000001"
+                }
+              ]
+            }
+          },
+          "projection": {
+            "email": {
+              "$numberInt": "1"
+            },
+            "email_verified": {
+              "$numberInt": "1"
+            }
+          }
+        }
+      },
+      {
+        "collection": "withdraws",
+        "command": {
+          "find": "withdraws",
+          "filter": {
+            "status": "awaiting_payout_details",
+            "method": "bank_transfer",
+            "parent_withdraw_id": null,
+            "payout_correction_expires_at": null,
+            "user_id": {
+              "$nin": [],
+              "$ne": null
+            }
+          },
+          "sort": {
+            "createdAt": {
+              "$numberInt": "1"
+            }
+          },
+          "projection": {
+            "return_reason": {
+              "$numberInt": "0"
+            },
+            "return_evidence_file": {
+              "$numberInt": "0"
+            }
+          },
+          "limit": {
+            "$numberInt": "500"
+          }
+        }
+      },
+      {
+        "collection": "withdraws",
+        "command": {
+          "find": "withdraws",
+          "filter": {
+            "status": "awaiting_payout_details",
+            "method": "bank_transfer",
+            "parent_withdraw_id": null,
+            "payout_correction_expires_at": {
+              "$ne": null
+            },
+            "payout_correction_noticed_at": null,
+            "user_id": {
+              "$nin": [],
+              "$ne": null
+            }
+          },
+          "sort": {
+            "payout_correction_expires_at": {
+              "$numberInt": "1"
+            }
+          },
+          "projection": {
+            "return_reason": {
+              "$numberInt": "0"
+            },
+            "return_evidence_file": {
+              "$numberInt": "0"
+            }
+          },
+          "limit": {
+            "$numberInt": "500"
+          }
+        }
+      },
+      {
+        "collection": "withdraws",
+        "command": {
+          "find": "withdraws",
+          "filter": {
+            "status": "awaiting_payout_details",
+            "method": "bank_transfer",
+            "parent_withdraw_id": null,
+            "payout_correction_expires_at": {
+              "$gt": {
+                "$date": {
+                  "$numberLong": "1796685000000"
+                }
+              },
+              "$lte": {
+                "$date": {
+                  "$numberLong": "1797030600000"
+                }
+              }
+            },
+            "payout_correction_noticed_at": {
+              "$ne": null
+            },
+            "payout_correction_reminded_at": null,
+            "user_id": {
+              "$nin": [],
+              "$ne": null
+            }
+          },
+          "sort": {
+            "payout_correction_expires_at": {
+              "$numberInt": "1"
+            }
+          },
+          "projection": {
+            "return_reason": {
+              "$numberInt": "0"
+            },
+            "return_evidence_file": {
+              "$numberInt": "0"
+            }
+          },
+          "limit": {
+            "$numberInt": "500"
+          }
+        }
+      },
+      {
+        "collection": "withdraws",
+        "command": {
+          "find": "withdraws",
+          "filter": {
+            "parent_withdraw_id": {
+              "$in": [
+                {
+                  "$oid": "6405c1020000000000000001"
+                }
+              ]
+            },
+            "mycashback_voided_at": null
+          },
+          "projection": {
+            "return_reason": {
+              "$numberInt": "0"
+            },
+            "return_evidence_file": {
+              "$numberInt": "0"
+            }
+          }
+        }
+      },
+      {
+        "collection": "withdraws",
+        "command": {
+          "update": "withdraws",
+          "updates": [
+            {
+              "q": {
+                "_id": {
+                  "$oid": "6405c1020000000000000001"
+                },
+                "status": "awaiting_payout_details",
+                "method": "bank_transfer",
+                "payout_correction_expires_at": {
+                  "$date": {
+                    "$numberLong": "1796922000000"
+                  }
+                },
+                "payout_correction_noticed_at": {
+                  "$ne": null
+                },
+                "payout_correction_reminded_at": null,
+                "payout_correction_requested_at": {
+                  "$date": {
+                    "$numberLong": "1795230000000"
+                  }
+                }
+              },
+              "u": {
+                "$set": {
+                  "payout_correction_reminded_at": {
+                    "$date": {
+                      "$numberLong": "1796685000000"
+                    }
+                  },
+                  "updatedAt": {
+                    "$date": {
+                      "$numberLong": "1796685000000"
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "ordered": true
+        }
+      },
+      {
+        "collection": "withdraws",
+        "command": {
+          "find": "withdraws",
+          "filter": {
+            "status": "awaiting_payout_details",
+            "method": "bank_transfer",
+            "parent_withdraw_id": null,
+            "payout_correction_expires_at": {
+              "$lte": {
+                "$date": {
+                  "$numberLong": "1796685000000"
+                }
+              }
+            },
+            "user_id": {
+              "$nin": [],
+              "$ne": null
+            }
+          },
+          "sort": {
+            "payout_correction_expires_at": {
+              "$numberInt": "1"
+            }
+          },
+          "projection": {
+            "return_reason": {
+              "$numberInt": "0"
+            },
+            "return_evidence_file": {
+              "$numberInt": "0"
+            }
+          },
+          "limit": {
+            "$numberInt": "500"
+          }
+        }
+      }
+    ]
+  }
+}

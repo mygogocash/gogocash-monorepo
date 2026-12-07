@@ -1,0 +1,510 @@
+{
+  "call": {
+    "sweep": {
+      "apply": false,
+      "now": "2026-12-07T23:10:00.000Z"
+    }
+  },
+  "output": {
+    "returned": {
+      "stamped": 0,
+      "noticed": 0,
+      "notice_failed": 0,
+      "notice_no_channel": 0,
+      "reminded": 0,
+      "remind_unsent": 0,
+      "expired": 0,
+      "refused": 0,
+      "clock_cleared": 0,
+      "blocked": 0,
+      "skipped": 0
+    }
+  },
+  "effects": {
+    "withdraws": [],
+    "users": [],
+    "activity": [],
+    "gogopass": [],
+    "couponRedemptions": [],
+    "coupons": [],
+    "locks": [],
+    "notices": [],
+    "alerts": [],
+    "logs": [],
+    "commands": [
+      {
+        "collection": "withdraws",
+        "command": {
+          "aggregate": "withdraws",
+          "pipeline": [
+            {
+              "$match": {
+                "status": "awaiting_payout_details",
+                "method": "bank_transfer",
+                "parent_withdraw_id": null,
+                "payout_correction_expires_at": null
+              }
+            },
+            {
+              "$group": {
+                "_id": {
+                  "$numberInt": "1"
+                },
+                "n": {
+                  "$sum": {
+                    "$numberInt": "1"
+                  }
+                }
+              }
+            }
+          ],
+          "cursor": {}
+        }
+      },
+      {
+        "collection": "withdraws",
+        "command": {
+          "aggregate": "withdraws",
+          "pipeline": [
+            {
+              "$match": {
+                "status": "awaiting_payout_details",
+                "method": "bank_transfer",
+                "parent_withdraw_id": null,
+                "payout_correction_expires_at": null
+              }
+            },
+            {
+              "$group": {
+                "_id": "$user_id",
+                "requests": {
+                  "$sum": {
+                    "$numberInt": "1"
+                  }
+                }
+              }
+            }
+          ],
+          "cursor": {}
+        }
+      },
+      {
+        "collection": "withdraws",
+        "command": {
+          "aggregate": "withdraws",
+          "pipeline": [
+            {
+              "$match": {
+                "status": "awaiting_payout_details",
+                "method": "bank_transfer",
+                "parent_withdraw_id": null,
+                "payout_correction_expires_at": {
+                  "$ne": null
+                },
+                "payout_correction_noticed_at": null
+              }
+            },
+            {
+              "$group": {
+                "_id": {
+                  "$numberInt": "1"
+                },
+                "n": {
+                  "$sum": {
+                    "$numberInt": "1"
+                  }
+                }
+              }
+            }
+          ],
+          "cursor": {}
+        }
+      },
+      {
+        "collection": "withdraws",
+        "command": {
+          "aggregate": "withdraws",
+          "pipeline": [
+            {
+              "$match": {
+                "status": "awaiting_payout_details",
+                "method": "bank_transfer",
+                "parent_withdraw_id": null,
+                "payout_correction_expires_at": {
+                  "$ne": null
+                },
+                "payout_correction_noticed_at": null
+              }
+            },
+            {
+              "$group": {
+                "_id": "$user_id",
+                "requests": {
+                  "$sum": {
+                    "$numberInt": "1"
+                  }
+                }
+              }
+            }
+          ],
+          "cursor": {}
+        }
+      },
+      {
+        "collection": "withdraws",
+        "command": {
+          "aggregate": "withdraws",
+          "pipeline": [
+            {
+              "$match": {
+                "status": "awaiting_payout_details",
+                "method": "bank_transfer",
+                "parent_withdraw_id": null,
+                "payout_correction_expires_at": {
+                  "$lte": {
+                    "$date": {
+                      "$numberLong": "1796685000000"
+                    }
+                  }
+                },
+                "payout_correction_noticed_at": {
+                  "$ne": null
+                }
+              }
+            },
+            {
+              "$group": {
+                "_id": {
+                  "$numberInt": "1"
+                },
+                "n": {
+                  "$sum": {
+                    "$numberInt": "1"
+                  }
+                }
+              }
+            }
+          ],
+          "cursor": {}
+        }
+      },
+      {
+        "collection": "withdraws",
+        "command": {
+          "aggregate": "withdraws",
+          "pipeline": [
+            {
+              "$match": {
+                "status": "awaiting_payout_details",
+                "method": "bank_transfer",
+                "parent_withdraw_id": null,
+                "payout_correction_expires_at": {
+                  "$lte": {
+                    "$date": {
+                      "$numberLong": "1796685000000"
+                    }
+                  }
+                },
+                "payout_correction_noticed_at": {
+                  "$ne": null
+                }
+              }
+            },
+            {
+              "$group": {
+                "_id": "$user_id",
+                "requests": {
+                  "$sum": {
+                    "$numberInt": "1"
+                  }
+                }
+              }
+            }
+          ],
+          "cursor": {}
+        }
+      },
+      {
+        "collection": "withdraws",
+        "command": {
+          "aggregate": "withdraws",
+          "pipeline": [
+            {
+              "$match": {
+                "status": "awaiting_payout_details",
+                "method": "bank_transfer",
+                "parent_withdraw_id": null,
+                "payout_correction_expires_at": {
+                  "$lte": {
+                    "$date": {
+                      "$numberLong": "1796685000000"
+                    }
+                  }
+                },
+                "payout_correction_noticed_at": {
+                  "$ne": null
+                },
+                "$expr": {
+                  "$gte": [
+                    "$payout_correction_expires_at",
+                    {
+                      "$add": [
+                        "$payout_correction_noticed_at",
+                        {
+                          "$numberInt": "1295940000"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "$group": {
+                "_id": {
+                  "$numberInt": "1"
+                },
+                "n": {
+                  "$sum": {
+                    "$numberInt": "1"
+                  }
+                }
+              }
+            }
+          ],
+          "cursor": {}
+        }
+      },
+      {
+        "collection": "withdraws",
+        "command": {
+          "aggregate": "withdraws",
+          "pipeline": [
+            {
+              "$match": {
+                "status": "awaiting_payout_details",
+                "method": "bank_transfer",
+                "parent_withdraw_id": null,
+                "payout_correction_expires_at": {
+                  "$lte": {
+                    "$date": {
+                      "$numberLong": "1796685000000"
+                    }
+                  }
+                },
+                "payout_correction_noticed_at": {
+                  "$ne": null
+                },
+                "$expr": {
+                  "$gte": [
+                    "$payout_correction_expires_at",
+                    {
+                      "$add": [
+                        "$payout_correction_noticed_at",
+                        {
+                          "$numberInt": "1295940000"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "$group": {
+                "_id": "$user_id",
+                "requests": {
+                  "$sum": {
+                    "$numberInt": "1"
+                  }
+                }
+              }
+            }
+          ],
+          "cursor": {}
+        }
+      },
+      {
+        "collection": "withdraws",
+        "command": {
+          "aggregate": "withdraws",
+          "pipeline": [
+            {
+              "$match": {
+                "status": "awaiting_payout_details",
+                "method": "bank_transfer",
+                "parent_withdraw_id": null,
+                "payout_correction_expires_at": {
+                  "$gt": {
+                    "$date": {
+                      "$numberLong": "1796685000000"
+                    }
+                  },
+                  "$lte": {
+                    "$date": {
+                      "$numberLong": "1797030600000"
+                    }
+                  }
+                },
+                "payout_correction_noticed_at": {
+                  "$ne": null
+                },
+                "payout_correction_reminded_at": null
+              }
+            },
+            {
+              "$group": {
+                "_id": {
+                  "$numberInt": "1"
+                },
+                "n": {
+                  "$sum": {
+                    "$numberInt": "1"
+                  }
+                }
+              }
+            }
+          ],
+          "cursor": {}
+        }
+      },
+      {
+        "collection": "withdraws",
+        "command": {
+          "aggregate": "withdraws",
+          "pipeline": [
+            {
+              "$match": {
+                "status": "awaiting_payout_details",
+                "method": "bank_transfer",
+                "parent_withdraw_id": null,
+                "payout_correction_expires_at": {
+                  "$gt": {
+                    "$date": {
+                      "$numberLong": "1796685000000"
+                    }
+                  },
+                  "$lte": {
+                    "$date": {
+                      "$numberLong": "1797030600000"
+                    }
+                  }
+                },
+                "payout_correction_noticed_at": {
+                  "$ne": null
+                },
+                "payout_correction_reminded_at": null
+              }
+            },
+            {
+              "$group": {
+                "_id": "$user_id",
+                "requests": {
+                  "$sum": {
+                    "$numberInt": "1"
+                  }
+                }
+              }
+            }
+          ],
+          "cursor": {}
+        }
+      },
+      {
+        "collection": "withdraws",
+        "command": {
+          "aggregate": "withdraws",
+          "pipeline": [
+            {
+              "$match": {
+                "status": "awaiting_payout_details",
+                "method": "bank_transfer",
+                "parent_withdraw_id": null
+              }
+            },
+            {
+              "$group": {
+                "_id": "$user_id",
+                "requests": {
+                  "$sum": {
+                    "$numberInt": "1"
+                  }
+                }
+              }
+            }
+          ],
+          "cursor": {}
+        }
+      },
+      {
+        "collection": "withdraws",
+        "command": {
+          "aggregate": "withdraws",
+          "pipeline": [
+            {
+              "$match": {
+                "$or": [
+                  {
+                    "payout_correction_expires_at": {
+                      "$ne": null
+                    }
+                  },
+                  {
+                    "payout_correction_noticed_at": {
+                      "$ne": null
+                    }
+                  }
+                ],
+                "status": "awaiting_payout_details",
+                "method": "bank_transfer",
+                "parent_withdraw_id": null,
+                "user_id": {
+                  "$in": []
+                }
+              }
+            },
+            {
+              "$group": {
+                "_id": {
+                  "$numberInt": "1"
+                },
+                "n": {
+                  "$sum": {
+                    "$numberInt": "1"
+                  }
+                }
+              }
+            }
+          ],
+          "cursor": {}
+        }
+      },
+      {
+        "collection": "withdraws",
+        "command": {
+          "aggregate": "withdraws",
+          "pipeline": [
+            {
+              "$match": {
+                "status": "awaiting_payout_details",
+                "method": "bank_transfer",
+                "parent_withdraw_id": null
+              }
+            },
+            {
+              "$group": {
+                "_id": "$user_id",
+                "requests": {
+                  "$sum": {
+                    "$numberInt": "1"
+                  }
+                }
+              }
+            }
+          ],
+          "cursor": {}
+        }
+      }
+    ]
+  }
+}
