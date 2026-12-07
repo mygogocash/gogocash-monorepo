@@ -3,7 +3,7 @@
  * Used by the Next.js route (dev / Node) and by ApiClient in the browser when
  * `NEXT_PUBLIC_FIREBASE_STATIC=1` (Firebase static export has no API routes).
  */
-import { cryptoRandomBase36, isSimpleEmail } from "@/lib/securityPrimitives";
+import { cryptoRandomBase36 } from "@/lib/securityPrimitives";
 
 import {
   mockAdminUsers,
@@ -3711,6 +3711,39 @@ async function handleMockPOST(
     if (!userId) {
       return jsonErr(400, { message: "userId is required" });
     }
+    const currentUser = buildWithdrawDetailUser(userId) as {
+      email?: string;
+      emails?: string[];
+    };
+    const currentEmails = new Set(
+      (Array.isArray(currentUser.emails) && currentUser.emails.length > 0
+        ? currentUser.emails
+        : currentUser.email
+          ? [currentUser.email]
+          : []
+      )
+        .map((x) => String(x).trim().toLowerCase())
+        .filter(Boolean),
+    );
+    const requestedEmails = Array.isArray(b.emails)
+      ? (b.emails as unknown[])
+          .map((x) => String(x).trim().toLowerCase())
+          .filter(Boolean)
+      : typeof b.email === "string"
+        ? b.email.trim()
+          ? [b.email.trim().toLowerCase()]
+          : []
+        : null;
+    if (
+      requestedEmails !== null &&
+      requestedEmails.some((email) => !currentEmails.has(email))
+    ) {
+      return jsonErr(400, {
+        code: "ADMIN_EMAIL_SAVE_DISABLED",
+        message:
+          "Adding or changing a member email from admin is disabled (#6335). You can clear an email or edit other profile fields.",
+      });
+    }
     const patch: WithdrawDetailUserPatch = {
       ...withdrawDetailUserEdits[userId],
     };
@@ -3763,9 +3796,11 @@ async function handleMockPOST(
     }
     const target = channel === "email" ? raw.toLowerCase() : raw;
     if (channel === "email") {
-      if (!isSimpleEmail(target)) {
-        return jsonErr(400, { message: "Invalid email address" });
-      }
+      return jsonErr(400, {
+        code: "ADMIN_EMAIL_SAVE_DISABLED",
+        message:
+          "Adding or changing a member email from admin is disabled (#6335). You can clear an email or edit other profile fields.",
+      });
     } else if (raw.replace(/\D/g, "").length < 8) {
       return jsonErr(400, {
         message: "Enter a valid phone number (at least 8 digits)",

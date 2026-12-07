@@ -1355,16 +1355,20 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
 
   it("an anonymized member's summary shows no stored edit, as the API refuses edits to an erased member", async () => {
     try {
-      // The classic contact mock still takes the edit (#4700's 409 is not
-      // modelled there); the summary must not show it.
+      // The classic contact mock still takes non-email edits (#4700's 409 is
+      // not modelled there, while #6335 refuses email add/change); the summary
+      // must not show any stored edit.
       const edited = await call("POST", "withdraw/update-withdraw-user", {
         userId: "u82",
-        email: "new@example.com",
+        fullName: "Renamed",
+        mobiles: ["0899999999"],
       });
       expect(edited.status).toBe(200);
       const user = await summaryOf("u82");
       expect(user).not.toHaveProperty("email");
       expect(user).not.toHaveProperty("emails");
+      expect(user).not.toHaveProperty("mobile");
+      expect(user).not.toHaveProperty("mobiles");
     } finally {
       __resetWithdrawDetailUserEditsForTest();
     }
