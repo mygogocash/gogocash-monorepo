@@ -886,25 +886,20 @@ export async function loadOfferMaxCapIndexPg(
   offersTable: PgRawSql,
   conversions: readonly Record<string, unknown>[],
 ): Promise<Map<string, OfferCapFields>> {
-  const joins = new Map<string, { source: string; offerId: number }>();
+  const requestedJoinKeys = new Set<string>();
+  const offerIds = new Set<number>();
   for (const conversion of conversions) {
     if (isManualCatalogConversion(conversion)) continue;
     const join = conversionOfferJoin(conversion);
-    if (join && !joins.has(join.key)) {
-      const source =
-        typeof conversion.source === 'string' && conversion.source.trim()
-          ? conversion.source.trim().toLowerCase()
-          : 'involve';
-      joins.set(join.key, { source, offerId: join.offerId });
+    if (join) {
+      requestedJoinKeys.add(join.key);
+      offerIds.add(join.offerId);
     }
   }
   const index = new Map<string, OfferCapFields>();
-  if (joins.size === 0) return index;
+  if (offerIds.size === 0) return index;
 
-  const uniqueSources = [...new Set([...joins.values()].map((j) => j.source))];
-  const uniqueOfferIds = [
-    ...new Set([...joins.values()].map((j) => String(j.offerId))),
-  ];
+  const uniqueOfferIds = [...offerIds].map((id) => String(id));
 
   const rows = await db.query<{
     source: string | null;
@@ -921,17 +916,18 @@ export async function loadOfferMaxCapIndexPg(
                  upsize_start_time, upsize_end_time,
                  upsize_max_cap
           FROM ${offersTable}
-          WHERE source = ANY(${uniqueSources}::text[])
-            AND offer_id = ANY(${uniqueOfferIds}::bigint[])`,
+          WHERE offer_id = ANY(${uniqueOfferIds}::bigint[])`,
   );
 
   for (const row of rows) {
     if (row.offer_id === null || row.offer_id === undefined) continue;
     const join = conversionOfferJoin({
-      source: row.source,
+      source: row.source ?? 'involve',
       offer_id: parsePgNumber(row.offer_id) ?? row.offer_id,
     });
-    if (!join || !joins.has(join.key)) continue;
+    if (!join || !requestedJoinKeys.has(join.key) || index.has(join.key)) {
+      continue;
+    }
 
     const caps: OfferCapFields = {};
     const maxCap = parsePgNumber(row.max_cap);

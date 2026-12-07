@@ -74,7 +74,10 @@ import {
   type PgRow,
 } from './daily-points-pg.helpers';
 import { PURCHASE_BALANCE_ONLY_ACTION } from './purchase-balance-only';
-import { REFERRAL_BONUS_DEFAULT_PERCENT } from './referral-bonus';
+import {
+  REFERRAL_BONUS_DEFAULT_PERCENT,
+  referralBonusSourcePayoutKey,
+} from './referral-bonus';
 import {
   referralBonusClawbackMode,
   restoreVerdictFor,
@@ -142,6 +145,21 @@ const CONVERSION_STAMP_COLUMNS = new Set<string>([
   'referral_bonus_dispatch_percent',
 ]);
 
+function clearConversionMarkersSql(
+  clearedKeys: readonly string[],
+): PgSqlFragment {
+  const keys = [...clearedKeys];
+  return pgSql`stored_null_keys = ARRAY(
+    SELECT k FROM unnest(COALESCE(stored_null_keys, ARRAY[]::text[])) AS k
+    WHERE NOT (k = ANY(${keys}::text[]))
+  ),
+  stored_absent_keys = ARRAY(
+    SELECT k FROM unnest(COALESCE(stored_absent_keys, ARRAY[]::text[])) AS k
+    WHERE NOT (k = ANY(${keys}::text[]))
+  ),
+  extra = CASE WHEN extra IS NULL THEN NULL ELSE extra - ${keys}::text[] END`;
+}
+
 function emptySettleReport(): ReferralBonusSettleReport {
   return {
     scanned: 0,
@@ -205,7 +223,7 @@ function settleVerdictFor(
   return { action: 'hold' };
 }
 
-class PgDailyLegacyPurchasePort extends LegacyPurchasePort {
+export class PgDailyLegacyPurchasePort extends LegacyPurchasePort {
   constructor(
     private readonly db: PgQueryExecutor,
     private readonly conversionsTable: PgRawSql,
@@ -256,17 +274,12 @@ class PgDailyLegacyPurchasePort extends LegacyPurchasePort {
                 END,
                 purchase_points_hold_reason = ${hold.reason},
                 updated_at = NOW(),
-                stored_null_keys = array_remove(
-                  array_remove(COALESCE(stored_null_keys, ARRAY[]::text[]), 'purchase_points_held_at'),
-                  'purchase_points_hold_reason'
-                ),
-                stored_absent_keys = array_remove(
-                  array_remove(
-                    array_remove(COALESCE(stored_absent_keys, ARRAY[]::text[]), 'purchase_points_held_at'),
-                    'purchase_points_hold_reason'
-                  ),
-                  'updatedAt'
-                )
+                ${clearConversionMarkersSql([
+                  'purchase_points_held_at',
+                  'purchase_points_hold_reason',
+                  'updated_at',
+                  'updatedAt',
+                ])}
             WHERE id = ${idHex}
               AND (add_point IS NOT TRUE)
               AND legacy_point_reconciliation_status = 'ready'
@@ -283,11 +296,11 @@ class PgDailyLegacyPurchasePort extends LegacyPurchasePort {
             SET legacy_point_amount = ${String(freeze.amount)}::numeric,
                 legacy_point_amount_is_null = NULL,
                 updated_at = NOW(),
-                stored_null_keys = array_remove(COALESCE(stored_null_keys, ARRAY[]::text[]), 'legacy_point_amount'),
-                stored_absent_keys = array_remove(
-                  array_remove(COALESCE(stored_absent_keys, ARRAY[]::text[]), 'legacy_point_amount'),
-                  'updatedAt'
-                )
+                ${clearConversionMarkersSql([
+                  'legacy_point_amount',
+                  'updated_at',
+                  'updatedAt',
+                ])}
             WHERE id = ${idHex}
               AND legacy_point_reconciliation_status = 'ready'
               AND legacy_point_reconciliation_version = ${LEGACY_PURCHASE_RECONCILIATION_VERSION}
@@ -335,38 +348,16 @@ class PgDailyLegacyPurchasePort extends LegacyPurchasePort {
                 legacy_point_completed_at = ${completedIso}::timestamptz
                 ${bonusSetSql},
                 updated_at = NOW(),
-                stored_null_keys = array_remove(
-                  array_remove(
-                    array_remove(
-                      array_remove(
-                        array_remove(COALESCE(stored_null_keys, ARRAY[]::text[]), 'add_point'),
-                        'legacy_point_reconciliation_status'
-                      ),
-                      'legacy_point_completed_at'
-                    ),
-                    'referral_bonus_dispatch_status'
-                  ),
-                  'referral_bonus_dispatch_attempts'
-                ),
-                stored_absent_keys = array_remove(
-                  array_remove(
-                    array_remove(
-                      array_remove(
-                        array_remove(
-                          array_remove(
-                            array_remove(COALESCE(stored_absent_keys, ARRAY[]::text[]), 'add_point'),
-                            'legacy_point_reconciliation_status'
-                          ),
-                          'legacy_point_completed_at'
-                        ),
-                        'referral_bonus_dispatch_status'
-                      ),
-                      'referral_bonus_dispatch_attempts'
-                    ),
-                    'referral_bonus_dispatch_percent'
-                  ),
-                  'updatedAt'
-                )
+                ${clearConversionMarkersSql([
+                  'add_point',
+                  'legacy_point_reconciliation_status',
+                  'legacy_point_completed_at',
+                  'referral_bonus_dispatch_status',
+                  'referral_bonus_dispatch_attempts',
+                  'referral_bonus_dispatch_percent',
+                  'updated_at',
+                  'updatedAt',
+                ])}
             WHERE id = ${idHex}
               AND legacy_point_reconciliation_status = 'ready'
               AND legacy_point_reconciliation_version = ${LEGACY_PURCHASE_RECONCILIATION_VERSION}
@@ -394,7 +385,14 @@ class PgDailyLegacyPurchasePort extends LegacyPurchasePort {
             SET legacy_point_reconciliation_status = 'quarantined',
                 legacy_point_reversal_key = ${claim.reversalKey},
                 legacy_point_reversed_at = ${reversedIso}::timestamptz,
-                updated_at = NOW()
+                updated_at = NOW(),
+                ${clearConversionMarkersSql([
+                  'legacy_point_reconciliation_status',
+                  'legacy_point_reversal_key',
+                  'legacy_point_reversed_at',
+                  'updated_at',
+                  'updatedAt',
+                ])}
             WHERE id = ${idHex}
               AND legacy_point_reconciliation_status = 'completed'
               AND add_point = true
@@ -415,7 +413,7 @@ async function applyReferralBonusAttemptPg(
 ): Promise<void> {
   const idHex = String(id).toLowerCase();
   const assignments: PgSqlFragment[] = [];
-  const clearedKeys: string[] = ['updatedAt'];
+  const clearedKeys: string[] = ['updated_at', 'updatedAt'];
   const $set = (plan.$set ?? {}) as Record<string, unknown>;
 
   if ('referral_bonus_dispatch_status' in $set) {
@@ -468,21 +466,7 @@ async function applyReferralBonusAttemptPg(
   }
 
   assignments.push(pgSql`updated_at = NOW()`);
-  assignments.push(
-    pgSql`stored_null_keys = ARRAY(
-            SELECT k FROM unnest(COALESCE(stored_null_keys, ARRAY[]::text[])) AS k
-            WHERE NOT (k = ANY(${clearedKeys}::text[]))
-          )`,
-  );
-  assignments.push(
-    pgSql`stored_absent_keys = ARRAY(
-            SELECT k FROM unnest(COALESCE(stored_absent_keys, ARRAY[]::text[])) AS k
-            WHERE NOT (k = ANY(${clearedKeys}::text[]))
-          )`,
-  );
-  assignments.push(
-    pgSql`extra = CASE WHEN extra IS NULL THEN NULL ELSE extra - ${clearedKeys}::text[] END`,
-  );
+  assignments.push(clearConversionMarkersSql(clearedKeys));
 
   const setClause = pgJoin(assignments, ', ');
   await db.execute(
@@ -569,7 +553,7 @@ export class PostgresDailyPointsAdapter extends DailyPointsPort {
   ): Promise<void> {
     const idHex = String(id).toLowerCase();
     const assignments: PgSqlFragment[] = [];
-    const clearedKeys: string[] = ['updatedAt'];
+    const clearedKeys: string[] = ['updated_at', 'updatedAt'];
 
     for (const [key, value] of Object.entries(stamp)) {
       if (!CONVERSION_STAMP_COLUMNS.has(key)) continue;
@@ -609,18 +593,7 @@ export class PostgresDailyPointsAdapter extends DailyPointsPort {
     if (assignments.length === 0) return;
 
     assignments.push(pgSql`updated_at = NOW()`);
-    assignments.push(
-      pgSql`stored_null_keys = ARRAY(
-              SELECT k FROM unnest(COALESCE(stored_null_keys, ARRAY[]::text[])) AS k
-              WHERE NOT (k = ANY(${clearedKeys}::text[]))
-            )`,
-    );
-    assignments.push(
-      pgSql`stored_absent_keys = ARRAY(
-              SELECT k FROM unnest(COALESCE(stored_absent_keys, ARRAY[]::text[])) AS k
-              WHERE NOT (k = ANY(${clearedKeys}::text[]))
-            )`,
-    );
+    assignments.push(clearConversionMarkersSql(clearedKeys));
 
     const setClause = pgJoin(assignments, ', ');
     await this.db.execute(
@@ -1273,7 +1246,12 @@ export class PostgresDailyPointsAdapter extends DailyPointsPort {
         await this.db.execute(
           pgSql`UPDATE ${this.conversionsTable}
                 SET referral_bonus_slot_freed_at = ${nowIso}::timestamptz,
-                    updated_at = NOW()
+                    updated_at = NOW(),
+                    ${clearConversionMarkersSql([
+                      'referral_bonus_slot_freed_at',
+                      'updated_at',
+                      'updatedAt',
+                    ])}
                 WHERE offer_name = ${REFERRAL_BONUS_OFFER_NAME}
                   AND conversion_status = 'rejected'
                   AND referral_bonus_void_reason IS NOT NULL
@@ -1328,8 +1306,8 @@ export class PostgresDailyPointsAdapter extends DailyPointsPort {
       for (const bonus of bonuses) {
         const bonusKey = bonus.referral_bonus_payout_key;
         if (typeof bonusKey === 'string') {
-          const parts = bonusKey.split(':source:');
-          if (parts.length === 2 && parts[1]) sourceKeys.push(parts[1]);
+          const sourceKey = referralBonusSourcePayoutKey(bonusKey);
+          if (sourceKey) sourceKeys.push(sourceKey);
         }
       }
       let byKey: Map<string, PgRow[]>;
@@ -1381,8 +1359,15 @@ export class PostgresDailyPointsAdapter extends DailyPointsPort {
             const updatedCount = await this.db.execute(
               pgSql`UPDATE ${this.conversionsTable}
                     SET conversion_status = ${CANONICAL_APPROVED_CONVERSION_STATUS},
+                        conversion_status_raw = NULL,
                         referral_bonus_settled_at = ${nowIso}::timestamptz,
-                        updated_at = NOW()
+                        updated_at = NOW(),
+                        ${clearConversionMarkersSql([
+                          'conversion_status',
+                          'referral_bonus_settled_at',
+                          'updated_at',
+                          'updatedAt',
+                        ])}
                     WHERE id = ${bonusIdHex}
                       AND offer_name = ${REFERRAL_BONUS_OFFER_NAME}
                       AND conversion_status = 'pending'`,
@@ -1437,9 +1422,17 @@ export class PostgresDailyPointsAdapter extends DailyPointsPort {
             const updatedCount = await this.db.execute(
               pgSql`UPDATE ${this.conversionsTable}
                     SET conversion_status = 'rejected',
+                        conversion_status_raw = NULL,
                         referral_bonus_void_reason = ${verdict.reason},
                         referral_bonus_slot_freed_at = ${nowIso}::timestamptz,
-                        updated_at = NOW()
+                        updated_at = NOW(),
+                        ${clearConversionMarkersSql([
+                          'conversion_status',
+                          'referral_bonus_void_reason',
+                          'referral_bonus_slot_freed_at',
+                          'updated_at',
+                          'updatedAt',
+                        ])}
                     WHERE id = ${bonusIdHex}
                       AND offer_name = ${REFERRAL_BONUS_OFFER_NAME}
                       AND conversion_status = 'pending'`,
@@ -1571,7 +1564,12 @@ export class PostgresDailyPointsAdapter extends DailyPointsPort {
             const finalizedCount = await this.db.execute(
               pgSql`UPDATE ${this.conversionsTable}
                     SET referral_bonus_reversal_final_at = ${nowIso}::timestamptz,
-                        updated_at = NOW()
+                        updated_at = NOW(),
+                        ${clearConversionMarkersSql([
+                          'referral_bonus_reversal_final_at',
+                          'updated_at',
+                          'updatedAt',
+                        ])}
                     WHERE id = ${bonusIdHex}
                       AND referral_bonus_reversal_open_at IS NOT NULL
                       AND referral_bonus_reversal_final_at IS NULL`,
@@ -1597,7 +1595,12 @@ export class PostgresDailyPointsAdapter extends DailyPointsPort {
           const restoredCount = await this.db.execute(
             pgSql`UPDATE ${this.conversionsTable}
                   SET referral_bonus_reversal_open_at = NULL,
-                      updated_at = NOW()
+                      updated_at = NOW(),
+                      ${clearConversionMarkersSql([
+                        'referral_bonus_reversal_open_at',
+                        'updated_at',
+                        'updatedAt',
+                      ])}
                   WHERE id = ${bonusIdHex}
                     AND referral_bonus_reversal_open_at IS NOT NULL
                     AND referral_bonus_reversal_final_at IS NULL`,
@@ -1745,8 +1748,8 @@ export class PostgresDailyPointsAdapter extends DailyPointsPort {
         for (const bonus of bonuses) {
           const bonusKey = bonus.referral_bonus_payout_key;
           if (typeof bonusKey === 'string') {
-            const parts = bonusKey.split(':source:');
-            if (parts.length === 2 && parts[1]) sourceKeys.push(parts[1]);
+            const sourceKey = referralBonusSourcePayoutKey(bonusKey);
+            if (sourceKey) sourceKeys.push(sourceKey);
           }
         }
         const byKey = await readFriendOrdersByPayoutKeyPg(
@@ -1790,7 +1793,14 @@ export class PostgresDailyPointsAdapter extends DailyPointsPort {
                   SET referral_bonus_reversal_count = ${episode},
                       referral_bonus_reversal_open_at = ${nowIso}::timestamptz,
                       referral_bonus_reversal_final_at = ${finalAtSql},
-                      updated_at = NOW()
+                      updated_at = NOW(),
+                      ${clearConversionMarkersSql([
+                        'referral_bonus_reversal_count',
+                        'referral_bonus_reversal_open_at',
+                        'referral_bonus_reversal_final_at',
+                        'updated_at',
+                        'updatedAt',
+                      ])}
                   WHERE id = ${bonusIdHex}
                     AND referral_bonus_reversal_open_at IS NULL
                     AND referral_bonus_reversal_final_at IS NULL`,

@@ -11,6 +11,7 @@ import {
   type TestPostgres,
 } from 'src/test-support/local-postgres';
 import { withSessionTimeZone } from 'src/test-support/session-time-zone';
+import { REFERRAL_BONUS_OFFER_NAME } from 'src/withdraw/synthetic-payout-conversion';
 
 import {
   CONVERSION_SELECT_COLUMNS,
@@ -22,11 +23,15 @@ import {
   rowToWalletAdjustment,
   type PgRow,
 } from './daily-points-pg.helpers';
-import { PostgresDailyPointsAdapter } from './daily-points.postgres.adapter';
+import {
+  PgDailyLegacyPurchasePort,
+  PostgresDailyPointsAdapter,
+} from './daily-points.postgres.adapter';
 import {
   describeDailyPointsPortContract,
   type DailyPointsContractHarness,
 } from './daily-points.port.contract';
+import { referralBonusPayoutKey } from './referral-bonus';
 
 const skipReason = postgresTestSkipReason();
 if (process.env.GOGOCASH_TEST_PG === '1' && skipReason !== null) {
@@ -800,6 +805,341 @@ describePostgres('PostgresDailyPointsAdapter on PostgreSQL', () => {
         expect(rows).toHaveLength(1);
         expect(String(rows[0]._id)).toBe(convId);
       });
+    });
+
+    it('matches offers with source IS NULL and honors catalog_offer_source + first-match in offerMaxCaps', async () => {
+      await reset();
+      await harness().storeOffers([
+        { offer_id: 501, source: null, max_cap: 75 },
+        { offer_id: 501, source: 'involve', max_cap: 999 },
+        { offer_id: 502, source: 'accesstrade', max_cap: 120 },
+      ]);
+      const warnings: string[] = [];
+      const caps = await new PostgresDailyPointsAdapter(
+        pool,
+        schema,
+      ).offerMaxCaps(
+        [
+          { offer_id: 501 },
+          {
+            source: 'involve',
+            catalog_offer_id: 502,
+            catalog_offer_source: 'accesstrade',
+          },
+        ],
+        (msg) => warnings.push(msg),
+      );
+
+      expect(warnings).toEqual([]);
+      expect(caps?.get('involve\u0000501')).toEqual({ max_cap: 75 });
+      expect(caps?.get('accesstrade\u0000502')).toEqual({ max_cap: 120 });
+    });
+
+    it('strips stored_null_keys, stored_absent_keys, and extra on claimReversal', async () => {
+      await reset();
+      const convId = '6561d0000000000000000904';
+      const reversedAt = new Date('2026-10-16T02:00:00.000Z');
+      await seedConversion(pool, schema, {
+        _id: convId,
+        conversion_id: 9904,
+        offer_id: 101,
+        offer_name: 'Shop Alpha',
+        merchant_id: 1,
+        user_id: '6561d0000000000000000901',
+        conversion_status: 'rejected',
+        add_point: true,
+        currency: 'THB',
+        sale_amount: 100,
+        payout: 10,
+        datetime_conversion: new Date('2026-10-15T05:00:00.000Z'),
+        legacy_point_reconciliation_status: 'completed',
+        legacy_point_payout_key: 'legacy:purchase:9904',
+        legacy_point_amount: 100,
+      });
+      await pool.query(
+        `UPDATE "${schema}".conversions
+         SET stored_null_keys = ARRAY['legacy_point_reversal_key', 'legacy_point_reversed_at'],
+             stored_absent_keys = ARRAY['legacy_point_reversal_key', 'legacy_point_reversed_at', 'updatedAt'],
+             extra = jsonb_build_object(
+               'legacy_point_reconciliation_status', 'completed',
+               'legacy_point_reversed_at', 'stale-marker',
+               'updatedAt', 'stale-marker'
+             )
+         WHERE id = $1`,
+        [convId],
+      );
+
+      const legacyPort = new PgDailyLegacyPurchasePort(
+        toPgExecutor(pool),
+        pgTable('conversions', schema),
+        pgTable('users', schema),
+      );
+      const verdict = await legacyPort.claimReversal({
+        id: convId,
+        conversionStatus: 'rejected',
+        payoutKey: 'legacy:purchase:9904',
+        amount: 100,
+        reversalKey: 'rev:9904',
+        reversedAt,
+      });
+      expect(verdict).toBe('claimed');
+
+      const [updated] = await harness().storedConversions();
+      expect(updated.legacy_point_reconciliation_status).toBe('quarantined');
+      expect(updated.legacy_point_reversal_key).toBe('rev:9904');
+      expect(updated.legacy_point_reversed_at).toEqual(reversedAt);
+    });
+
+    it('strips stored_null_keys, stored_absent_keys, and extra on settleReferralBonuses and clawBackReferralBonuses', async () => {
+      await reset();
+      const inviterId = '6561d0000000000000000910';
+      const friendId = '6561d0000000000000000911';
+      await harness().storeMembers([
+        { _id: inviterId, wallet_frozen: false, disabled: false },
+        { _id: friendId, wallet_frozen: false, disabled: false },
+      ]);
+
+      const promoteFriendId = '6561d0000000000000000912';
+      const promoteBonusId = '6561d0000000000000000913';
+      const voidFriendId = '6561d0000000000000000914';
+      const voidBonusId = '6561d0000000000000000915';
+      const restoreFriendId = '6561d0000000000000000916';
+      const restoreBonusId = '6561d0000000000000000917';
+      const takeBackFriendId = '6561d0000000000000000918';
+      const takeBackBonusId = '6561d0000000000000000919';
+
+      await seedConversion(pool, schema, {
+        _id: promoteFriendId,
+        conversion_id: 9912,
+        offer_id: 101,
+        offer_name: 'Shop Alpha',
+        merchant_id: 1,
+        user_id: friendId,
+        conversion_status: 'approved',
+        partner_status: 'paid',
+        partner_paid_at: new Date('2026-10-14T00:00:00.000Z'),
+        currency: 'THB',
+        sale_amount: 100,
+        payout: 10,
+        datetime_conversion: new Date('2026-10-13T00:00:00.000Z'),
+        legacy_point_payout_key: 'legacy:purchase:9912',
+        referral_bonus_dispatch_status: 'paid',
+      });
+      await seedConversion(pool, schema, {
+        _id: promoteBonusId,
+        conversion_id: 9913,
+        offer_id: 101,
+        offer_name: REFERRAL_BONUS_OFFER_NAME,
+        merchant_id: 1,
+        user_id: inviterId,
+        conversion_status: 'pending',
+        currency: 'THB',
+        sale_amount: 0,
+        payout: 15,
+        datetime_conversion: new Date('2026-10-13T00:01:00.000Z'),
+        referral_bonus_source_conversion_id: 9912,
+        referral_bonus_payout_key: referralBonusPayoutKey(
+          'legacy:purchase:9912',
+        ),
+      });
+      await pool.query(
+        `UPDATE "${schema}".conversions
+         SET stored_null_keys = ARRAY['referral_bonus_settled_at'],
+             stored_absent_keys = ARRAY['referral_bonus_settled_at', 'updatedAt'],
+             extra = jsonb_build_object(
+               'conversion_status', 'pending',
+               'referral_bonus_settled_at', NULL
+             )
+         WHERE id = $1`,
+        [promoteBonusId],
+      );
+
+      await seedConversion(pool, schema, {
+        _id: voidFriendId,
+        conversion_id: 9914,
+        offer_id: 101,
+        offer_name: 'Shop Alpha',
+        merchant_id: 1,
+        user_id: friendId,
+        conversion_status: 'rejected',
+        currency: 'THB',
+        sale_amount: 100,
+        payout: 10,
+        datetime_conversion: new Date('2026-10-13T00:02:00.000Z'),
+        legacy_point_payout_key: 'legacy:purchase:9914',
+      });
+      await seedConversion(pool, schema, {
+        _id: voidBonusId,
+        conversion_id: 9915,
+        offer_id: 101,
+        offer_name: REFERRAL_BONUS_OFFER_NAME,
+        merchant_id: 1,
+        user_id: inviterId,
+        conversion_status: 'pending',
+        currency: 'THB',
+        sale_amount: 0,
+        payout: 12,
+        datetime_conversion: new Date('2026-10-13T00:03:00.000Z'),
+        referral_bonus_source_conversion_id: 9914,
+        referral_bonus_payout_key: referralBonusPayoutKey(
+          'legacy:purchase:9914',
+        ),
+      });
+      await pool.query(
+        `UPDATE "${schema}".conversions
+         SET stored_null_keys = ARRAY['referral_bonus_void_reason', 'referral_bonus_slot_freed_at'],
+             stored_absent_keys = ARRAY['referral_bonus_void_reason', 'referral_bonus_slot_freed_at'],
+             extra = jsonb_build_object(
+               'conversion_status', 'pending',
+               'referral_bonus_void_reason', NULL
+             )
+         WHERE id = $1`,
+        [voidBonusId],
+      );
+
+      const now = new Date('2026-10-15T05:00:00.000Z');
+      const adapter = new PostgresDailyPointsAdapter(pool, schema);
+      const settleReport = await adapter.settleReferralBonuses(
+        {},
+        { now, mode: 'apply' },
+      );
+      expect(settleReport.promoted).toBe(1);
+      expect(settleReport.voided).toBe(1);
+
+      const afterSettle = new Map(
+        (await harness().storedConversions()).map((doc) => [
+          String(doc._id),
+          doc,
+        ]),
+      );
+      expect(afterSettle.get(promoteBonusId)?.conversion_status).toBe(
+        'approved',
+      );
+      expect(
+        afterSettle.get(promoteBonusId)?.referral_bonus_settled_at,
+      ).toEqual(now);
+      expect(afterSettle.get(voidBonusId)?.conversion_status).toBe('rejected');
+      expect(afterSettle.get(voidBonusId)?.referral_bonus_void_reason).toBe(
+        'source_rejected',
+      );
+      expect(
+        afterSettle.get(voidBonusId)?.referral_bonus_slot_freed_at,
+      ).toEqual(now);
+
+      // Now verify clawBackReferralBonuses (restore + take_back) marker cleanup
+      await seedConversion(pool, schema, {
+        _id: restoreFriendId,
+        conversion_id: 9916,
+        offer_id: 101,
+        offer_name: 'Shop Alpha',
+        merchant_id: 1,
+        user_id: friendId,
+        conversion_status: 'approved',
+        partner_status: 'paid',
+        partner_paid_at: new Date('2026-10-14T00:00:00.000Z'),
+        currency: 'THB',
+        sale_amount: 100,
+        payout: 10,
+        datetime_conversion: new Date('2026-10-13T00:04:00.000Z'),
+        legacy_point_payout_key: 'legacy:purchase:9916',
+      });
+      await seedConversion(pool, schema, {
+        _id: restoreBonusId,
+        conversion_id: 9917,
+        offer_id: 101,
+        offer_name: REFERRAL_BONUS_OFFER_NAME,
+        merchant_id: 1,
+        user_id: inviterId,
+        conversion_status: 'approved',
+        currency: 'THB',
+        sale_amount: 0,
+        payout: 15,
+        datetime_conversion: new Date('2026-10-13T00:05:00.000Z'),
+        referral_bonus_source_conversion_id: 9916,
+        referral_bonus_payout_key: referralBonusPayoutKey(
+          'legacy:purchase:9916',
+        ),
+        referral_bonus_reversal_open_at: new Date('2026-10-14T12:00:00.000Z'),
+        referral_bonus_reversal_count: 1,
+      });
+      await pool.query(
+        `UPDATE "${schema}".conversions
+         SET extra = jsonb_build_object(
+           'referral_bonus_reversal_open_at', '2026-10-14T12:00:00.000Z'
+         )
+         WHERE id = $1`,
+        [restoreBonusId],
+      );
+
+      await seedConversion(pool, schema, {
+        _id: takeBackFriendId,
+        conversion_id: 9918,
+        offer_id: 101,
+        offer_name: 'Shop Alpha',
+        merchant_id: 1,
+        user_id: friendId,
+        conversion_status: 'rejected',
+        currency: 'THB',
+        sale_amount: 100,
+        payout: 10,
+        datetime_conversion: new Date('2026-10-13T00:06:00.000Z'),
+        legacy_point_payout_key: 'legacy:purchase:9918',
+      });
+      await seedConversion(pool, schema, {
+        _id: takeBackBonusId,
+        conversion_id: 9919,
+        offer_id: 101,
+        offer_name: REFERRAL_BONUS_OFFER_NAME,
+        merchant_id: 1,
+        user_id: inviterId,
+        conversion_status: 'approved',
+        currency: 'THB',
+        sale_amount: 0,
+        payout: 15,
+        datetime_conversion: new Date('2026-10-13T00:07:00.000Z'),
+        referral_bonus_source_conversion_id: 9918,
+        referral_bonus_payout_key: referralBonusPayoutKey(
+          'legacy:purchase:9918',
+        ),
+      });
+      await pool.query(
+        `UPDATE "${schema}".conversions
+         SET stored_null_keys = ARRAY['referral_bonus_reversal_count', 'referral_bonus_reversal_open_at', 'referral_bonus_reversal_final_at'],
+             stored_absent_keys = ARRAY['referral_bonus_reversal_count', 'referral_bonus_reversal_open_at', 'referral_bonus_reversal_final_at'],
+             extra = jsonb_build_object(
+               'referral_bonus_reversal_count', 'stale',
+               'referral_bonus_reversal_open_at', NULL
+             )
+         WHERE id = $1`,
+        [takeBackBonusId],
+      );
+
+      const clawbackAt = new Date('2026-10-16T05:00:00.000Z');
+      const clawReport = await adapter.clawBackReferralBonuses(
+        {},
+        { now: clawbackAt, mode: 'apply' },
+      );
+      expect(clawReport.restored).toBe(1);
+      expect(clawReport.tookBack).toBe(1);
+
+      const afterClaw = new Map(
+        (await harness().storedConversions()).map((doc) => [
+          String(doc._id),
+          doc,
+        ]),
+      );
+      expect(
+        afterClaw.get(restoreBonusId)?.referral_bonus_reversal_open_at,
+      ).toBeUndefined();
+      expect(
+        afterClaw.get(takeBackBonusId)?.referral_bonus_reversal_count,
+      ).toBe(1);
+      expect(
+        afterClaw.get(takeBackBonusId)?.referral_bonus_reversal_open_at,
+      ).toEqual(clawbackAt);
+      expect(
+        afterClaw.get(takeBackBonusId)?.referral_bonus_reversal_final_at,
+      ).toEqual(clawbackAt);
     });
   });
 });
