@@ -21,7 +21,7 @@ import { BrandRoute, BrandRouteSchema } from './schemas/brand-route.schema';
 import { Brand, BrandSchema } from './schemas/brand.schema';
 
 /**
- * #6464 Parts 8 to 11: the brand routes port on a real MongoDB replica set, with
+ * #6464 Parts 8 to 12: the brand routes port on a real MongoDB replica set, with
  * the real `MongoTransactionAdapter`. Skipped unless QA_LOCAL_MONGO_URI is a
  * loopback URI (`npm run test:mongo`).
  *
@@ -176,6 +176,22 @@ describeLocalMongo(
             { $set: { updatedAt: new Date() } },
           ),
         ),
+      );
+      // #6464 Part 12: a lean find on brands and a lean findOneAndUpdate on offers.
+      await sample(() =>
+        brokenBrands
+          .find({ disabled: false, brand_name: { $in: ['Down'] } })
+          .select('_id brand_name')
+          .lean(),
+      );
+      await sample(() =>
+        brokenOffers
+          .findOneAndUpdate(
+            { _id: new Types.ObjectId(), source: 'impact' },
+            { $set: { commission_store: 1 } },
+            { returnDocument: 'before', runValidators: true },
+          )
+          .lean(),
       );
       const session = await connection.startSession();
       try {
@@ -1092,6 +1108,162 @@ describeLocalMongo(
               null,
             ),
           ).resolves.toStrictEqual(hydrated!.toObject());
+        });
+
+        it('listLiveBrandsNamed: the lean find on brands by disabled false and the names, with the match fields only, outside any transaction', async () => {
+          await connection.collection('brands').insertOne({
+            _id: BRAND,
+            brand_name: 'Wire',
+            brand_slug: 'wire',
+            default_country: 'TH',
+            shop_slug: 'wire-shop',
+            disabled: false,
+          });
+          const names = ['Wire', 'Wire Two'];
+
+          const before = await sent(() =>
+            brands
+              .find({ disabled: false, brand_name: { $in: names } })
+              .select('_id brand_name default_country shop_slug shop_visible')
+              .lean(),
+          );
+          const after = await sent(() => port().listLiveBrandsNamed(names));
+
+          expect(after).toEqual(before);
+          expect(shapeOf(after)).toEqual(['find brands none']);
+        });
+
+        it('listImpactProgramsOfBrands: the lean find on offers by the brand ids and impact, with the bulk fields only, outside any transaction', async () => {
+          await connection.collection('offers').insertOne(helperRow());
+          const brandIds = [BRAND, PROGRAM];
+
+          const before = await sent(() =>
+            offers
+              .find({ brand_id: { $in: brandIds }, source: 'impact' })
+              .select(
+                '_id brand_id tracking_link provider_external_id offer_id fee_mode',
+              )
+              .lean(),
+          );
+          const after = await sent(() =>
+            port().listImpactProgramsOfBrands(brandIds),
+          );
+
+          expect(after).toEqual(before);
+          expect(shapeOf(after)).toEqual(['find offers none']);
+        });
+
+        it('findBrandDefaultCountry: the lean findById on brands with default_country only, outside any transaction', async () => {
+          await connection.collection('brands').insertOne({
+            _id: BRAND,
+            brand_name: 'Wire',
+            brand_slug: 'wire',
+            default_country: 'VN',
+            disabled: true,
+          });
+
+          const before = await sent(() =>
+            brands.findById(BRAND).select('default_country').lean(),
+          );
+          const after = await sent(() => port().findBrandDefaultCountry(BRAND));
+
+          expect(after).toEqual(before);
+          expect(shapeOf(after)).toEqual(['find brands none']);
+        });
+
+        it('isShopSlugHeldByAnother: the lean findOne on brands by shop_slug and _id not that brand, with _id only, outside any transaction', async () => {
+          await connection.collection('brands').insertOne({
+            _id: PROGRAM,
+            brand_name: 'Holder',
+            brand_slug: 'holder',
+            shop_slug: 'wire-shop',
+            disabled: true,
+          });
+
+          const before = await sent(() =>
+            brands
+              .findOne({ shop_slug: 'wire-shop', _id: { $ne: BRAND } })
+              .select('_id')
+              .lean(),
+          );
+          const after = await sent(() =>
+            port().isShopSlugHeldByAnother('wire-shop', BRAND),
+          );
+
+          expect(after).toEqual(before);
+          expect(shapeOf(after)).toEqual(['find brands none']);
+          await expect(
+            port().isShopSlugHeldByAnother('wire-shop', BRAND),
+          ).resolves.toBe(true);
+        });
+
+        it('setImpactProgramRates: the lean findOneAndUpdate on offers by _id, brand_id, impact and the fee mode when given, returning the row before the write, with run validators, outside any transaction', async () => {
+          const set = {
+            commissions: [{ Commission: '9%', type: 'percent' }],
+            commission_store: 6.3,
+          };
+          const filter = {
+            _id: PROGRAM,
+            brand_id: BRAND,
+            source: 'impact' as const,
+          };
+          const cases = [
+            { feeMode: undefined, wire: filter, stored: 'auto' },
+            {
+              feeMode: 'not-manual' as const,
+              wire: { ...filter, fee_mode: { $ne: 'manual' } },
+              stored: 'auto',
+            },
+            {
+              feeMode: 'manual' as const,
+              wire: { ...filter, fee_mode: 'manual' },
+              stored: 'manual',
+            },
+          ];
+          const reseed = async (feeMode: string) => {
+            await reset();
+            await connection
+              .collection('offers')
+              .insertOne({ ...helperRow(), fee_mode: feeMode });
+          };
+          for (const each of cases) {
+            await reseed(each.stored);
+            let wroteBefore: unknown;
+            const before = await sent(async () => {
+              wroteBefore = await offers
+                .findOneAndUpdate(
+                  each.wire as never,
+                  { $set: set },
+                  { returnDocument: 'before', runValidators: true },
+                )
+                .lean();
+            });
+            const storedBefore = await connection
+              .collection('offers')
+              .findOne({ _id: PROGRAM });
+            await reseed(each.stored);
+            let wroteAfter: unknown;
+            const after = await sent(async () => {
+              wroteAfter = await port().setImpactProgramRates(
+                {
+                  programId: PROGRAM,
+                  brandId: BRAND,
+                  ...(each.feeMode === undefined
+                    ? {}
+                    : { feeMode: each.feeMode }),
+                },
+                set,
+              );
+            });
+
+            expect(after).toEqual(before);
+            expect(shapeOf(after)).toEqual(['findAndModify offers none']);
+            expect(wroteAfter).toStrictEqual(wroteBefore);
+            expect(wroteAfter).toMatchObject({ commission_store: 3 });
+            expect(
+              await connection.collection('offers').findOne({ _id: PROGRAM }),
+            ).toStrictEqual(storedBefore);
+          }
         });
       });
     });

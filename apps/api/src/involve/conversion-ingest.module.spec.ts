@@ -31,6 +31,11 @@ import { ConversionIngestService } from './conversion-ingest.service';
 import { InvolveModule } from './involve.module';
 import { Deeplink } from './schemas/deeplink.schema';
 import { USER_READ_PORT_PROVIDER } from 'src/user/user-read.mongo.adapter';
+import {
+  MongoPartnerReversalAdapter,
+  PARTNER_REVERSAL_PORT_PROVIDER,
+} from 'src/withdraw/partner-reversal.mongo.adapter';
+import { PartnerReversalPort } from 'src/withdraw/partner-reversal.port';
 import { UserReadPort } from 'src/user/user-read.port';
 
 // The exchange-rate lookup is the one call that leaves the process (an
@@ -64,6 +69,62 @@ describe('ConversionIngestPort wiring (#6466 Parts 4 to 7)', () => {
       provide: ConversionIngestPort,
       useClass: MongoConversionIngestAdapter,
     });
+  });
+
+  it('lists the partner reversal adapter as its port provider, with the five models it injects (#6405 Part 34b)', () => {
+    expect(metadata(MODULE_METADATA.PROVIDERS)).toContain(
+      PARTNER_REVERSAL_PORT_PROVIDER,
+    );
+    expect(PARTNER_REVERSAL_PORT_PROVIDER).toEqual({
+      provide: PartnerReversalPort,
+      useClass: MongoPartnerReversalAdapter,
+    });
+    const tokens = metadata(MODULE_METADATA.IMPORTS).flatMap(
+      (imported) =>
+        (imported as { providers?: { provide?: unknown }[] })?.providers?.map(
+          (provider) => provider.provide,
+        ) ?? [],
+    );
+    for (const model of [
+      Conversion.name,
+      Offer.name,
+      WalletAdjustment.name,
+      FeeRate.name,
+      User.name,
+    ]) {
+      expect(tokens).toContain(getModelToken(model));
+    }
+  });
+
+  it("injects the partner reversal adapter's models in its own parameter order: Conversion, Offer, then WalletAdjustment, FeeRate and User, the last three optional (#6405 Part 34b)", () => {
+    // Registering the five models is not enough: a parameter that asked for
+    // another one of them (the fee read for `Offer`) would still boot.
+    // `@InjectModel` records the token of each parameter, so the order is read
+    // from the class itself.
+    const declared = (
+      (Reflect.getMetadata(
+        SELF_DECLARED_DEPS_METADATA,
+        MongoPartnerReversalAdapter,
+      ) ?? []) as Array<{ index: number; param: unknown }>
+    )
+      .slice()
+      .sort((a, b) => a.index - b.index);
+    expect(declared.map(({ param }) => param)).toEqual([
+      getModelToken(Conversion.name),
+      getModelToken(Offer.name),
+      getModelToken(WalletAdjustment.name),
+      getModelToken(FeeRate.name),
+      getModelToken(User.name),
+    ]);
+    expect(declared.map(({ index }) => index)).toEqual([0, 1, 2, 3, 4]);
+    expect(
+      [
+        ...((Reflect.getMetadata(
+          OPTIONAL_DEPS_METADATA,
+          MongoPartnerReversalAdapter,
+        ) ?? []) as number[]),
+      ].sort(),
+    ).toEqual([2, 3, 4]);
   });
 
   it('registers the five models the adapter injects', () => {
