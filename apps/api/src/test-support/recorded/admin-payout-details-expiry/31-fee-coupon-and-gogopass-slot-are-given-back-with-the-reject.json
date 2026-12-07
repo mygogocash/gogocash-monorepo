@@ -228,7 +228,8 @@
           "currency": "THB",
           "method": "bank_transfer",
           "reference": "6405c1020000000000000001"
-        }
+        },
+        "parentStatusAtDispatch": "rejected"
       }
     ],
     "alerts": [

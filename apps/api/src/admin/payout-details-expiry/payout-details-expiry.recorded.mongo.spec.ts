@@ -18,8 +18,15 @@ import {
   SchedulerLock,
   SchedulerLockSchema,
 } from 'src/common/scheduler-lock/scheduler-lock.schema';
-import type { NotificationService } from 'src/notification/notification.service';
-import type { OpsAlertService } from 'src/ops-alert/ops-alert.service';
+import type {
+  NotificationDispatchInput,
+  NotificationDispatchStatus,
+  NotificationService,
+} from 'src/notification/notification.service';
+import type {
+  OpsAlertService,
+  OpsAlertStatus,
+} from 'src/ops-alert/ops-alert.service';
 import {
   localMongoDatabaseUri,
   optionalLocalMongoUri,
@@ -458,16 +465,16 @@ function serviceLogLines(): EffectSource {
   };
 }
 
-/** A dispatch answer the step scripts: a status, or an error the call throws. */
-type Answer = string | Error;
+/** A scripted status, dispatch hook returning a status, or thrown error. */
+type Answer<Status> = Status | (() => Status) | Error;
 
 /**
  * A stand-in's `dispatch`: keeps every input, and answers the next scripted
  * answer, or `sent` when none is left.
  */
-function dispatchStandIn() {
+function dispatchStandIn<Status extends string>(defaultStatus: Status) {
   const calls: unknown[] = [];
-  const answers: Answer[] = [];
+  const answers: Answer<Status>[] = [];
   const effect: EffectSource = {
     begin() {
       calls.length = 0;
@@ -479,14 +486,14 @@ function dispatchStandIn() {
   };
   return {
     effect,
-    script(...next: Answer[]) {
+    script(...next: Answer<Status>[]) {
       answers.push(...next);
     },
     dispatch: async (input: unknown) => {
       calls.push(wirePlain(input));
-      const answer = answers.shift() ?? 'sent';
+      const answer = answers.shift() ?? defaultStatus;
       if (answer instanceof Error) throw answer;
-      return { status: answer };
+      return { status: typeof answer === 'function' ? answer() : answer };
     },
   };
 }
@@ -508,8 +515,8 @@ describeLocalMongo(
     let locks: MongoSchedulerLockAdapter;
     let savedBrake: string | undefined;
 
-    const notices = dispatchStandIn();
-    const alerts = dispatchStandIn();
+    const notices = dispatchStandIn<NotificationDispatchStatus>('sent');
+    const alerts = dispatchStandIn<OpsAlertStatus>('sent');
 
     const conn = () => connection;
     const quietConn = () => quiet;
@@ -640,6 +647,21 @@ describeLocalMongo(
       }
     }
 
+    async function dispatchNotice(input: NotificationDispatchInput) {
+      if (input.event === 'withdrawal.payout_details_expired') {
+        // Read outside the transaction so the recording pins when the reject is visible.
+        const parent = await quietWithdraws().findOne<{ status: string }>(
+          { _id: new Types.ObjectId(input.occurrenceId) },
+          { projection: { status: 1, _id: 0 } },
+        );
+        return notices.dispatch({
+          ...input,
+          parentStatusAtDispatch: parent?.status ?? null,
+        });
+      }
+      return notices.dispatch(input);
+    }
+
     /** The service as the module builds it, with a model or connection swapped in. */
     function service(
       over: { withdraws?: AnyModel; connection?: Connection } = {},
@@ -652,7 +674,7 @@ describeLocalMongo(
         users as never,
         over.connection ?? connection,
         adminActivity,
-        { dispatch: notices.dispatch } as unknown as NotificationService,
+        { dispatch: dispatchNotice } as unknown as NotificationService,
         { dispatch: alerts.dispatch } as unknown as OpsAlertService,
       );
     }
@@ -874,6 +896,7 @@ describeLocalMongo(
     // --- 1x: the retry pass ------------------------------------------------
 
     it('10-request-stamped-today-and-never-told-is-noticed-on-its-own-deadline', async () => {
+      const noticeSentAt = new Date('2026-12-07T23:10:05.000Z');
       await seed({
         users: [memberRow(1)],
         withdraws: [
@@ -882,8 +905,14 @@ describeLocalMongo(
       });
       await replay(
         '10-request-stamped-today-and-never-told-is-noticed-on-its-own-deadline',
-        { sweep: { apply: true, now: NOW } },
+        { sweep: { apply: true, now: NOW }, noticeSentAt },
         () => sweep(),
+        async () => {
+          notices.script(() => {
+            jest.setSystemTime(noticeSentAt);
+            return 'sent';
+          });
+        },
       );
     });
 
