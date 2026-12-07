@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 import { AnalyticsModule } from 'src/analytics/analytics.module';
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
 import { MarketAvailabilityModule } from 'src/market-availability/market-availability.module';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { NotificationModule } from 'src/notification/notification.module';
@@ -31,7 +33,9 @@ import {
 } from 'src/withdraw/schemas/conversion.schema';
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 
-import { ACCOUNT_REGISTRATION_PORT_PROVIDER } from './account-registration.mongo.adapter';
+import { MongoAccountRegistrationAdapter } from './account-registration.mongo.adapter';
+import { AccountRegistrationPort } from './account-registration.port';
+import { PostgresAccountRegistrationAdapter } from './account-registration.postgres.adapter';
 import {
   AccountRegistrationService,
   REFERRAL_BONUS_SWITCH_PROVIDER,
@@ -52,15 +56,19 @@ import {
 import { QuestEngineFailureInjectionHook } from './quest-engine-failure-injection.hook';
 import { QuestOutboxConsumerService } from './quest-outbox-consumer.service';
 import {
-  QUEST_OUTBOX_DRAIN_PORT_PROVIDER,
+  MongoQuestOutboxDrainAdapter,
   QUEST_OUTBOX_DRAIN_TRANSACTION_PORT_PROVIDER,
 } from './quest-outbox-drain.mongo.adapter';
+import { QuestOutboxDrainPort } from './quest-outbox-drain.port';
+import { PostgresQuestOutboxDrainAdapter } from './quest-outbox-drain.postgres.adapter';
 import { QUEST_RECONCILIATION_PORT_PROVIDER } from './quest-reconciliation.mongo.adapter';
 import { QuestReconciliationService } from './quest-reconciliation.service';
 import {
-  QUEST_CONFIG_FENCE_PORT_PROVIDER,
+  MongoQuestConfigFenceAdapter,
   QUEST_CONFIG_TRANSACTION_PORT_PROVIDER,
 } from './quest-config-fence.mongo.adapter';
+import { QuestConfigFencePort } from './quest-config-fence.port';
+import { PostgresQuestConfigFenceAdapter } from './quest-config-fence.postgres.adapter';
 import { QuestRevisionFenceService } from './quest-revision-fence.service';
 import { QuestTaskProgressController } from './quest-task-progress.controller';
 import { QUEST_TASK_AWARDS_PORT_PROVIDER } from './quest-task-awards.mongo.adapter';
@@ -123,6 +131,7 @@ import { QuestOutboxDataModule } from './quest-outbox-data.module';
     // quest.points_earned email. Optional means a missing import fails SILENTLY
     // (no emails, no error), so notification.module.spec asserts it is here.
     NotificationModule,
+    DataAccessModule,
     RevenueCatConfigurationModule,
     AnalyticsModule,
     // #3093: QuestConversionLifecycleService injects OpsAlertService
@@ -191,10 +200,18 @@ import { QuestOutboxDataModule } from './quest-outbox-data.module';
   providers: [
     QuestTaskTransactionService,
     FirebaseAuthGuard,
-    QUEST_CONFIG_FENCE_PORT_PROVIDER,
+    ...createStorePortProvider(
+      QuestConfigFencePort,
+      MongoQuestConfigFenceAdapter,
+      (pool) => new PostgresQuestConfigFenceAdapter(pool),
+    ),
     QUEST_CONFIG_TRANSACTION_PORT_PROVIDER,
     QuestRevisionFenceService,
-    ACCOUNT_REGISTRATION_PORT_PROVIDER,
+    ...createStorePortProvider(
+      AccountRegistrationPort,
+      MongoAccountRegistrationAdapter,
+      (pool) => new PostgresAccountRegistrationAdapter(pool),
+    ),
     AccountRegistrationService,
     CONVERSION_LIFECYCLE_PORT_PROVIDER,
     QuestConversionLifecycleService,
@@ -209,7 +226,11 @@ import { QuestOutboxDataModule } from './quest-outbox-data.module';
     QUEST_REFERRAL_EARNINGS_PORT_PROVIDER,
     QuestReferralEarningsService,
     QUEST_REFERRAL_PROGRAMME_PORT_PROVIDER,
-    QUEST_OUTBOX_DRAIN_PORT_PROVIDER,
+    ...createStorePortProvider(
+      QuestOutboxDrainPort,
+      MongoQuestOutboxDrainAdapter,
+      (pool) => new PostgresQuestOutboxDrainAdapter(pool),
+    ),
     QUEST_OUTBOX_DRAIN_TRANSACTION_PORT_PROVIDER,
     QuestOutboxConsumerService,
     QUEST_RECONCILIATION_PORT_PROVIDER,

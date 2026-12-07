@@ -2,6 +2,7 @@ jest.mock('src/auth/firebase-admin.provider', () => ({
   getAdminAuth: jest.fn(),
 }));
 
+import { type Provider } from '@nestjs/common';
 import {
   MODULE_METADATA,
   OPTIONAL_DEPS_METADATA,
@@ -11,9 +12,17 @@ import { JwtModule } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
+import type { Pool } from 'pg';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import {
+  DataAccessModule,
+  POSTGRES_POOL,
+} from 'src/data-access/data-access.module';
 import { NotificationService } from 'src/notification/notification.service';
-import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import {
+  MongoTransactionAdapter,
+  POSTGRES_POOL_MISSING_MESSAGE,
+} from 'src/data-access/transaction.mongo.adapter';
 import { TransactionPort } from 'src/data-access/transaction.port';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { Point } from 'src/point/schemas/point.schema';
@@ -31,12 +40,14 @@ import {
   QUEST_CONFIG_TRANSACTION_PORT,
   QuestConfigFencePort,
 } from './quest-config-fence.port';
+import { PostgresQuestConfigFenceAdapter } from './quest-config-fence.postgres.adapter';
 import { QuestOutboxConsumerService } from './quest-outbox-consumer.service';
 import { MongoQuestOutboxDrainAdapter } from './quest-outbox-drain.mongo.adapter';
 import {
   QUEST_OUTBOX_DRAIN_TRANSACTION_PORT,
   QuestOutboxDrainPort,
 } from './quest-outbox-drain.port';
+import { PostgresQuestOutboxDrainAdapter } from './quest-outbox-drain.postgres.adapter';
 import { QuestOutboxPort } from './quest-outbox.port';
 import { MongoQuestReconciliationAdapter } from './quest-reconciliation.mongo.adapter';
 import { QuestReconciliationPort } from './quest-reconciliation.port';
@@ -71,6 +82,23 @@ import { QuestEventIngestion } from './schemas/quest-event-ingestion.schema';
 import { QuestOutbox } from './schemas/quest-outbox.schema';
 import { QuestSourceConfigFence } from './schemas/quest-source-config-fence.schema';
 import { QuestTaskProgress } from './schemas/quest-task-progress.schema';
+
+const VALID_POSTGRES_URL =
+  'postgresql://postgres:postgres@127.0.0.1:5432/postgres?sslmode=require';
+
+function findFactoryProvider(
+  providers: Provider[],
+  token: unknown,
+): Provider | undefined {
+  return providers.find(
+    (entry) =>
+      typeof entry === 'object' &&
+      entry !== null &&
+      'provide' in entry &&
+      entry.provide === token &&
+      'useFactory' in entry,
+  );
+}
 
 describe('QuestTaskEngineModule auth wiring', () => {
   it('owns the Firebase guard and imports the customer JWT module', () => {
@@ -133,19 +161,79 @@ function declaredDependencies(target: object) {
 }
 
 describe('QuestTaskEngineModule config fence wiring', () => {
-  it('provides the Mongo fence and the native-session config transaction', () => {
-    const providers: unknown[] = Reflect.getMetadata(
-      MODULE_METADATA.PROVIDERS,
+  const previousDataStore = process.env.DATA_STORE;
+  const previousPostgresUrl = process.env.POSTGRES_URL;
+
+  afterEach(() => {
+    if (previousDataStore === undefined) delete process.env.DATA_STORE;
+    else process.env.DATA_STORE = previousDataStore;
+    if (previousPostgresUrl === undefined) delete process.env.POSTGRES_URL;
+    else process.env.POSTGRES_URL = previousPostgresUrl;
+  });
+
+  it('imports DataAccessModule, provides the store-switched fence and the native-session config transaction', async () => {
+    const imports: unknown[] = Reflect.getMetadata(
+      MODULE_METADATA.IMPORTS,
       QuestTaskEngineModule,
     );
-    expect(providers).toContainEqual({
-      provide: QuestConfigFencePort,
-      useClass: MongoQuestConfigFenceAdapter,
-    });
+    const providers = Reflect.getMetadata(
+      MODULE_METADATA.PROVIDERS,
+      QuestTaskEngineModule,
+    ) as Provider[];
+    expect(imports).toContain(DataAccessModule);
+    expect(providers).toContain(MongoQuestConfigFenceAdapter);
+    const factoryProvider = findFactoryProvider(
+      providers,
+      QuestConfigFencePort,
+    )!;
+    expect(factoryProvider).toBeDefined();
     expect(providers).toContainEqual({
       provide: QUEST_CONFIG_TRANSACTION_PORT,
       useClass: MongoTransactionAdapter,
     });
+
+    const fakePool = {
+      query: jest.fn(),
+      connect: jest.fn(),
+      end: jest.fn(),
+    } as unknown as Pool;
+    const modelTokens = [
+      Quest,
+      QuestSourceConfigFence,
+      QuestTaskProgress,
+      Point,
+      QuestAccountTransition,
+      QuestConversionTransition,
+    ].map(({ name }) => ({ provide: getModelToken(name), useValue: {} }));
+
+    const buildModule = (poolValue: Pool | null) =>
+      Test.createTestingModule({
+        providers: [
+          { provide: POSTGRES_POOL, useValue: poolValue },
+          ...modelTokens,
+          MongoQuestConfigFenceAdapter,
+          factoryProvider,
+        ],
+      }).compile();
+
+    delete process.env.DATA_STORE;
+    const mongoRef = await buildModule(null);
+    expect(mongoRef.get(QuestConfigFencePort)).toBeInstanceOf(
+      MongoQuestConfigFenceAdapter,
+    );
+    await mongoRef.close();
+
+    process.env.DATA_STORE = 'postgres';
+    process.env.POSTGRES_URL = VALID_POSTGRES_URL;
+    const pgRef = await buildModule(fakePool);
+    expect(pgRef.get(QuestConfigFencePort)).toBeInstanceOf(
+      PostgresQuestConfigFenceAdapter,
+    );
+    await pgRef.close();
+
+    await expect(buildModule(null)).rejects.toThrow(
+      POSTGRES_POOL_MISSING_MESSAGE,
+    );
   });
 
   it('injects each registered model into its own fence adapter slot', () => {
@@ -196,19 +284,68 @@ describe('QuestTaskEngineModule config fence wiring', () => {
 });
 
 describe('QuestTaskEngineModule outbox drain wiring (#6403 Part 3c-1)', () => {
-  it('provides the Mongo drain adapter and the native-session drain transaction', () => {
-    const providers: unknown[] = Reflect.getMetadata(
+  const previousDataStore = process.env.DATA_STORE;
+  const previousPostgresUrl = process.env.POSTGRES_URL;
+
+  afterEach(() => {
+    if (previousDataStore === undefined) delete process.env.DATA_STORE;
+    else process.env.DATA_STORE = previousDataStore;
+    if (previousPostgresUrl === undefined) delete process.env.POSTGRES_URL;
+    else process.env.POSTGRES_URL = previousPostgresUrl;
+  });
+
+  it('provides the store-switched drain adapter and the native-session drain transaction', async () => {
+    const providers = Reflect.getMetadata(
       MODULE_METADATA.PROVIDERS,
       QuestTaskEngineModule,
-    );
-    expect(providers).toContainEqual({
-      provide: QuestOutboxDrainPort,
-      useClass: MongoQuestOutboxDrainAdapter,
-    });
+    ) as Provider[];
+    expect(providers).toContain(MongoQuestOutboxDrainAdapter);
+    const factoryProvider = findFactoryProvider(
+      providers,
+      QuestOutboxDrainPort,
+    )!;
+    expect(factoryProvider).toBeDefined();
     expect(providers).toContainEqual({
       provide: QUEST_OUTBOX_DRAIN_TRANSACTION_PORT,
       useClass: MongoTransactionAdapter,
     });
+
+    const fakePool = {
+      query: jest.fn(),
+      connect: jest.fn(),
+      end: jest.fn(),
+    } as unknown as Pool;
+    const modelTokens = [QuestOutbox, QuestEventIngestion, Point].map(
+      ({ name }) => ({ provide: getModelToken(name), useValue: {} }),
+    );
+    const buildModule = (poolValue: Pool | null) =>
+      Test.createTestingModule({
+        providers: [
+          { provide: POSTGRES_POOL, useValue: poolValue },
+          ...modelTokens,
+          MongoQuestOutboxDrainAdapter,
+          factoryProvider,
+        ],
+      }).compile();
+
+    delete process.env.DATA_STORE;
+    const mongoRef = await buildModule(null);
+    expect(mongoRef.get(QuestOutboxDrainPort)).toBeInstanceOf(
+      MongoQuestOutboxDrainAdapter,
+    );
+    await mongoRef.close();
+
+    process.env.DATA_STORE = 'postgres';
+    process.env.POSTGRES_URL = VALID_POSTGRES_URL;
+    const pgRef = await buildModule(fakePool);
+    expect(pgRef.get(QuestOutboxDrainPort)).toBeInstanceOf(
+      PostgresQuestOutboxDrainAdapter,
+    );
+    await pgRef.close();
+
+    await expect(buildModule(null)).rejects.toThrow(
+      POSTGRES_POOL_MISSING_MESSAGE,
+    );
   });
 
   it('injects each registered model into its own drain adapter slot', () => {
