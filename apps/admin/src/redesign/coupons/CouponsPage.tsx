@@ -161,16 +161,28 @@ export default function CouponsPage() {
   const [held, setHeld] = useState<{
     coupon: CouponData;
     search: string;
+    confirmed: boolean;
   } | null>(null);
   const [seenOpenId, setSeenOpenId] = useState(openId);
   if (seenOpenId !== openId) {
     setSeenOpenId(openId);
     if (openId === null) setHeld(null);
   }
-  // Keep even a cached row across searches. Only a successful read for the
-  // search that supplied the held row can invalidate it by omitting it.
-  if (listed !== null && (held?.coupon !== listed || held.search !== search)) {
-    setHeld({ coupon: listed, search });
+  // A pending read can supply a cached row until this visit confirms the coupon.
+  // Only a successful omission for the held row's source search invalidates it.
+  const keepConfirmed =
+    held !== null &&
+    held.confirmed &&
+    !listLanded &&
+    held.coupon._id === openId;
+  if (
+    listed !== null &&
+    !keepConfirmed &&
+    (held?.coupon !== listed ||
+      held.search !== search ||
+      held.confirmed !== listLanded)
+  ) {
+    setHeld({ coupon: listed, search, confirmed: listLanded });
   }
   const viewCoupon =
     listed ??

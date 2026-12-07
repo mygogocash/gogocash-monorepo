@@ -16,6 +16,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { CouponSubmitPayload } from "@/lib/couponSubmitPayload";
 import {
   expectCardParts,
   expectCards,
@@ -907,6 +908,87 @@ describe("CouponsPage keeps its list view in the address (#5707 S13)", () => {
     });
     expect(openPanel()).toBeVisible();
     expect(address()).toBe(href);
+  });
+
+  it("keeps the confirmed coupon for Edit after passing through a stale cached search", async () => {
+    const client = makeTestQueryClient();
+    let storedCoupon = FIXTURE_LIVE;
+    api.listCoupons.mockImplementation(async ({ search }: { search: string }) =>
+      couponListResponse([
+        search === "Lazada" ? FIXTURE_STARTS_LATER : storedCoupon,
+      ]),
+    );
+    api.saveCoupon.mockImplementation(
+      async ({ code, discount }: CouponSubmitPayload) => {
+        storedCoupon = { ...storedCoupon, code, discount };
+        return { ok: true };
+      },
+    );
+
+    renderPage(client);
+    const searchBox = screen.getByRole("searchbox", { name: "Search coupons" });
+    await screen.findByText("Code SAVE10");
+    fireEvent.change(searchBox, { target: { value: "Save" } });
+    await waitFor(() => {
+      expect(client.getQueryData(["coupons", "list", "Save"])).toEqual(
+        couponListResponse([FIXTURE_LIVE]),
+      );
+    });
+    fireEvent.change(searchBox, { target: { value: "" } });
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Edit Save ten" }),
+    );
+    const tableEditor = within(
+      screen.getByRole("dialog", { name: "Save ten" }),
+    );
+    fireEvent.change(tableEditor.getByLabelText("Code"), {
+      target: { value: "SAVE20" },
+    });
+    fireEvent.change(tableEditor.getByLabelText("Percent"), {
+      target: { value: "20" },
+    });
+    fireEvent.click(tableEditor.getByRole("button", { name: "Save" }));
+    await screen.findByText("Code SAVE20");
+    const savedFields = { code: "SAVE20", discount: 20 };
+    expect(api.saveCoupon).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ id: "c-live", ...savedFields }),
+    );
+    expect(storedCoupon).toMatchObject(savedFields);
+
+    fireEvent.click(screen.getByRole("button", { name: "View Save ten" }));
+    const openPanel = () =>
+      within(screen.getByRole("dialog", { name: "Save ten" }));
+    expect(openPanel().getByText("SAVE20")).toBeVisible();
+
+    // Hold the re-read while typing through the search cached before the save.
+    const pendingSearch =
+      Promise.withResolvers<ReturnType<typeof couponListResponse>>();
+    api.listCoupons.mockReturnValueOnce(pendingSearch.promise);
+    try {
+      fireEvent.change(searchBox, { target: { value: "Save" } });
+      expect(screen.getByText("Code SAVE10")).toBeVisible();
+      expect(api.listCoupons).toHaveBeenLastCalledWith(
+        expect.objectContaining({ search: "Save" }),
+      );
+      fireEvent.change(searchBox, { target: { value: "Lazada" } });
+      await screen.findByRole("button", { name: "View August twenty" });
+
+      fireEvent.click(openPanel().getByRole("button", { name: "Edit" }));
+      const panelEditor = within(
+        screen.getByRole("dialog", { name: "Save ten" }),
+      );
+      fireEvent.click(panelEditor.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(api.saveCoupon).toHaveBeenCalledTimes(2));
+      expect(api.saveCoupon.mock.calls[1]?.[0]).toMatchObject({
+        id: "c-live",
+        ...savedFields,
+      });
+      expect(storedCoupon).toMatchObject(savedFields);
+    } finally {
+      pendingSearch.resolve(couponListResponse([storedCoupon]));
+    }
   });
 
   it("drops an open id that is not in the rows, and a malformed one", async () => {
