@@ -34,8 +34,9 @@ import {
   TopBrandConfig,
   TopBrandConfigSchema,
 } from './schemas/top-brand-config.schema';
-import { TOP_BRAND_MEMBERSHIP_PORT_PROVIDER } from './top-brand-membership.mongo.adapter';
+import { MongoTopBrandMembershipAdapter } from './top-brand-membership.mongo.adapter';
 import { TopBrandMembershipPort } from './top-brand-membership.port';
+import { PostgresTopBrandMembershipAdapter } from './top-brand-membership.postgres.adapter';
 import {
   LandingRailConfig,
   LandingRailConfigSchema,
@@ -91,7 +92,9 @@ import {
   SearchBlacklistSchema,
 } from 'src/admin/search/schemas/blacklist.schema';
 import { CouponInsightsController } from './coupon-insights.controller';
-import { COUPON_INSIGHTS_PORT_PROVIDER } from './coupon-insights.mongo.adapter';
+import { MongoCouponInsightsAdapter } from './coupon-insights.mongo.adapter';
+import { CouponInsightsPort } from './coupon-insights.port';
+import { PostgresCouponInsightsAdapter } from './coupon-insights.postgres.adapter';
 import { CouponInsightsService } from './coupon-insights.service';
 import { HomeFeedController } from './home-feed.controller';
 import { MongoHomeFeedAdapter } from './home-feed.mongo.adapter';
@@ -185,7 +188,11 @@ import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.ada
     // The curated Top brands config and the offers' `extra_store` flag
     // (#6463 Part 6). AdminService still reaches them through the model-first
     // bridge in top-brand-membership.ts until #6402.
-    TOP_BRAND_MEMBERSHIP_PORT_PROVIDER,
+    ...createStorePortProvider(
+      TopBrandMembershipPort,
+      MongoTopBrandMembershipAdapter,
+      (pool) => new PostgresTopBrandMembershipAdapter(pool),
+    ),
     // Startup index backfill and the legacy offer_id_1 drop (#6463 Part 7).
     OFFER_STORAGE_PORT_PROVIDER,
     // The category lists, the extra-store and extra-point lists, the
@@ -237,7 +244,11 @@ import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.ada
     SpecificPageBannerMarketIndexReporter,
     // The coupon insights: the public view and copy facts, a confirmed
     // redemption with its counter, and the admin's metrics page (#6463 Part 14).
-    COUPON_INSIGHTS_PORT_PROVIDER,
+    ...createStorePortProvider(
+      CouponInsightsPort,
+      MongoCouponInsightsAdapter,
+      (pool) => new PostgresCouponInsightsAdapter(pool),
+    ),
     CouponInsightsService,
     AuthAdminGuard,
     RolesGuard,
