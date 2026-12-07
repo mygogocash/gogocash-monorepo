@@ -1266,7 +1266,7 @@ test('the command line names a duplicate-key code and the rule it breaks', () =>
   }
 });
 
-test('every duplicate-key exception names its ticket: the one support-inbox read that a later part of #6468 still owns, the two reads of the kept resolver script store that #6423 ports, the registration compensating path (#6403 Part 4), and the retry paths of the conversion lifecycle (#6403 Part 9b)', () => {
+test('every duplicate-key exception names its ticket: the one support-inbox read that a later part of #6468 still owns and the two reads of the kept resolver script store that #6423 ports', () => {
   const codes = EXCEPTIONS.filter((e) => /^\d+$/.test(e.call));
   assert.deepEqual(
     codes.map((e) => `${e.file} ${e.call} ${e.ticket}`),
@@ -1274,8 +1274,6 @@ test('every duplicate-key exception names its ticket: the one support-inbox read
       'support-inbox/support-inbox.service.ts 11000 #6468',
       'tasks/legacy-reward-manifest-resolution.mongo.ts 11000 #6423',
       'tasks/legacy-reward-manifest-resolution.mongo.ts 11000 #6423',
-      'quest-task-engine/account-registration.service.ts 11000 #6403',
-      'quest-task-engine/conversion-lifecycle.service.ts 11000 #6403',
     ],
   );
 });
