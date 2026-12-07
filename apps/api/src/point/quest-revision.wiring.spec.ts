@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { type FactoryProvider } from '@nestjs/common';
 import {
   MODULE_METADATA,
   OPTIONAL_DEPS_METADATA,
@@ -7,17 +8,20 @@ import {
   SELF_DECLARED_DEPS_METADATA,
 } from '@nestjs/common/constants';
 import { getModelToken } from '@nestjs/mongoose';
+import {
+  DataAccessModule,
+  POSTGRES_POOL,
+} from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { PartnerRegistryService } from 'src/partner/partner-registry.service';
 import { PointModule } from './point.module';
 import { QuestRevisionPreflightService } from './quest-revision-preflight.service';
 import { QuestRevisionService } from './quest-revision.service';
 import { QuestTaskCatalogService } from './quest-task-catalog.service';
-import {
-  MongoQuestRevisionAdapter,
-  QUEST_REVISION_PORT_PROVIDER,
-} from './quest-revision.mongo.adapter';
+import { MongoQuestRevisionAdapter } from './quest-revision.mongo.adapter';
 import { QuestRevisionPort } from './quest-revision.port';
+import { QuestRevisionPostgresAdapter } from './quest-revision.postgres.adapter';
 import { fixtureId } from './quest-task-catalog.port.contract';
 import { Quest } from './schemas/quest.schema';
 
@@ -48,17 +52,55 @@ const window = {
 };
 
 describe('quest revision port wiring (#6403 Part 13b-1)', () => {
-  it('wires the preflight and its adapter in PointModule and lists the preflight', () => {
+  const prevDataStore = process.env.DATA_STORE;
+  const prevPostgresUrl = process.env.POSTGRES_URL;
+
+  afterEach(() => {
+    if (prevDataStore === undefined) delete process.env.DATA_STORE;
+    else process.env.DATA_STORE = prevDataStore;
+    if (prevPostgresUrl === undefined) delete process.env.POSTGRES_URL;
+    else process.env.POSTGRES_URL = prevPostgresUrl;
+  });
+
+  it('wires the preflight and its store-switched adapter in PointModule and lists the preflight', () => {
+    const imports = Reflect.getMetadata(
+      MODULE_METADATA.IMPORTS,
+      PointModule,
+    ) as unknown[];
     const providers = Reflect.getMetadata(
       MODULE_METADATA.PROVIDERS,
       PointModule,
-    );
+    ) as unknown[];
+    expect(imports).toContain(DataAccessModule);
     expect(providers).toContain(QuestRevisionPreflightService);
-    expect(providers).toContain(QUEST_REVISION_PORT_PROVIDER);
-    expect(QUEST_REVISION_PORT_PROVIDER).toMatchObject({
-      provide: QuestRevisionPort,
-      useClass: MongoQuestRevisionAdapter,
-    });
+    expect(providers).toContain(MongoQuestRevisionAdapter);
+    const factory = providers.find(
+      (entry): entry is FactoryProvider =>
+        typeof entry === 'object' &&
+        entry !== null &&
+        'provide' in entry &&
+        entry.provide === QuestRevisionPort &&
+        'useFactory' in entry,
+    );
+    expect(factory).toBeDefined();
+    expect(factory!.inject).toEqual([
+      { token: POSTGRES_POOL, optional: true },
+      MongoQuestRevisionAdapter,
+    ]);
+
+    delete process.env.DATA_STORE;
+    const mongoAdapter = Object.create(MongoQuestRevisionAdapter.prototype);
+    expect(factory!.useFactory(undefined, mongoAdapter)).toBe(mongoAdapter);
+
+    process.env.DATA_STORE = 'postgres';
+    process.env.POSTGRES_URL =
+      'postgresql://postgres:postgres@127.0.0.1:5432/postgres?sslmode=require';
+    expect(() => factory!.useFactory(undefined, mongoAdapter)).toThrow(
+      POSTGRES_POOL_MISSING_MESSAGE,
+    );
+    expect(
+      factory!.useFactory({ query: jest.fn() }, mongoAdapter),
+    ).toBeInstanceOf(QuestRevisionPostgresAdapter);
 
     // The port is a required argument, first, and no model is injected.
     expect(
@@ -168,9 +210,9 @@ describe('quest revision port wiring (#6403 Part 13b-2)', () => {
     const providers = Reflect.getMetadata(
       MODULE_METADATA.PROVIDERS,
       PointModule,
-    );
+    ) as unknown[];
     expect(providers).toContain(QuestRevisionService);
-    expect(providers).toContain(QUEST_REVISION_PORT_PROVIDER);
+    expect(providers).toContain(MongoQuestRevisionAdapter);
 
     // The port is a required argument, first, and no model is injected.
     expect(

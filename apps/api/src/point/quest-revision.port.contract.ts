@@ -15,6 +15,12 @@ type Harness = {
   seed(rows: CatalogSeed): Promise<void>;
   /** Every stored quest, read outside the port. */
   storedQuests(): Promise<Record<string, unknown>[]>;
+  capabilities?: {
+    /** PG `0030` stores absent and explicit-null revision counters identically as SQL `NULL`. */
+    supportsExplicitNullRevisions?: boolean;
+    expectDuplicateError?: (error: unknown) => void;
+    expectBrokenError?: (error: unknown, operation: 'read' | 'write') => void;
+  };
 };
 
 const start = new Date('2099-08-01T00:00:00.000Z');
@@ -42,7 +48,7 @@ function revisionDraft(overrides: Record<string, unknown> = {}): Record<
     revision_reason: 'Prepare the next campaign',
     revision_created_by: fixtureId(99).toHexString(),
     revision_request_key: 'quest-revision:august-2099',
-    revision_payload_hash: 'hash-one',
+    revision_payload_hash: '1'.repeat(64),
     publication_status: 'draft',
     blocked_decisions: ['legacy_points_threshold_semantics'],
     campaign_revision: 0,
@@ -110,7 +116,7 @@ const publication = {
   publishedAt: startsAfter,
   publishedBy: fixtureId(98).toHexString(),
   requestKey: 'quest-publish:august-2099',
-  payloadHash: 'publish-hash-one',
+  payloadHash: 'a'.repeat(64),
 };
 /**
  * The publish compare-and-set's expectation. Every predicate has its own
@@ -211,24 +217,43 @@ export function describeQuestRevisionPortContract(
     });
 
     it('sourceAtRevisions matches an expected revision of 0 to a stored 0 or an absent field, never to null or another number', async () => {
-      const { port, seed } = harness();
+      const { port, seed, capabilities } = harness();
+      const supportsNullRevisions =
+        capabilities?.supportsExplicitNullRevisions !== false;
       await seed({
         quests: [
           { _id: fixtureId(20), campaign_revision: 0, config_revision: 0 },
           { _id: fixtureId(21) },
-          { _id: fixtureId(22), campaign_revision: null, config_revision: 0 },
-          { _id: fixtureId(23), campaign_revision: 0, config_revision: null },
+          ...(supportsNullRevisions
+            ? [
+                {
+                  _id: fixtureId(22),
+                  campaign_revision: null,
+                  config_revision: 0,
+                },
+                {
+                  _id: fixtureId(23),
+                  campaign_revision: 0,
+                  config_revision: null,
+                },
+              ]
+            : []),
           { _id: fixtureId(24), campaign_revision: 1, config_revision: 0 },
           { _id: fixtureId(25), campaign_revision: 0, config_revision: 1 },
         ],
       });
 
+      const ids = supportsNullRevisions
+        ? [20, 21, 22, 23, 24, 25]
+        : [20, 21, 24, 25];
       const answers = await Promise.all(
-        [20, 21, 22, 23, 24, 25].map((number) =>
-          port().sourceAtRevisions(fixtureId(number), 0, 0),
-        ),
+        ids.map((number) => port().sourceAtRevisions(fixtureId(number), 0, 0)),
       );
-      expect(answers).toEqual([true, true, false, false, false, false]);
+      expect(answers).toEqual(
+        supportsNullRevisions
+          ? [true, true, false, false, false, false]
+          : [true, true, false, false],
+      );
       // A revision above 0 never matches an absent field.
       await expect(port().sourceAtRevisions(fixtureId(21), 1, 1)).resolves.toBe(
         false,
@@ -403,21 +428,57 @@ export function describeQuestRevisionPortContract(
     });
 
     it('sourceAtRevisions propagates a failed quest read', async () => {
+      const expectBrokenError =
+        harness().capabilities?.expectBrokenError ??
+        ((error: unknown) => expect(error).toMatchObject({ code: 2 }));
       await expect(
-        harness().brokenPort().sourceAtRevisions(questId, 0, 0),
-      ).rejects.toMatchObject({ code: 2 });
+        harness()
+          .brokenPort()
+          .sourceAtRevisions(questId, 0, 0)
+          .then(
+            () => 'answered',
+            (error) => {
+              expectBrokenError(error, 'read');
+              return 'rejected';
+            },
+          ),
+      ).resolves.toBe('rejected');
     });
 
     it('publishedQuestOverlapping propagates a failed quest read', async () => {
+      const expectBrokenError =
+        harness().capabilities?.expectBrokenError ??
+        ((error: unknown) => expect(error).toMatchObject({ code: 2 }));
       await expect(
-        harness().brokenPort().publishedQuestOverlapping('ggq', window, null),
-      ).rejects.toMatchObject({ code: 2 });
+        harness()
+          .brokenPort()
+          .publishedQuestOverlapping('ggq', window, null)
+          .then(
+            () => 'answered',
+            (error) => {
+              expectBrokenError(error, 'read');
+              return 'rejected';
+            },
+          ),
+      ).resolves.toBe('rejected');
     });
 
     it('activeApprovedOfferIdentities propagates a failed offer read', async () => {
+      const expectBrokenError =
+        harness().capabilities?.expectBrokenError ??
+        ((error: unknown) => expect(error).toMatchObject({ code: 2 }));
       await expect(
-        harness().brokenPort().activeApprovedOfferIdentities([offerId]),
-      ).rejects.toMatchObject({ code: 2 });
+        harness()
+          .brokenPort()
+          .activeApprovedOfferIdentities([offerId])
+          .then(
+            () => 'answered',
+            (error) => {
+              expectBrokenError(error, 'read');
+              return 'rejected';
+            },
+          ),
+      ).resolves.toBe('rejected');
     });
     it('questById answers the stored quest as a plain row with every stored field, or null', async () => {
       const { port, seed } = harness();
@@ -495,7 +556,7 @@ export function describeQuestRevisionPortContract(
         _id: draftId,
         revision_of: sourceId,
         revision_request_key: draft.revision_request_key,
-        revision_payload_hash: 'hash-one',
+        revision_payload_hash: '1'.repeat(64),
         tasks: [expect.objectContaining({ offer: offerId, points: 50 })],
       });
       const stored = await storedQuests();
@@ -512,7 +573,7 @@ export function describeQuestRevisionPortContract(
 
       const replay = await port().insertRevisionDraft(
         revisionDraft({
-          revision_payload_hash: 'hash-two',
+          revision_payload_hash: '2'.repeat(64),
           revision_number: 3,
         }),
       );
@@ -520,7 +581,7 @@ export function describeQuestRevisionPortContract(
         outcome: 'upserted',
         row: {
           _id: draftId,
-          revision_payload_hash: 'hash-one',
+          revision_payload_hash: '1'.repeat(64),
           revision_number: 2,
         },
       });
@@ -780,7 +841,7 @@ export function describeQuestRevisionPortContract(
       const other = {
         ...publication,
         requestKey: 'quest-publish:the-other-request',
-        payloadHash: 'publish-hash-two',
+        payloadHash: 'b'.repeat(64),
       };
 
       const answers = await Promise.all([
@@ -880,7 +941,10 @@ export function describeQuestRevisionPortContract(
     ])(
       'seed refuses a second quest with the same %s and keeps the rows stored before it',
       async (_index, clash) => {
-        const { seed, storedQuests } = harness();
+        const { seed, storedQuests, capabilities } = harness();
+        const expectDuplicateError =
+          capabilities?.expectDuplicateError ??
+          ((error: unknown) => expect(error).toMatchObject({ code: 11000 }));
         await expect(
           seed({
             quests: [
@@ -892,8 +956,14 @@ export function describeQuestRevisionPortContract(
               },
               { _id: fixtureId(153) },
             ],
-          }),
-        ).rejects.toMatchObject({ code: 11000 });
+          }).then(
+            () => 'answered',
+            (error) => {
+              expectDuplicateError(error);
+              return 'rejected';
+            },
+          ),
+        ).resolves.toBe('rejected');
         const stored = await storedQuests();
         expect(
           stored.map(({ _id }) => (_id as Types.ObjectId).toHexString()),
@@ -913,33 +983,93 @@ export function describeQuestRevisionPortContract(
     });
 
     it('questById propagates a failed quest read', async () => {
+      const expectBrokenError =
+        harness().capabilities?.expectBrokenError ??
+        ((error: unknown) => expect(error).toMatchObject({ code: 2 }));
       await expect(
-        harness().brokenPort().questById(questId),
-      ).rejects.toMatchObject({ code: 2 });
+        harness()
+          .brokenPort()
+          .questById(questId)
+          .then(
+            () => 'answered',
+            (error) => {
+              expectBrokenError(error, 'read');
+              return 'rejected';
+            },
+          ),
+      ).resolves.toBe('rejected');
     });
 
     it('revisionOwners propagates a failed quest read', async () => {
+      const expectBrokenError =
+        harness().capabilities?.expectBrokenError ??
+        ((error: unknown) => expect(error).toMatchObject({ code: 2 }));
       await expect(
-        harness().brokenPort().revisionOwners(questId, 'quest-revision:key'),
-      ).rejects.toMatchObject({ code: 2 });
+        harness()
+          .brokenPort()
+          .revisionOwners(questId, 'quest-revision:key')
+          .then(
+            () => 'answered',
+            (error) => {
+              expectBrokenError(error, 'read');
+              return 'rejected';
+            },
+          ),
+      ).resolves.toBe('rejected');
     });
 
     it('latestRevisionOf propagates a failed quest read', async () => {
+      const expectBrokenError =
+        harness().capabilities?.expectBrokenError ??
+        ((error: unknown) => expect(error).toMatchObject({ code: 2 }));
       await expect(
-        harness().brokenPort().latestRevisionOf(questId),
-      ).rejects.toMatchObject({ code: 2 });
+        harness()
+          .brokenPort()
+          .latestRevisionOf(questId)
+          .then(
+            () => 'answered',
+            (error) => {
+              expectBrokenError(error, 'read');
+              return 'rejected';
+            },
+          ),
+      ).resolves.toBe('rejected');
     });
 
     it('insertRevisionDraft propagates a refused write', async () => {
+      const expectBrokenError =
+        harness().capabilities?.expectBrokenError ??
+        ((error: unknown) => expect(error).toMatchObject({ code: 166 }));
       await expect(
-        harness().brokenPort().insertRevisionDraft(revisionDraft()),
-      ).rejects.toMatchObject({ code: 166 });
+        harness()
+          .brokenPort()
+          .insertRevisionDraft(revisionDraft())
+          .then(
+            () => 'answered',
+            (error) => {
+              expectBrokenError(error, 'write');
+              return 'rejected';
+            },
+          ),
+      ).resolves.toBe('rejected');
     });
 
     it('publishDraft propagates a refused write', async () => {
+      const expectBrokenError =
+        harness().capabilities?.expectBrokenError ??
+        ((error: unknown) => expect(error).toMatchObject({ code: 166 }));
       await expect(
-        harness().brokenPort().publishDraft(draftId, expected, publication),
-      ).rejects.toMatchObject({ code: 166 });
+        harness()
+          .brokenPort()
+          .publishDraft(draftId, expected, publication)
+          .then(
+            () => 'answered',
+            (error) => {
+              expectBrokenError(error, 'write');
+              return 'rejected';
+            },
+          ),
+      ).resolves.toBe('rejected');
     });
   });
 }

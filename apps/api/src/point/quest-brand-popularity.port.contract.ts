@@ -27,6 +27,12 @@ export interface QuestBrandPopularityContractHarness {
   storeConversions(rows: Array<Record<string, unknown>>): Promise<void>;
   /** A port over a store whose every read fails. */
   brokenPort(): QuestBrandPopularityPort;
+  capabilities?: {
+    /** True on PostgreSQL, where `0006_core_conversions.sql` marks `conversions.merchant_id` `NOT NULL`. */
+    requiredConversionMerchantId?: boolean;
+    /** True on PostgreSQL, where `0006_core_conversions.sql` marks `conversions.conversion_status` `NOT NULL`. */
+    requiredConversionStatus?: boolean;
+  };
 }
 
 type Row = Record<string, unknown>;
@@ -138,7 +144,9 @@ export function describeQuestBrandPopularityPortContract(
         ...conversions(39, 4, 'Approved'),
         ...conversions(39, 4, ' paid'),
         ...conversions(39, 4, 'PAID'),
-        ...conversions(39, 4, NO_STATUS),
+        ...(h.capabilities?.requiredConversionStatus
+          ? []
+          : conversions(39, 4, NO_STATUS)),
       ]);
 
       await expect(h.port().mostConvertingMerchants(25)).resolves.toEqual(
@@ -147,6 +155,9 @@ export function describeQuestBrandPopularityPortContract(
     });
 
     it('leaves out a conversion with no merchant id or a null one', async () => {
+      if (h.capabilities?.requiredConversionMerchantId) {
+        return;
+      }
       await h.storeConversions([
         ...conversions(41, 1, 'approved'),
         ...conversions(null, 6, 'approved'),
