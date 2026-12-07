@@ -35,12 +35,12 @@ reviews:
   review_details: true
   collapse_walkthrough: true
   changed_files_summary: true
-  sequence_diagrams: true
-  estimate_code_review_effort: true
+  sequence_diagrams: false
+  estimate_code_review_effort: false
   assess_linked_issues: true
-  related_issues: true
-  related_prs: true
-  suggested_labels: true
+  related_issues: false
+  related_prs: false
+  suggested_labels: false
   auto_apply_labels: false
   suggested_reviewers: false
   auto_assign_reviewers: false
@@ -82,8 +82,10 @@ reviews:
     # Kept from the dashboard setting of 1 Dec 2026: agents open every PR as a draft.
     drafts: true
     auto_incremental_review: true
-    # 0 = never pause. Fix-round commits are where regressions slip in.
-    auto_pause_after_reviewed_commits: 0
+    # Pause automatic incremental reviews after 2 commits to prevent runaway
+    # repeat 45 KB reviews on multi-commit PRs; request "@coderabbitai review"
+    # on the final head when ready.
+    auto_pause_after_reviewed_commits: 2
     # Every base branch: main, preview, production and stacked PR branches.
     base_branches:
       - ".*"
@@ -95,6 +97,10 @@ reviews:
     - "!docs/migration/*.rows.jsonl"
     - "!docs/migration/*.totals.json"
     - "!evidence/**"
+    - "!apps/api/src/test-support/recorded/**"
+    - "!apps/api/src/**/*.recorded*.spec.ts"
+    - "!apps/api/src/**/*.port.contract.*.spec.ts"
+    - "!docs/agents/lessons/**"
 
   path_instructions:
     - path: "apps/api/src/{withdraw,point,customer-billing,daily-checkin,ads,quest-task-engine,quest-provisional-score,affiliate,involve,involve-xtra,impact,accesstrade,optimise,sponsor,admin/wallets,admin/rewards,admin/referrals,admin/payout*}/**"

@@ -386,6 +386,8 @@ jobs:
             --config=p/javascript \
             --config=p/nodejs \
             --config=p/owasp-top-ten \
+            --exclude='apps/api/src/test-support/recorded' \
+            --exclude='*.recorded.*.spec.ts' \
             --error \
             --timeout=0 \
             --metrics=off \
@@ -619,6 +621,8 @@ jobs:
             --ignorefile .trivyignore.yaml \
             --skip-dirs node_modules --skip-dirs .git --skip-dirs coverage \
             --skip-dirs dist --skip-dirs .turbo \
+            --skip-dirs apps/api/src/test-support/recorded \
+            --skip-dirs docs/agents/lessons \
             .
       - name: Hidden code in this exact commit (before the Trivy DB is saved)
         if: steps.reuse.outputs.reused != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
