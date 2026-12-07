@@ -1,7 +1,11 @@
-import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { Injectable, type FactoryProvider } from '@nestjs/common';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { Offer } from 'src/offer/schemas/offer.schema';
 
 import { SearchBoostRule } from './schemas/boost-rule.schema';
@@ -14,6 +18,7 @@ import {
   type SearchRuleFields,
   type SearchRuleRow,
 } from './search-rules.port';
+import { PostgresSearchRulesAdapter } from './search-rules.postgres.adapter';
 
 type StoredRow = Record<string, unknown>;
 
@@ -163,7 +168,29 @@ export class MongoSearchRulesAdapter extends SearchRulesPort {
   }
 }
 
-export const SEARCH_RULES_PORT_PROVIDER: Provider = {
+export const SEARCH_RULES_PORT_PROVIDER: FactoryProvider<SearchRulesPort> = {
   provide: SearchRulesPort,
-  useClass: MongoSearchRulesAdapter,
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(SearchBoostRule.name), optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+  ],
+  useFactory: (
+    pool: Pool | null | undefined,
+    ruleModel: Model<SearchBoostRule> | undefined,
+    offerModel: Model<Offer> | undefined,
+  ): SearchRulesPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresSearchRulesAdapter(pool);
+    }
+    if (!ruleModel || !offerModel) {
+      throw new Error(
+        'SearchBoostRule or Offer model is missing for MongoDB search-rules port.',
+      );
+    }
+    return new MongoSearchRulesAdapter(ruleModel, offerModel);
+  },
 };
