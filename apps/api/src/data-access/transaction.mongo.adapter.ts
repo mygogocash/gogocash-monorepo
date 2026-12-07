@@ -6,10 +6,6 @@ import type { Pool } from 'pg';
 import { resolveDataStoreConfig } from '../config/data-store.config';
 import { POSTGRES_POOL } from './data-access.module';
 import { DuplicateKeyError } from './duplicate-key.error';
-import {
-  PostgresTransactionAdapter,
-  postgresTransactionClient,
-} from './postgres/transaction.postgres.adapter';
 import { TransactionPort, type TransactionToken } from './transaction.port';
 
 /**
@@ -251,6 +247,9 @@ export const TRANSACTION_PORT_PROVIDER: Provider = {
       return new MongoTransactionAdapter(connection);
     }
     if (!pool) throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+    // Lazy require keeps `pg` unloaded on a Mongo boot (#6696 review, L1).
+    const { PostgresTransactionAdapter, postgresTransactionClient } =
+      require('./postgres/transaction.postgres.adapter') as typeof import('./postgres/transaction.postgres.adapter');
     try {
       await postgresTransactionClient.open(pool);
     } catch {

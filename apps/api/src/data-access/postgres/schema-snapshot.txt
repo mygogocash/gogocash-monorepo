@@ -887,6 +887,7 @@ table brands
   constraint brands_program_orders_shape CHECK (brands_program_orders_ok(program_orders))
   index brand_slug_1 CREATE UNIQUE INDEX brand_slug_1 ON <schema>.brands USING btree (brand_slug) WHERE (brand_slug IS NOT NULL)
   index brands_pkey CREATE UNIQUE INDEX brands_pkey ON <schema>.brands USING btree (id)
+  index idx_brands_active CREATE INDEX idx_brands_active ON <schema>.brands USING btree (id) WHERE (disabled IS NOT TRUE)
   index idx_brands_brand_name_key CREATE INDEX idx_brands_brand_name_key ON <schema>.brands USING btree (brand_name_key) WHERE (brand_name_key IS NOT NULL)
   index shop_slug_1 CREATE UNIQUE INDEX shop_slug_1 ON <schema>.brands USING btree (shop_slug) WHERE (shop_slug IS NOT NULL)
 table campaign_inbox_cursors
@@ -1453,6 +1454,10 @@ table conversions
   constraint conversions_user_id_objectid CHECK (user_id ~ '^[0-9a-f]{24}$'::text)
   index conversion_id_1 CREATE UNIQUE INDEX conversion_id_1 ON <schema>.conversions USING btree (conversion_id) NULLS NOT DISTINCT
   index conversions_pkey CREATE UNIQUE INDEX conversions_pkey ON <schema>.conversions USING btree (id)
+  index idx_conversions_aff_sub1_created CREATE INDEX idx_conversions_aff_sub1_created ON <schema>.conversions USING btree (aff_sub1, created_at DESC) WHERE (aff_sub1 IS NOT NULL)
+  index idx_conversions_offer_source CREATE INDEX idx_conversions_offer_source ON <schema>.conversions USING btree (offer_id, source)
+  index idx_conversions_status_created CREATE INDEX idx_conversions_status_created ON <schema>.conversions USING btree (conversion_status, created_at DESC)
+  index idx_conversions_user_created CREATE INDEX idx_conversions_user_created ON <schema>.conversions USING btree (user_id, created_at DESC) WHERE (user_id IS NOT NULL)
   index uniq_conversion_provider_identity CREATE UNIQUE INDEX uniq_conversion_provider_identity ON <schema>.conversions USING btree (source, provider_account, provider_conversion_id) NULLS NOT DISTINCT WHERE ((provider_account IS NOT NULL) AND (provider_conversion_id IS NOT NULL))
   index uniq_conversion_quest_payout_key CREATE UNIQUE INDEX uniq_conversion_quest_payout_key ON <schema>.conversions USING btree (quest_payout_key) NULLS NOT DISTINCT WHERE (quest_payout_key > ''::text)
   index uniq_conversion_reward_idempotency_key CREATE UNIQUE INDEX uniq_conversion_reward_idempotency_key ON <schema>.conversions USING btree (reward_idempotency_key) NULLS NOT DISTINCT WHERE (reward_idempotency_key > ''::text)
@@ -3591,6 +3596,8 @@ table offers
   constraint offers_tracking_liveness_applied_by_id_len CHECK (tracking_liveness_applied_by_id IS NULL OR char_length(tracking_liveness_applied_by_id) <= 128)
   constraint offers_tracking_liveness_applied_by_type_check CHECK (tracking_liveness_applied_by_type IS NULL OR (tracking_liveness_applied_by_type = ANY (ARRAY['admin'::text, 'system'::text])))
   index categories_normalized_1 CREATE INDEX categories_normalized_1 ON <schema>.offers USING btree (categories_normalized)
+  index idx_offers_brand_disabled CREATE INDEX idx_offers_brand_disabled ON <schema>.offers USING btree (brand_id, disabled) WHERE (brand_id IS NOT NULL)
+  index idx_offers_country_disabled CREATE INDEX idx_offers_country_disabled ON <schema>.offers USING btree (default_country, disabled) WHERE (default_country IS NOT NULL)
   index manual_offer_provider_identity_unique_v1 CREATE UNIQUE INDEX manual_offer_provider_identity_unique_v1 ON <schema>.offers USING btree (source, provider_offer_id, provider_merchant_id) WHERE ((source = 'manual'::text) AND (provider_offer_id IS NOT NULL) AND (provider_merchant_id IS NOT NULL))
   index offer_source_provider_external_identity_unique CREATE UNIQUE INDEX offer_source_provider_external_identity_unique ON <schema>.offers USING btree (source, provider_external_id) NULLS NOT DISTINCT WHERE (provider_external_id IS NOT NULL)
   index offers_pkey CREATE UNIQUE INDEX offers_pkey ON <schema>.offers USING btree (id)
@@ -4073,6 +4080,7 @@ table points
   constraint points_type_not_null NOT NULL type
   constraint points_user_id_kind_not_null NOT NULL user_id_kind
   constraint points_user_id_not_null NOT NULL user_id
+  index idx_points_user_created CREATE INDEX idx_points_user_created ON <schema>.points USING btree (user_id, created_at DESC)
   index point_user_type_v1 CREATE INDEX point_user_type_v1 ON <schema>.points USING btree (user_id, user_id_kind, type)
   index points_pkey CREATE UNIQUE INDEX points_pkey ON <schema>.points USING btree (id)
   index uniq_point_idempotency_key CREATE UNIQUE INDEX uniq_point_idempotency_key ON <schema>.points USING btree (idempotency_key) WHERE (idempotency_key > ''::text)
@@ -7208,6 +7216,7 @@ table wallet_adjustments
   constraint wallet_adjustments_type_not_null NOT NULL type
   constraint wallet_adjustments_user_id_not_null NOT NULL user_id
   constraint wallet_adjustments_user_id_objectid CHECK (user_id ~ '^[0-9a-f]{24}$'::text)
+  index idx_wallet_adjustments_user_created CREATE INDEX idx_wallet_adjustments_user_created ON <schema>.wallet_adjustments USING btree (user_id, created_at DESC)
   index uniq_wallet_adjustment_user_command CREATE UNIQUE INDEX uniq_wallet_adjustment_user_command ON <schema>.wallet_adjustments USING btree (user_id, idempotency_key) NULLS NOT DISTINCT WHERE (idempotency_key > ''::text)
   index wallet_adjustments_pkey CREATE UNIQUE INDEX wallet_adjustments_pkey ON <schema>.wallet_adjustments USING btree (id)
 table withdraw_fee_coupon_redemptions
@@ -7470,6 +7479,9 @@ table withdraws
   constraint withdraws_status_not_null NOT NULL status
   constraint withdraws_user_id_not_null NOT NULL user_id
   constraint withdraws_user_id_objectid CHECK (user_id ~ '^[0-9a-f]{24}$'::text)
+  index idx_withdraws_parent_withdraw_id CREATE INDEX idx_withdraws_parent_withdraw_id ON <schema>.withdraws USING btree (parent_withdraw_id) WHERE (parent_withdraw_id IS NOT NULL)
+  index idx_withdraws_status_created CREATE INDEX idx_withdraws_status_created ON <schema>.withdraws USING btree (status, created_at DESC)
+  index idx_withdraws_user_created CREATE INDEX idx_withdraws_user_created ON <schema>.withdraws USING btree (user_id, created_at DESC)
   index uniq_active_withdraw_authorization_per_user CREATE UNIQUE INDEX uniq_active_withdraw_authorization_per_user ON <schema>.withdraws USING btree (user_id) NULLS NOT DISTINCT WHERE authorization_slot_active
   index uniq_withdraw_authorization_request CREATE UNIQUE INDEX uniq_withdraw_authorization_request ON <schema>.withdraws USING btree (user_id, authorization_request_hash) NULLS NOT DISTINCT WHERE (authorization_request_hash > ''::text)
   index uniq_withdraw_chain_broadcast_hash CREATE UNIQUE INDEX uniq_withdraw_chain_broadcast_hash ON <schema>.withdraws USING btree (chain_record_chain_id, chain_record_broadcast_hash) NULLS NOT DISTINCT WHERE ((chain_record_chain_id IS NOT NULL) AND (chain_record_broadcast_hash > ''::text))
