@@ -1,4 +1,4 @@
-import { Injectable, type Provider } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
 
@@ -147,8 +147,3 @@ export class MongoMintLedgerRetentionAdapter extends MintLedgerRetentionPort {
     );
   }
 }
-
-export const MINT_LEDGER_RETENTION_PORT_PROVIDER: Provider = {
-  provide: MintLedgerRetentionPort,
-  useClass: MongoMintLedgerRetentionAdapter,
-};

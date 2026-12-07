@@ -2,7 +2,9 @@ import { Module } from '@nestjs/common';
 import { InvolveService } from './involve.service';
 import { INVOLVE_CATALOGUE_SYNC_PORT_PROVIDER } from './involve-catalogue-sync.mongo.adapter';
 import { INVOLVE_CLICK_WRITE_PORT_PROVIDER } from './involve-click-write.mongo.adapter';
-import { INVOLVE_MINT_RESERVATION_PORT_PROVIDER } from './involve-mint-reservation.mongo.adapter';
+import { MongoInvolveMintReservationAdapter } from './involve-mint-reservation.mongo.adapter';
+import { InvolveMintReservationPort } from './involve-mint-reservation.port';
+import { PostgresInvolveMintReservationAdapter } from './involve-mint-reservation.postgres.adapter';
 import { INVOLVE_READ_PORT_PROVIDER } from './involve-read.mongo.adapter';
 import { INVOLVE_STORAGE_INDEX_PORT_PROVIDER } from './involve-storage-index.mongo.adapter';
 import { InvolveMintQuotaService } from './involve-mint-quota.service';
@@ -22,8 +24,12 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module';
 import { ConversionIngestService } from './conversion-ingest.service';
 import { CONVERSION_INGEST_PORT_PROVIDER } from './conversion-ingest.mongo.adapter';
-import { INVOLVE_MINT_QUOTA_PORT_PROVIDER } from './involve-mint-quota.mongo.adapter';
-import { MINT_LEDGER_RETENTION_PORT_PROVIDER } from './mint-ledger-retention.mongo.adapter';
+import { MongoInvolveMintQuotaAdapter } from './involve-mint-quota.mongo.adapter';
+import { InvolveMintQuotaPort } from './involve-mint-quota.port';
+import { PostgresInvolveMintQuotaAdapter } from './involve-mint-quota.postgres.adapter';
+import { MongoMintLedgerRetentionAdapter } from './mint-ledger-retention.mongo.adapter';
+import { MintLedgerRetentionPort } from './mint-ledger-retention.port';
+import { PostgresMintLedgerRetentionAdapter } from './mint-ledger-retention.postgres.adapter';
 import { REJECTION_REASON_PORT_PROVIDER } from './rejection-reason.mongo.adapter';
 import { PARTNER_REVERSAL_PORT_PROVIDER } from 'src/withdraw/partner-reversal.mongo.adapter';
 import { CacheModule } from '@nestjs/cache-manager';
@@ -63,6 +69,8 @@ import { QuestProvisionalScoreModule } from 'src/quest-provisional-score/quest-p
 import { SponsorAttributionModule } from 'src/sponsor/sponsor-attribution.module';
 import { TrackingTapModule } from 'src/tracking-tap/tracking-tap.module';
 import { UserDataModule } from 'src/user/user-data.module';
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
 import {
   InvolveShop,
   InvolveShopSchema,
@@ -116,6 +124,7 @@ import {
     // `getConversationAllPage` reads through UserReadPort. Leaf module
     // (Mongoose only), so it cannot join a cycle.
     UserDataModule,
+    DataAccessModule,
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
       { name: Deeplink.name, schema: DeeplinkSchema },
@@ -193,7 +202,11 @@ import {
     // #6465 Part 7b: the distributed mint reservation lock. Nothing injects it
     // until Part 8 moves InvolveService onto it;
     // involve-mint-reservation.module.spec pins the wiring.
-    INVOLVE_MINT_RESERVATION_PORT_PROVIDER,
+    ...createStorePortProvider(
+      InvolveMintReservationPort,
+      MongoInvolveMintReservationAdapter,
+      (pool) => new PostgresInvolveMintReservationAdapter(pool),
+    ),
     // #6465 Part 9: the catalogue sync's offer and Fee Structure calls. Nothing
     // injects it until Part 10 moves InvolveService onto it;
     // involve-catalogue-sync.module.spec pins the wiring.
@@ -205,7 +218,11 @@ import {
     // flagged-programme-hold.catalogue-port.di.spec pin the wiring.
     AFFILIATE_CATALOGUE_PORT_PROVIDER,
     // #6398 Part 3: mint quota reads through its port.
-    INVOLVE_MINT_QUOTA_PORT_PROVIDER,
+    ...createStorePortProvider(
+      InvolveMintQuotaPort,
+      MongoInvolveMintQuotaAdapter,
+      (pool) => new PostgresInvolveMintQuotaAdapter(pool),
+    ),
     InvolveMintQuotaService,
     // #6398 Part 4 PR B: offer and run store for tracking liveness. A dropped
     // provider fails Nest bootstrap because the service injects the port
@@ -216,7 +233,11 @@ import {
     InvolveTokenPrewarmCron,
     // #3109 (D28): the mint ledger keeps a row by its member's order status.
     // #6398 Part 3: retention reads User, Offer and Conversion in its adapter.
-    MINT_LEDGER_RETENTION_PORT_PROVIDER,
+    ...createStorePortProvider(
+      MintLedgerRetentionPort,
+      MongoMintLedgerRetentionAdapter,
+      (pool) => new PostgresMintLedgerRetentionAdapter(pool),
+    ),
     MintLedgerRetentionService,
     MintLedgerRetentionCron,
     ConversionIngestService,
