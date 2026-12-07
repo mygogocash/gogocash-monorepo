@@ -203,7 +203,11 @@ describe('MongoTrackingTapAdapter (#6398)', () => {
       expect(answer).toBe('written');
       expect(updateOne).toHaveBeenCalledTimes(1);
       expect(updateOne.mock.calls[0]).toEqual([
-        { _id: TAP, retention_version: { $exists: false } },
+        {
+          _id: TAP,
+          retention_version: { $exists: false },
+          retention_hold: { $ne: true },
+        },
         {
           $set: { retention_orders: orders },
           $unset: { expires_at: 1 },
@@ -221,7 +225,11 @@ describe('MongoTrackingTapAdapter (#6398)', () => {
         expiresAt,
       });
       expect(updateOne.mock.calls[0]).toEqual([
-        { _id: TAP, retention_version: 3 },
+        {
+          _id: TAP,
+          retention_version: 3,
+          retention_hold: { $ne: true },
+        },
         {
           $set: { retention_orders: orders, expires_at: expiresAt },
           $inc: { retention_version: 1 },
@@ -241,6 +249,7 @@ describe('MongoTrackingTapAdapter (#6398)', () => {
       expect(updateOne.mock.calls[0][0]).toEqual({
         _id: TAP,
         retention_version: 0,
+        retention_hold: { $ne: true },
       });
     });
 

@@ -126,6 +126,7 @@ export class MongoTrackingTapAdapter extends TrackingTapPort {
       {
         _id: write.tapId,
         retention_version: write.version ?? { $exists: false },
+        retention_hold: { $ne: true },
       },
       {
         $set: {

@@ -843,6 +843,7 @@ export function describeAccesstradePortContract(
       );
 
       expect(created).toEqual({
+        result: 'stored',
         deeplink: `https://clk.example/new?uid=${USER}`,
       });
       const mine = (await h.links()).filter(
@@ -869,7 +870,7 @@ export function describeAccesstradePortContract(
       expect(await shot(() => h.links(), OTHER_LINK)).toEqual(otherBefore);
     });
 
-    it('stores one row and raises the store duplicate-key error when one identity is inserted twice (needs the unique index affiliate_destination_identity_unique_v1)', async () => {
+    it('stores one row and returns duplicate when one identity is inserted twice (needs the unique index affiliate_destination_identity_unique_v1)', async () => {
       const first = await h.port().insertDeeplink(
         {
           ...IDENTITY,
@@ -878,19 +879,21 @@ export function describeAccesstradePortContract(
         },
         TAPPED,
       );
-      expect(first).toEqual({ deeplink: 'https://clk.example/first' });
+      expect(first).toEqual({
+        result: 'stored',
+        deeplink: 'https://clk.example/first',
+      });
       const stored = await h.links();
 
-      await expect(
-        h.port().insertDeeplink(
-          {
-            ...IDENTITY,
-            deeplink: 'https://clk.example/second',
-            destinationUrl: PAGE,
-          },
-          new Date(TAPPED.getTime() + 1000),
-        ),
-      ).rejects.toThrow();
+      const second = await h.port().insertDeeplink(
+        {
+          ...IDENTITY,
+          deeplink: 'https://clk.example/second',
+          destinationUrl: PAGE,
+        },
+        new Date(TAPPED.getTime() + 1000),
+      );
+      expect(second).toEqual({ result: 'duplicate' });
 
       expect(await h.links()).toEqual(stored);
       expect(stored).toHaveLength(1);
@@ -898,9 +901,9 @@ export function describeAccesstradePortContract(
       expect(stored[0].click_date).toEqual([TAPPED]);
     });
 
-    it('ends 20 inserts at once for one identity with one row, one answer and 19 duplicate-key errors (needs the unique index affiliate_destination_identity_unique_v1)', async () => {
+    it('ends 20 inserts at once for one identity with one stored answer and 19 duplicate answers (needs the unique index affiliate_destination_identity_unique_v1)', async () => {
       const port = h.port();
-      const results = await Promise.allSettled(
+      const results = await Promise.all(
         Array.from({ length: 20 }, (_, n) =>
           port.insertDeeplink(
             {
@@ -912,8 +915,8 @@ export function describeAccesstradePortContract(
           ),
         ),
       );
-      expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
-      expect(results.filter((r) => r.status === 'rejected')).toHaveLength(19);
+      expect(results.filter((r) => r.result === 'stored')).toHaveLength(1);
+      expect(results.filter((r) => r.result === 'duplicate')).toHaveLength(19);
       const rows = await h.links();
       expect(rows).toHaveLength(1);
       expect(rows[0].click_date).toHaveLength(1);

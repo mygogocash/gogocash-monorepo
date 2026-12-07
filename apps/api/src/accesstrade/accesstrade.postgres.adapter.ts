@@ -19,6 +19,7 @@ import {
   partnerHiddenFields,
 } from 'src/affiliate/catalogue-visibility';
 import {
+  isPgUniqueViolation,
   pgJoin,
   pgRaw,
   pgSql,
@@ -35,6 +36,7 @@ import {
   type AccesstradeCachedLink,
   type AccesstradeDeeplinkIdentity,
   type AccesstradeDeeplinkInsert,
+  type AccesstradeDeeplinkInsertResult,
   type AccesstradeOfferRow,
   type AccesstradeSyncUpdate,
 } from './accesstrade.port';
@@ -911,39 +913,46 @@ export class PostgresAccesstradeAdapter extends AccesstradePort {
   async insertDeeplink(
     doc: AccesstradeDeeplinkInsert,
     tappedAt: Date,
-  ): Promise<{ deeplink: string }> {
+  ): Promise<AccesstradeDeeplinkInsertResult> {
     const userId = parseUserObjectId(doc.userId);
     const id = new Types.ObjectId().toHexString();
     const tappedIso = tappedAt.toISOString();
     const hasDestination = doc.destinationUrl !== undefined;
 
-    await this.deeplinksDb.execute(pgSql`
-      INSERT INTO ${this.deeplinksTable} (
-        id,
-        source, source_kind,
-        user_id, user_id_kind,
-        offer_id, offer_id_kind,
-        merchant_id,
-        destination_hash, destination_hash_kind,
-        deeplink,
-        destination_url, destination_url_kind,
-        click_date, click_date_kind,
-        created_at, updated_at
-      ) VALUES (
-        ${id},
-        ${SOURCE}, 'string',
-        ${userId}, 'objectid',
-        ${String(doc.offerId)}::bigint, 'number',
-        ${String(doc.merchantId)}::bigint,
-        ${doc.destinationHash}, 'string',
-        ${doc.deeplink},
-        ${hasDestination ? doc.destinationUrl : null},
-        ${hasDestination ? 'string' : null},
-        ARRAY[${tappedIso}]::timestamptz[], 'array',
-        ${tappedIso}::timestamptz, ${tappedIso}::timestamptz
-      )
-    `);
-    return { deeplink: doc.deeplink };
+    try {
+      await this.deeplinksDb.execute(pgSql`
+        INSERT INTO ${this.deeplinksTable} (
+          id,
+          source, source_kind,
+          user_id, user_id_kind,
+          offer_id, offer_id_kind,
+          merchant_id,
+          destination_hash, destination_hash_kind,
+          deeplink,
+          destination_url, destination_url_kind,
+          click_date, click_date_kind,
+          created_at, updated_at
+        ) VALUES (
+          ${id},
+          ${SOURCE}, 'string',
+          ${userId}, 'objectid',
+          ${String(doc.offerId)}::bigint, 'number',
+          ${String(doc.merchantId)}::bigint,
+          ${doc.destinationHash}, 'string',
+          ${doc.deeplink},
+          ${hasDestination ? doc.destinationUrl : null},
+          ${hasDestination ? 'string' : null},
+          ARRAY[${tappedIso}]::timestamptz[], 'array',
+          ${tappedIso}::timestamptz, ${tappedIso}::timestamptz
+        )
+      `);
+      return { result: 'stored', deeplink: doc.deeplink };
+    } catch (error) {
+      if (isPgUniqueViolation(error)) {
+        return { result: 'duplicate' };
+      }
+      throw error;
+    }
   }
 
   async appendTap(id: string, tappedAt: Date): Promise<void> {

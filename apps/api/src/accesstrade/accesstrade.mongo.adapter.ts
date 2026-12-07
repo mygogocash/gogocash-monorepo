@@ -17,7 +17,10 @@ import {
 } from 'src/affiliate/catalogue-visibility';
 import { resolveDataStoreConfig } from 'src/config/data-store.config';
 import { POSTGRES_POOL } from 'src/data-access/data-access.module';
-import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
+import {
+  isMongoDuplicateKey,
+  POSTGRES_POOL_MISSING_MESSAGE,
+} from 'src/data-access/transaction.mongo.adapter';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 import { manualFeeFlagPercent } from 'src/offer/program-fee-mode';
@@ -30,6 +33,7 @@ import {
   type AccesstradeCachedLink,
   type AccesstradeDeeplinkIdentity,
   type AccesstradeDeeplinkInsert,
+  type AccesstradeDeeplinkInsertResult,
   type AccesstradeOfferRow,
   type AccesstradeSyncUpdate,
 } from './accesstrade.port';
@@ -39,11 +43,11 @@ import { PostgresAccesstradeAdapter } from './accesstrade.postgres.adapter';
  * `AccesstradePort` on MongoDB (#6398 Part 4). The queries are the ones
  * `AccesstradeService` sent before the move. The AccessTrade HTTP calls stay
  * in the service. A store error is rethrown as the driver raised it, except
- * the fee percent, which already logs and fails closed. A second receipt for
- * one identity raises the server's own duplicate-key error, as before: the
- * adapter maps nothing (#6709 keeps that open). The hide sweep and the
- * cap-currency guard's writes go through the injected catalogue port (#6398
- * Part 7a), which AccesstradeModule provides.
+ * the fee percent, which already logs and fails closed. Duplicate-key errors
+ * on deeplink insertion are returned as `{ result: 'duplicate' }` so
+ * `AccesstradeService.createTrackingLink` can reuse the winning receipt
+ * (#6709). The hide sweep and the cap-currency guard's writes go through the
+ * injected catalogue port (#6398 Part 7a), which AccesstradeModule provides.
  */
 @Injectable()
 export class MongoAccesstradeAdapter extends AccesstradePort {
@@ -200,18 +204,25 @@ export class MongoAccesstradeAdapter extends AccesstradePort {
   async insertDeeplink(
     doc: AccesstradeDeeplinkInsert,
     tappedAt: Date,
-  ): Promise<{ deeplink: string }> {
-    const created = await this.deeplinkModel.create({
-      source: 'accesstrade',
-      user_id: new Types.ObjectId(doc.userId),
-      offer_id: doc.offerId,
-      merchant_id: doc.merchantId,
-      destination_hash: doc.destinationHash,
-      deeplink: doc.deeplink,
-      destination_url: doc.destinationUrl,
-      click_date: [tappedAt],
-    });
-    return { deeplink: created.deeplink };
+  ): Promise<AccesstradeDeeplinkInsertResult> {
+    try {
+      const created = await this.deeplinkModel.create({
+        source: 'accesstrade',
+        user_id: new Types.ObjectId(doc.userId),
+        offer_id: doc.offerId,
+        merchant_id: doc.merchantId,
+        destination_hash: doc.destinationHash,
+        deeplink: doc.deeplink,
+        destination_url: doc.destinationUrl,
+        click_date: [tappedAt],
+      });
+      return { result: 'stored', deeplink: created.deeplink };
+    } catch (error: unknown) {
+      if (isMongoDuplicateKey(error)) {
+        return { result: 'duplicate' };
+      }
+      throw error;
+    }
   }
 
   async appendTap(id: string, tappedAt: Date): Promise<void> {

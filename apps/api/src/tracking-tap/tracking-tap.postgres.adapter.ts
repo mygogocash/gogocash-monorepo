@@ -287,6 +287,7 @@ export class PostgresTrackingTapAdapter extends TrackingTapPort {
           retention_version = COALESCE(retention_version, 0) + 1
       WHERE id = ${write.tapId.toHexString()}
         AND ${versionClause}
+        AND COALESCE(retention_hold, false) = false
     `);
     return count === 0 ? 'stale' : 'written';
   }

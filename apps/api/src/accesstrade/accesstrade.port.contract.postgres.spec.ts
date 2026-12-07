@@ -2,12 +2,7 @@ import { Types } from 'mongoose';
 import type { Pool } from 'pg';
 
 import { applyMigrationFile } from 'src/data-access/postgres/apply-migration';
-import {
-  isPgUniqueViolation,
-  pgSql,
-  pgTable,
-  toPgExecutor,
-} from 'src/data-access/postgres/pg-sql';
+import { pgSql, pgTable, toPgExecutor } from 'src/data-access/postgres/pg-sql';
 import {
   externalPostgresConfigured,
   postgresTestSkipReason,
@@ -20,6 +15,7 @@ import {
   type AccesstradeStoreFault,
 } from './accesstrade.port.contract';
 import { PostgresAccesstradeAdapter } from './accesstrade.postgres.adapter';
+import { AccesstradeService } from './accesstrade.service';
 
 /**
  * `AccesstradePort` on PostgreSQL 19 (`0033_offers.sql`, `0027_deeplinks.sql`,
@@ -442,7 +438,7 @@ describePostgres('PostgresAccesstradeAdapter on PostgreSQL 19 (#6398)', () => {
     });
   };
 
-  it('raises PostgreSQL 23505 on duplicate deeplink identity', async () => {
+  it('maps PostgreSQL 23505 on duplicate deeplink identity to duplicate', async () => {
     await toPgExecutor(pool).execute(pgSql`TRUNCATE ${deeplinksTable()}`);
     const port = new PostgresAccesstradeAdapter(pool, { schema });
     const doc = {
@@ -453,18 +449,78 @@ describePostgres('PostgresAccesstradeAdapter on PostgreSQL 19 (#6398)', () => {
       deeplink: 'https://clk.example/first',
       destinationUrl: 'https://shop.example.test/item',
     };
-    await port.insertDeeplink(doc, new Date('2026-11-17T06:30:00.000Z'));
-    let thrown: unknown;
-    try {
-      await port.insertDeeplink(
+    await expect(
+      port.insertDeeplink(doc, new Date('2026-11-17T06:30:00.000Z')),
+    ).resolves.toEqual({
+      result: 'stored',
+      deeplink: 'https://clk.example/first',
+    });
+    await expect(
+      port.insertDeeplink(
         { ...doc, deeplink: 'https://clk.example/second' },
         new Date('2026-11-17T06:31:00.000Z'),
-      );
-    } catch (error) {
-      thrown = error;
-    }
-    expect(isPgUniqueViolation(thrown)).toBe(true);
+      ),
+    ).resolves.toEqual({ result: 'duplicate' });
     expect(await inspectLinks()).toHaveLength(1);
+  });
+
+  it('resolves concurrent first-tap createTrackingLink calls against PostgreSQL 19 to the single winning deeplink (#6709)', async () => {
+    await toPgExecutor(pool).execute(pgSql`TRUNCATE ${deeplinksTable()}`);
+    const port = new PostgresAccesstradeAdapter(pool, { schema });
+    const service = new AccesstradeService(port);
+    const totalCallers = 6;
+    let entered = 0;
+    let release!: () => void;
+    const allMissedCache = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const creativeSpy = jest
+      .spyOn(
+        service as unknown as {
+          createCustomCreative: (
+            offerId: number,
+            landingUrl: string,
+            userId: string,
+          ) => Promise<string>;
+        },
+        'createCustomCreative',
+      )
+      .mockImplementation(async () => {
+        const idx = ++entered;
+        if (idx === totalCallers) {
+          release();
+        }
+        await allMissedCache;
+        return `https://clk.example/race-winner-${idx}`;
+      });
+
+    try {
+      const req = {
+        userId: 'bbbbbbbbbbbbbbbbbbbbbbb1',
+        offerId: 1001,
+        merchantId: 778,
+        targetUrl: 'https://shop.example.test/race-item',
+      };
+      const answers = await Promise.all(
+        Array.from({ length: totalCallers }, () =>
+          service.createTrackingLink(req),
+        ),
+      );
+      const rows = await inspectLinks();
+      expect(rows).toHaveLength(1);
+      for (const answer of answers) {
+        expect(answer).toEqual({ deeplink: rows[0].deeplink });
+      }
+      // Let fire-and-forget appendTap settle before pool teardown/next test.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const updated = await inspectLinks();
+      expect(Array.isArray(updated[0].click_date)).toBe(true);
+      expect((updated[0].click_date as Date[]).length).toBeGreaterThanOrEqual(
+        2,
+      );
+    } finally {
+      creativeSpy.mockRestore();
+    }
   });
 
   describeAccesstradePortContract('PostgreSQL', () => ({
