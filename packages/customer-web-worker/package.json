@@ -15,8 +15,8 @@
     "lint:ci": "oxlint --deny-warnings ."
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
-    "oxlint": "^1.94.0",
+    "@types/node": "^26.6.11",
+    "oxlint": "^1.96.0",
     "typescript": "^7.0.2"
   }
 }
