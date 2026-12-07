@@ -216,6 +216,10 @@ import {
 import { mockCategories, mockCreatedCategories } from "@/app/api/mock/data";
 import { roleCan } from "@/lib/rbac/roleStore";
 import { meetsApiRoleFloor } from "@/lib/rbac/roles";
+import {
+  slugifyWithSeparator,
+  trimTrailingChar,
+} from "@/lib/securityPrimitives";
 
 // Structural copies of mockApiCore's MockApiInput and MockApiResult. A type
 // import from mockApiCore would close a cycle (mockApiCore imports this hook),
@@ -2091,7 +2095,7 @@ function trackingLinkMatches(stored: string, pasted: string): boolean {
   }
   const host = (value: string) => value.toLowerCase().replace(/^www\./, "");
   if (host(storedUrl.hostname) !== host(pastedUrl.hostname)) return false;
-  const pathOf = (pathname: string) => pathname.replace(/\/+$/, "") || "/";
+  const pathOf = (pathname: string) => trimTrailingChar(pathname, "/") || "/";
   if (pathOf(storedUrl.pathname) !== pathOf(pastedUrl.pathname)) {
     return false;
   }
@@ -2974,11 +2978,7 @@ function canonicalSeeds(): CanonicalSeed[] {
 }
 
 function canonicalSlug(name: string): string {
-  return name
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+  return slugifyWithSeparator(name, "-");
 }
 
 /**

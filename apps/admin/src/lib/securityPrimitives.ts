@@ -176,7 +176,7 @@ export function safeHttpUrl(value: string | null | undefined): string | null {
  */
 export function safeMediaSrc(
   value: string | null | undefined,
-  options: { allowData?: boolean } = {},
+  options: { allowData?: boolean; allowBlob?: boolean } = {},
 ): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
@@ -203,7 +203,7 @@ export function safeMediaSrc(
     if (
       url.protocol === "https:" ||
       url.protocol === "http:" ||
-      url.protocol === "blob:"
+      (url.protocol === "blob:" && options.allowBlob !== false)
     ) {
       return url.href;
     }

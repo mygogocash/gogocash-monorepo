@@ -76,8 +76,23 @@ describe("securityPrimitives", () => {
     expect(
       safeMediaSrc("data:image/png;base64,iVBORw0KGgo=", { allowData: false }),
     ).toBeNull();
+    expect(
+      safeMediaSrc("blob:http://localhost:3000/abc-123", { allowBlob: false }),
+    ).toBeNull();
     expect(safeMediaSrc("data:image/svg+xml;base64,PHN2Zz4=")).toBeNull();
     expect(safeMediaSrc("javascript:alert(1)")).toBeNull();
+  });
+
+  it("handles pathological trailing-delimiter inputs in linear time", () => {
+    const slashes = `a${"/".repeat(30_000)}`;
+    const hyphens = `${"-".repeat(20_000)}a${"-".repeat(20_000)}`;
+    const started = performance.now();
+    expect(trimTrailingChar(slashes, "/")).toBe("a");
+    expect(trimEdgeChar(hyphens, "-")).toBe("a");
+    expect(
+      slugifyWithSeparator(`  ${"-".repeat(20_000)}Shop Name---  `, "-"),
+    ).toBe("shop-name");
+    expect(performance.now() - started).toBeLessThan(250);
   });
 
   it("escapes HTML special characters and validates https/http-only URLs", () => {
