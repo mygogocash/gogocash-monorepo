@@ -1,9 +1,15 @@
-import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { Injectable, type FactoryProvider } from '@nestjs/common';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import {
+  mongoSessionOf,
+  POSTGRES_POOL_MISSING_MESSAGE,
+} from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import {
   claimedOrderFilter,
@@ -24,6 +30,7 @@ import {
   type OrderClaimRow,
   type TrackedOrderRow,
 } from './compensation-order.port';
+import { PostgresCompensationOrderAdapter } from './compensation-order.postgres.adapter';
 
 /**
  * `CompensationOrderPort` on MongoDB (#6405 Part 17c): the four reads of
@@ -128,7 +135,43 @@ export class MongoCompensationOrderAdapter extends CompensationOrderPort {
   }
 }
 
-export const COMPENSATION_ORDER_PORT_PROVIDER: Provider = {
+export const COMPENSATION_ORDER_PORT_PROVIDER: FactoryProvider = {
   provide: CompensationOrderPort,
-  useClass: MongoCompensationOrderAdapter,
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+    { token: getModelToken(WalletAdjustment.name), optional: true },
+    { token: getModelToken(Conversion.name), optional: true },
+    { token: getModelToken(MissionOrder.name), optional: true },
+  ],
+  useFactory: (
+    pool: Pool | null | undefined,
+    offerModel: Model<Offer> | undefined,
+    walletAdjustmentModel: Model<WalletAdjustment> | undefined,
+    conversionModel: Model<Conversion> | undefined,
+    missionOrderModel: Model<MissionOrder> | undefined,
+  ): CompensationOrderPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresCompensationOrderAdapter(pool);
+    }
+    if (
+      !offerModel ||
+      !walletAdjustmentModel ||
+      !conversionModel ||
+      !missionOrderModel
+    ) {
+      throw new Error(
+        'Mongo models Offer, WalletAdjustment, Conversion and MissionOrder are required for MongoCompensationOrderAdapter',
+      );
+    }
+    return new MongoCompensationOrderAdapter(
+      offerModel,
+      walletAdjustmentModel,
+      conversionModel,
+      missionOrderModel,
+    );
+  },
 };

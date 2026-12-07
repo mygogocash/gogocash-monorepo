@@ -47,6 +47,16 @@ export interface CompensationOrderContractHarness {
    * what the transaction's retry reads (a driver error's class and code).
    */
   expectStoreError(error: unknown): void;
+  /** True on PostgreSQL where `wallet_adjustments` omits Mongoose `__v`. */
+  omitVersion?: boolean;
+  /** False on PostgreSQL where `0033` `offers.source` collapses null and omitted. */
+  supportsExplicitNullOfferSource?: boolean;
+  /** False on PostgreSQL where `0033` `offers.merchant_id` is `bigint`. */
+  supportsNonNumericMerchantId?: boolean;
+  /** True on PostgreSQL where `0031` `mission_orders.offer_id` stores string text. */
+  claimOfferIdIsString?: boolean;
+  /** True on PostgreSQL where `0007` `wallet_adjustments` enforces `NOT NULL` on `amount`/`admin_id`/`admin_name`/`idempotency_effect_hash`. */
+  requiresAdjustmentColumns?: boolean;
 }
 
 export type CompensationOrderStore =
@@ -303,6 +313,7 @@ export function describeCompensationOrderPortContract(
       });
 
       it("answers null for 'unset' when the only other row stores its source as null: a stored null is a source", async () => {
+        if (h.supportsExplicitNullOfferSource === false) return;
         await h.store(
           'offers',
           offer(1),
@@ -337,13 +348,19 @@ export function describeCompensationOrderPortContract(
       });
 
       it('answers the merchant id and name as stored: a text stays text and a missing name stays absent, with no other field', async () => {
-        const stored = offer(1, { merchant_id: '7001' });
+        const allowTextMerchant = h.supportsNonNumericMerchantId !== false;
+        const stored = offer(1, {
+          merchant_id: allowTextMerchant ? '7001' : 7001,
+        });
         delete stored.offer_name;
         await h.store('offers', stored);
 
         const row = await h.port().findShopOffer(SHOP, 'involve');
 
-        expect(row).toStrictEqual({ _id: stored._id, merchant_id: '7001' });
+        expect(row).toStrictEqual({
+          _id: stored._id,
+          merchant_id: allowTextMerchant ? '7001' : 7001,
+        });
         expect(row?._id).toBeInstanceOf(Types.ObjectId);
       });
 
@@ -355,9 +372,28 @@ export function describeCompensationOrderPortContract(
     });
 
     describe('findEarliestOrderCompensation', () => {
+      const storedComp = (n: number, overrides: Row = {}): Row =>
+        compensation(
+          n,
+          h.requiresAdjustmentColumns
+            ? {
+                amount: 100,
+                admin_id: 'admin-1',
+                admin_name: 'Admin',
+                idempotency_effect_hash: `hash-${hexOf('6417c2', n)}`,
+                ...overrides,
+              }
+            : overrides,
+        );
+      const asStoredComp = (doc: Row): Row => {
+        if (!h.omitVersion) return doc;
+        const { __v: _ignoredVersion, ...rest } = doc;
+        return rest;
+      };
+
       it("answers the member's earliest compensation for the order, every field as stored, when the later one is stored first", async () => {
-        const later = compensation(1, { createdAt: NOV_20, updatedAt: NOV_20 });
-        const earlier = compensation(2, {
+        const later = storedComp(1, { createdAt: NOV_20, updatedAt: NOV_20 });
+        const earlier = storedComp(2, {
           createdAt: NOV_10,
           updatedAt: NOV_10,
         });
@@ -365,13 +401,13 @@ export function describeCompensationOrderPortContract(
           'walletAdjustments',
           later,
           earlier,
-          compensation(3, {
+          storedComp(3, {
             createdAt: OCT_01,
             compensation_order: linkFor(OTHER_ORDER),
           }),
-          compensation(4, { createdAt: OCT_01, user_id: OTHER_MEMBER }),
-          compensation(5, { createdAt: OCT_01, type: 'debit' }),
-          compensation(6, { createdAt: OCT_01, reward_kind: 'goodwill' }),
+          storedComp(4, { createdAt: OCT_01, user_id: OTHER_MEMBER }),
+          storedComp(5, { createdAt: OCT_01, type: 'debit' }),
+          storedComp(6, { createdAt: OCT_01, reward_kind: 'goodwill' }),
         );
 
         const { outside, inside } = await bothWays((tx) =>
@@ -379,14 +415,14 @@ export function describeCompensationOrderPortContract(
         );
 
         expectPlainRow(outside);
-        expect(outside).toStrictEqual(earlier);
-        expect(inside).toStrictEqual(earlier);
+        expect(outside).toStrictEqual(asStoredComp(earlier));
+        expect(inside).toStrictEqual(asStoredComp(earlier));
         expect(outside?.createdAt).toBeInstanceOf(Date);
       });
 
       it('answers a compensation stored without createdAt before every dated one, as MongoDB sorts a missing field first', async () => {
-        const dated = compensation(1, { createdAt: OCT_01 });
-        const undated = compensation(2);
+        const dated = storedComp(1, { createdAt: OCT_01 });
+        const undated = storedComp(2);
         delete undated.createdAt;
         await h.store('walletAdjustments', dated, undated);
 
@@ -394,8 +430,8 @@ export function describeCompensationOrderPortContract(
           h.port().findEarliestOrderCompensation(tx, MEMBER, ORDER),
         );
 
-        expect(outside).toStrictEqual(undated);
-        expect(inside).toStrictEqual(undated);
+        expect(outside).toStrictEqual(asStoredComp(undated));
+        expect(inside).toStrictEqual(asStoredComp(undated));
       });
 
       it('answers null when only another member, another order, a debit or another kind matches', async () => {
@@ -612,6 +648,11 @@ export function describeCompensationOrderPortContract(
     });
 
     describe('findOpenOrderClaim', () => {
+      const asStoredClaim = (doc: Row): Row =>
+        h.claimOfferIdIsString && 'offer_id' in doc
+          ? { ...doc, offer_id: String(doc.offer_id) }
+          : doc;
+
       it("answers the member's claim on the order by order_id, letter case and spaces ignored, every field as stored", async () => {
         const open = claim(1, { order_id: `  ${ORDER.toLowerCase()} ` });
         await h.store(
@@ -626,8 +667,8 @@ export function describeCompensationOrderPortContract(
         );
 
         expectPlainRow(outside);
-        expect(outside).toStrictEqual(open);
-        expect(inside).toStrictEqual(open);
+        expect(outside).toStrictEqual(asStoredClaim(open));
+        expect(inside).toStrictEqual(asStoredClaim(open));
       });
 
       it('answers a legacy claim that names the order in orderId only', async () => {
@@ -639,8 +680,8 @@ export function describeCompensationOrderPortContract(
           h.port().findOpenOrderClaim(tx, MEMBER, ORDER),
         );
 
-        expect(outside).toStrictEqual(legacy);
-        expect(inside).toStrictEqual(legacy);
+        expect(outside).toStrictEqual(asStoredClaim(legacy));
+        expect(inside).toStrictEqual(asStoredClaim(legacy));
       });
 
       it("answers a claim with no status and one stored as 'Rejected', and none stored as 'rejected'", async () => {
@@ -654,8 +695,8 @@ export function describeCompensationOrderPortContract(
         const first = await bothWays((tx) =>
           h.port().findOpenOrderClaim(tx, MEMBER, ORDER),
         );
-        expect(first.outside).toStrictEqual(noStatus);
-        expect(first.inside).toStrictEqual(noStatus);
+        expect(first.outside).toStrictEqual(asStoredClaim(noStatus));
+        expect(first.inside).toStrictEqual(asStoredClaim(noStatus));
 
         await h.reset();
         const capital = claim(4, { status: 'Rejected' });
@@ -667,8 +708,8 @@ export function describeCompensationOrderPortContract(
         const second = await bothWays((tx) =>
           h.port().findOpenOrderClaim(tx, MEMBER, ORDER),
         );
-        expect(second.outside).toStrictEqual(capital);
-        expect(second.inside).toStrictEqual(capital);
+        expect(second.outside).toStrictEqual(asStoredClaim(capital));
+        expect(second.inside).toStrictEqual(asStoredClaim(capital));
       });
 
       it('answers null when only a rejected claim, another member, another order or a longer number matches', async () => {
@@ -712,13 +753,13 @@ export function describeCompensationOrderPortContract(
         await h.reset();
         await h.store('missionOrders', decoy, dotted);
         const current = await read();
-        expect(current.outside).toStrictEqual(dotted);
-        expect(current.inside).toStrictEqual(dotted);
+        expect(current.outside).toStrictEqual(asStoredClaim(dotted));
+        expect(current.inside).toStrictEqual(asStoredClaim(dotted));
         await h.reset();
         await h.store('missionOrders', legacyDecoy, legacyDotted);
         const legacy = await read();
-        expect(legacy.outside).toStrictEqual(legacyDotted);
-        expect(legacy.inside).toStrictEqual(legacyDotted);
+        expect(legacy.outside).toStrictEqual(asStoredClaim(legacyDotted));
+        expect(legacy.inside).toStrictEqual(asStoredClaim(legacyDotted));
       });
 
       it("rejects on a failing store, outside a run and in one, with the store's own error instead of answering null", async () => {
