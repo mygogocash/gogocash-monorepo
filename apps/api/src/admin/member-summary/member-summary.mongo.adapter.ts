@@ -1,7 +1,11 @@
-import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { Injectable, type Provider } from '@nestjs/common';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import {
@@ -9,6 +13,7 @@ import {
   type MemberConversionTotal,
   type MemberWithdrawalTotal,
 } from './member-summary.port';
+import { PostgresMemberSummaryAdapter } from './member-summary.postgres.adapter';
 
 const MAX_TIME_MS = 5_000;
 
@@ -87,7 +92,29 @@ export class MongoMemberSummaryAdapter extends MemberSummaryPort {
   }
 }
 
-export const MEMBER_SUMMARY_PORT_PROVIDER = {
+export const MEMBER_SUMMARY_PORT_PROVIDER: Provider = {
   provide: MemberSummaryPort,
-  useClass: MongoMemberSummaryAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    conversionModel: Model<Conversion> | undefined,
+    withdrawModel: Model<Withdraw> | undefined,
+  ): MemberSummaryPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresMemberSummaryAdapter(pool);
+    }
+    if (!conversionModel || !withdrawModel) {
+      throw new Error(
+        'Conversion and Withdraw Mongoose models are required when DATA_STORE is mongo',
+      );
+    }
+    return new MongoMemberSummaryAdapter(conversionModel, withdrawModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Conversion.name), optional: true },
+    { token: getModelToken(Withdraw.name), optional: true },
+  ],
 };
