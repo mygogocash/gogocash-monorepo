@@ -5,8 +5,8 @@ import { DailyCheckinModule } from './daily-checkin.module';
 
 /**
  * #6529 Part 4: a MongoDB boot loads neither Postgres row adapter, so it
- * pulls no more Postgres code than before (the adapters bring the
- * `@prisma/client` runtime). The factory requires them in its postgres branch.
+ * pulls no more Postgres code than before. The factory requires them in its
+ * postgres branch.
  *
  * Each `jest.mock` factory runs when its module is first required, and
  * records it. Jest hoists them above the imports, so a top-level import of an

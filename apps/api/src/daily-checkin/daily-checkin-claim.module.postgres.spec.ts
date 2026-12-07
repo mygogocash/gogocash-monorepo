@@ -9,7 +9,6 @@ import type { Pool } from 'pg';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import { applyMigrationFile } from 'src/data-access/postgres/apply-migration';
-import { generatePrismaClient } from 'src/data-access/postgres/generate-prisma-client';
 import { createPostgresPool } from 'src/data-access/postgres/postgres-pool';
 import {
   PostgresTransactionAdapter,
@@ -236,7 +235,6 @@ describeLive(
         STORE_ENV.map((key) => [key, process.env[key]]),
       );
       savedRewards = snapshotDailyRewardsEnv();
-      generatePrismaClient();
       server = await startLocalServer(postgresTestBin());
       const certificate = new URL(server.url).searchParams.get('sslrootcert');
       if (certificate === null) {
@@ -301,15 +299,12 @@ describeLive(
       expect(transactions).toBeInstanceOf(PostgresTransactionAdapter);
       const client = await postgresTransactionClient.open(pool);
       const same = {
-        checkinsOnTheClient:
-          (checkins as unknown as { prisma: unknown }).prisma === client,
         pointsOnTheClient:
           (points as unknown as { prisma: unknown }).prisma === client,
         transactionsOnThePool:
           (transactions as unknown as { pool: unknown }).pool === pool,
       };
       expect(same).toEqual({
-        checkinsOnTheClient: true,
         pointsOnTheClient: true,
         transactionsOnThePool: true,
       });
