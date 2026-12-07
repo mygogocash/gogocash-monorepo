@@ -55,6 +55,12 @@ export interface MemberActivityContractHarness {
    * single `text CHECK (24-hex)` column without a BSON `user_id_kind` marker.
    */
   readonly supportsTextUserId?: boolean;
+  /**
+   * False on PostgreSQL, where `offers` enforces unique `(source, offer_id)`
+   * `NULLS NOT DISTINCT` (`source_1_offer_id_1`), so duplicate `(involve, 701)`
+   * pairs instead test `(undefined, 701)` alongside `('involve', 701)`.
+   */
+  readonly supportsDuplicateOfferIdentity?: boolean;
 }
 
 /** The collections the two ports read. */
@@ -743,9 +749,17 @@ export function describeMemberActivityPortContract(
       });
 
       it('takes the first stored row of a shop stored twice, once', async () => {
+        const firstSource =
+          harness.supportsDuplicateOfferIdentity === false
+            ? undefined
+            : 'involve';
         await harness.store(
           'offers',
-          offerRow(1, { offer_id: 701, source: 'involve', max_cap: 80 }),
+          offerRow(1, {
+            offer_id: 701,
+            ...(firstSource ? { source: firstSource } : {}),
+            max_cap: 80,
+          }),
           offerRow(2, { offer_id: 701, source: 'involve', max_cap: 60 }),
         );
         const row = purchase(1, {});
