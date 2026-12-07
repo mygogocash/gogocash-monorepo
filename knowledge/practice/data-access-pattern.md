@@ -65,20 +65,25 @@ the responses every later Part must keep. #6519 hardened the lint and made
 the transaction token's session private, and #6525 made the lint refuse any
 reference outside an adapter.
 
-## The Postgres library is Prisma 7.10.1
+## The Postgres library (Stage 3A: direct `pg`, formerly Prisma 7.10.1)
 
-The founder decided on 16 Nov 2026 (D6 on #6341) that the PostgreSQL side
-uses Prisma, not Kysely on `pg` (the recommendation in
+Stage 3A replaced Prisma (`@prisma/client`, `@prisma/adapter-pg`, `prisma`,
+`apps/api/prisma/`, and the `prisma:compile` build step) with direct `pg` via
+`src/data-access/postgres/pg-sql.ts`. The historical notes below record the
+original #6602 Prisma 7.10.1 setup.
+
+The founder initially decided on 16 Nov 2026 (D6 on #6341) that the PostgreSQL
+side uses Prisma, not Kysely on `pg` (the recommendation in
 [S0.6](../../docs/migration/stage-0-evidence.md), which stays as the record of
-that run). The first step (#6602) is only the dependency. Nothing in that step
+that run). The first step (#6602) was only the dependency. Nothing in that step
 ran on Neon.
 
 - **In the PR:** `prisma`, `@prisma/client` and `@prisma/adapter-pg`, each at
   exactly 7.10.1, in `apps/api`; `apps/api/prisma/schema.prisma` with a
   generator and a datasource and no models; the `prisma:generate` script; and
-  [prisma-client.spec.ts](../../apps/api/src/data-access/postgres/prisma-client.spec.ts),
-  which generates the client itself and runs it over `@prisma/adapter-pg` on the
-  throwaway PostgreSQL 19.
+  `apps/api/src/data-access/postgres/prisma-client.spec.ts` (later removed in
+  Stage 3A), which generated the client itself and ran it over
+  `@prisma/adapter-pg` on the throwaway PostgreSQL 19.
 - **Not in the PR:** an adapter, a Nest provider, a model, a migration, or any
   `src/` file that imports the client. Tables are still made by the
   hand-written SQL migrations; Prisma Migrate is not used.

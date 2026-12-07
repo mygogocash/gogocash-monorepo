@@ -1,7 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomInt } from 'node:crypto';
 import type { EventEmitter } from 'node:events';
-import path from 'node:path';
 import { inspect } from 'node:util';
 
 import {
@@ -82,19 +81,6 @@ export interface SqlQueryInput {
   readonly strings: readonly string[];
   readonly values: readonly unknown[];
   readonly text?: string;
-}
-
-/**
- * The generated client's entry file (the `output` of prisma/schema.prisma), kept
- * as a pure path helper for `generated-client-file.spec.ts` while legacy
- * Prisma specs remain.
- */
-export function generatedClientFile(loadedFrom: string): string {
-  return path.join(
-    __dirname,
-    '../../../node_modules/.generated/prisma',
-    `client${path.extname(loadedFrom)}`,
-  );
 }
 
 /**
@@ -869,21 +855,6 @@ async function boundedRollback(
 }
 
 const PRINTED_ADAPTER = '[postgres adapter]';
-const FACTORIES = new WeakMap<Pool, object>();
-
-/**
- * Compatibility shim retained for `prisma-pg-leak.spec.ts`. Returns a redacted
- * per-pool handle that never exposes `pool.options` to `util.inspect` or
- * `JSON.stringify`, without importing `@prisma/adapter-pg`.
- */
-export function prismaPgFor(pool: Pool): object {
-  const existing = FACTORIES.get(pool);
-  if (existing) return existing;
-  const factory = {};
-  hidePrinted(factory);
-  FACTORIES.set(pool, factory);
-  return factory;
-}
 
 function hidePrinted(target: object): void {
   Object.defineProperty(target, inspect.custom, {

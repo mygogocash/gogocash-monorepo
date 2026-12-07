@@ -33,8 +33,6 @@ const repoRoot = path.resolve(
 const legacySpecs = [
   "src/app-chrome/app-chrome.postgres.prisma.spec.ts",
   "src/data-access/postgres/postgres-pool.spec.ts",
-  "src/data-access/postgres/prisma-client.spec.ts",
-  "src/data-access/postgres/prisma-pg-leak.spec.ts",
   "src/data-access/postgres/transaction.postgres.adapter.spec.ts",
 ];
 

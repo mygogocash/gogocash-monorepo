@@ -52,9 +52,6 @@
 //   #196 minimatch >= 7.0.0, < 11.0.1 (GHSA-g3hv-75wg-m249 / CVE-2026-118764,
 //                                     globParts amplification), and glob
 //                                     10.0.0 to 14.0.2, which loads or inlines it
-//   effect   < 3.22.1                 (CVE-2026-121707, ReDoS in the regex
-//                                     Schema.TemplateLiteral compiles; the
-//                                     prisma CLI's @prisma/config copy)
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -220,14 +217,12 @@ test("npm policy > every retained install surface follows the root packageManage
 test("npm policy > dependency install scripts are explicitly reviewed", () => {
   assert.deepEqual(manifest.allowScripts, {
     "@firebase/util": false,
-    "@prisma/engines": false,
     "@scarf/scarf": false,
     "@sentry/cli@2.58.6 || 3.8.0": true,
     "@swc/core@1.16.21": true,
     "bcrypt@6.0.0": true,
     "core-js": false,
     "fsevents@2.3.2 || 2.3.3": true,
-    "prisma": false,
     "protobufjs": false,
     "re2@1.26.1": true,
     "tesseract.js": false,
@@ -543,40 +538,6 @@ for (const [name, floor, why] of [
     assert.deepEqual(stale, [], `${name} below ${floor} (${why}): run npm update ${name} --package-lock-only`);
   });
 }
-
-// 2026-11-20: CVE-2026-121707 (effect, ReDoS in the regex Schema.TemplateLiteral
-// compiles), found by the image gate in images.yml on 2c9ea4018a. effect reaches
-// the api image only through the prisma CLI: prisma 7.10.1 -> @prisma/config
-// 7.10.1, which pins effect to exactly 3.20.0, and `npm run prisma:compile` in
-// apps/api/Dockerfile loads it at build time. No prisma release after 7.10.1
-// existed on that day, so a root override holds the fix. The override is keyed
-// by the vulnerable range: a later @prisma/config that pins a patched effect
-// leaves it inert, where a bare key would pull that pin back down to 3.22.4.
-test("lockfile > effect > no copy below 3.22.1 (CVE-2026-121707)", () => {
-  const stale = lockEntriesFor("effect").filter(
-    ({ version }) => compareVersions(version, "3.22.1") < 0,
-  );
-  assert.deepEqual(
-    stale,
-    [],
-    "effect below 3.22.1 has a ReDoS in the regex Schema.TemplateLiteral compiles (CVE-2026-121707), and the image gate fails closed on it. Keep the effect@<3.22.1 override and regenerate package-lock.json",
-  );
-});
-
-test("manifest > effect > a range-keyed override pins the patched 3.x line (CVE-2026-121707)", () => {
-  assert.equal(
-    Object.hasOwn(manifest.overrides ?? {}, "effect"),
-    false,
-    "a bare effect override forces one version onto every copy, including any later consumer of effect 4; key the override by the vulnerable range",
-  );
-  const pin = manifest.overrides?.["effect@<3.22.1"];
-  assert.ok(
-    typeof pin === "string" &&
-      compareVersions(pin, "3.22.1") >= 0 &&
-      compareVersions(pin, "4.0.0") < 0,
-    `the effect@<3.22.1 override must pin 3.22.1 or later inside 3.x, got ${JSON.stringify(pin)} (CVE-2026-121707)`,
-  );
-});
 
 test("lockfile > js-yaml > no 5.x copy below 5.4.1 (GHSA-r3ph-w7gj-g6xm)", () => {
   const stale = lockEntriesFor("js-yaml").filter(
@@ -1388,13 +1349,6 @@ const OVERRIDE_EXPLAINED = [
     wants: "6.15.1",
     reason:
       "typed-rest-client 2.3.1 (from @stryker-mutator/core, dev only, #6454) pins qs to exactly 6.15.1, below the 6.16.0 floor above (CVE-2026-82562, CVE-2026-82417). The root qs override moves it to the hoisted 6.16.1, same major, and it calls only qs.stringify (Util.js). Stryker reaches it only from the dashboard reporter and `stryker init`, which mutation:changed does not use.",
-  },
-  {
-    requiredBy: "node_modules/@prisma/config",
-    dependency: "effect",
-    wants: "3.20.0",
-    reason:
-      "@prisma/config 7.10.1 (from the prisma CLI, an apps/api devDependency) pins effect to exactly 3.20.0, below the 3.22.1 fix for CVE-2026-121707. The effect@<3.22.1 override moves it to 3.22.4, same major. `prisma generate` loads it (apps/api/Dockerfile runs prisma:compile), and on 2026-11-20 the client it generated with 3.22.4 was byte-identical to the one generated with 3.20.0. Deleting the override lets the exact pin pull 3.20.0 back, and the image gate fails closed again.",
   },
   {
     requiredBy: "node_modules/ethers",

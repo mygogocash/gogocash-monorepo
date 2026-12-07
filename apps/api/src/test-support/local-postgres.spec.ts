@@ -28,7 +28,6 @@ import {
   startTestPostgres,
   TEST_SCHEMA_PREFIX,
 } from './local-postgres';
-import { prismaOnPool } from './prisma-on-pool';
 
 const HOST = 'db.example.invalid';
 const USER = 'fake_user';
@@ -1153,17 +1152,7 @@ describeServer('external mode against a throwaway stand-in server', () => {
           ['missing role', badRole, '22023', undefined],
         ];
 
-        // The Prisma client over `@prisma/adapter-pg` on the helper's pool.
-        const prismaPool = server.newPool(2);
-        const prisma = await prismaOnPool(prismaPool);
-
         const failures: Array<[string, Error, string, string | undefined]> = [];
-        // Prisma wraps the driver's error: its own `code` is `P2010`, the
-        // SQLSTATE is in `meta.driverAdapterError.cause.originalCode` and the
-        // constraint in `.cause.constraint.index`.
-        const prismaFailures: Array<
-          [string, Error, string, string | undefined]
-        > = [];
         const catchError = (work: Promise<unknown>): Promise<Error> =>
           work.then(
             () => new Error('the statement worked'),
@@ -1204,57 +1193,7 @@ describeServer('external mode against a throwaway stand-in server', () => {
             code,
             constraint,
           ]);
-          prismaFailures.push([
-            `Prisma raw statement, ${label}`,
-            await catchError(prisma.$queryRawUnsafe(text)),
-            code,
-            constraint,
-          ]);
-          // A transaction in Prisma: the failure inside it, not only outside.
-          prismaFailures.push([
-            `Prisma transaction, ${label}`,
-            await catchError(
-              prisma.$transaction((tx) => tx.$queryRawUnsafe(text), {
-                maxWait: 5_000,
-                timeout: 10_000,
-              }),
-            ),
-            code,
-            constraint,
-          ]);
         }
-
-        // Prisma's own `kind: 'postgres'` field names the driver family. The
-        // stand-in's database is called `postgres` too, so that field alone is
-        // taken out before the search; any other `postgres` still fails it.
-        const withoutDriverKind = (text: string): string =>
-          text.replace(/kind: 'postgres'|"kind":"postgres"/g, '');
-        for (const [label, error, code, constraint] of prismaFailures) {
-          expectNoSecrets(withoutDriverKind(printable(error)), everything);
-          const driver = (
-            error as {
-              meta?: {
-                driverAdapterError?: {
-                  cause?: {
-                    originalCode?: string;
-                    constraint?: { index?: string };
-                  };
-                };
-              };
-            }
-          ).meta?.driverAdapterError?.cause;
-          expect([label, (error as { code?: string }).code]).toEqual([
-            label,
-            'P2010',
-          ]);
-          expect([label, driver?.originalCode]).toEqual([label, code]);
-          expect([label, driver?.constraint?.index]).toEqual([
-            label,
-            constraint,
-          ]);
-          expect(causeOf(error)).toBeUndefined();
-        }
-        expect(prismaFailures).toHaveLength(cases.length * 2);
 
         for (const [label, error, code, constraint] of failures) {
           const text = printable(error);
@@ -1279,7 +1218,6 @@ describeServer('external mode against a throwaway stand-in server', () => {
             inspect(client, { depth: 8, showHidden: true }),
             JSON.stringify(pool),
             JSON.stringify(client),
-            inspect(prismaPool, { depth: 8 }),
           ].join('\n');
           for (const part of Object.values(standIn)) {
             expect(shown).not.toContain(part);
@@ -1310,7 +1248,6 @@ describeServer('external mode against a throwaway stand-in server', () => {
         for (const part of Object.values(standIn)) {
           expect(publicText).not.toContain(part);
         }
-        await prisma.$disconnect();
       } finally {
         await server.stop();
       }

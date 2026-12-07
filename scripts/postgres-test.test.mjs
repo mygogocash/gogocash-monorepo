@@ -18,8 +18,6 @@ const e2eSpec = "test/sample.postgres.e2e-spec.ts";
 const legacySpecs = [
   "src/app-chrome/app-chrome.postgres.prisma.spec.ts",
   "src/data-access/postgres/postgres-pool.spec.ts",
-  "src/data-access/postgres/prisma-client.spec.ts",
-  "src/data-access/postgres/prisma-pg-leak.spec.ts",
   "src/data-access/postgres/transaction.postgres.adapter.spec.ts",
 ];
 const dualStoreSpecs = [
@@ -199,9 +197,9 @@ for (const spec of legacySpecs) {
 }
 
 test("names every missing original Postgres spec, in list order", (t) => {
-  const missing = [legacySpecs[1], legacySpecs[4]];
+  const missing = [legacySpecs[0], legacySpecs[2]];
   const { status, output } = fixture(t, {
-    missingLegacySpecs: [legacySpecs[4], legacySpecs[1]],
+    missingLegacySpecs: [legacySpecs[2], legacySpecs[0]],
   })();
   assert.equal(status, 1, output);
   assert.ok(output.includes(missingMessage(missing)), output);
