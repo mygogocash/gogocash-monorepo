@@ -13,6 +13,7 @@ import {
   UserMyCashbackSchema,
 } from 'src/user/schemas/user-my-cashback.schema';
 import { CacheModule } from '@nestjs/cache-manager';
+import { DataAccessModule } from 'src/data-access/data-access.module';
 import { TELEGRAM_MEMBER_PORT_PROVIDER } from './telegram-member.mongo.adapter';
 
 // SECURITY: the bot-initiated web-login pages in `TelegramAuthController`
@@ -33,6 +34,7 @@ const insecureTelegramLoginPagesEnabled =
 
 @Module({
   imports: [
+    DataAccessModule,
     CacheModule.register(),
     MongooseModule.forFeature([
       { name: User.name, schema: UserSchema },

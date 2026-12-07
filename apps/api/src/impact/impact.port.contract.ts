@@ -38,6 +38,8 @@ export interface ImpactContractHarness {
   links(): Promise<Record<string, unknown>[]>;
   broken(fault: ImpactStoreFault): ImpactPort;
   absentFeePort(): ImpactPort;
+  /** False when the backing store enforces 24-hex ObjectIds on `offers.brand_id` (`0033_offers.sql`). */
+  readonly supportsNonHexBrandId?: boolean;
 }
 
 const OLD_AT = new Date('2026-10-01T00:00:00.000Z');
@@ -53,6 +55,7 @@ const OPTIMISE_TWIN = 'aaaaaaaaaaaaaaaaaaaaaaa5';
 const NO_SYNC_MODE = 'aaaaaaaaaaaaaaaaaaaaaaa6';
 const USER = 'bbbbbbbbbbbbbbbbbbbbbbb1';
 const OTHER_USER = 'bbbbbbbbbbbbbbbbbbbbbbb2';
+const BRAND = 'ddddddddddddddddddddddd1';
 const THEIRS = 'ccccccccccccccccccccccc1';
 
 const HASH = '4e0c918e77ad82380e0d53f0077e82db397095c4fac5b32ff9e9e3ff4af78a9a';
@@ -116,13 +119,17 @@ async function offerRow(
 }
 
 /** Another network's twin and the manual-mode row share the `offer_id`s the cases use. */
+function brandValue(h: ImpactContractHarness): string {
+  return h.supportsNonHexBrandId === false ? BRAND : 'brand-1';
+}
+
 async function seedWorld(h: ImpactContractHarness): Promise<void> {
   await h.seedOffer({
     _id: MINE,
     source: 'impact',
     offer_id: 50251,
     offer_name: 'Mine',
-    brand_id: 'brand-1',
+    brand_id: brandValue(h),
     sync_mode: 'managed',
     fee_mode: 'manual',
     commission_store: 3,
@@ -319,7 +326,7 @@ export function describeImpactPortContract(
       expect(row).not.toBeNull();
       expect(plain(row)).toEqual({
         _id: MINE,
-        brand_id: 'brand-1',
+        brand_id: brandValue(h),
         source: 'impact',
         offer_id: 50251,
         fee_mode: 'manual',
