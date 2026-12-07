@@ -1,8 +1,17 @@
 import { Logger } from '@nestjs/common';
+import {
+  MODULE_METADATA,
+  SELF_DECLARED_DEPS_METADATA,
+} from '@nestjs/common/constants';
 import { Types } from 'mongoose';
 
+import { AdminModule } from '../admin.module';
 import { OPS_ALERT_EVENT_KEYS } from 'src/ops-alert/ops-alert-event.catalog';
 import { audienceForOpsAlert } from 'src/ops-alert/ops-alert-audience';
+import {
+  MEMBER_MERGE_LATE_SWEEP_PORT_PROVIDER,
+  MongoMemberMergeLateSweepAdapter,
+} from './member-merge-late-sweep.mongo.adapter';
 import {
   MEMBER_MERGE_LATE_SWEEP_ALERT,
   MemberMergeLateSweepCron,
@@ -45,7 +54,7 @@ function cron(
     },
   }));
   const dispatch = jest.fn(async () => ({ status: 'sent' as const }));
-  const instance = new MemberMergeLateSweepCron(
+  const adapter = new MongoMemberMergeLateSweepAdapter(
     { collection: { findOneAndUpdate, updateOne } } as never,
     {
       collection: {
@@ -62,9 +71,9 @@ function cron(
     {
       collection: { find: jest.fn(() => ({ toArray: async () => [] })) },
     } as never,
-    { dispatch } as never,
     { appendRequired: jest.fn(async () => undefined) } as never,
   );
+  const instance = new MemberMergeLateSweepCron(adapter, { dispatch } as never);
   return { instance, findOneAndUpdate, updateOne, dispatch };
 }
 
@@ -185,5 +194,19 @@ describe('member merge late sweep schedule (#4336 slice B2 review M1)', () => {
     expect(audienceForOpsAlert(MEMBER_MERGE_LATE_SWEEP_ALERT)).toEqual([
       'superadmin',
     ]);
+  });
+
+  it('wires MemberMergeLateSweepPort in AdminModule without model tokens on the cron', () => {
+    const providers =
+      (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, AdminModule) as
+        unknown[] | undefined) ?? [];
+    expect(providers).toContain(MEMBER_MERGE_LATE_SWEEP_PORT_PROVIDER);
+    expect(providers).toContain(MemberMergeLateSweepCron);
+    expect(
+      Reflect.getMetadata(
+        SELF_DECLARED_DEPS_METADATA,
+        MemberMergeLateSweepCron,
+      ) ?? [],
+    ).toEqual([]);
   });
 });

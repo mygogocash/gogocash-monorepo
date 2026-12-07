@@ -224,6 +224,7 @@ import { MemberMergeController } from './member-merge/member-merge.controller';
 import { MEMBER_MERGE_PORT_PROVIDER } from './member-merge/member-merge.mongo.adapter';
 import { MEMBER_MERGE_WRITE_PORT_PROVIDER } from './member-merge/member-merge-write.mongo.adapter';
 import { MemberMergePreviewService } from './member-merge/member-merge-preview.service';
+import { MEMBER_MERGE_LATE_SWEEP_PORT_PROVIDER } from './member-merge/member-merge-late-sweep.mongo.adapter';
 import { MemberMergeLateSweepCron } from './member-merge/member-merge-late-sweep.cron';
 import {
   MemberMerge,
@@ -933,6 +934,7 @@ import {
     MEMBER_MERGE_WRITE_PORT_PROVIDER,
     // #4336 slice B2 review M1: worker only; runs whatever MEMBER_MERGE_ENABLED
     // says (founder, 6 Nov 2026).
+    MEMBER_MERGE_LATE_SWEEP_PORT_PROVIDER,
     MemberMergeLateSweepCron,
     StuckReservationAutoClearCron,
     JwtService,

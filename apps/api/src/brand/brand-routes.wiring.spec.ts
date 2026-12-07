@@ -11,6 +11,7 @@ import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 
 import { BRAND_ROUTES_PORT_PROVIDER } from './brand-routes.mongo.adapter';
+import { manualFeeFlagPercent } from '../offer/program-fee-mode';
 import {
   type BrandRouteKey,
   type BrandRouteModeRow,
@@ -43,7 +44,7 @@ import { openTransactionSession } from './testing/open-transaction-session';
  * must join it through a token for that very session; one on the legacy
  * branch goes out with no token.
  */
-const PORT_INDEX = 18;
+const PORT_INDEX = 10;
 const BRAND = new Types.ObjectId('646408c0ffee0000000000d1');
 const PROGRAM = new Types.ObjectId('646408c0ffee0000000000d2');
 const ROUTE = new Types.ObjectId('646408c0ffee0000000000d3');
@@ -483,6 +484,12 @@ function serviceWith(options: {
   };
   service.feeRateModel = {
     findOne: () => ({ lean: async () => ({ system: 20 }) }),
+  };
+  service.brandOps = {
+    readManualFeeFlagPercent: jest.fn(() =>
+      manualFeeFlagPercent(service.feeRateModel as never),
+    ),
+    hasBrandTermsHistory: () => false,
   };
   service.brandRoutes = {
     isProgramOfBrand,

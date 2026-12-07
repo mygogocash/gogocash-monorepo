@@ -183,13 +183,6 @@ function serviceOver(docs: Doc[]) {
     unused,
     unused,
     unused,
-    userModel as never,
-    myCashbackModel as never,
-    unused,
-    unused,
-    unused,
-    unused,
-    unused,
     unused,
   );
   return { service, myCashbackModel, pipelines };

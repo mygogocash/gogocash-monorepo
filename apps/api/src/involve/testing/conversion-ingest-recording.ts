@@ -43,9 +43,11 @@ import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 
 import { ConversionIngestService } from '../conversion-ingest.service';
 import { MongoConversionIngestAdapter } from '../conversion-ingest.mongo.adapter';
+import { MongoFlaggedProgrammeHoldAdapter } from '../flagged-programme-hold.mongo.adapter';
 import { FlaggedProgrammeHoldService } from '../flagged-programme-hold.service';
 import { Deeplink, DeeplinkSchema } from '../schemas/deeplink.schema';
 import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
+import { MongoOfferCashbackAllowedAdapter } from 'src/offer/offer-cashback-allowed.mongo.adapter';
 
 /**
  * The shared harness of the conversion ingest recorded suites (#6466). Part 1
@@ -1044,12 +1046,14 @@ export function useIngestRig(options: IngestRigOptions) {
         models.walletadjustments as never,
         models.brandtermsversions as never,
         new FlaggedProgrammeHoldService(
-          models.offers as never,
+          new MongoOfferCashbackAllowedAdapter(models.offers as never),
           new MongoAffiliateCatalogueAdapter(
             models.offers as never,
             {} as never,
           ),
-          models.brandtermsversions as never,
+          new MongoFlaggedProgrammeHoldAdapter(
+            models.brandtermsversions as never,
+          ),
         ),
       );
     legacy = build('legacy');

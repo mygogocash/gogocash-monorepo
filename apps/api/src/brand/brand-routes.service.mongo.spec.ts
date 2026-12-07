@@ -21,6 +21,7 @@ import {
 import { MongoBrandReadAdapter } from './brand-read.mongo.adapter';
 import { MongoBrandRoutesAdapter } from './brand-routes.mongo.adapter';
 import { MongoBrandWriteAdapter } from './brand-write.mongo.adapter';
+import { MongoBrandOpsAdapter } from './brand-ops.mongo.adapter';
 import { BrandService } from './brand.service';
 import { BrandRoute, BrandRouteSchema } from './schemas/brand-route.schema';
 import { Brand, BrandSchema } from './schemas/brand.schema';
@@ -130,21 +131,13 @@ suite(
         offerModel as never,
       );
       service = new BrandService(
-        brandModel as never,
-        offerModel as never,
-        routeModel as never,
-        unused, // AffiliateProductImport
-        unused, // CatalogProduct
-        feeRateModel as never,
         unused, // CatalogService
         categoryIntegrity as never,
         unused, // PolicyMediaAssetRegistryService
         unused, // PolicyMediaWriteService
         activity,
         unused, // AffiliateProviderRegistry
-        unused, // BrandGrouping
         unused, // ProgrammeRulesService
-        undefined, // BrandTermsVersion
         undefined, // BrandCategoryResolver
         new MongoBrandReadAdapter(
           brandModel as never,
@@ -154,6 +147,14 @@ suite(
         ),
         new MongoBrandWriteAdapter(brandModel as never),
         routesAdapter,
+        new MongoBrandOpsAdapter(
+          brandModel as never,
+          offerModel as never,
+          unused, // AffiliateProductImport
+          unused, // CatalogProduct
+          feeRateModel as never,
+          unused, // BrandGrouping
+        ),
       );
     });
 

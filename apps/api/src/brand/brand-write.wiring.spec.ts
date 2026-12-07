@@ -42,7 +42,7 @@ import { openTransactionSession } from './testing/open-transaction-session';
  * runs inside a caller's session-form transaction must join it through a
  * token for that very session.
  */
-const PORT_INDEX = 17;
+const PORT_INDEX = 9;
 
 function noModel(name: string): unknown {
   return new Proxy(

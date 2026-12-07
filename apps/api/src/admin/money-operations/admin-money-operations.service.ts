@@ -7,9 +7,7 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { createHash, randomBytes } from 'node:crypto';
-import { ClientSession, Connection, Model, Types } from 'mongoose';
 import {
   adminV2MemberName,
   type AdminV2MemberName,
@@ -50,31 +48,19 @@ import {
   type CohortAuditStats,
 } from 'src/involve/involve-pending-audit.util';
 import {
-  collectionQuarantineEvidenceLookups,
   countQuarantineClicks,
   maskQuarantineRef,
   QUARANTINE_EVIDENCE_BUCKETS,
   readQuarantineEvidence,
   type QuarantineEvidence,
   type QuarantineEvidenceBucket,
-  type QuarantineEvidenceCollection,
   type QuarantineEvidenceLookups,
   type QuarantineLink,
 } from 'src/involve/quarantine-evidence';
-import { Deeplink } from 'src/involve/schemas/deeplink.schema';
-import { Offer } from 'src/offer/schemas/offer.schema';
 import { adjudicateMyCashbackLink } from 'src/user/mycashback-adjudication';
-import {
-  observeMyCashbackAccount,
-  type MyCashbackObservationModels,
-} from 'src/user/mycashback-adjudication-observations';
+import type { MyCashbackObservation } from 'src/user/mycashback-adjudication-observations';
 import { maskTail } from 'src/user/mycashback-backfill-claims';
-import {
-  assertMyCashbackLinkSubject,
-  writeAdjudicatedLink,
-} from 'src/user/mycashback-link-subject';
-import { User } from 'src/user/schemas/user.schema';
-import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
+import { assertMyCashbackLinkSubject } from 'src/user/mycashback-link-subject';
 import {
   INVOLVE_NEVER_STORED_FLOOR_COHORT,
   INVOLVE_RECONCILIATION_BOUNDS,
@@ -85,8 +71,6 @@ import {
   type InvolveCohortPreviewRow,
 } from 'src/withdraw/cronjob/job.service';
 import { isInvolveReconciliationEnabled } from 'src/withdraw/involve-reconciliation-enabled';
-import { Conversion } from 'src/withdraw/schemas/conversion.schema';
-import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 
 import { AdminActivityService } from '../activity/admin-activity.service';
 import type { AdminActor } from '../activity/admin-activity.actor';
@@ -622,14 +606,6 @@ function involveRereadIds(raw: readonly string[] | undefined): string[] {
   return ids;
 }
 
-function isDuplicateKeyError(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    (error as { code?: unknown }).code === 11000
-  );
-}
-
 function maskEmail(email: unknown): string {
   if (typeof email !== 'string' || !email.includes('@')) return '(none)';
   const [local, domain] = email.split('@');
@@ -819,26 +795,8 @@ export class AdminMoneyOperationsService {
   private indexSetupError?: unknown;
 
   constructor(
-    /** #6405 Part 4a: the run journal and the previews. */
+    /** #6405 Part 4a / Wave 4D-2: all store reads, writes and transactions. */
     private readonly moneyOperations: AdminMoneyOperationsPort,
-    /**
-     * #6405 Part 4b: every Conversion read but the cohort aggregation, and
-     * the missing-order claim read, go through `moneyOperations`. This model
-     * stays for `cohortStats` until its own slice.
-     */
-    @InjectModel(Conversion.name)
-    private readonly conversionModel: Model<Conversion>,
-    @InjectModel(Deeplink.name)
-    private readonly deeplinkModel: Model<Deeplink>,
-    @InjectModel(Offer.name)
-    private readonly offerModel: Model<Offer>,
-    @InjectModel(User.name)
-    private readonly userModel: Model<User>,
-    @InjectModel(UserMyCashback.name)
-    private readonly myCashbackModel: Model<UserMyCashback>,
-    @InjectModel(Withdraw.name)
-    private readonly withdrawModel: Model<Withdraw>,
-    @InjectConnection() private readonly connection: Connection,
     private readonly adminService: AdminService,
     private readonly conversionIngest: ConversionIngestService,
     private readonly jobService: JobService,
@@ -1121,7 +1079,7 @@ export class AdminMoneyOperationsService {
               note: input.reason,
               now: new Date(),
             },
-            session,
+            session as never,
           );
           if (!matched) return false;
           await this.adminActivity.appendRequired(
@@ -1140,7 +1098,7 @@ export class AdminMoneyOperationsService {
                 after,
               },
             },
-            session,
+            session as never,
           );
           return true;
         });
@@ -1326,47 +1284,36 @@ export class AdminMoneyOperationsService {
           };
         }
 
-        const accountOid = new Types.ObjectId(input.account_id);
         const after = {
           user_mycashback_linked_ids: [input.account_id],
           account_owner_user_id: input.user_id,
         };
-        const outcome = await this.inTransaction(async (session) => {
-          // The script's fence (`writeAdjudicatedLink`, shared with it):
-          // only onto an EMPTY link set, and (#4786) never onto a member who
-          // was erased or asked for deletion since the read.
-          const written = await writeAdjudicatedLink(this.userModel, {
-            userId: new Types.ObjectId(input.user_id),
-            accountId: accountOid,
-            linkedBy: `admin:adjudication:${actor.id}`,
-            session,
-          });
-          if (written !== 'linked') return written;
-          await this.adminActivity.appendRequired(
-            {
-              actor_type: 'admin',
-              actor_id: actor.id,
-              actor_label: actor.label,
-              action: 'usermycashback.ownership_adjudicated',
-              entity_type: 'usermycashback',
-              entity_id: input.account_id,
-              summary: `Assigned MyCashback account ${input.account_id} to user ${input.user_id}`,
-              metadata: {
-                idempotency_key: input.idempotency_key,
-                reason: input.reason,
-                subject_ids: [input.user_id],
-                warnings: verdict.warnings,
-                before,
-                after,
+        const outcome = await this.moneyOperations.adjudicateMyCashbackLink({
+          userId: input.user_id,
+          accountId: input.account_id,
+          linkedBy: `admin:adjudication:${actor.id}`,
+          afterLink: async (session) => {
+            await this.adminActivity.appendRequired(
+              {
+                actor_type: 'admin',
+                actor_id: actor.id,
+                actor_label: actor.label,
+                action: 'usermycashback.ownership_adjudicated',
+                entity_type: 'usermycashback',
+                entity_id: input.account_id,
+                summary: `Assigned MyCashback account ${input.account_id} to user ${input.user_id}`,
+                metadata: {
+                  idempotency_key: input.idempotency_key,
+                  reason: input.reason,
+                  subject_ids: [input.user_id],
+                  warnings: verdict.warnings,
+                  before,
+                  after,
+                },
               },
-            },
-            session,
-          );
-          return 'linked' as const;
-        }).catch((error: unknown) => {
-          if (isDuplicateKeyError(error))
-            return 'account_already_owned' as const;
-          throw error;
+              session as never,
+            );
+          },
         });
 
         if (outcome !== 'linked') {
@@ -2561,16 +2508,8 @@ export class AdminMoneyOperationsService {
   }
 
   /** #5185: `clicks` also reads when each link was clicked (include_review). */
-  private evidenceLookups(clicks: boolean) {
-    return collectionQuarantineEvidenceLookups(
-      {
-        deeplinks: this.deeplinkModel
-          .collection as unknown as QuarantineEvidenceCollection,
-        offers: this.offerModel
-          .collection as unknown as QuarantineEvidenceCollection,
-      },
-      { clicks },
-    );
+  private evidenceLookups(clicks: boolean): QuarantineEvidenceLookups {
+    return this.moneyOperations.quarantineEvidenceLookups(clicks);
   }
 
   private async loadConversion(conversionId: string) {
@@ -2710,7 +2649,7 @@ export class AdminMoneyOperationsService {
       const matched = await this.conversionIngest.recordQuarantineKeepNote(
         conversionId,
         { by, note, now: new Date(), version, legacy },
-        session,
+        session as never,
       );
       if (!matched) return false;
       await this.adminActivity.appendRequired(
@@ -2732,7 +2671,7 @@ export class AdminMoneyOperationsService {
             after: noteAfter,
           },
         },
-        session,
+        session as never,
       );
       return true;
     });
@@ -2971,14 +2910,8 @@ export class AdminMoneyOperationsService {
   }
 
   private async observeContest(accountId: string, userId?: string) {
-    const observation = await observeMyCashbackAccount(
-      {
-        users: this.userModel,
-        accounts: this.myCashbackModel,
-        withdraws: this.withdrawModel,
-      } as unknown as MyCashbackObservationModels,
-      accountId,
-    );
+    const observation =
+      await this.moneyOperations.observeMyCashbackAccount(accountId);
     if (!observation.account) {
       throw new NotFoundException('That MyCashback account does not exist.');
     }
@@ -3040,7 +2973,7 @@ export class AdminMoneyOperationsService {
   private adjudicationVerdict(
     userId: string,
     subject: Record<string, unknown>,
-    observation: Awaited<ReturnType<typeof observeMyCashbackAccount>>,
+    observation: MyCashbackObservation,
   ) {
     return adjudicateMyCashbackLink({
       userId,
@@ -3059,7 +2992,7 @@ export class AdminMoneyOperationsService {
   private contestState(
     userId: string,
     subject: Record<string, unknown>,
-    observation: Awaited<ReturnType<typeof observeMyCashbackAccount>>,
+    observation: MyCashbackObservation,
   ) {
     return {
       user_id: userId,
@@ -3278,19 +3211,10 @@ export class AdminMoneyOperationsService {
     }
   }
 
-  private async inTransaction<T>(
-    work: (session: ClientSession) => Promise<T>,
+  private inTransaction<T>(
+    work: (txSession: unknown) => Promise<T>,
   ): Promise<T> {
-    const session = await this.connection.startSession();
-    try {
-      let result: T | undefined;
-      await session.withTransaction(async () => {
-        result = await work(session);
-      });
-      return result as T;
-    } finally {
-      await session.endSession();
-    }
+    return this.moneyOperations.runInTransaction(work);
   }
 
   /**

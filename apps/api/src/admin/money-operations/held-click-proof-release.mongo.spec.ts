@@ -247,14 +247,13 @@ describeLocalMongo(
           previewModel as never,
           conversionModel as never,
           unused as never,
+          userModel as never,
+          unused as never,
+          deeplinkModel as never,
+          offerModel as never,
+          unused as never,
+          connection,
         ),
-        conversionModel as never,
-        deeplinkModel as never,
-        offerModel as never,
-        userModel as never,
-        unused as never,
-        unused as never,
-        connection,
         // The real reviewed release (#1874) behind the admin service's call.
         {
           releaseQuarantinedConversion: (

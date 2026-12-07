@@ -23,6 +23,7 @@ import { BrandJoinService } from './brand-join.service';
 import { MongoBrandReadAdapter } from '../../brand/brand-read.mongo.adapter';
 import { MongoBrandWriteAdapter } from '../../brand/brand-write.mongo.adapter';
 import { MongoBrandRoutesAdapter } from '../../brand/brand-routes.mongo.adapter';
+import { MongoBrandOpsAdapter } from '../../brand/brand-ops.mongo.adapter';
 
 const mongoTestUri = process.env.MONGO_TEST_URI;
 const describeWithMongo = mongoTestUri ? describe : describe.skip;
@@ -236,12 +237,6 @@ describeWithMongo('brand join real-Mongo (#5486 slice C)', () => {
     process.env.BRAND_AFFILIATE_INDEXES_READY = 'true';
     const unused = {} as never;
     brands = new BrandService(
-      brandModel as never,
-      offerModel as never,
-      routeModel as never,
-      unused, // AffiliateProductImport
-      unused, // CatalogProduct
-      unused, // FeeRate
       unused, // CatalogService
       integrity as never,
       unused, // PolicyMediaAssetRegistryService
@@ -251,10 +246,8 @@ describeWithMongo('brand join real-Mongo (#5486 slice C)', () => {
         appendRequired: activity.appendRequired,
       } as never,
       unused, // AffiliateProviderRegistry
-      groupingModel as never,
       // Going live needs a rules record; this spec is not about rules.
       { assertGoLiveAllowed: async () => undefined } as never,
-      undefined, // BrandTermsVersion
       undefined, // BrandCategoryResolver
       // #6464 Part 4: the guards read through the port, over the same models.
       new MongoBrandReadAdapter(
@@ -270,6 +263,14 @@ describeWithMongo('brand join real-Mongo (#5486 slice C)', () => {
         routeModel as never,
         brandModel as never,
         offerModel as never,
+      ),
+      new MongoBrandOpsAdapter(
+        brandModel as never,
+        offerModel as never,
+        unused, // AffiliateProductImport
+        unused, // CatalogProduct
+        unused, // FeeRate
+        groupingModel as never,
       ),
     );
   });
@@ -1404,12 +1405,6 @@ describeWithMongo('brand join real-Mongo (#5486 slice C)', () => {
     });
     const unused = {} as never;
     const legacyBrands = new BrandService(
-      connection.model(Brand.name) as never,
-      raced as never,
-      connection.model(BrandRoute.name) as never,
-      unused,
-      unused,
-      unused,
       unused,
       {
         withNormalWrite: ({ legacy }: { legacy: () => Promise<unknown> }) =>
@@ -1422,9 +1417,7 @@ describeWithMongo('brand join real-Mongo (#5486 slice C)', () => {
         appendRequired: async () => undefined,
       } as never,
       unused,
-      connection.model(BrandGrouping.name) as never,
       { assertGoLiveAllowed: async () => undefined } as never,
-      undefined,
       undefined,
       new MongoBrandReadAdapter(
         connection.model(Brand.name) as never,
@@ -1439,6 +1432,14 @@ describeWithMongo('brand join real-Mongo (#5486 slice C)', () => {
         connection.model(BrandRoute.name) as never,
         connection.model(Brand.name) as never,
         raced as never,
+      ),
+      new MongoBrandOpsAdapter(
+        connection.model(Brand.name) as never,
+        raced as never,
+        unused,
+        unused,
+        unused,
+        connection.model(BrandGrouping.name) as never,
       ),
     );
 

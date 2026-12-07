@@ -409,8 +409,14 @@ export type CapCurrencyMismatch = {
  * purchase-terms stamp reads it (`stampPurchaseTermsSnapshot`): the reader
  * and BRAND_TERMS_HISTORY_FROM (null is off).
  */
+export type OfferTermsHistoryLoader = (args: {
+  purchasedAt: Date;
+  offer: { source: string; offerId: number };
+}) => Promise<OfferTerms | null>;
+
 export type CapCurrencyHistory = {
-  reader: BrandTermsVersionReader;
+  reader?: BrandTermsVersionReader;
+  loadOfferTermsReplacedAfter?: OfferTermsHistoryLoader;
   from: Date | null;
 };
 
@@ -441,6 +447,10 @@ async function offerCapInForce(
     return null;
   }
   try {
+    if (history.loadOfferTermsReplacedAfter) {
+      return await history.loadOfferTermsReplacedAfter({ purchasedAt, offer });
+    }
+    if (!history.reader) return null;
     const replaced = await loadTermsReplacedAfter(history.reader, {
       purchasedAt,
       offer,

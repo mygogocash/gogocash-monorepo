@@ -277,14 +277,13 @@ describeLocalMongo('held conversion Keep, repeated (real Mongo, #5218)', () => {
         previewModel as never,
         conversionModel as never,
         unused as never,
+        userModel as never,
+        unused as never,
+        deeplinkModel as never,
+        offerModel as never,
+        unused as never,
+        connection,
       ),
-      conversionModel as never,
-      deeplinkModel as never,
-      offerModel as never,
-      userModel as never,
-      unused as never,
-      unused as never,
-      connection,
       // Release runs only where a test sets `release` (the race with a note
       // change); anywhere else a call fails the test.
       {

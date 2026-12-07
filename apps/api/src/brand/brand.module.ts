@@ -43,6 +43,7 @@ import { MongoBrandWriteAdapter } from './brand-write.mongo.adapter';
 import { BrandWritePort } from './brand-write.port';
 import { PostgresBrandWriteAdapter } from './brand-write.postgres.adapter';
 import { BRAND_ROUTES_PORT_PROVIDER } from './brand-routes.mongo.adapter';
+import { BRAND_OPS_PORT_PROVIDER } from './brand-ops.mongo.adapter';
 import { BrandCategoryResolver } from './brand-category-resolver';
 import { BRAND_CATEGORY_LIST_PORT_PROVIDER } from './brand-category-list.mongo.adapter';
 
@@ -95,6 +96,8 @@ import { BRAND_CATEGORY_LIST_PORT_PROVIDER } from './brand-category-list.mongo.a
     ),
     // #6464 Part 8: the route write path, on MongoDB.
     BRAND_ROUTES_PORT_PROVIDER,
+    // Wave 4D-2: remaining store reads and writes owned by BrandService.
+    BRAND_OPS_PORT_PROVIDER,
     // #4365: the brand country list, the shop slug check and the category
     // check, kept out of brand.service.ts.
     BrandCountriesService,

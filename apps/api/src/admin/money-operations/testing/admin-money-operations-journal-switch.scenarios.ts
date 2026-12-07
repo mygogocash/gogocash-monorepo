@@ -1,6 +1,9 @@
 import { ConflictException, ServiceUnavailableException } from '@nestjs/common';
 
 import { HQ_ACCESS } from '../../scope/admin-geo-scope';
+import type { QuarantineEvidenceLookups } from 'src/involve/quarantine-evidence';
+import type { MyCashbackObservation } from 'src/user/mycashback-adjudication-observations';
+
 import { AdminMoneyOperationsService } from '../admin-money-operations.service';
 import {
   AdminMoneyOperationsPort,
@@ -213,6 +216,23 @@ class SteppingPort extends AdminMoneyOperationsPort {
   ): Promise<Record<string, unknown>[]> {
     return this.inner.findContestUsersByIds(ids);
   }
+  quarantineEvidenceLookups(clicks: boolean): QuarantineEvidenceLookups {
+    return this.inner.quarantineEvidenceLookups(clicks);
+  }
+  observeMyCashbackAccount(accountId: string): Promise<MyCashbackObservation> {
+    return this.inner.observeMyCashbackAccount(accountId);
+  }
+  runInTransaction<T>(work: (txSession: unknown) => Promise<T>): Promise<T> {
+    return this.inner.runInTransaction(work);
+  }
+  adjudicateMyCashbackLink(input: {
+    userId: string;
+    accountId: string;
+    linkedBy: string;
+    afterLink?: (txSession: unknown) => Promise<void>;
+  }): Promise<'linked' | 'user_gained_link' | 'account_already_owned'> {
+    return this.inner.adjudicateMyCashbackLink(input);
+  }
 }
 
 function deferred() {
@@ -320,13 +340,6 @@ export function describeAdminMoneyOperationsJournalSwitch(
       };
       const service = new AdminMoneyOperationsService(
         guarded(port) as never,
-        unreachable('the Conversion model') as never,
-        unreachable('the Deeplink model') as never,
-        unreachable('the Offer model') as never,
-        unreachable('the User model') as never,
-        unreachable('the UserMyCashback model') as never,
-        unreachable('the Withdraw model') as never,
-        unreachable('the connection') as never,
         unreachable('AdminService') as never,
         unreachable('ConversionIngestService') as never,
         jobService as never,

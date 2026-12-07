@@ -514,6 +514,10 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // another module, is injected only inside the adapter (#6402 question 2,
   // option A). No named exception.
   'brand/brand-category-resolver.ts',
+  // Wave 4D-2: one file. BrandService reads and writes through BrandReadPort,
+  // BrandWritePort, BrandRoutesPort, BrandCategoryListPort and BrandOpsPort;
+  // all Mongoose models stay inside the adapters.
+  'brand/brand.service.ts',
   // #6402 Part 15: one file. The admin auth guard reads the stored identity
   // of the admin a token names only through AdminGuardAccountsPort, which a
   // global module (AdminGuardAccountsModule) provides once for the 30
@@ -623,6 +627,13 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // TransactionPort's run. Two named exceptions below hand the run's session
   // to the callers that still take one.
   'admin/member-merge/member-merge-write.ts',
+  // Wave 4D-2: one file. The member-merge late-sweep cron runs only through
+  // MemberMergeLateSweepPort; the four Mongoose models stay inside its adapter.
+  'admin/member-merge/member-merge-late-sweep.cron.ts',
+  // Wave 4D-2: the admin money-operations folder uses only
+  // AdminMoneyOperationsPort; all Mongoose models and Connection stay inside
+  // MongoAdminMoneyOperationsAdapter.
+  'admin/money-operations',
   // #6405 Part 15b: one file. The release of a refused reward key reads and
   // writes its six models only through RewardKeyReleasePort, in
   // TransactionPort's run. One named exception below hands the run's session
@@ -810,20 +821,6 @@ export const EXCEPTIONS = Object.freeze([
     call: '@InjectModel(BrandTermsVersion.name)',
     ticket: '#6466',
     why: 'The service no longer reads or hands on the brand-terms history: the purchase-terms stamp reads it behind ConversionIngestPort (Part 9). The parameter keeps its place because two constructions by position pass the next one (flaggedProgrammes) after it: the recorded kit (involve/testing/conversion-ingest-recording.ts) and involve/conversion-ingest.cap-currency-hold.mongo.spec.ts.',
-  },
-  // #6465 Part 11, which lists the whole involve folder. The founder-locked
-  // flagged-programme hold is #6398's; this Part does not edit it.
-  {
-    file: 'involve/flagged-programme-hold.service.ts',
-    call: '@InjectModel(Offer.name)',
-    ticket: '#6398',
-    why: 'The flagged-programme hold reads the programme a conversion names on the Offer model itself (the cap-currency hold reads through AffiliateCataloguePort since #6398 Part 7a). The file is founder-locked and moves behind the layer in #6398.',
-  },
-  {
-    file: 'involve/flagged-programme-hold.service.ts',
-    call: '@InjectModel(BrandTermsVersion.name)',
-    ticket: '#6398',
-    why: 'The hold reads the brand terms history for the purchase-terms stamp, so it compares a purchase with the cap that will pay it. The file is founder-locked and moves behind the layer in #6398.',
   },
   {
     file: 'involve/involve.service.ts',

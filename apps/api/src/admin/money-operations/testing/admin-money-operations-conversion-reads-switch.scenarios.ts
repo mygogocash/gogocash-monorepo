@@ -57,6 +57,10 @@ const PORT_METHODS = new Set<string>([
   'listStrandedMyCashbackAccounts',
   'findMemberUsernamesByIds',
   'findContestUsersByIds',
+  'quarantineEvidenceLookups',
+  'observeMyCashbackAccount',
+  'runInTransaction',
+  'adjudicateMyCashbackLink',
 ]);
 
 /** The port, with every other member refused: a model call is not a port call. */
@@ -90,9 +94,10 @@ function unreachable(name: string): unknown {
   );
 }
 
-/** A click and brand collection that holds nothing (the held evidence). */
-const emptyEvidenceModel = {
-  collection: { find: () => ({ toArray: async () => [] }) },
+/** A click and brand lookup that holds nothing (the held evidence). */
+const emptyEvidenceLookups = {
+  linkedOffers: async () => [],
+  offerBrands: async () => [],
 };
 
 function conversion(n: number, fields: Row = {}): SeedRow {
@@ -150,19 +155,20 @@ export function describeAdminMoneyOperationsConversionReadsSwitch(
         evidence?: boolean;
       } = {},
     ) {
+      const port = guarded(h.port());
+      const effectivePort = extra.evidence
+        ? new Proxy(port, {
+            get(target, key) {
+              if (key === 'quarantineEvidenceLookups') {
+                return () => emptyEvidenceLookups;
+              }
+              const value = Reflect.get(target, key);
+              return typeof value === 'function' ? value.bind(target) : value;
+            },
+          })
+        : port;
       return new AdminMoneyOperationsService(
-        guarded(h.port()),
-        unreachable('the Conversion model') as never,
-        (extra.evidence
-          ? emptyEvidenceModel
-          : unreachable('the Deeplink model')) as never,
-        (extra.evidence
-          ? emptyEvidenceModel
-          : unreachable('the Offer model')) as never,
-        unreachable('the User model') as never,
-        unreachable('the UserMyCashback model') as never,
-        unreachable('the Withdraw model') as never,
-        unreachable('the connection') as never,
+        effectivePort as never,
         unreachable('AdminService') as never,
         (extra.conversionIngest ??
           unreachable('ConversionIngestService')) as never,

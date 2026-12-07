@@ -1,13 +1,32 @@
 import { Injectable, Optional, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Types, type Model } from 'mongoose';
+import { InjectConnection, InjectModel } from '@nestjs/mongoose';
+import {
+  Types,
+  type ClientSession,
+  type Connection,
+  type Model,
+} from 'mongoose';
 
 import { ORDER_NUMBER_KEY_FIELDS } from 'src/admin/rewards/compensation-order';
 import { buildCohortAggregationPipeline } from 'src/involve/involve-pending-audit.util';
+import {
+  collectionQuarantineEvidenceLookups,
+  type QuarantineEvidenceCollection,
+  type QuarantineEvidenceLookups,
+} from 'src/involve/quarantine-evidence';
+import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
+import { Offer } from 'src/offer/schemas/offer.schema';
+import {
+  observeMyCashbackAccount,
+  type MyCashbackObservation,
+  type MyCashbackObservationModels,
+} from 'src/user/mycashback-adjudication-observations';
+import { writeAdjudicatedLink } from 'src/user/mycashback-link-subject';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { User } from 'src/user/schemas/user.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 
 import {
   AdminMoneyOperationsPort,
@@ -113,6 +132,18 @@ export class MongoAdminMoneyOperationsAdapter extends AdminMoneyOperationsPort {
     @Optional()
     @InjectModel(UserMyCashback.name)
     private readonly myCashbackModel?: Model<UserMyCashback>,
+    @Optional()
+    @InjectModel(Deeplink.name)
+    private readonly deeplinkModel?: Model<Deeplink>,
+    @Optional()
+    @InjectModel(Offer.name)
+    private readonly offerModel?: Model<Offer>,
+    @Optional()
+    @InjectModel(Withdraw.name)
+    private readonly withdrawModel?: Model<Withdraw>,
+    @Optional()
+    @InjectConnection()
+    private readonly connection?: Connection,
   ) {
     super();
   }
@@ -444,6 +475,87 @@ export class MongoAdminMoneyOperationsAdapter extends AdminMoneyOperationsPort {
       })
       .lean()
       .exec()) as unknown as Record<string, unknown>[];
+  }
+
+  quarantineEvidenceLookups(clicks: boolean): QuarantineEvidenceLookups {
+    if (!this.deeplinkModel || !this.offerModel) {
+      throw new Error(
+        'MongoAdminMoneyOperationsAdapter requires deeplinkModel and offerModel',
+      );
+    }
+    return collectionQuarantineEvidenceLookups(
+      {
+        deeplinks: this.deeplinkModel
+          .collection as unknown as QuarantineEvidenceCollection,
+        offers: this.offerModel
+          .collection as unknown as QuarantineEvidenceCollection,
+      },
+      { clicks },
+    );
+  }
+
+  async observeMyCashbackAccount(
+    accountId: string,
+  ): Promise<MyCashbackObservation> {
+    if (!this.userModel || !this.myCashbackModel || !this.withdrawModel) {
+      throw new Error(
+        'MongoAdminMoneyOperationsAdapter requires userModel, myCashbackModel and withdrawModel',
+      );
+    }
+    return observeMyCashbackAccount(
+      {
+        users: this.userModel,
+        accounts: this.myCashbackModel,
+        withdraws: this.withdrawModel,
+      } as unknown as MyCashbackObservationModels,
+      accountId,
+    );
+  }
+
+  async runInTransaction<T>(
+    work: (txSession: unknown) => Promise<T>,
+  ): Promise<T> {
+    if (!this.connection) {
+      throw new Error('MongoAdminMoneyOperationsAdapter requires connection');
+    }
+    const session = await this.connection.startSession();
+    try {
+      let result: T | undefined;
+      await session.withTransaction(async () => {
+        result = await work(session);
+      });
+      return result as T;
+    } finally {
+      await session.endSession();
+    }
+  }
+
+  async adjudicateMyCashbackLink(input: {
+    userId: string;
+    accountId: string;
+    linkedBy: string;
+    afterLink?: (txSession: unknown) => Promise<void>;
+  }): Promise<'linked' | 'user_gained_link' | 'account_already_owned'> {
+    if (!this.userModel) {
+      throw new Error('MongoAdminMoneyOperationsAdapter requires userModel');
+    }
+    const userModel = this.userModel;
+    try {
+      return await this.runInTransaction(async (session) => {
+        const written = await writeAdjudicatedLink(userModel, {
+          userId: new Types.ObjectId(input.userId),
+          accountId: new Types.ObjectId(input.accountId),
+          linkedBy: input.linkedBy,
+          session: session as ClientSession,
+        });
+        if (written !== 'linked') return written;
+        await input.afterLink?.(session);
+        return 'linked' as const;
+      });
+    } catch (error: unknown) {
+      if (isDuplicateKeyError(error)) return 'account_already_owned' as const;
+      throw error;
+    }
   }
 }
 

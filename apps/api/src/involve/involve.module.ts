@@ -78,7 +78,9 @@ import {
   InvolveShopSchema,
 } from 'src/involve-xtra/schemas/involve-shop.schema';
 import { RejectionReasonService } from './rejection-reason.service';
+import { FLAGGED_PROGRAMME_HOLD_PORT_PROVIDER } from './flagged-programme-hold.mongo.adapter';
 import { FlaggedProgrammeHoldService } from './flagged-programme-hold.service';
+import { OFFER_CASHBACK_ALLOWED_PORT_PROVIDER } from 'src/offer/offer-cashback-allowed.mongo.adapter';
 import { AFFILIATE_CATALOGUE_PORT_PROVIDER } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
 import {
   PartnerFeedBaseline,
@@ -264,6 +266,8 @@ import {
     RejectionReasonService,
     // #3118 item 5: injected @Optional() into ConversionIngestService, so
     // involve.module.spec asserts it stays registered here.
+    OFFER_CASHBACK_ALLOWED_PORT_PROVIDER,
+    FLAGGED_PROGRAMME_HOLD_PORT_PROVIDER,
     FlaggedProgrammeHoldService,
     JwtService,
     RateLimitGuard,

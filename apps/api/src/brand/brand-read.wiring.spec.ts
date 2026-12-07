@@ -22,7 +22,7 @@ import { openTransactionSession } from './testing/open-transaction-session';
  * `BrandReadPort` and no longer touch the Brand, Offer or FeeRate model. The
  * service here has only the port: any model access throws.
  */
-const PORT_INDEX = 16;
+const PORT_INDEX = 8;
 
 function noModel(name: string): unknown {
   return new Proxy(

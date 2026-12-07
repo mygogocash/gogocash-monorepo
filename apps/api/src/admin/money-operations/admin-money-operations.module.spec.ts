@@ -1,12 +1,15 @@
 import 'reflect-metadata';
 import { MODULE_METADATA } from '@nestjs/common/constants';
-import { getModelToken } from '@nestjs/mongoose';
+import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 
+import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
+import { Offer } from 'src/offer/schemas/offer.schema';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { User } from 'src/user/schemas/user.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 
 import { AdminModule } from '../admin.module';
 import {
@@ -59,7 +62,7 @@ describe('AdminMoneyOperationsPort wiring (#6405 Part 3)', () => {
     );
   });
 
-  it('no longer injects the MissionOrder model into AdminMoneyOperationsService (#6405 Part 4b)', () => {
+  it('no longer injects any Mongoose model or connection token into AdminMoneyOperationsService (#6405 Part 4b / Wave 4D-2)', () => {
     const injectedTokens = (
       (Reflect.getMetadata('self:paramtypes', AdminMoneyOperationsService) ??
         []) as { param: unknown }[]
@@ -73,7 +76,7 @@ describe('AdminMoneyOperationsPort wiring (#6405 Part 3)', () => {
       .sort((a, b) => a.index - b.index)
       .map((entry) => entry.param);
 
-    expect(injectedTokens).not.toContain(getModelToken(MissionOrder.name));
+    expect(injectedTokens).toEqual([]);
     expect(adapterTokens).toEqual([
       getModelToken(AdminMoneyOperation.name),
       getModelToken(AdminMoneyOperationPreview.name),
@@ -81,6 +84,10 @@ describe('AdminMoneyOperationsPort wiring (#6405 Part 3)', () => {
       getModelToken(MissionOrder.name),
       getModelToken(User.name),
       getModelToken(UserMyCashback.name),
+      getModelToken(Deeplink.name),
+      getModelToken(Offer.name),
+      getModelToken(Withdraw.name),
+      getConnectionToken(),
     ]);
   });
 
