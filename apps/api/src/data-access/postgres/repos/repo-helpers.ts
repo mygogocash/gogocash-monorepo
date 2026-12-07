@@ -19,7 +19,8 @@ export type ColumnKind =
   | 'decimal'
   | 'double'
   | 'text[]'
-  | 'timestamptz';
+  | 'timestamptz'
+  | 'timestamptz[]';
 
 export interface ColumnSpec {
   readonly column: string;
@@ -63,6 +64,12 @@ function encodeValue(kind: ColumnKind, value: unknown): PgSqlFragment {
       return pgSql`${value}::text[]`;
     case 'timestamptz':
       return pgSql`${value instanceof Date ? value.toISOString() : value}::timestamptz`;
+    case 'timestamptz[]': {
+      const mapped = (value as ReadonlyArray<Date | string>).map((v) =>
+        v instanceof Date ? v.toISOString() : v,
+      );
+      return pgSql`${mapped}::timestamptz[]`;
+    }
     case 'scalar':
     default:
       return pgSql`${value}`;
