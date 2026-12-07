@@ -81,8 +81,10 @@ import { REFERRAL_PORT_PROVIDER } from './referral.mongo.adapter';
 import { MongoUserIdentityAdapter } from './user-identity.mongo.adapter';
 import { UserIdentityPort } from './user-identity.port';
 import { PostgresUserIdentityAdapter } from './user-identity.postgres.adapter';
+import { REFERRAL_RECONCILE_PORT_PROVIDER } from './referral-reconcile.mongo.adapter';
 import { ReferralReconcileCron } from './referral-reconcile.cron';
 import { ReferralReconcileService } from './referral-reconcile.service';
+import { USER_SERVICE_AUX_PORT_PROVIDER } from './user-service-aux.mongo.adapter';
 import { ProductAccessModule } from 'src/product-access/product-access.module';
 import { SupportInboxModule } from 'src/support-inbox/support-inbox.module';
 import { PdpaModule } from 'src/pdpa/pdpa.module';
@@ -287,8 +289,10 @@ import { SpendDataErasureService } from './spend-data-erasure.service';
       (pool) => new PostgresGoGoPassAccountLifecycleAdapter(pool),
     ),
     GoGoPassAccountLifecycleService,
+    REFERRAL_RECONCILE_PORT_PROVIDER,
     ReferralReconcileService,
     ReferralReconcileCron,
+    USER_SERVICE_AUX_PORT_PROVIDER,
     SPEND_DATA_ERASURE_PORT_PROVIDER,
     SpendDataErasureService,
   ],

@@ -700,6 +700,11 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'user/referral-member-step.ts',
   'user/referral-link-open.ts',
   'user/referral-code-entry.ts',
+  // Wave 4D-4c: UserService and ReferralReconcileService moved all remaining
+  // Mongoose model/connection injections behind UserServiceAuxPort and
+  // ReferralReconcilePort.
+  'user/user.service.ts',
+  'user/referral-reconcile.service.ts',
   // #6405: the withdraw member-contact OTP service and admin member-erasure
   // service. The OTP, User and UserIdentity models are injected only inside
   // their Mongo adapters; erasure runs inside TransactionPort.run with one
@@ -784,48 +789,12 @@ export const EXCEPTIONS = Object.freeze([
     ticket: '#6402',
     why: 'The draft and publish writes append their audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the same transaction. The admin activity module moves behind the layer in #6402.',
   },
-  // #6466 Part 4. The Parts named are those of the #6466 Plan (comment 6936836884).
+  // #6466 Part 11 / Wave 4D-4c: ConversionIngestService moved behind ConversionIngestPort + TransactionPort; only the session bridge for legacy cashback lock & reversal helpers remains until those modules port.
   {
     file: 'involve/conversion-ingest.service.ts',
-    call: '@InjectModel(Conversion.name)',
-    ticket: '#6466',
-    why: 'The ingest still writes conversions itself under a session in the fence and transaction cluster (the transaction it opens and the session forms of the cashback lock and the take-back line), which moves in Part 11. The helper-wrapped writes and the legacy whole-row upsert, without a session, are behind ConversionIngestPort (Part 9), and so are the Keep and its note change (Part 10).',
-  },
-  {
-    file: 'involve/conversion-ingest.service.ts',
-    call: '@InjectModel(Offer.name)',
-    ticket: '#6466',
-    why: "The ingest's own catalogue reads (Part 4) and the forms without a session of the founder-locked withdraw/ helpers it handed the Offer model to (Part 9: the take-back line, the purchase-terms stamp and the upsize stamp) are behind ConversionIngestPort. It still hands the model to applyPartnerReversal in its session form, which moves in Part 11.",
-  },
-  {
-    file: 'involve/conversion-ingest.service.ts',
-    call: '@InjectModel(User.name)',
-    ticket: '#6466',
-    why: 'The member reads are behind UserReadPort (#6399, Part 8). The service still hands the model to applyPartnerReversal in its session form, which moves in Part 11 (the form without a session is behind ConversionIngestPort, Part 9), and builds the Mongo UserReadPort adapter over it when a construction by position passes no port.',
-  },
-  {
-    file: 'involve/conversion-ingest.service.ts',
-    call: '@InjectModel(GototrackActivationEvent.name)',
-    ticket: '#6466',
-    why: 'The activation reads are behind ConversionIngestPort (Part 7). The service keeps the optional model only as the switch that turns them on (the guards of findOwnedManualOfferActivation and applyActivationLinkage), and the Plan names no Part that removes it.',
-  },
-  {
-    file: 'involve/conversion-ingest.service.ts',
-    call: '@InjectModel(FeeRate.name)',
-    ticket: '#6466',
-    why: 'The service only hands the Fee Structure to the session forms of the cashback lock and applyPartnerReversal, which move in Part 11; their forms without a session and the purchase-terms stamp are behind ConversionIngestPort (Part 9).',
-  },
-  {
-    file: 'involve/conversion-ingest.service.ts',
-    call: '@InjectModel(WalletAdjustment.name)',
-    ticket: '#6466',
-    why: 'The compensation read is behind ConversionIngestPort (Part 7). The service keeps the optional model as the switch that turns it on (the guard of findOrderCompensation) and hands it to applyPartnerReversal in its session form, which moves in Part 11; the form without a session is behind the port (Part 9).',
-  },
-  {
-    file: 'involve/conversion-ingest.service.ts',
-    call: '@InjectModel(BrandTermsVersion.name)',
-    ticket: '#6466',
-    why: 'The service no longer reads or hands on the brand-terms history: the purchase-terms stamp reads it behind ConversionIngestPort (Part 9). The parameter keeps its place because two constructions by position pass the next one (flaggedProgrammes) after it: the recorded kit (involve/testing/conversion-ingest-recording.ts) and involve/conversion-ingest.cap-currency-hold.mongo.spec.ts.',
+    call: 'mongoSessionOf(tx)',
+    ticket: '#6403',
+    why: 'lockCashback, lockCashbackUnderFence and judgePartnerReversal still bridge a TransactionToken to a MongoDB session for conversion-cashback-lock and applyPartnerReversal.',
   },
   {
     file: 'involve/involve.service.ts',
@@ -974,36 +943,22 @@ export const EXCEPTIONS = Object.freeze([
   },
   {
     file: 'quest-task-engine/account-registration.service.ts',
-    call: '@InjectConnection()',
+    call: 'isMongoDuplicateKey(error)',
     ticket: '#6403',
-    why: 'Registration still opens its own session. TransactionPort.run would wrap a duplicate key as DuplicateKeyError and change the compensating path, which still reads error.code 11000, and the recordings.',
+    why: 'AccountRegistrationPort.createUser is contract-pinned to throw { code: 11000 } for the compensating path outside a transaction; the service checks DuplicateKeyError || isMongoDuplicateKey(error).',
   },
-  {
-    file: 'quest-task-engine/account-registration.service.ts',
-    call: '@InjectModel(User.name)',
-    ticket: '#6403',
-    why: 'The referral helpers in this service still take the User model and a ClientSession. User moves behind the layer in #6399. The registration reads and writes go through AccountRegistrationPort.',
-  },
-  {
-    file: 'quest-task-engine/account-registration.service.ts',
-    call: '11000',
-    ticket: '#6403',
-    why: 'The compensating path keeps a committed account on 11000 and rethrows every other store error. Wrapping 11000 as DuplicateKeyError would change that branch and the recordings.',
-  },
-  // #6403 Part 9b, remainder: the lifecycle service. Its reads and writes
-  // go through ConversionLifecyclePort; the session and the duplicate reads
-  // below stay until the hooks and the revision fence take a token.
+  // #6403 Part 9b / Wave 4D-4c: QuestConversionLifecycleService moved to TransactionPort.run; the session bridge and duplicate check remain until hooks drop ClientSession.
   {
     file: 'quest-task-engine/conversion-lifecycle.service.ts',
-    call: '@InjectConnection()',
+    call: 'mongoSessionOf(tx)',
     ticket: '#6403',
-    why: "ingest still opens its own session: the callers' beforeWriteInTransaction and afterApplyInTransaction hooks and QuestRevisionFenceService.freezeMatchingInSession take that MongoDB session. TransactionPort.run would also wrap a duplicate key as DuplicateKeyError and change the retry paths below, which the PR A recordings (#7291) pin. The port's methods take the session's token (mongoTokenFor).",
+    why: "beforeWriteInTransaction and afterApplyInTransaction hooks (e.g. AdminActivityService.appendRequired) still accept a MongoDB ClientSession until #6402 completes.",
   },
   {
     file: 'quest-task-engine/conversion-lifecycle.service.ts',
-    call: '11000',
+    call: 'isMongoDuplicateKey(error)',
     ticket: '#6403',
-    why: 'The local isDuplicateKeyError reads code 11000 for the four retry paths below; a DuplicateKeyError has no code and would never match them.',
+    why: 'The local isDuplicateKeyError checks DuplicateKeyError || isMongoDuplicateKey(error) for the legacy and hook duplicate retry paths.',
   },
   {
     file: 'quest-task-engine/conversion-lifecycle.service.ts',

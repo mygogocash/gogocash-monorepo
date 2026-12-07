@@ -9,6 +9,8 @@ import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import { Types } from 'mongoose';
 
+import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import { TransactionPort } from 'src/data-access/transaction.port';
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import {
   legacyNetworkConversionId,
@@ -1158,11 +1160,6 @@ describe('ConversionIngestPort wiring (#6466 Parts 4 to 7)', () => {
     });
 
     it.each<[string, unknown[], { compensations?: boolean }]>([
-      [
-        'with no compensation model',
-        [['ORDER-1'], MEMBER],
-        { compensations: false },
-      ],
       ['with no member', [['ORDER-1'], null], {}],
       [
         'for a member id that is not the text of a store id',
@@ -1210,11 +1207,6 @@ describe('ConversionIngestPort wiring (#6466 Parts 4 to 7)', () => {
     });
 
     it.each<[string, unknown[], { activations?: boolean }]>([
-      [
-        'with no activation model',
-        [MEMBER, RECEIPT, 4400],
-        { activations: false },
-      ],
       ['with no receipt id', [MEMBER, undefined, 4400], {}],
       [
         'for a receipt id that is not the text of a store id',
@@ -1294,7 +1286,7 @@ describe('ConversionIngestPort wiring (#6466 Parts 4 to 7)', () => {
       }
     });
 
-    it('applyActivationLinkage asks the port nothing with no activation model, and hands the payload back as it came', async () => {
+    it('applyActivationLinkage asks the port even when the Mongoose activation model is omitted', async () => {
       const port = portStub();
       const { moduleRef, service } = await resolve(port, {
         activations: false,
@@ -1306,13 +1298,9 @@ describe('ConversionIngestPort wiring (#6466 Parts 4 to 7)', () => {
           aff_sub2: RECEIPT,
         };
 
-        await expect(service.applyActivationLinkage(payload)).resolves.toBe(
-          payload,
-        );
+        await service.applyActivationLinkage(payload);
 
-        for (const method of Object.keys(port) as (keyof PortStub)[]) {
-          expect(port[method]).not.toHaveBeenCalled();
-        }
+        expect(port.activationEvent).toHaveBeenCalledWith(RECEIPT);
       } finally {
         await moduleRef.close();
       }
@@ -1412,25 +1400,16 @@ describe('ConversionIngestPort wiring (#6466 Parts 4 to 7)', () => {
       ).toEqual([5, 6, 7]);
     });
 
-    // #6466 Part 8 appended UserReadPort as the 18th, after them all.
-    it('keeps the service parameters in their places: the port at 2, the models at 0, 1, 3, 7, 13, 14 and 15, UserReadPort last at 17', () => {
+    it('keeps the service parameters in their places: the port at 2, UserReadPort at 17, TransactionPort at 18, and zero @InjectModel decorators', () => {
       const params = Reflect.getMetadata(
         'design:paramtypes',
         ConversionIngestService,
       ) as unknown[];
-      expect(params).toHaveLength(18);
+      expect(params).toHaveLength(19);
       expect(params.indexOf(ConversionIngestPort)).toBe(2);
       expect(params.indexOf(UserReadPort)).toBe(17);
-      expect(
-        declaredOf(ConversionIngestService).map((d) => [d.index, d.param]),
-      ).toEqual([
-        [0, getModelToken(Conversion.name)],
-        [1, getModelToken(Offer.name)],
-        [3, getModelToken(User.name)],
-        [7, getModelToken(GototrackActivationEvent.name)],
-        [13, getModelToken(FeeRate.name)],
-        [14, getModelToken(WalletAdjustment.name)],
-        [15, getModelToken(BrandTermsVersion.name)],
+      expect(declaredOf(ConversionIngestService)).toEqual([
+        { index: 18, param: TransactionPort },
       ]);
     });
 
@@ -1673,6 +1652,9 @@ describe('ConversionIngestPort wiring (#6466 Parts 4 to 7)', () => {
       stampProviderShop: asked('skipped'),
       lockConfirmedCashback: asked(undefined),
       applyPartnerReversal: asked({ refuseNotice: false, outcome: 'off' }),
+      hasManualProviderBinding: asked(false),
+      activationEvent: asked(null),
+      orderCompensation: asked(null),
     });
     type PortStub = ReturnType<typeof portStub>;
     const failing = (
@@ -2001,29 +1983,34 @@ describe('ConversionIngestPort wiring (#6466 Parts 4 to 7)', () => {
       }
     });
 
-    it('lockCashback with a session runs the rule on the service models in that session, and never asks the port', async () => {
+    it('lockCashback with a session forwards a TransactionToken to the port', async () => {
       process.env.CASHBACK_LOCK_ENABLED = '1';
       const port = portStub();
       const { moduleRef, models, service } = await resolve(port);
-      const session = { id: 'session' };
-      models.conversions.findOne = jest.fn(() => ({
-        lean: async () => null,
-      }));
+      const session = {
+        id: 'session',
+        transaction: { isActive: true },
+      };
+      const logger = { log: jest.fn(), warn: jest.fn() };
       try {
         await service.lockCashback(
           { conversion_id: 7001, source: 'involve' },
           'before_write',
           session,
-          { log: jest.fn(), warn: jest.fn() },
+          logger,
           true,
         );
 
-        expect(port.lockConfirmedCashback).not.toHaveBeenCalled();
-        expect(models.conversions.findOne).toHaveBeenCalledTimes(1);
-        const call = (models.conversions.findOne as jest.Mock).mock
-          .calls[0] as unknown[];
-        expect(call[0]).toEqual({ conversion_id: 7001 });
-        expect(call[2]).toEqual({ session });
+        expect(models.conversions.findOne).not.toHaveBeenCalled();
+        expect(port.lockConfirmedCashback).toHaveBeenCalledTimes(1);
+        const call = port.lockConfirmedCashback.mock.calls[0] as unknown[];
+        expect(call.slice(0, 4)).toEqual([
+          { conversion_id: 7001, source: 'involve' },
+          'before_write',
+          logger,
+          true,
+        ]);
+        expect(mongoSessionOf(call[4] as never)).toBe(session);
       } finally {
         await moduleRef.close();
       }
@@ -2077,14 +2064,20 @@ describe('ConversionIngestPort wiring (#6466 Parts 4 to 7)', () => {
       }
     });
 
-    it('judgePartnerReversal with a session runs the rule on the service models in that session, and never asks the port', async () => {
+    it('judgePartnerReversal with a session forwards a TransactionToken to the port', async () => {
       process.env.PARTNER_REVERSAL_LINE_ENABLED = '1';
       const port = portStub();
+      const verdict = {
+        refuseNotice: false,
+        outcome: 'not_judged',
+        reason: 'not_stored',
+      };
+      port.applyPartnerReversal.mockResolvedValue(verdict);
       const { moduleRef, models, service } = await resolve(port);
-      const session = { id: 'session' };
-      models.conversions.findOne = jest.fn(() => ({
-        lean: async () => null,
-      }));
+      const session = {
+        id: 'session',
+        transaction: { isActive: true },
+      };
       try {
         await expect(
           service.judgePartnerReversal(
@@ -2097,16 +2090,24 @@ describe('ConversionIngestPort wiring (#6466 Parts 4 to 7)', () => {
             null,
             session,
           ),
-        ).resolves.toEqual({
-          refuseNotice: false,
-          outcome: 'not_judged',
-          reason: 'not_stored',
-        });
+        ).resolves.toEqual(verdict);
 
-        expect(port.applyPartnerReversal).not.toHaveBeenCalled();
-        const call = (models.conversions.findOne as jest.Mock).mock
-          .calls[0] as unknown[];
-        expect(call).toEqual([{ conversion_id: 7001 }, null, { session }]);
+        expect(models.conversions.findOne).not.toHaveBeenCalled();
+        expect(port.applyPartnerReversal).toHaveBeenCalledTimes(1);
+        const call = port.applyPartnerReversal.mock.calls[0] as unknown[];
+        expect(call.slice(0, 2)).toEqual([
+          {
+            conversion_id: 7001,
+            source: 'involve',
+            conversion_status: 'rejected',
+          },
+          {
+            adapter: 'authoritative_pull',
+            authoritative: true,
+            partnerWord: undefined,
+          },
+        ]);
+        expect(mongoSessionOf(call[2] as never)).toBe(session);
       } finally {
         await moduleRef.close();
       }

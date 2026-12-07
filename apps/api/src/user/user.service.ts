@@ -14,7 +14,6 @@ import {
   recordReferralLinkOpen,
   type ReferralLinkShape,
 } from './referral-link-open';
-import { resolveReferrerCard } from './referrer-card';
 import { ReferralLinkOpen } from './schemas/referral-link-open.schema';
 import { ReferralVisit } from './schemas/referral-visit.schema';
 import { ReferralClaim } from './schemas/referral-claim.schema';
@@ -31,19 +30,13 @@ import {
   referralFriendQuery,
   type ReferralFriendQuery,
 } from './referral-friend-lookup';
-import {
-  attributionRestsOnInviterWord,
-  creditReferralClaimNow,
-} from './referral-claim-settle';
+import { attributionRestsOnInviterWord } from './referral-claim-settle';
 import {
   forgetReferralView,
   summariseReferralView,
 } from './referral-view-forget';
 import { ReferralShare } from './schemas/referral-share.schema';
-import {
-  type ReferralShareChannel,
-  recordReferralShare,
-} from './referral-share';
+import { type ReferralShareChannel } from './referral-share';
 import { ReferralFunnelDay } from './schemas/referral-funnel-day.schema';
 import { referralVisitDevice } from './referral-device';
 import { convertReferralVisitToMember } from './referral-visit-conversion';
@@ -56,16 +49,12 @@ import {
   type NameMyInviterSource,
   recordReferralCodeEntry,
 } from './referral-code-entry';
-import { resolveReferralCodeToUserId } from './referral-code.util';
 import {
   type ReferralNameInviterRefusal,
   decideNameInviter,
 } from './referral-name-inviter';
-import { inviterChainReaches, referredByReader } from './referral-chain';
-import {
-  ReferralCodeEntry,
-  type ReferralCodeEntryDocument,
-} from './schemas/referral-code-entry.schema';
+import { inviterChainReaches } from './referral-chain';
+import { type ReferralCodeEntryDocument } from './schemas/referral-code-entry.schema';
 import {
   type ReferralMemberStep,
   recordReferralMemberStep,
@@ -145,7 +134,8 @@ import { SupportInboxService } from 'src/support-inbox/support-inbox.service';
 import { CreateUserDto, UpdateCountryDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { routeBlankContactsToUnset } from './unique-contact-fields';
-import { InjectModel } from '@nestjs/mongoose';
+import { MongoUserServiceAuxAdapter } from './user-service-aux.mongo.adapter';
+import { UserServiceAuxPort } from './user-service-aux.port';
 import {
   ACCOUNT_DELETION_GRACE_DAYS,
   accountDeletionRequestFilter,
@@ -155,7 +145,6 @@ import { User } from './schemas/user.schema';
 import {
   MERGED_LIST_PROJECTION,
   closedAccountsOf,
-  rawMergeLinkLoader,
   readMergedPointer,
   storedObjectId,
   type MergeLinkRow,
@@ -163,12 +152,6 @@ import {
 } from './merged-account';
 import { Model, Types, isValidObjectId } from 'mongoose';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
-import {
-  createMongoUserServiceReadAuxStore,
-  createMongoUserServiceWriteAuxStore,
-  type UserServiceReadAuxStore,
-  type UserServiceWriteAuxStore,
-} from './user-service-aux.mongo.adapter';
 import { UserIdentityService } from './user-identity.service';
 import { resolveLinkedMyCashbackIds } from './mycashback-link';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
@@ -188,10 +171,7 @@ import { MEDIA_FOLDER } from 'src/media/media-folders.config';
 import { QuestTaskActivity } from 'src/point/schemas/quest-task-activity.schema';
 import { ReferralProgramme } from 'src/point/schemas/referral-programme.schema';
 import { resolveInviterRewardSettings } from 'src/point/referral-reward-settings';
-import {
-  QuestOutbox,
-  QuestOutboxDocument,
-} from 'src/quest-task-engine/schemas/quest-outbox.schema';
+import { type QuestOutboxDocument } from 'src/quest-task-engine/schemas/quest-outbox.schema';
 import { QuestOutboxPort } from 'src/quest-task-engine/quest-outbox.port';
 import {
   buildReferralPhoneVerifiedOutboxDoc,
@@ -419,7 +399,7 @@ type ErasureTally = {
 
 /**
  * A duplicate key from the account port. Every identity write goes through
- * the port, which turns MongoDB's 11000 and 11001 into `DuplicateKeyError`.
+ * the port, which turns MongoDB's duplicate-key errors into `DuplicateKeyError`.
  */
 function isDuplicateKey(error: unknown): boolean {
   return error instanceof DuplicateKeyError;
@@ -430,17 +410,17 @@ export class UserService {
   /** Analytics emits are fire-and-forget; a rejection must be logged, not thrown. */
   private readonly logger = new Logger(UserService.name);
   constructor(
-    @InjectModel(User.name) private userModel: Model<User>,
-    @InjectModel(UserMyCashback.name)
-    private userMyCashbacksModel: Model<UserMyCashback>,
-    @InjectModel(QuestTaskActivity.name)
-    questTaskActivityModel: Model<QuestTaskActivity>,
-    @InjectModel(WithdrawMethod.name)
-    withdrawMethodModel: Model<WithdrawMethod>,
-    private readonly storedMediaService: StoredMediaService,
-    private readonly goGoPassAccountLifecycle: GoGoPassAccountLifecycleService,
+    @Optional() private userModel?: Model<User>,
     @Optional()
-    @InjectModel(QuestOutbox.name)
+    private userMyCashbacksModel?: Model<UserMyCashback>,
+    @Optional()
+    private readonly questTaskActivityModel?: Model<QuestTaskActivity>,
+    @Optional()
+    private readonly withdrawMethodModel?: Model<WithdrawMethod>,
+    @Optional() private readonly storedMediaService?: StoredMediaService,
+    @Optional()
+    private readonly goGoPassAccountLifecycle?: GoGoPassAccountLifecycleService,
+    @Optional()
     private readonly questOutboxModel: Model<QuestOutboxDocument> | null = null,
     /**
      * Phone-verified recovery writes through the port. The model above stays
@@ -474,19 +454,14 @@ export class UserService {
      * model means the funnel loses rows, never that the landing page breaks.
      */
     @Optional()
-    @InjectModel(ReferralLinkOpen.name)
     private readonly referralLinkOpenModel?: Model<ReferralLinkOpen>,
     @Optional()
-    @InjectModel(ReferralVisit.name)
     private readonly referralVisitModel?: Model<ReferralVisit>,
     @Optional()
-    @InjectModel(ReferralFunnelDay.name)
     private readonly referralFunnelDayModel?: Model<ReferralFunnelDay>,
     @Optional()
-    @InjectModel(ReferralCodeEntry.name)
     private readonly referralCodeEntryModel?: Model<ReferralCodeEntryDocument>,
     @Optional()
-    @InjectModel(ReferralShare.name)
     private readonly referralShareModel?: Model<ReferralShare>,
     /*
      * Missing-inviter claims (C3). Optional like the funnel models beside it:
@@ -494,7 +469,6 @@ export class UserService {
      * that the app breaks.
      */
     @Optional()
-    @InjectModel(ReferralClaim.name)
     private readonly referralClaimModel?: Model<ReferralClaim>,
     /**
      * #2781 — tells the ops mailbox when a night's account erasure could not
@@ -544,7 +518,6 @@ export class UserService {
      * hold cannot be read and the answer promises nothing.
      */
     @Optional()
-    @InjectModel(ReferralProgramme.name)
     private readonly referralProgrammeModel?: Model<ReferralProgramme>,
     /**
      * #4644: the member's sign-in identities (`user_identities`), erased with
@@ -566,8 +539,7 @@ export class UserService {
      * rest; UserModule registers the schema.
      */
     @Optional()
-    @InjectModel(NotificationDelivery.name)
-    notificationDeliveryModel?: Model<NotificationDelivery>,
+    private readonly notificationDeliveryModel?: Model<NotificationDelivery>,
     /**
      * #5862 review round 1, follow-up B: the member's push devices (the push
      * tokens), notification preferences and pending push retries (rendered
@@ -575,22 +547,18 @@ export class UserService {
      * UserModule registers the schemas.
      */
     @Optional()
-    @InjectModel(PushDevice.name)
-    pushDeviceModel?: Model<PushDevice>,
+    private readonly pushDeviceModel?: Model<PushDevice>,
     @Optional()
-    @InjectModel(NotificationPreference.name)
-    notificationPreferenceModel?: Model<NotificationPreference>,
+    private readonly notificationPreferenceModel?: Model<NotificationPreference>,
     @Optional()
-    @InjectModel(PushOutbox.name)
-    pushOutboxModel?: Model<PushOutbox>,
+    private readonly pushOutboxModel?: Model<PushOutbox>,
     /**
      * #5862 review round 1, R1-L3: a data export claim a crash left (the
      * member id and the attempt's time), erased with the account. Optional
      * like the rest; UserModule registers the schema.
      */
     @Optional()
-    @InjectModel(DataExportClaim.name)
-    dataExportClaimModel?: Model<DataExportClaim>,
+    private readonly dataExportClaimModel?: Model<DataExportClaim>,
     /**
      * #6399 Part 7a: the 17 member identity methods read and write through
      * this port and never call the User model. UserModule provides it.
@@ -621,9 +589,12 @@ export class UserService {
     @Optional()
     @Inject(ReferralPort)
     referralPort?: ReferralPort | null,
+    @Optional()
+    @Inject(UserServiceAuxPort)
+    userServiceAuxPort?: UserServiceAuxPort | null,
   ) {
     this.userAccountPort =
-      userAccountPort ?? new MongoUserAccountAdapter(userModel);
+      userAccountPort ?? new MongoUserAccountAdapter(userModel as Model<User>);
     this.userErasurePort =
       userErasurePort ??
       new MongoUserErasureAdapter(
@@ -635,6 +606,7 @@ export class UserService {
         notificationPreferenceModel,
         pushOutboxModel,
       );
+    this.hasInjectedReferralPort = Boolean(referralPort);
     this.referralPort =
       referralPort ??
       new MongoReferralAdapter(
@@ -645,6 +617,7 @@ export class UserService {
         referralLinkOpenModel,
         referralCodeEntryModel as never,
       );
+    this.userServiceAuxPort = userServiceAuxPort ?? undefined;
   }
 
   /** The member identity paths' store (#6399 Part 7a). */
@@ -652,20 +625,31 @@ export class UserService {
   private readonly userErasurePort: UserErasurePort;
   /** The referral funnel's store (#6467 Parts 4 and 7). */
   private readonly referralPort: ReferralPort;
+  private readonly hasInjectedReferralPort: boolean;
+  private userServiceAuxPort?: UserServiceAuxPort;
 
-  private readAuxStore(): UserServiceReadAuxStore {
-    return createMongoUserServiceReadAuxStore({
-      referralClaimModel: this.referralClaimModel,
-      referralVisitModel: this.referralVisitModel,
-      userMyCashbacksModel: this.userMyCashbacksModel,
-    });
-  }
-
-  private writeAuxStore(): UserServiceWriteAuxStore {
-    return createMongoUserServiceWriteAuxStore({
-      questOutboxModel: this.questOutboxModel,
-      referralClaimModel: this.referralClaimModel,
-    });
+  private auxPort(): UserServiceAuxPort {
+    if (this.userServiceAuxPort) return this.userServiceAuxPort;
+    this.userServiceAuxPort = new MongoUserServiceAuxAdapter(
+      this.userModel,
+      this.userMyCashbacksModel,
+      this.questTaskActivityModel,
+      this.withdrawMethodModel,
+      this.questOutboxModel,
+      this.referralLinkOpenModel,
+      this.referralVisitModel,
+      this.referralFunnelDayModel,
+      this.referralCodeEntryModel,
+      this.referralShareModel,
+      this.referralClaimModel,
+      this.referralProgrammeModel,
+      this.notificationDeliveryModel,
+      this.pushDeviceModel,
+      this.notificationPreferenceModel,
+      this.pushOutboxModel,
+      this.dataExportClaimModel,
+    );
+    return this.userServiceAuxPort;
   }
 
   /*
@@ -729,7 +713,7 @@ export class UserService {
     userId: string;
     channel: ReferralShareChannel;
   }): Promise<void> {
-    if (!this.referralShareModel) return;
+    if (!this.auxPort().hasReferralShare()) return;
     if (!input.userId || !Types.ObjectId.isValid(input.userId)) return;
 
     const owner = await this.userAccountPort.findByIdProject(input.userId, {
@@ -739,7 +723,7 @@ export class UserService {
       (owner?.referral_code as string | undefined)?.trim() ?? '';
     if (!referralCode) return;
 
-    await recordReferralShare(this.referralShareModel, {
+    await this.auxPort().recordReferralShare({
       channel: input.channel,
       referralCode,
       referrerUserId: input.userId,
@@ -759,7 +743,7 @@ export class UserService {
    * the moment of capture, which is also the only place the link shape exists.
    */
   async getReferrerCard(value?: string | null) {
-    return resolveReferrerCard(this.userModel, value);
+    return this.auxPort().resolveReferrerCard(value);
   }
 
   /**
@@ -781,21 +765,29 @@ export class UserService {
     viewId?: string | null;
     userAgent?: string | null;
   }): Promise<void> {
-    if (!this.referralLinkOpenModel) return;
+    if (!this.auxPort().hasReferralLinkOpen()) return;
     // `resolved` is decided HERE, never accepted from the caller. It is the
     // bad-link signal — a run of `false` on one code means that code is dead in
     // the wild — so letting an unauthenticated body assert it would let anyone
     // write whichever answer they liked into the funnel.
-    const card = await resolveReferrerCard(this.userModel, input.value);
-    await recordReferralLinkOpen(
-      this.referralLinkOpenModel,
-      {
+    const card = await this.auxPort().resolveReferrerCard(input.value);
+    if (this.hasInjectedReferralPort) {
+      await recordReferralLinkOpen(
+        this.referralLinkOpenModel as never,
+        {
+          linkShape: input.linkShape,
+          resolved: card !== null,
+          value: input.value,
+        },
+        this.referralPort,
+      );
+    } else {
+      await this.auxPort().recordReferralLinkOpen({
         linkShape: input.linkShape,
         resolved: card !== null,
         value: input.value,
-      },
-      this.referralPort,
-    );
+      });
+    }
     await this.recordReferralVisitArrival({
       ...input,
       resolved: card !== null,
@@ -823,12 +815,11 @@ export class UserService {
     userAgent?: string | null;
     resolved: boolean;
   }): Promise<void> {
-    if (!this.referralVisitModel || !this.referralFunnelDayModel) return;
+    if (!this.auxPort().hasReferralVisitFunnel()) return;
 
     const referralCode = normalizeReferralLinkValue(input.value);
     if (!referralCode) return;
 
-    const deps = { referrals: this.referralPort };
     const base = {
       consentGranted: await this.hasReferralTrackingConsent(input.consentId),
       device: referralVisitDevice(input.userAgent),
@@ -837,9 +828,24 @@ export class UserService {
       viewId: input.viewId ?? null,
     };
 
-    await recordReferralVisitStep(deps, { ...base, step: 'link_opened' });
+    if (this.hasInjectedReferralPort) {
+      const deps = { referrals: this.referralPort };
+      await recordReferralVisitStep(deps, { ...base, step: 'link_opened' });
+      if (input.resolved) {
+        await recordReferralVisitStep(deps, { ...base, step: 'inviter_shown' });
+      }
+      return;
+    }
+
+    await this.auxPort().recordReferralVisitStep({
+      ...base,
+      step: 'link_opened',
+    });
     if (input.resolved) {
-      await recordReferralVisitStep(deps, { ...base, step: 'inviter_shown' });
+      await this.auxPort().recordReferralVisitStep({
+        ...base,
+        step: 'inviter_shown',
+      });
     }
   }
 
@@ -863,22 +869,24 @@ export class UserService {
     viewId?: string | null;
     userAgent?: string | null;
   }): Promise<void> {
-    if (!this.referralVisitModel || !this.referralFunnelDayModel) return;
+    if (!this.auxPort().hasReferralVisitFunnel()) return;
     if (!isClientReportableReferralStep(input.step)) return;
 
     const referralCode = normalizeReferralLinkValue(input.value);
     if (!referralCode) return;
 
-    await recordReferralVisitStep(
-      { referrals: this.referralPort },
-      {
-        consentGranted: await this.hasReferralTrackingConsent(input.consentId),
-        device: referralVisitDevice(input.userAgent),
-        referralCode,
-        step: input.step as ClientReportableReferralStep,
-        viewId: input.viewId ?? null,
-      },
-    );
+    const payload = {
+      consentGranted: await this.hasReferralTrackingConsent(input.consentId),
+      device: referralVisitDevice(input.userAgent),
+      referralCode,
+      step: input.step as ClientReportableReferralStep,
+      viewId: input.viewId ?? null,
+    };
+    if (this.hasInjectedReferralPort) {
+      await recordReferralVisitStep({ referrals: this.referralPort }, payload);
+      return;
+    }
+    await this.auxPort().recordReferralVisitStep(payload);
   }
 
   /**
@@ -894,25 +902,42 @@ export class UserService {
     userId?: string | null;
     userAgent?: string | null;
   }): Promise<void> {
-    if (!this.referralVisitModel || !this.referralFunnelDayModel) return;
+    if (!this.auxPort().hasReferralVisitFunnel()) return;
 
-    await convertReferralVisitToMember(
-      {
-        funnelModel: this.referralFunnelDayModel,
-        referrals: this.referralPort,
-        // Required in practice: without the member's creation time nothing
-        // converts, because a link tapped by an existing member must not be
-        // stamped with their id (#2819).
-        userModel: this.userModel,
-        visitModel: this.referralVisitModel,
-      },
-      {
-        consentGranted: await this.hasReferralTrackingConsent(input.consentId),
-        consentId: input.consentId,
-        device: referralVisitDevice(input.userAgent),
-        userId: input.userId,
-      },
-    );
+    const payload = {
+      consentGranted: await this.hasReferralTrackingConsent(input.consentId),
+      consentId: input.consentId,
+      device: referralVisitDevice(input.userAgent),
+      userId: input.userId,
+    };
+    if (this.hasInjectedReferralPort) {
+      const userModelForJoin =
+        this.userModel ??
+        ({
+          findById: (id: unknown) => ({
+            select: () => ({
+              lean: () => ({
+                exec: () =>
+                  this.auxPort().findUserById(id, {
+                    select: 'createdAt',
+                    lean: true,
+                  }),
+              }),
+            }),
+          }),
+        } as unknown as Model<User>);
+      await convertReferralVisitToMember(
+        {
+          funnelModel: this.referralFunnelDayModel,
+          referrals: this.referralPort,
+          userModel: userModelForJoin,
+          visitModel: this.referralVisitModel,
+        },
+        payload,
+      );
+      return;
+    }
+    await this.auxPort().convertReferralVisitToMember(payload);
   }
 
   /**
@@ -933,7 +958,7 @@ export class UserService {
     userId: Types.ObjectId | string | undefined | null,
     step: ReferralMemberStep,
   ): Promise<void> {
-    if (!this.referralVisitModel || !this.referralFunnelDayModel) return;
+    if (!this.auxPort().hasReferralVisitFunnel()) return;
 
     const id =
       userId instanceof Types.ObjectId
@@ -943,14 +968,21 @@ export class UserService {
           : null;
     if (!id) return;
 
-    await recordReferralMemberStep(
-      {
-        funnelModel: this.referralFunnelDayModel,
-        referrals: this.referralPort,
-        visitModel: this.referralVisitModel,
-      },
-      { step, userId: id },
-    );
+    if (this.hasInjectedReferralPort) {
+      await recordReferralMemberStep(
+        {
+          funnelModel: this.referralFunnelDayModel,
+          referrals: this.referralPort,
+          visitModel: this.referralVisitModel,
+        },
+        { step, userId: id },
+      );
+      return;
+    }
+    await this.auxPort().recordReferralMemberStep({
+      step,
+      userId: id,
+    });
   }
 
   /**
@@ -974,7 +1006,9 @@ export class UserService {
      * email" from "no such member" would be a slightly better oracle for
      * somebody probing, and no better for an inviter who mistyped.
      */
-    if (!this.referralClaimModel) return { filed: false, reason: 'not_found' };
+    if (!this.auxPort().hasReferralClaim()) {
+      return { filed: false, reason: 'not_found' };
+    }
 
     const inviterId =
       typeof input.userId === 'string' ? input.userId.trim() : '';
@@ -998,9 +1032,11 @@ export class UserService {
      * both have an open claim on the same account.
      */
     const hasPendingClaim = friend
-      ? await this.readAuxStore().hasPendingReferralClaim(
-          new Types.ObjectId(friend.id),
-        )
+      ? (
+          await this.auxPort().findPendingReferralClaimsForClaimant(
+            new Types.ObjectId(friend.id),
+          )
+        ).length > 0
       : false;
 
     const facts = {
@@ -1022,7 +1058,7 @@ export class UserService {
     if (
       decision.ok === true &&
       (await inviterChainReaches(
-        referredByReader(this.userModel),
+        this.auxPort().referredByReader(),
         inviterId,
         (friend as { id: string }).id,
       ))
@@ -1051,10 +1087,11 @@ export class UserService {
        * keep would be a promise nobody can see broken.
        */
       if (decision.reason === 'not_found' && masked) {
-        await this.writeAuxStore().createUnmatchedReferralClaim({
-          inviterId: new Types.ObjectId(inviterId),
+        await this.auxPort().createReferralClaim({
+          inviter_id: new Types.ObjectId(inviterId),
           masked,
-          namedBy: method,
+          named_by: method,
+          status: 'unmatched',
         });
         return { filed: true };
       }
@@ -1089,15 +1126,16 @@ export class UserService {
      * database, and answered the way the check above would have answered it.
      */
     try {
-      await this.writeAuxStore().createPendingReferralClaim({
-        claimantId: friendId,
+      await this.auxPort().createReferralClaim({
+        claimant_id: friendId,
         evidence,
-        inviterId: new Types.ObjectId(inviterId),
+        inviter_id: new Types.ObjectId(inviterId),
         masked,
-        namedBy: method,
+        named_by: method,
+        status: 'pending',
       });
     } catch (error) {
-      if ((error as { code?: unknown } | null)?.code === 11000) {
+      if (error instanceof DuplicateKeyError) {
         return { filed: false, reason: 'already_pending' };
       }
       throw error;
@@ -1142,8 +1180,7 @@ export class UserService {
       'referred_by createdAt',
     );
 
-    const resolvedInviterId = await resolveReferralCodeToUserId(
-      this.userModel,
+    const resolvedInviterId = await this.auxPort().resolveReferralCodeToUserId(
       input.code,
     );
 
@@ -1152,22 +1189,27 @@ export class UserService {
      * is precisely the attempt that FAILS, so recording it only on success
      * would keep the rows nobody needs and throw away the ones that matter.
      */
-    if (this.referralCodeEntryModel) {
-      await recordReferralCodeEntry(
-        { referrals: this.referralPort },
-        {
-          resolvedInviterId: resolvedInviterId?.toHexString() ?? null,
-          // The DTO already refuses anything else; checked again here so a
-          // caller that skips it cannot write a label outside the enum.
-          source: (NAME_MY_INVITER_SOURCES as readonly unknown[]).includes(
-            input.source,
-          )
-            ? input.source!
-            : 'named_after',
-          typed: input.code,
-          userId: friendId,
-        },
-      );
+    if (this.auxPort().hasReferralCodeEntry()) {
+      const entryPayload = {
+        resolvedInviterId: resolvedInviterId?.toHexString() ?? null,
+        // The DTO already refuses anything else; checked again here so a
+        // caller that skips it cannot write a label outside the enum.
+        source: (NAME_MY_INVITER_SOURCES as readonly unknown[]).includes(
+          input.source,
+        )
+          ? input.source!
+          : ('named_after' as const),
+        typed: input.code,
+        userId: friendId,
+      };
+      if (this.hasInjectedReferralPort) {
+        await recordReferralCodeEntry(
+          { referrals: this.referralPort },
+          entryPayload,
+        );
+      } else {
+        await this.auxPort().recordReferralCodeEntry(entryPayload);
+      }
     }
 
     const facts = {
@@ -1186,7 +1228,7 @@ export class UserService {
     if (
       decision.ok === true &&
       (await inviterChainReaches(
-        referredByReader(this.userModel),
+        this.auxPort().referredByReader(),
         resolvedInviterId!.toHexString(),
         friendId.toHexString(),
       ))
@@ -1200,13 +1242,12 @@ export class UserService {
       return { named: false, reason: decision.reason };
     }
 
-    if (!this.referralClaimModel) {
+    if (!this.auxPort().hasReferralClaim()) {
       return { named: false, reason: 'not_found' };
     }
 
     // The friend's own answer, inside its window, earns the join points (D1).
-    const credit = await creditReferralClaimNow(
-      this.referralClaimDeps(this.referralClaimModel),
+    const credit = await this.auxPort().creditReferralClaimNow(
       {
         evidence: 'friend_named',
         friendId,
@@ -1217,6 +1258,7 @@ export class UserService {
         namedBy: '',
         now: new Date(),
       },
+      (message: string) => this.logger.warn(message),
     );
     // As on the report path: a loop that appeared beside the write is refused.
     if (credit.credited !== true) {
@@ -1246,23 +1288,33 @@ export class UserService {
    */
   async ownReferralBonusEligible(userId: string): Promise<boolean> {
     const raw = typeof userId === 'string' ? userId : '';
-    if (!Types.ObjectId.isValid(raw) || !this.referralProgrammeModel) {
+    if (
+      !Types.ObjectId.isValid(raw) ||
+      !this.auxPort().hasReferralProgramme()
+    ) {
       return false;
     }
     try {
-      const [member, programme] = await Promise.all([
+      const [member, paused] = await Promise.all([
         this.userAccountPort.findByIdSelect(
           new Types.ObjectId(raw),
           'referral_bonus_eligible',
         ),
-        this.referralPort.readProgrammePayoutHold(),
+        this.hasInjectedReferralPort
+          ? this.referralPort
+              .readProgrammePayoutHold()
+              .then(
+                (programme) =>
+                  resolveInviterRewardSettings(
+                    programme as { referral_bonus_paused?: boolean } | null,
+                  ).referral_bonus_paused,
+              )
+          : this.auxPort().readReferralBonusPaused(),
       ]);
       const stamp = (member as { referral_bonus_eligible?: unknown } | null)
         ?.referral_bonus_eligible;
       if (stamp !== true) return false;
-      return !resolveInviterRewardSettings(
-        programme as { referral_bonus_paused?: boolean } | null,
-      ).referral_bonus_paused;
+      return !paused;
     } catch {
       return false;
     }
@@ -1273,45 +1325,16 @@ export class UserService {
    * and the quest outbox where a credit backed by evidence queues the
    * inviter's join points (#2819). A queue miss is logged with ids only.
    */
-  private referralClaimDeps(claimModel: Model<ReferralClaim>) {
-    return {
-      claimModel,
-      questOutboxModel: this.questOutboxModel ?? undefined,
-      userModel: this.userModel,
-      warn: (message: string) => this.logger.warn(message),
-    };
-  }
-
-  /**
-   * `route` when our own funnel watched this friend arrive on this inviter's
-   * invite, `inviter_reported` otherwise.
-   *
-   * Reads the inviter's own code and compares it against the friend's
-   * converted funnel rows. Both link shapes are checked: the newer `?ref=`
-   * links carry the six-character code and the older `?referral_id=` links
-   * carry the raw id, and plenty of the second are still in circulation.
-   *
-   * Only a row opened before the account existed counts (#2819 review C10),
-   * the same rule as the reconciler and the sign-in conversion. A row opened
-   * later is an existing member tapping a friend's share; sign-ins before
-   * #2826 converted rows like that, so they are still in the collection, and
-   * `route` is the label that earns join points. A row with no first-seen
-   * time, or a friend with no readable join time, proves nothing.
-   *
-   * Never throws and never blocks. If the funnel is off, unreachable, or has
-   * no row, the honest answer is that nobody vouched for this — which is
-   * exactly what `inviter_reported` says.
-   */
   private async routeEvidenceFor(
     friendId: Types.ObjectId,
     inviterId: string,
   ): Promise<'route' | 'inviter_reported'> {
-    if (!this.referralVisitModel) return 'inviter_reported';
+    if (!this.auxPort().hasReferralVisits()) return 'inviter_reported';
     try {
       const [inviter, friend, visits] = await Promise.all([
         this.userAccountPort.findByIdSelect(inviterId, 'referral_code'),
         this.userAccountPort.findByIdSelect(friendId, 'createdAt'),
-        this.readAuxStore().findConvertedReferralVisits(friendId),
+        this.auxPort().findVisitsByConvertedUserId(friendId),
       ]);
 
       // The shared rule (`openedBeforeJoining`): with no readable join time
@@ -1397,11 +1420,15 @@ export class UserService {
     }[];
   }> {
     const userId = typeof input.userId === 'string' ? input.userId.trim() : '';
-    if (!this.referralClaimModel || !userId || !isValidObjectId(userId)) {
+    if (
+      !this.auxPort().hasReferralClaim() ||
+      !userId ||
+      !isValidObjectId(userId)
+    ) {
       return { reports: [] };
     }
 
-    const rows = await this.readAuxStore().findReferralReportsByInviter(
+    const rows = await this.auxPort().findReferralClaimsByInviter(
       new Types.ObjectId(userId),
     );
 
@@ -1447,12 +1474,19 @@ export class UserService {
   async summariseReferralView(input: {
     consentId?: string | null;
   }): Promise<{ deletesOn: Date | null; held: number }> {
-    if (!this.referralVisitModel) return { deletesOn: null, held: 0 };
+    if (!this.auxPort().hasReferralVisits()) {
+      return { deletesOn: null, held: 0 };
+    }
 
-    return summariseReferralView(
-      { referrals: this.referralPort, visitModel: this.referralVisitModel },
-      { consentId: input.consentId },
-    );
+    if (this.hasInjectedReferralPort) {
+      return summariseReferralView(
+        { referrals: this.referralPort, visitModel: this.referralVisitModel },
+        { consentId: input.consentId },
+      );
+    }
+    return this.auxPort().previewReferralVisitRetention({
+      consentId: input.consentId,
+    });
   }
 
   /**
@@ -1465,12 +1499,19 @@ export class UserService {
   async forgetReferralView(input: {
     consentId?: string | null;
   }): Promise<{ deleted: number }> {
-    if (!this.referralVisitModel) return { deleted: 0 };
+    if (!this.auxPort().hasReferralVisits()) {
+      return { deleted: 0 };
+    }
 
-    return forgetReferralView(
-      { referrals: this.referralPort, visitModel: this.referralVisitModel },
-      { consentId: input.consentId },
-    );
+    if (this.hasInjectedReferralPort) {
+      return forgetReferralView(
+        { referrals: this.referralPort, visitModel: this.referralVisitModel },
+        { consentId: input.consentId },
+      );
+    }
+    return this.auxPort().purgeExpiredReferralVisits({
+      consentId: input.consentId,
+    });
   }
 
   /**
@@ -1609,7 +1650,7 @@ export class UserService {
   findMergeLink(id: unknown): Promise<MergeLinkRow | null> {
     const objectId = storedObjectId(id);
     if (!objectId) return Promise.resolve(null);
-    return rawMergeLinkLoader(this.userModel)(objectId);
+    return this.auxPort().rawMergeLinkLoader(objectId);
   }
 
   /**
@@ -1865,7 +1906,9 @@ export class UserService {
     _id?: Types.ObjectId | string;
     referred_by?: unknown;
   }): Promise<void> {
-    if (!this.questOutboxPort && !this.questOutboxModel) return;
+    if (!this.questOutboxPort && !this.auxPort().hasQuestOutbox()) {
+      return;
+    }
     const userId =
       user._id instanceof Types.ObjectId
         ? user._id
@@ -1882,7 +1925,13 @@ export class UserService {
         await this.questOutboxPort.upsertIfAbsent(doc);
         return;
       }
-      await this.writeAuxStore().upsertQuestOutboxIfAbsent(doc);
+      await this.auxPort().upsertQuestOutbox(
+        {
+          source_type: doc.source_type,
+          source_event_id: doc.source_event_id,
+        },
+        doc,
+      );
     } catch (error) {
       this.logger.warn(
         `Referral phone-verified recovery outbox failed for userRef=${userId.toHexString().slice(-6)}: ${
@@ -1905,11 +1954,14 @@ export class UserService {
     userId: Types.ObjectId,
     referrerId: Types.ObjectId,
   ): Promise<boolean> {
-    if (!this.referralClaimModel) return false;
+    if (!this.auxPort().hasReferralClaim()) return false;
     try {
       const claims =
-        await this.readAuxStore().findApprovedReferralClaims(userId);
-      return attributionRestsOnInviterWord(claims, referrerId.toHexString());
+        await this.auxPort().findApprovedReferralClaimsForUser(userId);
+      return attributionRestsOnInviterWord(
+        claims as Array<{ evidence?: unknown; inviter_user_id?: unknown }>,
+        referrerId.toHexString(),
+      );
     } catch (error) {
       this.logger.warn(
         `Referral phone-verified recovery held for userRef=${userId.toHexString().slice(-6)}: claim history unreadable: ${
@@ -3743,8 +3795,10 @@ export class UserService {
       // #6467 Part 7: through the port; skipped, as before, when no visit
       // model is wired.
       try {
-        const wipedVisits = this.referralVisitModel
-          ? await this.referralPort.deleteVisitsConvertedBy(user._id)
+        const wipedVisits = this.auxPort().hasReferralVisits()
+          ? this.hasInjectedReferralPort
+            ? await this.referralPort.deleteVisitsConvertedBy(user._id)
+            : await this.auxPort().deleteReferralVisitsForUser(user._id)
           : 0;
         if (wipedVisits > 0) {
           this.deletionLogger.log(
@@ -4263,8 +4317,11 @@ export class UserService {
       return { userMyCashback: null, user };
     }
 
-    const myCashbackDataList =
-      await this.readAuxStore().findMyCashbacksByIds(linkedMyCashbackIds);
+    const myCashbackDataList = (await this.auxPort().findMyCashbacksByIds(
+      linkedMyCashbackIds,
+    )) as Array<{
+      balance?: Array<{ currency?: string; amount?: number }>;
+    }>;
 
     if (myCashbackDataList.length < 1) {
       return { userMyCashback: null, user };

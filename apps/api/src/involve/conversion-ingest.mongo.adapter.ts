@@ -517,6 +517,7 @@ export class MongoConversionIngestAdapter extends ConversionIngestPort {
     memberId: string,
     orderNumberKeys: readonly string[],
   ): Promise<OrderCompensation | null> {
+    if (!this.walletAdjustmentModel) return null;
     const row = await this.walletAdjustmentModel
       .findOne(
         orderCompensationKeysFilter(
@@ -532,12 +533,17 @@ export class MongoConversionIngestAdapter extends ConversionIngestPort {
       : null;
   }
 
+  hasActivationEvents(): boolean {
+    return Boolean(this.activationEventModel);
+  }
+
   async ownedManualOfferActivation(
     activationId: string,
     memberId: string,
     providerOfferId: number,
     now: Date,
   ): Promise<StoredActivationRow | null> {
+    if (!this.activationEventModel) return null;
     return this.activationEventModel
       .findOne({
         _id: new Types.ObjectId(activationId),
@@ -552,6 +558,7 @@ export class MongoConversionIngestAdapter extends ConversionIngestPort {
   async activationEvent(
     activationId: string,
   ): Promise<StoredActivationRow | null> {
+    if (!this.activationEventModel) return null;
     return this.activationEventModel
       .findOne({ _id: new Types.ObjectId(activationId) })
       .lean<StoredActivationRow | null>();
@@ -649,11 +656,13 @@ export class MongoConversionIngestAdapter extends ConversionIngestPort {
     stage: CashbackLockStage,
     logger: CashbackLockLogger,
     failClosed: boolean,
+    tx?: TransactionToken | null,
   ): Promise<void> {
     await lockConfirmedCashbackAndLog(
       {
         conversionModel: this.conversionModel as never,
         feeRateModel: (this.feeRateModel ?? null) as never,
+        ...(tx ? { session: mongoSessionOf(tx) } : {}),
       },
       conversion,
       stage,
@@ -665,6 +674,7 @@ export class MongoConversionIngestAdapter extends ConversionIngestPort {
   async applyPartnerReversal(
     priced: StoredConversionRow,
     notice: PartnerReversalNotice,
+    tx?: TransactionToken | null,
   ): Promise<PartnerReversalVerdict> {
     if (!this.userModel) {
       throw new Error(
@@ -679,6 +689,7 @@ export class MongoConversionIngestAdapter extends ConversionIngestPort {
         walletAdjustmentModel: (this.walletAdjustmentModel ?? null) as never,
         // #5862 X2: a line follows the order's owner through a merge.
         userModel: this.userModel as never,
+        ...(tx ? { session: mongoSessionOf(tx) } : {}),
       },
       priced,
       notice,

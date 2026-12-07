@@ -7,6 +7,10 @@ import { actorKeyForUserId } from 'src/analytics/actor-key';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { PosthogPersonDeletionService } from 'src/analytics/posthog-person-deletion.service';
 import { UserService } from './user.service';
+import { USER_ACCOUNT_PORT_PROVIDER } from './user-account.mongo.adapter';
+import { MongoUserErasureAdapter } from './user-erasure.mongo.adapter';
+import { UserErasurePort } from './user-erasure.port';
+import { USER_SERVICE_AUX_PORT_PROVIDER } from './user-service-aux.mongo.adapter';
 import { UserModule } from './user.module';
 import { User, UserSchema } from './schemas/user.schema';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
@@ -203,6 +207,9 @@ describe('UserService account deletion', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         UserService,
+        USER_ACCOUNT_PORT_PROVIDER,
+        { provide: UserErasurePort, useClass: MongoUserErasureAdapter },
+        USER_SERVICE_AUX_PORT_PROVIDER,
         {
           provide: getModelToken(User.name),
           useValue: {

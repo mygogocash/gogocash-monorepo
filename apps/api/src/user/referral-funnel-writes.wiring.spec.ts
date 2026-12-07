@@ -9,6 +9,7 @@ import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 
 import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
 import { ReferralPort } from './referral.port';
+import { USER_SERVICE_AUX_PORT_PROVIDER } from './user-service-aux.mongo.adapter';
 import { ReferralCodeEntry } from './schemas/referral-code-entry.schema';
 import { ReferralFunnelDay } from './schemas/referral-funnel-day.schema';
 import { ReferralLinkOpen } from './schemas/referral-link-open.schema';
@@ -107,6 +108,7 @@ describe('UserService referral port wiring, funnel writes (#6467 Part 6)', () =>
           useValue: refusingModel('programme'),
         },
         { provide: ReferralPort, useValue: port },
+        USER_SERVICE_AUX_PORT_PROVIDER,
       ],
     }).compile();
     try {

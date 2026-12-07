@@ -78,6 +78,9 @@ import { QUEST_REFERRAL_PROGRAMME_PORT_PROVIDER } from './quest-referral-program
 import { QuestReferralProgrammePort } from './quest-referral-programme.port';
 import { QuestReferralEarningsService } from './quest-referral-earnings.service';
 import { QuestTaskStateInspectorService } from './quest-task-state-inspector.service';
+import { MongoQuestTaskTransactionAdapter } from './quest-task-transaction.mongo.adapter';
+import { QuestTaskTransactionPort } from './quest-task-transaction.port';
+import { PostgresQuestTaskTransactionAdapter } from './quest-task-transaction.postgres.adapter';
 import { QuestTaskTransactionService } from './quest-task-transaction.service';
 import { REFERRAL_V2_START_LINE_PROVIDER } from './referral-v2';
 import {
@@ -198,6 +201,11 @@ import { QuestOutboxDataModule } from './quest-outbox-data.module';
   ],
   controllers: [QuestTaskProgressController],
   providers: [
+    ...createStorePortProvider(
+      QuestTaskTransactionPort,
+      MongoQuestTaskTransactionAdapter,
+      (pool) => new PostgresQuestTaskTransactionAdapter(pool),
+    ),
     QuestTaskTransactionService,
     FirebaseAuthGuard,
     ...createStorePortProvider(

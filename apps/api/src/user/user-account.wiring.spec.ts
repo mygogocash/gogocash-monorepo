@@ -15,8 +15,13 @@ import { ReferralShare } from './schemas/referral-share.schema';
 import { ReferralVisit } from './schemas/referral-visit.schema';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
 import { User } from './schemas/user.schema';
-import { MongoUserAccountAdapter } from './user-account.mongo.adapter';
+import { REFERRAL_PORT_PROVIDER } from './referral.mongo.adapter';
+import {
+  MongoUserAccountAdapter,
+  USER_ACCOUNT_PORT_PROVIDER,
+} from './user-account.mongo.adapter';
 import { UserAccountPort } from './user-account.port';
+import { USER_SERVICE_AUX_PORT_PROVIDER } from './user-service-aux.mongo.adapter';
 import { UserService } from './user.service';
 import { SpendDataErasureService } from './spend-data-erasure.service';
 import { MERGED_LIST_PROJECTION } from './merged-account';
@@ -181,6 +186,8 @@ async function built(answers: PortAnswers = {}) {
         provide: SpendDataErasureService,
         useValue: { purgeForUser: async () => undefined },
       },
+      REFERRAL_PORT_PROVIDER,
+      USER_SERVICE_AUX_PORT_PROVIDER,
     ],
   }).compile();
   return { service: moduleRef.get(UserService), port, calls, touched, media };
@@ -699,6 +706,7 @@ describe('UserService member identity methods call the account port only (#6399 
         { provide: getModelToken(WithdrawMethod.name), useValue: {} },
         { provide: StoredMediaService, useValue: {} },
         { provide: GoGoPassAccountLifecycleService, useValue: {} },
+        USER_ACCOUNT_PORT_PROVIDER,
       ],
     }).compile();
     const viaNest = (

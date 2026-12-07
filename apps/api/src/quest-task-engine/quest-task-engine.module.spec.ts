@@ -574,10 +574,9 @@ describe('QuestTaskEngineModule conversion lifecycle wiring (#6403 Part 9b)', ()
       QuestConversionLifecycleService,
     );
     expect(paramtypes[1]).toBe(ConversionLifecyclePort);
-    // #6403 Part 9b, remainder: the connection is the service's only
-    // injected token; it still opens the lifecycle transaction.
+    // Wave 4D-4c: QuestConversionLifecycleService injects TransactionPort instead of Connection.
     expect(declaredDependencies(QuestConversionLifecycleService)).toEqual([
-      { index: 0, param: getConnectionToken() },
+      { index: 6, param: TransactionPort },
     ]);
     expect(
       Reflect.getMetadata(

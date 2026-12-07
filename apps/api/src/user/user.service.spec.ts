@@ -16,6 +16,10 @@ import { IsOptional, IsString } from 'class-validator';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { USER_LIST_PROJECTION, UserService } from './user.service';
+import { USER_ACCOUNT_PORT_PROVIDER } from './user-account.mongo.adapter';
+import { MongoUserErasureAdapter } from './user-erasure.mongo.adapter';
+import { UserErasurePort } from './user-erasure.port';
+import { USER_SERVICE_AUX_PORT_PROVIDER } from './user-service-aux.mongo.adapter';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { User } from './schemas/user.schema';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
@@ -110,6 +114,9 @@ describe('UserService', () => {
     const moduleRef: TestingModule = await Test.createTestingModule({
       providers: [
         UserService,
+        USER_ACCOUNT_PORT_PROVIDER,
+        { provide: UserErasurePort, useClass: MongoUserErasureAdapter },
+        USER_SERVICE_AUX_PORT_PROVIDER,
         { provide: getModelToken(User.name), useValue: userModel },
         { provide: getModelToken(UserMyCashback.name), useValue: {} },
         {
@@ -2232,6 +2239,9 @@ describe('UserService', () => {
       const moduleRef = await Test.createTestingModule({
         providers: [
           UserService,
+          USER_ACCOUNT_PORT_PROVIDER,
+          { provide: UserErasurePort, useClass: MongoUserErasureAdapter },
+          USER_SERVICE_AUX_PORT_PROVIDER,
           {
             provide: getModelToken(User.name),
             useValue: { findOneAndUpdate, findById, findByIdAndUpdate },
@@ -2351,6 +2361,9 @@ describe('UserService', () => {
       return Test.createTestingModule({
         providers: [
           UserService,
+          USER_ACCOUNT_PORT_PROVIDER,
+          { provide: UserErasurePort, useClass: MongoUserErasureAdapter },
+          USER_SERVICE_AUX_PORT_PROVIDER,
           { provide: getModelToken(User.name), useValue: userModel },
           {
             provide: getModelToken(UserMyCashback.name),

@@ -449,4 +449,54 @@ describePostgres('PostgresAccountRegistrationAdapter on PostgreSQL 19', () => {
       harness(() => zonePool, false),
     );
   });
+
+  describe('referral helpers (Wave 4D-4c)', () => {
+    it('resolves referral codes, kept inviters, and allocates unique referral codes', async () => {
+      const adapter = new PostgresAccountRegistrationAdapter(pool, schema);
+      const inviterId = '68bf99fed9667685c16376a1';
+      const inviteeId = '68bf99fed9667685c16376a2';
+      const mergedId = '68bf99fed9667685c16376a3';
+
+      await pool.query(
+        `TRUNCATE TABLE "${schema}".users, "${schema}".quest_account_transitions, "${schema}".quest_outbox, "${schema}".terms_acceptances, "${schema}".terms_decisions CASCADE`,
+      );
+      await pool.query(
+        `INSERT INTO "${schema}".users (id, id_firebase, referral_code, disabled)
+         VALUES ($1, 'fb-inviter', 'K7M2QX', false),
+                ($2, 'fb-invitee', NULL, false),
+                ($3, 'fb-merged', 'MERGED01', false)`,
+        [inviterId, inviteeId, mergedId],
+      );
+      await pool.query(
+        `UPDATE "${schema}".users SET merged_into_user_id = $2 WHERE id = $1`,
+        [mergedId, inviterId],
+      );
+
+      await expect(
+        adapter.resolveReferralCodeToUserId('k7m2qx', null),
+      ).resolves.toBe(inviterId);
+      await expect(
+        adapter.resolveReferralCodeToUserId('MISSING', null),
+      ).resolves.toBeNull();
+
+      await expect(adapter.resolveKeptInviter(mergedId, null)).resolves.toBe(
+        inviterId,
+      );
+
+      await adapter.ensureReferralCode(inviteeId);
+      const firstRow = await pool.query<{ referral_code: string | null }>(
+        `SELECT referral_code FROM "${schema}".users WHERE id = $1`,
+        [inviteeId],
+      );
+      const assignedCode = firstRow.rows[0]?.referral_code;
+      expect(assignedCode).toMatch(/^[A-Z2-9]{6}$/);
+
+      await adapter.ensureReferralCode(inviteeId);
+      const secondRow = await pool.query<{ referral_code: string | null }>(
+        `SELECT referral_code FROM "${schema}".users WHERE id = $1`,
+        [inviteeId],
+      );
+      expect(secondRow.rows[0]?.referral_code).toBe(assignedCode);
+    });
+  });
 });

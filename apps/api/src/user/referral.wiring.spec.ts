@@ -14,7 +14,9 @@ import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
 import { ensureUserReferralCode } from './referral-code.util';
 import { MongoReferralAdapter } from './referral.mongo.adapter';
+import { REFERRAL_PORT_PROVIDER } from './referral.mongo.adapter';
 import { ReferralPort } from './referral.port';
+import { USER_SERVICE_AUX_PORT_PROVIDER } from './user-service-aux.mongo.adapter';
 import { advanceReferralMemberSteps } from './referral-step-advance';
 import { ReferralFunnelDay } from './schemas/referral-funnel-day.schema';
 import { ReferralVisit } from './schemas/referral-visit.schema';
@@ -116,7 +118,10 @@ async function build(inject: boolean, calls: unknown[][]) {
         provide: getModelToken(ReferralProgramme.name),
         useValue: readModel('programme', calls, answers.programme),
       },
-      ...(inject ? [{ provide: ReferralPort, useValue: port }] : []),
+      ...(inject
+        ? [{ provide: ReferralPort, useValue: port }]
+        : [REFERRAL_PORT_PROVIDER]),
+      USER_SERVICE_AUX_PORT_PROVIDER,
     ],
   }).compile();
 }
@@ -295,7 +300,10 @@ describe('UserService referral write wiring (#6467 Part 7)', () => {
           provide: getModelToken(ReferralFunnelDay.name),
           useValue: writeModel('funnel', calls),
         },
-        ...(inject ? [{ provide: ReferralPort, useValue: port }] : []),
+        ...(inject
+          ? [{ provide: ReferralPort, useValue: port }]
+          : [REFERRAL_PORT_PROVIDER]),
+        USER_SERVICE_AUX_PORT_PROVIDER,
       ],
     }).compile();
   }
@@ -353,11 +361,11 @@ describe('UserService referral write wiring (#6467 Part 7)', () => {
         ],
         ['port.deleteAnonymousVisitsOfView', VIEW_ID],
       ]);
-      // #6467 Part 6 moved the member step's counter to the port; the
-      // conversion's counter stays on the funnel model.
+      // Wave 4D-4c moved ReferralFunnelDay.name injection out of UserService
+      // into UserServiceAuxPort, so UserService no longer injects funnelModel.
       expect(
         calls.filter(([name]) => name === 'funnel.updateOne'),
-      ).toHaveLength(1);
+      ).toHaveLength(0);
     } finally {
       await module.close();
     }

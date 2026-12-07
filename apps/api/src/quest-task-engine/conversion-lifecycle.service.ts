@@ -1,13 +1,13 @@
 import { createHash } from 'node:crypto';
 
 import {
+  Inject,
   Injectable,
   Logger,
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { InjectConnection } from '@nestjs/mongoose';
-import { ClientSession, Connection } from 'mongoose';
+import type { ClientSession, Connection } from 'mongoose';
 import { amountBand } from '@gogocash/analytics-schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { hashAnalyticsId } from 'src/analytics/actor-key';
@@ -16,8 +16,16 @@ import {
   movesFinalConversionStatusBackwards,
 } from 'src/common/conversion-status';
 import type { WriteFence } from 'src/common/scheduler-lock/scheduler-fence';
-import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
-import type { TransactionToken } from 'src/data-access/transaction.port';
+import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
+import {
+  isMongoDuplicateKey,
+  mongoSessionOf,
+  mongoTokenFor,
+} from 'src/data-access/transaction.mongo.adapter';
+import {
+  TransactionPort,
+  type TransactionToken,
+} from 'src/data-access/transaction.port';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { bangkokDayKey } from 'src/utils/bangkok-day';
 import {
@@ -377,11 +385,7 @@ function immutableFinancialIdentityBundle(
 }
 
 function isDuplicateKeyError(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    (error as { code?: unknown }).code === 11000
-  );
+  return error instanceof DuplicateKeyError || isMongoDuplicateKey(error);
 }
 
 /**
@@ -463,10 +467,7 @@ export class QuestConversionLifecycleService {
   /** Analytics emits are fire-and-forget; a rejection must be logged, not thrown. */
   private readonly logger = new Logger(QuestConversionLifecycleService.name);
   constructor(
-    // The service still opens the lifecycle transaction itself: the caller's
-    // hooks and the revision fence take its driver session (#6403 Part 9b,
-    // remainder).
-    @InjectConnection() private readonly connection: Connection,
+    @Optional() private readonly legacyConnection: Connection | undefined,
     // #6403 Part 9b: every conversion, journal, quarantine and merchant-order
     // claim read and write (PR B, then the remainder).
     private readonly lifecycle: ConversionLifecyclePort,
@@ -477,6 +478,9 @@ export class QuestConversionLifecycleService {
     // that build this service by hand keep working; the module spec asserts
     // QuestTaskEngineModule imports OpsAlertModule.
     @Optional() private readonly opsAlerts?: OpsAlertService,
+    @Optional()
+    @Inject(TransactionPort)
+    private readonly txPort?: TransactionPort,
   ) {}
 
   payloadHash(conversion: Record<string, unknown>): string {
@@ -889,14 +893,40 @@ export class QuestConversionLifecycleService {
     // key. Retry once ourselves only after proving that the duplicate belongs
     // to this exact order claim. A different owner is a business conflict; an
     // unrelated duplicate remains an infrastructure failure.
+    const runAttempt = async (
+      run: (
+        tx: TransactionToken | undefined,
+        session: ClientSession | undefined,
+      ) => Promise<void>,
+    ): Promise<void> => {
+      if (this.txPort) {
+        await this.txPort.run(async (tx) => {
+          await run(tx, mongoSessionOf(tx));
+        });
+        return;
+      }
+      if (!this.legacyConnection) {
+        throw new ServiceUnavailableException(
+          'Transaction support is unavailable for quest conversion lifecycle.',
+        );
+      }
+      const session = await this.legacyConnection.startSession();
+      try {
+        await session.withTransaction(async () => {
+          await run(mongoTokenFor(session), session);
+        });
+      } finally {
+        await session.endSession();
+      }
+    };
+
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      const session = await this.connection.startSession();
       let outcome: ConversionLifecycleOutcome | undefined;
       // #6358 Part 2 A3: the duplicate came from the caller's hook (its
       // take-back line key), not from this ingest's own writes.
       let hookDuplicate = false;
       try {
-        await session.withTransaction(async () => {
+        await runAttempt(async (tx, session) => {
           hookDuplicate = false;
           // #6358 Part 2 A3: first, on every attempt (its first write is the
           // fence check), so its writes commit or abort with the notice.
@@ -917,7 +947,7 @@ export class QuestConversionLifecycleService {
             conversion,
             address,
             options,
-            session,
+            tx,
           );
           if (
             outcome.outcome === 'applied' &&
@@ -953,8 +983,6 @@ export class QuestConversionLifecycleService {
           if (owner === 'same' && attempt === 0) continue;
         }
         throw error;
-      } finally {
-        await session.endSession();
       }
       if (!outcome) {
         throw new Error('Conversion lifecycle produced no outcome.');
@@ -1231,9 +1259,8 @@ export class QuestConversionLifecycleService {
     conversion: Record<string, unknown>,
     address: Address,
     options: ConversionLifecycleOptions,
-    session: ClientSession,
+    tx: TransactionToken | undefined,
   ): Promise<ConversionLifecycleOutcome> {
-    const tx = mongoTokenFor(session);
     let existing = await this.lifecycle.findJournalConversion(address, tx);
     if (!existing && address.source === 'involve') {
       const legacyConversionId = Number(
@@ -1482,7 +1509,7 @@ export class QuestConversionLifecycleService {
       };
     }
 
-    await this.revisionFence.freezeMatchingInSession(conversionAt, session);
+    await this.revisionFence.freezeMatchingInSession(conversionAt, tx);
 
     const transition = {
       transition_id: sourceEventId,
