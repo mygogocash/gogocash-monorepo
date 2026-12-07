@@ -33,7 +33,9 @@ import { AuthAdminGuard } from './jwt-auth-admin.guard';
 import { AdminController } from './admin.controller';
 import { AdminService } from './admin.service';
 import { ADMIN_BANNERS_PORT_PROVIDER } from './admin-banners.mongo.adapter';
-import { ADMIN_CATEGORY_PORT_PROVIDER } from './admin-category.mongo.adapter';
+import { AdminCategoryPort } from './admin-category.port';
+import { MongoAdminCategoryAdapter } from './admin-category.mongo.adapter';
+import { PostgresAdminCategoryAdapter } from './admin-category.postgres.adapter';
 import { ADMIN_CONVERSION_PORT_PROVIDER } from './admin-conversion.mongo.adapter';
 import { ADMIN_CURATED_LISTS_PORT_PROVIDER } from './admin-curated-lists.mongo.adapter';
 import { ADMIN_DEEP_LINK_LIST_PORT_PROVIDER } from './admin-deep-link-list.mongo.adapter';
@@ -121,7 +123,9 @@ import { MembershipController } from './membership/membership.controller';
 import { MembershipService } from './membership/membership.service';
 import { MEMBERSHIP_SUMMARY_PORT_PROVIDER } from './membership/membership-summary.mongo.adapter';
 import { MembershipSummaryService } from './membership/membership-summary.service';
-import { MEMBERSHIP_PORT_PROVIDER } from './membership/membership.mongo.adapter';
+import { MongoMembershipAdapter } from './membership/membership.mongo.adapter';
+import { MembershipPort } from './membership/membership.port';
+import { PostgresMembershipAdapter } from './membership/membership.postgres.adapter';
 import { TrackingLinksController } from './tracking-links/tracking-links.controller';
 import { TrackingLinksService } from './tracking-links/tracking-links.service';
 import { TRACKING_LINKS_PORT_PROVIDER } from './tracking-links/tracking-links.mongo.adapter';
@@ -710,7 +714,11 @@ import {
     // it until Part 17c PR C moves the helper's four reads onto it.
     COMPENSATION_ORDER_PORT_PROVIDER,
     // #6402 Part 28: the category update methods' port (the Category model).
-    ADMIN_CATEGORY_PORT_PROVIDER,
+    ...createStorePortProvider(
+      AdminCategoryPort,
+      MongoAdminCategoryAdapter,
+      (pool) => new PostgresAdminCategoryAdapter(pool),
+    ),
     // #6402 Part 31: the deep-link list's port (the Deeplink model).
     ADMIN_DEEP_LINK_LIST_PORT_PROVIDER,
     // #6402 Part 12: the MyCashback-user methods' port (the UserMyCashback
@@ -821,9 +829,13 @@ import {
     // GoGoPassBillingEvent models).
     MEMBERSHIP_SUMMARY_PORT_PROVIDER,
     // #6402 Part 21: the membership tiers' and memberships' port (User,
-    // MembershipTier and Membership models). Each tier save, delete and
-    // change runs in TRANSACTION_PORT_PROVIDER, listed below.
-    MEMBERSHIP_PORT_PROVIDER,
+    // MembershipTier and Membership models / PostgreSQL 0021_memberships). Each
+    // tier save, delete and change runs in TRANSACTION_PORT_PROVIDER, listed below.
+    ...createStorePortProvider(
+      MembershipPort,
+      MongoMembershipAdapter,
+      (pool) => new PostgresMembershipAdapter(pool),
+    ),
     TrackingLinksService,
     // #6402 Part 31: the tracking links' port (the Deeplink and Offer models;
     // its populate reads members through the User model registered here).

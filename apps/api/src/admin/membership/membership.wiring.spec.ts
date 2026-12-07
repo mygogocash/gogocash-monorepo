@@ -2,15 +2,21 @@ import {
   MODULE_METADATA,
   SELF_DECLARED_DEPS_METADATA,
 } from '@nestjs/common/constants';
+import type { FactoryProvider, Provider } from '@nestjs/common';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import { Types } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { createRevenueCatOptions } from 'src/customer-billing/revenuecat.options';
 import { REVENUECAT_OPTIONS } from 'src/customer-billing/revenuecat.types';
-import { DataAccessModule } from 'src/data-access/data-access.module';
+import {
+  DataAccessModule,
+  POSTGRES_POOL,
+} from 'src/data-access/data-access.module';
 import {
   MongoTransactionAdapter,
+  POSTGRES_POOL_MISSING_MESSAGE,
   TRANSACTION_PORT_PROVIDER,
 } from 'src/data-access/transaction.mongo.adapter';
 import { TransactionPort } from 'src/data-access/transaction.port';
@@ -24,6 +30,7 @@ import {
   MongoMembershipAdapter,
 } from './membership.mongo.adapter';
 import { MembershipPort } from './membership.port';
+import { PostgresMembershipAdapter } from './membership.postgres.adapter';
 import { MembershipService } from './membership.service';
 import { MembershipTier } from './schemas/membership-tier.schema';
 import { Membership } from './schemas/membership.schema';
@@ -82,17 +89,93 @@ async function wired() {
 const modelsOf = (stores: ReturnType<typeof fakeMembershipStores>) =>
   stores.calls.map((call) => `${call.model}.${call.method}`);
 
+const VALID_POSTGRES_URL =
+  'postgresql://user:pass@localhost:5432/gogocash_test?sslmode=require';
+
+function findFactoryProvider<T>(
+  providers: Provider[],
+  token: abstract new (...args: never[]) => T,
+): FactoryProvider<T> {
+  const found = providers.find(
+    (entry): entry is FactoryProvider<T> =>
+      typeof entry === 'object' &&
+      entry !== null &&
+      'provide' in entry &&
+      entry.provide === token &&
+      'useFactory' in entry,
+  );
+  if (!found) {
+    throw new Error(`FactoryProvider for ${token.name} not found`);
+  }
+  return found;
+}
+
 describe("the membership port's wiring (#6402 Part 21)", () => {
-  it('lists the service, the membership port and the transaction port in AdminModule, which imports the data-access module', () => {
+  const originalDataStore = process.env.DATA_STORE;
+  const originalPostgresUrl = process.env.POSTGRES_URL;
+
+  afterEach(() => {
+    if (originalDataStore === undefined) delete process.env.DATA_STORE;
+    else process.env.DATA_STORE = originalDataStore;
+    if (originalPostgresUrl === undefined) delete process.env.POSTGRES_URL;
+    else process.env.POSTGRES_URL = originalPostgresUrl;
+  });
+
+  it('lists the service, the store-switched membership port and the transaction port in AdminModule, which imports the data-access module', () => {
     const providers = Reflect.getMetadata(
       MODULE_METADATA.PROVIDERS,
       AdminModule,
-    ) as unknown[];
+    ) as Provider[];
     expect(providers).toContain(MembershipService);
-    expect(providers).toContain(MEMBERSHIP_PORT_PROVIDER);
+    expect(providers).toContain(MongoMembershipAdapter);
+    expect(findFactoryProvider(providers, MembershipPort)).toBeDefined();
     expect(providers).toContain(TRANSACTION_PORT_PROVIDER);
     expect(Reflect.getMetadata(MODULE_METADATA.IMPORTS, AdminModule)).toEqual(
       expect.arrayContaining([DataAccessModule]),
+    );
+  });
+
+  it('switches MembershipPort on DATA_STORE and fails closed without POSTGRES_POOL', async () => {
+    const providers = Reflect.getMetadata(
+      MODULE_METADATA.PROVIDERS,
+      AdminModule,
+    ) as Provider[];
+    const stores = fakeMembershipStores();
+    const fakePool = {
+      query: jest.fn(),
+      connect: jest.fn(),
+      end: jest.fn(),
+    } as unknown as Pool;
+
+    const buildModule = (poolValue: Pool | null) =>
+      Test.createTestingModule({
+        providers: [
+          { provide: POSTGRES_POOL, useValue: poolValue },
+          { provide: getModelToken(User.name), useValue: stores.userModel },
+          {
+            provide: getModelToken(MembershipTier.name),
+            useValue: stores.tierModel,
+          },
+          {
+            provide: getModelToken(Membership.name),
+            useValue: stores.membershipModel,
+          },
+          MongoMembershipAdapter,
+          findFactoryProvider(providers, MembershipPort),
+        ],
+      }).compile();
+
+    delete process.env.DATA_STORE;
+    const mongoRef = await buildModule(null);
+    expect(mongoRef.get(MembershipPort)).toBeInstanceOf(MongoMembershipAdapter);
+
+    process.env.DATA_STORE = 'postgres';
+    process.env.POSTGRES_URL = VALID_POSTGRES_URL;
+    const pgRef = await buildModule(fakePool);
+    expect(pgRef.get(MembershipPort)).toBeInstanceOf(PostgresMembershipAdapter);
+
+    await expect(buildModule(null)).rejects.toThrow(
+      POSTGRES_POOL_MISSING_MESSAGE,
     );
   });
 
