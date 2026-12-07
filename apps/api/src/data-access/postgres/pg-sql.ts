@@ -130,11 +130,20 @@ export interface PgQueryExecutor {
   execute(stmt: PgSqlFragment): Promise<number>;
 }
 
-/** Query executor that also runs single-query transactions with `statement_timeout`. */
+export interface PgPoolTransactionOptions {
+  readonly lockTimeout?: string;
+  readonly statementTimeoutMs?: number;
+}
+
+/** Query executor that also runs pool-backed transactions with optional local timeouts. */
 export interface PgPoolExecutor extends PgQueryExecutor {
   runWithStatementTimeout<T>(
     timeoutValue: string,
     fn: (tx: PgQueryExecutor) => Promise<T>,
+  ): Promise<T>;
+  runInPoolTransaction<T>(
+    fn: (tx: PgQueryExecutor) => Promise<T>,
+    options?: PgPoolTransactionOptions,
   ): Promise<T>;
 }
 
@@ -221,7 +230,9 @@ function isPgPoolExecutor(
     typeof connection === 'object' &&
     connection !== null &&
     'runWithStatementTimeout' in connection &&
-    typeof connection.runWithStatementTimeout === 'function'
+    typeof connection.runWithStatementTimeout === 'function' &&
+    'runInPoolTransaction' in connection &&
+    typeof connection.runInPoolTransaction === 'function'
   );
 }
 
@@ -257,7 +268,50 @@ async function boundedRollback(
   }
 }
 
-/** Wraps a `pg` Pool into a {@link PgPoolExecutor} supporting local `statement_timeout`. */
+async function runPoolTransaction<T>(
+  pool: Pick<Pool, 'connect'>,
+  rollbackTimeoutMs: number,
+  fn: (tx: PgQueryExecutor) => Promise<T>,
+  timeouts: {
+    readonly lockTimeout?: string;
+    readonly statementTimeout?: string;
+  },
+): Promise<T> {
+  const client = await pool.connect();
+  let begun = false;
+  let releaseError: Error | undefined;
+  try {
+    await client.query('BEGIN');
+    begun = true;
+    if (timeouts.lockTimeout !== undefined) {
+      await client.query("SELECT set_config('lock_timeout', $1, true)", [
+        timeouts.lockTimeout,
+      ]);
+    }
+    if (timeouts.statementTimeout !== undefined) {
+      await client.query("SELECT set_config('statement_timeout', $1, true)", [
+        timeouts.statementTimeout,
+      ]);
+    }
+    const result = await fn(wrapPgExecutor(client));
+    await client.query('COMMIT');
+    begun = false;
+    return result;
+  } catch (error) {
+    if (begun) {
+      releaseError = await boundedRollback(client, rollbackTimeoutMs);
+    }
+    throw error;
+  } finally {
+    if (releaseError) {
+      client.release(releaseError);
+    } else {
+      client.release();
+    }
+  }
+}
+
+/** Wraps a `pg` Pool into a {@link PgPoolExecutor} supporting local timeouts and transactions. */
 export function wrapPgPool(
   pool: Pick<Pool, 'query' | 'connect'>,
   options: { readonly rollbackTimeoutMs?: number } = {},
@@ -270,35 +324,25 @@ export function wrapPgPool(
     query: executor.query,
     queryOne: executor.queryOne,
     execute: executor.execute,
-    async runWithStatementTimeout<T>(
+    runWithStatementTimeout<T>(
       timeoutValue: string,
       fn: (tx: PgQueryExecutor) => Promise<T>,
     ): Promise<T> {
-      const client = await pool.connect();
-      let begun = false;
-      let releaseError: Error | undefined;
-      try {
-        await client.query('BEGIN');
-        begun = true;
-        await client.query("SELECT set_config('statement_timeout', $1, true)", [
-          timeoutValue,
-        ]);
-        const result = await fn(wrapPgExecutor(client));
-        await client.query('COMMIT');
-        begun = false;
-        return result;
-      } catch (error) {
-        if (begun) {
-          releaseError = await boundedRollback(client, rollbackTimeoutMs);
-        }
-        throw error;
-      } finally {
-        if (releaseError) {
-          client.release(releaseError);
-        } else {
-          client.release();
-        }
-      }
+      return runPoolTransaction(pool, rollbackTimeoutMs, fn, {
+        statementTimeout: timeoutValue,
+      });
+    },
+    runInPoolTransaction<T>(
+      fn: (tx: PgQueryExecutor) => Promise<T>,
+      txOptions?: PgPoolTransactionOptions,
+    ): Promise<T> {
+      return runPoolTransaction(pool, rollbackTimeoutMs, fn, {
+        lockTimeout: txOptions?.lockTimeout,
+        statementTimeout:
+          txOptions?.statementTimeoutMs !== undefined
+            ? String(txOptions.statementTimeoutMs)
+            : undefined,
+      });
     },
   };
 }

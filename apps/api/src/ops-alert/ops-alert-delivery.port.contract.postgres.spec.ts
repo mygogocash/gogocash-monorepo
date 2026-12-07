@@ -209,6 +209,7 @@ function scripted(answers: unknown[]): PgPoolExecutor {
     queryOne: () => next() as Promise<null>,
     execute: () => next() as Promise<number>,
     runWithStatementTimeout: (_timeout, fn) => fn(self),
+    runInPoolTransaction: (fn) => fn(self),
   };
   return self;
 }
@@ -238,6 +239,7 @@ describe('PostgresOpsAlertDeliveryAdapter stubs (no server)', () => {
       queryOne: () => Promise.resolve(null),
       execute: () => Promise.resolve(0),
       runWithStatementTimeout: (_timeout, fn) => fn(db),
+      runInPoolTransaction: (fn) => fn(db),
     };
     await expect(
       new PostgresOpsAlertDeliveryAdapter(db, 'main').countIndexReady(),
@@ -256,6 +258,7 @@ describe('PostgresOpsAlertDeliveryAdapter stubs (no server)', () => {
       queryOne: () => Promise.resolve(null),
       execute: () => Promise.resolve(0),
       runWithStatementTimeout: (_timeout, fn) => fn(db),
+      runInPoolTransaction: (fn) => fn(db),
     };
     await expect(
       new PostgresOpsAlertDeliveryAdapter(db, 'main').countIndexReady(),
@@ -270,6 +273,7 @@ describe('PostgresOpsAlertDeliveryAdapter stubs (no server)', () => {
       execute: () => Promise.resolve(0),
       runWithStatementTimeout: () =>
         Promise.reject(new Error('timeout refused')),
+      runInPoolTransaction: () => Promise.reject(new Error('timeout refused')),
     };
     await expect(
       new PostgresOpsAlertDeliveryAdapter(db, 'main').outcomeCountsByAlert(
@@ -299,6 +303,7 @@ describe('PostgresOpsAlertDeliveryAdapter stubs (no server)', () => {
       queryOne: () => Promise.resolve(null),
       execute: () => Promise.resolve(0),
       runWithStatementTimeout: (_timeout, fn) => fn(tx),
+      runInPoolTransaction: (fn) => fn(tx),
     };
     await expect(
       new PostgresOpsAlertDeliveryAdapter(db, 'main').outcomeCountsByAlert(

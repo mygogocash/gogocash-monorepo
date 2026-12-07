@@ -29,10 +29,6 @@ import {
   type TestPostgres,
 } from 'src/test-support/local-postgres';
 import {
-  prismaOnPool,
-  type SpecPrismaClient,
-} from 'src/test-support/prisma-on-pool';
-import {
   RECORDED_HQ_ADMIN,
   startRecordedApp,
   type BootHandles,
@@ -226,7 +222,6 @@ describeBoth(
     jest.setTimeout(120_000);
     let server: TestPostgres;
     let pool: ReturnType<TestPostgres['newPool']>;
-    let prisma: SpecPrismaClient;
     let adapter: PostgresTrackingTestOrdersAdapter | undefined;
     let schema: string;
     let fail: 'find' | 'create' | 'findOneAndUpdate' | null = null;
@@ -239,9 +234,8 @@ describeBoth(
       server = await startTestPostgres();
       schema = await server.createSchema('recorded');
       pool = server.newPool(4);
-      prisma = await prismaOnPool(pool);
       await applyMigrationFile(pool, '0010_tracking_test_orders.sql', schema);
-      adapter = new PostgresTrackingTestOrdersAdapter(prisma, schema);
+      adapter = new PostgresTrackingTestOrdersAdapter(pool, schema);
     }, 60_000);
 
     const port: TrackingTestOrdersPort = {
@@ -318,7 +312,6 @@ describeBoth(
     );
 
     afterAll(async () => {
-      await prisma?.$disconnect().catch(() => undefined);
       await server?.stop();
     });
 

@@ -412,4 +412,97 @@ describe('toPgExecutor / toPgPoolExecutor / wrapPgPool', () => {
     expect(releasedWith[0]).toBeInstanceOf(Error);
     expect(releasedWith[0]?.message).toBe('rollback timeout');
   });
+
+  it('runInPoolTransaction commits with lockTimeout and statementTimeoutMs', async () => {
+    const { pool, queries, releasedWith } = makeTimeoutPool({});
+    const wrapped = wrapPgPool(pool);
+
+    const res = await wrapped.runInPoolTransaction(
+      async (tx) => {
+        await tx.query(pgSql`SELECT 1`);
+        return 'locked';
+      },
+      { lockTimeout: '5s', statementTimeoutMs: 10_000 },
+    );
+
+    expect(res).toBe('locked');
+    expect(queries).toEqual([
+      { sql: 'BEGIN', values: [] },
+      { sql: "SELECT set_config('lock_timeout', $1, true)", values: ['5s'] },
+      {
+        sql: "SELECT set_config('statement_timeout', $1, true)",
+        values: ['10000'],
+      },
+      { sql: 'SELECT 1', values: [] },
+      { sql: 'COMMIT', values: [] },
+    ]);
+    expect(releasedWith).toEqual([undefined]);
+  });
+
+  it('runInPoolTransaction commits with no options without calling set_config', async () => {
+    const { pool, queries, releasedWith } = makeTimeoutPool({});
+    const wrapped = wrapPgPool(pool);
+
+    const res = await wrapped.runInPoolTransaction(async (tx) => {
+      await tx.query(pgSql`SELECT 1`);
+      return 'plain';
+    });
+
+    expect(res).toBe('plain');
+    expect(queries).toEqual([
+      { sql: 'BEGIN', values: [] },
+      { sql: 'SELECT 1', values: [] },
+      { sql: 'COMMIT', values: [] },
+    ]);
+    expect(releasedWith).toEqual([undefined]);
+  });
+
+  it('runInPoolTransaction rolls back and rethrows when callback fails', async () => {
+    const { pool, queries, releasedWith } = makeTimeoutPool({
+      onQuery: (sql) => {
+        if (sql === 'UPDATE x SET y = 1') {
+          throw new Error('tx write failed');
+        }
+        return fakeResult([], 1);
+      },
+    });
+    const wrapped = wrapPgPool(pool);
+
+    await expect(
+      wrapped.runInPoolTransaction(
+        async (tx) => tx.execute(pgSql`UPDATE x SET y = 1`),
+        { lockTimeout: '5s' },
+      ),
+    ).rejects.toThrow('tx write failed');
+
+    expect(queries.map((q) => q.sql)).toEqual([
+      'BEGIN',
+      "SELECT set_config('lock_timeout', $1, true)",
+      'UPDATE x SET y = 1',
+      'ROLLBACK',
+    ]);
+    expect(releasedWith).toEqual([undefined]);
+  });
+
+  it('runInPoolTransaction destroys client when ROLLBACK hangs past rollbackTimeoutMs', async () => {
+    const { pool, releasedWith } = makeTimeoutPool({
+      onQuery: (sql) => {
+        if (sql === 'ROLLBACK') {
+          return new Promise(() => undefined);
+        }
+        return fakeResult([], 1);
+      },
+    });
+    const wrapped = wrapPgPool(pool, { rollbackTimeoutMs: 15 });
+
+    await expect(
+      wrapped.runInPoolTransaction(async () => {
+        throw new Error('tx boom');
+      }),
+    ).rejects.toThrow('tx boom');
+
+    expect(releasedWith).toHaveLength(1);
+    expect(releasedWith[0]).toBeInstanceOf(Error);
+    expect(releasedWith[0]?.message).toBe('rollback timeout');
+  });
 });

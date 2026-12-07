@@ -684,6 +684,7 @@ describePostgres(
         };
         const client: PgPoolExecutor = {
           runWithStatementTimeout: async (_timeout, fn) => fn(tx),
+          runInPoolTransaction: async (fn) => fn(tx),
           query: async () => [],
           queryOne: async () => null,
           execute: async () => 0,
@@ -711,6 +712,7 @@ describePostgres(
         };
         const client: PgPoolExecutor = {
           runWithStatementTimeout: async (_timeout, fn) => fn(tx),
+          runInPoolTransaction: async (fn) => fn(tx),
           query: async () => [],
           queryOne: async () => null,
           execute: async () => 0,
@@ -733,6 +735,9 @@ describePostgres(
           runWithStatementTimeout: async () => {
             throw new Error('set_config failed');
           },
+          runInPoolTransaction: async () => {
+            throw new Error('set_config failed');
+          },
           query: async () => [],
           queryOne: async () => null,
           execute: async () => 0,
@@ -753,6 +758,9 @@ describePostgres(
       it('findDay throws when the first read rejects', async () => {
         const client: PgPoolExecutor = {
           runWithStatementTimeout: async () => {
+            throw new Error('set_config failed');
+          },
+          runInPoolTransaction: async () => {
             throw new Error('set_config failed');
           },
           query: async () => [],

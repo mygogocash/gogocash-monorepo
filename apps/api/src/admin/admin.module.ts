@@ -136,11 +136,15 @@ import { SUBSCRIPTIONS_PORT_PROVIDER } from './subscriptions/subscriptions.mongo
 
 // Phase 6: Discover & Search
 import { DiscoverController } from './discover/discover.controller';
-import { DISCOVER_SECTION_PORT_PROVIDER } from './discover/discover-section.mongo.adapter';
+import { MongoDiscoverSectionAdapter } from './discover/discover-section.mongo.adapter';
+import { DiscoverSectionPort } from './discover/discover-section.port';
+import { PostgresDiscoverSectionAdapter } from './discover/discover-section.postgres.adapter';
 import { DiscoverService } from './discover/discover.service';
 import { SearchController } from './search/search.controller';
 import { SEARCH_RULES_PORT_PROVIDER } from './search/search-rules.mongo.adapter';
-import { SEARCH_TERMS_PORT_PROVIDER } from './search/search-terms.mongo.adapter';
+import { MongoSearchTermsAdapter } from './search/search-terms.mongo.adapter';
+import { SearchTermsPort } from './search/search-terms.port';
+import { PostgresSearchTermsAdapter } from './search/search-terms.postgres.adapter';
 import { SearchService } from './search/search.service';
 import { CommissionManagementController } from './commission-management/commission-management.controller';
 import { CommissionManagementService } from './commission-management/commission-management.service';
@@ -157,6 +161,7 @@ import { PartnerListsModule } from './partner-lists/partner-lists.module';
 import { TrackingTestOrdersModule } from './tracking-test-orders/tracking-test-orders.module';
 import { CountriesModule } from 'src/countries/countries.module';
 import { DataAccessModule } from 'src/data-access/data-access.module';
+import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
 import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import { TrackingLivenessController } from './tracking-liveness/tracking-liveness.controller';
 import { BrandPagesController } from './brand-pages/brand-pages.controller';
@@ -832,9 +837,17 @@ import {
     // #6402 Part 22b: the subscriptions' port (Subscription model).
     SUBSCRIPTIONS_PORT_PROVIDER,
     DiscoverService,
-    DISCOVER_SECTION_PORT_PROVIDER,
+    ...createStorePortProvider(
+      DiscoverSectionPort,
+      MongoDiscoverSectionAdapter,
+      (pool) => new PostgresDiscoverSectionAdapter(pool),
+    ),
     SearchService,
-    SEARCH_TERMS_PORT_PROVIDER,
+    ...createStorePortProvider(
+      SearchTermsPort,
+      MongoSearchTermsAdapter,
+      (pool) => new PostgresSearchTermsAdapter(pool),
+    ),
     // #6402 Part 25b: the search rules, the boost rules and their shop reads
     // (SearchBoostRule and Offer models).
     SEARCH_RULES_PORT_PROVIDER,
