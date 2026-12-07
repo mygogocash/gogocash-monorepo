@@ -64,115 +64,11 @@ export class ReferralReconcileService {
     const mode = this.mode();
     if (mode === 'off' || !this.port) return;
     const apply = mode === 'apply';
-    const port = this.port;
 
     try {
-      const reconcileDeps: ReferralReconcileDeps = {
-        claimModel: {
-          create: (doc) => port.createApprovedClaim(doc),
-        },
-        resolveCode: (code) => port.resolveCode(code),
-        questOutboxModel: {
-          updateOne: (_filter, update) => {
-            const doc = (update.$setOnInsert ?? {}) as Record<string, unknown>;
-            return port.upsertQuestOutboxRepaired(doc);
-          },
-        },
-        userModel: {
-          find: (filter) => ({
-            limit: (count) => ({
-              lean: () => ({
-                exec: async () => {
-                  const rawIn = (filter._id as { $in?: unknown[] } | undefined)
-                    ?.$in;
-                  const ids = Array.isArray(rawIn)
-                    ? (rawIn as Types.ObjectId[])
-                    : [];
-                  return (await port.findUsersWithoutInviter(
-                    ids,
-                    count,
-                  )) as unknown as Record<string, unknown>[];
-                },
-              }),
-            }),
-          }),
-          findById: (id) => ({
-            select: () => ({
-              lean: () => ({
-                exec: async () => {
-                  const referredBy = await port.readReferredBy(String(id));
-                  return referredBy === null
-                    ? null
-                    : { _id: id, referred_by: referredBy };
-                },
-              }),
-            }),
-          }),
-          updateOne: async (filter, update) => {
-            const friendId = filter._id as Types.ObjectId;
-            const inviterId = String(
-              (update.$set as { referred_by?: unknown } | undefined)
-                ?.referred_by ?? '',
-            );
-            const modified = await port.setInviterIfUnset(friendId, inviterId);
-            return { modifiedCount: modified ? 1 : 0 };
-          },
-        },
-        visitModel: {
-          find: (filter) => ({
-            lean: () => ({
-              exec: () =>
-                port.findVisitsByConvertedUserId(
-                  filter.converted_user_id as Types.ObjectId,
-                ),
-            }),
-            limit: (count) => ({
-              lean: () => ({
-                exec: async () =>
-                  (await port.findConvertedVisitsWithReferralCode(
-                    count,
-                  )) as unknown as Record<string, unknown>[],
-              }),
-            }),
-          }),
-        },
-      };
-
-      const credited = await reconcileReferralAttribution(reconcileDeps, {
+      const { credited, steps } = await executeReferralReconcile(this.port, {
         apply,
       });
-
-      const stepDeps: ReferralStepAdvanceDeps = {
-        friendState: (friendId): Promise<ReconcileFriendState> =>
-          port.friendState(friendId),
-        funnelModel: {
-          updateOne: async () => undefined,
-        },
-        visitModel: {
-          distinct: () => port.distinctConvertedUserIds(),
-          find: (filter) => ({
-            lean: () => ({
-              exec: () =>
-                port.findVisitsByConvertedUserId(
-                  filter.converted_user_id as Types.ObjectId,
-                ),
-            }),
-          }),
-          updateMany: async (filter, update) => {
-            const userId = filter.converted_user_id as Types.ObjectId;
-            const step = (
-              update.$addToSet as { steps_reached?: ReferralMemberStep }
-            )?.steps_reached;
-            const now = (update.$set as { last_seen_at?: Date } | undefined)
-              ?.last_seen_at;
-            if (step) {
-              await port.recordReferralMemberStep({ now, step, userId });
-            }
-          },
-        },
-      };
-
-      const steps = await advanceReferralMemberSteps(stepDeps, { apply });
 
       this.logger.log(
         `Referral reconcile (${mode}): examined=${credited.examined} ` +
@@ -197,4 +93,127 @@ export class ReferralReconcileService {
       );
     }
   }
+}
+
+export interface ExecuteReferralReconcileOptions {
+  apply: boolean;
+  limit?: number;
+}
+
+export async function executeReferralReconcile(
+  port: ReferralReconcilePort,
+  options: ExecuteReferralReconcileOptions,
+): Promise<{
+  credited: Awaited<ReturnType<typeof reconcileReferralAttribution>>;
+  steps: Awaited<ReturnType<typeof advanceReferralMemberSteps>>;
+}> {
+  const apply = options.apply === true;
+  const reconcileDeps: ReferralReconcileDeps = {
+    claimModel: {
+      create: (doc) => port.createApprovedClaim(doc),
+    },
+    resolveCode: (code) => port.resolveCode(code),
+    questOutboxModel: {
+      updateOne: (_filter, update) => {
+        const doc = (update.$setOnInsert ?? {}) as Record<string, unknown>;
+        return port.upsertQuestOutboxRepaired(doc);
+      },
+    },
+    userModel: {
+      find: (filter) => ({
+        limit: (count) => ({
+          lean: () => ({
+            exec: async () => {
+              const rawIn = (filter._id as { $in?: unknown[] } | undefined)
+                ?.$in;
+              const ids = Array.isArray(rawIn)
+                ? (rawIn as Types.ObjectId[])
+                : [];
+              return (await port.findUsersWithoutInviter(
+                ids,
+                count,
+              )) as unknown as Record<string, unknown>[];
+            },
+          }),
+        }),
+      }),
+      findById: (id) => ({
+        select: () => ({
+          lean: () => ({
+            exec: async () => {
+              const referredBy = await port.readReferredBy(String(id));
+              return referredBy === null
+                ? null
+                : { _id: id, referred_by: referredBy };
+            },
+          }),
+        }),
+      }),
+      updateOne: async (filter, update) => {
+        const friendId = filter._id as Types.ObjectId;
+        const inviterId = String(
+          (update.$set as { referred_by?: unknown } | undefined)?.referred_by ??
+            '',
+        );
+        const modified = await port.setInviterIfUnset(friendId, inviterId);
+        return { modifiedCount: modified ? 1 : 0 };
+      },
+    },
+    visitModel: {
+      find: (filter) => ({
+        lean: () => ({
+          exec: () =>
+            port.findVisitsByConvertedUserId(
+              filter.converted_user_id as Types.ObjectId,
+            ),
+        }),
+        limit: (count) => ({
+          lean: () => ({
+            exec: async () =>
+              (await port.findConvertedVisitsWithReferralCode(
+                count,
+              )) as unknown as Record<string, unknown>[],
+          }),
+        }),
+      }),
+    },
+  };
+
+  const credited = await reconcileReferralAttribution(reconcileDeps, {
+    apply,
+    ...(options.limit !== undefined ? { limit: options.limit } : {}),
+  });
+
+  const stepDeps: ReferralStepAdvanceDeps = {
+    friendState: (friendId): Promise<ReconcileFriendState> =>
+      port.friendState(friendId),
+    funnelModel: {
+      updateOne: async () => undefined,
+    },
+    visitModel: {
+      distinct: () => port.distinctConvertedUserIds(),
+      find: (filter) => ({
+        lean: () => ({
+          exec: () =>
+            port.findVisitsByConvertedUserId(
+              filter.converted_user_id as Types.ObjectId,
+            ),
+        }),
+      }),
+      updateMany: async (filter, update) => {
+        const userId = filter.converted_user_id as Types.ObjectId;
+        const step = (
+          update.$addToSet as { steps_reached?: ReferralMemberStep }
+        )?.steps_reached;
+        const now = (update.$set as { last_seen_at?: Date } | undefined)
+          ?.last_seen_at;
+        if (step) {
+          await port.recordReferralMemberStep({ now, step, userId });
+        }
+      },
+    },
+  };
+
+  const steps = await advanceReferralMemberSteps(stepDeps, { apply });
+  return { credited, steps };
 }

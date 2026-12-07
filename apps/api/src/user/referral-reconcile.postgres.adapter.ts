@@ -30,6 +30,7 @@ export type ReferralReconcilePrisma = UserPgPrisma;
 interface VisitRow {
   id: string;
   converted_user_id: string | null;
+  converted_at: Date | null;
   referral_code: string | null;
   device: string | null;
   first_seen_at: Date | null;
@@ -132,7 +133,9 @@ export class PostgresReferralReconcileAdapter extends ReferralReconcilePort {
     friendId: Types.ObjectId,
   ): Promise<Array<Record<string, unknown>>> {
     const rows = await this.prisma.$queryRaw<VisitRow[]>(
-      pgSql`SELECT id, converted_user_id, referral_code, device,
+      pgSql`SELECT id, converted_user_id,
+                   ${raw(utcCol('converted_at'))},
+                   referral_code, device,
                    ${raw(utcCol('first_seen_at'))},
                    ${raw(utcCol('last_seen_at'))},
                    consent_granted, steps_reached, trail
@@ -144,6 +147,7 @@ export class PostgresReferralReconcileAdapter extends ReferralReconcilePort {
       converted_user_id: row.converted_user_id
         ? new Types.ObjectId(row.converted_user_id)
         : undefined,
+      converted_at: row.converted_at ?? undefined,
       referral_code: row.referral_code ?? undefined,
       first_seen_at: row.first_seen_at ?? undefined,
       last_seen_at: row.last_seen_at ?? undefined,

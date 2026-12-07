@@ -105,6 +105,7 @@ import { createStorePortProvider } from 'src/data-access/postgres/store-provider
 import {
   PostgresTransactionAdapter,
   postgresExecutorOf,
+  postgresTransactionClient,
 } from 'src/data-access/postgres/transaction.postgres.adapter';
 import {
   compileTransactionModules,
@@ -112,6 +113,7 @@ import {
 } from 'src/data-access/transaction-store.testing';
 import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { TransactionPort } from 'src/data-access/transaction.port';
+import { PostgresReferralReconcileAdapter } from 'src/user/referral-reconcile.postgres.adapter';
 import { EmailModule } from 'src/email/email.module';
 import { FX_PORT_PROVIDER } from 'src/fx/fx.mongo.adapter';
 import { FxPort } from 'src/fx/fx.port';
@@ -509,6 +511,81 @@ function walkTsFiles(dir: string): string[] {
   return out;
 }
 
+function stripTsComments(source: string): string {
+  return source
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/^\s*\/\/.*$/gm, '')
+    .replace(/([^:])\/\/.*$/gm, '$1');
+}
+
+type DiscoveredPortProvider = {
+  readonly exportName: string;
+  readonly relPath: string;
+  readonly provider: {
+    provide: unknown;
+    useFactory: (...args: unknown[]) => unknown;
+    inject: ReadonlyArray<{ token?: unknown; optional?: boolean } | unknown>;
+  };
+};
+
+function isOptionalOnlyPortFactory(
+  value: unknown,
+): value is DiscoveredPortProvider['provider'] {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const candidate = value as Record<string, unknown>;
+  if (
+    typeof candidate.provide !== 'function' ||
+    typeof candidate.useFactory !== 'function' ||
+    !Array.isArray(candidate.inject)
+  ) {
+    return false;
+  }
+  let hasPool = false;
+  for (const dep of candidate.inject) {
+    if (
+      typeof dep !== 'object' ||
+      dep === null ||
+      (dep as { optional?: unknown }).optional !== true
+    ) {
+      return false;
+    }
+    if ((dep as { token?: unknown }).token === POSTGRES_POOL) {
+      hasPool = true;
+    }
+  }
+  return hasPool;
+}
+
+function discoverAllOptionalPortProviders(
+  srcRoot: string,
+): DiscoveredPortProvider[] {
+  const files = walkTsFiles(srcRoot)
+    .filter(
+      (file) =>
+        !file.endsWith('.spec.ts') &&
+        !file.endsWith('.testing.ts') &&
+        !file.replace(/\\/g, '/').includes('/testing/'),
+    )
+    .sort();
+  const discovered: DiscoveredPortProvider[] = [];
+
+  for (const file of files) {
+    const text = readFileSync(file, 'utf8');
+    if (!/_PORT_PROVIDER\b/.test(text)) continue;
+    const mod = require(file) as Record<string, unknown>;
+    const relPath = path.relative(srcRoot, file).replace(/\\/g, '/');
+    for (const [exportName, value] of Object.entries(mod)) {
+      if (!exportName.endsWith('_PORT_PROVIDER')) continue;
+      if (!isOptionalOnlyPortFactory(value)) continue;
+      discovered.push({ exportName, relPath, provider: value });
+    }
+  }
+
+  return discovered;
+}
+
 @Global()
 @Module({
   providers: [{ provide: getConnectionToken(), useValue: {} }],
@@ -794,6 +871,54 @@ describeLive(
         postgresExecutorOf(tx).query<{ ok: number }>(pgSql`SELECT 1 AS ok`),
       );
       expect(txResult).toEqual([{ ok: 1 }]);
+
+      const referralReconcileClient =
+        await postgresTransactionClient.open(schemaPool);
+      const referralReconcile = new PostgresReferralReconcileAdapter(
+        referralReconcileClient,
+        schema,
+      );
+      await expect(
+        referralReconcile.findConvertedVisitsWithReferralCode(5),
+      ).resolves.toEqual([]);
+    });
+
+    it('boots ALL discovered optional-inject *_PORT_PROVIDER FactoryProviders across apps/api/src without MONGO_URI and fails closed on missing POSTGRES_POOL', async () => {
+      delete process.env.MONGO_URI;
+      const srcRoot = path.resolve(__dirname, '../..');
+      const discovered = discoverAllOptionalPortProviders(srcRoot);
+      expect(discovered.length).toBeGreaterThanOrEqual(130);
+
+      const moduleRef = await Test.createTestingModule({
+        providers: [
+          { provide: POSTGRES_POOL, useValue: schemaPool },
+          ...discovered.map((entry) => entry.provider as Provider),
+        ],
+      }).compile();
+      try {
+        for (const entry of discovered) {
+          const resolved = moduleRef.get(entry.provider.provide as never);
+          expect(resolved).toBeDefined();
+          const ctorName =
+            (resolved as { constructor?: { name?: string } })?.constructor
+              ?.name ?? '';
+          expect(ctorName).toMatch(/Postgres/);
+          expect(ctorName).not.toMatch(/Mongo/);
+        }
+      } finally {
+        await moduleRef.close();
+      }
+
+      for (const entry of discovered) {
+        await expect(
+          Test.createTestingModule({
+            providers: [
+              { provide: POSTGRES_POOL, useValue: null },
+              entry.provider as Provider,
+            ],
+          }).compile(),
+        ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
+      }
     });
 
     it('boots TRANSACTION_MODULES and createStorePortProvider fail-closed under DATA_STORE=postgres', async () => {
@@ -848,30 +973,39 @@ describeLive(
       const adapterFiles = allTs.filter((file) =>
         file.endsWith('.postgres.adapter.ts'),
       );
+      const optionalPortProviders = discoverAllOptionalPortProviders(srcRoot);
 
       const pureZeroMongoose: string[] = [];
       const noForFeatureYetMongoDeps: string[] = [];
       const dualStore: string[] = [];
       const mongoOnly: string[] = [];
+      const testHelperModules: string[] = [];
       let createStoreBindings = 0;
 
       const TRANSITIVE_MONGO_DEP_MODULES = new Set([
         'auth/rate-limit-shared.module.ts',
         'customer-billing/revenuecat-configuration.module.ts',
+        'google-drive/google-drive.module.ts',
         'notification/welcome-email.module.ts',
         'withdraw/payout-shadow-histogram.module.ts',
       ]);
 
       for (const file of moduleFiles) {
-        const text = readFileSync(file, 'utf8');
+        const rawText = readFileSync(file, 'utf8');
+        const text = stripTsComments(rawText);
         const rel = path.relative(srcRoot, file).replace(/\\/g, '/');
+        if (rel.includes('/testing/')) {
+          testHelperModules.push(rel);
+          continue;
+        }
         const usesMongoose =
           text.includes('MongooseModule.forFeature') ||
           text.includes('MongooseModule.forRoot') ||
           text.includes('InjectConnection');
         const usesDataAccess =
           text.includes('DataAccessModule') ||
-          text.includes('createStorePortProvider');
+          text.includes('createStorePortProvider') ||
+          /_PORT_PROVIDER\b/.test(text);
 
         createStoreBindings += (text.match(/createStorePortProvider\(/g) ?? [])
           .length;
@@ -895,11 +1029,11 @@ describeLive(
         noForFeatureYetMongoDeps,
         dualStoreWithForFeatureCount: dualStore.length,
         mongoOnlyModules: mongoOnly,
+        testHelperModules,
         postgresAdapterCount: adapterFiles.length,
         createStorePortProviderBindings: createStoreBindings,
-        zeroMongooseFactoryProvidersTested:
-          ZERO_MONGOOSE_FACTORY_PROVIDERS.length,
-        note: 'Stage 2 complete on dual-store wiring; AppModule still registers MongooseModule.forRoot and /health/ready still checks Mongo until Stage 3/4 removes MongooseModule.forFeature and eager MongoAdapter injections.',
+        zeroMongooseFactoryProvidersTested: optionalPortProviders.length,
+        note: 'Stage 2 complete on dual-store wiring (100% of active feature modules behind data-access ports); AppModule still registers MongooseModule.forRoot and /health/ready still checks Mongo until Stage 3/4 removes MongooseModule.forFeature and eager MongoAdapter injections.',
       };
       console.info(
         '[stage2-boot-smoke] readiness summary:',
@@ -915,9 +1049,10 @@ describeLive(
         ]),
       );
       expect(pureZeroMongoose.length).toBeGreaterThanOrEqual(4);
-      expect(dualStore.length).toBeGreaterThanOrEqual(60);
-      expect(adapterFiles.length).toBeGreaterThanOrEqual(145);
-      expect(mongoOnly).toContain('app.module.ts');
+      expect(dualStore.length).toBeGreaterThanOrEqual(75);
+      expect(adapterFiles.length).toBeGreaterThanOrEqual(260);
+      expect(optionalPortProviders.length).toBeGreaterThanOrEqual(130);
+      expect(mongoOnly).toEqual(['app.module.ts']);
     });
   },
 );
