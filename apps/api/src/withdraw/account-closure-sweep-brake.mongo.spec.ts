@@ -78,6 +78,31 @@ const ENV_NAMES = [
   'SCHEDULER_LOCK_ENABLED',
   'WITHDRAWALS_ENABLED',
 ] as const;
+const DAY_MS = 86_400_000;
+/**
+ * Clock pinned past 2026-12-01T03:00Z (#6937) so the spec is independent of the
+ * real wall clock. Only `Date` is faked so Mongoose and the MongoDB driver keep
+ * real timers, microtasks, and `hrtime`.
+ */
+const PINNED_NOW = new Date('2026-12-15T03:00:00.000Z');
+
+function pinClock(now: Date = PINNED_NOW): void {
+  jest.useFakeTimers({
+    now,
+    doNotFake: [
+      'hrtime',
+      'nextTick',
+      'performance',
+      'queueMicrotask',
+      'setImmediate',
+      'clearImmediate',
+      'setInterval',
+      'clearInterval',
+      'setTimeout',
+      'clearTimeout',
+    ],
+  });
+}
 
 describeLocalMongo(
   'closure payout sweep under the withdrawal brake (#6758)',
@@ -229,6 +254,7 @@ describeLocalMongo(
     });
 
     beforeEach(async () => {
+      pinClock();
       await Promise.all(
         Object.values(connection.models).map((model) => model.deleteMany({})),
       );
@@ -241,6 +267,7 @@ describeLocalMongo(
     });
 
     afterEach(() => {
+      jest.useRealTimers();
       jest.restoreAllMocks();
     });
 
@@ -272,10 +299,10 @@ describeLocalMongo(
         withdraw_lock_seq: 0,
         anonymized_at: null,
         deletion_requested_at: options.deletionPending
-          ? new Date('2026-11-01T03:00:00.000Z')
+          ? new Date(PINNED_NOW.getTime() - 29 * DAY_MS)
           : null,
         deletion_scheduled_for: options.deletionPending
-          ? new Date(Date.now() + 86_400_000)
+          ? new Date(PINNED_NOW.getTime() + DAY_MS)
           : null,
       });
       await withdrawModel.collection.insertMany([
@@ -522,6 +549,36 @@ describeLocalMongo(
 
       expect(rejects).toEqual([[own.member]]);
       expect(await stateOf(own.member)).toEqual(REJECTED);
+    });
+
+    it('under the pinned post-2026-12-01 clock (#6937), a pending deletion is untouched until due and hits erasure once due', async () => {
+      const swept = await file();
+      const pending = await file({ deletionPending: true });
+      const logs = logSpies();
+
+      await expect(
+        userService.purgeDueAccountDeletionsCron(),
+      ).resolves.toBeUndefined();
+
+      expect(rejects).toEqual([[swept.member, 'daily_sweep']]);
+      expect(await stateOf(swept.member)).toEqual(REJECTED);
+      expect(await stateOf(pending.member)).toEqual(UNTOUCHED);
+      expect(lines(logs.error)).toEqual([]);
+
+      // Guard (#7296 review L1): advancing the clock to deletion_scheduled_for
+      // enters erasure for the pending member against the unreached stub.
+      jest.setSystemTime(new Date(PINNED_NOW.getTime() + DAY_MS));
+      await expect(
+        userService.purgeDueAccountDeletionsCron(),
+      ).resolves.toBeUndefined();
+
+      expect(rejects).toEqual([[swept.member, 'daily_sweep']]);
+      expect(await stateOf(pending.member)).toEqual(UNTOUCHED);
+      expect(lines(logs.error)).toContainEqual(
+        expect.stringContaining(
+          `quest_task_activities purge failed for user ${pending.member}`,
+        ),
+      );
     });
   },
 );
