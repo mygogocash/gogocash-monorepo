@@ -14,13 +14,9 @@ import { UpdatePointDto } from './dto/update-point.dto';
 import { InjectModel } from '@nestjs/mongoose';
 import { User } from 'src/user/schemas/user.schema';
 import { ClientSession, Model, Types } from 'mongoose';
-import { sumNetLedgerPoints, type NetLedgerRow } from './net-ledger-points';
+import { sumNetLedgerPoints } from './net-ledger-points';
 import { Point } from './schemas/point.schema';
-import { conversionIdForms } from './conversion-id-forms';
-import {
-  PURCHASE_BALANCE_ONLY_ACTION,
-  PURCHASE_CREDIT_ACTIONS,
-} from './purchase-balance-only';
+import { PURCHASE_BALANCE_ONLY_ACTION } from './purchase-balance-only';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { convertToTHB } from 'src/utils/helper';
 import { GroupedConversion } from './interface/point.interface';
@@ -48,13 +44,8 @@ import {
 } from './dto/create-quest.dto';
 import { SocialReward } from './schemas/social-reward.schema';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
-import { ReferralPayout } from './schemas/referral-payout.schema';
+import { PointLedgerReadPort } from './point-ledger-read.port';
 import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
-import { approvedConversionStatusMongoMatchUserScoped } from 'src/common/conversion-status';
-import {
-  notASyntheticPayoutFilter,
-  REFERRAL_BONUS_OFFER_NAME,
-} from 'src/withdraw/synthetic-payout-conversion';
 import {
   summariseReferralFriends,
   type ReferralFriendSummary,
@@ -391,8 +382,9 @@ export class PointService {
     private readonly questEconomicMutationPolicy: QuestEconomicMutationPolicy,
     // #1300 — forensic record for mid-campaign task economics edits.
     private readonly adminActivity: AdminActivityService,
-    @InjectModel(ReferralPayout.name)
-    private referralPayoutModel: Model<ReferralPayout>,
+    // #6403 Part 11c-1: the Point ledger reads (balance, net points, the
+    // other-credit check, the referral list and the monthly sums).
+    private readonly ledgerReads: PointLedgerReadPort,
     @Optional()
     @Inject(QUEST_TASK_STATE_INSPECTOR)
     private readonly questTaskStateInspector?: QuestTaskStateInspector,
@@ -515,20 +507,11 @@ export class PointService {
     conversionId: unknown,
     payoutKey: string,
   ): Promise<boolean> {
-    // Native collection on purpose: Mongoose casts $in to the schema's Number
-    // type and would drop the text form, which the audit also matches.
-    const found = await this.pointModel.collection.findOne(
-      {
-        user_id: new Types.ObjectId(userId),
-        type: 'add',
-        action: { $in: [...PURCHASE_CREDIT_ACTIONS] },
-        conversion_id: { $in: conversionIdForms(conversionId) },
-        // `$ne` also matches a row with no idempotency_key: the retired job's row.
-        idempotency_key: { $ne: payoutKey },
-      },
-      { projection: { _id: 1 } },
+    return this.ledgerReads.hasOtherPurchaseCredit(
+      new Types.ObjectId(userId),
+      conversionId,
+      payoutKey,
     );
-    return found !== null;
   }
 
   /**
@@ -537,19 +520,11 @@ export class PointService {
    * ({ user_id, type }) serves the lookup; the action is a fetch filter.
    */
   async netPointsForAction(userId: string, action: string): Promise<number> {
-    const rows = await this.pointModel
-      .find(
-        {
-          user_id: new Types.ObjectId(userId),
-          action,
-          type: { $in: ['add', 'remove'] },
-        },
-        { _id: 0, point: 1, type: 1 },
-        // A display read: bounded, so a slow ledger cannot hold up its caller.
-        { maxTimeMS: 2_000 },
-      )
-      .lean();
-    return sumNetLedgerPoints(rows as NetLedgerRow[]);
+    const rows = await this.ledgerReads.netLedgerRowsForAction(
+      new Types.ObjectId(userId),
+      action,
+    );
+    return sumNetLedgerPoints(rows);
   }
 
   async addPointsToUser(
@@ -1095,42 +1070,15 @@ export class PointService {
   }
 
   async getPoint(id: string) {
-    const user = await this.userModel.findOne({ _id: new Types.ObjectId(id) });
+    const user = await this.ledgerReads.findMember(new Types.ObjectId(id));
     if (!user) {
       return { point: 0 };
     }
-    const resultAdd = await this.pointModel.aggregate([
-      {
-        $match: {
-          user_id: user._id,
-          type: 'add',
-        },
-      },
-      {
-        $group: {
-          _id: null,
-          totalPoints: { $sum: '$point' },
-        },
-      },
-    ]);
-    const resultRemove = await this.pointModel.aggregate([
-      {
-        $match: {
-          user_id: user._id,
-          type: 'remove',
-        },
-      },
-      {
-        $group: {
-          _id: null,
-          totalPoints: { $sum: '$point' },
-        },
-      },
-    ]);
-    const result = [...resultAdd];
-    const totalPointsAdd = result.length > 0 ? result[0].totalPoints : 0;
-    const totalPointsRemove =
-      resultRemove.length > 0 ? resultRemove[0].totalPoints : 0;
+    const totalPointsAdd = await this.ledgerReads.pointTotal(user._id, 'add');
+    const totalPointsRemove = await this.ledgerReads.pointTotal(
+      user._id,
+      'remove',
+    );
     const totalPoints =
       totalPointsAdd - totalPointsRemove > -1
         ? totalPointsAdd - totalPointsRemove
@@ -1148,7 +1096,7 @@ export class PointService {
   }
 
   async getListReferral(id: string) {
-    const user = await this.userModel.findOne({ _id: new Types.ObjectId(id) });
+    const user = await this.ledgerReads.findMember(new Types.ObjectId(id));
     if (!user) {
       return [];
     }
@@ -1165,21 +1113,10 @@ export class PointService {
      * member with no consent step anywhere.
      *
      * Named fields only. A wildcard would silently start leaking whatever the
-     * User schema grows next, which is exactly how this got here.
+     * User schema grows next, which is exactly how this got here. The adapter
+     * (`referralCreditRows`) holds the select.
      */
-    const credited = await this.pointModel
-      .find({ user_id: user._id, action: 'referral' })
-      .populate({
-        path: 'user_id',
-        model: 'User',
-        select: '_id username',
-      })
-      .populate({
-        path: 'referral_id',
-        model: 'User',
-        select: '_id username',
-      })
-      .exec();
+    const credited = await this.ledgerReads.referralCreditRows(user._id);
 
     /*
      * Friends who joined, which since #2352 is every referred friend.
@@ -1201,9 +1138,9 @@ export class PointService {
         .filter(Boolean),
     );
 
-    const invited = await this.userModel
-      .find({ referred_by: user._id.toHexString() }, '_id username createdAt')
-      .lean();
+    const invited = await this.ledgerReads.invitedFriends(
+      user._id.toHexString(),
+    );
 
     const pending = invited
       .filter((row) => !creditedRefereeIds.has(String(row._id)))
@@ -1301,30 +1238,15 @@ export class PointService {
        * conversions on their account but are not purchases, and without this a
        * friend who never shopped would appear under "Shopped with Us".
        */
-      this.conversionModel.distinct('user_id', {
-        user_id: { $in: friendIds },
-        conversion_status: approvedConversionStatusMongoMatchUserScoped(),
-        ...notASyntheticPayoutFilter,
-      }),
-      this.referralPayoutModel
-        .find(
-          { referrer_id: referrerId, referee_id: { $in: friendIds } },
-          'referee_id bonus_amount idempotency_key voided_at createdAt',
-        )
-        .lean(),
+      this.ledgerReads.approvedPurchaserIds(friendIds),
+      this.ledgerReads.referralPayouts(referrerId, friendIds),
       /*
        * ReferralPayout records the amount but not the currency, so it comes from
        * the money itself: the inviter's most recent referral-bonus conversion.
        * One value for the whole list — a member trades in one market, and when
        * they have no bonus yet every total is zero and the currency is unused.
        */
-      this.conversionModel
-        .findOne(
-          { user_id: referrerId, offer_name: REFERRAL_BONUS_OFFER_NAME },
-          'currency',
-        )
-        .sort({ datetime_conversion: -1 })
-        .lean(),
+      this.ledgerReads.latestReferralBonusCurrency(referrerId),
     ]);
 
     /*
@@ -1332,13 +1254,7 @@ export class PointService {
      * rows are read by key in one query; a payout with no key has no bonus row,
      * so its state comes from the payout alone.
      */
-    const payouts = payoutRows as unknown as {
-      referee_id?: unknown;
-      bonus_amount?: unknown;
-      idempotency_key?: unknown;
-      voided_at?: unknown;
-      createdAt?: unknown;
-    }[];
+    const payouts = payoutRows;
     const payoutKeys = [
       ...new Set(
         payouts
@@ -1349,29 +1265,14 @@ export class PointService {
     const bonusRows =
       payoutKeys.length === 0
         ? []
-        : ((await this.conversionModel
-            .find(
-              {
-                referral_bonus_payout_key: { $in: payoutKeys, $type: 'string' },
-              },
-              'referral_bonus_payout_key conversion_status referral_bonus_settled_at referral_bonus_reversal_open_at referral_bonus_reversal_final_at',
-            )
-            .lean()) as unknown as {
-            referral_bonus_payout_key?: unknown;
-            conversion_status?: unknown;
-            referral_bonus_settled_at?: unknown;
-            referral_bonus_reversal_open_at?: unknown;
-            referral_bonus_reversal_final_at?: unknown;
-          }[]);
+        : await this.ledgerReads.referralBonusRows(payoutKeys);
     const bonusByKey = new Map(
       bonusRows.map((row) => [String(row.referral_bonus_payout_key), row]),
     );
 
     return {
       byFriend: summariseReferralFriends({
-        approvedPurchaserIds: (purchaserIds as unknown[]).map((id) =>
-          String(id),
-        ),
+        approvedPurchaserIds: purchaserIds.map((id) => String(id)),
         payouts: payouts.map((row) => {
           const input = {
             bonus: bonusByKey.get(String(row.idempotency_key ?? '')) ?? null,
@@ -1385,9 +1286,7 @@ export class PointService {
           };
         }),
       }),
-      currency: String(
-        (latestBonus as { currency?: unknown } | null)?.currency ?? '',
-      ),
+      currency: String(latestBonus?.currency ?? ''),
     };
   }
 
@@ -4728,9 +4627,7 @@ export class PointService {
   }
 
   async getMyPointSumEveryMonth(userId: string) {
-    const quest = await this.questModel
-      .find({ publication_status: { $ne: 'draft' } })
-      .lean();
+    const quest = await this.ledgerReads.publishedQuests();
     const rangeDate = quest.map((item) => {
       const start = item.start_date.toISOString().split('T')[0];
       const end = item.end_date.toISOString().split('T')[0];
@@ -4738,73 +4635,16 @@ export class PointService {
     });
 
     const data = rangeDate.map(async (item) => {
-      const point = await this.pointModel.aggregate([
-        {
-          $match: {
-            user_id: new Types.ObjectId(userId),
-            type: 'add',
-          },
-        },
-        {
-          $lookup: {
-            from: 'conversion',
-            localField: 'conversion_id',
-            foreignField: 'conversion_id',
-            as: 'conversion',
-          },
-        },
-        {
-          $unwind: {
-            path: '$conversion',
-            preserveNullAndEmptyArrays: true,
-          },
-        },
-        {
-          $match: {
-            $or: [
-              {
-                'conversion.datetime_conversion': {
-                  $gte: new Date(item.start),
-                  $lte: new Date(item.end),
-                },
-              },
-              {
-                conversion: { $eq: null },
-                createdAt: {
-                  $gte: new Date(item.start),
-                  $lte: new Date(item.end),
-                },
-              },
-            ],
-          },
-        },
-        {
-          $group: {
-            _id: null,
-            totalPoints: { $sum: '$point' },
-            list_of_point: {
-              $push: {
-                point: '$point',
-                conversion_id: '$conversion_id',
-                action: '$action',
-                createdAt: '$createdAt',
-              },
-            },
-          },
-        },
-        {
-          $project: {
-            _id: 0,
-            totalPoints: 1,
-            list_of_point: 1,
-          },
-        },
-      ]);
+      const point = await this.ledgerReads.pointsInWindow(
+        new Types.ObjectId(userId),
+        new Date(item.start),
+        new Date(item.end),
+      );
 
       return {
         ...item,
-        sumPoint: point.length > 0 ? point[0].totalPoints : 0,
-        list_of_point: point.length > 0 ? point[0].list_of_point : [],
+        sumPoint: point ? point.totalPoints : 0,
+        list_of_point: point ? point.list_of_point : [],
       };
     });
     const point = await Promise.all(data);

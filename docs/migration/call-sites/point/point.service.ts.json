@@ -1,34 +1,34 @@
 {
   "file": "point/point.service.ts",
   "module": "point",
-  "calls": 72,
+  "calls": 59,
   "inTransaction": 9,
   "moved": false,
   "locked": true,
   "models": [
     {
       "model": "Quest",
-      "calls": 22,
+      "calls": 21,
       "passingSession": 3
     },
     {
       "model": "Point",
-      "calls": 18,
+      "calls": 13,
       "passingSession": 2
     },
     {
       "model": "User",
-      "calls": 12,
+      "calls": 9,
       "passingSession": 1
-    },
-    {
-      "model": "Conversion",
-      "calls": 7,
-      "passingSession": 0
     },
     {
       "model": "SocialReward",
       "calls": 6,
+      "passingSession": 0
+    },
+    {
+      "model": "Conversion",
+      "calls": 4,
       "passingSession": 0
     },
     {
@@ -45,11 +45,6 @@
       "model": "MembershipTier",
       "calls": 1,
       "passingSession": 1
-    },
-    {
-      "model": "ReferralPayout",
-      "calls": 1,
-      "passingSession": 0
     }
   ]
 }
