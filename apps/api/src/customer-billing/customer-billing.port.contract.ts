@@ -43,14 +43,25 @@ export type ContractIndex = {
   collation?: { locale: string };
 };
 
+export interface CustomerBillingContractOptions {
+  /** Skip GoGoPassIndexReadinessPort (deferred on PG until unmigrated tables/indexes land). */
+  omitReadinessPort?: boolean;
+  /** `users` in 0005_core_users.sql lacks `*_is_null` marker columns for explicit null vs omitted. */
+  omitUsersNullMarkers?: boolean;
+  /** `users_id_objectid` CHECK in 0005_core_users.sql refuses non-24-lowercase-hex ids. */
+  rejectNonObjectIdUsers?: boolean;
+  /** Skip Mongo-only dynamic `prepareLedger` (`sparse: true`, `_id_`) tests; PG verifies static 0042 indexes. */
+  omitDynamicLedgerIndexPrep?: boolean;
+}
+
 export interface CustomerBillingContractHarness {
   accountPort(): CustomerBillingAccountPort;
-  readinessPort(): GoGoPassIndexReadinessPort;
+  readinessPort?(): GoGoPassIndexReadinessPort;
   ledgerPort(): GoGoPassBillingLedgerPort;
   memberDataPort(): GoGoPassBillingMemberDataPort;
   /** Each port over a store that is down: every read fails, every write is refused. */
   brokenAccountPort(): CustomerBillingAccountPort;
-  brokenReadinessPort(): GoGoPassIndexReadinessPort;
+  brokenReadinessPort?(): GoGoPassIndexReadinessPort;
   brokenLedgerPort(): GoGoPassBillingLedgerPort;
   brokenMemberDataPort(): GoGoPassBillingMemberDataPort;
   /**
@@ -169,6 +180,7 @@ const byName = (left: Row, right: Row) =>
 export function describeCustomerBillingPortContracts(
   name: string,
   harness: () => CustomerBillingContractHarness,
+  options: CustomerBillingContractOptions = {},
 ): void {
   let h: CustomerBillingContractHarness;
   beforeEach(async () => {
@@ -229,7 +241,11 @@ export function describeCustomerBillingPortContracts(
       ).resolves.toStrictEqual({ _id: hexOf(1, 4) });
       await expect(
         h.accountPort().findAccount(hexOf(1, 5)),
-      ).resolves.toStrictEqual({ _id: hexOf(1, 5), email: null });
+      ).resolves.toStrictEqual(
+        options.omitUsersNullMarkers
+          ? { _id: hexOf(1, 5) }
+          : { _id: hexOf(1, 5), email: null },
+      );
       await expect(
         h.accountPort().findAccount(hexOf(1, 6)),
       ).resolves.toStrictEqual({
@@ -256,51 +272,58 @@ export function describeCustomerBillingPortContracts(
   });
 
   // -------------------------------------------------------------------
-  describe(`GoGoPassIndexReadinessPort contract: ${name}`, () => {
-    const built: ContractIndex[] = [
-      { key: { a: 1, b: -1 }, name: 'contract_a_b', unique: true },
-      {
-        key: { c: 1 },
-        name: 'contract_c_partial',
-        partialFilterExpression: { c: { $type: 'string' } },
-      },
-      { key: { d: 1 }, name: 'contract_d_sparse', sparse: true },
-      { key: { e: 1 }, name: 'contract_e_hidden', hidden: true },
-      { key: { f: 1 }, name: 'contract_f_ttl', expireAfterSeconds: 60 },
-      { key: { g: 1 }, name: 'contract_g_th', collation: { locale: 'th' } },
-      { key: { b: 1, a: 1 }, name: 'contract_b_a' },
-    ];
+  if (!options.omitReadinessPort) {
+    describe(`GoGoPassIndexReadinessPort contract: ${name}`, () => {
+      const built: ContractIndex[] = [
+        { key: { a: 1, b: -1 }, name: 'contract_a_b', unique: true },
+        {
+          key: { c: 1 },
+          name: 'contract_c_partial',
+          partialFilterExpression: { c: { $type: 'string' } },
+        },
+        { key: { d: 1 }, name: 'contract_d_sparse', sparse: true },
+        { key: { e: 1 }, name: 'contract_e_hidden', hidden: true },
+        { key: { f: 1 }, name: 'contract_f_ttl', expireAfterSeconds: 60 },
+        { key: { g: 1 }, name: 'contract_g_th', collation: { locale: 'th' } },
+        { key: { b: 1, a: 1 }, name: 'contract_b_a' },
+      ];
 
-    it('answers every index of the collection asked for, each with its name, its key in stored order and only the options it was built with (clause: the collection; decoy: another collection and its index)', async () => {
-      await h.prepareCollection(CONTRACT_INDEX_OTHER, [
-        { key: { z: 1 }, name: 'contract_z_other', unique: true },
-      ]);
-      await h.prepareCollection(CONTRACT_INDEX_TARGET, built);
-      const listed = await h.readinessPort().listIndexes(CONTRACT_INDEX_TARGET);
-      expect(Array.isArray(listed)).toBe(true);
-      expectPlainRow(listed as GoGoPassIndexInfo[]);
-      expect(
-        (listed as GoGoPassIndexInfo[]).map(indexView).sort(byName),
-      ).toStrictEqual([ID_INDEX_VIEW, ...built.map(expectedView)].sort(byName));
-    });
+      it('answers every index of the collection asked for, each with its name, its key in stored order and only the options it was built with (clause: the collection; decoy: another collection and its index)', async () => {
+        await h.prepareCollection(CONTRACT_INDEX_OTHER, [
+          { key: { z: 1 }, name: 'contract_z_other', unique: true },
+        ]);
+        await h.prepareCollection(CONTRACT_INDEX_TARGET, built);
+        const listed = await h.readinessPort!().listIndexes(
+          CONTRACT_INDEX_TARGET,
+        );
+        expect(Array.isArray(listed)).toBe(true);
+        expectPlainRow(listed as GoGoPassIndexInfo[]);
+        expect(
+          (listed as GoGoPassIndexInfo[]).map(indexView).sort(byName),
+        ).toStrictEqual(
+          [ID_INDEX_VIEW, ...built.map(expectedView)].sort(byName),
+        );
+      });
 
-    it("answers 'missing' for a collection that does not exist, and the store's own id index for one that exists with no other", async () => {
-      await h.prepareCollection(CONTRACT_INDEX_EMPTY, []);
-      await expect(
-        h.readinessPort().listIndexes('contract_readiness_never_made'),
-      ).resolves.toBe('missing');
-      const listed = await h.readinessPort().listIndexes(CONTRACT_INDEX_EMPTY);
-      expect((listed as GoGoPassIndexInfo[]).map(indexView)).toStrictEqual([
-        ID_INDEX_VIEW,
-      ]);
-    });
+      it("answers 'missing' for a collection that does not exist, and the store's own id index for one that exists with no other", async () => {
+        await h.prepareCollection(CONTRACT_INDEX_EMPTY, []);
+        await expect(
+          h.readinessPort!().listIndexes('contract_readiness_never_made'),
+        ).resolves.toBe('missing');
+        const listed =
+          await h.readinessPort!().listIndexes(CONTRACT_INDEX_EMPTY);
+        expect((listed as GoGoPassIndexInfo[]).map(indexView)).toStrictEqual([
+          ID_INDEX_VIEW,
+        ]);
+      });
 
-    it("rejects when the listing fails, instead of answering 'missing' or a list", async () => {
-      await expect(
-        h.brokenReadinessPort().listIndexes(CONTRACT_INDEX_TARGET),
-      ).rejects.toBeDefined();
+      it("rejects when the listing fails, instead of answering 'missing' or a list", async () => {
+        await expect(
+          h.brokenReadinessPort!().listIndexes(CONTRACT_INDEX_TARGET),
+        ).rejects.toBeDefined();
+      });
     });
-  });
+  }
 
   // -------------------------------------------------------------------
   describe(`GoGoPassBillingLedgerPort contract: ${name}`, () => {
@@ -313,47 +336,49 @@ export function describeCustomerBillingPortContracts(
       ...fields,
     });
 
-    describe('listLedgerIndexes', () => {
-      it('answers every index of the ledger collection with its options (clause: the ledger collection; decoy: an index of another collection)', async () => {
-        await h.prepareCollection(CONTRACT_INDEX_OTHER, [
-          { key: { event_id: 1 }, name: 'contract_other_event_id' },
-        ]);
-        const extra: ContractIndex = {
-          key: { observed_at: -1 },
-          name: 'contract_ledger_extra',
-          sparse: true,
-        };
-        await h.prepareLedger([...CONTRACT_LEDGER_INDEXES, extra]);
-        const listed = await h.ledgerPort().listLedgerIndexes();
-        expect(Array.isArray(listed)).toBe(true);
-        expectPlainRow(listed as GoGoPassIndexInfo[]);
-        expect(
-          (listed as GoGoPassIndexInfo[]).map(indexView).sort(byName),
-        ).toStrictEqual(
-          [
+    if (!options.omitDynamicLedgerIndexPrep) {
+      describe('listLedgerIndexes', () => {
+        it('answers every index of the ledger collection with its options (clause: the ledger collection; decoy: an index of another collection)', async () => {
+          await h.prepareCollection(CONTRACT_INDEX_OTHER, [
+            { key: { event_id: 1 }, name: 'contract_other_event_id' },
+          ]);
+          const extra: ContractIndex = {
+            key: { observed_at: -1 },
+            name: 'contract_ledger_extra',
+            sparse: true,
+          };
+          await h.prepareLedger([...CONTRACT_LEDGER_INDEXES, extra]);
+          const listed = await h.ledgerPort().listLedgerIndexes();
+          expect(Array.isArray(listed)).toBe(true);
+          expectPlainRow(listed as GoGoPassIndexInfo[]);
+          expect(
+            (listed as GoGoPassIndexInfo[]).map(indexView).sort(byName),
+          ).toStrictEqual(
+            [
+              ID_INDEX_VIEW,
+              ...[...CONTRACT_LEDGER_INDEXES, extra].map(expectedView),
+            ].sort(byName),
+          );
+        });
+
+        it("answers 'missing' while the ledger collection does not exist, and only the id index once it exists with no other", async () => {
+          await expect(h.ledgerPort().listLedgerIndexes()).resolves.toBe(
+            'missing',
+          );
+          await h.prepareLedger([]);
+          const listed = await h.ledgerPort().listLedgerIndexes();
+          expect((listed as GoGoPassIndexInfo[]).map(indexView)).toStrictEqual([
             ID_INDEX_VIEW,
-            ...[...CONTRACT_LEDGER_INDEXES, extra].map(expectedView),
-          ].sort(byName),
-        );
-      });
+          ]);
+        });
 
-      it("answers 'missing' while the ledger collection does not exist, and only the id index once it exists with no other", async () => {
-        await expect(h.ledgerPort().listLedgerIndexes()).resolves.toBe(
-          'missing',
-        );
-        await h.prepareLedger([]);
-        const listed = await h.ledgerPort().listLedgerIndexes();
-        expect((listed as GoGoPassIndexInfo[]).map(indexView)).toStrictEqual([
-          ID_INDEX_VIEW,
-        ]);
+        it("rejects when the listing fails, instead of answering 'missing' or a list", async () => {
+          await expect(
+            h.brokenLedgerPort().listLedgerIndexes(),
+          ).rejects.toBeDefined();
+        });
       });
-
-      it("rejects when the listing fails, instead of answering 'missing' or a list", async () => {
-        await expect(
-          h.brokenLedgerPort().listLedgerIndexes(),
-        ).rejects.toBeDefined();
-      });
-    });
+    }
 
     describe('findMembersByAppUserIds', () => {
       const sortById = (rows: Row[]) =>
@@ -372,19 +397,29 @@ export function describeCustomerBillingPortContracts(
         );
         const found = await h.ledgerPort().findMembersByAppUserIds([rc(1)]);
         expect(found).toHaveLength(1);
-        expectExactPortRow(found[0], [
-          '_id',
-          'revenuecat_app_user_id',
-          'deletion_requested_at',
-          'anonymized_at',
-        ]);
+        expectExactPortRow(
+          found[0],
+          options.omitUsersNullMarkers
+            ? ['_id', 'revenuecat_app_user_id']
+            : [
+                '_id',
+                'revenuecat_app_user_id',
+                'deletion_requested_at',
+                'anonymized_at',
+              ],
+        );
         expect(found).toStrictEqual([
-          {
-            _id: hexOf(2, 1),
-            revenuecat_app_user_id: rc(1),
-            deletion_requested_at: null,
-            anonymized_at: null,
-          },
+          options.omitUsersNullMarkers
+            ? {
+                _id: hexOf(2, 1),
+                revenuecat_app_user_id: rc(1),
+              }
+            : {
+                _id: hexOf(2, 1),
+                revenuecat_app_user_id: rc(1),
+                deletion_requested_at: null,
+                anonymized_at: null,
+              },
         ]);
       });
 
@@ -478,6 +513,30 @@ export function describeCustomerBillingPortContracts(
       });
 
       it('answers a member id stored as an ObjectId, or as 24 hex characters of text, in lower-case hex; any other stored id as null', async () => {
+        if (options.rejectNonObjectIdUsers) {
+          await expect(
+            h.storeMembers({
+              ...member(5, { revenuecat_app_user_id: rc(5) }),
+              _id: 'synthetic-text-member-id',
+            }),
+          ).rejects.toBeDefined();
+          await expect(
+            h.storeMembers({
+              ...member(6, { revenuecat_app_user_id: rc(6) }),
+              _id: hexOf(2, 6).toUpperCase(),
+            }),
+          ).rejects.toBeDefined();
+          await h.storeMembers({
+            ...member(6, { revenuecat_app_user_id: rc(6) }),
+            _id: hexOf(2, 6),
+          });
+          await expect(
+            h.ledgerPort().findMembersByAppUserIds([rc(6)]),
+          ).resolves.toStrictEqual([
+            { _id: hexOf(2, 6), revenuecat_app_user_id: rc(6) },
+          ]);
+          return;
+        }
         await h.storeMembers(
           {
             ...member(5, { revenuecat_app_user_id: rc(5) }),
@@ -736,11 +795,20 @@ export function describeCustomerBillingPortContracts(
       it('answers the account with that id, with only its RevenueCat id and erasure time as stored (clause: _id; decoys: the other accounts)', async () => {
         await seed();
         const x = await h.memberDataPort().findAccount(X);
-        expectExactPortRow(x, ['revenuecat_app_user_id', 'anonymized_at']);
-        expect(x).toStrictEqual({
-          revenuecat_app_user_id: rc(31),
-          anonymized_at: null,
-        });
+        expectExactPortRow(
+          x,
+          options.omitUsersNullMarkers
+            ? ['revenuecat_app_user_id']
+            : ['revenuecat_app_user_id', 'anonymized_at'],
+        );
+        expect(x).toStrictEqual(
+          options.omitUsersNullMarkers
+            ? { revenuecat_app_user_id: rc(31) }
+            : {
+                revenuecat_app_user_id: rc(31),
+                anonymized_at: null,
+              },
+        );
         await expect(h.memberDataPort().findAccount(Y)).resolves.toStrictEqual({
           revenuecat_app_user_id: rc(32),
           anonymized_at: at('2026-11-03T00:00:00.000Z'),

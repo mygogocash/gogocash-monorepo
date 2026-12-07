@@ -1,4 +1,4 @@
-import { Injectable, type Provider } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { isValidObjectId, Model, Types, type QueryFilter } from 'mongoose';
 
@@ -602,9 +602,3 @@ export class MongoCustomerEntitlementAdapter extends CustomerEntitlementPort {
       .exec();
   }
 }
-
-/** The entitlement port, on MongoDB, for `CustomerBillingModule`. */
-export const CUSTOMER_ENTITLEMENT_PORT_PROVIDER: Provider = {
-  provide: CustomerEntitlementPort,
-  useClass: MongoCustomerEntitlementAdapter,
-};

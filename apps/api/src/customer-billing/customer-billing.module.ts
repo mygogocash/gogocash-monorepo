@@ -11,13 +11,21 @@ import {
 } from 'src/admin/membership/schemas/membership.schema';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
+import { CustomerEntitlementPort } from './customer-entitlement.port';
 import { CustomerEntitlementService } from './customer-entitlement.service';
-import { CUSTOMER_ENTITLEMENT_PORT_PROVIDER } from './customer-entitlement.mongo.adapter';
-import { CUSTOMER_BILLING_ACCOUNT_PORT_PROVIDER } from './customer-billing-account.mongo.adapter';
+import { MongoCustomerEntitlementAdapter } from './customer-entitlement.mongo.adapter';
+import { PostgresCustomerEntitlementAdapter } from './customer-entitlement.postgres.adapter';
+import { CustomerBillingAccountPort } from './customer-billing-account.port';
+import { MongoCustomerBillingAccountAdapter } from './customer-billing-account.mongo.adapter';
+import { PostgresCustomerBillingAccountAdapter } from './customer-billing-account.postgres.adapter';
 import { CustomerBillingController } from './customer-billing.controller';
 import { createCustomerBillingOptions } from './customer-billing.options';
 import { CustomerBillingService } from './customer-billing.service';
-import { GOGOPASS_BILLING_LEDGER_PORT_PROVIDER } from './gogopass-billing-ledger.mongo.adapter';
+import { GoGoPassBillingLedgerPort } from './gogopass-billing-ledger.port';
+import { MongoGoGoPassBillingLedgerAdapter } from './gogopass-billing-ledger.mongo.adapter';
+import { PostgresGoGoPassBillingLedgerAdapter } from './gogopass-billing-ledger.postgres.adapter';
 import { GoGoPassBillingLedgerService } from './gogopass-billing-ledger.service';
 import {
   CUSTOMER_BILLING_OPTIONS,
@@ -41,7 +49,9 @@ import {
 } from './schemas/gogopass-enrollment-permit.schema';
 import { REVENUECAT_ENTITLEMENT_PROVIDER } from './revenuecat.types';
 import { StripeCustomerBillingProvider } from './stripe-customer-billing.provider';
-import { REVENUECAT_ENTITLEMENT_REFRESH_PORT_PROVIDER } from './revenuecat-entitlement-refresh.mongo.adapter';
+import { RevenueCatEntitlementRefreshPort } from './revenuecat-entitlement-refresh.port';
+import { MongoRevenueCatEntitlementRefreshAdapter } from './revenuecat-entitlement-refresh.mongo.adapter';
+import { PostgresRevenueCatEntitlementRefreshAdapter } from './revenuecat-entitlement-refresh.postgres.adapter';
 import { RevenueCatEntitlementRefreshService } from './revenuecat-entitlement-refresh.service';
 import { RevenueCatConfigurationModule } from './revenuecat-configuration.module';
 import { QuestTaskEngineModule } from 'src/quest-task-engine/quest-task-engine.module';
@@ -49,6 +59,7 @@ import { Quest, QuestSchema } from 'src/point/schemas/quest.schema';
 
 @Module({
   imports: [
+    DataAccessModule,
     RevenueCatConfigurationModule,
     QuestTaskEngineModule,
     MongooseModule.forFeature([
@@ -73,20 +84,33 @@ import { Quest, QuestSchema } from 'src/point/schemas/quest.schema';
   controllers: [CustomerBillingController, RevenueCatWebhookController],
   providers: [
     CustomerBillingService,
-    // #6404 Part 1b: the billing service's member read and the ledger
-    // writer's three calls, on MongoDB.
-    CUSTOMER_BILLING_ACCOUNT_PORT_PROVIDER,
+    ...createStorePortProvider(
+      CustomerBillingAccountPort,
+      MongoCustomerBillingAccountAdapter,
+      (pool) => new PostgresCustomerBillingAccountAdapter(pool),
+    ),
     CustomerEntitlementService,
-    // #6404 Part 6: the entitlement service's 29 store calls, on MongoDB.
-    CUSTOMER_ENTITLEMENT_PORT_PROVIDER,
+    ...createStorePortProvider(
+      CustomerEntitlementPort,
+      MongoCustomerEntitlementAdapter,
+      (pool) => new PostgresCustomerEntitlementAdapter(pool),
+    ),
     RevenueCatWebhookService,
     // #6404 Part 5: the webhook's seven inbox calls, on MongoDB.
+    // Deferred to DDL Batch 2 (revenuecat_webhook_inbox table missing).
     REVENUECAT_WEBHOOK_INBOX_PORT_PROVIDER,
     GoGoPassBillingLedgerService,
-    GOGOPASS_BILLING_LEDGER_PORT_PROVIDER,
+    ...createStorePortProvider(
+      GoGoPassBillingLedgerPort,
+      MongoGoGoPassBillingLedgerAdapter,
+      (pool) => new PostgresGoGoPassBillingLedgerAdapter(pool),
+    ),
     RevenueCatEntitlementRefreshService,
-    // #6404 Part 5: the hourly refresh's two reads, on MongoDB.
-    REVENUECAT_ENTITLEMENT_REFRESH_PORT_PROVIDER,
+    ...createStorePortProvider(
+      RevenueCatEntitlementRefreshPort,
+      MongoRevenueCatEntitlementRefreshAdapter,
+      (pool) => new PostgresRevenueCatEntitlementRefreshAdapter(pool),
+    ),
     RateLimitGuard,
     JwtService,
     {

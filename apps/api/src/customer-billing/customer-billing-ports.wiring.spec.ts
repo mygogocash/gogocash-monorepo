@@ -1,29 +1,30 @@
 import 'reflect-metadata';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import type { FactoryProvider, Provider } from '@nestjs/common';
 import { MODULE_METADATA } from '@nestjs/common/constants';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import { Types } from 'mongoose';
+import type { Pool } from 'pg';
 
+import {
+  DataAccessModule,
+  POSTGRES_POOL,
+} from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { User } from 'src/user/schemas/user.schema';
 import { CustomerBillingAccountPort } from './customer-billing-account.port';
-import {
-  CUSTOMER_BILLING_ACCOUNT_PORT_PROVIDER,
-  MongoCustomerBillingAccountAdapter,
-} from './customer-billing-account.mongo.adapter';
+import { MongoCustomerBillingAccountAdapter } from './customer-billing-account.mongo.adapter';
+import { PostgresCustomerBillingAccountAdapter } from './customer-billing-account.postgres.adapter';
 import { CustomerBillingModule } from './customer-billing.module';
 import { GoGoPassBillingLedgerDataModule } from './gogopass-billing-ledger-data.module';
-import {
-  GOGOPASS_BILLING_LEDGER_PORT_PROVIDER,
-  MongoGoGoPassBillingLedgerAdapter,
-} from './gogopass-billing-ledger.mongo.adapter';
+import { MongoGoGoPassBillingLedgerAdapter } from './gogopass-billing-ledger.mongo.adapter';
 import { GoGoPassBillingLedgerPort } from './gogopass-billing-ledger.port';
-import {
-  GOGOPASS_BILLING_MEMBER_DATA_PORT_PROVIDER,
-  MongoGoGoPassBillingMemberDataAdapter,
-} from './gogopass-billing-member-data.mongo.adapter';
+import { PostgresGoGoPassBillingLedgerAdapter } from './gogopass-billing-ledger.postgres.adapter';
+import { MongoGoGoPassBillingMemberDataAdapter } from './gogopass-billing-member-data.mongo.adapter';
 import { GoGoPassBillingMemberDataPort } from './gogopass-billing-member-data.port';
+import { PostgresGoGoPassBillingMemberDataAdapter } from './gogopass-billing-member-data.postgres.adapter';
 import { GoGoPassBillingMemberDataService } from './gogopass-billing-member-data.service';
 import {
   GOGOPASS_INDEX_READINESS_PORT_PROVIDER,
@@ -45,69 +46,160 @@ import {
  * `@InjectModel` tokens were crossed sends its read to the wrong one and
  * fails here, in CI.
  */
-const providersOf = (mod: object): unknown[] =>
-  (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, mod) as unknown[]) ?? [];
+const importsOf = (mod: object): unknown[] =>
+  (Reflect.getMetadata(MODULE_METADATA.IMPORTS, mod) as unknown[]) ?? [];
+const providersOf = (mod: object): Provider[] =>
+  (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, mod) as Provider[]) ?? [];
 const exportsOf = (mod: object): unknown[] =>
   (Reflect.getMetadata(MODULE_METADATA.EXPORTS, mod) as unknown[]) ?? [];
+
+function findFactoryProvider<T>(
+  providers: Provider[],
+  token: abstract new (...args: never[]) => T,
+): FactoryProvider<T> {
+  const found = providers.find(
+    (entry): entry is FactoryProvider<T> =>
+      typeof entry === 'object' &&
+      entry !== null &&
+      'provide' in entry &&
+      entry.provide === token &&
+      'useFactory' in entry,
+  );
+  if (!found) {
+    throw new Error(`missing factory provider for ${token.name}`);
+  }
+  return found;
+}
+
+const VALID_POSTGRES_URL = [
+  'postgresql://test_user',
+  ':test_password',
+  '@db.example.test:5432/gogocash?sslmode=verify-full',
+].join('');
 
 const HEX = '6404c0b10d00000000000001';
 
 describe('customer-billing port wiring (#6404 Part 1b)', () => {
-  it.each([
+  it.each<
+    [string, object, abstract new (...args: never[]) => unknown, Provider]
+  >([
     [
       'CustomerBillingModule',
       CustomerBillingModule,
-      CUSTOMER_BILLING_ACCOUNT_PORT_PROVIDER,
-    ],
-    [
-      'CustomerBillingModule',
-      CustomerBillingModule,
-      GOGOPASS_BILLING_LEDGER_PORT_PROVIDER,
-    ],
-    [
-      'RevenueCatConfigurationModule',
-      RevenueCatConfigurationModule,
-      GOGOPASS_INDEX_READINESS_PORT_PROVIDER,
-    ],
-    [
-      'GoGoPassBillingLedgerDataModule',
-      GoGoPassBillingLedgerDataModule,
-      GOGOPASS_BILLING_MEMBER_DATA_PORT_PROVIDER,
-    ],
-  ])('%s provides its port, and does not export it', (_name, mod, provider) => {
-    expect(providersOf(mod)).toContain(provider);
-    const port = (provider as { provide: unknown }).provide;
-    expect(exportsOf(mod)).not.toContain(port);
-    expect(exportsOf(mod)).not.toContain(provider);
-  });
-
-  it.each([
-    [
-      CUSTOMER_BILLING_ACCOUNT_PORT_PROVIDER,
       CustomerBillingAccountPort,
       MongoCustomerBillingAccountAdapter,
     ],
     [
-      GOGOPASS_BILLING_LEDGER_PORT_PROVIDER,
+      'CustomerBillingModule',
+      CustomerBillingModule,
       GoGoPassBillingLedgerPort,
       MongoGoGoPassBillingLedgerAdapter,
     ],
     [
-      GOGOPASS_BILLING_MEMBER_DATA_PORT_PROVIDER,
+      'GoGoPassBillingLedgerDataModule',
+      GoGoPassBillingLedgerDataModule,
       GoGoPassBillingMemberDataPort,
       MongoGoGoPassBillingMemberDataAdapter,
     ],
-    [
+  ])(
+    '%s imports DataAccessModule, wires %s via createStorePortProvider, and does not export it',
+    (_name, mod, port, mongoAdapter) => {
+      expect(importsOf(mod)).toContain(DataAccessModule);
+      const providers = providersOf(mod);
+      expect(providers).toContain(mongoAdapter);
+      expect(findFactoryProvider(providers, port)).toBeDefined();
+      expect(exportsOf(mod)).not.toContain(port);
+      expect(exportsOf(mod)).not.toContain(mongoAdapter);
+    },
+  );
+
+  it('RevenueCatConfigurationModule provides GoGoPassIndexReadinessPort to Mongo and does not export it', () => {
+    expect(providersOf(RevenueCatConfigurationModule)).toContain(
       GOGOPASS_INDEX_READINESS_PORT_PROVIDER,
+    );
+    expect(GOGOPASS_INDEX_READINESS_PORT_PROVIDER).toStrictEqual({
+      provide: GoGoPassIndexReadinessPort,
+      useClass: MongoGoGoPassIndexReadinessAdapter,
+    });
+    expect(exportsOf(RevenueCatConfigurationModule)).not.toContain(
       GoGoPassIndexReadinessPort,
-      MongoGoGoPassIndexReadinessAdapter,
-    ],
-  ])('maps the port to its MongoDB adapter', (provider, port, adapter) => {
-    expect(provider).toStrictEqual({ provide: port, useClass: adapter });
+    );
+    expect(exportsOf(RevenueCatConfigurationModule)).not.toContain(
+      GOGOPASS_INDEX_READINESS_PORT_PROVIDER,
+    );
+  });
+
+  it('switches billing account, ledger, and member data ports on DATA_STORE and fails closed without POSTGRES_POOL', async () => {
+    const prevDataStore = process.env.DATA_STORE;
+    const prevPostgresUrl = process.env.POSTGRES_URL;
+    const billingProviders = providersOf(CustomerBillingModule);
+    const ledgerDataProviders = providersOf(GoGoPassBillingLedgerDataModule);
+    const fakePool = {
+      query: jest.fn(),
+      connect: jest.fn(),
+      end: jest.fn(),
+    } as unknown as Pool;
+
+    const buildAll = (poolValue: Pool | null) =>
+      Test.createTestingModule({
+        providers: [
+          { provide: POSTGRES_POOL, useValue: poolValue },
+          { provide: getModelToken(User.name), useValue: new FakeUserModel() },
+          {
+            provide: getModelToken(GoGoPassBillingEvent.name),
+            useValue: new FakeLedgerModel(),
+          },
+          MongoCustomerBillingAccountAdapter,
+          findFactoryProvider(billingProviders, CustomerBillingAccountPort),
+          MongoGoGoPassBillingLedgerAdapter,
+          findFactoryProvider(billingProviders, GoGoPassBillingLedgerPort),
+          MongoGoGoPassBillingMemberDataAdapter,
+          findFactoryProvider(
+            ledgerDataProviders,
+            GoGoPassBillingMemberDataPort,
+          ),
+        ],
+      }).compile();
+
+    try {
+      delete process.env.DATA_STORE;
+      const mongoRef = await buildAll(null);
+      expect(mongoRef.get(CustomerBillingAccountPort)).toBeInstanceOf(
+        MongoCustomerBillingAccountAdapter,
+      );
+      expect(mongoRef.get(GoGoPassBillingLedgerPort)).toBeInstanceOf(
+        MongoGoGoPassBillingLedgerAdapter,
+      );
+      expect(mongoRef.get(GoGoPassBillingMemberDataPort)).toBeInstanceOf(
+        MongoGoGoPassBillingMemberDataAdapter,
+      );
+
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL = VALID_POSTGRES_URL;
+      const pgRef = await buildAll(fakePool);
+      expect(pgRef.get(CustomerBillingAccountPort)).toBeInstanceOf(
+        PostgresCustomerBillingAccountAdapter,
+      );
+      expect(pgRef.get(GoGoPassBillingLedgerPort)).toBeInstanceOf(
+        PostgresGoGoPassBillingLedgerAdapter,
+      );
+      expect(pgRef.get(GoGoPassBillingMemberDataPort)).toBeInstanceOf(
+        PostgresGoGoPassBillingMemberDataAdapter,
+      );
+
+      await expect(buildAll(null)).rejects.toThrow(
+        POSTGRES_POOL_MISSING_MESSAGE,
+      );
+    } finally {
+      if (prevDataStore === undefined) delete process.env.DATA_STORE;
+      else process.env.DATA_STORE = prevDataStore;
+      if (prevPostgresUrl === undefined) delete process.env.POSTGRES_URL;
+      else process.env.POSTGRES_URL = prevPostgresUrl;
+    }
   });
 
   async function build<T>(
-    provider: unknown,
+    providers: Provider[],
     token: abstract new (...args: never[]) => T,
   ) {
     const users = new FakeUserModel();
@@ -115,7 +207,8 @@ describe('customer-billing port wiring (#6404 Part 1b)', () => {
     const connection = new FakeIndexConnection();
     const moduleRef = await Test.createTestingModule({
       providers: [
-        provider as never,
+        { provide: POSTGRES_POOL, useValue: null },
+        ...providers,
         { provide: getModelToken(User.name), useValue: users },
         { provide: getModelToken(GoGoPassBillingEvent.name), useValue: ledger },
         { provide: getConnectionToken(), useValue: connection },
@@ -151,7 +244,13 @@ describe('customer-billing port wiring (#6404 Part 1b)', () => {
 
   it('the account adapter reads User by its own token', async () => {
     const { port, users, ledger } = await build(
-      CUSTOMER_BILLING_ACCOUNT_PORT_PROVIDER,
+      [
+        MongoCustomerBillingAccountAdapter,
+        findFactoryProvider(
+          providersOf(CustomerBillingModule),
+          CustomerBillingAccountPort,
+        ),
+      ],
       CustomerBillingAccountPort,
     );
     await port.findAccount(HEX);
@@ -161,7 +260,13 @@ describe('customer-billing port wiring (#6404 Part 1b)', () => {
 
   it('the ledger adapter reads members from User and writes and lists the ledger by its own token', async () => {
     const { port, users, ledger } = await build(
-      GOGOPASS_BILLING_LEDGER_PORT_PROVIDER,
+      [
+        MongoGoGoPassBillingLedgerAdapter,
+        findFactoryProvider(
+          providersOf(CustomerBillingModule),
+          GoGoPassBillingLedgerPort,
+        ),
+      ],
       GoGoPassBillingLedgerPort,
     );
     await port.findMembersByAppUserIds([
@@ -181,7 +286,13 @@ describe('customer-billing port wiring (#6404 Part 1b)', () => {
 
   it('the member data adapter reads the account from User and the rows from the ledger by their own tokens', async () => {
     const { port, users, ledger } = await build(
-      GOGOPASS_BILLING_MEMBER_DATA_PORT_PROVIDER,
+      [
+        MongoGoGoPassBillingMemberDataAdapter,
+        findFactoryProvider(
+          providersOf(GoGoPassBillingLedgerDataModule),
+          GoGoPassBillingMemberDataPort,
+        ),
+      ],
       GoGoPassBillingMemberDataPort,
     );
     await port.findAccount(HEX);
@@ -203,7 +314,7 @@ describe('customer-billing port wiring (#6404 Part 1b)', () => {
 
   it('the readiness adapter lists indexes through the connection', async () => {
     const { port, connection, users, ledger } = await build(
-      GOGOPASS_INDEX_READINESS_PORT_PROVIDER,
+      [GOGOPASS_INDEX_READINESS_PORT_PROVIDER as Provider],
       GoGoPassIndexReadinessPort,
     );
     connection.collections.set('users', []);
@@ -220,8 +331,13 @@ describe('customer-billing port wiring (#6404 Part 1b)', () => {
     users.docs.push({ _id: new Types.ObjectId(HEX) });
     const moduleRef = await Test.createTestingModule({
       providers: [
+        { provide: POSTGRES_POOL, useValue: null },
         GoGoPassBillingMemberDataService,
-        GOGOPASS_BILLING_MEMBER_DATA_PORT_PROVIDER,
+        MongoGoGoPassBillingMemberDataAdapter,
+        findFactoryProvider(
+          providersOf(GoGoPassBillingLedgerDataModule),
+          GoGoPassBillingMemberDataPort,
+        ),
         { provide: getModelToken(User.name), useValue: users },
         {
           provide: getModelToken(GoGoPassBillingEvent.name),
