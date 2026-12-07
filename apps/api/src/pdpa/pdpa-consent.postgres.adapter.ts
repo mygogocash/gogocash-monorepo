@@ -228,7 +228,9 @@ export class PostgresPdpaConsentAdapter extends PdpaConsentPort {
     query: LatestConsentQuery,
   ): Promise<{ purposes: unknown } | null> {
     switch (query.kind) {
-      case 'install-purpose':
+      case 'install-purpose': {
+        const purposeCodes = [...new Set(query.purposeCodes)];
+        if (purposeCodes.length === 0) return null;
         return this.pg.queryOne<{ purposes: unknown }>(
           pgSql`
             SELECT purposes
@@ -237,12 +239,13 @@ export class PostgresPdpaConsentAdapter extends PdpaConsentPort {
               AND EXISTS (
                 SELECT 1
                 FROM jsonb_array_elements(purposes) AS elem
-                WHERE elem->>'purposeCode' = ANY(${[...query.purposeCodes]}::text[])
+                WHERE elem->>'purposeCode' = ANY(${purposeCodes}::text[])
               )
             ORDER BY created_at DESC NULLS LAST, id DESC
             LIMIT 1
           `,
         );
+      }
       case 'install-decision':
         return this.pg.queryOne<{ purposes: unknown }>(
           pgSql`
@@ -255,6 +258,8 @@ export class PostgresPdpaConsentAdapter extends PdpaConsentPort {
           `,
         );
       case 'account-purpose': {
+        const purposeCodes = [...new Set(query.purposeCodes)];
+        if (purposeCodes.length === 0) return null;
         const normalizedUserId = normalizeObjectId(query.userId, 'userId');
         return this.pg.queryOne<{ purposes: unknown }>(
           pgSql`
@@ -264,7 +269,7 @@ export class PostgresPdpaConsentAdapter extends PdpaConsentPort {
               AND EXISTS (
                 SELECT 1
                 FROM jsonb_array_elements(purposes) AS elem
-                WHERE elem->>'purposeCode' = ANY(${[...query.purposeCodes]}::text[])
+                WHERE elem->>'purposeCode' = ANY(${purposeCodes}::text[])
               )
             ORDER BY created_at DESC NULLS LAST, id DESC
             LIMIT 1
@@ -284,17 +289,20 @@ export class PostgresPdpaConsentAdapter extends PdpaConsentPort {
           `,
         );
       }
-      case 'linked-decisions':
+      case 'linked-decisions': {
+        const consentIds = [...new Set(query.consentIds)];
+        if (consentIds.length === 0) return null;
         return this.pg.queryOne<{ purposes: unknown }>(
           pgSql`
             SELECT purposes
             FROM ${PDPA_CONSENTS_TABLE}
-            WHERE consent_id = ANY(${[...query.consentIds]}::text[])
+            WHERE consent_id = ANY(${consentIds}::text[])
               AND method <> ${ACCOUNT_LINK_METHOD}
             ORDER BY created_at DESC NULLS LAST, id DESC
             LIMIT 1
           `,
         );
+      }
       default: {
         const _exhaustive: never = query;
         return _exhaustive;

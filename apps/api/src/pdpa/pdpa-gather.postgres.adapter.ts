@@ -865,7 +865,7 @@ export class PostgresPdpaGatherAdapter extends PdpaGatherPort {
 
   async listMyCashbacks(ids: readonly string[]): Promise<PdpaGatherRow[]> {
     if (ids.length === 0) return [];
-    const hexes = ids.map((id) => requireObjectIdHex(id));
+    const hexes = [...new Set(ids.map((id) => requireObjectIdHex(id)))];
     const spec = TABLE_SPECS.myCashbacks;
     const rows = await this.db.query<Record<string, unknown>>(pgSql`
       SELECT ${buildSelectList(spec)}

@@ -1019,8 +1019,8 @@ export class PostgresAffiliateCatalogueAdapter extends AffiliateCataloguePort {
     now: Date;
     limit: number;
   }): Promise<AutoReturnCandidateRow[]> {
-    const offerIds = [...input.offerIds];
-    const reasons = [...input.reasons];
+    const offerIds = [...new Set(input.offerIds)];
+    const reasons = [...new Set(input.reasons)];
     if (offerIds.length === 0 || reasons.length === 0 || input.limit <= 0) {
       return [];
     }
@@ -1222,7 +1222,7 @@ export class PostgresAffiliateCatalogueAdapter extends AffiliateCataloguePort {
     programmeIds: readonly number[];
     maxTimeMs: number;
   }): Promise<boolean> {
-    const ids = [...input.programmeIds];
+    const ids = [...new Set(input.programmeIds)];
     if (ids.length === 0) return false;
     const sourceCond =
       input.source === 'involve'
@@ -1319,7 +1319,7 @@ export class PostgresAffiliateCatalogueAdapter extends AffiliateCataloguePort {
   async findWaitingInvolveProgrammes(
     offerIds: readonly number[],
   ): Promise<AutoLiveCandidateRow[]> {
-    const ids = [...offerIds];
+    const ids = [...new Set(offerIds)];
     if (ids.length === 0) return [];
     const rows = await this.poolExecutor.query<{
       id: string;
@@ -1370,7 +1370,9 @@ export class PostgresAffiliateCatalogueAdapter extends AffiliateCataloguePort {
   }
 
   async findBrandLogos(ids: readonly string[]): Promise<BrandLogoRow[]> {
-    const hexIds = [...ids].map((id) => toObjectId(id).toHexString());
+    const hexIds = [
+      ...new Set([...ids].map((id) => toObjectId(id).toHexString())),
+    ];
     if (hexIds.length === 0) return [];
     const rows = await this.poolExecutor.query<{
       id: string;
