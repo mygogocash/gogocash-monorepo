@@ -7,13 +7,11 @@ import {
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 
+import { BrandReadPort } from 'src/brand/brand-read.port';
 import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
-import {
-  BRAND_NAME_LOOKUP_PORT_PROVIDER,
-  MongoBrandNameLookupAdapter,
-} from './brand-name-lookup.mongo.adapter';
+import { BRAND_NAME_LOOKUP_PORT_PROVIDER } from './brand-name-lookup.mongo.adapter';
 import { BrandNameLookupPort } from './brand-name-lookup.port';
 import {
   MongoOfferCouponReadAdapter,
@@ -78,7 +76,11 @@ describe('Coupon reads wiring (#6463 Part 13)', () => {
     );
     expect(BRAND_NAME_LOOKUP_PORT_PROVIDER).toEqual({
       provide: BrandNameLookupPort,
-      useClass: MongoBrandNameLookupAdapter,
+      useFactory: expect.any(Function),
+      inject: [
+        { token: POSTGRES_POOL, optional: true },
+        { token: BrandReadPort, optional: true },
+      ],
     });
   });
 
