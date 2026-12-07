@@ -9,6 +9,7 @@ import {
   createFailingView,
   createSlowView,
 } from 'src/test-support/mongo-port-contract';
+import { User, UserSchema } from 'src/user/schemas/user.schema';
 import {
   Conversion,
   ConversionSchema,
@@ -26,12 +27,12 @@ import {
 } from './testing/admin-conversion-main-pipelines';
 
 /**
- * #6405 Part 32b: the admin conversion port (the list and export reads) on a
- * REAL MongoDB replica set. Skipped unless QA_LOCAL_MONGO_URI is a loopback
+ * #6405 Parts 32b and 32c: the admin conversion port (the list and export
+ * reads, and the single-record reads) on a REAL MongoDB replica set. Skipped unless QA_LOCAL_MONGO_URI is a loopback
  * URI (`npm run test:mongo`).
  *
  * The connection sets `autoIndex: false` and `autoCreate: false`, as the API
- * does; the two collections are made here with their schemas' own indexes,
+ * does; the three collections are made here with their schemas' own indexes,
  * so a seed the unique indexes refuse fails here too. The broken port runs
  * on a second database of the same client, in which each collection is a
  * view that fails every read; the slow port on a third, whose conversions
@@ -61,6 +62,7 @@ const DRIVER_METADATA = new Set([
 type Models = {
   conversions: Model<Conversion>;
   offers: Model<Offer>;
+  users: Model<User>;
 };
 
 function modelsOn(connection: Connection): Models {
@@ -70,11 +72,16 @@ function modelsOn(connection: Connection): Models {
       ConversionSchema,
     ),
     offers: connection.model<Offer>(Offer.name, OfferSchema),
+    users: connection.model<User>(User.name, UserSchema),
   };
 }
 
 const adapterOn = (models: Models) =>
-  new MongoAdminConversionAdapter(models.conversions);
+  new MongoAdminConversionAdapter(
+    models.conversions,
+    models.users,
+    models.offers,
+  );
 
 /** A captured command as the wire carries it: its name and target, its body, and every other option. */
 const wireOf = (command: Record<string, unknown>) => {
@@ -92,7 +99,7 @@ const wireOf = (command: Record<string, unknown>) => {
 };
 
 describeLocalMongo(
-  'MongoAdminConversionAdapter on a real MongoDB (#6405 Part 32b)',
+  'MongoAdminConversionAdapter on a real MongoDB (#6405 Parts 32b and 32c)',
   () => {
     jest.setTimeout(60_000);
     // A database name holds at most 63 characters; `_broken` is added below.
@@ -172,7 +179,7 @@ describeLocalMongo(
     });
 
     const reset = async () => {
-      for (const kind of ['conversions', 'offers'] as const) {
+      for (const kind of ['conversions', 'offers', 'users'] as const) {
         await collectionOf(kind).deleteMany({});
       }
     };
@@ -314,6 +321,69 @@ describeLocalMongo(
         ]);
         expect(sent[3].options).toEqual({ cursor: {}, maxTimeMS: 5_000 });
         expect(sent[2].options).toEqual({ cursor: {} });
+      });
+
+      it("sends each single-record read on the wire as main's own call sends it: same keys in the same order, with the same options (#6405 Part 32c)", async () => {
+        const port = adapterOn(models);
+        const member = new mongoose.Types.ObjectId('6405ad000000000000000001');
+
+        const sent = await wireAfter(async () => {
+          await port.findConversionByConversionId('640532001');
+          await port.findInvolveConversionMember(member);
+          await port.findMemberForManualConversion(member.toHexString());
+          await port.findInvolveOffer(7_101);
+          await port.findLegacyOffer(7_101);
+          await port.findConversionByMerchantOrder(51_001, 'ORDER-A7');
+        });
+        // Main's own calls (`admin.service.ts` at `0e7fedbee0`), on the same models.
+        const main = await wireAfter(async () => {
+          await models.conversions
+            .findOne({ conversion_id: '640532001' } as never)
+            .lean()
+            .exec();
+          await models.users.findById(member);
+          await models.users.findById(member.toHexString()).lean();
+          await models.offers
+            .findOne({ source: 'involve', offer_id: 7_101 })
+            .select('offer_name merchant_id currency')
+            .lean();
+          await models.offers
+            .findOne({ source: { $exists: false }, offer_id: 7_101 })
+            .select('offer_name merchant_id currency')
+            .lean();
+          await models.conversions
+            .findOne({ merchant_id: 51_001, adv_sub2: 'ORDER-A7' })
+            .select('_id conversion_id conversion_status')
+            .lean();
+        });
+
+        expect(sent).toHaveLength(6);
+        expect(sent).toStrictEqual(main);
+        expect(sent.map((wire) => wire.command)).toEqual([
+          'find conversions',
+          'find users',
+          'find users',
+          'find offers',
+          'find offers',
+          'find conversions',
+        ]);
+        // The filters as cast: the conversion id as a number, the member id
+        // as an ObjectId in both member reads.
+        expect(sent[0].query).toBe(
+          '{"conversion_id":{"$numberInt":"640532001"}}',
+        );
+        expect(sent[1].query).toBe(sent[2].query);
+        expect(sent[1].query).toBe(
+          '{"_id":{"$oid":"6405ad000000000000000001"}}',
+        );
+        expect(sent[3].options).toMatchObject({
+          projection: { offer_name: 1, merchant_id: 1, currency: 1 },
+          limit: 1,
+        });
+        expect(sent[5].options).toMatchObject({
+          projection: { _id: 1, conversion_id: 1, conversion_status: 1 },
+          limit: 1,
+        });
       });
 
       it('sends the joined reads on the wire as main sends them while every payout switch is set', async () => {

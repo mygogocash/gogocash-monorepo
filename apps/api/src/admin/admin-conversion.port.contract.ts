@@ -36,6 +36,13 @@ import {
  * - Every method rejects on a store that is down with the store's own
  *   error, and none throws at once. The summary count sends the time limit
  *   it is given and gives up at it.
+ * - Part 32c, the single-record reads: each is asked for a row stored
+ *   after a decoy its filter must miss (a `findOne` answers the first row
+ *   it finds, so a dropped predicate answers the decoy). The member read of
+ *   the Involve list is hydrated (a username stored as a number reads as
+ *   text); the other single-record reads are lean (a number stays a number,
+ *   no schema default is added). An id the schema cannot cast rejects with
+ *   Mongoose's CastError, never a null.
  */
 export interface AdminConversionContractHarness {
   /** A port over the stores the suite empties before each test. */
@@ -68,7 +75,7 @@ export interface AdminConversionContractHarness {
   };
 }
 
-export type AdminConversionStore = 'conversions' | 'offers';
+export type AdminConversionStore = 'conversions' | 'offers' | 'users';
 
 type Row = Record<string, unknown>;
 
@@ -77,6 +84,7 @@ const hexOf = (prefix: string, n: number) =>
 const oid = (hex: string) => new Types.ObjectId(hex);
 const conversionKey = (n: number) => oid(hexOf('64053b', n));
 const offerKey = (n: number) => oid(hexOf('64053c', n));
+const memberKey = (n: number) => oid(hexOf('6405ad', n));
 /** A stored `conversion_id`: a plain safe integer, as ingest stores it. */
 const conversionId = (n: number) => 640_532_000 + n;
 
@@ -176,6 +184,50 @@ function offer(n: number, offerId: number, overrides: Row = {}): Row {
     ...overrides,
   };
 }
+
+/**
+ * A stored member: a distinct `id_firebase` (its unique index is not
+ * sparse), the two fields the Involve list shows, and a field neither member
+ * read selects. It stores none of the schema's defaulted fields.
+ */
+function member(n: number, overrides: Row = {}): Row {
+  return {
+    _id: memberKey(n),
+    id_firebase: `synthetic-firebase-${n}`,
+    username: `synthetic_member_${n}`,
+    email: `synthetic-member-${n}@example.test`,
+    referral_code_note: `not selected ${n}`,
+    createdAt: STAMPED,
+    updatedAt: STAMPED,
+    ...overrides,
+  };
+}
+
+/** A catalogue offer with the three fields the manual conversion selects, and one it does not. */
+function manualOffer(n: number, offerId: number, overrides: Row = {}): Row {
+  return offer(n, offerId, {
+    merchant_id: 51_000 + n,
+    currency: 'THB',
+    description: `not selected ${n}`,
+    ...overrides,
+  });
+}
+
+/** A legacy catalogue offer: no `source` field at all. */
+function legacyOffer(n: number, offerId: number, overrides: Row = {}): Row {
+  const row = manualOffer(n, offerId, overrides);
+  delete row.source;
+  return row;
+}
+
+/** An offer cut to `offer_name merchant_id currency`, `_id` kept. */
+const offerAsSelected = (row: Row): Row => {
+  const kept: Row = { _id: row._id };
+  for (const field of ['offer_name', 'merchant_id', 'currency']) {
+    if (field in row) kept[field] = row[field];
+  }
+  return kept;
+};
 
 /** Every key a page row keeps of a full `conversion(n)`. */
 const PAGE_KEYS = [
@@ -1024,6 +1076,385 @@ export function describeAdminConversionPortContract(
         h.expectStoreError(
           await rejectsLater(() =>
             h.brokenPort().storedInvolveMarket(conversionId(1)),
+          ),
+        );
+      });
+    });
+
+    describe('findConversionByConversionId', () => {
+      it('answers null when no conversion has the id', async () => {
+        await h.store('conversions', conversion(1));
+        await expect(
+          h.port().findConversionByConversionId(String(conversionId(2))),
+        ).resolves.toBeNull();
+      });
+
+      it('answers the conversion with the id whole as stored, not a decoy stored before it', async () => {
+        const wanted = conversion(2, { market: 'VN', flag_reason: 'held' });
+        await h.store('conversions', conversion(1), wanted);
+
+        const row = await h
+          .port()
+          .findConversionByConversionId(String(conversionId(2)));
+
+        expectPlainRow(row);
+        expect(row).toStrictEqual(wanted);
+        expect(row?._id).toBeInstanceOf(Types.ObjectId);
+      });
+
+      it('casts the id text to the schema number: it finds the stored number, never a row that stores the id as text', async () => {
+        await h.store(
+          'conversions',
+          conversion(1),
+          conversion(2, { conversion_id: String(conversionId(2)) }),
+        );
+        const port = h.port();
+
+        expect(
+          idsOf([
+            (await port.findConversionByConversionId(
+              String(conversionId(1)),
+            )) as Row,
+          ]),
+        ).toEqual([hex(1)]);
+        await expect(
+          port.findConversionByConversionId(String(conversionId(2))),
+        ).resolves.toBeNull();
+      });
+
+      it("rejects text that is no number with Mongoose's CastError for conversion_id instead of answering null", async () => {
+        await h.store('conversions', conversion(1));
+        const error = await rejectsLater(() =>
+          h.port().findConversionByConversionId('not-a-number'),
+        );
+        expect(error).toMatchObject({
+          name: 'CastError',
+          kind: 'Number',
+          path: 'conversion_id',
+          value: 'not-a-number',
+        });
+      });
+
+      it("rejects on a failing store with the store's own error instead of answering null", async () => {
+        h.expectStoreError(
+          await rejectsLater(() =>
+            h
+              .brokenPort()
+              .findConversionByConversionId(String(conversionId(1))),
+          ),
+        );
+      });
+    });
+
+    describe('findInvolveConversionMember', () => {
+      it('answers null when no member has the id', async () => {
+        await h.store('users', member(1));
+        await expect(
+          h.port().findInvolveConversionMember(memberKey(2)),
+        ).resolves.toBeNull();
+      });
+
+      it('answers _id, username and email of the member with the id, not a decoy stored before it, and nothing else', async () => {
+        await h.store('users', member(1), member(2));
+
+        const found = await h.port().findInvolveConversionMember(memberKey(2));
+
+        expectPlainRow(found);
+        expect(found).toStrictEqual({
+          _id: memberKey(2),
+          username: 'synthetic_member_2',
+          email: 'synthetic-member-2@example.test',
+        });
+        expect(found?._id).toBeInstanceOf(Types.ObjectId);
+      });
+
+      it("reads the member through its schema, as main's hydrated read does: a username or email stored as a number reads as text", async () => {
+        await h.store('users', member(1, { username: 4_053, email: 4_054 }));
+        await expect(
+          h.port().findInvolveConversionMember(memberKey(1)),
+        ).resolves.toStrictEqual({
+          _id: memberKey(1),
+          username: '4053',
+          email: '4054',
+        });
+      });
+
+      it('leaves out a username or email the member lacks, and keeps one stored as null', async () => {
+        const nameless = member(1);
+        delete nameless.username;
+        delete nameless.email;
+        await h.store('users', nameless, member(2, { username: null }));
+        const port = h.port();
+
+        await expect(
+          port.findInvolveConversionMember(memberKey(1)),
+        ).resolves.toStrictEqual({ _id: memberKey(1) });
+        await expect(
+          port.findInvolveConversionMember(memberKey(2)),
+        ).resolves.toStrictEqual({
+          _id: memberKey(2),
+          username: null,
+          email: 'synthetic-member-2@example.test',
+        });
+      });
+
+      it("rejects on a failing store with the store's own error instead of answering null", async () => {
+        h.expectStoreError(
+          await rejectsLater(() =>
+            h.brokenPort().findInvolveConversionMember(memberKey(1)),
+          ),
+        );
+      });
+    });
+
+    describe('findMemberForManualConversion', () => {
+      it('answers null when no member has the id', async () => {
+        await h.store('users', member(1));
+        await expect(
+          h.port().findMemberForManualConversion(memberKey(2).toHexString()),
+        ).resolves.toBeNull();
+      });
+
+      it('answers the member with the id text whole as stored, not a decoy stored before it', async () => {
+        const wanted = member(2);
+        await h.store('users', member(1), wanted);
+
+        const found = await h
+          .port()
+          .findMemberForManualConversion(memberKey(2).toHexString());
+
+        expectPlainRow(found);
+        expect(found).toStrictEqual(wanted);
+        expect(found?._id).toBeInstanceOf(Types.ObjectId);
+      });
+
+      it('reads lean: a username stored as a number stays a number, and no schema default is added', async () => {
+        const stored = member(1, { username: 4_053 });
+        await h.store('users', stored);
+        await expect(
+          h.port().findMemberForManualConversion(memberKey(1).toHexString()),
+        ).resolves.toStrictEqual(stored);
+      });
+
+      it("rejects an id that is no ObjectId with Mongoose's CastError for _id instead of answering null", async () => {
+        await h.store('users', member(1));
+        const error = await rejectsLater(() =>
+          h.port().findMemberForManualConversion('not-a-member-id'),
+        );
+        expect(error).toMatchObject({
+          name: 'CastError',
+          kind: 'ObjectId',
+          path: '_id',
+          value: 'not-a-member-id',
+        });
+      });
+
+      it("rejects on a failing store with the store's own error instead of answering null", async () => {
+        h.expectStoreError(
+          await rejectsLater(() =>
+            h
+              .brokenPort()
+              .findMemberForManualConversion(memberKey(1).toHexString()),
+          ),
+        );
+      });
+    });
+
+    describe('findInvolveOffer', () => {
+      it('answers null when no offer has the id', async () => {
+        await h.store('offers', manualOffer(1, 7_101));
+        await expect(h.port().findInvolveOffer(7_102)).resolves.toBeNull();
+      });
+
+      it('answers the Involve offer with the id cut to offer_name, merchant_id and currency, not a decoy stored before it', async () => {
+        await h.store(
+          'offers',
+          manualOffer(1, 7_101),
+          manualOffer(2, 7_102, { currency: 'VND' }),
+        );
+
+        const found = await h.port().findInvolveOffer(7_102);
+
+        expectPlainRow(found);
+        expect(found).toStrictEqual({
+          _id: offerKey(2),
+          offer_name: 'Synthetic Offer 2',
+          merchant_id: 51_002,
+          currency: 'VND',
+        });
+      });
+
+      it("never reads an offer with no source, a null source or another network's source, with the same id", async () => {
+        await h.store(
+          'offers',
+          legacyOffer(1, 7_101),
+          manualOffer(2, 7_101, { source: 'optimise' }),
+          manualOffer(3, 7_103, { source: null }),
+        );
+        const port = h.port();
+
+        await expect(port.findInvolveOffer(7_101)).resolves.toBeNull();
+        await expect(port.findInvolveOffer(7_103)).resolves.toBeNull();
+      });
+
+      it('leaves out a selected field the offer lacks, and keeps a merchant id stored as text as text', async () => {
+        const stored = manualOffer(1, 7_101, { merchant_id: '51001' });
+        delete stored.currency;
+        await h.store('offers', stored);
+
+        await expect(h.port().findInvolveOffer(7_101)).resolves.toStrictEqual({
+          _id: offerKey(1),
+          offer_name: 'Synthetic Offer 1',
+          merchant_id: '51001',
+        });
+      });
+
+      it("rejects on a failing store with the store's own error instead of answering null", async () => {
+        h.expectStoreError(
+          await rejectsLater(() => h.brokenPort().findInvolveOffer(7_101)),
+        );
+      });
+    });
+
+    describe('findLegacyOffer', () => {
+      it('answers null when no offer has the id', async () => {
+        await h.store('offers', legacyOffer(1, 7_101));
+        await expect(h.port().findLegacyOffer(7_102)).resolves.toBeNull();
+      });
+
+      it('answers the offer with no source and the id cut to offer_name, merchant_id and currency, not a decoy stored before it', async () => {
+        const wanted = legacyOffer(2, 7_102, { currency: 'LAK' });
+        await h.store('offers', legacyOffer(1, 7_101), wanted);
+
+        const found = await h.port().findLegacyOffer(7_102);
+
+        expectPlainRow(found);
+        expect(found).toStrictEqual(offerAsSelected(wanted));
+        expect(found).toStrictEqual({
+          _id: offerKey(2),
+          offer_name: 'Synthetic Offer 2',
+          merchant_id: 51_002,
+          currency: 'LAK',
+        });
+      });
+
+      it("never reads an Involve offer, another network's, or one whose source is stored as null, with the same id", async () => {
+        await h.store(
+          'offers',
+          manualOffer(1, 7_101),
+          manualOffer(2, 7_101, { source: 'optimise' }),
+          manualOffer(3, 7_103, { source: null }),
+        );
+        const port = h.port();
+
+        await expect(port.findLegacyOffer(7_101)).resolves.toBeNull();
+        await expect(port.findLegacyOffer(7_103)).resolves.toBeNull();
+      });
+
+      it('answers its own row when an Involve offer with the same id is stored before it, and findInvolveOffer answers the Involve one', async () => {
+        const involve = manualOffer(1, 7_101, { currency: 'THB' });
+        const legacy = legacyOffer(2, 7_101, { currency: 'PHP' });
+        await h.store('offers', involve, legacy);
+        const port = h.port();
+
+        await expect(port.findLegacyOffer(7_101)).resolves.toStrictEqual(
+          offerAsSelected(legacy),
+        );
+        await expect(port.findInvolveOffer(7_101)).resolves.toStrictEqual(
+          offerAsSelected(involve),
+        );
+      });
+
+      it("rejects on a failing store with the store's own error instead of answering null", async () => {
+        h.expectStoreError(
+          await rejectsLater(() => h.brokenPort().findLegacyOffer(7_101)),
+        );
+      });
+    });
+
+    describe('findConversionByMerchantOrder', () => {
+      const MERCHANT = 51_001;
+      const OTHER_MERCHANT = 51_002;
+      const ORDER = 'ORDER-A7';
+      const OTHER_ORDER = 'ORDER-B7';
+
+      it('answers null when no conversion has the merchant and order', async () => {
+        await h.store(
+          'conversions',
+          conversion(1, { merchant_id: MERCHANT, adv_sub2: OTHER_ORDER }),
+        );
+        await expect(
+          h.port().findConversionByMerchantOrder(MERCHANT, ORDER),
+        ).resolves.toBeNull();
+      });
+
+      it('answers the conversion of the merchant and order cut to _id, conversion_id and conversion_status, not the crossed decoys stored before it', async () => {
+        await h.store(
+          'conversions',
+          // Same merchant, other order; other merchant, same order; both swapped.
+          conversion(1, { merchant_id: MERCHANT, adv_sub2: OTHER_ORDER }),
+          conversion(2, { merchant_id: OTHER_MERCHANT, adv_sub2: ORDER }),
+          conversion(3, { merchant_id: OTHER_MERCHANT, adv_sub2: OTHER_ORDER }),
+          conversion(4, {
+            merchant_id: MERCHANT,
+            adv_sub2: ORDER,
+            conversion_status: 'approved',
+          }),
+        );
+
+        const found = await h
+          .port()
+          .findConversionByMerchantOrder(MERCHANT, ORDER);
+
+        expectPlainRow(found);
+        expect(found).toStrictEqual({
+          _id: conversionKey(4),
+          conversion_id: conversionId(4),
+          conversion_status: 'approved',
+        });
+      });
+
+      it('never matches the same order id under other merchants', async () => {
+        await h.store(
+          'conversions',
+          conversion(1, { merchant_id: OTHER_MERCHANT, adv_sub2: ORDER }),
+          conversion(2, { merchant_id: 51_003, adv_sub2: ORDER }),
+        );
+        await expect(
+          h.port().findConversionByMerchantOrder(MERCHANT, ORDER),
+        ).resolves.toBeNull();
+      });
+
+      it('never matches a row that stores the merchant id as text', async () => {
+        await h.store(
+          'conversions',
+          conversion(1, { merchant_id: String(MERCHANT), adv_sub2: ORDER }),
+        );
+        await expect(
+          h.port().findConversionByMerchantOrder(MERCHANT, ORDER),
+        ).resolves.toBeNull();
+      });
+
+      it('leaves out conversion_status when the row lacks it', async () => {
+        const statusless = conversion(1, {
+          merchant_id: MERCHANT,
+          adv_sub2: ORDER,
+        });
+        delete statusless.conversion_status;
+        await h.store('conversions', statusless);
+
+        await expect(
+          h.port().findConversionByMerchantOrder(MERCHANT, ORDER),
+        ).resolves.toStrictEqual({
+          _id: conversionKey(1),
+          conversion_id: conversionId(1),
+        });
+      });
+
+      it("rejects on a failing store with the store's own error instead of answering null", async () => {
+        h.expectStoreError(
+          await rejectsLater(() =>
+            h.brokenPort().findConversionByMerchantOrder(MERCHANT, ORDER),
           ),
         );
       });

@@ -1,3 +1,5 @@
+import { Types } from 'mongoose';
+
 import { MongoAdminConversionAdapter } from './admin-conversion.mongo.adapter';
 import { describeAdminConversionPortContract } from './admin-conversion.port.contract';
 import {
@@ -11,15 +13,17 @@ import {
 } from './testing/fake-admin-conversion-models';
 
 /**
- * #6405 Part 32b: the admin conversion port's contract in CI (the list and
- * export reads). The REAL MongoDB adapter runs over an in-memory stand-in
- * for its Conversion model and the offers its join reads, so the adapter's
- * own calls are part of the CI gate;
+ * #6405 Parts 32b and 32c: the admin conversion port's contract in CI (the
+ * list and export reads, and the single-record reads). The REAL MongoDB
+ * adapter runs over in-memory stand-ins for its Conversion, User and Offer
+ * models (the offers are also what the conversion join reads), so the
+ * adapter's own calls are part of the CI gate;
  * `admin-conversion.port.contract.mongo.spec.ts` runs the same contract on a
  * real replica set.
  *
  * The cases after the contract pin each call the adapter sends against the
- * call `AdminService` sends today (`admin.service.ts` at `e91a2fe4fa`):
+ * call `AdminService` sends today (`admin.service.ts` at `e91a2fe4fa` for
+ * Part 32b and `0e7fedbee0` for Part 32c), including whether it is lean:
  * model, method, every argument (each pipeline whole, in key order), and
  * each chain step with its arguments. The joined reads are pinned once more
  * with every environment switch their stages read set, so an adapter that
@@ -34,7 +38,11 @@ slow.insert(
 );
 
 const adapterOn = (on: FakeAdminConversionStore) =>
-  new MongoAdminConversionAdapter(on.conversionModel as never);
+  new MongoAdminConversionAdapter(
+    on.conversionModel as never,
+    on.userModel as never,
+    on.offerModel as never,
+  );
 
 /** The `maxTimeMS` of each aggregate in a call log, in order. */
 const maxTimeMSOf = (on: FakeAdminConversionStore) =>
@@ -308,6 +316,123 @@ describe('MongoAdminConversionAdapter: the calls main sends (#6405 Part 32b)', (
   });
 });
 
+describe('MongoAdminConversionAdapter: the single-record calls main sends (#6405 Part 32c)', () => {
+  /** The same calls, compared whole and in key order. */
+  const expectCalls = (actual: unknown[], expected: unknown[]) => {
+    expect(actual).toStrictEqual(expected);
+    expect(JSON.stringify(actual)).toBe(JSON.stringify(expected));
+  };
+
+  const callsOf = async (act: () => Promise<unknown>) => {
+    store.reset();
+    await act();
+    return store.calls.map(({ model, method, args, chain }) => ({
+      model,
+      method,
+      args,
+      chain,
+    }));
+  };
+
+  const MEMBER = new Types.ObjectId('6405ad000000000000000001');
+
+  it('findConversionByConversionId sends findOne({ conversion_id }).lean().exec(), as releaseQuarantinedConversion does', async () => {
+    expectCalls(
+      await callsOf(() =>
+        adapterOn(store).findConversionByConversionId('640532001'),
+      ),
+      [
+        {
+          model: 'Conversion',
+          method: 'findOne',
+          args: [{ conversion_id: '640532001' }],
+          chain: [['lean'], ['exec']],
+        },
+      ],
+    );
+  });
+
+  it('findInvolveConversionMember sends findById(id), awaited and hydrated (no lean), as getConversionInvolveAll does', async () => {
+    expectCalls(
+      await callsOf(() => adapterOn(store).findInvolveConversionMember(MEMBER)),
+      [
+        {
+          model: 'User',
+          method: 'findById',
+          args: [MEMBER],
+          chain: [['then']],
+        },
+      ],
+    );
+  });
+
+  it('findMemberForManualConversion sends findById(id text).lean(), awaited, as addManualConversion does', async () => {
+    expectCalls(
+      await callsOf(() =>
+        adapterOn(store).findMemberForManualConversion(MEMBER.toHexString()),
+      ),
+      [
+        {
+          model: 'User',
+          method: 'findById',
+          args: [MEMBER.toHexString()],
+          chain: [['lean'], ['then']],
+        },
+      ],
+    );
+  });
+
+  it("findInvolveOffer sends findOne({ source: 'involve', offer_id }).select('offer_name merchant_id currency').lean(), awaited, as addManualConversion does", async () => {
+    expectCalls(await callsOf(() => adapterOn(store).findInvolveOffer(7_101)), [
+      {
+        model: 'Offer',
+        method: 'findOne',
+        args: [{ source: 'involve', offer_id: 7_101 }],
+        chain: [
+          ['select', 'offer_name merchant_id currency'],
+          ['lean'],
+          ['then'],
+        ],
+      },
+    ]);
+  });
+
+  it("findLegacyOffer sends findOne({ source: { $exists: false }, offer_id }).select('offer_name merchant_id currency').lean(), awaited, as addManualConversion does", async () => {
+    expectCalls(await callsOf(() => adapterOn(store).findLegacyOffer(7_101)), [
+      {
+        model: 'Offer',
+        method: 'findOne',
+        args: [{ source: { $exists: false }, offer_id: 7_101 }],
+        chain: [
+          ['select', 'offer_name merchant_id currency'],
+          ['lean'],
+          ['then'],
+        ],
+      },
+    ]);
+  });
+
+  it("findConversionByMerchantOrder sends findOne({ merchant_id, adv_sub2 }).select('_id conversion_id conversion_status').lean(), awaited, as addManualConversion does", async () => {
+    expectCalls(
+      await callsOf(() =>
+        adapterOn(store).findConversionByMerchantOrder(51_001, 'ORDER-A7'),
+      ),
+      [
+        {
+          model: 'Conversion',
+          method: 'findOne',
+          args: [{ merchant_id: 51_001, adv_sub2: 'ORDER-A7' }],
+          chain: [
+            ['select', '_id conversion_id conversion_status'],
+            ['lean'],
+            ['then'],
+          ],
+        },
+      ],
+    );
+  });
+});
+
 describe('FakeAdminConversionStore seeds only what the unique indexes allow (#6405 Part 32b)', () => {
   const identity = (account: string, providerId: string) => ({
     source: 'involve',
@@ -330,6 +455,41 @@ describe('FakeAdminConversionStore seeds only what the unique indexes allow (#64
       identity('a', 'b|string:c'),
     ]);
     await expect(adapterOn(store).countCreatedConversions({})).resolves.toBe(2);
+  });
+
+  it("refuses a second member with the same id_firebase, or a second with none, with MongoDB's duplicate key error, keeping the rows before it", async () => {
+    const store = FakeAdminConversionStore.working();
+    const member = (hex: string, firebase?: string) => ({
+      _id: new Types.ObjectId(hex),
+      ...(firebase === undefined ? {} : { id_firebase: firebase }),
+    });
+    const repeated = duplicateKeyOf(() =>
+      store.insert('users', [
+        member('6405ad000000000000000001', 'synthetic-firebase-1'),
+        member('6405ad000000000000000002', 'synthetic-firebase-1'),
+      ]),
+    );
+    const missing = duplicateKeyOf(() =>
+      store.insert('users', [
+        member('6405ad000000000000000003'),
+        member('6405ad000000000000000004'),
+      ]),
+    );
+    expect(repeated).toMatchObject({ name: 'MongoServerError', code: 11000 });
+    expect(missing).toMatchObject({ name: 'MongoServerError', code: 11000 });
+    const port = adapterOn(store);
+    await expect(
+      port.findMemberForManualConversion('6405ad000000000000000001'),
+    ).resolves.toMatchObject({ id_firebase: 'synthetic-firebase-1' });
+    await expect(
+      port.findMemberForManualConversion('6405ad000000000000000002'),
+    ).resolves.toBeNull();
+    await expect(
+      port.findMemberForManualConversion('6405ad000000000000000003'),
+    ).resolves.toEqual({ _id: new Types.ObjectId('6405ad000000000000000003') });
+    await expect(
+      port.findMemberForManualConversion('6405ad000000000000000004'),
+    ).resolves.toBeNull();
   });
 
   it("refuses the same provider identity twice with MongoDB's duplicate key error, keeping the rows before it", async () => {
