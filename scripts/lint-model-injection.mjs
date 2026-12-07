@@ -220,21 +220,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6398 Part 8. Explore and commission-xtra sync read and write only through
   // InvolveXtraPort; Offer and FeeRate are injected only inside the adapter.
   'involve-xtra',
-  // #6398 Part 7a: the catalogue visibility and cap-currency helpers only
-  // (other affiliate files stay out until Part 7b).
-  'affiliate/catalogue-visibility.ts',
-  'affiliate/cap-currency-guard.ts',
-  // #6398 Part 7b, PR B: the mint target read and the catalogue auto-return
-  // go through AffiliateCataloguePort.
-  'affiliate/affiliate-tracking.service.ts',
-  'affiliate/catalogue-auto-return.service.ts',
-  // #6398 Part 7c, PR B: the backup partner and the programme auto-live go
-  // through the same port. Its adapter injects Brand beside Offer.
-  'affiliate/backup-partner.ts',
-  'affiliate/programme-auto-live.service.ts',
-  // #6398 Part 8, PR B: the multi-link rate refresh goes through the same
-  // port. Its adapter injects FeeRate (optional) for the Manual fee flag.
-  'affiliate/multi-link-rate-refresh.service.ts',
+  // #6398 Parts 7a to 8: every affiliate call is in an adapter file behind
+  // AffiliateCataloguePort, so one folder entry covers the folder (#8092).
+  'affiliate',
   // #6397 Part 5, the last Part of the catalogue modules for sponsor. Every
   // sponsor service reads through a port, and the models are injected only
   // inside the sponsor adapters, so no named exception is needed.
