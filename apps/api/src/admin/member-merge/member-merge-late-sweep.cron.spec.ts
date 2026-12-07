@@ -5,6 +5,18 @@ import {
 } from '@nestjs/common/constants';
 import { Types } from 'mongoose';
 
+import { getModelToken } from '@nestjs/mongoose';
+import { Test } from '@nestjs/testing';
+
+import {
+  DataAccessModule,
+  POSTGRES_POOL,
+} from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
+import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import { User } from 'src/user/schemas/user.schema';
+import { AdminActivityService } from '../activity/admin-activity.service';
+import { WalletAdjustment } from '../wallets/schemas/wallet-adjustment.schema';
 import { AdminModule } from '../admin.module';
 import { OPS_ALERT_EVENT_KEYS } from 'src/ops-alert/ops-alert-event.catalog';
 import { audienceForOpsAlert } from 'src/ops-alert/ops-alert-audience';
@@ -12,6 +24,9 @@ import {
   MEMBER_MERGE_LATE_SWEEP_PORT_PROVIDER,
   MongoMemberMergeLateSweepAdapter,
 } from './member-merge-late-sweep.mongo.adapter';
+import { MemberMergeLateSweepPort } from './member-merge-late-sweep.port';
+import { PostgresMemberMergeLateSweepAdapter } from './member-merge-late-sweep.postgres.adapter';
+import { MemberMerge } from './schemas/member-merge.schema';
 import {
   MEMBER_MERGE_LATE_SWEEP_ALERT,
   MemberMergeLateSweepCron,
@@ -196,7 +211,11 @@ describe('member merge late sweep schedule (#4336 slice B2 review M1)', () => {
     ]);
   });
 
-  it('wires MemberMergeLateSweepPort in AdminModule without model tokens on the cron', () => {
+  it('wires MemberMergeLateSweepPort in AdminModule without model tokens on the cron', async () => {
+    const imports =
+      (Reflect.getMetadata(MODULE_METADATA.IMPORTS, AdminModule) as
+        unknown[] | undefined) ?? [];
+    expect(imports).toContain(DataAccessModule);
     const providers =
       (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, AdminModule) as
         unknown[] | undefined) ?? [];
@@ -208,5 +227,65 @@ describe('member merge late sweep schedule (#4336 slice B2 review M1)', () => {
         MemberMergeLateSweepCron,
       ) ?? [],
     ).toEqual([]);
+
+    const prevStore = process.env.DATA_STORE;
+    const prevPgUrl = process.env.POSTGRES_URL;
+    try {
+      delete process.env.DATA_STORE;
+      const mongoMod = await Test.createTestingModule({
+        providers: [
+          MEMBER_MERGE_LATE_SWEEP_PORT_PROVIDER,
+          { provide: getModelToken(MemberMerge.name), useValue: {} },
+          { provide: getModelToken(User.name), useValue: {} },
+          { provide: getModelToken(Conversion.name), useValue: {} },
+          { provide: getModelToken(WalletAdjustment.name), useValue: {} },
+          {
+            provide: AdminActivityService,
+            useValue: { appendRequired: jest.fn() },
+          },
+        ],
+      }).compile();
+      expect(mongoMod.get(MemberMergeLateSweepPort)).toBeInstanceOf(
+        MongoMemberMergeLateSweepAdapter,
+      );
+      await mongoMod.close();
+
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL =
+        'postgresql://' +
+        'user:placeholder@localhost:5432/test?sslmode=require';
+      const pgMod = await Test.createTestingModule({
+        providers: [
+          MEMBER_MERGE_LATE_SWEEP_PORT_PROVIDER,
+          { provide: POSTGRES_POOL, useValue: { query: jest.fn() } },
+          {
+            provide: AdminActivityService,
+            useValue: { appendRequired: jest.fn() },
+          },
+        ],
+      }).compile();
+      expect(pgMod.get(MemberMergeLateSweepPort)).toBeInstanceOf(
+        PostgresMemberMergeLateSweepAdapter,
+      );
+      await pgMod.close();
+
+      await expect(
+        Test.createTestingModule({
+          providers: [
+            MEMBER_MERGE_LATE_SWEEP_PORT_PROVIDER,
+            { provide: POSTGRES_POOL, useValue: null },
+            {
+              provide: AdminActivityService,
+              useValue: { appendRequired: jest.fn() },
+            },
+          ],
+        }).compile(),
+      ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
+    } finally {
+      if (prevStore === undefined) delete process.env.DATA_STORE;
+      else process.env.DATA_STORE = prevStore;
+      if (prevPgUrl === undefined) delete process.env.POSTGRES_URL;
+      else process.env.POSTGRES_URL = prevPgUrl;
+    }
   });
 });

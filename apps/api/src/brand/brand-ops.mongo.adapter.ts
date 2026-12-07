@@ -1,12 +1,16 @@
 import { Injectable, Optional, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { ClientSession, Model, QueryFilter, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { BrandGrouping } from 'src/admin/brand-grouping/brand-grouping.schema';
 import {
   mongoCaseInsensitiveRegex,
   mongoSetUpdate,
 } from 'src/common/mongo-query';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import { CatalogProduct } from '../catalog/schemas/catalog-product.schema';
@@ -17,6 +21,7 @@ import {
 import { Offer, type OfferDocument } from '../offer/schemas/offer.schema';
 import { BrandTermsVersion } from '../withdraw/schemas/brand-terms-version.schema';
 import { FeeRate } from '../withdraw/schemas/feeRate.schema';
+import { PostgresBrandOpsAdapter } from './brand-ops.postgres.adapter';
 import {
   type ActiveGroupingRow,
   BrandOpsPort,
@@ -496,8 +501,58 @@ export class MongoBrandOpsAdapter extends BrandOpsPort {
   }
 }
 
-/** MongoDB provider for `BrandOpsPort` in `BrandModule`. */
+/**
+ * Provider for `BrandOpsPort` in `BrandModule`, switching on `DATA_STORE`
+ * (`mongo` default, `postgres` fail-closed when `POSTGRES_POOL` is missing).
+ */
 export const BRAND_OPS_PORT_PROVIDER: Provider = {
   provide: BrandOpsPort,
-  useClass: MongoBrandOpsAdapter,
+  useFactory: (
+    pool?: Pool | null,
+    brandModel?: Model<BrandDocument>,
+    offerModel?: Model<OfferDocument>,
+    productImportModel?: Model<AffiliateProductImportDocument>,
+    catalogProductModel?: Model<CatalogProduct>,
+    feeRateModel?: Model<FeeRate>,
+    brandGroupingModel?: Model<BrandGrouping>,
+    brandTermsVersionModel?: Model<BrandTermsVersion>,
+  ): BrandOpsPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresBrandOpsAdapter(pool);
+    }
+    if (
+      !brandModel ||
+      !offerModel ||
+      !productImportModel ||
+      !catalogProductModel ||
+      !feeRateModel ||
+      !brandGroupingModel
+    ) {
+      throw new Error(
+        'BrandOpsPort requires Brand, Offer, AffiliateProductImport, CatalogProduct, FeeRate, and BrandGrouping models on MongoDB.',
+      );
+    }
+    return new MongoBrandOpsAdapter(
+      brandModel,
+      offerModel,
+      productImportModel,
+      catalogProductModel,
+      feeRateModel,
+      brandGroupingModel,
+      brandTermsVersionModel,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Brand.name), optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+    { token: getModelToken(AffiliateProductImport.name), optional: true },
+    { token: getModelToken(CatalogProduct.name), optional: true },
+    { token: getModelToken(FeeRate.name), optional: true },
+    { token: getModelToken(BrandGrouping.name), optional: true },
+    { token: getModelToken(BrandTermsVersion.name), optional: true },
+  ],
 };

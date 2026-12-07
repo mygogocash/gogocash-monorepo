@@ -1,11 +1,21 @@
 import { Injectable, Optional, type Provider } from '@nestjs/common';
-import { InjectConnection, InjectModel } from '@nestjs/mongoose';
+import {
+  getConnectionToken,
+  getModelToken,
+  InjectConnection,
+  InjectModel,
+} from '@nestjs/mongoose';
 import {
   Types,
   type ClientSession,
   type Connection,
   type Model,
 } from 'mongoose';
+import type { Pool } from 'pg';
+
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
 import { ORDER_NUMBER_KEY_FIELDS } from 'src/admin/rewards/compensation-order';
 import { buildCohortAggregationPipeline } from 'src/involve/involve-pending-audit.util';
@@ -39,6 +49,7 @@ import {
   type NewMoneyOperationPreview,
   type NewMoneyOperationRun,
 } from './admin-money-operations.port';
+import { PostgresAdminMoneyOperationsAdapter } from './admin-money-operations.postgres.adapter';
 import {
   AdminMoneyOperation,
   AdminMoneyOperationPreview,
@@ -561,5 +572,54 @@ export class MongoAdminMoneyOperationsAdapter extends AdminMoneyOperationsPort {
 
 export const ADMIN_MONEY_OPERATIONS_PORT_PROVIDER: Provider = {
   provide: AdminMoneyOperationsPort,
-  useClass: MongoAdminMoneyOperationsAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    operationModel: Model<AdminMoneyOperation> | undefined,
+    previewModel: Model<AdminMoneyOperationPreview> | undefined,
+    conversionModel: Model<Conversion> | undefined,
+    claimModel: Model<MissionOrder> | undefined,
+    userModel: Model<User> | undefined,
+    myCashbackModel: Model<UserMyCashback> | undefined,
+    deeplinkModel: Model<Deeplink> | undefined,
+    offerModel: Model<Offer> | undefined,
+    withdrawModel: Model<Withdraw> | undefined,
+    connection: Connection | undefined,
+  ): AdminMoneyOperationsPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresAdminMoneyOperationsAdapter(pool);
+    }
+    if (!operationModel || !previewModel || !conversionModel || !claimModel) {
+      throw new Error(
+        'AdminMoneyOperation, AdminMoneyOperationPreview, Conversion, and MissionOrder Mongoose models are required when DATA_STORE is mongo',
+      );
+    }
+    return new MongoAdminMoneyOperationsAdapter(
+      operationModel,
+      previewModel,
+      conversionModel,
+      claimModel,
+      userModel,
+      myCashbackModel,
+      deeplinkModel,
+      offerModel,
+      withdrawModel,
+      connection,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(AdminMoneyOperation.name), optional: true },
+    { token: getModelToken(AdminMoneyOperationPreview.name), optional: true },
+    { token: getModelToken(Conversion.name), optional: true },
+    { token: getModelToken(MissionOrder.name), optional: true },
+    { token: getModelToken(User.name), optional: true },
+    { token: getModelToken(UserMyCashback.name), optional: true },
+    { token: getModelToken(Deeplink.name), optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+    { token: getModelToken(Withdraw.name), optional: true },
+    { token: getConnectionToken(), optional: true },
+  ],
 };
