@@ -46,7 +46,18 @@
 
 import 'dotenv/config';
 import mongoose, { Model } from 'mongoose';
+import type { Pool } from 'pg';
+import {
+  pgSql,
+  pgTable,
+  toPgExecutor,
+} from '../src/data-access/postgres/pg-sql';
 import { User, UserSchema } from '../src/user/schemas/user.schema';
+import {
+  createScriptPgPool,
+  describePgTarget,
+  resolveScriptDataStore,
+} from './pg-script-client';
 
 /**
  * The withdrawn identity-document fields.
@@ -102,61 +113,162 @@ export function buildPurgeUpdate() {
 const log = (message: string) =>
   console.log(`[purge-identity-document-fields] ${message}`);
 
-async function main() {
-  const options = parsePurgeOptions(process.argv.slice(2));
-  const mongoUri = process.env.MONGO_URI;
+export async function runPurgeIdentityDocumentFieldsCli(
+  argv: readonly string[],
+  env: Readonly<Record<string, string | undefined>> = process.env,
+  deps: { connectPg?: (uri: string) => Promise<Pool> } = {},
+): Promise<number> {
+  const options = parsePurgeOptions(argv);
+  const store = resolveScriptDataStore(env);
+
+  if (store === 'postgres') {
+    const pgUri = env.POSTGRES_URL?.trim();
+    const target = describePgTarget(pgUri);
+    log(
+      options.apply
+        ? `mode: APPLY (writes) target=${target.target}`
+        : `mode: DRY RUN (writes nothing) target=${target.target}`,
+    );
+    const pool = deps.connectPg
+      ? await deps.connectPg(pgUri!)
+      : createScriptPgPool(pgUri!, {
+          applicationName: 'purge-identity-document-fields',
+        });
+    const db = toPgExecutor(pool);
+    const usersTable = pgTable('users');
+    try {
+      const counts = await db.queryOne<{
+        total: number;
+        carrying_key: number;
+        populated: number;
+      }>(pgSql`
+        SELECT
+          COUNT(*)::int AS total,
+          COUNT(*) FILTER (
+            WHERE extra IS NOT NULL AND (extra ? 'id_card' OR extra ? 'passport')
+          )::int AS carrying_key,
+          COUNT(*) FILTER (
+            WHERE extra IS NOT NULL AND (
+              (extra ? 'id_card' AND jsonb_typeof(extra->'id_card') <> 'null' AND extra->>'id_card' <> '')
+              OR (extra ? 'passport' AND jsonb_typeof(extra->'passport') <> 'null' AND extra->>'passport' <> '')
+            )
+          )::int AS populated
+        FROM ${usersTable}
+      `);
+      const total = counts?.total ?? 0;
+      const carryingKey = counts?.carrying_key ?? 0;
+      const populated = counts?.populated ?? 0;
+
+      log(`user documents total: ${total}`);
+      log(`carrying either key (including empty defaults): ${carryingKey}`);
+      log(
+        `⚠️  holding a REAL identity number — APPLY destroys these: ${populated}`,
+      );
+
+      if (!options.apply) {
+        log(
+          'dry run complete — nothing was written. Re-run with --apply to write.',
+        );
+        return 0;
+      }
+
+      if (carryingKey === 0) {
+        log('nothing to purge — already clean.');
+        return 0;
+      }
+
+      const modified = await db.execute(pgSql`
+        UPDATE ${usersTable}
+        SET extra = CASE
+          WHEN (extra - 'id_card' - 'passport') = '{}'::jsonb THEN NULL
+          ELSE (extra - 'id_card' - 'passport')
+        END
+        WHERE extra IS NOT NULL
+          AND (extra ? 'id_card' OR extra ? 'passport')
+      `);
+      log(`purged: matched=${carryingKey} modified=${modified}`);
+
+      const after = await db.queryOne<{ remaining: number }>(pgSql`
+        SELECT COUNT(*)::int AS remaining
+        FROM ${usersTable}
+        WHERE extra IS NOT NULL
+          AND (extra ? 'id_card' OR extra ? 'passport')
+      `);
+      log(`remaining documents carrying either key: ${after?.remaining ?? 0}`);
+      return 0;
+    } finally {
+      await pool.end().catch(() => undefined);
+    }
+  }
+
+  const mongoUri = env.MONGO_URI;
   if (!mongoUri) {
     console.error('MONGO_URI is not set. Aborting.');
-    process.exit(1);
+    return 1;
   }
 
   log(
     options.apply ? 'mode: APPLY (writes)' : 'mode: DRY RUN (writes nothing)',
   );
   await mongoose.connect(mongoUri);
+  try {
+    const UserModel = (mongoose.models[User.name] ??
+      mongoose.model(User.name, UserSchema)) as Model<User>;
 
-  const UserModel = (mongoose.models[User.name] ??
-    mongoose.model(User.name, UserSchema)) as Model<User>;
+    // Count in both modes, unconditionally, so the operator sees the blast radius
+    // before committing and the APPLY log records what it was about to destroy.
+    const total = await UserModel.countDocuments({});
+    const carryingKey = await UserModel.countDocuments(
+      identityDocumentFilter(),
+    );
+    const populated = await UserModel.countDocuments(
+      populatedIdentityDocumentFilter(),
+    );
 
-  // Count in both modes, unconditionally, so the operator sees the blast radius
-  // before committing and the APPLY log records what it was about to destroy.
-  const total = await UserModel.countDocuments({});
-  const carryingKey = await UserModel.countDocuments(identityDocumentFilter());
-  const populated = await UserModel.countDocuments(
-    populatedIdentityDocumentFilter(),
-  );
+    log(`user documents total: ${total}`);
+    log(`carrying either key (including empty defaults): ${carryingKey}`);
+    log(
+      `⚠️  holding a REAL identity number — APPLY destroys these: ${populated}`,
+    );
 
-  log(`user documents total: ${total}`);
-  log(`carrying either key (including empty defaults): ${carryingKey}`);
-  log(`⚠️  holding a REAL identity number — APPLY destroys these: ${populated}`);
+    if (!options.apply) {
+      log(
+        'dry run complete — nothing was written. Re-run with --apply to write.',
+      );
+      return 0;
+    }
 
-  if (!options.apply) {
-    log('dry run complete — nothing was written. Re-run with --apply to write.');
+    if (carryingKey === 0) {
+      log('nothing to purge — already clean.');
+      return 0;
+    }
+
+    // `id_card` / `passport` are no longer schema paths. Default mongoose
+    // strict strips them from `$unset`, so APPLY would report a match and
+    // change nothing. See identity-document-mongoose-strict.spec.ts.
+    const result = await UserModel.updateMany(
+      identityDocumentFilter(),
+      buildPurgeUpdate(),
+      { strict: false },
+    );
+    log(
+      `purged: matched=${result.matchedCount} modified=${result.modifiedCount}`,
+    );
+
+    const remaining = await UserModel.countDocuments(identityDocumentFilter());
+    log(`remaining documents carrying either key: ${remaining}`);
+    return 0;
+  } finally {
     await mongoose.disconnect();
-    return;
   }
+}
 
-  if (carryingKey === 0) {
-    log('nothing to purge — already clean.');
-    await mongoose.disconnect();
-    return;
-  }
-
-  // `id_card` / `passport` are no longer schema paths. Default mongoose
-  // strict strips them from `$unset`, so APPLY would report a match and
-  // change nothing. See identity-document-mongoose-strict.spec.ts.
-  const result = await UserModel.updateMany(
-    identityDocumentFilter(),
-    buildPurgeUpdate(),
-    { strict: false },
+async function main() {
+  const code = await runPurgeIdentityDocumentFieldsCli(
+    process.argv.slice(2),
+    process.env,
   );
-  log(
-    `purged: matched=${result.matchedCount} modified=${result.modifiedCount}`,
-  );
-
-  const remaining = await UserModel.countDocuments(identityDocumentFilter());
-  log(`remaining documents carrying either key: ${remaining}`);
-  await mongoose.disconnect();
+  if (code !== 0) process.exit(code);
 }
 
 // Guard so the exported helpers can be unit-tested without connecting to Mongo.

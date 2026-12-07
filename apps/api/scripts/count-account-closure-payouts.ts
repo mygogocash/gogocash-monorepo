@@ -141,6 +141,7 @@ import {
   WithdrawMethodSchema,
 } from '../src/withdraw/schemas/withdrawMethod.schema';
 import { WithdrawService } from '../src/withdraw/withdraw.service';
+import { resolveScriptDataStore } from './pg-script-client';
 import {
   describeMongoTarget,
   formatMinor,
@@ -873,6 +874,17 @@ export async function runClosureCountCli(
   if (help) {
     console.log(USAGE);
     return 0;
+  }
+  try {
+    if (resolveScriptDataStore(env) === 'postgres') {
+      console.error(
+        'count-account-closure-payouts: DATA_STORE=postgres is not supported yet — AccountClosurePayoutService/WithdrawService still run on Mongo-only ports (pending Wave 4F-2 AccountClosurePayoutPort / WithdrawReadPort). Failing closed before connecting.',
+      );
+      return 2;
+    }
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    return 2;
   }
   const uri = env.MONGO_URI;
   if (!uri) {

@@ -815,6 +815,17 @@ export function prepareRun(
   argv: readonly string[],
   env: Readonly<Record<string, string | undefined>>,
 ): RunPlan {
+  const rawStore = String(env.DATA_STORE ?? '')
+    .trim()
+    .toLowerCase();
+  if (rawStore === 'postgres') {
+    throw new Error(
+      'DATA_STORE=postgres is not supported yet for requeue-quest-score-conversions — QuestProvisionalScore worker and queue projections are still Mongo-only (pending Wave 3E). Failing closed.',
+    );
+  }
+  if (rawStore && rawStore !== 'mongo') {
+    throw new Error('DATA_STORE must be "mongo" or "postgres".');
+  }
   const options = parseRequeueArgs(argv);
   const uri = env.MONGO_URI;
   if (!uri) throw new Error('MONGO_URI is required.');
