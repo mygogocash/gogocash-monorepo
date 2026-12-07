@@ -206,6 +206,7 @@ export class PostgresAdDoubleLedgerAdapter extends AdDoubleLedgerPort {
   async grantCandidates(query: GrantCandidateQuery): Promise<AdLedgerRow[]> {
     const actions = [...query.actions];
     const limit = Math.max(0, Math.trunc(query.limit));
+    if (actions.length === 0 || limit === 0) return [];
     const rows = await this.db.query<PgPointLedgerRow>(pgSql`
       SELECT ${POINT_SELECT_COLUMNS}
       FROM ${this.pointsTable}

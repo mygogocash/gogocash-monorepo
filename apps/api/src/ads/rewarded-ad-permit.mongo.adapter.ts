@@ -186,6 +186,7 @@ export class MongoRewardedAdPermitAdapter extends RewardedAdPermitPort {
   }
 
   async consumedGrantKeys(grantKeys: string[]): Promise<string[]> {
+    if (grantKeys.length === 0) return [];
     const consumed = (await this.permitModel
       .find({
         grant_key: { $in: grantKeys },

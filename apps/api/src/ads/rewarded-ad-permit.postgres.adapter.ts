@@ -277,6 +277,7 @@ export class PostgresRewardedAdPermitAdapter extends RewardedAdPermitPort {
   }
 
   async consumedGrantKeys(grantKeys: string[]): Promise<string[]> {
+    if (grantKeys.length === 0) return [];
     const rows = await this.db.query<GrantKeySqlRow>(
       pgSql`SELECT grant_key
             FROM ${this.table}

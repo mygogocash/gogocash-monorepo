@@ -65,11 +65,13 @@ export class MongoAdDoubleLedgerAdapter extends AdDoubleLedgerPort {
   }
 
   async grantCandidates(query: GrantCandidateQuery): Promise<AdLedgerRow[]> {
+    const actions = [...query.actions];
+    if (actions.length === 0 || query.limit <= 0) return [];
     return (await this.points
       .find({
         user_id: query.member,
         type: 'add',
-        action: { $in: [...query.actions] },
+        action: { $in: actions },
         createdAt: { $gte: query.from, $lt: query.to },
       })
       .sort({ createdAt: -1 })
@@ -79,6 +81,7 @@ export class MongoAdDoubleLedgerAdapter extends AdDoubleLedgerPort {
   }
 
   async rowsByKeys(keys: readonly string[]): Promise<AdLedgerRow[]> {
+    if (keys.length === 0) return [];
     return (await this.points
       .find({
         idempotency_key: {
