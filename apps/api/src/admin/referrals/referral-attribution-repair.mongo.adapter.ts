@@ -1,6 +1,11 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
+
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
 import { ReferralPayout } from 'src/point/schemas/referral-payout.schema';
 import {
@@ -24,6 +29,7 @@ import type {
   RepairRecord,
 } from './referral-attribution-repair';
 import { ReferralAttributionRepairPort } from './referral-attribution-repair.port';
+import { PostgresReferralAttributionRepairAdapter } from './referral-attribution-repair.postgres.adapter';
 import { ReferralAttributionRepair } from './schemas/referral-attribution-repair.schema';
 
 /** A concurrent writer took the same chain `seq`; the retry chains after it. */
@@ -294,5 +300,49 @@ export class MongoReferralAttributionRepairAdapter extends ReferralAttributionRe
 
 export const REFERRAL_ATTRIBUTION_REPAIR_PORT_PROVIDER: Provider = {
   provide: ReferralAttributionRepairPort,
-  useClass: MongoReferralAttributionRepairAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    userModel: Model<User> | undefined,
+    payoutModel: Model<ReferralPayout> | undefined,
+    repairModel: Model<ReferralAttributionRepair> | undefined,
+    adminActivity: AdminActivityService | undefined,
+    questOutboxModel: Model<QuestOutbox> | undefined,
+    questProgressModel: Model<QuestTaskProgress> | undefined,
+  ): ReferralAttributionRepairPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresReferralAttributionRepairAdapter(pool);
+    }
+    if (
+      !userModel ||
+      !payoutModel ||
+      !repairModel ||
+      !adminActivity ||
+      !questOutboxModel ||
+      !questProgressModel
+    ) {
+      throw new Error(
+        'ReferralAttributionRepair Mongoose models and AdminActivityService are required when DATA_STORE is mongo',
+      );
+    }
+    return new MongoReferralAttributionRepairAdapter(
+      userModel,
+      payoutModel,
+      repairModel,
+      adminActivity,
+      questOutboxModel,
+      questProgressModel,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(User.name), optional: true },
+    { token: getModelToken(ReferralPayout.name), optional: true },
+    { token: getModelToken(ReferralAttributionRepair.name), optional: true },
+    { token: AdminActivityService, optional: true },
+    { token: getModelToken(QuestOutbox.name), optional: true },
+    { token: getModelToken(QuestTaskProgress.name), optional: true },
+  ],
 };

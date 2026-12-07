@@ -1,6 +1,11 @@
 import { Injectable, Optional, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
+
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { resolveReferralBonusPercent } from 'src/point/referral-bonus-hook';
@@ -37,6 +42,7 @@ import {
   AdminReferralsPort,
   type AdminReferralsUserRow,
 } from './admin-referrals.port';
+import { PostgresAdminReferralsAdapter } from './admin-referrals.postgres.adapter';
 import type {
   ReferralFunnelDeadLinkRow,
   ReferralFunnelTallyRow,
@@ -593,5 +599,54 @@ export function mongoAdminReferralsAdapterFromLegacyArgs(
 
 export const ADMIN_REFERRALS_PORT_PROVIDER: Provider = {
   provide: AdminReferralsPort,
-  useClass: MongoAdminReferralsAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    userModel: Model<User> | undefined,
+    referralPayoutModel: Model<ReferralPayout> | undefined,
+    referralFunnelDayModel: Model<ReferralFunnelDay> | undefined,
+    referralVisitModel: Model<ReferralVisit> | undefined,
+    referralLinkOpenModel: Model<ReferralLinkOpen> | undefined,
+    referralClaimModel: Model<ReferralClaim> | undefined,
+    conversionModel: Model<Conversion> | undefined,
+    feeRateModel: Model<FeeRate> | undefined,
+    questOutboxModel: Model<QuestOutboxDocument> | undefined,
+    offerModel: Model<Offer> | undefined,
+  ): AdminReferralsPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresAdminReferralsAdapter(pool);
+    }
+    if (!userModel || !referralPayoutModel) {
+      throw new Error(
+        'User and ReferralPayout Mongoose models are required when DATA_STORE is mongo',
+      );
+    }
+    return new MongoAdminReferralsAdapter(
+      userModel,
+      referralPayoutModel,
+      referralFunnelDayModel,
+      referralVisitModel,
+      referralLinkOpenModel,
+      referralClaimModel,
+      conversionModel,
+      feeRateModel,
+      questOutboxModel,
+      offerModel,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(User.name), optional: true },
+    { token: getModelToken(ReferralPayout.name), optional: true },
+    { token: getModelToken(ReferralFunnelDay.name), optional: true },
+    { token: getModelToken(ReferralVisit.name), optional: true },
+    { token: getModelToken(ReferralLinkOpen.name), optional: true },
+    { token: getModelToken(ReferralClaim.name), optional: true },
+    { token: getModelToken(Conversion.name), optional: true },
+    { token: getModelToken(FeeRate.name), optional: true },
+    { token: getModelToken(QuestOutbox.name), optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+  ],
 };

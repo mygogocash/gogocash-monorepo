@@ -6,8 +6,18 @@ import {
   Optional,
   type Provider,
 } from '@nestjs/common';
-import { InjectConnection, InjectModel } from '@nestjs/mongoose';
+import {
+  getConnectionToken,
+  getModelToken,
+  InjectConnection,
+  InjectModel,
+} from '@nestjs/mongoose';
 import { ClientSession, Connection, Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
+
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
@@ -54,6 +64,7 @@ import {
   type WalletFindAllUserRow,
   WalletsPort,
 } from './wallets.port';
+import { PostgresWalletsAdapter } from './wallets.postgres.adapter';
 
 const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
 
@@ -622,5 +633,61 @@ export function mongoWalletsAdapterFromLegacyFields(fields: {
 
 export const WALLETS_PORT_PROVIDER: Provider = {
   provide: WalletsPort,
-  useClass: MongoWalletsAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    userModel: Model<User> | undefined,
+    conversionModel: Model<Conversion> | undefined,
+    withdrawModel: Model<Withdraw> | undefined,
+    walletAdjustmentModel: Model<WalletAdjustment> | undefined,
+    adminActivity: AdminActivityService | undefined,
+    connection: Connection | undefined,
+    offerModel: Model<Offer> | undefined,
+    missionOrderModel: Model<MissionOrder> | undefined,
+    rewardKeyRefusalModel: Model<RewardKeyRefusal> | undefined,
+    rewardKeyReleaseModel: Model<RewardKeyRelease> | undefined,
+  ): WalletsPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresWalletsAdapter(pool);
+    }
+    if (
+      !userModel ||
+      !conversionModel ||
+      !withdrawModel ||
+      !walletAdjustmentModel ||
+      !adminActivity ||
+      !connection
+    ) {
+      throw new Error(
+        'Wallets Mongoose models, connection, and AdminActivityService are required when DATA_STORE is mongo',
+      );
+    }
+    return new MongoWalletsAdapter(
+      userModel,
+      conversionModel,
+      withdrawModel,
+      walletAdjustmentModel,
+      adminActivity,
+      connection,
+      offerModel,
+      missionOrderModel,
+      rewardKeyRefusalModel,
+      rewardKeyReleaseModel,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(User.name), optional: true },
+    { token: getModelToken(Conversion.name), optional: true },
+    { token: getModelToken(Withdraw.name), optional: true },
+    { token: getModelToken(WalletAdjustment.name), optional: true },
+    { token: AdminActivityService, optional: true },
+    { token: getConnectionToken(), optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+    { token: getModelToken(MissionOrder.name), optional: true },
+    { token: getModelToken(RewardKeyRefusal.name), optional: true },
+    { token: getModelToken(RewardKeyRelease.name), optional: true },
+  ],
 };

@@ -1,8 +1,17 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectConnection, InjectModel } from '@nestjs/mongoose';
+import {
+  getConnectionToken,
+  getModelToken,
+  InjectConnection,
+  InjectModel,
+} from '@nestjs/mongoose';
 import { Connection, Model, Types, type ClientSession } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { currentWriteFence } from 'src/common/scheduler-lock/scheduler-fence';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { User } from 'src/user/schemas/user.schema';
 import { GoGoPassBenefitRedemption } from 'src/withdraw/schemas/gogopass-benefit-redemption.schema';
 import { WithdrawFeeCoupon } from 'src/withdraw/schemas/withdraw-fee-coupon.schema';
@@ -30,6 +39,7 @@ import {
   PayoutDetailsExpiryPort,
   type PayoutRow,
 } from './payout-details-expiry.port';
+import { PostgresPayoutDetailsExpiryAdapter } from './payout-details-expiry.postgres.adapter';
 
 const DEFAULT_BATCH_LIMIT = 500;
 
@@ -396,5 +406,55 @@ export class MongoPayoutDetailsExpiryAdapter extends PayoutDetailsExpiryPort {
 
 export const PAYOUT_DETAILS_EXPIRY_PORT_PROVIDER: Provider = {
   provide: PayoutDetailsExpiryPort,
-  useClass: MongoPayoutDetailsExpiryAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    withdrawModel: Model<Withdraw> | undefined,
+    goGoPassBenefitRedemptionModel:
+      Model<GoGoPassBenefitRedemption> | undefined,
+    withdrawFeeCouponRedemptionModel:
+      Model<WithdrawFeeCouponRedemption> | undefined,
+    withdrawFeeCouponModel: Model<WithdrawFeeCoupon> | undefined,
+    userModel: Model<User> | undefined,
+    connection: Connection | undefined,
+    adminActivity: AdminActivityService | undefined,
+  ): PayoutDetailsExpiryPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresPayoutDetailsExpiryAdapter(pool);
+    }
+    if (
+      !withdrawModel ||
+      !goGoPassBenefitRedemptionModel ||
+      !withdrawFeeCouponRedemptionModel ||
+      !withdrawFeeCouponModel ||
+      !userModel ||
+      !connection ||
+      !adminActivity
+    ) {
+      throw new Error(
+        'PayoutDetailsExpiry Mongoose models, connection, and AdminActivityService are required when DATA_STORE is mongo',
+      );
+    }
+    return new MongoPayoutDetailsExpiryAdapter(
+      withdrawModel,
+      goGoPassBenefitRedemptionModel,
+      withdrawFeeCouponRedemptionModel,
+      withdrawFeeCouponModel,
+      userModel,
+      connection,
+      adminActivity,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Withdraw.name), optional: true },
+    { token: getModelToken(GoGoPassBenefitRedemption.name), optional: true },
+    { token: getModelToken(WithdrawFeeCouponRedemption.name), optional: true },
+    { token: getModelToken(WithdrawFeeCoupon.name), optional: true },
+    { token: getModelToken(User.name), optional: true },
+    { token: getConnectionToken(), optional: true },
+    { token: AdminActivityService, optional: true },
+  ],
 };
