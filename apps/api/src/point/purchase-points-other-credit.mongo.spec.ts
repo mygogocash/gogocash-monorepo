@@ -5,6 +5,7 @@ import {
 } from 'src/test-support/local-mongo-uri';
 import { Point, PointSchema } from './schemas/point.schema';
 import { PointService } from './point.service';
+import { MongoPointLedgerReadAdapter } from './point-ledger-read.mongo.adapter';
 
 /*
  * #3100: `hasOtherPurchaseCredit` against a real `points` collection. The unit
@@ -48,7 +49,13 @@ suite('PointService.hasOtherPurchaseCredit: real Mongo ledger (#3100)', () => {
       {} as never,
       {} as never,
       {} as never,
-      {} as never,
+      new MongoPointLedgerReadAdapter(
+        {} as never,
+        pointModel,
+        {} as never,
+        {} as never,
+        {} as never,
+      ),
       undefined,
     );
   });

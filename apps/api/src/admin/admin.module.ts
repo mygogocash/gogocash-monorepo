@@ -89,6 +89,7 @@ import { ScheduledRewardPayoutCron } from './rewards/scheduled-reward-payout.cro
 import { ScheduledRewardCancelService } from './rewards/scheduled-reward-cancel.service';
 import { RewardKeyReleaseService } from './rewards/reward-key-release.service';
 import { REWARD_KEY_RELEASE_PORT_PROVIDER } from './rewards/reward-key-release.mongo.adapter';
+import { COMPENSATION_ORDER_PORT_PROVIDER } from './rewards/compensation-order.mongo.adapter';
 
 // Phase 3A: Missing Orders
 import { MissingOrdersController } from './missing-orders/missing-orders.controller';
@@ -689,6 +690,10 @@ import {
     // BrandTermsVersion models). Nothing injects it until Part 33 moves
     // AdminService's fee calls onto it.
     ADMIN_MONEY_PORT_PROVIDER,
+    // #6405 Part 17c: the compensation order helper's port (the Offer,
+    // WalletAdjustment, Conversion and MissionOrder models). Nothing injects
+    // it until Part 17c PR C moves the helper's four reads onto it.
+    COMPENSATION_ORDER_PORT_PROVIDER,
     // #6402 Part 28: the category update methods' port (the Category model).
     ADMIN_CATEGORY_PORT_PROVIDER,
     // #6402 Part 31: the deep-link list's port (the Deeplink model).

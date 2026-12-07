@@ -677,6 +677,12 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // RewardsReadPort. The reward key store (Part 15b) stays out until its own
   // PR. No named exception.
   'admin/rewards/rewards.service.ts',
+  // #6405 Part 19a: one file. The quest provisional-score re-pull takes,
+  // renews, checkpoints and gives back its lease only through
+  // QuestProvisionalScoreReconciliationPort. Three named exceptions keep the
+  // Quest, Conversion and lease models for the reads, the write fence and the
+  // backoff write until Part 19b.
+  'withdraw/quest-provisional-score-reconciliation.service.ts',
 ]);
 
 /**
@@ -1154,6 +1160,25 @@ export const EXCEPTIONS = Object.freeze([
     call: '@InjectModel(Withdraw.name)',
     ticket: '#6405',
     why: "The plan's closure-key read is behind AccountClosurePayoutPort (Part 20a). The daily sweep still hands the model to findClosurePayoutsOfCancelledDeletions (account-closure-payout-cancel.ts), which moves in Part 20b.",
+  },
+  // #6405 Part 19a
+  {
+    file: 'withdraw/quest-provisional-score-reconciliation.service.ts',
+    call: '@InjectModel(Quest.name)',
+    ticket: '#6405',
+    why: "The lease's take, renewal, checkpoints and give-backs are behind QuestProvisionalScoreReconciliationPort (Part 19a). The pinned quest's eligibility read moves in Part 19b.",
+  },
+  {
+    file: 'withdraw/quest-provisional-score-reconciliation.service.ts',
+    call: '@InjectModel(Conversion.name)',
+    ticket: '#6405',
+    why: "The lease's take, renewal, checkpoints and give-backs are behind QuestProvisionalScoreReconciliationPort (Part 19a). The candidate conversion reads (the newest candidate and each batch) move in Part 19b.",
+  },
+  {
+    file: 'withdraw/quest-provisional-score-reconciliation.service.ts',
+    call: '@InjectModel(QuestProvisionalScoreLease.name)',
+    ticket: '#6405',
+    why: "The lease's take, renewal, checkpoints and give-backs are behind QuestProvisionalScoreReconciliationPort (Part 19a). The write fence (its in-session compare-and-set and its read) and the backoff write move in Part 19b.",
   },
 ]);
 
