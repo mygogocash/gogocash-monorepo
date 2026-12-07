@@ -7,6 +7,10 @@ import {
   MongooseModule,
 } from '@nestjs/mongoose';
 import { Test, type TestingModule } from '@nestjs/testing';
+import type { Pool } from 'pg';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { PostgresTransactionAdapter } from 'src/data-access/postgres/transaction.postgres.adapter';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { TransactionPort } from 'src/data-access/transaction.port';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { Point } from 'src/point/schemas/point.schema';
@@ -16,7 +20,10 @@ import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { QuestPrizeConfirmationService } from './quest-prize-confirmation.service';
 import { MongoQuestProvisionalScoreBoardAdapter } from './quest-provisional-score.board.mongo.adapter';
 import { QuestProvisionalScoreBoardPort } from './quest-provisional-score.board.port';
+import { PostgresQuestProvisionalScoreBoardAdapter } from './quest-provisional-score.board.postgres.adapter';
 import { QuestProvisionalScoreCoordinator } from './quest-provisional-score.coordinator';
+import { QuestProvisionalScoreEnginePort } from './quest-provisional-score.engine.port';
+import { PostgresQuestProvisionalScoreEngineAdapter } from './quest-provisional-score.engine.postgres.adapter';
 import { QuestProvisionalScoreModule } from './quest-provisional-score.module';
 import {
   operatorModule,
@@ -55,11 +62,17 @@ const MODULE_MODEL_NAMES = [
 async function build(
   imports: Parameters<typeof Test.createTestingModule>[0]['imports'],
   names: readonly string[],
+  poolOverride?: { value: Pool | null },
 ): Promise<{ moduleRef: TestingModule; stubs: Record<string, NamedModel> }> {
   const stubs: Record<string, NamedModel> = {};
   let builder = Test.createTestingModule({ imports })
     .overrideProvider(getConnectionToken())
     .useValue({ close: async () => undefined });
+  if (poolOverride) {
+    builder = builder
+      .overrideProvider(POSTGRES_POOL)
+      .useValue(poolOverride.value);
+  }
   for (const name of names) {
     stubs[name] = namedModel(name);
     builder = builder
@@ -170,6 +183,58 @@ describe('the provisional-score ports in every context that builds their consume
       expectQueueModels(coordinator.queue, stubs);
     } finally {
       await moduleRef.close();
+    }
+  });
+
+  it('QuestProvisionalScoreModule resolves board and engine ports to Postgres adapters when DATA_STORE=postgres and fails closed without a pool', async () => {
+    const previousDataStore = process.env.DATA_STORE;
+    const previousPostgresUrl = process.env.POSTGRES_URL;
+    process.env.DATA_STORE = 'postgres';
+    process.env.POSTGRES_URL =
+      'postgresql://postgres:postgres@127.0.0.1:5432/postgres?sslmode=require';
+    const fakePool = { query: jest.fn(), end: jest.fn() } as unknown as Pool;
+    let moduleRef: TestingModule | undefined;
+    try {
+      ({ moduleRef } = await build(
+        [
+          MongooseModule.forRoot('mongodb://127.0.0.1:27017/unused', {
+            autoCreate: false,
+            autoIndex: false,
+          }),
+          QuestProvisionalScoreModule,
+        ],
+        MODULE_MODEL_NAMES,
+        { value: fakePool },
+      ));
+      expect(moduleRef.get(QuestProvisionalScoreBoardPort)).toBeInstanceOf(
+        PostgresQuestProvisionalScoreBoardAdapter,
+      );
+      expect(moduleRef.get(QuestProvisionalScoreEnginePort)).toBeInstanceOf(
+        PostgresQuestProvisionalScoreEngineAdapter,
+      );
+      expect(moduleRef.get(TransactionPort)).toBeInstanceOf(
+        PostgresTransactionAdapter,
+      );
+
+      await expect(
+        build(
+          [
+            MongooseModule.forRoot('mongodb://127.0.0.1:27017/unused', {
+              autoCreate: false,
+              autoIndex: false,
+            }),
+            QuestProvisionalScoreModule,
+          ],
+          MODULE_MODEL_NAMES,
+          { value: null },
+        ),
+      ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
+    } finally {
+      if (moduleRef) await moduleRef.close();
+      if (previousDataStore === undefined) delete process.env.DATA_STORE;
+      else process.env.DATA_STORE = previousDataStore;
+      if (previousPostgresUrl === undefined) delete process.env.POSTGRES_URL;
+      else process.env.POSTGRES_URL = previousPostgresUrl;
     }
   });
 });
