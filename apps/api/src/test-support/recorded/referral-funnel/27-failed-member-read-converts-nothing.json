@@ -1,0 +1,57 @@
+{
+  "call": {
+    "method": "convertReferralVisitOnSignIn",
+    "args": {
+      "consentId": "c_fixture_installAlpha",
+      "userId": "0f0000000000000000000002",
+      "userAgent": "Fixture iPhone"
+    },
+    "userStore": "referral_failing_users"
+  },
+  "output": {
+    "server": [
+      {
+        "sent": [
+          {
+            "op": "find",
+            "collection": "referral_failing_users",
+            "filter": {
+              "_id": {
+                "$oid": "0f0000000000000000000002"
+              }
+            },
+            "limit": 1,
+            "sort": null,
+            "projection": {
+              "createdAt": 1
+            }
+          }
+        ],
+        "ok": false,
+        "code": 2,
+        "codeName": "BadValue",
+        "message": "Failed to optimize pipeline :: caused by :: can't $divide by zero"
+      }
+    ],
+    "converted": []
+  },
+  "effects": {
+    "commands": [],
+    "logs": [],
+    "consent": {
+      "grantedPurposes": [
+        [
+          {
+            "consentId": "c_fixture_installAlpha"
+          }
+        ]
+      ],
+      "detach": []
+    },
+    "referrallinkopens": [],
+    "referralvisits": [],
+    "referralfunneldays": [],
+    "referralshares": [],
+    "users": []
+  }
+}
