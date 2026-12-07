@@ -8,6 +8,7 @@ import {
 } from './analytics-outbox.port';
 import { AnalyticsOutboxService } from './analytics-outbox.service';
 import { ErasedMemberRegistry } from './erased-member-registry';
+import { outboxEventUuid } from './outbox-event-uuid';
 
 const LEASE_MS = 30_000;
 const MAX_ATTEMPTS = 10;
@@ -118,11 +119,17 @@ export class AnalyticsOutboxConsumerService {
             'analytics outbox erased-member check failed; parking row with backoff',
           );
         }
-        await this.port.parkUntil(leased._id, leaseToken, {
+        const outcome = await this.port.parkUntil(leased._id, leaseToken, {
           availableAt: new Date(now.getTime() + this.backoffMs(attempts)),
           message: 'erased-member check failed; will retry',
           errorClass: 'erased_check_failed',
         });
+        if (outcome === 'lost') {
+          this.logger.warn(
+            'analytics outbox lease lost before parkUntil; another consumer holds the row',
+          );
+          return false;
+        }
         return true;
       }
       if (erased) {
@@ -139,7 +146,17 @@ export class AnalyticsOutboxConsumerService {
 
     try {
       await this.deliver(leased);
-      await this.port.markCompleted(leased._id, leaseToken, now);
+      const outcome = await this.port.markCompleted(
+        leased._id,
+        leaseToken,
+        now,
+      );
+      if (outcome === 'lost') {
+        this.logger.warn(
+          'analytics outbox lease lost before markCompleted; another consumer may have re-claimed the row',
+        );
+        return false;
+      }
       return true;
     } catch (error) {
       const status = (error as { httpStatus?: number })?.httpStatus;
@@ -159,18 +176,34 @@ export class AnalyticsOutboxConsumerService {
             `analytics outbox event exhausted ${attempts} attempts (${errorClass}): ${message}`,
           );
         }
-        await this.port.markQuarantined(leased._id, leaseToken, {
-          message,
-          errorClass,
-        });
+        const outcome = await this.port.markQuarantined(
+          leased._id,
+          leaseToken,
+          {
+            message,
+            errorClass,
+          },
+        );
+        if (outcome === 'lost') {
+          this.logger.warn(
+            'analytics outbox lease lost before markQuarantined; another consumer holds the row',
+          );
+          return false;
+        }
         return true;
       }
 
-      await this.port.markRetryable(leased._id, leaseToken, {
+      const outcome = await this.port.markRetryable(leased._id, leaseToken, {
         availableAt: new Date(now.getTime() + this.backoffMs(attempts)),
         message,
         errorClass,
       });
+      if (outcome === 'lost') {
+        this.logger.warn(
+          'analytics outbox lease lost before markRetryable; another consumer holds the row',
+        );
+        return false;
+      }
       return true;
     }
   }
@@ -199,6 +232,7 @@ export class AnalyticsOutboxConsumerService {
           distinct_id: row.distinct_id,
           properties: row.payload,
           timestamp: row.occurred_at.toISOString(),
+          uuid: outboxEventUuid(row),
         }),
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });

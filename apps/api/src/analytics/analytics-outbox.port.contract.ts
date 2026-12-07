@@ -130,6 +130,10 @@ export function describeAnalyticsOutboxPortContract(
           'leased and its lease ran out',
           { status: 'leased', lease_token: 'old', lease_expires_at: MS(-1) },
         ],
+        [
+          'leased with no expiry',
+          { status: 'leased', lease_token: 'old', available_at: MS(-1) },
+        ],
       ])('claims a row that is %s', async (_label, fields) => {
         const [id] = await h.seed([row(fields)]);
         const claimed = await h.port().claimNext(claimAt(NOW));
@@ -145,10 +149,6 @@ export function describeAnalyticsOutboxPortContract(
         [
           'leased and its lease still runs',
           { status: 'leased', lease_token: 'old', lease_expires_at: MS(1) },
-        ],
-        [
-          'leased with no expiry',
-          { status: 'leased', lease_token: 'old', available_at: MS(-1) },
         ],
         ['completed', { status: 'completed', available_at: MS(-1) }],
         ['quarantined', { status: 'quarantined', available_at: MS(-1) }],

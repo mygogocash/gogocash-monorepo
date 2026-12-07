@@ -120,7 +120,7 @@ export class PostgresAnalyticsOutboxAdapter extends AnalyticsOutboxPort {
           SELECT id
           FROM ${ANALYTICS_OUTBOX_TABLE}
           WHERE (status IN ('pending', 'retryable') AND available_at <= ${claim.now})
-             OR (status = 'leased' AND lease_expires_at <= ${claim.now})
+             OR (status = 'leased' AND (lease_expires_at IS NULL OR lease_expires_at <= ${claim.now}))
           ORDER BY created_at ASC NULLS LAST, id ASC
           LIMIT 1
           FOR UPDATE SKIP LOCKED
