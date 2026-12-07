@@ -12,6 +12,7 @@ import {
   rewardsSummaryPipeline,
 } from './rewards-summary';
 import { RewardsController } from './rewards.controller';
+import { MongoRewardsReadAdapter } from './rewards-read.mongo.adapter';
 import { RewardsService } from './rewards.service';
 
 /**
@@ -50,8 +51,10 @@ function harness(facet: unknown = { kinds: [], members: [] }) {
     }),
   };
   const service = new RewardsService(
-    walletAdjustmentModel as never,
-    { findById: jest.fn() } as never,
+    new MongoRewardsReadAdapter(
+      walletAdjustmentModel as never,
+      { findById: jest.fn() } as never,
+    ),
     { actorLabelsFor: jest.fn(async () => new Map()) } as never,
   );
   return { service, calls, walletAdjustmentModel };
