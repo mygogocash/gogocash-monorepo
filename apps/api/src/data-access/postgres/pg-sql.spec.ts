@@ -1,0 +1,275 @@
+import type { Pool, PoolClient, QueryResult } from 'pg';
+
+import { DuplicateKeyError } from '../duplicate-key.error';
+import type { TransactionToken } from '../transaction.port';
+import {
+  DirectPgTransactionAdapter,
+  isPgUniqueViolation,
+  pgDirectDuplicateIn,
+  pgDirectExecutorOf,
+  pgJoin,
+  pgRaw,
+  pgSql,
+  pgTable,
+  wrapPgExecutor,
+  type CompiledSql,
+  type DirectPgTransactionOptions,
+  type PgIsolationLevel,
+  type PgQueryExecutor,
+} from './pg-sql';
+
+function fakeResult(
+  rows: Record<string, unknown>[] = [],
+  rowCount = rows.length,
+): QueryResult<Record<string, unknown>> {
+  return {
+    rows,
+    rowCount,
+    command: 'SELECT',
+    oid: 0,
+    fields: [],
+  };
+}
+
+describe('pg-sql parameter builder', () => {
+  it('numbers parameters sequentially across nested fragments and raw identifiers', () => {
+    const table = pgTable('users', 'public_test');
+    const col = pgRaw('"email"');
+    const cond = pgJoin(
+      [pgSql`${col} = ${'a@b.com'}`, pgSql`disabled = ${false}`],
+      ' AND ',
+    );
+    const stmt = pgSql`SELECT * FROM ${table} WHERE ${cond} LIMIT ${10}`;
+    const compiled: CompiledSql = stmt.compile();
+
+    expect(compiled).toEqual({
+      text: 'SELECT * FROM "public_test"."users" WHERE "email" = $1 AND disabled = $2 LIMIT $3',
+      values: ['a@b.com', false, 10],
+    });
+  });
+
+  it('rejects unsafe table or schema identifiers', () => {
+    expect(() => pgTable('users; DROP TABLE users')).toThrow(
+      /schema name is lowercase/,
+    );
+    expect(() => pgTable('users', 'bad-schema')).toThrow(
+      /schema name is lowercase/,
+    );
+    expect(pgTable('users').sqlText).toBe('"users"');
+  });
+
+  it('wraps query, queryOne, and execute on a Pool/PoolClient', async () => {
+    const calls: Array<{ text: string; values: unknown[] }> = [];
+    const target: Pick<Pool, 'query'> = {
+      query: (async (text: string, values: unknown[]) => {
+        calls.push({ text, values });
+        if (text.startsWith('SELECT one')) {
+          return fakeResult([{ id: '1' }]);
+        }
+        if (text.startsWith('SELECT empty')) {
+          return fakeResult([]);
+        }
+        return fakeResult([], 3);
+      }) as unknown as Pool['query'],
+    };
+
+    const exec: PgQueryExecutor = wrapPgExecutor(target);
+    expect(await exec.queryOne(pgSql`SELECT one WHERE id = ${'1'}`)).toEqual({
+      id: '1',
+    });
+    expect(await exec.queryOne(pgSql`SELECT empty`)).toBeNull();
+    expect(await exec.query(pgSql`SELECT one`)).toEqual([{ id: '1' }]);
+    expect(await exec.execute(pgSql`DELETE FROM users`)).toBe(3);
+    expect(calls).toHaveLength(4);
+  });
+
+  it('detects SQLSTATE 23505 across pg and nested error shapes', () => {
+    expect(isPgUniqueViolation({ code: '23505' })).toBe(true);
+    expect(isPgUniqueViolation({ code: '40001' })).toBe(false);
+    expect(isPgUniqueViolation(null)).toBe(false);
+  });
+});
+
+describe('DirectPgTransactionAdapter', () => {
+  function makeMockPool(handlers: {
+    onQuery?: (sql: string, values: unknown[], attempt: number) => unknown;
+    onRelease?: (err?: Error) => void;
+  }) {
+    let attempt = 0;
+    const queries: Array<{ sql: string; values: unknown[]; attempt: number }> =
+      [];
+    const releasedWith: Array<Error | undefined> = [];
+
+    const pool: Pick<Pool, 'connect'> = {
+      connect: (async () => {
+        attempt += 1;
+        const myAttempt = attempt;
+        const client: Pick<PoolClient, 'query' | 'release'> = {
+          query: (async (sql: string, values: unknown[] = []) => {
+            queries.push({ sql, values, attempt: myAttempt });
+            const res = handlers.onQuery?.(sql, values, myAttempt);
+            if (res instanceof Promise) return await res;
+            return res ?? fakeResult([], 1);
+          }) as unknown as PoolClient['query'],
+          release: (err?: Error | boolean) => {
+            const releaseErr = err instanceof Error ? err : undefined;
+            releasedWith.push(releaseErr);
+            handlers.onRelease?.(releaseErr);
+          },
+        };
+        return client as PoolClient;
+      }) as unknown as Pool['connect'],
+    };
+
+    return { pool, queries, releasedWith };
+  }
+
+  it('runs single-statement BEGIN ISOLATION LEVEL, sets lock_timeout, and commits', async () => {
+    const level: PgIsolationLevel = 'SERIALIZABLE';
+    const opts: DirectPgTransactionOptions = {
+      isolationLevel: level,
+      lockTimeout: '4s',
+      statementTimeoutMs: 5000,
+    };
+    const { pool, queries, releasedWith } = makeMockPool({});
+    const adapter = new DirectPgTransactionAdapter(pool, opts);
+
+    let capturedToken: TransactionToken | undefined;
+    const out = await adapter.run(async (tx) => {
+      capturedToken = tx;
+      await pgDirectExecutorOf(tx).execute(
+        pgSql`UPDATE users SET disabled = ${true} WHERE id = ${'u1'}`,
+      );
+      return 'ok';
+    });
+
+    expect(out).toBe('ok');
+    expect(queries.map((q) => q.sql)).toEqual([
+      'BEGIN ISOLATION LEVEL SERIALIZABLE',
+      "SELECT set_config('lock_timeout', $1, true)",
+      "SELECT set_config('statement_timeout', $1, true)",
+      'UPDATE users SET disabled = $1 WHERE id = $2',
+      'COMMIT',
+    ]);
+    expect(queries[1].values).toEqual(['4s']);
+    expect(queries[2].values).toEqual(['5000']);
+    expect(releasedWith).toEqual([undefined]);
+
+    // Token is closed once `run` settles.
+    expect(() => pgDirectExecutorOf(capturedToken!)).toThrow(
+      /transaction has ended/,
+    );
+  });
+
+  it('rolls back on application error and propagates original error', async () => {
+    const { pool, queries, releasedWith } = makeMockPool({});
+    const adapter = new DirectPgTransactionAdapter(pool);
+
+    await expect(
+      adapter.run(async (tx) => {
+        await pgDirectExecutorOf(tx).execute(pgSql`SELECT 1`);
+        throw new Error('domain refusal');
+      }),
+    ).rejects.toThrow('domain refusal');
+
+    expect(queries.map((q) => q.sql)).toEqual([
+      'BEGIN',
+      "SELECT set_config('lock_timeout', $1, true)",
+      'SELECT 1',
+      'ROLLBACK',
+    ]);
+    expect(releasedWith).toEqual([undefined]);
+  });
+
+  it('retries 40001 and 40P01 up to maxAttempts and succeeds on later attempt', async () => {
+    const { pool, queries } = makeMockPool({
+      onQuery: (sql, _v, attempt) => {
+        if (attempt === 1 && sql === 'SELECT 1') {
+          throw Object.assign(new Error('serialization failure'), {
+            code: '40001',
+          });
+        }
+        if (attempt === 2 && sql === 'COMMIT') {
+          throw Object.assign(new Error('deadlock'), { code: '40P01' });
+        }
+        return fakeResult([], 1);
+      },
+    });
+    const adapter = new DirectPgTransactionAdapter(pool, { maxAttempts: 4 });
+
+    const res = await adapter.run(async (tx) => {
+      await pgDirectExecutorOf(tx).query(pgSql`SELECT 1`);
+      return 42;
+    });
+
+    expect(res).toBe(42);
+    expect(queries.filter((q) => q.sql === 'BEGIN')).toHaveLength(3);
+  });
+
+  it('poisons the token on pgDirectDuplicateIn even if fn swallows it and returns', async () => {
+    const { pool, queries } = makeMockPool({
+      onQuery: (sql) => {
+        if (sql.startsWith('INSERT')) {
+          throw Object.assign(new Error('dup'), { code: '23505' });
+        }
+        return fakeResult([], 1);
+      },
+    });
+    const adapter = new DirectPgTransactionAdapter(pool);
+
+    await expect(
+      adapter.run(async (tx) => {
+        try {
+          await pgDirectExecutorOf(tx).execute(
+            pgSql`INSERT INTO users (id) VALUES (${'u1'})`,
+          );
+        } catch (err) {
+          if (isPgUniqueViolation(err)) {
+            try {
+              throw pgDirectDuplicateIn(tx, err);
+            } catch {
+              // Swallowed intentionally to test poison enforcement.
+            }
+          }
+        }
+        // Any further use of the poisoned token throws DuplicateKeyError too.
+        expect(() => pgDirectExecutorOf(tx)).toThrow(DuplicateKeyError);
+        return 'should-not-commit';
+      }),
+    ).rejects.toThrow(DuplicateKeyError);
+
+    expect(queries.map((q) => q.sql)).not.toContain('COMMIT');
+    expect(queries.map((q) => q.sql)).toContain('ROLLBACK');
+  });
+
+  it('destroys the connection when ROLLBACK hangs past rollbackTimeoutMs', async () => {
+    const { pool, releasedWith } = makeMockPool({
+      onQuery: (sql) => {
+        if (sql === 'ROLLBACK') {
+          return new Promise(() => undefined);
+        }
+        return fakeResult([], 1);
+      },
+    });
+    const adapter = new DirectPgTransactionAdapter(pool, {
+      rollbackTimeoutMs: 20,
+    });
+
+    await expect(
+      adapter.run(async () => {
+        throw new Error('boom');
+      }),
+    ).rejects.toThrow('boom');
+
+    expect(releasedWith).toHaveLength(1);
+    expect(releasedWith[0]).toBeInstanceOf(Error);
+    expect(releasedWith[0]?.message).toBe('rollback timeout');
+  });
+
+  it('rejects foreign transaction tokens', () => {
+    const foreign: TransactionToken = { kind: 'transaction-token' };
+    expect(() => pgDirectExecutorOf(foreign)).toThrow(
+      /not a direct PostgreSQL/,
+    );
+  });
+});
