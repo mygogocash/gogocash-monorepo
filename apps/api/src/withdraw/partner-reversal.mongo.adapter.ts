@@ -69,11 +69,15 @@ function findOneIn<Query>(
 }
 
 /**
- * True when `doc` is the line of `userId` with `key`: its `user_id` is that
+ * True when `doc` is a new line of `userId` with `key`: it carries no `_id`
+ * of its own (the store gives it a fresh one, so the only unique index its
+ * create can meet is the owner and key one, and code 11000 outside a run is
+ * that line, as main's `writeLineOnce` takes it), its `user_id` is that
  * ObjectId (never its hex text: the schema would cast that on `create`, but
  * the port takes only the ObjectId its read and its unique key are keyed on,
  * so a document that differs from the call is refused, not converted) and its
- * `idempotency_key` is `key`.
+ * `idempotency_key` is `key`. No line document main's callers build sets
+ * `_id`.
  */
 function isLineOf(
   doc: PartnerReversalRow,
@@ -82,6 +86,7 @@ function isLineOf(
 ): boolean {
   const owner = doc.user_id as { _bsontype?: unknown } | null | undefined;
   return (
+    doc._id === undefined &&
     owner?._bsontype === 'ObjectId' &&
     userId.equals(owner as unknown as Types.ObjectId) &&
     doc.idempotency_key === key
@@ -113,9 +118,11 @@ function markerOutcome(write: { matchedCount?: number }): MarkerWriteOutcome {
  *
  * Without a token every call goes with no options at all, as main's does
  * without a session. With one, the session is the token's
- * (`mongoSessionOf`). Outside a run only main's code 11000 on the create is
- * a racing writer's line (`'existed'`) when the owner and key line is then
- * found, and any other duplicate rethrows. Inside a run a duplicate key spoils
+ * (`mongoSessionOf`). Outside a run main's code 11000 on the create is a
+ * racing writer's line (`'existed'`), with no command after it: the identity
+ * check refuses a document that carries its own `_id` before any read, so
+ * the owner and key index is the only one its create can meet. Inside a run
+ * a duplicate key spoils
  * the token (`duplicateIn`, #6557), so the caller's transaction ends even if
  * it swallows the error; every other failure leaves as the store threw it.
  * The line, fee and member models are optional, as the helper's are.
@@ -290,16 +297,11 @@ export class MongoPartnerReversalAdapter extends PartnerReversalPort {
       await lines.create(doc);
       return 'created';
     } catch (error) {
+      // Main's mapping, and nothing sent after it: the document has no `_id`
+      // of its own (refused above), so a duplicate key is a racing writer's
+      // line for this owner and key.
       if ((error as { code?: unknown } | null)?.code === DUPLICATE_KEY_ERROR) {
-        // 'existed' only when the owner and key line is there: a duplicate on
-        // another index (a document carrying another line's `_id`) leaves the
-        // key unwritten, so it leaves as the store threw it.
-        const rival = await findOneIn(
-          lines,
-          { user_id: userId, idempotency_key: key },
-          null,
-        ).lean();
-        if (rival) return 'existed';
+        return 'existed';
       }
       throw error;
     }

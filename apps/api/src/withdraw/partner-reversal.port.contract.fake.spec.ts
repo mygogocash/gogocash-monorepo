@@ -397,6 +397,44 @@ describe('MongoPartnerReversalAdapter: the calls main sends (#6405 Part 34b)', (
     ]);
   });
 
+  it('createLineOnce outside a run, when a rival stores the key between the read and the create, sends findOne then create(doc), then nothing, and answers existed, as writeLineOnce does', async () => {
+    store.reset();
+    const rival = {
+      _id: new Types.ObjectId('6405b3400000000000000e09'),
+      ...LINE,
+      amount: 7,
+    };
+    const raced = adapterOver({
+      ...workingModels(),
+      walletAdjustment: store.racedLineModel(rival),
+    });
+    await expect(raced.createLineOnce(null, MEMBER, KEY, LINE)).resolves.toBe(
+      'existed',
+    );
+    // The rival goes in through the store itself, so it is not a call.
+    expect(
+      store.calls.map(({ model, method, args, chain }) => ({
+        model,
+        method,
+        args,
+        chain: [...chain],
+      })),
+    ).toEqual([
+      {
+        model: 'WalletAdjustment',
+        method: 'findOne',
+        args: [{ user_id: MEMBER, idempotency_key: KEY }],
+        chain: ['lean', 'then'],
+      },
+      expect.objectContaining({
+        model: 'WalletAdjustment',
+        method: 'create',
+        args: [LINE],
+      }),
+    ]);
+    expect(store.rows('walletAdjustments')).toEqual([rival]);
+  });
+
   it('sends nothing for a line read or write without the line store', async () => {
     const models = without(workingModels(), 'walletAdjustments');
     const calls = await callsOf(async (tx) => {

@@ -41,9 +41,9 @@ export type MarkerWriteOutcome = 'changed' | 'unchanged';
  * A store failure rejects, never answers null, an empty index or
  * `'unchanged'`. The only failure turned into an answer is the one main turns
  * into an answer: outside a transaction a duplicate key on `createLineOnce`
- * is a racing writer's line (`'existed'`) when the owner and key line is then
- * found; a duplicate on another index (the document's `_id` is another line's)
- * rejects as the store threw it. Inside one, a duplicate key ends
+ * is a racing writer's line (`'existed'`), with no read after it (a document
+ * with its own `_id` is refused before any read, so the owner and key index
+ * is the only one the create can meet). Inside one, a duplicate key ends
  * the caller's transaction as `DuplicateKeyError` and spoils the token
  * (#6557).
  */
@@ -124,18 +124,18 @@ export abstract class PartnerReversalPort {
 
   /**
    * Stores `doc` once for `userId` and `key`. `doc` must be that member's
-   * line with that key: `doc.user_id` is the ObjectId `userId` (not its hex
-   * text) and `doc.idempotency_key` is `key`. Any other pair rejects with
+   * new line with that key: it has no `_id` (the store gives it one),
+   * `doc.user_id` is the ObjectId `userId` (not its hex text) and
+   * `doc.idempotency_key` is `key`. Any other document rejects with
    * `PARTNER_REVERSAL_LINE_IDENTITY_MISMATCH` before any read or write (a
    * spoiled token is checked before that, and before the missing-store
    * check), so the answer never reports a line stored for another owner or
    * key.
    * `'existed'` when a line with that key is already on `userId` (read
    * first), otherwise the line is created and the answer is `'created'`.
-   * Outside a transaction a racing writer's duplicate key answers `'existed'`
-   * once a read finds the line with that key on `userId`; a duplicate key with
-   * no such line (the document's `_id` is another line's) rejects as the store
-   * threw it, writing nothing. Inside one a duplicate key rejects with
+   * Outside a transaction a racing writer's duplicate key (code 11000) answers
+   * `'existed'`, as main's `writeLineOnce` does, and nothing is sent after the
+   * create. Inside one a duplicate key rejects with
    * `DuplicateKeyError` and spoils the token. Any other failure rejects as
    * the store threw it. Rejects, sending nothing, when the port was built
    * without the line store.
@@ -148,9 +148,9 @@ export abstract class PartnerReversalPort {
   ): Promise<LineWriteOutcome>;
 }
 
-/** What `createLineOnce` rejects with when `doc` is not the line of `userId` and `key`. */
+/** What `createLineOnce` rejects with when `doc` is not a new line of `userId` and `key`. */
 export const PARTNER_REVERSAL_LINE_IDENTITY_MISMATCH =
-  'PartnerReversalPort.createLineOnce needs doc.user_id and doc.idempotency_key to be the userId and key it is called with.';
+  'PartnerReversalPort.createLineOnce needs doc.user_id and doc.idempotency_key to be the userId and key it is called with, and doc to carry no _id.';
 
 /** What a line read or write rejects with when the port has no line store. */
 export const PARTNER_REVERSAL_LINE_STORE_MISSING =

@@ -445,6 +445,74 @@ describeLocalMongo(
         expect(stored?.partner_reversal_count).toBe(2);
         expect(stored?.partner_reversal_open_at).toEqual(openedSecond);
       });
+
+      it("sends main's two line commands outside a run when a rival stores the key between the read and the create: find, then insert, then nothing, and answers existed", async () => {
+        // The adapter runs on a second client that reports every command it
+        // starts; the rival goes in through the test's own client, so only
+        // the adapter's commands are seen.
+        const watched = await mongoose
+          .createConnection(localMongoDatabaseUri(baseMongoUri!, database), {
+            autoIndex: false,
+            autoCreate: false,
+            monitorCommands: true,
+          })
+          .asPromise();
+        try {
+          const sent: { name: string; command: Record<string, unknown> }[] = [];
+          watched.getClient().on('commandStarted', (event) => {
+            if (event.databaseName === database) {
+              sent.push({
+                name: event.commandName,
+                command: event.command as Record<string, unknown>,
+              });
+            }
+          });
+          const watchedModels = modelsOn(watched);
+          const rival = {
+            _id: new mongoose.Types.ObjectId('6405b3400000000000000e09'),
+            ...line,
+            amount: 7,
+          };
+          const lineModel = new Proxy(watchedModels.walletAdjustments, {
+            get(on, property) {
+              if (property === 'create') {
+                return async (...args: unknown[]) => {
+                  await raw('walletAdjustments').insertOne({ ...rival });
+                  return (on.create as (...a: unknown[]) => unknown)(...args);
+                };
+              }
+              const value = Reflect.get(on, property, on) as unknown;
+              return typeof value === 'function' ? value.bind(on) : value;
+            },
+          });
+          await expect(
+            adapterOver(watchedModels, undefined, lineModel).createLineOnce(
+              null,
+              MEMBER,
+              KEY,
+              { ...line },
+            ),
+          ).resolves.toBe('existed');
+          expect(
+            sent.map(({ name, command }) => [name, command[name]]),
+          ).toEqual([
+            ['find', 'walletadjustments'],
+            ['insert', 'walletadjustments'],
+          ]);
+          expect(sent[0].command.filter).toEqual({
+            user_id: MEMBER,
+            idempotency_key: KEY,
+          });
+          expect(sent[1].command.documents).toEqual([
+            expect.objectContaining({ ...line, _id: expect.anything() }),
+          ]);
+          await expect(
+            raw('walletAdjustments').find({}).toArray(),
+          ).resolves.toEqual([rival]);
+        } finally {
+          await watched.close();
+        }
+      });
     });
   },
 );

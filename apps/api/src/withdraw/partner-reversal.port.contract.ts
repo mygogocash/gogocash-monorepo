@@ -947,29 +947,51 @@ export function describePartnerReversalPortContract(
         await expect(linesOf()).resolves.toEqual([rival]);
       });
 
-      it("rejects a document whose _id is another line's with the duplicate-key error, never existed, when no line has its key, and stores nothing", async () => {
+      it("refuses a document with an _id before any read, whether the _id is another line's, unused or null, and stores nothing", async () => {
         // The line holding the _id belongs to the same member under another
-        // key, so the owner and key of the document are free: the create then
-        // meets the _id index, not the owner and key one.
+        // key, so the owner and key of the document are free: a create would
+        // meet the _id index, not the owner and key one, and main's mapping
+        // would answer 'existed' for a key that has no line.
         const holder = storedLine('6405b3400000000000000e05', {
           idempotency_key: OTHER_KEY,
           amount: 5,
         });
         await h.store('walletAdjustments', holder);
-        const failure = await failureOf(() =>
-          port.createLineOnce(
-            null,
-            MEMBER,
-            KEY,
-            lineDoc({ _id: holder._id, amount: 99 }),
-          ),
-        );
-        // A port that answers 'existed' here resolves, so `failureOf` answers
-        // ANSWERED and this fails.
-        expect(failure).toBeInstanceOf(Error);
-        expect((failure as { code?: unknown }).code).toBe(11000);
+        const withIds = [
+          lineDoc({ _id: holder._id, amount: 99 }),
+          lineDoc({ _id: oid('6405b3400000000000000e06'), amount: 98 }),
+          lineDoc({ _id: null, amount: 97 }),
+        ];
+        for (const doc of withIds) {
+          const refused = await failureOf(() =>
+            port.createLineOnce(null, MEMBER, KEY, doc),
+          );
+          // A port that answers 'existed' or 'created' here resolves, so
+          // `failureOf` answers ANSWERED and this fails.
+          expect(refused).toBeInstanceOf(Error);
+          expect((refused as Error).message).toBe(
+            PARTNER_REVERSAL_LINE_IDENTITY_MISMATCH,
+          );
+          // Before any read: on a store that fails every read, the refusal
+          // is still the answer, never the store's own error.
+          const unread = await failureOf(() =>
+            h.brokenPort().createLineOnce(null, MEMBER, KEY, doc),
+          );
+          expect(unread).toBeInstanceOf(Error);
+          expect((unread as Error).message).toBe(
+            PARTNER_REVERSAL_LINE_IDENTITY_MISMATCH,
+          );
+        }
         await expect(linesOf()).resolves.toEqual([holder]);
         await expect(port.findLine(null, [MEMBER], KEY)).resolves.toBeNull();
+        // The same document without an _id is stored under its own key.
+        await expect(
+          port.createLineOnce(null, MEMBER, KEY, lineDoc({ amount: 99 })),
+        ).resolves.toBe('created');
+        await expect(port.findLine(null, [MEMBER], KEY)).resolves.toEqual(
+          expect.objectContaining({ amount: 99, idempotency_key: KEY }),
+        );
+        await expect(linesOf()).resolves.toHaveLength(2);
       });
 
       it('stores one line when two calls write the same key at once', async () => {
