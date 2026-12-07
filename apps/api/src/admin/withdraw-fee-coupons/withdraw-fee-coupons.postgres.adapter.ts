@@ -391,6 +391,7 @@ export class PostgresWithdrawFeeCouponsAdapter extends WithdrawFeeCouponsPort {
   async findUses(
     couponIds: readonly Types.ObjectId[],
   ): Promise<WithdrawFeeCouponUseRow[]> {
+    if (couponIds.length === 0) return [];
     const ids = couponIds.map((id) => id.toHexString().toLowerCase());
     return this.runWithSummaryTimeout(async (exec) => {
       const rows = await exec.query<RawUseRow>(pgSql`
@@ -434,6 +435,7 @@ export class PostgresWithdrawFeeCouponsAdapter extends WithdrawFeeCouponsPort {
   async findWithdrawalCurrencies(
     withdrawIds: readonly Types.ObjectId[],
   ): Promise<WithdrawFeeCouponWithdrawalRow[]> {
+    if (withdrawIds.length === 0) return [];
     const ids = withdrawIds.map((id) => id.toHexString().toLowerCase());
     return this.runWithSummaryTimeout(async (exec) => {
       const rows = await exec.query<RawWithdrawalCurrencyRow>(pgSql`

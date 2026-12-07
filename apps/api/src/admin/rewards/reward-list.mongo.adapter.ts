@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
@@ -11,7 +12,6 @@ import {
   getModelToken,
 } from '@nestjs/mongoose';
 import type { ClientSession, Connection, Model } from 'mongoose';
-import { Types } from 'mongoose';
 import type { Pool } from 'pg';
 
 import type {
@@ -19,6 +19,12 @@ import type {
   AdminV2RewardRowResult,
 } from '@gogocash/contracts';
 
+import {
+  mongoFilter,
+  mongoIn,
+  requireObjectId,
+  requireTrimmedString,
+} from 'src/common/mongo-query';
 import { resolveDataStoreConfig } from 'src/config/data-store.config';
 import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
@@ -67,6 +73,16 @@ import {
   ensureScheduledRewardIndexes,
 } from './schemas/scheduled-reward.schema';
 
+function safeRewardKey(key: unknown): string {
+  const safe = requireTrimmedString(key, 500, 'idempotency key');
+  if (typeof safe !== 'string') {
+    throw new BadRequestException(
+      'The idempotency key you provided is not valid.',
+    );
+  }
+  return safe;
+}
+
 @Injectable()
 export class MongoRewardListAdapter extends RewardListPort {
   constructor(
@@ -95,9 +111,10 @@ export class MongoRewardListAdapter extends RewardListPort {
     userId: string;
     idempotencyKey: string;
   }): Promise<RewardListPlanState> {
-    const userOid = new Types.ObjectId(input.userId);
+    const userOid = requireObjectId(input.userId, 'user id');
+    const safeKey = safeRewardKey(input.idempotencyKey);
     const kept = await this.scheduledRewardModel
-      .findOne({ user_id: userOid, idempotency_key: input.idempotencyKey })
+      .findOne(mongoFilter({ user_id: userOid, idempotency_key: safeKey }))
       .lean()
       .exec();
     if (kept) {
@@ -110,7 +127,7 @@ export class MongoRewardListAdapter extends RewardListPort {
     }
 
     const held = await this.walletAdjustmentModel
-      .findOne({ user_id: userOid, idempotency_key: input.idempotencyKey })
+      .findOne(mongoFilter({ user_id: userOid, idempotency_key: safeKey }))
       .lean()
       .exec();
     if (held) {
@@ -121,7 +138,7 @@ export class MongoRewardListAdapter extends RewardListPort {
       };
     }
 
-    if (await this.conversionHoldsKey(input.idempotencyKey)) {
+    if (await this.conversionHoldsKey(safeKey)) {
       return { kind: 'conversion' };
     }
     return { kind: 'open' };
@@ -130,11 +147,13 @@ export class MongoRewardListAdapter extends RewardListPort {
   async findMemberEmails(
     userIds: string[],
   ): Promise<Array<{ id: string; email?: unknown }>> {
+    if (!Array.isArray(userIds)) {
+      throw new BadRequestException('The user ids you provided are not valid.');
+    }
+    const userOids = userIds.map((id) => requireObjectId(id, 'user id'));
+    if (userOids.length === 0) return [];
     const members = (await this.userModel
-      .find(
-        { _id: { $in: userIds.map((id) => new Types.ObjectId(id)) } },
-        { _id: 1, email: 1 },
-      )
+      .find(mongoFilter({ _id: mongoIn(userOids) }), { _id: 1, email: 1 })
       .lean()
       .exec()) as Array<{ _id?: unknown; email?: unknown }>;
     return members.map((member) => ({
@@ -152,6 +171,9 @@ export class MongoRewardListAdapter extends RewardListPort {
     actor: AdminActor;
     activity: (adjustmentId: string) => AppendActivityInput;
   }): Promise<{ adjustmentId: string; created: boolean }> {
+    const userOid = requireObjectId(input.userId, 'user id');
+    const recordOid = requireObjectId(input.recordId, 'record id');
+    const safeKey = safeRewardKey(input.idempotencyKey);
     const { adjustment, created } = await commitWalletAdjustmentWithOutcome(
       {
         userModel: this.userModel,
@@ -160,26 +182,28 @@ export class MongoRewardListAdapter extends RewardListPort {
         adminActivity: this.adminActivity,
       },
       {
-        userId: input.userId,
+        userId: userOid.toHexString(),
         effect: input.effect,
         actor: input.actor,
-        idempotencyKey: input.idempotencyKey,
-        adjustmentId: new Types.ObjectId(input.recordId),
+        idempotencyKey: safeKey,
+        adjustmentId: recordOid,
         refuseClosedAccount: true,
         refuseDisabledAccount: true,
         beforeWrite: async (session: ClientSession) => {
           const kept = await this.scheduledRewardModel
-            .findOne({
-              user_id: new Types.ObjectId(input.userId),
-              idempotency_key: input.idempotencyKey,
-            })
+            .findOne(
+              mongoFilter({
+                user_id: userOid,
+                idempotency_key: safeKey,
+              }),
+            )
             .session(session)
             .lean()
             .exec();
           if (kept && kept.idempotency_effect_hash !== input.effectHash) {
             throw new ConflictException(WALLET_ADJUSTMENT_KEY_CONFLICT_MESSAGE);
           }
-          if (await this.conversionHoldsKey(input.idempotencyKey, session)) {
+          if (await this.conversionHoldsKey(safeKey, session)) {
             throw new ConflictException({
               code: KEY_HELD_BY_CONVERSION,
               message:
@@ -191,8 +215,8 @@ export class MongoRewardListAdapter extends RewardListPort {
               releases: this.rewardKeyReleaseModel,
               refusals: this.rewardKeyRefusalModel,
             },
-            input.idempotencyKey,
-            input.userId,
+            safeKey,
+            userOid.toHexString(),
             session,
           );
         },
@@ -206,11 +230,15 @@ export class MongoRewardListAdapter extends RewardListPort {
     userId: string;
     idempotencyKey: string;
   }): Promise<RewardListUnknownAdjustment | null> {
+    const userOid = requireObjectId(input.userId, 'user id');
+    const safeKey = safeRewardKey(input.idempotencyKey);
     const after = await this.walletAdjustmentModel
-      .findOne({
-        user_id: new Types.ObjectId(input.userId),
-        idempotency_key: input.idempotencyKey,
-      })
+      .findOne(
+        mongoFilter({
+          user_id: userOid,
+          idempotency_key: safeKey,
+        }),
+      )
       .lean()
       .exec();
     if (!after) return null;
@@ -231,9 +259,10 @@ export class MongoRewardListAdapter extends RewardListPort {
     actor: AdminActor;
     activity: AppendActivityInput;
   }): Promise<AdminV2RewardRowResult> {
-    const base = { key: input.idempotencyKey, user: input.userId };
-    const memberId = new Types.ObjectId(input.userId);
-    const scheduledOid = new Types.ObjectId(input.scheduledId);
+    const memberId = requireObjectId(input.userId, 'user id');
+    const scheduledOid = requireObjectId(input.scheduledId, 'scheduled id');
+    const safeKey = safeRewardKey(input.idempotencyKey);
+    const base = { key: safeKey, user: memberId.toHexString() };
     const session = await this.connection.startSession();
     let result: AdminV2RewardRowResult | undefined;
     try {
@@ -241,7 +270,7 @@ export class MongoRewardListAdapter extends RewardListPort {
         result = undefined;
         const member = await this.userModel
           .findOneAndUpdate(
-            { _id: memberId, ...NOT_MERGED },
+            mongoFilter({ _id: memberId, ...NOT_MERGED }),
             { $inc: { withdraw_lock_seq: 1 } },
             { returnDocument: 'after', session },
           )
@@ -252,7 +281,7 @@ export class MongoRewardListAdapter extends RewardListPort {
           throw new NotFoundException(`User ${input.userId} not found`);
         }
         const keptNow = await this.scheduledRewardModel
-          .findOne({ user_id: memberId, idempotency_key: input.idempotencyKey })
+          .findOne(mongoFilter({ user_id: memberId, idempotency_key: safeKey }))
           .session(session)
           .lean()
           .exec();
@@ -270,7 +299,7 @@ export class MongoRewardListAdapter extends RewardListPort {
           return;
         }
         const paidNow = await this.walletAdjustmentModel
-          .findOne({ user_id: memberId, idempotency_key: input.idempotencyKey })
+          .findOne(mongoFilter({ user_id: memberId, idempotency_key: safeKey }))
           .session(session)
           .lean()
           .exec();
@@ -286,7 +315,7 @@ export class MongoRewardListAdapter extends RewardListPort {
           };
           return;
         }
-        if (await this.conversionHoldsKey(input.idempotencyKey, session)) {
+        if (await this.conversionHoldsKey(safeKey, session)) {
           throw new ConflictException({
             code: KEY_HELD_BY_CONVERSION,
             message:
@@ -298,7 +327,7 @@ export class MongoRewardListAdapter extends RewardListPort {
             releases: this.rewardKeyReleaseModel,
             refusals: this.rewardKeyRefusalModel,
           },
-          input.idempotencyKey,
+          safeKey,
           memberId,
           session,
         );
@@ -315,7 +344,7 @@ export class MongoRewardListAdapter extends RewardListPort {
             {
               _id: scheduledOid,
               user_id: memberId,
-              idempotency_key: input.idempotencyKey,
+              idempotency_key: safeKey,
               idempotency_effect_hash: input.effectHash,
               reward_kind: effect.reward_kind,
               reason: effect.reason,
@@ -357,11 +386,15 @@ export class MongoRewardListAdapter extends RewardListPort {
     userId: string;
     idempotencyKey: string;
   }): Promise<RewardListUnknownScheduled | null> {
+    const userOid = requireObjectId(input.userId, 'user id');
+    const safeKey = safeRewardKey(input.idempotencyKey);
     const after = await this.scheduledRewardModel
-      .findOne({
-        user_id: new Types.ObjectId(input.userId),
-        idempotency_key: input.idempotencyKey,
-      })
+      .findOne(
+        mongoFilter({
+          user_id: userOid,
+          idempotency_key: safeKey,
+        }),
+      )
       .lean()
       .exec();
     if (!after) return null;
@@ -378,10 +411,12 @@ export class MongoRewardListAdapter extends RewardListPort {
     user: string;
     actor: AdminActor;
   }): Promise<void> {
+    const safeUser = requireObjectId(input.user, 'user id').toHexString();
+    const safeKey = safeRewardKey(input.key);
     await recordRewardKeyRefusal(this.rewardKeyRefusalModel, {
       code: input.code,
-      key: input.key,
-      user: input.user,
+      key: safeKey,
+      user: safeUser,
       actor: input.actor,
       source: 'list',
     });
@@ -402,8 +437,9 @@ export class MongoRewardListAdapter extends RewardListPort {
     key: string,
     session?: ClientSession,
   ): Promise<boolean> {
+    const safeKey = safeRewardKey(key);
     const query = this.conversionModel.findOne(
-      { reward_idempotency_key: key },
+      mongoFilter({ reward_idempotency_key: safeKey }),
       { _id: 1 },
     );
     if (session) query.session(session);

@@ -1,7 +1,11 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { resolvePgExecutor } from 'src/admin/admin-b2-pg.helpers';
+import {
+  requireFiniteNumber,
+  requireTrimmedString,
+} from 'src/common/mongo-query';
 import {
   pgSql,
   pgTable,
@@ -264,11 +268,13 @@ export class PostgresBrandMatchAdapter extends BrandMatchPort {
     partner: string,
     campaignId: number,
   ): Promise<BrandMatchCampaignRow[]> {
+    const safePartner = requireTrimmedString(partner, 100, 'partner');
+    const safeCampaignId = requireFiniteNumber(campaignId, 'campaign id');
     const exec = resolvePgExecutor(this.connection);
     const sourceFilter =
-      partner === 'involve'
+      safePartner === 'involve'
         ? pgSql`(source = 'involve' OR source IS NULL)`
-        : pgSql`source = ${partner}`;
+        : pgSql`source = ${safePartner}`;
     const rows = await exec.query<RawOfferCampaignRow>(pgSql`
       SELECT
         id, source, source_kind, offer_id::text AS offer_id, offer_id_kind, offer_id_raw,
@@ -277,7 +283,7 @@ export class PostgresBrandMatchAdapter extends BrandMatchPort {
         merchant_domains, preview_url, stored_null_keys, extra
       FROM ${this.offersTable}
       WHERE ${sourceFilter}
-        AND offer_id = ${campaignId}
+        AND offer_id = ${safeCampaignId}
         AND (offer_id_kind IS NULL OR offer_id_kind = 'number')
       LIMIT 2
     `);
@@ -285,59 +291,75 @@ export class PostgresBrandMatchAdapter extends BrandMatchPort {
   }
 
   async findBrandsByName(key: string): Promise<BrandMatchBrandRow[][]> {
+    if (typeof key !== 'string') {
+      throw new BadRequestException(
+        'The brand name key you provided is not valid.',
+      );
+    }
     const patterns = brandNameReadPatterns(key);
     if (!patterns) return [];
     const exec = resolvePgExecutor(this.connection);
-    const reads: Array<{ readonly regex: RegExp; readonly limit: number }> = [
-      {
-        regex: new RegExp(patterns.same, 'iu'),
-        limit: BRAND_MATCH_SAME_NAME_READ_LIMIT,
-      },
-      {
-        regex: new RegExp(patterns.close, 'iu'),
-        limit: BRAND_MATCH_CLOSE_NAME_READ_LIMIT,
-      },
-    ];
-    return Promise.all(
-      reads.map(async (read) => {
-        const rows = await exec.query<RawBrandRow>(pgSql`
-          SELECT
-            id, brand_name, logo, logo_raw, is_global, default_country,
-            disabled, switched_off, stored_null_keys, extra
-          FROM ${this.brandsTable}
-          WHERE (
-            disabled = false
-            OR (disabled = true AND jsonb_typeof(switched_off) = 'object')
-          )
-          ORDER BY brand_name COLLATE "C" ASC NULLS FIRST, id COLLATE "C" ASC
-        `);
-        const matched: BrandMatchBrandRow[] = [];
-        for (const row of rows) {
-          if (
-            typeof row.brand_name === 'string' &&
-            read.regex.test(row.brand_name)
-          ) {
-            matched.push(mapBrandRow(row));
-            if (matched.length >= read.limit) break;
-          }
-        }
-        return matched;
-      }),
-    );
+    const rows = await exec.query<RawBrandRow>(pgSql`
+      SELECT
+        id, brand_name, logo, logo_raw, is_global, default_country,
+        disabled, switched_off, stored_null_keys, extra
+      FROM ${this.brandsTable}
+      WHERE (
+        disabled = false
+        OR (disabled = true AND jsonb_typeof(switched_off) = 'object')
+      )
+      ORDER BY brand_name COLLATE "C" ASC NULLS FIRST, id COLLATE "C" ASC
+    `);
+    const sameRegex = new RegExp(patterns.same, 'iu');
+    const closeRegex = new RegExp(patterns.close, 'iu');
+    const sameMatched: BrandMatchBrandRow[] = [];
+    const closeMatched: BrandMatchBrandRow[] = [];
+    for (const row of rows) {
+      if (typeof row.brand_name !== 'string') continue;
+      if (
+        sameMatched.length < BRAND_MATCH_SAME_NAME_READ_LIMIT &&
+        sameRegex.test(row.brand_name)
+      ) {
+        sameMatched.push(mapBrandRow(row));
+      }
+      if (
+        closeMatched.length < BRAND_MATCH_CLOSE_NAME_READ_LIMIT &&
+        closeRegex.test(row.brand_name)
+      ) {
+        closeMatched.push(mapBrandRow(row));
+      }
+      if (
+        sameMatched.length >= BRAND_MATCH_SAME_NAME_READ_LIMIT &&
+        closeMatched.length >= BRAND_MATCH_CLOSE_NAME_READ_LIMIT
+      ) {
+        break;
+      }
+    }
+    return [sameMatched, closeMatched];
   }
 
   async findProgrammesOfBrands(
     brandIds: readonly unknown[],
   ): Promise<BrandMatchProgrammeRow[]> {
-    const exec = resolvePgExecutor(this.connection);
+    if (!Array.isArray(brandIds)) {
+      throw new BadRequestException(
+        'The brand ids you provided are not valid.',
+      );
+    }
     const hexes: string[] = [];
     for (const id of brandIds) {
       if (id instanceof Types.ObjectId) {
         hexes.push(id.toHexString().toLowerCase());
-      } else if (typeof id === 'string' && HEX_24.test(id)) {
-        hexes.push(id.toLowerCase());
+      } else if (typeof id === 'string') {
+        if (HEX_24.test(id)) hexes.push(id.toLowerCase());
+      } else {
+        throw new BadRequestException(
+          'The brand id you provided is not valid.',
+        );
       }
     }
+    if (hexes.length === 0) return [];
+    const exec = resolvePgExecutor(this.connection);
     const rows = await exec.query<RawOfferCampaignRow>(pgSql`
       SELECT
         id, brand_id, brand_id_kind, brand_id_raw, source, source_kind,

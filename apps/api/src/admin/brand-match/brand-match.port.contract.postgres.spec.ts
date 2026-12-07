@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { toIsoParam } from 'src/admin/admin-b2-pg.helpers';
@@ -226,4 +227,43 @@ describePostgres('PostgresBrandMatchAdapter contract on PostgreSQL', () => {
     brokenPort: () =>
       new PostgresBrandMatchAdapter(pool, { schema: brokenSchema }),
   }));
+
+  describe('S5-C query consolidation and boundary guards', () => {
+    it('executes findBrandsByName in a single brands SELECT and short-circuits empty brandIds', async () => {
+      const queries: string[] = [];
+      const spyConn = {
+        query: (sql: string, params?: unknown[]) => {
+          queries.push(sql);
+          return pool.query(sql, params as never);
+        },
+        connect: () => pool.connect(),
+      };
+      const adapter = new PostgresBrandMatchAdapter(spyConn as never, {
+        schema,
+      });
+      await storeBrands({
+        _id: new Types.ObjectId('640241020000000000000099'),
+        brand_name: 'Synthetic Single Query',
+        disabled: false,
+      });
+
+      queries.length = 0;
+      const matched = await adapter.findBrandsByName('synthetic single query');
+      expect(queries).toHaveLength(1);
+      expect(matched[0].map((row) => row.brand_name)).toEqual([
+        'Synthetic Single Query',
+      ]);
+
+      queries.length = 0;
+      await expect(adapter.findProgrammesOfBrands([])).resolves.toEqual([]);
+      expect(queries).toHaveLength(0);
+
+      await expect(
+        adapter.findCampaignRows({ $ne: null } as unknown as string, 1),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        adapter.findProgrammesOfBrands([{ $ne: null }]),
+      ).rejects.toThrow(BadRequestException);
+    });
+  });
 });

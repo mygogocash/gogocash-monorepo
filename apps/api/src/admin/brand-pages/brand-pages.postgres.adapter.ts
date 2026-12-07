@@ -630,6 +630,7 @@ export class PostgresBrandPagesAdapter extends BrandPagesPort {
   }
 
   async brandsByIds(brandIds: readonly string[]): Promise<BrandPageRow[]> {
+    if (brandIds.length === 0) return [];
     const exec = resolvePgExecutor(this.connection);
     const hexes = brandIds.map((id) => requireObjectIdHex(id, 'brandId'));
     const rows = await exec.query<Record<string, unknown>>(pgSql`
@@ -687,6 +688,7 @@ export class PostgresBrandPagesAdapter extends BrandPagesPort {
   async unarchivedCouponsOf(
     offerIds: readonly string[],
   ): Promise<Array<Readonly<Record<string, unknown>>>> {
+    if (offerIds.length === 0) return [];
     const exec = resolvePgExecutor(this.connection);
     const hexes = offerIds.map((id) => requireObjectIdHex(id, 'offerId'));
     const rows = await exec.query<Record<string, unknown>>(pgSql`
