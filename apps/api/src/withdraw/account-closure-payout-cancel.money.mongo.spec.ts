@@ -575,7 +575,7 @@ describeLocalMongo(
 
     // --- (d) minor units -------------------------------------------------
 
-    it('a reject leaves amount_net, amount_total and withdraw_fee_final as stored, in minor units and BSON type, for every 2-decimal money vector', async () => {
+    it('a reject leaves amount_net, amount_total and withdraw_fee_final as stored, in minor units and BSON type, for every computed 2-decimal money vector (not the three listed ones)', async () => {
       const vectors = twoDecimalVectors();
       expect(vectors.length).toBeGreaterThan(30);
       const fields = ['amount_net', 'amount_total', 'withdraw_fee_final'];
