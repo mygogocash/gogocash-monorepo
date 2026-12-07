@@ -37,6 +37,7 @@ import { InvolveModule } from './involve.module';
 import { InvolveService } from './involve.service';
 import { InvolveTrackingLivenessService } from './involve-tracking-liveness.service';
 import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
+import { MemberGuardAccountsModule } from 'src/auth/member-guard-accounts.module';
 
 /**
  * #6465 Part 1. What the admin catalogue, duplicate-check, and conversion
@@ -922,6 +923,7 @@ describeLocalMongo(
       // service reads its mailbox from it. `.env` is never read.
       modules: [
         AdminGuardAccountsModule,
+        MemberGuardAccountsModule,
         ConfigModule.forRoot({
           load: [envConfig],
           ignoreEnvFile: true,

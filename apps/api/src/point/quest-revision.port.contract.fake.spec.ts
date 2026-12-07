@@ -1,10 +1,10 @@
 import { MongoQuestRevisionAdapter } from './quest-revision.mongo.adapter';
 import { describeQuestRevisionPortContract } from './quest-revision.port.contract';
-import { fakeQuestCatalogInsightsStore } from './testing/quest-catalog-insights.fake';
+import { fakeQuestRevisionStore } from './testing/quest-revision.fake';
 
-describe('quest revision reads on in-memory collections', () => {
-  const clean = fakeQuestCatalogInsightsStore();
-  const broken = fakeQuestCatalogInsightsStore(true);
+describe('quest revision reads and writes on in-memory collections', () => {
+  const clean = fakeQuestRevisionStore();
+  const broken = fakeQuestRevisionStore(true);
 
   afterAll(async () => {
     await clean?.close();

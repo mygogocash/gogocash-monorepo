@@ -5,6 +5,7 @@ import {
   FirebaseAuthGuard,
   resetSessionVersionCacheForTests,
 } from './firebase-auth.guard';
+import { MongoMemberGuardAccountsAdapter } from './member-guard-accounts.mongo.adapter';
 import { OptionalFirebaseAuthGuard } from './optional-firebase-auth.guard';
 
 jest.mock('./firebase-admin.provider', () => ({
@@ -57,7 +58,10 @@ describe('FirebaseAuthGuard: a token newer than the cached session_version (#443
     findOne = jest.fn(() => ({
       lean: () => ({ exec: async () => ({ ...stored }) }),
     }));
-    guard = new FirebaseAuthGuard({ findOne } as never, jwt);
+    guard = new FirebaseAuthGuard(
+      new MongoMemberGuardAccountsAdapter({ findOne } as never),
+      jwt,
+    );
   });
 
   it('given the cache holds 3 and the account moved to 4 > then a version-4 token reads the account once more and is let in', async () => {

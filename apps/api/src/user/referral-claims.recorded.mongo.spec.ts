@@ -2,7 +2,7 @@ import { getModelToken } from '@nestjs/mongoose';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { resolveMarketAvailability } from '@gogocash/contracts';
 import type { Request } from 'express';
-import mongoose, { Types, type Connection } from 'mongoose';
+import mongoose, { Types, type Connection, type mongo } from 'mongoose';
 
 import { ReferralsService } from 'src/admin/referrals/referrals.service';
 import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
@@ -35,6 +35,7 @@ import {
   localMongoDatabaseUri,
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
+import { createFailingView } from 'src/test-support/mongo-port-contract';
 import { changedRowsIn } from 'src/test-support/recorded-rows';
 import {
   loggerWarningLog,
@@ -94,6 +95,8 @@ const TRANSITIONS = 'quest_account_transitions';
 const WRITTEN = [USERS, CLAIMS, ENTRIES, OUTBOX, TERMS, DECISIONS, TRANSITIONS];
 const OUTBOX_VIEW = 'referral_read_only_outbox';
 const USERS_VIEW = 'referral_read_only_users';
+const CLAIMS_VIEW = 'referral_read_only_claims';
+const FAILING_VISITS = 'referral_failing_visits';
 const TRANSACTION = 'transaction';
 
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
@@ -171,8 +174,10 @@ describeLocalMongo(
     const database = `recorded_referral_claims_${process.pid}_${Date.now()}`;
     let connection: Connection;
     let side: Connection;
-    let app: TestingModule;
+    const apps: TestingModule[] = [];
     let userRoutes: UserController;
+    let readOnlyClaimRoutes: UserController;
+    let failingVisitRoutes: UserController;
     let users: ReturnType<typeof models>['users'];
     let claims: ReturnType<typeof models>['claims'];
     let outbox: ReturnType<typeof models>['outbox'];
@@ -234,7 +239,16 @@ describeLocalMongo(
     };
     const commands = mongoCommandLog(
       () => connection,
-      [...WRITTEN, VISITS, PROGRAMME, USERS_VIEW, OUTBOX_VIEW, TRANSACTION],
+      [
+        ...WRITTEN,
+        VISITS,
+        PROGRAMME,
+        USERS_VIEW,
+        OUTBOX_VIEW,
+        CLAIMS_VIEW,
+        FAILING_VISITS,
+        TRANSACTION,
+      ],
       summarize,
     );
     const rows = Object.fromEntries(
@@ -247,6 +261,183 @@ describeLocalMongo(
       `${__dirname}/../test-support/recorded/referral-claims`,
       { effects: { ...rows, warnings, commands } },
     );
+
+    type Stores = ReturnType<typeof models>;
+
+    /*
+     * One UserService, built by Nest over these claim and visit stores, behind
+     * its controller. Steps 08 and 09 serve a view in place of one store, by
+     * the model's own token, so a service that builds its stores from the
+     * models it is given reads and writes the view too.
+     */
+    async function userRoutesOver(
+      real: Stores,
+      stores: Pick<Stores, 'claims' | 'visits'>,
+      { drain = false }: { drain?: boolean } = {},
+    ): Promise<UserController> {
+      const app = await Test.createTestingModule({
+        providers: [
+          UserService,
+          { provide: StoredMediaService, useValue: {} },
+          { provide: GoGoPassAccountLifecycleService, useValue: {} },
+          { provide: getModelToken(UserMyCashback.name), useValue: {} },
+          { provide: getModelToken(QuestTaskActivity.name), useValue: {} },
+          { provide: getModelToken(WithdrawMethod.name), useValue: {} },
+          ...(
+            [
+              [User.name, real.users],
+              [ReferralClaim.name, stores.claims],
+              [ReferralVisit.name, stores.visits],
+              [ReferralCodeEntry.name, real.entries],
+              [ReferralProgramme.name, real.programme],
+              [QuestOutbox.name, real.outbox],
+            ] as const
+          ).map(([name, model]) => ({
+            provide: getModelToken(name),
+            useValue: model,
+          })),
+        ],
+      }).compile();
+      apps.push(app);
+
+      const service = app.get(UserService);
+      // Keep the two original Promise.all read batches independent of socket order.
+      const evidenceReader = service as unknown as {
+        routeEvidenceFor: (...args: unknown[]) => Promise<unknown>;
+      };
+      const routeEvidenceFor =
+        evidenceReader.routeEvidenceFor.bind(evidenceReader);
+      jest
+        .spyOn(evidenceReader, 'routeEvidenceFor')
+        .mockImplementation((...args) =>
+          commands.concurrently(() =>
+            drain
+              ? untilPoolIdle(() => routeEvidenceFor(...args))
+              : routeEvidenceFor(...args),
+          ),
+        );
+      const bonusEligible = service.ownReferralBonusEligible.bind(service);
+      jest
+        .spyOn(service, 'ownReferralBonusEligible')
+        .mockImplementation((memberId) =>
+          commands.concurrently(() => bonusEligible(memberId)),
+        );
+      return new UserController(service, {} as never, {} as never);
+    }
+
+    /*
+     * Runs `call`, then waits until every connection it took is back in the
+     * pool. A failed read ends a Promise.all while the reads beside it are
+     * still out; waiting keeps their commands inside the call's entry.
+     */
+    async function untilPoolIdle<T>(call: () => Promise<T>): Promise<T> {
+      const client = connection.getClient();
+      let out = 0;
+      const take = () => {
+        out += 1;
+      };
+      const give = () => {
+        out -= 1;
+      };
+      client.on('connectionCheckOutStarted', take);
+      client.on('connectionCheckOutFailed', give);
+      client.on('connectionCheckedIn', give);
+      try {
+        const value = await call();
+        const limit = performance.now() + 10_000;
+        while (out > 0) {
+          if (performance.now() > limit) {
+            throw new Error('untilPoolIdle: a read was still out after 10 s');
+          }
+          await new Promise((resolve) => setImmediate(resolve));
+        }
+        return value;
+      } finally {
+        client.off('connectionCheckOutStarted', take);
+        client.off('connectionCheckOutFailed', give);
+        client.off('connectionCheckedIn', give);
+      }
+    }
+
+    const withoutDatabase = (text: unknown) =>
+      String(text).replaceAll(database, '<database>');
+
+    /*
+     * The answer, with what the server said to each command on `collections`.
+     * The service maps a duplicate key to an answer and swallows a failed
+     * visit read, so the server's own reply is the only witness of either.
+     */
+    async function answeredByServer(
+      collections: readonly string[],
+      call: () => Promise<unknown>,
+    ) {
+      const client = connection.getClient();
+      const watched = new Map<number, Row>();
+      const server: Row[] = [];
+      const onStarted = (event: mongo.CommandStartedEvent) => {
+        const collection: unknown = event.command[event.commandName];
+        if (typeof collection === 'string' && collections.includes(collection))
+          watched.set(event.requestId, {
+            command: event.commandName,
+            collection,
+          });
+      };
+      const onSucceeded = (event: mongo.CommandSucceededEvent) => {
+        const seen = watched.get(event.requestId);
+        if (!seen) return;
+        const reply = event.reply as {
+          writeErrors?: { code?: unknown; errmsg?: unknown }[];
+        };
+        server.push({
+          ...seen,
+          ok: true,
+          writeErrors: (reply.writeErrors ?? []).map((writeError) => ({
+            code: writeError.code ?? null,
+            errmsg: withoutDatabase(writeError.errmsg),
+          })),
+        });
+      };
+      const onFailed = (event: mongo.CommandFailedEvent) => {
+        const seen = watched.get(event.requestId);
+        if (!seen) return;
+        const failure = event.failure as Error & {
+          code?: unknown;
+          codeName?: unknown;
+        };
+        server.push({
+          ...seen,
+          ok: false,
+          code: failure.code ?? null,
+          codeName: failure.codeName ?? null,
+          message: withoutDatabase(failure.message),
+        });
+      };
+      client.on('commandStarted', onStarted);
+      client.on('commandSucceeded', onSucceeded);
+      client.on('commandFailed', onFailed);
+      try {
+        return { answer: await call(), server };
+      } finally {
+        client.off('commandStarted', onStarted);
+        client.off('commandSucceeded', onSucceeded);
+        client.off('commandFailed', onFailed);
+      }
+    }
+
+    /* A thrown error as the route lets it out: name, code and message. */
+    async function refusalOf(call: () => Promise<unknown>) {
+      try {
+        await call();
+      } catch (error) {
+        if (!(error instanceof Error)) throw error;
+        return {
+          name: error.name,
+          code: 'code' in error ? error.code : null,
+          message: withoutDatabase(error.message),
+        };
+      }
+      throw new Error('Expected this call to fail');
+    }
 
     beforeAll(async () => {
       const uri = localMongoDatabaseUri(baseMongoUri!, database);
@@ -272,6 +463,8 @@ describeLocalMongo(
       }
       await mongo.createCollection(USERS_VIEW, { viewOn: USERS });
       await mongo.createCollection(OUTBOX_VIEW, { viewOn: OUTBOX });
+      await mongo.createCollection(CLAIMS_VIEW, { viewOn: CLAIMS });
+      await createFailingView(connection, VISITS, FAILING_VISITS);
       readOnlyUsers = connection.model(
         'ReferralReadOnlyUser',
         UserSchema,
@@ -290,47 +483,27 @@ describeLocalMongo(
         real.transitions,
         outbox,
       );
-      app = await Test.createTestingModule({
-        providers: [
-          UserService,
-          { provide: StoredMediaService, useValue: {} },
-          { provide: GoGoPassAccountLifecycleService, useValue: {} },
-          { provide: getModelToken(UserMyCashback.name), useValue: {} },
-          { provide: getModelToken(QuestTaskActivity.name), useValue: {} },
-          { provide: getModelToken(WithdrawMethod.name), useValue: {} },
-          ...[
-            users,
-            claims,
-            real.visits,
-            real.entries,
-            real.programme,
-            outbox,
-          ].map((model) => ({
-            provide: getModelToken(model.modelName),
-            useValue: model,
-          })),
-        ],
-      }).compile();
-
-      const service = app.get(UserService);
-      // Keep the two original Promise.all read batches independent of socket order.
-      const evidenceReader = service as unknown as {
-        routeEvidenceFor: (...args: unknown[]) => Promise<unknown>;
-      };
-      const routeEvidenceFor =
-        evidenceReader.routeEvidenceFor.bind(evidenceReader);
-      jest
-        .spyOn(evidenceReader, 'routeEvidenceFor')
-        .mockImplementation((...args) =>
-          commands.concurrently(() => routeEvidenceFor(...args)),
-        );
-      const bonusEligible = service.ownReferralBonusEligible.bind(service);
-      jest
-        .spyOn(service, 'ownReferralBonusEligible')
-        .mockImplementation((memberId) =>
-          commands.concurrently(() => bonusEligible(memberId)),
-        );
-      userRoutes = new UserController(service, {} as never, {} as never);
+      userRoutes = await userRoutesOver(real, real);
+      readOnlyClaimRoutes = await userRoutesOver(real, {
+        claims: connection.model(
+          'ReferralReadOnlyClaim',
+          ReferralClaimSchema,
+          CLAIMS_VIEW,
+        ),
+        visits: real.visits,
+      });
+      failingVisitRoutes = await userRoutesOver(
+        real,
+        {
+          claims,
+          visits: connection.model(
+            'ReferralFailingVisit',
+            ReferralVisitSchema,
+            FAILING_VISITS,
+          ),
+        },
+        { drain: true },
+      );
 
       jest.useFakeTimers({
         now: NOW,
@@ -352,7 +525,7 @@ describeLocalMongo(
     afterAll(async () => {
       jest.useRealTimers();
       jest.restoreAllMocks();
-      await app?.close();
+      for (const app of apps) await app.close();
       await side?.close();
       if (connection?.readyState === 1) await connection.dropDatabase();
       await connection?.close();
@@ -435,6 +608,93 @@ describeLocalMongo(
         .collection(USERS)
         .updateOne({ _id: INVITER }, { $set: { referred_by: String(FRIEND) } });
     });
+
+    /*
+     * #6467 Part 8u, PR A: three branches of the filing that the move
+     * rewrites and no step above pins. Each keeps the route's answer beside
+     * what the server replied to the claim insert or the visit read.
+     */
+    function filing(target: Types.ObjectId) {
+      const body = { method: 'user_id' as const, value: target.toHexString() };
+      const call = {
+        method: 'POST',
+        path: '/user/referral-claim',
+        body,
+        member: INVITER,
+      };
+      return { body, call };
+    }
+
+    {
+      const { body, call } = filing(FRIEND);
+      step(
+        '07-refuse-a-second-open-claim-at-the-one-open-claim-index',
+        call,
+        async () => {
+          // Two inviters at the same moment: the read check finds no open
+          // claim, so only the one-open-claim index can refuse the insert.
+          const exists = jest
+            .spyOn(claims, 'exists')
+            .mockResolvedValueOnce(null as never);
+          try {
+            const result = await answeredByServer([CLAIMS], () =>
+              userRoutes.fileReferralClaim(body, request(INVITER)),
+            );
+            expect(exists).toHaveBeenCalledTimes(1);
+            return result;
+          } finally {
+            exists.mockRestore();
+          }
+        },
+        async () => {
+          await side
+            .collection(CLAIMS)
+            .insertOne(report({ inviter_id: OTHER }));
+        },
+      );
+    }
+
+    {
+      const { body, call } = filing(id(99));
+      step(
+        '08-throw-when-the-unmatched-claim-cannot-be-stored',
+        { ...call, claimStore: CLAIMS_VIEW },
+        async () => {
+          const result = await answeredByServer([CLAIMS_VIEW], () =>
+            refusalOf(() =>
+              readOnlyClaimRoutes.fileReferralClaim(body, request(INVITER)),
+            ),
+          );
+          return {
+            ...result,
+            claimsStored: await side.collection(CLAIMS).countDocuments({}),
+          };
+        },
+      );
+    }
+
+    {
+      const { body, call } = filing(FRIEND);
+      step(
+        '09-file-as-inviter-reported-when-the-visit-read-fails',
+        { ...call, visitStore: FAILING_VISITS },
+        () =>
+          answeredByServer([FAILING_VISITS], () =>
+            failingVisitRoutes.fileReferralClaim(body, request(INVITER)),
+          ),
+        async () => {
+          // Read through the healthy collection, this visit gives `route`.
+          await side.collection(VISITS).insertOne({
+            _id: id(10),
+            view_id: 'synthetic-friend-view',
+            converted_user_id: FRIEND,
+            referral_code: CODE,
+            first_seen_at: BEFORE_JOIN,
+            converted_at: JOINED,
+          });
+        },
+      );
+    }
 
     step(
       '10-list-only-the-members-own-reports-newest-first',

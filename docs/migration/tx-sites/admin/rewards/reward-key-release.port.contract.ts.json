@@ -1,0 +1,208 @@
+{
+  "file": "admin/rewards/reward-key-release.port.contract.ts",
+  "wrappers": [],
+  "sites": [
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/rewards/reward-key-release.port.contract.ts",
+      "enclosing": "describeRewardKeyReleasePortContract",
+      "via": "(session work) h.inTransaction",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "h.port().isReleased"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/rewards/reward-key-release.port.contract.ts",
+      "enclosing": "describeRewardKeyReleasePortContract",
+      "via": "(session work) h.inTransaction",
+      "ordinal": 2,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "h.port().isReleased"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/rewards/reward-key-release.port.contract.ts",
+      "enclosing": "describeRewardKeyReleasePortContract",
+      "via": "(session work) h.inTransaction",
+      "ordinal": 3,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "expect",
+        "h.port().isReleased",
+        "h.storeRelease"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/rewards/reward-key-release.port.contract.ts",
+      "enclosing": "describeRewardKeyReleasePortContract",
+      "via": "(session work) h.inTransaction",
+      "ordinal": 4,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "h.port().isReleased"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/rewards/reward-key-release.port.contract.ts",
+      "enclosing": "describeRewardKeyReleasePortContract",
+      "via": "(session work) h.inTransaction",
+      "ordinal": 5,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "h.brokenPort().isReleased"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/rewards/reward-key-release.port.contract.ts",
+      "enclosing": "describeRewardKeyReleasePortContract",
+      "via": "(session work) h.inTransaction",
+      "ordinal": 6,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "h.port().findRefusalHolder"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/rewards/reward-key-release.port.contract.ts",
+      "enclosing": "describeRewardKeyReleasePortContract",
+      "via": "(session work) h.inTransaction",
+      "ordinal": 7,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "h.port().findRefusalHolder"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/rewards/reward-key-release.port.contract.ts",
+      "enclosing": "describeRewardKeyReleasePortContract",
+      "via": "(session work) h.inTransaction",
+      "ordinal": 8,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "h.port().findRefusalHolder",
+        "h.storeRefusal"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/rewards/reward-key-release.port.contract.ts",
+      "enclosing": "describeRewardKeyReleasePortContract",
+      "via": "(session work) h.inTransaction",
+      "ordinal": 9,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "h.brokenPort().findRefusalHolder"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/rewards/reward-key-release.port.contract.ts",
+      "enclosing": "describeRewardKeyReleasePortContract",
+      "via": "(session work) h.inTransaction",
+      "ordinal": 10,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "assertRewardKeyOpen",
+        "h.storeRefusal"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/rewards/reward-key-release.port.contract.ts",
+      "enclosing": "describeRewardKeyReleasePortContract",
+      "via": "(session work) h.inTransaction",
+      "ordinal": 11,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "assertRewardKeyOpen",
+        "h.storeRelease"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/rewards/reward-key-release.port.contract.ts",
+      "enclosing": "describeRewardKeyReleasePortContract",
+      "via": "(session work) h.inTransaction",
+      "ordinal": 12,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "h.port().isReleased"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/rewards/reward-key-release.port.contract.ts",
+      "enclosing": "describeRewardKeyReleasePortContract",
+      "via": "(session work) h.inTransaction",
+      "ordinal": 13,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "assertRewardKeyOpen",
+        "h.storeRelease"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/rewards/reward-key-release.port.contract.ts",
+      "enclosing": "describeRewardKeyReleasePortContract",
+      "via": "(session work) h.inTransaction",
+      "ordinal": 14,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "h.port().isReleased"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/rewards/reward-key-release.port.contract.ts",
+      "enclosing": "describeRewardKeyReleasePortContract",
+      "via": "(session work) h.inTransaction",
+      "ordinal": 15,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "assertRewardKeyOpen",
+        "h.storeRefusal"
+      ],
+      "unresolved": true
+    }
+  ]
+}

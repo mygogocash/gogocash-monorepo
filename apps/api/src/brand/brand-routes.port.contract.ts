@@ -4,7 +4,7 @@ import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 import type { BrandRoutesPort } from './brand-routes.port';
 
 /**
- * The brand routes port's contract (#6464 Part 8): what every adapter of
+ * The brand routes port's contract (#6464 Parts 8 to 11): what every adapter of
  * `BrandRoutesPort` keeps, written against the port only. It runs on a real
  * replica set (`brand-routes.port.contract.mongo.spec.ts`) and on the
  * in-memory stand-in (`brand-routes.port.contract.fake.spec.ts`, which CI
@@ -23,8 +23,81 @@ import type { BrandRoutesPort } from './brand-routes.port';
  *   new `updatedAt`; an id no brand has writes and stores nothing; in a run
  *   the change is unseen outside before the commit and gone when the run
  *   fails.
+ * - **`findRouteModeOfBrand` (Part 9):** that brand only, with its id and
+ *   route mode and no other field; a brand without a stored mode answers
+ *   its id only; null for an id between two stored ones; in a run it sees
+ *   the mode the run wrote, and outside it the stored one.
+ * - **`listLiveProgramCountries` (Part 9):** the brand's programs stored
+ *   with `disabled` false, a status other than `pending_review` and
+ *   `rejected` (or none) and an availability other than `unavailable` (or
+ *   none), each with its id and countries only; a program with no stored
+ *   `disabled` and programs of other brands are not listed; in a run it
+ *   sees countries the run wrote.
+ * - **`addRouteIfMissing` (Part 9):** a new key stores one route with the
+ *   key, the settings, the write time and `__v` 0; a stored key keeps its
+ *   settings and other fields, and only its `updatedAt` moves; other routes
+ *   are untouched; concurrent calls for one new key store one route; in a
+ *   run the write is stored on commit, unseen before it, and gone when the
+ *   run fails.
+ * - **`listEnabledRouteCountries` (Part 9):** the enabled routes of that
+ *   brand and program, each with its id and country as stored and no other
+ *   field; a disabled route and routes of another brand or program are not
+ *   listed; in a run it sees routes the run wrote.
+ * - **`mirrorProgramCountries` (Part 9):** that program of that brand only
+ *   gets the countries, their tokens and a new `updatedAt`; a program of
+ *   another brand and an id no program has write and store nothing; in a
+ *   run the change is unseen outside before the commit and gone when the
+ *   run fails.
+ * - **`findLiveBrand` (Part 10):** that brand, every stored field, while
+ *   `disabled` is stored as false; null for a disabled brand, one with no
+ *   stored `disabled` and an id between two stored ones; in a run it sees
+ *   what the run wrote.
+ * - **`createProgram` (Part 10):** stores the program with its id, cast by
+ *   the offer schema, stamped with the write time and `__v` 0, answered as
+ *   stored; a program missing a required field rejects and stores nothing;
+ *   in a run it is unseen before the commit and gone when the run fails.
+ * - **`findProgramOfSource` (Part 10):** that program of that source, every
+ *   stored field; null for another source and an id between two stored
+ *   ones; in a run it sees a program the run created.
+ * - **`claimProgram` (Part 10):** sets the fields on a claimable candidate
+ *   (in no brand, null or none, or in the claim's brand) and answers it after
+ *   the write; claims nothing, writing nothing, for a candidate in another
+ *   brand, a manual one, an unavailable one, another source or an unknown
+ *   id; with `onlyWithoutCashbackAnswer` it claims only a candidate with no
+ *   stored answer; a refused value rejects and writes nothing; two
+ *   concurrent claims for two brands: one wins; in a run, unseen before the
+ *   commit and gone when the run fails.
+ * - **`restoreClaimedProgram` (Part 10):** sets and removes the fields on
+ *   the program exactly as the claim left it and answers true; false,
+ *   writing nothing, for another `updatedAt`, another brand, a status other
+ *   than approved, or a disabled program.
+ * - **`programsSplitFromInvolveDuplicate` (Part 10):** the rows whose
+ *   Involve duplicate is in another brand; empty for a duplicate in no brand
+ *   or in this one, for a row that is not an Involve row, and for a row with
+ *   no duplicate.
+ * - **`holdInvolveDuplicates` (Part 10):** a duplicate in no brand or in
+ *   this one gets only a new `updatedAt`, and the answer is true; a
+ *   duplicate in another brand is not written and the answer is false; no
+ *   Involve row writes nothing and answers true; in a run the hold is unseen
+ *   before the commit and gone when the run fails, and a duplicate the run
+ *   created in another brand is seen.
+ * - **`findProgramGoLiveState` (Part 11):** that program of that brand,
+ *   with its id and go-live fields only, each as stored, and only those it
+ *   has; null for a program of another brand and an id between two stored
+ *   ones; read outside any run, so a program a run has not committed is
+ *   not seen.
+ * - **`findProgramMemberRates` (Part 11):** that program of that brand,
+ *   with its id and member-rate fields only, each as stored; with a source,
+ *   only when the program has it; null for another brand, another source
+ *   and an id between two stored ones; read outside any run.
+ * - **`findImpactProgramForLink` (Part 11):** the brand's Impact program
+ *   with the same tracking link, or the campaign as its provider id (a
+ *   string) or its offer id (a number), as the offer schema reads it (its
+ *   defaults for fields the row lacks); null for another brand, another
+ *   source, an id stored as the other type and a program that shares none
+ *   of the three; in a run it sees an Impact program the run created.
  * - **A store failure throws:** every method rejects with the store's error
- *   against the broken store; none answers false or null.
+ *   against the broken store; none answers false, null or an empty list.
  *
  * The clock is frozen, so the write time is known on every store. A contract
  * never names a store's error class: the harness says which error is which.
@@ -69,7 +142,43 @@ const ID = {
   routeBelow: '646408c0ffee0000000000c1',
   routeAbove: '646408c0ffee0000000000c3',
   routeOtherBrand: '646408c0ffee0000000000c4',
+  routeSpaced: '646408c0ffee0000000000c5',
+  // Part 9: one decoy program for each clause of "live".
+  programNoStatus: '646408c0ffee0000000000b5',
+  programNoCountries: '646408c0ffee0000000000b6',
+  programDisabled: '646408c0ffee0000000000b7',
+  programNoDisabled: '646408c0ffee0000000000b8',
+  programPending: '646408c0ffee0000000000b9',
+  programRejected: '646408c0ffee0000000000ba',
+  programUnavailable: '646408c0ffee0000000000bb',
+  // Part 10: the attach's candidate, its Involve duplicate and decoys.
+  candidate: '646408c0ffee0000000000e2',
+  candidateBelow: '646408c0ffee0000000000e1',
+  candidateAbove: '646408c0ffee0000000000e3',
+  duplicate: '646408c0ffee0000000000e5',
+  created: '646408c0ffee0000000000e7',
+  // Part 11: the Attach helpers' programs and decoys.
+  helper: '646408c0ffee0000000000f2',
+  helperBelow: '646408c0ffee0000000000f1',
+  helperAbove: '646408c0ffee0000000000f3',
+  helperBetween: '646408c0ffee0000000000f4',
+  impactByProvider: '646408c0ffee0000000000f5',
+  impactByOffer: '646408c0ffee0000000000f6',
+  impactOtherBrand: '646408c0ffee0000000000f7',
+  impactManual: '646408c0ffee0000000000f8',
+  impactNumberProvider: '646408c0ffee0000000000f9',
+  impactStringOffer: '646408c0ffee0000000000fa',
 };
+
+/** Part 11: the Impact click URL and its campaign. */
+const IMPACT_LINK = 'https://example.sjv.io/c/111/222/640911';
+const IMPACT_CAMPAIGN = 640911;
+
+/** An Involve campaign id the Part 10 candidate and its duplicate share. */
+const CAMPAIGN = 640810;
+
+/** The settings the legacy-coverage backfill gives a route it adds. */
+const LEGACY_SETTINGS = { priority: 1000, enabled: true };
 
 /** A stored brand, written outside the port. */
 function storedBrand(id: unknown, slug: string, extra: Row = {}): Row {
@@ -100,6 +209,139 @@ function storedProgram(id: unknown, brandId: unknown): Row {
     offer_id: `contract-${String(id)}`,
     countries: 'Thailand',
     disabled: false,
+  };
+}
+
+/** A stored program a Part 10 attach can claim: pending, off, in no brand. */
+function storedCandidate(id: unknown, offerId: number, extra: Row = {}): Row {
+  return {
+    _id: id,
+    offer_id: offerId,
+    merchant_id: offerId,
+    offer_name: `Candidate ${offerId}`,
+    source: 'involve',
+    sync_mode: 'managed',
+    status: 'pending_review',
+    disabled: true,
+    partner_availability: 'available',
+    tracking_link: 'https://track.example/candidate',
+    countries: 'Thailand',
+    createdAt: STAMPED_AT,
+    updatedAt: STAMPED_AT,
+    __v: 0,
+    ...extra,
+  };
+}
+
+/** A manual program as the Part 10 attach builds it (the fields it always sets). */
+function newManualProgram(id: unknown, brandId: unknown, offerId: number): Row {
+  return {
+    _id: id,
+    offer_id: offerId,
+    merchant_id: offerId,
+    offer_name: 'Stored brand - manual',
+    offer_name_display: 'Stored brand',
+    description: '',
+    preview_url: 'https://track.example/manual',
+    currency: 'THB',
+    lookup_value: `stored_brand_manual_${offerId}`,
+    validation_terms: 0,
+    payment_terms: 0,
+    marketplace_store_offer: false,
+    categories: '',
+    countries: 'Thailand, Vietnam',
+    countries_iso: ['TH', 'VN'],
+    commissions: [],
+    special_commissions: [],
+    tracking_link: 'https://track.example/manual',
+    commission_tracking: 'manual',
+    tracking_type: 'link',
+    directory_page: 'https://track.example/manual',
+    disabled: true,
+    commission_store: 0,
+    max_cap: 0,
+    product_type: [],
+    source: 'manual',
+    sync_mode: 'manual',
+    affiliate_network_id: null,
+    status: 'pending_review',
+    partner_availability: 'available',
+    partner_last_sync_state: 'never',
+    brand_id: brandId,
+    is_global: false,
+    default_country: 'TH',
+  };
+}
+
+/** What an attach sets when it claims a candidate (a part of it). */
+function attachSetFor(brandId: unknown): Row {
+  return {
+    brand_id: brandId,
+    sync_mode: 'managed',
+    offer_name: 'Stored brand',
+    status: 'approved',
+    disabled: false,
+    countries: 'Thailand, Vietnam',
+    countries_iso: ['TH', 'VN'],
+  };
+}
+
+/** Part 11: a stored program with every go-live and member-rate field, and more. */
+function storedHelperProgram(
+  id: unknown,
+  brandId: unknown,
+  extra: Row = {},
+): Row {
+  return {
+    _id: id,
+    brand_id: brandId,
+    offer_id: 640900,
+    merchant_id: 640900,
+    offer_name: 'Helper program',
+    source: 'impact',
+    sync_mode: 'managed',
+    status: 'pending_review',
+    disabled: true,
+    cashback_allowed: true,
+    commission_store: 4.5,
+    commissions: [{ Commission: '7%', type: 'percent' }],
+    product_type: [{ name: 'Shoes', commission_store: '3' }],
+    upsize_special_commission: 6,
+    upsize_product_types: [{ name: 'Bags', commission: '5' }],
+    partner_availability: 'available',
+    tracking_link: 'https://track.example/helper',
+    countries: 'Thailand',
+    max_cap: 100,
+    createdAt: STAMPED_AT,
+    updatedAt: STAMPED_AT,
+    __v: 0,
+    ...extra,
+  };
+}
+
+/** Part 11: a stored Impact program of `brandId`, every field the schema defaults stored. */
+function storedImpactProgram(
+  id: unknown,
+  brandId: unknown,
+  extra: Row = {},
+): Row {
+  return {
+    _id: id,
+    brand_id: brandId,
+    offer_id: 640990,
+    merchant_id: 640990,
+    offer_name: 'Impact program',
+    source: 'impact',
+    sync_mode: 'manual',
+    status: 'pending_review',
+    disabled: true,
+    tracking_link: 'https://example.sjv.io/c/111/222/640990',
+    provider_external_id: '640990',
+    countries: 'Thailand',
+    createdAt: STAMPED_AT,
+    updatedAt: STAMPED_AT,
+    __v: 0,
+    ...extra,
   };
 }
 
@@ -532,6 +774,1708 @@ export function describeBrandRoutesPortContract(
       });
     });
 
+    describe('findRouteModeOfBrand', () => {
+      const seed = async () => {
+        await h.insert({
+          brands: [
+            storedBrand(h.idOf(ID.brandBelow), 'below', {
+              route_mode: 'route-priority',
+            }),
+            storedBrand(h.idOf(ID.brand), 'wanted', { logo: 'kept' }),
+            storedBrand(h.idOf(ID.brandAbove), 'above', {
+              route_mode: 'route-priority',
+            }),
+          ],
+        });
+      };
+
+      it('answers that brand only, with its id and route mode and no other field', async () => {
+        await seed();
+
+        const answer = await h.port().findRouteModeOfBrand(id('brand'), null);
+
+        expectPlainRow(answer);
+        expect(answer).toStrictEqual({
+          _id: h.idOf(ID.brand),
+          route_mode: 'legacy',
+        });
+        await expect(
+          h.port().findRouteModeOfBrand(id('brandAbove'), null),
+        ).resolves.toStrictEqual({
+          _id: h.idOf(ID.brandAbove),
+          route_mode: 'route-priority',
+        });
+      });
+
+      it('answers a brand with no stored route mode with its id only', async () => {
+        const bare = storedBrand(h.idOf(ID.brand), 'bare');
+        delete bare.route_mode;
+        await h.insert({ brands: [bare] });
+
+        await expect(
+          h.port().findRouteModeOfBrand(id('brand'), null),
+        ).resolves.toStrictEqual({ _id: h.idOf(ID.brand) });
+      });
+
+      it('answers null for an id no brand has, between two stored ones', async () => {
+        await h.insert({
+          brands: [
+            storedBrand(h.idOf(ID.brandBelow), 'below'),
+            storedBrand(h.idOf(ID.brandAbove), 'above'),
+          ],
+        });
+
+        await expect(
+          h.port().findRouteModeOfBrand(id('brand'), null),
+        ).resolves.toBeNull();
+      });
+
+      it('in a run, sees the route mode the run wrote; outside the run, the stored one', async () => {
+        await seed();
+        let inside: unknown;
+        let outside: unknown;
+
+        await h.transactions().run(async (tx) => {
+          await h.port().setRoutePriorityMode(id('brand'), tx);
+          inside = await h.port().findRouteModeOfBrand(id('brand'), tx);
+          outside = await h.port().findRouteModeOfBrand(id('brand'), null);
+        });
+
+        expect(inside).toStrictEqual({
+          _id: h.idOf(ID.brand),
+          route_mode: 'route-priority',
+        });
+        expect(outside).toStrictEqual({
+          _id: h.idOf(ID.brand),
+          route_mode: 'legacy',
+        });
+      });
+    });
+
+    describe('listLiveProgramCountries', () => {
+      const program = (
+        key: keyof typeof ID,
+        extra: Row = {},
+        brand = ID.brand,
+      ) => ({
+        ...storedProgram(h.idOf(ID[key]), h.idOf(brand)),
+        ...extra,
+      });
+      const seed = async () => {
+        const noDisabled = program('programNoDisabled', { status: 'live' });
+        delete noDisabled.disabled;
+        const noCountries = program('programNoCountries', { status: 'live' });
+        delete noCountries.countries;
+        await h.insert({
+          offers: [
+            program('program', {
+              countries: 'Thailand, Vietnam',
+              status: 'live',
+              partner_availability: 'available',
+            }),
+            program('programNoStatus', { countries: 'Malaysia' }),
+            noCountries,
+            program('programDisabled', { disabled: true, status: 'live' }),
+            noDisabled,
+            program('programPending', { status: 'pending_review' }),
+            program('programRejected', { status: 'rejected' }),
+            program('programUnavailable', {
+              status: 'live',
+              partner_availability: 'unavailable',
+            }),
+            program('programAbove', { status: 'live' }, ID.brandAbove),
+          ],
+        });
+      };
+      const byId = (rows: Row[]) =>
+        [...rows].sort((a, b) => String(a._id).localeCompare(String(b._id)));
+
+      it("lists the brand's live programs only, each with its id and countries and no other field", async () => {
+        await seed();
+
+        const answer = await h
+          .port()
+          .listLiveProgramCountries(id('brand'), null);
+
+        expectPlainRow(answer);
+        expect(byId(answer as Row[])).toStrictEqual([
+          { _id: h.idOf(ID.program), countries: 'Thailand, Vietnam' },
+          { _id: h.idOf(ID.programNoStatus), countries: 'Malaysia' },
+          { _id: h.idOf(ID.programNoCountries) },
+        ]);
+      });
+
+      it('lists nothing for a brand with no live program', async () => {
+        await seed();
+
+        await expect(
+          h.port().listLiveProgramCountries(id('brandBetween'), null),
+        ).resolves.toEqual([]);
+      });
+
+      it('in a run, sees countries the run wrote; outside the run, the stored ones', async () => {
+        await seed();
+        let inside: Row[] = [];
+        let outside: Row[] = [];
+
+        await h.transactions().run(async (tx) => {
+          await h
+            .port()
+            .mirrorProgramCountries(
+              id('brand'),
+              id('program'),
+              { countries: 'Laos', countries_iso: ['LA'] },
+              tx,
+            );
+          inside = await h.port().listLiveProgramCountries(id('brand'), tx);
+          outside = await h.port().listLiveProgramCountries(id('brand'), null);
+        });
+
+        expect(
+          inside.find((row) => String(row._id) === ID.program)?.countries,
+        ).toBe('Laos');
+        expect(
+          outside.find((row) => String(row._id) === ID.program)?.countries,
+        ).toBe('Thailand, Vietnam');
+      });
+    });
+
+    describe('addRouteIfMissing, outside a run', () => {
+      it('stores a new route with the key and the settings, stamped with the write time, and answers nothing', async () => {
+        await seedRouteDecoys();
+        const before = await h.stored('routes');
+
+        const answer = await h
+          .port()
+          .addRouteIfMissing(keyOf('Thailand'), LEGACY_SETTINGS, null);
+
+        expect(answer).toBeUndefined();
+        const after = await h.stored('routes');
+        expect(after).toHaveLength(4);
+        const created = after.find(
+          (row) => !before.some((old) => String(old._id) === String(row._id)),
+        );
+        expect(created).toStrictEqual({
+          _id: created?._id,
+          brand_id: h.idOf(ID.brand),
+          integration_id: h.idOf(ID.program),
+          country: 'Thailand',
+          priority: 1000,
+          enabled: true,
+          createdAt: WRITTEN_AT,
+          updatedAt: WRITTEN_AT,
+          __v: 0,
+        });
+        expect(
+          after.filter((row) => String(row._id) !== String(created?._id)),
+        ).toStrictEqual(before);
+      });
+
+      it('keeps the route that has the key: its settings and other fields stay, and only its updatedAt becomes the write time', async () => {
+        await seedRouteDecoys();
+        await h.insert({
+          routes: [
+            storedRoute(
+              h.idOf(ID.route),
+              h.idOf(ID.brand),
+              h.idOf(ID.program),
+              'Thailand',
+              { priority: 50, enabled: false },
+            ),
+          ],
+        });
+        const before = await h.stored('routes');
+
+        await h
+          .port()
+          .addRouteIfMissing(keyOf('Thailand'), LEGACY_SETTINGS, null);
+
+        expect(await h.stored('routes')).toStrictEqual(
+          before.map((row) =>
+            String(row._id) === ID.route
+              ? { ...row, updatedAt: WRITTEN_AT }
+              : row,
+          ),
+        );
+      });
+
+      it('concurrent calls for one new key store one route', async () => {
+        await Promise.all(
+          Array.from({ length: 6 }, () =>
+            h
+              .port()
+              .addRouteIfMissing(keyOf('Thailand'), LEGACY_SETTINGS, null),
+          ),
+        );
+
+        const stored = await h.stored('routes');
+        expect(stored).toHaveLength(1);
+        expect(stored[0]).toMatchObject({
+          brand_id: h.idOf(ID.brand),
+          integration_id: h.idOf(ID.program),
+          country: 'Thailand',
+          priority: 1000,
+          enabled: true,
+        });
+      });
+    });
+
+    describe('addRouteIfMissing, in a run', () => {
+      it('is not seen outside the run before the run commits, and is stored when it commits', async () => {
+        let seenOutside: Row[] | undefined;
+
+        await h.transactions().run(async (tx) => {
+          await h
+            .port()
+            .addRouteIfMissing(keyOf('Thailand'), LEGACY_SETTINGS, tx);
+          seenOutside = await h.stored('routes');
+        });
+
+        expect(seenOutside).toEqual([]);
+        const stored = await h.stored('routes');
+        expect(stored).toHaveLength(1);
+        expect(stored[0]).toMatchObject({
+          brand_id: h.idOf(ID.brand),
+          integration_id: h.idOf(ID.program),
+          country: 'Thailand',
+          ...LEGACY_SETTINGS,
+        });
+      });
+
+      it('is gone when the run fails after it', async () => {
+        await seedRouteDecoys();
+        const before = await h.stored('routes');
+        const failure = new Error('the run fails after the coverage write');
+
+        const error = await rejectionOf(
+          h.transactions().run(async (tx) => {
+            await h
+              .port()
+              .addRouteIfMissing(keyOf('Thailand'), LEGACY_SETTINGS, tx);
+            await h
+              .port()
+              .addRouteIfMissing(keyOf('Vietnam'), LEGACY_SETTINGS, tx);
+            throw failure;
+          }),
+        );
+
+        expect(error).toBe(failure);
+        expect(await h.stored('routes')).toStrictEqual(before);
+      });
+    });
+
+    describe('listEnabledRouteCountries', () => {
+      const seed = async () => {
+        await seedRouteDecoys();
+        await h.insert({
+          routes: [
+            storedRoute(
+              h.idOf(ID.route),
+              h.idOf(ID.brand),
+              h.idOf(ID.program),
+              'Thailand',
+            ),
+            storedRoute(
+              h.idOf(ID.routeSpaced),
+              h.idOf(ID.brand),
+              h.idOf(ID.program),
+              ' Laos ',
+            ),
+          ],
+        });
+      };
+      const byId = (rows: Row[]) =>
+        [...rows].sort((a, b) => String(a._id).localeCompare(String(b._id)));
+
+      it('lists the enabled routes of that brand and program only, each with its id and country as stored and no other field', async () => {
+        // routeBelow (that brand and program, Vietnam) is enabled too.
+        await seed();
+
+        const answer = await h
+          .port()
+          .listEnabledRouteCountries(id('brand'), id('program'), null);
+
+        expectPlainRow(answer);
+        expect(byId(answer as Row[])).toStrictEqual([
+          { _id: h.idOf(ID.routeBelow), country: 'Vietnam' },
+          { _id: h.idOf(ID.route), country: 'Thailand' },
+          { _id: h.idOf(ID.routeSpaced), country: ' Laos ' },
+        ]);
+      });
+
+      it('does not list a disabled route', async () => {
+        await h.insert({
+          routes: [
+            storedRoute(
+              h.idOf(ID.route),
+              h.idOf(ID.brand),
+              h.idOf(ID.program),
+              'Thailand',
+              { enabled: false },
+            ),
+            storedRoute(
+              h.idOf(ID.routeAbove),
+              h.idOf(ID.brand),
+              h.idOf(ID.program),
+              'Vietnam',
+            ),
+          ],
+        });
+
+        await expect(
+          h.port().listEnabledRouteCountries(id('brand'), id('program'), null),
+        ).resolves.toStrictEqual([
+          { _id: h.idOf(ID.routeAbove), country: 'Vietnam' },
+        ]);
+      });
+
+      it('in a run, sees routes the run wrote; outside the run, the stored ones', async () => {
+        await seed();
+        let inside: Row[] = [];
+        let outside: Row[] = [];
+
+        await h.transactions().run(async (tx) => {
+          await h
+            .port()
+            .upsertRoute(keyOf('Malaysia'), { priority: 1, enabled: true }, tx);
+          inside = await h
+            .port()
+            .listEnabledRouteCountries(id('brand'), id('program'), tx);
+          outside = await h
+            .port()
+            .listEnabledRouteCountries(id('brand'), id('program'), null);
+        });
+
+        expect(inside.map((row) => row.country)).toContain('Malaysia');
+        expect(inside).toHaveLength(4);
+        expect(outside.map((row) => row.country)).not.toContain('Malaysia');
+        expect(outside).toHaveLength(3);
+      });
+    });
+
+    describe('mirrorProgramCountries', () => {
+      const MIRROR = {
+        countries: 'Thailand, Malaysia',
+        countries_iso: ['TH', 'MY'],
+      };
+      const seed = async () => {
+        await h.insert({
+          offers: [
+            storedProgram(h.idOf(ID.programBelow), h.idOf(ID.brand)),
+            {
+              ...storedProgram(h.idOf(ID.program), h.idOf(ID.brand)),
+              countries_iso: ['TH'],
+              status: 'live',
+            },
+            storedProgram(h.idOf(ID.programAbove), h.idOf(ID.brand)),
+          ],
+        });
+      };
+
+      it('sets the countries and their tokens on that program only, keeps its other fields, stamps the write time, and answers nothing', async () => {
+        await seed();
+        const before = await h.stored('offers');
+
+        const answer = await h
+          .port()
+          .mirrorProgramCountries(id('brand'), id('program'), MIRROR, null);
+
+        expect(answer).toBeUndefined();
+        expect(await h.stored('offers')).toStrictEqual([
+          before[0],
+          { ...before[1], ...MIRROR, updatedAt: WRITTEN_AT },
+          before[2],
+        ]);
+      });
+
+      it('stores an empty mirror as an empty string and an empty list', async () => {
+        await seed();
+
+        await h
+          .port()
+          .mirrorProgramCountries(
+            id('brand'),
+            id('program'),
+            { countries: '', countries_iso: [] },
+            null,
+          );
+
+        expect((await h.stored('offers'))[1]).toMatchObject({
+          countries: '',
+          countries_iso: [],
+        });
+      });
+
+      it('writes nothing for a program of another brand, nor for an id no program has', async () => {
+        await seed();
+        const before = await h.stored('offers');
+
+        await h
+          .port()
+          .mirrorProgramCountries(
+            id('brandAbove'),
+            id('program'),
+            MIRROR,
+            null,
+          );
+        await h
+          .port()
+          .mirrorProgramCountries(
+            id('brand'),
+            id('programBetween'),
+            MIRROR,
+            null,
+          );
+
+        expect(await h.stored('offers')).toStrictEqual(before);
+      });
+
+      it('in a run, is not seen outside before the run commits, and is stored when it commits', async () => {
+        await seed();
+        const before = await h.stored('offers');
+        let seenOutside: Row[] | undefined;
+
+        await h.transactions().run(async (tx) => {
+          await h
+            .port()
+            .mirrorProgramCountries(id('brand'), id('program'), MIRROR, tx);
+          seenOutside = await h.stored('offers');
+        });
+
+        expect(seenOutside).toStrictEqual(before);
+        expect((await h.stored('offers'))[1]).toMatchObject({
+          ...MIRROR,
+          updatedAt: WRITTEN_AT,
+        });
+      });
+
+      it('in a run, is gone when the run fails after it', async () => {
+        await seed();
+        const before = await h.stored('offers');
+        const failure = new Error('the run fails after the mirror write');
+
+        const error = await rejectionOf(
+          h.transactions().run(async (tx) => {
+            await h
+              .port()
+              .mirrorProgramCountries(id('brand'), id('program'), MIRROR, tx);
+            throw failure;
+          }),
+        );
+
+        expect(error).toBe(failure);
+        expect(await h.stored('offers')).toStrictEqual(before);
+      });
+    });
+
+    describe('findLiveBrand', () => {
+      const seed = async () => {
+        await h.insert({
+          brands: [
+            storedBrand(h.idOf(ID.brandBelow), 'below'),
+            storedBrand(h.idOf(ID.brand), 'live', {
+              description: 'A stored brand',
+              categories: ['Fashion'],
+            }),
+            storedBrand(h.idOf(ID.brandAbove), 'above', { disabled: true }),
+          ],
+        });
+      };
+
+      it('answers that brand while it is not disabled, every stored field', async () => {
+        await seed();
+
+        const answer = await h.port().findLiveBrand(id('brand'), null);
+
+        expectPlainRow(answer);
+        const stored = await h.stored('brands');
+        expect(answer).toStrictEqual(
+          stored.find((row) => String(row._id) === ID.brand),
+        );
+      });
+
+      it('answers null for a disabled brand, a brand with no stored disabled, and an id no brand has', async () => {
+        await seed();
+        const noDisabled = storedBrand(h.idOf(ID.brandBetween), 'no-flag');
+        delete noDisabled.disabled;
+        await h.insert({ brands: [noDisabled] });
+
+        await expect(
+          h.port().findLiveBrand(id('brandAbove'), null),
+        ).resolves.toBeNull();
+        await expect(
+          h.port().findLiveBrand(id('brandBetween'), null),
+        ).resolves.toBeNull();
+        await h.reset();
+        await h.insert({
+          brands: [
+            storedBrand(h.idOf(ID.brandBelow), 'below'),
+            storedBrand(h.idOf(ID.brandAbove), 'above'),
+          ],
+        });
+        await expect(
+          h.port().findLiveBrand(id('brand'), null),
+        ).resolves.toBeNull();
+      });
+
+      it('in a run, sees what the run wrote; outside the run, the stored brand', async () => {
+        await seed();
+        let inRun: Row | null = null;
+        let outside: Row | null = null;
+
+        await h.transactions().run(async (tx) => {
+          await h.port().setRoutePriorityMode(id('brand'), tx);
+          inRun = (await h
+            .port()
+            .findLiveBrand(id('brand'), tx)) as unknown as Row | null;
+          outside = (await h
+            .port()
+            .findLiveBrand(id('brand'), null)) as unknown as Row | null;
+        });
+
+        expect(inRun).toMatchObject({ route_mode: 'route-priority' });
+        expect(outside).toMatchObject({ route_mode: 'legacy' });
+      });
+    });
+
+    describe('createProgram', () => {
+      it('stores the program with its id, cast by the offer schema, stamped with the write time and __v 0, and answers it as stored', async () => {
+        await h.insert({
+          offers: [storedProgram(h.idOf(ID.programBelow), h.idOf(ID.brand))],
+        });
+
+        const answer = await h
+          .port()
+          .createProgram(
+            newManualProgram(
+              h.idOf(ID.created),
+              h.idOf(ID.brand),
+              64081,
+            ) as never,
+            null,
+          );
+
+        expectPlainRow(answer);
+        const stored = await h.stored('offers');
+        expect(stored).toHaveLength(2);
+        const created = stored.find((row) => String(row._id) === ID.created);
+        expect(answer).toStrictEqual(created);
+        expect(created).toMatchObject({
+          _id: h.idOf(ID.created),
+          offer_id: 64081,
+          merchant_id: 64081,
+          source: 'manual',
+          sync_mode: 'manual',
+          status: 'pending_review',
+          disabled: true,
+          brand_id: h.idOf(ID.brand),
+          countries: 'Thailand, Vietnam',
+          countries_iso: ['TH', 'VN'],
+          affiliate_network_id: null,
+          createdAt: WRITTEN_AT,
+          updatedAt: WRITTEN_AT,
+          __v: 0,
+        });
+      });
+
+      it('rejects a program the offer schema refuses (no offer name), and stores nothing', async () => {
+        const program = newManualProgram(
+          h.idOf(ID.created),
+          h.idOf(ID.brand),
+          64082,
+        );
+        delete program.offer_name;
+
+        const error = await rejectionOf(
+          h.port().createProgram(program as never, null),
+        );
+
+        expect(error).toBeInstanceOf(Error);
+        expect(await h.stored('offers')).toEqual([]);
+      });
+
+      it('in a run, is not seen outside before the run commits, and is stored when it commits', async () => {
+        let seenOutside: Row[] | undefined;
+
+        await h.transactions().run(async (tx) => {
+          await h
+            .port()
+            .createProgram(
+              newManualProgram(
+                h.idOf(ID.created),
+                h.idOf(ID.brand),
+                64083,
+              ) as never,
+              tx,
+            );
+          seenOutside = await h.stored('offers');
+        });
+
+        expect(seenOutside).toEqual([]);
+        expect(await h.stored('offers')).toEqual([
+          expect.objectContaining({ _id: h.idOf(ID.created), offer_id: 64083 }),
+        ]);
+      });
+
+      it('in a run, is gone when the run fails after it', async () => {
+        const failure = new Error('the run fails after the program write');
+
+        const error = await rejectionOf(
+          h.transactions().run(async (tx) => {
+            await h
+              .port()
+              .createProgram(
+                newManualProgram(
+                  h.idOf(ID.created),
+                  h.idOf(ID.brand),
+                  64084,
+                ) as never,
+                tx,
+              );
+            throw failure;
+          }),
+        );
+
+        expect(error).toBe(failure);
+        expect(await h.stored('offers')).toEqual([]);
+      });
+    });
+
+    describe('findProgramOfSource', () => {
+      const seed = async () => {
+        await h.insert({
+          offers: [
+            storedCandidate(h.idOf(ID.candidateBelow), 64101),
+            storedCandidate(h.idOf(ID.candidate), 64102),
+            storedCandidate(h.idOf(ID.candidateAbove), 64103, {
+              source: 'optimise',
+            }),
+          ],
+        });
+      };
+
+      it('answers the program with that id and source, every stored field', async () => {
+        await seed();
+
+        const answer = await h
+          .port()
+          .findProgramOfSource(id('candidate'), 'involve', null);
+
+        expectPlainRow(answer);
+        const stored = await h.stored('offers');
+        expect(answer).toStrictEqual(
+          stored.find((row) => String(row._id) === ID.candidate),
+        );
+      });
+
+      it('answers null for a program of another source, and for an id no program has, between two stored ones', async () => {
+        await seed();
+
+        await expect(
+          h.port().findProgramOfSource(id('candidateAbove'), 'involve', null),
+        ).resolves.toBeNull();
+        await expect(
+          h.port().findProgramOfSource(id('candidate'), 'optimise', null),
+        ).resolves.toBeNull();
+        await expect(
+          h.port().findProgramOfSource(id('duplicate'), 'involve', null),
+        ).resolves.toBeNull();
+      });
+
+      it('in a run, sees a program the run created; outside the run, nothing', async () => {
+        let inRun: unknown;
+        let outside: unknown;
+
+        await h.transactions().run(async (tx) => {
+          await h
+            .port()
+            .createProgram(
+              newManualProgram(
+                h.idOf(ID.created),
+                h.idOf(ID.brand),
+                64104,
+              ) as never,
+              tx,
+            );
+          inRun = await h
+            .port()
+            .findProgramOfSource(id('created'), 'manual', tx);
+          outside = await h
+            .port()
+            .findProgramOfSource(id('created'), 'manual', null);
+        });
+
+        expect(inRun).toMatchObject({
+          _id: h.idOf(ID.created),
+          offer_id: 64104,
+        });
+        expect(outside).toBeNull();
+      });
+    });
+
+    describe('claimProgram', () => {
+      const claimFor = (
+        brand: 'brand' | 'brandAbove',
+        onlyWithoutCashbackAnswer = false,
+      ) => ({
+        programId: id('candidate'),
+        source: 'involve' as const,
+        brandId: id(brand),
+        onlyWithoutCashbackAnswer,
+      });
+      const storedCandidateRow = async () =>
+        (await h.stored('offers')).find(
+          (row) => String(row._id) === ID.candidate,
+        );
+
+      it('claims a candidate in no brand: sets the fields, stamps the write time, keeps its other fields, and answers it after the write', async () => {
+        await h.insert({
+          offers: [
+            storedCandidate(h.idOf(ID.candidateBelow), 64201),
+            storedCandidate(h.idOf(ID.candidate), 64202),
+          ],
+        });
+        const before = await h.stored('offers');
+
+        const answer = await h
+          .port()
+          .claimProgram(
+            claimFor('brand'),
+            attachSetFor(h.idOf(ID.brand)),
+            null,
+          );
+
+        expectPlainRow(answer);
+        const after = await h.stored('offers');
+        const claimed = after.find((row) => String(row._id) === ID.candidate);
+        // The answer is the written document as Mongoose builds it: every
+        // stored field, and the schema's defaults for fields not stored, as
+        // the service's answer projected it before the move.
+        expect(answer).toMatchObject(claimed!);
+        expect(claimed).toStrictEqual({
+          ...before.find((row) => String(row._id) === ID.candidate),
+          ...attachSetFor(h.idOf(ID.brand)),
+          updatedAt: WRITTEN_AT,
+        });
+        expect(
+          after.find((row) => String(row._id) === ID.candidateBelow),
+        ).toStrictEqual(
+          before.find((row) => String(row._id) === ID.candidateBelow),
+        );
+      });
+
+      it("claims a candidate with a null brand, and one already in the claim's brand", async () => {
+        await h.insert({
+          offers: [
+            storedCandidate(h.idOf(ID.candidate), 64203, { brand_id: null }),
+          ],
+        });
+        await expect(
+          h
+            .port()
+            .claimProgram(
+              claimFor('brand'),
+              attachSetFor(h.idOf(ID.brand)),
+              null,
+            ),
+        ).resolves.toMatchObject({ brand_id: h.idOf(ID.brand) });
+
+        await expect(
+          h
+            .port()
+            .claimProgram(
+              claimFor('brand'),
+              { ...attachSetFor(h.idOf(ID.brand)), offer_name: 'Again' },
+              null,
+            ),
+        ).resolves.toMatchObject({
+          brand_id: h.idOf(ID.brand),
+          offer_name: 'Again',
+        });
+      });
+
+      it('claims nothing, and writes nothing, for a candidate in another brand', async () => {
+        await h.insert({
+          offers: [
+            storedCandidate(h.idOf(ID.candidate), 64204, {
+              brand_id: h.idOf(ID.brandAbove),
+            }),
+          ],
+        });
+        const before = await h.stored('offers');
+
+        await expect(
+          h
+            .port()
+            .claimProgram(
+              claimFor('brand'),
+              attachSetFor(h.idOf(ID.brand)),
+              null,
+            ),
+        ).resolves.toBeNull();
+        expect(await h.stored('offers')).toStrictEqual(before);
+      });
+
+      it('claims nothing, and writes nothing, for a manual program, an unavailable one, another source, or an id no program has', async () => {
+        const set = attachSetFor(h.idOf(ID.brand));
+        for (const extra of [
+          { sync_mode: 'manual' },
+          { partner_availability: 'unavailable' },
+          { source: 'optimise' },
+        ]) {
+          await h.reset();
+          await h.insert({
+            offers: [storedCandidate(h.idOf(ID.candidate), 64205, extra)],
+          });
+          const before = await h.stored('offers');
+
+          await expect(
+            h.port().claimProgram(claimFor('brand'), set, null),
+          ).resolves.toBeNull();
+          expect(await h.stored('offers')).toStrictEqual(before);
+        }
+
+        await h.reset();
+        await h.insert({
+          offers: [
+            storedCandidate(h.idOf(ID.candidateBelow), 64206),
+            storedCandidate(h.idOf(ID.candidateAbove), 64207),
+          ],
+        });
+        const before = await h.stored('offers');
+        await expect(
+          h.port().claimProgram(claimFor('brand'), set, null),
+        ).resolves.toBeNull();
+        expect(await h.stored('offers')).toStrictEqual(before);
+      });
+
+      it('claims a candidate with no sync mode and no availability stored', async () => {
+        const candidate = storedCandidate(h.idOf(ID.candidate), 64208);
+        delete candidate.sync_mode;
+        delete candidate.partner_availability;
+        await h.insert({ offers: [candidate] });
+
+        await expect(
+          h
+            .port()
+            .claimProgram(
+              claimFor('brand'),
+              attachSetFor(h.idOf(ID.brand)),
+              null,
+            ),
+        ).resolves.toMatchObject({ brand_id: h.idOf(ID.brand) });
+      });
+
+      it('saving a cashback answer claims only a candidate with no stored answer', async () => {
+        const set = {
+          ...attachSetFor(h.idOf(ID.brand)),
+          cashback_allowed: true,
+        };
+        await h.insert({
+          offers: [
+            storedCandidate(h.idOf(ID.candidate), 64209, {
+              cashback_allowed: false,
+            }),
+          ],
+        });
+        const before = await h.stored('offers');
+
+        await expect(
+          h.port().claimProgram(claimFor('brand', true), set, null),
+        ).resolves.toBeNull();
+        expect(await h.stored('offers')).toStrictEqual(before);
+        // Without an answer to save, the stored answer does not matter.
+        await expect(
+          h
+            .port()
+            .claimProgram(
+              claimFor('brand'),
+              attachSetFor(h.idOf(ID.brand)),
+              null,
+            ),
+        ).resolves.toMatchObject({ cashback_allowed: false });
+
+        for (const stored of [null, undefined]) {
+          await h.reset();
+          const candidate = storedCandidate(h.idOf(ID.candidate), 64210, {
+            cashback_allowed: stored,
+          });
+          if (stored === undefined) delete candidate.cashback_allowed;
+          await h.insert({ offers: [candidate] });
+
+          await expect(
+            h.port().claimProgram(claimFor('brand', true), set, null),
+          ).resolves.toMatchObject({ cashback_allowed: true });
+        }
+      });
+
+      it('rejects a value the offer schema refuses, and writes nothing', async () => {
+        await h.insert({
+          offers: [storedCandidate(h.idOf(ID.candidate), 64211)],
+        });
+        const before = await h.stored('offers');
+
+        const error = await rejectionOf(
+          h
+            .port()
+            .claimProgram(
+              claimFor('brand'),
+              { ...attachSetFor(h.idOf(ID.brand)), status: 'not-a-status' },
+              null,
+            ),
+        );
+
+        expect(error).toBeInstanceOf(Error);
+        expect(await h.stored('offers')).toStrictEqual(before);
+      });
+
+      it('two concurrent claims of one candidate for two brands: one is claimed, the other answers null', async () => {
+        await h.insert({
+          offers: [storedCandidate(h.idOf(ID.candidate), 64212)],
+        });
+
+        const answers = await Promise.all([
+          h
+            .port()
+            .claimProgram(
+              claimFor('brand'),
+              attachSetFor(h.idOf(ID.brand)),
+              null,
+            ),
+          h
+            .port()
+            .claimProgram(
+              claimFor('brandAbove'),
+              attachSetFor(h.idOf(ID.brandAbove)),
+              null,
+            ),
+        ]);
+
+        const won = answers.filter((answer) => answer !== null);
+        expect(won).toHaveLength(1);
+        expect((await storedCandidateRow())?.brand_id).toStrictEqual(
+          (won[0] as unknown as Row).brand_id,
+        );
+      });
+
+      it('in a run, is not seen outside before the run commits, and is stored when it commits', async () => {
+        await h.insert({
+          offers: [storedCandidate(h.idOf(ID.candidate), 64213)],
+        });
+        const before = await h.stored('offers');
+        let seenOutside: Row[] | undefined;
+
+        await h.transactions().run(async (tx) => {
+          await h
+            .port()
+            .claimProgram(
+              claimFor('brand'),
+              attachSetFor(h.idOf(ID.brand)),
+              tx,
+            );
+          seenOutside = await h.stored('offers');
+        });
+
+        expect(seenOutside).toStrictEqual(before);
+        expect(await storedCandidateRow()).toMatchObject({
+          brand_id: h.idOf(ID.brand),
+          status: 'approved',
+        });
+      });
+
+      it('in a run, is gone when the run fails after it', async () => {
+        await h.insert({
+          offers: [storedCandidate(h.idOf(ID.candidate), 64214)],
+        });
+        const before = await h.stored('offers');
+        const failure = new Error('the run fails after the claim');
+
+        const error = await rejectionOf(
+          h.transactions().run(async (tx) => {
+            await h
+              .port()
+              .claimProgram(
+                claimFor('brand'),
+                attachSetFor(h.idOf(ID.brand)),
+                tx,
+              );
+            throw failure;
+          }),
+        );
+
+        expect(error).toBe(failure);
+        expect(await h.stored('offers')).toStrictEqual(before);
+      });
+    });
+
+    describe('restoreClaimedProgram', () => {
+      /** The candidate as an attach without a run left it. */
+      const claimed = (extra: Row = {}) =>
+        storedCandidate(h.idOf(ID.candidate), 64301, {
+          ...attachSetFor(h.idOf(ID.brand)),
+          ...extra,
+        });
+      const restore = {
+        set: {
+          offer_name: 'Candidate 64301',
+          status: 'pending_review',
+          disabled: true,
+        },
+        unset: ['brand_id', 'countries_iso'],
+      };
+
+      it('sets and removes the fields on the program as the claim left it, stamps the write time, and answers true', async () => {
+        await h.insert({
+          offers: [
+            claimed(),
+            storedCandidate(h.idOf(ID.candidateAbove), 64302, {
+              ...attachSetFor(h.idOf(ID.brand)),
+            }),
+          ],
+        });
+        const before = await h.stored('offers');
+
+        await expect(
+          h
+            .port()
+            .restoreClaimedProgram(
+              id('candidate'),
+              id('brand'),
+              STAMPED_AT,
+              restore,
+            ),
+        ).resolves.toBe(true);
+
+        const after = await h.stored('offers');
+        const expected: Row = {
+          ...before.find((row) => String(row._id) === ID.candidate),
+          ...restore.set,
+          updatedAt: WRITTEN_AT,
+        };
+        delete expected.brand_id;
+        delete expected.countries_iso;
+        expect(
+          after.find((row) => String(row._id) === ID.candidate),
+        ).toStrictEqual(expected);
+        expect(
+          after.find((row) => String(row._id) === ID.candidateAbove),
+        ).toStrictEqual(
+          before.find((row) => String(row._id) === ID.candidateAbove),
+        );
+      });
+
+      it('answers false, and writes nothing, when the program changed meanwhile, left the brand, is not approved, or is disabled', async () => {
+        const cases: Array<{ extra: Row; claimedAt: Date }> = [
+          { extra: {}, claimedAt: WRITTEN_AT },
+          { extra: { brand_id: h.idOf(ID.brandAbove) }, claimedAt: STAMPED_AT },
+          { extra: { status: 'rejected' }, claimedAt: STAMPED_AT },
+          { extra: { disabled: true }, claimedAt: STAMPED_AT },
+        ];
+        for (const { extra, claimedAt } of cases) {
+          await h.reset();
+          await h.insert({ offers: [claimed(extra)] });
+          const before = await h.stored('offers');
+
+          await expect(
+            h
+              .port()
+              .restoreClaimedProgram(
+                id('candidate'),
+                id('brand'),
+                claimedAt,
+                restore,
+              ),
+          ).resolves.toBe(false);
+          expect(await h.stored('offers')).toStrictEqual(before);
+        }
+      });
+    });
+
+    describe('programsSplitFromInvolveDuplicate', () => {
+      /** The Involve candidate and its legacy duplicate (no source), with `duplicateExtra` on the duplicate. */
+      const seedPair = async (
+        duplicateExtra: Row,
+        candidateExtra: Row = {},
+      ) => {
+        const duplicate = storedCandidate(h.idOf(ID.duplicate), CAMPAIGN, {
+          ...duplicateExtra,
+        });
+        delete duplicate.source;
+        const candidate = storedCandidate(h.idOf(ID.candidate), CAMPAIGN, {
+          ...candidateExtra,
+        });
+        await h.insert({ offers: [candidate, duplicate] });
+        return candidate;
+      };
+
+      it('answers the rows whose Involve duplicate is in another brand', async () => {
+        const candidate = await seedPair({ brand_id: h.idOf(ID.brandAbove) });
+
+        const split = await h
+          .port()
+          .programsSplitFromInvolveDuplicate([candidate as never], id('brand'));
+
+        expect([...split]).toEqual([ID.candidate]);
+      });
+
+      it('answers none when the duplicate is in no brand or in this one', async () => {
+        for (const extra of [
+          {},
+          { brand_id: null },
+          { brand_id: h.idOf(ID.brand) },
+        ]) {
+          await h.reset();
+          const candidate = await seedPair(extra);
+
+          const split = await h
+            .port()
+            .programsSplitFromInvolveDuplicate(
+              [candidate as never],
+              id('brand'),
+            );
+
+          expect([...split]).toEqual([]);
+        }
+      });
+
+      it('answers none for a row that is not an Involve row, and for a row with no duplicate', async () => {
+        const notInvolve = await seedPair(
+          { brand_id: h.idOf(ID.brandAbove) },
+          { source: 'optimise' },
+        );
+        await expect(
+          h
+            .port()
+            .programsSplitFromInvolveDuplicate(
+              [notInvolve as never],
+              id('brand'),
+            ),
+        ).resolves.toEqual(new Set());
+
+        await h.reset();
+        const alone = storedCandidate(h.idOf(ID.candidate), CAMPAIGN);
+        const otherCampaign = storedCandidate(
+          h.idOf(ID.duplicate),
+          CAMPAIGN + 1,
+          {
+            brand_id: h.idOf(ID.brandAbove),
+          },
+        );
+        delete otherCampaign.source;
+        await h.insert({ offers: [alone, otherCampaign] });
+        await expect(
+          h
+            .port()
+            .programsSplitFromInvolveDuplicate([alone as never], id('brand')),
+        ).resolves.toEqual(new Set());
+      });
+    });
+
+    describe('holdInvolveDuplicates', () => {
+      const seedPair = async (duplicateExtra: Row) => {
+        const duplicate = storedCandidate(h.idOf(ID.duplicate), CAMPAIGN, {
+          ...duplicateExtra,
+        });
+        delete duplicate.source;
+        const candidate = storedCandidate(h.idOf(ID.candidate), CAMPAIGN);
+        await h.insert({ offers: [candidate, duplicate] });
+        return candidate;
+      };
+      const byId = (rows: Row[], key: keyof typeof ID) =>
+        rows.find((row) => String(row._id) === ID[key]);
+
+      it('holds a duplicate in no brand or in this one: only its updatedAt becomes the write time, and answers true', async () => {
+        for (const extra of [
+          {},
+          { brand_id: null },
+          { brand_id: h.idOf(ID.brand) },
+        ]) {
+          await h.reset();
+          const candidate = await seedPair(extra);
+          const before = await h.stored('offers');
+
+          await expect(
+            h
+              .port()
+              .holdInvolveDuplicates([candidate as never], id('brand'), null),
+          ).resolves.toBe(true);
+
+          const after = await h.stored('offers');
+          expect(byId(after, 'duplicate')).toStrictEqual({
+            ...byId(before, 'duplicate'),
+            updatedAt: WRITTEN_AT,
+          });
+          expect(byId(after, 'candidate')).toStrictEqual(
+            byId(before, 'candidate'),
+          );
+        }
+      });
+
+      it('answers false, and writes nothing, when the duplicate is in another brand', async () => {
+        const candidate = await seedPair({ brand_id: h.idOf(ID.brandAbove) });
+        const before = await h.stored('offers');
+
+        await expect(
+          h
+            .port()
+            .holdInvolveDuplicates([candidate as never], id('brand'), null),
+        ).resolves.toBe(false);
+        expect(await h.stored('offers')).toStrictEqual(before);
+      });
+
+      it('answers true, and writes nothing, for a row that is not an Involve row', async () => {
+        const candidate = storedCandidate(h.idOf(ID.candidate), CAMPAIGN, {
+          source: 'optimise',
+        });
+        const duplicate = storedCandidate(h.idOf(ID.duplicate), CAMPAIGN);
+        delete duplicate.source;
+        await h.insert({ offers: [candidate, duplicate] });
+        const before = await h.stored('offers');
+
+        await expect(
+          h
+            .port()
+            .holdInvolveDuplicates([candidate as never], id('brand'), null),
+        ).resolves.toBe(true);
+        expect(await h.stored('offers')).toStrictEqual(before);
+      });
+
+      it('in a run, the hold is not seen outside before the run commits, and is gone when the run fails', async () => {
+        const candidate = await seedPair({});
+        const before = await h.stored('offers');
+        let seenOutside: Row[] | undefined;
+        const failure = new Error('the run fails after the hold');
+
+        const error = await rejectionOf(
+          h.transactions().run(async (tx) => {
+            await expect(
+              h
+                .port()
+                .holdInvolveDuplicates([candidate as never], id('brand'), tx),
+            ).resolves.toBe(true);
+            seenOutside = await h.stored('offers');
+            throw failure;
+          }),
+        );
+
+        expect(error).toBe(failure);
+        expect(seenOutside).toStrictEqual(before);
+        expect(await h.stored('offers')).toStrictEqual(before);
+      });
+
+      it('in a run, sees a duplicate the run created in another brand, and answers false', async () => {
+        // The legacy row (no source) is attached; the run creates the synced
+        // Involve row of the same campaign in another brand.
+        const candidate = storedCandidate(h.idOf(ID.candidate), CAMPAIGN);
+        delete candidate.source;
+        await h.insert({ offers: [candidate] });
+        let held: boolean | undefined;
+
+        await h.transactions().run(async (tx) => {
+          const duplicate = newManualProgram(
+            h.idOf(ID.duplicate),
+            h.idOf(ID.brandAbove),
+            CAMPAIGN,
+          );
+          duplicate.source = 'involve';
+          await h.port().createProgram(duplicate as never, tx);
+          held = await h
+            .port()
+            .holdInvolveDuplicates([candidate as never], id('brand'), tx);
+        });
+
+        expect(held).toBe(false);
+      });
+    });
+
+    describe('findProgramGoLiveState', () => {
+      const GO_LIVE_FIELDS = [
+        '_id',
+        'status',
+        'disabled',
+        'cashback_allowed',
+        'commission_store',
+        'product_type',
+        'partner_availability',
+        'source',
+        'tracking_link',
+      ];
+      const seed = async () => {
+        await h.insert({
+          offers: [
+            storedHelperProgram(h.idOf(ID.helperBelow), h.idOf(ID.brand), {
+              offer_id: 640901,
+              status: 'approved',
+            }),
+            storedHelperProgram(h.idOf(ID.helper), h.idOf(ID.brand)),
+            storedHelperProgram(h.idOf(ID.helperAbove), h.idOf(ID.brandAbove), {
+              offer_id: 640903,
+            }),
+          ],
+        });
+      };
+
+      it('answers that program of that brand with its id and go-live fields only, each as stored', async () => {
+        await seed();
+
+        const answer = await h
+          .port()
+          .findProgramGoLiveState(id('brand'), id('helper'));
+
+        expectPlainRow(answer);
+        const stored = (await h.stored('offers')).find(
+          (row) => String(row._id) === ID.helper,
+        )!;
+        expect(answer).toStrictEqual(
+          Object.fromEntries(GO_LIVE_FIELDS.map((key) => [key, stored[key]])),
+        );
+      });
+
+      it('answers only the go-live fields the program has stored', async () => {
+        await h.insert({
+          offers: [
+            {
+              _id: h.idOf(ID.helper),
+              brand_id: h.idOf(ID.brand),
+              offer_id: 640904,
+              offer_name: 'Bare program',
+              status: 'rejected',
+            },
+          ],
+        });
+
+        await expect(
+          h.port().findProgramGoLiveState(id('brand'), id('helper')),
+        ).resolves.toStrictEqual({
+          _id: h.idOf(ID.helper),
+          status: 'rejected',
+        });
+      });
+
+      it('answers null for a program of another brand, and for an id no program has, between two stored ones', async () => {
+        await seed();
+
+        await expect(
+          h.port().findProgramGoLiveState(id('brand'), id('helperAbove')),
+        ).resolves.toBeNull();
+        await expect(
+          h.port().findProgramGoLiveState(id('brandAbove'), id('helper')),
+        ).resolves.toBeNull();
+        await expect(
+          h.port().findProgramGoLiveState(id('brand'), id('helperBetween')),
+        ).resolves.toBeNull();
+      });
+
+      it('reads outside any run: a program a run created and has not committed is not seen', async () => {
+        let during: unknown = 'not read';
+
+        await h.transactions().run(async (tx) => {
+          await h
+            .port()
+            .createProgram(
+              newManualProgram(
+                h.idOf(ID.created),
+                h.idOf(ID.brand),
+                640905,
+              ) as never,
+              tx,
+            );
+          during = await h
+            .port()
+            .findProgramGoLiveState(id('brand'), id('created'));
+        });
+
+        expect(during).toBeNull();
+        await expect(
+          h.port().findProgramGoLiveState(id('brand'), id('created')),
+        ).resolves.toMatchObject({ _id: h.idOf(ID.created), source: 'manual' });
+      });
+    });
+
+    describe('findProgramMemberRates', () => {
+      const RATE_FIELDS = [
+        '_id',
+        'source',
+        'offer_id',
+        'commission_store',
+        'commissions',
+        'product_type',
+        'upsize_special_commission',
+        'upsize_product_types',
+      ];
+      const seed = async () => {
+        await h.insert({
+          offers: [
+            storedHelperProgram(h.idOf(ID.helperBelow), h.idOf(ID.brand), {
+              offer_id: 640911,
+              commission_store: 1,
+            }),
+            storedHelperProgram(h.idOf(ID.helper), h.idOf(ID.brand)),
+            storedHelperProgram(h.idOf(ID.helperAbove), h.idOf(ID.brandAbove), {
+              offer_id: 640913,
+              commission_store: 2,
+            }),
+          ],
+        });
+      };
+      const ref = (
+        brand: 'brand' | 'brandAbove',
+        program: 'helper' | 'helperAbove' | 'helperBetween',
+        source?: string,
+      ) => ({
+        brandId: id(brand),
+        programId: id(program),
+        ...(source === undefined ? {} : { source: source as never }),
+      });
+
+      it('answers that program of that brand with its id and member-rate fields only, each as stored', async () => {
+        await seed();
+
+        const answer = await h
+          .port()
+          .findProgramMemberRates(ref('brand', 'helper'));
+
+        expectPlainRow(answer);
+        const stored = (await h.stored('offers')).find(
+          (row) => String(row._id) === ID.helper,
+        )!;
+        expect(answer).toStrictEqual(
+          Object.fromEntries(RATE_FIELDS.map((key) => [key, stored[key]])),
+        );
+      });
+
+      it('with a source, answers the program only when it has that source', async () => {
+        await seed();
+
+        await expect(
+          h.port().findProgramMemberRates(ref('brand', 'helper', 'impact')),
+        ).resolves.toMatchObject({
+          _id: h.idOf(ID.helper),
+          commission_store: 4.5,
+        });
+        await expect(
+          h.port().findProgramMemberRates(ref('brand', 'helper', 'involve')),
+        ).resolves.toBeNull();
+      });
+
+      it('answers null for a program of another brand, and for an id no program has, between two stored ones', async () => {
+        await seed();
+
+        await expect(
+          h.port().findProgramMemberRates(ref('brand', 'helperAbove')),
+        ).resolves.toBeNull();
+        await expect(
+          h.port().findProgramMemberRates(ref('brandAbove', 'helper')),
+        ).resolves.toBeNull();
+        await expect(
+          h.port().findProgramMemberRates(ref('brand', 'helperBetween')),
+        ).resolves.toBeNull();
+      });
+
+      it('reads outside any run: a program a run created and has not committed is not seen', async () => {
+        let during: unknown = 'not read';
+
+        await h.transactions().run(async (tx) => {
+          await h
+            .port()
+            .createProgram(
+              newManualProgram(
+                h.idOf(ID.created),
+                h.idOf(ID.brand),
+                640915,
+              ) as never,
+              tx,
+            );
+          during = await h.port().findProgramMemberRates({
+            brandId: id('brand'),
+            programId: id('created'),
+          });
+        });
+
+        expect(during).toBeNull();
+      });
+    });
+
+    describe('findImpactProgramForLink', () => {
+      const LINK = { trackingLink: IMPACT_LINK, campaignId: IMPACT_CAMPAIGN };
+      /**
+       * Programs that share one of the three with the link, but must not
+       * match. An Impact campaign is unique across brands (the offers'
+       * unique keys on source with offer_id and with provider_external_id),
+       * so the other brand's Impact program shares only the link.
+       */
+      const seedDecoys = async () => {
+        await h.insert({
+          offers: [
+            storedImpactProgram(
+              h.idOf(ID.impactOtherBrand),
+              h.idOf(ID.brandAbove),
+              {
+                offer_id: 640997,
+                tracking_link: IMPACT_LINK,
+                provider_external_id: '640997',
+              },
+            ),
+            storedImpactProgram(h.idOf(ID.impactManual), h.idOf(ID.brand), {
+              source: 'manual',
+              offer_id: IMPACT_CAMPAIGN,
+              tracking_link: IMPACT_LINK,
+              provider_external_id: String(IMPACT_CAMPAIGN),
+            }),
+            storedImpactProgram(
+              h.idOf(ID.impactNumberProvider),
+              h.idOf(ID.brand),
+              { offer_id: 640991, provider_external_id: IMPACT_CAMPAIGN },
+            ),
+            storedImpactProgram(
+              h.idOf(ID.impactStringOffer),
+              h.idOf(ID.brand),
+              {
+                offer_id: String(IMPACT_CAMPAIGN),
+                provider_external_id: '640992',
+              },
+            ),
+            storedImpactProgram(h.idOf(ID.helperBelow), h.idOf(ID.brand), {
+              offer_id: 640993,
+              provider_external_id: '640993',
+            }),
+          ],
+        });
+      };
+
+      it('answers null when only decoys are stored: another brand, another source, the campaign stored as the other type, and none of the three', async () => {
+        await seedDecoys();
+
+        await expect(
+          h.port().findImpactProgramForLink(id('brand'), LINK, null),
+        ).resolves.toBeNull();
+      });
+
+      it('answers the Impact program of the brand with the same tracking link, every stored field, as a plain row', async () => {
+        await seedDecoys();
+        await h.insert({
+          offers: [
+            storedImpactProgram(h.idOf(ID.helper), h.idOf(ID.brand), {
+              offer_id: 640994,
+              provider_external_id: '640994',
+              tracking_link: IMPACT_LINK,
+            }),
+          ],
+        });
+
+        const answer = await h
+          .port()
+          .findImpactProgramForLink(id('brand'), LINK, null);
+
+        expectPlainRow(answer);
+        const stored = (await h.stored('offers')).find(
+          (row) => String(row._id) === ID.helper,
+        );
+        expect(answer).toMatchObject(stored!);
+      });
+
+      it('answers the Impact program of the brand whose provider id is the campaign as a string', async () => {
+        await seedDecoys();
+        await h.insert({
+          offers: [
+            storedImpactProgram(h.idOf(ID.impactByProvider), h.idOf(ID.brand), {
+              offer_id: 640995,
+              provider_external_id: String(IMPACT_CAMPAIGN),
+            }),
+          ],
+        });
+
+        await expect(
+          h.port().findImpactProgramForLink(id('brand'), LINK, null),
+        ).resolves.toMatchObject({
+          _id: h.idOf(ID.impactByProvider),
+          offer_id: 640995,
+        });
+      });
+
+      it('answers the Impact program of the brand whose offer id is the campaign', async () => {
+        await seedDecoys();
+        await h.insert({
+          offers: [
+            storedImpactProgram(h.idOf(ID.impactByOffer), h.idOf(ID.brand), {
+              offer_id: IMPACT_CAMPAIGN,
+              provider_external_id: '640996',
+            }),
+          ],
+        });
+
+        await expect(
+          h.port().findImpactProgramForLink(id('brand'), LINK, null),
+        ).resolves.toMatchObject({
+          _id: h.idOf(ID.impactByOffer),
+          offer_id: IMPACT_CAMPAIGN,
+        });
+      });
+
+      it("answers the row as the offer schema reads it: the schema's defaults for fields the row lacks", async () => {
+        await h.insert({
+          offers: [
+            {
+              _id: h.idOf(ID.helper),
+              brand_id: h.idOf(ID.brand),
+              offer_id: IMPACT_CAMPAIGN,
+              offer_name: 'Bare Impact program',
+              source: 'impact',
+            },
+          ],
+        });
+
+        const answer = await h
+          .port()
+          .findImpactProgramForLink(id('brand'), LINK, null);
+
+        expectPlainRow(answer);
+        expect(answer).toMatchObject({
+          _id: h.idOf(ID.helper),
+          offer_id: IMPACT_CAMPAIGN,
+          source: 'impact',
+          status: 'approved',
+          extra_point: 1,
+          competitor_rates: [],
+          partner_last_sync_state: 'never',
+        });
+      });
+
+      it('in a run, sees an Impact program the run created; outside the run, nothing', async () => {
+        let inRun: unknown;
+        let outside: unknown = 'not read';
+
+        await h.transactions().run(async (tx) => {
+          await h.port().createProgram(
+            {
+              ...newManualProgram(
+                h.idOf(ID.created),
+                h.idOf(ID.brand),
+                IMPACT_CAMPAIGN,
+              ),
+              source: 'impact',
+              provider_external_id: String(IMPACT_CAMPAIGN),
+              tracking_link: IMPACT_LINK,
+            } as never,
+            tx,
+          );
+          inRun = await h
+            .port()
+            .findImpactProgramForLink(id('brand'), LINK, tx);
+          outside = await h
+            .port()
+            .findImpactProgramForLink(id('brand'), LINK, null);
+        });
+
+        expect(inRun).toMatchObject({
+          _id: h.idOf(ID.created),
+          source: 'impact',
+          offer_id: IMPACT_CAMPAIGN,
+        });
+        expect(outside).toBeNull();
+      });
+    });
+
     describe('a store failure throws', () => {
       it("isProgramOfBrand rejects with the store's error, never false", async () => {
         const error = await rejectionOf(
@@ -591,6 +2535,175 @@ export function describeBrandRoutesPortContract(
           }),
         );
         expect(h.isStoreDownError(inRun)).toBe(true);
+      });
+
+      /** `call` rejects with the store's error outside a run and in one. */
+      const rejectsBothWays = async (
+        call: (port: BrandRoutesPort, tx: never) => Promise<unknown>,
+      ) => {
+        const outside = await rejectionOf(call(h.brokenPort(), null as never));
+        expect(h.isStoreDownError(outside)).toBe(true);
+
+        let inRun: unknown;
+        await rejectionOf(
+          h.transactions().run(async (tx) => {
+            try {
+              await call(h.brokenPort(), tx as never);
+            } catch (thrown) {
+              inRun = thrown;
+              throw thrown;
+            }
+          }),
+        );
+        expect(h.isStoreDownError(inRun)).toBe(true);
+      };
+
+      it("findRouteModeOfBrand rejects with the store's error, never null, outside a run and in one", async () => {
+        await rejectsBothWays((port, tx) =>
+          port.findRouteModeOfBrand(id('brand'), tx),
+        );
+      });
+
+      it("listLiveProgramCountries rejects with the store's error, never an empty list, outside a run and in one", async () => {
+        await rejectsBothWays((port, tx) =>
+          port.listLiveProgramCountries(id('brand'), tx),
+        );
+      });
+
+      it("addRouteIfMissing rejects with the store's error, outside a run and in one", async () => {
+        await rejectsBothWays((port, tx) =>
+          port.addRouteIfMissing(keyOf('Thailand'), LEGACY_SETTINGS, tx),
+        );
+      });
+
+      it("listEnabledRouteCountries rejects with the store's error, never an empty list, outside a run and in one", async () => {
+        await rejectsBothWays((port, tx) =>
+          port.listEnabledRouteCountries(id('brand'), id('program'), tx),
+        );
+      });
+
+      it("mirrorProgramCountries rejects with the store's error, outside a run and in one", async () => {
+        await rejectsBothWays((port, tx) =>
+          port.mirrorProgramCountries(
+            id('brand'),
+            id('program'),
+            { countries: 'Thailand', countries_iso: ['TH'] },
+            tx,
+          ),
+        );
+      });
+
+      it("findLiveBrand rejects with the store's error, never null, outside a run and in one", async () => {
+        await rejectsBothWays((port, tx) =>
+          port.findLiveBrand(id('brand'), tx),
+        );
+      });
+
+      it("createProgram rejects with the store's error, outside a run and in one", async () => {
+        await rejectsBothWays((port, tx) =>
+          port.createProgram(
+            newManualProgram(
+              h.idOf(ID.created),
+              h.idOf(ID.brand),
+              64401,
+            ) as never,
+            tx,
+          ),
+        );
+      });
+
+      it("findProgramOfSource rejects with the store's error, never null, outside a run and in one", async () => {
+        await rejectsBothWays((port, tx) =>
+          port.findProgramOfSource(id('candidate'), 'involve', tx),
+        );
+      });
+
+      it("claimProgram rejects with the store's error, never null, outside a run and in one", async () => {
+        await rejectsBothWays((port, tx) =>
+          port.claimProgram(
+            {
+              programId: id('candidate'),
+              source: 'involve' as const,
+              brandId: id('brand'),
+              onlyWithoutCashbackAnswer: false,
+            },
+            attachSetFor(h.idOf(ID.brand)),
+            tx,
+          ),
+        );
+      });
+
+      it("restoreClaimedProgram rejects with the store's error, never false", async () => {
+        const error = await rejectionOf(
+          h
+            .brokenPort()
+            .restoreClaimedProgram(id('candidate'), id('brand'), STAMPED_AT, {
+              set: { status: 'pending_review' },
+              unset: ['brand_id'],
+            }),
+        );
+
+        expect(h.isStoreDownError(error)).toBe(true);
+      });
+
+      it("programsSplitFromInvolveDuplicate rejects with the store's error, never an empty set", async () => {
+        const error = await rejectionOf(
+          h
+            .brokenPort()
+            .programsSplitFromInvolveDuplicate(
+              [storedCandidate(h.idOf(ID.candidate), CAMPAIGN) as never],
+              id('brand'),
+            ),
+        );
+
+        expect(h.isStoreDownError(error)).toBe(true);
+      });
+
+      it("holdInvolveDuplicates rejects with the store's error, never true or false, outside a run and in one", async () => {
+        await rejectsBothWays((port, tx) =>
+          port.holdInvolveDuplicates(
+            [storedCandidate(h.idOf(ID.candidate), CAMPAIGN) as never],
+            id('brand'),
+            tx,
+          ),
+        );
+      });
+
+      it("findProgramGoLiveState rejects with the store's error, never null", async () => {
+        const error = await rejectionOf(
+          h.brokenPort().findProgramGoLiveState(id('brand'), id('helper')),
+        );
+
+        expect(h.isStoreDownError(error)).toBe(true);
+      });
+
+      it("findProgramMemberRates rejects with the store's error, never null, with and without a source", async () => {
+        const without = await rejectionOf(
+          h.brokenPort().findProgramMemberRates({
+            brandId: id('brand'),
+            programId: id('helper'),
+          }),
+        );
+        expect(h.isStoreDownError(without)).toBe(true);
+
+        const withSource = await rejectionOf(
+          h.brokenPort().findProgramMemberRates({
+            brandId: id('brand'),
+            programId: id('helper'),
+            source: 'impact',
+          }),
+        );
+        expect(h.isStoreDownError(withSource)).toBe(true);
+      });
+
+      it("findImpactProgramForLink rejects with the store's error, never null, outside a run and in one", async () => {
+        await rejectsBothWays((port, tx) =>
+          port.findImpactProgramForLink(
+            id('brand'),
+            { trackingLink: IMPACT_LINK, campaignId: IMPACT_CAMPAIGN },
+            tx,
+          ),
+        );
       });
     });
   });

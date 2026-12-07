@@ -490,6 +490,86 @@ test('api runtime image ships no happy-dom (a test-only DOM with a HIGH)', () =>
   );
 });
 
+test('api runtime image pins busybox, busybox-binsh and ssl_client floors past CVE-2026-140044', () => {
+  /*
+   * Since main 760cec5cb8 (2026-12-06) the gogocash-api candidate scan failed
+   * closed on HIGH CVE-2026-140044 in busybox, busybox-binsh and ssl_client
+   * 1.37.0-r31, shipped by the node:alpine base (Alpine 3.24.1) itself. All
+   * three build from Alpine's one busybox source package and the fix is
+   * 1.37.0-r32, so floor all three: one left at r31 keeps the scan red. Same
+   * quoted floor as the app-web runtime (#7634); the unquoted check is a
+   * lookbehind, so a bare `busybox>=` that the shell would read as a redirect
+   * fails.
+   */
+  const source = read('apps/api/Dockerfile');
+  const runtimeStart = source.lastIndexOf('\nFROM node:26.5.1-alpine');
+  assert.notEqual(runtimeStart, -1, 'apps/api/Dockerfile must declare a node:alpine runtime stage');
+  const runtime = source.slice(runtimeStart);
+
+  const apkLine = runtime.match(/^RUN apk add --no-cache --upgrade [^\n]*libcrypto3 libssl3[^\n]*$/m);
+  assert.ok(apkLine, 'apps/api/Dockerfile runtime must keep the libcrypto3/libssl3 upgrade on one apk line');
+  for (const pkg of ['busybox', 'busybox-binsh', 'ssl_client']) {
+    const escaped = pkg.replace('-', '\\-');
+    assert.match(
+      apkLine[0],
+      new RegExp(`\\s"${escaped}>=1\\.37\\.0-r32"(\\s|$)`),
+      `apps/api/Dockerfile runtime must upgrade ${pkg} to >=1.37.0-r32, quoted, on the libcrypto3/libssl3 apk line (CVE-2026-140044)`,
+    );
+    assert.doesNotMatch(
+      runtime,
+      new RegExp(`apk add[^\\n]*(?<!")\\b${escaped}>=`),
+      `apps/api/Dockerfile must quote the ${pkg} floor so the shell does not redirect`,
+    );
+  }
+  const userNode = runtime.indexOf('\nUSER node');
+  if (userNode !== -1) {
+    assert.ok(apkLine.index < userNode, 'apps/api/Dockerfile must upgrade busybox before dropping to USER node');
+  }
+});
+
+test('api runtime image ships no node-tar (dev only, 19 HIGH)', () => {
+  /*
+   * Since main 760cec5cb8 (2026-12-06) the gogocash-api candidate scan failed
+   * on 19 HIGH (CVE-2026-140230 to CVE-2026-140252, fixed in 8.0.2) against
+   * tar 7.5.22 in app/node_modules/tar. The root package-lock.json marks tar
+   * dev only. Nothing under apps/api/src, apps/api/scripts or packages needs
+   * it. Prune it before copying node_modules into the runtime stage because
+   * Railway loses runtime-stage delete whiteouts (#3872).
+   * The `(\s|$)` end keeps the match to tar itself, not tar-fs or tar-stream.
+   */
+  const source = read('apps/api/Dockerfile')
+    .split('\n')
+    .filter((line) => !/^\s*#/.test(line))
+    .join('\n')
+    .replace(/\\\n/g, ' ');
+  const stages = source.split(/(?=^FROM )/m).filter((stage) => stage.startsWith('FROM '));
+  const build = stages.find((stage) => /^FROM .+ AS build$/m.test(stage));
+  const runtime = stages.at(-1);
+  assert.ok(build && runtime !== build, 'the Dockerfile must have separate build and runtime stages');
+  assert.match(
+    runtime,
+    /^COPY --from=build \/app\/node_modules \.\/node_modules$/m,
+    'apps/api runtime must still copy the build stage node_modules',
+  );
+  const buildAt = build.search(/^RUN npm run build -w gogocash-api(\s|$)/m);
+  assert.ok(buildAt >= 0, 'the build stage must run the api build');
+  const removal = build.match(/^RUN rm -rf[^\n]*[ \t]\/app\/node_modules\/tar(?=(\s|$))[^\n]*$/m);
+  assert.ok(
+    removal && removal.index > buildAt,
+    'the build stage must delete /app/node_modules/tar after the api build (dev only, 19 HIGH, CVE-2026-140230 to CVE-2026-140252)',
+  );
+  assert.match(
+    removal[0],
+    /[ \t]\/app\/apps\/api\/node_modules\/tar(\s|$)/,
+    'the nested apps/api copy must go too, not just the hoisted one',
+  );
+  assert.doesNotMatch(
+    runtime,
+    /\brm -rf[^\n]*\bnode_modules\/tar['"]?(\s|$)/,
+    'a runtime-stage tar delete is lost on Railway; delete in the build stage only',
+  );
+});
+
 test('api image is built without braces (#3872)', () => {
   /*
    * braces 3.0.3 carries CVE-2026-93687 and has no fixed release. It reaches
@@ -5038,8 +5118,26 @@ test('every local action or workflow that a scanned file uses is scanned too (#7
  * and the "no copy below 1.13.6" floor in dependency-hygiene.test.mjs keeps it
  * out. GitHub withdrew the braces advisory on 2026-10-23 and the Trivy DB of
  * 2026-11-14 holds no record for braces 3.0.3. Empty is the goal state.
+ *
+ * 2026-12-06: CVE-2026-144302 and CVE-2026-144303 (websocket-driver 0.8.2,
+ * GHSA-pgmr-8h6h-x8vv and GHSA-mxfr-rg9v-vp3c) were added, expiring 2026-12-10
+ * (#7934). Both were published 2026-12-04 and failed trivy-fs on main from
+ * 6dab8113dc; 0.8.3 fixes them but stays inside min-release-age=7 until 9 Dec
+ * 02:39 ICT. Both need websocket-driver acting as a WebSocket server, and the
+ * one copy is a client inside the Firebase Realtime Database SDK, which no
+ * first-party code loads (the evidence is in the .trivyignore.yaml comment
+ * block). The 0.8.3 override bump removes both rows.
  */
-const ACCEPTED_TRIVY_EXCEPTIONS = [];
+const ACCEPTED_TRIVY_EXCEPTIONS = [
+  {
+    id: 'CVE-2026-144302',
+    purls: ['pkg:npm/websocket-driver@0.8.2'],
+  },
+  {
+    id: 'CVE-2026-144303',
+    purls: ['pkg:npm/websocket-driver@0.8.2'],
+  },
+];
 
 test('Trivy exceptions are exactly the reviewed, unexpired set', () => {
   assert.ok(exists(TRIVY_EXCEPTIONS), 'Trivy exception policy must be reviewable');

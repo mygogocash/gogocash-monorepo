@@ -1,0 +1,61 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/wallets/640511000000000000000001/adjust",
+    "headers": {
+      "idempotency-key": "step-key-0001"
+    },
+    "body": {
+      "type": "credit",
+      "amount": 20,
+      "currency": "THB",
+      "reason": "Synthetic reason the admin typed",
+      "reward_kind": "compensation",
+      "order_partner": "involve",
+      "order_shop_offer_id": 7001,
+      "order_number": "ORD-6013"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "250",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"fa-YbtDhRjarhX8YxwPsy7YReq/BzU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This member has a claim on this order that is not rejected (status: approved). Finish the claim first. Nothing was credited.",
+      "timestamp": "2099-11-15T07:27:00.000Z",
+      "path": "/admin/wallets/640511000000000000000001/adjust"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [],
+    "commands": [
+      "find offers {\"find\":\"offers\",\"filter\":{\"offer_id\":7001,\"source\":\"involve\"},\"projection\":{\"merchant_id\":1,\"offer_name\":1},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"640511000000000000000001\"},\"merged_into_user_id\":null},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T07:27:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}},\"autocommit\":false,\"startTransaction\":true}",
+      "find walletadjustments {\"find\":\"walletadjustments\",\"filter\":{\"user_id\":{\"$oid\":\"640511000000000000000001\"},\"idempotency_key\":\"step-key-0001\"},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find reward_key_releases {\"find\":\"reward_key_releases\",\"filter\":{\"idempotency_key\":\"step-key-0001\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find reward_key_refusals {\"find\":\"reward_key_refusals\",\"filter\":{\"idempotency_key\":\"step-key-0001\"},\"projection\":{\"user_id\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find walletadjustments {\"find\":\"walletadjustments\",\"filter\":{\"user_id\":{\"$oid\":\"640511000000000000000001\"},\"type\":\"credit\",\"reward_kind\":\"compensation\",\"compensation_order.order_number_key\":\"ORD-6013\"},\"sort\":{\"createdAt\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"$and\":[{\"$or\":[{\"user_id\":{\"$oid\":\"640511000000000000000001\"}},{\"aff_sub1\":\"user_id:640511000000000000000001\"}]},{\"$or\":[{\"adv_sub1\":{\"$regex\":\"(^|\\\\|)\\\\s*ORD-6013\\\\s*(\\\\||$)\",\"$options\":\"i\"}},{\"adv_sub2\":{\"$regex\":\"(^|\\\\|)\\\\s*ORD-6013\\\\s*(\\\\||$)\",\"$options\":\"i\"}},{\"adv_sub3\":{\"$regex\":\"(^|\\\\|)\\\\s*ORD-6013\\\\s*(\\\\||$)\",\"$options\":\"i\"}},{\"adv_sub4\":{\"$regex\":\"(^|\\\\|)\\\\s*ORD-6013\\\\s*(\\\\||$)\",\"$options\":\"i\"}},{\"adv_sub5\":{\"$regex\":\"(^|\\\\|)\\\\s*ORD-6013\\\\s*(\\\\||$)\",\"$options\":\"i\"}}]}]},\"projection\":{\"merchant_id\":1,\"offer_name\":1,\"adv_sub1\":1,\"adv_sub2\":1,\"adv_sub3\":1,\"adv_sub4\":1,\"adv_sub5\":1,\"conversion_id\":1,\"provider_conversion_id\":1,\"quest_synthetic_reward\":1,\"reward_idempotency_key\":1,\"quest_payout_key\":1,\"conversion_status\":1,\"datetime_conversion\":1},\"autocommit\":false}",
+      "find missionorders {\"find\":\"missionorders\",\"filter\":{\"$or\":[{\"order_id\":{\"$regex\":\"^\\\\s*ORD-6013\\\\s*$\",\"$options\":\"i\"}},{\"orderId\":{\"$regex\":\"^\\\\s*ORD-6013\\\\s*$\",\"$options\":\"i\"}}],\"user_id\":{\"$oid\":\"640511000000000000000001\"},\"status\":{\"$ne\":\"rejected\"}},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "abortTransaction"
+    ],
+    "payout_records": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/wallets/640511000000000000000001/adjust -> 409: This member has a claim on this order that is not rejected (status: approved). Finish the claim first. Nothing was credited.",
+          "ConflictException: This member has a claim on this order that is not rejected (status: approved). Finish the claim first. Nothing was credited."
+        ]
+      }
+    ]
+  }
+}

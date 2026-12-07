@@ -1,0 +1,5 @@
+# A port read case stores its target outside every likely narrowing and expects it in the answer
+
+- Lesson: For each port read by address or id, store a target that a narrower filter would drop and expect it in the answer: an order in another status (approved, rejected) for a conversion read, and an offer with no `source` field, one with `source: null`, and a member rate stored as text for an offer read. Add one case through the caller as well (a new purchase stored as approved is stamped; a legacy offer with no source gives the saved member rate), so the answer cases are a parity check for the next store and not only the MongoDB command log.
+- Why: every #8057 contract order was `pending` and every offer had a `source`, so a terms-row read narrowed to `conversion_status: 'pending'` or a member-rate read narrowed to `source: { $exists: true }` passed both contract legs and PR CI; only the nightly MongoDB recordings caught them. A purchase first stored as approved would then read as missing and get no terms stamp.
+- Source: #8057

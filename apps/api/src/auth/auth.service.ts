@@ -33,9 +33,7 @@ import { isUserIdentitiesReadPrimary } from 'src/common/identity-read-flip';
 import { memberLogRef } from 'src/common/member-log-ref';
 import { lineProfileAvatarUrl } from './line-profile-avatar';
 import { validateMiniPaySiweMessage } from './minipay-siwe-message';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
-import { Point, PointDocument } from 'src/point/schemas/point.schema';
+import { Types } from 'mongoose';
 import {
   getAdminAuth,
   getSecondaryAdminAuth,
@@ -62,21 +60,15 @@ import {
 } from './replaced-phone-login';
 import { JwtService } from '@nestjs/jwt';
 import * as crypto from 'crypto';
+import { SIWE_NONCE_TTL_SECONDS } from './schemas/siwe-nonce.schema';
+import { TELEGRAM_AUTH_REPLAY_RETENTION_SLACK_SECONDS } from './schemas/telegram-auth-replay.schema';
+import { MOBILE_AUTH_HANDOFF_TTL_SECONDS } from './schemas/mobile-auth-handoff.schema';
+import { SiweNoncePort } from './siwe-nonce.port';
 import {
-  SIWE_NONCE_TTL_SECONDS,
-  SiweNonce,
-  SiweNonceDocument,
-} from './schemas/siwe-nonce.schema';
-import {
-  TELEGRAM_AUTH_REPLAY_RETENTION_SLACK_SECONDS,
-  TelegramAuthReplay,
-  TelegramAuthReplayDocument,
-} from './schemas/telegram-auth-replay.schema';
-import {
-  MOBILE_AUTH_HANDOFF_TTL_SECONDS,
-  MobileAuthHandoff,
-  MobileAuthHandoffDocument,
-} from './schemas/mobile-auth-handoff.schema';
+  TelegramAuthReplayPort,
+  type TelegramAuthReplayRedemption,
+} from './telegram-auth-replay.port';
+import { MobileAuthHandoffPort } from './mobile-auth-handoff.port';
 import { UserDocument } from 'src/user/schemas/user.schema';
 import {
   MergedAccountUnresolvedError,
@@ -784,16 +776,6 @@ const TELEGRAM_WIDGET_MAX_AGE_SECONDS = 60;
 /** Future-skew tolerance the Mini App verifier applies to `auth_date`. */
 const TELEGRAM_INITDATA_FUTURE_SKEW_SECONDS = 60;
 
-/**
- * MongoDB duplicate-key. On the replay collection this is not an error state:
- * it means a concurrent request inserted the same digest first, so THIS request
- * is the replay.
- */
-function isDuplicateKeyError(error: unknown): boolean {
-  const code = (error as { code?: number } | null | undefined)?.code;
-  return code === 11000 || code === 11001;
-}
-
 function phoneLoginLookupCandidates(phoneE164: string): string[] {
   const thaiLegacyPhone = /^\+66\d{8,9}$/.test(phoneE164)
     ? `0${phoneE164.slice(3)}`
@@ -920,13 +902,10 @@ export class AuthService {
     private readonly config: ConfigService,
     private readonly userService: UserService,
     private readonly jwtService: JwtService,
-    @InjectModel(Point.name) private pointModel: Model<PointDocument>,
-    @InjectModel(SiweNonce.name)
-    private siweNonceModel: Model<SiweNonceDocument>,
-    @InjectModel(TelegramAuthReplay.name)
-    private telegramAuthReplayModel: Model<TelegramAuthReplayDocument>,
-    @InjectModel(MobileAuthHandoff.name)
-    private mobileAuthHandoffModel: Model<MobileAuthHandoffDocument>,
+    // #6399 Part 11: the three single-use stores, behind their ports.
+    private readonly siweNonces: SiweNoncePort,
+    private readonly telegramAuthReplays: TelegramAuthReplayPort,
+    private readonly mobileAuthHandoffs: MobileAuthHandoffPort,
     private readonly accountRegistration: AccountRegistrationService,
     private readonly legalDocuments: LegalDocumentService,
     // `user_identities` dual-write (#1060 Phase 4). Optional so the existing
@@ -1853,19 +1832,15 @@ export class AuthService {
       (expiresAtSec + TELEGRAM_AUTH_REPLAY_RETENTION_SLACK_SECONDS) * 1000,
     );
 
-    let priorRedemption: unknown;
+    // A digest stored already, or inserted first by a concurrent request,
+    // answers 'replayed'; the port rethrows every other store error.
+    let redemption: TelegramAuthReplayRedemption;
     try {
-      priorRedemption = await this.telegramAuthReplayModel.findOneAndUpdate(
-        { signature_digest: digest },
-        { $setOnInsert: { signature_digest: digest, expires_at: expiresAt } },
-        { upsert: true, returnDocument: 'before' },
-      );
-    } catch (error: unknown) {
-      if (isDuplicateKeyError(error)) {
-        throw new UnauthorizedException(
-          'This Telegram sign-in has already been used. Please sign in again.',
-        );
-      }
+      redemption = await this.telegramAuthReplays.redeemOnce({
+        digest,
+        expiresAt,
+      });
+    } catch {
       this.logger.error(
         `Telegram replay guard unavailable (${scope}); refusing login`,
       );
@@ -1877,7 +1852,7 @@ export class AuthService {
       );
     }
 
-    if (priorRedemption) {
+    if (redemption === 'replayed') {
       throw new UnauthorizedException(
         'This Telegram sign-in has already been used. Please sign in again.',
       );
@@ -2771,10 +2746,10 @@ export class AuthService {
     }
     // 16 random bytes, 32 lower-case hex characters, as issueSiweNonce.
     const nonce = crypto.randomBytes(16).toString('hex');
-    await this.siweNonceModel.create({
+    await this.siweNonces.issueProof({
       nonce,
       address,
-      user_id: new Types.ObjectId(user._id.toString()),
+      userId: user._id.toString(),
       purpose,
     });
     return { nonce };
@@ -2860,14 +2835,14 @@ export class AuthService {
         revokedAt?.getTime() ?? 0,
       ),
     );
-    let spent: unknown;
+    let spent: boolean;
     try {
-      spent = await this.siweNonceModel.findOneAndDelete({
+      spent = await this.siweNonces.spendProof({
         nonce,
         address,
-        user_id: new Types.ObjectId(user._id.toString()),
+        userId: user._id.toString(),
         purpose,
-        createdAt: { $gte: oldestAcceptedNonce },
+        notBefore: oldestAcceptedNonce,
       });
     } catch (error: unknown) {
       this.logger.error(
@@ -4066,12 +4041,12 @@ export class AuthService {
     const oldestAcceptedNonce = new Date(
       Date.now() - SIWE_NONCE_TTL_SECONDS * 1000,
     );
-    const consumed = await this.siweNonceModel.findOneAndDelete({
+    // #3670 slice 2c: never a nonce minted for a "prove it's you" proof;
+    // the port matches the wallet lower-cased.
+    const consumed = await this.siweNonces.spendSignIn({
       nonce,
-      address: address.toLowerCase(),
-      createdAt: { $gte: oldestAcceptedNonce },
-      // #3670 slice 2c: never a nonce minted for a "prove it's you" proof.
-      purpose: { $exists: false },
+      address,
+      notBefore: oldestAcceptedNonce,
     });
     if (!consumed) {
       throw new UnauthorizedException('Your wallet sign-in request expired.');
@@ -4672,7 +4647,7 @@ export class AuthService {
     }
     // 16 random bytes → 32-char hex. EIP-4361 says nonce >= 8 chars alphanum.
     const nonce = crypto.randomBytes(16).toString('hex');
-    await this.siweNonceModel.create({ address: normalised, nonce });
+    await this.siweNonces.issueSignIn({ address: normalised, nonce });
     return { nonce };
   }
 
@@ -4763,11 +4738,11 @@ export class AuthService {
       session.membership_tier = String(userRecord.membership_tier);
     }
 
-    await this.mobileAuthHandoffModel.create({
-      code_hash: codeHash,
-      code_challenge: codeChallenge,
-      state_hash: stateHash,
-      user_id: userId,
+    await this.mobileAuthHandoffs.issue({
+      codeHash,
+      codeChallenge,
+      stateHash,
+      userId,
       session,
     });
 
@@ -4805,11 +4780,11 @@ export class AuthService {
     const createdAfter = new Date(
       Date.now() - MOBILE_AUTH_HANDOFF_TTL_SECONDS * 1000,
     );
-    const consumed = await this.mobileAuthHandoffModel.findOneAndDelete({
-      code_hash: codeHash,
-      code_challenge: codeChallenge,
-      state_hash: stateHash,
-      createdAt: { $gte: createdAfter },
+    const consumed = await this.mobileAuthHandoffs.consume({
+      codeHash,
+      codeChallenge,
+      stateHash,
+      notBefore: createdAfter,
     });
 
     if (!consumed) {
@@ -4968,12 +4943,12 @@ export class AuthService {
     );
     // Address-bound consume: a nonce issued for wallet A must not authenticate
     // wallet B even when the SIWE message+signature for B are otherwise valid.
-    const consumed = await this.siweNonceModel.findOneAndDelete({
+    // #3670 slice 2c: never a nonce minted for a "prove it's you" proof;
+    // the port matches the wallet lower-cased.
+    const consumed = await this.siweNonces.spendSignIn({
       nonce,
-      address: address.toLowerCase(),
-      createdAt: { $gte: oldestAcceptedNonce },
-      // #3670 slice 2c: never a nonce minted for a "prove it's you" proof.
-      purpose: { $exists: false },
+      address,
+      notBefore: oldestAcceptedNonce,
     });
     if (!consumed) {
       throw new UnauthorizedException('Your wallet sign-in request expired.');

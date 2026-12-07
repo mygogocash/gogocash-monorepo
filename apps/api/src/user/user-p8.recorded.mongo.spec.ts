@@ -62,12 +62,16 @@ import {
   recordedServiceCalls,
 } from 'src/test-support/recorded-service-call';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
+import { MEMBER_GUARD_ACCOUNTS_PORT_PROVIDER } from 'src/auth/member-guard-accounts.mongo.adapter';
 
 import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
 import { User, UserSchema } from './schemas/user.schema';
 import { SpendDataErasureService } from './spend-data-erasure.service';
 import { UserService } from './user.service';
+import { SIWE_NONCE_PORT_PROVIDER } from 'src/auth/siwe-nonce.mongo.adapter';
+import { TELEGRAM_AUTH_REPLAY_PORT_PROVIDER } from 'src/auth/telegram-auth-replay.mongo.adapter';
+import { MOBILE_AUTH_HANDOFF_PORT_PROVIDER } from 'src/auth/mobile-auth-handoff.mongo.adapter';
 
 // Keep provider I/O outside the replay. AuthService still verifies and mints
 // backend sessions with JwtService, and the auth guard still reads MongoDB.
@@ -242,6 +246,10 @@ describeMongo(
           UserService,
           AuthService,
           { provide: getModelToken(User.name), useValue: users },
+          MEMBER_GUARD_ACCOUNTS_PORT_PROVIDER,
+          SIWE_NONCE_PORT_PROVIDER,
+          TELEGRAM_AUTH_REPLAY_PORT_PROVIDER,
+          MOBILE_AUTH_HANDOFF_PORT_PROVIDER,
           ...CLEANUP.map(({ name, model }) => ({
             provide: getModelToken(model.name),
             useValue: models.get(name)!.live,
