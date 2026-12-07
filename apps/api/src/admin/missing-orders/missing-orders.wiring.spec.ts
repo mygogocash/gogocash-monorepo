@@ -6,13 +6,19 @@ import {
   OPTIONAL_DEPS_METADATA,
   SELF_DECLARED_DEPS_METADATA,
 } from '@nestjs/common/constants';
+import type { FactoryProvider, Provider } from '@nestjs/common';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import { Types } from 'mongoose';
+import type { Pool } from 'pg';
 
-import { DataAccessModule } from 'src/data-access/data-access.module';
+import {
+  DataAccessModule,
+  POSTGRES_POOL,
+} from 'src/data-access/data-access.module';
 import {
   MongoTransactionAdapter,
+  POSTGRES_POOL_MISSING_MESSAGE,
   TRANSACTION_PORT_PROVIDER,
 } from 'src/data-access/transaction.mongo.adapter';
 import { TransactionPort } from 'src/data-access/transaction.port';
@@ -35,6 +41,7 @@ import {
   MongoMissingOrdersAdapter,
 } from './missing-orders.mongo.adapter';
 import { MissingOrdersPort } from './missing-orders.port';
+import { PostgresMissingOrdersAdapter } from './missing-orders.postgres.adapter';
 import { MissingOrdersService } from './missing-orders.service';
 import {
   FakeMissingOrdersSession,
@@ -147,16 +154,117 @@ const modelsOf = (stores: ReturnType<typeof fakeMissingOrdersStores>) =>
   stores.calls.map((call) => `${call.model}.${call.method}`);
 
 describe("the missing-orders port's wiring (#6402 Part 33)", () => {
-  it('lists the service, the missing-orders port and the transaction port in AdminModule, which imports the data-access module', () => {
+  const VALID_POSTGRES_URL =
+    'postgresql://user:pass@localhost:5432/gogocash?sslmode=require';
+  let originalDataStore: string | undefined;
+  let originalPostgresUrl: string | undefined;
+
+  beforeEach(() => {
+    originalDataStore = process.env.DATA_STORE;
+    originalPostgresUrl = process.env.POSTGRES_URL;
+  });
+
+  afterEach(() => {
+    if (originalDataStore === undefined) delete process.env.DATA_STORE;
+    else process.env.DATA_STORE = originalDataStore;
+    if (originalPostgresUrl === undefined) delete process.env.POSTGRES_URL;
+    else process.env.POSTGRES_URL = originalPostgresUrl;
+  });
+
+  function findFactoryProvider(
+    providers: Provider[],
+    token: unknown,
+  ): FactoryProvider {
+    const match = providers.find(
+      (provider): provider is FactoryProvider =>
+        typeof provider === 'object' &&
+        provider !== null &&
+        'provide' in provider &&
+        provider.provide === token &&
+        'useFactory' in provider,
+    );
+    if (!match) {
+      throw new Error(`FactoryProvider for ${String(token)} not found`);
+    }
+    return match;
+  }
+
+  it('lists the service, the store-switched missing-orders port and the transaction port in AdminModule, which imports the data-access module', () => {
     const providers = Reflect.getMetadata(
       MODULE_METADATA.PROVIDERS,
       AdminModule,
-    ) as unknown[];
+    ) as Provider[];
     expect(providers).toContain(MissingOrdersService);
-    expect(providers).toContain(MISSING_ORDERS_PORT_PROVIDER);
+    expect(providers).toContain(MongoMissingOrdersAdapter);
+    expect(findFactoryProvider(providers, MissingOrdersPort)).toBeDefined();
     expect(providers).toContain(TRANSACTION_PORT_PROVIDER);
     expect(Reflect.getMetadata(MODULE_METADATA.IMPORTS, AdminModule)).toEqual(
       expect.arrayContaining([DataAccessModule]),
+    );
+  });
+
+  it('switches MissingOrdersPort on DATA_STORE and fails closed without POSTGRES_POOL', async () => {
+    const providers = Reflect.getMetadata(
+      MODULE_METADATA.PROVIDERS,
+      AdminModule,
+    ) as Provider[];
+    const stores = fakeMissingOrdersStores();
+    const fakePool = {
+      query: jest.fn(),
+      connect: jest.fn(),
+      end: jest.fn(),
+    } as unknown as Pool;
+
+    const buildModule = (poolValue: Pool | null) =>
+      Test.createTestingModule({
+        providers: [
+          { provide: POSTGRES_POOL, useValue: poolValue },
+          {
+            provide: getModelToken(MissionOrder.name),
+            useValue: stores.claimModel,
+          },
+          { provide: getModelToken(Offer.name), useValue: stores.offerModel },
+          { provide: getModelToken(User.name), useValue: stores.userModel },
+          {
+            provide: getModelToken(Conversion.name),
+            useValue: stores.conversionModel,
+          },
+          {
+            provide: getModelToken(FeeRate.name),
+            useValue: stores.feeRateModel,
+          },
+          {
+            provide: getModelToken(Deeplink.name),
+            useValue: stores.deeplinkModel,
+          },
+          {
+            provide: getModelToken(GototrackActivationEvent.name),
+            useValue: stores.activationModel,
+          },
+          {
+            provide: getModelToken(TrackingTap.name),
+            useValue: stores.trackingTapModel,
+          },
+          MongoMissingOrdersAdapter,
+          findFactoryProvider(providers, MissingOrdersPort),
+        ],
+      }).compile();
+
+    delete process.env.DATA_STORE;
+    const mongoRef = await buildModule(null);
+    expect(mongoRef.get(MissingOrdersPort)).toBeInstanceOf(
+      MongoMissingOrdersAdapter,
+    );
+
+    process.env.DATA_STORE = 'postgres';
+    process.env.POSTGRES_URL = VALID_POSTGRES_URL;
+    const pgRef = await buildModule(fakePool);
+    expect(pgRef.get(MissingOrdersPort)).toBeInstanceOf(
+      PostgresMissingOrdersAdapter,
+    );
+
+    await expect(buildModule(null)).rejects.toThrow(
+      POSTGRES_POOL_MISSING_MESSAGE,
     );
   });
 

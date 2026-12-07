@@ -98,7 +98,9 @@ import { COMPENSATION_ORDER_PORT_PROVIDER } from './rewards/compensation-order.m
 // Phase 3A: Missing Orders
 import { MissingOrdersController } from './missing-orders/missing-orders.controller';
 import { MissingOrdersService } from './missing-orders/missing-orders.service';
-import { MISSING_ORDERS_PORT_PROVIDER } from './missing-orders/missing-orders.mongo.adapter';
+import { MongoMissingOrdersAdapter } from './missing-orders/missing-orders.mongo.adapter';
+import { MissingOrdersPort } from './missing-orders/missing-orders.port';
+import { PostgresMissingOrdersAdapter } from './missing-orders/missing-orders.postgres.adapter';
 import { MissingOrderPartnerTracer } from './missing-orders/missing-order-partner-tracer.service';
 import { MissingOrderPartnerRecordSync } from './missing-orders/missing-order-partner-record.sync';
 import { MissingOrderPartnerRecordCron } from './missing-orders/missing-order-partner-record.cron';
@@ -813,9 +815,15 @@ import {
     REWARD_KEY_RELEASE_PORT_PROVIDER,
     MissingOrdersService,
     // #6402 Part 33: the missing-order claims' port (MissionOrder, Offer,
-    // User, Conversion and FeeRate models). Each hand-off and note runs in
+    // User, Conversion, FeeRate, Deeplink, GototrackActivationEvent and
+    // TrackingTap models / PostgreSQL 0031, 0033, 0005, 0006, 0034, 0027,
+    // 0038 and 0022). Each hand-off and note runs in
     // TRANSACTION_PORT_PROVIDER, listed below.
-    MISSING_ORDERS_PORT_PROVIDER,
+    ...createStorePortProvider(
+      MissingOrdersPort,
+      MongoMissingOrdersAdapter,
+      (pool) => new PostgresMissingOrdersAdapter(pool),
+    ),
     MissingOrderPartnerTracer,
     MissingOrderPartnerRecordSync,
     MissingOrderPartnerRecordCron,
