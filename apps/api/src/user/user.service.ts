@@ -163,6 +163,12 @@ import {
 } from './merged-account';
 import { Model, Types, isValidObjectId } from 'mongoose';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
+import {
+  createMongoUserServiceReadAuxStore,
+  createMongoUserServiceWriteAuxStore,
+  type UserServiceReadAuxStore,
+  type UserServiceWriteAuxStore,
+} from './user-service-aux.mongo.adapter';
 import { UserIdentityService } from './user-identity.service';
 import { resolveLinkedMyCashbackIds } from './mycashback-link';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
@@ -647,6 +653,21 @@ export class UserService {
   /** The referral funnel's store (#6467 Parts 4 and 7). */
   private readonly referralPort: ReferralPort;
 
+  private readAuxStore(): UserServiceReadAuxStore {
+    return createMongoUserServiceReadAuxStore({
+      referralClaimModel: this.referralClaimModel,
+      referralVisitModel: this.referralVisitModel,
+      userMyCashbacksModel: this.userMyCashbacksModel,
+    });
+  }
+
+  private writeAuxStore(): UserServiceWriteAuxStore {
+    return createMongoUserServiceWriteAuxStore({
+      questOutboxModel: this.questOutboxModel,
+      referralClaimModel: this.referralClaimModel,
+    });
+  }
+
   /*
    * #6926 fix round 1, L1: the port answers plain rows, never a Mongoose
    * document or query, and these helpers say so. A caller that chains a
@@ -976,19 +997,16 @@ export class UserService {
      * friends and must be able to report each one, but two inviters must never
      * both have an open claim on the same account.
      */
-    const pending = friend
-      ? await this.referralClaimModel
-          .exists({
-            claimant_id: new Types.ObjectId(friend.id),
-            status: 'pending',
-          })
-          .catch(() => null)
-      : null;
+    const hasPendingClaim = friend
+      ? await this.readAuxStore().hasPendingReferralClaim(
+          new Types.ObjectId(friend.id),
+        )
+      : false;
 
     const facts = {
       friendId: friend?.id ?? null,
       friendReferredBy: friend?.referredBy ?? null,
-      hasPendingClaim: Boolean(pending),
+      hasPendingClaim,
       inviterId,
     };
     let decision = decideReferralClaimEligibility(facts);
@@ -1033,11 +1051,10 @@ export class UserService {
        * keep would be a promise nobody can see broken.
        */
       if (decision.reason === 'not_found' && masked) {
-        await this.referralClaimModel.create({
-          inviter_id: new Types.ObjectId(inviterId),
+        await this.writeAuxStore().createUnmatchedReferralClaim({
+          inviterId: new Types.ObjectId(inviterId),
           masked,
-          named_by: method,
-          status: 'unmatched',
+          namedBy: method,
         });
         return { filed: true };
       }
@@ -1072,13 +1089,12 @@ export class UserService {
      * database, and answered the way the check above would have answered it.
      */
     try {
-      await this.referralClaimModel.create({
-        claimant_id: friendId,
+      await this.writeAuxStore().createPendingReferralClaim({
+        claimantId: friendId,
         evidence,
-        inviter_id: new Types.ObjectId(inviterId),
+        inviterId: new Types.ObjectId(inviterId),
         masked,
-        named_by: method,
-        status: 'pending',
+        namedBy: method,
       });
     } catch (error) {
       if ((error as { code?: unknown } | null)?.code === 11000) {
@@ -1295,11 +1311,7 @@ export class UserService {
       const [inviter, friend, visits] = await Promise.all([
         this.userAccountPort.findByIdSelect(inviterId, 'referral_code'),
         this.userAccountPort.findByIdSelect(friendId, 'createdAt'),
-        this.referralVisitModel
-          .find({ converted_user_id: friendId })
-          .select('referral_code converted_at first_seen_at')
-          .lean()
-          .exec(),
+        this.readAuxStore().findConvertedReferralVisits(friendId),
       ]);
 
       // The shared rule (`openedBeforeJoining`): with no readable join time
@@ -1389,20 +1401,12 @@ export class UserService {
       return { reports: [] };
     }
 
-    const rows = await this.referralClaimModel
-      .find({
-        inviter_id: new Types.ObjectId(userId),
-        named_by: { $in: [...REFERRAL_CLAIM_METHODS] },
-      })
-      .sort({ createdAt: -1 })
-      .limit(50)
-      .select('createdAt masked status')
-      .lean()
-      .exec()
-      .catch(() => []);
+    const rows = await this.readAuxStore().findReferralReportsByInviter(
+      new Types.ObjectId(userId),
+    );
 
     return {
-      reports: (rows as unknown as Record<string, unknown>[]).map((row) => ({
+      reports: rows.map((row) => ({
         at: row.createdAt instanceof Date ? row.createdAt.toISOString() : null,
         masked: typeof row.masked === 'string' ? row.masked : '',
         status: referralReportStatus(row.status),
@@ -1878,14 +1882,7 @@ export class UserService {
         await this.questOutboxPort.upsertIfAbsent(doc);
         return;
       }
-      await this.questOutboxModel!.updateOne(
-        {
-          source_type: doc.source_type,
-          source_event_id: doc.source_event_id,
-        },
-        { $setOnInsert: doc },
-        { upsert: true },
-      );
+      await this.writeAuxStore().upsertQuestOutboxIfAbsent(doc);
     } catch (error) {
       this.logger.warn(
         `Referral phone-verified recovery outbox failed for userRef=${userId.toHexString().slice(-6)}: ${
@@ -1910,15 +1907,9 @@ export class UserService {
   ): Promise<boolean> {
     if (!this.referralClaimModel) return false;
     try {
-      const claims = await this.referralClaimModel
-        .find({ claimant_id: userId, status: 'approved' })
-        .select('decided_by evidence inviter_id status')
-        .lean()
-        .exec();
-      return attributionRestsOnInviterWord(
-        claims as unknown as Record<string, unknown>[],
-        referrerId.toHexString(),
-      );
+      const claims =
+        await this.readAuxStore().findApprovedReferralClaims(userId);
+      return attributionRestsOnInviterWord(claims, referrerId.toHexString());
     } catch (error) {
       this.logger.warn(
         `Referral phone-verified recovery held for userRef=${userId.toHexString().slice(-6)}: claim history unreadable: ${
@@ -4272,9 +4263,8 @@ export class UserService {
       return { userMyCashback: null, user };
     }
 
-    const myCashbackDataList = await this.userMyCashbacksModel
-      .find({ _id: { $in: linkedMyCashbackIds } })
-      .lean();
+    const myCashbackDataList =
+      await this.readAuxStore().findMyCashbacksByIds(linkedMyCashbackIds);
 
     if (myCashbackDataList.length < 1) {
       return { userMyCashback: null, user };

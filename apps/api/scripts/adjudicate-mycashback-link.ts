@@ -53,6 +53,7 @@ import {
   assertMyCashbackLinkSubject,
   writeAdjudicatedLink,
 } from '../src/user/mycashback-link-subject';
+import { createMongoMyCashbackLinkSubjectStore } from '../src/user/mycashback-link-subject.mongo.adapter';
 import { sumMyCashbackThb } from '../src/user/mycashback-link-gaps';
 
 const TAG = '[adjudicate-mycashback-link]';
@@ -174,11 +175,14 @@ export async function adjudicate(
   // onto a member erased or deleting since the read.
   let written: 'linked' | 'user_gained_link';
   try {
-    written = await writeAdjudicatedLink(models.users, {
-      userId: user._id,
-      accountId: accountOid,
-      linkedBy: `admin:adjudication:${reason.trim().slice(0, 120)}`,
-    });
+    written = await writeAdjudicatedLink(
+      createMongoMyCashbackLinkSubjectStore(models.users),
+      {
+        userId: user._id,
+        accountId: accountOid,
+        linkedBy: `admin:adjudication:${reason.trim().slice(0, 120)}`,
+      },
+    );
   } catch (error) {
     log.error(`${TAG} REFUSED: ${refusalWords(error)} Nothing was written.`);
     return 1;

@@ -1,5 +1,9 @@
 import { Types, type ClientSession, type Model } from 'mongoose';
 import type { User } from './schemas/user.schema';
+import {
+  createMongoMergeLinkStore,
+  type MergeLinkStore,
+} from './merged-account.mongo.adapter';
 
 /**
  * #4336 slice C: following `users.merged_into_user_id` from a CLOSED account
@@ -57,14 +61,17 @@ export const MERGE_LINK_PROJECTION = {
  * document some other lookup returned.
  */
 export function rawMergeLinkLoader(
-  userModel: Pick<Model<User>, 'findById'>,
+  userModelOrStore: Pick<Model<User>, 'findById'> | MergeLinkStore,
   session?: ClientSession | null,
 ): MergeLinkLoader<MergeLinkRow> {
-  return async (id) =>
-    (await userModel.findById(id, MERGE_LINK_PROJECTION, {
-      lean: true,
-      ...(session ? { session } : {}),
-    })) as unknown as MergeLinkRow | null;
+  const candidate = userModelOrStore as Partial<MergeLinkStore>;
+  const store =
+    typeof candidate.findMergeLinkById === 'function'
+      ? (candidate as MergeLinkStore)
+      : createMongoMergeLinkStore(
+          userModelOrStore as Pick<Model<User>, 'findById'>,
+        );
+  return (id) => store.findMergeLinkById(id, session);
 }
 
 export type MergedPointer =

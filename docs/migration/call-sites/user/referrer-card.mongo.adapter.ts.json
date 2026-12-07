@@ -1,9 +1,9 @@
 {
-  "file": "user/referrer-card.ts",
+  "file": "user/referrer-card.mongo.adapter.ts",
   "module": "user",
   "calls": 1,
   "inTransaction": 0,
-  "moved": false,
+  "moved": true,
   "locked": false,
   "models": [
     {
