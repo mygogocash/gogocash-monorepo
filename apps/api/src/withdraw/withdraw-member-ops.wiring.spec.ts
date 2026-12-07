@@ -2,12 +2,18 @@ import 'reflect-metadata';
 import { MODULE_METADATA } from '@nestjs/common/constants';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
+import type { Pool } from 'pg';
 
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import { AnalyticsService } from 'src/analytics/analytics.service';
+import {
+  DataAccessModule,
+  POSTGRES_POOL,
+} from 'src/data-access/data-access.module';
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
 import {
   MongoTransactionAdapter,
+  POSTGRES_POOL_MISSING_MESSAGE,
   TRANSACTION_PORT_PROVIDER,
 } from 'src/data-access/transaction.mongo.adapter';
 import { TransactionPort } from 'src/data-access/transaction.port';
@@ -23,6 +29,7 @@ import {
 } from './admin-member-erasure.mongo.adapter';
 import { Types } from 'mongoose';
 import { AdminMemberErasurePort } from './admin-member-erasure.port';
+import { PostgresAdminMemberErasureAdapter } from './admin-member-erasure.postgres.adapter';
 import { AdminMemberErasureService } from './admin-member-erasure.service';
 import { UserContactOtp } from './schemas/user-contact-otp.schema';
 import {
@@ -49,7 +56,10 @@ function moduleProviderFor(token: unknown): ProviderEntry[] {
 }
 
 describe('WithdrawModule member contact OTP and erasure wiring (#6405)', () => {
+  const VALID_POSTGRES_URL =
+    'postgresql://test_user:test_password@db.example.test:5432/gogocash?sslmode=verify-full';
   const savedStore = process.env.DATA_STORE;
+  const savedPostgresUrl = process.env.POSTGRES_URL;
 
   beforeEach(() => {
     delete process.env.DATA_STORE;
@@ -58,6 +68,8 @@ describe('WithdrawModule member contact OTP and erasure wiring (#6405)', () => {
   afterEach(() => {
     if (savedStore === undefined) delete process.env.DATA_STORE;
     else process.env.DATA_STORE = savedStore;
+    if (savedPostgresUrl === undefined) delete process.env.POSTGRES_URL;
+    else process.env.POSTGRES_URL = savedPostgresUrl;
   });
 
   it('provides UserContactOtpPort, AdminMemberErasurePort, and TransactionPort in WithdrawModule', () => {
@@ -65,10 +77,13 @@ describe('WithdrawModule member contact OTP and erasure wiring (#6405)', () => {
       provide: UserContactOtpPort,
       useClass: MongoUserContactOtpAdapter,
     });
-    expect(ADMIN_MEMBER_ERASURE_PORT_PROVIDER).toEqual({
+    expect(ADMIN_MEMBER_ERASURE_PORT_PROVIDER).toMatchObject({
       provide: AdminMemberErasurePort,
-      useClass: MongoAdminMemberErasureAdapter,
+      useFactory: expect.any(Function),
     });
+    const imports =
+      Reflect.getMetadata(MODULE_METADATA.IMPORTS, WithdrawModule) ?? [];
+    expect(imports).toContain(DataAccessModule);
     expect(withdrawModuleProviders()).toEqual(
       expect.arrayContaining([
         UserContactOtpService,
@@ -158,6 +173,32 @@ describe('WithdrawModule member contact OTP and erasure wiring (#6405)', () => {
     expect(otpService.store).toBe(otpPort);
     expect(erasureService.erasureStore).toBe(erasurePort);
     expect(erasureService.transactions).toBe(txPort);
+  });
+
+  it('switches AdminMemberErasurePort on DATA_STORE and fails closed without POSTGRES_POOL', async () => {
+    const fakePool = {
+      query: jest.fn(),
+      connect: jest.fn(),
+      end: jest.fn(),
+    } as unknown as Pool;
+    const build = (poolValue: Pool | null) =>
+      Test.createTestingModule({
+        providers: [
+          ...(moduleProviderFor(AdminMemberErasurePort) as never[]),
+          { provide: POSTGRES_POOL, useValue: poolValue },
+          { provide: getModelToken(User.name), useValue: {} },
+        ],
+      }).compile();
+
+    process.env.DATA_STORE = 'postgres';
+    process.env.POSTGRES_URL = VALID_POSTGRES_URL;
+    const pgRef = await build(fakePool);
+    expect(pgRef.get(AdminMemberErasurePort)).toBeInstanceOf(
+      PostgresAdminMemberErasureAdapter,
+    );
+    await pgRef.close();
+
+    await expect(build(null)).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
   });
 
   it('MongoUserContactOtpAdapter rejects unknown OTP session objects that it did not read', async () => {

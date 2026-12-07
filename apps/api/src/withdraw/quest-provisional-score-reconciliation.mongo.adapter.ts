@@ -1,7 +1,11 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Model, type Types } from 'mongoose';
+import type { Pool } from 'pg';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { QuestProvisionalScoreLease } from 'src/quest-provisional-score/schemas/quest-provisional-score-lease.schema';
 
 import {
@@ -9,6 +13,7 @@ import {
   QuestProvisionalScoreReconciliationPort,
   type QuestProvisionalScoreReconciliationLease,
 } from './quest-provisional-score-reconciliation.port';
+import { PostgresQuestProvisionalScoreReconciliationAdapter } from './quest-provisional-score-reconciliation.postgres.adapter';
 
 /**
  * #6405 Part 19a: the lease commands of
@@ -188,5 +193,23 @@ export class MongoQuestProvisionalScoreReconciliationAdapter extends QuestProvis
 
 export const QUEST_PROVISIONAL_SCORE_RECONCILIATION_PORT_PROVIDER: Provider = {
   provide: QuestProvisionalScoreReconciliationPort,
-  useClass: MongoQuestProvisionalScoreReconciliationAdapter,
+  useFactory: (
+    pool?: Pool | null,
+    leaseModel?: Model<QuestProvisionalScoreLease>,
+  ): QuestProvisionalScoreReconciliationPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      return new PostgresQuestProvisionalScoreReconciliationAdapter(pool);
+    }
+    if (!leaseModel) {
+      throw new Error(
+        'QuestProvisionalScoreLeaseModel is required when DATA_STORE is mongo',
+      );
+    }
+    return new MongoQuestProvisionalScoreReconciliationAdapter(leaseModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(QuestProvisionalScoreLease.name), optional: true },
+  ],
 };

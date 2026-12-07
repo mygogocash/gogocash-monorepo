@@ -5,7 +5,13 @@ import {
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import { Types } from 'mongoose';
+import type { Pool } from 'pg';
 
+import {
+  DataAccessModule,
+  POSTGRES_POOL,
+} from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { Quest } from 'src/point/schemas/quest.schema';
 import { QuestProvisionalScoreLease } from 'src/quest-provisional-score/schemas/quest-provisional-score-lease.schema';
 import { CURRENT_QUEST_SCORE_SCOPE } from 'src/tasks/quest-conversion-score-operator';
@@ -19,6 +25,7 @@ import {
   QuestProvisionalScoreReconciliationPort,
   type QuestProvisionalScoreReconciliationLease,
 } from './quest-provisional-score-reconciliation.port';
+import { PostgresQuestProvisionalScoreReconciliationAdapter } from './quest-provisional-score-reconciliation.postgres.adapter';
 import { QuestProvisionalScoreReconciliationService } from './quest-provisional-score-reconciliation.service';
 import { Conversion } from './schemas/conversion.schema';
 import { WithdrawModule } from './withdraw.module';
@@ -28,15 +35,31 @@ const MODEL_TOKENS = [Quest, Conversion, QuestProvisionalScoreLease].map(
 );
 
 describe('WithdrawModule quest score re-pull lease wiring (#6405 Part 19a)', () => {
-  it('provides the Mongo lease adapter beside the service', () => {
+  const VALID_POSTGRES_URL =
+    'postgresql://test_user:test_password@db.example.test:5432/gogocash?sslmode=verify-full';
+  const originalDataStore = process.env.DATA_STORE;
+  const originalPostgresUrl = process.env.POSTGRES_URL;
+
+  afterEach(() => {
+    if (originalDataStore === undefined) delete process.env.DATA_STORE;
+    else process.env.DATA_STORE = originalDataStore;
+    if (originalPostgresUrl === undefined) delete process.env.POSTGRES_URL;
+    else process.env.POSTGRES_URL = originalPostgresUrl;
+  });
+
+  it('provides the FactoryProvider lease adapter beside the service', () => {
+    const imports: unknown[] = Reflect.getMetadata(
+      MODULE_METADATA.IMPORTS,
+      WithdrawModule,
+    );
+    expect(imports).toContain(DataAccessModule);
     const providers: unknown[] = Reflect.getMetadata(
       MODULE_METADATA.PROVIDERS,
       WithdrawModule,
     );
-    expect(providers).toContainEqual({
-      provide: QuestProvisionalScoreReconciliationPort,
-      useClass: MongoQuestProvisionalScoreReconciliationAdapter,
-    });
+    expect(providers).toContain(
+      QUEST_PROVISIONAL_SCORE_RECONCILIATION_PORT_PROVIDER,
+    );
     expect(providers).toContain(QuestProvisionalScoreReconciliationService);
   });
 
@@ -92,6 +115,32 @@ describe('WithdrawModule quest score re-pull lease wiring (#6405 Part 19a)', () 
         ],
       }).compile(),
     ).rejects.toThrow(/QuestProvisionalScoreReconciliationPort/);
+  });
+
+  it('switches QuestProvisionalScoreReconciliationPort on DATA_STORE and fails closed without POSTGRES_POOL', async () => {
+    const fakePool = {
+      query: jest.fn(),
+      connect: jest.fn(),
+      end: jest.fn(),
+    } as unknown as Pool;
+    const build = (poolValue: Pool | null) =>
+      Test.createTestingModule({
+        providers: [
+          QUEST_PROVISIONAL_SCORE_RECONCILIATION_PORT_PROVIDER,
+          { provide: POSTGRES_POOL, useValue: poolValue },
+          { provide: MODEL_TOKENS[2], useValue: {} },
+        ],
+      }).compile();
+
+    process.env.DATA_STORE = 'postgres';
+    process.env.POSTGRES_URL = VALID_POSTGRES_URL;
+    const pgRef = await build(fakePool);
+    expect(pgRef.get(QuestProvisionalScoreReconciliationPort)).toBeInstanceOf(
+      PostgresQuestProvisionalScoreReconciliationAdapter,
+    );
+    await pgRef.close();
+
+    await expect(build(null)).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
   });
 });
 

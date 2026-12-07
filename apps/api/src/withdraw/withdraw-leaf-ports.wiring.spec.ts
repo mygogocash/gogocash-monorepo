@@ -2,6 +2,13 @@ import 'reflect-metadata';
 import { MODULE_METADATA } from '@nestjs/common/constants';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
+import type { Pool } from 'pg';
+
+import {
+  DataAccessModule,
+  POSTGRES_POOL,
+} from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
 import { MongoPayoutShadowHistogramStore } from './mongo-payout-shadow-histogram.store';
 import {
@@ -17,6 +24,7 @@ import {
   STABLECOIN_WITHDRAW_FEE_SEED_PORT_PROVIDER,
 } from './stablecoin-withdraw-fee-seed.mongo.adapter';
 import { StablecoinWithdrawFeeSeedPort } from './stablecoin-withdraw-fee-seed.port';
+import { PostgresStablecoinWithdrawFeeSeedAdapter } from './stablecoin-withdraw-fee-seed.postgres.adapter';
 import { fakePayoutShadowHistogramStore } from './testing/fake-payout-shadow-histogram-store';
 import { WithdrawModule } from './withdraw.module';
 
@@ -82,11 +90,26 @@ describe('withdraw leaf ports wiring (#6405 Part 8)', () => {
     expect(fake.indexes()).toHaveLength(2);
   });
 
-  it('WithdrawModule provides the seed and its Mongo adapter under StablecoinWithdrawFeeSeedPort', () => {
-    expect(STABLECOIN_WITHDRAW_FEE_SEED_PORT_PROVIDER).toEqual({
+  const VALID_POSTGRES_URL =
+    'postgresql://test_user:test_password@db.example.test:5432/gogocash?sslmode=verify-full';
+  const originalDataStore = process.env.DATA_STORE;
+  const originalPostgresUrl = process.env.POSTGRES_URL;
+
+  afterEach(() => {
+    if (originalDataStore === undefined) delete process.env.DATA_STORE;
+    else process.env.DATA_STORE = originalDataStore;
+    if (originalPostgresUrl === undefined) delete process.env.POSTGRES_URL;
+    else process.env.POSTGRES_URL = originalPostgresUrl;
+  });
+
+  it('WithdrawModule provides the seed and its FactoryProvider under StablecoinWithdrawFeeSeedPort', () => {
+    expect(STABLECOIN_WITHDRAW_FEE_SEED_PORT_PROVIDER).toMatchObject({
       provide: StablecoinWithdrawFeeSeedPort,
-      useClass: MongoStablecoinWithdrawFeeSeedAdapter,
+      useFactory: expect.any(Function),
     });
+    const imports =
+      Reflect.getMetadata(MODULE_METADATA.IMPORTS, WithdrawModule) ?? [];
+    expect(imports).toContain(DataAccessModule);
     const providers =
       Reflect.getMetadata(MODULE_METADATA.PROVIDERS, WithdrawModule) ?? [];
     expect(providers).toEqual(
@@ -97,22 +120,44 @@ describe('withdraw leaf ports wiring (#6405 Part 8)', () => {
     );
   });
 
-  it('StablecoinWithdrawFeeSeed takes the port only, and the adapter the FeeRate model', async () => {
+  it('StablecoinWithdrawFeeSeed takes the port only, and the provider switches on DATA_STORE and fails closed without POSTGRES_POOL', async () => {
     expect(
       Reflect.getMetadata('design:paramtypes', StablecoinWithdrawFeeSeed),
     ).toEqual([StablecoinWithdrawFeeSeedPort]);
     const feeRateModel = { findOne: jest.fn(), updateOne: jest.fn() };
-    const moduleRef = await Test.createTestingModule({
-      providers: [
-        StablecoinWithdrawFeeSeed,
-        STABLECOIN_WITHDRAW_FEE_SEED_PORT_PROVIDER,
-        { provide: getModelToken(FeeRate.name), useValue: feeRateModel },
-      ],
-    }).compile();
+    const fakePool = {
+      query: jest.fn(),
+      connect: jest.fn(),
+      end: jest.fn(),
+    } as unknown as Pool;
+
+    const build = (poolValue: Pool | null) =>
+      Test.createTestingModule({
+        providers: [
+          StablecoinWithdrawFeeSeed,
+          STABLECOIN_WITHDRAW_FEE_SEED_PORT_PROVIDER,
+          { provide: POSTGRES_POOL, useValue: poolValue },
+          { provide: getModelToken(FeeRate.name), useValue: feeRateModel },
+        ],
+      }).compile();
+
+    delete process.env.DATA_STORE;
+    const moduleRef = await build(null);
     const adapter = moduleRef.get(StablecoinWithdrawFeeSeedPort);
     expect(adapter).toBeInstanceOf(MongoStablecoinWithdrawFeeSeedAdapter);
     expect((adapter as unknown as { feeRateModel: unknown }).feeRateModel).toBe(
       feeRateModel,
     );
+    await moduleRef.close();
+
+    process.env.DATA_STORE = 'postgres';
+    process.env.POSTGRES_URL = VALID_POSTGRES_URL;
+    const pgRef = await build(fakePool);
+    expect(pgRef.get(StablecoinWithdrawFeeSeedPort)).toBeInstanceOf(
+      PostgresStablecoinWithdrawFeeSeedAdapter,
+    );
+    await pgRef.close();
+
+    await expect(build(null)).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
   });
 });

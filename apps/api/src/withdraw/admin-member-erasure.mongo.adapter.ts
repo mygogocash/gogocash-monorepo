@@ -1,11 +1,15 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Types, type Model } from 'mongoose';
+import type { Pool } from 'pg';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import {
   duplicateIn,
   isMongoDuplicateKey,
   mongoSessionOf,
+  POSTGRES_POOL_MISSING_MESSAGE,
 } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import { accountDeletionRequestFilter } from 'src/user/account-deletion-schedule';
@@ -20,6 +24,7 @@ import {
   type AccountDeletionStampUpdate,
   type ErasureStateRow,
 } from './admin-member-erasure.port';
+import { PostgresAdminMemberErasureAdapter } from './admin-member-erasure.postgres.adapter';
 
 const ERASURE_STATE_SELECT =
   '_id market deletion_requested_at deletion_scheduled_for anonymized_at merged_into_user_id merged_account_ids deletion_follows_user_id';
@@ -124,5 +129,21 @@ export class MongoAdminMemberErasureAdapter extends AdminMemberErasurePort {
 
 export const ADMIN_MEMBER_ERASURE_PORT_PROVIDER: Provider = {
   provide: AdminMemberErasurePort,
-  useClass: MongoAdminMemberErasureAdapter,
+  useFactory: (
+    pool?: Pool | null,
+    userModel?: Model<User>,
+  ): AdminMemberErasurePort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      return new PostgresAdminMemberErasureAdapter(pool);
+    }
+    if (!userModel) {
+      throw new Error('UserModel is required when DATA_STORE is mongo');
+    }
+    return new MongoAdminMemberErasureAdapter(userModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(User.name), optional: true },
+  ],
 };
