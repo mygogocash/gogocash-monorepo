@@ -132,9 +132,11 @@ function WithdrawalBits({
             </p>
           ) : (
             (() => {
-              const slipSrc = row?.slip_file?.trim()
-                ? safeMediaSrc(pathImage(row.slip_file))
+              const rawSlip = row?.slip_file?.trim()
+                ? pathImage(row.slip_file)
                 : null;
+              const slipSrc = safeMediaSrc(rawSlip);
+              const downloadHref = safeMediaSrc(rawSlip, { allowData: false });
               return slipSrc ? (
                 <div className="flex flex-col gap-3">
                   {/* eslint-disable-next-line @next/next/no-img-element -- authenticated slip proxy */}
@@ -143,20 +145,22 @@ function WithdrawalBits({
                     alt="Payment slip"
                     className="border-ggc-line rounded-ggc-md w-full border"
                   />
-                  <Button
-                    variant="secondary"
-                    size="md"
-                    onClick={() => {
-                      const a = document.createElement("a");
-                      a.href = slipSrc;
-                      a.download = "payment-slip";
-                      a.target = "_blank";
-                      a.rel = "noopener noreferrer";
-                      a.click();
-                    }}
-                  >
-                    Save slip
-                  </Button>
+                  {downloadHref ? (
+                    <Button
+                      variant="secondary"
+                      size="md"
+                      onClick={() => {
+                        const a = document.createElement("a");
+                        a.href = downloadHref;
+                        a.download = "payment-slip";
+                        a.target = "_blank";
+                        a.rel = "noopener noreferrer";
+                        a.click();
+                      }}
+                    >
+                      Save slip
+                    </Button>
+                  ) : null}
                 </div>
               ) : (
                 <p className="text-ggc-body text-ggc-ink-muted m-0">

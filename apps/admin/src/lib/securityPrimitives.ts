@@ -1,7 +1,7 @@
 const BASE36_ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyz";
 const HEX_ALPHABET = "0123456789abcdef";
 const SAFE_RASTER_DATA_IMAGE_RE =
-  /^data:image\/(?:png|jpe?g|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon);base64,[A-Za-z0-9+/=]+$/i;
+  /^data:image\/(png|jpe?g|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon);base64,([A-Za-z0-9+/=]+)$/i;
 
 /**
  * Cryptographically strong unsigned 32-bit integer in `[0, 2^32)`.
@@ -130,7 +130,10 @@ export function safeExternalHref(
  * Allows safe relative `/...` paths (rejecting protocol-relative `//`),
  * `https:`, `http:`, `blob:`, and base64 raster `data:image/*` (never SVG or HTML).
  */
-export function safeMediaSrc(value: string | null | undefined): string | null {
+export function safeMediaSrc(
+  value: string | null | undefined,
+  options: { allowData?: boolean } = {},
+): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
   if (!trimmed) return null;
@@ -140,10 +143,20 @@ export function safeMediaSrc(value: string | null | undefined): string | null {
   }
   if (trimmed.startsWith("/")) {
     if (trimmed.startsWith("//") || trimmed.startsWith("/\\")) return null;
-    return trimmed;
+    try {
+      const parsed = new URL(trimmed, "https://relative.local");
+      if (parsed.origin !== "https://relative.local") return null;
+      return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+    } catch {
+      return null;
+    }
   }
   if (trimmed.toLowerCase().startsWith("data:")) {
-    return SAFE_RASTER_DATA_IMAGE_RE.test(trimmed) ? trimmed : null;
+    if (options.allowData === false) return null;
+    const match = SAFE_RASTER_DATA_IMAGE_RE.exec(trimmed);
+    return match
+      ? `data:image/${match[1]!.toLowerCase()};base64,${match[2]!}`
+      : null;
   }
   try {
     const url = new URL(trimmed);

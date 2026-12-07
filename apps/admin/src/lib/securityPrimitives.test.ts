@@ -59,14 +59,20 @@ describe("securityPrimitives", () => {
       safeExternalHref("data:text/html,<script>alert(1)</script>"),
     ).toBeNull();
 
-    expect(safeMediaSrc("/api/admin/slip/123")).toBe("/api/admin/slip/123");
+    expect(safeMediaSrc("/api/admin/slip/123?v=1")).toBe(
+      "/api/admin/slip/123?v=1",
+    );
     expect(safeMediaSrc("//evil.example/x.png")).toBeNull();
+    expect(safeMediaSrc("/\\evil.example/x.png")).toBeNull();
     expect(safeMediaSrc("blob:http://localhost:3000/abc-123")).toBe(
       "blob:http://localhost:3000/abc-123",
     );
     expect(safeMediaSrc("data:image/png;base64,iVBORw0KGgo=")).toBe(
       "data:image/png;base64,iVBORw0KGgo=",
     );
+    expect(
+      safeMediaSrc("data:image/png;base64,iVBORw0KGgo=", { allowData: false }),
+    ).toBeNull();
     expect(safeMediaSrc("data:image/svg+xml;base64,PHN2Zz4=")).toBeNull();
     expect(safeMediaSrc("javascript:alert(1)")).toBeNull();
   });

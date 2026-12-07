@@ -39,8 +39,7 @@ type CategoryIconPickerProps = {
  * (CodeQL js/xss-through-dom).
  */
 export function safeImageSrc(url: string | null | undefined): string | null {
-  if (!url) return null;
-  return /^(https?:\/\/|blob:|\/)/i.test(url.trim()) ? url : null;
+  return safeMediaSrc(url);
 }
 
 /**
