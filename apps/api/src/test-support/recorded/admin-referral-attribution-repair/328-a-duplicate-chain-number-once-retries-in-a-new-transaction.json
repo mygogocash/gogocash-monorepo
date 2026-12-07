@@ -284,7 +284,13 @@
       },
       {
         "collection": "$transaction",
-        "command": "abortTransaction"
+        "command": "abortTransaction",
+        "body": {
+          "abortTransaction": {
+            "$numberInt": "1"
+          },
+          "autocommit": false
+        }
       },
       {
         "collection": "users",
@@ -601,7 +607,13 @@
       },
       {
         "collection": "$transaction",
-        "command": "commitTransaction"
+        "command": "commitTransaction",
+        "body": {
+          "commitTransaction": {
+            "$numberInt": "1"
+          },
+          "autocommit": false
+        }
       }
     ],
     "rows": {

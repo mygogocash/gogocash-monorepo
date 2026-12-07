@@ -174,7 +174,13 @@
       },
       {
         "collection": "$transaction",
-        "command": "abortTransaction"
+        "command": "abortTransaction",
+        "body": {
+          "abortTransaction": {
+            "$numberInt": "1"
+          },
+          "autocommit": false
+        }
       }
     ],
     "rows": {},

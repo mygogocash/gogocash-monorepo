@@ -18,6 +18,8 @@ import {
   ReferralPayout,
   ReferralPayoutSchema,
 } from 'src/point/schemas/referral-payout.schema';
+import { conversionLifecyclePayloadHash } from 'src/quest-task-engine/conversion-lifecycle.service';
+import { canonicalConversionIdentity } from 'src/quest-task-engine/conversion-provider-identity';
 import { referralScopeKey } from 'src/quest-task-engine/quest-task-progress.service';
 import {
   QuestOutbox,
@@ -373,6 +375,63 @@ function outboxRow(n: number, friend: number, fields: Row = {}): Row {
   };
 }
 
+/** The lifecycle's first pending conversion event for `friend`. */
+function pendingConversionOutboxRow(n: number, friend: number): Row {
+  const at = seededAt(300 + n);
+  const conversionId = 64_050_000 + n;
+  const address = {
+    source: 'involve',
+    provider_account: 'default',
+    provider_conversion_id: String(conversionId),
+  };
+  const identity = canonicalConversionIdentity(address);
+  const eventId = `conversion:${identity}:transition:v1`;
+  const current = {
+    ...address,
+    conversion_id: conversionId,
+    offer_id: 10,
+    offer_name: 'Synthetic Offer',
+    merchant_id: 20,
+    user_id: m(friend),
+    aff_sub1: m(friend),
+    conversion_status: 'pending',
+    datetime_conversion: at,
+    currency: 'THB',
+    sale_amount: 120,
+    payout: 12,
+    base_payout: 12,
+    bonus_payout: 0,
+    quest_synthetic_reward: false,
+  };
+  const hash = conversionLifecyclePayloadHash(current);
+  return {
+    _id: outboxId(n),
+    source_type: 'affiliate_conversion',
+    source_event_id: eventId,
+    aggregate_id: identity,
+    event_type: 'pending',
+    transition_version: 1,
+    occurred_at: at,
+    payload: {
+      transition_id: eventId,
+      ...address,
+      transition_version: 1,
+      to_status: 'pending',
+      event_type: 'pending',
+      occurred_at: at,
+      ordering_key: `${at.toISOString()}:${hash}`,
+      payload_hash: hash,
+      current,
+      quarantined: false,
+    },
+    status: 'pending',
+    attempts: 0,
+    available_at: at,
+    createdAt: at,
+    updatedAt: at,
+  };
+}
+
 /** A quest progress row of `inviter` for `friend` at `stage`. */
 function progressRow(
   n: number,
@@ -538,7 +597,7 @@ function scrubDatabase(text: string): string {
   return text.replace(/recorded_[a-z0-9_]+_\d+_\d+/g, '<database>');
 }
 
-type Entry = { collection: string; command: string; body?: unknown };
+type Entry = { collection: string; command: string; body: unknown };
 
 /**
  * The driver commands a step sent to the watched collections, plus every
@@ -594,7 +653,11 @@ function commandLog(connection: () => Connection): EffectSource {
           commandName === 'commitTransaction' ||
           commandName === 'abortTransaction'
         ) {
-          entry = { collection: TRANSACTION, command: commandName };
+          entry = {
+            collection: TRANSACTION,
+            command: commandName,
+            body: wireBody(command),
+          };
         } else {
           const target = command[commandName];
           if (typeof target === 'string' && names.has(target)) {
@@ -720,7 +783,6 @@ const CUSTOM_WITH_EVERY_MONEY_PERMISSION = {
   permissions: ['withdraw:approve', 'wallet:adjust', 'referral:manage'],
 };
 const THAILAND = { scope: { kind: 'country', countryCodes: ['TH'] } };
-const VIETNAM = { scope: { kind: 'country', countryCodes: ['VN'] } };
 const NO_SUBJECT = { sub: undefined };
 
 // --- requests ------------------------------------------------------------
@@ -858,7 +920,7 @@ const STEPS: Step[] = [
   [
     '107-a-friend-with-no-market-is-refused-to-a-country-admin',
     history(m(MARKETLESS_FRIEND)),
-    { as: VIETNAM },
+    { as: THAILAND },
   ],
   ['108-an-unknown-friend-is-not-found', history(m(NOBODY))],
   ['109-a-friend-id-that-is-no-member-id-is-refused', history('not-an-id')],
@@ -1033,7 +1095,7 @@ const STEPS: Step[] = [
           outboxRow(2, FRIEND, {
             source_event_id: repairedEventId(FRIEND),
             event_type: 'attribution_repaired',
-            status: 'done',
+            status: 'completed',
           }),
         ],
       }),
@@ -1463,11 +1525,8 @@ const STEPS: Step[] = [
         {
           [REPAIRS]: chain(setLink(FRIEND, m(INVITER))),
           [OUTBOX]: [
-            outboxRow(2, FRIEND, { status: 'done' }),
-            outboxRow(3, FRIEND, {
-              source_type: 'conversion_status',
-              status: 'pending',
-            }),
+            outboxRow(2, FRIEND, { status: 'completed' }),
+            pendingConversionOutboxRow(3, FRIEND),
           ],
         },
         { [FRIEND]: { referred_by: m(INVITER) } },

@@ -368,7 +368,13 @@
       },
       {
         "collection": "$transaction",
-        "command": "commitTransaction"
+        "command": "commitTransaction",
+        "body": {
+          "commitTransaction": {
+            "$numberInt": "1"
+          },
+          "autocommit": false
+        }
       }
     ],
     "rows": {
@@ -477,7 +483,7 @@
             },
             "source_event_id": "account:6405d1000000000000000001:attribution_repaired:v1",
             "source_type": "account_registration",
-            "status": "done",
+            "status": "completed",
             "transition_version": {
               "$numberInt": "1"
             },
@@ -516,7 +522,7 @@
             },
             "source_event_id": "account:6405d1000000000000000001:attribution_repaired:v1",
             "source_type": "account_registration",
-            "status": "done",
+            "status": "completed",
             "transition_version": {
               "$numberInt": "1"
             },

@@ -333,7 +333,13 @@
       },
       {
         "collection": "$transaction",
-        "command": "commitTransaction"
+        "command": "commitTransaction",
+        "body": {
+          "commitTransaction": {
+            "$numberInt": "1"
+          },
+          "autocommit": false
+        }
       }
     ],
     "rows": {
