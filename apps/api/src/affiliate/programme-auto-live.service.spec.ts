@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 
 import { MongoAdminActivityAdapter } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
+import { MongoBrandOpsAdapter } from 'src/brand/brand-ops.mongo.adapter';
 import { MongoBrandRoutesAdapter } from 'src/brand/brand-routes.mongo.adapter';
 import { BrandService } from 'src/brand/brand.service';
 
@@ -737,6 +738,14 @@ describe('person_decided on the audit rows a person writes (#3884 slice 2, revie
         {} as never,
         brandModel as never,
         offerModel as never,
+      ),
+      brandOps: new MongoBrandOpsAdapter(
+        brandModel as never,
+        offerModel as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
       ),
       adminActivity,
       programmeRules: { assertGoLiveAllowed: jest.fn() },
