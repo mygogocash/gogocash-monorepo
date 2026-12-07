@@ -1,8 +1,12 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { Brand } from 'src/brand/schemas/brand.schema';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { plainRows } from 'src/offer/offer-plain-rows';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { TopBrandConfig } from 'src/offer/schemas/top-brand-config.schema';
@@ -22,6 +26,7 @@ import {
   type TopBrandListEntry,
   type TopBrandScope,
 } from './admin-top-brands.port';
+import { PostgresAdminTopBrandsAdapter } from './admin-top-brands.postgres.adapter';
 import { TOP_BRANDS_BRAND_FIELDS } from './admin-top-brands.brand-fields';
 
 /** A lean row as a plain row with its ids as text; a missing row stays `null`. */
@@ -170,5 +175,29 @@ export class MongoAdminTopBrandsAdapter extends AdminTopBrandsPort {
 
 export const ADMIN_TOP_BRANDS_PORT_PROVIDER: Provider = {
   provide: AdminTopBrandsPort,
-  useClass: MongoAdminTopBrandsAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    configModel: Model<TopBrandConfig> | undefined,
+    offerModel: Model<Offer> | undefined,
+    brandModel: Model<Brand> | undefined,
+  ): AdminTopBrandsPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresAdminTopBrandsAdapter(pool);
+    }
+    if (!configModel || !offerModel || !brandModel) {
+      throw new Error(
+        'TopBrandConfig, Offer, and Brand Mongoose models are required when DATA_STORE is mongo',
+      );
+    }
+    return new MongoAdminTopBrandsAdapter(configModel, offerModel, brandModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(TopBrandConfig.name), optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+    { token: getModelToken(Brand.name), optional: true },
+  ],
 };
