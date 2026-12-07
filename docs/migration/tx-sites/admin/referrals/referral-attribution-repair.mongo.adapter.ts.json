@@ -1,17 +1,17 @@
 {
-  "file": "admin/referrals/referral-attribution-repair.service.ts",
+  "file": "admin/referrals/referral-attribution-repair.mongo.adapter.ts",
   "wrappers": [
     {
       "name": "transaction",
-      "file": "admin/referrals/referral-attribution-repair.service.ts",
+      "file": "admin/referrals/referral-attribution-repair.mongo.adapter.ts",
       "reach": "function"
     }
   ],
   "sites": [
     {
       "kind": "wrapper",
-      "file": "admin/referrals/referral-attribution-repair.service.ts",
-      "enclosing": "ReferralAttributionRepairService.store > transaction",
+      "file": "admin/referrals/referral-attribution-repair.mongo.adapter.ts",
+      "enclosing": "MongoReferralAttributionRepairAdapter.store > transaction",
       "via": "withTransaction",
       "ordinal": 1,
       "models": [],

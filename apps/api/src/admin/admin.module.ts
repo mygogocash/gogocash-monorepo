@@ -82,6 +82,7 @@ import {
 
 // Phase 2B: Wallets
 import { WalletsController } from './wallets/wallets.controller';
+import { WALLETS_PORT_PROVIDER } from './wallets/wallets.mongo.adapter';
 import { WalletsService } from './wallets/wallets.service';
 import { RewardsController } from './rewards/rewards.controller';
 import { REWARDS_READ_PORT_PROVIDER } from './rewards/rewards-read.mongo.adapter';
@@ -104,10 +105,14 @@ import { PostgresMissingOrdersAdapter } from './missing-orders/missing-orders.po
 import { MissingOrderPartnerTracer } from './missing-orders/missing-order-partner-tracer.service';
 import { MissingOrderPartnerRecordSync } from './missing-orders/missing-order-partner-record.sync';
 import { MissingOrderPartnerRecordCron } from './missing-orders/missing-order-partner-record.cron';
+import { PAYOUT_DETAILS_EXPIRY_PORT_PROVIDER } from './payout-details-expiry/payout-details-expiry.mongo.adapter';
 import { PayoutDetailsExpiryService } from './payout-details-expiry/payout-details-expiry.service';
 import { PayoutDetailsExpiryCron } from './payout-details-expiry/payout-details-expiry.cron';
 
 // Phase 3B: Referrals
+import { REFERRAL_PORT_PROVIDER } from 'src/user/referral.mongo.adapter';
+import { ADMIN_REFERRALS_PORT_PROVIDER } from './referrals/admin-referrals.mongo.adapter';
+import { REFERRAL_ATTRIBUTION_REPAIR_PORT_PROVIDER } from './referrals/referral-attribution-repair.mongo.adapter';
 import { ReferralsController } from './referrals/referrals.controller';
 import { ReferralAttributionRepairController } from './referrals/referral-attribution-repair.controller';
 import { ReferralAttributionRepairService } from './referrals/referral-attribution-repair.service';
@@ -797,6 +802,7 @@ import {
     // UserMyCashback and AdminActivityEvent models).
     TRANSACTIONS_PORT_PROVIDER,
     WalletsService,
+    WALLETS_PORT_PROVIDER,
     RewardsService,
     // #6405 Part 15c: the rewards reads port (WalletAdjustment and User
     // models).
@@ -828,9 +834,13 @@ import {
     MissingOrderPartnerRecordSync,
     MissingOrderPartnerRecordCron,
     PayoutDetailsExpiryService,
+    PAYOUT_DETAILS_EXPIRY_PORT_PROVIDER,
     PayoutDetailsExpiryCron,
     ReferralsService,
+    ADMIN_REFERRALS_PORT_PROVIDER,
+    REFERRAL_PORT_PROVIDER,
     ReferralAttributionRepairService,
+    REFERRAL_ATTRIBUTION_REPAIR_PORT_PROVIDER,
     MembershipService,
     MembershipSummaryService,
     // #6402 Part 21b: the membership summary's port (Membership and

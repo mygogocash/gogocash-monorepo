@@ -1,19 +1,19 @@
 {
-  "file": "admin/referrals/referrals.service.ts",
+  "file": "admin/referrals/admin-referrals.mongo.adapter.ts",
   "module": "admin/referrals",
-  "calls": 37,
+  "calls": 31,
   "inTransaction": 0,
-  "moved": false,
+  "moved": true,
   "locked": true,
   "models": [
     {
       "model": "User",
-      "calls": 18,
+      "calls": 15,
       "passingSession": 0
     },
     {
       "model": "ReferralPayout",
-      "calls": 9,
+      "calls": 6,
       "passingSession": 0
     },
     {

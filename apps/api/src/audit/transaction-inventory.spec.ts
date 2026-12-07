@@ -615,7 +615,8 @@ describe('transaction inventory', () => {
       .filter(
         (s) =>
           s.kind === 'wrapper-caller' &&
-          s.via.startsWith('commitWalletAdjustment'),
+          (s.via.startsWith('commitWalletAdjustment') ||
+            s.via === 'commitAdjustment'),
       )
       .map((s) => s.enclosing);
     expect(callers).toEqual(
@@ -671,7 +672,8 @@ describe('transaction inventory', () => {
   it('counts a store transaction property once as a wrapper, not as another opening site', () => {
     const inFile = inventory.sites.filter(
       (s) =>
-        s.file === 'admin/referrals/referral-attribution-repair.service.ts',
+        s.file ===
+        'admin/referrals/referral-attribution-repair.mongo.adapter.ts',
     );
     expect(inFile.map((s) => s.kind)).toEqual(['wrapper']);
   });
@@ -1437,7 +1439,7 @@ describe('transaction inventory', () => {
     const adjust = inventory.sites.find(
       (s) => s.enclosing === 'WalletsService.adjust',
     );
-    expect(adjust?.unresolved).toBe(false);
+    expect(adjust?.unresolved).toBe(true);
     expect(adjust?.sessionPassedTo).toContain(
       'this.withdrawService.checkWithdraw (no session)',
     );

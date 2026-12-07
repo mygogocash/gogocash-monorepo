@@ -1,14 +1,14 @@
 {
-  "file": "admin/payout-details-expiry/payout-details-expiry.service.ts",
+  "file": "admin/payout-details-expiry/payout-details-expiry.mongo.adapter.ts",
   "module": "admin/payout-details-expiry",
-  "calls": 16,
+  "calls": 15,
   "inTransaction": 3,
-  "moved": false,
+  "moved": true,
   "locked": true,
   "models": [
     {
       "model": "Withdraw",
-      "calls": 15,
+      "calls": 14,
       "passingSession": 3
     },
     {

@@ -619,6 +619,10 @@ describe('scheduled job inventory (#6358)', () => {
       path.join(dir, 'payout-details-expiry.cron.ts'),
       'utf8',
     );
+    const adapter = readFileSync(
+      path.join(dir, 'payout-details-expiry.mongo.adapter.ts'),
+      'utf8',
+    );
     const service = readFileSync(
       path.join(dir, 'payout-details-expiry.service.ts'),
       'utf8',
@@ -629,7 +633,7 @@ describe('scheduled job inventory (#6358)', () => {
       ),
       // Nothing is awaited in the transaction before the fence check.
       /session\.withTransaction\(async \(\): Promise<ExpiryWrite> => \{(?:(?!\bawait\b)[\s\S])*?await currentWriteFence\(\)\?\.assertInSession\(session!\);/.test(
-        service,
+        adapter,
       ),
       /if \(error instanceof WriteFenceLostError\) throw error;/.test(service),
     ]).toEqual([true, true, true]);

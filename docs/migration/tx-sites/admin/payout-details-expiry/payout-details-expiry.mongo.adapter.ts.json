@@ -1,11 +1,11 @@
 {
-  "file": "admin/payout-details-expiry/payout-details-expiry.service.ts",
+  "file": "admin/payout-details-expiry/payout-details-expiry.mongo.adapter.ts",
   "wrappers": [],
   "sites": [
     {
       "kind": "opening",
-      "file": "admin/payout-details-expiry/payout-details-expiry.service.ts",
-      "enclosing": "PayoutDetailsExpiryService.expireOne",
+      "file": "admin/payout-details-expiry/payout-details-expiry.mongo.adapter.ts",
+      "enclosing": "MongoPayoutDetailsExpiryAdapter.expireOneInTransaction",
       "via": "withTransaction",
       "ordinal": 1,
       "models": [

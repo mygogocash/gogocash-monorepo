@@ -691,6 +691,10 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // dropping its unused `@InjectModel`s and `@InjectConnection`. The other
   // policy services still hold `mongoSessionOf` / `postgresDuplicateIn` bridges.
   'policy/policy-aggregate.service.ts',
+  // #6405: Stage 1 admin referrals, payout-details expiry, and wallets service.
+  'admin/referrals',
+  'admin/payout-details-expiry',
+  'admin/wallets/wallets.service.ts',
 ]);
 
 /**
