@@ -3,7 +3,7 @@ type: Directive
 title: Data-access pattern
 description: How a module moves behind the data-access layer for the Neon move (#6395) — port, MongoDB adapter, shared contract, lint list, inventories, recorded responses and the order of a Part, with the files to copy.
 tags: [audience:internal, practice]
-timestamp: 2026-11-15T00:00:00Z
+timestamp: 2026-12-07T00:00:00Z
 ---
 
 # Data-access pattern
@@ -13,6 +13,44 @@ The database moves to Neon Postgres behind a data-access layer
 MongoDB only through its own MongoDB adapter, and its services see a port.
 A Postgres adapter will run the same contract suite as the MongoDB one, so
 the two cannot drift. #6396 onward copies this pattern.
+
+## Fast-track rules in force (7 Dec 2026, founder decision `1A 2A 3A`)
+
+The founder approved [fast-track-plan.md](../../docs/migration/fast-track-plan.md)
+(`1A 2A 3A 4A`) on 7 Dec 2026. Where the older per-Part rules below conflict
+with these three rules, these rules win for all remaining migration work:
+
+- **`1A` — Remaining Stage 1 (`44` files / `543` calls):**
+  - Do **not** create new MongoDB wire-command JSON recordings (`PR A`) or
+    unwired adapter-only PRs (`PR B`).
+  - Ship **1 batched PR per domain** (Batches B1–B10 in
+    [fast-track-plan.md](../../docs/migration/fast-track-plan.md)) with
+    real-Mongo contract tests; keep full concurrency/contention tests on
+    **Tier 1 money paths** (`withdraw`, `point`, `referrals`, `rewards`,
+    `wallets`, `conversion ingest`, `daily-checkin`, `gogopass`).
+  - Use `locked: B` (one founder sign-off per reviewed domain batch).
+  - Do **not** run `--totals` per PR (`#6667`): regenerate only touched shard
+    files under `docs/migration/call-sites/` per PR and refresh totals once at
+    phase close.
+- **`2A` — Stage 2 Shared Core-Table Postgres Repositories:**
+  - Do **not** duplicate Postgres adapters per module folder for shared tables
+    (`Offer`, `User`, `Conversion`, `Withdraw`, `Point`, `Brand`, `Quest`,
+    `FeeRate`, `Deeplink`, `MissionOrder`, `Membership`, `UserMyCashback`,
+    `WalletAdjustment`, `Category`, `UserAdmin`).
+  - Build one canonical Postgres repository per core table under
+    `apps/api/src/data-access/postgres/repos/` and wire module ports as thin
+    delegates onto it.
+  - Right-size Stage 2 tests: Tier 1 money paths keep full Postgres contract +
+    forced-contention + Mongo-vs-Postgres parity tests; Tier 2 CRUD/content/admin
+    modules run shared port contracts on Postgres + HTTP smoke tests (skip
+    hand-written 1,000-line dual-store parity harnesses and manual mutants per
+    CRUD module).
+- **`3A` — Postgres Query Layer Transition (Prisma 7.10.1 → Direct `pg`):**
+  - Replace the Prisma 7.10.1 raw-SQL wrapper with direct `pg` (`pg.Pool` /
+    `PoolClient` + thin typed SQL helpers) in a dedicated Phase 2 foundation PR
+    while only 15 adapters exist. Until that PR merges, existing adapters still
+    compile against Prisma 7.10.1; do **not** add new Prisma-dependent adapters
+    before that PR lands.
 
 ## Behind the layer today
 
