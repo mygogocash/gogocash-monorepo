@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
 import { CURRENT_QUEST_SCORE_SCOPE } from 'src/tasks/quest-conversion-score-operator';
 
+import { MongoQuestProvisionalScoreReconciliationAdapter } from './quest-provisional-score-reconciliation.mongo.adapter';
 import { QuestProvisionalScoreReconciliationService } from './quest-provisional-score-reconciliation.service';
 
 type QueryStub = {
@@ -80,6 +81,7 @@ function makeHarness(input?: {
     conversionModel as never,
     leaseModel as never,
     jobService as never,
+    new MongoQuestProvisionalScoreReconciliationAdapter(leaseModel as never),
   );
   return {
     service,
