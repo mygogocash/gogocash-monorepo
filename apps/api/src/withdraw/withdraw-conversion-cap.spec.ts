@@ -468,7 +468,7 @@ describe('Max cap time in aggregations (SEC-9)', () => {
   it.each([
     'withdraw/withdraw.service.ts',
     'involve/involve-read.mongo.adapter.ts',
-    'admin/admin.service.ts',
+    'admin/admin-conversion.mongo.adapter.ts',
   ])(
     '%s builds payoutNew from the shared stages, never an epoch fallback',
     (file) => {
