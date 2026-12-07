@@ -510,6 +510,107 @@ describePostgres('PostgresNotificationCampaignAdapter on PostgreSQL', () => {
       expect(nulledView && 'retracted_at' in nulledView).toBe(true);
       expect(nulledView?.retracted_at).toBeNull();
     });
+
+    it('audits campaign audience breakdown and cross-check count against users (ignoring disabled/anonymized/other markets)', async () => {
+      await pool.query(`TRUNCATE "${schema}".users CASCADE`);
+      const insertUser = async (
+        id: Types.ObjectId,
+        market: string,
+        country: string | null,
+        tier: string | null,
+        extra: { disabled?: boolean; anonymizedAt?: string } = {},
+      ) => {
+        const hex = id.toHexString();
+        await pool.query(
+          `INSERT INTO "${schema}".users (
+             id, id_firebase, market, country, membership_tier, disabled, anonymized_at
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7::timestamptz)`,
+          [
+            hex,
+            `fb-${hex}`,
+            market,
+            country,
+            tier,
+            extra.disabled ?? null,
+            extra.anonymizedAt ?? null,
+          ],
+        );
+      };
+
+      const id1 = new Types.ObjectId();
+      const id2 = new Types.ObjectId();
+      const id3 = new Types.ObjectId();
+      await insertUser(id1, 'TH', 'TH', 'silver');
+      await insertUser(id2, 'TH', 'TH', null);
+      await insertUser(id3, 'TH', null, '');
+      await insertUser(new Types.ObjectId(), 'TH', 'TH', 'silver', {
+        disabled: true,
+      });
+      await insertUser(new Types.ObjectId(), 'TH', 'TH', 'silver', {
+        anonymizedAt: '2026-01-01T00:00:00.000Z',
+      });
+      await insertUser(new Types.ObjectId(), 'VN', 'VN', 'gold');
+
+      const campaignAllId = new Types.ObjectId();
+      await h().store({
+        _id: campaignAllId,
+        market: 'TH',
+        status: 'approved',
+        audience: {},
+      });
+      const filteredCampaignId = new Types.ObjectId();
+      await h().store({
+        _id: filteredCampaignId,
+        market: 'TH',
+        status: 'approved',
+        audience: { countries: ['th'], membership_tiers: ['silver'] },
+      });
+
+      const allReport = await h()
+        .port()
+        .auditAudience(campaignAllId.toHexString());
+      expect(allReport).toEqual({
+        audience_count: 3,
+        cross_check_count: 3,
+        counts_match: true,
+        by_market: [{ value: 'TH', count: 3 }],
+        by_country: [
+          { value: '(unset)', count: 1 },
+          { value: 'TH', count: 2 },
+        ],
+        by_membership_tier: [
+          { value: '(unset)', count: 2 },
+          { value: 'silver', count: 1 },
+        ],
+      });
+
+      const filteredReport = await h()
+        .port()
+        .auditAudience(filteredCampaignId.toHexString());
+      expect(filteredReport).toEqual({
+        audience_count: 1,
+        cross_check_count: 1,
+        counts_match: true,
+        by_market: [{ value: 'TH', count: 1 }],
+        by_country: [{ value: 'TH', count: 1 }],
+        by_membership_tier: [{ value: 'silver', count: 1 }],
+      });
+
+      await expect(h().port().auditAudience('not-an-id')).rejects.toThrow(
+        /campaign-id/,
+      );
+      await expect(
+        h().port().auditAudience(new Types.ObjectId().toHexString()),
+      ).rejects.toThrow(/Campaign not found/);
+      await expect(
+        new PostgresNotificationCampaignAdapter(
+          pool,
+          brokenSchema,
+        ).auditAudience(campaignAllId.toHexString()),
+      ).rejects.toThrow();
+
+      await pool.query(`TRUNCATE "${schema}".users CASCADE`);
+    });
   });
 
   describeZones(`with the database TimeZone ${ZONE}`, () => {

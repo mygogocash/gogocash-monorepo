@@ -592,19 +592,13 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // to 14. Models are injected only in the three adapters. No named
   // exception.
   'analytics',
-  // #6400 Part 24b: three files. The outbox consumer's audience page and
-  // email rows, the member feed's locale read and the admin email member
-  // list read User through CampaignMemberReadPort, and the ops routing
-  // roster reads UserAdmin through AdminEmailRosterPort, both in the
-  // module's own adapters (#6402 question 2, option A). No named exception.
-  // Part 24c moved notification-campaign.service.ts's five User reads (the
-  // three audience counts, the reach counts and the deliverable email page)
-  // to the same adapter, but the service still injects NotificationCampaignDoc
-  // for the audience audit's raw database handle, so neither it nor the
-  // folder can be listed until the audit moves.
-  'notification-campaign/campaign-outbox-consumer.service.ts',
-  'notification-campaign/campaign-updates.service.ts',
-  'notification-campaign/admin-emails.service.ts',
+  // #6400: the whole notification-campaign module. `NotificationCampaignService`
+  // now reads and audits campaigns through `NotificationCampaignPort` (the
+  // audience audit's raw database handle moved behind `auditAudience`), and
+  // `CampaignOutboxConsumerService`, `CampaignUpdatesService`,
+  // `NotificationCampaignService` and `AdminEmailsService` all go through
+  // their ports. No named exception.
+  'notification-campaign',
   // #6467 Part 4: one file. The nightly funnel catch-up reads the converted
   // friends and their rows only through ReferralPort; ReferralVisit is
   // injected only inside the adapter. The funnel writes it hands on stay in
@@ -691,6 +685,12 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // mongoSessionOf(tx) exception below for AdminActivityService.appendRequired.
   'withdraw/user-contact-otp.service.ts',
   'withdraw/admin-member-erasure.service.ts',
+  // #6462 Part 13: `PolicyAggregateService` moved `journalAndPut` and
+  // `commitAggregate` onto `withIntegrityMutationWithTx` and
+  // `PolicyMediaAssetRegistryService.registerCommandOwned` / `touchAttach`,
+  // dropping its unused `@InjectModel`s and `@InjectConnection`. The other
+  // policy services still hold `mongoSessionOf` / `postgresDuplicateIn` bridges.
+  'policy/policy-aggregate.service.ts',
 ]);
 
 /**

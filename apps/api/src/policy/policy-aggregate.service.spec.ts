@@ -311,8 +311,8 @@ function makeHarness(
     },
   };
   const mediaRegistry = {
-    registerCommandOwnedInSession: jest.fn().mockResolvedValue({}),
-    touchAttachInSession: jest.fn().mockResolvedValue({ tracked: true }),
+    registerCommandOwned: jest.fn().mockResolvedValue({}),
+    touchAttach: jest.fn().mockResolvedValue({ tracked: true }),
   };
   const journalCommandOwnedAssets = jest.fn(
     async (input: Record<string, any>) => {
@@ -478,11 +478,6 @@ function makeHarness(
     }),
   };
   const service = new PolicyAggregateService(
-    connection,
-    categoryModel,
-    policyModel,
-    commandModel,
-    sourceModel,
     media as unknown as StoredMediaService,
     categoryIntegrity as never,
     mediaRegistry as never,
@@ -567,7 +562,7 @@ describe('PolicyAggregateService', () => {
     });
     expect(
       h.categoryIntegrity.withIntegrityMutationWithTx,
-    ).toHaveBeenCalledTimes(1);
+    ).toHaveBeenCalledTimes(2);
     expect(h.commandModel.create).toHaveBeenCalledWith(
       [expect.objectContaining({ request_key: request.request_key })],
       { session: h.session },

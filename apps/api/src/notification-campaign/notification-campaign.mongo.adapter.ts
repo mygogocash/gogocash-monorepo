@@ -4,6 +4,11 @@ import { InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
 
 import {
+  auditNotificationCampaignAudience,
+  type NotificationCampaignAudienceAuditDatabase,
+  type NotificationCampaignAudienceAuditReport,
+} from './notification-campaign-audience-audit';
+import {
   MEMBER_CAMPAIGN_FIELDS,
   type MemberCampaignProjection,
 } from './campaign-inbox-rules';
@@ -480,5 +485,18 @@ export class MongoNotificationCampaignAdapter extends NotificationCampaignPort {
       },
     );
     return result?.matchedCount === 1 ? 'applied' : 'lost';
+  }
+
+  async auditAudience(
+    campaignId: string,
+  ): Promise<NotificationCampaignAudienceAuditReport | null> {
+    const database = (
+      this.campaignModel as unknown as { db?: { db?: unknown } }
+    ).db?.db;
+    if (!database) return null;
+    return auditNotificationCampaignAudience(
+      database as NotificationCampaignAudienceAuditDatabase,
+      campaignId,
+    );
   }
 }

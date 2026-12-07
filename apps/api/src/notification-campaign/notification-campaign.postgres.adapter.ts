@@ -2,8 +2,10 @@ import {
   CAMPAIGN_CATEGORIES,
   NOTIFICATION_CAMPAIGN_CHANNELS,
   NOTIFICATION_CAMPAIGN_STATUSES,
+  type NotificationCampaignAudience,
   type NotificationCampaignScheduleReviewReason,
 } from '@gogocash/contracts';
+import { ObjectId } from 'mongodb';
 import { Types } from 'mongoose';
 
 import {
@@ -19,6 +21,8 @@ import {
 } from 'src/data-access/postgres/pg-sql';
 
 import type { MemberCampaignProjection } from './campaign-inbox-rules';
+import { normalizeAudienceValues } from './notification-campaign-audience';
+import type { NotificationCampaignAudienceAuditReport } from './notification-campaign-audience-audit';
 import {
   type CampaignApproval,
   type CampaignApprovalPin,
@@ -36,6 +40,7 @@ import {
 } from './notification-campaign.port';
 
 const TABLE = 'notification_campaigns';
+const USERS_TABLE = 'users';
 const INDEX_MARKET_RECENT = 'notification_campaigns_market_recent';
 const INDEX_SCHEDULE_DUE = 'notification_campaigns_schedule_due';
 const UTC_FORMAT = 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"';
@@ -430,12 +435,14 @@ function validateCreateFields(fields: NewNotificationCampaign): {
 export class PostgresNotificationCampaignAdapter extends NotificationCampaignPort {
   private readonly db: PgQueryExecutor;
   private readonly table: PgRawSql;
+  private readonly usersTable: PgRawSql;
   private readonly schemaName: string | undefined;
 
   constructor(connection: PgConnection, schema?: string) {
     super();
     this.db = toPgExecutor(connection);
     this.table = pgTable(TABLE, schema);
+    this.usersTable = pgTable(USERS_TABLE, schema);
     this.schemaName = schema;
   }
 
@@ -1026,5 +1033,113 @@ export class PostgresNotificationCampaignAdapter extends NotificationCampaignPor
         AND schedule_lease_token = ${leaseToken}
     `);
     return count === 1 ? 'applied' : 'lost';
+  }
+
+  async auditAudience(
+    campaignId: string,
+  ): Promise<NotificationCampaignAudienceAuditReport | null> {
+    if (!ObjectId.isValid(campaignId)) {
+      throw new Error('campaign-id must be a Mongo ObjectId.');
+    }
+    const campaign = await this.db.queryOne<{
+      market: string | null;
+      audience: unknown;
+    }>(pgSql`
+      SELECT market, audience
+      FROM ${this.table}
+      WHERE id = ${new ObjectId(campaignId).toHexString()}
+      LIMIT 1
+    `);
+    if (!campaign) throw new Error('Campaign not found.');
+
+    const market = String(campaign.market ?? '');
+    const audience = campaign.audience as
+      NotificationCampaignAudience | undefined;
+    const countries = normalizeAudienceValues(audience?.countries);
+    const tiers = normalizeAudienceValues(audience?.membership_tiers, {
+      uppercase: false,
+    });
+    const conditions: PgSqlFragment[] = [
+      pgSql`u.market = ${market}`,
+      pgSql`u.disabled IS DISTINCT FROM true`,
+      pgSql`u.anonymized_at IS NULL`,
+    ];
+    if (countries.length > 0) {
+      conditions.push(pgSql`u.country = ANY(${countries}::text[])`);
+    }
+    if (tiers.length > 0) {
+      conditions.push(pgSql`u.membership_tier = ANY(${tiers}::text[])`);
+    }
+    const whereClause = pgJoin(conditions, ' AND ');
+
+    const countRow = await this.db.queryOne<{ count: number }>(pgSql`
+      SELECT COUNT(*)::int AS count
+      FROM ${this.usersTable} AS u
+      WHERE ${whereClause}
+    `);
+    const audienceCount = Number(countRow?.count ?? 0);
+
+    type AuditGroup = { value: string; count: number };
+    type AuditFacetRow = {
+      cross_check_count: number;
+      by_market: AuditGroup[] | null;
+      by_country: AuditGroup[] | null;
+      by_membership_tier: AuditGroup[] | null;
+    };
+    const facetRow = await this.db.queryOne<AuditFacetRow>(pgSql`
+      WITH matched AS (
+        SELECT u.market, u.country, u.membership_tier
+        FROM ${this.usersTable} AS u
+        WHERE ${whereClause}
+      )
+      SELECT
+        (SELECT COUNT(*)::int FROM matched) AS cross_check_count,
+        COALESCE((
+          SELECT jsonb_agg(jsonb_build_object('value', v, 'count', c) ORDER BY v COLLATE "C" ASC)
+          FROM (
+            SELECT CASE WHEN market IS NOT NULL AND market <> '' THEN market ELSE '(unset)' END AS v,
+                   COUNT(*)::int AS c
+            FROM matched
+            GROUP BY 1
+          ) m
+        ), '[]'::jsonb) AS by_market,
+        COALESCE((
+          SELECT jsonb_agg(jsonb_build_object('value', v, 'count', c) ORDER BY v COLLATE "C" ASC)
+          FROM (
+            SELECT CASE WHEN country IS NOT NULL AND country <> '' THEN country ELSE '(unset)' END AS v,
+                   COUNT(*)::int AS c
+            FROM matched
+            GROUP BY 1
+          ) co
+        ), '[]'::jsonb) AS by_country,
+        COALESCE((
+          SELECT jsonb_agg(jsonb_build_object('value', v, 'count', c) ORDER BY v COLLATE "C" ASC)
+          FROM (
+            SELECT CASE WHEN membership_tier IS NOT NULL AND membership_tier <> '' THEN membership_tier ELSE '(unset)' END AS v,
+                   COUNT(*)::int AS c
+            FROM matched
+            GROUP BY 1
+          ) t
+        ), '[]'::jsonb) AS by_membership_tier
+    `);
+    const crossCheckCount = Number(facetRow?.cross_check_count ?? 0);
+
+    return {
+      audience_count: audienceCount,
+      cross_check_count: crossCheckCount,
+      counts_match: audienceCount === crossCheckCount,
+      by_market: (facetRow?.by_market ?? []).map((row) => ({
+        value: row.value,
+        count: Number(row.count),
+      })),
+      by_country: (facetRow?.by_country ?? []).map((row) => ({
+        value: row.value,
+        count: Number(row.count),
+      })),
+      by_membership_tier: (facetRow?.by_membership_tier ?? []).map((row) => ({
+        value: row.value,
+        count: Number(row.count),
+      })),
+    };
   }
 }

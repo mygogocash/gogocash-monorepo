@@ -107,15 +107,15 @@ describe("the policy aggregate port's wiring (#6462 Part 12)", () => {
       'design:paramtypes',
       PolicyAggregateService,
     ) as unknown[];
-    expect(types).toHaveLength(12);
-    expect(types[11]).toBe(PolicyAggregatePort);
+    expect(types).toHaveLength(7);
+    expect(types[6]).toBe(PolicyAggregatePort);
     expect(
       declaredOf(PolicyAggregateService).map((declared) => declared.index),
-    ).not.toContain(11);
+    ).not.toContain(6);
     expect(
       (Reflect.getMetadata(OPTIONAL_DEPS_METADATA, PolicyAggregateService) ??
         []) as number[],
-    ).toEqual([10]);
+    ).toEqual([5]);
   });
 
   it('refuses to build PolicyAggregateService in a module without the port provider, naming the port', async () => {
