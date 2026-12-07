@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { MongoTrackingTapAdapter } from './tracking-tap.mongo.adapter';
@@ -344,6 +345,117 @@ describe('MongoTrackingTapAdapter (#6398)', () => {
     expect(findOne).toHaveBeenLastCalledWith({
       source: 'sponsor',
       offer_id: 7,
+    });
+  });
+
+  describe('NoSQL input guards (#160)', () => {
+    const protoPayload = () => JSON.parse('{"__proto__":{"polluted":true}}');
+
+    it('latestTapResult and latestSuccessfulTapId reject operator/non-primitive window inputs before querying tapModel', async () => {
+      const findOne = jest.fn();
+      const adapter = adapterOf({ findOne } as never);
+
+      const badWindows = [
+        { ...WINDOW, userId: { $ne: null } },
+        { ...WINDOW, userId: protoPayload() },
+        { ...WINDOW, offerId: { $gt: 0 } },
+        { ...WINDOW, offerId: '4242' },
+        { ...WINDOW, offerId: Number.NaN },
+        { ...WINDOW, partner: { $ne: '' } },
+        { ...WINDOW, partner: '   ' },
+        { ...WINDOW, flow: { $regex: '.*' } },
+        { ...WINDOW, flow: protoPayload() },
+        { ...WINDOW, flow: 'not_a_known_flow' },
+        { ...WINDOW, since: '2026-11-15T04:30:00.000Z' },
+        { ...WINDOW, since: new Date('invalid') },
+      ];
+
+      for (const bad of badWindows) {
+        await expect(adapter.latestTapResult(bad as never)).rejects.toThrow(
+          BadRequestException,
+        );
+        await expect(
+          adapter.latestSuccessfulTapId(bad as never),
+        ).rejects.toThrow(BadRequestException);
+      }
+      expect(findOne).not.toHaveBeenCalled();
+    });
+
+    it('readOfferCountries rejects operator/non-primitive inputs before querying offerModel', async () => {
+      const findOne = jest.fn();
+      const adapter = new MongoTrackingTapAdapter(
+        {} as never,
+        { findOne } as never,
+      );
+
+      await expect(
+        adapter.readOfferCountries({ $ne: '' } as never, 4242),
+      ).rejects.toThrow(BadRequestException);
+      await expect(adapter.readOfferCountries('   ', 4242)).rejects.toThrow(
+        BadRequestException,
+      );
+      await expect(
+        adapter.readOfferCountries('involve', { $gt: 0 } as never),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        adapter.readOfferCountries('involve', '4242' as never),
+      ).rejects.toThrow(BadRequestException);
+      expect(findOne).not.toHaveBeenCalled();
+    });
+
+    it('findTapForLink, findRetentionState, holdTap, listForMember, deleteAllForMember, and replaceRetention reject invalid/operator inputs before querying Mongoose', async () => {
+      const findById = jest.fn();
+      const find = jest.fn();
+      const deleteMany = jest.fn();
+      const updateOne = jest.fn();
+      const adapter = adapterOf({
+        findById,
+        find,
+        deleteMany,
+        updateOne,
+      } as never);
+
+      await expect(
+        adapter.findTapForLink({ $ne: '' } as never),
+      ).rejects.toThrow(BadRequestException);
+      await expect(adapter.findTapForLink('not-an-oid')).rejects.toThrow(
+        BadRequestException,
+      );
+      await expect(
+        adapter.findRetentionState({ $ne: null } as never),
+      ).rejects.toThrow(BadRequestException);
+      await expect(adapter.holdTap({ $ne: null } as never)).rejects.toThrow(
+        BadRequestException,
+      );
+      await expect(
+        adapter.listForMember({ $ne: null } as never),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        adapter.deleteAllForMember(protoPayload() as never),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        adapter.replaceRetention({
+          tapId: TAP,
+          version: { $gt: -1 } as never,
+          orders: [],
+          hold: false,
+          expiresAt: null,
+        }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        adapter.replaceRetention({
+          tapId: TAP,
+          version: 1,
+          orders: [{ key: { $ne: '' }, state: 'open', at: SINCE }] as never,
+          hold: false,
+          expiresAt: null,
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(findById).not.toHaveBeenCalled();
+      expect(find).not.toHaveBeenCalled();
+      expect(deleteMany).not.toHaveBeenCalled();
+      expect(updateOne).not.toHaveBeenCalled();
     });
   });
 });
