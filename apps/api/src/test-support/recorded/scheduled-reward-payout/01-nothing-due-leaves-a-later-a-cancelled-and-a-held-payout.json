@@ -1,0 +1,28 @@
+{
+  "call": {
+    "call": "ScheduledRewardPayoutService.payDue",
+    "now": "2099-11-15T05:00:00.000Z",
+    "env": {
+      "REWARD_SCHEDULE_ENABLED": "1",
+      "REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED": "1",
+      "REWARD_CONVERSION_IDEMPOTENCY_INDEX_READY": "true"
+    }
+  },
+  "output": {
+    "paid": 0,
+    "not_given": 0,
+    "failed": 0,
+    "retried": 0,
+    "skipped": 0
+  },
+  "effects": {
+    "commands": [
+      {
+        "collection": "scheduled_rewards",
+        "command": "{\"findAndModify\":\"scheduled_rewards\",\"query\":{\"$or\":[{\"lease_expires_at\":{\"$exists\":false}},{\"lease_expires_at\":{\"$lte\":{\"$date\":{\"$numberLong\":\"4098402000000\"}}}}],\"status\":\"scheduled\",\"pay_at\":{\"$lte\":{\"$date\":{\"$numberLong\":\"4098402000000\"}}},\"_id\":{\"$nin\":[]}},\"remove\":false,\"new\":true,\"upsert\":false,\"sort\":{\"pay_at\":{\"$numberInt\":\"1\"},\"_id\":{\"$numberInt\":\"1\"}},\"update\":{\"$inc\":{\"attempts\":{\"$numberInt\":\"1\"}},\"$set\":{\"lease_token\":\"<lease token 1>\",\"lease_expires_at\":{\"$date\":{\"$numberLong\":\"4098402060000\"}},\"updatedAt\":{\"$date\":{\"$numberLong\":\"4098402000000\"}}}}}"
+      }
+    ],
+    "rows": {},
+    "logs": []
+  }
+}
