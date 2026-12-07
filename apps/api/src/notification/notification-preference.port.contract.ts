@@ -9,6 +9,13 @@ import type { NotificationPreferencePort } from './notification-preference.port'
  * Part 2). The MongoDB adapter runs it now; a later adapter runs the same
  * suite, so the two cannot drift.
  */
+export interface NotificationPreferenceContractCapabilities {
+  /** PG `0045` types `line_enabled` and `push_enabled` as NOT NULL booleans. */
+  supportsMissingChannelColumns?: boolean;
+  /** PG `0045` boolean columns reject string/numeric non-booleans at write time. */
+  supportsNonBooleanFlags?: boolean;
+}
+
 export interface NotificationPreferenceContractHarness {
   /** A port over the store the suite empties before each test. */
   port(): NotificationPreferencePort;
@@ -22,6 +29,7 @@ export interface NotificationPreferenceContractHarness {
   brokenPort(): NotificationPreferencePort;
   /** Drops every index but the primary key, outside the port. `reset()` builds them again. */
   dropIndexes(): Promise<void>;
+  capabilities?: NotificationPreferenceContractCapabilities;
 }
 
 export function describeNotificationPreferencePortContract(
@@ -71,7 +79,9 @@ export function describeNotificationPreferencePortContract(
       await h.storeRaw({ user_id: member, email_enabled: true });
       const row = await h.port().findByUser(member);
       expect(row?.email_enabled).toBe(true);
-      expect(row).not.toHaveProperty('push_enabled');
+      if (h.capabilities?.supportsMissingChannelColumns !== false) {
+        expect(row).not.toHaveProperty('push_enabled');
+      }
       expect(row).not.toHaveProperty('marketing_in_app_enabled');
     });
 
@@ -206,6 +216,7 @@ export function describeNotificationPreferencePortContract(
       });
 
       it('a flag stored as the string "true" or the number 1 is not true: the filter asks for the boolean, and the store compares types', async () => {
+        if (h.capabilities?.supportsNonBooleanFlags === false) return;
         const asString = new Types.ObjectId();
         const asNumber = new Types.ObjectId();
         const asBoolean = new Types.ObjectId();
@@ -294,6 +305,7 @@ export function describeNotificationPreferencePortContract(
       });
 
       it('a value stored as the string "true" is not true', async () => {
+        if (h.capabilities?.supportsNonBooleanFlags === false) return;
         const asString = new Types.ObjectId();
         await h.storeRaw({
           user_id: asString,

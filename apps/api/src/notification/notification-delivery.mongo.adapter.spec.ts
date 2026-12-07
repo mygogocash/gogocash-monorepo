@@ -95,10 +95,15 @@ describe('MongoNotificationDeliveryAdapter queries', () => {
   });
 
   it('is provided as the port', () => {
-    expect(NOTIFICATION_DELIVERY_PORT_PROVIDER).toEqual({
-      provide: NotificationDeliveryPort,
-      useClass: MongoNotificationDeliveryAdapter,
-    });
+    const provider = NOTIFICATION_DELIVERY_PORT_PROVIDER as {
+      provide: unknown;
+      useFactory: (pool: unknown, model: unknown) => unknown;
+    };
+    expect(provider.provide).toBe(NotificationDeliveryPort);
+    expect(provider.useFactory(null, {})).toBeInstanceOf(
+      MongoNotificationDeliveryAdapter,
+    );
+    expect(() => provider.useFactory(null, undefined)).toThrow();
   });
 });
 

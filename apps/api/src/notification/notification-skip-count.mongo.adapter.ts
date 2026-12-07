@@ -1,7 +1,9 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model, PipelineStage } from 'mongoose';
 
+import { createNotificationStoreProvider } from './notification.postgres.helpers';
+import { PostgresNotificationSkipCountAdapter } from './notification-skip-count.postgres.adapter';
 import { notificationSkipCountIndexReady } from './notification-skip-count-index.migration';
 import {
   NotificationSkipCountPort,
@@ -87,8 +89,16 @@ export function skipCountsPipeline(window: {
   ];
 }
 
-/** The skip count port, on MongoDB, for a module's providers. */
-export const NOTIFICATION_SKIP_COUNT_PORT_PROVIDER: Provider = {
-  provide: NotificationSkipCountPort,
-  useClass: MongoNotificationSkipCountAdapter,
-};
+/** The skip count port provider switching between MongoDB and PostgreSQL on `DATA_STORE`. */
+export const NOTIFICATION_SKIP_COUNT_PORT_PROVIDER: Provider =
+  createNotificationStoreProvider<
+    NotificationSkipCountPort,
+    NotificationSkipCount
+  >({
+    port: NotificationSkipCountPort,
+    modelName: NotificationSkipCount.name,
+    modelToken: getModelToken(NotificationSkipCount.name),
+    createMongoAdapter: (model) => new MongoNotificationSkipCountAdapter(model),
+    createPostgresAdapter: (pool) =>
+      new PostgresNotificationSkipCountAdapter(pool),
+  });
