@@ -197,6 +197,7 @@ import {
   type UserLocale,
 } from "@gogocash/contracts";
 import { mockAdminUsers } from "@/app/api/mock/data";
+import { slugifyWithSeparator } from "@/lib/securityPrimitives";
 import type {
   CustomerInboxMessage,
   CustomerInboxThread,
@@ -1332,12 +1333,7 @@ function rolesList(empty: boolean): AdminV2RolesResponse {
 
 /** The id `createRole` derives from a label, before any `_2` suffix (roleStore's slugify). */
 function roleIdFor(label: string): string {
-  const slug = label
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "");
-  return slug || "role";
+  return slugifyWithSeparator(label, "_") || "role";
 }
 
 function labelTaken(label: string, exceptId?: string): boolean {

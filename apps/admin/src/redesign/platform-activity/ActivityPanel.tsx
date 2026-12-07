@@ -6,6 +6,7 @@ import Link from "next/link";
 
 import { apiClient } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { safeMediaSrc } from "@/lib/securityPrimitives";
 import { pathImage } from "@/utils/helper";
 
 import { formatMoney } from "../format";
@@ -129,33 +130,40 @@ function WithdrawalBits({
             <p role="alert" className="text-ggc-body text-ggc-danger m-0">
               {getApiErrorMessage(query.error, "Could not load the withdrawal")}
             </p>
-          ) : row?.slip_file?.trim() ? (
-            <div className="flex flex-col gap-3">
-              {/* eslint-disable-next-line @next/next/no-img-element -- authenticated slip proxy */}
-              <img
-                src={pathImage(row.slip_file)}
-                alt="Payment slip"
-                className="border-ggc-line rounded-ggc-md w-full border"
-              />
-              <Button
-                variant="secondary"
-                size="md"
-                onClick={() => {
-                  const a = document.createElement("a");
-                  a.href = pathImage(row.slip_file);
-                  a.download = "payment-slip";
-                  a.target = "_blank";
-                  a.rel = "noopener noreferrer";
-                  a.click();
-                }}
-              >
-                Save slip
-              </Button>
-            </div>
           ) : (
-            <p className="text-ggc-body text-ggc-ink-muted m-0">
-              No payment slip on this withdrawal.
-            </p>
+            (() => {
+              const slipSrc = row?.slip_file?.trim()
+                ? safeMediaSrc(pathImage(row.slip_file))
+                : null;
+              return slipSrc ? (
+                <div className="flex flex-col gap-3">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- authenticated slip proxy */}
+                  <img
+                    src={slipSrc}
+                    alt="Payment slip"
+                    className="border-ggc-line rounded-ggc-md w-full border"
+                  />
+                  <Button
+                    variant="secondary"
+                    size="md"
+                    onClick={() => {
+                      const a = document.createElement("a");
+                      a.href = slipSrc;
+                      a.download = "payment-slip";
+                      a.target = "_blank";
+                      a.rel = "noopener noreferrer";
+                      a.click();
+                    }}
+                  >
+                    Save slip
+                  </Button>
+                </div>
+              ) : (
+                <p className="text-ggc-body text-ggc-ink-muted m-0">
+                  No payment slip on this withdrawal.
+                </p>
+              );
+            })()
           )}
         </DetailPanelSection>
       ) : null}

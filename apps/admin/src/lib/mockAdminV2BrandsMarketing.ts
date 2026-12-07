@@ -2283,11 +2283,11 @@ const MATCH_BODY_KEYS = ["partner", "campaign_id", "name", "websites"];
 const MATCH_CAMPAIGN_ID = new RegExp(
   `^[0-9]{1,${ADMIN_V2_BRAND_MATCH_CAMPAIGN_ID_MAX_LENGTH}}$`,
 );
-const PAYOUT_SUFFIX = /\s*-\s*CP[SALICOM](?:\s*\+\s*CP[SALICOM])*$/;
+const PAYOUT_SUFFIX = /(?: ?- ?CP[SALICOM](?: ?\+ ?CP[SALICOM])*)$/;
 const MARKET_TAG_SUFFIX =
-  /\s*\((?:TH|MY|SG|ID|PH|VN|TW|HK|IN|Global|International|NEW|General|KOL)\)$/i;
-const MARKET_CODE_SUFFIX = /\s+(?:Bonus\s+)?(?:TH|MY|SG|ID|PH|VN|TW|HK|IN)$/;
-const MARKETLESS_SUFFIX = /\s+(?:Global|International)$/i;
+  / ?\((?:TH|MY|SG|ID|PH|VN|TW|HK|IN|Global|International|NEW|General|KOL)\)$/i;
+const MARKET_CODE_SUFFIX = / (?:Bonus )?(?:TH|MY|SG|ID|PH|VN|TW|HK|IN)$/;
+const MARKETLESS_SUFFIX = / (?:Global|International)$/i;
 /** Public endings of two parts the fixtures use; any other host drops one. */
 const TWO_PART_ENDINGS = [
   "co.th",

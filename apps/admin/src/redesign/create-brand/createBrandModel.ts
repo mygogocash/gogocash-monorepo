@@ -13,6 +13,7 @@ import {
 } from "@gogocash/contracts";
 
 import { CASHBACK_ALLOWED_ATTACH_REASON } from "@/lib/cashbackAllowed";
+import { cryptoRandomBase36 } from "@/lib/securityPrimitives";
 import { MEMBER_RATE_ATTACH_REASON } from "@/lib/memberRate";
 import type { TrackingPeriodFlowType } from "@/lib/offerTrackingPeriod";
 import { CUSTOM_POLICY_CATEGORY_ID } from "@/lib/offerPolicyMode";
@@ -218,7 +219,7 @@ export function toggleRegion(
 export function newRequestId(): string {
   const uuid = globalThis.crypto?.randomUUID?.();
   if (uuid) return uuid;
-  return `req-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  return `req-${Date.now().toString(36)}-${cryptoRandomBase36(8)}`;
 }
 
 /* ---------- 4C, 4E: the program sections ---------- */

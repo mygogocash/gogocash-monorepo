@@ -1,6 +1,7 @@
 "use client";
 
 import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
+import { cryptoRandomHex } from "@/lib/securityPrimitives";
 import RowActionsMenu from "@/components/ui/table/RowActionsMenu";
 import { AdminListCard } from "@/components/common/AdminListCard";
 import { useAdminCardList } from "@/hooks/useAdminCardList";
@@ -927,7 +928,7 @@ function nextIdempotentQuestCommand(
 function uniqueDraftId(): string {
   return typeof globalThis.crypto?.randomUUID === "function"
     ? globalThis.crypto.randomUUID()
-    : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    : `${Date.now()}-${cryptoRandomHex(8)}`;
 }
 
 function validateQuestRevisionDraft(

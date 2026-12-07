@@ -6,6 +6,7 @@ import { QUEST_MEDIA_MAX_HEIGHT_MULTIPLE } from "@gogocash/contracts";
 
 import Label from "@/components/form/Label";
 import { useObjectUrl } from "@/hooks/useObjectUrl";
+import { safeMediaSrc } from "@/lib/securityPrimitives";
 import type { QuestBannerAssetProvenance } from "@/types/quest";
 
 import {
@@ -203,22 +204,25 @@ export function MediaSlotInput({
             </figcaption>
           </figure>
         ) : null}
-        {previewUrl ? (
-          <figure className="min-w-0 flex-1">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={previewUrl}
-              alt={`New ${field.label}`}
-              onLoad={(event) =>
-                measureFromImg(event.currentTarget, previewUrl)
-              }
-              className="border-brand-500 h-auto w-full rounded-lg border-2 object-contain"
-            />
-            <figcaption className="text-brand-600 dark:text-brand-400 mt-1 truncate text-xs">
-              Replacing on save
-            </figcaption>
-          </figure>
-        ) : null}
+        {(() => {
+          const safePreviewUrl = safeMediaSrc(previewUrl);
+          return safePreviewUrl ? (
+            <figure className="min-w-0 flex-1">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={safePreviewUrl}
+                alt={`New ${field.label}`}
+                onLoad={(event) =>
+                  measureFromImg(event.currentTarget, safePreviewUrl)
+                }
+                className="border-brand-500 h-auto w-full rounded-lg border-2 object-contain"
+              />
+              <figcaption className="text-brand-600 dark:text-brand-400 mt-1 truncate text-xs">
+                Replacing on save
+              </figcaption>
+            </figure>
+          ) : null;
+        })()}
       </div>
 
       {/*

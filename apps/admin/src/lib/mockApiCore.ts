@@ -3,6 +3,8 @@
  * Used by the Next.js route (dev / Node) and by ApiClient in the browser when
  * `NEXT_PUBLIC_FIREBASE_STATIC=1` (Firebase static export has no API routes).
  */
+import { cryptoRandomBase36, isSimpleEmail } from "@/lib/securityPrimitives";
+
 import {
   mockAdminUsers,
   mockUsers,
@@ -376,8 +378,8 @@ function mintMockCredential(
   partnerKey: string,
   env: "sandbox" | "live",
 ): { credential: MockPartnerCredentialShape; plaintext: string } {
-  const credentialId = `pk_mock_${Math.random().toString(36).slice(2, 10)}`;
-  const plaintext = `sk_mock_${Math.random().toString(36).slice(2, 24)}`;
+  const credentialId = `pk_mock_${cryptoRandomBase36(8)}`;
+  const plaintext = `sk_mock_${cryptoRandomBase36(22)}`;
   const credential: MockPartnerCredentialShape = {
     partner_key: partnerKey,
     credential_id: credentialId,
@@ -3759,7 +3761,7 @@ async function handleMockPOST(
     }
     const target = channel === "email" ? raw.toLowerCase() : raw;
     if (channel === "email") {
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(target)) {
+      if (!isSimpleEmail(target)) {
         return jsonErr(400, { message: "Invalid email address" });
       }
     } else if (raw.replace(/\D/g, "").length < 8) {
@@ -4031,9 +4033,7 @@ async function handleMockPOST(
   // on imageDesktop/imageMobile instead of silently dropping the file.
   if (joined === "admin/app-open-popups/media") {
     return ok({
-      url: `https://mock.gogocash.local/app-open-popups/${Date.now()}-${Math.random()
-        .toString(36)
-        .slice(2, 9)}.png`,
+      url: `https://mock.gogocash.local/app-open-popups/${Date.now()}-${cryptoRandomBase36(7)}.png`,
     });
   }
 
