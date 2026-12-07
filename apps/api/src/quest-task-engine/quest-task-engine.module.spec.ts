@@ -598,10 +598,13 @@ describe('QuestTaskEngineModule referral earnings wiring (#6403 Part 9c, PR B)',
       MODULE_METADATA.PROVIDERS,
       QuestTaskEngineModule,
     );
-    expect(providers).toContainEqual({
-      provide: QuestReferralEarningsPort,
-      useClass: MongoQuestReferralEarningsAdapter,
-    });
+    expect(providers).toContainEqual(
+      expect.objectContaining({
+        provide: QuestReferralEarningsPort,
+        inject: expect.any(Array),
+        useFactory: expect.any(Function),
+      }),
+    );
     expect(declaredDependencies(MongoQuestReferralEarningsAdapter)).toEqual(
       models.map((param, index) => ({ index, param })),
     );
@@ -688,10 +691,13 @@ describe('QuestTaskEngineModule referral programme wiring (#6403 Part 9d, PR B)'
   });
 
   it('provides the Mongo programme adapter over the registered ReferralProgramme model', () => {
-    expect(providers()).toContainEqual({
-      provide: QuestReferralProgrammePort,
-      useClass: MongoQuestReferralProgrammeAdapter,
-    });
+    expect(providers()).toContainEqual(
+      expect.objectContaining({
+        provide: QuestReferralProgrammePort,
+        inject: expect.any(Array),
+        useFactory: expect.any(Function),
+      }),
+    );
     expect(declaredDependencies(MongoQuestReferralProgrammeAdapter)).toEqual([
       { index: 0, param: programmeModel },
     ]);

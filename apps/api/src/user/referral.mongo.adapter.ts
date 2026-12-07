@@ -1,7 +1,11 @@
-import { Injectable, Optional, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { Injectable, Optional, type FactoryProvider } from '@nestjs/common';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { ReferralProgramme } from 'src/point/schemas/referral-programme.schema';
 
 import type { ReferralMemberStep } from './referral-member-step';
@@ -18,6 +22,7 @@ import {
   type ReferralVisitStepsBefore,
   type ReferralVisitStepWrite,
 } from './referral.port';
+import { PostgresReferralAdapter } from './referral.postgres.adapter';
 import { ReferralCodeEntry } from './schemas/referral-code-entry.schema';
 import { ReferralFunnelDay } from './schemas/referral-funnel-day.schema';
 import { ReferralLinkOpen } from './schemas/referral-link-open.schema';
@@ -376,9 +381,46 @@ export class MongoReferralAdapter extends ReferralPort {
   }
 }
 
-export const REFERRAL_PORT_PROVIDER: Provider = {
+export const REFERRAL_PORT_PROVIDER: FactoryProvider = {
   provide: ReferralPort,
-  useClass: MongoReferralAdapter,
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(ReferralVisit.name), optional: true },
+    { token: getModelToken(ReferralProgramme.name), optional: true },
+    { token: getModelToken(User.name), optional: true },
+    { token: getModelToken(ReferralFunnelDay.name), optional: true },
+    { token: getModelToken(ReferralLinkOpen.name), optional: true },
+    { token: getModelToken(ReferralCodeEntry.name), optional: true },
+  ],
+  useFactory: (
+    pool?: Pool,
+    visitModel?: Model<ReferralVisit>,
+    programmeModel?: Model<ReferralProgramme>,
+    userModel?: Model<User>,
+    funnelDayModel?: Model<ReferralFunnelDay>,
+    linkOpenModel?: Model<ReferralLinkOpen>,
+    codeEntryModel?: Model<ReferralCodeEntry>,
+  ): ReferralPort => {
+    if (resolveDataStoreConfig().store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresReferralAdapter(pool);
+    }
+    if (!visitModel) {
+      throw new Error(
+        'ReferralVisit Mongoose model is required when DATA_STORE=mongo',
+      );
+    }
+    return new MongoReferralAdapter(
+      visitModel,
+      programmeModel,
+      userModel,
+      funnelDayModel,
+      linkOpenModel,
+      codeEntryModel,
+    );
+  },
 };
 
 /** A unique index refused the write. Read here only, never by a caller. */

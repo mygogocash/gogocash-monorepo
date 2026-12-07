@@ -10,6 +10,7 @@ export type ReferralContractHarness = {
   port(): ReferralPort;
   /** Every read fails on the store (a view that divides by zero on MongoDB). */
   brokenPort(): ReferralPort;
+  brokenErrorMatch?: Record<string, unknown>;
   /** A port built without the programme store, as the helpers build one. */
   withoutProgramme(): ReferralPort;
   /** A port built without the member store (#6467 Part 8). */
@@ -172,7 +173,9 @@ export function describeReferralPortContract(
         await harness.seedVisits(VISITS);
         await expect(
           harness.brokenPort().findVisitsConvertedBy(member),
-        ).rejects.toMatchObject({ name: 'MongoServerError' });
+        ).rejects.toMatchObject(
+          harness.brokenErrorMatch ?? { name: 'MongoServerError' },
+        );
       });
     });
 
@@ -195,7 +198,9 @@ export function describeReferralPortContract(
         await harness.seedVisits(VISITS);
         await expect(
           harness.brokenPort().findAnonymousVisitsOfView('view-a'),
-        ).rejects.toMatchObject({ name: 'MongoServerError' });
+        ).rejects.toMatchObject(
+          harness.brokenErrorMatch ?? { name: 'MongoServerError' },
+        );
       });
     });
 
@@ -217,7 +222,9 @@ export function describeReferralPortContract(
         await harness.seedVisits(VISITS);
         await expect(
           harness.brokenPort().listConvertedMemberIds(),
-        ).rejects.toMatchObject({ name: 'MongoServerError' });
+        ).rejects.toMatchObject(
+          harness.brokenErrorMatch ?? { name: 'MongoServerError' },
+        );
       });
     });
 
@@ -266,7 +273,9 @@ export function describeReferralPortContract(
         await harness.seedProgrammes([first]);
         await expect(
           harness.brokenPort().readProgrammePayoutHold(),
-        ).rejects.toMatchObject({ name: 'MongoServerError' });
+        ).rejects.toMatchObject(
+          harness.brokenErrorMatch ?? { name: 'MongoServerError' },
+        );
       });
 
       it('readProgrammePayoutHold rejects without a programme store', async () => {
@@ -344,7 +353,9 @@ export function describeReferralPortContract(
           harness
             .brokenPort()
             .addConvertedVisitStep(member, 'phone_verified', at),
-        ).rejects.toMatchObject({ name: 'MongoServerError' });
+        ).rejects.toMatchObject(
+          harness.brokenErrorMatch ?? { name: 'MongoServerError' },
+        );
         expect(await harness.storedVisits()).toStrictEqual(byId(rows));
       });
     });
@@ -449,7 +460,9 @@ export function describeReferralPortContract(
         await harness.seedVisits(rows);
         await expect(
           harness.brokenPort().appendConsentedConvertedTrail(member, entry, 3),
-        ).rejects.toMatchObject({ name: 'MongoServerError' });
+        ).rejects.toMatchObject(
+          harness.brokenErrorMatch ?? { name: 'MongoServerError' },
+        );
         expect(await harness.storedVisits()).toStrictEqual(byId(rows));
       });
     });
@@ -590,7 +603,9 @@ export function describeReferralPortContract(
         await harness.seedVisits(rows);
         await expect(
           harness.brokenPort().convertAnonymousVisitsOfView(conversion),
-        ).rejects.toMatchObject({ name: 'MongoServerError' });
+        ).rejects.toMatchObject(
+          harness.brokenErrorMatch ?? { name: 'MongoServerError' },
+        );
         expect(await harness.storedVisits()).toStrictEqual(byId(rows));
       });
     });
@@ -631,7 +646,9 @@ export function describeReferralPortContract(
         await harness.seedVisits(rows);
         await expect(
           harness.brokenPort().deleteAnonymousVisitsOfView('view-a'),
-        ).rejects.toMatchObject({ name: 'MongoServerError' });
+        ).rejects.toMatchObject(
+          harness.brokenErrorMatch ?? { name: 'MongoServerError' },
+        );
         expect(await harness.storedVisits()).toStrictEqual(byId(rows));
       });
     });
@@ -672,7 +689,9 @@ export function describeReferralPortContract(
         await harness.seedVisits(rows);
         await expect(
           harness.brokenPort().deleteVisitsConvertedBy(member),
-        ).rejects.toMatchObject({ name: 'MongoServerError' });
+        ).rejects.toMatchObject(
+          harness.brokenErrorMatch ?? { name: 'MongoServerError' },
+        );
         expect(await harness.storedVisits()).toStrictEqual(byId(rows));
       });
     });
@@ -803,7 +822,9 @@ export function describeReferralPortContract(
           harness
             .brokenPort()
             .setReferralCodeIfUnset(withoutField._id, 'P8NEW1'),
-        ).rejects.toMatchObject({ name: 'MongoServerError' });
+        ).rejects.toMatchObject(
+          harness.brokenErrorMatch ?? { name: 'MongoServerError' },
+        );
         expect(await harness.storedUsers()).toStrictEqual(byId(users));
       });
 
@@ -1103,7 +1124,9 @@ function describeFunnelWrites(harness: ReferralContractHarness): void {
       await harness.seedVisits([visitorRecord]);
       await expect(
         harness.brokenPort().writeVisitStep(beacon()),
-      ).rejects.toMatchObject({ name: 'MongoServerError' });
+      ).rejects.toMatchObject(
+        harness.brokenErrorMatch ?? { name: 'MongoServerError' },
+      );
     });
   });
 
@@ -1199,7 +1222,9 @@ function describeFunnelWrites(harness: ReferralContractHarness): void {
     it('countFunnelStep propagates the store error', async () => {
       await expect(
         harness.brokenPort().countFunnelStep({ ...CELL }),
-      ).rejects.toMatchObject({ name: 'MongoServerError' });
+      ).rejects.toMatchObject(
+        harness.brokenErrorMatch ?? { name: 'MongoServerError' },
+      );
     });
   });
 
@@ -1227,7 +1252,9 @@ function describeFunnelWrites(harness: ReferralContractHarness): void {
           resolved: true,
           expires_at: day(28),
         }),
-      ).rejects.toMatchObject({ name: 'MongoServerError' });
+      ).rejects.toMatchObject(
+        harness.brokenErrorMatch ?? { name: 'MongoServerError' },
+      );
     });
   });
 
@@ -1273,7 +1300,9 @@ function describeFunnelWrites(harness: ReferralContractHarness): void {
           typed: 'K7M2QX',
           user_id: member,
         }),
-      ).rejects.toMatchObject({ name: 'MongoServerError' });
+      ).rejects.toMatchObject(
+        harness.brokenErrorMatch ?? { name: 'MongoServerError' },
+      );
     });
   });
 }
