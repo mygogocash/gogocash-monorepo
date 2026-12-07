@@ -71,10 +71,16 @@ import { DataAccessModule } from 'src/data-access/data-access.module';
 import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
 import { GoGoPassAccountLifecycleService } from './gogopass-account-lifecycle.service';
 import { USER_ACCOUNT_PORT_PROVIDER } from './user-account.mongo.adapter';
-import { MYCASHBACK_CLAIM_PORT_PROVIDER } from './mycashback-claim.mongo.adapter';
-import { USER_ERASURE_PORT_PROVIDER } from './user-erasure.mongo.adapter';
+import { MongoMyCashbackClaimAdapter } from './mycashback-claim.mongo.adapter';
+import { MyCashbackClaimPort } from './mycashback-claim.port';
+import { PostgresMyCashbackClaimAdapter } from './mycashback-claim.postgres.adapter';
+import { MongoUserErasureAdapter } from './user-erasure.mongo.adapter';
+import { UserErasurePort } from './user-erasure.port';
+import { PostgresUserErasureAdapter } from './user-erasure.postgres.adapter';
 import { REFERRAL_PORT_PROVIDER } from './referral.mongo.adapter';
-import { USER_IDENTITY_PORT_PROVIDER } from './user-identity.mongo.adapter';
+import { MongoUserIdentityAdapter } from './user-identity.mongo.adapter';
+import { UserIdentityPort } from './user-identity.port';
+import { PostgresUserIdentityAdapter } from './user-identity.postgres.adapter';
 import { ReferralReconcileCron } from './referral-reconcile.cron';
 import { ReferralReconcileService } from './referral-reconcile.service';
 import { ProductAccessModule } from 'src/product-access/product-access.module';
@@ -256,11 +262,23 @@ import { SpendDataErasureService } from './spend-data-erasure.service';
     UserService,
     JwtService,
     MyCashbackClaimService,
-    MYCASHBACK_CLAIM_PORT_PROVIDER,
+    ...createStorePortProvider(
+      MyCashbackClaimPort,
+      MongoMyCashbackClaimAdapter,
+      (pool) => new PostgresMyCashbackClaimAdapter(pool),
+    ),
     MyCashbackLinkingClosedGuard,
-    USER_IDENTITY_PORT_PROVIDER,
+    ...createStorePortProvider(
+      UserIdentityPort,
+      MongoUserIdentityAdapter,
+      (pool) => new PostgresUserIdentityAdapter(pool),
+    ),
     USER_ACCOUNT_PORT_PROVIDER,
-    USER_ERASURE_PORT_PROVIDER,
+    ...createStorePortProvider(
+      UserErasurePort,
+      MongoUserErasureAdapter,
+      (pool) => new PostgresUserErasureAdapter(pool),
+    ),
     REFERRAL_PORT_PROVIDER,
     UserIdentityService,
     ...createStorePortProvider(

@@ -16,6 +16,13 @@ import {
   POSTGRES_POOL,
 } from 'src/data-access/data-access.module';
 import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
+import { NotificationDelivery } from 'src/notification/schemas/notification-delivery.schema';
+import { NotificationPreference } from 'src/notification/schemas/notification-preference.schema';
+import { PushDevice } from 'src/notification/schemas/push-device.schema';
+import { PushOutbox } from 'src/notification/schemas/push-outbox.schema';
+import { DataExportClaim } from 'src/pdpa/schemas/data-export-claim.schema';
+import { QuestTaskActivity } from 'src/point/schemas/quest-task-activity.schema';
+import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 
 import { MongoGoGoPassAccountLifecycleAdapter } from './gogopass-account-lifecycle.mongo.adapter';
 import { GoGoPassAccountLifecyclePort } from './gogopass-account-lifecycle.port';
@@ -25,12 +32,18 @@ import {
   MYCASHBACK_CLAIM_PORT_PROVIDER,
 } from './mycashback-claim.mongo.adapter';
 import { MyCashbackClaimPort } from './mycashback-claim.port';
+import { PostgresMyCashbackClaimAdapter } from './mycashback-claim.postgres.adapter';
 import { MyCashbackClaimOtp } from './schemas/mycashback-claim-otp.schema';
+import { UserIdentity } from './schemas/user-identity.schema';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
 import { User } from './schemas/user.schema';
 import { USER_ACCOUNT_PORT_PROVIDER } from './user-account.mongo.adapter';
-import { USER_ERASURE_PORT_PROVIDER } from './user-erasure.mongo.adapter';
-import { USER_IDENTITY_PORT_PROVIDER } from './user-identity.mongo.adapter';
+import { MongoUserErasureAdapter } from './user-erasure.mongo.adapter';
+import { UserErasurePort } from './user-erasure.port';
+import { PostgresUserErasureAdapter } from './user-erasure.postgres.adapter';
+import { MongoUserIdentityAdapter } from './user-identity.mongo.adapter';
+import { UserIdentityPort } from './user-identity.port';
+import { PostgresUserIdentityAdapter } from './user-identity.postgres.adapter';
 import { UserModule } from './user.module';
 
 /**
@@ -50,6 +63,20 @@ const injectedTokensOf = (cls: unknown): unknown[] =>
     .sort((a, b) => a.index - b.index)
     .map((dep) => dep.param);
 
+function collectPortProviders(
+  providers: Provider[],
+  portToken: unknown,
+  mongoAdapter: unknown,
+): Provider[] {
+  return providers.filter(
+    (provider) =>
+      provider === mongoAdapter ||
+      (typeof provider === 'object' &&
+        'provide' in provider &&
+        provider.provide === portToken),
+  );
+}
+
 describe('UserModule small-service ports', () => {
   it('provides the identity, account, erasure, GoGoPass lifecycle and MyCashback claim ports', () => {
     const imports =
@@ -61,86 +88,121 @@ describe('UserModule small-service ports', () => {
     ) as unknown[];
 
     expect(imports).toContain(DataAccessModule);
-    expect(providers).toContain(USER_IDENTITY_PORT_PROVIDER);
     expect(providers).toContain(USER_ACCOUNT_PORT_PROVIDER);
-    expect(providers).toContain(USER_ERASURE_PORT_PROVIDER);
-    expect(providers).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ provide: GoGoPassAccountLifecyclePort }),
-      ]),
-    );
-    expect(providers).toContain(MYCASHBACK_CLAIM_PORT_PROVIDER);
-  });
-
-  it('switches GoGoPassAccountLifecyclePort between Mongo and Postgres based on DATA_STORE', async () => {
-    const providers =
-      (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, UserModule) as
-        Provider[] | undefined) ?? [];
-    const lifecycleProviders = providers.filter(
-      (provider) =>
-        provider === MongoGoGoPassAccountLifecycleAdapter ||
-        (typeof provider === 'object' &&
-          'provide' in provider &&
-          provider.provide === GoGoPassAccountLifecyclePort),
-    );
-    const modelProviders = [
-      Membership.name,
-      GoGoPassEnrollmentPermit.name,
-      GoGoPassBillingEvent.name,
-    ].map((name) => ({
-      provide: getModelToken(name),
-      useValue: {},
-    }));
-
-    const originalDataStore = process.env.DATA_STORE;
-    const originalPostgresUrl = process.env.POSTGRES_URL;
-    try {
-      delete process.env.DATA_STORE;
-      const mongoRef = await Test.createTestingModule({
-        providers: [...lifecycleProviders, ...modelProviders],
-      }).compile();
-      expect(mongoRef.get(GoGoPassAccountLifecyclePort)).toBeInstanceOf(
-        MongoGoGoPassAccountLifecycleAdapter,
+    for (const token of [
+      UserIdentityPort,
+      UserErasurePort,
+      GoGoPassAccountLifecyclePort,
+      MyCashbackClaimPort,
+    ]) {
+      expect(providers).toEqual(
+        expect.arrayContaining([expect.objectContaining({ provide: token })]),
       );
-
-      process.env.DATA_STORE = 'postgres';
-      process.env.POSTGRES_URL = [
-        'postgresql://test_user',
-        ':test_password',
-        '@localhost:5432/test_db?sslmode=require',
-      ].join('');
-      const pgRef = await Test.createTestingModule({
-        providers: [
-          ...lifecycleProviders,
-          ...modelProviders,
-          {
-            provide: POSTGRES_POOL,
-            useValue: { query: jest.fn() } as unknown as Pool,
-          },
-        ],
-      }).compile();
-      expect(pgRef.get(GoGoPassAccountLifecyclePort)).toBeInstanceOf(
-        PostgresGoGoPassAccountLifecycleAdapter,
-      );
-
-      await expect(
-        Test.createTestingModule({
-          providers: [...lifecycleProviders, ...modelProviders],
-        }).compile(),
-      ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
-    } finally {
-      if (originalDataStore === undefined) delete process.env.DATA_STORE;
-      else process.env.DATA_STORE = originalDataStore;
-      if (originalPostgresUrl === undefined) delete process.env.POSTGRES_URL;
-      else process.env.POSTGRES_URL = originalPostgresUrl;
     }
   });
+
+  it.each([
+    {
+      name: 'GoGoPassAccountLifecyclePort',
+      token: GoGoPassAccountLifecyclePort,
+      mongoAdapter: MongoGoGoPassAccountLifecycleAdapter,
+      postgresAdapter: PostgresGoGoPassAccountLifecycleAdapter,
+    },
+    {
+      name: 'UserIdentityPort',
+      token: UserIdentityPort,
+      mongoAdapter: MongoUserIdentityAdapter,
+      postgresAdapter: PostgresUserIdentityAdapter,
+    },
+    {
+      name: 'UserErasurePort',
+      token: UserErasurePort,
+      mongoAdapter: MongoUserErasureAdapter,
+      postgresAdapter: PostgresUserErasureAdapter,
+    },
+    {
+      name: 'MyCashbackClaimPort',
+      token: MyCashbackClaimPort,
+      mongoAdapter: MongoMyCashbackClaimAdapter,
+      postgresAdapter: PostgresMyCashbackClaimAdapter,
+    },
+  ])(
+    'switches $name between Mongo and Postgres based on DATA_STORE and fails closed without POSTGRES_POOL',
+    async ({ token, mongoAdapter, postgresAdapter }) => {
+      const providers =
+        (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, UserModule) as
+          Provider[] | undefined) ?? [];
+      const portProviders = collectPortProviders(
+        providers,
+        token,
+        mongoAdapter,
+      );
+      const modelProviders = [
+        Membership.name,
+        GoGoPassEnrollmentPermit.name,
+        GoGoPassBillingEvent.name,
+        UserIdentity.name,
+        QuestTaskActivity.name,
+        WithdrawMethod.name,
+        DataExportClaim.name,
+        NotificationDelivery.name,
+        PushDevice.name,
+        NotificationPreference.name,
+        PushOutbox.name,
+        MyCashbackClaimOtp.name,
+        User.name,
+        UserMyCashback.name,
+      ].map((name) => ({
+        provide: getModelToken(name),
+        useValue: {},
+      }));
+
+      const originalDataStore = process.env.DATA_STORE;
+      const originalPostgresUrl = process.env.POSTGRES_URL;
+      try {
+        delete process.env.DATA_STORE;
+        const mongoRef = await Test.createTestingModule({
+          providers: [...portProviders, ...modelProviders],
+        }).compile();
+        expect(mongoRef.get(token)).toBeInstanceOf(mongoAdapter);
+
+        process.env.DATA_STORE = 'postgres';
+        process.env.POSTGRES_URL = [
+          'postgresql://test_user',
+          ':test_password',
+          '@localhost:5432/test_db?sslmode=require',
+        ].join('');
+        const pgRef = await Test.createTestingModule({
+          providers: [
+            ...portProviders,
+            ...modelProviders,
+            {
+              provide: POSTGRES_POOL,
+              useValue: { query: jest.fn() } as unknown as Pool,
+            },
+          ],
+        }).compile();
+        expect(pgRef.get(token)).toBeInstanceOf(postgresAdapter);
+
+        await expect(
+          Test.createTestingModule({
+            providers: [...portProviders, ...modelProviders],
+          }).compile(),
+        ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
+      } finally {
+        if (originalDataStore === undefined) delete process.env.DATA_STORE;
+        else process.env.DATA_STORE = originalDataStore;
+        if (originalPostgresUrl === undefined) delete process.env.POSTGRES_URL;
+        else process.env.POSTGRES_URL = originalPostgresUrl;
+      }
+    },
+  );
 
   // #7943 review L1: every contract builds the MyCashback claim adapter by
   // hand, so only Nest's own injection sees a crossed or repeated model
   // token. The adapter takes the code model, then the member model, then
   // the MyCashback account model.
-  it('gives the MyCashback claim port the MongoDB adapter, which injects the code, member and account models in that order', () => {
+  it('keeps MongoMyCashbackClaimAdapter injecting code, member and account models in order', () => {
     expect(MYCASHBACK_CLAIM_PORT_PROVIDER).toEqual({
       provide: MyCashbackClaimPort,
       useClass: MongoMyCashbackClaimAdapter,
