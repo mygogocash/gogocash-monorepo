@@ -1,7 +1,20 @@
-import { Injectable, type FactoryProvider } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  type FactoryProvider,
+} from '@nestjs/common';
 import { getModelToken, InjectModel } from '@nestjs/mongoose';
-import type { HydratedDocument, Model } from 'mongoose';
+import { type HydratedDocument, type Model, Types } from 'mongoose';
 import type { Pool } from 'pg';
+
+import {
+  mongoEq,
+  mongoFilter,
+  mongoIn,
+  mongoUpdate,
+  requirePlainString,
+  requireValidDate,
+} from 'src/common/mongo-query';
 
 import { resolveDataStoreConfig } from 'src/config/data-store.config';
 import { POSTGRES_POOL } from 'src/data-access/data-access.module';
@@ -20,6 +33,17 @@ import {
   type UserAccountWriteOptions,
 } from './user-account.port';
 import { PostgresUserAccountAdapter } from './user-account.postgres.adapter';
+
+function rejectQueryObjectId(id: unknown): unknown {
+  if (
+    typeof id === 'object' &&
+    id !== null &&
+    !(id instanceof Types.ObjectId)
+  ) {
+    throw new BadRequestException('The user id you provided is not valid.');
+  }
+  return id;
+}
 
 /**
  * `UserAccountPort` on MongoDB, collection `users` (#6399 Part 7a).
@@ -44,7 +68,7 @@ export class MongoUserAccountAdapter extends UserAccountPort {
   }
 
   async findById(id: unknown): Promise<Record<string, unknown> | null> {
-    const doc = await this.users.findById(id);
+    const doc = await this.users.findById(rejectQueryObjectId(id));
     return this.plain(doc);
   }
 
@@ -57,7 +81,7 @@ export class MongoUserAccountAdapter extends UserAccountPort {
     fields: string,
   ): Promise<Record<string, unknown> | null> {
     return this.users
-      .findById(id)
+      .findById(rejectQueryObjectId(id))
       .select(fields)
       .lean<Record<string, unknown> | null>()
       .exec();
@@ -68,7 +92,7 @@ export class MongoUserAccountAdapter extends UserAccountPort {
     projection: UserAccountProjection,
   ): Promise<Record<string, unknown> | null> {
     return this.users
-      .findById(id, projection)
+      .findById(rejectQueryObjectId(id), projection)
       .lean<Record<string, unknown> | null>()
       .exec();
   }
@@ -131,7 +155,9 @@ export class MongoUserAccountAdapter extends UserAccountPort {
     id: unknown,
     projection: UserAccountProjection,
   ): Promise<Record<string, unknown> | null> {
-    return this.users.findById(id, projection, { lean: true });
+    return this.users.findById(rejectQueryObjectId(id), projection, {
+      lean: true,
+    });
   }
 
   async updateOne(
@@ -155,15 +181,29 @@ export class MongoUserAccountAdapter extends UserAccountPort {
     fingerprint: string;
     clearedAt: Date;
   }): Promise<number> {
+    if (!Array.isArray(input.addresses)) {
+      throw new BadRequestException(
+        'The addresses you provided are not valid.',
+      );
+    }
+    const addresses = input.addresses.map((address) =>
+      requirePlainString(address, 'email address'),
+    );
+    const fingerprint = requirePlainString(
+      input.fingerprint,
+      'undeliverable fingerprint',
+    );
+    const clearedAt = requireValidDate(input.clearedAt, 'cleared date');
+    if (addresses.length === 0) return 0;
     const result = await this.users.updateMany(
-      {
-        email: { $in: [...input.addresses] },
-        email_undeliverable_fingerprint: input.fingerprint,
-      },
-      {
-        $set: { email_undeliverable_cleared_at: input.clearedAt },
+      mongoFilter({
+        email: mongoIn(addresses),
+        email_undeliverable_fingerprint: mongoEq(fingerprint),
+      }),
+      mongoUpdate({
+        $set: { email_undeliverable_cleared_at: clearedAt },
         $unset: { ...UNDELIVERABLE_MARK_UNSET },
-      },
+      }),
     );
     return result.modifiedCount;
   }
@@ -188,9 +228,10 @@ export class MongoUserAccountAdapter extends UserAccountPort {
     update: Record<string, unknown>,
     options: UserAccountWriteOptions,
   ): Promise<Record<string, unknown> | null> {
+    const safeId = rejectQueryObjectId(id);
     return this.write(() => {
       const query = this.users.findByIdAndUpdate(
-        id,
+        safeId,
         update,
         this.writeOptions(options),
       );
