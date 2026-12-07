@@ -1,4 +1,4 @@
-import { Injectable, type Provider } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
 
@@ -53,9 +53,3 @@ export class MongoShopOrdersWatchRunsAdapter extends ShopOrdersWatchRunsPort {
       .exec()) as unknown as Record<string, unknown> | null;
   }
 }
-
-/** The watch-runs port, on MongoDB, for the ops-alert module. */
-export const SHOP_ORDERS_WATCH_RUNS_PORT_PROVIDER: Provider = {
-  provide: ShopOrdersWatchRunsPort,
-  useClass: MongoShopOrdersWatchRunsAdapter,
-};

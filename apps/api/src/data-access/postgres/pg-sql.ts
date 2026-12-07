@@ -130,7 +130,21 @@ export interface PgQueryExecutor {
   execute(stmt: PgSqlFragment): Promise<number>;
 }
 
+/** Query executor that also runs single-query transactions with `statement_timeout`. */
+export interface PgPoolExecutor extends PgQueryExecutor {
+  runWithStatementTimeout<T>(
+    timeoutValue: string,
+    fn: (tx: PgQueryExecutor) => Promise<T>,
+  ): Promise<T>;
+}
+
 type PgQueryable = Pick<Pool, 'query'> | Pick<PoolClient, 'query'>;
+
+/** Accepted target for single-statement direct `pg` adapters. */
+export type PgConnection = PgQueryExecutor | PgQueryable;
+
+/** Accepted target for direct `pg` adapters needing transaction-local timeouts. */
+export type PgPoolConnection = PgPoolExecutor | Pick<Pool, 'query' | 'connect'>;
 
 const STORE_ERRORS = new WeakSet<object>();
 
@@ -185,6 +199,113 @@ export function wrapPgExecutor(target: PgQueryable): PgQueryExecutor {
       return res.rowCount ?? 0;
     },
   };
+}
+
+function isPgQueryExecutor(
+  connection: PgConnection,
+): connection is PgQueryExecutor {
+  return (
+    typeof connection === 'object' &&
+    connection !== null &&
+    'queryOne' in connection &&
+    'execute' in connection &&
+    typeof connection.queryOne === 'function' &&
+    typeof connection.execute === 'function'
+  );
+}
+
+function isPgPoolExecutor(
+  connection: PgPoolConnection,
+): connection is PgPoolExecutor {
+  return (
+    typeof connection === 'object' &&
+    connection !== null &&
+    'runWithStatementTimeout' in connection &&
+    typeof connection.runWithStatementTimeout === 'function'
+  );
+}
+
+/** Normalizes a `pg` Pool, PoolClient, or executor into a {@link PgQueryExecutor}. */
+export function toPgExecutor(connection: PgConnection): PgQueryExecutor {
+  return isPgQueryExecutor(connection)
+    ? connection
+    : wrapPgExecutor(connection);
+}
+
+async function boundedRollback(
+  client: Pick<PoolClient, 'query'>,
+  rollbackTimeoutMs: number,
+): Promise<Error | undefined> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race<Error | undefined>([
+      client.query('ROLLBACK').then(
+        () => undefined,
+        (err: unknown) =>
+          err instanceof Error ? err : new Error('rollback failed'),
+      ),
+      new Promise<Error>((resolve) => {
+        timer = setTimeout(
+          () => resolve(new Error('rollback timeout')),
+          rollbackTimeoutMs,
+        );
+        timer.unref();
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Wraps a `pg` Pool into a {@link PgPoolExecutor} supporting local `statement_timeout`. */
+export function wrapPgPool(
+  pool: Pick<Pool, 'query' | 'connect'>,
+  options: { readonly rollbackTimeoutMs?: number } = {},
+): PgPoolExecutor {
+  const rollbackTimeoutMs =
+    options.rollbackTimeoutMs ?? DEFAULT_ROLLBACK_BOUND_MS;
+  const executor = wrapPgExecutor(pool);
+
+  return {
+    query: executor.query,
+    queryOne: executor.queryOne,
+    execute: executor.execute,
+    async runWithStatementTimeout<T>(
+      timeoutValue: string,
+      fn: (tx: PgQueryExecutor) => Promise<T>,
+    ): Promise<T> {
+      const client = await pool.connect();
+      let begun = false;
+      let releaseError: Error | undefined;
+      try {
+        await client.query('BEGIN');
+        begun = true;
+        await client.query("SELECT set_config('statement_timeout', $1, true)", [
+          timeoutValue,
+        ]);
+        const result = await fn(wrapPgExecutor(client));
+        await client.query('COMMIT');
+        begun = false;
+        return result;
+      } catch (error) {
+        if (begun) {
+          releaseError = await boundedRollback(client, rollbackTimeoutMs);
+        }
+        throw error;
+      } finally {
+        if (releaseError) {
+          client.release(releaseError);
+        } else {
+          client.release();
+        }
+      }
+    },
+  };
+}
+
+/** Normalizes a `pg` Pool or {@link PgPoolExecutor} into a {@link PgPoolExecutor}. */
+export function toPgPoolExecutor(connection: PgPoolConnection): PgPoolExecutor {
+  return isPgPoolExecutor(connection) ? connection : wrapPgPool(connection);
 }
 
 /** True when `error` is a PostgreSQL unique constraint violation (`23505`). */
@@ -370,7 +491,7 @@ export class DirectPgTransactionAdapter extends TransactionPort {
     } catch (error) {
       state.closed = true;
       if (begun) {
-        releaseError = await this.boundedRollback(client);
+        releaseError = await boundedRollback(client, this.rollbackTimeoutMs);
       }
       const poisoned = POISONED.get(token);
       if (poisoned && isStoreError(error)) {
@@ -388,30 +509,6 @@ export class DirectPgTransactionAdapter extends TransactionPort {
       } else {
         client.release();
       }
-    }
-  }
-
-  private async boundedRollback(
-    client: Pick<PoolClient, 'query'>,
-  ): Promise<Error | undefined> {
-    let timer: NodeJS.Timeout | undefined;
-    try {
-      return await Promise.race<Error | undefined>([
-        client.query('ROLLBACK').then(
-          () => undefined,
-          (err: unknown) =>
-            err instanceof Error ? err : new Error('rollback failed'),
-        ),
-        new Promise<Error>((resolve) => {
-          timer = setTimeout(
-            () => resolve(new Error('rollback timeout')),
-            this.rollbackTimeoutMs,
-          );
-          timer.unref();
-        }),
-      ]);
-    } finally {
-      clearTimeout(timer);
     }
   }
 }

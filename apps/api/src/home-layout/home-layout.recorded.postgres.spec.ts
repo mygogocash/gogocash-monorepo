@@ -14,10 +14,6 @@ import {
   useRecordedApp,
   type RecordedRequest,
 } from 'src/test-support/recorded-response';
-import {
-  prismaOnPool,
-  type SpecPrismaClient,
-} from 'src/test-support/prisma-on-pool';
 
 import { PostgresHomeLayoutAdapter } from './home-layout.postgres.adapter';
 import { HomeLayoutPort } from './home-layout.port';
@@ -107,7 +103,6 @@ const STEPS: Array<[string, RecordedRequest]> = [
 describeBoth('home layout, recorded responses on PostgreSQL (#6410)', () => {
   let server: TestPostgres;
   let pool: ReturnType<TestPostgres['newPool']>;
-  let prisma: SpecPrismaClient;
   let adapter: PostgresHomeLayoutAdapter | undefined;
   let schema: string;
 
@@ -115,9 +110,8 @@ describeBoth('home layout, recorded responses on PostgreSQL (#6410)', () => {
     server = await startTestPostgres();
     schema = await server.createSchema('recorded');
     pool = server.newPool(4);
-    prisma = await prismaOnPool(pool);
     await applyMigrationFile(pool, '0008_market_home_layout.sql', schema);
-    adapter = new PostgresHomeLayoutAdapter(prisma, schema);
+    adapter = new PostgresHomeLayoutAdapter(pool, schema);
   }, 60_000);
 
   const port: HomeLayoutPort = {
@@ -135,7 +129,6 @@ describeBoth('home layout, recorded responses on PostgreSQL (#6410)', () => {
   });
 
   afterAll(async () => {
-    await prisma?.$disconnect().catch(() => undefined);
     await server?.stop();
   });
 

@@ -32,10 +32,6 @@ import {
   type TestPostgres,
 } from 'src/test-support/local-postgres';
 import {
-  prismaOnPool,
-  type SpecPrismaClient,
-} from 'src/test-support/prisma-on-pool';
-import {
   RECORDED_HQ_ADMIN,
   callLog,
   useRecordedApp,
@@ -304,7 +300,6 @@ describeBoth(
     jest.setTimeout(180_000);
     let server: TestPostgres;
     let pool: ReturnType<TestPostgres['newPool']>;
-    let prisma: SpecPrismaClient;
     let adapter: PostgresSchedulerHealthAdapter | undefined;
     let schema: string;
 
@@ -312,9 +307,8 @@ describeBoth(
       server = await startTestPostgres();
       schema = await server.createSchema('recorded');
       pool = server.newPool(4);
-      prisma = await prismaOnPool(pool);
       await applyMigrationFile(pool, '0013_scheduler_health.sql', schema);
-      adapter = new PostgresSchedulerHealthAdapter(prisma, schema);
+      adapter = new PostgresSchedulerHealthAdapter(pool, schema);
     }, 120_000);
 
     const port: SchedulerHealthPort = {
@@ -432,7 +426,6 @@ describeBoth(
     };
 
     afterAll(async () => {
-      await prisma?.$disconnect().catch(() => undefined);
       await server?.stop();
     });
 

@@ -11,10 +11,14 @@ import {
   pgRaw,
   pgSql,
   pgTable,
+  toPgExecutor,
+  toPgPoolExecutor,
   wrapPgExecutor,
+  wrapPgPool,
   type CompiledSql,
   type DirectPgTransactionOptions,
   type PgIsolationLevel,
+  type PgPoolExecutor,
   type PgQueryExecutor,
 } from './pg-sql';
 
@@ -271,5 +275,141 @@ describe('DirectPgTransactionAdapter', () => {
     expect(() => pgDirectExecutorOf(foreign)).toThrow(
       /not a direct PostgreSQL/,
     );
+  });
+});
+
+describe('toPgExecutor / toPgPoolExecutor / wrapPgPool', () => {
+  function makeTimeoutPool(handlers: {
+    onQuery?: (sql: string, values: unknown[]) => unknown;
+  }) {
+    const queries: Array<{ sql: string; values: unknown[] }> = [];
+    const releasedWith: Array<Error | undefined> = [];
+
+    const pool: Pick<Pool, 'query' | 'connect'> = {
+      query: (async (sql: string, values: unknown[] = []) => {
+        queries.push({ sql, values });
+        const res = handlers.onQuery?.(sql, values);
+        if (res instanceof Promise) return await res;
+        return res ?? fakeResult([], 1);
+      }) as unknown as Pool['query'],
+      connect: (async () => {
+        const client: Pick<PoolClient, 'query' | 'release'> = {
+          query: (async (sql: string, values: unknown[] = []) => {
+            queries.push({ sql, values });
+            const res = handlers.onQuery?.(sql, values);
+            if (res instanceof Promise) return await res;
+            return res ?? fakeResult([], 1);
+          }) as unknown as PoolClient['query'],
+          release: (err?: Error | boolean) => {
+            releasedWith.push(err instanceof Error ? err : undefined);
+          },
+        };
+        return client as PoolClient;
+      }) as unknown as Pool['connect'],
+    };
+
+    return { pool, queries, releasedWith };
+  }
+
+  it('toPgExecutor and toPgPoolExecutor return existing executors unchanged and wrap raw pools', () => {
+    const { pool } = makeTimeoutPool({});
+    const wrapped = toPgExecutor(pool);
+    expect(toPgExecutor(wrapped)).toBe(wrapped);
+
+    const poolExec: PgPoolExecutor = toPgPoolExecutor(pool);
+    expect(toPgPoolExecutor(poolExec)).toBe(poolExec);
+  });
+
+  it('runs BEGIN -> set_config statement_timeout -> callback -> COMMIT -> release', async () => {
+    const { pool, queries, releasedWith } = makeTimeoutPool({});
+    const wrapped = wrapPgPool(pool);
+
+    const res = await wrapped.runWithStatementTimeout('2500ms', async (tx) => {
+      await tx.query(pgSql`SELECT 1`);
+      return 'done';
+    });
+
+    expect(res).toBe('done');
+    expect(queries).toEqual([
+      { sql: 'BEGIN', values: [] },
+      {
+        sql: "SELECT set_config('statement_timeout', $1, true)",
+        values: ['2500ms'],
+      },
+      { sql: 'SELECT 1', values: [] },
+      { sql: 'COMMIT', values: [] },
+    ]);
+    expect(releasedWith).toEqual([undefined]);
+  });
+
+  it('rolls back and rethrows when set_config fails', async () => {
+    const { pool, queries, releasedWith } = makeTimeoutPool({
+      onQuery: (sql) => {
+        if (sql.includes('set_config')) {
+          throw new Error('set_config refused');
+        }
+        return fakeResult([], 1);
+      },
+    });
+    const wrapped = wrapPgPool(pool);
+
+    await expect(
+      wrapped.runWithStatementTimeout('bad', async () => 'unreachable'),
+    ).rejects.toThrow('set_config refused');
+
+    expect(queries.map((q) => q.sql)).toEqual([
+      'BEGIN',
+      "SELECT set_config('statement_timeout', $1, true)",
+      'ROLLBACK',
+    ]);
+    expect(releasedWith).toEqual([undefined]);
+  });
+
+  it('rolls back and rethrows when callback fails', async () => {
+    const { pool, queries, releasedWith } = makeTimeoutPool({
+      onQuery: (sql) => {
+        if (sql === 'SELECT fail') {
+          throw new Error('query boom');
+        }
+        return fakeResult([], 1);
+      },
+    });
+    const wrapped = wrapPgPool(pool);
+
+    await expect(
+      wrapped.runWithStatementTimeout('1000', async (tx) =>
+        tx.query(pgSql`SELECT fail`),
+      ),
+    ).rejects.toThrow('query boom');
+
+    expect(queries.map((q) => q.sql)).toEqual([
+      'BEGIN',
+      "SELECT set_config('statement_timeout', $1, true)",
+      'SELECT fail',
+      'ROLLBACK',
+    ]);
+    expect(releasedWith).toEqual([undefined]);
+  });
+
+  it('destroys client if ROLLBACK fails or times out', async () => {
+    const { pool, releasedWith } = makeTimeoutPool({
+      onQuery: (sql) => {
+        if (sql === 'ROLLBACK') {
+          return new Promise(() => undefined);
+        }
+        return fakeResult([], 1);
+      },
+    });
+    const wrapped = wrapPgPool(pool, { rollbackTimeoutMs: 15 });
+
+    await expect(
+      wrapped.runWithStatementTimeout('1000', async () => {
+        throw new Error('boom');
+      }),
+    ).rejects.toThrow('boom');
+
+    expect(releasedWith).toHaveLength(1);
+    expect(releasedWith[0]).toBeInstanceOf(Error);
+    expect(releasedWith[0]?.message).toBe('rollback timeout');
   });
 });

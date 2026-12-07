@@ -34,10 +34,6 @@ import {
   type TestPostgres,
 } from 'src/test-support/local-postgres';
 import {
-  prismaOnPool,
-  type SpecPrismaClient,
-} from 'src/test-support/prisma-on-pool';
-import {
   RECORDED_BOOT_BUDGET_MS,
   bootProgress,
   tearDownRecordedApp,
@@ -318,7 +314,6 @@ function withoutOwnStore(
  */
 function useSettingsOnPostgres(mongoUri: string) {
   let pg: TestPostgres | undefined;
-  let prisma: SpecPrismaClient | undefined;
   let pool: ReturnType<TestPostgres['newPool']> | undefined;
   let schema = '';
   let adapter: PostgresUntaggedOrderAlertSettingsAdapter | undefined;
@@ -338,13 +333,12 @@ function useSettingsOnPostgres(mongoUri: string) {
     pg = await startTestPostgres();
     schema = await pg.createSchema('recorded');
     pool = pg.newPool(4);
-    prisma = await prismaOnPool(pool);
     await applyMigrationFile(
       pool,
       '0015_untagged_order_alert_settings.sql',
       schema,
     );
-    adapter = new PostgresUntaggedOrderAlertSettingsAdapter(prisma, schema);
+    adapter = new PostgresUntaggedOrderAlertSettingsAdapter(pool, schema);
 
     const database = `recorded_ops_alert_pg_${process.pid}_${Date.now()}`;
     for (const [key, value] of Object.entries(RECORDED_ENV)) {
@@ -488,7 +482,6 @@ function useSettingsOnPostgres(mongoUri: string) {
           .sort(),
       dir: RECORDINGS,
     });
-    await prisma?.$disconnect().catch(() => undefined);
     await pg?.stop();
   }, 60_000);
 

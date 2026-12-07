@@ -14,10 +14,6 @@ import {
   useRecordedApp,
   type RecordedRequest,
 } from 'src/test-support/recorded-response';
-import {
-  prismaOnPool,
-  type SpecPrismaClient,
-} from 'src/test-support/prisma-on-pool';
 
 import { AppOpenPopupModule } from './app-open-popup.module';
 import { PostgresAppOpenPopupAdapter } from './app-open-popup.postgres.adapter';
@@ -158,7 +154,6 @@ describeBoth(
   () => {
     let server: TestPostgres;
     let pool: ReturnType<TestPostgres['newPool']>;
-    let prisma: SpecPrismaClient;
     let adapter: PostgresAppOpenPopupAdapter | undefined;
     let schema: string;
 
@@ -166,9 +161,8 @@ describeBoth(
       server = await startTestPostgres();
       schema = await server.createSchema('recorded');
       pool = server.newPool(4);
-      prisma = await prismaOnPool(pool);
       await applyMigrationFile(pool, '0009_app_open_popup_sets.sql', schema);
-      adapter = new PostgresAppOpenPopupAdapter(prisma, schema);
+      adapter = new PostgresAppOpenPopupAdapter(pool, schema);
     }, 60_000);
 
     const port: AppOpenPopupPort = {
@@ -193,7 +187,6 @@ describeBoth(
     );
 
     afterAll(async () => {
-      await prisma?.$disconnect().catch(() => undefined);
       await server?.stop();
     });
 

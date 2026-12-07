@@ -36,10 +36,6 @@ import {
   type TestPostgres,
 } from 'src/test-support/local-postgres';
 import {
-  prismaOnPool,
-  type SpecPrismaClient,
-} from 'src/test-support/prisma-on-pool';
-import {
   RECORDED_BOOT_BUDGET_MS,
   RECORDED_BOOT_HOOK_TIMEOUT_MS,
   RECORDED_TEARDOWN_HOOK_TIMEOUT_MS,
@@ -355,7 +351,6 @@ describeBoth(
     const connRef = (): Connection => connection();
     let server: TestPostgres;
     let pool: ReturnType<TestPostgres['newPool']>;
-    let prisma: SpecPrismaClient;
     let schema: string;
     let adapter: PostgresAlertLedgerAdapter;
     let started: Awaited<ReturnType<typeof startRecordedApp>> | undefined;
@@ -427,9 +422,8 @@ describeBoth(
       server = await startTestPostgres();
       schema = await server.createSchema('recorded');
       pool = server.newPool(4);
-      prisma = await prismaOnPool(pool);
       await applyMigrationFile(pool, '0011_ops_alert_deliveries.sql', schema);
-      adapter = new PostgresAlertLedgerAdapter(prisma, schema);
+      adapter = new PostgresAlertLedgerAdapter(pool, schema);
       for (const [key, value] of Object.entries(env)) {
         savedEnv.set(key, process.env[key]);
         setEnv(key, value);
@@ -499,7 +493,6 @@ describeBoth(
           dir: RECORDING_DIR,
         });
       } finally {
-        await prisma?.$disconnect().catch(() => undefined);
         await server?.stop();
       }
     }, RECORDED_TEARDOWN_HOOK_TIMEOUT_MS);

@@ -15,6 +15,8 @@ import {
   UserAdminSchema,
 } from 'src/admin/user-admin/schemas/user-admin.schema';
 import { CountriesModule } from 'src/countries/countries.module';
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
 import { EmailModule } from 'src/email/email.module';
 import { NOTIFICATION_DELIVERY_PORT_PROVIDER } from 'src/notification/notification-delivery.mongo.adapter';
 import { NOTIFICATION_PREFERENCE_PORT_PROVIDER } from 'src/notification/notification-preference.mongo.adapter';
@@ -40,7 +42,9 @@ import {
   OpsAlertDelivery,
   OpsAlertDeliverySchema,
 } from 'src/ops-alert/schemas/ops-alert-delivery.schema';
-import { OPS_ALERT_DELIVERY_PORT_PROVIDER } from 'src/ops-alert/ops-alert-delivery.mongo.adapter';
+import { MongoOpsAlertDeliveryAdapter } from 'src/ops-alert/ops-alert-delivery.mongo.adapter';
+import { OpsAlertDeliveryPort } from 'src/ops-alert/ops-alert-delivery.port';
+import { PostgresOpsAlertDeliveryAdapter } from 'src/ops-alert/ops-alert-delivery.postgres.adapter';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 
 import { ADMIN_EMAIL_ROSTER_PORT_PROVIDER } from './admin-email-roster.mongo.adapter';
@@ -97,6 +101,7 @@ import {
     AdminRoleModule,
     AdminScopeModule,
     CountriesModule,
+    DataAccessModule,
     EmailModule,
     NotificationModule,
     MongooseModule.forFeature([
@@ -148,7 +153,11 @@ import {
     // in-app marketing choices through this port (#6400 Part 18); the models
     // behind both stay registered above for the adapters.
     NOTIFICATION_PREFERENCE_PORT_PROVIDER,
-    OPS_ALERT_DELIVERY_PORT_PROVIDER,
+    ...createStorePortProvider(
+      OpsAlertDeliveryPort,
+      MongoOpsAlertDeliveryAdapter,
+      (pool) => new PostgresOpsAlertDeliveryAdapter(pool),
+    ),
     NOTIFICATION_SKIP_COUNT_PORT_PROVIDER,
     AdminEmailPreviewService,
     // The member feed reads the inbox items, the cursor and the campaign copy
