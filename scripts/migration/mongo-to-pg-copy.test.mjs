@@ -1731,4 +1731,18 @@ test("all 0001..0060 tables align with schema-snapshot.txt columns, kinds, and N
   );
   assert.doesNotMatch(keylessSql, /ON CONFLICT/);
   assert.ok(JSONB_NULL);
+
+  const repairMapped = TABLE_SPECS.referral_attribution_repairs.mapDoc({
+    _id: "65a000000000000000000001",
+    seq: 7,
+    action: "relink",
+    friend_id: "65a000000000000000000002",
+    actor_id: "admin-1",
+    actor_label: "admin",
+    reason: "fix",
+    occurred_at: new Date("2026-01-01T00:00:00Z"),
+    hash: "abc",
+  });
+  assert.equal(repairMapped.seq, 7);
+  assert.equal(repairMapped.extra, null);
 });

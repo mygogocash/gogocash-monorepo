@@ -7603,10 +7603,10 @@ function mapObjectIdOrStringKind(val, fp, { allowJson = false } = {}) {
 }
 
 function extraDeclaredSet(cols, extraExcluded = []) {
-  const excluded = new Set(["extra", "seq", ...extraExcluded]);
+  const excluded = new Set(["extra", ...extraExcluded]);
   const declared = new Set(["_id", "__v"]);
   for (const c of cols) {
-    if (excluded.has(c.name)) continue;
+    if (c.identity || excluded.has(c.name)) continue;
     declared.add(c.mongoField);
     if (c.altMongoField) declared.add(c.altMongoField);
   }
