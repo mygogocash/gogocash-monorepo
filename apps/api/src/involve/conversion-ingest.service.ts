@@ -1630,6 +1630,8 @@ export class ConversionIngestService {
     predecessor?: StoredTrustState | null,
     /** #3095: the pull accepted this order though no click record backs it. */
     acceptedWithoutClick = false,
+    /** #6772: a click/link matched this order (e.g. a later pull after hold). */
+    matched = false,
   ): Promise<{
     payload: Record<string, unknown>;
     holdRelease: HoldReleaseReceipt | null;
@@ -1644,12 +1646,14 @@ export class ConversionIngestService {
     // An order the integrity guard just held is not accepted: nothing to confirm.
     const accepted =
       acceptedWithoutClick && payload.conversion_status !== QUARANTINE_STATUS;
+    const matchedOrAccepted =
+      (accepted || matched) && payload.conversion_status !== QUARANTINE_STATUS;
     const confirmsHold =
       payload.conversion_status !== QUARANTINE_STATUS &&
       storedHeld &&
       typeof heldReason === 'string' &&
       (POSTBACK_TRUST_QUARANTINE_REASONS.has(heldReason) ||
-        (accepted && heldReason === UNMATCHED_ATTRIBUTION_REASON));
+        (matchedOrAccepted && heldReason === UNMATCHED_ATTRIBUTION_REASON));
     if (!confirmsHold) {
       return {
         payload: withReviewedRelease(payload, release),
@@ -2352,6 +2356,7 @@ export class ConversionIngestService {
             source,
             predecessorRead,
             acceptedWithoutClick,
+            matched,
           )
         : null;
     const guarded =

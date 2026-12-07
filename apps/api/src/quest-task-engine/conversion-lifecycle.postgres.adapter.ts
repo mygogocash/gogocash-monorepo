@@ -1440,7 +1440,9 @@ export class PostgresConversionLifecycleAdapter extends ConversionLifecyclePort 
     immutable: LegacyConversionRow,
     mutable: LegacyConversionRow,
   ): Promise<void> {
-    if (Object.keys(key).some((k) => k in immutable)) {
+    if (
+      Object.keys(key).some((k) => k in immutable && key[k] !== immutable[k])
+    ) {
       throw Object.assign(
         new Error('Updating the path would create a conflict at a key field'),
         { code: 54 },

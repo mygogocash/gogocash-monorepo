@@ -460,16 +460,23 @@ export class MongoConversionLifecycleAdapter extends ConversionLifecyclePort {
   }
 }
 
-/** The key plus each immutable field by equality, in the bundle's order. */
+/** The key plus each immutable field by equality, in the bundle's order, without duplicating key fields (#6501). */
 function firstWriteFilter(
   key: LegacyConversionKey,
   immutable: LegacyConversionRow,
 ): Record<string, unknown> {
+  const extraImmutable = Object.entries(immutable).filter(
+    ([field, value]) => !(field in key && key[field] === value),
+  );
   return {
     ...key,
-    $and: Object.entries(immutable).map(([field, value]) => ({
-      [field]: value,
-    })),
+    ...(extraImmutable.length > 0
+      ? {
+          $and: extraImmutable.map(([field, value]) => ({
+            [field]: value,
+          })),
+        }
+      : {}),
   };
 }
 
