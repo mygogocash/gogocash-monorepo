@@ -39,6 +39,7 @@ import { ADMIN_DEEP_LINK_LIST_PORT_PROVIDER } from './admin-deep-link-list.mongo
 import { ADMIN_MYCASHBACK_USERS_PORT_PROVIDER } from './admin-mycashback-users.mongo.adapter';
 import { ADMIN_OFFER_REVIEW_PORT_PROVIDER } from './admin-offer-review.mongo.adapter';
 import { ADMIN_MONEY_PORT_PROVIDER } from './admin-money.mongo.adapter';
+import { ADMIN_WITHDRAW_PORT_PROVIDER } from './admin-withdraw.mongo.adapter';
 import { ADMIN_OFFER_SAVE_PORT_PROVIDER } from './admin-offer-save.mongo.adapter';
 import { ADMIN_TOP_BRANDS_PORT_PROVIDER } from './admin-top-brands.mongo.adapter';
 import { UserAdminService } from './user-admin/user-admin-service';
@@ -80,6 +81,7 @@ import {
 import { WalletsController } from './wallets/wallets.controller';
 import { WalletsService } from './wallets/wallets.service';
 import { RewardsController } from './rewards/rewards.controller';
+import { REWARDS_READ_PORT_PROVIDER } from './rewards/rewards-read.mongo.adapter';
 import { RewardsService } from './rewards/rewards.service';
 import { RewardGiveController } from './rewards/reward-give.controller';
 import { RewardListService } from './rewards/reward-list.service';
@@ -88,6 +90,7 @@ import { ScheduledRewardPayoutCron } from './rewards/scheduled-reward-payout.cro
 import { ScheduledRewardCancelService } from './rewards/scheduled-reward-cancel.service';
 import { RewardKeyReleaseService } from './rewards/reward-key-release.service';
 import { REWARD_KEY_RELEASE_PORT_PROVIDER } from './rewards/reward-key-release.mongo.adapter';
+import { COMPENSATION_ORDER_PORT_PROVIDER } from './rewards/compensation-order.mongo.adapter';
 
 // Phase 3A: Missing Orders
 import { MissingOrdersController } from './missing-orders/missing-orders.controller';
@@ -688,6 +691,14 @@ import {
     // BrandTermsVersion models). Nothing injects it until Part 33 moves
     // AdminService's fee calls onto it.
     ADMIN_MONEY_PORT_PROVIDER,
+    // #6405 Part 32d: the withdrawal list and summary reads' port (the
+    // Withdraw and User models). Nothing injects it until Part 33c moves
+    // AdminService's list and summary reads onto it.
+    ADMIN_WITHDRAW_PORT_PROVIDER,
+    // #6405 Part 17c: the compensation order helper's port (the Offer,
+    // WalletAdjustment, Conversion and MissionOrder models). Nothing injects
+    // it until Part 17c PR C moves the helper's four reads onto it.
+    COMPENSATION_ORDER_PORT_PROVIDER,
     // #6402 Part 28: the category update methods' port (the Category model).
     ADMIN_CATEGORY_PORT_PROVIDER,
     // #6402 Part 31: the deep-link list's port (the Deeplink model).
@@ -767,6 +778,9 @@ import {
     TRANSACTIONS_PORT_PROVIDER,
     WalletsService,
     RewardsService,
+    // #6405 Part 15c: the rewards reads port (WalletAdjustment and User
+    // models).
+    REWARDS_READ_PORT_PROVIDER,
     RewardListService,
     // #3504 S2: pays later reward payouts on the stack that owns crons.
     ScheduledRewardPayoutService,

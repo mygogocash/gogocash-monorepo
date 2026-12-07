@@ -1,14 +1,13 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
-import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
-
-import { Offer } from 'src/offer/schemas/offer.schema';
+import { Types } from 'mongoose';
 
 import { AdminActivityService } from './activity/admin-activity.service';
 import {
   AdminCuratedListsPort,
   type CuratableOfferRow,
 } from './admin-curated-lists.port';
+import { MongoAdminTopBrandsAdapter } from './admin-top-brands.mongo.adapter';
 import {
   AdminTopBrandsPort,
   type ActivityBrandRow,
@@ -26,13 +25,14 @@ import {
   HQ_ACCESS,
   type AdminGeoAccess,
 } from './scope/admin-geo-scope';
+import { FakeTopBrandStore } from './testing/fake-admin-top-brands-models';
 
 /**
  * #6402 Part 27c: the Top brands routes of `AdminService` (`getTopBrands`,
  * `saveTopBrands` and their helpers) on `AdminTopBrandsPort`, in CI. The
- * service runs on a stub port that logs every call, in order, beside the
- * offer module's `extra_store` mirror (still on its bridge, over a stand-in
- * offer model) and the audit append, so each case pins main's sequence: which
+ * service runs on a port that logs every call, in order, with the real flag
+ * mirror running over a stand-in offer model. The log pins the audit append
+ * and the sequence of calls: which
  * scope a caller's market means, that the offer read comes before the brand
  * read, that the offer check and the brand link read come before the refusal
  * of a market outside the caller's, the activity names before the write and
@@ -65,10 +65,7 @@ type Failure = { error: Error; at: number };
 type Stub = {
   top: AdminTopBrandsPort;
   curated: AdminCuratedListsPort;
-  /** The offer model the bridge's mirror runs over, answering `updateMany`. */
-  offerModel: {
-    updateMany: (...args: unknown[]) => { exec: () => Promise<unknown> };
-  };
+  flagStore: FakeTopBrandStore;
   log: string[];
   /** The arguments of every write the service sent. */
   writes: Array<{
@@ -121,7 +118,27 @@ function stubPort(): Stub {
     if (failure && failure.at === counts[method]) throw failure.error;
     return answer();
   };
+  const flagStore = FakeTopBrandStore.working();
+  const offerModel = {
+    updateMany: (
+      ...args: Parameters<typeof flagStore.offerModel.updateMany>
+    ) => ({
+      exec: () =>
+        run('extraStore', `extra_store ${JSON.stringify(args)}`, () =>
+          flagStore.offerModel.updateMany(...args).exec(),
+        ),
+    }),
+  };
+  const adapter = new MongoAdminTopBrandsAdapter(
+    {} as never,
+    offerModel as never,
+    {} as never,
+  );
   const top: AdminTopBrandsPort = {
+    syncOfferTopBrandMembership:
+      adapter.syncOfferTopBrandMembership.bind(adapter),
+    mirrorTopBrandExtraStoreFlags:
+      adapter.mirrorTopBrandExtraStoreFlags.bind(adapter),
     topBrandConfig: (scope) =>
       run(
         'topBrandConfig',
@@ -164,13 +181,7 @@ function stubPort(): Stub {
         asked(answers.curatable, ids),
       ),
   } as unknown as AdminCuratedListsPort;
-  const offerModel = {
-    updateMany: (...args: unknown[]) => ({
-      exec: () =>
-        run('extraStore', `extra_store ${JSON.stringify(args)}`, () => ({})),
-    }),
-  };
-  return { top, curated, offerModel, log, writes, answers, fail };
+  return { top, curated, flagStore, log, writes, answers, fail };
 }
 
 /**
@@ -197,7 +208,6 @@ async function serviceOn(stub: Stub) {
       AdminService,
       { provide: AdminTopBrandsPort, useValue: stub.top },
       { provide: AdminCuratedListsPort, useValue: stub.curated },
-      { provide: getModelToken(Offer.name), useValue: stub.offerModel },
       { provide: AdminActivityService, useValue: { append } },
     ],
   })
@@ -497,9 +507,21 @@ describe('AdminService on AdminTopBrandsPort: getTopBrands and saveTopBrands (#6
     ];
     const WRITE_ANY = `write any market desktop ${JSON.stringify(DESKTOP)} mobile ${JSON.stringify(MOBILE)}`;
 
+    function seedFlags(stub: Stub) {
+      stub.flagStore.insert(
+        'offers',
+        [1, 2, 3, 4].map((n) => ({
+          _id: new Types.ObjectId(hexOf(n)),
+          offer_id: 7000 + n,
+          extra_store: n === 4,
+        })),
+      );
+    }
+
     it('device lists, head office with no market, with an actor: the check, the brand links, the names, the write on any market, the flag mirror, the previous lists names, then the audit', async () => {
       const stub = stubPort();
       seeded(stub);
+      seedFlags(stub);
       const { service, append } = await serviceOn(stub);
 
       await expect(
@@ -511,6 +533,12 @@ describe('AdminService on AdminTopBrandsPort: getTopBrands and saveTopBrands (#6
         brandsMobile: MOBILE,
       });
 
+      expect(stub.flagStore.offers.map((row) => row.extra_store)).toEqual([
+        true,
+        true,
+        true,
+        false,
+      ]);
       expect(stub.log).toHaveLength(10);
       expect(stub.log.slice(0, 5)).toEqual([
         `curatableOffers ${ids(1, 2, 3)}`,
@@ -573,6 +601,7 @@ describe('AdminService on AdminTopBrandsPort: getTopBrands and saveTopBrands (#6
     it('the one legacy list: the same array for the desktop and mobile lists of the write and of the answer, after the check, the links and the names', async () => {
       const stub = stubPort();
       seeded(stub);
+      seedFlags(stub);
       const { service } = await serviceOn(stub);
 
       const saved = await service.saveTopBrands(
@@ -586,6 +615,12 @@ describe('AdminService on AdminTopBrandsPort: getTopBrands and saveTopBrands (#6
         { offerId: hexOf(1), brandId: brandHex(71), cashback: '' },
         { offerId: hexOf(2), cashback: '' },
       ];
+      expect(stub.flagStore.offers.map((row) => row.extra_store)).toEqual([
+        true,
+        true,
+        false,
+        false,
+      ]);
       expect(stub.log.slice(0, 5)).toEqual([
         `curatableOffers ${ids(1, 2)}`,
         `offerBrandLinks ${ids(1, 2)}`,

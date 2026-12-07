@@ -105,6 +105,27 @@ export type ActivityBrandRow = {
 
 export abstract class AdminTopBrandsPort {
   /**
+   * Trim the offer id. Enabling adds it to both device lists of the first
+   * config (creating the config if absent), mirrors desktop to the legacy
+   * list on a write, and refuses a full list that needs a new entry.
+   * Disabling pulls the id from all three lists of the first config.
+   * A blank id is ignored and store errors reject the operation.
+   */
+  abstract syncOfferTopBrandMembership(
+    offerId: string,
+    enabled: boolean,
+  ): Promise<void>;
+
+  /**
+   * Set `extra_store` for the given valid offer ids, then clear it on other
+   * flagged offers, across all markets. With no valid ids, only clear the
+   * flagged offers. Store errors reject and completed writes stand.
+   */
+  abstract mirrorTopBrandExtraStoreFlags(
+    memberOfferIds: readonly string[],
+  ): Promise<void>;
+
+  /**
    * The config a scope means, or `null` when the store holds none. For
    * `any-market` it is the first config the store holds (the first one
    * stored, not the one with the lowest id or the first market); for

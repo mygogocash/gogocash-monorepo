@@ -50,6 +50,7 @@ import { bangkokDayKey } from 'src/utils/bangkok-day';
 
 import { JobService } from './cronjob/job.service';
 import { MongoWithdrawCronjobAdapter } from './cronjob/withdraw-cronjob.mongo.adapter';
+import { MongoQuestProvisionalScoreReconciliationAdapter } from './quest-provisional-score-reconciliation.mongo.adapter';
 import { QuestProvisionalScoreReconciliationService } from './quest-provisional-score-reconciliation.service';
 import { Conversion, ConversionSchema } from './schemas/conversion.schema';
 import { PartnerRereadHealthService } from './cronjob/partner-reread-health.service';
@@ -529,6 +530,7 @@ describeLocalMongo(
           conversions as never,
           leases as never,
           jobs,
+          new MongoQuestProvisionalScoreReconciliationAdapter(leases as never),
         );
       return { involve, ingest, jobs, tasks, rePull, opsAlerts };
     }

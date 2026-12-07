@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -304,6 +304,38 @@ test('the whole API scan finds violations outside Mongo adapters', () => {
   for (const { file } of findings) {
     assert.doesNotMatch(file, /\.mongo\.adapter\.[^/]+$/);
   }
+});
+
+test('every fully moved folder that passes the lint has a folder entry (#8092)', () => {
+  const shardRoot = path.resolve(here, '../docs/migration/call-sites');
+  const totalsByModule = new Map();
+  for (const entry of readdirSync(shardRoot, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith('.json')) continue;
+    const shardPath = path.join(entry.parentPath, entry.name);
+    const { module, calls, moved } = JSON.parse(readFileSync(shardPath, 'utf8'));
+    const totals = totalsByModule.get(module) ?? { calls: 0, movedCalls: 0 };
+    totals.calls += calls;
+    if (moved === true) totals.movedCalls += calls;
+    totalsByModule.set(module, totals);
+  }
+
+  const findings = findViolations({ srcRoot, modules: wholeApiModules(), exceptions: EXCEPTIONS });
+  const folderEntries = MODULES_BEHIND_THE_LAYER.filter((entry) => !/\.(ts|tsx|mts|cts|js|mjs|cjs)$/.test(entry));
+  const uncovered = [];
+  for (const [folder, { calls, movedCalls }] of totalsByModule) {
+    if (calls <= 0 || calls !== movedCalls) continue;
+    if (findings.some(({ file }) => file === folder || file.startsWith(`${folder}/`))) continue;
+    if (folderEntries.some((entry) => entry === folder || folder.startsWith(`${entry}/`))) continue;
+    uncovered.push(folder);
+  }
+
+  const messages = uncovered.sort().map(
+    (folder) =>
+      `${folder} has every call in an adapter file and no lint finding, but no folder entry covers it: ` +
+      `add the folder entry '${folder}' to MODULES_BEHIND_THE_LAYER in scripts/lint-model-injection.mjs ` +
+      `and remove its file entries under ${folder}/`,
+  );
+  assert.equal(uncovered.length, 0, messages.join('\n'));
 });
 
 test('the whole API is behind the layer, with no module list and no exceptions (#6407 Part 1B)', {

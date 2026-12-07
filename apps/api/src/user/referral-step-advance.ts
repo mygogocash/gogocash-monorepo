@@ -4,6 +4,7 @@ import { MongoReferralAdapter } from './referral.mongo.adapter';
 import type { ReferralPort } from './referral.port';
 import {
   type ReferralMemberStep,
+  type ReferralMemberStepPort,
   recordReferralMemberStep,
 } from './referral-member-step';
 
@@ -55,18 +56,15 @@ export function referralStepsFromState(
 
 export interface ReferralStepAdvanceDeps {
   /**
-   * #6467 Parts 4 and 7: the converted friends, and each friend's rows, are
-   * read, and each step written, through this port. The nightly repair and
-   * its script do not pass one yet, so the helper goes through the MongoDB
-   * adapter over `visitModel`, which sends the same commands.
+   * #6467 Parts 4, 6 and 7: the converted friends, and each friend's rows,
+   * are read, and each friend's steps recorded, through this port. The
+   * nightly repair and its script do not pass one yet, so the helper goes
+   * through the MongoDB adapter over `visitModel` and `funnelModel`, which
+   * sends the same commands.
    */
-  referrals?: Pick<
-    ReferralPort,
-    | 'findVisitsConvertedBy'
-    | 'listConvertedMemberIds'
-    | 'addConvertedVisitStep'
-    | 'appendConsentedConvertedTrail'
-  > | null;
+  referrals?:
+    | (Pick<ReferralPort, 'listConvertedMemberIds'> & ReferralMemberStepPort)
+    | null;
   visitModel: {
     distinct(
       field: string,
@@ -118,7 +116,11 @@ export async function advanceReferralMemberSteps(
   const summary: ReferralStepAdvanceSummary = { examined: 0, stepsClaimed: 0 };
 
   const referrals =
-    deps.referrals ?? new MongoReferralAdapter(deps.visitModel as never);
+    deps.referrals ??
+    MongoReferralAdapter.over({
+      funnelModel: deps.funnelModel,
+      visitModel: deps.visitModel,
+    });
 
   const friendIds =
     (await referrals.listConvertedMemberIds()) as Types.ObjectId[];

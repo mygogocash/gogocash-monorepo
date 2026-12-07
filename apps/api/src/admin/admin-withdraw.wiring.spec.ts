@@ -1,0 +1,80 @@
+import 'reflect-metadata';
+import {
+  MODULE_METADATA,
+  OPTIONAL_DEPS_METADATA,
+} from '@nestjs/common/constants';
+import { getModelToken } from '@nestjs/mongoose';
+import { Test } from '@nestjs/testing';
+
+import { User } from 'src/user/schemas/user.schema';
+import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
+
+import {
+  ADMIN_WITHDRAW_PORT_PROVIDER,
+  MongoAdminWithdrawAdapter,
+} from './admin-withdraw.mongo.adapter';
+import { AdminWithdrawPort } from './admin-withdraw.port';
+import { AdminModule } from './admin.module';
+import { FakeAdminWithdrawStore } from './testing/fake-admin-withdraw-models';
+
+/**
+ * #6405 Part 32d: AdminModule provides the admin withdraw port on MongoDB.
+ * Nothing injects it until Part 33c moves the withdrawal list and summary
+ * reads of `AdminService` onto it, and CI boots no Nest app against a
+ * database, so the wiring is pinned here. Each model token gets its own
+ * stand-in, which logs its own model's name, so a crossed `@InjectModel`
+ * sends a call to the other model and fails here. Both models are required.
+ */
+describe('AdminWithdrawPort wiring (#6405 Part 32d)', () => {
+  const metadata = (key: string): unknown[] =>
+    (Reflect.getMetadata(key, AdminModule) as unknown[] | undefined) ?? [];
+
+  it('lists the Mongo adapter as the port provider in AdminModule', () => {
+    expect(metadata(MODULE_METADATA.PROVIDERS)).toContain(
+      ADMIN_WITHDRAW_PORT_PROVIDER,
+    );
+    expect(ADMIN_WITHDRAW_PORT_PROVIDER).toEqual({
+      provide: AdminWithdrawPort,
+      useClass: MongoAdminWithdrawAdapter,
+    });
+  });
+
+  it('registers the two models the adapter injects', () => {
+    const tokens = metadata(MODULE_METADATA.IMPORTS).flatMap(
+      (imported) =>
+        (imported as { providers?: { provide?: unknown }[] })?.providers?.map(
+          (provider) => provider.provide,
+        ) ?? [],
+    );
+    expect(tokens).toContain(getModelToken(Withdraw.name));
+    expect(tokens).toContain(getModelToken(User.name));
+  });
+
+  it('resolves the port with each model in its place, neither optional', async () => {
+    const store = FakeAdminWithdrawStore.working();
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        ADMIN_WITHDRAW_PORT_PROVIDER,
+        {
+          provide: getModelToken(Withdraw.name),
+          useValue: store.withdrawModel,
+        },
+        { provide: getModelToken(User.name), useValue: store.userModel },
+      ],
+    }).compile();
+
+    const port = moduleRef.get(AdminWithdrawPort);
+    expect(port).toBeInstanceOf(MongoAdminWithdrawAdapter);
+    await expect(port.countWithdraws({ market: 'TH' })).resolves.toBe(0);
+    await expect(
+      port.matchingWithdrawers([], { $regex: 'x', $options: 'i' }),
+    ).resolves.toEqual([]);
+    expect(store.calls.map((call) => `${call.model}.${call.method}`)).toEqual([
+      'Withdraw.countDocuments',
+      'User.find',
+    ]);
+    expect(
+      Reflect.getMetadata(OPTIONAL_DEPS_METADATA, MongoAdminWithdrawAdapter),
+    ).toBeUndefined();
+  });
+});

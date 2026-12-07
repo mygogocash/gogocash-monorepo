@@ -1,9 +1,9 @@
 {
-  "file": "admin/rewards/rewards.service.ts",
+  "file": "admin/rewards/rewards-read.mongo.adapter.ts",
   "module": "admin/rewards",
   "calls": 4,
   "inTransaction": 0,
-  "moved": false,
+  "moved": true,
   "locked": true,
   "models": [
     {

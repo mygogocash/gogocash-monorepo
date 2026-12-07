@@ -81,15 +81,12 @@ describe("the admin offer save port's wiring (#6402 Part 43)", () => {
     }
   });
 
-  it('gives AdminService the port at its fixed index 38, once, and not as optional', () => {
+  it('gives AdminService the port at its fixed index 35, once, and not as optional', () => {
     const params = Reflect.getMetadata(
       'design:paramtypes',
       AdminService,
     ) as unknown[];
-    // Part 43 appended it as the last argument; Part 19 appends the
-    // transaction runner after it (user-admin/admin-accounts.wiring.spec.ts),
-    // so the index is what stays fixed, not "last".
-    expect(params.indexOf(AdminOfferSavePort)).toBe(38);
+    expect(params.indexOf(AdminOfferSavePort)).toBe(35);
     expect(params.filter((param) => param === AdminOfferSavePort)).toHaveLength(
       1,
     );
@@ -97,7 +94,7 @@ describe("the admin offer save port's wiring (#6402 Part 43)", () => {
       OPTIONAL_DEPS_METADATA,
       AdminService,
     ) ?? []) as number[];
-    expect(optional).not.toContain(38);
+    expect(optional).not.toContain(35);
   });
 
   it('refuses to build AdminService in a module without the port provider, naming the port', async () => {
@@ -110,7 +107,7 @@ describe("the admin offer save port's wiring (#6402 Part 43)", () => {
     ).rejects.toThrow(/AdminOfferSavePort/);
   });
 
-  it('keeps the Offer and BrandTermsVersion models of AdminService at their own indexes (7 and 32)', () => {
+  it('keeps the Offer and BrandTermsVersion models of AdminService at their own indexes (7 and 30)', () => {
     const declared = declaredOf(AdminService);
     expect(
       declared.find((d) => d.param === getModelToken(Offer.name))?.index,
@@ -118,7 +115,7 @@ describe("the admin offer save port's wiring (#6402 Part 43)", () => {
     expect(
       declared.find((d) => d.param === getModelToken(BrandTermsVersion.name))
         ?.index,
-    ).toBe(32);
+    ).toBe(30);
   });
 
   it("injects the adapter's two models by their own tokens, in order, the second optional", () => {
