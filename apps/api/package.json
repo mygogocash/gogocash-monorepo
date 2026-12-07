@@ -250,7 +250,7 @@
     "@opentelemetry/sdk-logs": "^3.1.1",
     "@opentelemetry/sdk-trace": "^3.1.1",
     "@opentelemetry/semantic-conventions": "^1.45.0",
-    "@posthog/core": "^1.69.2",
+    "@posthog/core": "^1.69.4",
     "@react-email/components": "^1.0.12",
     "@react-email/render": "^2.3.1",
     "@types/bcrypt": "^6.0.0",
