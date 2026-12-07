@@ -437,11 +437,6 @@ export class MongoPolicyMediaAssetRegistryAdapter
   }
 }
 
-export const POLICY_MEDIA_ASSET_REGISTRY_PORT_PROVIDER: Provider = {
-  provide: PolicyMediaAssetRegistryPort,
-  useExisting: MongoPolicyMediaAssetRegistryAdapter,
-};
-
 export const POLICY_MEDIA_REGISTRY_CALLER_SESSION_PROVIDER: Provider = {
   provide: PolicyMediaRegistryCallerSession,
   useExisting: MongoPolicyMediaAssetRegistryAdapter,

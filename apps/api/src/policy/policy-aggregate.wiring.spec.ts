@@ -8,10 +8,7 @@ import { Test } from '@nestjs/testing';
 
 import { Category } from 'src/offer/schemas/category.schema';
 
-import {
-  MongoPolicyAggregateAdapter,
-  POLICY_AGGREGATE_PORT_PROVIDER,
-} from './policy-aggregate.mongo.adapter';
+import { MongoPolicyAggregateAdapter } from './policy-aggregate.mongo.adapter';
 import { PolicyAggregatePort } from './policy-aggregate.port';
 import { PolicyAggregateService } from './policy-aggregate.service';
 import { PolicyModule } from './policy.module';
@@ -86,14 +83,10 @@ describe("the policy aggregate port's wiring (#6462 Part 12)", () => {
     expect(providers).toEqual(
       expect.arrayContaining([
         MongoPolicyAggregateAdapter,
-        POLICY_AGGREGATE_PORT_PROVIDER,
+        expect.objectContaining({ provide: PolicyAggregatePort }),
         PolicyAggregateService,
       ]),
     );
-    expect(POLICY_AGGREGATE_PORT_PROVIDER).toEqual({
-      provide: PolicyAggregatePort,
-      useExisting: MongoPolicyAggregateAdapter,
-    });
   });
 
   it('keeps the four models registered in PolicyModule', () => {
@@ -148,7 +141,10 @@ describe("the policy aggregate port's wiring (#6462 Part 12)", () => {
       providers: [
         PolicyAggregateService,
         MongoPolicyAggregateAdapter,
-        POLICY_AGGREGATE_PORT_PROVIDER,
+        {
+          provide: PolicyAggregatePort,
+          useExisting: MongoPolicyAggregateAdapter,
+        },
         { provide: getConnectionToken(), useValue: connectionStandIn(seen) },
         ...MODELS.map((name) => ({
           provide: getModelToken(name),

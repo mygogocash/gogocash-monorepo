@@ -1,4 +1,4 @@
-import { Injectable, type Provider } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import {
   Types,
@@ -766,8 +766,3 @@ export class MongoPolicyAggregateAdapter extends PolicyAggregatePort {
     );
   }
 }
-
-export const POLICY_AGGREGATE_PORT_PROVIDER: Provider = {
-  provide: PolicyAggregatePort,
-  useExisting: MongoPolicyAggregateAdapter,
-};
