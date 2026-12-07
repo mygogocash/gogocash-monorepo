@@ -16,6 +16,8 @@ import { fakeRewardKeyStore } from 'src/test-support/reward-key-store';
 import { MEMBER_MERGE_COLLECTION_INVENTORY } from '../member-merge/member-merge-collection-inventory';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { RewardKeyReleaseService } from './reward-key-release.service';
+import { MongoRewardKeyReleaseAdapter } from './reward-key-release.mongo.adapter';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 
 /**
  * #5484 (founder answer 4 Nov 2026, option B): POST /admin/rewards/key-release.
@@ -156,14 +158,18 @@ function harness() {
     }),
   };
   const releaseIndexes = jest.spyOn(keys.releaseModel, 'createIndexes');
+  // #6405 Part 15b: the same stand-ins, behind the real adapter and the
+  // real MongoDB transaction port.
   const service = new RewardKeyReleaseService(
-    keys.refusalModel as never,
-    keys.releaseModel as never,
-    userModel as never,
-    conversionModel as never,
-    walletAdjustmentModel as never,
-    scheduledRewardModel as never,
-    connection as never,
+    new MongoRewardKeyReleaseAdapter(
+      keys.releaseModel as never,
+      keys.refusalModel as never,
+      userModel as never,
+      conversionModel as never,
+      walletAdjustmentModel as never,
+      scheduledRewardModel as never,
+    ),
+    new MongoTransactionAdapter(connection as never),
     adminActivity as never,
   );
   const member = (): string => {
