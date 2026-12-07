@@ -1,7 +1,11 @@
-import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { Injectable, type FactoryProvider } from '@nestjs/common';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { type Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { buildConversionOfferLookupVariables } from 'src/withdraw/conversion-offer-identity.util';
 import { buildConversionPayoutStages } from 'src/withdraw/conversion-payout-stages';
 import { buildUserConversionScopeFilter } from 'src/withdraw/conversion-user-id.util';
@@ -41,6 +45,7 @@ import {
   type XtraShopRead,
   type XtraShopRow,
 } from './involve-read.port';
+import { PostgresInvolveReadAdapter } from './involve-read.postgres.adapter';
 import { Deeplink } from './schemas/deeplink.schema';
 
 /** The `source` of an Involve offer; `InvolveService` calls it `AFFILIATE_SOURCE`. */
@@ -525,8 +530,48 @@ export class MongoInvolveReadAdapter extends InvolveReadPort {
   }
 }
 
-/** The read port, on MongoDB, for `InvolveModule`'s providers. */
-export const INVOLVE_READ_PORT_PROVIDER: Provider = {
+/** The read port, selecting MongoDB or PostgreSQL from `DATA_STORE`. */
+export const INVOLVE_READ_PORT_PROVIDER: FactoryProvider = {
   provide: InvolveReadPort,
-  useClass: MongoInvolveReadAdapter,
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+    { token: getModelToken(Conversion.name), optional: true },
+    { token: getModelToken(FeeRate.name), optional: true },
+    { token: getModelToken(InvolveShop.name), optional: true },
+    { token: getModelToken(Deeplink.name), optional: true },
+  ],
+  useFactory: (
+    pool: Pool | null | undefined,
+    offerModel: Model<Offer> | undefined,
+    conversionModel: Model<Conversion> | undefined,
+    feeRateModel: Model<FeeRate> | undefined,
+    involveShopModel: Model<InvolveShop> | undefined,
+    deeplinkModel: Model<Deeplink> | undefined,
+  ): InvolveReadPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresInvolveReadAdapter(pool);
+    }
+    if (
+      !offerModel ||
+      !conversionModel ||
+      !feeRateModel ||
+      !involveShopModel ||
+      !deeplinkModel
+    ) {
+      throw new Error(
+        'Mongo models Offer, Conversion, FeeRate, InvolveShop, and Deeplink are required for MongoInvolveReadAdapter',
+      );
+    }
+    return new MongoInvolveReadAdapter(
+      offerModel,
+      conversionModel,
+      feeRateModel,
+      involveShopModel,
+      deeplinkModel,
+    );
+  },
 };

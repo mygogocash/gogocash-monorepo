@@ -210,13 +210,15 @@ import {
 export async function awardReconciledPurchaseConversion(
   conversion: LegacyPurchaseConversion,
   dependencies: {
-    conversionModel: ConversionStateModel;
+    conversionModel?: ConversionStateModel;
     pointService: PointWriter;
     /*
-     * #5602: the members, read for the hold. Required, so no automatic payer
-     * can pay a closed, disabled or frozen member by leaving it out.
+     * #5602: the members, read for the hold. Required when reading through
+     * Mongoose models, so no automatic payer can pay a closed, disabled or
+     * frozen member by leaving it out.
      */
-    userModel: MemberStateReader;
+    userModel?: MemberStateReader;
+    purchases?: LegacyPurchasePort;
     thbPerUsd: number;
     now?: Date;
     referralBonus?: ReferralBonusHook;
@@ -250,10 +252,19 @@ export async function awardReconciledPurchaseConversion(
    * hold (the daily points adapter is founder-locked), so they are wrapped
    * here; building the adapter reads nothing.
    */
-  const purchases: LegacyPurchasePort = new MongoLegacyPurchaseAdapter(
-    dependencies.conversionModel,
-    dependencies.userModel,
-  );
+  const purchases: LegacyPurchasePort =
+    dependencies.purchases ??
+    (() => {
+      if (!dependencies.conversionModel || !dependencies.userModel) {
+        throw new Error(
+          'LegacyPurchasePort or conversionModel and userModel are required',
+        );
+      }
+      return new MongoLegacyPurchaseAdapter(
+        dependencies.conversionModel,
+        dependencies.userModel,
+      );
+    })();
   const payoutKey = assertReadyIdentity(conversion);
   const userId = resolveConversionUserId(conversion);
   const currency = String(conversion.currency || 'THB').toUpperCase();

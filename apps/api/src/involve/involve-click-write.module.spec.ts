@@ -42,14 +42,16 @@ describe('InvolveClickWritePort wiring (#6465 Part 6)', () => {
   const metadata = (key: string): unknown[] =>
     (Reflect.getMetadata(key, InvolveModule) as unknown[] | undefined) ?? [];
 
-  it('lists the Mongo adapter as the click write port provider in InvolveModule', () => {
+  it('lists the click write port provider in InvolveModule', () => {
     expect(metadata(MODULE_METADATA.PROVIDERS)).toContain(
       INVOLVE_CLICK_WRITE_PORT_PROVIDER,
     );
-    expect(INVOLVE_CLICK_WRITE_PORT_PROVIDER).toEqual({
-      provide: InvolveClickWritePort,
-      useClass: MongoInvolveClickWriteAdapter,
-    });
+    expect(INVOLVE_CLICK_WRITE_PORT_PROVIDER).toEqual(
+      expect.objectContaining({
+        provide: InvolveClickWritePort,
+        useFactory: expect.any(Function),
+      }),
+    );
   });
 
   it('registers the three models the click write adapter injects', () => {
