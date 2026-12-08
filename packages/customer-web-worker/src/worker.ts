@@ -57,9 +57,36 @@ import {
   type Resolved,
 } from "./routes.ts";
 
-/** Bindings the Worker reads: two host names (`vars`) and the assets binding. No secret. */
+/** Bindings the Worker reads: two host names (`vars`), optional deploy commit tag, and the assets binding. No secret. */
 export interface Env extends ProxyEnv {
   ASSETS: { fetch(request: Request): Promise<Response> };
+  WORKER_COMMIT?: string;
+}
+
+const WORKER_COMMIT_HEADER = "x-gogocash-worker-commit";
+const WORKER_COMMIT_RE = /^[0-9a-fA-F._-]{7,64}$/;
+
+function withWorkerCommitHeader(
+  response: Response,
+  workerCommit: string | undefined,
+): Response {
+  if (
+    typeof workerCommit !== "string" ||
+    !WORKER_COMMIT_RE.test(workerCommit)
+  ) {
+    return response;
+  }
+  const headers = new Headers(response.headers);
+  headers.set(WORKER_COMMIT_HEADER, workerCommit);
+  const nullBodyStatus =
+    response.status === 204 ||
+    response.status === 205 ||
+    response.status === 304;
+  return new Response(nullBodyStatus ? null : response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
 }
 
 /** The `fetch` the upstream calls go through. Injected, so tests record the request. */
@@ -183,21 +210,25 @@ export async function handle(
   options: HandleOptions = {},
 ): Promise<Response> {
   const known: { rule?: LocationRule } = {};
+  let response: Response;
   try {
-    return await handleRequest(request, env, send, known, options);
+    response = await handleRequest(request, env, send, known, options);
   } catch {
     // No stack, no upstream name, no cause: the log of the platform has them.
     try {
-      if (known.rule)
-        return errorResponse(known.rule, 500, "Internal Server Error");
+      if (known.rule) {
+        response = errorResponse(known.rule, 500, "Internal Server Error");
+        return withWorkerCommitHeader(response, env.WORKER_COMMIT);
+      }
     } catch {
       // fall through to the bare answer
     }
-    return new Response("Internal Server Error\n", {
+    response = new Response("Internal Server Error\n", {
       status: 500,
       headers: { "content-type": "text/plain; charset=utf-8" },
     });
   }
+  return withWorkerCommitHeader(response, env.WORKER_COMMIT);
 }
 
 async function handleRequest(

@@ -818,3 +818,73 @@ test("markdown negotiation serves /_md/<slug>.md with /_md/ headers and falls th
   assert.equal(directMd.status, 404);
   assert.equal(s.calls.assets.length, 0);
 });
+
+test("WORKER_COMMIT stamps x-gogocash-worker-commit when valid and omits when unset or invalid", async () => {
+  const validSha = "a1b2c3d4e5f6789012345678901234567890abcd";
+
+  // 1. Valid commit on 200 HTML page, 301 redirect, 404 exact-404, 400 bad request
+  const sValid = setup();
+  const envValid = { ...sValid.env, WORKER_COMMIT: validSha };
+  const page = await handle(new Request(`${H}/`), envValid, sValid.fetchStub);
+  assert.equal(page.status, 200);
+  assert.equal(page.headers.get("x-gogocash-worker-commit"), validSha);
+  assert.equal(page.headers.get("content-security-policy"), PAGE_CSP);
+
+  const redir = await handle(
+    new Request(`${H}/ingest`),
+    envValid,
+    sValid.fetchStub,
+  );
+  assert.equal(redir.status, 301);
+  assert.equal(redir.headers.get("location"), "/ingest/");
+  assert.equal(redir.headers.get("x-gogocash-worker-commit"), validSha);
+
+  const miss = await handle(
+    new Request(`${H}/robots.txt`),
+    envValid,
+    sValid.fetchStub,
+  );
+  assert.equal(miss.status, 404);
+  assert.equal(miss.headers.get("x-gogocash-worker-commit"), validSha);
+
+  const bad = await handle(
+    new Request(`${H}/bad%zz`),
+    envValid,
+    sValid.fetchStub,
+  );
+  assert.equal(bad.status, 400);
+  assert.equal(bad.headers.get("x-gogocash-worker-commit"), validSha);
+
+  // 2. Short tag matching [0-9a-fA-F._-]{7,64} is also accepted
+  const sShort = setup();
+  const shortRes = await handle(
+    new Request(`${H}/`),
+    { ...sShort.env, WORKER_COMMIT: "abc1234" },
+    sShort.fetchStub,
+  );
+  assert.equal(shortRes.headers.get("x-gogocash-worker-commit"), "abc1234");
+
+  // 3. Unset, empty, too short, too long, or CRLF/whitespace values must omit header
+  for (const invalid of [
+    undefined,
+    "",
+    "abc123",
+    "a".repeat(65),
+    "abc1234\r\nx-injected: evil",
+    "abc1234 bad",
+    "abc1234/slash",
+  ]) {
+    const sInv = setup();
+    const invRes = await handle(
+      new Request(`${H}/`),
+      { ...sInv.env, WORKER_COMMIT: invalid },
+      sInv.fetchStub,
+    );
+    assert.equal(invRes.status, 200);
+    assert.equal(
+      invRes.headers.get("x-gogocash-worker-commit"),
+      null,
+      `expected null header for ${JSON.stringify(invalid)}`,
+    );
+  }
+});
