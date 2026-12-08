@@ -20,6 +20,7 @@ import { findPostgresSpecs } from "./ci/postgres-specs.mjs";
 import {
   EXCEPTIONS,
   MODULES_BEHIND_THE_LAYER,
+  findCalls,
   findViolations,
 } from "./lint-model-injection.mjs";
 import { evaluateFounderLock, loadConfig } from "./risk-tier.mjs";
@@ -66,15 +67,22 @@ function parseInventoryExpiryRows(inventoryPath) {
   return rows;
 }
 
-function parsePgExpiryRules(rulesPath) {
+export function parsePgExpiryRules(rulesPath) {
   if (!existsSync(rulesPath)) return { rules: [], exclusions: [] };
   const text = readFileSync(rulesPath, "utf8");
-  const rules = [...text.matchAll(/key:\s*'([^']+)'/g)].map((m) => m[1]);
-  const exclusionsMatch =
-    /export const PG_EXPIRY_EXCLUSIONS\b[\s\S]*?=\s*\[([\s\S]*?)\]/.exec(text);
-  const exclusions = exclusionsMatch
-    ? [...exclusionsMatch[1].matchAll(/['"]([^'"]+)['"]/g)].map((m) => m[1])
-    : [];
+  const exclusionsStart = text.indexOf("export const PG_EXPIRY_EXCLUSIONS");
+  const rulesText =
+    exclusionsStart === -1 ? text : text.slice(0, exclusionsStart);
+  const rules = [...rulesText.matchAll(/key:\s*'([^']+)'/g)].map((m) => m[1]);
+  const exclusionsBlock =
+    exclusionsStart === -1
+      ? ""
+      : (text
+          .slice(exclusionsStart)
+          .match(/=\s*\[([\s\S]*?)\n\]\s*(?:as\s+const)?\s*;/)?.[1] ?? "");
+  const exclusions = [...exclusionsBlock.matchAll(/key:\s*'([^']+)'/g)].map(
+    (m) => m[1],
+  );
   return { rules, exclusions };
 }
 
@@ -130,23 +138,31 @@ export function collectStage2ExitMetrics({ repoRoot = REPO_ROOT } = {}) {
 
   for (const absFile of allProdTs) {
     const rel = toPosix(path.relative(repoRoot, absFile));
-    if (rel.startsWith("apps/api/src/data-access/")) continue;
+    if (
+      rel.startsWith("apps/api/src/data-access/") ||
+      rel.startsWith("apps/api/src/audit/")
+    ) {
+      continue;
+    }
     const content = readFileSync(absFile, "utf8");
-    const matches = content.match(/\bmongoSessionOf\s*\(/g);
-    if (!matches || matches.length === 0) continue;
+    if (!content.includes("mongoSessionOf")) continue;
+    const realCalls = findCalls(rel, content).filter(
+      (c) => c.token === "mongoSessionOf(" || c.token === "mongoSessionOf",
+    );
+    if (realCalls.length === 0) continue;
 
     const lockDecision = evaluateFounderLock([rel], riskConfig);
     const isLocked = lockDecision.locked.length > 0;
     if (isLocked) {
       founderLockedFiles += 1;
-      founderLockedCalls += matches.length;
+      founderLockedCalls += realCalls.length;
     } else {
       nonLockedFiles += 1;
-      nonLockedCalls += matches.length;
+      nonLockedCalls += realCalls.length;
     }
     nonAdapterFiles.push({
       file: rel,
-      calls: matches.length,
+      calls: realCalls.length,
       founderLocked: isLocked,
     });
   }

@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -282,4 +284,25 @@ test("preserves a failed Jest exit with a complete passing report", (t) => {
   assert.equal(status, 1, output);
   assert.match(output, /1 passed across 1 spec files/);
   assert.doesNotMatch(output, /\["test"\]/);
+});
+
+test("copies Jest JSON reports to POSTGRES_TEST_REPORT_DIR when set and refuses invalid dirs", (t) => {
+  const keepDir = mkdtempSync(path.join(tmpdir(), "gogocash-pg-keep-"));
+  t.after(() => rmSync(keepDir, { recursive: true, force: true }));
+
+  const { status, output } = fixture(t, {
+    env: { POSTGRES_TEST_REPORT_DIR: keepDir },
+  })([postgresSpec]);
+  assert.equal(status, 0, output);
+  const copied = path.join(keepDir, "jest-report.json");
+  assert.equal(existsSync(copied), true);
+  assert.ok(
+    Array.isArray(JSON.parse(readFileSync(copied, "utf8")).testResults),
+  );
+
+  const bad = fixture(t, {
+    env: { POSTGRES_TEST_REPORT_DIR: "relative/dir" },
+  })([postgresSpec]);
+  assert.equal(bad.status, 1);
+  assert.match(bad.output, /give an absolute path/);
 });

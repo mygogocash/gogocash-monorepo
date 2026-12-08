@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { collectStage2ExitMetrics } from "./stage2-exit-check.mjs";
+import {
+  collectStage2ExitMetrics,
+  parsePgExpiryRules,
+} from "./stage2-exit-check.mjs";
 
 const REPO_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -19,7 +24,8 @@ test("collectStage2ExitMetrics returns structured Stage 2 readiness counts", () 
   assert.equal(typeof report.expirySweep.inventoryExpiryIndexCount, "number");
   assert.equal(typeof report.expirySweep.pgExpiryRuleCount, "number");
   assert.ok(report.expirySweep.inventoryExpiryIndexCount >= 30);
-  assert.ok(report.expirySweep.pgExpiryRuleCount >= 6);
+  assert.ok(report.expirySweep.pgExpiryRuleCount >= 26);
+  assert.equal(report.expirySweep.pgExpiryExclusionCount, 1);
 
   assert.equal(typeof report.lintModelInjection.ok, "boolean");
   assert.equal(typeof report.lintModelInjection.exceptionsCount, "number");
@@ -29,6 +35,18 @@ test("collectStage2ExitMetrics returns structured Stage 2 readiness counts", () 
   assert.equal(typeof report.mongoSessionOf.nonLockedCalls, "number");
   assert.ok(report.mongoSessionOf.founderLockedCalls > 0);
   assert.ok(report.mongoSessionOf.nonLockedCalls > 0);
+  assert.equal(
+    report.mongoSessionOf.files.some((f) =>
+      f.file.startsWith("apps/api/src/audit/"),
+    ),
+    false,
+  );
+  assert.equal(
+    report.mongoSessionOf.files.some(
+      (f) => f.file === "apps/api/src/involve/testing/run-on-session.ts",
+    ),
+    false,
+  );
   assert.equal(
     report.mongoSessionOf.totalCalls,
     report.mongoSessionOf.founderLockedCalls +
@@ -63,4 +81,32 @@ test("stage2-exit-check CLI supports --json and human-readable output", () => {
   assert.match(textOut, /SQL migrations:/);
   assert.match(textOut, /PG_EXPIRY_RULES:/);
   assert.match(textOut, /mongoSessionOf\(/);
+});
+
+test("parsePgExpiryRules counts object-shaped PG_EXPIRY_EXCLUSIONS containing nested arrays", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "stage2-expiry-parse-"));
+  try {
+    const file = path.join(dir, "expiry-sweep.rules.ts");
+    writeFileSync(
+      file,
+      `export const PG_EXPIRY_RULES = [
+  { key: 'a', table: 'a', column: 'expires_at', retentionSeconds: 0, replacesMongoTtl: 'a' },
+  { key: 'b', table: 'b', column: 'expires_at', retentionSeconds: 0, replacesMongoTtl: 'b' },
+] as const;
+
+export const PG_EXPIRY_EXCLUSIONS = [
+  {
+    key: 'rate_limit_hits',
+    inventoryFiles: ['apps/api/src/auth/mongo-rate-limit.store.ts'],
+    rationale: 'Mongo-only store',
+  },
+];
+`,
+    );
+    const parsed = parsePgExpiryRules(file);
+    assert.deepEqual(parsed.rules, ["a", "b"]);
+    assert.deepEqual(parsed.exclusions, ["rate_limit_hits"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

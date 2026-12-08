@@ -223,6 +223,46 @@ test("main summary joins shard reports and exits 1 on failed shard", () => {
       { now: () => 110 },
     );
     assert.equal(code, 0);
+
+    writeFileSync(
+      path.join(dir, "postgres-specs-shard-1.json"),
+      JSON.stringify({
+        shard: 1,
+        total: 1,
+        outcome: "failure",
+        durationSeconds: 5,
+        runner: "depot-ubuntu-24.04-8",
+        suites: [
+          {
+            suite: "src/offer/offer.postgres.spec.ts",
+            passed: 1,
+            failed: 1,
+            skipped: 0,
+            durationMs: 1000,
+            status: "failed",
+          },
+        ],
+        missing: [],
+        problems: [],
+      }),
+    );
+    const failCode = main(
+      [
+        "summary",
+        "--dir",
+        dir,
+        "--shards",
+        "1",
+        "--started-at",
+        "100",
+        "--plan-result",
+        "success",
+        "--out",
+        outFile,
+      ],
+      { now: () => 110 },
+    );
+    assert.equal(failCode, 1);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

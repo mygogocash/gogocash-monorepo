@@ -22,6 +22,7 @@ import {
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { discoverSpecs } from "../postgres-test.mjs";
 import {
   apiGraph,
   changedFiles,
@@ -41,56 +42,9 @@ const REPO_ROOT = path.resolve(
 const API_PREFIX = "apps/api/";
 const SAFE_SPEC_PATH = /^[A-Za-z0-9_./-]+$/;
 
-const LEGACY_PG_SPECS = [
-  "src/app-chrome/app-chrome.postgres.prisma.spec.ts",
-  "src/data-access/postgres/postgres-pool.spec.ts",
-  "src/data-access/postgres/transaction.postgres.adapter.spec.ts",
-];
-
-// Dual-store specs require both MongoDB and PostgreSQL; test:pg runs PG-only.
-const DUAL_STORE_SPECS = new Set([
-  "src/admin/discover/discover.recorded.postgres.spec.ts",
-  "src/admin/search/search-terms.recorded.postgres.spec.ts",
-  "src/admin/tracking-test-orders/tracking-test-orders.recorded.postgres.spec.ts",
-  "src/app-chrome/app-chrome.recorded.postgres.spec.ts",
-  "src/app-open-popup/app-open-popup.recorded.postgres.spec.ts",
-  "src/daily-checkin/daily-checkin-claim.mutants.postgres.spec.ts",
-  "src/daily-checkin/daily-checkin-claim.postgres.spec.ts",
-  "src/home-layout/home-layout.recorded.postgres.spec.ts",
-  "src/ops-alert/ops-alert-delivery.recorded.postgres.spec.ts",
-  "src/ops-alert/partner-order-notice.recorded.postgres.spec.ts",
-  "src/ops-alert/scheduler-health.recorded.postgres.spec.ts",
-  "src/ops-alert/shop-orders-watch-runs.recorded.postgres.spec.ts",
-  "src/ops-alert/untagged-order-alert-settings.recorded.postgres.spec.ts",
-]);
-
-function toPosix(filePath) {
-  return filePath.split(path.sep).join("/");
-}
-
-function filesWithSuffix(apiDir, folder, suffix) {
-  const root = path.join(apiDir, folder);
-  if (!existsSync(root)) return [];
-  return readdirSync(root, { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile() && entry.name.endsWith(suffix))
-    .map((entry) =>
-      toPosix(path.relative(apiDir, path.join(entry.parentPath, entry.name))),
-    );
-}
-
-/** Discover all PG-only specs under apps/api (mirroring scripts/postgres-test.mjs). */
+/** Discover all PG-only specs under apps/api (delegating to scripts/postgres-test.mjs). */
 export function findPostgresSpecs(apiDir) {
-  const unit = new Set(
-    filesWithSuffix(apiDir, "src", ".postgres.spec.ts").filter(
-      (spec) => !DUAL_STORE_SPECS.has(spec),
-    ),
-  );
-  for (const legacy of LEGACY_PG_SPECS) {
-    if (existsSync(path.join(apiDir, legacy))) {
-      unit.add(legacy);
-    }
-  }
-  const e2e = filesWithSuffix(apiDir, "test", ".postgres.e2e-spec.ts");
+  const { unit, e2e } = discoverSpecs(apiDir);
   return [...unit, ...e2e].sort();
 }
 
