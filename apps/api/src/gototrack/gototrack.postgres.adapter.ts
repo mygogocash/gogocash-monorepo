@@ -1269,6 +1269,7 @@ export class PostgresGototrackAdapter extends GototrackPort {
               notification_listener_enabled, notification_listener_enabled_present,
               screenshot_recovery_enabled, screenshot_recovery_enabled_present,
               background_prompts_enabled, background_prompts_enabled_present,
+              version,
               created_at, updated_at
             ) VALUES (
               ${new Types.ObjectId().toHexString()},
@@ -1284,6 +1285,7 @@ export class PostgresGototrackAdapter extends GototrackPort {
               true,
               ${hasBackgroundPrompts ? update.background_prompts_enabled : false},
               true,
+              0,
               ${now}::timestamptz,
               ${now}::timestamptz
             )
