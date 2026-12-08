@@ -265,6 +265,7 @@ const BRANCH_SCAN = '.depot/workflows/branch-hidden-code-scan.yml';
 const E2E_PREVIEW = '.depot/workflows/e2e-preview.yml';
 const PERF_BUDGETS = '.depot/workflows/perf-budgets.yml';
 const MONGO_SPECS = '.depot/workflows/mongo-specs.yml';
+const POSTGRES_SPECS = '.depot/workflows/postgres-specs.yml';
 const CI_REVIEWER = '.depot/workflows/ci-reviewer.yml';
 const DEPOT_JSON = 'depot.json';
 const DOCKER_BAKE = 'docker-bake.hcl';
@@ -297,6 +298,7 @@ const ACTIVE_DEPOT = [
   E2E_PREVIEW,
   PERF_BUDGETS,
   MONGO_SPECS,
+  POSTGRES_SPECS,
   CI_REVIEWER,
 ];
 
