@@ -5,6 +5,11 @@ name: PostgreSQL 19 specs in shards
 # only. Each shard runs `npm run test:pg -w gogocash-api -- <its files>` against
 # a throwaway PostgreSQL 19 server and writes Jest JSON reports into
 # POSTGRES_TEST_REPORT_DIR for the summary job.
+#
+# PostgreSQL 19 binaries: `scripts/postgres-test.mjs` does not auto-download
+# PostgreSQL 19, so the Depot runner image or a setup step must provide PG 19
+# binaries via `POSTGRES_TEST_BIN`, `$HOME/.cache/gogocash-pg19/pgsql/bin`, or
+# `/usr/lib/postgresql/19/bin`.
 
 on:
   workflow_dispatch:
@@ -82,9 +87,15 @@ jobs:
         env:
           SPEC_FILES: ${{ matrix.files }}
           POSTGRES_TEST_REPORT_DIR: ${{ runner.temp }}/postgres-specs-reports
-          POSTGRES_TEST_BIN: ${{ env.POSTGRES_TEST_BIN || '/usr/lib/postgresql/19/bin' }}
         run: |
           set -euo pipefail
+          if [ -z "${POSTGRES_TEST_BIN:-}" ]; then
+            if [ -x "$HOME/.cache/gogocash-pg19/pgsql/bin/postgres" ]; then
+              export POSTGRES_TEST_BIN="$HOME/.cache/gogocash-pg19/pgsql/bin"
+            elif [ -x "/usr/lib/postgresql/19/bin/postgres" ]; then
+              export POSTGRES_TEST_BIN="/usr/lib/postgresql/19/bin"
+            fi
+          fi
           mkdir -p "$POSTGRES_TEST_REPORT_DIR"
           read -r -a files <<< "$SPEC_FILES"
           npm run test:pg -w gogocash-api -- "${files[@]}" 2>&1 | tee "$RUNNER_TEMP/postgres-specs.log"
