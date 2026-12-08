@@ -226,6 +226,7 @@ async function createBrokenView(
            (1 / 0)::text AS categories,
            (1 / 0)::text AS categories_normalized,
            (1 / 0)::text AS countries,
+           NULL::jsonb AS countries_raw,
            '[]'::jsonb AS countries_iso,
            '[]'::jsonb AS commissions,
            '[]'::jsonb AS special_commissions,

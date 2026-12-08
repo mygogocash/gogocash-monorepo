@@ -46,6 +46,7 @@ type CouponSqlRow = {
   code_enabled: boolean | null;
   offer_id: string | null;
   offer_id_present: boolean;
+  offer_id_kind?: string | null;
   start_date: string | null;
   end_date: string | null;
   start_time: string | null;
@@ -73,6 +74,7 @@ type CouponSqlRow = {
   terms_and_conditions: string | null;
   created_at_utc: string | null;
   updated_at_utc: string | null;
+  extra?: Record<string, unknown> | null;
 };
 
 type OfferSqlRow = {
@@ -115,12 +117,20 @@ function mapFullCouponRow(
   row: CouponSqlRow,
   applySchemaDefaults: boolean,
 ): Record<string, unknown> {
-  const out: Record<string, unknown> = { _id: row.id };
+  const out: Record<string, unknown> =
+    row.extra && typeof row.extra === 'object' ? { ...row.extra } : {};
+  out._id = row.id;
   setIfNonNull(out, 'name', row.name);
   setIfNonNull(out, 'description', row.description);
   setIfNonNull(out, 'code', row.code);
   setIfNonNull(out, 'code_enabled', row.code_enabled);
-  if (row.offer_id_present) {
+  if (
+    row.offer_id_present &&
+    (row.offer_id !== null ||
+      row.offer_id_kind === 'null' ||
+      row.offer_id_kind === null ||
+      row.offer_id_kind === undefined)
+  ) {
     out.offer_id = row.offer_id;
   }
   setIfNonNull(out, 'start_date', row.start_date);
@@ -189,7 +199,9 @@ function couponWhereClause(query: CouponListQuery): PgSqlFragment {
   const parts: PgSqlFragment[] = [pgSql`archived_at_present = false`];
   if (query.offerIds !== undefined) {
     const ids = query.offerIds.map(assertObjectIdHex);
-    parts.push(pgSql`offer_id_present = true AND offer_id = ANY(${ids})`);
+    parts.push(
+      pgSql`offer_id_present = true AND COALESCE(offer_id_kind, 'objectid') = 'objectid' AND offer_id = ANY(${ids})`,
+    );
   }
   if (query.search !== undefined) {
     const searchLower = query.search.toLowerCase();
@@ -205,6 +217,7 @@ function couponWhereClause(query: CouponListQuery): PgSqlFragment {
 
 const FULL_COUPON_COLUMNS_SQL = pgSql`
   id, name, description, code, code_enabled, offer_id, offer_id_present,
+  offer_id_kind,
   start_date, end_date, start_time, end_time, eligibility,
   min_spend, min_spend_currency, max_cap::text AS max_cap,
   max_cap_enabled, max_cap_currency, discount::text AS discount,
@@ -213,12 +226,13 @@ const FULL_COUPON_COLUMNS_SQL = pgSql`
   usage_per_user::text AS usage_per_user, quantity_used, disabled,
   ${UTC_ARCHIVED_AT_SQL}, archived_at_present,
   archived_by_admin_id, archived_by_admin_email,
-  link, terms_and_conditions,
+  link, terms_and_conditions, extra,
   ${UTC_CREATED_AT_SQL}, ${UTC_UPDATED_AT_SQL}
 `;
 
 const PUBLIC_COUPON_COLUMNS_SQL = pgSql`
   id, name, description, code, code_enabled, offer_id, offer_id_present,
+  offer_id_kind,
   start_date, end_date, start_time, end_time, eligibility,
   min_spend, min_spend_currency, max_cap::text AS max_cap,
   max_cap_enabled, max_cap_currency, discount::text AS discount,
@@ -274,8 +288,12 @@ export class PostgresOfferCouponReadAdapter extends OfferCouponReadPort {
     }
 
     const where = couponWhereClause(query);
-    const offset = Math.max(0, Math.trunc(page.skip));
-    const limit = Math.max(0, Math.trunc(page.limit));
+    const offset = Number.isFinite(page.skip)
+      ? Math.max(0, Math.trunc(page.skip))
+      : 0;
+    const limit = Number.isFinite(page.limit)
+      ? Math.max(0, Math.trunc(page.limit))
+      : 0;
     const limitSql =
       limit > 0
         ? pgSql`OFFSET ${offset} LIMIT ${limit}`
@@ -302,7 +320,13 @@ export class PostgresOfferCouponReadAdapter extends OfferCouponReadPort {
       const mapped = mapFullCouponRow(row, true);
       if (row.offer_id_present) {
         if (row.offer_id === null) {
-          mapped.offer_id = null;
+          if (
+            row.offer_id_kind === 'null' ||
+            row.offer_id_kind === null ||
+            row.offer_id_kind === undefined
+          ) {
+            mapped.offer_id = null;
+          }
         } else {
           const offer = offerById.get(row.offer_id);
           mapped.offer_id = offer
@@ -336,6 +360,7 @@ export class PostgresOfferCouponReadAdapter extends OfferCouponReadPort {
       FROM ${this.couponsTable}
       WHERE archived_at_present = false
         AND offer_id_present = true
+        AND COALESCE(offer_id_kind, 'objectid') = 'objectid'
         AND offer_id = ${normalizedId}
       ORDER BY end_date ASC NULLS FIRST, created_at DESC NULLS LAST
     `);
@@ -368,6 +393,7 @@ export class PostgresOfferCouponReadAdapter extends OfferCouponReadPort {
       FROM ${this.couponsTable}
       WHERE archived_at_present = false
         AND offer_id_present = true
+        AND COALESCE(offer_id_kind, 'objectid') = 'objectid'
         AND offer_id = ANY(${normalized})
     `);
 

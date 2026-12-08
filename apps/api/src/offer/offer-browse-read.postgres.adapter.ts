@@ -44,7 +44,7 @@ const DEDUPE_COLUMNS = pgRaw(
 
 const PUBLIC_DETAIL_COLUMNS = pgRaw(
   `id, offer_id, merchant_id, offer_name, description, currency, logo,
-   categories, countries, commissions, commission_tracking, tracking_type,
+   categories, countries, countries_raw, commissions, commission_tracking, tracking_type,
    logo_desktop, logo_mobile, offer_name_display, banner, logo_circle,
    commission_store, max_cap, banner_mobile, extra_store, extra_point,
    product_type, all_product_types, upsize_start_date, upsize_end_date,
@@ -65,7 +65,7 @@ const ALL_OFFER_COLUMNS = pgRaw(
    tracking_days, confirm_days, flow_type, tracking_subtitle,
    confirm_subtitle, ${utcCol('datetime_updated')}, ${utcCol('datetime_created')},
    marketplace_store_offer, categories, categories_normalized, countries,
-   countries_iso, commissions, special_commissions, tracking_link,
+   countries_raw, countries_iso, commissions, special_commissions, tracking_link,
    provider_offer_id, provider_merchant_id,
    manual_policy_reserved_by_offer_id, commission_tracking, tracking_type,
    directory_page, logo_desktop, logo_mobile, offer_name_display,
@@ -146,8 +146,17 @@ function revivePartnerCurrencyHeld(value: unknown): unknown {
 
 function mapOfferRow(raw: Record<string, unknown>): OfferBrowseRow {
   const row: Record<string, unknown> = {};
+  const hasCountriesRaw =
+    raw.countries_raw !== null && raw.countries_raw !== undefined;
   for (const [key, value] of Object.entries(raw)) {
     if (value === null || value === undefined) continue;
+    if (key === 'countries_raw') {
+      row.countries = value;
+      continue;
+    }
+    if (key === 'countries' && hasCountriesRaw) {
+      continue;
+    }
     if (key === 'id') {
       row._id = value;
       continue;
@@ -335,7 +344,45 @@ export class PostgresOfferBrowseReadAdapter extends OfferBrowseReadPort {
             OFFSET ${page.skip}
             LIMIT ${page.limit}`,
     );
-    return rows.map(mapOfferRow);
+    return rows.map((raw) => {
+      const mapped = mapOfferRow(raw);
+      if (!admin) {
+        if (mapped.is_global === undefined) mapped.is_global = false;
+        if (mapped.is_platform === undefined) mapped.is_platform = false;
+        if (mapped.product_type === undefined) mapped.product_type = [];
+        if (mapped.status === undefined) mapped.status = 'approved';
+      } else {
+        const defaults: Record<string, unknown> = {
+          affiliate_network_id: null,
+          commissions: [],
+          competitor_rates: [],
+          deeplink_store_id: null,
+          extra_point: 1,
+          flow_type: 'three_step',
+          is_global: false,
+          is_platform: false,
+          is_require_approval: 0,
+          marketplace_store_offer: false,
+          merchant_domains: [],
+          partner_availability: 'unknown',
+          partner_last_sync_state: 'never',
+          product_type: [],
+          special_commissions: [],
+          status: 'approved',
+          tracking_period_mode: 'auto',
+          upsize_end_date: null,
+          upsize_end_time: null,
+          upsize_max_cap: null,
+          upsize_special_commission: null,
+          upsize_start_date: null,
+          upsize_start_time: null,
+        };
+        for (const [k, v] of Object.entries(defaults)) {
+          if (mapped[k] === undefined) mapped[k] = v;
+        }
+      }
+      return mapped;
+    });
   }
 
   async countMatching(

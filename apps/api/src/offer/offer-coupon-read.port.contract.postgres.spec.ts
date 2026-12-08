@@ -206,6 +206,7 @@ describePostgres('PostgresOfferCouponReadAdapter on PostgreSQL', () => {
              false AS code_enabled,
              ''::text AS offer_id,
              false AS offer_id_present,
+             ''::text AS offer_id_kind,
              ''::text AS start_date,
              ''::text AS end_date,
              ''::text AS start_time,
@@ -231,6 +232,7 @@ describePostgres('PostgresOfferCouponReadAdapter on PostgreSQL', () => {
              ''::text AS archived_by_admin_email,
              ''::text AS link,
              ''::text AS terms_and_conditions,
+             '{}'::jsonb AS extra,
              now() AS created_at,
              now() AS updated_at
       WHERE (1 / 0) = 1

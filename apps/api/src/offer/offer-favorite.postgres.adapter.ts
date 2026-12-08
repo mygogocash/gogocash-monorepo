@@ -270,6 +270,7 @@ export class PostgresOfferFavoriteAdapter extends OfferFavoritePort {
       offer_id: offerHex,
       createdAt: now,
       updatedAt: now,
+      __v: 0,
     };
   }
 
