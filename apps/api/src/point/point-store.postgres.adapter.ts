@@ -25,6 +25,8 @@ import {
   type PgRawSql,
   type PgSqlFragment,
 } from 'src/data-access/postgres/pg-sql';
+import { postgresExecutorOf } from 'src/data-access/postgres/transaction.postgres.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 import {
   LinkedBrandNames,
   loadLinkedBrandNamesFrom,
@@ -253,6 +255,34 @@ export class PostgresPointStoreAdapter extends PointStorePort {
     this.adminActivityEvents = pgTable('admin_activity_events', schema);
   }
 
+  private executorFor(session?: unknown): PgQueryExecutor {
+    if (!session) return this.db;
+    const token = session as TransactionToken;
+    try {
+      return pgDirectExecutorOf(token);
+    } catch (error) {
+      if (error instanceof DuplicateKeyError) throw error;
+      if (
+        error instanceof Error &&
+        error.message === 'the Postgres transaction has ended'
+      ) {
+        throw error;
+      }
+      try {
+        return postgresExecutorOf(token);
+      } catch (pgTxError) {
+        if (pgTxError instanceof DuplicateKeyError) throw pgTxError;
+        if (
+          pgTxError instanceof Error &&
+          pgTxError.message === 'the Postgres transaction has ended'
+        ) {
+          throw pgTxError;
+        }
+        return this.db;
+      }
+    }
+  }
+
   private rowToPoint(row: Record<string, unknown>): Record<string, unknown> {
     const createdAt = toJsDate(row.created_at);
     const updatedAt = toJsDate(row.updated_at);
@@ -330,7 +360,9 @@ export class PostgresPointStoreAdapter extends PointStorePort {
       reward_status: Boolean(row.reward_status),
       type: row.type,
       action: row.action,
-      legacy_payout_key: row.legacy_payout_key,
+      ...(row.legacy_payout_key !== null
+        ? { legacy_payout_key: row.legacy_payout_key }
+        : {}),
       ...(createdAt ? { createdAt } : {}),
       ...(updatedAt ? { updatedAt } : {}),
     };
@@ -339,6 +371,7 @@ export class PostgresPointStoreAdapter extends PointStorePort {
   private async populateTaskOffersForQuests(
     quests: Array<Record<string, unknown>>,
     includeBrandId: boolean,
+    executor: PgQueryExecutor = this.db,
   ): Promise<Array<Record<string, unknown>>> {
     const offerIds = new Set<string>();
     for (const quest of quests) {
@@ -359,7 +392,7 @@ export class PostgresPointStoreAdapter extends PointStorePort {
     if (offerIds.size === 0) return quests;
 
     const brandIdSelect = includeBrandId ? pgSql`, brand_id` : pgSql``;
-    const rows = await this.db.query<OfferPgRow>(pgSql`
+    const rows = await executor.query<OfferPgRow>(pgSql`
       SELECT
         id,
         offer_id,
@@ -401,10 +434,12 @@ export class PostgresPointStoreAdapter extends PointStorePort {
             return task;
           }
           const hex = toObjectIdHex((task as { offer: unknown }).offer);
+          if (!HEX_24_RE.test(hex)) return task;
           const populated = byId.get(hex);
-          return populated
-            ? { ...(task as Record<string, unknown>), offer: populated }
-            : task;
+          return {
+            ...(task as Record<string, unknown>),
+            offer: populated ?? null,
+          };
         }),
       };
     });
@@ -702,8 +737,7 @@ export class PostgresPointStoreAdapter extends PointStorePort {
   }
 
   async userExists(userId: string): Promise<boolean> {
-    const hex = toObjectIdHex(userId);
-    if (!HEX_24_RE.test(hex)) return false;
+    const hex = new Types.ObjectId(toObjectIdHex(userId)).toHexString();
     const row = await this.db.queryOne<{ id: string }>(pgSql`
       SELECT id
       FROM ${this.users}
@@ -752,7 +786,7 @@ export class PostgresPointStoreAdapter extends PointStorePort {
     startDate: string,
     endDate: string,
   ): Promise<QuestRankUserConversionsResult> {
-    const userHex = toObjectIdHex(userId);
+    const userHex = new Types.ObjectId(toObjectIdHex(userId)).toHexString();
     const user = await this.db.queryOne<{
       username: string | null;
       email: string | null;
@@ -1269,11 +1303,12 @@ export class PostgresPointStoreAdapter extends PointStorePort {
 
   async findActiveMembershipTierIds(
     tierIds: readonly string[],
-    _session?: unknown,
+    session?: unknown,
   ): Promise<string[]> {
     if (tierIds.length === 0) return [];
+    const exec = this.executorFor(session);
     const hexes = tierIds.map(toObjectIdHex);
-    const rows = await this.db.query<{ id: string }>(pgSql`
+    const rows = await exec.query<{ id: string }>(pgSql`
       SELECT id
       FROM ${this.membershipTiers}
       WHERE id = ANY(${hexes}::text[])
@@ -1285,6 +1320,7 @@ export class PostgresPointStoreAdapter extends PointStorePort {
   async updateQuestTasks(
     input: UpdateQuestTasksStoreInput,
   ): Promise<Record<string, unknown> | null> {
+    const exec = this.executorFor(input.session);
     const questHex = toObjectIdHex(input.questId);
     const nowIso = input.now.toISOString();
     const updatedIso = new Date().toISOString();
@@ -1336,7 +1372,7 @@ export class PostgresPointStoreAdapter extends PointStorePort {
       ? patch.hidden_backup_offer_ids.map(toObjectIdHex)
       : null;
 
-    const updated = await this.db.queryOne<QuestPgRow>(pgSql`
+    const updated = await exec.queryOne<QuestPgRow>(pgSql`
       UPDATE ${this.quests}
       SET
         reward_model = ${(patch.reward_model as string | null | undefined) ?? null},
@@ -1357,6 +1393,7 @@ export class PostgresPointStoreAdapter extends PointStorePort {
     const [populated] = await this.populateTaskOffersForQuests(
       [rowToQuest(updated)],
       false,
+      exec,
     );
     return populated;
   }
@@ -1364,9 +1401,10 @@ export class PostgresPointStoreAdapter extends PointStorePort {
   async mirrorActiveQuestExtraPoints(
     input: MirrorActiveQuestExtraPointsInput,
   ): Promise<void> {
+    const exec = this.executorFor(input.session);
     const resetHexes = input.resetOfferIds.map(toObjectIdHex);
     if (resetHexes.length > 0) {
-      await this.db.execute(pgSql`
+      await exec.execute(pgSql`
         UPDATE ${this.offers}
         SET extra_point = 1
         WHERE id = ANY(${resetHexes}::text[])
@@ -1376,7 +1414,7 @@ export class PostgresPointStoreAdapter extends PointStorePort {
 
     const ids = input.activeOfferPoints.map((e) => toObjectIdHex(e.offerId));
     const pts = input.activeOfferPoints.map((e) => String(e.extraPoint));
-    await this.db.execute(pgSql`
+    await exec.execute(pgSql`
       UPDATE ${this.offers} AS o
       SET extra_point = v.extra_point::numeric
       FROM unnest(${ids}::text[], ${pts}::text[]) AS v(id, extra_point)
@@ -1387,6 +1425,7 @@ export class PostgresPointStoreAdapter extends PointStorePort {
   async updateQuestRewards(
     input: UpdateQuestRewardsStoreInput,
   ): Promise<Record<string, unknown> | null> {
+    const exec = this.executorFor(input.session);
     const questHex = toObjectIdHex(input.questId);
     const nowIso = input.now.toISOString();
     const updatedIso = new Date().toISOString();
@@ -1421,7 +1460,7 @@ export class PostgresPointStoreAdapter extends PointStorePort {
       ? JSON.stringify(patch.rewards)
       : null;
 
-    const updated = await this.db.queryOne<QuestPgRow>(pgSql`
+    const updated = await exec.queryOne<QuestPgRow>(pgSql`
       UPDATE ${this.quests}
       SET
         rewards = ${serializedRewards}::jsonb,
@@ -1438,6 +1477,7 @@ export class PostgresPointStoreAdapter extends PointStorePort {
     const [populated] = await this.populateTaskOffersForQuests(
       [rowToQuest(updated)],
       false,
+      exec,
     );
     return populated;
   }
@@ -1484,6 +1524,7 @@ export class PostgresPointStoreAdapter extends PointStorePort {
   async updateQuestCampaign(
     input: UpdateQuestCampaignStoreInput,
   ): Promise<Record<string, unknown> | null> {
+    const exec = this.executorFor(input.session);
     const questHex = toObjectIdHex(input.questId);
     const nowIso = input.now.toISOString();
     const updatedIso = new Date().toISOString();
@@ -1614,7 +1655,7 @@ export class PostgresPointStoreAdapter extends PointStorePort {
       setSql = pgSql`${setSql}, ${setClauses[i]}`;
     }
 
-    const saved = await this.db.queryOne<QuestPgRow>(pgSql`
+    const saved = await exec.queryOne<QuestPgRow>(pgSql`
       UPDATE ${this.quests}
       SET ${setSql}
       WHERE ${whereSql}
@@ -1723,7 +1764,7 @@ export class PostgresPointStoreAdapter extends PointStorePort {
   async findSocialRewardsByUser(
     userId: string,
   ): Promise<Array<Record<string, unknown>>> {
-    const userHex = toObjectIdHex(userId);
+    const userHex = new Types.ObjectId(toObjectIdHex(userId)).toHexString();
     const rows = await this.db.query<Record<string, unknown>>(pgSql`
       SELECT ${SOCIAL_REWARD_SELECT_COLUMNS}
       FROM ${this.socialRewards}
@@ -1756,8 +1797,12 @@ export class PostgresPointStoreAdapter extends PointStorePort {
     payoutKey: string;
   }): Promise<Record<string, unknown> | null> {
     const id = new Types.ObjectId().toHexString();
-    const userHex = toObjectIdHex(input.userId);
-    const questHex = toObjectIdHex(input.questId);
+    const userHex = new Types.ObjectId(
+      toObjectIdHex(input.userId),
+    ).toHexString();
+    const questHex = new Types.ObjectId(
+      toObjectIdHex(input.questId),
+    ).toHexString();
     const nowIso = new Date().toISOString();
 
     const inserted = await this.db.queryOne<Record<string, unknown>>(pgSql`
@@ -1805,8 +1850,8 @@ export class PostgresPointStoreAdapter extends PointStorePort {
     id: string,
     userId: string,
   ): Promise<Record<string, unknown> | null> {
-    const idHex = toObjectIdHex(id);
-    const userHex = toObjectIdHex(userId);
+    const idHex = new Types.ObjectId(toObjectIdHex(id)).toHexString();
+    const userHex = new Types.ObjectId(toObjectIdHex(userId)).toHexString();
     const row = await this.db.queryOne<Record<string, unknown>>(pgSql`
       SELECT ${SOCIAL_REWARD_SELECT_COLUMNS}
       FROM ${this.socialRewards}

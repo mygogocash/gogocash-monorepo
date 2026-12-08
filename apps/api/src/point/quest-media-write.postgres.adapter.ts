@@ -106,7 +106,7 @@ function commitFencesWhere(commit: QuestMediaCommit): PgSqlFragment {
     } else {
       clauses.push(pgSql`config_revision = ${commit.expectedConfigRevision}`);
     }
-    clauses.push(pgSql`start_date > clock_timestamp()`);
+    clauses.push(pgSql`start_date > ${new Date().toISOString()}::timestamptz`);
   }
   if (commit.requireDraftPublication) {
     clauses.push(pgSql`publication_status = 'draft'`);
@@ -160,6 +160,56 @@ function patchColumnAssignment(
   return null;
 }
 
+function withTaskDefaults(
+  task: Record<string, unknown>,
+): Record<string, unknown> {
+  return {
+    enabled: true,
+    notes: '',
+    sort_order: 0,
+    source_offer_remediation_required: false,
+    wording: '',
+    wording_en: '',
+    wording_th: '',
+    ...task,
+  };
+}
+
+function withCommittedQuestDefaults(
+  row: Record<string, unknown>,
+  options: { inserted: boolean },
+): Quest {
+  const rawAudience = row.audience as Record<string, unknown> | undefined;
+  const rawCaps = row.reward_caps as Record<string, unknown> | undefined;
+  const rawTasks = Array.isArray(row.tasks) ? row.tasks : [];
+  const hydrated: Record<string, unknown> = {
+    blocked_decisions: [],
+    config_revision: 0,
+    timezone: 'Asia/Bangkok',
+    reward_status: false,
+    reward_distribution_mode: 'campaign_end',
+    reward_distribution_delay_days: 0,
+    reward_distribution_scheduled_at: null,
+    rewards: [],
+    ...row,
+    audience: {
+      kind: 'all',
+      tier_ids: [],
+      ...(rawAudience ?? {}),
+    },
+    reward_caps: {
+      max_awards_per_user: null,
+      max_referrals_per_user: null,
+      ...(rawCaps ?? {}),
+    },
+    tasks: rawTasks.map((t) => withTaskDefaults(t as Record<string, unknown>)),
+  };
+  if (options.inserted && !('__v' in hydrated)) {
+    hydrated.__v = 0;
+  }
+  return hydrated as unknown as Quest;
+}
+
 /**
  * Direct-`pg` Postgres adapter for `QuestMediaWritePort` backed by
  * `quest_media_write_commands` (`0057`) and `quests` (`0030`).
@@ -196,6 +246,7 @@ export class QuestMediaWritePostgresAdapter extends QuestMediaWritePort {
     row: QuestMediaWriteJournalEntry,
   ): Promise<'inserted' | 'duplicate'> {
     const id = new Types.ObjectId().toHexString();
+    const nowIso = new Date().toISOString();
     const inserted = await this.db.queryOne<{ id: string }>(pgSql`
       INSERT INTO ${this.commands} (
         id,
@@ -239,8 +290,8 @@ export class QuestMediaWritePostgresAdapter extends QuestMediaWritePort {
         ${row.qa_marker ?? null},
         ${row.qa_cleanup_nonce_hash ?? null},
         0,
-        clock_timestamp(),
-        clock_timestamp()
+        ${nowIso}::timestamptz,
+        ${nowIso}::timestamptz
       )
       ON CONFLICT (request_key) DO NOTHING
       RETURNING id
@@ -252,6 +303,7 @@ export class QuestMediaWritePostgresAdapter extends QuestMediaWritePort {
     failed: QuestMediaWriteAttempt,
     row: QuestMediaWriteJournalEntry,
   ): Promise<'replaced' | 'lost'> {
+    const nowIso = new Date().toISOString();
     const updated = await this.db.queryOne<{ id: string }>(pgSql`
       UPDATE ${this.commands}
       SET
@@ -272,7 +324,7 @@ export class QuestMediaWritePostgresAdapter extends QuestMediaWritePort {
         replacement_cleanup_completed_at = ${isoOrNull(row.replacement_cleanup_completed_at)}::timestamptz,
         qa_marker = ${row.qa_marker ?? null},
         qa_cleanup_nonce_hash = ${row.qa_cleanup_nonce_hash ?? null},
-        updated_at = clock_timestamp()
+        updated_at = ${nowIso}::timestamptz
       WHERE ${attemptWhere(failed)}
         AND status = 'failed'
       RETURNING id
@@ -286,6 +338,7 @@ export class QuestMediaWritePostgresAdapter extends QuestMediaWritePort {
     objectKey: string,
     leaseUntil: Date,
   ): Promise<'confirmed' | 'lost'> {
+    const nowIso = new Date().toISOString();
     const updated = await this.db.queryOne<{ id: string }>(pgSql`
       UPDATE ${this.commands}
       SET
@@ -310,7 +363,7 @@ export class QuestMediaWritePostgresAdapter extends QuestMediaWritePort {
           FROM jsonb_array_elements(planned_assets) WITH ORDINALITY AS t(elem, ord)
         ),
         lease_expires_at = ${leaseUntil.toISOString()}::timestamptz,
-        updated_at = clock_timestamp()
+        updated_at = ${nowIso}::timestamptz
       WHERE ${attemptWhere(attempt)}
         AND status = 'uploading'
         AND EXISTS (
@@ -329,12 +382,13 @@ export class QuestMediaWritePostgresAdapter extends QuestMediaWritePort {
     attempt: QuestMediaWriteAttempt,
     leaseUntil: Date,
   ): Promise<'committing' | 'lost'> {
+    const nowIso = new Date().toISOString();
     const updated = await this.db.queryOne<{ id: string }>(pgSql`
       UPDATE ${this.commands}
       SET
         status = 'committing',
         lease_expires_at = ${leaseUntil.toISOString()}::timestamptz,
-        updated_at = clock_timestamp()
+        updated_at = ${nowIso}::timestamptz
       WHERE ${attemptWhere(attempt)}
         AND status = 'uploading'
         AND NOT EXISTS (
@@ -352,13 +406,14 @@ export class QuestMediaWritePostgresAdapter extends QuestMediaWritePort {
     leaseUntil: Date,
     lastError: string,
   ): Promise<void> {
+    const nowIso = new Date().toISOString();
     await this.db.execute(pgSql`
       UPDATE ${this.commands}
       SET
         status = 'compensating',
         lease_expires_at = ${leaseUntil.toISOString()}::timestamptz,
         last_error = ${lastError},
-        updated_at = clock_timestamp()
+        updated_at = ${nowIso}::timestamptz
       WHERE ${attemptWhere(attempt)}
         AND status IN ('uploading', 'committing', 'compensating')
     `);
@@ -368,6 +423,7 @@ export class QuestMediaWritePostgresAdapter extends QuestMediaWritePort {
     attempt: QuestMediaWriteAttempt,
     lastError: string,
   ): Promise<void> {
+    const nowIso = new Date().toISOString();
     await this.db.execute(pgSql`
       UPDATE ${this.commands}
       SET
@@ -375,7 +431,7 @@ export class QuestMediaWritePostgresAdapter extends QuestMediaWritePort {
         last_error = ${lastError},
         lease_expires_at = NULL,
         extra = ${stripNullKeysExpr(['lease_expires_at'])},
-        updated_at = clock_timestamp()
+        updated_at = ${nowIso}::timestamptz
       WHERE ${attemptWhere(attempt)}
         AND status = 'compensating'
     `);
@@ -396,9 +452,10 @@ export class QuestMediaWritePostgresAdapter extends QuestMediaWritePort {
     tx: TransactionToken | null,
   ): Promise<Quest | 'stale'> {
     const executor = tx ? postgresExecutorOf(tx) : this.db;
+    const nowIso = new Date().toISOString();
     const { merged, bannerAssetsPatch } = buildCommitColumns(commit);
     const assignments: PgSqlFragment[] = [
-      pgSql`updated_at = clock_timestamp()`,
+      pgSql`updated_at = ${nowIso}::timestamptz`,
     ];
     const extraPatch: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(merged)) {
@@ -432,7 +489,9 @@ export class QuestMediaWritePostgresAdapter extends QuestMediaWritePort {
       RETURNING ${QUEST_SELECT_COLUMNS}
     `);
     if (updated) {
-      return rowToQuest(updated) as unknown as Quest;
+      return withCommittedQuestDefaults(rowToQuest(updated), {
+        inserted: false,
+      });
     }
     if (commit.expectedRevision !== 0) {
       return 'stale';
@@ -441,19 +500,37 @@ export class QuestMediaWritePostgresAdapter extends QuestMediaWritePort {
     const insertCols: Record<string, unknown> = {
       config_revision: 0,
       timezone: 'Asia/Bangkok',
+      reward_status: false,
+      reward_distribution_mode: 'campaign_end',
+      reward_distribution_delay_days: 0,
+      tasks: [],
+      rewards: [],
       ...merged,
     };
     const colNames: PgSqlFragment[] = [
       pgSql`id`,
+      pgSql`blocked_decisions`,
+      pgSql`audience_kind`,
+      pgSql`audience_tier_ids`,
       pgSql`created_at`,
       pgSql`updated_at`,
     ];
     const colVals: PgSqlFragment[] = [
       pgSql`${hexIdOf(commit.questId, 'questId')}`,
-      pgSql`clock_timestamp()`,
-      pgSql`clock_timestamp()`,
+      pgSql`ARRAY[]::text[]`,
+      pgSql`'all'`,
+      pgSql`ARRAY[]::text[]`,
+      pgSql`${nowIso}::timestamptz`,
+      pgSql`${nowIso}::timestamptz`,
     ];
-    const insExtra: Record<string, unknown> = {};
+    const insExtra: Record<string, unknown> = {
+      __v: 0,
+      reward_caps: {
+        max_awards_per_user: null,
+        max_referrals_per_user: null,
+      },
+      reward_distribution_scheduled_at: null,
+    };
     for (const [k, v] of Object.entries(insertCols)) {
       if (v === undefined) continue;
       if (PATCH_TEXT_COLS.has(k)) {
@@ -495,7 +572,9 @@ export class QuestMediaWritePostgresAdapter extends QuestMediaWritePort {
         VALUES (${valsSql})
         RETURNING ${QUEST_SELECT_COLUMNS}
       `);
-      return inserted ? (rowToQuest(inserted) as unknown as Quest) : 'stale';
+      return inserted
+        ? withCommittedQuestDefaults(rowToQuest(inserted), { inserted: true })
+        : 'stale';
     } catch (error) {
       if (!isPgUniqueViolation(error)) throw error;
       if (tx) {
@@ -528,6 +607,7 @@ export class QuestMediaWritePostgresAdapter extends QuestMediaWritePort {
     attempt: QuestMediaWriteAttempt,
     revision: number,
   ): Promise<void> {
+    const nowIso = new Date().toISOString();
     await this.db.execute(pgSql`
       UPDATE ${this.commands}
       SET
@@ -536,7 +616,7 @@ export class QuestMediaWritePostgresAdapter extends QuestMediaWritePort {
         lease_expires_at = NULL,
         last_error = NULL,
         extra = ${stripNullKeysExpr(['lease_expires_at', 'last_error'])},
-        updated_at = clock_timestamp()
+        updated_at = ${nowIso}::timestamptz
       WHERE ${attemptWhere(attempt)}
     `);
   }
@@ -545,11 +625,12 @@ export class QuestMediaWritePostgresAdapter extends QuestMediaWritePort {
     attempt: QuestMediaWriteAttempt,
     at: Date,
   ): Promise<void> {
+    const nowIso = new Date().toISOString();
     await this.db.execute(pgSql`
       UPDATE ${this.commands}
       SET
         replacement_cleanup_completed_at = ${at.toISOString()}::timestamptz,
-        updated_at = clock_timestamp()
+        updated_at = ${nowIso}::timestamptz
       WHERE ${attemptWhere(attempt)}
         AND status = 'committed'
     `);

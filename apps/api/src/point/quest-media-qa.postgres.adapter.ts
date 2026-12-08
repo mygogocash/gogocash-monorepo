@@ -175,7 +175,7 @@ export class QuestMediaQaPostgresAdapter extends QuestMediaQaPort {
       UPDATE ${this.commands}
       SET
         qa_cleanup_objects_deleted_at = ${at.toISOString()}::timestamptz,
-        updated_at = clock_timestamp()
+        updated_at = ${new Date().toISOString()}::timestamptz
       WHERE request_key = ${fence.requestKey}
         AND quest_id = ${hexIdOf(fence.questId, 'questId')}
         AND attempt_token = ${fence.attemptToken}

@@ -185,9 +185,24 @@ export class QuestRevisionPostgresAdapter extends QuestRevisionPort {
       revision_request_key: string;
     },
   ): Promise<QuestRevisionDraftInsert> {
+    const rawTasks = Array.isArray(draft.tasks) ? draft.tasks : [];
+    const draftWithDefaults = {
+      __v: 0,
+      ...draft,
+      tasks: rawTasks.map((task) => ({
+        enabled: true,
+        notes: '',
+        sort_order: 0,
+        source_offer_remediation_required: false,
+        wording: '',
+        wording_en: '',
+        wording_th: '',
+        ...(task as Record<string, unknown>),
+      })),
+    };
     let inserted: QuestPgRow | null;
     try {
-      inserted = await insertQuestRow(this.db, this.quests, draft, {
+      inserted = await insertQuestRow(this.db, this.quests, draftWithDefaults, {
         onConflictIdDoNothing: true,
         timestampsIfAbsent: new Date(),
       });

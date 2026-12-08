@@ -49,6 +49,7 @@ export class QuestMediaCleanupPostgresAdapter extends QuestMediaCleanupPort {
   async recordTombstone(tombstone: QuestMediaCleanupTombstone): Promise<void> {
     const id = new Types.ObjectId().toHexString();
     const questHex = hexIdOf(tombstone.questId, 'questId');
+    const nowIso = new Date().toISOString();
     await this.db.execute(pgSql`
       INSERT INTO ${this.cleanup} (
         id,
@@ -74,11 +75,11 @@ export class QuestMediaCleanupPostgresAdapter extends QuestMediaCleanupPort {
         'pending',
         0,
         0,
-        clock_timestamp(),
-        clock_timestamp()
+        ${nowIso}::timestamptz,
+        ${nowIso}::timestamptz
       )
       ON CONFLICT (cleanup_key, (asset ->> 'object_key'))
-      DO UPDATE SET updated_at = clock_timestamp()
+      DO UPDATE SET updated_at = ${nowIso}::timestamptz
     `);
   }
 
@@ -126,7 +127,7 @@ export class QuestMediaCleanupPostgresAdapter extends QuestMediaCleanupPort {
         lease_expires_at = ${leaseUntil.toISOString()}::timestamptz,
         attempts = attempts + 1,
         extra = ${stripNullKeysExpr(['worker_token', 'lease_expires_at'])},
-        updated_at = clock_timestamp()
+        updated_at = ${new Date().toISOString()}::timestamptz
       WHERE id = ${hexIdOf(id)}
         AND status = 'pending'
         AND (
@@ -198,7 +199,7 @@ export class QuestMediaCleanupPostgresAdapter extends QuestMediaCleanupPort {
           'delete_confirm_after',
           'initial_delete_completed_at',
         ])},
-        updated_at = clock_timestamp()
+        updated_at = ${new Date().toISOString()}::timestamptz
       WHERE id = ${hexIdOf(id)}
         AND status = 'pending'
         AND worker_token = ${workerToken}
@@ -224,7 +225,7 @@ export class QuestMediaCleanupPostgresAdapter extends QuestMediaCleanupPort {
           'last_error',
           'deleted_at',
         ])},
-        updated_at = clock_timestamp()
+        updated_at = ${new Date().toISOString()}::timestamptz
       WHERE id = ${hexIdOf(id)}
         AND status = 'pending'
         AND worker_token = ${workerToken}
@@ -247,7 +248,7 @@ export class QuestMediaCleanupPostgresAdapter extends QuestMediaCleanupPort {
           'lease_expires_at',
           'last_error',
         ])},
-        updated_at = clock_timestamp()
+        updated_at = ${new Date().toISOString()}::timestamptz
       WHERE id = ${hexIdOf(id)}
         AND status = 'pending'
         AND worker_token = ${workerToken}

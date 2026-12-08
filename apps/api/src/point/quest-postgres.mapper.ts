@@ -338,9 +338,7 @@ export function rowToQuest(row: QuestPgRow): Record<string, unknown> {
   if (row.description_en !== null) doc.description_en = row.description_en;
   if (row.description_th !== null) doc.description_th = row.description_th;
   if (row.hidden_backup_offer_ids !== null) {
-    doc.hidden_backup_offer_ids = row.hidden_backup_offer_ids.map((item) =>
-      HEX24_RE.test(item) ? new Types.ObjectId(item) : item,
-    );
+    doc.hidden_backup_offer_ids = row.hidden_backup_offer_ids.map(String);
   }
   if (row.timezone !== null) doc.timezone = row.timezone;
   if (row.audience_kind !== null || row.audience_tier_ids !== null) {
@@ -523,6 +521,12 @@ export async function insertQuestRow(
   const extraEntries = Object.entries(input).filter(
     ([key, value]) => !KNOWN_QUEST_INPUT_KEYS.has(key) && value !== undefined,
   );
+  if (
+    'task_v2_state_frozen_at' in input &&
+    input.task_v2_state_frozen_at === null
+  ) {
+    extraEntries.push(['task_v2_state_frozen_at', null]);
+  }
   const extra =
     extraEntries.length > 0 ? Object.fromEntries(extraEntries) : null;
 
@@ -574,7 +578,11 @@ export async function insertQuestRow(
       : null;
 
   const hiddenBackupIds = Array.isArray(input.hidden_backup_offer_ids)
-    ? input.hidden_backup_offer_ids.map(toObjectIdHex)
+    ? input.hidden_backup_offer_ids.map((item) =>
+        item instanceof Types.ObjectId
+          ? item.toHexString().toLowerCase()
+          : String(item),
+      )
     : null;
 
   const conflictClause = options.onConflictIdDoNothing

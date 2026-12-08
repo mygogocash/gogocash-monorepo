@@ -11,6 +11,7 @@ import {
   type TestPostgres,
 } from 'src/test-support/local-postgres';
 import { withSessionTimeZone } from 'src/test-support/session-time-zone';
+import { legacyPurchasePointKey } from 'src/tasks/legacy-reward-identity';
 import { REFERRAL_BONUS_OFFER_NAME } from 'src/withdraw/synthetic-payout-conversion';
 
 import {
@@ -713,7 +714,7 @@ describePostgres('PostgresDailyPointsAdapter on PostgreSQL', () => {
       await harness().storeMembers([
         { _id: memberId, wallet_frozen: false, disabled: false },
       ]);
-      const row = {
+      const baseRow = {
         _id: convId,
         conversion_id: 9901,
         offer_id: 101,
@@ -726,9 +727,13 @@ describePostgres('PostgresDailyPointsAdapter on PostgreSQL', () => {
         sale_amount: 500,
         payout: 50,
         datetime_conversion: new Date('2026-10-15T05:00:00.000Z'),
+      };
+      const expectedKey = legacyPurchasePointKey(baseRow);
+      const row = {
+        ...baseRow,
         legacy_point_reconciliation_status: 'ready',
         legacy_point_reconciliation_version: 1,
-        legacy_point_payout_key: 'legacy:purchase:race:9901',
+        legacy_point_payout_key: expectedKey,
         legacy_point_amount: 500,
       };
       await harness().storeConversions([row]);
@@ -762,14 +767,14 @@ describePostgres('PostgresDailyPointsAdapter on PostgreSQL', () => {
       ]);
 
       expect(resA).toEqual({
-        payout_key: 'legacy:purchase:race:9901',
+        payout_key: expectedKey,
         amount: 500,
       });
       expect(resB).toEqual({
-        payout_key: 'legacy:purchase:race:9901',
+        payout_key: expectedKey,
         amount: 500,
       });
-      expect(credited.get('legacy:purchase:race:9901')).toBe(500);
+      expect(credited.get(expectedKey)).toBe(500);
     });
 
     describeZones('UTC parity under America/New_York', () => {
@@ -1069,6 +1074,35 @@ describePostgres('PostgresDailyPointsAdapter on PostgreSQL', () => {
          )
          WHERE id = $1`,
         [restoreBonusId],
+      );
+      await pool.query(
+        `INSERT INTO "${schema}".wallet_adjustments (
+           id, user_id, type, amount, currency, reason,
+           partner_reversal_kind, partner_reversal_subject,
+           partner_reversal_conversion_object_id,
+           partner_reversal_bonus_conversion_object_id,
+           partner_reversal_conversion_id, partner_reversal_source,
+           partner_reversal_episode, partner_reversal_partner_status,
+           partner_reversal_brand, partner_reversal_final,
+           admin_id, admin_name, idempotency_key,
+           idempotency_effect_hash, created_at, updated_at
+         ) VALUES (
+           '6561d0000000000000009917',
+           $1, 'debit', '15', 'THB', 'Seeded take-back line',
+           'take_back', 'referral_bonus', $2, $3, '9916', 'involve',
+           1, 'reversed', 'Referral bonus', false,
+           'system:referral-bonus-reversal',
+           'Referral bonus clawback (automatic)',
+           $4, 'seed-hash',
+           '2026-10-14T12:00:00.000Z'::timestamptz,
+           '2026-10-14T12:00:00.000Z'::timestamptz
+         )`,
+        [
+          inviterId,
+          restoreFriendId,
+          restoreBonusId,
+          `referral-bonus-reversal:${restoreBonusId}:1:take_back`,
+        ],
       );
 
       await seedConversion(pool, schema, {

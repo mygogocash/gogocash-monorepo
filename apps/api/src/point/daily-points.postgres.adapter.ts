@@ -32,7 +32,10 @@ import {
   type PurchaseHold,
   type PurchaseReversalClaim,
 } from 'src/tasks/legacy-purchase.port';
-import { legacySyntheticConversionId } from 'src/tasks/legacy-reward-identity';
+import {
+  legacyPurchasePointKey,
+  legacySyntheticConversionId,
+} from 'src/tasks/legacy-reward-identity';
 import {
   conversionConfiguredMaxCap,
   type OfferMaxCapIndex,
@@ -41,7 +44,10 @@ import {
   referralFriendOf,
   resolveConversionUserId,
 } from 'src/withdraw/conversion-user-id.util';
-import { lineEffectHash } from 'src/withdraw/partner-reversal-line';
+import {
+  lineEffectHash,
+  lineEffectOf,
+} from 'src/withdraw/partner-reversal-line';
 import { purchaseTermsFieldsOf } from 'src/withdraw/withdraw-conversion-cap';
 import { REFERRAL_BONUS_OFFER_NAME } from 'src/withdraw/synthetic-payout-conversion';
 
@@ -129,6 +135,9 @@ const CLAWBACK_ADMIN_NAME = 'Referral bonus clawback (automatic)';
 const CLAWBACK_BRAND = 'Referral bonus';
 const SETTLE_PAGE_SIZE = 200;
 const SETTLE_MAX_PAGES = 50;
+const MAX_CLAWBACK_LINE_AMOUNT = 100_000_000;
+const TAKE_BACK_KEY_PATTERN =
+  /^referral-bonus-reversal:([0-9a-f]{24}):([1-9][0-9]*):take_back$/;
 
 const CONVERSION_STAMP_COLUMNS = new Set<string>([
   'legacy_point_reconciliation_status',
@@ -211,6 +220,9 @@ function settleVerdictFor(
     return { action: 'void', reason: `source_${word}` };
   }
   if (hasOpenPartnerReversal(source)) {
+    return { action: 'hold' };
+  }
+  if (source.legacy_point_reconciliation_status === 'quarantined') {
     return { action: 'hold' };
   }
   if (
@@ -535,14 +547,23 @@ export class PostgresDailyPointsAdapter extends DailyPointsPort {
               AND c.conversion_status_raw IS NULL
               AND (c.add_point IS NOT TRUE)
               AND c.add_point_raw IS NULL
-              AND (c.payout_kind IS NULL OR c.payout_kind = 'number')
               AND NOT ('payout' = ANY(COALESCE(c.stored_absent_keys, ARRAY[]::text[])))
-              AND c.payout::numeric > 0
+              AND (
+                (
+                  (c.payout_kind IS NULL OR c.payout_kind = 'number')
+                  AND c.payout::numeric > 0
+                )
+                OR (
+                  c.payout_kind = 'other'
+                  AND c.payout_raw = '"Infinity"'::jsonb
+                )
+              )
               AND (
                 c.legacy_point_reconciliation_status IS NULL
                 OR c.legacy_point_reconciliation_status <> 'ready'
               )
-              AND ${windowClause}`,
+              AND ${windowClause}
+            ORDER BY c.id ASC`,
     );
     return rows.map((row) => rowToConversion(row) as StoredConversionRow);
   }
@@ -620,9 +641,17 @@ export class PostgresDailyPointsAdapter extends DailyPointsPort {
               AND c.conversion_status_raw IS NULL
               AND (c.add_point IS NOT TRUE)
               AND c.add_point_raw IS NULL
-              AND (c.payout_kind IS NULL OR c.payout_kind = 'number')
               AND NOT ('payout' = ANY(COALESCE(c.stored_absent_keys, ARRAY[]::text[])))
-              AND c.payout::numeric > 0
+              AND (
+                (
+                  (c.payout_kind IS NULL OR c.payout_kind = 'number')
+                  AND c.payout::numeric > 0
+                )
+                OR (
+                  c.payout_kind = 'other'
+                  AND c.payout_raw = '"Infinity"'::jsonb
+                )
+              )
               AND c.legacy_point_reconciliation_status = 'ready'
               AND c.legacy_point_reconciliation_version = ${LEGACY_PURCHASE_RECONCILIATION_VERSION}
               AND c.legacy_point_payout_key IS NOT NULL
@@ -643,7 +672,8 @@ export class PostgresDailyPointsAdapter extends DailyPointsPort {
                   c.purchase_points_held_at IS NOT NULL
                   AND NOT ('purchase_points_held_at' = ANY(COALESCE(c.stored_null_keys, ARRAY[]::text[])))
                 )
-              )`,
+              )
+            ORDER BY c.id ASC`,
     );
     return rows.map((row) => rowToConversion(row) as StoredConversionRow);
   }
@@ -706,7 +736,7 @@ export class PostgresDailyPointsAdapter extends DailyPointsPort {
 
       const cashbackSource: FriendCashbackSource = {
         sourceRawPayout: input.sourceRawPayout,
-        sourceMaxCap: input.sourceMaxCap(),
+        sourceMaxCap: input.sourceMaxCap?.() ?? null,
         sourceDatetimeConversion: input.sourceDatetimeConversion,
         sourceFirstStoredAt: input.sourceFirstStoredAt,
         sourcePurchaseTerms: input.sourcePurchaseTerms,
@@ -903,7 +933,7 @@ export class PostgresDailyPointsAdapter extends DailyPointsPort {
             }),
           ).catch(() => undefined);
         }
-        if (callbacks.onAttributed) {
+        if (callbacks.onAttributed && result.fresh) {
           await Promise.resolve(
             callbacks.onAttributed({
               referrerId: result.referrerId,
@@ -952,12 +982,14 @@ export class PostgresDailyPointsAdapter extends DailyPointsPort {
   ): Promise<PurchasePointsOutcome> {
     const conv = purchase as unknown as Record<string, unknown>;
     const payoutKey = conv.legacy_point_payout_key;
+    const expectedPayoutKey = legacyPurchasePointKey(conv);
     if (
       conv.legacy_point_reconciliation_status !== 'ready' ||
       conv.legacy_point_reconciliation_version !==
         LEGACY_PURCHASE_RECONCILIATION_VERSION ||
       typeof payoutKey !== 'string' ||
-      !payoutKey
+      !payoutKey ||
+      payoutKey !== expectedPayoutKey
     ) {
       throw new Error('Purchase conversion is not reconciled for payout');
     }
@@ -989,8 +1021,10 @@ export class PostgresDailyPointsAdapter extends DailyPointsPort {
       };
     }
 
+    let amount = parsePgNumber(conv.legacy_point_amount);
     if (
       currency === 'USD' &&
+      (amount === null || !Number.isFinite(amount)) &&
       !(
         typeof collaborators.thbPerUsd === 'number' &&
         Number.isFinite(collaborators.thbPerUsd) &&
@@ -1015,17 +1049,22 @@ export class PostgresDailyPointsAdapter extends DailyPointsPort {
             : null
       : null;
     if (holdReason) {
+      const shouldRecordHold =
+        conv.purchase_points_held_at == null ||
+        conv.purchase_points_hold_reason !== holdReason;
       let holdRecorded = false;
-      try {
-        await this.legacyPurchasePort.recordPurchaseHold({
-          id: conv._id,
-          payoutKey,
-          reason: holdReason,
-          heldAt: new Date(),
-        });
-        holdRecorded = true;
-      } catch {
-        holdRecorded = false;
+      if (shouldRecordHold) {
+        try {
+          await this.legacyPurchasePort.recordPurchaseHold({
+            id: conv._id,
+            payoutKey,
+            reason: holdReason,
+            heldAt: new Date(),
+          });
+          holdRecorded = true;
+        } catch {
+          holdRecorded = false;
+        }
       }
       return {
         payout_key: payoutKey,
@@ -1037,7 +1076,6 @@ export class PostgresDailyPointsAdapter extends DailyPointsPort {
       };
     }
 
-    let amount = parsePgNumber(conv.legacy_point_amount);
     if (amount === null) {
       const sale = parsePgNumber(conv.sale_amount) ?? 0;
       const computed = Math.floor(
@@ -1229,13 +1267,14 @@ export class PostgresDailyPointsAdapter extends DailyPointsPort {
 
     const now = run.now;
     const nowIso = now.toISOString();
+    const pageSize = run.batchSize ?? SETTLE_PAGE_SIZE;
 
     if (mode === 'apply') {
       try {
         const repairedCount = await this.db.execute(
           pgSql`UPDATE ${this.referralPayoutsTable} rp
                 SET voided_at = COALESCE(c.referral_bonus_slot_freed_at, ${nowIso}::timestamptz),
-                    updated_at = NOW()
+                    updated_at = ${nowIso}::timestamptz
                 FROM ${this.conversionsTable} c
                 WHERE rp.idempotency_key = c.referral_bonus_payout_key
                   AND rp.voided_at IS NULL
@@ -1246,7 +1285,7 @@ export class PostgresDailyPointsAdapter extends DailyPointsPort {
         await this.db.execute(
           pgSql`UPDATE ${this.conversionsTable}
                 SET referral_bonus_slot_freed_at = ${nowIso}::timestamptz,
-                    updated_at = NOW(),
+                    updated_at = ${nowIso}::timestamptz,
                     ${clearConversionMarkersSql([
                       'referral_bonus_slot_freed_at',
                       'updated_at',
@@ -1281,11 +1320,12 @@ export class PostgresDailyPointsAdapter extends DailyPointsPort {
           pgSql`SELECT ${CONVERSION_SELECT_COLUMNS}
                 FROM ${this.conversionsTable} c
                 WHERE c.offer_name = ${REFERRAL_BONUS_OFFER_NAME}
+                  AND c.referral_bonus_payout_key IS NOT NULL
                   AND c.conversion_status = 'pending'
                   AND c.conversion_status_raw IS NULL
                   ${cursorClause}
                 ORDER BY c.datetime_conversion ASC, c.id ASC
-                LIMIT ${SETTLE_PAGE_SIZE}`,
+                LIMIT ${pageSize}`,
         );
       } catch (error) {
         report.failed += 1;
@@ -1361,7 +1401,7 @@ export class PostgresDailyPointsAdapter extends DailyPointsPort {
                     SET conversion_status = ${CANONICAL_APPROVED_CONVERSION_STATUS},
                         conversion_status_raw = NULL,
                         referral_bonus_settled_at = ${nowIso}::timestamptz,
-                        updated_at = NOW(),
+                        updated_at = ${nowIso}::timestamptz,
                         ${clearConversionMarkersSql([
                           'conversion_status',
                           'referral_bonus_settled_at',
@@ -1381,7 +1421,7 @@ export class PostgresDailyPointsAdapter extends DailyPointsPort {
               await this.db.execute(
                 pgSql`UPDATE ${this.referralPayoutsTable}
                       SET paid_at = ${nowIso}::timestamptz,
-                          updated_at = NOW()
+                          updated_at = ${nowIso}::timestamptz
                       WHERE idempotency_key = ${bonusKey}
                         AND paid_at IS NULL
                         AND voided_at IS NULL`,
@@ -1425,7 +1465,7 @@ export class PostgresDailyPointsAdapter extends DailyPointsPort {
                         conversion_status_raw = NULL,
                         referral_bonus_void_reason = ${verdict.reason},
                         referral_bonus_slot_freed_at = ${nowIso}::timestamptz,
-                        updated_at = NOW(),
+                        updated_at = ${nowIso}::timestamptz,
                         ${clearConversionMarkersSql([
                           'conversion_status',
                           'referral_bonus_void_reason',
@@ -1446,7 +1486,7 @@ export class PostgresDailyPointsAdapter extends DailyPointsPort {
               await this.db.execute(
                 pgSql`UPDATE ${this.referralPayoutsTable}
                       SET voided_at = ${nowIso}::timestamptz,
-                          updated_at = NOW()
+                          updated_at = ${nowIso}::timestamptz
                       WHERE idempotency_key = ${bonusKey}
                         AND voided_at IS NULL`,
               );
@@ -1467,7 +1507,7 @@ export class PostgresDailyPointsAdapter extends DailyPointsPort {
         }
       }
 
-      if (pageRows.length < SETTLE_PAGE_SIZE) break;
+      if (pageRows.length < pageSize) break;
       if (page === SETTLE_MAX_PAGES - 1) report.capped = true;
     }
 
@@ -1483,7 +1523,7 @@ export class PostgresDailyPointsAdapter extends DailyPointsPort {
     run: ReferralBonusClawbackRun,
   ): Promise<ReferralBonusClawbackReport> {
     const report = emptyClawbackReport();
-    if (!this.hasWalletLines) return report;
+    if (!this.hasWalletLines || run.mode === 'off') return report;
     const mode = referralBonusClawbackMode({
       cronEnabled: true,
       setting:
@@ -1498,416 +1538,983 @@ export class PostgresDailyPointsAdapter extends DailyPointsPort {
     if (mode === 'off') return report;
 
     const nowIso = run.now.toISOString();
-    const doTakeBacks = mode !== 'restores-only';
-    const dryRun = mode === 'dry-run';
+    const pageSize = run.batchSize ?? SETTLE_PAGE_SIZE;
 
-    // Step 1: restores / slot frees for taken-back bonuses
-    try {
-      const openRows = await this.db.query<PgRow>(
-        pgSql`SELECT ${CONVERSION_SELECT_COLUMNS}
-              FROM ${this.conversionsTable} c
-              WHERE c.offer_name = ${REFERRAL_BONUS_OFFER_NAME}
-                AND c.conversion_status = 'approved'
-                AND c.conversion_status_raw IS NULL
-                AND c.referral_bonus_reversal_open_at IS NOT NULL
-                AND c.referral_bonus_reversal_final_at IS NULL
-              ORDER BY c.datetime_conversion ASC, c.id ASC
-              LIMIT 200`,
-      );
-      if (openRows.length > 0) {
-        const openBonuses = openRows.map((row) => rowToConversion(row));
-        const sourceKeys: string[] = [];
-        for (const bonus of openBonuses) {
-          const bonusKey = bonus.referral_bonus_payout_key;
-          if (typeof bonusKey === 'string') {
-            const parts = bonusKey.split(':source:');
-            if (parts.length === 2 && parts[1]) sourceKeys.push(parts[1]);
-          }
-        }
-        const byKey = await readFriendOrdersByPayoutKeyPg(
+    await this.runRestorePassPg(callbacks, nowIso, mode, pageSize, report);
+    const handled = await this.runFinishUnmarkedTakeBacksPg(
+      callbacks,
+      nowIso,
+      mode,
+      pageSize,
+      report,
+    );
+    await this.runTakeBackPassPg(
+      callbacks,
+      nowIso,
+      mode,
+      pageSize,
+      handled,
+      report,
+    );
+
+    return report;
+  }
+
+  private async runRestorePassPg(
+    callbacks: ReferralBonusClawbackCallbacks,
+    nowIso: string,
+    mode: Exclude<ReturnType<typeof referralBonusClawbackMode>, 'off'>,
+    pageSize: number,
+    report: ReferralBonusClawbackReport,
+  ): Promise<void> {
+    const dryRun = mode === 'dry-run';
+    let lastDt: string | null = null;
+    let lastId: string | null = null;
+
+    for (let page = 0; page < SETTLE_MAX_PAGES; page += 1) {
+      let openBonuses: PgRow[];
+      let byKey: Map<string, PgRow[]>;
+      let lines: Map<string, PgRow>;
+      let voidedKeys: Set<string>;
+      try {
+        const cursorClause =
+          lastDt !== null && lastId !== null
+            ? pgSql`AND (c.datetime_conversion, c.id) > (${lastDt}::timestamptz, ${lastId})`
+            : pgSql``;
+        const openRows = await this.db.query<PgRow>(
+          pgSql`SELECT ${CONVERSION_SELECT_COLUMNS}
+                FROM ${this.conversionsTable} c
+                WHERE c.offer_name = ${REFERRAL_BONUS_OFFER_NAME}
+                  AND c.referral_bonus_payout_key IS NOT NULL
+                  AND c.conversion_status = 'approved'
+                  AND c.conversion_status_raw IS NULL
+                  AND c.referral_bonus_reversal_open_at IS NOT NULL
+                  AND c.referral_bonus_reversal_final_at IS NULL
+                  ${cursorClause}
+                ORDER BY c.datetime_conversion ASC, c.id ASC
+                LIMIT ${pageSize}`,
+        );
+        if (openRows.length === 0) return;
+        const lastRaw = openRows[openRows.length - 1];
+        lastDt = coerceDate(lastRaw.datetime_conversion)?.toISOString() ?? null;
+        lastId = String(lastRaw.id);
+
+        openBonuses = openRows.map((row) => rowToConversion(row));
+        const sourceKeys = openBonuses
+          .map((b) =>
+            typeof b.referral_bonus_payout_key === 'string'
+              ? referralBonusSourcePayoutKey(b.referral_bonus_payout_key)
+              : null,
+          )
+          .filter((k): k is string => Boolean(k));
+        byKey = await readFriendOrdersByPayoutKeyPg(
           this.db,
           this.conversionsTable,
           sourceKeys,
         );
+        lines = await this.readClawbackLinesPg(openBonuses, 'restore');
+        voidedKeys = await this.readVoidedPayoutKeysPg(openBonuses);
+      } catch (error) {
+        report.failed += 1;
+        callbacks.logger?.error?.(
+          `Referral bonus clawback could not read a page of taken-back bonuses: ${referralDispatchErrorKind(error)}.`,
+        );
+        return;
+      }
 
-        for (const bonus of openBonuses) {
-          report.scanned += 1;
-          const order = friendOrderFor(bonus, byKey);
-          if (!order) {
-            report.unmatched += 1;
-            continue;
-          }
-          const verdict = restoreVerdictFor(order);
-          if (verdict.action === 'wait') {
-            report.waiting += 1;
-            continue;
-          }
-          const bonusIdHex = String(bonus._id).toLowerCase();
-          if (dryRun) {
-            if (verdict.action === 'restore') {
-              report.wouldRestore += 1;
-              callbacks.logger?.log?.(
-                `Referral bonus clawback (dry-run) would restore ${bonusIdHex}.`,
-              );
-            }
-            continue;
-          }
+      report.scanned += openBonuses.length;
+      for (const bonus of openBonuses) {
+        await this.restoreOnePg(
+          callbacks,
+          bonus,
+          byKey,
+          lines,
+          voidedKeys,
+          nowIso,
+          dryRun,
+          report,
+        );
+      }
+      if (openBonuses.length < pageSize) return;
+    }
 
-          const episode =
-            typeof bonus.referral_bonus_reversal_count === 'number' &&
-            Number.isInteger(bonus.referral_bonus_reversal_count) &&
-            bonus.referral_bonus_reversal_count > 0
-              ? bonus.referral_bonus_reversal_count
-              : 1;
+    report.capped = true;
+    callbacks.logger?.error?.(
+      `Referral bonus clawback stopped the give-back pass at the page cap (${SETTLE_MAX_PAGES} pages of ${pageSize}); the bonuses after it were not read.`,
+    );
+  }
 
-          if (verdict.action === 'free_slot') {
-            const finalizedCount = await this.db.execute(
-              pgSql`UPDATE ${this.conversionsTable}
-                    SET referral_bonus_reversal_final_at = ${nowIso}::timestamptz,
-                        updated_at = NOW(),
-                        ${clearConversionMarkersSql([
-                          'referral_bonus_reversal_final_at',
-                          'updated_at',
-                          'updatedAt',
-                        ])}
-                    WHERE id = ${bonusIdHex}
-                      AND referral_bonus_reversal_open_at IS NOT NULL
-                      AND referral_bonus_reversal_final_at IS NULL`,
-            );
-            if (finalizedCount === 0) {
-              report.lost += 1;
-              continue;
-            }
-            const bonusKey = String(bonus.referral_bonus_payout_key ?? '');
-            if (bonusKey) {
-              await this.db.execute(
-                pgSql`UPDATE ${this.referralPayoutsTable}
-                      SET voided_at = ${nowIso}::timestamptz,
-                          updated_at = NOW()
-                      WHERE idempotency_key = ${bonusKey}
-                        AND voided_at IS NULL`,
-              );
-            }
-            report.slotsFreed += 1;
-            continue;
-          }
+  private async restoreOnePg(
+    callbacks: ReferralBonusClawbackCallbacks,
+    bonus: PgRow,
+    byKey: Map<string, PgRow[]>,
+    lines: Map<string, PgRow>,
+    voidedKeys: Set<string>,
+    nowIso: string,
+    dryRun: boolean,
+    report: ReferralBonusClawbackReport,
+  ): Promise<void> {
+    const bonusIdHex = String(bonus._id).toLowerCase();
+    try {
+      const episode = clawbackEpisodeOf(bonus);
+      const inviterHex = clawbackMemberHexOf(bonus);
+      if (episode < 1 || !inviterHex) {
+        report.skipped += 1;
+        callbacks.logger?.warn?.(
+          `Referral bonus clawback skipped ${bonusIdHex}: ${episode < 1 ? 'marker_unreadable' : 'no_member'}.`,
+        );
+        return;
+      }
+      if (bonus.referral_bonus_reversal_final_at instanceof Date) {
+        report.waiting += 1;
+        return;
+      }
 
-          const restoredCount = await this.db.execute(
-            pgSql`UPDATE ${this.conversionsTable}
-                  SET referral_bonus_reversal_open_at = NULL,
-                      updated_at = NOW(),
-                      ${clearConversionMarkersSql([
-                        'referral_bonus_reversal_open_at',
-                        'updated_at',
-                        'updatedAt',
-                      ])}
-                  WHERE id = ${bonusIdHex}
-                    AND referral_bonus_reversal_open_at IS NOT NULL
-                    AND referral_bonus_reversal_final_at IS NULL`,
-          );
-          if (restoredCount === 0) {
-            report.lost += 1;
-            continue;
-          }
-
-          const amount = parsePgNumber(bonus.payout) ?? 0;
-          const currency: 'THB' | 'USD' =
-            bonus.currency === 'USD' ? 'USD' : 'THB';
-          const inviterId = String(bonus.user_id ?? '').toLowerCase();
-          const key = `referral-bonus-reversal:${bonusIdHex}:${episode}:restore`;
-          const effectHash = lineEffectHash({
-            amount,
-            currency,
-            episode,
-            kind: 'restore',
-            conversion: bonusIdHex,
-          });
-          const partnerStatus = String(
-            order.partner_status ?? order.conversion_status ?? 'approved',
-          );
-
-          await this.db.execute(
-            pgSql`INSERT INTO ${this.walletAdjustmentsTable} (
-                    id, user_id, type, amount, currency, reason,
-                    partner_reversal_kind, partner_reversal_subject,
-                    partner_reversal_conversion_object_id,
-                    partner_reversal_bonus_conversion_object_id,
-                    partner_reversal_conversion_id, partner_reversal_source,
-                    partner_reversal_episode, partner_reversal_partner_status,
-                    partner_reversal_brand,
-                    admin_id, admin_name, idempotency_key,
-                    idempotency_effect_hash, created_at, updated_at
-                  ) VALUES (
-                    ${randomBytes(12).toString('hex')},
-                    ${inviterId},
-                    'credit',
-                    ${String(amount)}::numeric,
-                    ${currency},
-                    'Referral bonus restored: partner reversal undone',
-                    'restore',
-                    'referral_bonus',
-                    ${String(order._id).toLowerCase()},
-                    ${bonusIdHex},
-                    ${String(order.conversion_id)},
-                    ${typeof order.source === 'string' && order.source ? order.source : 'involve'},
-                    ${episode},
-                    ${partnerStatus},
-                    ${CLAWBACK_BRAND},
-                    ${CLAWBACK_ADMIN_ID},
-                    ${CLAWBACK_ADMIN_NAME},
-                    ${key},
-                    ${effectHash},
-                    ${nowIso}::timestamptz,
-                    ${nowIso}::timestamptz
-                  )
-                  ON CONFLICT (user_id, idempotency_key)
-                    WHERE (idempotency_key > ''::text)
-                  DO NOTHING`,
-          );
-
-          report.restored += 1;
-          if (callbacks.notify) {
-            await Promise.resolve(
-              callbacks.notify({
-                kind: 'restore',
-                userId: inviterId,
-                amount,
-                currency,
-                reference: String(order.conversion_id),
-                idempotencyKey: key,
-              }),
-            ).catch(() => {
-              report.notifyFailed += 1;
-            });
-          }
+      const restoreKey = `referral-bonus-reversal:${bonusIdHex}:${episode}:restore`;
+      const existingRestore = lines.get(`${inviterHex}|${restoreKey}`);
+      if (existingRestore) {
+        if (dryRun) {
+          report.wouldRestore += 1;
+          return;
         }
+        await this.announceStoredClawbackLinePg(
+          callbacks,
+          'restore',
+          inviterHex,
+          restoreKey,
+          existingRestore,
+          report,
+        );
+        if (await this.closeClawbackMarkerPg(bonusIdHex, episode, nowIso)) {
+          report.restored += 1;
+        } else {
+          report.lost += 1;
+        }
+        return;
+      }
+
+      const bonusKey = String(bonus.referral_bonus_payout_key ?? '');
+      if (bonusKey && voidedKeys.has(bonusKey)) {
+        if (!dryRun) {
+          await this.finalizeClawbackMarkerPg(bonusIdHex, episode, nowIso);
+        }
+        report.waiting += 1;
+        return;
+      }
+
+      const order = friendOrderFor(bonus, byKey);
+      if (!order) {
+        report.unmatched += 1;
+        return;
+      }
+      const verdict = restoreVerdictFor(order);
+      if (verdict.action === 'wait') {
+        report.waiting += 1;
+        return;
+      }
+      if (verdict.action === 'free_slot') {
+        if (dryRun) {
+          report.waiting += 1;
+          return;
+        }
+        if (await this.freeClawbackSlotPg(bonusKey, nowIso)) {
+          report.slotsFreed += 1;
+        }
+        if (
+          !(await this.finalizeClawbackMarkerPg(bonusIdHex, episode, nowIso))
+        ) {
+          report.lost += 1;
+        }
+        return;
+      }
+
+      const takeBackKey = `referral-bonus-reversal:${bonusIdHex}:${episode}:take_back`;
+      const priorTakeBack = lines.get(`${inviterHex}|${takeBackKey}`) ?? null;
+      const effect = lineEffectOf(priorTakeBack);
+      if (effect === null) {
+        report.skipped += 1;
+        callbacks.logger?.warn?.(
+          `Referral bonus clawback skipped ${bonusIdHex}: take_back_line_missing.`,
+        );
+        return;
+      }
+      if (dryRun) {
+        report.wouldRestore += 1;
+        callbacks.logger?.log?.(
+          `Referral bonus clawback (dry-run) would give back ${bonusIdHex}.`,
+        );
+        return;
+      }
+
+      const partnerStatus =
+        String(order.conversion_status ?? 'approved')
+          .trim()
+          .toLowerCase()
+          .slice(0, 32) || 'approved';
+      const created = await this.writeClawbackLinePg({
+        kind: 'restore',
+        bonusIdHex,
+        inviterHex,
+        order,
+        episode,
+        amount: effect.amount,
+        currency: effect.currency,
+        partnerStatus,
+        reason: `Referral bonus given back: the friend's order ${String(order.conversion_id)} was confirmed again`,
+        final: false,
+        key: restoreKey,
+        nowIso,
+      });
+      if (created) {
+        await this.announceClawbackNoticePg(
+          callbacks,
+          'restore',
+          inviterHex,
+          restoreKey,
+          {
+            amount: effect.amount,
+            currency: effect.currency,
+            reference: String(order.conversion_id),
+          },
+          report,
+        );
+      }
+      if (await this.closeClawbackMarkerPg(bonusIdHex, episode, nowIso)) {
+        report.restored += 1;
+      } else {
+        report.lost += 1;
       }
     } catch (error) {
       report.failed += 1;
       callbacks.logger?.error?.(
-        `Referral bonus clawback could not read a page of taken-back bonuses: ${referralDispatchErrorKind(error)}.`,
+        `Referral bonus clawback could not give back one bonus: ${referralDispatchErrorKind(error)}.`,
       );
     }
+  }
 
-    // Step 2: check take-back lines for unfinished / unvoided take-backs when not dry-run
-    if (!dryRun) {
+  private async runFinishUnmarkedTakeBacksPg(
+    callbacks: ReferralBonusClawbackCallbacks,
+    nowIso: string,
+    mode: Exclude<ReturnType<typeof referralBonusClawbackMode>, 'off'>,
+    pageSize: number,
+    report: ReferralBonusClawbackReport,
+  ): Promise<Set<string>> {
+    const handled = new Set<string>();
+    const dryRun = mode === 'dry-run';
+    let lastLineId: string | null = null;
+
+    for (let page = 0; page < SETTLE_MAX_PAGES; page += 1) {
+      let foundLines: PgRow[];
+      let unfinished: PgRow[];
+      let linesByKey: Map<string, PgRow>;
       try {
-        const unfinishedRows = await this.db.query<{
-          idempotency_key: string;
-          bonus_id: string | null;
-          payout_key: string | null;
-        }>(
-          pgSql`SELECT w.idempotency_key,
-                       w.partner_reversal_bonus_conversion_object_id AS bonus_id,
-                       c.referral_bonus_payout_key AS payout_key
+        const lineCursor =
+          lastLineId !== null ? pgSql`AND w.id > ${lastLineId}` : pgSql``;
+        foundLines = await this.db.query<PgRow>(
+          pgSql`SELECT w.id AS line_id,
+                       w.user_id AS line_user_id,
+                       w.amount AS line_amount,
+                       w.currency AS line_currency,
+                       w.idempotency_key AS line_key,
+                       w.partner_reversal_conversion_id AS line_conversion_id,
+                       w.partner_reversal_final AS line_final,
+                       c.id AS bonus_id
                 FROM ${this.walletAdjustmentsTable} w
                 JOIN ${this.conversionsTable} c
                   ON c.id = w.partner_reversal_bonus_conversion_object_id
                 WHERE w.idempotency_key ~ '^referral-bonus-reversal:[0-9a-f]{24}:[1-9][0-9]*:take_back$'
+                  AND c.offer_name = ${REFERRAL_BONUS_OFFER_NAME}
+                  AND c.referral_bonus_payout_key IS NOT NULL
+                  AND c.conversion_status = 'approved'
+                  AND c.conversion_status_raw IS NULL
                   AND c.referral_bonus_reversal_open_at IS NULL
-                  AND c.referral_bonus_reversal_final_at IS NULL
-                LIMIT 200`,
+                  ${lineCursor}
+                ORDER BY w.id ASC
+                LIMIT ${pageSize}`,
         );
-        for (const row of unfinishedRows) {
-          if (row.payout_key) {
-            const voided = await this.db.execute(
-              pgSql`UPDATE ${this.referralPayoutsTable}
-                    SET voided_at = ${nowIso}::timestamptz,
-                        updated_at = NOW()
-                    WHERE idempotency_key = ${row.payout_key}
-                      AND voided_at IS NULL`,
-            );
-            report.slotsFreed += voided;
-          }
+        if (foundLines.length === 0) return handled;
+        lastLineId = String(foundLines[foundLines.length - 1].line_id);
+
+        const episodesByBonus = new Map<string, Set<number>>();
+        for (const row of foundLines) {
+          const match = TAKE_BACK_KEY_PATTERN.exec(String(row.line_key));
+          if (!match) continue;
+          const set = episodesByBonus.get(match[1]) ?? new Set<number>();
+          set.add(Number(match[2]));
+          episodesByBonus.set(match[1], set);
+        }
+
+        if (episodesByBonus.size === 0) {
+          unfinished = [];
+          linesByKey = new Map();
+        } else {
+          const bonusIds = [...episodesByBonus.keys()];
+          const bonusRows = await this.db.query<PgRow>(
+            pgSql`SELECT ${CONVERSION_SELECT_COLUMNS}
+                  FROM ${this.conversionsTable} c
+                  WHERE c.id = ANY(${bonusIds}::text[])
+                    AND c.offer_name = ${REFERRAL_BONUS_OFFER_NAME}
+                    AND c.referral_bonus_payout_key IS NOT NULL
+                    AND c.conversion_status = 'approved'
+                    AND c.conversion_status_raw IS NULL
+                    AND c.referral_bonus_reversal_open_at IS NULL`,
+          );
+          unfinished = bonusRows
+            .map((r) => rowToConversion(r))
+            .filter((b) => {
+              const idHex = String(b._id).toLowerCase();
+              return (
+                !handled.has(idHex) &&
+                episodesByBonus.get(idHex)?.has(clawbackEpisodeOf(b) + 1) ===
+                  true
+              );
+            });
+          linesByKey = await this.readClawbackLinesPg(unfinished, 'take_back');
         }
       } catch (error) {
         report.failed += 1;
         callbacks.logger?.error?.(
           `Referral bonus clawback could not read a page of take-back lines: ${referralDispatchErrorKind(error)}.`,
         );
+        return handled;
       }
+
+      report.scanned += unfinished.length;
+      for (const bonus of unfinished) {
+        const bonusIdHex = String(bonus._id).toLowerCase();
+        handled.add(bonusIdHex);
+        const episode = clawbackEpisodeOf(bonus) + 1;
+        const inviterHex = clawbackMemberHexOf(bonus);
+        const key = `referral-bonus-reversal:${bonusIdHex}:${episode}:take_back`;
+        const written = inviterHex
+          ? linesByKey.get(`${inviterHex}|${key}`)
+          : undefined;
+        if (!written || !inviterHex) continue;
+
+        if (dryRun) {
+          report.wouldTakeBack += 1;
+          callbacks.logger?.log?.(
+            `Referral bonus clawback (dry-run) would take back ${bonusIdHex} (unfinished_take_back).`,
+          );
+          continue;
+        }
+        try {
+          await this.announceStoredClawbackLinePg(
+            callbacks,
+            'take_back',
+            inviterHex,
+            key,
+            written,
+            report,
+          );
+          const final =
+            (written.partner_reversal as PgRow | undefined)?.final === true;
+          await this.markTakenBackPg(
+            bonus,
+            bonusIdHex,
+            episode,
+            final,
+            nowIso,
+            report,
+          );
+        } catch (error) {
+          report.failed += 1;
+          callbacks.logger?.error?.(
+            `Referral bonus clawback could not take back one bonus: ${referralDispatchErrorKind(error)}.`,
+          );
+        }
+      }
+
+      if (foundLines.length < pageSize) return handled;
     }
 
-    // Step 3: take-backs on paid bonuses
-    if (doTakeBacks) {
+    report.capped = true;
+    callbacks.logger?.error?.(
+      `Referral bonus clawback stopped reading unfinished take-back lines at the page cap (${SETTLE_MAX_PAGES} pages of ${pageSize}); the lines after it were not read.`,
+    );
+    return handled;
+  }
+
+  private async runTakeBackPassPg(
+    callbacks: ReferralBonusClawbackCallbacks,
+    nowIso: string,
+    mode: Exclude<ReturnType<typeof referralBonusClawbackMode>, 'off'>,
+    pageSize: number,
+    handled: ReadonlySet<string>,
+    report: ReferralBonusClawbackReport,
+  ): Promise<void> {
+    const dryRun = mode === 'dry-run';
+    let lastDt: string | null = null;
+    let lastId: string | null = null;
+
+    for (let page = 0; page < SETTLE_MAX_PAGES; page += 1) {
+      let fresh: PgRow[];
+      let pageRowCount: number;
+      let byKey: Map<string, PgRow[]>;
+      let lines: Map<string, PgRow>;
       try {
+        const cursorClause =
+          lastDt !== null && lastId !== null
+            ? pgSql`AND (c.datetime_conversion, c.id) > (${lastDt}::timestamptz, ${lastId})`
+            : pgSql``;
         const bonusRows = await this.db.query<PgRow>(
           pgSql`SELECT ${CONVERSION_SELECT_COLUMNS}
                 FROM ${this.conversionsTable} c
                 WHERE c.offer_name = ${REFERRAL_BONUS_OFFER_NAME}
+                  AND c.referral_bonus_payout_key IS NOT NULL
                   AND c.conversion_status = 'approved'
                   AND c.conversion_status_raw IS NULL
                   AND c.referral_bonus_reversal_open_at IS NULL
-                  AND c.referral_bonus_reversal_final_at IS NULL
+                  AND EXISTS (
+                    SELECT 1 FROM ${this.conversionsTable} fo
+                    WHERE fo.conversion_id = c.referral_bonus_source_conversion_id
+                      AND (
+                        fo.conversion_status IS DISTINCT FROM 'approved'
+                        OR fo.conversion_status_raw IS NOT NULL
+                        OR fo.partner_reversal_open_at IS NOT NULL
+                      )
+                  )
+                  ${cursorClause}
                 ORDER BY c.datetime_conversion ASC, c.id ASC
-                LIMIT 200`,
+                LIMIT ${pageSize}`,
         );
+        pageRowCount = bonusRows.length;
+        if (pageRowCount === 0) return;
+        const lastRaw = bonusRows[pageRowCount - 1];
+        lastDt = coerceDate(lastRaw.datetime_conversion)?.toISOString() ?? null;
+        lastId = String(lastRaw.id);
 
         const bonuses = bonusRows.map((row) => rowToConversion(row));
-        const sourceKeys: string[] = [];
-        for (const bonus of bonuses) {
-          const bonusKey = bonus.referral_bonus_payout_key;
-          if (typeof bonusKey === 'string') {
-            const sourceKey = referralBonusSourcePayoutKey(bonusKey);
-            if (sourceKey) sourceKeys.push(sourceKey);
-          }
-        }
-        const byKey = await readFriendOrdersByPayoutKeyPg(
+        fresh = bonuses.filter(
+          (b) => !handled.has(String(b._id).toLowerCase()),
+        );
+        const sourceKeys = fresh
+          .map((b) =>
+            typeof b.referral_bonus_payout_key === 'string'
+              ? referralBonusSourcePayoutKey(b.referral_bonus_payout_key)
+              : null,
+          )
+          .filter((k): k is string => Boolean(k));
+        byKey = await readFriendOrdersByPayoutKeyPg(
           this.db,
           this.conversionsTable,
           sourceKeys,
         );
-
-        for (const bonus of bonuses) {
-          const order = friendOrderFor(bonus, byKey);
-          if (!order) {
-            report.scanned += 1;
-            report.unmatched += 1;
-            continue;
-          }
-          const verdict = takeBackVerdictFor(order);
-          if (verdict.action === 'none') continue;
-          report.scanned += 1;
-          const bonusIdHex = String(bonus._id).toLowerCase();
-          if (dryRun) {
-            report.wouldTakeBack += 1;
-            callbacks.logger?.log?.(
-              `Referral bonus clawback (dry-run) would take back ${bonusIdHex} (${verdict.reason}).`,
-            );
-            continue;
-          }
-
-          const priorCount =
-            typeof bonus.referral_bonus_reversal_count === 'number' &&
-            Number.isInteger(bonus.referral_bonus_reversal_count) &&
-            bonus.referral_bonus_reversal_count > 0
-              ? bonus.referral_bonus_reversal_count
-              : 0;
-          const episode = priorCount + 1;
-          const finalAtSql = verdict.final
-            ? pgSql`${nowIso}::timestamptz`
-            : pgSql`NULL`;
-
-          const claimedCount = await this.db.execute(
-            pgSql`UPDATE ${this.conversionsTable}
-                  SET referral_bonus_reversal_count = ${episode},
-                      referral_bonus_reversal_open_at = ${nowIso}::timestamptz,
-                      referral_bonus_reversal_final_at = ${finalAtSql},
-                      updated_at = NOW(),
-                      ${clearConversionMarkersSql([
-                        'referral_bonus_reversal_count',
-                        'referral_bonus_reversal_open_at',
-                        'referral_bonus_reversal_final_at',
-                        'updated_at',
-                        'updatedAt',
-                      ])}
-                  WHERE id = ${bonusIdHex}
-                    AND referral_bonus_reversal_open_at IS NULL
-                    AND referral_bonus_reversal_final_at IS NULL`,
-          );
-          if (claimedCount === 0) {
-            report.lost += 1;
-            continue;
-          }
-
-          const amount = parsePgNumber(bonus.payout) ?? 0;
-          const currency: 'THB' | 'USD' =
-            bonus.currency === 'USD' ? 'USD' : 'THB';
-          const inviterId = String(bonus.user_id ?? '').toLowerCase();
-          const key = `referral-bonus-reversal:${bonusIdHex}:${episode}:take_back`;
-          const effectHash = lineEffectHash({
-            amount,
-            currency,
-            episode,
-            kind: 'take_back',
-            conversion: bonusIdHex,
-          });
-          const partnerStatus = String(
-            order.partner_status ?? order.conversion_status ?? 'rejected',
-          );
-          const reason =
-            verdict.reason === 'source_rejected'
-              ? 'Referral bonus reversed: friend order rejected'
-              : 'Referral bonus held: friend order partner reversal';
-
-          await this.db.execute(
-            pgSql`INSERT INTO ${this.walletAdjustmentsTable} (
-                    id, user_id, type, amount, currency, reason,
-                    partner_reversal_kind, partner_reversal_subject,
-                    partner_reversal_conversion_object_id,
-                    partner_reversal_bonus_conversion_object_id,
-                    partner_reversal_conversion_id, partner_reversal_source,
-                    partner_reversal_episode, partner_reversal_partner_status,
-                    partner_reversal_brand, partner_reversal_final,
-                    admin_id, admin_name, idempotency_key,
-                    idempotency_effect_hash, created_at, updated_at
-                  ) VALUES (
-                    ${randomBytes(12).toString('hex')},
-                    ${inviterId},
-                    'debit',
-                    ${String(amount)}::numeric,
-                    ${currency},
-                    ${reason},
-                    'take_back',
-                    'referral_bonus',
-                    ${String(order._id).toLowerCase()},
-                    ${bonusIdHex},
-                    ${String(order.conversion_id)},
-                    ${typeof order.source === 'string' && order.source ? order.source : 'involve'},
-                    ${episode},
-                    ${partnerStatus},
-                    ${CLAWBACK_BRAND},
-                    ${verdict.final},
-                    ${CLAWBACK_ADMIN_ID},
-                    ${CLAWBACK_ADMIN_NAME},
-                    ${key},
-                    ${effectHash},
-                    ${nowIso}::timestamptz,
-                    ${nowIso}::timestamptz
-                  )
-                  ON CONFLICT (user_id, idempotency_key)
-                    WHERE (idempotency_key > ''::text)
-                  DO NOTHING`,
-          );
-
-          if (verdict.final) {
-            const bonusKey = String(bonus.referral_bonus_payout_key ?? '');
-            if (bonusKey) {
-              const voidedCount = await this.db.execute(
-                pgSql`UPDATE ${this.referralPayoutsTable}
-                      SET voided_at = ${nowIso}::timestamptz,
-                          updated_at = NOW()
-                      WHERE idempotency_key = ${bonusKey}
-                        AND voided_at IS NULL`,
-              );
-              report.slotsFreed += voidedCount;
-            }
-          }
-
-          report.tookBack += 1;
-          if (callbacks.notify) {
-            await Promise.resolve(
-              callbacks.notify({
-                kind: 'take_back',
-                userId: inviterId,
-                amount,
-                currency,
-                reference: String(order.conversion_id),
-                idempotencyKey: key,
-              }),
-            ).catch(() => {
-              report.notifyFailed += 1;
-            });
-          }
-        }
+        lines = await this.readClawbackLinesPg(fresh, 'take_back');
       } catch (error) {
         report.failed += 1;
         callbacks.logger?.error?.(
           `Referral bonus clawback could not read a page of paid bonuses: ${referralDispatchErrorKind(error)}.`,
         );
+        return;
       }
+
+      report.scanned += fresh.length;
+      for (const bonus of fresh) {
+        await this.takeBackOnePg(
+          callbacks,
+          bonus,
+          byKey,
+          lines,
+          nowIso,
+          mode,
+          dryRun,
+          report,
+        );
+      }
+
+      if (pageRowCount < pageSize) return;
     }
 
-    return report;
+    report.capped = true;
+    callbacks.logger?.error?.(
+      `Referral bonus clawback stopped the take-back pass at the page cap (${SETTLE_MAX_PAGES} pages of ${pageSize}); the bonuses after it were not read.`,
+    );
   }
+
+  private async takeBackOnePg(
+    callbacks: ReferralBonusClawbackCallbacks,
+    bonus: PgRow,
+    byKey: Map<string, PgRow[]>,
+    lines: Map<string, PgRow>,
+    nowIso: string,
+    mode: Exclude<ReturnType<typeof referralBonusClawbackMode>, 'off'>,
+    dryRun: boolean,
+    report: ReferralBonusClawbackReport,
+  ): Promise<void> {
+    const bonusIdHex = String(bonus._id).toLowerCase();
+    try {
+      const episode = clawbackEpisodeOf(bonus) + 1;
+      const key = `referral-bonus-reversal:${bonusIdHex}:${episode}:take_back`;
+      const inviterHex = clawbackMemberHexOf(bonus);
+      const written = inviterHex
+        ? lines.get(`${inviterHex}|${key}`)
+        : undefined;
+      if (written && inviterHex) {
+        if (dryRun) {
+          report.wouldTakeBack += 1;
+          callbacks.logger?.log?.(
+            `Referral bonus clawback (dry-run) would take back ${bonusIdHex} (unfinished_take_back).`,
+          );
+          return;
+        }
+        await this.announceStoredClawbackLinePg(
+          callbacks,
+          'take_back',
+          inviterHex,
+          key,
+          written,
+          report,
+        );
+        const final =
+          (written.partner_reversal as PgRow | undefined)?.final === true;
+        await this.markTakenBackPg(
+          bonus,
+          bonusIdHex,
+          episode,
+          final,
+          nowIso,
+          report,
+        );
+        return;
+      }
+      if (mode === 'restores-only') return;
+
+      const order = friendOrderFor(bonus, byKey);
+      if (!order) {
+        report.unmatched += 1;
+        return;
+      }
+      const verdict = takeBackVerdictFor(order);
+      if (verdict.action === 'none') {
+        report.waiting += 1;
+        return;
+      }
+      const priced = priceClawbackBonusPg(bonus);
+      if ('skip' in priced) {
+        report.skipped += 1;
+        callbacks.logger?.warn?.(
+          `Referral bonus clawback skipped ${bonusIdHex}: ${priced.skip}.`,
+        );
+        return;
+      }
+      if (dryRun) {
+        report.wouldTakeBack += 1;
+        callbacks.logger?.log?.(
+          `Referral bonus clawback (dry-run) would take back ${bonusIdHex} (${verdict.reason}).`,
+        );
+        return;
+      }
+
+      const orderIdStr = String(order.conversion_id);
+      const partnerStatus = verdict.final
+        ? String(order.conversion_status ?? 'rejected')
+            .trim()
+            .toLowerCase()
+            .slice(0, 32) || 'rejected'
+        : 'reversed';
+      const reason = verdict.final
+        ? `Referral bonus taken back: the friend's order ${orderIdStr} was rejected`
+        : `Referral bonus taken back: the partner reversed the friend's order ${orderIdStr}`;
+
+      const created = await this.writeClawbackLinePg({
+        kind: 'take_back',
+        bonusIdHex,
+        inviterHex: priced.inviterHex,
+        order,
+        episode,
+        amount: priced.amount,
+        currency: priced.currency,
+        partnerStatus,
+        reason,
+        final: verdict.final,
+        key,
+        nowIso,
+      });
+      if (created) {
+        await this.announceClawbackNoticePg(
+          callbacks,
+          'take_back',
+          priced.inviterHex,
+          key,
+          {
+            amount: priced.amount,
+            currency: priced.currency,
+            reference: orderIdStr,
+          },
+          report,
+        );
+      }
+      let final = verdict.final;
+      if (!created) {
+        const stored = await this.db.queryOne<{
+          partner_reversal_final: boolean | null;
+        }>(
+          pgSql`SELECT partner_reversal_final
+                FROM ${this.walletAdjustmentsTable}
+                WHERE user_id = ${priced.inviterHex}
+                  AND idempotency_key = ${key}
+                LIMIT 1`,
+        );
+        if (!stored) {
+          throw new Error('A stored line could not be read back.');
+        }
+        final = stored.partner_reversal_final === true;
+      }
+      await this.markTakenBackPg(
+        bonus,
+        bonusIdHex,
+        episode,
+        final,
+        nowIso,
+        report,
+      );
+    } catch (error) {
+      report.failed += 1;
+      callbacks.logger?.error?.(
+        `Referral bonus clawback could not take back one bonus: ${referralDispatchErrorKind(error)}.`,
+      );
+    }
+  }
+
+  private async readClawbackLinesPg(
+    rows: PgRow[],
+    pass: 'take_back' | 'restore',
+  ): Promise<Map<string, PgRow>> {
+    const userIds: string[] = [];
+    const keys: string[] = [];
+    for (const bonus of rows) {
+      const inviterHex = clawbackMemberHexOf(bonus);
+      const count = clawbackEpisodeOf(bonus);
+      const bonusIdHex = String(bonus._id).toLowerCase();
+      if (!inviterHex) continue;
+      if (pass === 'take_back') {
+        userIds.push(inviterHex);
+        keys.push(
+          `referral-bonus-reversal:${bonusIdHex}:${count + 1}:take_back`,
+        );
+      } else if (count > 0) {
+        userIds.push(inviterHex);
+        keys.push(
+          `referral-bonus-reversal:${bonusIdHex}:${count}:take_back`,
+          `referral-bonus-reversal:${bonusIdHex}:${count}:restore`,
+        );
+      }
+    }
+    const out = new Map<string, PgRow>();
+    if (keys.length === 0) return out;
+    const found = await this.db.query<PgRow>(
+      pgSql`SELECT user_id, idempotency_key, amount, currency,
+                   partner_reversal_final, partner_reversal_conversion_id
+            FROM ${this.walletAdjustmentsTable}
+            WHERE user_id = ANY(${[...new Set(userIds)]}::text[])
+              AND idempotency_key = ANY(${[...new Set(keys)]}::text[])`,
+    );
+    for (const doc of found) {
+      const mapped: PgRow = {
+        user_id: String(doc.user_id),
+        idempotency_key: String(doc.idempotency_key),
+        amount: parsePgNumber(doc.amount) ?? doc.amount,
+        currency: doc.currency,
+        partner_reversal: {
+          conversion_id: doc.partner_reversal_conversion_id,
+          ...(doc.partner_reversal_final !== null &&
+          doc.partner_reversal_final !== undefined
+            ? { final: doc.partner_reversal_final }
+            : {}),
+        },
+      };
+      out.set(
+        `${String(doc.user_id).toLowerCase()}|${String(doc.idempotency_key)}`,
+        mapped,
+      );
+    }
+    return out;
+  }
+
+  private async readVoidedPayoutKeysPg(rows: PgRow[]): Promise<Set<string>> {
+    const keys = rows
+      .map((b) => b.referral_bonus_payout_key)
+      .filter((k): k is string => typeof k === 'string' && k.length > 0);
+    if (keys.length === 0) return new Set();
+    const found = await this.db.query<{ idempotency_key: string }>(
+      pgSql`SELECT idempotency_key
+            FROM ${this.referralPayoutsTable}
+            WHERE idempotency_key = ANY(${keys}::text[])
+              AND voided_at IS NOT NULL`,
+    );
+    return new Set(found.map((r) => String(r.idempotency_key)));
+  }
+
+  private async writeClawbackLinePg(input: {
+    kind: 'take_back' | 'restore';
+    bonusIdHex: string;
+    inviterHex: string;
+    order: PgRow;
+    episode: number;
+    amount: number;
+    currency: 'THB' | 'USD';
+    partnerStatus: string;
+    reason: string;
+    final: boolean;
+    key: string;
+    nowIso: string;
+  }): Promise<boolean> {
+    const effectHash = lineEffectHash({
+      amount: input.amount,
+      currency: input.currency,
+      episode: input.episode,
+      kind: input.kind,
+      conversion: input.bonusIdHex,
+    });
+    const sourceStr =
+      typeof input.order.source === 'string' && input.order.source.trim()
+        ? input.order.source.trim().toLowerCase().slice(0, 32)
+        : 'involve';
+    const finalCol = input.kind === 'take_back' ? input.final : null;
+    const inserted = await this.db.queryOne<{ id: string }>(
+      pgSql`INSERT INTO ${this.walletAdjustmentsTable} (
+              id, user_id, type, amount, currency, reason,
+              partner_reversal_kind, partner_reversal_subject,
+              partner_reversal_conversion_object_id,
+              partner_reversal_bonus_conversion_object_id,
+              partner_reversal_conversion_id, partner_reversal_source,
+              partner_reversal_episode, partner_reversal_partner_status,
+              partner_reversal_brand, partner_reversal_final,
+              admin_id, admin_name, idempotency_key,
+              idempotency_effect_hash, created_at, updated_at
+            ) VALUES (
+              ${randomBytes(12).toString('hex')},
+              ${input.inviterHex},
+              ${input.kind === 'take_back' ? 'debit' : 'credit'},
+              ${String(input.amount)}::numeric,
+              ${input.currency},
+              ${input.reason},
+              ${input.kind},
+              'referral_bonus',
+              ${String(input.order._id).toLowerCase()},
+              ${input.bonusIdHex},
+              ${String(input.order.conversion_id)},
+              ${sourceStr},
+              ${input.episode},
+              ${input.partnerStatus},
+              ${CLAWBACK_BRAND},
+              ${finalCol},
+              ${CLAWBACK_ADMIN_ID},
+              ${CLAWBACK_ADMIN_NAME},
+              ${input.key},
+              ${effectHash},
+              ${input.nowIso}::timestamptz,
+              ${input.nowIso}::timestamptz
+            )
+            ON CONFLICT (user_id, idempotency_key)
+              WHERE (idempotency_key > ''::text)
+            DO NOTHING
+            RETURNING id`,
+    );
+    return inserted !== null;
+  }
+
+  private async freeClawbackSlotPg(
+    bonusKey: string,
+    nowIso: string,
+  ): Promise<boolean> {
+    if (!bonusKey) return false;
+    const count = await this.db.execute(
+      pgSql`UPDATE ${this.referralPayoutsTable}
+            SET voided_at = ${nowIso}::timestamptz,
+                updated_at = ${nowIso}::timestamptz
+            WHERE idempotency_key = ${bonusKey}
+              AND voided_at IS NULL`,
+    );
+    return count > 0;
+  }
+
+  private async markTakenBackPg(
+    bonus: PgRow,
+    bonusIdHex: string,
+    episode: number,
+    final: boolean,
+    nowIso: string,
+    report: ReferralBonusClawbackReport,
+  ): Promise<void> {
+    if (final) {
+      const bonusKey = String(bonus.referral_bonus_payout_key ?? '');
+      if (await this.freeClawbackSlotPg(bonusKey, nowIso)) {
+        report.slotsFreed += 1;
+      }
+    }
+    if (await this.openClawbackMarkerPg(bonusIdHex, episode, final, nowIso)) {
+      report.tookBack += 1;
+    } else {
+      report.lost += 1;
+    }
+  }
+
+  private async openClawbackMarkerPg(
+    bonusIdHex: string,
+    episode: number,
+    final: boolean,
+    nowIso: string,
+  ): Promise<boolean> {
+    const finalAtSql = final ? pgSql`${nowIso}::timestamptz` : pgSql`NULL`;
+    const countGuard =
+      episode === 1
+        ? pgSql`referral_bonus_reversal_count IS NULL`
+        : pgSql`referral_bonus_reversal_count = ${episode - 1}`;
+    const count = await this.db.execute(
+      pgSql`UPDATE ${this.conversionsTable}
+            SET referral_bonus_reversal_count = ${episode},
+                referral_bonus_reversal_open_at = ${nowIso}::timestamptz,
+                referral_bonus_reversal_final_at = ${finalAtSql},
+                updated_at = ${nowIso}::timestamptz,
+                ${clearConversionMarkersSql([
+                  'referral_bonus_reversal_count',
+                  'referral_bonus_reversal_open_at',
+                  'referral_bonus_reversal_final_at',
+                  'updated_at',
+                  'updatedAt',
+                ])}
+            WHERE id = ${bonusIdHex}
+              AND referral_bonus_reversal_open_at IS NULL
+              AND ${countGuard}`,
+    );
+    return count > 0;
+  }
+
+  private async closeClawbackMarkerPg(
+    bonusIdHex: string,
+    episode: number,
+    nowIso: string,
+  ): Promise<boolean> {
+    const count = await this.db.execute(
+      pgSql`UPDATE ${this.conversionsTable}
+            SET referral_bonus_reversal_open_at = NULL,
+                updated_at = ${nowIso}::timestamptz,
+                ${clearConversionMarkersSql([
+                  'referral_bonus_reversal_open_at',
+                  'updated_at',
+                  'updatedAt',
+                ])}
+            WHERE id = ${bonusIdHex}
+              AND referral_bonus_reversal_open_at IS NOT NULL
+              AND referral_bonus_reversal_count = ${episode}`,
+    );
+    return count > 0;
+  }
+
+  private async finalizeClawbackMarkerPg(
+    bonusIdHex: string,
+    episode: number,
+    nowIso: string,
+  ): Promise<boolean> {
+    const count = await this.db.execute(
+      pgSql`UPDATE ${this.conversionsTable}
+            SET referral_bonus_reversal_final_at = ${nowIso}::timestamptz,
+                updated_at = ${nowIso}::timestamptz,
+                ${clearConversionMarkersSql([
+                  'referral_bonus_reversal_final_at',
+                  'updated_at',
+                  'updatedAt',
+                ])}
+            WHERE id = ${bonusIdHex}
+              AND referral_bonus_reversal_open_at IS NOT NULL
+              AND referral_bonus_reversal_count = ${episode}
+              AND referral_bonus_reversal_final_at IS NULL`,
+    );
+    return count > 0;
+  }
+
+  private async announceClawbackNoticePg(
+    callbacks: ReferralBonusClawbackCallbacks,
+    kind: 'take_back' | 'restore',
+    userId: string,
+    idempotencyKey: string,
+    notice: { amount: number; currency: 'THB' | 'USD'; reference: string },
+    report: ReferralBonusClawbackReport,
+  ): Promise<void> {
+    if (!callbacks.notify) return;
+    try {
+      await Promise.resolve(
+        callbacks.notify({
+          kind,
+          userId,
+          amount: notice.amount,
+          currency: notice.currency,
+          reference: notice.reference,
+          idempotencyKey,
+        }),
+      );
+    } catch (error) {
+      report.notifyFailed += 1;
+      callbacks.logger?.warn?.(
+        `Referral bonus clawback could not send a notice: ${referralDispatchErrorKind(error)}.`,
+      );
+    }
+  }
+
+  private async announceStoredClawbackLinePg(
+    callbacks: ReferralBonusClawbackCallbacks,
+    kind: 'take_back' | 'restore',
+    inviterHex: string,
+    key: string,
+    line: PgRow,
+    report: ReferralBonusClawbackReport,
+  ): Promise<void> {
+    const effect = lineEffectOf(line);
+    const reference = (line.partner_reversal as PgRow | undefined)
+      ?.conversion_id;
+    if (effect === null || typeof reference !== 'string' || reference === '') {
+      return;
+    }
+    await this.announceClawbackNoticePg(
+      callbacks,
+      kind,
+      inviterHex,
+      key,
+      { ...effect, reference },
+      report,
+    );
+  }
+}
+
+function clawbackEpisodeOf(bonus: PgRow): number {
+  const count = bonus.referral_bonus_reversal_count;
+  return typeof count === 'number' && Number.isInteger(count) && count > 0
+    ? count
+    : 0;
+}
+
+function clawbackMemberHexOf(bonus: PgRow): string | null {
+  let resolved: string;
+  try {
+    resolved = resolveConversionUserId(bonus);
+  } catch {
+    return null;
+  }
+  if (!resolved) return null;
+  const lower = resolved.toLowerCase();
+  return HEX_24_RE.test(lower) ? lower : null;
+}
+
+function priceClawbackBonusPg(
+  bonus: PgRow,
+):
+  | { amount: number; currency: 'THB' | 'USD'; inviterHex: string }
+  | { skip: string } {
+  const inviterHex = clawbackMemberHexOf(bonus);
+  if (!inviterHex) return { skip: 'no_member' };
+  const stored = bonus.currency || 'USD';
+  const currency = stored === 'THB' || stored === 'USD' ? stored : null;
+  if (currency === null) return { skip: 'currency_unsupported' };
+  const amount = parsePgNumber(bonus.payout);
+  if (
+    amount === null ||
+    !Number.isFinite(amount) ||
+    amount <= 0 ||
+    amount > MAX_CLAWBACK_LINE_AMOUNT
+  ) {
+    return { skip: 'amount_unreadable' };
+  }
+  return { amount, currency, inviterHex };
 }
