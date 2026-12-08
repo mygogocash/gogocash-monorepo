@@ -362,8 +362,17 @@ export function proxyResponse(
   const headers = new Headers();
   for (const [n, v] of upstream.headers) headers.append(n, v);
   dropHopByHop(headers);
-  for (const [n, v] of responseHeaders(rule, upstream.status))
-    headers.append(n, v);
+  const added = responseHeaders(rule, upstream.status);
+  if (
+    added.some(
+      ([n, v]) =>
+        n.toLowerCase() === "cache-control" &&
+        v.toLowerCase().includes("no-store"),
+    )
+  ) {
+    headers.delete("cache-control");
+  }
+  for (const [n, v] of added) headers.append(n, v);
   return new Response(NO_BODY.has(upstream.status) ? null : upstream.body, {
     status: upstream.status,
     statusText: upstream.statusText,

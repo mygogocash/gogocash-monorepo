@@ -42,8 +42,14 @@ import {
   type ExecutionContextLike,
 } from "./cache.ts";
 import { conditionalResponse } from "./conditional.ts";
-import { responseHeaders } from "./headers.ts";
 import {
+  contentTypeForRule,
+  isSafeStatus,
+  responseHeaders,
+} from "./headers.ts";
+import {
+  MD_INTERNAL_RULE,
+  markdownVariantPath,
   redirectFor,
   resolveNormalizedLocation,
   resolveRequest,
@@ -110,6 +116,19 @@ function withRuleHeaders(
   // A static file's own value is replaced: nginx has no upstream header there.
   for (const [n] of added) headers.delete(n);
   for (const [n, v] of added) headers.append(n, v);
+  if (
+    isSafeStatus(res.status) &&
+    res.status !== 204 &&
+    res.status !== 304 &&
+    (res.status < 300 || res.status >= 400)
+  ) {
+    const contentType = contentTypeForRule(
+      rule,
+      uri,
+      headers.get("content-type"),
+    );
+    if (contentType !== undefined) headers.set("content-type", contentType);
+  }
   return new Response(res.body, {
     status: res.status,
     statusText: res.statusText,
@@ -232,6 +251,23 @@ async function handleRequest(
   }
   if (rule.kind === "status" && rule.returns)
     return errorResponse(rule, rule.returns.status, "Not Found");
+  if (rule.kind === "page") {
+    const mdPath = markdownVariantPath(request.headers.get("accept"), path);
+    if (mdPath !== undefined) {
+      let mdAsset: Response;
+      try {
+        mdAsset = await env.ASSETS.fetch(
+          assetRequest(request, mdPath, mdPath, parsedUrl.origin),
+        );
+      } catch {
+        return errorResponse(rule, 502, "Bad Gateway");
+      }
+      if (!assetMissing(mdAsset)) {
+        const decoratedMd = withRuleHeaders(mdAsset, MD_INTERNAL_RULE, mdPath);
+        return conditionalResponse(request, decoratedMd);
+      }
+    }
+  }
   const cache =
     options.cache !== undefined ? options.cache : defaultEdgeCache();
   const canCache = cache !== null && isEligibleCacheRequest(request, rule);

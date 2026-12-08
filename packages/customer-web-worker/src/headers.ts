@@ -121,3 +121,35 @@ export function responseHeaders(
   }
   return out;
 }
+
+/**
+ * Resolves the explicit `Content-Type` header nginx emits for a location rule
+ * when `types { }` clears extensions or `default_type` applies to an
+ * extensionless or `application/octet-stream` asset response.
+ */
+export function contentTypeForRule(
+  rule: LocationRule,
+  uri: string,
+  existingContentType: string | null,
+): string | undefined {
+  if (!rule.defaultType) return undefined;
+  const formatted = rule.charset
+    ? `${rule.defaultType}; charset=${rule.charset}`
+    : rule.defaultType;
+  if (rule.types !== undefined && rule.types.length === 0) {
+    return formatted;
+  }
+  const segment = uri.slice(uri.lastIndexOf("/") + 1);
+  const baseType = (existingContentType ?? "")
+    .split(";")[0]!
+    .trim()
+    .toLowerCase();
+  if (
+    !segment.includes(".") ||
+    baseType === "" ||
+    baseType === "application/octet-stream"
+  ) {
+    return formatted;
+  }
+  return undefined;
+}

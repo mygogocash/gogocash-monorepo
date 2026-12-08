@@ -586,6 +586,29 @@ export function resolveRequest(rawPath: string, rawQuery = ""): Resolved {
   };
 }
 
+/** The `^~ /_md/` rule used to decorate negotiated markdown twins. */
+export const MD_INTERNAL_RULE = locationRules.find(
+  (r) => r.match === "^~ /_md/",
+)!;
+
+const ACCEPTS_MARKDOWN_RE = /text\/markdown/i;
+const MARKDOWN_SLUG_RE = /^\/([a-z0-9-]+)\/?$/;
+
+/**
+ * Resolves the internal `/_md/*.md` twin path for a normalized page URI,
+ * mirroring nginx's `$accepts_markdown` (`~*text/markdown` substring match
+ * ignoring q-values) and `$markdown_variant` map directives.
+ */
+export function markdownVariantPath(
+  accept: string | null,
+  normalizedPath: string,
+): string | undefined {
+  if (!accept || !ACCEPTS_MARKDOWN_RE.test(accept)) return undefined;
+  if (normalizedPath === "/") return "/_md/index.md";
+  const match = MARKDOWN_SLUG_RE.exec(normalizedPath);
+  return match ? `/_md/${match[1]!}.md` : undefined;
+}
+
 /**
  * The path as nginx sees it for the location search (`$uri`): `%XX` decoded
  * (so `%2F` becomes a slash), `.` and `..` segments resolved, adjacent slashes

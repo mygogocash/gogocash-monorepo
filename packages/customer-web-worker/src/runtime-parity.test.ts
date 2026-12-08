@@ -680,3 +680,155 @@ test("default Worker export works end-to-end and fails closed with .invalid vars
   assert.equal(auth.status, 502);
   assert.equal(auth.headers.get("cache-control"), "no-store");
 });
+
+test("runtime parity: explicit Content-Type, markdown negotiation, and /__/auth/ Cache-Control replacement", async () => {
+  const h = createHarness({
+    assetFiles: {
+      "/.well-known/apple-app-site-association": {
+        body: '{"applinks":{}}',
+        contentType: "application/octet-stream",
+      },
+      "/.well-known/api-catalog": {
+        body: '{"linkset":[]}',
+        contentType: "text/plain",
+      },
+      "/.well-known/x.txt": {
+        body: "plain-text",
+        contentType: "text/plain; charset=utf-8",
+      },
+      "/_md/index.md": {
+        body: "# GoGoCash Home\n",
+        contentType: "text/plain",
+      },
+      "/_md/faqs.md": {
+        body: "# FAQs\n",
+        contentType: "application/octet-stream",
+      },
+    },
+    upstream: (req) => {
+      if (new URL(req.url).pathname.startsWith("/__/auth/")) {
+        return new Response("<html>auth</html>", {
+          status: 200,
+          headers: {
+            "cache-control": "public, max-age=1800",
+            "content-type": "text/html; charset=utf-8",
+            "content-security-policy": "default-src 'self'",
+          },
+        });
+      }
+      return new Response("ok", { status: 200 });
+    },
+  });
+
+  // 1. Explicit Content-Type parity for AASA, api-catalog, and extensioned /.well-known/x.txt.
+  const aasa = await handle(
+    new Request(`${CANONICAL_ORIGIN}/.well-known/apple-app-site-association`),
+    h.env,
+    h.send,
+  );
+  assert.equal(aasa.status, 200);
+  assert.equal(aasa.headers.get("content-type"), "application/json");
+  assert.equal(aasa.headers.get("cache-control"), "no-cache");
+  assert.equal(aasa.headers.get("x-content-type-options"), "nosniff");
+
+  const apiCatalog = await handle(
+    new Request(`${CANONICAL_ORIGIN}/.well-known/api-catalog`),
+    h.env,
+    h.send,
+  );
+  assert.equal(apiCatalog.status, 200);
+  assert.equal(
+    apiCatalog.headers.get("content-type"),
+    "application/linkset+json",
+  );
+
+  const xTxt = await handle(
+    new Request(`${CANONICAL_ORIGIN}/.well-known/x.txt`),
+    h.env,
+    h.send,
+  );
+  assert.equal(xTxt.status, 200);
+  assert.equal(xTxt.headers.get("content-type"), "text/plain; charset=utf-8");
+
+  // 2. Markdown negotiation parity (hit, q=0, miss -> SPA fallback, multi-segment -> SPA, public /_md/ -> 404).
+  const mdHome = await handle(
+    new Request(`${CANONICAL_ORIGIN}/`, {
+      headers: { accept: "text/markdown" },
+    }),
+    h.env,
+    h.send,
+  );
+  assert.equal(mdHome.status, 200);
+  assert.equal(await mdHome.text(), "# GoGoCash Home\n");
+  assert.equal(
+    mdHome.headers.get("content-type"),
+    "text/markdown; charset=utf-8",
+  );
+  assert.equal(mdHome.headers.get("cache-control"), "no-cache");
+  assert.equal(mdHome.headers.get("vary"), "Accept");
+  assert.equal(mdHome.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(mdHome.headers.get("content-security-policy"), null);
+  assert.equal(mdHome.headers.get("strict-transport-security"), null);
+  assert.equal(mdHome.headers.get("link"), null);
+  assert.equal(mdHome.headers.get("referrer-policy"), null);
+
+  const mdQ0 = await handle(
+    new Request(`${CANONICAL_ORIGIN}/faqs/`, {
+      headers: { accept: "text/markdown;q=0" },
+    }),
+    h.env,
+    h.send,
+  );
+  assert.equal(mdQ0.status, 200);
+  assert.equal(await mdQ0.text(), "# FAQs\n");
+  assert.equal(
+    mdQ0.headers.get("content-type"),
+    "text/markdown; charset=utf-8",
+  );
+
+  const mdMiss = await handle(
+    new Request(`${CANONICAL_ORIGIN}/unknown-page`, {
+      headers: { accept: "text/markdown" },
+    }),
+    h.env,
+    h.send,
+  );
+  assert.equal(mdMiss.status, 200);
+  assert.equal(await mdMiss.text(), SPA_SHELL);
+  assert.equal(mdMiss.headers.get("content-security-policy"), PAGE_CSP);
+
+  const mdMulti = await handle(
+    new Request(`${CANONICAL_ORIGIN}/shop/lazada`, {
+      headers: { accept: "text/markdown" },
+    }),
+    h.env,
+    h.send,
+  );
+  assert.equal(mdMulti.status, 200);
+  assert.equal(await mdMulti.text(), SPA_SHELL);
+  assert.equal(mdMulti.headers.get("content-security-policy"), PAGE_CSP);
+
+  const mdDirect = await handle(
+    new Request(`${CANONICAL_ORIGIN}/_md/faqs.md`, {
+      headers: { accept: "text/markdown" },
+    }),
+    h.env,
+    h.send,
+  );
+  assert.equal(mdDirect.status, 404);
+
+  // 3. /__/auth/ replaces upstream Firebase Cache-Control: public, max-age=1800 with strictly no-store.
+  const auth = await handle(
+    new Request(`${CANONICAL_ORIGIN}/__/auth/handler?mode=select`),
+    h.env,
+    h.send,
+  );
+  assert.equal(auth.status, 200);
+  assert.equal(auth.headers.get("cache-control"), "no-store");
+  assert.deepEqual(auth.headers.getSetCookie?.() ?? [], []);
+  assert.equal(auth.headers.get("x-content-type-options"), "nosniff");
+  assert.match(
+    auth.headers.get("content-security-policy") ?? "",
+    /frame-ancestors/,
+  );
+});
