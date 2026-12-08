@@ -15,6 +15,7 @@ import {
   main,
   parseRehearsalArgs,
   runRehearsal,
+  runReverseRehearsal,
   startThrowawayPg19,
   validateEnvSafety,
 } from "./stage3-rehearsal.mjs";
@@ -417,4 +418,39 @@ test("real PG19 integration: end-to-end cutover rehearsal runs migrations 0001..
     combinedLogs,
     /rehearsal-pii-1@example\.com|\+66899990001|Rehearsal Secret Recipient|Rehearsal Secret Holder|999888777666|0899990001|pgtest|postgres:\/\/|mongodb:\/\/|aa0112000000000000000000|aa0401000000000000000000/,
   );
+});
+
+test("stage3-rehearsal --include-reverse --dry-run includes reverse-replay stage", async () => {
+  const args = parseRehearsalArgs([
+    "--self-contained",
+    "--include-reverse",
+    "--dry-run",
+  ]);
+  assert.equal(args.includeReverse, true);
+  const io = makeIo();
+  const res = await runRehearsal({ args, io });
+  assert.equal(res.ok, true);
+  assert.equal(res.dry, true);
+  assert.match(io.getOut(), /reverse-replay/);
+});
+
+test("stage3-rehearsal --self-contained --include-reverse exercises PG->Mongo reverse replay + idempotency + trigger removal", async () => {
+  const pgBin = findPg19BinDir();
+  if (!pgBin) return;
+  const io = makeIo();
+  const report = await runRehearsal({
+    args: parseRehearsalArgs([
+      "--self-contained",
+      "--include-reverse",
+      "--confirm-target=127.0.0.1",
+    ]),
+    env: process.env,
+    io,
+  });
+  assert.equal(report.ok, true);
+  assert.equal(report.reverseRehearsal?.ok, true);
+  assert.equal(report.reverseRehearsal?.applied, 1);
+  assert.equal(report.reverseRehearsal?.idempotentApplied, 0);
+  assert.match(io.getOut(), /step: reverse-replay verified/);
+  assert.equal(typeof runReverseRehearsal, "function");
 });

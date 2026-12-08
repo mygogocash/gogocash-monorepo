@@ -12,8 +12,8 @@ the founder confirms the retire list first.
 
 | What | Count |
 | --- | --- |
-| Files that name MongoDB | 195 (152 in `apps/api/scripts`, 43 in `scripts`) |
-| Keep and port | 195 (62 read only, 133 that write) |
+| Files that name MongoDB | 197 (152 in `apps/api/scripts`, 45 in `scripts`) |
+| Keep and port | 197 (63 read only, 134 that write) |
 | Retire (proposed) | 0 |
 | Ask | 0 |
 
@@ -42,7 +42,7 @@ ask rows are not in this estimate.
   A script marked "no" has none of the four as far as the scan reads,
   which is the script, the
   scripts it loads, and one step into the API source. So "no" is the
-  scan's reading, not a proof. For 60 of the 133 kept scripts that write, the
+  scan's reading, not a proof. For 60 of the 134 kept scripts that write, the
   reason is only in imported code or in booting the API.
 - A script is listed when its code, comments left out, uses the driver or
   its tools or boots the API. Code it loads counts, read from the syntax
@@ -224,15 +224,17 @@ ask rows are not in this estimate.
 | `scripts/migration/freeze-runner.test.mjs` | keep-and-port | no | A test: it follows freeze-runner.mjs. |
 | `scripts/migration/mongo-readonly-drill.mjs` | keep-and-port | yes (write method) | Named by: document. |
 | `scripts/migration/mongo-readonly-drill.test.mjs` | keep-and-port | no | A test: it follows mongo-readonly-drill.mjs. |
-| `scripts/migration/mongo-to-pg-copy.mjs` | keep-and-port | no | Named by: another script. |
+| `scripts/migration/mongo-to-pg-copy.mjs` | keep-and-port | no | Named by: another script, document. |
 | `scripts/migration/mongo-to-pg-copy.test.mjs` | keep-and-port | no | A test: it follows mongo-to-pg-copy.mjs. |
+| `scripts/migration/pg-to-mongo-reverse-replay.mjs` | keep-and-port | yes (write method) | Named by: another script, document. |
+| `scripts/migration/pg-to-mongo-reverse-replay.test.mjs` | keep-and-port | no | A test: it follows pg-to-mongo-reverse-replay.mjs. |
 | `scripts/migration/prod-facts.cjs` | keep-and-port | no | Named by: document. |
 | `scripts/migration/prod-facts.test.mjs` | keep-and-port | no | A test: it follows prod-facts.cjs. |
 | `scripts/migration/speed-benchmark.mjs` | keep-and-port | yes (write method) | Named by: document. |
 | `scripts/migration/speed-benchmark.test.mjs` | keep-and-port | no | A test: it follows speed-benchmark.mjs. |
 | `scripts/migration/stage3-rehearsal.mjs` | keep-and-port | yes (write method) | Named by: another script. |
 | `scripts/migration/stage3-rehearsal.test.mjs` | keep-and-port | no | A test: it follows stage3-rehearsal.mjs. |
-| `scripts/migration/verify-mongo-pg-parity.mjs` | keep-and-port | no | Named by: another script. |
+| `scripts/migration/verify-mongo-pg-parity.mjs` | keep-and-port | no | Named by: another script, document. |
 | `scripts/migration/verify-mongo-pg-parity.test.mjs` | keep-and-port | no | A test: it follows verify-mongo-pg-parity.mjs. |
 | `scripts/mongo-compare.mjs` | keep-and-port | no | Named by: document. |
 | `scripts/mongo-compare.test.mjs` | keep-and-port | no | A test: it follows mongo-compare.mjs. |

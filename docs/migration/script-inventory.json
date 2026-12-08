@@ -1,11 +1,11 @@
 {
   "counts": {
-    "rows": 195,
+    "rows": 197,
     "apiScripts": 152,
-    "rootScripts": 43,
-    "keepAndPort": 195,
-    "keepAndPortReadOnly": 62,
-    "keepAndPortWriting": 133,
+    "rootScripts": 45,
+    "keepAndPort": 197,
+    "keepAndPortReadOnly": 63,
+    "keepAndPortWriting": 134,
     "keepAndPortWritingOnlyThroughImports": 60,
     "retire": 0,
     "ask": 0
@@ -2286,10 +2286,11 @@
       "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
-        "another script"
+        "another script",
+        "document"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: another script."
+      "reason": "Named by: another script, document."
     },
     {
       "file": "scripts/migration/mongo-to-pg-copy.test.mjs",
@@ -2299,6 +2300,29 @@
       "callers": [],
       "verdict": "keep-and-port",
       "reason": "A test: it follows mongo-to-pg-copy.mjs."
+    },
+    {
+      "file": "scripts/migration/pg-to-mongo-reverse-replay.mjs",
+      "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
+      "writesOnlyThroughImports": false,
+      "callers": [
+        "another script",
+        "document"
+      ],
+      "verdict": "keep-and-port",
+      "reason": "Named by: another script, document."
+    },
+    {
+      "file": "scripts/migration/pg-to-mongo-reverse-replay.test.mjs",
+      "writes": false,
+      "writesBecause": [],
+      "writesOnlyThroughImports": false,
+      "callers": [],
+      "verdict": "keep-and-port",
+      "reason": "A test: it follows pg-to-mongo-reverse-replay.mjs."
     },
     {
       "file": "scripts/migration/prod-facts.cjs",
@@ -2370,10 +2394,11 @@
       "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
-        "another script"
+        "another script",
+        "document"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: another script."
+      "reason": "Named by: another script, document."
     },
     {
       "file": "scripts/migration/verify-mongo-pg-parity.test.mjs",

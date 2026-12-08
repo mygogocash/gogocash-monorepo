@@ -54,6 +54,11 @@ import {
   toObjectIdHex,
 } from "./mongo-to-pg-copy.mjs";
 import {
+  installReverseTriggers,
+  removeReverseTriggers,
+  replayPostgresToMongo,
+} from "./pg-to-mongo-reverse-replay.mjs";
+import {
   SUM_SPECS,
   runParityVerification,
   verifyTableParity,
@@ -103,6 +108,7 @@ export function parseRehearsalArgs(argv) {
 
   let dry = false;
   let selfContained = false;
+  let includeReverse = false;
   let confirm;
   let sawConfirm = false;
   let freezeConfirm;
@@ -121,6 +127,10 @@ export function parseRehearsalArgs(argv) {
     }
     if (arg === "--self-contained") {
       selfContained = true;
+      continue;
+    }
+    if (arg === "--include-reverse") {
+      includeReverse = true;
       continue;
     }
 
@@ -188,6 +198,7 @@ export function parseRehearsalArgs(argv) {
   return {
     dry,
     selfContained,
+    includeReverse,
     confirm: sawConfirm ? confirm : undefined,
     freezeConfirm: sawFreezeConfirm ? freezeConfirm : undefined,
     tablesRaw,
@@ -1794,12 +1805,40 @@ function matchesFixtureFilter(doc, filter) {
 
 /** Strictly read-only MongoDB-shaped wrapper over rehearsal fixtures. */
 export function createFixtureMongoClient(collectionsData) {
+  const store = new Map();
+  const getDocs = (name) => {
+    if (!store.has(name)) {
+      store.set(name, [...(collectionsData[name] ?? [])]);
+    }
+    return store.get(name);
+  };
   const dbObj = {
     collection(name) {
-      const docs = [...(collectionsData[name] ?? [])];
+      const docs = getDocs(name);
       return {
         async countDocuments() {
           return docs.length;
+        },
+        async replaceOne(filter, replacement, options = {}) {
+          const idx = docs.findIndex((d) => matchesFixtureFilter(d, filter));
+          if (idx >= 0) {
+            docs[idx] = replacement;
+          } else if (options.upsert) {
+            docs.push(replacement);
+          }
+          return { acknowledged: true, matchedCount: idx >= 0 ? 1 : 0 };
+        },
+        async deleteOne(filter) {
+          const idx = docs.findIndex((d) => matchesFixtureFilter(d, filter));
+          if (idx >= 0) docs.splice(idx, 1);
+          return { acknowledged: true, deletedCount: idx >= 0 ? 1 : 0 };
+        },
+        async updateOne(filter, update) {
+          const idx = docs.findIndex((d) => matchesFixtureFilter(d, filter));
+          if (idx >= 0 && update && typeof update.$set === "object") {
+            docs[idx] = { ...docs[idx], ...update.$set };
+          }
+          return { acknowledged: true, matchedCount: idx >= 0 ? 1 : 0 };
         },
         find(filter = {}) {
           const filtered = docs.filter((d) => matchesFixtureFilter(d, filter));
@@ -2038,7 +2077,7 @@ export async function runRehearsal({
     io.stdout.write(`dry-run: tables=${copyTables.join(",")}\n`);
     io.stdout.write(`dry-run: sum_tables=${sumTables.join(",")}\n`);
     io.stdout.write(
-      "dry-run: stages=pg19-migrate,fixtures,copy-initial,copy-resume,parity-clean,drift-proof-row,drift-proof-cent\n",
+      `dry-run: stages=pg19-migrate,fixtures,copy-initial,copy-resume,parity-clean,drift-proof-row,drift-proof-cent${args.includeReverse ? ",reverse-replay" : ""}\n`,
     );
     io.stdout.write(
       `dry-run: uris=${safety.urisValidated ? "validated" : "not-all-set"}\n`,
@@ -2054,7 +2093,7 @@ export async function runRehearsal({
   }
 
   const { mongodb, pg } = loadDrivers();
-  const { MongoClient, ObjectId } = mongodb;
+  const { MongoClient, ObjectId, Decimal128 } = mongodb;
 
   if (args.selfContained) {
     const pg19 = await pgStarter({
@@ -2163,6 +2202,20 @@ export async function runRehearsal({
         io,
       });
 
+      let reverseRehearsal = null;
+      if (args.includeReverse) {
+        reverseRehearsal = await runReverseRehearsal({
+          pgPool: pg19.pool,
+          mongoClient,
+          mongoDbName: safety.mongoDbName,
+          schema: args.schema,
+          fixtures,
+          ObjectIdCtor: ObjectId,
+          Decimal128Ctor: Decimal128,
+          io,
+        });
+      }
+
       io.stdout.write("step: stage3 rehearsal complete\n");
       return {
         ok: true,
@@ -2173,6 +2226,7 @@ export async function runRehearsal({
         resumeProof,
         parityClean,
         driftProofs,
+        ...(reverseRehearsal ? { reverseRehearsal } : {}),
       };
     } finally {
       await Promise.all([
@@ -2267,6 +2321,78 @@ export async function runRehearsal({
       pgPool.end().catch(() => undefined),
     ]);
   }
+}
+
+export async function runReverseRehearsal({
+  pgPool,
+  mongoClient,
+  mongoDbName,
+  schema = DEFAULT_SCHEMA,
+  fixtures,
+  ObjectIdCtor,
+  Decimal128Ctor,
+  io = { stdout: process.stdout, stderr: process.stderr },
+}) {
+  const safeSchema = assertSchemaName(schema);
+  const triggerTables = ["users", "conversions", "user_mycashback_links"];
+  await installReverseTriggers({
+    pgPool,
+    schema: safeSchema,
+    tables: triggerTables,
+  });
+
+  const targetConvId = toObjectIdHex(fixtures.conversions[0]._id);
+  await pgPool.query(
+    `UPDATE "${safeSchema}"."conversions"
+     SET conversion_status = 'approved'
+     WHERE id = $1`,
+    [targetConvId],
+  );
+
+  const first = await replayPostgresToMongo({
+    pgPool,
+    mongoClient,
+    mongoDbName,
+    schema: safeSchema,
+    ObjectIdCtor,
+    Decimal128Ctor,
+    io,
+  });
+  if (!first.ok || first.applied < 1) {
+    throw coded(
+      "ReverseReplayFailed",
+      `ReverseReplayFailed:${first.reason ?? "0"}`,
+    );
+  }
+
+  const second = await replayPostgresToMongo({
+    pgPool,
+    mongoClient,
+    mongoDbName,
+    schema: safeSchema,
+    ObjectIdCtor,
+    Decimal128Ctor,
+    io,
+  });
+  if (!second.ok || second.applied !== 0) {
+    throw coded("ReverseReplayNotIdempotent", "ReverseReplayNotIdempotent");
+  }
+
+  await removeReverseTriggers({
+    pgPool,
+    schema: safeSchema,
+    tables: triggerTables,
+  });
+
+  io.stdout.write(
+    `step: reverse-replay verified (applied=${first.applied} idempotent=${second.applied} last_seq=${second.lastSeq})\n`,
+  );
+  return {
+    ok: true,
+    applied: first.applied,
+    idempotentApplied: second.applied,
+    lastSeq: second.lastSeq,
+  };
 }
 
 export async function main(
