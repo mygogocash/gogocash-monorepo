@@ -226,6 +226,10 @@ function restoreEnv(saved: EnvSnapshot): void {
 }
 
 function checkedUrl(pool: Pool): string {
+  const hostedUrl = process.env.POSTGRES_TEST_URL?.trim();
+  if (hostedUrl) {
+    return hostedUrl;
+  }
   const raw = (pool as unknown as { options?: { connectionString?: string } })
     .options?.connectionString;
   if (!raw) throw new Error('the throwaway server has no connection string');
