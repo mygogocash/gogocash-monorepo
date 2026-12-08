@@ -552,19 +552,34 @@ function toDoubleValue(val, fieldPath, { allowInfinity = false } = {}) {
   throw coded("InvalidDouble", `InvalidDouble:${fieldPath}`);
 }
 
+function formatUtcIsoForPg(date) {
+  const year = date.getUTCFullYear();
+  if (year <= 0) {
+    const bcYear = String(1 - year).padStart(4, "0");
+    const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+    const day = String(date.getUTCDate()).padStart(2, "0");
+    const hours = String(date.getUTCHours()).padStart(2, "0");
+    const minutes = String(date.getUTCMinutes()).padStart(2, "0");
+    const seconds = String(date.getUTCSeconds()).padStart(2, "0");
+    const millis = String(date.getUTCMilliseconds()).padStart(3, "0");
+    return `${bcYear}-${month}-${day}T${hours}:${minutes}:${seconds}.${millis}Z BC`;
+  }
+  return date.toISOString();
+}
+
 export function toUtcIso(val, fieldPath = "timestamp") {
   if (val instanceof Date) {
     if (Number.isNaN(val.getTime())) {
       throw coded("InvalidTimestamp", `InvalidTimestamp:${fieldPath}`);
     }
-    return val.toISOString();
+    return formatUtcIsoForPg(val);
   }
   if (typeof val === "string") {
     const d = new Date(val);
     if (Number.isNaN(d.getTime())) {
       throw coded("InvalidTimestamp", `InvalidTimestamp:${fieldPath}`);
     }
-    return d.toISOString();
+    return formatUtcIsoForPg(d);
   }
   throw coded("InvalidTimestamp", `InvalidTimestamp:${fieldPath}`);
 }

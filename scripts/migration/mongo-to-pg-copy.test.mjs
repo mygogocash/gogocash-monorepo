@@ -1791,4 +1791,30 @@ test("all 0001..0060 tables align with schema-snapshot.txt columns, kinds, and N
     requested_at: new Date("2026-12-08T00:00:00Z"),
   });
   assert.equal(phMapped.error_count, 0);
+
+  // 5) Proleptic negative/zero JS UTC years format as PostgreSQL BC ISO strings
+  assert.equal(
+    toUtcIso(new Date("-001213-05-01T00:00:00.000Z")),
+    "1214-05-01T00:00:00.000Z BC",
+  );
+  assert.equal(
+    toUtcIso(new Date("-000525-01-02T03:04:05.678Z")),
+    "0526-01-02T03:04:05.678Z BC",
+  );
+  assert.equal(
+    toUtcIso(new Date("0000-01-01T00:00:00.000Z")),
+    "0001-01-01T00:00:00.000Z BC",
+  );
+  assert.equal(
+    toUtcIso(new Date("2026-12-08T00:00:00.000Z")),
+    "2026-12-08T00:00:00.000Z",
+  );
+  assert.equal(
+    TABLE_SPECS.user_mycashbacks.mapDoc({
+      _id: "65a000000000000000000014",
+      balance: [],
+      dateOfBirth: new Date("-001213-05-01T00:00:00.000Z"),
+    }).row.date_of_birth,
+    "1214-05-01T00:00:00.000Z BC",
+  );
 });
