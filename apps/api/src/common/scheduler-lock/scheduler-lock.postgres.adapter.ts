@@ -162,6 +162,9 @@ export class PostgresSchedulerLockAdapter extends SchedulerLockPort {
         `);
         if (count !== 1) throw new WriteFenceLostError();
       },
+      async assertInTransaction(tx: unknown): Promise<void> {
+        return this.assertInSession(tx);
+      },
       async assertHeld(): Promise<void> {
         const found = await db.runWithStatementTimeout(`${timeoutMs}ms`, (tx) =>
           tx.queryOne<{ found: number }>(pgSql`

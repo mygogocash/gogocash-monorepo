@@ -118,13 +118,16 @@
  *   node scripts/lint-model-injection.mjs --root <dir> --module <name> ...  # tests
  * Exit 0 when clean, 1 with one line per finding.
  */
-import fs from 'node:fs';
-import { createRequire } from 'node:module';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import fs from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const ts = createRequire(import.meta.url)('typescript');
+const REPO_ROOT = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "..",
+);
+const ts = createRequire(import.meta.url)("typescript");
 
 /**
  * What is behind the layer: a folder under apps/api/src, or one source file.
@@ -132,23 +135,23 @@ const ts = createRequire(import.meta.url)('typescript');
  */
 export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6395 Part 3
-  'countries',
-  'app-chrome',
-  'home-layout',
+  "countries",
+  "app-chrome",
+  "home-layout",
   // #6395 Part 4
-  'app-open-popup',
-  'floating-widget',
+  "app-open-popup",
+  "floating-widget",
   // #6395 Part 5: the permit collection only (the Point ledger is an exception below)
-  'ads',
+  "ads",
   // #6557 Q1B-2
-  'admin/discover',
+  "admin/discover",
   // #6396 Part 1
-  'media',
-  'fx',
+  "media",
+  "fx",
   // #6396 Part 2. User reads stay on the named exceptions below (#6399).
-  'product-access',
+  "product-access",
   // #6400 Part 1
-  'problem-report',
+  "problem-report",
   // #6400 Part 25a: the Resend webhook. Its inbox (Part 3), its outcome
   // writes to the two email ledgers and the member ledger read are behind
   // ResendWebhookPort. NotificationDelivery and OpsAlertDelivery are owned by
@@ -156,52 +159,52 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // option A). #6400 Part 25b: the address mark's User reads and writes are
   // behind the same port, User injected only inside the adapter; no named
   // exception.
-  'email/resend-webhook',
+  "email/resend-webhook",
   // #6468 Part 1: member notes and saved replies. The other models in this
   // folder stay named exceptions until their own parts.
-  'support-inbox',
+  "support-inbox",
   // #6399 Part 1
-  'member-sign-in',
+  "member-sign-in",
   // #6396 Part 3. #6396 Part 9: FeeRate, LegalDocument, User and Withdraw,
   // owned by other modules, are injected only inside the two adapters
   // (MarketAvailabilityPort, MarketsSummaryPort; #6402 question 2, option
   // A). No named exception.
-  'market-availability',
+  "market-availability",
   // #6396 Part 6
-  'flash-sale',
-  'programme-rules',
+  "flash-sale",
+  "programme-rules",
   // #6396 Part 7: draft and publish. acceptTerms and the two reads it shares
   // (findCurrentRow, assertActiveDefinition) stay on the service until Part 8.
-  'legal-documents',
+  "legal-documents",
   // #6399 Part 3: consent and export. #6399 Part 4: the gather's 20 reads of
   // other modules' records, in its own adapter (option A, no exception).
-  'pdpa',
+  "pdpa",
   // #6399 Part 2
-  'play-integrity',
+  "play-integrity",
   // #6397 Part 1
-  'share',
-  'golink',
-  'compare',
-  'shop-links',
+  "share",
+  "golink",
+  "compare",
+  "shop-links",
   // #6397 Part 2
-  'saved',
+  "saved",
   // #6397 Part 3. Offer, Deeplink, FeeRate and PartnerFeedBaseline are
   // owned by other modules and injected only inside the adapter.
-  'optimise',
+  "optimise",
   // #6396 Part 5
-  'auth-provider-availability',
+  "auth-provider-availability",
   // #6396 Part 4
-  'common/scheduler-lock',
+  "common/scheduler-lock",
   // #6401 Part 3. Part 11 moved the last calls behind the layer: no
   // exception is left for this folder.
-  'ops-alert',
+  "ops-alert",
   // #6398 Part 1.
-  'tracking-tap',
+  "tracking-tap",
   // #6398 Part 3. Offer, Deeplink and FeeRate are owned by other modules and
   // injected only inside the adapter.
-  'impact',
+  "impact",
   // #6399 Part 0c: member lookup's only model was User, and that read is on the port.
-  'admin/member-lookup',
+  "admin/member-lookup",
   // #6465 Part 11: the whole involve folder. It replaces six file entries:
   // the three small services of #6398 Part 3, the tracking-liveness service
   // and persist helper of #6398 Part 4 PR B, and the conversion ingest of
@@ -209,104 +212,104 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // layer until #6398 and #6466 finish (the ingest's and the flagged-programme
   // hold's model injections, and the catalogue sync's session bridge) is a
   // named exception below, each naming the ticket that removes it.
-  'involve',
+  "involve",
   // #6398 Part 4
-  'accesstrade',
+  "accesstrade",
   // #6398 Part 6. Offer is owned by the offer module and injected only inside
   // the adapter.
-  'gototrack',
+  "gototrack",
   // #6398 Part 7: partner registry, credentials, ingest receipts, breaker
-  'partner',
+  "partner",
   // #6398 Part 8. Explore and commission-xtra sync read and write only through
   // InvolveXtraPort; Offer and FeeRate are injected only inside the adapter.
-  'involve-xtra',
+  "involve-xtra",
   // #6398 Parts 7a to 8: every affiliate call is in an adapter file behind
   // AffiliateCataloguePort, so one folder entry covers the folder (#8092).
-  'affiliate',
+  "affiliate",
   // #6397 Part 5, the last Part of the catalogue modules for sponsor. Every
   // sponsor service reads through a port, and the models are injected only
   // inside the sponsor adapters, so no named exception is needed.
-  'sponsor',
+  "sponsor",
   // #6401 Parts 10a and 10b: TasksService reads and writes only through
   // TasksPort. The resolver script's store keeps its exceptions below.
-  'tasks',
+  "tasks",
   // #6767 (stage-1 codemod)
-  'admin/tracking-test-orders',
+  "admin/tracking-test-orders",
   // #6403 Part 2b-2: one file. The daily points run (TasksService) reads and
   // writes only through DailyPointsPort; the rest of point/ has not moved.
-  'point/tasksService.ts',
+  "point/tasksService.ts",
   // #6403 Part 12a: one file. The quest media clean-up journal reads and
   // writes only through QuestMediaCleanupPort; QuestMediaWriteCommand and
   // Quest are read inside the adapter (#6402 question 2, option A).
-  'point/quest-media-cleanup.service.ts',
+  "point/quest-media-cleanup.service.ts",
   // #6403 Part 13a-1
-  'point/quest-task-catalog.service.ts',
-  'point/quest-task-insights.service.ts',
+  "point/quest-task-catalog.service.ts",
+  "point/quest-task-insights.service.ts",
   // #6403 Part 12b-2: one file. The quest media writer reads and writes the
   // command journal and the quest only through QuestMediaWritePort; the
   // quest commit runs on the caller's transaction token.
-  'point/quest-media-write.service.ts',
+  "point/quest-media-write.service.ts",
   // #6403 Part 13a-2: the auto-close cron reads its candidates only through
   // QuestAutoClosePort.
-  'point/quest-auto-close.cron.ts',
+  "point/quest-auto-close.cron.ts",
   // #6403 Part 12c: one file. The quest media QA status and acceptance
   // clean-up read and write the command, the quest and the tombstones only
   // through QuestMediaQaPort.
-  'point/quest-media-qa.service.ts',
+  "point/quest-media-qa.service.ts",
   // #6403 Part 13b-1: the publish preflight reads quests and offers only
   // through QuestRevisionPort. quest-revision.service.ts moves in Part 13b-2.
-  'point/quest-revision-preflight.service.ts',
+  "point/quest-revision-preflight.service.ts",
   // #6403 Part 13b-2: the revision service reads quests and offers and
   // writes its drafts and publications only through QuestRevisionPort.
-  'point/quest-revision.service.ts',
+  "point/quest-revision.service.ts",
   // #6403 Part 9a: one file. Quest-task awards read and write only through
   // QuestTaskAwardsPort. The rest of quest-task-engine/ has not moved, and
   // quest-referral-earnings.service.ts stays founder-locked.
-  'quest-task-engine/quest-task-progress.service.ts',
+  "quest-task-engine/quest-task-progress.service.ts",
   // #6402 Part 9: the admin notification inbox. Withdraw, Offer, User,
   // Deeplink, Conversion and MissionOrder are owned by other modules and
   // injected only inside the adapter (#6402 question 2, option A).
-  'admin/notifications',
+  "admin/notifications",
   // #6402 Part 9b: the admin GoGoPass reads. Membership is admin's own;
   // GoGoPassBenefitRedemption and Point are owned by other modules and
   // injected only inside the adapter (#6402 question 2, option A).
-  'admin/gogopass',
+  "admin/gogopass",
   // #6402 Part 7: the admin member page's timeline and Messages reads. User,
   // UserMyCashback, Withdraw, Conversion, WalletAdjustment, Point, FeeRate
   // and NotificationDelivery are owned by other modules and injected only
   // inside the two adapters (#6402 question 2, option A).
-  'admin/member-activity',
+  "admin/member-activity",
   // #6402 Part 8: the admin universal search. Conversion, MissionOrder,
   // TrackingTap, Withdraw and WalletAdjustment are injected only inside the
   // adapter; members are read through UserReadPort (#6402 question 2, option A).
-  'admin/universal-search',
+  "admin/universal-search",
   // #6402 Part 8: one file. The closed-beta invite sender reads a member by
   // email only through ClosedBetaInvitePort; the rest of admin/ has not moved.
-  'admin/closed-beta-invite.service.ts',
+  "admin/closed-beta-invite.service.ts",
   // #6402 Part 6: the admin member summary, the palette lookup and the
   // withdrawal detail. Conversion, Withdraw and MissionOrder are owned by
   // other modules and injected only inside the three adapters; members are
   // read through UserReadPort (#6402 question 2, option A).
-  'admin/member-summary',
-  'admin/lookup',
-  'admin/withdrawal-detail',
+  "admin/member-summary",
+  "admin/lookup",
+  "admin/withdrawal-detail",
   // #6402 Part 41: the brand match, Find a campaign, the catalogue coverage
   // and commission management. Offer, Brand and FeeRate are owned by other
   // modules and injected only inside the four adapters (#6402 question 2,
   // option A).
-  'admin/brand-match',
+  "admin/brand-match",
   // #6402 Part 40b: every production file in admin/brand-pages reads and
   // writes through BrandPagesPort. Offer, Brand, Coupon and FeeRate stay in
   // the adapter only (#6402 question 2, option A).
-  'admin/brand-pages',
+  "admin/brand-pages",
   // #6402 Part 39: the admin brand grouping folder (the grouping, Part 37;
   // the join, Part 38; the Involve duplicate reads and holds, Part 39).
   // Offer, Brand and BrandRoute are owned by other modules and injected only
   // inside the two adapters (#6402 question 2, option A).
-  'admin/brand-grouping',
-  'admin/find-campaign',
-  'admin/affiliate-catalog',
-  'admin/commission-management',
+  "admin/brand-grouping",
+  "admin/find-campaign",
+  "admin/affiliate-catalog",
+  "admin/commission-management",
   // #6404 Part 5: the whole customer-billing folder. Part 1b moved the
   // billing service, the GoGoPass index readiness check, the ledger writer
   // and the ledger's member reader; Part 6 the entitlement service (the pilot
@@ -316,17 +319,17 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // modules and injected only inside the adapters (#6402 question 2, option
   // A). The in-memory stand-ins under `testing/` hold only the duplicate-key
   // code, which test support may.
-  'customer-billing',
+  "customer-billing",
   // #6402 Part 25b: the admin search folder. The featured terms and the
   // blacklist are behind SearchTermsPort (Part 25a), the rules behind
   // SearchRulesPort. Offer is owned by the offer module and injected only
   // inside the rules adapter (#6402 question 2, option A).
-  'admin/search',
+  "admin/search",
   // #6402 Part 22b: the admin subscriptions and their plans. SubscriptionPlan
   // and Subscription are injected only inside the two adapters; members are
   // read through UserReadPort. The plan saves' activity event is the one
   // named exception below.
-  'admin/subscriptions',
+  "admin/subscriptions",
   // #6402 Part 11b: the admin dashboard. Its member, money, and catalogue
   // and engagement reads are behind three ports (Parts 10, 11 and 11b);
   // User, UserMyCashback, Conversion, Withdraw, FeeRate, Quest, Deeplink,
@@ -334,17 +337,17 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // only inside the three adapters (#6402 question 2, option A).
   // `dashboard-index.migration.ts` takes a raw collection and injects
   // nothing; #6407 decides on it.
-  'admin/dashboard',
+  "admin/dashboard",
   // #6402 Part 26: the admin category order. Category is owned by the offer
   // module and injected only inside the adapter (#6402 question 2, option
   // A). The Plan's Part 26 also named `admin/discover`, listed since #6557.
-  'admin/category-order',
+  "admin/category-order",
   // #6402 Part 23b: the admin credit scores and the member's own rating.
   // Their reads (Part 23a) and writes are behind CreditScoresPort.
   // CreditScoreConfig, CreditScoreAudit and Membership are admin's own; User
   // and Conversion are owned by other modules. All five are injected only
   // inside the adapter (#6402 question 2, option A).
-  'admin/credit-scores',
+  "admin/credit-scores",
   // #6402 Part 21b: the admin membership tiers and memberships (Part 21,
   // MembershipPort) and the membership summary (Part 21b,
   // MembershipSummaryPort). Membership and MembershipTier are admin's own;
@@ -354,7 +357,7 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // `membership-tier-assignment-migration.ts` is a one-off backfill CLI that
   // builds its own models with `mongoose.model` and injects nothing (Plan
   // line 256).
-  'admin/membership',
+  "admin/membership",
   // #6402 Part 34: the whole admin missing-orders folder. The claim reads,
   // the hand-off and the note (Part 33), the partner tracer's reads and the
   // partner record sync's reads and compare-and-set (Part 34) are behind
@@ -362,7 +365,7 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // Deeplink, GototrackActivationEvent and TrackingTap are owned by other
   // modules and injected only inside the adapter (#6402 question 2, option
   // A). The two claim writes' activity row is the one named exception below.
-  'admin/missing-orders',
+  "admin/missing-orders",
   // #6402 Part 30: the admin Shops page and its Commissions Xtra import. The
   // shop links, programmes, order counts and feed are behind ShopLinksPort;
   // ShopLink is admin's own, Offer, Conversion and InvolveShop are owned by
@@ -371,18 +374,18 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // exception below. `shop-link-index.migration.ts` takes a raw database
   // handle and injects nothing. (The `shop-links` entry above is the member
   // folder of #6397, another path.)
-  'admin/shop-links',
+  "admin/shop-links",
   // #6402 Part 31: the admin partner lists ("accept this list"). The partner
   // baselines are behind PartnerListsPort; PartnerFeedBaseline is owned by
   // the affiliate module and injected only inside the adapter (#6402
   // question 2, option A). An accept runs on TransactionPort.run; its
   // activity row is the one named exception below.
-  'admin/partner-lists',
+  "admin/partner-lists",
   // #6402 Part 31: the admin Tracking Links page. The links and the offer
   // names are behind TrackingLinksPort; Deeplink and Offer are owned by other
   // modules and injected only inside the adapter (#6402 question 2, option
   // A). No named exception.
-  'admin/tracking-links',
+  "admin/tracking-links",
   // #6402 Part 32: the admin stuck mint reservations page and its auto-clear
   // sweep. The reservations and the cached tracking links are behind
   // StuckReservationsPort; Deeplink and the reservations' raw collection are
@@ -390,31 +393,31 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // question 2, option A). An adoption and a clear run on
   // TransactionPort.run; their activity event is the one named exception
   // below.
-  'admin/stuck-reservations',
+  "admin/stuck-reservations",
   // #6405 Part 2: the Transactions page, its flag route and the flag-market
   // backfill. The conversions, withdrawals, MyCashback accounts and flag
   // events are behind TransactionsPort; all four models are owned by other
   // modules and injected only inside the adapter (#6402 question 2, option A).
   // No named exception.
-  'admin/transactions',
+  "admin/transactions",
   // #6405 Part Q1a: the withdrawal fee coupon admin routes. The coupons, their
   // standing uses (redemptions) and their withdrawals' currency are behind
   // WithdrawFeeCouponsPort; the three models are injected only inside the
   // adapter (#6402 question 2, option A). A create and an edit run on
   // TransactionPort.run; their activity event is the one named exception
   // below.
-  'admin/withdraw-fee-coupons',
+  "admin/withdraw-fee-coupons",
   // #6405 Part Q1b: the admin MyCashback claim. The link codes, the
   // MyCashback accounts a contact names and the member links are behind
   // AdminMyCashbackClaimPort; the three models are injected only inside the
   // adapter. A verify runs on TransactionPort.run; its activity event is the
   // one named exception below.
-  'admin/mycashback-claim',
+  "admin/mycashback-claim",
   // #6402 Part 16: the admin session service (refresh chains, the account
   // generation). The admin rows and the refresh chains are behind
   // AdminSessionPort; UserAdmin and AdminRefreshChain are injected only
   // inside the adapter, and nothing here is a named exception.
-  'admin/session',
+  "admin/session",
   // #6402 Part 14: the whole admin user-admin folder. The admin accounts of
   // UserAdminService (the sign-in, the profile, changing one's own password,
   // register and the roster methods) are behind AdminAccountsPort, and the
@@ -422,58 +425,58 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // listed that file alone until this Part); only the adapters hold the
   // UserAdmin model or the connection. Changing a password hands its run's
   // session to the audit row: the one named exception below.
-  'admin/user-admin',
+  "admin/user-admin",
   // #6402 Part 14: the rejection-reason routes. The saver labels' admin read
   // is behind AdminAccountsPort; the note maps belong to the involve module's
   // RejectionReasonService. No named exception.
-  'admin/rejection-reasons',
+  "admin/rejection-reasons",
   // #6402 Part 18: the admin role catalog. AdminRoleService reads and writes
   // the catalog and the holder counts through AdminRolesPort; only the
   // adapter holds the AdminRoleRecord and UserAdmin models, and a catalog
   // change runs on TransactionPort.run. The change's activity row is the one
   // named exception below.
-  'admin/roles',
+  "admin/roles",
   // #6402 Part 18b: the admin scope folder. AdminScopeService reads and seeds
   // the admin regions and reads the stored scope of the admin a token names
   // only through AdminScopePort; only the adapter holds the AdminRegion and
   // UserAdmin models (AdminScopeModule still exports them for the countries
   // adapter). No named exception.
-  'admin/scope',
+  "admin/scope",
   // #6403 Part 4: one file. Registration reads and writes go through
   // AccountRegistrationPort. User stays for the referral helpers, and the
   // compensating path still reads 11000 (the exceptions below). The rest of
   // quest-task-engine has not moved.
-  'quest-task-engine/account-registration.service.ts',
+  "quest-task-engine/account-registration.service.ts",
   // #6403 Part 9b, remainder: one file. Every conversion, journal, quarantine
   // and merchant-order claim read and write goes through
   // ConversionLifecyclePort. The service still opens the lifecycle
   // transaction and reads 11000 on its retry paths (the exceptions below).
-  'quest-task-engine/conversion-lifecycle.service.ts',
+  "quest-task-engine/conversion-lifecycle.service.ts",
   // #6403 Part 3 PR B, slice A: the source fence and config inspection.
-  'quest-task-engine/quest-revision-fence.service.ts',
-  'quest-task-engine/quest-task-state-inspector.service.ts',
+  "quest-task-engine/quest-revision-fence.service.ts",
+  "quest-task-engine/quest-task-state-inspector.service.ts",
   // #6403 Part 3c-1, slice C: the outbox drain. The award inside its
   // transaction still takes the native session (the exception below).
-  'quest-task-engine/quest-outbox-consumer.service.ts',
+  "quest-task-engine/quest-outbox-consumer.service.ts",
   // #6403 Part 3c-2, slice B: the reconciliation. Its quarantine, transition
   // and cursor reads and writes and the #3106 cashback lock go through
   // QuestReconciliationPort.
-  'quest-task-engine/quest-reconciliation.service.ts',
+  "quest-task-engine/quest-reconciliation.service.ts",
   // #6403 Part 9c, PR B: the admin referral earnings read. Its quest,
   // progress, name and awaiting-phone reads go through
   // QuestReferralEarningsPort.
-  'quest-task-engine/quest-referral-earnings.service.ts',
+  "quest-task-engine/quest-referral-earnings.service.ts",
   // #6403 Part 9d, PR B: the module wiring. The programme reads of the four
   // referral provider factories (the friend-joined hold, the window, the
   // bonus switch and the V2 start line) go through QuestReferralProgrammePort.
-  'quest-task-engine/quest-task-engine.module.ts',
+  "quest-task-engine/quest-task-engine.module.ts",
   // #6403 Part 6: the provisional-score engine. Quest, Conversion, Point and
   // Offer are owned by other modules and injected only inside the engine
   // adapter. The read service, the worker and the prize confirmation stay
   // out until their own parts. The point-gap lease stays on the application
   // clock inside the adapter.
-  'quest-provisional-score/quest-provisional-score.service.ts',
-  'quest-provisional-score/quest-provisional-score.point-refresh.ts',
+  "quest-provisional-score/quest-provisional-score.service.ts",
+  "quest-provisional-score/quest-provisional-score.point-refresh.ts",
   // #6403 Part 5: four files. The read service reads through
   // QuestProvisionalScoreBoardPort; the prize check, the coordinator and the
   // worker through QuestProvisionalScoreQueuePort, and the worker's drain runs
@@ -482,16 +485,16 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // worker hands its run's session to the score service: the one named
   // exception below. The startup guard and the index files stay out until
   // their own parts.
-  'quest-provisional-score/quest-provisional-score.read.service.ts',
-  'quest-provisional-score/quest-prize-confirmation.service.ts',
-  'quest-provisional-score/quest-provisional-score.coordinator.ts',
-  'quest-provisional-score/quest-provisional-score.worker.ts',
+  "quest-provisional-score/quest-provisional-score.read.service.ts",
+  "quest-provisional-score/quest-prize-confirmation.service.ts",
+  "quest-provisional-score/quest-provisional-score.coordinator.ts",
+  "quest-provisional-score/quest-provisional-score.worker.ts",
   // #6403 Part 7: the operator evidence reads. Part 7b-1 moved the quest
   // reads and the window conversion scan onto the same port, and Part 7b-2
   // the score state reads and the legacy canary event and state seed. The
   // journal, cursor and remaining reconciliation slices still use the named
   // exceptions below.
-  'quest-provisional-score/quest-provisional-score.operator-runtime.ts',
+  "quest-provisional-score/quest-provisional-score.operator-runtime.ts",
   // #6402 Part 17: one file and one folder. The admin invite and password
   // reset service reads and writes the admin accounts, the invite and reset
   // tokens and the invite states only through AdminInvitePort, and a reset
@@ -499,51 +502,51 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // below. UserAdmin, AdminToken and AdminInviteState are injected only
   // inside the adapter. The folder holds the two token and state schemas,
   // which inject nothing.
-  'admin/admin-invite.service.ts',
-  'admin/schemas',
+  "admin/admin-invite.service.ts",
+  "admin/schemas",
   // #6464 Part 3: two files. The country save, the shop slug check and the
   // countries backfill read and write brands and programs only through
   // BrandCountriesPort; Brand and Offer are injected only inside the
   // adapter. The integrity session reaches the port as a token, so no named
   // exception is needed. The rest of brand/ waits for its own Parts (#6464
   // Part F lists the folder).
-  'brand/brand-countries.service.ts',
-  'brand/brand-countries-backfill.ts',
+  "brand/brand-countries.service.ts",
+  "brand/brand-countries-backfill.ts",
   // #6464 Part 2: one file. The brand save's category check reads the
   // category list only through BrandCategoryListPort; Category, owned by
   // another module, is injected only inside the adapter (#6402 question 2,
   // option A). No named exception.
-  'brand/brand-category-resolver.ts',
+  "brand/brand-category-resolver.ts",
   // Wave 4D-2: one file. BrandService reads and writes through BrandReadPort,
   // BrandWritePort, BrandRoutesPort, BrandCategoryListPort and BrandOpsPort;
   // all Mongoose models stay inside the adapters.
-  'brand/brand.service.ts',
+  "brand/brand.service.ts",
   // #6402 Part 15: one file. The admin auth guard reads the stored identity
   // of the admin a token names only through AdminGuardAccountsPort, which a
   // global module (AdminGuardAccountsModule) provides once for the 30
   // modules that list the guard; the connection is injected only inside the
   // adapter (admin/user-admin, already listed). No named exception.
-  'admin/jwt-auth-admin.guard.ts',
+  "admin/jwt-auth-admin.guard.ts",
   // #6403 Part 8r: one file. The Daily Rewards claim and status read the
   // check-in rows through DailyCheckinPort, the Point row through PointPort,
   // and the member through DailyCheckinMemberPort; User is injected only
   // inside that adapter. No named exception. The store providers, which
   // choose the claim's stores from DATA_STORE, stay out until their own part.
-  'daily-checkin/daily-checkin.service.ts',
+  "daily-checkin/daily-checkin.service.ts",
   // #6399 Part 5: two files. The email OTP and re-authentication proof
   // services read and write only through EmailOtpPort and ReauthProofPort;
   // EmailOtpVerification and ReauthProof are injected only inside the two
   // adapters. The rest of auth (the sign-in service, the guard and the
   // rate-limit store) waits for its own Parts. No named exception.
-  'auth/otp.service.ts',
-  'auth/reauth-proof.service.ts',
+  "auth/otp.service.ts",
+  "auth/reauth-proof.service.ts",
   // #6399 Part 10: the member auth guard and the Telegram bot. The guard's
   // four User reads go through MemberGuardAccountsPort and the bot's login
   // read through TelegramMemberPort; User (owned by the user module) is
   // injected only inside their two adapters. `auth.service.ts` waits for
   // Part 11. No named exception.
-  'auth/firebase-auth.guard.ts',
-  'telegram-bot',
+  "auth/firebase-auth.guard.ts",
+  "telegram-bot",
   // #6399 Part 11: the sign-in service. AuthService reaches its three
   // single-use stores only through SiweNoncePort, TelegramAuthReplayPort and
   // MobileAuthHandoffPort; SiweNonce, TelegramAuthReplay and
@@ -551,39 +554,39 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // duplicate-key read moved into the replay adapter. The unused Point
   // injection is gone. The rate-limit store waits for its own Part. No named
   // exception.
-  'auth/auth.service.ts',
+  "auth/auth.service.ts",
   // #6464 Stage 1: every catalog service (including CommerceService, moved
   // behind CommerceOrdersPort, CommerceCartPort, CatalogProductsPort and
   // UserReadPort) now reads and writes through ports; all models live in
   // catalog/*.mongo.adapter.ts only (#8092).
-  'catalog',
+  "catalog",
   // #6400 Part 24a: the notification folder. Its last member reads (User,
   // owned by the user module) moved into its own adapter,
   // NotificationMemberReadPort (#6402 question 2, option A). Every model is
   // injected only inside the folder's adapters. No named exception.
-  'notification',
+  "notification",
   // #6402 Part 3: the admin audit log. AdminActivityService reads and writes
   // the log only through AdminActivityPort; AdminActivityEvent is injected
   // only inside the adapter. A caller's MongoDB session reaches the port as
   // a token (open transaction) or as the session the insert goes on (idle).
-  'admin/activity',
+  "admin/activity",
   // #6402 Part 44: eight admin folders that never held a model. Each is
   // DTOs, a controller or a service that reads through another module's
   // service, so listing them guards them against a model injected later. No
   // named exception.
-  'admin/dto',
-  'admin/feature-status',
-  'admin/involve-quota',
-  'admin/qa-seed',
-  'admin/shop-orders-watch',
-  'admin/summary',
-  'admin/tracking-liveness',
-  'admin/untagged-orders',
+  "admin/dto",
+  "admin/feature-status",
+  "admin/involve-quota",
+  "admin/qa-seed",
+  "admin/shop-orders-watch",
+  "admin/summary",
+  "admin/tracking-liveness",
+  "admin/untagged-orders",
   // #6402 Part 44: the root admin service, as one file. Its model calls are
   // the money half (#6405) and a few offer calls; see the named exceptions
   // below. The roster, role, scope, catalogue and offer-review calls already
   // moved behind their ports.
-  'admin/admin.service.ts',
+  "admin/admin.service.ts",
   // #6463 Part 18: the whole offer module. Its services read and write only
   // through the offer ports (the browse, catalogue, category, coupon,
   // favorite, public CMS, search catalogue, storage, create, delete and
@@ -594,79 +597,79 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // SearchBlacklist are read inside the offer adapters (#6402 question 2,
   // option A), so they take no named exception.
   // The one exception is the coupon activity bridge, below.
-  'offer',
+  "offer",
   // #6466 Part 12: the whole folder. Its last model read, the person-profile
   // sync's Conversion aggregation, goes through PersonProfileSyncPort; the
   // analytics outbox and the PostHog deletion queue moved in #6400 Parts 11
   // to 14. Models are injected only in the three adapters. No named
   // exception.
-  'analytics',
+  "analytics",
   // #6400: the whole notification-campaign module. `NotificationCampaignService`
   // now reads and audits campaigns through `NotificationCampaignPort` (the
   // audience audit's raw database handle moved behind `auditAudience`), and
   // `CampaignOutboxConsumerService`, `CampaignUpdatesService`,
   // `NotificationCampaignService` and `AdminEmailsService` all go through
   // their ports. No named exception.
-  'notification-campaign',
+  "notification-campaign",
   // #6467 Part 4: one file. The nightly funnel catch-up reads the converted
   // friends and their rows only through ReferralPort; ReferralVisit is
   // injected only inside the adapter. The funnel writes it hands on stay in
   // referral-member-step.ts until #6467 Parts 6 and 7. No named exception.
-  'user/referral-step-advance.ts',
+  "user/referral-step-advance.ts",
   // #6467 Part 7: one file. The visitor's summary reads, and the forget
   // deletes, a view's anonymous rows only through ReferralPort; the helper
   // builds the adapter over the visit model only when no port is passed.
   // No named exception.
-  'user/referral-view-forget.ts',
+  "user/referral-view-forget.ts",
   // #6405 Part 6a: one file. The member-merge compare sheet reads its eight
   // models only through MemberMergePort. The merge write, the record movers
   // and the late sweep stay out until their own Parts. No named exception.
-  'admin/member-merge/member-merge-preview.service.ts',
+  "admin/member-merge/member-merge-preview.service.ts",
   // #6405 Part 6b: one file. The merge write reaches the user, merge record,
   // withdrawal and membership rows only through MemberMergeWritePort, in
   // TransactionPort's run. Two named exceptions below hand the run's session
   // to the callers that still take one.
-  'admin/member-merge/member-merge-write.ts',
+  "admin/member-merge/member-merge-write.ts",
   // Wave 4D-2: one file. The member-merge late-sweep cron runs only through
   // MemberMergeLateSweepPort; the four Mongoose models stay inside its adapter.
-  'admin/member-merge/member-merge-late-sweep.cron.ts',
+  "admin/member-merge/member-merge-late-sweep.cron.ts",
   // Wave 4D-2: the admin money-operations folder uses only
   // AdminMoneyOperationsPort; all Mongoose models and Connection stay inside
   // MongoAdminMoneyOperationsAdapter.
-  'admin/money-operations',
+  "admin/money-operations",
   // #6405 Part 15b: one file. The release of a refused reward key reads and
   // writes its six models only through RewardKeyReleasePort, in
   // TransactionPort's run. One named exception below hands the run's session
   // to the activity event, which still takes one.
-  'admin/rewards/reward-key-release.service.ts',
+  "admin/rewards/reward-key-release.service.ts",
   // Wave 4D-4a: the three remaining admin/rewards services read and write
   // only through RewardListPort, ScheduledRewardPayoutPort, and
   // ScheduledRewardCancelPort.
-  'admin/rewards/reward-list.service.ts',
-  'admin/rewards/scheduled-reward-payout.service.ts',
-  'admin/rewards/scheduled-reward-cancel.service.ts',
+  "admin/rewards/reward-list.service.ts",
+  "admin/rewards/scheduled-reward-payout.service.ts",
+  "admin/rewards/scheduled-reward-cancel.service.ts",
   // #6404 Part 7: the retained GoGoSpend erasure. The five Spend models are
   // injected only inside its adapter. No named exception.
-  'user/spend-data-erasure.service.ts',
+  "user/spend-data-erasure.service.ts",
   // #6405 Part 8: three files. The payout shadow histogram counts and builds
   // its indexes only through PayoutShadowHistogramStorePort (the connection
   // is injected only inside its adapter), and the stablecoin withdraw fee
   // seed reads and writes FeeRate only through StablecoinWithdrawFeeSeedPort
   // (the model is injected only inside its adapter). The rest of withdraw/
   // waits for its own Parts. No named exception.
-  'withdraw/mongo-payout-shadow-histogram.store.ts',
-  'withdraw/payout-shadow-histogram.module.ts',
-  'withdraw/stablecoin-withdraw-fee.seed.ts',
+  "withdraw/mongo-payout-shadow-histogram.store.ts",
+  "withdraw/payout-shadow-histogram.module.ts",
+  "withdraw/stablecoin-withdraw-fee.seed.ts",
   // #6405 Part 20a, PR B: one file. The account-closure payout plan's
   // member, closure-key and saved-method reads go through
   // AccountClosurePayoutPort. Since Part 20b the daily sweep's read does
   // too, and the service injects no model. No named exception.
-  'withdraw/account-closure-payout.service.ts',
+  "withdraw/account-closure-payout.service.ts",
   // #6405 Part 20b, PR B: one file. The cancel of a closure payout reads and
   // writes the members and the withdrawals only through
   // AccountClosurePayoutPort, in TransactionPort's run. Two named exceptions
   // below hand the run's session to the callers that still take one.
-  'withdraw/account-closure-payout-cancel.ts',
+  "withdraw/account-closure-payout-cancel.ts",
   // #6405 Part 18: two files. The withdraw cronjob reads Conversion and
   // MissionOrder only through WithdrawCronjobPort, and the partner re-read
   // health reads and writes its rows only through PartnerRereadHealthPort
@@ -675,56 +678,56 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6405 Part 14 + Wave 4D-4b: all withdraw/cronjob services read and write
   // only through WithdrawCronjobPort, PartnerRereadHealthPort, and
   // PartnerArchiveReadPort. No named exception.
-  'withdraw/cronjob',
+  "withdraw/cronjob",
   // #6399 Part 12: one file. The member MyCashback claim reads the accounts,
   // links them and stores its email codes only through MyCashbackClaimPort;
   // MyCashbackClaimOtp, User and UserMyCashback are injected only inside its
   // adapter. The member check already reads through UserReadPort. No named
   // exception.
-  'user/mycashback-claim.service.ts',
+  "user/mycashback-claim.service.ts",
   // #6405 Part 15c: one file. The Rewards history, its summary and its
   // Given by list read the WalletAdjustment and User models only through
   // RewardsReadPort. The reward key store (Part 15b) stays out until its own
   // PR. No named exception.
-  'admin/rewards/rewards.service.ts',
+  "admin/rewards/rewards.service.ts",
   // #6405 Part 19b: all reads, lease ops, write fences and backoff live behind
   // QuestProvisionalScoreReconciliationPort with zero exceptions.
-  'withdraw/quest-provisional-score-reconciliation.service.ts',
+  "withdraw/quest-provisional-score-reconciliation.service.ts",
   // Wave 4D-4b: withdraw & point core services behind ports with zero
   // Mongoose / session / duplicate-key exceptions.
-  'withdraw/withdraw.service.ts',
-  'point/point.service.ts',
-  'point/referral-programme.service.ts',
+  "withdraw/withdraw.service.ts",
+  "point/point.service.ts",
+  "point/referral-programme.service.ts",
   // #6467 Part 6: the funnel writes. The visit steps, the member steps, the
   // day tally, the link opens and the typed codes are written only through
   // ReferralPort; their models are injected only inside the adapter. The
   // share create and the conversion and erasure writes stay until #6467
   // Part 7. No named exception.
-  'user/referral-visit.ts',
-  'user/referral-member-step.ts',
-  'user/referral-link-open.ts',
-  'user/referral-code-entry.ts',
+  "user/referral-visit.ts",
+  "user/referral-member-step.ts",
+  "user/referral-link-open.ts",
+  "user/referral-code-entry.ts",
   // Wave 4D-4c: UserService and ReferralReconcileService moved all remaining
   // Mongoose model/connection injections behind UserServiceAuxPort and
   // ReferralReconcilePort.
-  'user/user.service.ts',
-  'user/referral-reconcile.service.ts',
+  "user/user.service.ts",
+  "user/referral-reconcile.service.ts",
   // #6405: the withdraw member-contact OTP service and admin member-erasure
   // service. The OTP, User and UserIdentity models are injected only inside
   // their Mongo adapters; erasure runs inside TransactionPort.run with one
   // mongoSessionOf(tx) exception below for AdminActivityService.appendRequired.
-  'withdraw/user-contact-otp.service.ts',
-  'withdraw/admin-member-erasure.service.ts',
+  "withdraw/user-contact-otp.service.ts",
+  "withdraw/admin-member-erasure.service.ts",
   // #6462 Part 13: `PolicyAggregateService` moved `journalAndPut` and
   // `commitAggregate` onto `withIntegrityMutationWithTx` and
   // `PolicyMediaAssetRegistryService.registerCommandOwned` / `touchAttach`,
   // dropping its unused `@InjectModel`s and `@InjectConnection`. The other
   // policy services still hold `mongoSessionOf` / `postgresDuplicateIn` bridges.
-  'policy/policy-aggregate.service.ts',
+  "policy/policy-aggregate.service.ts",
   // #6405: Stage 1 admin referrals, payout-details expiry, and wallets service.
-  'admin/referrals',
-  'admin/payout-details-expiry',
-  'admin/wallets/wallets.service.ts',
+  "admin/referrals",
+  "admin/payout-details-expiry",
+  "admin/wallets/wallets.service.ts",
 ]);
 
 /**
@@ -734,355 +737,335 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
  */
 export const EXCEPTIONS = Object.freeze([
   {
-    file: 'floating-widget/floating-widget.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: 'The replace writes its audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the transaction of the set write. The admin activity module moves behind the layer in #6402.',
+    file: "floating-widget/floating-widget.service.ts",
+    call: "mongoSessionOf(tx)",
+    ticket: "#6402",
+    why: "The replace writes its audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the transaction of the set write. The admin activity module moves behind the layer in #6402.",
   },
   {
-    file: 'support-inbox/support-inbox.service.ts',
-    call: '11000',
-    ticket: '#6468',
+    file: "support-inbox/support-inbox.service.ts",
+    call: "11000",
+    ticket: "#6468",
     why: "The LINE auto-ack's record stays quiet on a duplicate key either of its writes throws (support-webhook step 81), as #6468 Part 6 left it. The inbound and echo stores read theirs in the store adapter since Part 9b; this last read moves when the auto-ack port answers that case by name.",
   },
   {
-    file: 'tasks/legacy-reward-manifest-resolution.mongo.ts',
-    call: '11000',
-    ticket: '#6423',
-    why: 'The legacy manifest resolver store, which only the kept operator script that resolves legacy reward manifests uses, reads a concurrent resolver command insert back as already written. The script stores move with the kept scripts in #6423; the #6401 Plan leaves them out.',
+    file: "tasks/legacy-reward-manifest-resolution.mongo.ts",
+    call: "11000",
+    ticket: "#6423",
+    why: "The legacy manifest resolver store, which only the kept operator script that resolves legacy reward manifests uses, reads a concurrent resolver command insert back as already written. The script stores move with the kept scripts in #6423; the #6401 Plan leaves them out.",
   },
   {
-    file: 'tasks/legacy-reward-manifest-resolution.mongo.ts',
-    call: '11000',
-    ticket: '#6423',
-    why: 'The same store reads a concurrent manifest insert back as already written, then compares the stored manifest with its own. It moves with the kept scripts in #6423.',
+    file: "tasks/legacy-reward-manifest-resolution.mongo.ts",
+    call: "11000",
+    ticket: "#6423",
+    why: "The same store reads a concurrent manifest insert back as already written, then compares the stored manifest with its own. It moves with the kept scripts in #6423.",
   },
   {
-    file: 'legal-documents/legal-document.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: 'The draft and publish writes append their audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the same transaction. The admin activity module moves behind the layer in #6402.',
+    file: "legal-documents/legal-document.service.ts",
+    call: "mongoSessionOf(tx)",
+    ticket: "#6402",
+    why: "The draft and publish writes append their audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the same transaction. The admin activity module moves behind the layer in #6402.",
   },
   {
-    file: 'legal-documents/legal-document.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: 'The draft and publish writes append their audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the same transaction. The admin activity module moves behind the layer in #6402.',
+    file: "legal-documents/legal-document.service.ts",
+    call: "mongoSessionOf(tx)",
+    ticket: "#6402",
+    why: "The draft and publish writes append their audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the same transaction. The admin activity module moves behind the layer in #6402.",
   },
   {
-    file: 'legal-documents/legal-document.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: 'The draft and publish writes append their audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the same transaction. The admin activity module moves behind the layer in #6402.',
+    file: "legal-documents/legal-document.service.ts",
+    call: "mongoSessionOf(tx)",
+    ticket: "#6402",
+    why: "The draft and publish writes append their audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the same transaction. The admin activity module moves behind the layer in #6402.",
   },
   {
-    file: 'legal-documents/legal-document.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: 'The draft and publish writes append their audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the same transaction. The admin activity module moves behind the layer in #6402.',
+    file: "legal-documents/legal-document.service.ts",
+    call: "mongoSessionOf(tx)",
+    ticket: "#6402",
+    why: "The draft and publish writes append their audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the same transaction. The admin activity module moves behind the layer in #6402.",
   },
   {
-    file: 'legal-documents/legal-document.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: 'The draft and publish writes append their audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the same transaction. The admin activity module moves behind the layer in #6402.',
+    file: "legal-documents/legal-document.service.ts",
+    call: "mongoSessionOf(tx)",
+    ticket: "#6402",
+    why: "The draft and publish writes append their audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the same transaction. The admin activity module moves behind the layer in #6402.",
   },
   {
-    file: 'legal-documents/legal-document.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: 'The draft and publish writes append their audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the same transaction. The admin activity module moves behind the layer in #6402.',
-  },
-  // #6466 Part 11 / Wave 4D-4c: ConversionIngestService moved behind ConversionIngestPort + TransactionPort; only the session bridge for legacy cashback lock & reversal helpers remains until those modules port.
-  {
-    file: 'involve/conversion-ingest.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6403',
-    why: 'lockCashback, lockCashbackUnderFence and judgePartnerReversal still bridge a TransactionToken to a MongoDB session for conversion-cashback-lock and applyPartnerReversal.',
+    file: "legal-documents/legal-document.service.ts",
+    call: "mongoSessionOf(tx)",
+    ticket: "#6402",
+    why: "The draft and publish writes append their audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the same transaction. The admin activity module moves behind the layer in #6402.",
   },
   {
-    file: 'involve/involve.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
+    file: "involve/involve.service.ts",
+    call: "mongoSessionOf(tx)",
+    ticket: "#6402",
     why: "The catalogue sync's one session bridge (sessionOf): inside a run, the cap-currency guard (settleCapCurrency) and the hide sweep (hideProgrammesMissingFromFeed), both #6398's, and the cashback answer's activity row (AdminActivityService.appendRequired) still take a MongoDB session, so their writes commit in the run. It goes when #6398 gives the two helpers a token and #6402 moves the admin activity module behind the layer.",
   },
   {
-    file: 'involve/testing/involve-catalogue-switch.scenarios.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
+    file: "involve/testing/involve-catalogue-switch.scenarios.ts",
+    call: "mongoSessionOf(tx)",
+    ticket: "#6402",
     why: "The catalogue switch scenarios keep each run's session, so they can check that the session bridge of involve.service.ts hands the run's own session to the sweep, the held-currency clear and the activity row. It goes with that bridge (#6398, #6402).",
   },
   // #6396 Part 6. One exception excuses one call, and create, update and
   // delete each pass the session to appendRequired.
   {
-    file: 'flash-sale/flash-sale-admin.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6396',
-    why: 'Creating a campaign writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the campaign write. The admin activity module moves behind the layer in #6402 Part 3.',
+    file: "flash-sale/flash-sale-admin.service.ts",
+    call: "mongoSessionOf(tx)",
+    ticket: "#6396",
+    why: "Creating a campaign writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the campaign write. The admin activity module moves behind the layer in #6402 Part 3.",
   },
   {
-    file: 'flash-sale/flash-sale-admin.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6396',
-    why: 'Updating a campaign writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the campaign write. The admin activity module moves behind the layer in #6402 Part 3.',
+    file: "flash-sale/flash-sale-admin.service.ts",
+    call: "mongoSessionOf(tx)",
+    ticket: "#6396",
+    why: "Updating a campaign writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the campaign write. The admin activity module moves behind the layer in #6402 Part 3.",
   },
   {
-    file: 'flash-sale/flash-sale-admin.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6396',
-    why: 'Deleting a campaign writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the campaign write. The admin activity module moves behind the layer in #6402 Part 3.',
+    file: "flash-sale/flash-sale-admin.service.ts",
+    call: "mongoSessionOf(tx)",
+    ticket: "#6396",
+    why: "Deleting a campaign writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the campaign write. The admin activity module moves behind the layer in #6402 Part 3.",
   },
   // #6402 Part 22b
   {
-    file: 'admin/subscriptions/subscriptions.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
+    file: "admin/subscriptions/subscriptions.service.ts",
+    call: "mongoSessionOf(tx)",
+    ticket: "#6402",
     why: "A plan save writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the plan save's transaction (appendPlanActivity). The admin activity module moves behind the layer in #6402 Part 3.",
   },
   // #6402 Part 21b
   {
-    file: 'admin/membership/membership.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
+    file: "admin/membership/membership.service.ts",
+    call: "mongoSessionOf(tx)",
+    ticket: "#6402",
     why: "A tier create, edit or delete writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the tier write's transaction (appendTierActivity). The admin activity module moves behind the layer in #6402 Part 3.",
   },
   // #6402 Part 33
   {
-    file: 'admin/missing-orders/missing-orders.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
+    file: "admin/missing-orders/missing-orders.service.ts",
+    call: "mongoSessionOf(tx)",
+    ticket: "#6402",
     why: "A claim's hand-off or note writes its activity row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the transaction of the claim write (appendActivity). The admin activity module moves behind the layer in #6402 Part 3.",
   },
   // #6405 Part Q1a
   {
-    file: 'admin/withdraw-fee-coupons/withdraw-fee-coupons.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
+    file: "admin/withdraw-fee-coupons/withdraw-fee-coupons.service.ts",
+    call: "mongoSessionOf(tx)",
+    ticket: "#6402",
     why: "A coupon create or edit writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the coupon write's transaction (appendActivity). The admin activity module moves behind the layer in #6402 Part 3.",
   },
   // #6405 Part Q1b
   {
-    file: 'admin/mycashback-claim/admin-mycashback-claim.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
+    file: "admin/mycashback-claim/admin-mycashback-claim.service.ts",
+    call: "mongoSessionOf(tx)",
+    ticket: "#6402",
     why: "A verify writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the link's transaction. The admin activity module moves behind the layer in #6402 Part 3.",
   },
   // #6405 Part 6b: the merge write keeps one sessionOf for each caller that
   // still takes a MongoDB session.
   {
-    file: 'admin/member-merge/member-merge-write.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6405',
+    file: "admin/member-merge/member-merge-write.ts",
+    call: "mongoSessionOf(tx)",
+    ticket: "#6405",
     why: "The record movers (MemberMergeMoveContext.session) still take a MongoDB session, so the moved rows commit in the merge's transaction. They move behind the layer in #6405 Part 5, PR C.",
   },
   {
-    file: 'admin/member-merge/member-merge-write.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
+    file: "admin/member-merge/member-merge-write.ts",
+    call: "mongoSessionOf(tx)",
+    ticket: "#6402",
     why: "The merge writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the merge's transaction. The admin activity module moves behind the layer in #6402 Part 3.",
   },
   // #6405 Part 15b
   {
-    file: 'admin/rewards/reward-key-release.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
+    file: "admin/rewards/reward-key-release.service.ts",
+    call: "mongoSessionOf(tx)",
+    ticket: "#6402",
     why: "A release writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the release's transaction. The admin activity module moves behind the layer in #6402 Part 3.",
   },
   // #6402 Part 39: the admin/brand-grouping folder is listed; each service
   // keeps its one sessionOf for the callers that still take a session.
   {
-    file: 'admin/brand-grouping/brand-grouping.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
+    file: "admin/brand-grouping/brand-grouping.service.ts",
+    call: "mongoSessionOf(tx)",
+    ticket: "#6402",
     why: "A grouping's Apply and Undo write their activity row with AdminActivityService.appendRequired and touch the media registry with touchAttachInSession, which both still take a MongoDB session, so they commit in the unit's transaction (sessionOf). The admin activity module moves behind the layer in #6402 Part 3.",
   },
   {
-    file: 'admin/brand-grouping/brand-join.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
+    file: "admin/brand-grouping/brand-join.service.ts",
+    call: "mongoSessionOf(tx)",
+    ticket: "#6402",
     why: "A join and its Undo write their activity row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the unit's transaction (sessionOf). The admin activity module moves behind the layer in #6402 Part 3.",
   },
   // #6402 Part 30
   {
-    file: 'admin/shop-links/shop-links-xtra-import.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
+    file: "admin/shop-links/shop-links-xtra-import.service.ts",
+    call: "mongoSessionOf(tx)",
+    ticket: "#6402",
     why: "An Xtra import's apply writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the transaction of the import's writes (appendImportActivity). The admin activity module moves behind the layer in #6402 Part 3.",
   },
   // #6402 Part 31
   {
-    file: 'admin/partner-lists/partner-lists.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
+    file: "admin/partner-lists/partner-lists.service.ts",
+    call: "mongoSessionOf(tx)",
+    ticket: "#6402",
     why: "Accepting a list writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the accept's transaction (appendAcceptActivity). The admin activity module moves behind the layer in #6402 Part 3.",
   },
   // #6402 Part 32
   {
-    file: 'admin/stuck-reservations/stuck-reservation-admin.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
+    file: "admin/stuck-reservations/stuck-reservation-admin.service.ts",
+    call: "mongoSessionOf(tx)",
+    ticket: "#6402",
     why: "An adoption or a clear writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the transaction of the reservation write (appendActivity). The admin activity module moves behind the layer in #6402 Part 3.",
   },
   // #6402 Part 14
   {
-    file: 'admin/user-admin/user-admin-service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
+    file: "admin/user-admin/user-admin-service.ts",
+    call: "mongoSessionOf(tx)",
+    ticket: "#6402",
     why: "Changing one's own password writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the transaction of the password write. The admin activity module moves behind the layer in #6402 Part 3.",
   },
   // #6402 Part 18
   {
-    file: 'admin/roles/admin-role.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
+    file: "admin/roles/admin-role.service.ts",
+    call: "mongoSessionOf(tx)",
+    ticket: "#6402",
     why: "Creating, editing or deleting a custom role writes its activity event through the controller's recorder, AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the transaction of the catalog change (recordIn). The admin activity module moves behind the layer in #6402 Part 3.",
   },
   // #6402 Part 44: the root admin service. The activity session bridge stays
   // until #6402 moves callers off sessions.
   {
-    file: 'admin/admin.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
+    file: "admin/admin.service.ts",
+    call: "mongoSessionOf(tx)",
+    ticket: "#6402",
     why: "appendActivityInRun hands a run's token to AdminActivityService.appendRequired, which keeps accepting a MongoDB session (its callers do not change), so the activity row commits in the transaction of the withdrawal approval and of the offer saves. The bridge goes when no caller passes a session.",
   },
   {
-    file: 'quest-task-engine/account-registration.service.ts',
-    call: 'isMongoDuplicateKey(error)',
-    ticket: '#6403',
-    why: 'AccountRegistrationPort.createUser is contract-pinned to throw { code: 11000 } for the compensating path outside a transaction; the service checks DuplicateKeyError || isMongoDuplicateKey(error).',
+    file: "quest-task-engine/account-registration.service.ts",
+    call: "isMongoDuplicateKey(error)",
+    ticket: "#6403",
+    why: "AccountRegistrationPort.createUser is contract-pinned to throw { code: 11000 } for the compensating path outside a transaction; the service checks DuplicateKeyError || isMongoDuplicateKey(error).",
   },
   // #6403 Part 9b / Wave 4D-4c: QuestConversionLifecycleService moved to TransactionPort.run; the session bridge and duplicate check remain until hooks drop ClientSession.
   {
-    file: 'quest-task-engine/conversion-lifecycle.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6403',
+    file: "quest-task-engine/conversion-lifecycle.service.ts",
+    call: "mongoSessionOf(tx)",
+    ticket: "#6403",
     why: "beforeWriteInTransaction and afterApplyInTransaction hooks (e.g. AdminActivityService.appendRequired) still accept a MongoDB ClientSession until #6402 completes.",
   },
   {
-    file: 'quest-task-engine/conversion-lifecycle.service.ts',
-    call: 'isMongoDuplicateKey(error)',
-    ticket: '#6403',
-    why: 'The local isDuplicateKeyError checks DuplicateKeyError || isMongoDuplicateKey(error) for the legacy and hook duplicate retry paths.',
+    file: "quest-task-engine/conversion-lifecycle.service.ts",
+    call: "isMongoDuplicateKey(error)",
+    ticket: "#6403",
+    why: "The local isDuplicateKeyError checks DuplicateKeyError || isMongoDuplicateKey(error) for the legacy and hook duplicate retry paths.",
   },
   {
-    file: 'quest-task-engine/conversion-lifecycle.service.ts',
-    call: 'isDuplicateKeyError(error)',
-    ticket: '#6403',
+    file: "quest-task-engine/conversion-lifecycle.service.ts",
+    call: "isDuplicateKeyError(error)",
+    ticket: "#6403",
     why: "The legacy first write: a rival's insert of the same row is read back as the winner (applyLegacyProjection). The port's legacy writes let the store's error escape unchanged, as on main.",
   },
   {
-    file: 'quest-task-engine/conversion-lifecycle.service.ts',
-    call: 'isDuplicateKeyError(error)',
-    ticket: '#6403',
+    file: "quest-task-engine/conversion-lifecycle.service.ts",
+    call: "isDuplicateKeyError(error)",
+    ticket: "#6403",
     why: "#6358 Part 2 A3: a duplicate from the caller's beforeWriteInTransaction hook is marked as the hook's, so the retry answers it as a repeat.",
   },
   {
-    file: 'quest-task-engine/conversion-lifecycle.service.ts',
-    call: 'isDuplicateKeyError(error)',
-    ticket: '#6403',
+    file: "quest-task-engine/conversion-lifecycle.service.ts",
+    call: "isDuplicateKeyError(error)",
+    ticket: "#6403",
     why: "#6358 Part 2 A3: the hook's duplicate retries once in a new transaction and is never read as a merchant-order claim.",
   },
   {
-    file: 'quest-task-engine/conversion-lifecycle.service.ts',
-    call: 'isDuplicateKeyError(error)',
-    ticket: '#6403',
-    why: 'An aborted ingest whose duplicate is the merchant-order claim reads the claim owner: another identity parks the notice as a conflict, the same identity retries once.',
+    file: "quest-task-engine/conversion-lifecycle.service.ts",
+    call: "isDuplicateKeyError(error)",
+    ticket: "#6403",
+    why: "An aborted ingest whose duplicate is the merchant-order claim reads the claim owner: another identity parks the notice as a conflict, the same identity retries once.",
   },
   // #6402 Part 17
   {
-    file: 'admin/admin-invite.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
+    file: "admin/admin-invite.service.ts",
+    call: "mongoSessionOf(tx)",
+    ticket: "#6402",
     why: "A password reset writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the reset's transaction (appendResetActivity). The admin activity module moves behind the layer in #6402 Part 3.",
   },
   {
-    file: 'quest-task-engine/quest-task-state-inspector.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6403',
-    why: 'The revision fence and the PointModule config mutation callback still accept the same native session. The callback must commit or roll back with the inspection, as in the PR A recordings.',
-  },
-  {
-    file: 'quest-task-engine/quest-outbox-consumer.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6403',
-    why: 'QuestTaskProgressService.applyOutboxInSession still writes the award through the native session. The award and the completion must commit or roll back together, as in the quest-outbox-consumer-p3 recordings.',
-  },
-  // #6403 Part 5
-  {
-    file: 'quest-provisional-score/quest-provisional-score.worker.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6403',
-    why: "The drain applies the prepared score with QuestProvisionalScoreService.applyPreparedInSession, which still takes a MongoDB session (#6968's recorded step 51 writes through that session inside the transaction), so the score rows commit in the transaction of the job's completion. A later part of #6403 has the score service take the run's token.",
+    file: "quest-task-engine/quest-task-state-inspector.service.ts",
+    call: "mongoSessionOf(tx)",
+    ticket: "#6403",
+    why: "The revision fence and the PointModule config mutation callback still accept the same native session. The callback must commit or roll back with the inspection, as in the PR A recordings.",
   },
   // #6403 Part 7: keep the operator context and the unported calls in place
   // while the evidence reads move.
   {
-    file: 'quest-provisional-score/quest-provisional-score.operator-runtime.ts',
-    call: '@InjectConnection()',
-    ticket: '#6403',
-    why: 'Candidate, reconciliation and journal calls still use the driver directly until their own slices move.',
+    file: "quest-provisional-score/quest-provisional-score.operator-runtime.ts",
+    call: "@InjectConnection()",
+    ticket: "#6403",
+    why: "Candidate, reconciliation and journal calls still use the driver directly until their own slices move.",
   },
   {
-    file: 'quest-provisional-score/quest-provisional-score.operator-runtime.ts',
-    call: 'getConnectionToken()',
-    ticket: '#6403',
-    why: 'The operator CLI still opens and ends its own MongoDB sessions through the exported context.',
+    file: "quest-provisional-score/quest-provisional-score.operator-runtime.ts",
+    call: "getConnectionToken()",
+    ticket: "#6403",
+    why: "The operator CLI still opens and ends its own MongoDB sessions through the exported context.",
   },
   // #6463 Part 18
   {
-    file: 'offer/offer.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
+    file: "offer/offer.service.ts",
+    call: "mongoSessionOf(tx)",
+    ticket: "#6402",
     why: "The coupon create, edit and archive write their Platform activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the coupon write's run. The admin activity module moves behind the layer in #6402.",
   },
   // #6405 Part 20b, PR B: the cancel keeps one sessionOf for each caller
   // that still takes a MongoDB session.
   {
-    file: 'withdraw/account-closure-payout-cancel.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6405',
+    file: "withdraw/account-closure-payout-cancel.ts",
+    call: "mongoSessionOf(tx)",
+    ticket: "#6405",
     why: "releaseWithdrawReservation (admin/withdraw-reservation-release.ts) still takes a MongoDB session, so the GoGoPass slot and the fee coupon are given back in the reject's transaction. The helper moves behind the layer in #6405 Part 33d.",
   },
   {
-    file: 'withdraw/account-closure-payout-cancel.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
+    file: "withdraw/account-closure-payout-cancel.ts",
+    call: "mongoSessionOf(tx)",
+    ticket: "#6402",
     why: "The reject writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the reject's transaction. The admin activity module moves behind the layer in #6402 Part 3.",
   },
   // #6405: AdminMemberErasureService keeps one sessionOf for AdminActivityService.appendRequired.
   {
-    file: 'withdraw/admin-member-erasure.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
+    file: "withdraw/admin-member-erasure.service.ts",
+    call: "mongoSessionOf(tx)",
+    ticket: "#6402",
     why: "appendActivityInRun hands a run's token to AdminActivityService.appendRequired, which still takes a MongoDB session, so the erasure activity row commits in the same transaction. The admin activity module moves behind the layer in #6402 Part 3.",
   },
 ]);
 
 const NAMES = [
-  'InjectModel',
-  'InjectConnection',
-  'getModelToken',
-  'getConnectionToken',
-  'mongoSessionOf',
+  "InjectModel",
+  "InjectConnection",
+  "getModelToken",
+  "getConnectionToken",
+  "mongoSessionOf",
   // #6557 Q2: the duplicate-key helpers of apps/api/src/data-access, for
   // adapters only, as the session is.
-  'isMongoDuplicateKey',
-  'duplicateIn',
+  "isMongoDuplicateKey",
+  "duplicateIn",
   // #6557 Q2 review: the older `isDuplicateKeyError(err)` helpers
   // (ops-alert, user/unique-contact-fields,
   // involve/involve-tracking-liveness-errors) read 11000 for a service, and
   // never match a DuplicateKeyError, which has no code.
-  'isDuplicateKeyError',
+  "isDuplicateKeyError",
   // #6408: the Postgres transaction helpers. A postgres adapter may use
   // them. A mongo adapter, and any other non-test file, may not.
-  'postgresClientOf',
-  'isPostgresUniqueViolation',
-  'postgresDuplicateIn',
+  "postgresClientOf",
+  "isPostgresUniqueViolation",
+  "postgresDuplicateIn",
 ];
 const POSTGRES_NAMES = Object.freeze([
-  'postgresClientOf',
-  'isPostgresUniqueViolation',
-  'postgresDuplicateIn',
+  "postgresClientOf",
+  "isPostgresUniqueViolation",
+  "postgresDuplicateIn",
 ]);
 
 function isPostgresToken(token) {
@@ -1103,15 +1086,20 @@ function listFiles(dir) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) out.push(...listFiles(full));
-    else if (entry.isFile() && SOURCE.test(entry.name) && !entry.name.endsWith('.d.ts')) out.push(full);
+    else if (
+      entry.isFile() &&
+      SOURCE.test(entry.name) &&
+      !entry.name.endsWith(".d.ts")
+    )
+      out.push(full);
   }
   return out;
 }
 
 /** A listed entry that names one source file, such as `admin/admin.service.ts`. */
 function isListedFile(mod) {
-  const name = mod.split('/').pop();
-  return SOURCE.test(name) && !name.endsWith('.d.ts');
+  const name = mod.split("/").pop();
+  return SOURCE.test(name) && !name.endsWith(".d.ts");
 }
 
 /** One listed entry is inside another (`admin` covers `admin/scope`). */
@@ -1122,12 +1110,13 @@ function covers(parent, child) {
 function filesOf(full) {
   const stat = fs.statSync(full);
   if (stat.isDirectory()) return listFiles(full);
-  if (stat.isFile() && SOURCE.test(full) && !full.endsWith('.d.ts')) return [full];
+  if (stat.isFile() && SOURCE.test(full) && !full.endsWith(".d.ts"))
+    return [full];
   return [];
 }
 
 function scriptKind(file) {
-  if (file.endsWith('.tsx')) return ts.ScriptKind.TSX;
+  if (file.endsWith(".tsx")) return ts.ScriptKind.TSX;
   if (/\.(js|mjs|cjs)$/.test(file)) return ts.ScriptKind.JS;
   return ts.ScriptKind.TS;
 }
@@ -1152,8 +1141,15 @@ function scriptKind(file) {
  * not references.
  */
 export function findCalls(file, source) {
-  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, scriptKind(file));
-  const isStringKey = (node) => ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node);
+  const sf = ts.createSourceFile(
+    file,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    scriptKind(file),
+  );
+  const isStringKey = (node) =>
+    ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node);
   // Local names bound to one of the refused names: the names, and local
   // names from `import { InjectModel as IM }`. A key held by a variable, a
   // field, an enum member or any other holder needs no tracking: the string literal
@@ -1197,7 +1193,13 @@ export function findCalls(file, source) {
     let at = node.parent;
     while (at) {
       if (isVar) {
-        if (ts.isFunctionLike(at) || ts.isClassStaticBlockDeclaration(at) || ts.isSourceFile(at) || ts.isModuleBlock(at)) return at;
+        if (
+          ts.isFunctionLike(at) ||
+          ts.isClassStaticBlockDeclaration(at) ||
+          ts.isSourceFile(at) ||
+          ts.isModuleBlock(at)
+        )
+          return at;
       } else if (
         ts.isBlock(at) ||
         ts.isSourceFile(at) ||
@@ -1227,7 +1229,9 @@ export function findCalls(file, source) {
     let at = node.parent;
     while (
       at &&
-      (ts.isObjectBindingPattern(at) || ts.isArrayBindingPattern(at) || ts.isBindingElement(at))
+      (ts.isObjectBindingPattern(at) ||
+        ts.isArrayBindingPattern(at) ||
+        ts.isBindingElement(at))
     ) {
       at = at.parent;
     }
@@ -1236,7 +1240,8 @@ export function findCalls(file, source) {
     if (ts.isVariableDeclaration(at)) {
       if (ts.isCatchClause(at.parent)) return at.parent;
       if (ts.isVariableDeclarationList(at.parent)) {
-        const isVar = (at.parent.flags & (ts.NodeFlags.Const | ts.NodeFlags.Let)) === 0;
+        const isVar =
+          (at.parent.flags & (ts.NodeFlags.Const | ts.NodeFlags.Let)) === 0;
         return scopeOf(at.parent, isVar);
       }
     }
@@ -1251,15 +1256,24 @@ export function findCalls(file, source) {
         setScopeConst(node.parent, node.name.text, false);
       } else if (ts.isVariableDeclarationList(node.parent)) {
         const isConst = (node.parent.flags & ts.NodeFlags.Const) !== 0;
-        const isVar = (node.parent.flags & (ts.NodeFlags.Const | ts.NodeFlags.Let)) === 0;
-        const literal = isConst && node.initializer ? literalOf(node.initializer) : undefined;
-        setScopeConst(scopeOf(node.parent, isVar), node.name.text, literal?.text === 'save');
+        const isVar =
+          (node.parent.flags & (ts.NodeFlags.Const | ts.NodeFlags.Let)) === 0;
+        const literal =
+          isConst && node.initializer ? literalOf(node.initializer) : undefined;
+        setScopeConst(
+          scopeOf(node.parent, isVar),
+          node.name.text,
+          literal?.text === "save",
+        );
       }
     } else if (ts.isParameter(node) && ts.isIdentifier(node.name)) {
       setScopeConst(node.parent, node.name.text, false);
     } else if (ts.isBindingElement(node) && ts.isIdentifier(node.name)) {
       setScopeConst(bindingScope(node), node.name.text, false);
-    } else if ((ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node)) && node.name) {
+    } else if (
+      (ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node)) &&
+      node.name
+    ) {
       setScopeConst(scopeOf(node, false), node.name.text, false);
     }
     ts.forEachChild(node, learn);
@@ -1268,7 +1282,8 @@ export function findCalls(file, source) {
   // Literals already reported as the key of a member read, so they are not
   // reported again as a bare string.
   const read = new Set();
-  const refused = (text) => (text !== undefined && NAMES.includes(text) ? text : undefined);
+  const refused = (text) =>
+    text !== undefined && NAMES.includes(text) ? text : undefined;
   // A key written as one of the refused names, marked as read.
   const refusedKey = (node) => {
     const literal = literalOf(node);
@@ -1328,8 +1343,13 @@ export function findCalls(file, source) {
     for (;;) {
       const p = at.parent;
       if (!p) return false;
-      if (ts.isBinaryExpression(p) && p.operatorToken.kind === ts.SyntaxKind.EqualsToken) return p.left === at;
-      if (ts.isForOfStatement(p) || ts.isForInStatement(p)) return p.initializer === at;
+      if (
+        ts.isBinaryExpression(p) &&
+        p.operatorToken.kind === ts.SyntaxKind.EqualsToken
+      )
+        return p.left === at;
+      if (ts.isForOfStatement(p) || ts.isForInStatement(p))
+        return p.initializer === at;
       if (
         ts.isParenthesizedExpression(p) ||
         ts.isArrayLiteralExpression(p) ||
@@ -1349,7 +1369,10 @@ export function findCalls(file, source) {
     if (!p || p.name !== id) {
       return (
         ts.isImportSpecifier(p) ||
-        ((ts.isLabeledStatement(p) || ts.isBreakStatement(p) || ts.isContinueStatement(p)) && p.label === id)
+        ((ts.isLabeledStatement(p) ||
+          ts.isBreakStatement(p) ||
+          ts.isContinueStatement(p)) &&
+          p.label === id)
       );
     }
     return (
@@ -1377,19 +1400,32 @@ export function findCalls(file, source) {
       ts.isNamespaceImport(p) ||
       ts.isImportEqualsDeclaration(p) ||
       // `{ other: x }` and `[x]` bind a local; `{ x }` also reads x (below).
-      (ts.isBindingElement(p) && (p.propertyName !== undefined || !ts.isObjectBindingPattern(p.parent)))
+      (ts.isBindingElement(p) &&
+        (p.propertyName !== undefined || !ts.isObjectBindingPattern(p.parent)))
     );
   };
   // The reference an identifier makes, as [name, expression], or undefined.
   const referenceOf = (id) => {
     const p = id.parent;
-    if (ts.isPropertyAccessExpression(p) && p.name === id) return [refused(id.text), p];
+    if (ts.isPropertyAccessExpression(p) && p.name === id)
+      return [refused(id.text), p];
     if (ts.isQualifiedName(p) && p.right === id) return [refused(id.text), p];
-    if (ts.isBindingElement(p) && p.propertyName === id) return [refused(id.text), id];
-    if (ts.isBindingElement(p) && !p.propertyName && p.name === id && ts.isObjectBindingPattern(p.parent)) {
+    if (ts.isBindingElement(p) && p.propertyName === id)
+      return [refused(id.text), id];
+    if (
+      ts.isBindingElement(p) &&
+      !p.propertyName &&
+      p.name === id &&
+      ts.isObjectBindingPattern(p.parent)
+    ) {
       return [refused(id.text), id];
     }
-    if (ts.isPropertyAssignment(p) && p.name === id && isAssignmentTarget(p.parent)) return [refused(id.text), id];
+    if (
+      ts.isPropertyAssignment(p) &&
+      p.name === id &&
+      isAssignmentTarget(p.parent)
+    )
+      return [refused(id.text), id];
     if (declares(id)) return [undefined, id];
     return [bound.get(id.text), id];
   };
@@ -1407,14 +1443,16 @@ export function findCalls(file, source) {
           ts.isTypeAssertionExpression(p) ||
           ts.isNonNullExpression(p) ||
           ts.isSatisfiesExpression(p) ||
-          (ts.isBinaryExpression(p) && p.operatorToken.kind === ts.SyntaxKind.CommaToken && p.right === at))
+          (ts.isBinaryExpression(p) &&
+            p.operatorToken.kind === ts.SyntaxKind.CommaToken &&
+            p.right === at))
       ) {
         at = p;
       } else if (
         p &&
         ts.isPropertyAccessExpression(p) &&
         p.expression === at &&
-        p.name.text === 'bind' &&
+        p.name.text === "bind" &&
         ts.isCallExpression(p.parent) &&
         p.parent.expression === p
       ) {
@@ -1435,16 +1473,22 @@ export function findCalls(file, source) {
       p &&
       ts.isPropertyAccessExpression(p) &&
       p.expression === top &&
-      (p.name.text === 'call' || p.name.text === 'apply') &&
+      (p.name.text === "call" || p.name.text === "apply") &&
       ts.isCallExpression(p.parent) &&
       p.parent.expression === p
     ) {
-      return { top, call: p.parent, args: p.parent.arguments.slice(1), bindCall };
+      return {
+        top,
+        call: p.parent,
+        args: p.parent.arguments.slice(1),
+        bindCall,
+      };
     }
     return { top, bindCall };
   };
-  const text = (n) => n.getText(sf).replace(/\s+/g, '');
-  const lineOf = (n) => sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
+  const text = (n) => n.getText(sf).replace(/\s+/g, "");
+  const lineOf = (n) =>
+    sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
   const calls = [];
   const report = (name, expression) => {
     const { top, call, args } = callOf(expression);
@@ -1455,17 +1499,18 @@ export function findCalls(file, source) {
     const decorator = ts.isDecorator(call.parent);
     calls.push({
       line: lineOf(decorator ? call.parent : call),
-      token: `${decorator ? '@' : ''}${name}(`,
+      token: `${decorator ? "@" : ""}${name}(`,
       // What an exception names: no whitespace, no trailing comma.
-      call: `${decorator ? '@' : ''}${text(call.expression)}(${args.map(text).join(',')})`,
+      call: `${decorator ? "@" : ""}${text(call.expression)}(${args.map(text).join(",")})`,
     });
   };
   // #6557 Q1A: refuse `.save(` calls outside adapters; kept out of NAMES
   // so `'save'` as a string or `save()` as a bare call is allowed.
   const isSaveMember = (node) => {
-    if (ts.isPropertyAccessExpression(node) && node.name.text === 'save') return true;
+    if (ts.isPropertyAccessExpression(node) && node.name.text === "save")
+      return true;
     if (!ts.isElementAccessExpression(node)) return false;
-    if (literalOf(node.argumentExpression)?.text === 'save') return true;
+    if (literalOf(node.argumentExpression)?.text === "save") return true;
     const key = bare(node.argumentExpression);
     return Boolean(key && ts.isIdentifier(key) && isSaveConst(key));
   };
@@ -1476,8 +1521,8 @@ export function findCalls(file, source) {
     const actualArgs = call ? args : bindCall.arguments;
     calls.push({
       line: lineOf(actualCall),
-      token: '.save(',
-      call: `${text(actualCall.expression)}(${actualArgs.map(text).join(',')})`,
+      token: ".save(",
+      call: `${text(actualCall.expression)}(${actualArgs.map(text).join(",")})`,
     });
   };
   const visit = (node) => {
@@ -1487,15 +1532,28 @@ export function findCalls(file, source) {
     } else if (ts.isElementAccessExpression(node)) {
       const name = refusedKey(node.argumentExpression);
       if (name) report(name, node);
-    } else if (ts.isBindingElement(node) && node.propertyName && !ts.isIdentifier(node.propertyName)) {
+    } else if (
+      ts.isBindingElement(node) &&
+      node.propertyName &&
+      !ts.isIdentifier(node.propertyName)
+    ) {
       // `const { 'InjectModel': x } = nm`, `const { ['InjectModel']: x } = nm`.
       const name = refusedKey(node.propertyName);
       if (name) report(name, node.propertyName);
-    } else if (ts.isPropertyAssignment(node) && !ts.isIdentifier(node.name) && isAssignmentTarget(node.parent)) {
+    } else if (
+      ts.isPropertyAssignment(node) &&
+      !ts.isIdentifier(node.name) &&
+      isAssignmentTarget(node.parent)
+    ) {
       // `({ 'InjectModel': x } = nm)`, `({ ['InjectModel']: x } = nm)`.
       const name = refusedKey(node.name);
       if (name) report(name, node.name);
-    } else if (isStringKey(node) && NAMES.includes(node.text) && !read.has(node) && !declaresLiteral(node)) {
+    } else if (
+      isStringKey(node) &&
+      NAMES.includes(node.text) &&
+      !read.has(node) &&
+      !declaresLiteral(node)
+    ) {
       // `const K = 'mongoSessionOf'`, `Reflect.get(nm, 'mongoSessionOf')`: a
       // value that names one of the refused names, whatever later holds or reads it.
       report(node.text, node);
@@ -1515,12 +1573,25 @@ export function findCalls(file, source) {
  * comment and a code built at run time (`10999 + 1`) do not.
  */
 export function findDuplicateKeyCodes(file, source) {
-  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, scriptKind(file));
+  const sf = ts.createSourceFile(
+    file,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    scriptKind(file),
+  );
   const codes = [];
   const visit = (node) => {
-    if (ts.isNumericLiteral(node) && DUPLICATE_KEY_CODES.has(Number(node.text))) {
+    if (
+      ts.isNumericLiteral(node) &&
+      DUPLICATE_KEY_CODES.has(Number(node.text))
+    ) {
       const code = String(Number(node.text));
-      codes.push({ line: sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1, token: code, call: code });
+      codes.push({
+        line: sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1,
+        token: code,
+        call: code,
+      });
     }
     ts.forEachChild(node, visit);
   };
@@ -1535,17 +1606,23 @@ export function findDuplicateKeyCodes(file, source) {
  * duplicate-key codes; the refused names are refused there as anywhere.
  */
 function isTestSupport(rel) {
-  return rel.split('/').slice(1, -1).includes('testing');
+  return rel.split("/").slice(1, -1).includes("testing");
 }
 
 /** The first syntax error in a source file, as { line, message }, or null. */
 export function parseError(file, source) {
-  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, scriptKind(file));
+  const sf = ts.createSourceFile(
+    file,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    scriptKind(file),
+  );
   const [first] = sf.parseDiagnostics ?? [];
   if (!first) return null;
   return {
     line: sf.getLineAndCharacterOfPosition(first.start ?? 0).line + 1,
-    message: ts.flattenDiagnosticMessageText(first.messageText, ' '),
+    message: ts.flattenDiagnosticMessageText(first.messageText, " "),
   };
 }
 
@@ -1560,7 +1637,8 @@ export function findViolations({ srcRoot, modules, exceptions = [] }) {
   const seenOverlap = new Set();
   for (const parent of modules) {
     const parentPath = path.join(srcRoot, parent);
-    const parentIsFolder = fs.existsSync(parentPath) && fs.statSync(parentPath).isDirectory();
+    const parentIsFolder =
+      fs.existsSync(parentPath) && fs.statSync(parentPath).isDirectory();
     for (const child of modules) {
       if (!covers(parent, child)) continue;
       const key = `${parent}\0${child}`;
@@ -1583,7 +1661,9 @@ export function findViolations({ srcRoot, modules, exceptions = [] }) {
       findings.push({
         file: mod,
         line: 0,
-        token: isListedFile(mod) ? 'missing module file' : 'missing module folder',
+        token: isListedFile(mod)
+          ? "missing module file"
+          : "missing module folder",
       });
       continue;
     }
@@ -1591,15 +1671,15 @@ export function findViolations({ srcRoot, modules, exceptions = [] }) {
     // Name order (code units), not the file system's: an exception's first
     // match must not depend on it.
     for (const file of filesOf(full).sort()) {
-      const rel = path.relative(srcRoot, file).split(path.sep).join('/');
+      const rel = path.relative(srcRoot, file).split(path.sep).join("/");
       if (TEST_FILE.test(rel)) continue;
-      const source = fs.readFileSync(file, 'utf8');
+      const source = fs.readFileSync(file, "utf8");
       const broken = parseError(rel, source);
       if (broken) {
         findings.push({
           file: rel,
           line: broken.line,
-          token: 'syntax error',
+          token: "syntax error",
           message: `does not parse (${broken.message}), so a call could hide in it`,
         });
       }
@@ -1614,24 +1694,31 @@ export function findViolations({ srcRoot, modules, exceptions = [] }) {
         if (ADAPTER.test(rel) && !isPostgresToken(token)) continue;
         if (POSTGRES_ADAPTER.test(rel) && isPostgresToken(token)) continue;
         // Each exception excuses exactly one call or code.
-        const exception = exceptions.find((e) => !used.has(e) && e.file === rel && e.call === call);
+        const exception = exceptions.find(
+          (e) => !used.has(e) && e.file === rel && e.call === call,
+        );
         if (exception) used.add(exception);
         else findings.push({ file: rel, line, token });
       }
     }
   }
   for (const e of exceptions) {
-    if (!used.has(e)) findings.push({ file: e.file, line: 0, token: `unused exception ${e.call}` });
+    if (!used.has(e))
+      findings.push({
+        file: e.file,
+        line: 0,
+        token: `unused exception ${e.call}`,
+      });
   }
   return findings;
 }
 
 function main(argv) {
-  let srcRoot = path.join(REPO_ROOT, 'apps/api/src');
+  let srcRoot = path.join(REPO_ROOT, "apps/api/src");
   const modules = [];
   for (let i = 0; i < argv.length; i += 1) {
-    if (argv[i] === '--root') srcRoot = path.resolve(argv[++i]);
-    else if (argv[i] === '--module') modules.push(argv[++i]);
+    if (argv[i] === "--root") srcRoot = path.resolve(argv[++i]);
+    else if (argv[i] === "--module") modules.push(argv[++i]);
   }
   const listed = modules.length > 0 ? modules : MODULES_BEHIND_THE_LAYER;
   const findings = findViolations({
@@ -1643,18 +1730,24 @@ function main(argv) {
     let line = isPostgresToken(f.token)
       ? `lint-model-injection: ${f.file}:${f.line} uses ${f.token} outside a .postgres.adapter.ts file`
       : `lint-model-injection: ${f.file}:${f.line} uses ${f.token} outside a .mongo.adapter.ts file`;
-    if (f.message) line = `lint-model-injection: ${f.file}:${f.line} ${f.message}`;
+    if (f.message)
+      line = `lint-model-injection: ${f.file}:${f.line} ${f.message}`;
     else if (DUPLICATE_KEY_CODES.has(Number(f.token))) {
       line = `lint-model-injection: ${f.file}:${f.line} uses the duplicate-key code ${f.token} outside a .mongo.adapter.ts file (an adapter reads it; a service catches DuplicateKeyError or reads a named result)`;
     }
     console.error(line);
   }
   if (findings.length === 0) {
-    console.log(`lint-model-injection: ok (${listed.length} module(s) behind the layer)`);
+    console.log(
+      `lint-model-injection: ok (${listed.length} module(s) behind the layer)`,
+    );
   }
   return findings.length === 0 ? 0 : 1;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (
+  process.argv[1] &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
   process.exitCode = main(process.argv.slice(2));
 }

@@ -227,4 +227,31 @@ describe('QuestOutboxConsumerService when the transaction cannot open', () => {
     expect(drain.release).toHaveBeenCalledTimes(1);
     expect(drain.release.mock.calls[0]?.[3]).toBe(refusal.message);
   });
+
+  it('passes a non-Mongo TransactionToken straight to applyOutboxInSession without mongoSessionOf (#6403)', async () => {
+    const pgToken = { kind: 'transaction-token' as const };
+    const { drain, progress } = build({});
+    const consumer = new QuestOutboxConsumerService(
+      {
+        run: async (fn: (tx: typeof pgToken) => Promise<unknown>) =>
+          fn(pgToken),
+      } as never,
+      drain as unknown as QuestOutboxDrainPort,
+      progress as never,
+      { enabled: true, assertReady: jest.fn() } as never,
+      { capture: jest.fn() } as never,
+    );
+    await expect(consumer.drainOne()).resolves.toBe(true);
+    expect(progress.applyOutboxInSession).toHaveBeenCalledWith(
+      leased,
+      pgToken,
+      {},
+    );
+    expect(drain.complete).toHaveBeenCalledWith(
+      leased._id,
+      expect.any(String),
+      expect.any(Date),
+      pgToken,
+    );
+  });
 });

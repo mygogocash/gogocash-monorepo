@@ -155,7 +155,7 @@ describe('the provisional-score ports in every context that builds their consume
         lint,
       )?.[1] ?? '';
     const entries = [
-      ...list.replace(/\/\/.*$/gm, '').matchAll(/'([^']+)'/g),
+      ...list.replace(/\/\/.*$/gm, '').matchAll(/['"]([^'"]+)['"]/g),
     ].map((match) => match[1]);
     for (const file of [
       'quest-provisional-score.read.service.ts',
@@ -165,8 +165,8 @@ describe('the provisional-score ports in every context that builds their consume
     ]) {
       expect(entries).toContain(`quest-provisional-score/${file}`);
     }
-    expect(lint).toContain(
-      "file: 'quest-provisional-score/quest-provisional-score.worker.ts',\n    call: 'mongoSessionOf(tx)',",
+    expect(lint).not.toContain(
+      "file: 'quest-provisional-score/quest-provisional-score.worker.ts'",
     );
   });
 

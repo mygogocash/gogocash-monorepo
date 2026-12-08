@@ -10,6 +10,7 @@ import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import {
   POSTGRES_POOL_MISSING_MESSAGE,
   isMongoDuplicateKey,
+  mongoSessionOf,
 } from 'src/data-access/transaction.mongo.adapter';
 
 import {
@@ -144,6 +145,9 @@ export class MongoSchedulerLockAdapter extends SchedulerLockPort {
           .maxTimeMS(callTimeoutMs)
           .exec();
         if (fenced.matchedCount !== 1) throw new WriteFenceLostError();
+      },
+      async assertInTransaction(tx): Promise<void> {
+        return this.assertInSession(mongoSessionOf(tx));
       },
       async assertHeld(): Promise<void> {
         const found = await lockModel

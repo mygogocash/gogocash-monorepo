@@ -39,6 +39,9 @@ describe('scheduler write fence, no database (#6358 Part 2)', () => {
     await expect(fence!.assertInSession({} as ClientSession)).rejects.toThrow(
       WriteFenceLostError,
     );
+    await expect(
+      fence!.assertInTransaction!({ kind: 'transaction-token' }),
+    ).rejects.toThrow(WriteFenceLostError);
     await expect(fence!.assertHeld()).rejects.toThrow(WriteFenceLostError);
   });
 
