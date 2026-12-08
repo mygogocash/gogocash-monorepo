@@ -621,12 +621,29 @@ export class PostgresUserServiceAuxAdapter extends UserServiceAuxPort {
       .filter((hex): hex is string => hex !== null);
     if (hexIds.length === 0) return [];
     const accounts = await this.prisma.$queryRaw<
-      Array<Record<string, unknown>>
+      Array<{
+        id: string;
+        buyer_id: string | null;
+        buyer_token: string | null;
+        phone_number: string | null;
+        email: string | null;
+        publisher_id: string | null;
+        first_name: string | null;
+        last_name: string | null;
+        balance_stored: boolean;
+        banned: boolean | null;
+        banned_stored: boolean;
+        created_at: Date | string | null;
+        updated_at: Date | string | null;
+        extra: unknown;
+      }>
     >(
       pgSql`SELECT id, buyer_id, buyer_token, phone_number, email, publisher_id,
-                   balance_stored, ${raw(utcCol('created_at'))}, ${raw(utcCol('updated_at'))}
+                   first_name, last_name, balance_stored, banned, banned_stored,
+                   ${raw(utcCol('created_at'))}, ${raw(utcCol('updated_at'))}, extra
             FROM ${this.myCashbackTable}
-            WHERE id IN (${join(hexIds)})`,
+            WHERE id IN (${join(hexIds)})
+            ORDER BY id COLLATE "C" ASC`,
     );
     if (accounts.length === 0) return [];
     const balances = await this.prisma.$queryRaw<
@@ -666,11 +683,45 @@ export class PostgresUserServiceAuxAdapter extends UserServiceAuxPort {
     return accounts.map((row) => {
       const id = String(row.id);
       const out: Record<string, unknown> = {
-        ...row,
         _id: Types.ObjectId.isValid(id) ? new Types.ObjectId(id) : id,
       };
+      if (row.buyer_id !== null) out.buyerId = row.buyer_id;
+      if (row.buyer_token !== null) out.buyerToken = row.buyer_token;
+      if (row.phone_number !== null) out.phoneNumber = row.phone_number;
+      if (row.email !== null) out.email = row.email;
+      if (row.publisher_id !== null) {
+        out.publisherId = Types.ObjectId.isValid(row.publisher_id)
+          ? new Types.ObjectId(row.publisher_id)
+          : row.publisher_id;
+      }
+      if (row.first_name !== null) out.firstName = row.first_name;
+      if (row.last_name !== null) out.lastName = row.last_name;
       if (row.balance_stored === true) {
         out.balance = balancesByAccount.get(id) ?? [];
+      }
+      if (row.banned_stored === true) out.banned = row.banned;
+      if (row.created_at !== null) {
+        out.createdAt =
+          row.created_at instanceof Date
+            ? row.created_at
+            : new Date(row.created_at);
+      }
+      if (row.updated_at !== null) {
+        out.updatedAt =
+          row.updated_at instanceof Date
+            ? row.updated_at
+            : new Date(row.updated_at);
+      }
+      if (
+        row.extra !== null &&
+        typeof row.extra === 'object' &&
+        !Array.isArray(row.extra)
+      ) {
+        for (const [k, v] of Object.entries(
+          row.extra as Record<string, unknown>,
+        )) {
+          if (!(k in out)) out[k] = v;
+        }
       }
       return out;
     });

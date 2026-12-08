@@ -529,7 +529,12 @@ export class PostgresDashboardMoneyAdapter extends DashboardMoneyPort {
         FROM grouped g
         LEFT JOIN LATERAL (
           SELECT
-            c.offer_name,
+            CASE
+              WHEN 'offer_name' = ANY(COALESCE(c.stored_absent_keys, '{}'::text[]))
+                OR 'offer_name' = ANY(COALESCE(c.stored_null_keys, '{}'::text[]))
+              THEN NULL
+              ELSE c.offer_name
+            END AS offer_name,
             c.merchant_id,
             ('merchant_id' = ANY(COALESCE(c.stored_absent_keys, '{}'::text[]))) AS merchant_absent,
             c.catalog_offer_id,

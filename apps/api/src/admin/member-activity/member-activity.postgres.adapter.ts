@@ -113,6 +113,8 @@ type AdjustmentSqlRow = {
   created_at_raw: unknown;
   partner_reversal_kind: string | null;
   partner_reversal_subject: string | null;
+  stored_null_keys: string[] | null;
+  stored_absent_keys: string[] | null;
   extra: Record<string, unknown> | null;
 };
 
@@ -128,6 +130,7 @@ type PointSqlRow = {
   created_at_kind: string | null;
   created_at_raw: unknown;
   stored_null_keys: string[] | null;
+  stored_absent_keys: string[] | null;
 };
 
 type FriendSqlRow = {
@@ -136,6 +139,7 @@ type FriendSqlRow = {
   created_at_kind: string | null;
   created_at_raw: unknown;
   stored_null_keys: string[] | null;
+  stored_absent_keys: string[] | null;
 };
 
 function setOptionalDate(
@@ -338,6 +342,8 @@ export class PostgresMemberActivityAdapter extends MemberActivityPort {
             a.created_at_raw,
             a.partner_reversal_kind,
             a.partner_reversal_subject,
+            a.stored_null_keys,
+            a.stored_absent_keys,
             a.extra
           FROM ${this.adjustmentsTable} a
           WHERE ${where}
@@ -359,7 +365,8 @@ export class PostgresMemberActivityAdapter extends MemberActivityPort {
             ${pgRaw(utcCol('p.created_at', 'created_at_utc'))},
             p.created_at_kind,
             p.created_at_raw,
-            p.stored_null_keys
+            p.stored_null_keys,
+            p.stored_absent_keys
           FROM ${this.pointsTable} p
           WHERE ${where}
           ORDER BY ${timeColRaw} DESC, ${aliasIdRaw} COLLATE "C" DESC
@@ -584,21 +591,27 @@ export class PostgresMemberActivityAdapter extends MemberActivityPort {
     const absentKeys = new Set(r.stored_absent_keys ?? []);
     const row: MemberActivityEventRow = {
       _id: r.id,
-      status: decodeScalar(r.status, null, r.status_raw),
-      amount_total: decodeScalar(
-        r.amount_total,
-        null,
-        r.amount_total_raw,
-        true,
-      ),
-      amount_net: decodeScalar(
-        r.amount_net,
-        r.amount_net_kind,
-        r.amount_net_raw,
-        true,
-      ),
-      currency: decodeScalar(r.currency, r.currency_kind, r.currency_raw),
     };
+    if (!absentKeys.has('status')) {
+      row.status = nullKeys.has('status')
+        ? null
+        : decodeScalar(r.status, null, r.status_raw);
+    }
+    if (!absentKeys.has('amount_total')) {
+      row.amount_total = nullKeys.has('amount_total')
+        ? null
+        : decodeScalar(r.amount_total, null, r.amount_total_raw, true);
+    }
+    if (!absentKeys.has('amount_net')) {
+      row.amount_net = nullKeys.has('amount_net')
+        ? null
+        : decodeScalar(r.amount_net, r.amount_net_kind, r.amount_net_raw, true);
+    }
+    if (!absentKeys.has('currency')) {
+      row.currency = nullKeys.has('currency')
+        ? null
+        : decodeScalar(r.currency, r.currency_kind, r.currency_raw);
+    }
     setMarkedDate(
       row,
       'createdAt',
@@ -697,29 +710,38 @@ export class PostgresMemberActivityAdapter extends MemberActivityPort {
   }
 
   private mapAdjustmentRow(r: AdjustmentSqlRow): MemberActivityEventRow {
-    const extraNullKeys = new Set(
-      Array.isArray(r.extra?.__null_keys)
+    const nullKeys = new Set([
+      ...(r.stored_null_keys ?? []),
+      ...(Array.isArray(r.extra?.__null_keys)
         ? (r.extra.__null_keys as string[])
-        : [],
-    );
+        : []),
+    ]);
+    const absentKeys = new Set(r.stored_absent_keys ?? []);
     const row: MemberActivityEventRow = {
       _id: r.id,
       type: r.type,
-      amount: Number(r.amount),
     };
-    if (extraNullKeys.has('currency')) {
-      row.currency = null;
-    } else if (r.currency !== null) {
-      row.currency = r.currency;
+    if (!absentKeys.has('amount')) {
+      row.amount = nullKeys.has('amount') ? null : Number(r.amount);
     }
-    row.reason = r.reason;
+    if (!absentKeys.has('currency')) {
+      if (nullKeys.has('currency')) {
+        row.currency = null;
+      } else if (r.currency !== null) {
+        row.currency = r.currency;
+      }
+    }
+    if (!absentKeys.has('reason')) {
+      row.reason = nullKeys.has('reason') ? null : r.reason;
+    }
     setMarkedDate(
       row,
       'createdAt',
       r.created_at_utc,
       r.created_at_kind,
       r.created_at_raw,
-      extraNullKeys,
+      nullKeys,
+      absentKeys,
     );
     if (
       r.partner_reversal_kind !== null ||
@@ -737,12 +759,15 @@ export class PostgresMemberActivityAdapter extends MemberActivityPort {
 
   private mapPointRow(r: PointSqlRow): MemberActivityEventRow {
     const nullKeys = new Set(r.stored_null_keys ?? []);
+    const absentKeys = new Set(r.stored_absent_keys ?? []);
     const row: MemberActivityEventRow = {
       _id: r.id,
       type: decodeScalar(r.type, null, r.type_raw),
       point: decodeScalar(r.point, r.point_kind, r.point_raw, true),
-      action: r.action,
     };
+    if (!absentKeys.has('action')) {
+      row.action = nullKeys.has('action') ? null : r.action;
+    }
     setMarkedDate(
       row,
       'createdAt',
