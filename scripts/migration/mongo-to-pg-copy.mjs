@@ -8724,7 +8724,7 @@ export const TABLE_SPECS = {
   },
   membership_tiers: {
     table: "membership_tiers",
-    collection: "membership_tiers",
+    collection: "membershiptiers",
     columns: MEMBERSHIP_TIERS_COLS,
     mapDoc: mapMembershipTiersDoc,
   },

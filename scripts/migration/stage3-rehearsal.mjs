@@ -72,7 +72,7 @@ const MIGRATIONS_DIR = path.join(
   REPO_ROOT,
   "apps/api/src/data-access/postgres/migrations",
 );
-const MAX_CORE_MIGRATION = 60;
+const MAX_CORE_MIGRATION = 61;
 const DEFAULT_REHEARSAL_BATCH_SIZE = 2;
 
 const FORBIDDEN_CLI_URI_RE =
@@ -824,6 +824,17 @@ export function buildRehearsalFixtures() {
         plan: "gogopass",
         status: "active",
         tier_id: oid(0x651),
+        createdAt: t1,
+      },
+    ],
+    membershiptiers: [
+      {
+        _id: oid(0x651),
+        key: "plus",
+        name: "GoGoPass Plus",
+        rank: 1,
+        active: true,
+        bonus_percent: 5,
         createdAt: t1,
       },
     ],

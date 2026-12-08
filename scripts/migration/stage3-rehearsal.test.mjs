@@ -313,7 +313,7 @@ test("CLI process refuses missing --confirm-target cleanly without leaking URIs"
   assert.match(dryRes.stdout, /dry-run: no change/);
 });
 
-test("real PG19 integration: end-to-end cutover rehearsal runs migrations 0001..0060, copy + --resume-from, parity & fail-closed drift proofs with zero PII leakage", async () => {
+test("real PG19 integration: end-to-end cutover rehearsal runs migrations 0001..0061, copy + --resume-from, parity & fail-closed drift proofs with zero PII leakage", async () => {
   assert.ok(findPg19BinDir(process.env));
 
   // Smoke-check exported fixture/client/migration helpers cleanly.
@@ -335,14 +335,14 @@ test("real PG19 integration: end-to-end cutover rehearsal runs migrations 0001..
     io,
     pgStarter: async (opts) => {
       const pg19 = await startThrowawayPg19(opts);
-      assert.equal(pg19.migrations.appliedCount, 60);
+      assert.equal(pg19.migrations.appliedCount, 61);
       assert.equal(
         pg19.migrations.firstMigration,
         "0001_market_app_chrome.sql",
       );
       assert.equal(
         pg19.migrations.lastMigration,
-        "0060_final_compat_markers.sql",
+        "0061_performance_indexes.sql",
       );
       // Verify re-running applyCoreMigrations helper check against empty schema path would fail closed if missing dir
       await assert.rejects(
@@ -358,8 +358,9 @@ test("real PG19 integration: end-to-end cutover rehearsal runs migrations 0001..
 
   assert.equal(report.ok, true);
   assert.equal(report.mode, "self-contained");
-  assert.equal(report.migrations.appliedCount, 60);
+  assert.equal(report.migrations.appliedCount, 61);
   assert.equal(Object.keys(report.initialCopy).length, 204);
+  assert.equal(report.initialCopy.membership_tiers.rows, 1);
   assert.equal(report.initialCopy.users.rows, 3);
   assert.equal(report.initialCopy.users.childRows, 2);
   assert.equal(report.initialCopy.conversions.rows, 4);
@@ -392,7 +393,7 @@ test("real PG19 integration: end-to-end cutover rehearsal runs migrations 0001..
   assert.equal(report.driftProofs.checksumDriftDetected, true);
 
   const combinedLogs = io.getOut() + "\n" + io.getErr();
-  assert.match(combinedLogs, /step: pg19 migrated 60 files/);
+  assert.match(combinedLogs, /step: pg19 migrated 61 files/);
   assert.match(
     combinedLogs,
     /step: resume-from verified \(conversions:aa0303\.\.\. rows=2\)/,

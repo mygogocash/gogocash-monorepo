@@ -694,7 +694,7 @@ function makeFullFixtures() {
         createdAt: t1,
       },
     ],
-    membership_tiers: [
+    membershiptiers: [
       {
         _id: tier1,
         key: "plus",
