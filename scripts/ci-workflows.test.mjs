@@ -14111,3 +14111,60 @@ test('the secrets matcher finds each form that reads a secret, and nothing else 
     assert.deepEqual(at(job(lines)), [], label);
   }
 });
+
+test('ci.yml packages job runs the customer-web Worker pre-deploy parity gate (#6450 Part 2)', () => {
+  const packagesJob = jobBlock(read(CI), 'packages');
+  assert.match(
+    packagesJob,
+    /^\s*- run: node scripts\/worker-deploy-gate\.mjs --pre-deploy\s*$/m,
+    'packages job must run node scripts/worker-deploy-gate.mjs --pre-deploy',
+  );
+});
+
+test('pre-deploy-verify verifies live customer-web Worker commit when WORKER_ORIGIN_URL is set without npm ci (#6450 Part 2)', () => {
+  const verifyYaml = read(VERIFY);
+  assert.doesNotMatch(verifyYaml, /setup-node-monorepo|npm ci/, 'pre-deploy-verify must stay dependency-free');
+
+  const verifyJob = jobBlock(verifyYaml, 'verify');
+  const step = stepBlock(verifyJob, 'Verify customer web Worker live commit');
+  assert.match(step, /^ {8}if: steps\.env\.outputs\.lane != ''\s*$/m);
+  assert.match(
+    step,
+    /WORKER_ORIGIN_URL: \$\{\{ steps\.env\.outputs\.lane == 'production' && vars\.WORKER_PRODUCTION_URL \|\| vars\.WORKER_PREVIEW_URL \}\}/,
+  );
+  assert.match(step, /EXPECTED_COMMIT: \$\{\{ steps\.env\.outputs\.expected_sha \}\}/);
+
+  const workerIdx = verifyJob.indexOf('Verify customer web Worker live commit');
+  const emitIdx = verifyJob.indexOf('Emit acceptance evidence');
+  assert.notEqual(emitIdx, -1);
+  assert.ok(workerIdx !== -1 && workerIdx < emitIdx, 'Verify customer web Worker live commit must run before Emit acceptance evidence');
+
+  const run = workflowStepRunner(VERIFY, 'verify', 'Verify customer web Worker live commit', {
+    node: [
+      'printf "node %s\\n" "$*" >> "$FAKE_DIR/calls"',
+      'if [ -n "${FAKE_NODE_EXIT:-}" ]; then exit "$FAKE_NODE_EXIT"; fi',
+    ],
+  });
+
+  const sha = 'a'.repeat(40);
+  const skipped = run([], { WORKER_ORIGIN_URL: '', EXPECTED_COMMIT: sha });
+  assert.equal(skipped.status, 0, skipped.out);
+  assert.match(skipped.out, /::notice::WORKER_ORIGIN_URL not set; skipping live Worker version verification\./);
+  assert.deepEqual(skipped.calls, []);
+
+  const passed = run([], { WORKER_ORIGIN_URL: 'https://preview.gogocash.co', EXPECTED_COMMIT: sha });
+  assert.equal(passed.status, 0, passed.out);
+  assert.deepEqual(passed.calls, [
+    `node scripts/worker-deploy-gate.mjs --verify-live --origin https://preview.gogocash.co --expected-commit ${sha}`,
+  ]);
+
+  const failed = run([], {
+    WORKER_ORIGIN_URL: 'https://app.gogocash.co',
+    EXPECTED_COMMIT: sha,
+    FAKE_NODE_EXIT: '1',
+  });
+  assert.equal(failed.status, 1, failed.out);
+  assert.deepEqual(failed.calls, [
+    `node scripts/worker-deploy-gate.mjs --verify-live --origin https://app.gogocash.co --expected-commit ${sha}`,
+  ]);
+});

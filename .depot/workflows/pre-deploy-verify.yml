@@ -560,6 +560,19 @@ jobs:
           mkdir -p release-evidence
           node scripts/probe-public-sourcemaps.mjs --receipt release-evidence/public-sourcemaps.md
 
+      - name: Verify customer web Worker live commit
+        if: steps.env.outputs.lane != ''
+        env:
+          WORKER_ORIGIN_URL: ${{ steps.env.outputs.lane == 'production' && vars.WORKER_PRODUCTION_URL || vars.WORKER_PREVIEW_URL }}
+          EXPECTED_COMMIT: ${{ steps.env.outputs.expected_sha }}
+        run: |
+          set -euo pipefail
+          if [ -z "${WORKER_ORIGIN_URL:-}" ]; then
+            echo "::notice::WORKER_ORIGIN_URL not set; skipping live Worker version verification."
+            exit 0
+          fi
+          node scripts/worker-deploy-gate.mjs --verify-live --origin "$WORKER_ORIGIN_URL" --expected-commit "$EXPECTED_COMMIT"
+
       - name: Emit acceptance evidence
         if: ${{ always() }}
         env:
