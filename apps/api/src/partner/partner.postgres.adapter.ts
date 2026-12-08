@@ -812,6 +812,18 @@ export class PostgresPartnerAdapter extends PartnerPort {
       .toLowerCase();
     const amountMinor = String(doc.amount_minor ?? '');
     const confirmations = Number(doc.confirmations);
+    if (
+      !partnerKey ||
+      !txHash ||
+      !eventId ||
+      !tokenAddress ||
+      !recipient ||
+      !amountMinor
+    ) {
+      throw new Error(
+        'PartnerChainClaim validation failed: required field is empty.',
+      );
+    }
     const nowIso = new Date().toISOString();
 
     try {

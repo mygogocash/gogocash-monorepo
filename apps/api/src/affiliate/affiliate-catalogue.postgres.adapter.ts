@@ -303,7 +303,9 @@ function offerFilterToSql(filter: Record<string, unknown>): PgSqlFragment {
         offerFilterToSql(item as Record<string, unknown>),
       );
       clauses.push(
-        sub.length > 0 ? pgSql`NOT (${pgJoin(sub, ' OR ')})` : pgSql`TRUE`,
+        sub.length > 0
+          ? pgSql`(${pgJoin(sub, ' OR ')}) IS NOT TRUE`
+          : pgSql`TRUE`,
       );
     } else {
       clauses.push(fieldConditionToSql(key, value));
