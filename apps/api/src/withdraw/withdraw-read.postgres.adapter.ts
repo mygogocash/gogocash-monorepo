@@ -34,9 +34,13 @@ type MemberSqlRow = {
   id: string;
   username: string;
   email: string;
+  country: string | null;
   market: string | null;
+  mobile: string | null;
   wallet_frozen: boolean | null;
   credit_score: string | null;
+  created_at_utc: string | null;
+  updated_at_utc: string | null;
   stored_null_keys: string[] | null;
   extra: Record<string, unknown> | null;
 };
@@ -63,6 +67,17 @@ type FeeRateSqlRow = {
   minimum_withdraw_usd: string | null;
   withdraw_regions: unknown;
   global_max_cap_mode: string | null;
+  global_max_cap_percent: string | null;
+  global_max_cap_amount: string | null;
+  global_max_cap_currency: string | null;
+  global_withdraw_fee: string | null;
+  global_minimum_withdraw: string | null;
+  global_withdraw_currency: string | null;
+  withdraw_processing_days_min: number | null;
+  withdraw_processing_days_max: number | null;
+  referral_bonus_percent: string | null;
+  created_at_utc: string | null;
+  updated_at_utc: string | null;
   extra: Record<string, unknown> | null;
 };
 
@@ -103,6 +118,14 @@ type ConversionSqlRow = {
   upsize_window_matched_is_null: boolean | null;
   upsize_max_cap_snapshot: string | null;
   upsize_snapshot_at_utc: string | null;
+  terms_fee_percent: string | null;
+  terms_fee_percent_is_null: boolean | null;
+  terms_max_cap: string | null;
+  terms_member_rate: string | null;
+  terms_snapshot_at_utc: string | null;
+  locked_cashback: string | null;
+  locked_payout: string | null;
+  locked_at_utc: string | null;
   quest_synthetic_reward: boolean | null;
   offer_name: string;
   flagged: boolean | null;
@@ -258,6 +281,15 @@ function mapMemberRow(
     ),
   };
 
+  if (row.country !== null) out.country = row.country;
+  if (row.mobile !== null) out.mobile = row.mobile;
+  if (row.created_at_utc !== null) {
+    out.createdAt = new Date(row.created_at_utc);
+  }
+  if (row.updated_at_utc !== null) {
+    out.updatedAt = new Date(row.updated_at_utc);
+  }
+
   for (const [k, v] of Object.entries(extra)) {
     if (k === '__raw' || k === '__id_kind') continue;
     out[k] = v;
@@ -313,6 +345,39 @@ function mapFeeRateRow(row: FeeRateSqlRow): WithdrawFeeRateRow {
   }
   if (row.minimum_withdraw_usd !== null) {
     out.minimum_withdraw_usd = Number(row.minimum_withdraw_usd);
+  }
+  if (row.global_max_cap_percent !== null) {
+    out.global_max_cap_percent = Number(row.global_max_cap_percent);
+  }
+  if (row.global_max_cap_amount !== null) {
+    out.global_max_cap_amount = Number(row.global_max_cap_amount);
+  }
+  if (row.global_max_cap_currency !== null) {
+    out.global_max_cap_currency = row.global_max_cap_currency;
+  }
+  if (row.global_withdraw_fee !== null) {
+    out.global_withdraw_fee = Number(row.global_withdraw_fee);
+  }
+  if (row.global_minimum_withdraw !== null) {
+    out.global_minimum_withdraw = Number(row.global_minimum_withdraw);
+  }
+  if (row.global_withdraw_currency !== null) {
+    out.global_withdraw_currency = row.global_withdraw_currency;
+  }
+  if (row.withdraw_processing_days_min !== null) {
+    out.withdraw_processing_days_min = Number(row.withdraw_processing_days_min);
+  }
+  if (row.withdraw_processing_days_max !== null) {
+    out.withdraw_processing_days_max = Number(row.withdraw_processing_days_max);
+  }
+  if (row.referral_bonus_percent !== null) {
+    out.referral_bonus_percent = Number(row.referral_bonus_percent);
+  }
+  if (row.created_at_utc !== null) {
+    out.createdAt = new Date(row.created_at_utc);
+  }
+  if (row.updated_at_utc !== null) {
+    out.updatedAt = new Date(row.updated_at_utc);
   }
 
   return out as unknown as WithdrawFeeRateRow;
@@ -468,6 +533,31 @@ function mapConversionBase(row: ConversionSqlRow): Record<string, unknown> {
   ) {
     out.upsize_snapshot_at = new Date(row.upsize_snapshot_at_utc);
   }
+  if (!absent.has('terms_fee_percent')) {
+    if (row.terms_fee_percent_is_null) {
+      out.terms_fee_percent = null;
+    } else if (row.terms_fee_percent !== null) {
+      out.terms_fee_percent = Number(row.terms_fee_percent);
+    }
+  }
+  if (!absent.has('terms_max_cap') && row.terms_max_cap !== null) {
+    out.terms_max_cap = Number(row.terms_max_cap);
+  }
+  if (!absent.has('terms_member_rate') && row.terms_member_rate !== null) {
+    out.terms_member_rate = Number(row.terms_member_rate);
+  }
+  if (!absent.has('terms_snapshot_at') && row.terms_snapshot_at_utc !== null) {
+    out.terms_snapshot_at = new Date(row.terms_snapshot_at_utc);
+  }
+  if (!absent.has('locked_cashback') && row.locked_cashback !== null) {
+    out.locked_cashback = Number(row.locked_cashback);
+  }
+  if (!absent.has('locked_payout') && row.locked_payout !== null) {
+    out.locked_payout = Number(row.locked_payout);
+  }
+  if (!absent.has('locked_at') && row.locked_at_utc !== null) {
+    out.locked_at = new Date(row.locked_at_utc);
+  }
   if (
     !absent.has('quest_synthetic_reward') &&
     row.quest_synthetic_reward !== null
@@ -503,6 +593,7 @@ function mapOfferRow(row: OfferSqlRow): Record<string, unknown> {
   const out: Record<string, unknown> = {
     _id: new Types.ObjectId(row.id),
   };
+
   for (const [k, v] of Object.entries(extra)) {
     if (k === '__raw' || k === '__absent_keys') continue;
     out[k] = v;
@@ -549,6 +640,7 @@ function mapWithdrawRow(row: WithdrawSqlRow): WithdrawLeanRow {
   const out: Record<string, unknown> = {
     _id: new Types.ObjectId(row.id),
   };
+
   for (const [k, v] of Object.entries(extra)) {
     if (k === '__raw') continue;
     out[k] = v;
@@ -610,6 +702,7 @@ function mapWalletAdjRow(row: WalletAdjSqlRow): WalletAdjustmentLeanRow {
     idempotency_key: row.idempotency_key,
     idempotency_effect_hash: row.idempotency_effect_hash,
   };
+
   for (const [k, v] of Object.entries(extra)) {
     if (k === '__raw' || k === '__user_id_kind') continue;
     out[k] = v;
@@ -662,8 +755,11 @@ export class PostgresWithdrawReadAdapter extends WithdrawReadPort {
     const idHex = new Types.ObjectId(memberId).toHexString();
     const row = await this.db.queryOne<MemberSqlRow>(
       pgSql`SELECT
-              id, username, email, market, wallet_frozen,
-              credit_score::text, stored_null_keys, extra
+              id, username, email, country, market, mobile, wallet_frozen,
+              credit_score::text,
+              to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at_utc,
+              to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS updated_at_utc,
+              stored_null_keys, extra
             FROM ${this.usersTable}
             WHERE id = ${idHex}
               AND (extra IS NULL OR extra->>'__id_kind' IS DISTINCT FROM 'text')
@@ -687,7 +783,14 @@ export class PostgresWithdrawReadAdapter extends WithdrawReadPort {
               fee_withdraw_thb::text, fee_withdraw_thb_raw,
               fee_withdraw_usd::text, fee_withdraw_usd_raw,
               minimum_withdraw::text, minimum_withdraw_thb::text, minimum_withdraw_usd::text,
-              withdraw_regions, global_max_cap_mode, extra
+              withdraw_regions, global_max_cap_mode,
+              global_max_cap_percent::text, global_max_cap_amount::text, global_max_cap_currency,
+              global_withdraw_fee::text, global_minimum_withdraw::text, global_withdraw_currency,
+              withdraw_processing_days_min, withdraw_processing_days_max,
+              referral_bonus_percent::text,
+              to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at_utc,
+              to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS updated_at_utc,
+              extra
             FROM ${this.feeRatesTable}
             ORDER BY row_id ASC
             LIMIT 1`,
@@ -724,6 +827,11 @@ export class PostgresWithdrawReadAdapter extends WithdrawReadPort {
               upsize_window_matched, upsize_window_matched_is_null,
               upsize_max_cap_snapshot::text,
               to_char(upsize_snapshot_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS upsize_snapshot_at_utc,
+              terms_fee_percent::text, terms_fee_percent_is_null,
+              terms_max_cap::text, terms_member_rate::text,
+              to_char(terms_snapshot_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS terms_snapshot_at_utc,
+              locked_cashback::text, locked_payout::text,
+              to_char(locked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS locked_at_utc,
               quest_synthetic_reward, offer_name,
               flagged, flag_reason, flag_source,
               to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at_utc,
@@ -934,8 +1042,11 @@ export class PostgresWithdrawReadAdapter extends WithdrawReadPort {
 
     const row = await this.db.queryOne<MemberSqlRow>(
       pgSql`SELECT
-              u.id, u.username, u.email, u.market, u.wallet_frozen,
-              u.credit_score::text, u.stored_null_keys, u.extra
+              u.id, u.username, u.email, u.country, u.market, u.mobile, u.wallet_frozen,
+              u.credit_score::text,
+              to_char(u.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at_utc,
+              to_char(u.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS updated_at_utc,
+              u.stored_null_keys, u.extra
             FROM ${this.usersTable} u
             WHERE EXISTS (
               SELECT 1

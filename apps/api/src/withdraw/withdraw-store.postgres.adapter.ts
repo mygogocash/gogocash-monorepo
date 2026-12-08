@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 
 import {
   BadRequestException,
@@ -11,6 +11,11 @@ import {
 } from '@nestjs/common';
 import { Types } from 'mongoose';
 import type { Pool } from 'pg';
+
+import {
+  ADMIN_V2_REWARD_KEY_OTHER_MEMBER_MESSAGE,
+  ADMIN_V2_REWARD_KEY_RELEASED_MESSAGE,
+} from '@gogocash/contracts';
 
 import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
 import type { AppendActivityInput } from 'src/admin/activity/admin-activity.service';
@@ -100,6 +105,7 @@ import type { WithdrawDocument } from './schemas/withdraw.schema';
 import { WithdrawBlockedError } from './withdraw-analytics';
 import {
   isSelfVoidedWithdraw,
+  selfVoidedWithdrawConflict,
   type DualPayoutCompanionRow,
 } from './withdraw-dual-payout';
 import { payoutCorrectionSatisfiedBy } from './payout-detail-correction';
@@ -261,15 +267,12 @@ const CONVERSION_SELECT_COLS = pgSql`
   flagged, flagged_kind, flagged_raw, flag_reason, flag_source, hold_release,
   quest_synthetic_reward,
   reward_idempotency_key, reward_idempotency_effect_hash, reward_idempotency_actor_id,
-  quest_payout_key,
+  quest_payout_key, lifecycle_transition_version,
   to_char(created_at AT TIME ZONE 'UTC', ${UTC_ISO_FMT}) AS created_at_utc,
   to_char(updated_at AT TIME ZONE 'UTC', ${UTC_ISO_FMT}) AS updated_at_utc,
   stored_absent_keys, stored_null_keys, extra
 `;
 
-const WITHDRAW_SETTLED_LOWER = WITHDRAW_SETTLED_STATUSES.map((s) =>
-  s.toLowerCase(),
-);
 const WITHDRAW_RELEASED_LOWER = WITHDRAW_RELEASED_STATUSES.map((s) =>
   s.toLowerCase(),
 );
@@ -362,6 +365,8 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
               global_withdraw_currency,
               withdraw_processing_days_min, withdraw_processing_days_max,
               referral_bonus_percent::text, referral_bonus_percent_stored, referral_bonus_percent_kind, referral_bonus_percent_raw,
+              to_char(created_at AT TIME ZONE 'UTC', ${UTC_ISO_FMT}) AS created_at_utc,
+              to_char(updated_at AT TIME ZONE 'UTC', ${UTC_ISO_FMT}) AS updated_at_utc,
               extra
             FROM ${this.feeRatesTable}
             ORDER BY row_id ASC
@@ -380,12 +385,15 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
     const row = await db.queryOne<UserSqlRow>(
       pgSql`SELECT
               id, id_firebase, address, email, username, username_kind, username_raw,
-              market, mobile, wallet_frozen, disabled, disabled_kind, disabled_text,
+              country, market, mobile, wallet_frozen, disabled, disabled_kind, disabled_text,
               credit_score::text, merged_into_user_id, merged_into_user_id_raw,
               merged_account_ids,
               to_char(deletion_requested_at AT TIME ZONE 'UTC', ${UTC_ISO_FMT}) AS deletion_requested_at_utc,
               to_char(deletion_scheduled_for AT TIME ZONE 'UTC', ${UTC_ISO_FMT}) AS deletion_scheduled_for_utc,
               to_char(anonymized_at AT TIME ZONE 'UTC', ${UTC_ISO_FMT}) AS anonymized_at_utc,
+              to_char(sessions_revoked_at AT TIME ZONE 'UTC', ${UTC_ISO_FMT}) AS sessions_revoked_at_utc,
+              to_char(created_at AT TIME ZONE 'UTC', ${UTC_ISO_FMT}) AS created_at_utc,
+              to_char(updated_at AT TIME ZONE 'UTC', ${UTC_ISO_FMT}) AS updated_at_utc,
               anonymized_at_raw, withdraw_lock_seq, stored_null_keys, extra
             FROM ${this.usersTable}
             WHERE id = ${hex}
@@ -546,9 +554,11 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
     userId: string,
     tx?: unknown,
   ): Promise<number> {
-    const cHex = toPgHexId(couponId);
-    const uHex = toPgHexId(userId);
-    if (!cHex || !uHex) return 0;
+    const cHex =
+      couponId instanceof Types.ObjectId
+        ? couponId.toHexString()
+        : new Types.ObjectId(String(couponId)).toHexString();
+    const uHex = new Types.ObjectId(userId).toHexString();
     const row = await this.exec(tx).queryOne<{ total: string }>(
       pgSql`SELECT COUNT(*)::text AS total
             FROM ${this.couponRedemptionsTable}
@@ -582,7 +592,7 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
     doc: Record<string, unknown>,
     tx: unknown,
   ): Promise<void> {
-    const id = toPgHexId(doc._id) ?? randomBytes(12).toString('hex');
+    const id = toPgHexId(doc._id) ?? new Types.ObjectId().toHexString();
     const couponId = toPgHexId(doc.coupon_id);
     const userId = toPgHexId(doc.user_id);
     const withdrawId = toPgHexId(doc.withdraw_id);
@@ -617,7 +627,7 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
     doc: Record<string, unknown>,
     tx: unknown,
   ): Promise<void> {
-    const id = toPgHexId(doc._id) ?? randomBytes(12).toString('hex');
+    const id = toPgHexId(doc._id) ?? new Types.ObjectId().toHexString();
     const userId = toPgHexId(doc.user_id);
     const membershipId = toPgHexId(doc.membership_id);
     const withdrawId = toPgHexId(doc.withdraw_id);
@@ -661,44 +671,63 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
     if (!hex) {
       throw new UnauthorizedException({ message: 'User not found' });
     }
-    return this.txAdapter.run(async (tx) => {
-      const exec = postgresExecutorOf(tx);
-      const nowIso = new Date().toISOString();
-      const updated = await exec.queryOne<{ id: string }>(
-        pgSql`UPDATE ${this.usersTable}
-              SET withdraw_lock_seq = COALESCE(withdraw_lock_seq, 0) + 1,
-                  updated_at = ${nowIso}::timestamptz,
-                  stored_null_keys = array_remove(
-                    array_remove(
-                      array_remove(stored_null_keys, 'withdraw_lock_seq'),
-                      'updatedAt'
-                    ),
-                    'updated_at'
-                  )
-              WHERE id = ${hex}
-                AND COALESCE(wallet_frozen, false) = false
-                AND merged_into_user_id IS NULL
-              RETURNING id`,
-      );
-      if (!updated) {
-        await this.refuseIfMemberMerged(hex, tx);
-        const existing = await this.loadUserRow(hex, tx);
-        if (existing) {
-          throw new WithdrawBlockedError(
-            'wallet_frozen',
-            undefined,
-            'Your wallet is frozen. Contact support before withdrawing.',
-            403,
+    for (let dupAttempt = 0; ; dupAttempt += 1) {
+      try {
+        return await this.txAdapter.run(async (tx) => {
+          const exec = postgresExecutorOf(tx);
+          const nowIso = new Date().toISOString();
+          const updated = await exec.queryOne<{ id: string }>(
+            pgSql`UPDATE ${this.usersTable}
+                  SET withdraw_lock_seq = COALESCE(withdraw_lock_seq, 0) + 1,
+                      updated_at = ${nowIso}::timestamptz,
+                      stored_null_keys = array_remove(
+                        array_remove(
+                          array_remove(stored_null_keys, 'withdraw_lock_seq'),
+                          'updatedAt'
+                        ),
+                        'updated_at'
+                      )
+                  WHERE id = ${hex}
+                    AND COALESCE(wallet_frozen, false) = false
+                    AND merged_into_user_id IS NULL
+                  RETURNING id`,
           );
+          if (!updated) {
+            await this.refuseIfMemberMerged(hex, tx);
+            const existing = await this.loadUserRow(hex, tx);
+            if (existing) {
+              throw new WithdrawBlockedError(
+                'wallet_frozen',
+                undefined,
+                'Your wallet is frozen. Contact support before withdrawing.',
+                403,
+              );
+            }
+            throw new UnauthorizedException({ message: 'User not found' });
+          }
+          const lockedUser = await this.loadUserRow(hex, tx);
+          if (!lockedUser) {
+            throw new UnauthorizedException({ message: 'User not found' });
+          }
+          return work(tx, lockedUser);
+        });
+      } catch (err) {
+        const constraint =
+          err instanceof DuplicateKeyError &&
+          err.cause &&
+          typeof err.cause === 'object'
+            ? (err.cause as { constraint?: unknown }).constraint
+            : undefined;
+        if (
+          dupAttempt < 1 &&
+          (constraint === 'uniq_gogopass_monthly_benefit_slot' ||
+            constraint === 'uniq_withdraw_user_idempotency_key')
+        ) {
+          continue;
         }
-        throw new UnauthorizedException({ message: 'User not found' });
+        throw err;
       }
-      const lockedUser = await this.loadUserRow(hex, tx);
-      if (!lockedUser) {
-        throw new UnauthorizedException({ message: 'User not found' });
-      }
-      return work(tx, lockedUser);
-    });
+    }
   }
 
   async isClosureDeletionStillPending(
@@ -720,9 +749,7 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
     userId: string,
     source: AccountClosurePayoutCancelSource,
   ): Promise<AccountClosurePayoutCancelOutcome> {
-    const hex = toPgHexId(userId);
-    if (!hex) return { kind: 'absent' };
-    const ownerId = new Types.ObjectId(hex);
+    const ownerId = new Types.ObjectId(userId);
     let outcome: AccountClosurePayoutCancelOutcome = { kind: 'absent' };
     await this.txAdapter.run(async (tx) => {
       outcome = { kind: 'absent' };
@@ -734,15 +761,18 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
       );
       if (!payout) {
         outcome = { kind: 'absent' };
+        if (source === 'daily_sweep') assertWithdrawalsEnabledForJob();
         return;
       }
       const status = canonicalWithdrawStatus(payout.status);
       if (isReleasedWithdrawStatus(status)) {
         outcome = { kind: 'already_released', status };
+        if (source === 'daily_sweep') assertWithdrawalsEnabledForJob();
         return;
       }
       if (!isUnsentReservedWithdrawStatus(status)) {
         outcome = { kind: 'left', status };
+        if (source === 'daily_sweep') assertWithdrawalsEnabledForJob();
         return;
       }
       const member = await this.closureAdapter.lockMemberWithNoDeletion(
@@ -751,6 +781,7 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
       );
       if (!member) {
         outcome = { kind: 'deletion_pending' };
+        if (source === 'daily_sweep') assertWithdrawalsEnabledForJob();
         return;
       }
       const ended = await this.closureAdapter.rejectClosurePayoutInStatus(
@@ -813,14 +844,13 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
           action: 'withdraw.status_changed',
           entity_type: 'withdraw',
           entity_id: String(payout._id),
-          summary: `Cancelled closure payout (${status} -> rejected) after ${source === 'daily_sweep' ? 'daily cancellation sweep' : 'deletion cancel'}`,
+          summary: `Withdraw status ${status} → rejected: the member cancelled the account deletion`,
           metadata: {
-            user_id: hex,
-            previous_status: payout.status,
-            next_status: 'rejected',
-            reason: ACCOUNT_CLOSURE_PAYOUT_CANCELLED_REASON,
-            companions_rejected: moved,
+            from: status,
+            to: 'rejected',
+            reason: 'account_deletion_cancelled',
             account_closure_payout: true,
+            companion_status_changes: moved,
             source,
           },
         },
@@ -1004,10 +1034,11 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
     withdrawId: string,
     requesterId?: string,
   ): Promise<Record<string, unknown> | null> {
-    const hex = toPgHexId(withdrawId);
-    if (!hex) return null;
-    const ownerHex = requesterId ? toPgHexId(requesterId) : null;
-    if (requesterId && !ownerHex) return null;
+    const hex = new Types.ObjectId(withdrawId).toHexString();
+    const ownerHex =
+      requesterId !== undefined
+        ? new Types.ObjectId(requesterId).toHexString()
+        : null;
     const row = await this.db.queryOne<WithdrawSqlRow>(
       pgSql`SELECT ${WITHDRAW_SELECT_COLS}
             FROM ${this.withdrawsTable}
@@ -1173,7 +1204,7 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
     doc: Record<string, unknown>,
     tx: unknown,
   ): Promise<WithdrawDocument> {
-    const id = toPgHexId(doc._id) ?? randomBytes(12).toString('hex');
+    const id = toPgHexId(doc._id) ?? new Types.ObjectId().toHexString();
     const userId = toPgHexId(doc.user_id);
     if (!userId) throw new BadRequestException('Invalid user_id');
     const nowIso =
@@ -1226,6 +1257,7 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
                 chain_record_broadcast_hash, chain_record_broadcast_at,
                 chain_record_attempts, flagged, flag_reason, admin_flag_reason,
                 flag_source, admin_flag_reason_flagged, rejection_reason,
+                payout_correction_fields,
                 withdraw_mode, chain, authorization_expires_at,
                 authorization_state, authorization_request_hash,
                 authorization_signature, authorization_amount_atomic,
@@ -1279,6 +1311,7 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
                 ${typeof doc.flag_source === 'string' ? doc.flag_source : null},
                 ${typeof doc.admin_flag_reason_flagged === 'boolean' ? doc.admin_flag_reason_flagged : null},
                 ${typeof doc.rejection_reason === 'string' ? doc.rejection_reason : null},
+                ${Array.isArray(doc.payout_correction_fields) ? doc.payout_correction_fields.map(String) : []}::text[],
                 ${typeof doc.withdraw_mode === 'string' ? doc.withdraw_mode : 'auto'},
                 ${typeof doc.chain === 'string' ? doc.chain : null},
                 ${asPgInputIso(doc.authorization_expires_at)}::timestamptz,
@@ -1375,6 +1408,11 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
       | undefined
     > = {
       status: undefined,
+      address: undefined,
+      amount_total: 'numeric',
+      amount_net: 'numeric',
+      method: undefined,
+      currency: undefined,
       tx_hash: 'tx_hash',
       tx_hash_record: undefined,
       idempotency_key: undefined,
@@ -1873,7 +1911,7 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
     entry: AppendActivityInput,
     tx: unknown,
   ): Promise<void> {
-    const id = randomBytes(12).toString('hex');
+    const id = new Types.ObjectId().toHexString();
     const occurredAt = new Date().toISOString();
     const metadataJson = entry.metadata
       ? JSON.stringify(sanitizeJsonbValue(entry.metadata))
@@ -2081,7 +2119,7 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
       pgSql`SELECT
               COUNT(*) FILTER (WHERE user_id = ${hex} ${searchSql})::text AS total,
               COUNT(*) FILTER (WHERE user_id = ${hex} AND status = 'pending')::text AS pending,
-              COUNT(*) FILTER (WHERE user_id = ${hex} AND btrim(lower(status)) = ANY(${WITHDRAW_SETTLED_LOWER}::text[]))::text AS approved,
+              COUNT(*) FILTER (WHERE user_id = ${hex} AND status = ANY(${[...WITHDRAW_SETTLED_STATUSES]}::text[]))::text AS approved,
               COUNT(*) FILTER (WHERE user_id = ${hex} AND status = ANY(${WITHDRAW_RELEASED_LOWER}::text[]))::text AS rejected
             FROM ${this.withdrawsTable}
             WHERE user_id = ${hex}`,
@@ -2181,18 +2219,19 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
             LIMIT 1`,
     );
     if (existing) throw withdrawMethodDuplicateConflict();
-    const id = randomBytes(12).toString('hex');
+    const id = new Types.ObjectId().toHexString();
     const nowIso = new Date().toISOString();
     try {
       const inserted = await this.db.queryOne<WithdrawMethodSqlRow>(
         pgSql`INSERT INTO ${this.withdrawMethodsTable} (
                 id, account_no, account_name, bank_name, bank_code,
-                is_default, user_id, created_at, updated_at
+                is_default, user_id, created_at, updated_at, extra
               ) VALUES (
                 ${id}, ${input.account_no}, ${input.account_name},
                 ${input.bank_name}, ${input.bank_code},
                 ${input.is_default ?? null}, ${uHex},
-                ${nowIso}::timestamptz, ${nowIso}::timestamptz
+                ${nowIso}::timestamptz, ${nowIso}::timestamptz,
+                ${JSON.stringify({ __v: 0 })}::jsonb
               )
               RETURNING id, account_no, account_name, bank_name, bank_code,
                 is_default, user_id, user_id_kind, user_id_raw,
@@ -2298,9 +2337,12 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
     userId: string,
     patch: Record<string, unknown>,
   ): Promise<unknown | null> {
-    const mHex = toPgHexId(id);
     const uHex = toPgHexId(userId);
-    if (!mHex || !uHex) return null;
+    if (!uHex) {
+      throw new BadRequestException('The user id you provided is not valid.');
+    }
+    const mHex = toPgHexId(id);
+    if (!mHex) return null;
     const rows = await this.patchWithdrawMethodsSql([mHex], uHex, patch);
     return rows.length > 0 ? mapPgWithdrawMethodRow(rows[0]) : null;
   }
@@ -2416,7 +2458,7 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
         });
       }
       if (!rows.length && !returnedRows.length) {
-        if (voidedHeld > 0) throw selfVoidedConflictPlaceholder();
+        if (voidedHeld > 0) throw selfVoidedWithdrawConflict('member');
         throw new NotFoundException(
           'No withdrawal is waiting for updated bank details.',
         );
@@ -2666,7 +2708,7 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
         : payoutRecordFromWalletAdjustment(rowObj);
     if (!mapped.ok) return;
     const { draft } = mapped;
-    const id = randomBytes(12).toString('hex');
+    const id = new Types.ObjectId().toHexString();
     const nowIso = new Date().toISOString();
     await exec.execute(
       pgSql`INSERT INTO ${this.payoutRecordsTable} (
@@ -2697,23 +2739,29 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
     data: Record<string, unknown>,
     exec: PgQueryExecutor,
   ): Promise<Record<string, unknown>> {
-    const id = toPgHexId(data._id) ?? randomBytes(12).toString('hex');
+    const id = toPgHexId(data._id) ?? new Types.ObjectId().toHexString();
     const nowIso =
       asPgInputIso(data.createdAt ?? data.created_at) ??
       new Date().toISOString();
     const updatedIso =
       asPgInputIso(data.updatedAt ?? data.updated_at) ?? nowIso;
     const dtIso = asPgInputIso(data.datetime_conversion) ?? nowIso;
+    const extraJson = JSON.stringify({
+      __v: typeof data.__v === 'number' ? data.__v : 0,
+    });
     const row = await exec.queryOne<ConversionSqlRow>(
       pgSql`INSERT INTO ${this.conversionsTable} (
               id, conversion_id, provider_conversion_id, provider_account,
               offer_id, offer_name, merchant_id, source,
-              aff_sub1, adv_sub1, adv_sub3, adv_sub5,
+              aff_sub1, aff_sub2, aff_sub3, aff_sub4, aff_sub5,
+              adv_sub1, adv_sub2, adv_sub3, adv_sub4, adv_sub5,
               user_id, merged_from_user_id, conversion_status, datetime_conversion,
-              currency, sale_amount, payout, add_point,
+              affiliate_remarks, currency, sale_amount, payout,
+              base_payout, bonus_payout, add_point, flagged,
               quest_synthetic_reward, reward_idempotency_key,
               reward_idempotency_effect_hash, reward_idempotency_actor_id,
-              quest_payout_key, created_at, updated_at
+              quest_payout_key, lifecycle_transition_version,
+              extra, created_at, updated_at
             ) VALUES (
               ${id},
               ${String(data.conversion_id)}::bigint,
@@ -2724,22 +2772,34 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
               ${String(data.merchant_id ?? 0)}::bigint,
               ${typeof data.source === 'string' ? data.source : null},
               ${typeof data.aff_sub1 === 'string' ? data.aff_sub1 : null},
+              ${typeof data.aff_sub2 === 'string' ? data.aff_sub2 : ''},
+              ${typeof data.aff_sub3 === 'string' ? data.aff_sub3 : ''},
+              ${typeof data.aff_sub4 === 'string' ? data.aff_sub4 : ''},
+              ${typeof data.aff_sub5 === 'string' ? data.aff_sub5 : ''},
               ${typeof data.adv_sub1 === 'string' ? data.adv_sub1 : null},
+              ${typeof data.adv_sub2 === 'string' ? data.adv_sub2 : ''},
               ${typeof data.adv_sub3 === 'string' ? data.adv_sub3 : null},
+              ${data.adv_sub4 !== undefined && data.adv_sub4 !== null ? String(data.adv_sub4) : ''},
               ${typeof data.adv_sub5 === 'string' ? data.adv_sub5 : null},
               ${toPgHexId(data.user_id)},
               ${toPgHexId(data.merged_from_user_id)},
               ${String(data.conversion_status ?? 'approved')},
               ${dtIso}::timestamptz,
+              ${typeof data.affiliate_remarks === 'string' ? data.affiliate_remarks : ''},
               ${String(data.currency ?? 'THB')},
               ${serializeExactDecimal(data.sale_amount ?? 0) ?? '0'}::numeric,
               ${serializeExactDecimal(data.payout ?? 0) ?? '0'}::numeric,
+              ${serializeExactDecimal(data.base_payout ?? 0) ?? '0'}::numeric,
+              ${serializeExactDecimal(data.bonus_payout ?? 0) ?? '0'}::numeric,
               ${typeof data.add_point === 'boolean' ? data.add_point : null},
+              ${typeof data.flagged === 'boolean' ? data.flagged : false},
               ${typeof data.quest_synthetic_reward === 'boolean' ? data.quest_synthetic_reward : null},
               ${typeof data.reward_idempotency_key === 'string' ? data.reward_idempotency_key : null},
               ${typeof data.reward_idempotency_effect_hash === 'string' ? data.reward_idempotency_effect_hash : null},
               ${typeof data.reward_idempotency_actor_id === 'string' ? data.reward_idempotency_actor_id : null},
               ${typeof data.quest_payout_key === 'string' ? data.quest_payout_key : null},
+              ${typeof data.lifecycle_transition_version === 'number' ? String(data.lifecycle_transition_version) : '0'}::bigint,
+              ${extraJson}::jsonb,
               ${nowIso}::timestamptz,
               ${updatedIso}::timestamptz
             )
@@ -2856,7 +2916,7 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
     const code = rewardKeyRefusalCode(input.error);
     const uHex = toPgHexId(input.user);
     if (!key || !code || !uHex) return;
-    const id = randomBytes(12).toString('hex');
+    const id = new Types.ObjectId().toHexString();
     const nowIso = new Date().toISOString();
     try {
       await this.db.execute(
@@ -2890,7 +2950,7 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
     if (released) {
       throw new ConflictException({
         code: 'REWARD_KEY_RELEASED',
-        message: 'This reward key was released and can no longer be used.',
+        message: ADMIN_V2_REWARD_KEY_RELEASED_MESSAGE,
       });
     }
     const refusal = await exec.queryOne<{ user_id: string }>(
@@ -2902,7 +2962,7 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
     if (refusal && refusal.user_id !== userIdHex) {
       throw new ConflictException({
         code: 'REWARD_KEY_HELD_FOR_ANOTHER_MEMBER',
-        message: 'This reward key is held for another member.',
+        message: ADMIN_V2_REWARD_KEY_OTHER_MEMBER_MESSAGE,
       });
     }
     void assertRewardKeyOpen;
@@ -3250,7 +3310,7 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
       if (isAccountDisabled(member)) throw disabledAccountCreditRefusal();
       if (isWalletFrozen(member)) throw frozenWalletCreditRefusal();
 
-      const id = randomBytes(12).toString('hex');
+      const id = new Types.ObjectId().toHexString();
       let inserted: WalletAdjustmentSqlRow | null = null;
       try {
         inserted = await exec.queryOne<WalletAdjustmentSqlRow>(
@@ -3258,7 +3318,7 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
                   id, user_id, type, amount, currency, reward_kind,
                   reason, reference, not_for_order, admin_id, admin_name,
                   idempotency_key, idempotency_effect_hash,
-                  created_at, updated_at
+                  extra, created_at, updated_at
                 ) VALUES (
                   ${id}, ${uHex}, 'credit',
                   ${serializeExactDecimal(params.amount) ?? '0'}::numeric,
@@ -3267,6 +3327,7 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
                   ${params.notForOrder ? true : null},
                   ${params.actor.id}, ${params.actor.label},
                   ${params.idempotencyKey}, ${effectHash},
+                  ${JSON.stringify({ __v: 0 })}::jsonb,
                   ${nowIso}::timestamptz, ${nowIso}::timestamptz
                 )
                 RETURNING
@@ -3378,14 +3439,6 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
     );
     return row ? mapPgConversionBase(row) : null;
   }
-}
-
-function selfVoidedConflictPlaceholder(): ConflictException {
-  return new ConflictException({
-    code: 'WITHDRAW_SELF_VOIDED',
-    message:
-      'A MyCashback half of this withdrawal was already voided. Contact support instead of resubmitting bank details.',
-  });
 }
 
 void createHash;

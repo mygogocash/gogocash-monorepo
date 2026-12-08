@@ -146,6 +146,8 @@ export interface FeeRateSqlRow extends Record<string, unknown> {
   referral_bonus_percent_stored: boolean | null;
   referral_bonus_percent_kind: string | null;
   referral_bonus_percent_raw: string | null;
+  created_at_utc?: string | null;
+  updated_at_utc?: string | null;
   extra: Record<string, unknown> | null;
 }
 
@@ -271,6 +273,12 @@ export function mapPgFeeRateRow(row: FeeRateSqlRow): FeeRate {
     row.referral_bonus_percent_kind,
     row.referral_bonus_percent_raw,
   );
+  if (row.created_at_utc !== null && row.created_at_utc !== undefined) {
+    out.createdAt = new Date(row.created_at_utc);
+  }
+  if (row.updated_at_utc !== null && row.updated_at_utc !== undefined) {
+    out.updatedAt = new Date(row.updated_at_utc);
+  }
   return out as unknown as FeeRate;
 }
 
@@ -282,6 +290,7 @@ export interface UserSqlRow extends Record<string, unknown> {
   username: string | null;
   username_kind: string | null;
   username_raw: unknown;
+  country?: string | null;
   market: string | null;
   mobile: string | null;
   wallet_frozen: boolean | null;
@@ -296,6 +305,9 @@ export interface UserSqlRow extends Record<string, unknown> {
   deletion_scheduled_for_utc: string | null;
   anonymized_at_utc: string | null;
   anonymized_at_raw: unknown;
+  sessions_revoked_at_utc?: string | null;
+  created_at_utc?: string | null;
+  updated_at_utc?: string | null;
   withdraw_lock_seq: string | number | null;
   stored_null_keys: string[] | null;
   extra: Record<string, unknown> | null;
@@ -341,6 +353,7 @@ export function mapPgUserRow(
     row.username,
     row.username_kind !== null ? row.username_raw : undefined,
   );
+  assignField('country', row.country);
   assignField('market', row.market);
   assignField('mobile', row.mobile);
   assignField('wallet_frozen', row.wallet_frozen);
@@ -381,8 +394,15 @@ export function mapPgUserRow(
     asPgUtcDate(row.anonymized_at_utc),
     row.anonymized_at_raw,
   );
+  assignField('sessions_revoked_at', asPgUtcDate(row.sessions_revoked_at_utc));
   if (row.withdraw_lock_seq !== null) {
     out.withdraw_lock_seq = Number(row.withdraw_lock_seq);
+  }
+  if (row.created_at_utc !== null && row.created_at_utc !== undefined) {
+    out.createdAt = new Date(row.created_at_utc);
+  }
+  if (row.updated_at_utc !== null && row.updated_at_utc !== undefined) {
+    out.updatedAt = new Date(row.updated_at_utc);
   }
   return out;
 }
@@ -1233,6 +1253,7 @@ export interface ConversionSqlRow extends Record<string, unknown> {
   reward_idempotency_effect_hash: string | null;
   reward_idempotency_actor_id: string | null;
   quest_payout_key: string | null;
+  lifecycle_transition_version?: string | number | null;
   created_at_utc: string | null;
   updated_at_utc: string | null;
   stored_absent_keys: string[] | null;
@@ -1408,6 +1429,13 @@ export function mapPgConversionBase(
   put('reward_idempotency_effect_hash', row.reward_idempotency_effect_hash);
   put('reward_idempotency_actor_id', row.reward_idempotency_actor_id);
   put('quest_payout_key', row.quest_payout_key);
+  put(
+    'lifecycle_transition_version',
+    row.lifecycle_transition_version !== null &&
+      row.lifecycle_transition_version !== undefined
+      ? Number(row.lifecycle_transition_version)
+      : null,
+  );
   put('createdAt', asPgUtcDate(row.created_at_utc));
   put('updatedAt', asPgUtcDate(row.updated_at_utc));
   return out;
