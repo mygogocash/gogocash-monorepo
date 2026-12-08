@@ -18,6 +18,7 @@ import {
   type QuestScoreOperationPlan,
   type QuestScoreQuestSnapshot,
 } from 'src/tasks/quest-conversion-score-operator';
+import { postgresTestSkipReason } from 'src/test-support/local-postgres';
 import {
   localMongoDatabaseUri,
   optionalLocalMongoUri,
@@ -81,7 +82,8 @@ jest.mock('src/tasks/quest-conversion-score-operator', () => ({
 }));
 
 const mongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
-const suite = mongoUri ? describe : describe.skip;
+const pgSkipReason = postgresTestSkipReason();
+const suite = mongoUri && !pgSkipReason ? describe : describe.skip;
 const RECORDINGS = 'quest-provisional-score-p7';
 const RECORDINGS_DIR = `${__dirname}/../test-support/recorded/${RECORDINGS}`;
 const NOW = new Date('2026-11-15T05:00:00.000Z');

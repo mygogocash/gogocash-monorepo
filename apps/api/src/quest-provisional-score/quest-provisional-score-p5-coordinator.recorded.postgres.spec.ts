@@ -7,6 +7,7 @@ import { Lease, LeaseLostError, LeasePort } from 'src/data-access/lease.port';
 import { pgSql, pgTable } from 'src/data-access/postgres/pg-sql';
 import { postgresExecutorOf } from 'src/data-access/postgres/transaction.postgres.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
+import { postgresTestSkipReason } from 'src/test-support/local-postgres';
 import type { EffectSource } from 'src/test-support/recorded-response';
 
 import { QuestProvisionalScoreCoordinator } from './quest-provisional-score.coordinator';
@@ -297,1387 +298,1399 @@ class PgTestLeaseAdapter extends LeasePort {
   }
 }
 
-describe('#6403 Part 5b2: QuestProvisionalScoreCoordinator PG19 recorded parity suite', () => {
-  jest.setTimeout(180_000);
+const suite = postgresTestSkipReason() ? describe.skip : describe;
 
-  let ctx: QuestScorePgContext;
-  let queue: PostgresQuestProvisionalScoreQueueAdapter;
-  let leases: PgTestLeaseAdapter;
-  let coordinator: QuestProvisionalScoreCoordinator;
+suite(
+  '#6403 Part 5b2: QuestProvisionalScoreCoordinator PG19 recorded parity suite',
+  () => {
+    jest.setTimeout(180_000);
 
-  const savedEnv = new Map<string, string | undefined>();
-  const keyMasker = createKeyMasker();
-  const replayedNames = new Set<string>();
+    let ctx: QuestScorePgContext;
+    let queue: PostgresQuestProvisionalScoreQueueAdapter;
+    let leases: PgTestLeaseAdapter;
+    let coordinator: QuestProvisionalScoreCoordinator;
 
-  const sortedChanges = (
-    tableName: string,
-    options: { omitVersion?: boolean } = {},
-  ): EffectSource => {
-    const inner = pgRowChanges(ctx, tableName, {
-      omitInsertedId: true,
-      omitVersion: options.omitVersion,
-    });
-    return {
-      begin: () => inner.begin(),
-      end: async () => sortKeysRecursively(keyMasker.scrub(await inner.end())),
-    };
-  };
+    const savedEnv = new Map<string, string | undefined>();
+    const keyMasker = createKeyMasker();
+    const replayedNames = new Set<string>();
 
-  const leaseChanges = (): EffectSource => {
-    const inner = pgRowChanges(ctx, 'quest_provisional_score_leases', {
-      omitInsertedId: true,
-      omitVersion: true,
-    });
-    return {
-      begin: () => inner.begin(),
-      end: async () => {
-        const changes = (await inner.end()) as Array<{
-          op: string;
-          row: Record<string, unknown>;
-        }>;
-        return sortKeysRecursively(
-          changes.map((change) => {
-            const row = { ...change.row };
-            const createdVal = row.createdAt as { $date?: string } | undefined;
-            const expiresVal = row.expires_at as { $date?: string } | undefined;
-            const createdMs =
-              createdVal && typeof createdVal.$date === 'string'
-                ? Date.parse(createdVal.$date)
-                : Number.NaN;
-            const expiresMs =
-              expiresVal && typeof expiresVal.$date === 'string'
-                ? Date.parse(expiresVal.$date)
-                : Number.NaN;
-            const freshCreated =
-              typeof createdVal?.$date === 'string' &&
-              !SEEDED_LEASE_DATES.has(createdVal.$date);
-            const freshExpires =
-              typeof expiresVal?.$date === 'string' &&
-              !SEEDED_LEASE_DATES.has(expiresVal.$date);
-            if (freshCreated) {
-              row.createdAt = { $fresh: true };
-            }
-            if (freshExpires) {
-              row.expires_at =
-                freshCreated &&
-                Number.isFinite(createdMs) &&
-                Number.isFinite(expiresMs)
-                  ? {
-                      $fresh: true,
-                      released: expiresMs - createdMs < 55_000,
-                    }
-                  : { $fresh: true };
-            }
-            return { op: change.op, row };
-          }),
-        );
-      },
-    };
-  };
-
-  let effects: Record<string, EffectSource>;
-
-  beforeAll(async () => {
-    for (const key of TRACKED_ENV_KEYS) {
-      savedEnv.set(key, process.env[key]);
-      delete process.env[key];
-    }
-    ctx = await startQuestScorePg('qpsp5b2');
-    queue = new PostgresQuestProvisionalScoreQueueAdapter(ctx.pool, {
-      schema: ctx.schema,
-    });
-    leases = new PgTestLeaseAdapter(ctx);
-    coordinator = new QuestProvisionalScoreCoordinator(
-      queue,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      leases,
-    );
-
-    effects = {
-      logs: loggerCaptureEffect(),
-      jobs: sortedChanges('quest_provisional_score_jobs', {
-        omitVersion: true,
-      }),
-      leases: leaseChanges(),
-      states: sortedChanges('quest_conversion_score_states'),
-    };
-  });
-
-  beforeEach(() => {
-    jest.restoreAllMocks();
-    freezeClock(RECORDED_AT);
-    resetUuids();
-    keyMasker.reset();
-    setEnvKey('QUEST_PROVISIONAL_SCORE_MODE', 'live');
-    setEnvKey('QUEST_PROVISIONAL_SCORE_CONSUMER_ENABLED', 'true');
-    setEnvKey('QUEST_PROVISIONAL_SCORE_QUEST_IDS', `${Q_LIVE},${Q_SHADOW}`);
-  });
-
-  afterAll(async () => {
-    jest.useRealTimers();
-    for (const key of TRACKED_ENV_KEYS) {
-      setEnvKey(key, savedEnv.get(key));
-    }
-    await ctx.close();
-    const expected = listRecordedStepNames(RECORDINGS_DIR);
-    expect([...replayedNames].sort()).toEqual(expected);
-  });
-
-  const caught = async (fn: () => Promise<unknown>) => {
-    try {
-      const value = await fn();
-      return { ok: true, value };
-    } catch (error) {
+    const sortedChanges = (
+      tableName: string,
+      options: { omitVersion?: boolean } = {},
+    ): EffectSource => {
+      const inner = pgRowChanges(ctx, tableName, {
+        omitInsertedId: true,
+        omitVersion: options.omitVersion,
+      });
       return {
-        ok: false,
-        name: error instanceof Error ? error.name : 'Error',
-        message: error instanceof Error ? error.message : String(error),
+        begin: () => inner.begin(),
+        end: async () =>
+          sortKeysRecursively(keyMasker.scrub(await inner.end())),
+      };
+    };
+
+    const leaseChanges = (): EffectSource => {
+      const inner = pgRowChanges(ctx, 'quest_provisional_score_leases', {
+        omitInsertedId: true,
+        omitVersion: true,
+      });
+      return {
+        begin: () => inner.begin(),
+        end: async () => {
+          const changes = (await inner.end()) as Array<{
+            op: string;
+            row: Record<string, unknown>;
+          }>;
+          return sortKeysRecursively(
+            changes.map((change) => {
+              const row = { ...change.row };
+              const createdVal = row.createdAt as
+                { $date?: string } | undefined;
+              const expiresVal = row.expires_at as
+                { $date?: string } | undefined;
+              const createdMs =
+                createdVal && typeof createdVal.$date === 'string'
+                  ? Date.parse(createdVal.$date)
+                  : Number.NaN;
+              const expiresMs =
+                expiresVal && typeof expiresVal.$date === 'string'
+                  ? Date.parse(expiresVal.$date)
+                  : Number.NaN;
+              const freshCreated =
+                typeof createdVal?.$date === 'string' &&
+                !SEEDED_LEASE_DATES.has(createdVal.$date);
+              const freshExpires =
+                typeof expiresVal?.$date === 'string' &&
+                !SEEDED_LEASE_DATES.has(expiresVal.$date);
+              if (freshCreated) {
+                row.createdAt = { $fresh: true };
+              }
+              if (freshExpires) {
+                row.expires_at =
+                  freshCreated &&
+                  Number.isFinite(createdMs) &&
+                  Number.isFinite(expiresMs)
+                    ? {
+                        $fresh: true,
+                        released: expiresMs - createdMs < 55_000,
+                      }
+                    : { $fresh: true };
+              }
+              return { op: change.op, row };
+            }),
+          );
+        },
+      };
+    };
+
+    let effects: Record<string, EffectSource>;
+
+    beforeAll(async () => {
+      for (const key of TRACKED_ENV_KEYS) {
+        savedEnv.set(key, process.env[key]);
+        delete process.env[key];
+      }
+      ctx = await startQuestScorePg('qpsp5b2');
+      queue = new PostgresQuestProvisionalScoreQueueAdapter(ctx.pool, {
+        schema: ctx.schema,
+      });
+      leases = new PgTestLeaseAdapter(ctx);
+      coordinator = new QuestProvisionalScoreCoordinator(
+        queue,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        leases,
+      );
+
+      effects = {
+        logs: loggerCaptureEffect(),
+        jobs: sortedChanges('quest_provisional_score_jobs', {
+          omitVersion: true,
+        }),
+        leases: leaseChanges(),
+        states: sortedChanges('quest_conversion_score_states'),
+      };
+    });
+
+    beforeEach(() => {
+      jest.restoreAllMocks();
+      freezeClock(RECORDED_AT);
+      resetUuids();
+      keyMasker.reset();
+      setEnvKey('QUEST_PROVISIONAL_SCORE_MODE', 'live');
+      setEnvKey('QUEST_PROVISIONAL_SCORE_CONSUMER_ENABLED', 'true');
+      setEnvKey('QUEST_PROVISIONAL_SCORE_QUEST_IDS', `${Q_LIVE},${Q_SHADOW}`);
+    });
+
+    afterAll(async () => {
+      jest.useRealTimers();
+      for (const key of TRACKED_ENV_KEYS) {
+        setEnvKey(key, savedEnv.get(key));
+      }
+      await ctx.close();
+      const expected = listRecordedStepNames(RECORDINGS_DIR);
+      expect([...replayedNames].sort()).toEqual(expected);
+    });
+
+    const caught = async (fn: () => Promise<unknown>) => {
+      try {
+        const value = await fn();
+        return { ok: true, value };
+      } catch (error) {
+        return {
+          ok: false,
+          name: error instanceof Error ? error.name : 'Error',
+          message: error instanceof Error ? error.message : String(error),
+        };
+      }
+    };
+
+    function questDoc(
+      id: string,
+      overrides: Record<string, unknown> = {},
+    ): Record<string, unknown> {
+      const state =
+        id === Q_FROZEN ? 'frozen' : id === Q_SHADOW ? 'shadow' : 'live';
+      const overrideScoring =
+        (overrides.provisional_scoring as
+          Record<string, unknown> | undefined) ?? {};
+      const scoring: Record<string, unknown> = {
+        policy: TRACKED_PENDING_POLICY,
+        state,
+        projection_version: 1,
+        window_start_at: WINDOW_START,
+        window_end_exclusive_at: WINDOW_END,
+        arrival_grace_end_at: GRACE_END,
+        ...overrideScoring,
+      };
+      if (state === 'frozen' && !scoring.frozen_at) {
+        scoring.frozen_at = FROZEN_AT;
+      }
+      return {
+        _id: oid(id),
+        title: `Quest ${id.slice(-4)}`,
+        status: 'active',
+        reward_model: 'quest_provisional_score',
+        ...overrides,
+        provisional_scoring: scoring,
       };
     }
-  };
 
-  function questDoc(
-    id: string,
-    overrides: Record<string, unknown> = {},
-  ): Record<string, unknown> {
-    const state =
-      id === Q_FROZEN ? 'frozen' : id === Q_SHADOW ? 'shadow' : 'live';
-    const overrideScoring =
-      (overrides.provisional_scoring as Record<string, unknown> | undefined) ??
-      {};
-    const scoring: Record<string, unknown> = {
-      policy: TRACKED_PENDING_POLICY,
-      state,
-      projection_version: 1,
-      window_start_at: WINDOW_START,
-      window_end_exclusive_at: WINDOW_END,
-      arrival_grace_end_at: GRACE_END,
-      ...overrideScoring,
-    };
-    if (state === 'frozen' && !scoring.frozen_at) {
-      scoring.frozen_at = FROZEN_AT;
+    function conversionDoc(
+      id: string,
+      overrides: Record<string, unknown> = {},
+    ): Record<string, unknown> {
+      return {
+        _id: oid(id),
+        conversion_id: 9001,
+        source: 'involve',
+        provider_account: 'default',
+        provider_conversion_id: `prov-${id}`,
+        offer_id: 1,
+        offer_name: 'Test Shop',
+        merchant_id: 10,
+        user_id: oid(USER_A),
+        conversion_status: 'pending',
+        datetime_conversion: CONVERSION_AT,
+        currency: 'THB',
+        sale_amount: 120,
+        payout: 12,
+        createdAt: CONVERSION_AT,
+        updatedAt: CONVERSION_AT,
+        ...overrides,
+      };
     }
-    return {
-      _id: oid(id),
-      title: `Quest ${id.slice(-4)}`,
-      status: 'active',
-      reward_model: 'quest_provisional_score',
-      ...overrides,
-      provisional_scoring: scoring,
+
+    function stateDoc(
+      questId: string,
+      conversionId: string,
+      conversion: Record<string, unknown>,
+      overrides: Record<string, unknown> = {},
+    ): Record<string, unknown> {
+      return {
+        _id: oid(hex24(1, '64039000')),
+        quest_id: oid(questId),
+        conversion_id: oid(conversionId),
+        canonical_provider_identity: `${conversion.source ?? 'involve'}:${conversion.provider_account ?? 'default'}:${conversion.provider_conversion_id ?? conversion.conversion_id}`,
+        user_id: oid(USER_A),
+        projection_version: 1,
+        status: String(conversion.conversion_status ?? 'pending'),
+        classification: 'eligible',
+        reason: 'eligible_status',
+        score_active: true,
+        frozen_score: Number(conversion.sale_amount ?? 120),
+        fx_currency: String(conversion.currency ?? 'THB'),
+        fx_rate_to_thb: 1,
+        fx_source: 'identity:THB',
+        fx_as_of: CONVERSION_AT,
+        epoch: 1,
+        merchant_id: Number(conversion.merchant_id ?? 10),
+        source_payload_hash: coordinator.sourcePayloadHash(conversion),
+        score_input_hash: 'e'.repeat(64),
+        score_conversion_at: CONVERSION_AT,
+        last_observed_at: CONVERSION_AT,
+        ...overrides,
+      };
+    }
+
+    async function seedActiveQuests(): Promise<void> {
+      await insertQuestRow(ctx, questDoc(Q_FROZEN));
+      await insertQuestRow(ctx, questDoc(Q_LIVE));
+      await insertQuestRow(ctx, questDoc(Q_SHADOW));
+    }
+
+    type Step = {
+      name: string;
+      ignoreErrorMessage?: boolean;
+      prepare?: () => Promise<void>;
+      run: () => Promise<unknown>;
     };
-  }
 
-  function conversionDoc(
-    id: string,
-    overrides: Record<string, unknown> = {},
-  ): Record<string, unknown> {
-    return {
-      _id: oid(id),
-      conversion_id: 9001,
-      source: 'involve',
-      provider_account: 'default',
-      provider_conversion_id: `prov-${id}`,
-      offer_id: 1,
-      offer_name: 'Test Shop',
-      merchant_id: 10,
-      user_id: oid(USER_A),
-      conversion_status: 'pending',
-      datetime_conversion: CONVERSION_AT,
-      currency: 'THB',
-      sale_amount: 120,
-      payout: 12,
-      createdAt: CONVERSION_AT,
-      updatedAt: CONVERSION_AT,
-      ...overrides,
-    };
-  }
-
-  function stateDoc(
-    questId: string,
-    conversionId: string,
-    conversion: Record<string, unknown>,
-    overrides: Record<string, unknown> = {},
-  ): Record<string, unknown> {
-    return {
-      _id: oid(hex24(1, '64039000')),
-      quest_id: oid(questId),
-      conversion_id: oid(conversionId),
-      canonical_provider_identity: `${conversion.source ?? 'involve'}:${conversion.provider_account ?? 'default'}:${conversion.provider_conversion_id ?? conversion.conversion_id}`,
-      user_id: oid(USER_A),
-      projection_version: 1,
-      status: String(conversion.conversion_status ?? 'pending'),
-      classification: 'eligible',
-      reason: 'eligible_status',
-      score_active: true,
-      frozen_score: Number(conversion.sale_amount ?? 120),
-      fx_currency: String(conversion.currency ?? 'THB'),
-      fx_rate_to_thb: 1,
-      fx_source: 'identity:THB',
-      fx_as_of: CONVERSION_AT,
-      epoch: 1,
-      merchant_id: Number(conversion.merchant_id ?? 10),
-      source_payload_hash: coordinator.sourcePayloadHash(conversion),
-      score_input_hash: 'e'.repeat(64),
-      score_conversion_at: CONVERSION_AT,
-      last_observed_at: CONVERSION_AT,
-      ...overrides,
-    };
-  }
-
-  async function seedActiveQuests(): Promise<void> {
-    await insertQuestRow(ctx, questDoc(Q_FROZEN));
-    await insertQuestRow(ctx, questDoc(Q_LIVE));
-    await insertQuestRow(ctx, questDoc(Q_SHADOW));
-  }
-
-  type Step = {
-    name: string;
-    ignoreErrorMessage?: boolean;
-    prepare?: () => Promise<void>;
-    run: () => Promise<unknown>;
-  };
-
-  const steps: Step[] = [
-    // --- Group A: enqueuePersistedConversion ---
-    {
-      name: '01-epc-mode-off',
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        setEnvKey('QUEST_PROVISIONAL_SCORE_MODE', 'off');
-        await seedActiveQuests();
-        await insertConversionRow(ctx, conversionDoc(CONV_1));
-      },
-      run: () =>
-        caught(() =>
-          coordinator.enqueuePersistedConversion({
-            source: 'involve',
-            provider_account: 'default',
-            provider_conversion_id: `prov-${CONV_1}`,
-          }),
-        ),
-    },
-    {
-      name: '01b-epc-mode-off-malformed-incoming',
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        setEnvKey('QUEST_PROVISIONAL_SCORE_MODE', 'off');
-      },
-      run: () => caught(() => coordinator.enqueuePersistedConversion({})),
-    },
-    {
-      name: '02-epc-missing-conversion',
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        await seedActiveQuests();
-      },
-      run: () =>
-        caught(() =>
-          coordinator.enqueuePersistedConversion({
-            source: 'impact',
-            provider_account: 'acct-1',
-            provider_conversion_id: 'does-not-exist',
-          }),
-        ),
-    },
-    {
-      name: '03-epc-canonical-address-match',
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        await seedActiveQuests();
-        for (const row of [
-          conversionDoc(CONV_1, {
-            source: 'involve',
-            provider_account: 'acct-1',
-            provider_conversion_id: 'imp-100',
-            conversion_id: 1001,
-          }),
-          conversionDoc(CONV_2, {
-            source: 'impact',
-            provider_account: 'acct-2',
-            provider_conversion_id: 'imp-100',
-            conversion_id: 1002,
-          }),
-          conversionDoc(CONV_3, {
-            source: 'impact',
-            provider_account: 'acct-1',
-            provider_conversion_id: 'imp-999',
-            conversion_id: 1003,
-          }),
-          conversionDoc(CONV_4, {
-            source: 'impact',
-            provider_account: 'acct-1',
-            provider_conversion_id: 'imp-100',
-            conversion_id: 1004,
-            updatedAt: new Date('2026-11-12T05:00:00.000Z'),
-          }),
-        ]) {
-          await insertConversionRow(ctx, row);
-        }
-      },
-      run: () =>
-        caught(() =>
-          coordinator.enqueuePersistedConversion({
-            source: 'impact',
-            provider_account: 'acct-1',
-            provider_conversion_id: 'imp-100',
-          }),
-        ),
-    },
-    {
-      name: '04-epc-legacy-involve-source-match',
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        await seedActiveQuests();
-        for (const row of [
-          conversionDoc(CONV_1, {
-            conversion_id: 7099,
-            source: 'impact',
-            provider_account: 'default',
-            provider_conversion_id: 'other-impact',
-          }),
-          conversionDoc(CONV_2, {
-            conversion_id: 7003,
-            source: 'involve',
-            provider_account: 'default',
-            provider_conversion_id: 'other-involve',
-          }),
-          conversionDoc(CONV_3, {
-            conversion_id: 7002,
-            source: 'involve',
-            provider_account: 'default',
-            provider_conversion_id: 'stored-different',
-          }),
-        ]) {
-          await insertConversionRow(ctx, row);
-        }
-      },
-      run: () =>
-        caught(() =>
-          coordinator.enqueuePersistedConversion(
-            {
+    const steps: Step[] = [
+      // --- Group A: enqueuePersistedConversion ---
+      {
+        name: '01-epc-mode-off',
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          setEnvKey('QUEST_PROVISIONAL_SCORE_MODE', 'off');
+          await seedActiveQuests();
+          await insertConversionRow(ctx, conversionDoc(CONV_1));
+        },
+        run: () =>
+          caught(() =>
+            coordinator.enqueuePersistedConversion({
               source: 'involve',
-              provider_account: 'acct-x',
-              provider_conversion_id: '7002',
-            },
-            RECORDED_AT,
-          ),
-        ),
-    },
-    {
-      name: '05-epc-legacy-missing-source-match',
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        await seedActiveQuests();
-        await insertConversionRow(
-          ctx,
-          conversionDoc(CONV_1, {
-            conversion_id: 7099,
-            source: 'impact',
-            provider_account: 'default',
-            provider_conversion_id: 'decoy-impact',
-          }),
-        );
-        await insertConversionRow(ctx, {
-          _id: oid(CONV_2),
-          conversion_id: 7004,
-          provider_account: 'default',
-          provider_conversion_id: 'raw-legacy',
-          offer_id: 1,
-          offer_name: 'Legacy Shop',
-          merchant_id: 10,
-          user_id: oid(USER_A),
-          conversion_status: 'pending',
-          datetime_conversion: CONVERSION_AT,
-          currency: 'THB',
-          sale_amount: 120,
-          payout: 12,
-          createdAt: CONVERSION_AT,
-        });
-      },
-      run: () =>
-        caught(() =>
-          coordinator.enqueuePersistedConversion({
-            source: 'involve',
-            conversion_id: 7004,
-          }),
-        ),
-    },
-    {
-      name: '06-epc-non-involve-skips-legacy-branch',
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        await seedActiveQuests();
-        await insertConversionRow(
-          ctx,
-          conversionDoc(CONV_1, {
-            conversion_id: 7005,
-            source: 'involve',
-            provider_account: 'default',
-            provider_conversion_id: 'different-id',
-          }),
-        );
-      },
-      run: () =>
-        caught(() =>
-          coordinator.enqueuePersistedConversion({
-            source: 'impact',
-            provider_conversion_id: '7005',
-          }),
-        ),
-    },
-    {
-      name: '07-epc-non-numeric-involve-skips-legacy-branch',
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        await seedActiveQuests();
-        await insertConversionRow(
-          ctx,
-          conversionDoc(CONV_1, {
-            conversion_id: 7005,
-            source: 'involve',
-            provider_account: 'default',
-            provider_conversion_id: 'different-id',
-          }),
-        );
-      },
-      run: () =>
-        caught(() =>
-          coordinator.enqueuePersistedConversion({
-            source: 'involve',
-            provider_conversion_id: 'inv-alpha',
-          }),
-        ),
-    },
-    {
-      name: '08-epc-store-error',
-      ignoreErrorMessage: true,
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        jest
-          .spyOn(queue, 'findPersistedConversion')
-          .mockRejectedValueOnce(new Error('store down'));
-      },
-      run: () =>
-        caught(() =>
-          coordinator.enqueuePersistedConversion({
-            source: 'involve',
-            conversion_id: 7005,
-          }),
-        ),
-    },
-
-    // --- Group B: enqueueConversionDocument ---
-    {
-      name: '09-ecd-mode-off',
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        setEnvKey('QUEST_PROVISIONAL_SCORE_MODE', 'off');
-        await seedActiveQuests();
-      },
-      run: () =>
-        caught(() =>
-          coordinator.enqueueConversionDocument(
-            conversionDoc(CONV_1),
-            RECORDED_AT,
-          ),
-        ),
-    },
-    {
-      name: '10-ecd-invalid-conversion-id',
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-      },
-      run: () =>
-        caught(() =>
-          coordinator.enqueueConversionDocument(
-            { ...conversionDoc(CONV_1), _id: 'not-an-oid' },
-            RECORDED_AT,
-          ),
-        ),
-    },
-    {
-      name: '11-ecd-invalid-observed-at',
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-      },
-      run: () =>
-        caught(() =>
-          coordinator.enqueueConversionDocument(
-            conversionDoc(CONV_1),
-            new Date(Number.NaN),
-          ),
-        ),
-    },
-    {
-      name: '12-ecd-empty-allowlist',
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        setEnvKey('QUEST_PROVISIONAL_SCORE_QUEST_IDS', '');
-        await seedActiveQuests();
-      },
-      run: () =>
-        caught(() =>
-          coordinator.enqueueConversionDocument(
-            conversionDoc(CONV_1),
-            RECORDED_AT,
-          ),
-        ),
-    },
-    {
-      name: '12b-ecd-allowlist-filters-non-hex24',
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        setEnvKey(
-          'QUEST_PROVISIONAL_SCORE_QUEST_IDS',
-          `not-a-hex-id, 123456, ${Q_HEX_MIXED.toUpperCase()}, bad_gggggggggggggggggggg`,
-        );
-        await seedActiveQuests();
-        await insertQuestRow(ctx, questDoc(Q_HEX_MIXED));
-      },
-      run: () =>
-        caught(() =>
-          coordinator.enqueueConversionDocument(
-            conversionDoc(CONV_1),
-            RECORDED_AT,
-          ),
-        ),
-    },
-    {
-      name: '13-ecd-missing-date-no-existing-state',
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        await seedActiveQuests();
-        const c1 = conversionDoc(CONV_1, { datetime_conversion: undefined });
-        await insertStateRow(
-          ctx,
-          stateDoc(Q_NOT_ALLOWLISTED, CONV_1, c1, {
-            _id: oid(hex24(1, '64039100')),
-          }),
-        );
-        await insertStateRow(
-          ctx,
-          stateDoc(Q_LIVE, CONV_2, conversionDoc(CONV_2), {
-            _id: oid(hex24(2, '64039100')),
-          }),
-        );
-      },
-      run: () =>
-        caught(() =>
-          coordinator.enqueueConversionDocument(
-            conversionDoc(CONV_1, { datetime_conversion: undefined }),
-            RECORDED_AT,
-          ),
-        ),
-    },
-    {
-      name: '14-ecd-missing-date-with-existing-state',
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        await seedActiveQuests();
-        const c1 = conversionDoc(CONV_1, { datetime_conversion: undefined });
-        await insertStateRow(
-          ctx,
-          stateDoc(Q_NOT_ALLOWLISTED, CONV_1, c1, {
-            _id: oid(hex24(1, '64039200')),
-          }),
-        );
-        await insertStateRow(
-          ctx,
-          stateDoc(Q_LIVE, CONV_2, conversionDoc(CONV_2), {
-            _id: oid(hex24(2, '64039200')),
-          }),
-        );
-        await insertStateRow(
-          ctx,
-          stateDoc(Q_LIVE, CONV_1, c1, {
-            _id: oid(hex24(3, '64039200')),
-          }),
-        );
-      },
-      run: () =>
-        caught(() =>
-          coordinator.enqueueConversionDocument(
-            conversionDoc(CONV_1, { datetime_conversion: undefined }),
-            RECORDED_AT,
-          ),
-        ),
-    },
-    {
-      name: '15-ecd-quest-predicates-and-decoys',
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        setEnvKey(
-          'QUEST_PROVISIONAL_SCORE_QUEST_IDS',
-          [
-            Q_LIVE,
-            Q_SHADOW,
-            Q_FROZEN,
-            Q_WRONG_POLICY,
-            Q_GRACE_AT_OBS,
-            Q_WIN_END_AT_CONV,
-            Q_WIN_START_AFTER,
-          ].join(','),
-        );
-        for (const q of [
-          questDoc(Q_NOT_ALLOWLISTED),
-          questDoc(Q_WRONG_POLICY, {
-            provisional_scoring: { policy: 'legacy_v0', state: 'live' },
-          }),
-          questDoc(Q_FROZEN),
-          questDoc(Q_GRACE_AT_OBS, {
-            provisional_scoring: { arrival_grace_end_at: RECORDED_AT },
-          }),
-          questDoc(Q_WIN_END_AT_CONV, {
-            provisional_scoring: { window_end_exclusive_at: CONVERSION_AT },
-          }),
-          questDoc(Q_WIN_START_AFTER, {
-            provisional_scoring: {
-              window_start_at: new Date(CONVERSION_AT.getTime() + 1),
-            },
-          }),
-          questDoc(Q_LIVE),
-          questDoc(Q_SHADOW),
-        ]) {
-          await insertQuestRow(ctx, q);
-        }
-      },
-      run: () =>
-        caught(() =>
-          coordinator.enqueueConversionDocument(
-            conversionDoc(CONV_1),
-            RECORDED_AT,
-          ),
-        ),
-    },
-    {
-      name: '15b-ecd-no-matching-quest-returns-zero',
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        await insertQuestRow(ctx, questDoc(Q_FROZEN));
-      },
-      run: () =>
-        caught(() =>
-          coordinator.enqueueConversionDocument(
-            conversionDoc(CONV_1),
-            RECORDED_AT,
-          ),
-        ),
-    },
-    {
-      name: '16-ecd-window-boundaries-included',
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        await insertQuestRow(
-          ctx,
-          questDoc(Q_LIVE, {
-            provisional_scoring: {
-              window_start_at: CONVERSION_AT,
-              window_end_exclusive_at: new Date(CONVERSION_AT.getTime() + 1),
-              arrival_grace_end_at: new Date(RECORDED_AT.getTime() + 1),
-            },
-          }),
-        );
-        await insertQuestRow(
-          ctx,
-          questDoc(Q_SHADOW, {
-            provisional_scoring: {
-              state: 'shadow',
-              window_end_exclusive_at: CONVERSION_AT,
-              arrival_grace_end_at: new Date(RECORDED_AT.getTime() + 1),
-            },
-          }),
-        );
-      },
-      run: () =>
-        caught(() =>
-          coordinator.enqueueConversionDocument(
-            conversionDoc(CONV_1, { datetime_conversion: CONVERSION_AT }),
-            RECORDED_AT,
-          ),
-        ),
-    },
-    {
-      name: '17-ecd-out-of-window-with-existing-state',
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        await seedActiveQuests();
-        const outOfWindowConv = conversionDoc(CONV_1, {
-          datetime_conversion: new Date(WINDOW_START.getTime() - 1_000),
-        });
-        await insertStateRow(ctx, stateDoc(Q_SHADOW, CONV_1, outOfWindowConv));
-      },
-      run: () =>
-        caught(() =>
-          coordinator.enqueueConversionDocument(
-            conversionDoc(CONV_1, {
-              datetime_conversion: new Date(WINDOW_START.getTime() - 1_000),
+              provider_account: 'default',
+              provider_conversion_id: `prov-${CONV_1}`,
             }),
-            RECORDED_AT,
           ),
-        ),
-    },
-    {
-      name: '18-ecd-idempotent-bulkwrite-and-transition-version',
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        await insertQuestRow(ctx, questDoc(Q_LIVE));
       },
-      run: () =>
-        caught(async () => {
-          const conv = conversionDoc(CONV_1);
-          const first = await coordinator.enqueueConversionDocument(
-            conv,
-            RECORDED_AT,
-            { authoritative: true, transitionVersion: 3 },
-          );
-          const second = await coordinator.enqueueConversionDocument(
-            conv,
-            RECORDED_AT,
-            { authoritative: true, transitionVersion: 3 },
-          );
-          const third = await coordinator.enqueueConversionDocument(
-            conversionDoc(CONV_2),
-            RECORDED_AT,
-            { authoritative: false, transitionVersion: 0 },
-          );
-          return { first, second, third };
-        }),
-    },
-    {
-      name: '18b-ecd-source-payload-hash-variants',
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        await insertQuestRow(ctx, questDoc(Q_LIVE));
+      {
+        name: '01b-epc-mode-off-malformed-incoming',
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          setEnvKey('QUEST_PROVISIONAL_SCORE_MODE', 'off');
+        },
+        run: () => caught(() => coordinator.enqueuePersistedConversion({})),
       },
-      run: () =>
-        caught(async () => {
-          const flagsAndNonFinite = await coordinator.enqueueConversionDocument(
-            conversionDoc(CONV_1, {
-              currency: 'thb',
-              flagged: true,
-              quest_synthetic_reward: true,
-              sale_amount: Number.NaN,
-              payout: Number.NaN,
-              merchant_id: Number.NaN,
+      {
+        name: '02-epc-missing-conversion',
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          await seedActiveQuests();
+        },
+        run: () =>
+          caught(() =>
+            coordinator.enqueuePersistedConversion({
+              source: 'impact',
+              provider_account: 'acct-1',
+              provider_conversion_id: 'does-not-exist',
             }),
-            RECORDED_AT,
-          );
-          const invalidAddress = await coordinator.enqueueConversionDocument(
+          ),
+      },
+      {
+        name: '03-epc-canonical-address-match',
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          await seedActiveQuests();
+          for (const row of [
+            conversionDoc(CONV_1, {
+              source: 'involve',
+              provider_account: 'acct-1',
+              provider_conversion_id: 'imp-100',
+              conversion_id: 1001,
+            }),
             conversionDoc(CONV_2, {
-              source: '',
-              provider_account: '',
-              provider_conversion_id: '',
+              source: 'impact',
+              provider_account: 'acct-2',
+              provider_conversion_id: 'imp-100',
+              conversion_id: 1002,
             }),
-            RECORDED_AT,
-          );
-          return { flagsAndNonFinite, invalidAddress };
-        }),
-    },
-    {
-      name: '18c-ecd-reenqueue-completed-job-later-observed-at',
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        await insertQuestRow(ctx, questDoc(Q_LIVE));
+            conversionDoc(CONV_3, {
+              source: 'impact',
+              provider_account: 'acct-1',
+              provider_conversion_id: 'imp-999',
+              conversion_id: 1003,
+            }),
+            conversionDoc(CONV_4, {
+              source: 'impact',
+              provider_account: 'acct-1',
+              provider_conversion_id: 'imp-100',
+              conversion_id: 1004,
+              updatedAt: new Date('2026-11-12T05:00:00.000Z'),
+            }),
+          ]) {
+            await insertConversionRow(ctx, row);
+          }
+        },
+        run: () =>
+          caught(() =>
+            coordinator.enqueuePersistedConversion({
+              source: 'impact',
+              provider_account: 'acct-1',
+              provider_conversion_id: 'imp-100',
+            }),
+          ),
       },
-      run: () =>
-        caught(async () => {
-          const earlierAt = new Date('2026-11-15T04:00:00.000Z');
-          const conv = conversionDoc(CONV_1);
-          const first = await coordinator.enqueueConversionDocument(
-            conv,
-            earlierAt,
+      {
+        name: '04-epc-legacy-involve-source-match',
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          await seedActiveQuests();
+          for (const row of [
+            conversionDoc(CONV_1, {
+              conversion_id: 7099,
+              source: 'impact',
+              provider_account: 'default',
+              provider_conversion_id: 'other-impact',
+            }),
+            conversionDoc(CONV_2, {
+              conversion_id: 7003,
+              source: 'involve',
+              provider_account: 'default',
+              provider_conversion_id: 'other-involve',
+            }),
+            conversionDoc(CONV_3, {
+              conversion_id: 7002,
+              source: 'involve',
+              provider_account: 'default',
+              provider_conversion_id: 'stored-different',
+            }),
+          ]) {
+            await insertConversionRow(ctx, row);
+          }
+        },
+        run: () =>
+          caught(() =>
+            coordinator.enqueuePersistedConversion(
+              {
+                source: 'involve',
+                provider_account: 'acct-x',
+                provider_conversion_id: '7002',
+              },
+              RECORDED_AT,
+            ),
+          ),
+      },
+      {
+        name: '05-epc-legacy-missing-source-match',
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          await seedActiveQuests();
+          await insertConversionRow(
+            ctx,
+            conversionDoc(CONV_1, {
+              conversion_id: 7099,
+              source: 'impact',
+              provider_account: 'default',
+              provider_conversion_id: 'decoy-impact',
+            }),
           );
-          const jobsTbl = pgTable('quest_provisional_score_jobs', ctx.schema);
-          await ctx.db.execute(pgSql`
+          await insertConversionRow(ctx, {
+            _id: oid(CONV_2),
+            conversion_id: 7004,
+            provider_account: 'default',
+            provider_conversion_id: 'raw-legacy',
+            offer_id: 1,
+            offer_name: 'Legacy Shop',
+            merchant_id: 10,
+            user_id: oid(USER_A),
+            conversion_status: 'pending',
+            datetime_conversion: CONVERSION_AT,
+            currency: 'THB',
+            sale_amount: 120,
+            payout: 12,
+            createdAt: CONVERSION_AT,
+          });
+        },
+        run: () =>
+          caught(() =>
+            coordinator.enqueuePersistedConversion({
+              source: 'involve',
+              conversion_id: 7004,
+            }),
+          ),
+      },
+      {
+        name: '06-epc-non-involve-skips-legacy-branch',
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          await seedActiveQuests();
+          await insertConversionRow(
+            ctx,
+            conversionDoc(CONV_1, {
+              conversion_id: 7005,
+              source: 'involve',
+              provider_account: 'default',
+              provider_conversion_id: 'different-id',
+            }),
+          );
+        },
+        run: () =>
+          caught(() =>
+            coordinator.enqueuePersistedConversion({
+              source: 'impact',
+              provider_conversion_id: '7005',
+            }),
+          ),
+      },
+      {
+        name: '07-epc-non-numeric-involve-skips-legacy-branch',
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          await seedActiveQuests();
+          await insertConversionRow(
+            ctx,
+            conversionDoc(CONV_1, {
+              conversion_id: 7005,
+              source: 'involve',
+              provider_account: 'default',
+              provider_conversion_id: 'different-id',
+            }),
+          );
+        },
+        run: () =>
+          caught(() =>
+            coordinator.enqueuePersistedConversion({
+              source: 'involve',
+              provider_conversion_id: 'inv-alpha',
+            }),
+          ),
+      },
+      {
+        name: '08-epc-store-error',
+        ignoreErrorMessage: true,
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          jest
+            .spyOn(queue, 'findPersistedConversion')
+            .mockRejectedValueOnce(new Error('store down'));
+        },
+        run: () =>
+          caught(() =>
+            coordinator.enqueuePersistedConversion({
+              source: 'involve',
+              conversion_id: 7005,
+            }),
+          ),
+      },
+
+      // --- Group B: enqueueConversionDocument ---
+      {
+        name: '09-ecd-mode-off',
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          setEnvKey('QUEST_PROVISIONAL_SCORE_MODE', 'off');
+          await seedActiveQuests();
+        },
+        run: () =>
+          caught(() =>
+            coordinator.enqueueConversionDocument(
+              conversionDoc(CONV_1),
+              RECORDED_AT,
+            ),
+          ),
+      },
+      {
+        name: '10-ecd-invalid-conversion-id',
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+        },
+        run: () =>
+          caught(() =>
+            coordinator.enqueueConversionDocument(
+              { ...conversionDoc(CONV_1), _id: 'not-an-oid' },
+              RECORDED_AT,
+            ),
+          ),
+      },
+      {
+        name: '11-ecd-invalid-observed-at',
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+        },
+        run: () =>
+          caught(() =>
+            coordinator.enqueueConversionDocument(
+              conversionDoc(CONV_1),
+              new Date(Number.NaN),
+            ),
+          ),
+      },
+      {
+        name: '12-ecd-empty-allowlist',
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          setEnvKey('QUEST_PROVISIONAL_SCORE_QUEST_IDS', '');
+          await seedActiveQuests();
+        },
+        run: () =>
+          caught(() =>
+            coordinator.enqueueConversionDocument(
+              conversionDoc(CONV_1),
+              RECORDED_AT,
+            ),
+          ),
+      },
+      {
+        name: '12b-ecd-allowlist-filters-non-hex24',
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          setEnvKey(
+            'QUEST_PROVISIONAL_SCORE_QUEST_IDS',
+            `not-a-hex-id, 123456, ${Q_HEX_MIXED.toUpperCase()}, bad_gggggggggggggggggggg`,
+          );
+          await seedActiveQuests();
+          await insertQuestRow(ctx, questDoc(Q_HEX_MIXED));
+        },
+        run: () =>
+          caught(() =>
+            coordinator.enqueueConversionDocument(
+              conversionDoc(CONV_1),
+              RECORDED_AT,
+            ),
+          ),
+      },
+      {
+        name: '13-ecd-missing-date-no-existing-state',
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          await seedActiveQuests();
+          const c1 = conversionDoc(CONV_1, { datetime_conversion: undefined });
+          await insertStateRow(
+            ctx,
+            stateDoc(Q_NOT_ALLOWLISTED, CONV_1, c1, {
+              _id: oid(hex24(1, '64039100')),
+            }),
+          );
+          await insertStateRow(
+            ctx,
+            stateDoc(Q_LIVE, CONV_2, conversionDoc(CONV_2), {
+              _id: oid(hex24(2, '64039100')),
+            }),
+          );
+        },
+        run: () =>
+          caught(() =>
+            coordinator.enqueueConversionDocument(
+              conversionDoc(CONV_1, { datetime_conversion: undefined }),
+              RECORDED_AT,
+            ),
+          ),
+      },
+      {
+        name: '14-ecd-missing-date-with-existing-state',
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          await seedActiveQuests();
+          const c1 = conversionDoc(CONV_1, { datetime_conversion: undefined });
+          await insertStateRow(
+            ctx,
+            stateDoc(Q_NOT_ALLOWLISTED, CONV_1, c1, {
+              _id: oid(hex24(1, '64039200')),
+            }),
+          );
+          await insertStateRow(
+            ctx,
+            stateDoc(Q_LIVE, CONV_2, conversionDoc(CONV_2), {
+              _id: oid(hex24(2, '64039200')),
+            }),
+          );
+          await insertStateRow(
+            ctx,
+            stateDoc(Q_LIVE, CONV_1, c1, {
+              _id: oid(hex24(3, '64039200')),
+            }),
+          );
+        },
+        run: () =>
+          caught(() =>
+            coordinator.enqueueConversionDocument(
+              conversionDoc(CONV_1, { datetime_conversion: undefined }),
+              RECORDED_AT,
+            ),
+          ),
+      },
+      {
+        name: '15-ecd-quest-predicates-and-decoys',
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          setEnvKey(
+            'QUEST_PROVISIONAL_SCORE_QUEST_IDS',
+            [
+              Q_LIVE,
+              Q_SHADOW,
+              Q_FROZEN,
+              Q_WRONG_POLICY,
+              Q_GRACE_AT_OBS,
+              Q_WIN_END_AT_CONV,
+              Q_WIN_START_AFTER,
+            ].join(','),
+          );
+          for (const q of [
+            questDoc(Q_NOT_ALLOWLISTED),
+            questDoc(Q_WRONG_POLICY, {
+              provisional_scoring: { policy: 'legacy_v0', state: 'live' },
+            }),
+            questDoc(Q_FROZEN),
+            questDoc(Q_GRACE_AT_OBS, {
+              provisional_scoring: { arrival_grace_end_at: RECORDED_AT },
+            }),
+            questDoc(Q_WIN_END_AT_CONV, {
+              provisional_scoring: { window_end_exclusive_at: CONVERSION_AT },
+            }),
+            questDoc(Q_WIN_START_AFTER, {
+              provisional_scoring: {
+                window_start_at: new Date(CONVERSION_AT.getTime() + 1),
+              },
+            }),
+            questDoc(Q_LIVE),
+            questDoc(Q_SHADOW),
+          ]) {
+            await insertQuestRow(ctx, q);
+          }
+        },
+        run: () =>
+          caught(() =>
+            coordinator.enqueueConversionDocument(
+              conversionDoc(CONV_1),
+              RECORDED_AT,
+            ),
+          ),
+      },
+      {
+        name: '15b-ecd-no-matching-quest-returns-zero',
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          await insertQuestRow(ctx, questDoc(Q_FROZEN));
+        },
+        run: () =>
+          caught(() =>
+            coordinator.enqueueConversionDocument(
+              conversionDoc(CONV_1),
+              RECORDED_AT,
+            ),
+          ),
+      },
+      {
+        name: '16-ecd-window-boundaries-included',
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          await insertQuestRow(
+            ctx,
+            questDoc(Q_LIVE, {
+              provisional_scoring: {
+                window_start_at: CONVERSION_AT,
+                window_end_exclusive_at: new Date(CONVERSION_AT.getTime() + 1),
+                arrival_grace_end_at: new Date(RECORDED_AT.getTime() + 1),
+              },
+            }),
+          );
+          await insertQuestRow(
+            ctx,
+            questDoc(Q_SHADOW, {
+              provisional_scoring: {
+                state: 'shadow',
+                window_end_exclusive_at: CONVERSION_AT,
+                arrival_grace_end_at: new Date(RECORDED_AT.getTime() + 1),
+              },
+            }),
+          );
+        },
+        run: () =>
+          caught(() =>
+            coordinator.enqueueConversionDocument(
+              conversionDoc(CONV_1, { datetime_conversion: CONVERSION_AT }),
+              RECORDED_AT,
+            ),
+          ),
+      },
+      {
+        name: '17-ecd-out-of-window-with-existing-state',
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          await seedActiveQuests();
+          const outOfWindowConv = conversionDoc(CONV_1, {
+            datetime_conversion: new Date(WINDOW_START.getTime() - 1_000),
+          });
+          await insertStateRow(
+            ctx,
+            stateDoc(Q_SHADOW, CONV_1, outOfWindowConv),
+          );
+        },
+        run: () =>
+          caught(() =>
+            coordinator.enqueueConversionDocument(
+              conversionDoc(CONV_1, {
+                datetime_conversion: new Date(WINDOW_START.getTime() - 1_000),
+              }),
+              RECORDED_AT,
+            ),
+          ),
+      },
+      {
+        name: '18-ecd-idempotent-bulkwrite-and-transition-version',
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          await insertQuestRow(ctx, questDoc(Q_LIVE));
+        },
+        run: () =>
+          caught(async () => {
+            const conv = conversionDoc(CONV_1);
+            const first = await coordinator.enqueueConversionDocument(
+              conv,
+              RECORDED_AT,
+              { authoritative: true, transitionVersion: 3 },
+            );
+            const second = await coordinator.enqueueConversionDocument(
+              conv,
+              RECORDED_AT,
+              { authoritative: true, transitionVersion: 3 },
+            );
+            const third = await coordinator.enqueueConversionDocument(
+              conversionDoc(CONV_2),
+              RECORDED_AT,
+              { authoritative: false, transitionVersion: 0 },
+            );
+            return { first, second, third };
+          }),
+      },
+      {
+        name: '18b-ecd-source-payload-hash-variants',
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          await insertQuestRow(ctx, questDoc(Q_LIVE));
+        },
+        run: () =>
+          caught(async () => {
+            const flagsAndNonFinite =
+              await coordinator.enqueueConversionDocument(
+                conversionDoc(CONV_1, {
+                  currency: 'thb',
+                  flagged: true,
+                  quest_synthetic_reward: true,
+                  sale_amount: Number.NaN,
+                  payout: Number.NaN,
+                  merchant_id: Number.NaN,
+                }),
+                RECORDED_AT,
+              );
+            const invalidAddress = await coordinator.enqueueConversionDocument(
+              conversionDoc(CONV_2, {
+                source: '',
+                provider_account: '',
+                provider_conversion_id: '',
+              }),
+              RECORDED_AT,
+            );
+            return { flagsAndNonFinite, invalidAddress };
+          }),
+      },
+      {
+        name: '18c-ecd-reenqueue-completed-job-later-observed-at',
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          await insertQuestRow(ctx, questDoc(Q_LIVE));
+        },
+        run: () =>
+          caught(async () => {
+            const earlierAt = new Date('2026-11-15T04:00:00.000Z');
+            const conv = conversionDoc(CONV_1);
+            const first = await coordinator.enqueueConversionDocument(
+              conv,
+              earlierAt,
+            );
+            const jobsTbl = pgTable('quest_provisional_score_jobs', ctx.schema);
+            await ctx.db.execute(pgSql`
             UPDATE ${jobsTbl}
             SET status = 'completed',
                 attempts = 1,
                 completed_at = ${'2026-11-15T04:15:00.000Z'}::timestamptz
             WHERE conversion_id = ${CONV_1}
           `);
-          const second = await coordinator.enqueueConversionDocument(
-            conv,
-            RECORDED_AT,
-          );
-          return { first, second };
-        }),
-    },
-    {
-      name: '19-ecd-state-distinct-error',
-      ignoreErrorMessage: true,
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        jest
-          .spyOn(queue, 'distinctScoredQuestIds')
-          .mockRejectedValueOnce(new Error('state distinct failed'));
+            const second = await coordinator.enqueueConversionDocument(
+              conv,
+              RECORDED_AT,
+            );
+            return { first, second };
+          }),
       },
-      run: () =>
-        caught(() =>
-          coordinator.enqueueConversionDocument(
-            conversionDoc(CONV_1),
-            RECORDED_AT,
+      {
+        name: '19-ecd-state-distinct-error',
+        ignoreErrorMessage: true,
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          jest
+            .spyOn(queue, 'distinctScoredQuestIds')
+            .mockRejectedValueOnce(new Error('state distinct failed'));
+        },
+        run: () =>
+          caught(() =>
+            coordinator.enqueueConversionDocument(
+              conversionDoc(CONV_1),
+              RECORDED_AT,
+            ),
           ),
-        ),
-    },
-    {
-      name: '20-ecd-quest-find-error',
-      ignoreErrorMessage: true,
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        jest
-          .spyOn(queue, 'findEnqueueQuests')
-          .mockRejectedValueOnce(new Error('quest find failed'));
       },
-      run: () =>
-        caught(() =>
-          coordinator.enqueueConversionDocument(
-            conversionDoc(CONV_1),
-            RECORDED_AT,
+      {
+        name: '20-ecd-quest-find-error',
+        ignoreErrorMessage: true,
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          jest
+            .spyOn(queue, 'findEnqueueQuests')
+            .mockRejectedValueOnce(new Error('quest find failed'));
+        },
+        run: () =>
+          caught(() =>
+            coordinator.enqueueConversionDocument(
+              conversionDoc(CONV_1),
+              RECORDED_AT,
+            ),
           ),
-        ),
-    },
-    {
-      name: '21-ecd-job-bulkwrite-error',
-      ignoreErrorMessage: true,
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        await seedActiveQuests();
-        jest
-          .spyOn(queue, 'upsertPendingJobs')
-          .mockRejectedValueOnce(new Error('job bulkwrite failed'));
       },
-      run: () =>
-        caught(() =>
-          coordinator.enqueueConversionDocument(
-            conversionDoc(CONV_1),
-            RECORDED_AT,
+      {
+        name: '21-ecd-job-bulkwrite-error',
+        ignoreErrorMessage: true,
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          await seedActiveQuests();
+          jest
+            .spyOn(queue, 'upsertPendingJobs')
+            .mockRejectedValueOnce(new Error('job bulkwrite failed'));
+        },
+        run: () =>
+          caught(() =>
+            coordinator.enqueueConversionDocument(
+              conversionDoc(CONV_1),
+              RECORDED_AT,
+            ),
           ),
-        ),
-    },
+      },
 
-    // --- Group C: scheduledGapScan ---
-    {
-      name: '22-scan-mode-off',
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        setEnvKey('QUEST_PROVISIONAL_SCORE_MODE', 'off');
+      // --- Group C: scheduledGapScan ---
+      {
+        name: '22-scan-mode-off',
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          setEnvKey('QUEST_PROVISIONAL_SCORE_MODE', 'off');
+        },
+        run: () => caught(() => coordinator.scheduledGapScan()),
       },
-      run: () => caught(() => coordinator.scheduledGapScan()),
-    },
-    {
-      name: '23-scan-consumer-disabled',
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        setEnvKey('QUEST_PROVISIONAL_SCORE_CONSUMER_ENABLED', 'false');
+      {
+        name: '23-scan-consumer-disabled',
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          setEnvKey('QUEST_PROVISIONAL_SCORE_CONSUMER_ENABLED', 'false');
+        },
+        run: () => caught(() => coordinator.scheduledGapScan()),
       },
-      run: () => caught(() => coordinator.scheduledGapScan()),
-    },
-    {
-      name: '24-scan-lease-held',
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        await insertLeaseRow(ctx, {
-          _id: oid(hex24(1, '64038000')),
-          lease_key: GAP_SCAN_LEASE_KEY,
-          owner_token: 'other-holder',
-          expires_at: LEASE_FUTURE,
-        });
+      {
+        name: '24-scan-lease-held',
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          await insertLeaseRow(ctx, {
+            _id: oid(hex24(1, '64038000')),
+            lease_key: GAP_SCAN_LEASE_KEY,
+            owner_token: 'other-holder',
+            expires_at: LEASE_FUTURE,
+          });
+        },
+        run: () => caught(() => coordinator.scheduledGapScan()),
       },
-      run: () => caught(() => coordinator.scheduledGapScan()),
-    },
-    {
-      name: '25-scan-held-lease-row-missing',
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        const origAcquire = leases.acquire.bind(leases);
-        jest
-          .spyOn(leases, 'acquire')
-          .mockImplementationOnce(async (key, ttlMs) => {
-            const lease = await origAcquire(key, ttlMs);
-            if (lease) {
+      {
+        name: '25-scan-held-lease-row-missing',
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          const origAcquire = leases.acquire.bind(leases);
+          jest
+            .spyOn(leases, 'acquire')
+            .mockImplementationOnce(async (key, ttlMs) => {
+              const lease = await origAcquire(key, ttlMs);
+              if (lease) {
+                const leasesTbl = pgTable(
+                  'quest_provisional_score_leases',
+                  ctx.schema,
+                );
+                await ctx.db.execute(pgSql`
+                UPDATE ${leasesTbl}
+                SET owner_token = 'vanished'
+                WHERE lease_key = ${key}
+              `);
+              }
+              return lease;
+            });
+        },
+        run: () => caught(() => coordinator.scheduledGapScan()),
+      },
+      {
+        name: '25b-scan-held-lease-read-error',
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          jest
+            .spyOn(queue, 'findHeldGapScanLease')
+            .mockRejectedValueOnce(new Error('lease read failed'));
+        },
+        run: () => caught(() => coordinator.scheduledGapScan()),
+      },
+      {
+        name: '26-scan-empty-overlap-resets-cursor',
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          const prevAt = new Date('2026-11-15T04:50:00.000Z');
+          await insertLeaseRow(ctx, {
+            _id: oid(hex24(1, '64038100')),
+            lease_key: 'other:lease',
+            owner_token: 'other',
+            expires_at: LEASE_FUTURE,
+          });
+          await insertLeaseRow(ctx, {
+            _id: oid(hex24(2, '64038100')),
+            lease_key: GAP_SCAN_LEASE_KEY,
+            owner_token: 'expired-holder',
+            expires_at: LEASE_PAST,
+            last_completed_at: prevAt,
+            last_completed_id: oid(CONV_1),
+            last_error_code: 'conversion_gap_scan_failed',
+          });
+          await insertConversionRow(
+            ctx,
+            conversionDoc(CONV_1, { updatedAt: prevAt }),
+          );
+          await insertConversionRow(
+            ctx,
+            conversionDoc(CONV_2, {
+              conversion_id: 9002,
+              updatedAt: new Date(RECORDED_AT.getTime() + 1),
+            }),
+          );
+        },
+        run: () => caught(() => coordinator.scheduledGapScan()),
+      },
+      {
+        name: '27-scan-cursor-resume-and-sort-order',
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          await seedActiveQuests();
+          const from = new Date('2026-11-15T04:55:00.000Z');
+          await insertLeaseRow(ctx, {
+            _id: oid(hex24(1, '64038200')),
+            lease_key: GAP_SCAN_LEASE_KEY,
+            owner_token: 'expired-holder',
+            expires_at: LEASE_PAST,
+            last_completed_at: from,
+            last_completed_id: oid(CONV_3),
+          });
+          for (const row of [
+            conversionDoc(CONV_2, { conversion_id: 8002, updatedAt: from }),
+            conversionDoc(CONV_3, { conversion_id: 8003, updatedAt: from }),
+            conversionDoc(CONV_5, {
+              conversion_id: 8005,
+              updatedAt: new Date(RECORDED_AT.getTime() + 1),
+            }),
+            conversionDoc(CONV_1, {
+              conversion_id: 8001,
+              updatedAt: RECORDED_AT,
+              lifecycle_transition_version: 7,
+            }),
+            conversionDoc(CONV_4, { conversion_id: 8004, updatedAt: from }),
+          ]) {
+            await insertConversionRow(ctx, row);
+          }
+        },
+        run: () => caught(() => coordinator.scheduledGapScan()),
+      },
+      {
+        name: '28-scan-full-page-500-checkpoints-cursor',
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          await insertQuestRow(ctx, questDoc(Q_LIVE));
+          const from = new Date('2026-11-15T04:00:00.000Z');
+          const row499At = new Date('2026-11-15T04:10:00.000Z');
+          await insertLeaseRow(ctx, {
+            _id: oid(hex24(1, '64038300')),
+            lease_key: GAP_SCAN_LEASE_KEY,
+            owner_token: 'expired-holder',
+            expires_at: LEASE_PAST,
+            last_completed_at: from,
+          });
+          const batch: Record<string, unknown>[] = [];
+          batch.push(
+            conversionDoc(hex24(901, '64037000'), {
+              conversion_id: 50901,
+              datetime_conversion: CONVERSION_AT,
+              updatedAt: from,
+            }),
+            conversionDoc(hex24(902, '64037000'), {
+              conversion_id: 50902,
+              datetime_conversion: CONVERSION_AT,
+              updatedAt: new Date(RECORDED_AT.getTime() + 1),
+            }),
+            conversionDoc(hex24(501, '64037000'), {
+              conversion_id: 50501,
+              datetime_conversion: CONVERSION_AT,
+              updatedAt: RECORDED_AT,
+            }),
+            conversionDoc(hex24(500, '64037000'), {
+              conversion_id: 50500,
+              datetime_conversion: CONVERSION_AT,
+              updatedAt: RECORDED_AT,
+              lifecycle_transition_version: 12,
+            }),
+          );
+          for (let i = 1; i <= 499; i += 1) {
+            batch.push(
+              conversionDoc(hex24(i, '64037000'), {
+                conversion_id: 50000 + i,
+                datetime_conversion: undefined,
+                updatedAt: row499At,
+              }),
+            );
+          }
+          for (const row of batch) {
+            await insertConversionRow(ctx, row);
+          }
+        },
+        run: () => caught(() => coordinator.scheduledGapScan()),
+      },
+      {
+        name: '28b-scan-full-page-sort-updated-at-before-id',
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          await insertQuestRow(ctx, questDoc(Q_LIVE));
+          const from = new Date('2026-11-15T04:00:00.000Z');
+          await insertLeaseRow(ctx, {
+            _id: oid(hex24(1, '64038400')),
+            lease_key: GAP_SCAN_LEASE_KEY,
+            owner_token: 'expired-holder',
+            expires_at: LEASE_PAST,
+            last_completed_at: from,
+          });
+          await insertConversionRow(
+            ctx,
+            conversionDoc(hex24(1, '64037100'), {
+              conversion_id: 51001,
+              datetime_conversion: CONVERSION_AT,
+              updatedAt: RECORDED_AT,
+            }),
+          );
+          for (let i = 2; i <= 500; i += 1) {
+            await insertConversionRow(
+              ctx,
+              conversionDoc(hex24(i, '64037100'), {
+                conversion_id: 51000 + i,
+                datetime_conversion: undefined,
+                updatedAt: new Date('2026-11-15T04:10:00.000Z'),
+              }),
+            );
+          }
+          await insertConversionRow(
+            ctx,
+            conversionDoc(hex24(501, '64037100'), {
+              conversion_id: 51501,
+              datetime_conversion: undefined,
+              updatedAt: new Date('2026-11-15T04:20:00.000Z'),
+            }),
+          );
+        },
+        run: () => caught(() => coordinator.scheduledGapScan()),
+      },
+      {
+        name: '28c-scan-no-cursor-excludes-future-updated-at',
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          await seedActiveQuests();
+          await insertConversionRow(
+            ctx,
+            conversionDoc(CONV_1, {
+              conversion_id: 8051,
+              updatedAt: new Date('2026-11-15T04:59:00.000Z'),
+            }),
+          );
+          await insertConversionRow(
+            ctx,
+            conversionDoc(CONV_2, {
+              conversion_id: 8052,
+              updatedAt: new Date(RECORDED_AT.getTime() + 1),
+            }),
+          );
+        },
+        run: () => caught(() => coordinator.scheduledGapScan()),
+      },
+      {
+        name: '29-scan-error-stamps-error-code-and-releases',
+        ignoreErrorMessage: true,
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          jest
+            .spyOn(queue, 'findGapScanConversions')
+            .mockRejectedValueOnce(new Error('gap scan query failed'));
+        },
+        run: () => caught(() => coordinator.scheduledGapScan()),
+      },
+      {
+        name: '29b-scan-error-stamp-failure-replaces-error',
+        ignoreErrorMessage: true,
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          jest
+            .spyOn(queue, 'findGapScanConversions')
+            .mockRejectedValueOnce(new Error('gap scan query failed'));
+          jest
+            .spyOn(queue, 'markGapScanFailed')
+            .mockRejectedValueOnce(new Error('lease error stamp failed'));
+        },
+        run: () => caught(() => coordinator.scheduledGapScan()),
+      },
+      {
+        name: '30-scan-heartbeat-lost-fails-closed',
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          await seedActiveQuests();
+          await insertConversionRow(
+            ctx,
+            conversionDoc(CONV_1, {
+              conversion_id: 8101,
+              updatedAt: new Date('2026-11-15T04:59:00.000Z'),
+            }),
+          );
+          await insertConversionRow(
+            ctx,
+            conversionDoc(CONV_2, {
+              conversion_id: 8102,
+              updatedAt: new Date('2026-11-15T04:59:10.000Z'),
+            }),
+          );
+          let capturedHeartbeat: (() => void) | undefined;
+          jest.spyOn(globalThis, 'setInterval').mockImplementation(((
+            cb: () => void,
+          ) => {
+            capturedHeartbeat = cb;
+            return { unref: () => undefined } as unknown as ReturnType<
+              typeof setInterval
+            >;
+          }) as typeof setInterval);
+          jest
+            .spyOn(globalThis, 'clearInterval')
+            .mockImplementation(() => undefined);
+          jest.spyOn(leases, 'renew').mockResolvedValueOnce(false);
+          const origEnqueue =
+            coordinator.enqueueConversionDocument.bind(coordinator);
+          jest
+            .spyOn(coordinator, 'enqueueConversionDocument')
+            .mockImplementationOnce(async (...args) => {
+              const count = await origEnqueue(...args);
+              capturedHeartbeat?.();
+              await new Promise((resolve) => setImmediate(resolve));
+              return count;
+            });
+        },
+        run: () => caught(() => coordinator.scheduledGapScan()),
+      },
+      {
+        name: '30b-scan-heartbeat-rejects-non-error-fails-closed',
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          await seedActiveQuests();
+          await insertConversionRow(
+            ctx,
+            conversionDoc(CONV_1, {
+              conversion_id: 8104,
+              updatedAt: new Date('2026-11-15T04:59:00.000Z'),
+            }),
+          );
+          let capturedHeartbeat: (() => void) | undefined;
+          jest.spyOn(globalThis, 'setInterval').mockImplementation(((
+            cb: () => void,
+          ) => {
+            capturedHeartbeat = cb;
+            return { unref: () => undefined } as unknown as ReturnType<
+              typeof setInterval
+            >;
+          }) as typeof setInterval);
+          jest
+            .spyOn(globalThis, 'clearInterval')
+            .mockImplementation(() => undefined);
+          jest.spyOn(leases, 'renew').mockRejectedValueOnce('string-failure');
+          const origEnqueue =
+            coordinator.enqueueConversionDocument.bind(coordinator);
+          jest
+            .spyOn(coordinator, 'enqueueConversionDocument')
+            .mockImplementationOnce(async (...args) => {
+              const count = await origEnqueue(...args);
+              capturedHeartbeat?.();
+              await new Promise((resolve) => setImmediate(resolve));
+              return count;
+            });
+        },
+        run: () => caught(() => coordinator.scheduledGapScan()),
+      },
+      {
+        name: '30c-scan-heartbeat-renewal-succeeds',
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          await seedActiveQuests();
+          await insertConversionRow(
+            ctx,
+            conversionDoc(CONV_1, {
+              conversion_id: 8105,
+              updatedAt: new Date('2026-11-15T04:59:00.000Z'),
+            }),
+          );
+          let capturedHeartbeat: (() => void) | undefined;
+          jest.spyOn(globalThis, 'setInterval').mockImplementation(((
+            cb: () => void,
+          ) => {
+            capturedHeartbeat = cb;
+            return { unref: () => undefined } as unknown as ReturnType<
+              typeof setInterval
+            >;
+          }) as typeof setInterval);
+          jest
+            .spyOn(globalThis, 'clearInterval')
+            .mockImplementation(() => undefined);
+          const origRenew = leases.renew.bind(leases);
+          let renewPromise: Promise<boolean> | undefined;
+          jest
+            .spyOn(leases, 'renew')
+            .mockImplementationOnce(async (lease, ttlMs) => {
+              renewPromise = origRenew(lease, ttlMs);
+              return renewPromise;
+            });
+          const origEnqueue =
+            coordinator.enqueueConversionDocument.bind(coordinator);
+          jest
+            .spyOn(coordinator, 'enqueueConversionDocument')
+            .mockImplementationOnce(async (...args) => {
+              const count = await origEnqueue(...args);
+              capturedHeartbeat?.();
+              await new Promise((resolve) => setImmediate(resolve));
+              await renewPromise;
+              return count;
+            });
+        },
+        run: () => caught(() => coordinator.scheduledGapScan()),
+      },
+      {
+        name: '30d-scan-pre-checkpoint-heartbeat-lost-fails-closed',
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          let capturedHeartbeat: (() => void) | undefined;
+          jest.spyOn(globalThis, 'setInterval').mockImplementation(((
+            cb: () => void,
+          ) => {
+            capturedHeartbeat = cb;
+            return { unref: () => undefined } as unknown as ReturnType<
+              typeof setInterval
+            >;
+          }) as typeof setInterval);
+          jest
+            .spyOn(globalThis, 'clearInterval')
+            .mockImplementationOnce(() => {
+              capturedHeartbeat?.();
+            })
+            .mockImplementation(() => undefined);
+          jest.spyOn(leases, 'renew').mockResolvedValueOnce(false);
+        },
+        run: () => caught(() => coordinator.scheduledGapScan()),
+      },
+      {
+        name: '31-scan-checkpoint-cas-loss',
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          await seedActiveQuests();
+          await insertConversionRow(
+            ctx,
+            conversionDoc(CONV_1, {
+              conversion_id: 8103,
+              updatedAt: new Date('2026-11-15T04:59:00.000Z'),
+            }),
+          );
+          const origEnqueue =
+            coordinator.enqueueConversionDocument.bind(coordinator);
+          jest
+            .spyOn(coordinator, 'enqueueConversionDocument')
+            .mockImplementationOnce(async (...args) => {
+              const count = await origEnqueue(...args);
               const leasesTbl = pgTable(
                 'quest_provisional_score_leases',
                 ctx.schema,
               );
               await ctx.db.execute(pgSql`
-                UPDATE ${leasesTbl}
-                SET owner_token = 'vanished'
-                WHERE lease_key = ${key}
-              `);
-            }
-            return lease;
-          });
-      },
-      run: () => caught(() => coordinator.scheduledGapScan()),
-    },
-    {
-      name: '25b-scan-held-lease-read-error',
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        jest
-          .spyOn(queue, 'findHeldGapScanLease')
-          .mockRejectedValueOnce(new Error('lease read failed'));
-      },
-      run: () => caught(() => coordinator.scheduledGapScan()),
-    },
-    {
-      name: '26-scan-empty-overlap-resets-cursor',
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        const prevAt = new Date('2026-11-15T04:50:00.000Z');
-        await insertLeaseRow(ctx, {
-          _id: oid(hex24(1, '64038100')),
-          lease_key: 'other:lease',
-          owner_token: 'other',
-          expires_at: LEASE_FUTURE,
-        });
-        await insertLeaseRow(ctx, {
-          _id: oid(hex24(2, '64038100')),
-          lease_key: GAP_SCAN_LEASE_KEY,
-          owner_token: 'expired-holder',
-          expires_at: LEASE_PAST,
-          last_completed_at: prevAt,
-          last_completed_id: oid(CONV_1),
-          last_error_code: 'conversion_gap_scan_failed',
-        });
-        await insertConversionRow(
-          ctx,
-          conversionDoc(CONV_1, { updatedAt: prevAt }),
-        );
-        await insertConversionRow(
-          ctx,
-          conversionDoc(CONV_2, {
-            conversion_id: 9002,
-            updatedAt: new Date(RECORDED_AT.getTime() + 1),
-          }),
-        );
-      },
-      run: () => caught(() => coordinator.scheduledGapScan()),
-    },
-    {
-      name: '27-scan-cursor-resume-and-sort-order',
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        await seedActiveQuests();
-        const from = new Date('2026-11-15T04:55:00.000Z');
-        await insertLeaseRow(ctx, {
-          _id: oid(hex24(1, '64038200')),
-          lease_key: GAP_SCAN_LEASE_KEY,
-          owner_token: 'expired-holder',
-          expires_at: LEASE_PAST,
-          last_completed_at: from,
-          last_completed_id: oid(CONV_3),
-        });
-        for (const row of [
-          conversionDoc(CONV_2, { conversion_id: 8002, updatedAt: from }),
-          conversionDoc(CONV_3, { conversion_id: 8003, updatedAt: from }),
-          conversionDoc(CONV_5, {
-            conversion_id: 8005,
-            updatedAt: new Date(RECORDED_AT.getTime() + 1),
-          }),
-          conversionDoc(CONV_1, {
-            conversion_id: 8001,
-            updatedAt: RECORDED_AT,
-            lifecycle_transition_version: 7,
-          }),
-          conversionDoc(CONV_4, { conversion_id: 8004, updatedAt: from }),
-        ]) {
-          await insertConversionRow(ctx, row);
-        }
-      },
-      run: () => caught(() => coordinator.scheduledGapScan()),
-    },
-    {
-      name: '28-scan-full-page-500-checkpoints-cursor',
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        await insertQuestRow(ctx, questDoc(Q_LIVE));
-        const from = new Date('2026-11-15T04:00:00.000Z');
-        const row499At = new Date('2026-11-15T04:10:00.000Z');
-        await insertLeaseRow(ctx, {
-          _id: oid(hex24(1, '64038300')),
-          lease_key: GAP_SCAN_LEASE_KEY,
-          owner_token: 'expired-holder',
-          expires_at: LEASE_PAST,
-          last_completed_at: from,
-        });
-        const batch: Record<string, unknown>[] = [];
-        batch.push(
-          conversionDoc(hex24(901, '64037000'), {
-            conversion_id: 50901,
-            datetime_conversion: CONVERSION_AT,
-            updatedAt: from,
-          }),
-          conversionDoc(hex24(902, '64037000'), {
-            conversion_id: 50902,
-            datetime_conversion: CONVERSION_AT,
-            updatedAt: new Date(RECORDED_AT.getTime() + 1),
-          }),
-          conversionDoc(hex24(501, '64037000'), {
-            conversion_id: 50501,
-            datetime_conversion: CONVERSION_AT,
-            updatedAt: RECORDED_AT,
-          }),
-          conversionDoc(hex24(500, '64037000'), {
-            conversion_id: 50500,
-            datetime_conversion: CONVERSION_AT,
-            updatedAt: RECORDED_AT,
-            lifecycle_transition_version: 12,
-          }),
-        );
-        for (let i = 1; i <= 499; i += 1) {
-          batch.push(
-            conversionDoc(hex24(i, '64037000'), {
-              conversion_id: 50000 + i,
-              datetime_conversion: undefined,
-              updatedAt: row499At,
-            }),
-          );
-        }
-        for (const row of batch) {
-          await insertConversionRow(ctx, row);
-        }
-      },
-      run: () => caught(() => coordinator.scheduledGapScan()),
-    },
-    {
-      name: '28b-scan-full-page-sort-updated-at-before-id',
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        await insertQuestRow(ctx, questDoc(Q_LIVE));
-        const from = new Date('2026-11-15T04:00:00.000Z');
-        await insertLeaseRow(ctx, {
-          _id: oid(hex24(1, '64038400')),
-          lease_key: GAP_SCAN_LEASE_KEY,
-          owner_token: 'expired-holder',
-          expires_at: LEASE_PAST,
-          last_completed_at: from,
-        });
-        await insertConversionRow(
-          ctx,
-          conversionDoc(hex24(1, '64037100'), {
-            conversion_id: 51001,
-            datetime_conversion: CONVERSION_AT,
-            updatedAt: RECORDED_AT,
-          }),
-        );
-        for (let i = 2; i <= 500; i += 1) {
-          await insertConversionRow(
-            ctx,
-            conversionDoc(hex24(i, '64037100'), {
-              conversion_id: 51000 + i,
-              datetime_conversion: undefined,
-              updatedAt: new Date('2026-11-15T04:10:00.000Z'),
-            }),
-          );
-        }
-        await insertConversionRow(
-          ctx,
-          conversionDoc(hex24(501, '64037100'), {
-            conversion_id: 51501,
-            datetime_conversion: undefined,
-            updatedAt: new Date('2026-11-15T04:20:00.000Z'),
-          }),
-        );
-      },
-      run: () => caught(() => coordinator.scheduledGapScan()),
-    },
-    {
-      name: '28c-scan-no-cursor-excludes-future-updated-at',
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        await seedActiveQuests();
-        await insertConversionRow(
-          ctx,
-          conversionDoc(CONV_1, {
-            conversion_id: 8051,
-            updatedAt: new Date('2026-11-15T04:59:00.000Z'),
-          }),
-        );
-        await insertConversionRow(
-          ctx,
-          conversionDoc(CONV_2, {
-            conversion_id: 8052,
-            updatedAt: new Date(RECORDED_AT.getTime() + 1),
-          }),
-        );
-      },
-      run: () => caught(() => coordinator.scheduledGapScan()),
-    },
-    {
-      name: '29-scan-error-stamps-error-code-and-releases',
-      ignoreErrorMessage: true,
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        jest
-          .spyOn(queue, 'findGapScanConversions')
-          .mockRejectedValueOnce(new Error('gap scan query failed'));
-      },
-      run: () => caught(() => coordinator.scheduledGapScan()),
-    },
-    {
-      name: '29b-scan-error-stamp-failure-replaces-error',
-      ignoreErrorMessage: true,
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        jest
-          .spyOn(queue, 'findGapScanConversions')
-          .mockRejectedValueOnce(new Error('gap scan query failed'));
-        jest
-          .spyOn(queue, 'markGapScanFailed')
-          .mockRejectedValueOnce(new Error('lease error stamp failed'));
-      },
-      run: () => caught(() => coordinator.scheduledGapScan()),
-    },
-    {
-      name: '30-scan-heartbeat-lost-fails-closed',
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        await seedActiveQuests();
-        await insertConversionRow(
-          ctx,
-          conversionDoc(CONV_1, {
-            conversion_id: 8101,
-            updatedAt: new Date('2026-11-15T04:59:00.000Z'),
-          }),
-        );
-        await insertConversionRow(
-          ctx,
-          conversionDoc(CONV_2, {
-            conversion_id: 8102,
-            updatedAt: new Date('2026-11-15T04:59:10.000Z'),
-          }),
-        );
-        let capturedHeartbeat: (() => void) | undefined;
-        jest.spyOn(globalThis, 'setInterval').mockImplementation(((
-          cb: () => void,
-        ) => {
-          capturedHeartbeat = cb;
-          return { unref: () => undefined } as unknown as ReturnType<
-            typeof setInterval
-          >;
-        }) as typeof setInterval);
-        jest
-          .spyOn(globalThis, 'clearInterval')
-          .mockImplementation(() => undefined);
-        jest.spyOn(leases, 'renew').mockResolvedValueOnce(false);
-        const origEnqueue =
-          coordinator.enqueueConversionDocument.bind(coordinator);
-        jest
-          .spyOn(coordinator, 'enqueueConversionDocument')
-          .mockImplementationOnce(async (...args) => {
-            const count = await origEnqueue(...args);
-            capturedHeartbeat?.();
-            await new Promise((resolve) => setImmediate(resolve));
-            return count;
-          });
-      },
-      run: () => caught(() => coordinator.scheduledGapScan()),
-    },
-    {
-      name: '30b-scan-heartbeat-rejects-non-error-fails-closed',
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        await seedActiveQuests();
-        await insertConversionRow(
-          ctx,
-          conversionDoc(CONV_1, {
-            conversion_id: 8104,
-            updatedAt: new Date('2026-11-15T04:59:00.000Z'),
-          }),
-        );
-        let capturedHeartbeat: (() => void) | undefined;
-        jest.spyOn(globalThis, 'setInterval').mockImplementation(((
-          cb: () => void,
-        ) => {
-          capturedHeartbeat = cb;
-          return { unref: () => undefined } as unknown as ReturnType<
-            typeof setInterval
-          >;
-        }) as typeof setInterval);
-        jest
-          .spyOn(globalThis, 'clearInterval')
-          .mockImplementation(() => undefined);
-        jest.spyOn(leases, 'renew').mockRejectedValueOnce('string-failure');
-        const origEnqueue =
-          coordinator.enqueueConversionDocument.bind(coordinator);
-        jest
-          .spyOn(coordinator, 'enqueueConversionDocument')
-          .mockImplementationOnce(async (...args) => {
-            const count = await origEnqueue(...args);
-            capturedHeartbeat?.();
-            await new Promise((resolve) => setImmediate(resolve));
-            return count;
-          });
-      },
-      run: () => caught(() => coordinator.scheduledGapScan()),
-    },
-    {
-      name: '30c-scan-heartbeat-renewal-succeeds',
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        await seedActiveQuests();
-        await insertConversionRow(
-          ctx,
-          conversionDoc(CONV_1, {
-            conversion_id: 8105,
-            updatedAt: new Date('2026-11-15T04:59:00.000Z'),
-          }),
-        );
-        let capturedHeartbeat: (() => void) | undefined;
-        jest.spyOn(globalThis, 'setInterval').mockImplementation(((
-          cb: () => void,
-        ) => {
-          capturedHeartbeat = cb;
-          return { unref: () => undefined } as unknown as ReturnType<
-            typeof setInterval
-          >;
-        }) as typeof setInterval);
-        jest
-          .spyOn(globalThis, 'clearInterval')
-          .mockImplementation(() => undefined);
-        const origRenew = leases.renew.bind(leases);
-        let renewPromise: Promise<boolean> | undefined;
-        jest
-          .spyOn(leases, 'renew')
-          .mockImplementationOnce(async (lease, ttlMs) => {
-            renewPromise = origRenew(lease, ttlMs);
-            return renewPromise;
-          });
-        const origEnqueue =
-          coordinator.enqueueConversionDocument.bind(coordinator);
-        jest
-          .spyOn(coordinator, 'enqueueConversionDocument')
-          .mockImplementationOnce(async (...args) => {
-            const count = await origEnqueue(...args);
-            capturedHeartbeat?.();
-            await new Promise((resolve) => setImmediate(resolve));
-            await renewPromise;
-            return count;
-          });
-      },
-      run: () => caught(() => coordinator.scheduledGapScan()),
-    },
-    {
-      name: '30d-scan-pre-checkpoint-heartbeat-lost-fails-closed',
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        let capturedHeartbeat: (() => void) | undefined;
-        jest.spyOn(globalThis, 'setInterval').mockImplementation(((
-          cb: () => void,
-        ) => {
-          capturedHeartbeat = cb;
-          return { unref: () => undefined } as unknown as ReturnType<
-            typeof setInterval
-          >;
-        }) as typeof setInterval);
-        jest
-          .spyOn(globalThis, 'clearInterval')
-          .mockImplementationOnce(() => {
-            capturedHeartbeat?.();
-          })
-          .mockImplementation(() => undefined);
-        jest.spyOn(leases, 'renew').mockResolvedValueOnce(false);
-      },
-      run: () => caught(() => coordinator.scheduledGapScan()),
-    },
-    {
-      name: '31-scan-checkpoint-cas-loss',
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        await seedActiveQuests();
-        await insertConversionRow(
-          ctx,
-          conversionDoc(CONV_1, {
-            conversion_id: 8103,
-            updatedAt: new Date('2026-11-15T04:59:00.000Z'),
-          }),
-        );
-        const origEnqueue =
-          coordinator.enqueueConversionDocument.bind(coordinator);
-        jest
-          .spyOn(coordinator, 'enqueueConversionDocument')
-          .mockImplementationOnce(async (...args) => {
-            const count = await origEnqueue(...args);
-            const leasesTbl = pgTable(
-              'quest_provisional_score_leases',
-              ctx.schema,
-            );
-            await ctx.db.execute(pgSql`
               UPDATE ${leasesTbl}
               SET owner_token = 'stolen-owner'
               WHERE lease_key = ${GAP_SCAN_LEASE_KEY}
             `);
-            return count;
-          });
+              return count;
+            });
+        },
+        run: () => caught(() => coordinator.scheduledGapScan()),
       },
-      run: () => caught(() => coordinator.scheduledGapScan()),
-    },
-    {
-      name: '31b-scan-checkpoint-update-error',
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        jest
-          .spyOn(queue, 'checkpointGapScan')
-          .mockRejectedValueOnce(new Error('checkpoint write failed'));
+      {
+        name: '31b-scan-checkpoint-update-error',
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          jest
+            .spyOn(queue, 'checkpointGapScan')
+            .mockRejectedValueOnce(new Error('checkpoint write failed'));
+        },
+        run: () => caught(() => coordinator.scheduledGapScan()),
       },
-      run: () => caught(() => coordinator.scheduledGapScan()),
-    },
-    {
-      name: '32-scan-post-checkpoint-release-error-warns',
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        jest
-          .spyOn(leases, 'release')
-          .mockRejectedValueOnce(new Error('transient release failure'));
+      {
+        name: '32-scan-post-checkpoint-release-error-warns',
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          jest
+            .spyOn(leases, 'release')
+            .mockRejectedValueOnce(new Error('transient release failure'));
+        },
+        run: () => caught(() => coordinator.scheduledGapScan()),
       },
-      run: () => caught(() => coordinator.scheduledGapScan()),
-    },
-    {
-      name: '33-scan-zero-transition-version-keys-as-null',
-      prepare: async () => {
-        await clearQuestScorePgTables(ctx);
-        await insertQuestRow(ctx, questDoc(Q_LIVE));
-        await insertConversionRow(
-          ctx,
-          conversionDoc(CONV_1, {
-            conversion_id: 8201,
-            updatedAt: new Date('2026-11-15T04:59:00.000Z'),
-            lifecycle_transition_version: 0,
-          }),
-        );
+      {
+        name: '33-scan-zero-transition-version-keys-as-null',
+        prepare: async () => {
+          await clearQuestScorePgTables(ctx);
+          await insertQuestRow(ctx, questDoc(Q_LIVE));
+          await insertConversionRow(
+            ctx,
+            conversionDoc(CONV_1, {
+              conversion_id: 8201,
+              updatedAt: new Date('2026-11-15T04:59:00.000Z'),
+              lifecycle_transition_version: 0,
+            }),
+          );
+        },
+        run: () => caught(() => coordinator.scheduledGapScan()),
       },
-      run: () => caught(() => coordinator.scheduledGapScan()),
-    },
-  ];
+    ];
 
-  it.each(steps)('$name', async (step) => {
-    replayedNames.add(step.name);
-    await step.prepare?.();
-    for (const source of Object.values(effects)) await source.begin();
-    const output = await step.run();
-    const live: Record<string, unknown> = {};
-    for (const [key, source] of Object.entries(effects)) {
-      live[key] = await source.end();
-    }
-    const recorded = readRecordedStep(RECORDINGS_DIR, step.name);
-    const { commands: _commands, ...recordedEffects } = recorded.effects;
-    if (step.ignoreErrorMessage) {
-      const liveOut = output as { ok: boolean };
-      const recOut = recorded.output as { ok: boolean };
-      expect(liveOut.ok).toBe(recOut.ok);
-      expect(JSON.parse(JSON.stringify(live))).toStrictEqual(recordedEffects);
-    } else {
-      expect({
-        output: JSON.parse(JSON.stringify(output)),
-        effects: JSON.parse(JSON.stringify(live)),
-      }).toStrictEqual({
-        output: recorded.output,
-        effects: recordedEffects,
-      });
-    }
-  });
-});
+    it.each(steps)('$name', async (step) => {
+      replayedNames.add(step.name);
+      await step.prepare?.();
+      for (const source of Object.values(effects)) await source.begin();
+      const output = await step.run();
+      const live: Record<string, unknown> = {};
+      for (const [key, source] of Object.entries(effects)) {
+        live[key] = await source.end();
+      }
+      const recorded = readRecordedStep(RECORDINGS_DIR, step.name);
+      const { commands: _commands, ...recordedEffects } = recorded.effects;
+      if (step.ignoreErrorMessage) {
+        const liveOut = output as { ok: boolean };
+        const recOut = recorded.output as { ok: boolean };
+        expect(liveOut.ok).toBe(recOut.ok);
+        expect(JSON.parse(JSON.stringify(live))).toStrictEqual(recordedEffects);
+      } else {
+        expect({
+          output: JSON.parse(JSON.stringify(output)),
+          effects: JSON.parse(JSON.stringify(live)),
+        }).toStrictEqual({
+          output: recorded.output,
+          effects: recordedEffects,
+        });
+      }
+    });
+  },
+);
