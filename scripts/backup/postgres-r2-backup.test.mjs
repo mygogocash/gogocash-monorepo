@@ -1,0 +1,242 @@
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+
+import {
+  createEncryptedPgDump,
+  runPostgresRestoreDrill,
+  verifyBackupFreshness,
+} from './postgres-restore-drill.mjs';
+
+const PG_BIN =
+  process.env.POSTGRES_TEST_BIN ||
+  path.join(os.homedir(), '.cache', 'gogocash-pg19', 'pgsql', 'bin');
+
+function hasPg19Binaries() {
+  return (
+    existsSync(path.join(PG_BIN, 'initdb')) &&
+    existsSync(path.join(PG_BIN, 'pg_ctl')) &&
+    existsSync(path.join(PG_BIN, 'pg_dump')) &&
+    existsSync(path.join(PG_BIN, 'pg_restore')) &&
+    existsSync(path.join(PG_BIN, 'psql'))
+  );
+}
+
+function getFreePort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.unref();
+    server.on('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      server.close((err) => {
+        if (err) reject(err);
+        else resolve(addr.port);
+      });
+    });
+  });
+}
+
+async function startTempPgServer(prefix) {
+  const rootDir = mkdtempSync(path.join(os.tmpdir(), prefix));
+  chmodSync(rootDir, 0o700);
+  const dataDir = path.join(rootDir, 'data');
+  const sockDir = path.join(rootDir, 'sock');
+  const logFile = path.join(rootDir, 'postgres.log');
+  execFileSync(path.join(PG_BIN, 'initdb'), [
+    '-D',
+    dataDir,
+    '-U',
+    'postgres',
+    '--auth=trust',
+    '--encoding=UTF8',
+    '--locale=C',
+  ], { stdio: 'pipe' });
+  const port = await getFreePort();
+  execFileSync('mkdir', ['-p', sockDir]);
+  execFileSync(
+    path.join(PG_BIN, 'pg_ctl'),
+    [
+      '-D',
+      dataDir,
+      '-l',
+      logFile,
+      '-o',
+      `-k ${sockDir} -p ${port} -h 127.0.0.1`,
+      'start',
+    ],
+    { stdio: 'pipe' },
+  );
+  const dbUrl = `postgresql://postgres@127.0.0.1:${port}/postgres`;
+  return {
+    dbUrl,
+    stop: () => {
+      try {
+        execFileSync(
+          path.join(PG_BIN, 'pg_ctl'),
+          ['-D', dataDir, '-m', 'immediate', 'stop'],
+          { stdio: 'pipe' },
+        );
+      } catch {
+        // ignore if already stopped
+      }
+      rmSync(rootDir, { recursive: true, force: true });
+    },
+  };
+}
+
+test('verifyBackupFreshness fails loudly with MISSING_BACKUP when dump or sidecars are missing', () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'pg-r2-missing-'));
+  try {
+    assert.throws(
+      () =>
+        verifyBackupFreshness({
+          encPath: path.join(dir, 'missing.dump.enc'),
+          sha256Path: path.join(dir, 'missing.dump.enc.sha256'),
+          metaPath: path.join(dir, 'missing.dump.enc.meta.json'),
+          maxAgeHours: 26,
+        }),
+      (err) => err?.code === 'MISSING_BACKUP',
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('verifyBackupFreshness fails loudly with STALE_BACKUP when dump exceeds maxAgeHours', () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'pg-r2-stale-'));
+  try {
+    const encPath = path.join(dir, 'test.dump.enc');
+    const sha256Path = path.join(dir, 'test.dump.enc.sha256');
+    const metaPath = path.join(dir, 'test.dump.enc.meta.json');
+    const payload = Buffer.from('encrypted-bytes');
+    writeFileSync(encPath, payload);
+    const sha = crypto.createHash('sha256').update(payload).digest('hex');
+    writeFileSync(sha256Path, `${sha}  test.dump.enc\n`);
+    writeFileSync(
+      metaPath,
+      JSON.stringify({
+        createdAt: '2026-12-06T00:00:00.000Z',
+        sha256: sha,
+      }),
+    );
+    assert.throws(
+      () =>
+        verifyBackupFreshness({
+          encPath,
+          sha256Path,
+          metaPath,
+          maxAgeHours: 26,
+          now: new Date('2026-12-08T06:00:00.000Z'),
+        }),
+      (err) => err?.code === 'STALE_BACKUP',
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test(
+  'local PG 19 full round-trip: encrypted dump hides sentinel, tampered ciphertext fails DECRYPT_FAILED, and restore drill passes exact parity',
+  { skip: !hasPg19Binaries() },
+  async () => {
+    const source = await startTempPgServer('pg-r2-src-');
+    const backupDir = mkdtempSync(path.join(os.tmpdir(), 'pg-r2-out-'));
+    try {
+      const sentinel = 'SENTINEL_SECRET_MEMBER_ROW_991827';
+      execFileSync(
+        path.join(PG_BIN, 'psql'),
+        [
+          source.dbUrl,
+          '-v',
+          'ON_ERROR_STOP=1',
+          '-c',
+          `CREATE TABLE backup_drill_ledger (
+             id text COLLATE "C" PRIMARY KEY,
+             amount text NOT NULL,
+             note text NOT NULL
+           );
+           INSERT INTO backup_drill_ledger (id, amount, note) VALUES
+             ('65f000000000000000000001', '125.50', '${sentinel}'),
+             ('65f000000000000000000002', '999.00', 'second-row');`,
+        ],
+        { stdio: 'pipe' },
+      );
+
+      const keyHex = crypto.randomBytes(32).toString('hex');
+      const now = new Date('2026-12-08T08:00:00.000Z');
+      const dump = await createEncryptedPgDump({
+        pgUrl: source.dbUrl,
+        outputDir: backupDir,
+        backupName: 'drill-test',
+        encryptionKey: keyHex,
+        pgBinDir: PG_BIN,
+        now,
+      });
+
+      const cipherBytes = readFileSync(dump.encPath);
+      assert.equal(
+        cipherBytes.includes(Buffer.from(sentinel, 'utf8')),
+        false,
+        'ciphertext must not contain plaintext sentinel',
+      );
+
+      const receipt = await runPostgresRestoreDrill({
+        sourcePgUrl: source.dbUrl,
+        encPath: dump.encPath,
+        sha256Path: dump.sha256Path,
+        metaPath: dump.metaPath,
+        encryptionKey: keyHex,
+        pgBinDir: PG_BIN,
+        maxAgeHours: 26,
+        now,
+        tables: ['backup_drill_ledger'],
+      });
+      assert.equal(receipt.status, 'PASS');
+      assert.equal(receipt.tablesVerified, 1);
+      assert.equal(receipt.rowsVerified, 2);
+      assert.equal(receipt.date, '2026-12-08');
+
+      // Tamper ciphertext and update sha256 to prove GCM authentication fails with DECRYPT_FAILED
+      const tampered = Buffer.from(cipherBytes);
+      tampered[tampered.length - 1] ^= 0xff;
+      writeFileSync(dump.encPath, tampered);
+      const tamperedSha = crypto
+        .createHash('sha256')
+        .update(tampered)
+        .digest('hex');
+      writeFileSync(dump.sha256Path, `${tamperedSha}  drill-test.dump.enc\n`);
+
+      await assert.rejects(
+        () =>
+          runPostgresRestoreDrill({
+            sourcePgUrl: source.dbUrl,
+            encPath: dump.encPath,
+            sha256Path: dump.sha256Path,
+            metaPath: dump.metaPath,
+            encryptionKey: keyHex,
+            pgBinDir: PG_BIN,
+            maxAgeHours: 26,
+            now,
+            tables: ['backup_drill_ledger'],
+          }),
+        (err) => err?.code === 'DECRYPT_FAILED',
+      );
+    } finally {
+      source.stop();
+      rmSync(backupDir, { recursive: true, force: true });
+    }
+  },
+);
