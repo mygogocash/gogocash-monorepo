@@ -40,7 +40,7 @@ All gates below MUST be **GO** before entering `T-24h`. Any **NO-GO** halts the 
 
 3. **Apply schema migrations, least-privilege roles, and 72h reverse-capture triggers on Neon PG 19 `production`**
    - **Owner:** Backend Platform Lead (on Founder `"go"`)
-   - **Command:** `POSTGRES_PRODUCTION_ENABLED=1 POSTGRES_URL="$(cat "$POSTGRES_MIGRATOR_DIRECT_URI_FILE")" npm run pg:migrate:dry -w gogocash-api && POSTGRES_PRODUCTION_ENABLED=1 POSTGRES_URL="$(cat "$POSTGRES_MIGRATOR_DIRECT_URI_FILE")" npm run pg:migrate -w gogocash-api -- --apply --confirm-target=<pg-host>/<db>` (one-off shell env only using the direct non-`-pooler` `gogocash_migrator` URI so `runMigrations` holds its session advisory lock while Railway runtime `POSTGRES_PRODUCTION_ENABLED` stays off until Step 12; also run role setup per [docs/runbooks/postgres-access-and-rotation.md](postgres-access-and-rotation.md) and reverse trigger install per `docs/runbooks/postgres-reverse-replay.md` / `#6429`)
+   - **Command:** `POSTGRES_PRODUCTION_ENABLED=1 POSTGRES_URL="$(cat "$POSTGRES_MIGRATOR_DIRECT_URI_FILE")" npm run pg:migrate:dry -w gogocash-api && POSTGRES_PRODUCTION_ENABLED=1 POSTGRES_URL="$(cat "$POSTGRES_MIGRATOR_DIRECT_URI_FILE")" npm run pg:migrate -w gogocash-api -- --apply --confirm-target=<pg-host>/<db>` (one-off shell env only using the direct non-`-pooler` `gogocash_migrator` URI so `runMigrations` holds its session advisory lock while Railway runtime `POSTGRES_PRODUCTION_ENABLED` stays off until Step 13; also run role setup per [docs/runbooks/postgres-access-and-rotation.md](postgres-access-and-rotation.md) and reverse trigger install per `docs/runbooks/postgres-reverse-replay.md` / `#6429`)
    - **Pass Check:** Zero pending migrations remain, `gogocash_api_a` / `gogocash_api_b` / `gogocash_worker` lack DDL privileges (`42501`), and `pg_reverse_write_log` triggers are ready while production API still serves from MongoDB.
    - **Abort / Rollback:** Drop any partial migration branch in Neon and re-provision clean `production` branch from Neon snapshot; MongoDB remains live and untouched.
 
@@ -54,11 +54,11 @@ All gates below MUST be **GO** before entering `T-24h`. Any **NO-GO** halts the 
 
 ### T-15m: Pre-Freeze Guardrails & Callback Hold Arm
 
-5. **Engage withdrawal emergency brake (`WITHDRAWALS_ENABLED=false`)**
+5. **Engage withdrawal & settlement emergency brakes (`WITHDRAWALS_ENABLED=false`, `WITHDRAWAL_SETTLEMENTS_ENABLED=false`)**
    - **Owner:** Incident Commander / Founder
-   - **Command:** Set `WITHDRAWALS_ENABLED=false` on Railway `gogocash-api` (via Railway dashboard / scoped CLI on Founder `"go"`) and verify `GET /health` returns `200` while payout signing routes return `503`.
-   - **Pass Check:** `scheduler-ownership` boot log shows `withdrawals=false`; in-flight payout queue drains to `0` active broadcasts.
-   - **Abort / Rollback:** Restore `WITHDRAWALS_ENABLED=true` if cutover is cancelled before T-0 freeze.
+   - **Command:** Set `WITHDRAWALS_ENABLED=false` and `WITHDRAWAL_SETTLEMENTS_ENABLED=false` on Railway `gogocash-api` (via Railway dashboard / scoped CLI on Founder `"go"`) and verify `GET /health` returns `200` while payout signing and `on_chain_signature` reservation routes return `503`.
+   - **Pass Check:** `scheduler-ownership` boot log shows `withdrawals=false` and `WITHDRAWAL_SETTLEMENTS_ENABLED=false`; in-flight payout queue drains to `0` active broadcasts and zero new `on_chain_signature` reservations can be issued.
+   - **Abort / Rollback:** Restore `WITHDRAWALS_ENABLED=true` and `WITHDRAWAL_SETTLEMENTS_ENABLED=true` if cutover is cancelled before T-0 freeze.
 
 6. **Disable background schedulers on Railway (`gogocash-worker` / `gogocash-api`)**
    - **Owner:** API & Scheduler Owner
@@ -66,11 +66,11 @@ All gates below MUST be **GO** before entering `T-24h`. Any **NO-GO** halts the 
    - **Pass Check:** Boot/container status confirms zero active cron holders and zero `scheduler_locks` lease renewals in progress.
    - **Abort / Rollback:** Re-enable `CRON_ENABLED=true` and `QUEST_TASK_V2_ENABLED=true` on Railway Mongo-backed worker if aborting before T-0.
 
-7. **Arm Cloudflare callback-hold worker (`FREEZE_HOLD_ACTIVE=1`)**
+7. **Arm Cloudflare callback-hold worker (`FREEZE_HOLD_ACTIVE=1`, `HOLD_STORE_DO`)**
    - **Owner:** Edge / Cloudflare Owner
-   - **Command:** Verify callback-hold tests (`node --test scripts/migration/callback-hold/callback-hold.test.mjs`) and flip `FREEZE_HOLD_ACTIVE=1` on `gogocash-callback-hold` following [docs/runbooks/callback-hold-freeze.md](callback-hold-freeze.md).
-   - **Pass Check:** Probe to held callback route returns `202 Accepted` with `{ "status": "held", "seq": ... }` and encrypted payload in `HOLD_STORE` (zero plaintext reflection).
-   - **Abort / Rollback:** Replay any already-held records via `replayHeldCallbacks` against live Mongo-backed API and set `FREEZE_HOLD_ACTIVE=0`.
+   - **Command:** Verify callback-hold tests (`node --test scripts/migration/callback-hold/callback-hold.test.mjs scripts/migration/callback-hold/callback-hold-do.test.mjs`), deploy/confirm `gogocash-callback-hold` (`scripts/migration/callback-hold/worker.mjs` + `scripts/migration/callback-hold/hold-store-do.mjs` with `HOLD_STORE_DO` Durable Object binding and `HOLD_ADMIN_TOKEN` / `HOLD_ENCRYPTION_KEY` secrets), flip `FREEZE_HOLD_ACTIVE=1`, and query `GET /__hold/status` with `Authorization: Bearer $HOLD_ADMIN_TOKEN` following [docs/runbooks/callback-hold-freeze.md](callback-hold-freeze.md).
+   - **Pass Check:** Probe to held callback route returns `202 Accepted` with `{ "status": "held", "seq": ... }` and encrypted payload in `HOLD_STORE_DO` (zero plaintext reflection), and `GET /__hold/status` reports `{ "freezeHoldActive": true, "heldCount": ... }`.
+   - **Abort / Rollback:** Drain any already-held records via `POST /__hold/replay` (with `Authorization: Bearer $HOLD_ADMIN_TOKEN`) against live Mongo-backed API, confirm `heldCount === 0`, and set `FREEZE_HOLD_ACTIVE=0`.
 
 ---
 
@@ -82,63 +82,69 @@ All gates below MUST be **GO** before entering `T-24h`. Any **NO-GO** halts the 
    - **Pass Check:** Member/admin web routes serve the maintenance page; callback routes still return `202 Accepted` from `gogocash-callback-hold`.
    - **Abort / Rollback:** Disable Cloudflare maintenance rule only after rolling back `FREEZE_HOLD_ACTIVE` and confirming MongoDB `rs0` is writable.
 
-9. **Freeze Railway MongoDB `rs0` against all writes (`freeze-runner.mjs`)**
-   - **Owner:** DB & Migration Owner (on Founder `"go"`)
-   - **Command:** `FREEZE_MONGO_URI_FILE=<secret-file> FREEZE_HOLD_SECONDS=3600 node scripts/migration/freeze-runner.mjs --confirm-target=<mongo-host>`
-   - **Pass Check:** Output confirms `stepDown` + `replSetFreeze` active, probe write refused (`NotWritablePrimary`), and full collection read succeeds on `secondaryPreferred` (leave terminal running to renew every 2s).
-   - **Abort / Rollback:** Run `FREEZE_MONGO_URI_FILE=<secret-file> node scripts/migration/freeze-runner.mjs --abort --confirm-target=<mongo-host>` after stopping the renewal process, then restore schedulers and lift maintenance.
+9. **Run `#6485` signature reservation census before freezing MongoDB `rs0`**
+   - **Owner:** DB & Migration Owner
+   - **Command:** `MONGO_URI="$(cat "$FREEZE_MONGO_URI_FILE")" node scripts/ops/signature-reservation-census.mjs --confirm-target=<hosts>/<database>`
+   - **Pass Check:** Output reports `openCount === 0` (`status: 'pending'` across `issued|expired_unverified|executed_unclaimed`).
+   - **Abort / Rollback:** **ABORT** if `openCount > 0`: do NOT freeze `rs0`; keep `WITHDRAWALS_ENABLED=false` and `WITHDRAWAL_SETTLEMENTS_ENABLED=false` until chain reconciliation (`#6485` Part 2) clears every open reservation.
 
-10. **Execute idempotent MongoDB -> Neon Postgres streaming copy (`mongo-to-pg-copy.mjs`)**
+10. **Freeze Railway MongoDB `rs0` against all writes (`freeze-runner.mjs`)**
+    - **Owner:** DB & Migration Owner (on Founder `"go"`)
+    - **Command:** `FREEZE_MONGO_URI_FILE=<secret-file> FREEZE_HOLD_SECONDS=3600 node scripts/migration/freeze-runner.mjs --confirm-target=<mongo-host>`
+    - **Pass Check:** Output confirms `stepDown` + `replSetFreeze` active, probe write refused (`NotWritablePrimary`), and full collection read succeeds on `secondaryPreferred` (leave terminal running to renew every 2s).
+    - **Abort / Rollback:** Run `FREEZE_MONGO_URI_FILE=<secret-file> node scripts/migration/freeze-runner.mjs --abort --confirm-target=<mongo-host>` after stopping the renewal process, then restore schedulers and lift maintenance.
+
+11. **Execute idempotent MongoDB -> Neon Postgres streaming copy (`mongo-to-pg-copy.mjs`)**
     - **Owner:** DB & Migration Owner
     - **Command:** `COPY_MONGO_URI_FILE=<mongo-secret-file> COPY_PG_URI_FILE=<pg-secret-file> node scripts/migration/mongo-to-pg-copy.mjs --confirm-target=<pg-host>`
     - **Pass Check:** All `193` MongoDB collections / `204` `CORE_TABLE_ORDER` Postgres tables complete with zero unretried errors, and checkpoint log reports `status=complete` without printing any URI or PII.
     - **Abort / Rollback:** On unrecoverable copy failure, stop copy, run `freeze-runner.mjs --abort --confirm-target=<mongo-host>` to restore MongoDB primary, and follow Section 3 abort path (Neon has zero live traffic).
 
-11. **Execute exact parity verification (`verify-mongo-pg-parity.mjs`)**
+12. **Execute exact parity verification (`verify-mongo-pg-parity.mjs`)**
     - **Owner:** DB & Migration Owner
     - **Command:** `COPY_MONGO_URI_FILE=<mongo-secret-file> COPY_PG_URI_FILE=<pg-secret-file> node scripts/migration/verify-mongo-pg-parity.mjs --confirm-target=<pg-host>`
-    - **Pass Check:** Per-table row counts, unique keys, foreign keys, and 100% per-member satang/point sum invariants report **`0` discrepancies (`PASS`)**.
-    - **Abort / Rollback:** **Mandatory abort on ANY non-zero diff:** do NOT flip `DATA_STORE`; abort freeze (`freeze-runner.mjs --abort`), resume MongoDB `rs0` writes, replay held callbacks to MongoDB, and investigate diff offline.
+    - **Pass Check:** Per-table row counts, unique keys, foreign keys, 100% per-member satang/point sum invariants, and `verifySignatureReservations` parity on `withdraws` report **`0` discrepancies (`PASS`)**.
+    - **Abort / Rollback:** **Mandatory abort on ANY non-zero diff:** do NOT flip `DATA_STORE`; abort freeze (`freeze-runner.mjs --abort`), resume MongoDB `rs0` writes, replay held callbacks to MongoDB (`POST /__hold/replay`), and investigate diff offline.
 
 ---
 
 ### Switch & Smoke: Flip Production Store to Neon PG 19
 
-12. **Switch Railway `gogocash-api` and `gogocash-worker` to Neon Postgres**
+13. **Switch Railway `gogocash-api` and `gogocash-worker` to Neon Postgres**
     - **Owner:** Incident Commander / Founder (explicit `"go"`)
-    - **Command:** Set `DATA_STORE=postgres`, `POSTGRES_PRODUCTION_ENABLED=1`, `POSTGRES_URL` (`?sslmode=verify-full&channel_binding=require`, role `gogocash_api_a` for API and `gogocash_worker` for worker), keeping `WITHDRAWALS_ENABLED=false` initially, and run `node scripts/migration/neon-prod-readiness-check.mjs --mode=cutover --check-db --rotation-owner=<owner> --rotation-date=<YYYY-MM-DD> --json`.
+    - **Command:** Set `DATA_STORE=postgres`, `POSTGRES_PRODUCTION_ENABLED=1`, `POSTGRES_URL` (`?sslmode=verify-full&channel_binding=require`, role `gogocash_api_a` for API and `gogocash_worker` for worker), keeping `WITHDRAWALS_ENABLED=false` and `WITHDRAWAL_SETTLEMENTS_ENABLED=false` initially, and run `node scripts/migration/neon-prod-readiness-check.mjs --mode=cutover --check-db --rotation-owner=<owner> --rotation-date=<YYYY-MM-DD> --json`.
     - **Pass Check:** Readiness reports `PASS`, and `gogocash-api` boots with `store=postgres` and zero `POSTGRES_URL` validation errors.
     - **Abort / Rollback:** Revert `DATA_STORE=mongo`, remove `POSTGRES_PRODUCTION_ENABLED`, abort MongoDB freeze (`freeze-runner.mjs --abort`), and reboot `gogocash-api` on MongoDB `rs0` (zero Postgres member writes have happened yet).
 
-13. **Run targeted production smoke checks and enable schedulers on `gogocash-worker` only**
+14. **Run targeted production smoke checks and enable schedulers on `gogocash-worker` only**
     - **Owner:** API & Scheduler Owner + Fresh Verification Lead
     - **Command:** Verify `GET /health` (`200`), auth login/session, home catalog, wallet balance read, Shop Now click mint, and admin read route; then start `gogocash-worker` with `CRON_ENABLED=true`, `QUEST_TASK_V2_ENABLED=true`.
     - **Pass Check:** All smoke endpoints return expected `2xx` shapes (`x-railway-*` present, zero `5xx`), and boot log confirms single-stack `scheduler-ownership legacy_crons=true quest_v2=true`.
     - **Abort / Rollback:** If any smoke check fails, stop `gogocash-worker` immediately and execute Section 3 rollback (`pg-to-mongo-reverse-replay.mjs` if any test write occurred, then revert `DATA_STORE=mongo`).
 
-14. **Re-enable withdrawals (`WITHDRAWALS_ENABLED=true`) and verify all 7 Postgres alerts**
+15. **Re-enable withdrawals & settlements (`WITHDRAWALS_ENABLED=true`, `WITHDRAWAL_SETTLEMENTS_ENABLED=true`) and verify all 7 Postgres alerts**
     - **Owner:** Incident Commander / Founder (explicit `"go"`)
-    - **Command:** Set `WITHDRAWALS_ENABLED=true` on `gogocash-api`, verify `getSign` / payout check healthy, and confirm all 7 alerts in [postgres-alerts.md](postgres-alerts.md) report `ok`.
+    - **Command:** Set `WITHDRAWALS_ENABLED=true` and `WITHDRAWAL_SETTLEMENTS_ENABLED=true` on `gogocash-api`, verify `getSign` / payout check healthy, and confirm all 7 alerts in [postgres-alerts.md](postgres-alerts.md) report `ok`.
     - **Pass Check:** `scheduler-ownership` shows `withdrawals=true`, all 7 alerts (`pg.connection_errors`, `pg.pool_exhausted`, `pg.slow_statement`, `pg.serialization_retries`, `pg.compute_restart`, `pg.storage_or_cost_budget`, `pg.scheduler_lock_owner`) are `ok`.
-    - **Abort / Rollback:** Immediately set `WITHDRAWALS_ENABLED=false` on any payout anomaly and trigger Section 3 rollback if DB state or latencies breach thresholds.
+    - **Abort / Rollback:** Immediately set `WITHDRAWALS_ENABLED=false` and `WITHDRAWAL_SETTLEMENTS_ENABLED=false` on any payout anomaly and trigger Section 3 rollback if DB state or latencies breach thresholds.
 
 ---
 
 ### Unfreeze & Replay: Lift Freeze, Drain Held Callbacks, and Verify
 
-15. **Lift Cloudflare edge maintenance mode**
+16. **Lift Cloudflare edge maintenance mode**
     - **Owner:** Edge / Cloudflare Owner
     - **Command:** Remove Cloudflare maintenance rule on `app.gogocash.co`, `admin.gogocash.co`, and `api.gogocash.co`, keeping `FREEZE_HOLD_ACTIVE=1` temporarily until held queue drains.
-    - **Pass Check:** Live web and API routes serve members normally (`200`), while partner callbacks continue landing safely in `HOLD_STORE` until drain completes.
+    - **Pass Check:** Live web and API routes serve members normally (`200`), while partner callbacks continue landing safely in `HOLD_STORE_DO` until drain completes.
     - **Abort / Rollback:** Re-enable Cloudflare maintenance rule immediately if elevated `5xx` or auth failures occur, and evaluate Section 3 rollback.
 
-16. **Replay held partner callbacks in strict arrival order and clear freeze (`FREEZE_HOLD_ACTIVE=0`)**
+17. **Replay held partner callbacks in strict arrival order and clear freeze (`FREEZE_HOLD_ACTIVE=0`)**
     - **Owner:** Edge / Cloudflare Owner + API Owner
-    - **Command:** Execute `replayHeldCallbacks` against `https://api.gogocash.co` per [callback-hold-freeze.md](callback-hold-freeze.md), confirm `HOLD_STORE` count reaches `0`, then set `FREEZE_HOLD_ACTIVE=0`.
-    - **Pass Check:** Every held record returns `2xx` and deletes cleanly (`0` entries remaining in `HOLD_STORE`), zero `5xx` halts occur, and subsequent live partner callbacks pass through directly to Postgres-backed API.
-    - **Abort / Rollback:** If replay halts on `5xx`, leave `FREEZE_HOLD_ACTIVE=1` (order preserved), diagnose failing endpoint or roll back via Section 3 before replaying to MongoDB.
+    - **Command:** Invoke `POST /__hold/replay` with `Authorization: Bearer $HOLD_ADMIN_TOKEN` against `gogocash-callback-hold` (`HOLD_STORE_DO` -> `https://api.gogocash.co`) per [callback-hold-freeze.md](callback-hold-freeze.md), confirm `GET /__hold/status` reports `heldCount === 0`, then set `FREEZE_HOLD_ACTIVE=0`.
+    - **Pass Check:** `POST /__hold/replay` returns `{ replayed, remaining: 0, haltedOnStatus: null }`, `GET /__hold/status` confirms `{ "freezeHoldActive": false, "heldCount": 0 }`, zero `5xx` halts occur, and subsequent live partner callbacks pass through directly to Postgres-backed API.
+    - **Abort / Rollback:** If replay halts on non-`2xx` / `5xx`, leave `FREEZE_HOLD_ACTIVE=1` (order preserved in `HOLD_STORE_DO`), diagnose failing endpoint or roll back via Section 3 before replaying to MongoDB.
 
-17. **Enforce read-only warm buffer on Railway MongoDB `rs0` (`#6441`) and confirm 72h reverse capture**
+18. **Enforce read-only warm buffer on Railway MongoDB `rs0` (`#6441`) and confirm 72h reverse capture**
     - **Owner:** DB & Migration Owner
     - **Command:** Lock Railway MongoDB `rs0` application roles/mode to read-only warm standby (`#6441`) before terminating `freeze-runner.mjs` renewal, and verify `pg_reverse_write_log` (`docs/runbooks/postgres-reverse-replay.md`) records post-switch Postgres mutations.
     - **Pass Check:** Zero non-replay writes reach MongoDB `rs0`, and `pg_reverse_write_log` sequence advances cleanly on Postgres smoke writes.
@@ -148,19 +154,19 @@ All gates below MUST be **GO** before entering `T-24h`. Any **NO-GO** halts the 
 
 ### T+72h Watch & Close: Monitoring, Reverse Buffer, and Clean Exit
 
-18. **Monitor T+1h, T+24h, and T+72h metrics, alerts, and daily reconciliation**
+19. **Monitor T+1h, T+24h, and T+72h metrics, alerts, and daily reconciliation**
     - **Owner:** On-Call Rotation + Backend Platform Lead
     - **Command:** Review `5xx` rates, `p95` latencies against `scripts/migration/speed-limits.json`, all 7 alerts in [postgres-alerts.md](postgres-alerts.md), and daily conversion/wallet/referral reconciliation.
     - **Pass Check:** Zero unresolved critical alerts (`pg.connection_errors`, `pg.pool_exhausted`, `pg.compute_restart`, `pg.scheduler_lock_owner`), zero money-ledger drift, and cost/storage within budget.
     - **Abort / Rollback:** If any persistent Section 3 rollback trigger fires within T+72h, execute `pg-to-mongo-reverse-replay.mjs` and revert to Railway MongoDB `rs0`.
 
-19. **Close 72h reverse-replay trigger window at T+72h (on Founder `"go"`)**
+20. **Close 72h reverse-replay trigger window at T+72h (on Founder `"go"`)**
     - **Owner:** DB & Migration Owner + Founder
     - **Command:** After T+72h reconciliation passes cleanly, run `removeReverseTriggers` per `docs/runbooks/postgres-reverse-replay.md` (`#6429`) while keeping Railway MongoDB `rs0` warm read-only for the full **14–30 days** buffer (`#6441`).
     - **Pass Check:** Reverse triggers removed cleanly without locking production traffic; MongoDB `rs0` snapshot & warm read-only instance preserved for 14–30 days.
     - **Abort / Rollback:** If an anomaly appears right before T+72h, defer `removeReverseTriggers` and hold rollback window open until resolved.
 
-20. **Schedule Stage 5 MongoDB retirement (`#6442`–`#6447`) after the 14–30 day warm buffer**
+21. **Schedule Stage 5 MongoDB retirement (`#6442`–`#6447`) after the 14–30 day warm buffer**
     - **Owner:** Founder + Backend Platform Lead
     - **Command:** Verify R2 Postgres backups (`scripts/backup/postgres-r2-backup.sh --check-freshness`) and 14–30 days incident-free Neon PG 19 operation before authorizing Stage 5 MongoDB archive & cleanup.
     - **Pass Check:** Explicit Founder written go-ahead recorded prior to deleting Railway MongoDB `rs0` or Mongoose adapters.
@@ -170,7 +176,7 @@ All gates below MUST be **GO** before entering `T-24h`. Any **NO-GO** halts the 
 
 ## 3. Rollback Decision & Execution Trigger
 
-Execute rollback **immediately** (roll back first, debug second) if ANY trigger below occurs between Switch (`Step 12`) and `T+72h` (`Step 19`):
+Execute rollback **immediately** (roll back first, debug second) if ANY trigger below occurs between Switch (`Step 13`) and `T+72h` (`Step 20`):
 
 - API `5xx` error rate exceeds **1%** for 5 consecutive minutes or login/auth breaks for active sessions.
 - Any unrecoverable balance, conversion, withdrawal, or referral ledger mismatch appears.
@@ -179,10 +185,10 @@ Execute rollback **immediately** (roll back first, debug second) if ANY trigger 
 
 ### Rollback Procedure (`#6429` Reverse Replay -> Warm MongoDB `rs0` `#6441`)
 
-1. **Freeze money writes & incoming traffic:** Set `WITHDRAWALS_ENABLED=false`, disable `gogocash-worker` (`CRON_ENABLED=false`, `QUEST_TASK_V2_ENABLED=false`), set `FREEZE_HOLD_ACTIVE=1`, and enable Cloudflare maintenance mode.
+1. **Freeze money writes & incoming traffic:** Set `WITHDRAWALS_ENABLED=false` and `WITHDRAWAL_SETTLEMENTS_ENABLED=false`, disable `gogocash-worker` (`CRON_ENABLED=false`, `QUEST_TASK_V2_ENABLED=false`), set `FREEZE_HOLD_ACTIVE=1`, and enable Cloudflare maintenance mode.
 2. **Replay Postgres writes back to Railway MongoDB `rs0` (`#6429`):** Run `scripts/migration/pg-to-mongo-reverse-replay.mjs` (documented in `docs/runbooks/postgres-reverse-replay.md`) with `REPLAY_PG_URI` / `REPLAY_MONGO_URI` from env/files and `--confirm-target=<mongo-host>` to idempotently apply all `pg_reverse_write_log` mutations (`seq`-ordered) onto the warm MongoDB `rs0` buffer (`#6441`, retained **14–30 days** post-cutover). Confirm exit `0` and `0` unreplayable rows.
 3. **Flip API & Worker back to MongoDB:** Set `DATA_STORE=mongo` and unset `POSTGRES_PRODUCTION_ENABLED` on Railway `gogocash-api` and `gogocash-worker`; verify `GET /health` returns `200` with `store=mongo`.
-4. **Restore schedulers, replay held callbacks, and unfreeze:** Lift maintenance mode, drain `HOLD_STORE` via `replayHeldCallbacks` against Mongo-backed `api.gogocash.co`, set `FREEZE_HOLD_ACTIVE=0`, re-enable `WITHDRAWALS_ENABLED=true` on Founder `"go"`, and post incident notice.
+4. **Restore schedulers, replay held callbacks, and unfreeze:** Lift maintenance mode, drain `HOLD_STORE_DO` via `POST /__hold/replay` (with `Authorization: Bearer $HOLD_ADMIN_TOKEN`) against Mongo-backed `api.gogocash.co` until `GET /__hold/status` confirms `heldCount === 0`, set `FREEZE_HOLD_ACTIVE=0`, re-enable `WITHDRAWALS_ENABLED=true` and `WITHDRAWAL_SETTLEMENTS_ENABLED=true` on Founder `"go"`, and post incident notice.
 
 ---
 
@@ -229,6 +235,19 @@ Required before `#6438` can be marked complete and before `#6440` production cut
 
 - [ ] **Fresh-reader assignment:** An operator who did **not** author this runbook ran the entire `T-24h` -> `T+72h` + Section 3 Rollback sequence against Neon `preview` and staging MongoDB.
 - [ ] **Zero-ambiguity check:** Every command, `--confirm-target` host rule, env var name, and rollback trigger worked verbatim with zero side-channel questions to the author (any unclear step fixed in this file before sign-off).
-- [ ] **Dry-run parity & callback replay proof:** Preview `verify-mongo-pg-parity.mjs` reported `0` diffs, held callbacks drained cleanly with `0` remaining records in `HOLD_STORE`, and all 7 alerts in [postgres-alerts.md](postgres-alerts.md) remained `ok` or cleanly resolved.
+- [ ] **Dry-run parity & callback replay proof:** Preview `verify-mongo-pg-parity.mjs` reported `0` diffs, held callbacks drained cleanly via `POST /__hold/replay` until `GET /__hold/status` confirmed `heldCount === 0` in `HOLD_STORE_DO`, and all 7 alerts in [postgres-alerts.md](postgres-alerts.md) remained `ok` or cleanly resolved.
 - [ ] **Preview rollback drill proof (`#6429`):** Synthetic post-switch Postgres mutations replayed idempotently back to staging MongoDB via `scripts/migration/pg-to-mongo-reverse-replay.mjs` with `0` data loss.
 - [ ] **Founder (`Fronk`) sign-off (`#6438`):** Founder has read this runbook and explicitly approved the Go/No-Go gates, on-call roster, EN/TH/VI member notices, and preview dry-run receipt.
+
+### Preview Fresh-Reader Dry-Run Receipt
+
+- **Date:** `2026-12-08`
+- **Fresh-Reader Verifier:** `@verifier-edge`
+- **Unresolved Defects:** `0`
+- **Offline / Synthetic Check Commands:**
+  - `node --test scripts/migration/neon-cutover-runbook.test.mjs scripts/migration/neon-prod-readiness-check.test.mjs scripts/ops/signature-reservation-census.test.mjs scripts/migration/callback-hold/callback-hold.test.mjs scripts/migration/callback-hold/callback-hold-do.test.mjs`
+  - `node scripts/ops/signature-reservation-census.mjs --dry-run`
+  - `node scripts/migration/freeze-runner.mjs --dry-run`
+  - `node scripts/migration/verify-mongo-pg-parity.mjs --dry-run`
+  - `node scripts/migration/pg-to-mongo-reverse-replay.mjs --dry-run`
+  - `MONGO_TEST_CACHE_DIR=/Users/kunanonjarat/Developer/gogocash/.cache/mongodb POSTGRES_TEST_BIN="$HOME/.cache/gogocash-pg19/pgsql/bin" node scripts/migration/stage3-rehearsal.mjs --self-contained --include-reverse --confirm-target=127.0.0.1`

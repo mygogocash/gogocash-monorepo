@@ -172,6 +172,25 @@ test("rollback, on-call roster, EN/TH/VI member notices, and preview fresh-reade
     md.includes("204"),
     "Step 10 should cite 204 CORE_TABLE_ORDER tables",
   );
+  for (const token of [
+    "WITHDRAWAL_SETTLEMENTS_ENABLED",
+    "signature-reservation-census.mjs",
+    "openCount",
+    "verifySignatureReservations",
+    "HOLD_STORE_DO",
+    "/__hold/status",
+    "/__hold/replay",
+    "HOLD_ADMIN_TOKEN",
+    "heldCount === 0",
+    "Preview Fresh-Reader Dry-Run Receipt",
+    "@verifier-edge",
+    "2026-12-08",
+  ]) {
+    assert.ok(
+      md.includes(token),
+      `Runbook must include #6485/#6428/Wave-B token: ${token}`,
+    );
+  }
 });
 
 test("runbook contains zero leaked credentials or real connection strings", () => {
@@ -202,6 +221,9 @@ test("all already-merged scripts and runbooks referenced by the cutover runbook 
     "scripts/migration/verify-mongo-pg-parity.mjs",
     "scripts/migration/postgres-roles.mjs",
     "scripts/migration/stage3-rehearsal.mjs",
+    "scripts/ops/signature-reservation-census.mjs",
+    "scripts/migration/callback-hold/hold-store-do.mjs",
+    "scripts/migration/callback-hold/worker.mjs",
     "scripts/backup/postgres-r2-backup.sh",
     "scripts/backup/postgres-restore-drill.mjs",
     "docs/runbooks/callback-hold-freeze.md",
