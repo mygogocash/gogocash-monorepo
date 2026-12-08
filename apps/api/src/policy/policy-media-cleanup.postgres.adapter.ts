@@ -34,7 +34,7 @@ import {
   type Row,
 } from './policy-postgres.helpers';
 
-const CLEANUP_SELECT = pgSql`id, category_id, owner_type, owner_id, request_key, payload_hash, attempt_token, reason, asset, status, attempts, reconciliation_required, worker_token, ${utcCol('lease_expires_at')}, last_error, ${utcCol('deleted_at')}`;
+const CLEANUP_SELECT = pgSql`id, category_id, owner_type, owner_id, request_key, payload_hash, attempt_token, reason, asset, status, attempts, reconciliation_required, worker_token, ${utcCol('lease_expires_at')}, last_error, ${utcCol('deleted_at')}, ${utcCol('created_at')}, ${utcCol('updated_at')}`;
 const HEX_24 = /^[0-9a-f]{24}$/i;
 
 function normalizeIdForFence(value: unknown): string {
@@ -84,6 +84,14 @@ function decodeCleanupRow(row: Row): PolicyMediaCleanupRow {
   }
   const deletedAt = fromUtcIso(row.deleted_at);
   if (deletedAt !== undefined) out.deleted_at = deletedAt;
+  const createdAt = fromUtcIso(row.created_at);
+  const updatedAt = fromUtcIso(row.updated_at);
+  if (createdAt !== undefined || updatedAt !== undefined) {
+    Object.assign(out, {
+      ...(createdAt !== undefined ? { createdAt } : {}),
+      ...(updatedAt !== undefined ? { updatedAt } : {}),
+    });
+  }
   return out;
 }
 
@@ -138,6 +146,7 @@ export class PostgresPolicyMediaCleanupAdapter extends PolicyMediaCleanupPort {
   ): Promise<PolicyMediaCleanupRow | null> {
     const exec = execOf(this.pool, tx);
     const cleanupTable = this.t('policy_media_cleanup');
+    const now = toIsoUtc(new Date());
     try {
       const ownerIdHex = toIdHex(entry.owner_id);
       const categoryIdHex = entry.owner_type === 'category' ? ownerIdHex : null;
@@ -155,7 +164,9 @@ export class PostgresPolicyMediaCleanupAdapter extends PolicyMediaCleanupPort {
           status,
           attempts,
           reconciliation_required,
-          last_error
+          last_error,
+          created_at,
+          updated_at
         ) VALUES (
           ${newIdHex()},
           ${categoryIdHex},
@@ -169,7 +180,9 @@ export class PostgresPolicyMediaCleanupAdapter extends PolicyMediaCleanupPort {
           'pending',
           0,
           ${entry.reconciliation_required},
-          ${entry.last_error ?? null}
+          ${entry.last_error ?? null},
+          ${now}::timestamptz,
+          ${now}::timestamptz
         )
         ON CONFLICT (
           request_key,

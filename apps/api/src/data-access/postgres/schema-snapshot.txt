@@ -1819,7 +1819,7 @@ table email_otp_verifications
   constraint email_otp_verifications_verified_not_null NOT NULL verified
   index email_otp_verifications_pkey CREATE UNIQUE INDEX email_otp_verifications_pkey ON <schema>.email_otp_verifications USING btree (id)
   index ttl_email_otp_expires_at CREATE INDEX ttl_email_otp_expires_at ON <schema>.email_otp_verifications USING btree (expires_at)
-  index uniq_email_otp_email CREATE UNIQUE INDEX uniq_email_otp_email ON <schema>.email_otp_verifications USING btree (email)
+  index uniq_email_otp_email CREATE UNIQUE INDEX uniq_email_otp_email ON <schema>.email_otp_verifications USING btree (email) WHERE (octet_length(email) <= 2048)
 table expo_push_receipts
   column id text COLLATE "C" NOT NULL
   column receipt_id text COLLATE "C" NOT NULL
@@ -7016,14 +7016,13 @@ table user_mycashbacks
   constraint user_mycashbacks_banned_stored_not_null NOT NULL banned_stored
   constraint user_mycashbacks_buyer_id_present CHECK (buyer_id <> ''::text)
   constraint user_mycashbacks_extra_object CHECK (extra IS NULL OR jsonb_typeof(extra) = 'object'::text)
-  constraint user_mycashbacks_gender_known CHECK (gender = ANY (ARRAY['M'::text, 'F'::text, 'O'::text, ''::text]))
   constraint user_mycashbacks_id_balance_stored_key UNIQUE (id, balance_stored)
   constraint user_mycashbacks_id_not_null NOT NULL id
   constraint user_mycashbacks_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
   constraint user_mycashbacks_pkey PRIMARY KEY (id)
   constraint user_mycashbacks_publisher_id_objectid CHECK (publisher_id ~ '^[0-9a-f]{24}$'::text)
-  index uniq_user_mycashback_buyer_id CREATE UNIQUE INDEX uniq_user_mycashback_buyer_id ON <schema>.user_mycashbacks USING btree (buyer_id) NULLS NOT DISTINCT
-  index user_mycashbacks_email_idx CREATE INDEX user_mycashbacks_email_idx ON <schema>.user_mycashbacks USING btree (email)
+  index user_mycashbacks_buyer_id_idx CREATE INDEX user_mycashbacks_buyer_id_idx ON <schema>.user_mycashbacks USING btree (buyer_id)
+  index user_mycashbacks_email_idx CREATE INDEX user_mycashbacks_email_idx ON <schema>.user_mycashbacks USING hash (email)
   index user_mycashbacks_id_balance_stored_key CREATE UNIQUE INDEX user_mycashbacks_id_balance_stored_key ON <schema>.user_mycashbacks USING btree (id, balance_stored)
   index user_mycashbacks_phone_number_idx CREATE INDEX user_mycashbacks_phone_number_idx ON <schema>.user_mycashbacks USING btree (phone_number)
   index user_mycashbacks_pkey CREATE UNIQUE INDEX user_mycashbacks_pkey ON <schema>.user_mycashbacks USING btree (id)
@@ -7035,7 +7034,7 @@ table users
   column sessions_revoked_at timestamp with time zone
   column address text
   column id_crossmint text
-  column id_firebase text COLLATE "C" NOT NULL
+  column id_firebase text COLLATE "C"
   column email text COLLATE "C"
   column username text
   column id_twitter text
@@ -7134,13 +7133,12 @@ table users
   column username_raw jsonb
   constraint users_deletion_follows_user_id_objectid CHECK (deletion_follows_user_id ~ '^[0-9a-f]{24}$'::text)
   constraint users_extra_object CHECK (extra IS NULL OR jsonb_typeof(extra) = 'object'::text)
-  constraint users_id_firebase_not_null NOT NULL id_firebase
   constraint users_id_not_null NOT NULL id
   constraint users_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
   constraint users_merged_into_user_id_objectid CHECK (merged_into_user_id ~ '^[0-9a-f]{24}$'::text)
   constraint users_pkey PRIMARY KEY (id)
   index email_1 CREATE UNIQUE INDEX email_1 ON <schema>.users USING btree (email) NULLS NOT DISTINCT WHERE (email IS NOT NULL)
-  index id_firebase_1 CREATE UNIQUE INDEX id_firebase_1 ON <schema>.users USING btree (id_firebase) NULLS NOT DISTINCT
+  index id_firebase_1 CREATE UNIQUE INDEX id_firebase_1 ON <schema>.users USING btree (id_firebase) NULLS NOT DISTINCT WHERE (id_firebase IS NOT NULL)
   index mobile_1 CREATE UNIQUE INDEX mobile_1 ON <schema>.users USING btree (mobile) NULLS NOT DISTINCT WHERE (mobile IS NOT NULL)
   index phone_1 CREATE UNIQUE INDEX phone_1 ON <schema>.users USING btree (phone) NULLS NOT DISTINCT WHERE (phone IS NOT NULL)
   index uniq_user_id_facebook CREATE UNIQUE INDEX uniq_user_id_facebook ON <schema>.users USING btree (id_facebook) NULLS NOT DISTINCT WHERE (id_facebook > ''::text)

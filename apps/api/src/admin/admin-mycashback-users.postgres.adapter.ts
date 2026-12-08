@@ -229,12 +229,12 @@ function mapAccountRow(
   if (row.phone_number !== null) out.phoneNumber = row.phone_number;
   if (row.email !== null) out.email = row.email;
   if (row.publisher_id !== null) out.publisherId = row.publisher_id;
+  if (row.first_name !== null) out.firstName = row.first_name;
+  if (row.last_name !== null) out.lastName = row.last_name;
   if (row.balance_stored) {
     out.balance = (balances ?? []).map(mapBalanceEntry);
   }
   if (row.binded !== null) out.binded = row.binded;
-  if (row.first_name !== null) out.firstName = row.first_name;
-  if (row.last_name !== null) out.lastName = row.last_name;
   if (row.facebook_identity !== null)
     out.facebookIdentity = row.facebook_identity;
   if (row.instagram_identity !== null) {
@@ -359,8 +359,6 @@ export class PostgresAdminMyCashbackUsersAdapter extends AdminMyCashbackUsersPor
     if (row.email !== null) out.email = row.email;
     if (row.mobile !== null) out.mobile = row.mobile;
     if (row.market !== null) out.market = row.market;
-    if (row.created_at !== null) out.createdAt = new Date(row.created_at);
-    if (row.updated_at !== null) out.updatedAt = new Date(row.updated_at);
 
     if (extra._pg_mycashback_linked_ids_null === true) {
       out.mycashback_linked_ids = null;
@@ -371,6 +369,9 @@ export class PostgresAdminMyCashbackUsersAdapter extends AdminMyCashbackUsersPor
     } else {
       out.mycashback_linked_ids = [];
     }
+
+    if (row.created_at !== null) out.createdAt = new Date(row.created_at);
+    if (row.updated_at !== null) out.updatedAt = new Date(row.updated_at);
 
     for (const [k, v] of Object.entries(extra)) {
       if (RESERVED_EXTRA.has(k)) continue;

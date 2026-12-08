@@ -124,7 +124,7 @@ export class PostgresEmailOtpAdapter extends EmailOtpPort {
         now(),
         now()
       )
-      ON CONFLICT (email) DO UPDATE SET
+      ON CONFLICT (email) WHERE octet_length(email) <= 2048 DO UPDATE SET
         otp_hash = EXCLUDED.otp_hash,
         expires_at = EXCLUDED.expires_at,
         attempts = 0,

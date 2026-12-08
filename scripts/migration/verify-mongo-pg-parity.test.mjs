@@ -1309,3 +1309,63 @@ test("verifySignatureReservations matches identical signature reservations and c
     await pg19.close();
   }
 });
+
+test("copy + parity preserves BC and zero-year timestamptz values in user_mycashbacks (#6425, #6434)", async () => {
+  const { ObjectId } = loadDrivers().mongodb;
+  const pg19 = await startThrowawayPg19();
+  try {
+    const oid = (n) =>
+      new ObjectId(("dd" + n.toString(16).padStart(4, "0")).padEnd(24, "0"));
+    const mongoData = {
+      usermycashbacks: [
+        {
+          _id: oid(0x901),
+          balance: [],
+          dateOfBirth: new Date("-001213-05-01T00:00:00.000Z"),
+        },
+        {
+          _id: oid(0x902),
+          balance: [],
+          dateOfBirth: new Date("0000-01-01T00:00:00.000Z"),
+        },
+        {
+          _id: oid(0x903),
+          balance: [],
+          dateOfBirth: new Date("1995-07-15T12:34:56.789Z"),
+        },
+      ],
+    };
+
+    const mongoClient = makeFakeMongoClient(mongoData);
+    await runCopy(
+      {
+        mongoClient,
+        pgPool: pg19.pool,
+        mongoDbName: "gogocash_test",
+        schema: "public",
+        tables: ["user_mycashbacks"],
+        batchSize: 10,
+        ObjectIdCtor: ObjectId,
+      },
+      makeIo(),
+    );
+
+    const passIo = makeIo();
+    const passRes = await runParityVerification(
+      {
+        mongoClient,
+        pgPool: pg19.pool,
+        mongoDbName: "gogocash_test",
+        schema: "public",
+        tables: ["user_mycashbacks", "user_mycashback_balances"],
+        batchSize: 10,
+        ObjectIdCtor: ObjectId,
+      },
+      passIo,
+    );
+    assert.equal(passRes.ok, true, passIo.getErr());
+    assert.deepEqual(passRes.failedTables, []);
+  } finally {
+    await pg19.close();
+  }
+});

@@ -59,12 +59,12 @@ export type RewardKeyReleaseRunHarness = {
   /** The transactions of the stores `port()` and `brokenPort()` use. */
   transactions(): TransactionPort;
   /**
-   * The Platform activity rows: `appendRequired` writes one row in the
-   * session it is handed, as the activity service does, and throws when
+   * The Platform activity rows: `appendRequiredInTx` writes one row in the
+   * transaction it is handed, as the activity service does, and throws when
    * `failActivity` is set.
    */
-  activity(): Pick<AdminActivityService, 'appendRequired'>;
-  /** Makes every later `appendRequired` throw `error` until the next reset. */
+  activity(): Pick<AdminActivityService, 'appendRequiredInTx'>;
+  /** Makes every later `appendRequiredInTx` throw `error` until the next reset. */
   failActivity(error: Error): void;
   /** Empties every store and drops every index but `_id` from them. */
   reset(): Promise<void>;
@@ -82,8 +82,6 @@ export type RewardKeyReleaseRunHarness = {
   ): Promise<Array<{ name: string; key: Row; unique?: boolean }>>;
   /** False on PostgreSQL where unique indexes are created by DDL migrations. */
   supportsRuntimeIndexBuild?: boolean;
-  /** False until `RewardKeyReleaseService` passes `TransactionToken` instead of `mongoSessionOf(tx)`. */
-  supportsServiceTransactionSession?: boolean;
 };
 
 const MEMBER = 'aaaaaaaaaaaaaaaaaaaaaaa1';
@@ -545,7 +543,6 @@ export function describeRewardKeyReleaseRunContract(
       };
 
       it('releases a refused key: one release, the member locked once and one activity row, in one transaction', async () => {
-        if (h.supportsServiceTransactionSession === false) return;
         await seedRefused();
 
         const answer = await release();
@@ -586,7 +583,6 @@ export function describeRewardKeyReleaseRunContract(
       });
 
       it('the same release sent twice releases once: the second is refused 409 and writes nothing (idempotency)', async () => {
-        if (h.supportsServiceTransactionSession === false) return;
         await seedRefused();
 
         await release();
@@ -603,7 +599,6 @@ export function describeRewardKeyReleaseRunContract(
       });
 
       it('a release that meets the unique key on the releases is refused 409 already released, and none of its writes is left (11000)', async () => {
-        if (h.supportsServiceTransactionSession === false) return;
         await seedRefused();
         const rival = releaseRow(KEY, OTHER_MEMBER);
         await h.store('releases', rival);
@@ -626,7 +621,6 @@ export function describeRewardKeyReleaseRunContract(
       });
 
       it('a failure inside the transaction after the release is written leaves no release, no lock and no activity row (rollback)', async () => {
-        if (h.supportsServiceTransactionSession === false) return;
         await seedRefused();
         h.failActivity(new Error('the activity store refused the row'));
 
@@ -673,7 +667,6 @@ export function describeRewardKeyReleaseRunContract(
       );
 
       it('two approvers releasing one key at once leave one release and one activity row: one is answered, the other refused 409 (two-worker race)', async () => {
-        if (h.supportsServiceTransactionSession === false) return;
         await seedRefused();
         // Warm the pool: two reads at once open a second connection (#7845 L1).
         await Promise.all([h.stored('users'), h.stored('releases')]);

@@ -12,6 +12,7 @@ import {
 } from 'src/data-access/postgres/pg-sql';
 import { DEFAULT_MARKET } from 'src/utils/market';
 
+import { decodeStampedOrMarkerDate } from '../admin-pg-read.helpers';
 import type { AdminCountrySet } from '../scope/admin-geo-scope';
 import {
   UniversalSearchPort,
@@ -79,6 +80,8 @@ type ConversionSqlRow = {
   quest_payout_key: string | null;
   conversion_status: string | null;
   datetime_conversion_utc: string | null;
+  datetime_conversion_kind: string | null;
+  datetime_conversion_raw: unknown;
   source: string | null;
   provider_account: string | null;
   user_id: string | null;
@@ -100,7 +103,11 @@ type ClaimSqlRow = {
   user_id_kind: string | null;
   user_id_raw: unknown;
   purchase_date_utc: string | null;
+  purchase_date_kind: string | null;
+  purchase_date_raw: unknown;
   created_at_utc: string | null;
+  created_at_kind: string | null;
+  created_at_raw: unknown;
   offer_snapshot: unknown;
   partner_record_status: string | null;
   partner_record_conversion_ids: string[] | null;
@@ -127,6 +134,7 @@ type PayoutSqlRow = {
   rejection_code: string | null;
   amount_net: string | null;
   amount_net_kind: string | null;
+  amount_net_raw: unknown;
   currency: string | null;
   market: string | null;
   created_at_utc: string | null;
@@ -145,6 +153,8 @@ type CompensationSqlRow = {
   compensation_order_shop_name: string | null;
   compensation_order_order_number: string | null;
   compensation_order_raw: unknown;
+  stored_absent_keys: string[] | null;
+  stored_null_keys: string[] | null;
 };
 
 const CONVERSION_SELECT = pgRaw(`
@@ -160,6 +170,8 @@ const CONVERSION_SELECT = pgRaw(`
   quest_payout_key,
   conversion_status,
   ${utcCol('datetime_conversion')},
+  datetime_conversion_kind,
+  datetime_conversion_raw,
   source,
   provider_account,
   user_id, user_id_kind, user_id_raw,
@@ -176,6 +188,7 @@ const PAYOUT_SELECT = pgRaw(`
   rejection_code,
   amount_net::text AS amount_net,
   amount_net_kind,
+  amount_net_raw,
   currency,
   market,
   ${utcCol('created_at')},
@@ -233,14 +246,18 @@ function mapConversionRow(row: ConversionSqlRow): UniversalSearchRow {
       out.quest_synthetic_reward = row.quest_synthetic_reward;
     }
   }
-  if (
-    !absent.has('datetime_conversion') &&
-    row.datetime_conversion_utc !== null
-  ) {
-    out.datetime_conversion = toUtcDate(
-      row.datetime_conversion_utc,
-      'conversions.datetime_conversion',
-    );
+  if (!absent.has('datetime_conversion')) {
+    if (nulls.has('datetime_conversion')) {
+      out.datetime_conversion = null;
+    } else {
+      const dt = decodeStampedOrMarkerDate(
+        row.datetime_conversion_utc,
+        row.datetime_conversion_kind,
+        row.datetime_conversion_raw,
+        'conversions.datetime_conversion',
+      );
+      if (dt !== undefined) out.datetime_conversion = dt;
+    }
   }
   if (!absent.has('user_id')) {
     if (nulls.has('user_id')) out.user_id = null;
@@ -268,14 +285,23 @@ function mapClaimRow(row: ClaimSqlRow): UniversalSearchRow {
   if (row.order_id_legacy !== null) out.orderId = row.order_id_legacy;
   if (row.status !== null) out.status = row.status;
   if (row.user_id !== null) out.user_id = row.user_id;
-  if (row.purchase_date_utc !== null) {
-    out.purchase_date = toUtcDate(
-      row.purchase_date_utc,
-      'mission_orders.purchase_date',
-    );
+  const purchaseDate = decodeStampedOrMarkerDate(
+    row.purchase_date_utc,
+    row.purchase_date_kind,
+    row.purchase_date_raw,
+    'mission_orders.purchase_date',
+  );
+  if (purchaseDate !== undefined) {
+    out.purchase_date = purchaseDate;
   }
-  if (row.created_at_utc !== null) {
-    out.createdAt = toUtcDate(row.created_at_utc, 'mission_orders.created_at');
+  const createdAt = decodeStampedOrMarkerDate(
+    row.created_at_utc,
+    row.created_at_kind,
+    row.created_at_raw,
+    'mission_orders.created_at',
+  );
+  if (createdAt !== undefined) {
+    out.createdAt = createdAt;
   }
   if (isPlainObject(row.offer_snapshot)) {
     const snap: Record<string, unknown> = {};
@@ -337,6 +363,11 @@ function mapPayoutRow(row: PayoutSqlRow): UniversalSearchRow {
   if (!absent.has('amount_net') && row.amount_net_kind !== 'absent') {
     if (nulls.has('amount_net') || row.amount_net_kind === 'null') {
       out.amount_net = null;
+    } else if (
+      (row.amount_net_kind === 'string' || row.amount_net_kind === 'text') &&
+      row.amount_net_raw !== undefined
+    ) {
+      out.amount_net = row.amount_net_raw;
     } else if (row.amount_net !== null) {
       out.amount_net = Number(row.amount_net);
     }
@@ -355,11 +386,15 @@ function mapPayoutRow(row: PayoutSqlRow): UniversalSearchRow {
 }
 
 function mapCompensationRow(row: CompensationSqlRow): UniversalSearchRow {
+  const absent = new Set(row.stored_absent_keys ?? []);
+  const nulls = new Set(row.stored_null_keys ?? []);
   const out: UniversalSearchRow = {
     _id: row.id,
     user_id: row.user_id,
-    amount: Number(row.amount),
   };
+  if (!absent.has('amount')) {
+    out.amount = nulls.has('amount') ? null : Number(row.amount);
+  }
   if (row.currency !== null) out.currency = row.currency;
   if (row.created_at_utc !== null) {
     out.createdAt = toUtcDate(
@@ -417,7 +452,12 @@ export class PostgresUniversalSearchAdapter extends UniversalSearchPort {
       FROM ${pgTable('conversions', this.schema)}
       WHERE (${whereClause})
         AND ${marketScopeSql(countrySet)}
-      ORDER BY datetime_conversion DESC NULLS LAST
+      ORDER BY
+        CASE
+          WHEN datetime_conversion_kind IN ('string', 'text', 'number') THEN NULL
+          ELSE datetime_conversion
+        END DESC NULLS LAST,
+        (datetime_conversion_raw #>> '{}') COLLATE "C" DESC NULLS LAST
       LIMIT ${limit}
     `);
     return rows.map(mapConversionRow);
@@ -446,14 +486,8 @@ export class PostgresUniversalSearchAdapter extends UniversalSearchPort {
   ): Promise<UniversalSearchRow[]> {
     const asNum = Number(conversionId);
     const hasInt = /^-?\d+$/.test(conversionId) && Number.isSafeInteger(asNum);
-    const predicate = hasInt
-      ? pgSql`(
-          (conversion_id = ${String(asNum)}::bigint AND (conversion_id_kind IS NULL OR conversion_id_kind = 'number'))
-          OR (conversion_id_kind = 'string' AND (conversion_id_raw #>> '{}') COLLATE "C" = ${conversionId})
-        )`
-      : pgSql`(
-          conversion_id_kind = 'string' AND (conversion_id_raw #>> '{}') COLLATE "C" = ${conversionId}
-        )`;
+    if (!hasInt) return [];
+    const predicate = pgSql`conversion_id = ${String(asNum)}::bigint AND (conversion_id_kind IS NULL OR conversion_id_kind = 'number')`;
     return this.readConversions(predicate, countrySet, limit);
   }
 
@@ -547,7 +581,11 @@ export class PostgresUniversalSearchAdapter extends UniversalSearchPort {
         user_id_kind,
         user_id_raw,
         ${pgRaw(utcCol('purchase_date'))},
+        purchase_date_kind,
+        purchase_date_raw,
         ${pgRaw(utcCol('created_at'))},
+        created_at_kind,
+        created_at_raw,
         offer_snapshot,
         partner_record_status,
         partner_record_conversion_ids,
@@ -555,7 +593,12 @@ export class PostgresUniversalSearchAdapter extends UniversalSearchPort {
         partner_record_conversion_ids_raw
       FROM ${pgTable('mission_orders', this.schema)}
       WHERE ${whereClause}
-      ORDER BY created_at DESC NULLS LAST
+      ORDER BY
+        CASE
+          WHEN created_at_kind IN ('string', 'text', 'number') THEN NULL
+          ELSE created_at
+        END DESC NULLS LAST,
+        id COLLATE "C" ASC
       LIMIT ${limit}
     `);
     return rows.map(mapClaimRow);
@@ -576,7 +619,11 @@ export class PostgresUniversalSearchAdapter extends UniversalSearchPort {
         user_id_kind,
         user_id_raw,
         ${pgRaw(utcCol('purchase_date'))},
+        purchase_date_kind,
+        purchase_date_raw,
         ${pgRaw(utcCol('created_at'))},
+        created_at_kind,
+        created_at_raw,
         offer_snapshot,
         partner_record_status,
         partner_record_conversion_ids,
@@ -585,7 +632,12 @@ export class PostgresUniversalSearchAdapter extends UniversalSearchPort {
       FROM ${pgTable('mission_orders', this.schema)}
       WHERE user_id = ANY(${hexIds}::text[])
         AND (user_id_kind IS NULL OR user_id_kind = 'objectid')
-      ORDER BY created_at DESC NULLS LAST
+      ORDER BY
+        CASE
+          WHEN created_at_kind IN ('string', 'text', 'number') THEN NULL
+          ELSE created_at
+        END DESC NULLS LAST,
+        id COLLATE "C" ASC
       LIMIT ${limit}
     `);
     return rows.map(mapClaimRow);
@@ -673,7 +725,9 @@ export class PostgresUniversalSearchAdapter extends UniversalSearchPort {
         compensation_order_shop_offer_id::text AS compensation_order_shop_offer_id,
         compensation_order_shop_name,
         compensation_order_order_number,
-        compensation_order_raw
+        compensation_order_raw,
+        stored_absent_keys,
+        stored_null_keys
       FROM ${pgTable('wallet_adjustments', this.schema)}
       WHERE user_id = ANY(${hexIds}::text[])
         AND type = 'credit'

@@ -111,7 +111,8 @@ const CLAIM_COLUMNS_SQL = pgRaw(
    ${utcCol('partner_record_linked_at')},
    resolved_by,
    ${utcCol('created_at')}, created_at_kind, created_at_raw,
-   ${utcCol('updated_at')}`,
+   ${utcCol('updated_at')},
+   extra`,
 );
 
 type RawClaimRow = {
@@ -179,6 +180,7 @@ type RawClaimRow = {
   created_at_kind: string | null;
   created_at_raw: unknown;
   updated_at: string | null;
+  extra?: unknown;
 };
 
 function decodeIdShape(
@@ -392,6 +394,12 @@ function rowToClaimRow(raw: RawClaimRow): MissingOrderClaimRow {
   if (raw.updated_at !== null) {
     out.updatedAt = toUtcDate(raw.updated_at, 'updatedAt');
   }
+  if (raw.extra && typeof raw.extra === 'object' && !Array.isArray(raw.extra)) {
+    const extraObj = raw.extra as Record<string, unknown>;
+    if (typeof extraObj.created_at === 'string') {
+      out.created_at = toUtcDate(extraObj.created_at, 'created_at');
+    }
+  }
 
   return out as MissingOrderClaimRow;
 }
@@ -580,6 +588,9 @@ const TRACKED_CONVERSION_COLUMNS_SQL = pgRaw(
    quest_payout_key,
    conversion_status,
    ${utcCol('datetime_conversion')},
+   datetime_conversion_kind,
+   datetime_conversion_raw,
+   stored_absent_keys,
    payout::text AS payout,
    currency,
    terms_fee_percent::text AS terms_fee_percent,
@@ -657,6 +668,9 @@ type RawTrackedConversionRow = {
   quest_payout_key: string | null;
   conversion_status: string | null;
   datetime_conversion: string | null;
+  datetime_conversion_kind?: string | null;
+  datetime_conversion_raw?: unknown;
+  stored_absent_keys?: string[] | null;
   payout?: string | null;
   currency?: string | null;
   terms_fee_percent?: string | null;
@@ -685,17 +699,20 @@ type RawTrackedConversionRow = {
 function decodeBaseTrackedConversion(
   raw: RawTrackedConversionRow,
 ): Record<string, unknown> {
+  const absent = new Set(raw.stored_absent_keys ?? []);
   const out: Record<string, unknown> = { _id: raw.id };
-  if (raw.merchant_id !== null) {
+  if (raw.merchant_id !== null && !absent.has('merchant_id')) {
     out.merchant_id = toFiniteNumber(raw.merchant_id, 'conversion.merchant_id');
   }
-  if (raw.offer_name !== null) out.offer_name = raw.offer_name;
+  if (raw.offer_name !== null && !absent.has('offer_name')) {
+    out.offer_name = raw.offer_name;
+  }
   if (raw.adv_sub1 !== null) out.adv_sub1 = raw.adv_sub1;
   if (raw.adv_sub2 !== null) out.adv_sub2 = raw.adv_sub2;
   if (raw.adv_sub3 !== null) out.adv_sub3 = raw.adv_sub3;
   if (raw.adv_sub4 !== null) out.adv_sub4 = raw.adv_sub4;
   if (raw.adv_sub5 !== null) out.adv_sub5 = raw.adv_sub5;
-  if (raw.conversion_id !== null) {
+  if (raw.conversion_id !== null && !absent.has('conversion_id')) {
     out.conversion_id = toFiniteNumber(
       raw.conversion_id,
       'conversion.conversion_id',
@@ -713,14 +730,25 @@ function decodeBaseTrackedConversion(
   if (raw.quest_payout_key !== null) {
     out.quest_payout_key = raw.quest_payout_key;
   }
-  if (raw.conversion_status !== null) {
+  if (raw.conversion_status !== null && !absent.has('conversion_status')) {
     out.conversion_status = raw.conversion_status;
   }
-  if (raw.datetime_conversion !== null) {
-    out.datetime_conversion = toUtcDate(
-      raw.datetime_conversion,
-      'datetime_conversion',
-    );
+  if (raw.datetime_conversion !== null && !absent.has('datetime_conversion')) {
+    const dtKind = raw.datetime_conversion_kind ?? null;
+    if (dtKind === null || dtKind === 'date') {
+      out.datetime_conversion = toUtcDate(
+        raw.datetime_conversion,
+        'datetime_conversion',
+      );
+    } else if (
+      dtKind === 'text' &&
+      typeof raw.datetime_conversion_raw === 'string'
+    ) {
+      const parsed = new Date(raw.datetime_conversion_raw);
+      if (!Number.isNaN(parsed.getTime())) {
+        out.datetime_conversion = parsed;
+      }
+    }
   }
   return out;
 }
@@ -1138,15 +1166,33 @@ export class PostgresMissingOrdersAdapter extends MissingOrdersPort {
             FROM ${this.conversionsTable}
             WHERE user_id = ${memberHex}
               AND ${orderClause}
-            ORDER BY datetime_conversion DESC
+            ORDER BY
+              (CASE
+                WHEN 'datetime_conversion' = ANY(COALESCE(stored_absent_keys, '{}'::text[])) THEN 0
+                WHEN datetime_conversion_kind IS NULL OR datetime_conversion_kind = 'date' THEN 2
+                WHEN datetime_conversion_kind = 'text' THEN 1
+                ELSE 0
+              END) DESC,
+              (CASE WHEN datetime_conversion_kind IS NULL OR datetime_conversion_kind = 'date' THEN datetime_conversion END) DESC NULLS LAST,
+              (CASE WHEN datetime_conversion_kind = 'text' THEN datetime_conversion_raw::text END) DESC NULLS LAST,
+              id ASC
             LIMIT ${safeLimit}`,
     );
     return rows.map((row) => {
+      const absent = new Set(row.stored_absent_keys ?? []);
       const out = decodeBaseTrackedConversion(row);
-      if (row.payout !== null && row.payout !== undefined) {
+      if (
+        row.payout !== null &&
+        row.payout !== undefined &&
+        !absent.has('payout')
+      ) {
         out.payout = toFiniteNumber(row.payout, 'conversion.payout');
       }
-      if (row.currency !== null && row.currency !== undefined) {
+      if (
+        row.currency !== null &&
+        row.currency !== undefined &&
+        !absent.has('currency')
+      ) {
         out.currency = row.currency;
       }
       if (

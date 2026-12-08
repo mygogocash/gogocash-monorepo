@@ -76,7 +76,6 @@ function harness(
 
   return {
     supportsRuntimeIndexBuild: false,
-    supportsServiceTransactionSession: false,
     port: () => new PostgresRewardKeyReleaseAdapter(pool, schema),
     brokenPort: () => new PostgresRewardKeyReleaseAdapter(pool, brokenSchema),
     isStoreDownError: (error) =>
@@ -85,17 +84,17 @@ function harness(
     transactions: () => txPort,
     activity: () =>
       ({
-        appendRequired: async (input: {
-          subject?: { entityId?: string };
-          session?: unknown;
-        }) => {
+        appendRequiredInTx: async (
+          input: { entity_id?: string },
+          tx: TransactionToken | null,
+        ) => {
           if (activityFailure) throw activityFailure;
           activityRows.push({
-            entity_id: input.subject?.entityId,
-            in_transaction: Boolean(input.session),
+            entity_id: input.entity_id,
+            in_transaction: Boolean(tx),
           });
         },
-      }) as unknown as Pick<AdminActivityService, 'appendRequired'>,
+      }) as unknown as Pick<AdminActivityService, 'appendRequiredInTx'>,
     failActivity: (error) => {
       activityFailure = error;
     },

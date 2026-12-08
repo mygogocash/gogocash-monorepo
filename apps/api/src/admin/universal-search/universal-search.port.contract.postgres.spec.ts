@@ -91,6 +91,8 @@ async function createBrokenViews(
       NULL::text AS quest_payout_key,
       NULL::text AS conversion_status,
       NULL::timestamptz AS datetime_conversion,
+      NULL::text AS datetime_conversion_kind,
+      NULL::jsonb AS datetime_conversion_raw,
       NULL::text AS source,
       NULL::text AS provider_account,
       NULL::text AS user_id,
@@ -116,7 +118,11 @@ async function createBrokenViews(
       NULL::text AS user_id_kind,
       NULL::jsonb AS user_id_raw,
       NULL::timestamptz AS purchase_date,
+      NULL::text AS purchase_date_kind,
+      NULL::jsonb AS purchase_date_raw,
       NULL::timestamptz AS created_at,
+      NULL::text AS created_at_kind,
+      NULL::jsonb AS created_at_raw,
       NULL::jsonb AS offer_snapshot,
       NULL::text AS partner_record_status,
       NULL::text[] AS partner_record_conversion_ids,
@@ -149,6 +155,7 @@ async function createBrokenViews(
       NULL::text AS rejection_code,
       NULL::numeric AS amount_net,
       NULL::text AS amount_net_kind,
+      NULL::jsonb AS amount_net_raw,
       NULL::text AS currency,
       NULL::text AS market,
       NULL::timestamptz AS created_at,
@@ -171,7 +178,9 @@ async function createBrokenViews(
       NULL::bigint AS compensation_order_shop_offer_id,
       NULL::text AS compensation_order_shop_name,
       NULL::text AS compensation_order_order_number,
-      NULL::jsonb AS compensation_order_raw
+      NULL::jsonb AS compensation_order_raw,
+      NULL::text[] AS stored_absent_keys,
+      NULL::text[] AS stored_null_keys
     FROM (VALUES (1)) AS v(n)
     WHERE v.n / (v.n - 1) = 1
   `);

@@ -558,7 +558,9 @@ export class PostgresShopLinksAdapter extends ShopLinksPort {
       shop_name: string;
       shop_link: string;
       shop_image: string | null;
-      cashback_rate: string | number;
+      cashback_rate: string | number | null;
+      cashback_rate_text: string | null;
+      cashback_rate_kind: string | null;
       period_start: string | null;
       period_end: string | null;
       offer_id: string | null;
@@ -570,6 +572,8 @@ export class PostgresShopLinksAdapter extends ShopLinksPort {
         shop_link,
         shop_image,
         cashback_rate,
+        cashback_rate_text,
+        cashback_rate_kind,
         ${utcCol('period_start')},
         ${utcCol('period_end')},
         offer_id
@@ -586,7 +590,12 @@ export class PostgresShopLinksAdapter extends ShopLinksPort {
       shopName: row.shop_name,
       shopLink: row.shop_link,
       shopImage: row.shop_image,
-      cashbackRate: Number(row.cashback_rate),
+      cashbackRate:
+        row.cashback_rate !== null
+          ? Number(row.cashback_rate)
+          : row.cashback_rate_kind === 'string'
+            ? Number(row.cashback_rate_text)
+            : Number.NaN,
       periodStart: fromUtcIso(row.period_start) ?? null,
       periodEnd: fromUtcIso(row.period_end) ?? null,
       offerId: row.offer_id,

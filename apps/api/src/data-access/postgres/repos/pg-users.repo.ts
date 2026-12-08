@@ -24,7 +24,7 @@ export interface PgUserRow extends Record<string, unknown> {
   sessions_revoked_at: Date | null;
   address: string | null;
   id_crossmint: string | null;
-  id_firebase: string;
+  id_firebase: string | null;
   email: string | null;
   username: string | null;
   id_twitter: string | null;
@@ -91,8 +91,8 @@ export interface PgUserRow extends Record<string, unknown> {
   updated_at: Date | null;
 }
 
-export type NewPgUserRow = Pick<PgUserRow, 'id' | 'id_firebase'> &
-  Partial<Omit<PgUserRow, 'id' | 'id_firebase'>>;
+export type NewPgUserRow = Pick<PgUserRow, 'id'> &
+  Partial<Omit<PgUserRow, 'id'>>;
 
 export type PgUserPatch = Partial<Omit<PgUserRow, 'id'>>;
 

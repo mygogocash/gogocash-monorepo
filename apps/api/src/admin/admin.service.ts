@@ -264,6 +264,7 @@ import {
   requireOneOf,
   requireTrimmedString,
 } from 'src/common/mongo-query';
+import { DirectPgTransactionAdapter } from 'src/data-access/postgres/pg-sql';
 import {
   MongoTransactionAdapter,
   mongoTokenFor,
@@ -4387,7 +4388,7 @@ export class AdminService {
     const categoryKey = ownerId.toHexString();
     const requestKey = `category-media:${ownerId}:${randomUUID()}`;
     const cleanupAttemptToken = randomUUID();
-    const saved = await this.policyMediaWrite.execute({
+    const mediaWriteBase = {
       requestKey,
       payloadHash: policyMediaWritePayloadHash({
         request_key: requestKey,
@@ -4396,14 +4397,14 @@ export class AdminService {
         has_image: Boolean(updateData.image),
         has_banner: Boolean(updateData.banner),
       }),
-      ownerType: 'category',
+      ownerType: 'category' as const,
       ownerId,
-      operation: 'category-update',
+      operation: 'category-update' as const,
       uploads: [
         ...(updateData.image
           ? [
               {
-                role: 'image',
+                role: 'image' as const,
                 file: updateData.image,
                 folder: MEDIA_FOLDER.CATEGORIES,
               },
@@ -4412,84 +4413,109 @@ export class AdminService {
         ...(updateData.banner
           ? [
               {
-                role: 'banner',
+                role: 'banner' as const,
                 file: updateData.banner,
                 folder: MEDIA_FOLDER.CATEGORIES,
               },
             ]
           : []),
       ],
-      // #6402 Part 28: the owner commit keeps `execute`'s session, through
-      // the Part 1 bridge, as the #6402 Plan says for this Part: the rename
-      // reservation still takes the session, and the category reads and
-      // writes and the cleanup journal take a token bridged from it
-      // (`mongoTokenFor`). A duplicate key in the save ends the run as
-      // `DuplicateKeyError` (the adapter's `duplicateIn` spoils this token),
-      // and `execute` hands the store's own error to the failure resolution,
-      // as before: the command's `last_error` and the 500's log line keep the
-      // store's text, which `executeWithTx` would replace with the port's.
-      // Nothing in this commit may catch a store error: only this token is
-      // spoiled, so a swallowed duplicate would leave the run's own token
-      // usable and the driver would run the commit again for up to 120 s
-      // (the #6668 review's L1).
-      commit: async (assets, session) => {
-        const tx = mongoTokenFor(session);
-        const current = await this.adminCategory.activeCategoryInRun(
-          categoryKey,
-          tx,
-        );
-        if (!current) {
-          throw new NotFoundException('Category not found or inactive');
-        }
-        const set: Record<string, unknown> = {};
-        const replaced: unknown[] = [];
-        if (updateData.name !== undefined) {
-          Object.assign(
-            set,
-            await this.categoryIntegrity.reserveLegacyCategoryRenameInSession(
-              id,
-              updateData.name,
-              session,
-            ),
-          );
-        }
-        if (assets.image) {
-          set.image = assets.image.url;
-          set.image_asset = assets.image;
-          replaced.push(current.image_asset ?? current.image);
-        }
-        if (assets.banner) {
-          set.banner = assets.banner.url;
-          set.banner_asset = assets.banner;
-          replaced.push(current.banner_asset ?? current.banner);
-        }
-        const updated = await this.adminCategory.saveCategoryAtRevision(
-          categoryKey,
-          current.revision,
-          set,
-          tx,
-        );
-        if (!updated) {
-          throw new ConflictException(
-            'Category changed; refresh and try again.',
-          );
-        }
-        await this.policyMediaCleanup.journalLegacyReplacements(
-          {
-            owner_type: 'category',
-            owner_id: ownerId,
-            request_key: requestKey,
-            attempt_token: cleanupAttemptToken,
-            reason: 'legacy-category-replaced',
-            references: replaced.filter(Boolean),
-          },
-          tx,
-        );
-        return updated;
-      },
       readCommittedOwner: () =>
         this.adminCategory.committedCategory(categoryKey),
-    });
+    };
+    const commitCategoryUpdate = async (
+      assets: {
+        image?: { url: string; [key: string]: unknown };
+        banner?: { url: string; [key: string]: unknown };
+      },
+      tx: TransactionToken,
+      reserveRename: (name: string) => Promise<Record<string, unknown>>,
+    ) => {
+      const current = await this.adminCategory.activeCategoryInRun(
+        categoryKey,
+        tx,
+      );
+      if (!current) {
+        throw new NotFoundException('Category not found or inactive');
+      }
+      const set: Record<string, unknown> = {};
+      const replaced: unknown[] = [];
+      if (updateData.name !== undefined) {
+        Object.assign(set, await reserveRename(updateData.name));
+      }
+      if (assets.image) {
+        set.image = assets.image.url;
+        set.image_asset = assets.image;
+        replaced.push(current.image_asset ?? current.image);
+      }
+      if (assets.banner) {
+        set.banner = assets.banner.url;
+        set.banner_asset = assets.banner;
+        replaced.push(current.banner_asset ?? current.banner);
+      }
+      const updated = await this.adminCategory.saveCategoryAtRevision(
+        categoryKey,
+        current.revision,
+        set,
+        tx,
+      );
+      if (!updated) {
+        throw new ConflictException('Category changed; refresh and try again.');
+      }
+      await this.policyMediaCleanup.journalLegacyReplacements(
+        {
+          owner_type: 'category',
+          owner_id: ownerId,
+          request_key: requestKey,
+          attempt_token: cleanupAttemptToken,
+          reason: 'legacy-category-replaced',
+          references: replaced.filter(Boolean),
+        },
+        tx,
+      );
+      return updated;
+    };
+    const usePgTx =
+      process.env.DATA_STORE === 'postgres' ||
+      this.transactions instanceof DirectPgTransactionAdapter;
+    const saved = usePgTx
+      ? await this.policyMediaWrite.executeWithTx({
+          ...mediaWriteBase,
+          commit: (assets, tx) =>
+            commitCategoryUpdate(assets, tx, (name) =>
+              this.categoryIntegrity.reserveLegacyCategoryRenameWithTx(
+                id,
+                name,
+                tx,
+              ),
+            ),
+        })
+      : await this.policyMediaWrite.execute({
+          ...mediaWriteBase,
+          // #6402 Part 28: the owner commit keeps `execute`'s session, through
+          // the Part 1 bridge, as the #6402 Plan says for this Part: the rename
+          // reservation still takes the session, and the category reads and
+          // writes and the cleanup journal take a token bridged from it
+          // (`mongoTokenFor`). A duplicate key in the save ends the run as
+          // `DuplicateKeyError` (the adapter's `duplicateIn` spoils this token),
+          // and `execute` hands the store's own error to the failure resolution,
+          // as before: the command's `last_error` and the 500's log line keep the
+          // store's text, which `executeWithTx` would replace with the port's.
+          // Nothing in this commit may catch a store error: only this token is
+          // spoiled, so a swallowed duplicate would leave the run's own token
+          // usable and the driver would run the commit again for up to 120 s
+          // (the #6668 review's L1).
+          commit: (assets, session) => {
+            const tx = mongoTokenFor(session);
+            return commitCategoryUpdate(assets, tx, (name) =>
+              this.categoryIntegrity.reserveLegacyCategoryRenameInSession(
+                id,
+                name,
+                session,
+              ),
+            );
+          },
+        });
     return this.surfaceMediaCleanup(
       saved,
       requestKey,

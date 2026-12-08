@@ -354,6 +354,7 @@ const OFFER_PATCH_COLUMNS: Readonly<
     kind: 'boolean',
   },
   upsize_product_types: { col: pgRaw('upsize_product_types'), kind: 'jsonb' },
+  tracking_days: { col: pgRaw('tracking_days'), kind: 'decimal' },
   fee_mode: { col: pgRaw('fee_mode'), kind: 'text' },
   disabled: { col: pgRaw('disabled'), kind: 'boolean' },
   status: { col: pgRaw('status'), kind: 'text' },

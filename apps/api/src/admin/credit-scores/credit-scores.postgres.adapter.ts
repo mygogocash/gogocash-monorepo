@@ -85,7 +85,13 @@ function resolveUserCreatedAt(row: {
   ) {
     return { present: true, value: null };
   }
-  if (row.created_at_kind === 'string' && row.created_at_raw !== undefined) {
+  if (
+    (row.created_at_kind === 'string' ||
+      row.created_at_kind === 'number' ||
+      row.created_at_kind === 'object') &&
+    row.created_at_raw !== undefined &&
+    row.created_at_raw !== null
+  ) {
     return { present: true, value: row.created_at_raw };
   }
   const dt = fromUtcIso(row.created_at);

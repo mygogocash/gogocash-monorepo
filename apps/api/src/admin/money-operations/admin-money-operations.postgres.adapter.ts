@@ -843,7 +843,7 @@ export class PostgresAdminMoneyOperationsAdapter extends AdminMoneyOperationsPor
         FROM ${this.conversionsTable}
         WHERE conversion_status = ${QUARANTINED}
           AND flag_reason = ${flagReason}
-        ORDER BY created_at ASC, id ASC
+        ORDER BY created_at ASC NULLS FIRST, id ASC
         OFFSET ${page.skip}
         LIMIT ${page.limit}
       `),

@@ -639,7 +639,8 @@ export async function insertPgOffer(
        consecutive_mint_failures, mint_circuit_last_failure_at,
        reviewed_by, status, brand_id, is_global, is_platform,
        default_country, policy_category_id, custom_terms, note_to_user,
-       offer_display_tags, partner_display_name, tracking_link
+       offer_display_tags, partner_display_name, tracking_link,
+       provider_offer_id, provider_merchant_id, created_at, updated_at
      ) VALUES (
        $1, $2::bigint, $3::bigint, $4, $5, $6,
        $7, $8, $9, $10, $11,
@@ -658,7 +659,8 @@ export async function insertPgOffer(
        $60, $61::timestamptz,
        $62, $63, $64, $65, $66,
        $67, $68, $69, $70,
-       $71::jsonb, $72, $73
+       $71::jsonb, $72, $73,
+       $74::bigint, $75::bigint, $76::timestamptz, $77::timestamptz
      )`,
     [
       doc._id ? oidHex(doc._id) : new Types.ObjectId().toHexString(),
@@ -769,6 +771,15 @@ export async function insertPgOffer(
         : JSON.stringify(doc.offer_display_tags),
       doc.partner_display_name ?? null,
       doc.tracking_link ?? null,
+      doc.provider_offer_id === undefined || doc.provider_offer_id === null
+        ? null
+        : String(doc.provider_offer_id),
+      doc.provider_merchant_id === undefined ||
+      doc.provider_merchant_id === null
+        ? null
+        : String(doc.provider_merchant_id),
+      isoOrNull(doc.createdAt),
+      isoOrNull(doc.updatedAt),
     ],
   );
 }
