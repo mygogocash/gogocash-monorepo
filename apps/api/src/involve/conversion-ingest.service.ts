@@ -7,8 +7,10 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ClientSession, Model, Types } from 'mongoose';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
 import {
   hasOpenMongoTransaction,
+  mongoSessionOf,
   mongoTokenFor,
 } from 'src/data-access/transaction.mongo.adapter';
 import {
@@ -3855,11 +3857,11 @@ export class ConversionIngestService {
       try {
         await this.tx.run(async (tx) => {
           lockLines.clear();
-          if (fence.assertInTransaction) {
-            await fence.assertInTransaction(tx);
-          } else {
-            await fence.assertInSession(tx as never);
-          }
+          const session =
+            resolveDataStoreConfig(process.env).store === 'postgres'
+              ? undefined
+              : mongoSessionOf(tx);
+          await fence.assertInSession(session ?? (tx as never));
           await this.store.lockConfirmedCashback(
             conversion,
             'after_write',

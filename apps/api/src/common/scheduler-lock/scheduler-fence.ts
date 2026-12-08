@@ -1,7 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 import type { ClientSession } from 'mongoose';
-import type { TransactionToken } from 'src/data-access/transaction.port';
 
 import { isSchedulerLockEnabled } from '../legacy-cron-gate';
 
@@ -77,8 +76,6 @@ export interface WriteFence {
    * unless the lock is still the one the run started with.
    */
   assertInSession(session: ClientSession): Promise<void>;
-  /** TransactionToken-native write fence check (#6403). */
-  assertInTransaction?(tx: TransactionToken): Promise<void>;
   /** One read, for a write that runs outside a transaction. */
   assertHeld(): Promise<void>;
 }
@@ -95,7 +92,6 @@ export type HeldSchedulerLock = Readonly<{
 /** Switch on, but no lock was held when the run started. */
 const REFUSES_EVERY_WRITE: WriteFence = Object.freeze({
   assertInSession: () => Promise.reject(new WriteFenceLostError()),
-  assertInTransaction: () => Promise.reject(new WriteFenceLostError()),
   assertHeld: () => Promise.reject(new WriteFenceLostError()),
 });
 
