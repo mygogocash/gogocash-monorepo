@@ -235,7 +235,7 @@ export class PostgresProgrammeRulesAdapter extends ProgrammeRulesPort {
               ${record.note ?? null}, ${record.recorded_by_id ?? null},
               ${record.recorded_by_label ?? null},
               ${record.against_terms_hash ?? null},
-              ${record.contradicts_partner_terms ?? null}
+              ${record.contradicts_partner_terms ?? false}
             )
             ON CONFLICT (source, programme_id, kind, sequence) DO NOTHING
             RETURNING id`,
