@@ -6,7 +6,7 @@
  * - `--pre-deploy`: runs @gogocash/customer-web-worker typecheck + parity tests
  *   and fails closed (non-zero exit) if any check fails.
  * - `--verify-live`: fetches the live origin and verifies `x-gogocash-worker-commit`
- *   (and `/build-manifest.json` commit if present) matches `expectedCommit`, failing
+ *   (and `/env-manifest.json` commit if present) matches `expectedCommit`, failing
  *   closed on missing/mismatched versions and reporting origin diagnostic headers.
  */
 
@@ -121,7 +121,7 @@ function collectOriginHeaders(headers) {
 }
 
 /**
- * Verify a live origin serves the expected Worker commit header (and build-manifest.json
+ * Verify a live origin serves the expected Worker commit header (and env-manifest.json
  * commit when present). Fails closed when missing, malformed, or stale.
  */
 export async function verifyWorkerLiveVersion({
@@ -152,24 +152,34 @@ export async function verifyWorkerLiveVersion({
   }
 
   let manifestCommit = null;
-  const manifestResponse = await fetchImpl(`${baseOrigin}/build-manifest.json`);
+  const manifestResponse = await fetchImpl(`${baseOrigin}/env-manifest.json`);
   if (manifestResponse.status !== 404) {
     if (!manifestResponse.ok) {
       throw new Error(
-        `Live build-manifest.json check failed with HTTP ${manifestResponse.status}`,
+        `Live env-manifest.json check failed with HTTP ${manifestResponse.status}`,
+      );
+    }
+    const contentType = manifestResponse.headers.get("content-type") ?? "";
+    if (!/\bapplication\/json\b|\+json\b/i.test(contentType)) {
+      throw new Error(
+        `Live env-manifest.json returned non-JSON content-type: ${contentType || "missing"}`,
       );
     }
     let manifest;
     try {
       manifest = await manifestResponse.json();
     } catch {
-      throw new Error("Live build-manifest.json returned invalid JSON");
+      throw new Error("Live env-manifest.json returned invalid JSON");
     }
     const foundCommit =
       manifest && typeof manifest.commit === "string" ? manifest.commit : null;
-    if (foundCommit !== commit) {
+    const matchesCommit =
+      foundCommit !== null &&
+      (foundCommit === commit ||
+        (commit.length >= 12 && foundCommit === commit.slice(0, 12)));
+    if (!matchesCommit) {
       throw new Error(
-        `build-manifest.json commit mismatch on ${baseOrigin}: expected ${commit}, got ${foundCommit ?? "missing"}`,
+        `env-manifest.json commit mismatch on ${baseOrigin}: expected ${commit} (or 12-char prefix), got ${foundCommit ?? "missing"}`,
       );
     }
     manifestCommit = foundCommit;

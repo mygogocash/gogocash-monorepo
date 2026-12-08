@@ -65,14 +65,14 @@ test("runWorkerPreDeployGate refuses deploy when typecheck fails before running 
   assert.equal(calls.length, 1);
 });
 
-test("verifyWorkerLiveVersion passes when x-gogocash-worker-commit and build-manifest match and reports origin headers", async () => {
+test("verifyWorkerLiveVersion passes when x-gogocash-worker-commit and env-manifest.json match and reports origin headers", async () => {
   const requested = [];
   const fetchImpl = async (url) => {
     requested.push(String(url));
-    if (String(url).endsWith("/build-manifest.json")) {
+    if (String(url).endsWith("/env-manifest.json")) {
       return new Response(JSON.stringify({ commit: EXPECTED_SHA }), {
         status: 200,
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json; charset=utf-8" },
       });
     }
     return new Response("<html></html>", {
@@ -100,13 +100,43 @@ test("verifyWorkerLiveVersion passes when x-gogocash-worker-commit and build-man
   assert.equal(result.originHeaders["x-railway-request-id"], "rw-req-123");
   assert.deepEqual(requested, [
     "https://app.gogocash.co/",
-    "https://app.gogocash.co/build-manifest.json",
+    "https://app.gogocash.co/env-manifest.json",
   ]);
 });
 
-test("verifyWorkerLiveVersion allows missing /build-manifest.json (404) when worker commit header matches", async () => {
+test("verifyWorkerLiveVersion matches 40-char expectedCommit against 12-char env-manifest.json commit prefix", async () => {
   const fetchImpl = async (url) => {
-    if (String(url).endsWith("/build-manifest.json")) {
+    if (String(url).endsWith("/env-manifest.json")) {
+      return new Response(
+        JSON.stringify({ commit: EXPECTED_SHA.slice(0, 12) }),
+        {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        },
+      );
+    }
+    return new Response("<html></html>", {
+      status: 200,
+      headers: {
+        "x-gogocash-worker-commit": EXPECTED_SHA,
+        "cf-ray": "abc-SIN",
+      },
+    });
+  };
+
+  const result = await verifyWorkerLiveVersion({
+    originUrl: "https://worker-preview.gogocash.co",
+    expectedCommit: EXPECTED_SHA,
+    fetchImpl,
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.workerCommit, EXPECTED_SHA);
+  assert.equal(result.manifestCommit, EXPECTED_SHA.slice(0, 12));
+});
+
+test("verifyWorkerLiveVersion allows missing /env-manifest.json (404) when worker commit header matches", async () => {
+  const fetchImpl = async (url) => {
+    if (String(url).endsWith("/env-manifest.json")) {
       return new Response("Not Found", { status: 404 });
     }
     return new Response("<html></html>", {
@@ -167,12 +197,39 @@ test("verifyWorkerLiveVersion fails closed on stale or mismatched x-gogocash-wor
   );
 });
 
-test("verifyWorkerLiveVersion fails closed on mismatched build-manifest commit", async () => {
-  const fetchImpl = async (url) => {
-    if (String(url).endsWith("/build-manifest.json")) {
-      return new Response(JSON.stringify({ commit: STALE_SHA }), {
+test("verifyWorkerLiveVersion fails closed on mismatched 12-char or full env-manifest.json commit", async () => {
+  for (const staleManifestCommit of [STALE_SHA, STALE_SHA.slice(0, 12)]) {
+    const fetchImpl = async (url) => {
+      if (String(url).endsWith("/env-manifest.json")) {
+        return new Response(JSON.stringify({ commit: staleManifestCommit }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response("<html></html>", {
         status: 200,
-        headers: { "content-type": "application/json" },
+        headers: { "x-gogocash-worker-commit": EXPECTED_SHA },
+      });
+    };
+
+    await assert.rejects(
+      () =>
+        verifyWorkerLiveVersion({
+          originUrl: "https://app.gogocash.co",
+          expectedCommit: EXPECTED_SHA,
+          fetchImpl,
+        }),
+      /env-manifest\.json.*mismatch/i,
+    );
+  }
+});
+
+test("verifyWorkerLiveVersion fails closed when /env-manifest.json serves SPA fallback HTML", async () => {
+  const fetchImpl = async (url) => {
+    if (String(url).endsWith("/env-manifest.json")) {
+      return new Response("<!doctype html><html></html>", {
+        status: 200,
+        headers: { "content-type": "text/html; charset=utf-8" },
       });
     }
     return new Response("<html></html>", {
@@ -184,11 +241,11 @@ test("verifyWorkerLiveVersion fails closed on mismatched build-manifest commit",
   await assert.rejects(
     () =>
       verifyWorkerLiveVersion({
-        originUrl: "https://app.gogocash.co",
+        originUrl: "https://worker-preview.gogocash.co",
         expectedCommit: EXPECTED_SHA,
         fetchImpl,
       }),
-    /build-manifest\.json.*mismatch/i,
+    /non-JSON content-type/i,
   );
 });
 
