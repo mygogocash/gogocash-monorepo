@@ -154,10 +154,12 @@ function coerceScalarValue(
           if (schemaCast) throw castError('Number', spec.fieldKey, value);
           return { kind: 'raw_string', text: String(value) };
         }
+        if (spec.kind === 'bigint' && !Number.isInteger(value)) {
+          return { kind: 'raw_string', text: String(value) };
+        }
         return {
           kind: 'sql',
-          value:
-            spec.kind === 'bigint' ? String(Math.trunc(value)) : String(value),
+          value: String(value),
         };
       }
       if (typeof value === 'string') {

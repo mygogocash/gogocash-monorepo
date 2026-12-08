@@ -356,8 +356,8 @@ export class PostgresWithdrawFeeCouponsAdapter extends WithdrawFeeCouponsPort {
       FROM ${this.couponsTable}
       WHERE ${couponWhere(search)}
       ORDER BY created_at DESC NULLS LAST, seq ASC NULLS LAST, id ASC
-      OFFSET ${skip}
-      LIMIT ${limit}
+      OFFSET ${Math.trunc(skip)}
+      LIMIT ${Math.trunc(limit)}
     `);
     return rows.map(toCouponRecord);
   }
@@ -564,6 +564,9 @@ export class PostgresWithdrawFeeCouponsAdapter extends WithdrawFeeCouponsPort {
 
     const current = toCouponRecord(existingRaw);
     const edit = decide(current);
+    if (Object.keys(edit).length === 0) {
+      return current;
+    }
 
     const next: Record<string, unknown> = { ...current };
     for (const [key, value] of Object.entries(edit)) {
@@ -616,6 +619,13 @@ export class PostgresWithdrawFeeCouponsAdapter extends WithdrawFeeCouponsPort {
 
     const nullKeys = new Set(nullKeysOf(existingRaw.extra));
     const absentKeys = new Set(absentKeysOf(existingRaw.extra));
+    const bumpVersion =
+      Object.prototype.hasOwnProperty.call(edit, 'applies_to') ||
+      absentKeys.has('applies_to');
+    absentKeys.delete('applies_to');
+    if (bumpVersion) {
+      absentKeys.delete('__v');
+    }
     for (const optKey of [
       'description',
       'disabled',
@@ -668,6 +678,7 @@ export class PostgresWithdrawFeeCouponsAdapter extends WithdrawFeeCouponsPort {
           applies_to = ${appliesTo}::text[],
           min_withdraw_amount = ${minWithdrawAmount === undefined || minWithdrawAmount === null ? null : String(minWithdrawAmount)}::numeric,
           updated_at = ${toIsoParam(updatedAt)}::timestamptz,
+          version = ${bumpVersion ? ((current as { __v?: number }).__v ?? 0) + 1 : ((current as { __v?: number }).__v ?? null)},
           extra = ${extraJson}::jsonb
         WHERE id = ${idHex}
         RETURNING ${couponSelectCols()}

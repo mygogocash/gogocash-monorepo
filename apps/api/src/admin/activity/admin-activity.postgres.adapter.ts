@@ -148,7 +148,10 @@ function eventsWhere(given: AdminActivityFilter): PgSqlFragment {
   }
   if (given.markets !== undefined) {
     const markets = [...given.markets];
-    clauses.push(pgSql`metadata->>'market' = ANY(${markets}::text[])`);
+    clauses.push(pgSql`(
+      metadata->>'market' = ANY(${markets}::text[])
+      OR (jsonb_typeof(metadata->'market') = 'array' AND (metadata->'market') ?| ${markets}::text[])
+    )`);
   }
 
   return pgJoin(clauses, ' AND ');

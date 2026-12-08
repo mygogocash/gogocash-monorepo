@@ -1341,7 +1341,7 @@ export class PostgresAdminConversionAdapter extends AdminConversionPort {
         FROM ${this.conversionsTable} c
         WHERE ${whereSql}
         ORDER BY c.datetime_conversion DESC NULLS LAST, c.seq DESC NULLS LAST, c.id ASC
-        LIMIT ${page.limit} OFFSET ${page.skip}
+        LIMIT ${Math.abs(Math.trunc(page.limit))} OFFSET ${Math.max(0, Math.trunc(page.skip))}
       `,
     );
     return rows.map((row) => {
