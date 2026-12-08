@@ -108,7 +108,15 @@ function expectedRevisionSql(expectedRevision: unknown): PgSqlFragment {
     return pgSql`revision_kind IN ('number', 'raw') AND revision = ${expectedRevision}`;
   }
   if (typeof expectedRevision === 'string') {
-    return pgSql`revision_kind = 'string' AND revision_text = ${expectedRevision}`;
+    const trimmed = expectedRevision.trim();
+    const numeric = trimmed === '' ? Number.NaN : Number(trimmed);
+    if (Number.isFinite(numeric)) {
+      return pgSql`revision_kind IN ('number', 'raw') AND revision = ${numeric}`;
+    }
+    return pgSql`false`;
+  }
+  if (expectedRevision === undefined || expectedRevision === null) {
+    return pgSql`revision_kind IS NULL`;
   }
   return pgSql`false`;
 }
@@ -433,8 +441,9 @@ export class PostgresCategoryIntegrityAdapter extends CategoryIntegrityPort {
     tx: TransactionToken,
   ): Promise<CategoryRow | null> {
     const assignments: PgSqlFragment[] = [
-      pgSql`revision = revision + 1`,
-      pgSql`revision_kind = CASE WHEN revision + 1 >= 1 THEN 'number' ELSE 'raw' END`,
+      pgSql`revision = COALESCE(revision, 0) + 1`,
+      pgSql`revision_text = NULL`,
+      pgSql`revision_kind = CASE WHEN COALESCE(revision, 0) + 1 >= 1 THEN 'number' ELSE 'raw' END`,
       pgSql`updated_at = ${toIsoUtc(new Date())}::timestamptz`,
     ];
     if (change.set.name !== undefined) {
