@@ -548,3 +548,203 @@ test("CLI executes --capture-baseline and --compare end-to-end with non-zero exi
     await workerBad.close();
   }
 });
+
+test("live calibration: omits x-frame-options, upgrades /ingest 403->200 JS with note, checks no-store directive, and skips .map 4xx media-type diff", async () => {
+  const railway = await startMockServer(
+    makeStandardResponses({
+      mode: "railway",
+      overrides: {
+        "/": {
+          status: 200,
+          headers: {
+            "x-railway-request-id": "rw-req-999",
+            "x-content-type-options": "nosniff",
+            "referrer-policy": "strict-origin-when-cross-origin",
+            "content-security-policy": CSP,
+            "content-type": "text/html; charset=utf-8",
+          },
+          body: "<html>app</html>",
+        },
+        "/ingest/static/array.js": {
+          status: 403,
+          headers: {
+            "x-railway-request-id": "rw-req-999",
+            "content-type": "text/html",
+          },
+          body: "CloudFront 403",
+        },
+        "/__/auth/handler": {
+          status: 200,
+          headers: {
+            "x-railway-request-id": "rw-req-999",
+            "x-content-type-options": "nosniff",
+            "cache-control": "max-age=1800, no-store",
+            "content-type": "text/html; charset=utf-8",
+          },
+          body: "<html>auth</html>",
+        },
+        "/nonexistent-source.js.map": {
+          status: 404,
+          headers: {
+            "x-railway-request-id": "rw-req-999",
+            "content-type": "text/html; charset=utf-8",
+          },
+          body: "<html>404</html>",
+        },
+      },
+    }),
+  );
+
+  const worker = await startMockServer(
+    makeStandardResponses({
+      mode: "worker",
+      overrides: {
+        "/": {
+          status: 200,
+          headers: {
+            "x-gogocash-worker-commit": FULL_SHA,
+            "x-content-type-options": "nosniff",
+            "referrer-policy": "strict-origin-when-cross-origin",
+            "content-security-policy": CSP,
+            "content-type": "text/html; charset=utf-8",
+          },
+          body: "<html>app</html>",
+        },
+        "/ingest/static/array.js": {
+          status: 200,
+          headers: {
+            "x-gogocash-worker-commit": FULL_SHA,
+            "content-type": "application/javascript; charset=utf-8",
+          },
+          body: "console.log('ph');",
+        },
+        "/__/auth/handler": {
+          status: 200,
+          headers: {
+            "x-gogocash-worker-commit": FULL_SHA,
+            "x-content-type-options": "nosniff",
+            "cache-control": "NO-STORE",
+            "content-type": "text/html; charset=utf-8",
+          },
+          body: "<html>auth</html>",
+        },
+        "/nonexistent-source.js.map": {
+          status: 404,
+          headers: {
+            "x-gogocash-worker-commit": FULL_SHA,
+            "content-type": "text/plain; charset=utf-8",
+          },
+          body: "Not Found",
+        },
+      },
+    }),
+  );
+
+  try {
+    const res = await compareLivePair({
+      referenceUrl: railway.url,
+      candidateUrl: worker.url,
+      expectedOrigin: "worker",
+      expectedCommit: FULL_SHA,
+    });
+    assert.equal(res.ok, true, JSON.stringify(res.mismatches));
+    assert.deepEqual(res.mismatches, []);
+    assert.ok(Array.isArray(res.notes) && res.notes.length === 1);
+    assert.match(res.notes[0], /\/ingest\/static\/array\.js.*403.*200/);
+  } finally {
+    await railway.close();
+    await worker.close();
+  }
+});
+
+test("live calibration negative guards: rejects /ingest 200->403 regression, 403->200 non-JS, and missing no-store on /__/auth/handler", async () => {
+  const refOk = await startMockServer(
+    makeStandardResponses({ mode: "railway" }),
+  );
+  const ref403 = await startMockServer(
+    makeStandardResponses({
+      mode: "railway",
+      overrides: {
+        "/ingest/static/array.js": {
+          status: 403,
+          headers: { "content-type": "text/html" },
+          body: "403",
+        },
+      },
+    }),
+  );
+
+  const badRegress = await startMockServer(
+    makeStandardResponses({
+      mode: "worker",
+      overrides: {
+        "/ingest/static/array.js": {
+          status: 403,
+          headers: {
+            "x-gogocash-worker-commit": FULL_SHA,
+            "content-type": "text/html",
+          },
+          body: "blocked",
+        },
+        "/__/auth/handler": {
+          status: 200,
+          headers: {
+            "x-gogocash-worker-commit": FULL_SHA,
+            "x-content-type-options": "nosniff",
+            "cache-control": "public, max-age=60",
+            "content-type": "text/html",
+          },
+          body: "<html>auth</html>",
+        },
+      },
+    }),
+  );
+
+  const badNonJs = await startMockServer(
+    makeStandardResponses({
+      mode: "worker",
+      overrides: {
+        "/ingest/static/array.js": {
+          status: 200,
+          headers: {
+            "x-gogocash-worker-commit": FULL_SHA,
+            "content-type": "text/html",
+          },
+          body: "<html>not js</html>",
+        },
+      },
+    }),
+  );
+
+  try {
+    const r1 = await compareLivePair({
+      referenceUrl: refOk.url,
+      candidateUrl: badRegress.url,
+      expectedOrigin: "worker",
+      expectedCommit: FULL_SHA,
+    });
+    assert.equal(r1.ok, false);
+    assert.match(
+      r1.mismatches.join("\n"),
+      /\/ingest\/static\/array\.js.*status mismatch/,
+    );
+    assert.match(
+      r1.mismatches.join("\n"),
+      /\/__\/auth\/handler.*missing required directive no-store/i,
+    );
+
+    const r2 = await compareLivePair({
+      referenceUrl: ref403.url,
+      candidateUrl: badNonJs.url,
+      expectedOrigin: "worker",
+      expectedCommit: FULL_SHA,
+    });
+    assert.equal(r2.ok, false);
+    assert.match(r2.mismatches.join("\n"), /\/ingest\/static\/array\.js/);
+  } finally {
+    await refOk.close();
+    await ref403.close();
+    await badRegress.close();
+    await badNonJs.close();
+  }
+});

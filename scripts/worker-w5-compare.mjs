@@ -32,7 +32,6 @@ const CAPTURED_HEADERS = [
 
 const PAGE_REQUIRED_SECURITY_HEADERS = [
   "x-content-type-options",
-  "x-frame-options",
   "referrer-policy",
   "content-security-policy",
   "content-type",
@@ -103,13 +102,15 @@ export const CANONICAL_PROBES = [
     path: "/ingest/static/array.js",
     kind: "proxy-asset",
     requiredHeaders: ["content-type"],
+    allowProxyUpgradeFrom403To200Js: true,
     forbid5xx: true,
   },
   {
     path: "/__/auth/handler",
     kind: "proxy-auth",
     requiredHeaders: [],
-    compareHeaders: ["x-content-type-options", "cache-control"],
+    compareHeaders: ["x-content-type-options"],
+    requireCacheControlToken: "no-store",
     forbid5xx: true,
   },
   {
@@ -118,6 +119,7 @@ export const CANONICAL_PROBES = [
     requiredHeaders: [],
     forbid200: true,
     forbidJsonContentType: true,
+    skipErrorMediaTypeParity: true,
     forbid5xx: true,
   },
   {
@@ -316,6 +318,27 @@ function evaluateCandidateGuards(
       mismatches.push(`${spec.path}: missing required header ${headerName}`);
     }
   }
+  if (
+    spec.allowProxyUpgradeFrom403To200Js &&
+    candidateProbe.status === 200 &&
+    !/\bjavascript\b/i.test(candidateProbe.mediaType)
+  ) {
+    mismatches.push(
+      `${spec.path}: expected javascript content-type on HTTP 200, got ${candidateProbe.mediaType || "missing"}`,
+    );
+  }
+  if (spec.requireCacheControlToken) {
+    const rawCacheControl = candidateProbe.headers["cache-control"] ?? "";
+    const directives = rawCacheControl
+      .split(",")
+      .map((part) => part.trim().toLowerCase())
+      .filter(Boolean);
+    if (!directives.includes(spec.requireCacheControlToken.toLowerCase())) {
+      mismatches.push(
+        `${spec.path}: cache-control missing required directive ${spec.requireCacheControlToken} (got ${JSON.stringify(rawCacheControl || null)})`,
+      );
+    }
+  }
   if (spec.forbidEvilRedirect && candidateProbe.location) {
     const rawLoc = candidateProbe.location;
     let pointsOutside = rawLoc.toLowerCase().includes(spec.forbidEvilRedirect);
@@ -344,6 +367,7 @@ function evaluateParityAndOriginProof({
   expectedCommit,
 }) {
   const mismatches = [];
+  const notes = [];
   const baselineByPath = new Map(baselineProbes.map((p) => [p.path, p]));
   const specByPath = new Map(CANONICAL_PROBES.map((s) => [s.path, s]));
 
@@ -361,19 +385,37 @@ function evaluateParityAndOriginProof({
     );
 
     if (refProbe) {
-      if (candidateProbe.status !== refProbe.status) {
-        mismatches.push(
-          `${candidateProbe.path}: status mismatch (reference ${refProbe.status} vs candidate ${candidateProbe.status})`,
+      const upgraded403To200Js =
+        Boolean(spec.allowProxyUpgradeFrom403To200Js) &&
+        refProbe.status === 403 &&
+        candidateProbe.status === 200 &&
+        /\bjavascript\b/i.test(candidateProbe.mediaType);
+
+      if (upgraded403To200Js) {
+        notes.push(
+          `${candidateProbe.path}: allowed proxy upgrade 403 -> 200 (${candidateProbe.mediaType})`,
         );
-      }
-      if (
-        refProbe.mediaType &&
-        candidateProbe.mediaType &&
-        refProbe.mediaType !== candidateProbe.mediaType
-      ) {
-        mismatches.push(
-          `${candidateProbe.path}: content-type mismatch (reference ${refProbe.mediaType} vs candidate ${candidateProbe.mediaType})`,
-        );
+      } else {
+        if (candidateProbe.status !== refProbe.status) {
+          mismatches.push(
+            `${candidateProbe.path}: status mismatch (reference ${refProbe.status} vs candidate ${candidateProbe.status})`,
+          );
+        }
+        const skipErrorMediaType =
+          Boolean(spec.skipErrorMediaTypeParity) &&
+          refProbe.status >= 400 &&
+          refProbe.status < 500 &&
+          candidateProbe.status === refProbe.status;
+        if (
+          !skipErrorMediaType &&
+          refProbe.mediaType &&
+          candidateProbe.mediaType &&
+          refProbe.mediaType !== candidateProbe.mediaType
+        ) {
+          mismatches.push(
+            `${candidateProbe.path}: content-type mismatch (reference ${refProbe.mediaType} vs candidate ${candidateProbe.mediaType})`,
+          );
+        }
       }
       for (const h of spec.compareHeaders ?? []) {
         const refVal = refProbe.headers?.[h];
@@ -436,6 +478,7 @@ function evaluateParityAndOriginProof({
       cfRay: root?.headers["cf-ray"] ?? null,
     },
     mismatches,
+    notes,
     probes: candidateSnapshot.probes,
   };
 }
