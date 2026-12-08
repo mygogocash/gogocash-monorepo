@@ -1078,7 +1078,7 @@ describeLocalMongo(
       groupingFinish: () =>
         failCalls(modelOf(BrandGrouping.name), 'findOneAndUpdate', [1]),
       activity: () =>
-        failCalls(AdminActivityService.prototype, 'appendRequired', [1]),
+        failCalls(AdminActivityService.prototype, 'appendRequiredInTx', [1]),
       touchAttach: (nth: number) =>
         failCalls(
           PolicyMediaAssetRegistryService.prototype,
@@ -1988,7 +1988,7 @@ describeLocalMongo(
               around: failing(() =>
                 failCalls(
                   AdminActivityService.prototype,
-                  'appendRequired',
+                  'appendRequiredInTx',
                   [1],
                   async () => {
                     await rows(Offer.name).updateOne(

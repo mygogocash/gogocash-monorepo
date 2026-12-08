@@ -320,6 +320,7 @@ describe('AdminService', () => {
   let adminActivity: {
     append: jest.Mock;
     appendRequired: jest.Mock;
+    appendRequiredInTx: jest.Mock;
     list: jest.Mock;
   };
   /** #3130 slice D: the go-live gate; resolves (allowed) unless a test refuses. */
@@ -394,6 +395,13 @@ describe('AdminService', () => {
     adminActivity = {
       append: jest.fn().mockResolvedValue(undefined),
       appendRequired: jest.fn().mockResolvedValue(undefined),
+      // #6402 / #6407: token calls forward to appendRequired with the run's session.
+      appendRequiredInTx: jest.fn((entry, tx) =>
+        adminActivity.appendRequired(
+          entry,
+          tx ? mongoSessionOf(tx) : undefined,
+        ),
+      ),
       list: jest
         .fn()
         .mockResolvedValue({ data: [], total: 0, page: 1, limit: 10 }),

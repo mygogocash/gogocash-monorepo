@@ -9,7 +9,6 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { createHash, randomBytes } from 'crypto';
 import * as bcrypt from 'bcrypt';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import {
   TransactionPort,
   type TransactionToken,
@@ -491,17 +490,13 @@ export class AdminInviteService {
 
   /**
    * The reset's audit row, written in the reset's transaction.
-   * `AdminActivityService.appendRequired` still takes a MongoDB session, so
-   * this is the one reference to `mongoSessionOf` in this file, the named
-   * exception the lint keeps until the admin activity module moves behind the
-   * layer (#6402 Part 3).
    */
   private appendResetActivity(
     adminId: string,
     email: string,
     tx: TransactionToken,
   ): Promise<void> {
-    return this.adminActivity.appendRequired(
+    return this.adminActivity.appendRequiredInTx(
       {
         actor_type: 'admin',
         actor_id: adminId,
@@ -512,7 +507,7 @@ export class AdminInviteService {
         summary: `Reset password for admin user ${email}`,
         metadata: { email },
       },
-      mongoSessionOf(tx),
+      tx,
     );
   }
 }

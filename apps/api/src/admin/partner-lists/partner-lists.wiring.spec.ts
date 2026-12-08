@@ -208,7 +208,7 @@ describe("the partner-lists port's wiring (#6402 Part 31)", () => {
    * is its one named exception. Read as the stage-1 audit reads the list
    * (`audit/stage-1-modules.ts`).
    */
-  it("lists admin/partner-lists on the data-access layer's lint list, with one named exception", () => {
+  it("lists admin/partner-lists on the data-access layer's lint list, with zero named exceptions (#6402)", () => {
     const lint = readFileSync(
       path.join(__dirname, '../../../../../scripts/lint-model-injection.mjs'),
       'utf8',
@@ -226,6 +226,6 @@ describe("the partner-lists port's wiring (#6402 Part 31)", () => {
         /file: 'admin\/partner-lists\/[^']+',\s*call: '([^']+)'/g,
       ),
     ].map((match) => match[1]);
-    expect(exceptions).toEqual(['mongoSessionOf(tx)']);
+    expect(exceptions).toEqual([]);
   });
 });

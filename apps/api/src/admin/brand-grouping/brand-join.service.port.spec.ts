@@ -178,7 +178,7 @@ async function refusal(promise: Promise<unknown>) {
 
 describe('BrandJoinService on BrandJoinPort (#6402 Part 38)', () => {
   let port: StubPort;
-  let activity: { appendRequired: jest.Mock };
+  let activity: { appendRequiredInTx: jest.Mock };
   let runToken: TransactionToken | undefined;
   let enforced: {
     withNormalWrite: jest.Mock;
@@ -208,7 +208,7 @@ describe('BrandJoinService on BrandJoinPort (#6402 Part 38)', () => {
 
   beforeEach(() => {
     port = stubPort();
-    activity = { appendRequired: jest.fn().mockResolvedValue(undefined) };
+    activity = { appendRequiredInTx: jest.fn().mockResolvedValue(undefined) };
     runToken = undefined;
     enforced = {
       withNormalWrite: jest.fn(({ enforced: run }) => run()),
@@ -278,7 +278,7 @@ describe('BrandJoinService on BrandJoinPort (#6402 Part 38)', () => {
         ['claimProgram', 'touchLiveBrand', 'createJoin'],
       );
       expect(port.holdCampaignRow).not.toHaveBeenCalled();
-      expect(activity.appendRequired).toHaveBeenCalledWith(
+      expect(activity.appendRequiredInTx).toHaveBeenCalledWith(
         expect.objectContaining({
           action: 'brand.join.applied',
           entity_id: SHOPEE,
@@ -289,7 +289,7 @@ describe('BrandJoinService on BrandJoinPort (#6402 Part 38)', () => {
             program_after: { brand_id: SHOPEE },
           }),
         }),
-        SESSION,
+        runToken,
       );
       for (const name of [
         'unclaimProgram',
@@ -392,12 +392,14 @@ describe('BrandJoinService on BrandJoinPort (#6402 Part 38)', () => {
 
         expect(r).toEqual({ status: 409, code: 'BRAND_JOIN_CHANGED', message });
         expect(port.createJoin).not.toHaveBeenCalled();
-        expect(activity.appendRequired).not.toHaveBeenCalled();
+        expect(activity.appendRequiredInTx).not.toHaveBeenCalled();
       },
     );
 
     it('before integrity v2 every write gets null, and a failure puts back newest first: the record, then the program', async () => {
-      activity.appendRequired.mockRejectedValueOnce(new Error('audit down'));
+      activity.appendRequiredInTx.mockRejectedValueOnce(
+        new Error('audit down'),
+      );
 
       await expect(
         serviceOn(legacy).join(DTO, HQ_ACCESS, ACTOR),
@@ -406,7 +408,7 @@ describe('BrandJoinService on BrandJoinPort (#6402 Part 38)', () => {
       expect(port.claimProgram.mock.calls[0][3]).toBeNull();
       expect(port.touchLiveBrand).toHaveBeenCalledWith(SHOPEE, null);
       expect(port.createJoin.mock.calls[0][1]).toBeNull();
-      expect(activity.appendRequired.mock.calls[0][1]).toBeUndefined();
+      expect(activity.appendRequiredInTx.mock.calls[0][1]).toBeNull();
       expect(port.discardJoin).toHaveBeenCalledWith(JOIN);
       expect(port.unclaimProgram).toHaveBeenCalledWith(PROGRAM, SHOPEE, {
         status: 'pending_review',
@@ -420,7 +422,9 @@ describe('BrandJoinService on BrandJoinPort (#6402 Part 38)', () => {
     });
 
     it('before integrity v2, a put-back of the program that matches nothing is logged by its ids', async () => {
-      activity.appendRequired.mockRejectedValueOnce(new Error('audit down'));
+      activity.appendRequiredInTx.mockRejectedValueOnce(
+        new Error('audit down'),
+      );
       port.unclaimProgram.mockResolvedValue(false);
 
       await expect(
@@ -524,7 +528,7 @@ describe('BrandJoinService on BrandJoinPort (#6402 Part 38)', () => {
         callOrder('countRoutesToProgram', 'releaseProgram', 'markJoinUndone'),
       ).toEqual(['countRoutesToProgram', 'releaseProgram', 'markJoinUndone']);
       expect(port.programState).not.toHaveBeenCalled();
-      expect(activity.appendRequired).toHaveBeenCalledWith(
+      expect(activity.appendRequiredInTx).toHaveBeenCalledWith(
         expect.objectContaining({
           action: 'brand.join.undone',
           entity_id: SHOPEE,
@@ -536,7 +540,7 @@ describe('BrandJoinService on BrandJoinPort (#6402 Part 38)', () => {
             program_after: { brand_id: null },
           }),
         }),
-        SESSION,
+        runToken,
       );
       expect(result).toMatchObject({
         replayed: false,
@@ -637,7 +641,7 @@ describe('BrandJoinService on BrandJoinPort (#6402 Part 38)', () => {
       });
       expect(port.joinById).toHaveBeenCalledTimes(2);
       expect(port.joinById).toHaveBeenLastCalledWith(JOIN);
-      expect(activity.appendRequired).not.toHaveBeenCalled();
+      expect(activity.appendRequiredInTx).not.toHaveBeenCalled();
     });
 
     it('a record already undone is answered as it is, with no unit', async () => {
@@ -651,7 +655,9 @@ describe('BrandJoinService on BrandJoinPort (#6402 Part 38)', () => {
     });
 
     it('before integrity v2 every call gets null, and a failure after the mark puts the program back, then reopens the record', async () => {
-      activity.appendRequired.mockRejectedValueOnce(new Error('audit down'));
+      activity.appendRequiredInTx.mockRejectedValueOnce(
+        new Error('audit down'),
+      );
 
       await expect(
         serviceOn(legacy).undo(JOIN, HQ_ACCESS, ACTOR),
@@ -684,7 +690,9 @@ describe('BrandJoinService on BrandJoinPort (#6402 Part 38)', () => {
     });
 
     it('before integrity v2, a put-back that matches nothing leaves the record undone and is logged by its ids', async () => {
-      activity.appendRequired.mockRejectedValueOnce(new Error('audit down'));
+      activity.appendRequiredInTx.mockRejectedValueOnce(
+        new Error('audit down'),
+      );
       port.reclaimProgram.mockResolvedValue(false);
 
       await expect(

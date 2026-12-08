@@ -18,6 +18,7 @@ import {
 } from 'src/data-access/data-access.module';
 import {
   MongoTransactionAdapter,
+  mongoSessionOf,
   POSTGRES_POOL_MISSING_MESSAGE,
   TRANSACTION_PORT_PROVIDER,
 } from 'src/data-access/transaction.mongo.adapter';
@@ -72,7 +73,12 @@ async function wired(tracked = true) {
     (stores.connection as { startSession: () => Promise<unknown> })
       .startSession,
   );
-  const appendRequired = jest.fn().mockResolvedValue(undefined);
+  const recordedSessions: unknown[] = [];
+  const appendRequired = jest.fn(async (_entry: unknown, tx: unknown) => {
+    if (tx && typeof tx === 'object' && 'kind' in tx) {
+      recordedSessions.push(mongoSessionOf(tx as never));
+    }
+  });
   const moduleRef = await Test.createTestingModule({
     providers: [
       MissingOrdersService,
@@ -90,7 +96,10 @@ async function wired(tracked = true) {
         useValue: stores.conversionModel,
       },
       { provide: getModelToken(FeeRate.name), useValue: stores.feeRateModel },
-      { provide: AdminActivityService, useValue: { appendRequired } },
+      {
+        provide: AdminActivityService,
+        useValue: { appendRequiredInTx: appendRequired },
+      },
     ],
   }).compile();
   stores.insert({
@@ -145,6 +154,7 @@ async function wired(tracked = true) {
     stores,
     startSession,
     appendRequired,
+    recordedSessions,
     service: moduleRef.get(MissingOrdersService),
   };
 }
@@ -357,7 +367,7 @@ describe("the missing-orders port's wiring (#6402 Part 33)", () => {
   });
 
   it('runs a hand-off in a transaction of the connection, on the claim model, its activity row on the run session', async () => {
-    const { service, stores, startSession, appendRequired } =
+    const { service, stores, startSession, appendRequired, recordedSessions } =
       await wired(false);
     await service.submit(
       CLAIM.toHexString(),
@@ -366,9 +376,7 @@ describe("the missing-orders port's wiring (#6402 Part 33)", () => {
     );
     expect(startSession).toHaveBeenCalledTimes(1);
     expect(appendRequired).toHaveBeenCalledTimes(1);
-    expect(appendRequired.mock.calls[0][1]).toBeInstanceOf(
-      FakeMissingOrdersSession,
-    );
+    expect(recordedSessions[0]).toBeInstanceOf(FakeMissingOrdersSession);
     expect(modelsOf(stores)).toEqual([
       'MissionOrder.findById',
       'User.findById',
@@ -382,7 +390,7 @@ describe("the missing-orders port's wiring (#6402 Part 33)", () => {
   });
 
   it('runs a note in a transaction of the connection, on the claim model, its activity row on the run session', async () => {
-    const { service, stores, startSession, appendRequired } =
+    const { service, stores, startSession, appendRequired, recordedSessions } =
       await wired(false);
     await service.addNote(
       CLAIM.toHexString(),
@@ -392,9 +400,8 @@ describe("the missing-orders port's wiring (#6402 Part 33)", () => {
       HQ_ACCESS,
     );
     expect(startSession).toHaveBeenCalledTimes(1);
-    expect(appendRequired.mock.calls[0][1]).toBeInstanceOf(
-      FakeMissingOrdersSession,
-    );
+    expect(appendRequired).toHaveBeenCalledTimes(1);
+    expect(recordedSessions[0]).toBeInstanceOf(FakeMissingOrdersSession);
     expect(modelsOf(stores)).toEqual([
       'MissionOrder.findById',
       'User.findById',

@@ -667,8 +667,8 @@ export class AdminController {
     @Req() req: Request,
   ) {
     const { actor, roles } = await this.requireRoleCatalogWrite(req);
-    return roles.create(body, (role, session) =>
-      this.adminActivity.appendRequired(
+    return roles.create(body, (role, tx) =>
+      this.adminActivity.appendRequiredInTx(
         {
           actor_type: 'admin',
           actor_id: actor.id,
@@ -683,7 +683,7 @@ export class AdminController {
             permission_count: role.permissions.length,
           },
         },
-        session,
+        tx,
       ),
     );
   }
@@ -701,8 +701,8 @@ export class AdminController {
     @Req() req: Request,
   ) {
     const { actor, roles } = await this.requireRoleCatalogWrite(req);
-    return roles.update(id, body, (role, session) =>
-      this.adminActivity.appendRequired(
+    return roles.update(id, body, (role, tx) =>
+      this.adminActivity.appendRequiredInTx(
         {
           actor_type: 'admin',
           actor_id: actor.id,
@@ -717,7 +717,7 @@ export class AdminController {
             permission_count: role.permissions.length,
           },
         },
-        session,
+        tx,
       ),
     );
   }
@@ -734,8 +734,8 @@ export class AdminController {
   @Delete('roles/:id')
   async deleteRole(@Param('id') id: string, @Req() req: Request) {
     const { actor, roles } = await this.requireRoleCatalogWrite(req);
-    return roles.remove(id, (role, session) =>
-      this.adminActivity.appendRequired(
+    return roles.remove(id, (role, tx) =>
+      this.adminActivity.appendRequiredInTx(
         {
           actor_type: 'admin',
           actor_id: actor.id,
@@ -746,7 +746,7 @@ export class AdminController {
           summary: `Deleted admin role ${role.id}`,
           metadata: { role_id: role.id },
         },
-        session,
+        tx,
       ),
     );
   }

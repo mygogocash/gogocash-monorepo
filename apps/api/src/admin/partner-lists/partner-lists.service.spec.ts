@@ -5,7 +5,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 
-import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import {
+  MongoTransactionAdapter,
+  mongoSessionOf,
+} from 'src/data-access/transaction.mongo.adapter';
 
 import type { AdminGeoAccess } from '../scope/admin-geo-scope';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
@@ -85,9 +88,14 @@ function harness(initial: Record<string, Doc | null> = {}) {
       }),
     ),
   };
+  const recordedSessions: unknown[] = [];
   const activity = {
     append: jest.fn().mockResolvedValue(undefined),
-    appendRequired: jest.fn().mockResolvedValue(undefined),
+    appendRequiredInTx: jest.fn(async (_entry: unknown, tx: unknown) => {
+      if (tx && typeof tx === 'object' && 'kind' in tx) {
+        recordedSessions.push(mongoSessionOf(tx as never));
+      }
+    }),
   };
   const session = {
     withTransaction: jest.fn(async (fn: () => Promise<void>) => fn()),
@@ -103,7 +111,15 @@ function harness(initial: Record<string, Doc | null> = {}) {
     activity as never,
     new MongoTransactionAdapter(connection as never),
   );
-  return { service, baselines, activity, session, connection, docs };
+  return {
+    service,
+    baselines,
+    activity,
+    session,
+    connection,
+    docs,
+    recordedSessions,
+  };
 }
 
 const confirmBody = (overrides: Record<string, unknown> = {}) => ({
@@ -240,7 +256,7 @@ describe('PartnerListsService (#3112 accept this list)', () => {
       );
       expect(baselines.updateOne).not.toHaveBeenCalled();
       expect(activity.append).not.toHaveBeenCalled();
-      expect(activity.appendRequired).not.toHaveBeenCalled();
+      expect(activity.appendRequiredInTx).not.toHaveBeenCalled();
       expect(connection.startSession).not.toHaveBeenCalled();
     });
 
@@ -271,9 +287,10 @@ describe('PartnerListsService (#3112 accept this list)', () => {
 
   describe('accept', () => {
     it('makes the refused list the last good list and audits who, when and why in the same transaction', async () => {
-      const { service, baselines, activity, session, docs } = harness({
-        involve: refusedDoc(),
-      });
+      const { service, baselines, activity, session, docs, recordedSessions } =
+        harness({
+          involve: refusedDoc(),
+        });
 
       const result = await service.accept(
         'involve',
@@ -320,8 +337,8 @@ describe('PartnerListsService (#3112 accept this list)', () => {
         expect.objectContaining({ last_good_count: 112 }),
       );
 
-      expect(activity.appendRequired).toHaveBeenCalledTimes(1);
-      expect(activity.appendRequired).toHaveBeenCalledWith(
+      expect(activity.appendRequiredInTx).toHaveBeenCalledTimes(1);
+      expect(activity.appendRequiredInTx).toHaveBeenCalledWith(
         expect.objectContaining({
           actor_type: 'admin',
           actor_id: ACTOR.id,
@@ -341,8 +358,9 @@ describe('PartnerListsService (#3112 accept this list)', () => {
             new_minimum_count: 90,
           },
         }),
-        session,
+        expect.objectContaining({ kind: 'transaction-token' }),
       );
+      expect(recordedSessions).toEqual([session]);
       expect(session.endSession).toHaveBeenCalled();
     });
 
@@ -380,7 +398,7 @@ describe('PartnerListsService (#3112 accept this list)', () => {
         accepted_by_label: ACTOR.label,
       });
       expect(baselines.updateOne).toHaveBeenCalledTimes(1);
-      expect(activity.appendRequired).toHaveBeenCalledTimes(1);
+      expect(activity.appendRequiredInTx).toHaveBeenCalledTimes(1);
     });
 
     it.each([
@@ -401,7 +419,7 @@ describe('PartnerListsService (#3112 accept this list)', () => {
         ),
       ).rejects.toBeInstanceOf(BadRequestException);
       expect(baselines.updateOne).not.toHaveBeenCalled();
-      expect(activity.appendRequired).not.toHaveBeenCalled();
+      expect(activity.appendRequiredInTx).not.toHaveBeenCalled();
     });
 
     it('requires an explicit confirm', async () => {
@@ -428,7 +446,7 @@ describe('PartnerListsService (#3112 accept this list)', () => {
         service.accept('involve', confirmBody(), HQ_ACCESS, ACTOR),
       ).rejects.toBeInstanceOf(ConflictException);
       expect(baselines.updateOne).not.toHaveBeenCalled();
-      expect(activity.appendRequired).not.toHaveBeenCalled();
+      expect(activity.appendRequiredInTx).not.toHaveBeenCalled();
     });
 
     it('refuses when a sync moved the baseline between the read and the guarded write', async () => {
@@ -443,7 +461,7 @@ describe('PartnerListsService (#3112 accept this list)', () => {
       await expect(
         service.accept('involve', confirmBody(), HQ_ACCESS, ACTOR),
       ).rejects.toBeInstanceOf(ConflictException);
-      expect(activity.appendRequired).not.toHaveBeenCalled();
+      expect(activity.appendRequiredInTx).not.toHaveBeenCalled();
     });
 
     it('refuses a list cut short at its page budget: accepting it would not let the next sync hide', async () => {
@@ -493,7 +511,9 @@ describe('PartnerListsService (#3112 accept this list)', () => {
           }
         },
       );
-      activity.appendRequired.mockRejectedValueOnce(new Error('audit down'));
+      activity.appendRequiredInTx.mockRejectedValueOnce(
+        new Error('audit down'),
+      );
 
       await expect(
         service.accept('involve', confirmBody(), HQ_ACCESS, ACTOR),

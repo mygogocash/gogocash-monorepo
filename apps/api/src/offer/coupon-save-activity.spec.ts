@@ -2,7 +2,11 @@ import { NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import type { AdminGeoAccess } from 'src/admin/scope/admin-geo-scope';
-import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import {
+  MongoTransactionAdapter,
+  mongoSessionOf,
+} from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 
 import { MongoOfferCouponWriteAdapter } from './offer-coupon-write.mongo.adapter';
 import { OfferService } from './offer.service';
@@ -72,11 +76,15 @@ describe('OfferService brand coupon saves, with their event (#3960)', () => {
   let startSession: jest.Mock;
   let appendRequired: jest.Mock;
   let append: jest.Mock;
+  let recordedSessions: unknown[];
 
   beforeEach(() => {
     session = transactionSession();
     startSession = jest.fn().mockResolvedValue(session);
-    appendRequired = jest.fn().mockResolvedValue(undefined);
+    recordedSessions = [];
+    appendRequired = jest.fn(async (_entry: unknown, tx: TransactionToken) => {
+      recordedSessions.push(mongoSessionOf(tx));
+    });
     append = jest.fn().mockResolvedValue(undefined);
   });
 
@@ -106,7 +114,9 @@ describe('OfferService brand coupon saves, with their event (#3960)', () => {
   ) {
     const service = offerServiceOver();
     // Property-injected in Nest (offer.service.ts), so set it the same way.
-    Object.assign(service, { adminActivity: { append, appendRequired } });
+    Object.assign(service, {
+      adminActivity: { append, appendRequiredInTx: appendRequired },
+    });
     return withPorts(service, couponModel, offerModel);
   }
 
@@ -154,8 +164,9 @@ describe('OfferService brand coupon saves, with their event (#3960)', () => {
             ],
           },
         },
-        session,
+        expect.objectContaining({ kind: 'transaction-token' }),
       );
+      expect(recordedSessions).toEqual([session]);
       expect(append).not.toHaveBeenCalled();
       expect(session.withTransaction).toHaveBeenCalledTimes(1);
       expect(session.endSession).toHaveBeenCalledTimes(1);
@@ -261,8 +272,9 @@ describe('OfferService brand coupon saves, with their event (#3960)', () => {
           summary: 'discount 10 → 15',
           metadata: { changes: [{ field: 'discount', from: 10, to: 15 }] },
         },
-        session,
+        expect.objectContaining({ kind: 'transaction-token' }),
       );
+      expect(recordedSessions).toEqual([session]);
       expect(append).not.toHaveBeenCalled();
       expect(session.withTransaction).toHaveBeenCalledTimes(1);
       expect(session.endSession).toHaveBeenCalledTimes(1);
@@ -430,8 +442,9 @@ describe('OfferService brand coupon saves, with their event (#3960)', () => {
             ],
           },
         },
-        session,
+        expect.objectContaining({ kind: 'transaction-token' }),
       );
+      expect(recordedSessions).toEqual([session]);
       expect(coupons.model.exists).not.toHaveBeenCalled();
       expect(append).not.toHaveBeenCalled();
       expect(session.withTransaction).toHaveBeenCalledTimes(1);

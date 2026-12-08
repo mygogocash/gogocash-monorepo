@@ -403,7 +403,7 @@ export class BrandGroupingService {
           () => this.port.discardGrouping(groupingId),
           `grouping record ${groupingId}`,
         );
-        await this.activity.appendRequired(
+        await this.activity.appendRequiredInTx(
           {
             actor_type: 'admin',
             actor_id: actor.id,
@@ -423,7 +423,7 @@ export class BrandGroupingService {
               brand_after: brandAfter,
             },
           },
-          session,
+          tx,
         );
         return { ...record, _id: groupingId } as GroupingRecord;
       });
@@ -519,7 +519,6 @@ export class BrandGroupingService {
     const brandId = grouping.brand_id;
     try {
       const updated = await this.inOneUnit(async (tx, compensate) => {
-        const session = this.sessionOf(tx);
         const reverted: string[] = [];
         // Every link not put back; `sourceDeleted` are the ones among them
         // that stayed because the brand they came from was deleted.
@@ -730,7 +729,7 @@ export class BrandGroupingService {
           () => this.port.reopenGrouping(grouping._id),
           `undo of grouping ${grouping._id}, its record`,
         );
-        await this.activity.appendRequired(
+        await this.activity.appendRequiredInTx(
           {
             actor_type: 'admin',
             actor_id: actor.id,
@@ -753,7 +752,7 @@ export class BrandGroupingService {
               brand_after: brandRemoved ? null : grouping.brand_before,
             },
           },
-          session,
+          tx,
         );
         return done;
       });
@@ -924,12 +923,10 @@ export class BrandGroupingService {
 
   /**
    * The MongoDB session of the unit's transaction (undefined without one), for
-   * the two callers that still take a session: the admin activity row
-   * (`AdminActivityService.appendRequired`) and the media registry's touch
-   * (`touchAttachInSession`). Every other write goes through the port with the
-   * token. This is the one reference to `mongoSessionOf` in this file, so it is
-   * the one named exception the model-injection lint will need when the folder
-   * is listed (#6402 Part 39; the admin activity module moves in Part 3).
+   * the media registry's touch (`touchAttachInSession`). Every other write goes
+   * through the port with the token. This is the one reference to
+   * `mongoSessionOf` in this file, the named exception in the model-injection
+   * lint (#6402 Part 39).
    */
   private sessionOf(tx: TransactionToken | null): ClientSession | undefined {
     return tx ? mongoSessionOf(tx) : undefined;

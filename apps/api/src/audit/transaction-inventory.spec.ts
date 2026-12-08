@@ -576,12 +576,9 @@ describe('transaction inventory', () => {
   });
 
   // The admin role service opens its run with `TransactionPort.run` in each
-  // change (#6402 Part 18), so its `create`, `update` and `remove` are no
-  // longer wrappers. The controller still hands each one work that takes the
-  // session (the activity recorder), so each call is listed by its callee.
-  // The case of a wrapper named like a model method is pinned on a fixture
-  // under 'call forms the layer will add'.
-  it("lists the controller's role catalog changes as calls that hand on session work", () => {
+  // change (#6402 Part 18), and the controller hands each one work taking `tx`
+  // (`appendRequiredInTx`, #6402/#6407), so no `(session work)` callers remain.
+  it('lists no controller role catalog changes as calls that hand on session work', () => {
     expect(
       inventory.sites
         .filter(
@@ -591,11 +588,7 @@ describe('transaction inventory', () => {
             s.via.startsWith('(session work) roles.'),
         )
         .map((s) => `${s.enclosing} ${s.via}`),
-    ).toEqual([
-      'AdminController.createRole (session work) roles.create',
-      'AdminController.updateRole (session work) roles.update',
-      'AdminController.deleteRole (session work) roles.remove',
-    ]);
+    ).toEqual([]);
     expect(
       inventory.wrappers.filter(
         (w) => w.file === 'admin/roles/admin-role.service.ts',

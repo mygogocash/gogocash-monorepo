@@ -24,7 +24,7 @@
         "MemberMergeWritePort.pointClosedAtKept",
         "MemberMergeWritePort.withdrawalStatusesIn",
         "claim",
-        "deps.adminActivity.appendRequired",
+        "deps.adminActivity.appendRequiredInTx",
         "lockBoth",
         "mover.move",
         "pointClosedAtKept",

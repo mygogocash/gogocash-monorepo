@@ -16,6 +16,7 @@ import {
 
 import { describeAdminActivityPortContract } from './admin-activity.port.contract';
 import { PostgresAdminActivityAdapter } from './admin-activity.postgres.adapter';
+import { AdminActivityService } from './admin-activity.service';
 
 const skipReason = postgresTestSkipReason();
 if (process.env.GOGOCASH_TEST_PG === '1' && skipReason !== null) {
@@ -203,5 +204,68 @@ describePostgres('AdminActivityPort on PostgreSQL', () => {
     expect(
       () => new PostgresAdminActivityAdapter(connection, 'a"; DROP'),
     ).toThrow(/schema name/);
+  });
+
+  describe('AdminActivityService.appendRequiredInTx inside DirectPgTransactionAdapter', () => {
+    const baseInput = {
+      actor_type: 'admin' as const,
+      actor_id: 'admin-pg-1',
+      actor_label: 'pg-admin@gogocash.co',
+      action: 'offer.updated',
+      entity_type: 'offer',
+      entity_id: 'offer-pg-1',
+      summary: 'Updated offer inside PG tx',
+      metadata: { source: 'pg-spec' },
+    };
+
+    it('commits an activity row within an enclosing DirectPgTransactionAdapter transaction and notifies listeners', async () => {
+      await pool.query(`TRUNCATE "${schema}".admin_activity_events`);
+      const adapter = new PostgresAdminActivityAdapter(pool, schema);
+      const service = new AdminActivityService(adapter);
+      const transactions = new DirectPgTransactionAdapter(pool);
+      const notified: string[] = [];
+      const unsubscribe = service.onAppended((event) => {
+        notified.push(`${event.action}:${event.entity_id ?? ''}`);
+      });
+
+      await transactions.run(async (tx) => {
+        await service.appendRequiredInTx(baseInput, tx);
+      });
+      unsubscribe();
+
+      const rows = await adapter.findEvents(
+        { includeReads: false },
+        { skip: 0, limit: 10 },
+      );
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        actor_id: 'admin-pg-1',
+        action: 'offer.updated',
+        entity_type: 'offer',
+        entity_id: 'offer-pg-1',
+        summary: 'Updated offer inside PG tx',
+      });
+      expect(notified).toEqual(['offer.updated:offer-pg-1']);
+    });
+
+    it('rolls back the activity row when the enclosing DirectPgTransactionAdapter callback throws after appendRequiredInTx', async () => {
+      await pool.query(`TRUNCATE "${schema}".admin_activity_events`);
+      const adapter = new PostgresAdminActivityAdapter(pool, schema);
+      const service = new AdminActivityService(adapter);
+      const transactions = new DirectPgTransactionAdapter(pool);
+
+      await expect(
+        transactions.run(async (tx) => {
+          await service.appendRequiredInTx(baseInput, tx);
+          throw new Error('domain rollback');
+        }),
+      ).rejects.toThrow('domain rollback');
+
+      const rows = await adapter.findEvents(
+        { includeReads: false },
+        { skip: 0, limit: 10 },
+      );
+      expect(rows).toHaveLength(0);
+    });
   });
 });

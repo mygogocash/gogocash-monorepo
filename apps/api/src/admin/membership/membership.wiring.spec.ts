@@ -16,10 +16,14 @@ import {
 } from 'src/data-access/data-access.module';
 import {
   MongoTransactionAdapter,
+  mongoSessionOf,
   POSTGRES_POOL_MISSING_MESSAGE,
   TRANSACTION_PORT_PROVIDER,
 } from 'src/data-access/transaction.mongo.adapter';
-import { TransactionPort } from 'src/data-access/transaction.port';
+import {
+  TransactionPort,
+  type TransactionToken,
+} from 'src/data-access/transaction.port';
 import { User } from 'src/user/schemas/user.schema';
 
 import { AdminActivityService } from '../activity/admin-activity.service';
@@ -56,7 +60,12 @@ async function wired() {
     (stores.connection as { startSession: () => Promise<unknown> })
       .startSession,
   );
-  const appendRequired = jest.fn().mockResolvedValue(undefined);
+  const recordedSessions: unknown[] = [];
+  const appendRequired = jest.fn(
+    async (_entry: unknown, tx: TransactionToken) => {
+      recordedSessions.push(mongoSessionOf(tx));
+    },
+  );
   const moduleRef = await Test.createTestingModule({
     providers: [
       MembershipService,
@@ -72,7 +81,10 @@ async function wired() {
         provide: getModelToken(Membership.name),
         useValue: stores.membershipModel,
       },
-      { provide: AdminActivityService, useValue: { appendRequired } },
+      {
+        provide: AdminActivityService,
+        useValue: { appendRequiredInTx: appendRequired },
+      },
       { provide: REVENUECAT_OPTIONS, useValue: createRevenueCatOptions({}) },
     ],
   }).compile();
@@ -81,6 +93,7 @@ async function wired() {
     stores,
     startSession,
     appendRequired,
+    recordedSessions,
     service: moduleRef.get(MembershipService),
   };
 }
@@ -237,7 +250,8 @@ describe("the membership port's wiring (#6402 Part 21)", () => {
   });
 
   it('runs a tier save in a transaction of the connection, on the tier model of its own token, its event on the run session', async () => {
-    const { service, stores, startSession, appendRequired } = await wired();
+    const { service, stores, startSession, appendRequired, recordedSessions } =
+      await wired();
 
     const created = await service.createTier(
       { name: 'Basic' } as never,
@@ -254,7 +268,7 @@ describe("the membership port's wiring (#6402 Part 21)", () => {
     ]);
     expect(appendRequired).toHaveBeenCalledTimes(1);
     const session = await startSession.mock.results[0].value;
-    expect(appendRequired.mock.calls[0][1]).toBe(session);
+    expect(recordedSessions).toEqual([session]);
   });
 
   it('lists the memberships on the Membership model of its own token', async () => {

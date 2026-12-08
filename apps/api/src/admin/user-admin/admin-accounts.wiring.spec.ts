@@ -236,7 +236,7 @@ describe("the admin accounts port's wiring (#6402 Part 14)", () => {
     expect(entries).toContain('admin/user-admin');
     expect(entries).toContain('admin/rejection-reasons');
     expect(entries).not.toContain('admin/user-admin/admin-login-lockout.ts');
-    expect(lint).toContain(
+    expect(lint).not.toContain(
       "file: 'admin/user-admin/user-admin-service.ts',\n    call: 'mongoSessionOf(tx)',",
     );
   });

@@ -17,7 +17,7 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.activity.appendRequired",
+        "this.activity.appendRequiredInTx",
         "this.mediaRegistry.touchAttachInSession",
         "this.port.countRoutesToLink",
         "this.port.createBrand",
@@ -39,7 +39,7 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.activity.appendRequired",
+        "this.activity.appendRequiredInTx",
         "this.port.copyBrand",
         "this.port.countGroupingsMovingOut",
         "this.port.countLinks",
@@ -53,8 +53,7 @@
         "this.port.reinsertBrand",
         "this.port.restoreBrandMedia",
         "this.port.revertLink",
-        "this.port.touchLiveBrand",
-        "this.sessionOf"
+        "this.port.touchLiveBrand"
       ],
       "unresolved": true
     },

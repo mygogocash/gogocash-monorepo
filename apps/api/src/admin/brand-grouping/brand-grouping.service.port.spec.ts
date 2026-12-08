@@ -229,7 +229,9 @@ function build() {
   const mediaRegistry = {
     touchAttachInSession: jest.fn().mockResolvedValue({ tracked: false }),
   };
-  const activity = { appendRequired: jest.fn().mockResolvedValue(undefined) };
+  const activity = {
+    appendRequiredInTx: jest.fn().mockResolvedValue(undefined),
+  };
   const service = new BrandGroupingService(
     port as unknown as BrandGroupingPort,
     categoryIntegrity as never,
@@ -327,9 +329,9 @@ describe('BrandGroupingService on BrandGroupingPort (#6402 Part 37)', () => {
       // The reads that plan the write run before the unit and carry no token.
       expect(port.offersByIds.mock.calls[0]).toHaveLength(2);
       expect(port.findGroupingByRequest.mock.calls[0]).toHaveLength(1);
-      expect(activity.appendRequired).toHaveBeenCalledWith(
+      expect(activity.appendRequiredInTx).toHaveBeenCalledWith(
         expect.objectContaining({ action: 'brand.grouping.applied' }),
-        SESSION,
+        tx,
       );
       expect(mediaRegistry.touchAttachInSession).toHaveBeenCalledWith(
         `${MEDIA}/offers/shopee-cps.png`,
@@ -346,9 +348,9 @@ describe('BrandGroupingService on BrandGroupingPort (#6402 Part 37)', () => {
       for (const call of port.moveLink.mock.calls) expect(call[3]).toBeNull();
       expect(port.holdDuplicates.mock.calls[0][2]).toBeNull();
       expect(port.createGrouping.mock.calls[0][1]).toBeNull();
-      expect(activity.appendRequired).toHaveBeenCalledWith(
+      expect(activity.appendRequiredInTx).toHaveBeenCalledWith(
         expect.objectContaining({ action: 'brand.grouping.applied' }),
-        undefined,
+        null,
       );
       expect(mediaRegistry.touchAttachInSession).not.toHaveBeenCalled();
     });
@@ -421,7 +423,7 @@ describe('BrandGroupingService on BrandGroupingPort (#6402 Part 37)', () => {
           message: expect.stringContaining(words) as unknown as string,
         });
         expect(world.port.createGrouping).not.toHaveBeenCalled();
-        expect(world.activity.appendRequired).not.toHaveBeenCalled();
+        expect(world.activity.appendRequiredInTx).not.toHaveBeenCalled();
       },
     );
 
@@ -591,7 +593,7 @@ describe('BrandGroupingService on BrandGroupingPort (#6402 Part 37)', () => {
     it('run newest first after the activity row failed: the record, then each link, then the brand', async () => {
       const { port, service, activity, legacy } = world;
       legacy();
-      activity.appendRequired.mockRejectedValue(new Error('audit down'));
+      activity.appendRequiredInTx.mockRejectedValue(new Error('audit down'));
 
       await expect(service.apply(DTO, HQ_ACCESS, ACTOR)).rejects.toThrow(
         'audit down',
@@ -679,7 +681,7 @@ describe('BrandGroupingService on BrandGroupingPort (#6402 Part 37)', () => {
       const { port, service, activity, legacy } = world;
       legacy();
       port.findGrouping.mockResolvedValue(APPLIED);
-      activity.appendRequired.mockRejectedValue(new Error('audit down'));
+      activity.appendRequiredInTx.mockRejectedValue(new Error('audit down'));
 
       await expect(service.undo(GROUPING, HQ_ACCESS, ACTOR)).rejects.toThrow(
         'audit down',

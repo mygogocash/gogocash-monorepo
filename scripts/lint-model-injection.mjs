@@ -734,12 +734,6 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
  */
 export const EXCEPTIONS = Object.freeze([
   {
-    file: 'floating-widget/floating-widget.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: 'The replace writes its audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the transaction of the set write. The admin activity module moves behind the layer in #6402.',
-  },
-  {
     file: 'support-inbox/support-inbox.service.ts',
     call: '11000',
     ticket: '#6468',
@@ -756,42 +750,6 @@ export const EXCEPTIONS = Object.freeze([
     call: '11000',
     ticket: '#6423',
     why: 'The same store reads a concurrent manifest insert back as already written, then compares the stored manifest with its own. It moves with the kept scripts in #6423.',
-  },
-  {
-    file: 'legal-documents/legal-document.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: 'The draft and publish writes append their audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the same transaction. The admin activity module moves behind the layer in #6402.',
-  },
-  {
-    file: 'legal-documents/legal-document.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: 'The draft and publish writes append their audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the same transaction. The admin activity module moves behind the layer in #6402.',
-  },
-  {
-    file: 'legal-documents/legal-document.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: 'The draft and publish writes append their audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the same transaction. The admin activity module moves behind the layer in #6402.',
-  },
-  {
-    file: 'legal-documents/legal-document.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: 'The draft and publish writes append their audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the same transaction. The admin activity module moves behind the layer in #6402.',
-  },
-  {
-    file: 'legal-documents/legal-document.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: 'The draft and publish writes append their audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the same transaction. The admin activity module moves behind the layer in #6402.',
-  },
-  {
-    file: 'legal-documents/legal-document.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: 'The draft and publish writes append their audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the same transaction. The admin activity module moves behind the layer in #6402.',
   },
   // #6466 Part 11 / Wave 4D-4c: ConversionIngestService moved behind ConversionIngestPort + TransactionPort; only the session bridge for legacy cashback lock & reversal helpers remains until those modules port.
   {
@@ -812,74 +770,13 @@ export const EXCEPTIONS = Object.freeze([
     ticket: '#6402',
     why: "The catalogue switch scenarios keep each run's session, so they can check that the session bridge of involve.service.ts hands the run's own session to the sweep, the held-currency clear and the activity row. It goes with that bridge (#6398, #6402).",
   },
-  // #6396 Part 6. One exception excuses one call, and create, update and
-  // delete each pass the session to appendRequired.
-  {
-    file: 'flash-sale/flash-sale-admin.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6396',
-    why: 'Creating a campaign writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the campaign write. The admin activity module moves behind the layer in #6402 Part 3.',
-  },
-  {
-    file: 'flash-sale/flash-sale-admin.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6396',
-    why: 'Updating a campaign writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the campaign write. The admin activity module moves behind the layer in #6402 Part 3.',
-  },
-  {
-    file: 'flash-sale/flash-sale-admin.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6396',
-    why: 'Deleting a campaign writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the campaign write. The admin activity module moves behind the layer in #6402 Part 3.',
-  },
-  // #6402 Part 22b
-  {
-    file: 'admin/subscriptions/subscriptions.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: "A plan save writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the plan save's transaction (appendPlanActivity). The admin activity module moves behind the layer in #6402 Part 3.",
-  },
-  // #6402 Part 21b
-  {
-    file: 'admin/membership/membership.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: "A tier create, edit or delete writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the tier write's transaction (appendTierActivity). The admin activity module moves behind the layer in #6402 Part 3.",
-  },
-  // #6402 Part 33
-  {
-    file: 'admin/missing-orders/missing-orders.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: "A claim's hand-off or note writes its activity row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the transaction of the claim write (appendActivity). The admin activity module moves behind the layer in #6402 Part 3.",
-  },
-  // #6405 Part Q1a
-  {
-    file: 'admin/withdraw-fee-coupons/withdraw-fee-coupons.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: "A coupon create or edit writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the coupon write's transaction (appendActivity). The admin activity module moves behind the layer in #6402 Part 3.",
-  },
-  // #6405 Part Q1b
-  {
-    file: 'admin/mycashback-claim/admin-mycashback-claim.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: "A verify writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the link's transaction. The admin activity module moves behind the layer in #6402 Part 3.",
-  },
-  // #6405 Part 6b: the merge write keeps one sessionOf for each caller that
-  // still takes a MongoDB session.
+  // #6405 Part 6b: the merge write keeps one sessionOf for the record movers
+  // that still take a MongoDB session.
   {
     file: 'admin/member-merge/member-merge-write.ts',
     call: 'mongoSessionOf(tx)',
     ticket: '#6405',
     why: "The record movers (MemberMergeMoveContext.session) still take a MongoDB session, so the moved rows commit in the merge's transaction. They move behind the layer in #6405 Part 5, PR C.",
-  },
-  {
-    file: 'admin/member-merge/member-merge-write.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: "The merge writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the merge's transaction. The admin activity module moves behind the layer in #6402 Part 3.",
   },
   // #6405 Part 15b
   {
@@ -888,62 +785,12 @@ export const EXCEPTIONS = Object.freeze([
     ticket: '#6402',
     why: "A release writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the release's transaction. The admin activity module moves behind the layer in #6402 Part 3.",
   },
-  // #6402 Part 39: the admin/brand-grouping folder is listed; each service
-  // keeps its one sessionOf for the callers that still take a session.
+  // #6402 Part 39: brand-grouping keeps its one sessionOf for touchAttachInSession.
   {
     file: 'admin/brand-grouping/brand-grouping.service.ts',
     call: 'mongoSessionOf(tx)',
     ticket: '#6402',
-    why: "A grouping's Apply and Undo write their activity row with AdminActivityService.appendRequired and touch the media registry with touchAttachInSession, which both still take a MongoDB session, so they commit in the unit's transaction (sessionOf). The admin activity module moves behind the layer in #6402 Part 3.",
-  },
-  {
-    file: 'admin/brand-grouping/brand-join.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: "A join and its Undo write their activity row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the unit's transaction (sessionOf). The admin activity module moves behind the layer in #6402 Part 3.",
-  },
-  // #6402 Part 30
-  {
-    file: 'admin/shop-links/shop-links-xtra-import.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: "An Xtra import's apply writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the transaction of the import's writes (appendImportActivity). The admin activity module moves behind the layer in #6402 Part 3.",
-  },
-  // #6402 Part 31
-  {
-    file: 'admin/partner-lists/partner-lists.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: "Accepting a list writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the accept's transaction (appendAcceptActivity). The admin activity module moves behind the layer in #6402 Part 3.",
-  },
-  // #6402 Part 32
-  {
-    file: 'admin/stuck-reservations/stuck-reservation-admin.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: "An adoption or a clear writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the transaction of the reservation write (appendActivity). The admin activity module moves behind the layer in #6402 Part 3.",
-  },
-  // #6402 Part 14
-  {
-    file: 'admin/user-admin/user-admin-service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: "Changing one's own password writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the transaction of the password write. The admin activity module moves behind the layer in #6402 Part 3.",
-  },
-  // #6402 Part 18
-  {
-    file: 'admin/roles/admin-role.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: "Creating, editing or deleting a custom role writes its activity event through the controller's recorder, AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the transaction of the catalog change (recordIn). The admin activity module moves behind the layer in #6402 Part 3.",
-  },
-  // #6402 Part 44: the root admin service. The activity session bridge stays
-  // until #6402 moves callers off sessions.
-  {
-    file: 'admin/admin.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: "appendActivityInRun hands a run's token to AdminActivityService.appendRequired, which keeps accepting a MongoDB session (its callers do not change), so the activity row commits in the transaction of the withdrawal approval and of the offer saves. The bridge goes when no caller passes a session.",
+    why: "A grouping's Apply touches the media registry with touchAttachInSession, which still takes a MongoDB session, so it commits in the unit's transaction (sessionOf).",
   },
   {
     file: 'quest-task-engine/account-registration.service.ts',
@@ -988,13 +835,6 @@ export const EXCEPTIONS = Object.freeze([
     ticket: '#6403',
     why: 'An aborted ingest whose duplicate is the merchant-order claim reads the claim owner: another identity parks the notice as a conflict, the same identity retries once.',
   },
-  // #6402 Part 17
-  {
-    file: 'admin/admin-invite.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: "A password reset writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the reset's transaction (appendResetActivity). The admin activity module moves behind the layer in #6402 Part 3.",
-  },
   {
     file: 'quest-task-engine/quest-task-state-inspector.service.ts',
     call: 'mongoSessionOf(tx)',
@@ -1014,13 +854,6 @@ export const EXCEPTIONS = Object.freeze([
     call: 'getConnectionToken()',
     ticket: '#6403',
     why: 'The operator CLI still opens and ends its own MongoDB sessions through the exported context.',
-  },
-  // #6463 Part 18
-  {
-    file: 'offer/offer.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: "The coupon create, edit and archive write their Platform activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the coupon write's run. The admin activity module moves behind the layer in #6402.",
   },
   // #6405 Part 20b, PR B: the cancel keeps one sessionOf for each caller
   // that still takes a MongoDB session.

@@ -148,7 +148,7 @@ describe("the membership summary port's wiring (#6402 Part 21b)", () => {
    * the tier writes' activity event (`appendTierActivity`). Read as the
    * stage-1 audit reads the list (`audit/stage-1-modules.ts`).
    */
-  it("lists admin/membership on the data-access layer's lint list, with one named exception", () => {
+  it("lists admin/membership on the data-access layer's lint list, with zero named exceptions (#6402)", () => {
     const lint = readFileSync(
       path.join(__dirname, '../../../../../scripts/lint-model-injection.mjs'),
       'utf8',
@@ -166,9 +166,7 @@ describe("the membership summary port's wiring (#6402 Part 21b)", () => {
         /file:\s*'(admin\/membership\/[^']+)',\s*call:\s*'([^']+)'/g,
       ),
     ].map((match) => `${match[1]} ${match[2]}`);
-    expect(exceptions).toEqual([
-      'admin/membership/membership.service.ts mongoSessionOf(tx)',
-    ]);
+    expect(exceptions).toEqual([]);
   });
 
   it('switches MembershipSummaryPort on DATA_STORE and fails closed without POSTGRES_POOL', async () => {

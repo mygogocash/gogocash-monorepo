@@ -42,10 +42,8 @@ const SERVICE_EXCEPTIONS = [
   ),
 ].map((match): [string, string] => [match[1], match[2]]);
 
-/** What the money half and the activity session bridge still hold. */
-const EXPECTED_EXCEPTIONS: Array<[string, string]> = [
-  ['mongoSessionOf(tx)', '#6402'],
-];
+/** admin/admin.service.ts holds zero named exceptions after #6402. */
+const EXPECTED_EXCEPTIONS: Array<[string, string]> = [];
 
 describe('the admin close-out on the data-access layer lint list (#6402 Part 44)', () => {
   it.each(FOLDERS_WITH_NO_MODEL)(

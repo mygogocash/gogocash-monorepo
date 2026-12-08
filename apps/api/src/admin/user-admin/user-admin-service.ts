@@ -10,7 +10,6 @@ import {
   LoginAdminDto,
   RegisterAdminDto,
 } from '../dto/create-admin.dto';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import { TransactionPort } from 'src/data-access/transaction.port';
 import { UserAdmin } from './schemas/user-admin.schema';
 import { UpdateAdminDto } from '../dto/update-admin.dto';
@@ -340,11 +339,7 @@ export class UserAdminService {
       if (result.matchedCount !== 1) {
         throw new NotFoundException('Admin profile not found');
       }
-      // `appendRequired` still takes a MongoDB session, so the run's token
-      // hands its session over until the admin activity module moves behind
-      // the data-access layer (#6402 Part 3): the named exception the lint
-      // lists for this file.
-      await this.adminActivity.appendRequired(
+      await this.adminActivity.appendRequiredInTx(
         {
           actor_type: 'admin',
           actor_id: actor.id,
@@ -355,7 +350,7 @@ export class UserAdminService {
           summary: `Changed password for admin user ${user.email || actor.label}`,
           metadata: { email: user.email },
         },
-        mongoSessionOf(tx),
+        tx,
       );
     });
     return { message: 'Password updated. Please sign in again.' };

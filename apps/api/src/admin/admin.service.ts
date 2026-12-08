@@ -44,7 +44,7 @@ import {
   AdminAccountsPort,
   type AdminRosterTarget,
 } from './user-admin/admin-accounts.port';
-import type { ClientSession, Connection, Model } from 'mongoose';
+import type { Connection, Model } from 'mongoose';
 import { Types } from 'mongoose';
 import type { WithdrawDocument } from 'src/withdraw/schemas/withdraw.schema';
 import type { WithdrawFeeCoupon } from 'src/withdraw/schemas/withdraw-fee-coupon.schema';
@@ -266,7 +266,6 @@ import {
 } from 'src/common/mongo-query';
 import {
   MongoTransactionAdapter,
-  mongoSessionOf,
   mongoTokenFor,
 } from 'src/data-access/transaction.mongo.adapter';
 import {
@@ -1029,10 +1028,6 @@ export class AdminService {
       return new MongoTransactionAdapter(legacy.connection).run(fn);
     }
     throw new Error('TransactionPort is not configured.');
-  }
-
-  private runSessionOf(tx: TransactionToken): ClientSession {
-    return mongoSessionOf(tx);
   }
 
   private async registeredCmsCodes(): Promise<readonly string[]> {
@@ -3270,16 +3265,13 @@ export class AdminService {
 
   /**
    * #6402 Part 43: an activity row of the offer save written in its run.
-   * `AdminActivityService.appendRequired` still takes a MongoDB session, so
-   * the run's token hands its session over until that service moves behind
-   * the data-access layer. This is the one reference to `mongoSessionOf` in
-   * this file. A failed write is not caught: it ends the run.
+   * A failed write is not caught: it ends the run.
    */
   private appendActivityInRun(
     entry: AppendActivityInput,
     tx: TransactionToken,
   ): Promise<void> {
-    return this.adminActivity.appendRequired(entry, this.runSessionOf(tx));
+    return this.adminActivity.appendRequiredInTx(entry, tx);
   }
 
   /**

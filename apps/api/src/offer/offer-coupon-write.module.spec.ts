@@ -164,8 +164,8 @@ describe('Coupon writes wiring (#6463 Part 15)', () => {
       expect(source).not.toMatch(/\bthis\.couponModel\b/);
     });
 
-    it('hands the MongoDB session to the activity writer in one place only, for #6402 to replace', () => {
-      expect(source.match(/\bmongoSessionOf\(/g) ?? []).toHaveLength(1);
+    it('passes the TransactionToken straight to appendRequiredInTx with zero mongoSessionOf calls (#6402)', () => {
+      expect(source.match(/\bmongoSessionOf\(/g) ?? []).toHaveLength(0);
       expect(source).not.toMatch(/\.startSession\(|\.withTransaction\(/);
     });
   });

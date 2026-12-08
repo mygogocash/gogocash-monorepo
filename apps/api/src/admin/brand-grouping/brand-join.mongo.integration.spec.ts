@@ -4,7 +4,10 @@ import { HttpException, Logger } from '@nestjs/common';
 import mongoose, { type ClientSession, type Connection, Types } from 'mongoose';
 
 import { BrandService } from 'src/brand/brand.service';
-import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import {
+  MongoTransactionAdapter,
+  mongoSessionOf,
+} from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
 import {
@@ -144,6 +147,20 @@ describeWithMongo('brand join real-Mongo (#5486 slice C)', () => {
         input: { action: string; metadata?: Record<string, unknown> },
         session?: ClientSession,
       ) => {
+        await connection
+          .db!.collection('activity_rows')
+          .insertOne(
+            { action: input.action, metadata: input.metadata ?? {} },
+            { session },
+          );
+        if (failActivity) throw new Error('audit down');
+        await gate();
+      },
+      appendRequiredInTx: async (
+        input: { action: string; metadata?: Record<string, unknown> },
+        tx: TransactionToken | null,
+      ) => {
+        const session = tx ? mongoSessionOf(tx) : undefined;
         await connection
           .db!.collection('activity_rows')
           .insertOne(
@@ -1128,7 +1145,7 @@ describeWithMongo('brand join real-Mongo (#5486 slice C)', () => {
           },
         } as never,
         {
-          appendRequired: async () => {
+          appendRequiredInTx: async () => {
             throw new Error('no activity may be written');
           },
         } as never,
@@ -1230,7 +1247,7 @@ describeWithMongo('brand join real-Mongo (#5486 slice C)', () => {
             legacy(),
         } as never,
         {
-          appendRequired: async (input: { action: string }) => {
+          appendRequiredInTx: async (input: { action: string }) => {
             if (input.action !== action) return;
             // Another admin approves the program meanwhile.
             await db()
@@ -1335,7 +1352,7 @@ describeWithMongo('brand join real-Mongo (#5486 slice C)', () => {
               {
                 touchAttachInSession: async () => ({ tracked: false }),
               } as never,
-              { appendRequired: async () => undefined } as never,
+              { appendRequiredInTx: async () => undefined } as never,
             );
       const refused = await service
         .undo(moved.grouping._id, HQ_ACCESS, ACTOR)
