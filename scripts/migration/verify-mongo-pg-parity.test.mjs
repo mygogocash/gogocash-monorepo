@@ -31,6 +31,7 @@ import {
   buildPgSelectSql,
   main,
   runParityVerification,
+  verifySignatureReservations,
   verifyTableParity,
 } from "./verify-mongo-pg-parity.mjs";
 
@@ -1146,6 +1147,164 @@ test("real PG19 integration: parity passes across copied tables and detects coun
     });
     assert.equal(jsonbNullDrift.ok, false);
     assert.ok(jsonbNullDrift.drifts.some((d) => d.kind === "checksum_drift"));
+  } finally {
+    await pg19.close();
+  }
+});
+
+test("verifySignatureReservations matches identical signature reservations and catches bucket/sum drift (#6485)", async () => {
+  const { Decimal128, ObjectId } = loadDrivers().mongodb;
+  const pg19 = await startThrowawayPg19();
+  try {
+    const oid = (n) =>
+      new ObjectId(("cc" + n.toString(16).padStart(4, "0")).padEnd(24, "0"));
+    const u1 = oid(0x701);
+    const t1 = new Date("2026-11-10T01:00:00.000Z");
+
+    const mongoData = {
+      withdraws: [
+        {
+          _id: oid(0x801),
+          user_id: u1,
+          method: "on_chain_signature",
+          status: "pending",
+          authorization_state: "issued",
+          chain: "base",
+          amount_total: Decimal128.fromString("10.25"),
+          amount_net: Decimal128.fromString("10.25"),
+          percent_fee: Decimal128.fromString("0"),
+          conversion_id: [1],
+          currency: "USDC",
+          createdAt: t1,
+        },
+        {
+          _id: oid(0x802),
+          user_id: u1,
+          method: "on_chain_signature",
+          status: "pending",
+          authorization_state: "expired_unverified",
+          chain: "base",
+          amount_total: Decimal128.fromString("5.50"),
+          amount_net: Decimal128.fromString("5.50"),
+          percent_fee: Decimal128.fromString("0"),
+          conversion_id: [2],
+          currency: "USDC",
+          createdAt: t1,
+        },
+        {
+          _id: oid(0x803),
+          user_id: u1,
+          method: "on_chain_signature",
+          status: "pending",
+          authorization_state: "executed_unclaimed",
+          chain: "arbitrum",
+          amount_total: Decimal128.fromString("20.00"),
+          amount_net: Decimal128.fromString("20.00"),
+          percent_fee: Decimal128.fromString("0"),
+          conversion_id: [3],
+          currency: "USDC",
+          createdAt: t1,
+        },
+        {
+          _id: oid(0x804),
+          user_id: u1,
+          method: "on_chain_signature",
+          status: "approved",
+          authorization_state: "submitted",
+          chain: "base",
+          amount_total: Decimal128.fromString("50.00"),
+          amount_net: Decimal128.fromString("50.00"),
+          percent_fee: Decimal128.fromString("0"),
+          conversion_id: [4],
+          currency: "USDC",
+          createdAt: t1,
+        },
+        {
+          _id: oid(0x805),
+          user_id: u1,
+          method: "bank",
+          status: "pending",
+          amount_total: Decimal128.fromString("99.00"),
+          amount_net: Decimal128.fromString("99.00"),
+          percent_fee: Decimal128.fromString("0"),
+          conversion_id: [5],
+          currency: "THB",
+          createdAt: t1,
+        },
+      ],
+    };
+
+    const mongoClient = makeFakeMongoClient(mongoData);
+    await runCopy(
+      {
+        mongoClient,
+        pgPool: pg19.pool,
+        mongoDbName: "gogocash_test",
+        schema: "public",
+        tables: ["withdraws"],
+        batchSize: 10,
+        ObjectIdCtor: ObjectId,
+      },
+      makeIo(),
+    );
+
+    const passIo = makeIo();
+    const passRes = await runParityVerification(
+      {
+        mongoClient,
+        pgPool: pg19.pool,
+        mongoDbName: "gogocash_test",
+        schema: "public",
+        tables: ["withdraws"],
+        batchSize: 10,
+        ObjectIdCtor: ObjectId,
+      },
+      passIo,
+    );
+    assert.equal(passRes.ok, true, passIo.getErr());
+    assert.equal(passRes.signatureReservations?.ok, true);
+    assert.equal(passRes.signatureReservations?.mongoCount, 4);
+    assert.equal(passRes.signatureReservations?.pgCount, 4);
+    assert.equal(passRes.signatureReservations?.buckets.length, 4);
+
+    // Mutate authorization_state & amount_total on one PG signature row -> drift caught.
+    await pg19.pool.query(
+      "UPDATE withdraws SET authorization_state = 'released', amount_total = amount_total + 1 WHERE id = $1",
+      [oid(0x802).toHexString()],
+    );
+
+    const sigIo = makeIo();
+    const sigDrift = await verifySignatureReservations({
+      mongoDb: mongoClient.db("gogocash_test"),
+      pgPool: pg19.pool,
+      schema: "public",
+      io: sigIo,
+    });
+    assert.equal(sigDrift.ok, false);
+    assert.ok(
+      sigDrift.drifts.some(
+        (d) =>
+          d.kind === "signature_reservation_count_drift" ||
+          d.kind === "signature_reservation_sum_drift",
+      ),
+    );
+    assert.equal(/[0-9a-f]{24}/i.test(sigIo.getErr()), false);
+
+    const fullDriftIo = makeIo();
+    const fullDrift = await runParityVerification(
+      {
+        mongoClient,
+        pgPool: pg19.pool,
+        mongoDbName: "gogocash_test",
+        schema: "public",
+        tables: ["withdraws"],
+        batchSize: 10,
+        ObjectIdCtor: ObjectId,
+      },
+      fullDriftIo,
+    );
+    assert.equal(fullDrift.ok, false);
+    assert.deepEqual(fullDrift.failedTables, ["withdraws"]);
   } finally {
     await pg19.close();
   }

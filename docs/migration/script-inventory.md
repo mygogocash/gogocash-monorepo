@@ -12,14 +12,14 @@ the founder confirms the retire list first.
 
 | What | Count |
 | --- | --- |
-| Files that name MongoDB | 197 (152 in `apps/api/scripts`, 45 in `scripts`) |
-| Keep and port | 197 (63 read only, 134 that write) |
+| Files that name MongoDB | 199 (152 in `apps/api/scripts`, 47 in `scripts`) |
+| Keep and port | 199 (65 read only, 134 that write) |
 | Retire (proposed) | 0 |
 | Ask | 0 |
 
 ## Size of the port
 
-**42 to 80 Parts** for the kept scripts. The assumption: one
+**43 to 80 Parts** for the kept scripts. The assumption: one
 Part ports 5 to 8 read-only scripts, or 2 to 4 scripts that write. A
 writing script also needs its dry run and its safety checks ported. The
 ask rows are not in this estimate.
@@ -232,7 +232,7 @@ ask rows are not in this estimate.
 | `scripts/migration/prod-facts.test.mjs` | keep-and-port | no | A test: it follows prod-facts.cjs. |
 | `scripts/migration/speed-benchmark.mjs` | keep-and-port | yes (write method) | Named by: document. |
 | `scripts/migration/speed-benchmark.test.mjs` | keep-and-port | no | A test: it follows speed-benchmark.mjs. |
-| `scripts/migration/stage3-rehearsal.mjs` | keep-and-port | yes (write method) | Named by: another script. |
+| `scripts/migration/stage3-rehearsal.mjs` | keep-and-port | yes (write method) | Named by: another script, document. |
 | `scripts/migration/stage3-rehearsal.test.mjs` | keep-and-port | no | A test: it follows stage3-rehearsal.mjs. |
 | `scripts/migration/verify-mongo-pg-parity.mjs` | keep-and-port | no | Named by: another script, document. |
 | `scripts/migration/verify-mongo-pg-parity.test.mjs` | keep-and-port | no | A test: it follows verify-mongo-pg-parity.mjs. |
@@ -242,6 +242,8 @@ ask rows are not in this estimate.
 | `scripts/mongo-test-replset.test.mjs` | keep-and-port | no | A test: it follows mongo-test-replset.mjs. |
 | `scripts/ops/posthog-deletion-queue-state.mjs` | keep-and-port | no | Named by: document. |
 | `scripts/ops/posthog-deletion-queue-state.test.mjs` | keep-and-port | no | A test: it follows posthog-deletion-queue-state.mjs. |
+| `scripts/ops/signature-reservation-census.mjs` | keep-and-port | no | Named by: document. |
+| `scripts/ops/signature-reservation-census.test.mjs` | keep-and-port | no | A test: it follows signature-reservation-census.mjs. |
 | `scripts/ops/tiktok-shop-1525-audit.mjs` | keep-and-port | yes (runs a script that writes) | Named by: another script, package script. |
 | `scripts/ops/tiktok-shop-1525-remediate.mjs` | keep-and-port | yes (writes through an API) | Named by: another script, package script. |
 | `scripts/ops/usage-census.mjs` | keep-and-port | no | Named by: another script, document. |

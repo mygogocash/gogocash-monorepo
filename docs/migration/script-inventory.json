@@ -1,10 +1,10 @@
 {
   "counts": {
-    "rows": 197,
+    "rows": 199,
     "apiScripts": 152,
-    "rootScripts": 45,
-    "keepAndPort": 197,
-    "keepAndPortReadOnly": 63,
+    "rootScripts": 47,
+    "keepAndPort": 199,
+    "keepAndPortReadOnly": 65,
     "keepAndPortWriting": 134,
     "keepAndPortWritingOnlyThroughImports": 60,
     "retire": 0,
@@ -2374,10 +2374,11 @@
       ],
       "writesOnlyThroughImports": true,
       "callers": [
-        "another script"
+        "another script",
+        "document"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: another script."
+      "reason": "Named by: another script, document."
     },
     {
       "file": "scripts/migration/stage3-rehearsal.test.mjs",
@@ -2473,6 +2474,26 @@
       "callers": [],
       "verdict": "keep-and-port",
       "reason": "A test: it follows posthog-deletion-queue-state.mjs."
+    },
+    {
+      "file": "scripts/ops/signature-reservation-census.mjs",
+      "writes": false,
+      "writesBecause": [],
+      "writesOnlyThroughImports": false,
+      "callers": [
+        "document"
+      ],
+      "verdict": "keep-and-port",
+      "reason": "Named by: document."
+    },
+    {
+      "file": "scripts/ops/signature-reservation-census.test.mjs",
+      "writes": false,
+      "writesBecause": [],
+      "writesOnlyThroughImports": false,
+      "callers": [],
+      "verdict": "keep-and-port",
+      "reason": "A test: it follows signature-reservation-census.mjs."
     },
     {
       "file": "scripts/ops/tiktok-shop-1525-audit.mjs",

@@ -171,7 +171,7 @@ function canonicalColumnFragment(colSpec, val, { fromPg = false } = {}) {
     case "bigint":
       return JSON.stringify(String(val));
     case "boolean":
-      return Boolean(val) ? "true" : "false";
+      return val ? "true" : "false";
     case "integer":
       return JSON.stringify(Number(val));
     case "exact_decimal":
@@ -854,6 +854,175 @@ export async function verifyTableParity({
   };
 }
 
+export async function verifySignatureReservations({
+  mongoDb,
+  pgPool,
+  schema,
+  batchSize = 500,
+  io = { stdout: process.stdout, stderr: process.stderr },
+}) {
+  assertSchemaName(schema);
+  const mongoRows = [];
+  let lastId = null;
+  for (;;) {
+    const filter = lastId
+      ? { method: "on_chain_signature", _id: { $gt: lastId } }
+      : { method: "on_chain_signature" };
+    const batch = await mongoDb
+      .collection("withdraws")
+      .find(filter, {
+        projection: {
+          _id: 1,
+          status: 1,
+          authorization_state: 1,
+          chain: 1,
+          amount_total: 1,
+        },
+      })
+      .sort({ _id: 1 })
+      .limit(batchSize)
+      .toArray();
+    if (batch.length === 0) break;
+    mongoRows.push(...batch);
+    lastId = batch[batch.length - 1]._id;
+    if (batch.length < batchSize) break;
+  }
+
+  const groupKey = (status, authState, chain) =>
+    canonicalJson([status ?? null, authState ?? null, chain ?? null]);
+
+  const mongoMap = new Map();
+  let mongoCount = 0;
+  for (const row of mongoRows) {
+    mongoCount += 1;
+    const status = row.status ?? null;
+    const authorizationState = row.authorization_state ?? null;
+    const chain = row.chain ?? null;
+    const key = groupKey(status, authorizationState, chain);
+    let bucket = mongoMap.get(key);
+    if (!bucket) {
+      bucket = {
+        status,
+        authorization_state: authorizationState,
+        chain,
+        count: 0,
+        sumScaled: { coeff: 0n, scale: 0 },
+      };
+      mongoMap.set(key, bucket);
+    }
+    bucket.count += 1;
+    if (row.amount_total !== null && row.amount_total !== undefined) {
+      bucket.sumScaled = addExactDecimals(
+        bucket.sumScaled,
+        parseExactDecimal(String(row.amount_total), "amount_total"),
+      );
+    }
+  }
+
+  const pgRes = await pgPool.query(
+    `SELECT status, authorization_state, chain, COUNT(*)::int AS row_count, COALESCE(SUM(amount_total), 0)::text AS amount_total
+       FROM "${schema}"."withdraws"
+      WHERE method = 'on_chain_signature'
+      GROUP BY status, authorization_state, chain`,
+  );
+  const pgMap = new Map();
+  let pgCount = 0;
+  for (const row of pgRes.rows) {
+    const count = Number(row.row_count ?? 0);
+    pgCount += count;
+    const status = row.status ?? null;
+    const authorizationState = row.authorization_state ?? null;
+    const chain = row.chain ?? null;
+    const key = groupKey(status, authorizationState, chain);
+    pgMap.set(key, {
+      status,
+      authorization_state: authorizationState,
+      chain,
+      count,
+      amount_total: formatScaledDecimal(
+        parseExactDecimal(String(row.amount_total ?? "0"), "amount_total"),
+        { trimTrailingZeros: true },
+      ),
+    });
+  }
+
+  const allKeys = new Set([...mongoMap.keys(), ...pgMap.keys()]);
+  const drifts = [];
+  const buckets = [];
+
+  for (const key of [...allKeys].sort()) {
+    const m = mongoMap.get(key) ?? null;
+    const p = pgMap.get(key) ?? null;
+    const status = (m ?? p).status;
+    const authorizationState = (m ?? p).authorization_state;
+    const chain = (m ?? p).chain;
+    const label = [status, authorizationState, chain]
+      .map((v) => (v === null ? "<null>" : String(v)))
+      .join("/");
+    const mCount = m ? m.count : 0;
+    const pCount = p ? p.count : 0;
+    const mSum = m
+      ? formatScaledDecimal(m.sumScaled, { trimTrailingZeros: true })
+      : "0";
+    const pSum = p ? p.amount_total : "0";
+
+    buckets.push({
+      status,
+      authorization_state: authorizationState,
+      chain,
+      mongoCount: mCount,
+      pgCount: pCount,
+      mongoAmountTotal: mSum,
+      pgAmountTotal: pSum,
+    });
+
+    if (mCount !== pCount) {
+      drifts.push({
+        kind: "signature_reservation_count_drift",
+        table: "withdraws",
+        bucket: label,
+        mongoCount: String(mCount),
+        pgCount: String(pCount),
+      });
+    }
+    if (mSum !== pSum) {
+      drifts.push({
+        kind: "signature_reservation_sum_drift",
+        table: "withdraws",
+        bucket: label,
+        column: "amount_total",
+        mongoSum: mSum,
+        pgSum: pSum,
+      });
+    }
+  }
+
+  const status = drifts.length === 0 ? "ok" : "drift";
+  io?.stdout?.write(
+    `parity: signature_reservations status=${status} mongo_rows=${mongoCount} pg_rows=${pgCount} buckets=${buckets.length}\n`,
+  );
+  for (const d of drifts) {
+    if (d.kind === "signature_reservation_count_drift") {
+      io?.stderr?.write(
+        `drift: table=withdraws kind=${d.kind} bucket=${d.bucket} mongo=${d.mongoCount} pg=${d.pgCount}\n`,
+      );
+    } else {
+      io?.stderr?.write(
+        `drift: table=withdraws kind=${d.kind} bucket=${d.bucket} col=${d.column} mongo=${d.mongoSum} pg=${d.pgSum}\n`,
+      );
+    }
+  }
+
+  return {
+    ok: drifts.length === 0,
+    table: "withdraws_signature_reservations",
+    mongoCount,
+    pgCount,
+    buckets,
+    drifts,
+  };
+}
+
 export async function runParityVerification(
   { mongoClient, pgPool, mongoDbName, schema, tables, batchSize, ObjectIdCtor },
   io = { stdout: process.stdout, stderr: process.stderr },
@@ -873,11 +1042,29 @@ export async function runParityVerification(
     });
     results.push(res);
   }
+  let signatureReservations = null;
+  if (tables.includes("withdraws")) {
+    signatureReservations = await verifySignatureReservations({
+      mongoDb,
+      pgPool,
+      schema,
+      batchSize,
+      io,
+    });
+    if (!signatureReservations.ok) {
+      const withdrawsRes = results.find((r) => r.table === "withdraws");
+      if (withdrawsRes) {
+        withdrawsRes.drifts.push(...signatureReservations.drifts);
+        withdrawsRes.ok = false;
+      }
+    }
+  }
   const failedTables = results.filter((r) => !r.ok).map((r) => r.table);
   return {
-    ok: failedTables.length === 0,
+    ok: failedTables.length === 0 && (signatureReservations?.ok ?? true),
     failedTables,
     results,
+    ...(signatureReservations ? { signatureReservations } : {}),
   };
 }
 
