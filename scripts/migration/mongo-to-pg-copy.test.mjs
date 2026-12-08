@@ -1745,4 +1745,76 @@ test("all 0001..0060 tables align with schema-snapshot.txt columns, kinds, and N
   });
   assert.equal(repairMapped.seq, 7);
   assert.equal(repairMapped.extra, null);
+
+  // Live-prod copy compatibility regressions (#6425, #6434):
+  // 1) Legacy production users without id_firebase map cleanly to null
+  const legacyUserMapped = TABLE_SPECS.users.mapDoc({
+    _id: "65a000000000000000000010",
+  });
+  assert.equal(legacyUserMapped.row.id_firebase, null);
+
+  // 2) usermycashbacks legacy boolean false sentinel on *At timestamp fields coerces to null
+  const mcbSentinelMapped = TABLE_SPECS.user_mycashbacks.mapDoc({
+    _id: "65a000000000000000000011",
+    balance: [],
+    metadata: {
+      joinedStairSequenceBonusAt: false,
+      joinedVipBonus: false,
+      joinedVipBonusAt: false,
+    },
+  });
+  assert.equal(
+    mcbSentinelMapped.row.metadata_joined_stair_sequence_bonus_at,
+    null,
+  );
+  assert.equal(mcbSentinelMapped.row.metadata_joined_vip_bonus, false);
+  assert.equal(mcbSentinelMapped.row.metadata_joined_vip_bonus_at, null);
+
+  // 3) email_otp_verifications legacy rows omitting failedTotal default to 0
+  const otpMapped = TABLE_SPECS.email_otp_verifications.mapDoc({
+    _id: "65a000000000000000000012",
+    email: "member@example.test",
+    otpHash: "hash",
+    expiresAt: new Date("2026-12-08T00:00:00Z"),
+    attempts: 1,
+    verified: false,
+  });
+  assert.equal(otpMapped.failed_total, 0);
+
+  // 4) posthog_person_deletions legacy rows omitting error_count default to 0
+  const phMapped = TABLE_SPECS.posthog_person_deletions.mapDoc({
+    _id: "65a000000000000000000013",
+    distinct_id: "member-13",
+    status: "pending",
+    attempts: 0,
+    available_at: new Date("2026-12-08T00:00:00Z"),
+    requested_at: new Date("2026-12-08T00:00:00Z"),
+  });
+  assert.equal(phMapped.error_count, 0);
+
+  // 5) Proleptic negative/zero JS UTC years format as PostgreSQL BC ISO strings
+  assert.equal(
+    toUtcIso(new Date("-001213-05-01T00:00:00.000Z")),
+    "1214-05-01T00:00:00.000Z BC",
+  );
+  assert.equal(
+    toUtcIso(new Date("-000525-01-02T03:04:05.678Z")),
+    "0526-01-02T03:04:05.678Z BC",
+  );
+  assert.equal(
+    toUtcIso(new Date("0000-01-01T00:00:00.000Z")),
+    "0001-01-01T00:00:00.000Z BC",
+  );
+  assert.equal(
+    toUtcIso(new Date("2026-12-08T00:00:00.000Z")),
+    "2026-12-08T00:00:00.000Z",
+  );
+  assert.equal(
+    TABLE_SPECS.user_mycashbacks.mapDoc({
+      _id: "65a000000000000000000014",
+      balance: [],
+      dateOfBirth: new Date("-001213-05-01T00:00:00.000Z"),
+    }).row.date_of_birth,
+    "1214-05-01T00:00:00.000Z BC",
+  );
 });

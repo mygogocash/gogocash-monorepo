@@ -1,7 +1,6 @@
 import { ConflictException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import type {
   TransactionPort,
   TransactionToken,
@@ -78,9 +77,9 @@ import {
  *
  * #6405 Part 20b: the sweep's two reads and the reject's reads and writes go
  * through `AccountClosurePayoutPort` (the fence too, as the first write), and
- * the reject's transaction is `TransactionPort.run`'s. The reservation
- * release and the activity row still take the run's MongoDB session
- * (`mongoSessionOf`), so they commit and abort with it.
+ * the reject's transaction is `TransactionPort.run`'s. The reservation release
+ * and the activity row receive `tx` directly (`appendRequiredInTx`), so they
+ * commit and abort with it.
  */
 export const ACCOUNT_CLOSURE_PAYOUT_CANCEL_ACTOR_ID =
   'system:account-closure-payout-cancel';
@@ -253,10 +252,9 @@ async function rejectInTransaction(
     nextStatus: 'rejected',
     releaseLabel: 'a cancelled account deletion',
     actor,
-    // The release still writes through the run's MongoDB session.
-    session: mongoSessionOf(tx),
+    tx,
   });
-  await deps.adminActivity.appendRequired(
+  await deps.adminActivity.appendRequiredInTx(
     {
       ...actor,
       action: 'withdraw.status_changed',
@@ -272,8 +270,7 @@ async function rejectInTransaction(
         source,
       },
     },
-    // The activity row still commits in the run's MongoDB session.
-    mongoSessionOf(tx),
+    tx,
   );
   return {
     kind: 'rejected',

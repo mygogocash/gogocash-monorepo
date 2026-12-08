@@ -764,7 +764,8 @@ async function createBrokenViews(pool: Pool, brokenSchema: string) {
            now() AS created_at,
            (1 / 0)::text AS created_at_kind,
            'null'::jsonb AS created_at_raw,
-           now() AS updated_at
+           now() AS updated_at,
+           'null'::jsonb AS extra
     WHERE (1 / 0) = 0;
 
     CREATE VIEW "${brokenSchema}".offers AS
@@ -810,6 +811,9 @@ async function createBrokenViews(pool: Pool, brokenSchema: string) {
            (1 / 0)::text AS conversion_status,
            (1 / 0)::text AS rejection_reason_type,
            now() AS datetime_conversion,
+           NULL::text AS datetime_conversion_kind,
+           NULL::jsonb AS datetime_conversion_raw,
+           NULL::text[] AS stored_absent_keys,
            (1 / 0)::numeric AS payout,
            (1 / 0)::text AS currency,
            (1 / 0)::numeric AS terms_fee_percent,

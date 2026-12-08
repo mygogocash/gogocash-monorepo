@@ -63,7 +63,10 @@ describe('POST /withdraw/delete-user-data applies the admin country scope (#4422
     endSession: jest.fn(),
   };
   const connection = { startSession: jest.fn() };
-  const adminActivity = { appendRequired: jest.fn(), appendRead: jest.fn() };
+  const adminActivity = {
+    appendRequiredInTx: jest.fn(),
+    appendRead: jest.fn(),
+  };
   const analytics = { capture: jest.fn() };
   // The admin_regions store behind AdminScopeService: the boot seed (updateOne)
   // and listRegions (find). No rows are stored, so listRegions answers SEA.
@@ -148,7 +151,7 @@ describe('POST /withdraw/delete-user-data applies the admin country scope (#4422
       deletion_requested_at: new Date(),
       deletion_scheduled_for: new Date(),
     });
-    adminActivity.appendRequired.mockResolvedValue(undefined);
+    adminActivity.appendRequiredInTx.mockResolvedValue(undefined);
     adminActivity.appendRead.mockResolvedValue(undefined);
     analytics.capture.mockResolvedValue(undefined);
   });
@@ -164,7 +167,7 @@ describe('POST /withdraw/delete-user-data applies the admin country scope (#4422
     expect(response.body.message).toBe(ADMIN_GEO_OUT_OF_SCOPE);
     expect(connection.startSession).not.toHaveBeenCalled();
     expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
-    expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+    expect(adminActivity.appendRequiredInTx).not.toHaveBeenCalled();
     expect(analytics.capture).not.toHaveBeenCalled();
   });
 
@@ -183,6 +186,6 @@ describe('POST /withdraw/delete-user-data applies the admin country scope (#4422
       mergedAccountIds: [],
     });
     expect(userModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
-    expect(adminActivity.appendRequired).toHaveBeenCalledTimes(1);
+    expect(adminActivity.appendRequiredInTx).toHaveBeenCalledTimes(1);
   });
 });

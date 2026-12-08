@@ -257,14 +257,17 @@ describeLocalMongo(
 
     function depsOver(
       store: Store,
-      activity: Pick<AdminActivityService, 'appendRequired'> = adminActivity,
+      activity: Pick<
+        AdminActivityService,
+        'appendRequiredInTx'
+      > = adminActivity,
     ): AccountClosurePayoutCancelDeps {
       return {
         store,
         transactions,
         adminActivity: activity,
         ...releaseModels,
-        // The cancel calls only appendRequired of the full service.
+        // The cancel calls only appendRequiredInTx of the full service.
       } as unknown as AccountClosurePayoutCancelDeps;
     }
 
@@ -524,12 +527,13 @@ describeLocalMongo(
       const before = await everything();
       const failure = new Error('the activity log refused the row');
       const appended: unknown[] = [];
-      const failingActivity: Pick<AdminActivityService, 'appendRequired'> = {
-        appendRequired: async (event, session) => {
-          appended.push(await adminActivity.appendRequired(event, session));
-          throw failure;
-        },
-      };
+      const failingActivity: Pick<AdminActivityService, 'appendRequiredInTx'> =
+        {
+          appendRequiredInTx: async (event, tx) => {
+            appended.push(await adminActivity.appendRequiredInTx(event, tx));
+            throw failure;
+          },
+        };
       const cancel = storeWith();
 
       await expect(

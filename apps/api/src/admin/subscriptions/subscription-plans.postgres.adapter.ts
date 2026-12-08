@@ -147,7 +147,7 @@ export class PostgresSubscriptionPlansAdapter extends SubscriptionPlansPort {
     const rows = await this.db.query<RawPlanRow>(pgSql`
       SELECT ${planSelectColumns()}
       FROM ${this.plansTable}
-      ORDER BY price ASC NULLS FIRST, seq ASC
+      ORDER BY NULLIF(price::text, '')::numeric ASC NULLS FIRST, seq ASC
     `);
     return rows.map(rowToPlan);
   }

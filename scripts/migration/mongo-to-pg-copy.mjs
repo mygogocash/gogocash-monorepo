@@ -552,19 +552,34 @@ function toDoubleValue(val, fieldPath, { allowInfinity = false } = {}) {
   throw coded("InvalidDouble", `InvalidDouble:${fieldPath}`);
 }
 
+function formatUtcIsoForPg(date) {
+  const year = date.getUTCFullYear();
+  if (year <= 0) {
+    const bcYear = String(1 - year).padStart(4, "0");
+    const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+    const day = String(date.getUTCDate()).padStart(2, "0");
+    const hours = String(date.getUTCHours()).padStart(2, "0");
+    const minutes = String(date.getUTCMinutes()).padStart(2, "0");
+    const seconds = String(date.getUTCSeconds()).padStart(2, "0");
+    const millis = String(date.getUTCMilliseconds()).padStart(3, "0");
+    return `${bcYear}-${month}-${day}T${hours}:${minutes}:${seconds}.${millis}Z BC`;
+  }
+  return date.toISOString();
+}
+
 export function toUtcIso(val, fieldPath = "timestamp") {
   if (val instanceof Date) {
     if (Number.isNaN(val.getTime())) {
       throw coded("InvalidTimestamp", `InvalidTimestamp:${fieldPath}`);
     }
-    return val.toISOString();
+    return formatUtcIsoForPg(val);
   }
   if (typeof val === "string") {
     const d = new Date(val);
     if (Number.isNaN(d.getTime())) {
       throw coded("InvalidTimestamp", `InvalidTimestamp:${fieldPath}`);
     }
-    return d.toISOString();
+    return formatUtcIsoForPg(d);
   }
   throw coded("InvalidTimestamp", `InvalidTimestamp:${fieldPath}`);
 }
@@ -904,7 +919,7 @@ const USERS_COLS = [
   col("sessions_revoked_at", "timestamptz"),
   col("address", "text"),
   col("id_crossmint", "text"),
-  col("id_firebase", "text", "id_firebase", { notNull: true }),
+  col("id_firebase", "text"),
   col("email", "text"),
   col("username", "text"),
   col("id_twitter", "text"),
@@ -3266,9 +3281,13 @@ function mapUserMyCashbacksDoc(doc) {
     metadata_first_time_bonus_amount: meta.firstTimeBonusAmount,
     metadata_got_first_time_bonus: meta.gotFirstTimeBonus,
     metadata_joined_stair_sequence_bonus: meta.joinedStairSequenceBonus,
-    metadata_joined_stair_sequence_bonus_at: meta.joinedStairSequenceBonusAt,
+    metadata_joined_stair_sequence_bonus_at:
+      meta.joinedStairSequenceBonusAt === false
+        ? null
+        : meta.joinedStairSequenceBonusAt,
     metadata_joined_vip_bonus: meta.joinedVipBonus,
-    metadata_joined_vip_bonus_at: meta.joinedVipBonusAt,
+    metadata_joined_vip_bonus_at:
+      meta.joinedVipBonusAt === false ? null : meta.joinedVipBonusAt,
     flags_has_request_tngd_token: flags.hasRequestTNGDToken,
     flags_is_redirected_from_browser: flags.isRedirectedFromBrowser,
   });
@@ -6948,6 +6967,7 @@ const EMAIL_OTP_VERIFICATIONS_COLS = [
   col("failed_total", "integer", "failedTotal", {
     altMongoField: "failed_total",
     notNull: true,
+    defaultValue: 0,
   }),
   col("locked_until", "timestamptz", "lockedUntil", {
     altMongoField: "locked_until",
@@ -7433,7 +7453,10 @@ const POSTHOG_PERSON_DELETIONS_COLS = [
   col("vendor_requests_sent", "integer"),
   col("vendor_answers_read", "integer"),
   col("vendor_receipt", "jsonb"),
-  col("error_count", "integer", "error_count", { notNull: true }),
+  col("error_count", "integer", "error_count", {
+    notNull: true,
+    defaultValue: 0,
+  }),
   col("verified_at", "timestamptz"),
   col("verification", "text"),
   col("requested_at", "timestamptz", "requested_at", { notNull: true }),

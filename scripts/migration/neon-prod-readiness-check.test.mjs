@@ -376,6 +376,106 @@ test("verifies --check-db read-only Postgres 19 version, SSL, non-superuser role
   assert.equal(badMap.get("DB_SSL")?.status, "FAIL");
   assert.equal(badMap.get("DB_ROLES")?.status, "FAIL");
   assert.equal(badMap.get("DB_MIGRATIONS")?.status, "FAIL");
+
+  // Proxy-terminated TLS (e.g. Neon Cloud): pg_stat_ssl.ssl=false, client TLS stream authorized=true -> PASS
+  const makeProxyTlsPool = (authorized) => ({
+    async connect() {
+      return {
+        connection: {
+          stream: {
+            encrypted: true,
+            authorized,
+            getProtocol: () => "TLSv1.3",
+          },
+        },
+        async query(sql) {
+          if (sql.includes("BEGIN") || sql.includes("ROLLBACK")) {
+            return { rows: [] };
+          }
+          if (sql.includes("server_version_num")) {
+            return { rows: [{ version_num: 190000 }] };
+          }
+          if (sql.includes("pg_stat_ssl")) {
+            return { rows: [{ ssl: false }] };
+          }
+          if (sql.includes("pg_roles")) {
+            return {
+              rows: [
+                {
+                  rolname: "gogocash_migrator",
+                  rolsuper: false,
+                  rolcreaterole: false,
+                  rolcreatedb: false,
+                  rolbypassrls: false,
+                },
+                {
+                  rolname: "gogocash_api_rw",
+                  rolsuper: false,
+                  rolcreaterole: false,
+                  rolcreatedb: false,
+                  rolbypassrls: false,
+                },
+                {
+                  rolname: "gogocash_api",
+                  rolsuper: false,
+                  rolcreaterole: false,
+                  rolcreatedb: false,
+                  rolbypassrls: false,
+                },
+                {
+                  rolname: "gogocash_readonly",
+                  rolsuper: false,
+                  rolcreaterole: false,
+                  rolcreatedb: false,
+                  rolbypassrls: false,
+                },
+              ],
+            };
+          }
+          if (sql.includes("schema_migrations")) {
+            return { rows: [{ applied_count: expectedCount }] };
+          }
+          return { rows: [] };
+        },
+        release() {},
+      };
+    },
+    async end() {},
+  });
+
+  const proxyOk = await mod.runReadinessCheck({
+    env,
+    mode: "pre-cutover",
+    checkDb: true,
+    rotationOwner: "krit",
+    rotationDate: "2026-12-01",
+    maxRotationDays: 90,
+    now: new Date("2026-12-08T00:00:00Z"),
+    repoRoot: REPO_ROOT,
+    createPool: () => makeProxyTlsPool(true),
+  });
+  assert.equal(proxyOk.ok, true);
+  assert.match(
+    proxyOk.checks.find((c) => c.name === "DB_SSL")?.detail ?? "",
+    /client TLS active \(TLSv1\.3, authorized; proxy-terminated\)/,
+  );
+
+  const proxyUnauth = await mod.runReadinessCheck({
+    env,
+    mode: "pre-cutover",
+    checkDb: true,
+    rotationOwner: "krit",
+    rotationDate: "2026-12-01",
+    maxRotationDays: 90,
+    now: new Date("2026-12-08T00:00:00Z"),
+    repoRoot: REPO_ROOT,
+    createPool: () => makeProxyTlsPool(false),
+  });
+  assert.equal(proxyUnauth.ok, false);
+  assert.equal(
+    proxyUnauth.checks.find((c) => c.name === "DB_SSL")?.status,
+    "FAIL",
+  );
 });
 
 test("CLI execution never leaks canary secrets in stdout, stderr, or JSON output", async () => {

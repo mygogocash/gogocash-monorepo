@@ -115,7 +115,7 @@ function world(rows: Doc[], members: Doc[] = [cancelledMember()]) {
     findOneAndDelete: jest.fn(nothing),
   };
   const withdrawFeeCouponModel = { updateOne: jest.fn() };
-  const adminActivity = { appendRequired: jest.fn(async () => undefined) };
+  const adminActivity = { appendRequiredInTx: jest.fn(async () => undefined) };
   const endSession = jest.fn(async () => undefined);
   const connection = {
     startSession: jest.fn(async () => ({
@@ -192,8 +192,8 @@ describe('rejectPendingAccountClosurePayout (#5862 R-L6)', () => {
       expect(
         w.goGoPassBenefitRedemptionModel.findOneAndDelete,
       ).toHaveBeenCalledWith({ withdraw_id: PAYOUT }, expect.anything());
-      expect(w.adminActivity.appendRequired).toHaveBeenCalledTimes(1);
-      expect(w.adminActivity.appendRequired).toHaveBeenCalledWith(
+      expect(w.adminActivity.appendRequiredInTx).toHaveBeenCalledTimes(1);
+      expect(w.adminActivity.appendRequiredInTx).toHaveBeenCalledWith(
         expect.objectContaining({
           actor_type: 'system',
           actor_id: ACCOUNT_CLOSURE_PAYOUT_CANCEL_ACTOR_ID,
@@ -208,7 +208,7 @@ describe('rejectPendingAccountClosurePayout (#5862 R-L6)', () => {
         expect.anything(),
       );
       expect(
-        JSON.stringify(w.adminActivity.appendRequired.mock.calls),
+        JSON.stringify(w.adminActivity.appendRequiredInTx.mock.calls),
       ).not.toContain(MEMBER);
       expect(w.endSession).toHaveBeenCalledTimes(1);
     },
@@ -244,7 +244,7 @@ describe('rejectPendingAccountClosurePayout (#5862 R-L6)', () => {
     ]);
 
     await expect(w.cancel()).rejects.toBeInstanceOf(ConflictException);
-    expect(w.adminActivity.appendRequired).not.toHaveBeenCalled();
+    expect(w.adminActivity.appendRequiredInTx).not.toHaveBeenCalled();
   });
 
   it.each(['approved', 'paid', 'completed'])(
@@ -257,7 +257,7 @@ describe('rejectPendingAccountClosurePayout (#5862 R-L6)', () => {
       expect(w.withdrawModel.rows[0].status).toBe(status);
       expect(w.withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
       expect(w.withdrawModel.updateMany).not.toHaveBeenCalled();
-      expect(w.adminActivity.appendRequired).not.toHaveBeenCalled();
+      expect(w.adminActivity.appendRequiredInTx).not.toHaveBeenCalled();
     },
   );
 
@@ -271,13 +271,13 @@ describe('rejectPendingAccountClosurePayout (#5862 R-L6)', () => {
 
     expect(w.withdrawModel.rows[0].status).toBe('pending');
     expect(w.withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
-    expect(w.adminActivity.appendRequired).not.toHaveBeenCalled();
+    expect(w.adminActivity.appendRequiredInTx).not.toHaveBeenCalled();
   });
 
   it('given a second cancel > then the rejected payout is not written again', async () => {
     const w = world([closurePayout('pending')]);
     await w.cancel();
-    w.adminActivity.appendRequired.mockClear();
+    w.adminActivity.appendRequiredInTx.mockClear();
     w.withdrawModel.findOneAndUpdate.mockClear();
 
     await expect(w.cancel()).resolves.toEqual({
@@ -286,7 +286,7 @@ describe('rejectPendingAccountClosurePayout (#5862 R-L6)', () => {
     });
 
     expect(w.withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
-    expect(w.adminActivity.appendRequired).not.toHaveBeenCalled();
+    expect(w.adminActivity.appendRequiredInTx).not.toHaveBeenCalled();
   });
 
   it('given the payout moved between the read and the write > then 409 and no activity row', async () => {
@@ -300,7 +300,7 @@ describe('rejectPendingAccountClosurePayout (#5862 R-L6)', () => {
     );
 
     await expect(w.cancel()).rejects.toBeInstanceOf(ConflictException);
-    expect(w.adminActivity.appendRequired).not.toHaveBeenCalled();
+    expect(w.adminActivity.appendRequiredInTx).not.toHaveBeenCalled();
   });
 
   it('#5862 L-6: given a cancel > then the member row is locked before the first write, and the activity row names the cancel as its source', async () => {
@@ -318,7 +318,7 @@ describe('rejectPendingAccountClosurePayout (#5862 R-L6)', () => {
       expect.objectContaining({ session: expect.anything() }),
     );
     expect(w.userModel.members[0].withdraw_lock_seq).toBe(1);
-    expect(w.adminActivity.appendRequired).toHaveBeenCalledWith(
+    expect(w.adminActivity.appendRequiredInTx).toHaveBeenCalledWith(
       expect.objectContaining({
         metadata: expect.objectContaining({ source: 'cancel' }),
       }),
@@ -334,7 +334,7 @@ describe('rejectPendingAccountClosurePayout (#5862 R-L6)', () => {
     });
 
     expect(w.withdrawModel.rows[0].status).toBe('rejected');
-    expect(w.adminActivity.appendRequired).toHaveBeenCalledWith(
+    expect(w.adminActivity.appendRequiredInTx).toHaveBeenCalledWith(
       expect.objectContaining({
         metadata: expect.objectContaining({
           reason: 'account_deletion_cancelled',
@@ -362,7 +362,7 @@ describe('rejectPendingAccountClosurePayout (#5862 R-L6)', () => {
 
       expect(w.withdrawModel.rows[0].status).toBe('pending');
       expect(w.withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
-      expect(w.adminActivity.appendRequired).not.toHaveBeenCalled();
+      expect(w.adminActivity.appendRequiredInTx).not.toHaveBeenCalled();
     },
   );
 
@@ -410,7 +410,7 @@ describe('rejectPendingAccountClosurePayout (#5862 R-L6)', () => {
     expect(w.userModel.members[0].withdraw_lock_seq).toBe(0);
     expect(w.withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
     expect(w.withdrawModel.rows[0].status).toBe('pending');
-    expect(w.adminActivity.appendRequired).not.toHaveBeenCalled();
+    expect(w.adminActivity.appendRequiredInTx).not.toHaveBeenCalled();
     expect(w.endSession).toHaveBeenCalledTimes(1);
   });
 });

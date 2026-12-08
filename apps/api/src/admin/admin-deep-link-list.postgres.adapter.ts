@@ -91,6 +91,7 @@ type DeepLinkJoinedSqlRow = {
   click_date: string[] | null;
   created_at: string | null;
   updated_at: string | null;
+  link_extra: unknown;
   offer_doc: Record<string, unknown>;
   offer_extra: unknown;
   offer_created_at: string | null;
@@ -140,6 +141,15 @@ function mapJoinedRow(raw: DeepLinkJoinedSqlRow): DeepLinkListRow {
   }
   if (raw.created_at !== null) linkOut.createdAt = new Date(raw.created_at);
   if (raw.updated_at !== null) linkOut.updatedAt = new Date(raw.updated_at);
+  if (raw.link_extra !== null && raw.link_extra !== undefined) {
+    const linkExtraObj = reviveNestedDates(raw.link_extra) as Record<
+      string,
+      unknown
+    >;
+    for (const [k, v] of Object.entries(linkExtraObj)) {
+      linkOut[k] = v;
+    }
+  }
 
   const offerOut = reviveNestedDates(raw.offer_doc) as Record<string, unknown>;
   if (raw.offer_extra !== null && raw.offer_extra !== undefined) {
@@ -205,6 +215,7 @@ export class PostgresAdminDeepLinkListAdapter extends AdminDeepLinkListPort {
                    d.click_date::text[] AS click_date,
                    ${pgRaw(utcCol('d.created_at', 'created_at'))},
                    ${pgRaw(utcCol('d.updated_at', 'updated_at'))},
+                   d.extra AS link_extra,
                    ${OFFER_JSON_SELECT} AS offer_doc,
                    o.extra AS offer_extra,
                    ${pgRaw(utcCol('o.created_at', 'offer_created_at'))},
@@ -216,7 +227,10 @@ export class PostgresAdminDeepLinkListAdapter extends AdminDeepLinkListPort {
               SELECT o.*
               FROM ${this.offersTable} o
               WHERE COALESCE(o.source, 'involve') = COALESCE(d.source, 'involve')
-                AND o.offer_id IS NOT DISTINCT FROM d.offer_id
+                AND (
+                  (d.offer_id_kind = 'number' AND o.offer_id = d.offer_id)
+                  OR (d.offer_id_kind IS NULL AND o.offer_id IS NULL)
+                )
               ORDER BY o.seq ASC NULLS LAST, o.id ASC
               LIMIT 1
             ) o ON TRUE

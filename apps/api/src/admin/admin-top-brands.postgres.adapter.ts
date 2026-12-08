@@ -230,6 +230,16 @@ function rowToLeanOffer(raw: Record<string, unknown>): ListedOfferRow {
   return out as ListedOfferRow;
 }
 
+function reviveAssetDates(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+  const record = raw as Record<string, unknown>;
+  if (typeof record.uploaded_at !== 'string') return raw;
+  const parsed = new Date(record.uploaded_at);
+  return Number.isNaN(parsed.getTime())
+    ? raw
+    : { ...record, uploaded_at: parsed };
+}
+
 function rowToListedBrand(row: ListedBrandSqlRow): ListedBrandRow {
   const extra = extraObjectOf(row.extra);
   const out: Record<string, unknown> = {
@@ -243,26 +253,28 @@ function rowToListedBrand(row: ListedBrandSqlRow): ListedBrandRow {
   else if (Object.prototype.hasOwnProperty.call(extra, 'logo')) {
     out.logo = extra.logo;
   }
-  if (row.logo_asset !== null) out.logo_asset = row.logo_asset;
+  if (row.logo_asset !== null)
+    out.logo_asset = reviveAssetDates(row.logo_asset);
   else if (Object.prototype.hasOwnProperty.call(extra, 'logo_asset')) {
-    out.logo_asset = extra.logo_asset;
+    out.logo_asset = reviveAssetDates(extra.logo_asset);
   }
   if (row.logo_circle !== null) out.logo_circle = row.logo_circle;
   else if (Object.prototype.hasOwnProperty.call(extra, 'logo_circle')) {
     out.logo_circle = extra.logo_circle;
   }
   if (row.logo_circle_asset !== null) {
-    out.logo_circle_asset = row.logo_circle_asset;
+    out.logo_circle_asset = reviveAssetDates(row.logo_circle_asset);
   } else if (Object.prototype.hasOwnProperty.call(extra, 'logo_circle_asset')) {
-    out.logo_circle_asset = extra.logo_circle_asset;
+    out.logo_circle_asset = reviveAssetDates(extra.logo_circle_asset);
   }
   if (row.banner !== null) out.banner = row.banner;
   else if (Object.prototype.hasOwnProperty.call(extra, 'banner')) {
     out.banner = extra.banner;
   }
-  if (row.banner_asset !== null) out.banner_asset = row.banner_asset;
+  if (row.banner_asset !== null)
+    out.banner_asset = reviveAssetDates(row.banner_asset);
   else if (Object.prototype.hasOwnProperty.call(extra, 'banner_asset')) {
-    out.banner_asset = extra.banner_asset;
+    out.banner_asset = reviveAssetDates(extra.banner_asset);
   }
   return out as ListedBrandRow;
 }

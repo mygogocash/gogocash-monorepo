@@ -234,12 +234,22 @@ function selectColumnExpr(c) {
   const q = `"${c.name}"`;
   switch (c.kind) {
     case "timestamptz":
-      return `to_char(${q} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS ${q}`;
+      return (
+        `CASE WHEN ${q} IS NULL THEN NULL ` +
+        `WHEN EXTRACT(YEAR FROM ${q} AT TIME ZONE 'UTC') < 0 ` +
+        `THEN to_char(${q} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') || ' BC' ` +
+        `ELSE to_char(${q} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') END AS ${q}`
+      );
     case "timestamptz[]":
       return (
         `CASE WHEN ${q} IS NULL THEN NULL ` +
         `WHEN cardinality(${q}) = 0 THEN ARRAY[]::text[] ` +
-        `ELSE (SELECT array_agg(to_char(u.v AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') ORDER BY u.ord) ` +
+        `ELSE (SELECT array_agg(` +
+        `CASE WHEN u.v IS NULL THEN NULL ` +
+        `WHEN EXTRACT(YEAR FROM u.v AT TIME ZONE 'UTC') < 0 ` +
+        `THEN to_char(u.v AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') || ' BC' ` +
+        `ELSE to_char(u.v AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') END ` +
+        `ORDER BY u.ord) ` +
         `FROM unnest(${q}) WITH ORDINALITY AS u(v, ord)) END AS ${q}`
       );
     case "jsonb":

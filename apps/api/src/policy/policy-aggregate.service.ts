@@ -711,21 +711,34 @@ export class PolicyAggregateService {
         'Prepared policy media does not match the command owner',
       );
     }
-    const planned = await this.categoryIntegrity.withIntegrityMutationWithTx(
-      async (tx) => {
-        const updated = await this.store.planUpload(
-          fence,
-          {
-            asset: preparedAsset,
-            lease_expires_at: new Date(Date.now() + COMMAND_LEASE_MS),
-          },
-          tx,
-        );
-        if (!updated) return undefined;
-        await this.mediaRegistry.registerCommandOwned(preparedAsset, tx);
-        return updated;
-      },
-    );
+    let planned: Awaited<ReturnType<PolicyAggregatePort['planUpload']>>;
+    try {
+      planned = await this.categoryIntegrity.withIntegrityMutationWithTx(
+        async (tx) => {
+          const updated = await this.store.planUpload(
+            fence,
+            {
+              asset: preparedAsset,
+              lease_expires_at: new Date(Date.now() + COMMAND_LEASE_MS),
+            },
+            tx,
+          );
+          if (!updated) return undefined;
+          await this.mediaRegistry.registerCommandOwned(preparedAsset, tx);
+          return updated;
+        },
+      );
+    } catch (error) {
+      if (error instanceof DuplicateKeyError) {
+        throw new ConflictException({
+          statusCode: 409,
+          message:
+            'The media URL is already registered with another identity or lifecycle state.',
+          code: 'POLICY_MEDIA_ASSET_REGISTRY_CONFLICT',
+        });
+      }
+      throw error;
+    }
     if (!planned) {
       throw new ConflictException('Policy save lease was lost before upload');
     }
