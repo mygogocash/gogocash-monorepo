@@ -8,6 +8,8 @@ import {
   requirePlainString,
   requireStrictFiniteNumber,
 } from 'src/common/mongo-query';
+import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 import {
   BRAND_MINT_CIRCUIT_COOLDOWN_MS,
   BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD,
@@ -55,18 +57,35 @@ import {
 import type { MultiLinkCandidate } from './multi-link-brands';
 import { PartnerFeedBaseline } from './schemas/partner-feed-baseline.schema';
 
+function isTransactionToken(value: unknown): value is TransactionToken {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    (value as { kind?: unknown }).kind === 'transaction-token'
+  );
+}
+
+function resolveSession(
+  session?: ClientSession | TransactionToken,
+): ClientSession | undefined {
+  if (!session) return undefined;
+  return isTransactionToken(session) ? mongoSessionOf(session) : session;
+}
+
 /** The hide sweep hands a session as a trailing argument, or none at all. */
 function sessionExtra(
-  session?: ClientSession,
+  session?: ClientSession | TransactionToken,
 ): [] | [{ session: ClientSession }] {
-  return session ? [{ session }] : [];
+  const resolved = resolveSession(session);
+  return resolved ? [{ session: resolved }] : [];
 }
 
 /** The guard's writes take `{ session }`, or `{}` without one. */
 function sessionOptions(
-  session?: ClientSession,
+  session?: ClientSession | TransactionToken,
 ): { session: ClientSession } | Record<string, never> {
-  return session ? { session } : {};
+  const resolved = resolveSession(session);
+  return resolved ? { session: resolved } : {};
 }
 
 /** The compare-and-set's filter: neither cap is a number above 0. */
@@ -258,7 +277,7 @@ export class MongoAffiliateCatalogueAdapter extends AffiliateCataloguePort {
     patch: Record<string, unknown>;
     actor: CatalogueActor;
     now: Date;
-    session?: ClientSession;
+    session?: ClientSession | TransactionToken;
   }): Promise<CatalogueSweepRow[]> {
     const extra = sessionExtra(input.session);
     const newlyHidden = (await this.offerModel
@@ -312,7 +331,7 @@ export class MongoAffiliateCatalogueAdapter extends AffiliateCataloguePort {
 
   async clearPartnerCurrencyHeld(
     programId: unknown,
-    session?: ClientSession,
+    session?: ClientSession | TransactionToken,
   ): Promise<void> {
     await this.offerModel.updateOne(
       { _id: programId },
@@ -324,7 +343,7 @@ export class MongoAffiliateCatalogueAdapter extends AffiliateCataloguePort {
   async writeGuardedCurrency(
     programId: unknown,
     partnerCurrency: unknown,
-    session?: ClientSession,
+    session?: ClientSession | TransactionToken,
   ): Promise<boolean> {
     return matched(
       await this.offerModel.updateOne(
@@ -345,7 +364,7 @@ export class MongoAffiliateCatalogueAdapter extends AffiliateCataloguePort {
   async recordCapCurrency(
     programId: unknown,
     capCurrency: AdminV2MaxCapCurrency,
-    session?: ClientSession,
+    session?: ClientSession | TransactionToken,
   ): Promise<boolean> {
     return matched(
       await this.offerModel.updateOne(
@@ -363,7 +382,7 @@ export class MongoAffiliateCatalogueAdapter extends AffiliateCataloguePort {
       currency: string;
       kept: string;
     },
-    session?: ClientSession,
+    session?: ClientSession | TransactionToken,
   ): Promise<boolean> {
     return matched(
       await this.offerModel.updateOne(

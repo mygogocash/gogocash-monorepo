@@ -233,7 +233,7 @@ describeWithMongo('brand join real-Mongo (#5486 slice C)', () => {
         routeModel as never,
       ),
       integrity as never,
-      { touchAttachInSession: async () => ({ tracked: false }) } as never,
+      { touchAttach: async () => ({ tracked: false }) } as never,
       activity as never,
     );
     legacyJoins = new BrandJoinService(
@@ -1350,7 +1350,7 @@ describeWithMongo('brand join real-Mongo (#5486 slice C)', () => {
                 }) => legacy(),
               } as never,
               {
-                touchAttachInSession: async () => ({ tracked: false }),
+                touchAttach: async () => ({ tracked: false }),
               } as never,
               { appendRequiredInTx: async () => undefined } as never,
             );

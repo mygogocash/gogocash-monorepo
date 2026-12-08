@@ -758,18 +758,6 @@ export const EXCEPTIONS = Object.freeze([
     ticket: '#6403',
     why: 'lockCashback, lockCashbackUnderFence and judgePartnerReversal still bridge a TransactionToken to a MongoDB session for conversion-cashback-lock and applyPartnerReversal.',
   },
-  {
-    file: 'involve/involve.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: "The catalogue sync's one session bridge (sessionOf): inside a run, the cap-currency guard (settleCapCurrency) and the hide sweep (hideProgrammesMissingFromFeed), both #6398's, and the cashback answer's activity row (AdminActivityService.appendRequired) still take a MongoDB session, so their writes commit in the run. It goes when #6398 gives the two helpers a token and #6402 moves the admin activity module behind the layer.",
-  },
-  {
-    file: 'involve/testing/involve-catalogue-switch.scenarios.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: "The catalogue switch scenarios keep each run's session, so they can check that the session bridge of involve.service.ts hands the run's own session to the sweep, the held-currency clear and the activity row. It goes with that bridge (#6398, #6402).",
-  },
   // #6405 Part 6b: the merge write keeps one sessionOf for the record movers
   // that still take a MongoDB session.
   {
@@ -784,13 +772,6 @@ export const EXCEPTIONS = Object.freeze([
     call: 'mongoSessionOf(tx)',
     ticket: '#6402',
     why: "A release writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the release's transaction. The admin activity module moves behind the layer in #6402 Part 3.",
-  },
-  // #6402 Part 39: brand-grouping keeps its one sessionOf for touchAttachInSession.
-  {
-    file: 'admin/brand-grouping/brand-grouping.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: "A grouping's Apply touches the media registry with touchAttachInSession, which still takes a MongoDB session, so it commits in the unit's transaction (sessionOf).",
   },
   {
     file: 'quest-task-engine/account-registration.service.ts',
@@ -839,7 +820,7 @@ export const EXCEPTIONS = Object.freeze([
     file: 'quest-task-engine/quest-task-state-inspector.service.ts',
     call: 'mongoSessionOf(tx)',
     ticket: '#6403',
-    why: 'The revision fence and the PointModule config mutation callback still accept the same native session. The callback must commit or roll back with the inspection, as in the PR A recordings.',
+    why: 'touchSourceConfigFenceInSession takes tx directly; the PointModule config mutation callback (operation) still accepts a native ClientSession and must commit or roll back with the inspection, as in the PR A recordings.',
   },
   // #6403 Part 7: keep the operator context and the unported calls in place
   // while the evidence reads move.

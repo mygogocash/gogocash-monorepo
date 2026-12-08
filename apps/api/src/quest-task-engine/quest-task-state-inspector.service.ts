@@ -47,11 +47,10 @@ export class QuestTaskStateInspectorService implements QuestTaskStateInspector {
     try {
       return await this.transaction.run(async (tx) => {
         operationError = undefined;
-        const session = mongoSessionOf(tx);
         // Source transactions write this same singleton row. MongoDB therefore
         // serializes source commits and config inspection/CAS without freezing
         // unrelated future quests.
-        await this.revisionFence.touchSourceConfigFenceInSession(session);
+        await this.revisionFence.touchSourceConfigFenceInSession(tx);
         const quest = await this.fencePort.readConfigWindow(id, tx);
         if (!quest) throw new Error(`Quest ${questId} disappeared.`);
         const start = new Date(candidateWindow?.start_at ?? quest.start_date);
@@ -81,7 +80,7 @@ export class QuestTaskStateInspectorService implements QuestTaskStateInspector {
           has_award: hasAward,
         };
         try {
-          return await operation(state, session);
+          return await operation(state, mongoSessionOf(tx));
         } catch (error) {
           operationError = error;
           throw error;

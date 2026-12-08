@@ -1,6 +1,8 @@
 import { Logger } from '@nestjs/common';
 import type { ClientSession } from 'mongoose';
 
+import type { TransactionToken } from 'src/data-access/transaction.port';
+
 import type {
   AffiliateCataloguePort,
   HeldCurrencyMark,
@@ -286,7 +288,7 @@ export async function settleCapCurrency(
   plan: CapCurrencyPlan,
   before: Record<string, unknown> | null | undefined,
   held: HeldCapCurrency[],
-  session?: ClientSession,
+  session?: ClientSession | TransactionToken,
 ): Promise<Record<string, unknown>> {
   if (!before) return {};
   const program = { ...before, ...plan.$set };
@@ -377,7 +379,7 @@ async function recordCapCurrency(
   catalogue: AffiliateCataloguePort,
   before: Record<string, unknown>,
   change: CapCurrencySwitch,
-  session: ClientSession | undefined,
+  session: ClientSession | TransactionToken | undefined,
 ): Promise<boolean> {
   return catalogue.recordCapCurrency(before._id, change.capCurrency, session);
 }

@@ -227,7 +227,7 @@ function build() {
     ),
   };
   const mediaRegistry = {
-    touchAttachInSession: jest.fn().mockResolvedValue({ tracked: false }),
+    touchAttach: jest.fn().mockResolvedValue({ tracked: false }),
   };
   const activity = {
     appendRequiredInTx: jest.fn().mockResolvedValue(undefined),
@@ -333,9 +333,9 @@ describe('BrandGroupingService on BrandGroupingPort (#6402 Part 37)', () => {
         expect.objectContaining({ action: 'brand.grouping.applied' }),
         tx,
       );
-      expect(mediaRegistry.touchAttachInSession).toHaveBeenCalledWith(
+      expect(mediaRegistry.touchAttach).toHaveBeenCalledWith(
         `${MEDIA}/offers/shopee-cps.png`,
-        SESSION,
+        tx,
       );
     });
 
@@ -352,7 +352,7 @@ describe('BrandGroupingService on BrandGroupingPort (#6402 Part 37)', () => {
         expect.objectContaining({ action: 'brand.grouping.applied' }),
         null,
       );
-      expect(mediaRegistry.touchAttachInSession).not.toHaveBeenCalled();
+      expect(mediaRegistry.touchAttach).not.toHaveBeenCalled();
     });
 
     it("is on every call inside Undo's unit, and the same token every time", async () => {

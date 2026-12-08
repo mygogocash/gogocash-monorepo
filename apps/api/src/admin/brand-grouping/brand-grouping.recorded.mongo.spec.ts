@@ -1080,11 +1080,9 @@ describeLocalMongo(
       activity: () =>
         failCalls(AdminActivityService.prototype, 'appendRequiredInTx', [1]),
       touchAttach: (nth: number) =>
-        failCalls(
-          PolicyMediaAssetRegistryService.prototype,
-          'touchAttachInSession',
-          [nth],
-        ),
+        failCalls(PolicyMediaAssetRegistryService.prototype, 'touchAttach', [
+          nth,
+        ]),
     };
 
     async function runStep(

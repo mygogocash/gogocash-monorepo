@@ -90,7 +90,7 @@ describe('BrandGroupingService (#2875)', () => {
     withNormalWrite: jest.Mock;
     withIntegrityMutationWithTx: jest.Mock;
   };
-  let mediaRegistry: { touchAttachInSession: jest.Mock };
+  let mediaRegistry: { touchAttach: jest.Mock };
   let activity: { appendRequiredInTx: jest.Mock };
   let service: BrandGroupingService;
 
@@ -142,7 +142,7 @@ describe('BrandGroupingService (#2875)', () => {
       withIntegrityMutationWithTx: jest.fn((work) => work(freshToken())),
     };
     mediaRegistry = {
-      touchAttachInSession: jest.fn().mockResolvedValue({ tracked: false }),
+      touchAttach: jest.fn().mockResolvedValue({ tracked: false }),
     };
     activity = { appendRequiredInTx: jest.fn().mockResolvedValue(undefined) };
     service = new BrandGroupingService(

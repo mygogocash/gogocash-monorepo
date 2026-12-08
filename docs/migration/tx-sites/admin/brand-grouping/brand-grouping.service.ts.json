@@ -18,15 +18,14 @@
       "collections": [],
       "sessionPassedTo": [
         "this.activity.appendRequiredInTx",
-        "this.mediaRegistry.touchAttachInSession",
+        "this.mediaRegistry.touchAttach",
         "this.port.countRoutesToLink",
         "this.port.createBrand",
         "this.port.createGrouping",
         "this.port.holdDuplicates",
         "this.port.moveLink",
         "this.port.setBrandMedia",
-        "this.port.touchLiveBrand",
-        "this.sessionOf"
+        "this.port.touchLiveBrand"
       ],
       "unresolved": true
     },

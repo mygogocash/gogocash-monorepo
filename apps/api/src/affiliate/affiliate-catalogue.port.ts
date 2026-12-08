@@ -1,6 +1,7 @@
 import type { ClientSession, Types } from 'mongoose';
 
 import type { AdminV2MaxCapCurrency } from '@gogocash/contracts';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 import type { BrandMainLink } from 'src/brand/schemas/brand.schema';
 import type { InvolveTrackingHopObservation } from 'src/involve/involve-tracking-hop';
 import type {
@@ -191,13 +192,13 @@ export abstract class AffiliateCataloguePort {
     patch: Record<string, unknown>;
     actor: CatalogueActor;
     now: Date;
-    session?: ClientSession;
+    session?: ClientSession | TransactionToken;
   }): Promise<CatalogueSweepRow[]>;
 
   /** Removes the program's held-currency record, if it has one. */
   abstract clearPartnerCurrencyHeld(
     programId: unknown,
-    session?: ClientSession,
+    session?: ClientSession | TransactionToken,
   ): Promise<void>;
 
   /**
@@ -209,7 +210,7 @@ export abstract class AffiliateCataloguePort {
   abstract writeGuardedCurrency(
     programId: unknown,
     partnerCurrency: unknown,
-    session?: ClientSession,
+    session?: ClientSession | TransactionToken,
   ): Promise<boolean>;
 
   /**
@@ -219,7 +220,7 @@ export abstract class AffiliateCataloguePort {
   abstract recordCapCurrency(
     programId: unknown,
     capCurrency: AdminV2MaxCapCurrency,
-    session?: ClientSession,
+    session?: ClientSession | TransactionToken,
   ): Promise<boolean>;
 
   /**
@@ -236,7 +237,7 @@ export abstract class AffiliateCataloguePort {
       currency: string;
       kept: string;
     },
-    session?: ClientSession,
+    session?: ClientSession | TransactionToken,
   ): Promise<boolean>;
 
   /**

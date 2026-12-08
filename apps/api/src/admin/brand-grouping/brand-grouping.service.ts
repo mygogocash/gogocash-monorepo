@@ -5,10 +5,9 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
-import { Types, type ClientSession } from 'mongoose';
+import { Types } from 'mongoose';
 
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import { CategoryIntegrityService } from 'src/policy/category-integrity.service';
 import { PolicyMediaAssetRegistryService } from 'src/policy/policy-media-asset-registry.service';
@@ -281,7 +280,6 @@ export class BrandGroupingService {
 
     try {
       const saved = await this.inOneUnit(async (tx, compensate) => {
-        const session = this.sessionOf(tx);
         if (isNew) {
           await this.port.createBrand(
             {
@@ -319,10 +317,9 @@ export class BrandGroupingService {
             );
           }
         }
-        if (session) {
+        if (tx) {
           for (const url of [media.logo?.url, media.banner?.url]) {
-            if (url)
-              await this.mediaRegistry.touchAttachInSession(url, session);
+            if (url) await this.mediaRegistry.touchAttach(url, tx);
           }
         }
 
@@ -919,17 +916,6 @@ export class BrandGroupingService {
     work: (tx: TransactionToken | null, compensate: Compensate) => Promise<T>,
   ): Promise<T> {
     return runInOneUnitWithTx(this.categoryIntegrity, work);
-  }
-
-  /**
-   * The MongoDB session of the unit's transaction (undefined without one), for
-   * the media registry's touch (`touchAttachInSession`). Every other write goes
-   * through the port with the token. This is the one reference to
-   * `mongoSessionOf` in this file, the named exception in the model-injection
-   * lint (#6402 Part 39).
-   */
-  private sessionOf(tx: TransactionToken | null): ClientSession | undefined {
-    return tx ? mongoSessionOf(tx) : undefined;
   }
 
   private async findByRequest(

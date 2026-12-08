@@ -635,7 +635,9 @@ export class PostgresAffiliateCatalogueAdapter extends AffiliateCataloguePort {
     this.feeRatesTable = pgTable('fee_rates', schema);
   }
 
-  private executorFor(session?: ClientSession): PgQueryExecutor {
+  private executorFor(
+    session?: ClientSession | TransactionToken,
+  ): PgQueryExecutor {
     if (!session) return this.poolExecutor;
     return postgresExecutorOf(session as unknown as TransactionToken);
   }
@@ -704,7 +706,7 @@ export class PostgresAffiliateCatalogueAdapter extends AffiliateCataloguePort {
     patch: Record<string, unknown>;
     actor: CatalogueActor;
     now: Date;
-    session?: ClientSession;
+    session?: ClientSession | TransactionToken;
   }): Promise<CatalogueSweepRow[]> {
     const db = this.executorFor(input.session);
     const filterSql = offerFilterToSql(input.filter);
@@ -784,7 +786,7 @@ export class PostgresAffiliateCatalogueAdapter extends AffiliateCataloguePort {
 
   async clearPartnerCurrencyHeld(
     programId: unknown,
-    session?: ClientSession,
+    session?: ClientSession | TransactionToken,
   ): Promise<void> {
     const idHex = objectIdHex(programId);
     if (!idHex) return;
@@ -798,7 +800,7 @@ export class PostgresAffiliateCatalogueAdapter extends AffiliateCataloguePort {
   async writeGuardedCurrency(
     programId: unknown,
     partnerCurrency: unknown,
-    session?: ClientSession,
+    session?: ClientSession | TransactionToken,
   ): Promise<boolean> {
     const idHex = objectIdHex(programId);
     if (!idHex) return false;
@@ -821,7 +823,7 @@ export class PostgresAffiliateCatalogueAdapter extends AffiliateCataloguePort {
   async recordCapCurrency(
     programId: unknown,
     capCurrency: AdminV2MaxCapCurrency,
-    session?: ClientSession,
+    session?: ClientSession | TransactionToken,
   ): Promise<boolean> {
     const idHex = objectIdHex(programId);
     if (!idHex) return false;
@@ -841,7 +843,7 @@ export class PostgresAffiliateCatalogueAdapter extends AffiliateCataloguePort {
       currency: string;
       kept: string;
     },
-    session?: ClientSession,
+    session?: ClientSession | TransactionToken,
   ): Promise<boolean> {
     const idHex = objectIdHex(input.programId);
     if (!idHex) return false;
