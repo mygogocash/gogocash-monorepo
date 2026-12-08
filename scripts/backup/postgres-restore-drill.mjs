@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { execFileSync } from 'node:child_process';
-import crypto from 'node:crypto';
+import { execFileSync } from "node:child_process";
+import crypto from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -9,56 +9,117 @@ import {
   readFileSync,
   rmSync,
   writeFileSync,
-} from 'node:fs';
-import net from 'node:net';
-import os from 'node:os';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+} from "node:fs";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const __filename = fileURLToPath(import.meta.url);
 
-const MAGIC_HEADER = Buffer.from('GOGOCASH_PG_ENC_V1', 'ascii'); // 18 bytes
+const MAGIC_HEADER = Buffer.from("GOGOCASH_PG_ENC_V1", "ascii"); // 18 bytes
 const IV_BYTES = 12;
 const TAG_BYTES = 16;
 const SAFE_SQL_IDENT = /^[a-z][a-z0-9_]{1,40}$/;
 
 const DEFAULT_PG_BIN =
   process.env.POSTGRES_TEST_BIN ||
-  path.join(os.homedir(), '.cache', 'gogocash-pg19', 'pgsql', 'bin');
+  path.join(os.homedir(), ".cache", "gogocash-pg19", "pgsql", "bin");
 
 function codedError(code, message) {
-  const err = new Error(`${code}: ${message}`);
+  const err = new Error(`${code}: ${redactUriSecrets(message)}`);
   err.code = code;
   return err;
+}
+
+function redactUriSecrets(text) {
+  return String(text).replace(
+    /postgres(?:ql)?:\/\/[^\s'"`]+/gi,
+    "postgresql://[REDACTED]",
+  );
+}
+
+function libpqEnv(dbUrl) {
+  let parsed;
+  try {
+    parsed = new URL(dbUrl);
+  } catch {
+    throw codedError("INVALID_PG_URL", "Invalid Postgres connection URL");
+  }
+  if (parsed.protocol !== "postgres:" && parsed.protocol !== "postgresql:") {
+    throw codedError(
+      "INVALID_PG_URL",
+      "Postgres URL must use postgres:// or postgresql://",
+    );
+  }
+  const env = { ...process.env };
+  for (const key of [
+    "PGHOST",
+    "PGPORT",
+    "PGUSER",
+    "PGPASSWORD",
+    "PGDATABASE",
+    "PGSSLMODE",
+    "PGCHANNELBINDING",
+  ]) {
+    delete env[key];
+  }
+  if (parsed.hostname) env.PGHOST = decodeURIComponent(parsed.hostname);
+  if (parsed.port) env.PGPORT = parsed.port;
+  if (parsed.username) env.PGUSER = decodeURIComponent(parsed.username);
+  if (parsed.password) env.PGPASSWORD = decodeURIComponent(parsed.password);
+  const dbName = parsed.pathname.replace(/^\/+/, "");
+  if (dbName) env.PGDATABASE = decodeURIComponent(dbName);
+  const sslMode = parsed.searchParams.get("sslmode");
+  if (sslMode) env.PGSSLMODE = sslMode;
+  const channelBinding = parsed.searchParams.get("channel_binding");
+  if (channelBinding) env.PGCHANNELBINDING = channelBinding;
+  return env;
+}
+
+function execPgBin(pgBinDir, binName, args, dbUrl) {
+  try {
+    return execFileSync(path.join(pgBinDir, binName), args, {
+      encoding: "utf8",
+      env: dbUrl ? libpqEnv(dbUrl) : process.env,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  } catch (err) {
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    throw new Error(redactUriSecrets(rawMsg));
+  }
 }
 
 function parseEncryptionKey(rawKey) {
   if (Buffer.isBuffer(rawKey)) {
     if (rawKey.length !== 32) {
-      throw codedError('INVALID_KEY', 'Encryption key must be 32 bytes');
+      throw codedError("INVALID_KEY", "Encryption key must be 32 bytes");
     }
     return rawKey;
   }
-  if (typeof rawKey !== 'string' || !rawKey.trim()) {
-    throw codedError('INVALID_KEY', 'Encryption key is required');
+  if (typeof rawKey !== "string" || !rawKey.trim()) {
+    throw codedError("INVALID_KEY", "Encryption key is required");
   }
   const trimmed = rawKey.trim();
   if (/^[0-9a-fA-F]{64}$/.test(trimmed)) {
-    return Buffer.from(trimmed, 'hex');
+    return Buffer.from(trimmed, "hex");
   }
-  const b64 = Buffer.from(trimmed, 'base64');
+  const b64 = Buffer.from(trimmed, "base64");
   if (b64.length === 32) {
     return b64;
   }
   throw codedError(
-    'INVALID_KEY',
-    'Encryption key must be 32 bytes (64 hex chars or 44-char base64)',
+    "INVALID_KEY",
+    "Encryption key must be 32 bytes (64 hex chars or 44-char base64)",
   );
 }
 
 function assertValidTableIdent(name) {
-  if (typeof name !== 'string' || !SAFE_SQL_IDENT.test(name)) {
-    throw codedError('INVALID_IDENTIFIER', `Invalid SQL identifier: ${String(name)}`);
+  if (typeof name !== "string" || !SAFE_SQL_IDENT.test(name)) {
+    throw codedError(
+      "INVALID_IDENTIFIER",
+      `Invalid SQL identifier: ${String(name)}`,
+    );
   }
   return name;
 }
@@ -67,8 +128,8 @@ function getFreePort() {
   return new Promise((resolve, reject) => {
     const server = net.createServer();
     server.unref();
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => {
+    server.on("error", reject);
+    server.listen(0, "127.0.0.1", () => {
       const addr = server.address();
       server.close((err) => {
         if (err) reject(err);
@@ -79,9 +140,9 @@ function getFreePort() {
 }
 
 function readPgVersion(pgBinDir) {
-  const out = execFileSync(path.join(pgBinDir, 'pg_dump'), ['--version'], {
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
+  const out = execFileSync(path.join(pgBinDir, "pg_dump"), ["--version"], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
   });
   return out.trim();
 }
@@ -92,15 +153,15 @@ function encryptDumpFile({ plainPath, encPath, encryptionKey, backupName }) {
   const iv = crypto.randomBytes(IV_BYTES);
   const aad = Buffer.concat([
     MAGIC_HEADER,
-    Buffer.from(`:${backupName || path.basename(encPath)}`, 'utf8'),
+    Buffer.from(`:${backupName || path.basename(encPath)}`, "utf8"),
   ]);
-  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
   cipher.setAAD(aad);
   const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
   const tag = cipher.getAuthTag();
   const output = Buffer.concat([MAGIC_HEADER, iv, tag, ciphertext]);
   writeFileSync(encPath, output, { mode: 0o600 });
-  const sha256 = crypto.createHash('sha256').update(output).digest('hex');
+  const sha256 = crypto.createHash("sha256").update(output).digest("hex");
   return { sha256, plainBytes: plaintext.length, cipherBytes: output.length };
 }
 
@@ -112,7 +173,7 @@ function decryptDumpFile({ encPath, plainPath, encryptionKey, backupName }) {
     raw.length < minLen ||
     !raw.subarray(0, MAGIC_HEADER.length).equals(MAGIC_HEADER)
   ) {
-    throw codedError('DECRYPT_FAILED', 'Invalid encrypted dump header');
+    throw codedError("DECRYPT_FAILED", "Invalid encrypted dump header");
   }
   const ivStart = MAGIC_HEADER.length;
   const tagStart = ivStart + IV_BYTES;
@@ -122,10 +183,10 @@ function decryptDumpFile({ encPath, plainPath, encryptionKey, backupName }) {
   const ciphertext = raw.subarray(ctStart);
   const aad = Buffer.concat([
     MAGIC_HEADER,
-    Buffer.from(`:${backupName || path.basename(encPath)}`, 'utf8'),
+    Buffer.from(`:${backupName || path.basename(encPath)}`, "utf8"),
   ]);
   try {
-    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+    const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
     decipher.setAAD(aad);
     decipher.setAuthTag(tag);
     const plaintext = Buffer.concat([
@@ -134,7 +195,7 @@ function decryptDumpFile({ encPath, plainPath, encryptionKey, backupName }) {
     ]);
     writeFileSync(plainPath, plaintext, { mode: 0o600 });
   } catch {
-    throw codedError('DECRYPT_FAILED', 'AES-256-GCM authentication failed');
+    throw codedError("DECRYPT_FAILED", "AES-256-GCM authentication failed");
   }
 }
 
@@ -146,11 +207,11 @@ export async function createEncryptedPgDump({
   pgBinDir = DEFAULT_PG_BIN,
   now = new Date(),
 }) {
-  if (typeof pgUrl !== 'string' || !pgUrl.trim()) {
-    throw codedError('MISSING_PG_URL', 'Source Postgres URL is required');
+  if (typeof pgUrl !== "string" || !pgUrl.trim()) {
+    throw codedError("MISSING_PG_URL", "Source Postgres URL is required");
   }
   mkdirSync(outputDir, { recursive: true, mode: 0o700 });
-  const workDir = mkdtempSync(path.join(os.tmpdir(), 'pg-dump-work-'));
+  const workDir = mkdtempSync(path.join(os.tmpdir(), "pg-dump-work-"));
   chmodSync(workDir, 0o700);
   const plainPath = path.join(workDir, `${backupName}.dump`);
   const encFileName = `${backupName}.dump.enc`;
@@ -159,16 +220,11 @@ export async function createEncryptedPgDump({
   const metaPath = path.join(outputDir, `${encFileName}.meta.json`);
 
   try {
-    execFileSync(
-      path.join(pgBinDir, 'pg_dump'),
-      [
-        '--format=custom',
-        '--no-owner',
-        '--no-acl',
-        `--file=${plainPath}`,
-        pgUrl,
-      ],
-      { stdio: ['ignore', 'pipe', 'pipe'] },
+    execPgBin(
+      pgBinDir,
+      "pg_dump",
+      ["--format=custom", "--no-owner", "--no-acl", `--file=${plainPath}`],
+      pgUrl,
     );
 
     const { sha256, plainBytes, cipherBytes } = encryptDumpFile({
@@ -185,7 +241,7 @@ export async function createEncryptedPgDump({
       `${JSON.stringify(
         {
           version: 1,
-          format: 'pg_dump-custom-aes-256-gcm',
+          format: "pg_dump-custom-aes-256-gcm",
           createdAt,
           pgVersion,
           backupName: encFileName,
@@ -211,39 +267,46 @@ export function verifyBackupFreshness({
   maxAgeHours = 26,
   now = new Date(),
 }) {
-  if (!existsSync(encPath) || !existsSync(sha256Path) || !existsSync(metaPath)) {
+  if (
+    !existsSync(encPath) ||
+    !existsSync(sha256Path) ||
+    !existsSync(metaPath)
+  ) {
     throw codedError(
-      'MISSING_BACKUP',
-      'Encrypted dump or required .sha256 / .meta.json sidecar is missing',
+      "MISSING_BACKUP",
+      "Encrypted dump or required .sha256 / .meta.json sidecar is missing",
     );
   }
   let meta;
   try {
-    meta = JSON.parse(readFileSync(metaPath, 'utf8'));
+    meta = JSON.parse(readFileSync(metaPath, "utf8"));
   } catch {
-    throw codedError('STALE_BACKUP', 'Invalid backup metadata JSON');
+    throw codedError("STALE_BACKUP", "Invalid backup metadata JSON");
   }
   const createdMs = Date.parse(meta?.createdAt);
   if (!Number.isFinite(createdMs)) {
-    throw codedError('STALE_BACKUP', 'Backup metadata is missing valid createdAt');
+    throw codedError(
+      "STALE_BACKUP",
+      "Backup metadata is missing valid createdAt",
+    );
   }
   const ageHours = (now.getTime() - createdMs) / 3_600_000;
   if (ageHours > maxAgeHours || ageHours < -1) {
     throw codedError(
-      'STALE_BACKUP',
+      "STALE_BACKUP",
       `Backup age ${ageHours.toFixed(2)}h exceeds maxAgeHours=${maxAgeHours}`,
     );
   }
-  const shaLine = readFileSync(sha256Path, 'utf8').trim();
-  const expectedSha = shaLine.split(/\s+/)[0]?.toLowerCase() ?? '';
+  const shaLine = readFileSync(sha256Path, "utf8").trim();
+  const expectedSha = shaLine.split(/\s+/)[0]?.toLowerCase() ?? "";
   const actualSha = crypto
-    .createHash('sha256')
+    .createHash("sha256")
     .update(readFileSync(encPath))
-    .digest('hex');
+    .digest("hex");
   if (!expectedSha || expectedSha !== actualSha) {
     throw codedError(
-      'CHECKSUM_MISMATCH',
-      'Encrypted dump SHA-256 does not match .sha256 sidecar',
+      "CHECKSUM_MISMATCH",
+      "Encrypted dump SHA-256 does not match .sha256 sidecar",
     );
   }
   return {
@@ -255,10 +318,11 @@ export function verifyBackupFreshness({
 }
 
 function runPsqlQuery(pgBinDir, dbUrl, sql) {
-  return execFileSync(
-    path.join(pgBinDir, 'psql'),
-    [dbUrl, '-X', '-A', '-t', '-q', '-v', 'ON_ERROR_STOP=1', '-c', sql],
-    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+  return execPgBin(
+    pgBinDir,
+    "psql",
+    ["-X", "-A", "-t", "-q", "-v", "ON_ERROR_STOP=1", "-c", sql],
+    dbUrl,
   );
 }
 
@@ -272,7 +336,7 @@ function listPublicTables(pgBinDir, dbUrl) {
      ORDER BY tablename COLLATE "C" ASC`,
   );
   return out
-    .split('\n')
+    .split("\n")
     .map((line) => line.trim())
     .filter(Boolean)
     .map((name) => assertValidTableIdent(name));
@@ -285,20 +349,21 @@ function checksumTable(pgBinDir, dbUrl, tableName) {
     dbUrl,
     `SELECT count(*)::text FROM public."${safe}"`,
   );
-  const rowCount = Number(countOut.trim() || '0');
+  const rowCount = Number(countOut.trim() || "0");
   const rowsOut = runPsqlQuery(
     pgBinDir,
     dbUrl,
     `SELECT row_to_json(t)::text
-     FROM (SELECT * FROM public."${safe}" ORDER BY 1) t`,
+     FROM public."${safe}" AS t
+     ORDER BY row_to_json(t)::text COLLATE "C"`,
   );
-  const hash = crypto.createHash('sha256');
-  for (const line of rowsOut.split('\n')) {
+  const hash = crypto.createHash("sha256");
+  for (const line of rowsOut.split("\n")) {
     if (!line) continue;
     hash.update(line);
-    hash.update('\n');
+    hash.update("\n");
   }
-  return { rowCount, sha256: hash.digest('hex') };
+  return { rowCount, sha256: hash.digest("hex") };
 }
 
 export async function runPostgresRestoreDrill({
@@ -314,13 +379,13 @@ export async function runPostgresRestoreDrill({
 }) {
   verifyBackupFreshness({ encPath, sha256Path, metaPath, maxAgeHours, now });
 
-  const meta = JSON.parse(readFileSync(metaPath, 'utf8'));
-  const workDir = mkdtempSync(path.join(os.tmpdir(), 'pg-restore-drill-'));
+  const meta = JSON.parse(readFileSync(metaPath, "utf8"));
+  const workDir = mkdtempSync(path.join(os.tmpdir(), "pg-restore-drill-"));
   chmodSync(workDir, 0o700);
-  const plainDumpPath = path.join(workDir, 'restored.dump');
-  const dataDir = path.join(workDir, 'pgdata');
-  const sockDir = path.join(workDir, 'pgsock');
-  const logFile = path.join(workDir, 'postgres.log');
+  const plainDumpPath = path.join(workDir, "restored.dump");
+  const dataDir = path.join(workDir, "pgdata");
+  const sockDir = path.join(workDir, "pgsock");
+  const logFile = path.join(workDir, "postgres.log");
   let pgStarted = false;
 
   try {
@@ -332,46 +397,48 @@ export async function runPostgresRestoreDrill({
     });
 
     execFileSync(
-      path.join(pgBinDir, 'initdb'),
+      path.join(pgBinDir, "initdb"),
       [
-        '-D',
+        "-D",
         dataDir,
-        '-U',
-        'postgres',
-        '--auth=trust',
-        '--encoding=UTF8',
-        '--locale=C',
+        "-U",
+        "postgres",
+        "--auth=trust",
+        "--encoding=UTF8",
+        "--locale=C",
       ],
-      { stdio: ['ignore', 'pipe', 'pipe'] },
+      { stdio: ["ignore", "pipe", "pipe"] },
     );
     mkdirSync(sockDir, { mode: 0o700 });
     const port = await getFreePort();
     execFileSync(
-      path.join(pgBinDir, 'pg_ctl'),
+      path.join(pgBinDir, "pg_ctl"),
       [
-        '-D',
+        "-D",
         dataDir,
-        '-l',
+        "-l",
         logFile,
-        '-o',
+        "-o",
         `-k ${sockDir} -p ${port} -h 127.0.0.1`,
-        'start',
+        "start",
       ],
-      { stdio: ['ignore', 'pipe', 'pipe'] },
+      { stdio: ["ignore", "pipe", "pipe"] },
     );
     pgStarted = true;
 
     const targetUrl = `postgresql://postgres@127.0.0.1:${port}/postgres`;
-    execFileSync(
-      path.join(pgBinDir, 'pg_restore'),
+    execPgBin(
+      pgBinDir,
+      "pg_restore",
       [
-        '--no-owner',
-        '--no-acl',
-        '--exit-on-error',
-        `--dbname=${targetUrl}`,
+        "--no-owner",
+        "--no-acl",
+        "--exit-on-error",
+        "-d",
+        "postgres",
         plainDumpPath,
       ],
-      { stdio: ['ignore', 'pipe', 'pipe'] },
+      targetUrl,
     );
 
     const targetTables =
@@ -382,9 +449,12 @@ export async function runPostgresRestoreDrill({
     for (const table of targetTables) {
       const srcSum = checksumTable(pgBinDir, sourcePgUrl, table);
       const dstSum = checksumTable(pgBinDir, targetUrl, table);
-      if (srcSum.rowCount !== dstSum.rowCount || srcSum.sha256 !== dstSum.sha256) {
+      if (
+        srcSum.rowCount !== dstSum.rowCount ||
+        srcSum.sha256 !== dstSum.sha256
+      ) {
         throw codedError(
-          'PARITY_MISMATCH',
+          "PARITY_MISMATCH",
           `Restored table ${table} diverged from source (srcRows=${srcSum.rowCount}, dstRows=${dstSum.rowCount})`,
         );
       }
@@ -396,15 +466,15 @@ export async function runPostgresRestoreDrill({
       pgVersion: meta.pgVersion || readPgVersion(pgBinDir),
       tablesVerified: targetTables.length,
       rowsVerified: totalRows,
-      status: 'PASS',
+      status: "PASS",
     };
   } finally {
     if (pgStarted) {
       try {
         execFileSync(
-          path.join(pgBinDir, 'pg_ctl'),
-          ['-D', dataDir, '-m', 'immediate', 'stop'],
-          { stdio: ['ignore', 'pipe', 'pipe'] },
+          path.join(pgBinDir, "pg_ctl"),
+          ["-D", dataDir, "-m", "immediate", "stop"],
+          { stdio: ["ignore", "pipe", "pipe"] },
         );
       } catch {
         // ignore stop failure during cleanup
@@ -423,11 +493,14 @@ async function runCli() {
   };
   const hasFlag = (name) => args.includes(`--${name}`);
 
-  if (hasFlag('verify-freshness')) {
-    const encPath = flag('enc-path');
-    const sha256Path = flag('sha256-path') || `${encPath}.sha256`;
-    const metaPath = flag('meta-path') || `${encPath}.meta.json`;
-    const maxAgeHours = Number(flag('max-age-hours') ?? '26');
+  if (hasFlag("verify-freshness")) {
+    const encPath = flag("enc-path");
+    if (!encPath) {
+      throw codedError("MISSING_BACKUP", "--enc-path is required");
+    }
+    const sha256Path = flag("sha256-path") || `${encPath}.sha256`;
+    const metaPath = flag("meta-path") || `${encPath}.meta.json`;
+    const maxAgeHours = Number(flag("max-age-hours") ?? "26");
     const res = verifyBackupFreshness({
       encPath,
       sha256Path,
@@ -438,12 +511,12 @@ async function runCli() {
     return;
   }
 
-  if (hasFlag('create-dump')) {
-    const outputDir = flag('output-dir');
-    const backupName = flag('backup-name');
+  if (hasFlag("create-dump")) {
+    const outputDir = flag("output-dir");
+    const backupName = flag("backup-name");
     const pgUrl =
-      process.env.POSTGRES_BACKUP_URI || process.env.POSTGRES_URL || '';
-    const encryptionKey = process.env.POSTGRES_BACKUP_KEY || '';
+      process.env.POSTGRES_BACKUP_URI || process.env.POSTGRES_URL || "";
+    const encryptionKey = process.env.POSTGRES_BACKUP_KEY || "";
     const res = await createEncryptedPgDump({
       pgUrl,
       outputDir,
@@ -454,14 +527,17 @@ async function runCli() {
     return;
   }
 
-  if (hasFlag('drill')) {
-    const encPath = flag('enc-path');
-    const sha256Path = flag('sha256-path') || `${encPath}.sha256`;
-    const metaPath = flag('meta-path') || `${encPath}.meta.json`;
-    const maxAgeHours = Number(flag('max-age-hours') ?? '26');
+  if (hasFlag("drill")) {
+    const encPath = flag("enc-path");
+    if (!encPath) {
+      throw codedError("MISSING_BACKUP", "--enc-path is required");
+    }
+    const sha256Path = flag("sha256-path") || `${encPath}.sha256`;
+    const metaPath = flag("meta-path") || `${encPath}.meta.json`;
+    const maxAgeHours = Number(flag("max-age-hours") ?? "26");
     const sourcePgUrl =
-      process.env.POSTGRES_BACKUP_URI || process.env.POSTGRES_URL || '';
-    const encryptionKey = process.env.POSTGRES_BACKUP_KEY || '';
+      process.env.POSTGRES_BACKUP_URI || process.env.POSTGRES_URL || "";
+    const encryptionKey = process.env.POSTGRES_BACKUP_KEY || "";
     const receipt = await runPostgresRestoreDrill({
       sourcePgUrl,
       encPath,
@@ -475,14 +551,14 @@ async function runCli() {
   }
 
   throw codedError(
-    'USAGE',
-    'Specify one of --create-dump, --verify-freshness, or --drill',
+    "USAGE",
+    "Specify one of --create-dump, --verify-freshness, or --drill",
   );
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
   runCli().catch((err) => {
-    process.stderr.write(`${err.message}\n`);
+    process.stderr.write(`${redactUriSecrets(err.message)}\n`);
     process.exit(1);
   });
 }
