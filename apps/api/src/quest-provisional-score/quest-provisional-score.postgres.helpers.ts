@@ -102,6 +102,7 @@ export type PgQuestRow = {
   end_date: unknown;
   tasks: unknown;
   rewards: unknown;
+  hidden_backup_offer_ids: unknown;
   provisional_scoring_policy: string | null;
   provisional_scoring_state: string | null;
   provisional_scoring_projection_version: number | null;
@@ -128,6 +129,7 @@ export function pgQuestSelectColumns(aliasPrefix = ''): PgSqlFragment {
     ${pgUtcSelect(`${p}end_date`, 'end_date')},
     ${pgRaw(`${p}tasks`)} AS tasks,
     ${pgRaw(`${p}rewards`)} AS rewards,
+    ${pgRaw(`${p}hidden_backup_offer_ids`)} AS hidden_backup_offer_ids,
     ${pgRaw(`${p}provisional_scoring_policy`)} AS provisional_scoring_policy,
     ${pgRaw(`${p}provisional_scoring_state`)} AS provisional_scoring_state,
     ${pgRaw(`${p}provisional_scoring_projection_version`)} AS provisional_scoring_projection_version,
@@ -215,6 +217,9 @@ export function decodeQuestRow(row: PgQuestRow): Record<string, unknown> {
   if (endDate !== undefined) out.end_date = endDate;
   if (row.tasks !== null) out.tasks = row.tasks;
   if (row.rewards !== null) out.rewards = row.rewards;
+  if (Array.isArray(row.hidden_backup_offer_ids)) {
+    out.hidden_backup_offer_ids = row.hidden_backup_offer_ids.map(String);
+  }
   const scoring = decodeQuestProvisionalScoring(row);
   if (scoring !== undefined) {
     out.provisional_scoring = scoring;

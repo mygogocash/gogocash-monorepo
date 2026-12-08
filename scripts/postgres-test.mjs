@@ -55,6 +55,7 @@ const dualStoreSpecs = new Set([
   "src/ops-alert/scheduler-health.recorded.postgres.spec.ts", // #6416 Part 1c
   "src/ops-alert/shop-orders-watch-runs.recorded.postgres.spec.ts", // #6416 Part 1d
   "src/ops-alert/untagged-order-alert-settings.recorded.postgres.spec.ts", // #6416 Part 1e
+  "src/quest-provisional-score/quest-provisional-score-p7.recorded.postgres.spec.ts", // #6403 Part 7 (unmigrated operator collections)
 ]);
 
 export const REPORT_DIR_VARIABLE = "POSTGRES_TEST_REPORT_DIR";

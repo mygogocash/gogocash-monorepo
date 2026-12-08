@@ -67,6 +67,7 @@ type PgConversionQueueRow = {
   currency: string;
   sale_amount: string;
   payout: string;
+  lifecycle_transition_version: number | null;
   updated_at: unknown;
   created_at: unknown;
   stored_null_keys: string[] | null;
@@ -139,6 +140,7 @@ const CONVERSION_QUEUE_COLUMNS = pgSql`
   currency,
   sale_amount,
   payout,
+  lifecycle_transition_version,
   ${pgUtcSelect('updated_at', 'updated_at')},
   ${pgUtcSelect('created_at', 'created_at')},
   stored_null_keys,
@@ -212,6 +214,12 @@ export function decodeQueueConversionRow(
   if (!absent.has('currency')) out.currency = row.currency;
   if (!absent.has('sale_amount')) out.sale_amount = Number(row.sale_amount);
   if (!absent.has('payout')) out.payout = Number(row.payout);
+  if (
+    row.lifecycle_transition_version !== null &&
+    row.lifecycle_transition_version !== undefined
+  ) {
+    out.lifecycle_transition_version = Number(row.lifecycle_transition_version);
+  }
 
   if (!absent.has('updatedAt')) {
     const updatedAt = parsePgDate(row.updated_at);

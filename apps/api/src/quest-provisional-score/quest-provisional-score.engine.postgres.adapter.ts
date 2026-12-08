@@ -611,14 +611,19 @@ function buildUpdateAssignments(
 type PgConversionRow = {
   id: string;
   conversion_id: string;
+  conversion_id_kind: string;
+  conversion_id_raw: unknown;
   provider_conversion_id: string | null;
   provider_account: string | null;
   offer_id: string;
   merchant_id: string;
   source: string | null;
   user_id: string | null;
+  user_id_kind: string | null;
+  user_id_raw: unknown;
   merged_from_user_id: string | null;
   conversion_status: string;
+  conversion_status_raw: unknown;
   datetime_conversion: unknown;
   currency: string;
   sale_amount: string;
@@ -632,6 +637,8 @@ type PgConversionRow = {
   lifecycle_occurred_at: unknown;
   created_at: unknown;
   updated_at: unknown;
+  stored_null_keys: string[] | null;
+  stored_absent_keys: string[] | null;
 };
 
 type PgPurchasePointRow = {
@@ -1051,14 +1058,19 @@ export class PostgresQuestProvisionalScoreEngineAdapter extends QuestProvisional
       SELECT
         id,
         conversion_id,
+        conversion_id_kind,
+        conversion_id_raw,
         provider_conversion_id,
         provider_account,
         offer_id,
         merchant_id,
         source,
         user_id,
+        user_id_kind,
+        user_id_raw,
         merged_from_user_id,
         conversion_status,
+        conversion_status_raw,
         ${pgUtcSelect('datetime_conversion', 'datetime_conversion')},
         currency,
         sale_amount,
@@ -1071,32 +1083,79 @@ export class PostgresQuestProvisionalScoreEngineAdapter extends QuestProvisional
         lifecycle_transition_id,
         ${pgUtcSelect('lifecycle_occurred_at', 'lifecycle_occurred_at')},
         ${pgUtcSelect('created_at', 'created_at')},
-        ${pgUtcSelect('updated_at', 'updated_at')}
+        ${pgUtcSelect('updated_at', 'updated_at')},
+        stored_null_keys,
+        stored_absent_keys
       FROM ${this.conversionsTable}
       WHERE id = ${idHex}
       LIMIT 1
     `);
     const row = rows[0];
     if (!row) return null;
+    const absent = new Set(row.stored_absent_keys ?? []);
+    const nulls = new Set(row.stored_null_keys ?? []);
     const out: Record<string, unknown> = {
       _id: toObjectId(row.id),
-      conversion_id: Number(row.conversion_id),
-      offer_id: Number(row.offer_id),
-      merchant_id: Number(row.merchant_id),
-      conversion_status: row.conversion_status,
-      datetime_conversion: parsePgDate(row.datetime_conversion),
-      currency: row.currency,
-      sale_amount: Number(row.sale_amount),
-      payout: Number(row.payout),
     };
-    if (row.provider_conversion_id !== null) {
-      out.provider_conversion_id = row.provider_conversion_id;
+    if (!absent.has('conversion_id')) {
+      if (row.conversion_id_kind === 'null' || nulls.has('conversion_id')) {
+        out.conversion_id = null;
+      } else if (
+        row.conversion_id_kind === 'raw' &&
+        row.conversion_id_raw !== undefined
+      ) {
+        out.conversion_id = row.conversion_id_raw;
+      } else {
+        out.conversion_id = Number(row.conversion_id);
+      }
     }
-    if (row.provider_account !== null) {
-      out.provider_account = row.provider_account;
+    if (!absent.has('offer_id')) out.offer_id = Number(row.offer_id);
+    if (!absent.has('merchant_id')) out.merchant_id = Number(row.merchant_id);
+    if (!absent.has('conversion_status')) {
+      out.conversion_status =
+        row.conversion_status_raw !== null &&
+        row.conversion_status_raw !== undefined
+          ? row.conversion_status_raw
+          : row.conversion_status;
     }
-    if (row.source !== null) out.source = row.source;
-    if (row.user_id !== null) out.user_id = toObjectId(row.user_id);
+    if (!absent.has('datetime_conversion')) {
+      const dt = parsePgDate(row.datetime_conversion);
+      if (dt !== undefined) out.datetime_conversion = dt;
+    }
+    if (!absent.has('currency')) out.currency = row.currency;
+    if (!absent.has('sale_amount')) out.sale_amount = Number(row.sale_amount);
+    if (!absent.has('payout')) out.payout = Number(row.payout);
+    if (!absent.has('provider_conversion_id')) {
+      if (row.provider_conversion_id !== null) {
+        out.provider_conversion_id = row.provider_conversion_id;
+      } else if (nulls.has('provider_conversion_id')) {
+        out.provider_conversion_id = null;
+      }
+    }
+    if (!absent.has('provider_account')) {
+      if (row.provider_account !== null) {
+        out.provider_account = row.provider_account;
+      } else if (nulls.has('provider_account')) {
+        out.provider_account = null;
+      }
+    }
+    if (!absent.has('source')) {
+      if (row.source !== null) out.source = row.source;
+      else if (nulls.has('source')) out.source = null;
+    }
+    if (!absent.has('user_id')) {
+      if (row.user_id_kind === 'objectid' && row.user_id !== null) {
+        out.user_id = toObjectId(row.user_id);
+      } else if (row.user_id_kind === 'string' && row.user_id !== null) {
+        out.user_id = row.user_id;
+      } else if (row.user_id_kind === 'raw' && row.user_id_raw !== undefined) {
+        out.user_id = row.user_id_raw;
+      } else if (row.user_id !== null) {
+        out.user_id = toObjectId(row.user_id);
+      } else if (nulls.has('user_id')) {
+        out.user_id = null;
+      }
+    }
     if (row.merged_from_user_id !== null) {
       out.merged_from_user_id = toObjectId(row.merged_from_user_id);
     }
@@ -1207,6 +1266,7 @@ export class PostgresQuestProvisionalScoreEngineAdapter extends QuestProvisional
     tx: TransactionToken,
   ): Promise<void> {
     const idHex = tryObjectIdHex(doc._id) ?? new Types.ObjectId().toHexString();
+    const now = new Date();
     try {
       await this.executor(tx).execute(pgSql`
         INSERT INTO ${this.eventsTable} (
@@ -1240,8 +1300,8 @@ export class PostgresQuestProvisionalScoreEngineAdapter extends QuestProvisional
           ${bindTypedValue(doc.projection_version, 'int')},
           ${bindTypedValue(doc.event_kind ?? null, 'text')},
           ${bindTypedValue(doc.replay_generation ?? null, 'int')},
-          ${bindTypedValue(doc.createdAt ?? doc.created_at ?? null, 'date')},
-          ${bindTypedValue(doc.updatedAt ?? doc.updated_at ?? null, 'date')}
+          ${bindTypedValue(doc.createdAt ?? doc.created_at ?? now, 'date')},
+          ${bindTypedValue(doc.updatedAt ?? doc.updated_at ?? now, 'date')}
         )
       `);
     } catch (error) {
@@ -1259,6 +1319,10 @@ export class PostgresQuestProvisionalScoreEngineAdapter extends QuestProvisional
   ): Promise<{ matchedCount: number }> {
     const assignments = buildUpdateAssignments(update, STATE_COLUMNS);
     if (assignments.length === 0) return { matchedCount: 0 };
+    const setObj = isPlainObject(update.$set) ? update.$set : {};
+    if (setObj.updated_at === undefined && setObj.updatedAt === undefined) {
+      assignments.push(pgSql`updated_at = ${pgUtcBind(new Date())}`);
+    }
     const where = compileFilter(filter, STATE_COLUMNS);
     const count = await this.executor(tx).execute(pgSql`
       UPDATE ${this.statesTable}
@@ -1273,6 +1337,7 @@ export class PostgresQuestProvisionalScoreEngineAdapter extends QuestProvisional
     tx: TransactionToken,
   ): Promise<void> {
     const idHex = tryObjectIdHex(doc._id) ?? new Types.ObjectId().toHexString();
+    const now = new Date();
     try {
       await this.executor(tx).execute(pgSql`
         INSERT INTO ${this.statesTable} (
@@ -1305,8 +1370,8 @@ export class PostgresQuestProvisionalScoreEngineAdapter extends QuestProvisional
           ${bindTypedValue(doc.score_conversion_at ?? null, 'date')},
           ${bindTypedValue(doc.last_observed_at ?? null, 'date')},
           ${bindTypedValue(doc.source_transition_version ?? null, 'int')},
-          ${bindTypedValue(doc.createdAt ?? doc.created_at ?? null, 'date')},
-          ${bindTypedValue(doc.updatedAt ?? doc.updated_at ?? null, 'date')}
+          ${bindTypedValue(doc.createdAt ?? doc.created_at ?? now, 'date')},
+          ${bindTypedValue(doc.updatedAt ?? doc.updated_at ?? now, 'date')}
         )
       `);
     } catch (error) {
@@ -1386,14 +1451,16 @@ export class PostgresQuestProvisionalScoreEngineAdapter extends QuestProvisional
     };
     const idHex =
       tryObjectIdHex(merged._id) ?? new Types.ObjectId().toHexString();
+    const now = new Date();
     const updateAssignments = buildUpdateAssignments(
       { $set: setFields },
       PROJECTION_COLUMNS,
     );
-    if (updateAssignments.length === 0) {
-      updateAssignments.push(
-        pgSql`updated_at = COALESCE(EXCLUDED.updated_at, ${pgRaw('quest_user_score_projections.updated_at')})`,
-      );
+    if (
+      setFields.updated_at === undefined &&
+      setFields.updatedAt === undefined
+    ) {
+      updateAssignments.push(pgSql`updated_at = ${pgUtcBind(now)}`);
     }
     const activeMerchantIds = Array.isArray(merged.active_merchant_ids)
       ? merged.active_merchant_ids.map((n) => Math.trunc(Number(n)))
@@ -1421,8 +1488,8 @@ export class PostgresQuestProvisionalScoreEngineAdapter extends QuestProvisional
           ${String(merged.source_high_water ?? '0')},
           ${String(merged.point_source_high_water ?? '0')},
           ${bindTypedValue(merged.projected_at ?? null, 'date')},
-          ${bindTypedValue(merged.createdAt ?? merged.created_at ?? null, 'date')},
-          ${bindTypedValue(merged.updatedAt ?? merged.updated_at ?? null, 'date')}
+          ${bindTypedValue(merged.createdAt ?? merged.created_at ?? now, 'date')},
+          ${bindTypedValue(merged.updatedAt ?? merged.updated_at ?? now, 'date')}
         )
         ON CONFLICT (quest_id, projection_version, user_id)
         DO UPDATE SET ${pgJoin(updateAssignments, ', ')}
@@ -1505,11 +1572,13 @@ export class PostgresQuestProvisionalScoreEngineAdapter extends QuestProvisional
           id, lease_key, owner_token,
           expires_at, expires_at_stored,
           last_completed_at_stored,
+          backoff_attempts,
           created_at, updated_at
         ) VALUES (
           ${idHex}, ${leaseKey}, ${ownerToken},
           ${expiresBind}, true,
           false,
+          0,
           ${nowBind}, ${nowBind}
         )
         ON CONFLICT (lease_key) DO UPDATE SET
@@ -1542,7 +1611,8 @@ export class PostgresQuestProvisionalScoreEngineAdapter extends QuestProvisional
       UPDATE ${this.leasesTable}
       SET
         expires_at = ${pgUtcBind(expiresAt)},
-        expires_at_stored = true
+        expires_at_stored = true,
+        updated_at = ${pgUtcBind(new Date())}
       WHERE lease_key = ${leaseKey}
         AND owner_token = ${ownerToken}
     `);
