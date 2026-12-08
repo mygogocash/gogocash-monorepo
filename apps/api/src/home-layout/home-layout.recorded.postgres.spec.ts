@@ -1,5 +1,6 @@
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
 import { CountriesService } from 'src/countries/countries.service';
 import { applyMigrationFile } from 'src/data-access/postgres/apply-migration';
 import { optionalLocalMongoUri } from 'src/test-support/local-mongo-uri';
@@ -120,7 +121,7 @@ describeBoth('home layout, recorded responses on PostgreSQL (#6410)', () => {
   };
 
   const { replay, connection } = useRecordedApp('home-layout', baseMongoUri!, {
-    modules: [HomeLayoutModule],
+    modules: [AdminGuardAccountsModule, HomeLayoutModule],
     newRowsIn: ['admin_activity_events'],
     guards: [AuthAdminGuard, RolesGuard],
     user: RECORDED_HQ_ADMIN,

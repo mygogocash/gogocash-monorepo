@@ -8,6 +8,7 @@ import request from 'supertest';
 
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
 import envConfig from 'src/config/env.config';
 import { applyMigrationFile } from 'src/data-access/postgres/apply-migration';
 import {
@@ -272,7 +273,7 @@ describeBoth(
       booting = startRecordedApp(
         localMongoDatabaseUri(baseMongoUri!, database),
         {
-          modules: [TrackingTestOrdersRecordedModule],
+          modules: [AdminGuardAccountsModule, TrackingTestOrdersRecordedModule],
           guards: [AuthAdminGuard, RolesGuard],
           user: RECORDED_HQ_ADMIN,
           providers: [[TrackingTestOrdersPort as never, port]],

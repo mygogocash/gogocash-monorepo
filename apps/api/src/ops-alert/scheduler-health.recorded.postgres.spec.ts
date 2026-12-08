@@ -12,6 +12,7 @@ import { RolesGuard } from 'src/admin/roles.guard';
 import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
 import { ShopOrdersWatchAdminController } from 'src/admin/shop-orders-watch/shop-orders-watch-admin.controller';
 import { UntaggedOrdersAdminController } from 'src/admin/untagged-orders/untagged-orders-admin.controller';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
 import { USER_ADMIN_COLLECTION } from 'src/admin/user-admin/schemas/user-admin.schema';
 import envConfig from 'src/config/env.config';
 import { EmailService } from 'src/email/email.service';
@@ -357,7 +358,7 @@ describeBoth(
       'ops-alert',
       baseMongoUri!,
       {
-        modules: [OpsAlertRecordedModule],
+        modules: [AdminGuardAccountsModule, OpsAlertRecordedModule],
         guards: [AuthAdminGuard, RolesGuard],
         user: RECORDED_HQ_ADMIN,
         providers: [
