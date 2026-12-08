@@ -18,22 +18,23 @@ During the planned Neon Postgres cutover write-freeze (`#6406`, `15–30 min`), 
 | `/ads/rewarded/*` | `GET`, `POST /ads/rewarded/ssv` | `hold` | `verified` | Verified in `knowledge/rewards/rewarded-ads.md`: 5 retries at 1-second intervals (~5s total), shorter than freeze; idempotency `ssv:<transaction_id>`. `/permit` & `/status` are `passthrough`. |
 | `/webhooks/*` | `POST /webhooks/line-messaging`, `POST /webhooks/facebook-messenger`, `POST /webhooks/resend` | `hold` | `unknown` / `partial` | LINE & Facebook retry schedules `unknown`; Resend/Svix `partial` (`EARLY_UNMATCHED_RETRY_MS = 10m` in `resend-webhook.service.ts`, full Svix schedule unknown). `GET /webhooks/facebook-messenger` challenge is `passthrough`. |
 
-## Scoped Cloudflare Credential Permissions
+## Scoped Cloudflare Credential Permissions & Durable Object Backing
 
-Provision a dedicated Cloudflare API token scoped strictly to the callback-hold worker and its backing store (`HOLD_STORE`), with no zone-wide DNS or billing permissions:
+Provision a dedicated Cloudflare API token scoped strictly to the callback-hold worker and its SQLite-backed Durable Object store (`HOLD_STORE_DO` -> `HoldStoreDurableObject`), with no zone-wide DNS or billing permissions:
 
 - **Account:** `Workers Scripts: Edit` (scoped to `gogocash-callback-hold` only)
-- **Account:** `Workers KV Storage: Edit` or `Durable Objects` binding for `HOLD_STORE` only
+- **Durable Objects:** `HOLD_STORE_DO` binding (`HoldStoreDurableObject`, SQLite migration `v1`, singleton `idFromName("global-hold")`)
 - **Zone:** `Workers Routes: Edit` (scoped to `api.gogocash.co` / preview zone only)
-- **Secrets (via Wrangler secret / secret channel, never committed):**
+- **Secrets (via `wrangler secret put`, never committed):**
   - `HOLD_ENCRYPTION_KEY`: 32-byte base64 AES-256-GCM key
+  - `HOLD_ADMIN_TOKEN`: operator Bearer token protecting `GET /__hold/status` and `POST /__hold/replay` (`503` if unset, `401` on mismatch)
 
 ## Freeze, Replay, and Verify-Empty Procedure
 
-1. **Pre-freeze:** Confirm `FREEZE_HOLD_ACTIVE=0` and run `node --test scripts/migration/callback-hold/callback-hold.test.mjs`.
-2. **Enter freeze:** Flip `FREEZE_HOLD_ACTIVE=1` on the callback-hold worker before enabling the API maintenance gate (`#6406`). Confirm callback probes return `202 Accepted` with `{ status: "held", seq }` and zero plaintext reflection.
+1. **Pre-freeze:** Confirm `FREEZE_HOLD_ACTIVE=0` in `wrangler.jsonc`, verify `node --test scripts/migration/callback-hold/callback-hold.test.mjs scripts/migration/callback-hold/callback-hold-do.test.mjs`, and verify `GET /__hold/status` (with `Authorization: Bearer $HOLD_ADMIN_TOKEN`) reports `{ "freezeHoldActive": false, "heldCount": 0 }`.
+2. **Enter freeze:** Set `FREEZE_HOLD_ACTIVE=1` on `gogocash-callback-hold` before enabling the API maintenance gate (`#6406`). Confirm callback probes return `202 Accepted` with `{ status: "held", seq }` and zero plaintext reflection, and confirm `GET /__hold/status` increments `heldCount`.
 3. **Cutover & unfreeze API:** Complete `mongo-to-pg-copy.mjs`, parity verification, and `DATA_STORE=postgres` switch, then lift the API maintenance gate.
-4. **Replay in strict arrival order:** Run `replayHeldCallbacks` against the live Postgres-backed API origin (`targetOrigin`).
-   - Each record is decrypted, sent with `x-gogocash-replay-id`, and deleted from `HOLD_STORE` **only** after a confirmed `2xx` response.
-   - Any `5xx` halts replay in order so no later event overtakes an unapplied earlier event.
-5. **Exit freeze & verify empty:** Once `store.list()` returns `0` remaining records, flip `FREEZE_HOLD_ACTIVE=0` and confirm `0` held entries remain in `HOLD_STORE`.
+4. **Replay in strict arrival order:** Invoke `POST /__hold/replay` with `Authorization: Bearer $HOLD_ADMIN_TOKEN` (which calls `replayHeldCallbacks` against `ORIGIN_URL` using the singleton `HOLD_STORE_DO`):
+   - Each record is decrypted, forwarded with `x-gogocash-replay-id`, and deleted from `HOLD_STORE_DO` **only** after a confirmed `2xx` response.
+   - Any non-`2xx` / `5xx` upstream answer halts replay in strict `seq` order and returns `502` with `{ replayed, remaining, haltedOnStatus }` (zero plaintext), so no later event overtakes an earlier failed event. Retry `POST /__hold/replay` once the upstream is healthy until `remaining === 0` and `haltedOnStatus === null`.
+5. **Exit freeze & verify empty:** Once `GET /__hold/status` reports `heldCount === 0`, flip `FREEZE_HOLD_ACTIVE=0` and re-confirm `GET /__hold/status` returns `{ "freezeHoldActive": false, "heldCount": 0 }`.

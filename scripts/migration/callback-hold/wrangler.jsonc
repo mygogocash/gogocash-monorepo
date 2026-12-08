@@ -9,5 +9,19 @@
   "vars": {
     "FREEZE_HOLD_ACTIVE": "0",
     "ORIGIN_URL": "https://api-origin.example.invalid"
-  }
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "HOLD_STORE_DO",
+        "class_name": "HoldStoreDurableObject"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["HoldStoreDurableObject"]
+    }
+  ]
 }
