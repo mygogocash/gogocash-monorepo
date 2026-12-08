@@ -7035,7 +7035,7 @@ table users
   column sessions_revoked_at timestamp with time zone
   column address text
   column id_crossmint text
-  column id_firebase text COLLATE "C" NOT NULL
+  column id_firebase text COLLATE "C"
   column email text COLLATE "C"
   column username text
   column id_twitter text
@@ -7134,13 +7134,12 @@ table users
   column username_raw jsonb
   constraint users_deletion_follows_user_id_objectid CHECK (deletion_follows_user_id ~ '^[0-9a-f]{24}$'::text)
   constraint users_extra_object CHECK (extra IS NULL OR jsonb_typeof(extra) = 'object'::text)
-  constraint users_id_firebase_not_null NOT NULL id_firebase
   constraint users_id_not_null NOT NULL id
   constraint users_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
   constraint users_merged_into_user_id_objectid CHECK (merged_into_user_id ~ '^[0-9a-f]{24}$'::text)
   constraint users_pkey PRIMARY KEY (id)
   index email_1 CREATE UNIQUE INDEX email_1 ON <schema>.users USING btree (email) NULLS NOT DISTINCT WHERE (email IS NOT NULL)
-  index id_firebase_1 CREATE UNIQUE INDEX id_firebase_1 ON <schema>.users USING btree (id_firebase) NULLS NOT DISTINCT
+  index id_firebase_1 CREATE UNIQUE INDEX id_firebase_1 ON <schema>.users USING btree (id_firebase) NULLS NOT DISTINCT WHERE (id_firebase IS NOT NULL)
   index mobile_1 CREATE UNIQUE INDEX mobile_1 ON <schema>.users USING btree (mobile) NULLS NOT DISTINCT WHERE (mobile IS NOT NULL)
   index phone_1 CREATE UNIQUE INDEX phone_1 ON <schema>.users USING btree (phone) NULLS NOT DISTINCT WHERE (phone IS NOT NULL)
   index uniq_user_id_facebook CREATE UNIQUE INDEX uniq_user_id_facebook ON <schema>.users USING btree (id_facebook) NULLS NOT DISTINCT WHERE (id_facebook > ''::text)

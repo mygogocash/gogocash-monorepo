@@ -146,17 +146,7 @@ function cases(): KeyCase[] {
   const linked = oid();
   return [
     // users
-    {
-      name: 'id_firebase_1',
-      table: 'users',
-      refused: [
-        {
-          why: 'the same Firebase uid',
-          rows: two(user, { id_firebase: 'uid-1' }),
-        },
-      ],
-      kept: [],
-    },
+    sparseUserKey('id_firebase_1', 'id_firebase', 'uid-1'),
     sparseUserKey('email_1', 'email', 'member@example.com'),
     sparseUserKey('mobile_1', 'mobile', '+66800000001'),
     sparseUserKey('phone_1', 'phone', '+66800000002'),

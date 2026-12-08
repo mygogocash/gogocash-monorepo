@@ -904,7 +904,7 @@ const USERS_COLS = [
   col("sessions_revoked_at", "timestamptz"),
   col("address", "text"),
   col("id_crossmint", "text"),
-  col("id_firebase", "text", "id_firebase", { notNull: true }),
+  col("id_firebase", "text"),
   col("email", "text"),
   col("username", "text"),
   col("id_twitter", "text"),
@@ -3266,9 +3266,13 @@ function mapUserMyCashbacksDoc(doc) {
     metadata_first_time_bonus_amount: meta.firstTimeBonusAmount,
     metadata_got_first_time_bonus: meta.gotFirstTimeBonus,
     metadata_joined_stair_sequence_bonus: meta.joinedStairSequenceBonus,
-    metadata_joined_stair_sequence_bonus_at: meta.joinedStairSequenceBonusAt,
+    metadata_joined_stair_sequence_bonus_at:
+      meta.joinedStairSequenceBonusAt === false
+        ? null
+        : meta.joinedStairSequenceBonusAt,
     metadata_joined_vip_bonus: meta.joinedVipBonus,
-    metadata_joined_vip_bonus_at: meta.joinedVipBonusAt,
+    metadata_joined_vip_bonus_at:
+      meta.joinedVipBonusAt === false ? null : meta.joinedVipBonusAt,
     flags_has_request_tngd_token: flags.hasRequestTNGDToken,
     flags_is_redirected_from_browser: flags.isRedirectedFromBrowser,
   });
@@ -6948,6 +6952,7 @@ const EMAIL_OTP_VERIFICATIONS_COLS = [
   col("failed_total", "integer", "failedTotal", {
     altMongoField: "failed_total",
     notNull: true,
+    defaultValue: 0,
   }),
   col("locked_until", "timestamptz", "lockedUntil", {
     altMongoField: "locked_until",
@@ -7433,7 +7438,10 @@ const POSTHOG_PERSON_DELETIONS_COLS = [
   col("vendor_requests_sent", "integer"),
   col("vendor_answers_read", "integer"),
   col("vendor_receipt", "jsonb"),
-  col("error_count", "integer", "error_count", { notNull: true }),
+  col("error_count", "integer", "error_count", {
+    notNull: true,
+    defaultValue: 0,
+  }),
   col("verified_at", "timestamptz"),
   col("verification", "text"),
   col("requested_at", "timestamptz", "requested_at", { notNull: true }),

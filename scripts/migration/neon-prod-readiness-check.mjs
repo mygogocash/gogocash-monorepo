@@ -617,13 +617,27 @@ async function runReadOnlyDbChecks({
       "SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()",
     );
     const sslActive = sslRes.rows?.[0]?.ssl === true;
+    const clientStream = client?.connection?.stream;
+    const clientProto =
+      typeof clientStream?.getProtocol === "function"
+        ? clientStream.getProtocol()
+        : undefined;
+    const clientTlsAuthorized =
+      Boolean(clientStream?.encrypted) && clientStream?.authorized === true;
     const sslCheck = sslActive
       ? { name: "DB_SSL", status: "PASS", detail: "pg_stat_ssl.ssl=true" }
-      : {
-          name: "DB_SSL",
-          status: "FAIL",
-          detail: "TLS connection is not active in pg_stat_ssl",
-        };
+      : clientTlsAuthorized
+        ? {
+            name: "DB_SSL",
+            status: "PASS",
+            detail: `client TLS active (${clientProto ?? "TLS"}, authorized; proxy-terminated)`,
+          }
+        : {
+            name: "DB_SSL",
+            status: "FAIL",
+            detail:
+              "TLS connection is not active in pg_stat_ssl or client stream",
+          };
 
     const checkedRoleNames = [
       ROLE_NAMES.migrator,
