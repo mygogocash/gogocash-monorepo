@@ -413,9 +413,11 @@ describeRewardKeyReleaseRunContract(
       error.message === 'the stand-in database is down',
     transactions: () => transactions,
     activity: () => ({
-      appendRequired: async (input, session) => {
+      appendRequiredInTx: async (input, tx) => {
         if (activityFailure) throw activityFailure;
-        const standIn = session as unknown as StandInSession | undefined;
+        const standIn = tx
+          ? (mongoSessionOf(tx) as unknown as StandInSession)
+          : undefined;
         stores.activity.insert(
           {
             _id: new mongo.ObjectId(),

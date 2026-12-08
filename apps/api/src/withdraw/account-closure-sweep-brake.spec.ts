@@ -255,7 +255,7 @@ function arrangeReject() {
     ),
   };
   const nothing = () => ({ exec: async () => null });
-  const adminActivity = { appendRequired: jest.fn(async () => undefined) };
+  const adminActivity = { appendRequiredInTx: jest.fn(async () => undefined) };
   const transaction: { threw?: unknown } = {};
   const endSession = jest.fn(async () => undefined);
   const connection = {
@@ -317,7 +317,7 @@ describe('the closure payout reject under the withdrawal brake (#6758)', () => {
 
   it("daily_sweep: given the brake is set while the reject runs > then the transaction's last step throws WithdrawalsBrakeError, after every write, so the driver aborts it", async () => {
     const w = arrangeReject();
-    w.adminActivity.appendRequired.mockImplementationOnce(async () => {
+    w.adminActivity.appendRequiredInTx.mockImplementationOnce(async () => {
       process.env.WITHDRAWALS_ENABLED = 'false';
     });
 
@@ -330,7 +330,7 @@ describe('the closure payout reject under the withdrawal brake (#6758)', () => {
     expect(w.transaction.threw).toBeInstanceOf(WithdrawalsBrakeError);
     expect(w.userModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
     expect(w.withdrawModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
-    expect(w.adminActivity.appendRequired).toHaveBeenCalledTimes(1);
+    expect(w.adminActivity.appendRequiredInTx).toHaveBeenCalledTimes(1);
     expect(w.endSession).toHaveBeenCalledTimes(1);
   });
 

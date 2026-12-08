@@ -17,7 +17,11 @@ import { MEMBER_MERGE_COLLECTION_INVENTORY } from '../member-merge/member-merge-
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { RewardKeyReleaseService } from './reward-key-release.service';
 import { MongoRewardKeyReleaseAdapter } from './reward-key-release.mongo.adapter';
-import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import {
+  mongoSessionOf,
+  MongoTransactionAdapter,
+} from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 
 /**
  * #5484 (founder answer 4 Nov 2026, option B): POST /admin/rewards/key-release.
@@ -124,11 +128,16 @@ function harness() {
     ),
   };
   const adminActivity = {
-    appendRequired: jest.fn(async (row: Row, session?: FakeSession) => {
-      const entry = { row, inTransaction: session?.inTransaction === true };
-      activity.push(entry);
-      activitySessions.set(entry, session);
-    }),
+    appendRequiredInTx: jest.fn(
+      async (row: Row, tx?: TransactionToken | null) => {
+        const session = tx
+          ? (mongoSessionOf(tx) as unknown as FakeSession)
+          : undefined;
+        const entry = { row, inTransaction: session?.inTransaction === true };
+        activity.push(entry);
+        activitySessions.set(entry, session);
+      },
+    ),
   };
   const connection = {
     startSession: jest.fn(async () => {

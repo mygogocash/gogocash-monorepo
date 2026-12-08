@@ -766,13 +766,6 @@ export const EXCEPTIONS = Object.freeze([
     ticket: '#6405',
     why: "The record movers (MemberMergeMoveContext.session) still take a MongoDB session, so the moved rows commit in the merge's transaction. They move behind the layer in #6405 Part 5, PR C.",
   },
-  // #6405 Part 15b
-  {
-    file: 'admin/rewards/reward-key-release.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: "A release writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the release's transaction. The admin activity module moves behind the layer in #6402 Part 3.",
-  },
   {
     file: 'quest-task-engine/account-registration.service.ts',
     call: 'isMongoDuplicateKey(error)',
@@ -835,27 +828,6 @@ export const EXCEPTIONS = Object.freeze([
     call: 'getConnectionToken()',
     ticket: '#6403',
     why: 'The operator CLI still opens and ends its own MongoDB sessions through the exported context.',
-  },
-  // #6405 Part 20b, PR B: the cancel keeps one sessionOf for each caller
-  // that still takes a MongoDB session.
-  {
-    file: 'withdraw/account-closure-payout-cancel.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6405',
-    why: "releaseWithdrawReservation (admin/withdraw-reservation-release.ts) still takes a MongoDB session, so the GoGoPass slot and the fee coupon are given back in the reject's transaction. The helper moves behind the layer in #6405 Part 33d.",
-  },
-  {
-    file: 'withdraw/account-closure-payout-cancel.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: "The reject writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the reject's transaction. The admin activity module moves behind the layer in #6402 Part 3.",
-  },
-  // #6405: AdminMemberErasureService keeps one sessionOf for AdminActivityService.appendRequired.
-  {
-    file: 'withdraw/admin-member-erasure.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: "appendActivityInRun hands a run's token to AdminActivityService.appendRequired, which still takes a MongoDB session, so the erasure activity row commits in the same transaction. The admin activity module moves behind the layer in #6402 Part 3.",
   },
 ]);
 

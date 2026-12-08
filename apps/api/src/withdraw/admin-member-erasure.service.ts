@@ -16,7 +16,6 @@ import {
 } from 'src/admin/scope/admin-geo-scope';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { requireObjectId } from 'src/common/mongo-query';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import {
   TransactionPort,
   type TransactionToken,
@@ -212,11 +211,9 @@ export class AdminMemberErasureService {
 
   private appendActivityInRun(
     tx: TransactionToken,
-    entry: Parameters<AdminActivityService['appendRequired']>[0],
+    entry: Parameters<AdminActivityService['appendRequiredInTx']>[0],
   ): Promise<void> {
-    // AdminActivityService still takes a Mongoose ClientSession until #6402
-    // moves admin/activity behind its own port.
-    return this.adminActivity.appendRequired(entry, mongoSessionOf(tx));
+    return this.adminActivity.appendRequiredInTx(entry, tx);
   }
 
   /**
