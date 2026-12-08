@@ -169,13 +169,13 @@ function isStaffUnread(row: ThreadRow, inboundAt: Date | null): boolean {
   return inboundAt instanceof Date && inboundAt.getTime() > readAt.getTime();
 }
 
-/** MongoDB's MaxTimeMSExpired: a read ran past its `maxTimeMS`. */
+/** MongoDB's MaxTimeMSExpired (code 50) or PostgreSQL's statement_timeout (57014). */
 function isMaxTimeExpired(error: unknown): boolean {
   const { code, codeName } = (error ?? {}) as {
     code?: unknown;
     codeName?: unknown;
   };
-  return code === 50 || codeName === 'MaxTimeMSExpired';
+  return code === 50 || codeName === 'MaxTimeMSExpired' || code === '57014';
 }
 
 /** 503 with the contract words; the search itself is never echoed. */
