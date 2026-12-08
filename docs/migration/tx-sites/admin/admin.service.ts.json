@@ -175,13 +175,26 @@
       "kind": "wrapper-caller",
       "file": "admin/admin.service.ts",
       "enclosing": "AdminService.updateCategoryWithIntegrity",
+      "via": "executeWithTx",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "commitCategoryUpdate",
+        "this.categoryIntegrity.reserveLegacyCategoryRenameWithTx"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/admin.service.ts",
+      "enclosing": "AdminService.updateCategoryWithIntegrity",
       "via": "execute",
       "ordinal": 1,
       "models": [],
       "collections": [],
       "sessionPassedTo": [
         "mongoTokenFor",
-        "this.adminCategory.committedCategory (no session)",
         "this.categoryIntegrity.reserveLegacyCategoryRenameInSession"
       ],
       "unresolved": true

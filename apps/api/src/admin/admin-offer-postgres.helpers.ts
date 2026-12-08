@@ -254,7 +254,6 @@ const OFFER_ARRAY_DEFAULTS = new Set([
   'special_commissions',
   'competitor_rates',
   'product_type',
-  'upsize_product_types',
 ]);
 
 export const OFFER_STRING_FIELDS = new Set([

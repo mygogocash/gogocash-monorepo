@@ -555,6 +555,56 @@ export class CategoryIntegrityService {
     };
   }
 
+  async reserveLegacyCategoryRenameWithTx(
+    categoryIdValue: string,
+    nameValue: unknown,
+    tx: TransactionToken,
+  ): Promise<{ name: string; name_normalized: string }> {
+    if (!Types.ObjectId.isValid(categoryIdValue)) {
+      throw new BadRequestException('Invalid category id');
+    }
+    const identity = normalizeCategoryIdentity(nameValue);
+    if (!identity) throw new BadRequestException('name is required');
+    const categoryId = new Types.ObjectId(categoryIdValue);
+    const duplicate = await this.categories.otherCategoryByNormalizedName(
+      categoryId,
+      identity.normalized,
+      tx,
+    );
+    const tombstone = await this.categories.tombstonedAlias(
+      identity.normalized,
+      tx,
+    );
+    const inactive = await this.categories.inactiveAlias(
+      identity.normalized,
+      tx,
+    );
+    const reservedByAnotherCategory =
+      await this.categories.aliasOfAnotherCategory(
+        identity.normalized,
+        categoryId,
+        tx,
+      );
+    if (duplicate || tombstone || inactive || reservedByAnotherCategory) {
+      throw new ConflictException(
+        `A category named "${identity.display}" already exists or is reserved.`,
+      );
+    }
+
+    await this.categories.reserveLegacyAlias(
+      {
+        category_id: categoryId,
+        source_key: identity.normalized,
+        request_key: `legacy-category-rename:${randomUUID()}`,
+      },
+      tx,
+    );
+    return {
+      name: identity.display,
+      name_normalized: identity.normalized,
+    };
+  }
+
   /**
    * The session bridge of `withPolicyCategoryAssignmentWithTx`, for callers
    * whose writer and raw-category loader still take a `ClientSession`

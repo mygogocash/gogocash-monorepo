@@ -649,6 +649,7 @@ describe('transaction inventory', () => {
         .map((s) => s.enclosing),
     ).toEqual([
       'AdminService.updateOfferWithIntegrity',
+      'AdminService.updateCategoryWithIntegrity',
       'OfferService.createAdminOffer > enforced',
     ]);
   });
