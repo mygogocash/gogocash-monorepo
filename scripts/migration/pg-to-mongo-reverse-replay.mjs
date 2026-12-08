@@ -8,6 +8,7 @@
  * Decimal128, Date, nested fields, `user_mycashback_links`, and
  * `user_mycashback_balances`), failing closed on any unreplayable entry.
  */
+import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -205,6 +206,19 @@ function getReverseTriggerTables(tablesRaw) {
   return [...set];
 }
 
+function reverseTriggerName(table) {
+  const safeTable = assertSafePgIdentifier(table);
+  const direct = `trg_r_${safeTable}`;
+  if (direct.length <= 41) {
+    return direct;
+  }
+  const hash8 = createHash("sha256")
+    .update(safeTable)
+    .digest("hex")
+    .slice(0, 8);
+  return assertSafePgIdentifier(`trg_r_${safeTable.slice(0, 26)}_${hash8}`);
+}
+
 export function buildReverseLogDdl({
   schema = DEFAULT_SCHEMA,
   tables = getReverseTriggerTables(),
@@ -244,7 +258,7 @@ export function buildReverseLogDdl({
   ];
 
   for (const table of safeTables) {
-    const trigName = assertSafePgIdentifier(`trg_r_${table}`);
+    const trigName = reverseTriggerName(table);
     lines.push(
       `DROP TRIGGER IF EXISTS "${trigName}" ON "${safeSchema}"."${table}";`,
       `CREATE TRIGGER "${trigName}" AFTER INSERT OR UPDATE OR DELETE ON "${safeSchema}"."${table}" FOR EACH ROW EXECUTE FUNCTION "${safeSchema}".capture_pg_reverse_write();`,
@@ -273,7 +287,7 @@ export async function removeReverseTriggers({
   const safeTables = tables.map(assertSafePgIdentifier);
   const stmts = [];
   for (const table of safeTables) {
-    const trigName = assertSafePgIdentifier(`trg_r_${table}`);
+    const trigName = reverseTriggerName(table);
     stmts.push(
       `DROP TRIGGER IF EXISTS "${trigName}" ON "${safeSchema}"."${table}";`,
     );
@@ -462,11 +476,39 @@ export function reconstructMongoDoc(
     }
   }
 
-  if (doc._id === undefined && rowData.id !== undefined) {
-    doc._id = toObjectIdValue(rowData.id, ObjectIdCtor);
+  const isIdentityTable =
+    spec.idKind === "identity_key" || spec.idKind === "keyless_identity";
+  if (!isIdentityTable && doc._id === undefined && rowData.id !== undefined) {
+    doc._id =
+      spec.mongoIdKind === "text"
+        ? String(rowData.id)
+        : toObjectIdValue(rowData.id, ObjectIdCtor);
   }
 
   return doc;
+}
+
+function buildIdentityFilter(spec, rowData, { ObjectIdCtor, Decimal128Ctor }) {
+  const filter = {};
+  for (const colName of spec.conflictCols ?? []) {
+    const colSpec = spec.columns.find((c) => c.name === colName);
+    const mongoField = colSpec?.mongoField ?? colName;
+    const rawVal = rowData?.[colName];
+    if (rawVal === undefined || rawVal === null) {
+      throw coded("MissingIdentityKey", `MissingIdentityKey:${colName}`);
+    }
+    const converted = colSpec
+      ? convertColumnValue(rawVal, colSpec, { ObjectIdCtor, Decimal128Ctor })
+      : rawVal;
+    if (converted === undefined || converted === null) {
+      throw coded("MissingIdentityKey", `MissingIdentityKey:${colName}`);
+    }
+    filter[mongoField] = converted;
+  }
+  if (Object.keys(filter).length === 0) {
+    throw coded("MissingIdentityKey", "MissingIdentityKey");
+  }
+  return filter;
 }
 
 async function rebuildChildArray({
@@ -490,34 +532,50 @@ async function rebuildChildArray({
     [parentIdHex],
   );
 
-  let rebuilt;
+  let updateOp;
   if (childTable === "user_mycashback_links") {
-    rebuilt = res.rows.map((r) =>
+    const rebuilt = res.rows.map((r) =>
       toObjectIdValue(r.mycashback_id, ObjectIdCtor),
     );
+    updateOp = { $set: { [meta.arrayField]: rebuilt } };
   } else {
-    rebuilt = res.rows.map((r) => {
-      const item = {};
-      if (r.entry_id) {
-        item._id = toObjectIdValue(r.entry_id, ObjectIdCtor);
-      }
-      if (r.amount !== null && r.amount !== undefined) {
-        item.amount = toDecimal128(r.amount, Decimal128Ctor);
-      }
-      if (r.currency !== null && r.currency !== undefined) {
-        item.currency = String(r.currency);
-      }
-      if (r.last_updated !== null && r.last_updated !== undefined) {
-        item.last_updated = new Date(r.last_updated);
-      }
-      return item;
-    });
+    const activeRows = res.rows.filter((r) => r.balance_stored !== false);
+    if (
+      activeRows.length === 0 &&
+      res.rows.some((r) => r.balance_stored === false)
+    ) {
+      updateOp = { $unset: { [meta.arrayField]: "" } };
+    } else {
+      const rebuilt = activeRows.map((r) => {
+        const item = {};
+        if (r.entry_id) {
+          item._id = toObjectIdValue(r.entry_id, ObjectIdCtor);
+        }
+        if (r.amount !== null && r.amount !== undefined) {
+          item.amount = toDecimal128(r.amount, Decimal128Ctor);
+        }
+        if (r.currency !== null && r.currency !== undefined) {
+          item.currency = String(r.currency);
+        }
+        if (r.last_updated !== null && r.last_updated !== undefined) {
+          item.lastUpdated = new Date(r.last_updated);
+        }
+        if (r.created_at !== null && r.created_at !== undefined) {
+          item.createdAt = new Date(r.created_at);
+        }
+        if (r.updated_at !== null && r.updated_at !== undefined) {
+          item.updatedAt = new Date(r.updated_at);
+        }
+        return item;
+      });
+      updateOp = { $set: { [meta.arrayField]: rebuilt } };
+    }
   }
 
   const parentIdObj = toObjectIdValue(parentIdHex, ObjectIdCtor);
   await mongoDb
     .collection(meta.parentCollection)
-    .updateOne({ _id: parentIdObj }, { $set: { [meta.arrayField]: rebuilt } });
+    .updateOne({ _id: parentIdObj }, updateOp);
 }
 
 export async function replayPostgresToMongo({
@@ -581,24 +639,69 @@ export async function replayPostgresToMongo({
           const spec = TABLE_SPECS[tableName];
           const collection = mongoDb.collection(spec.collection);
           if (entry.op === "D") {
-            const hex = toObjectIdHex(entry.row_id);
-            const idFilter =
-              hex && HEX24_RE.test(hex) && ObjectIdCtor
-                ? new ObjectIdCtor(hex)
-                : String(entry.row_id ?? "");
-            if (!idFilter) throw coded("InvalidId", "InvalidId");
-            await collection.deleteOne({ _id: idFilter });
+            if (
+              spec.idKind === "identity_key" &&
+              Array.isArray(spec.conflictCols) &&
+              spec.conflictCols.length > 0
+            ) {
+              const filter = buildIdentityFilter(spec, entry.row_data, {
+                ObjectIdCtor,
+                Decimal128Ctor,
+              });
+              await collection.deleteOne(filter);
+            } else if (spec.idKind === "keyless_identity") {
+              const filter = reconstructMongoDoc(tableName, entry.row_data, {
+                ObjectIdCtor,
+                Decimal128Ctor,
+              });
+              if (Object.keys(filter).length === 0) {
+                throw coded("MissingIdentityKey", "MissingIdentityKey");
+              }
+              await collection.deleteOne(filter);
+            } else if (spec.mongoIdKind === "text") {
+              const idFilter = String(entry.row_id ?? "");
+              if (!idFilter) throw coded("InvalidId", "InvalidId");
+              await collection.deleteOne({ _id: idFilter });
+            } else {
+              const hex = toObjectIdHex(entry.row_id);
+              const idFilter =
+                hex && HEX24_RE.test(hex) && ObjectIdCtor
+                  ? new ObjectIdCtor(hex)
+                  : String(entry.row_id ?? "");
+              if (!idFilter) throw coded("InvalidId", "InvalidId");
+              await collection.deleteOne({ _id: idFilter });
+            }
           } else {
             const doc = reconstructMongoDoc(tableName, entry.row_data, {
               ObjectIdCtor,
               Decimal128Ctor,
             });
-            if (doc._id === undefined || doc._id === null) {
+            if (doc._id !== undefined && doc._id !== null) {
+              await collection.replaceOne({ _id: doc._id }, doc, {
+                upsert: true,
+              });
+            } else if (
+              spec.idKind === "identity_key" &&
+              Array.isArray(spec.conflictCols) &&
+              spec.conflictCols.length > 0
+            ) {
+              const filter = buildIdentityFilter(spec, entry.row_data, {
+                ObjectIdCtor,
+                Decimal128Ctor,
+              });
+              await collection.replaceOne(filter, doc, {
+                upsert: true,
+              });
+            } else if (spec.idKind === "keyless_identity") {
+              if (Object.keys(doc).length === 0) {
+                throw coded("MissingIdentityKey", "MissingIdentityKey");
+              }
+              await collection.replaceOne(doc, doc, {
+                upsert: true,
+              });
+            } else {
               throw coded("MissingId", "MissingId");
             }
-            await collection.replaceOne({ _id: doc._id }, doc, {
-              upsert: true,
-            });
           }
         }
 

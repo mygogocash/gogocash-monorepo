@@ -64,6 +64,10 @@ test("buildReverseLogDdl validates identifiers and emits trigger capture DDL acr
   assert.match(ddl, /trg_r_users/);
   assert.match(ddl, /trg_r_conversions/);
   assert.match(ddl, /trg_r_withdraws/);
+
+  // Zero-arg call must succeed across all 206 CORE_TABLE_ORDER + child tables
+  const fullDdl = buildReverseLogDdl();
+  assert.match(fullDdl, /ON "public"\."withdraw_payout_identifier_rejections"/);
 });
 
 test("reconstructMongoDoc restores ObjectId, Decimal128, Date, and nested fields", () => {
@@ -288,6 +292,18 @@ test("replayPostgresToMongo rebuilds child arrays for user_mycashback_links and 
                 currency: "THB",
               },
             },
+            {
+              seq: "3",
+              table_name: "user_mycashback_balances",
+              op: "I",
+              row_id: "65f000000000000000000088",
+              row_data: {
+                user_mycashback_id: "65f000000000000000000088",
+                balance_stored: false,
+                array_index: 0,
+                entry_id: null,
+              },
+            },
           ],
         };
       }
@@ -295,13 +311,26 @@ test("replayPostgresToMongo rebuilds child arrays for user_mycashback_links and 
         return { rows: [{ mycashback_id: mcbId }] };
       }
       if (text.includes('"user_mycashback_balances"')) {
+        if (params[0] === "65f000000000000000000088") {
+          return {
+            rows: [
+              {
+                balance_stored: false,
+                entry_id: null,
+              },
+            ],
+          };
+        }
         return {
           rows: [
             {
+              balance_stored: true,
               entry_id: entryId,
               amount: "88.50",
               currency: "THB",
               last_updated: "2026-12-08T00:00:00.000Z",
+              created_at: "2026-12-07T00:00:00.000Z",
+              updated_at: "2026-12-08T00:00:00.000Z",
             },
           ],
         };
@@ -333,8 +362,8 @@ test("replayPostgresToMongo rebuilds child arrays for user_mycashback_links and 
     Decimal128Ctor: Decimal128,
   });
   assert.equal(res.ok, true);
-  assert.equal(res.applied, 2);
-  assert.equal(updates.length, 2);
+  assert.equal(res.applied, 3);
+  assert.equal(updates.length, 3);
   assert.equal(updates[0].name, "users");
   assert.equal(
     updates[0].update.$set.mycashback_linked_ids[0].toHexString(),
@@ -342,4 +371,150 @@ test("replayPostgresToMongo rebuilds child arrays for user_mycashback_links and 
   );
   assert.equal(updates[1].name, "usermycashbacks");
   assert.equal(updates[1].update.$set.balance[0].amount.toString(), "88.50");
+  assert.equal(
+    updates[1].update.$set.balance[0].lastUpdated.toISOString(),
+    "2026-12-08T00:00:00.000Z",
+  );
+  assert.equal(
+    updates[1].update.$set.balance[0].createdAt.toISOString(),
+    "2026-12-07T00:00:00.000Z",
+  );
+  assert.equal(
+    updates[1].update.$set.balance[0].updatedAt.toISOString(),
+    "2026-12-08T00:00:00.000Z",
+  );
+  assert.equal(updates[1].update.$set.balance[0].last_updated, undefined);
+  assert.deepEqual(updates[2].update, { $unset: { balance: "" } });
+});
+
+test("replayPostgresToMongo handles identity_key, keyless_identity, and text _id tables", async () => {
+  const userId = "65f0000000000000000000aa";
+  const hexTextId = "65f0000000000000000000bb";
+  const ops = [];
+  let checkpoint = 0;
+
+  const fakePgPool = {
+    async query(sql, params = []) {
+      const text = String(sql);
+      if (
+        text.includes("pg_reverse_replay_checkpoints") &&
+        text.includes("SELECT")
+      ) {
+        return { rows: [{ last_seq: String(checkpoint) }] };
+      }
+      if (text.includes("pg_reverse_write_log")) {
+        const since = Number(params[0] ?? 0);
+        if (since > 0) return { rows: [] };
+        return {
+          rows: [
+            {
+              seq: "1",
+              table_name: "market_app_chrome",
+              op: "I",
+              row_id: "42",
+              row_data: {
+                id: 42,
+                market: "TH",
+                slot: "home_banner",
+                destination: "/shop",
+                updated_at: "2026-12-08T01:00:00.000Z",
+                updated_by: "admin@gogocash.co",
+              },
+            },
+            {
+              seq: "2",
+              table_name: "daily_checkin_first_claim_fences",
+              op: "U",
+              row_id: userId,
+              row_data: {
+                user_id: userId,
+                claims: 1,
+              },
+            },
+            {
+              seq: "3",
+              table_name: "daily_checkin_first_claim_fences",
+              op: "D",
+              row_id: userId,
+              row_data: {
+                user_id: userId,
+                claims: 1,
+              },
+            },
+            {
+              seq: "4",
+              table_name: "partner_order_notices",
+              op: "I",
+              row_id: "7",
+              row_data: {
+                id: 7,
+                received_at: "2026-12-08T01:00:00.000Z",
+                partner: "involve",
+                outcome: "accepted",
+                reason: "ok",
+              },
+            },
+            {
+              seq: "5",
+              table_name: "scheduled_flow_health",
+              op: "D",
+              row_id: hexTextId,
+              row_data: {
+                id: hexTextId,
+                flow: hexTextId,
+              },
+            },
+          ],
+        };
+      }
+      if (text.includes("pg_reverse_replay_checkpoints")) {
+        checkpoint = Number(params[0]);
+        return { rows: [] };
+      }
+      return { rows: [] };
+    },
+  };
+
+  const fakeMongoClient = {
+    db() {
+      return {
+        collection(name) {
+          return {
+            async replaceOne(filter, doc, options) {
+              ops.push({ type: "replaceOne", name, filter, doc, options });
+              return { acknowledged: true };
+            },
+            async deleteOne(filter) {
+              ops.push({ type: "deleteOne", name, filter });
+              return { acknowledged: true };
+            },
+          };
+        },
+      };
+    },
+  };
+
+  const res = await replayPostgresToMongo({
+    pgPool: fakePgPool,
+    mongoClient: fakeMongoClient,
+    mongoDbName: "gogocash",
+    schema: "public",
+    ObjectIdCtor: ObjectId,
+    Decimal128Ctor: Decimal128,
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.applied, 5);
+  assert.equal(ops[0].name, "market_app_chrome");
+  assert.deepEqual(ops[0].filter, { market: "TH", slot: "home_banner" });
+  assert.equal(ops[0].doc._id, undefined);
+  assert.equal(ops[1].name, "daily_checkin_first_claim_fences");
+  assert.equal(ops[1].filter.user_id instanceof ObjectId, true);
+  assert.equal(ops[2].type, "deleteOne");
+  assert.equal(ops[2].filter.user_id instanceof ObjectId, true);
+  assert.equal(ops[3].name, "partner_order_notices");
+  assert.equal(ops[3].doc._id, undefined);
+  assert.equal(ops[4].type, "deleteOne");
+  assert.equal(ops[4].name, "scheduled_flow_health");
+  assert.equal(typeof ops[4].filter._id, "string");
+  assert.equal(ops[4].filter._id, hexTextId);
 });
