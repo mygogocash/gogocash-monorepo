@@ -72,7 +72,7 @@ const MIGRATIONS_DIR = path.join(
   REPO_ROOT,
   "apps/api/src/data-access/postgres/migrations",
 );
-const MAX_CORE_MIGRATION = 62;
+const MAX_CORE_MIGRATION = 63;
 const DEFAULT_REHEARSAL_BATCH_SIZE = 2;
 
 const FORBIDDEN_CLI_URI_RE =
