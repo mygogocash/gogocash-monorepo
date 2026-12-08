@@ -1,3 +1,6 @@
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+
 import { MODULE_METADATA } from '@nestjs/common/constants';
 import type { Pool } from 'pg';
 
@@ -14,9 +17,14 @@ import {
 import { DataAccessModule } from '../../data-access.module';
 import { pgRaw, type PgPoolExecutor, type PgSqlFragment } from '../pg-sql';
 import {
-  PG_EXPIRY_RULES,
-  PARTNER_ORDER_NOTICE_RETENTION_SECONDS as RULE_NOTICE_RETENTION_SECONDS,
+  INVOLVE_TRACKING_LIVENESS_TTL_SECONDS,
   MANUAL_OFFER_ACTIVATION_SOURCE as RULE_MANUAL_ACTIVATION_SOURCE,
+  MOBILE_AUTH_HANDOFF_TTL_SECONDS,
+  PARTNER_ORDER_NOTICE_RETENTION_SECONDS as RULE_NOTICE_RETENTION_SECONDS,
+  PG_EXPIRY_EXCLUSIONS,
+  PG_EXPIRY_RULES,
+  RESEND_WEBHOOK_EVENT_TTL_SECONDS,
+  SIWE_NONCE_TTL_SECONDS,
   type PgExpiryRule,
 } from './expiry-sweep.rules';
 import { PostgresExpirySweepCron } from './postgres-expiry-sweep.cron';
@@ -61,13 +69,25 @@ function makeMockExecutor(
 }
 
 describe('PG_EXPIRY_RULES (#6421)', () => {
-  it('mirrors all six MongoDB TTL indexes and retention constants exactly', () => {
+  it('mirrors all 26 TTL tables and retention constants without duplicates', () => {
     expect(RULE_NOTICE_RETENTION_SECONDS).toBe(
       PARTNER_ORDER_NOTICE_RETENTION_SECONDS,
     );
     expect(RULE_MANUAL_ACTIVATION_SOURCE).toBe(MANUAL_OFFER_ACTIVATION_SOURCE);
+    expect(MOBILE_AUTH_HANDOFF_TTL_SECONDS).toBe(2 * 60);
+    expect(SIWE_NONCE_TTL_SECONDS).toBe(5 * 60);
+    expect(RESEND_WEBHOOK_EVENT_TTL_SECONDS).toBe(35 * 24 * 60 * 60);
+    expect(INVOLVE_TRACKING_LIVENESS_TTL_SECONDS).toBe(30 * 24 * 60 * 60);
+
+    expect(PG_EXPIRY_RULES).toHaveLength(26);
+    expect(new Set(PG_EXPIRY_RULES.map((r) => r.key)).size).toBe(
+      PG_EXPIRY_RULES.length,
+    );
+    expect(new Set(PG_EXPIRY_RULES.map((r) => r.table)).size).toBe(
+      PG_EXPIRY_RULES.length,
+    );
     expect(
-      PG_EXPIRY_RULES.map((rule) => [rule.table, rule.replacesMongoTtl]),
+      PG_EXPIRY_RULES.slice(0, 6).map((r) => [r.table, r.replacesMongoTtl]),
     ).toEqual([
       ['partner_order_notices', PARTNER_ORDER_NOTICE_TTL_INDEX],
       ['tracking_taps', 'tracking_tap_retention_expires_at_v1'],
@@ -79,6 +99,68 @@ describe('PG_EXPIRY_RULES (#6421)', () => {
       ['gogosense_activation_events', MANUAL_OFFER_ACTIVATION_TTL_INDEX],
       ['gogosense_screenshot_jobs', 'ttl_gototrack_screenshot_job'],
     ]);
+    expect(PG_EXPIRY_EXCLUSIONS.map((e) => e.collection)).toEqual([
+      'rate_limit_hits',
+    ]);
+  });
+
+  it('covers every expiry-index row in docs/migration/mongo-feature-inventory.md via PG_EXPIRY_RULES or PG_EXPIRY_EXCLUSIONS', () => {
+    const repoRoot = path.resolve(__dirname, '../../../../../..');
+    const inventoryPath = path.join(
+      repoRoot,
+      'docs/migration/mongo-feature-inventory.md',
+    );
+    const lines = fs.readFileSync(inventoryPath, 'utf8').split('\n');
+    const startIdx = lines.findIndex(
+      (line) => line.trim() === '## Expiry indexes',
+    );
+    expect(startIdx).toBeGreaterThan(-1);
+
+    const inventoryFiles: string[] = [];
+    for (let i = startIdx + 1; i < lines.length; i += 1) {
+      const line = lines[i].trim();
+      if (line.startsWith('## ')) break;
+      if (!line.startsWith('| apps/api/')) continue;
+      const cells = line.split('|').map((c) => c.trim());
+      if (cells[1]) inventoryFiles.push(cells[1]);
+    }
+    expect(inventoryFiles.length).toBeGreaterThanOrEqual(33);
+
+    const coveredByRules = new Set(
+      PG_EXPIRY_RULES.flatMap((r) => r.inventoryFiles ?? []),
+    );
+    const coveredByExclusions = new Set(
+      PG_EXPIRY_EXCLUSIONS.flatMap((e) => e.inventoryFiles),
+    );
+    for (const file of coveredByExclusions) {
+      expect(coveredByRules.has(file)).toBe(false);
+    }
+
+    const uncovered = inventoryFiles.filter(
+      (file) => !coveredByRules.has(file) && !coveredByExclusions.has(file),
+    );
+    expect(uncovered).toEqual([]);
+  });
+
+  it('matches actual tables in migrations/*.sql and excludes only tables absent from Postgres DDL', () => {
+    const migrationsDir = path.resolve(__dirname, '../migrations');
+    const sqlFiles = fs
+      .readdirSync(migrationsDir)
+      .filter((name) => name.endsWith('.sql'))
+      .sort();
+    const ddlTables = new Set<string>();
+    for (const file of sqlFiles) {
+      const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf8');
+      for (const match of sql.matchAll(/CREATE TABLE (\w+)\s*\(/g)) {
+        ddlTables.add(match[1]);
+      }
+    }
+    for (const rule of PG_EXPIRY_RULES) {
+      expect(ddlTables.has(rule.table)).toBe(true);
+    }
+    for (const exclusion of PG_EXPIRY_EXCLUSIONS) {
+      expect(ddlTables.has(exclusion.collection)).toBe(false);
+    }
   });
 });
 
