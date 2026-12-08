@@ -34,13 +34,13 @@ All gates below MUST be **GO** before entering `T-24h`. Any **NO-GO** halts the 
 
 2. **Verify offsite backups and run clean PostgreSQL 19 restore drill**
    - **Owner:** Infra / Backup Owner
-   - **Command:** `bash scripts/backup/mongo-r2-backup.sh && bash scripts/backup/postgres-r2-backup.sh --dump && bash scripts/backup/postgres-r2-backup.sh --check-freshness --max-age-hours=26 --enc-path=<enc-path> && node scripts/backup/postgres-restore-drill.mjs --drill --enc-path=<enc-path>`
+   - **Command:** `bash scripts/backup/mongo-r2-backup.sh && bash scripts/backup/postgres-r2-backup.sh --dump`, download the uploaded `.dump.enc`, `.sha256`, and `.meta.json` from R2 (`POSTGRES_BACKUP_R2_BUCKET`) to `<local-enc-path>`, then run `bash scripts/backup/postgres-r2-backup.sh --check-freshness --max-age-hours=26 --enc-path=<local-enc-path> && node scripts/backup/postgres-restore-drill.mjs --drill --enc-path=<local-enc-path>`
    - **Pass Check:** Both MongoDB and Postgres R2 archives upload cleanly with `.sha256` sidecars, freshness passes `< 26h`, and `postgres-restore-drill.mjs` emits `status: "PASS"` with exact table row and SHA-256 checksum parity (matching [docs/RECOVERY.md](../RECOVERY.md)).
    - **Abort / Rollback:** Abort cutover if either backup or restore drill fails; fix R2 credentials/dump integrity and repeat drill before proceeding.
 
 3. **Apply schema migrations, least-privilege roles, and 72h reverse-capture triggers on Neon PG 19 `production`**
    - **Owner:** Backend Platform Lead (on Founder `"go"`)
-   - **Command:** `POSTGRES_PRODUCTION_ENABLED=1 POSTGRES_URL="$(cat "$POSTGRES_MIGRATOR_DIRECT_URI_FILE")" npm run pg:migrate:dry -w gogocash-api && POSTGRES_PRODUCTION_ENABLED=1 POSTGRES_URL="$(cat "$POSTGRES_MIGRATOR_DIRECT_URI_FILE")" npm run pg:migrate -w gogocash-api -- --apply --confirm-target=<pg-host>/<db>` (one-off shell env only using the direct non-`-pooler` `gogocash_migrator` URI so `runMigrations` holds its session advisory lock while Railway runtime `POSTGRES_PRODUCTION_ENABLED` stays off until Step 13; also run role setup per [docs/runbooks/postgres-access-and-rotation.md](postgres-access-and-rotation.md) and reverse trigger install per `docs/runbooks/postgres-reverse-replay.md` / `#6429`)
+   - **Command:** `POSTGRES_PRODUCTION_ENABLED=1 POSTGRES_URL="$(cat "$POSTGRES_MIGRATOR_DIRECT_URI_FILE")" npm run pg:migrate:dry -w gogocash-api && POSTGRES_PRODUCTION_ENABLED=1 POSTGRES_URL="$(cat "$POSTGRES_MIGRATOR_DIRECT_URI_FILE")" npm run pg:migrate -w gogocash-api -- --apply --confirm-target=<pg-host>/<db>` (one-off shell env only using the direct non-`-pooler` `gogocash_migrator` URI so `runMigrations` holds its session advisory lock while Railway runtime `POSTGRES_PRODUCTION_ENABLED` stays off until Step 13), set up roles per [docs/runbooks/postgres-access-and-rotation.md](postgres-access-and-rotation.md), and install reverse triggers via `REPLAY_PG_URI_FILE=<pg-secret-file> REPLAY_MONGO_URI_FILE=<mongo-secret-file> node scripts/migration/pg-to-mongo-reverse-replay.mjs --install-triggers --confirm-target=<mongo-host>` (per [docs/runbooks/postgres-reverse-replay.md](postgres-reverse-replay.md) / `#6429`; `--confirm-target` must match the **MongoDB** host).
    - **Pass Check:** Zero pending migrations remain, `gogocash_api_a` / `gogocash_api_b` / `gogocash_worker` lack DDL privileges (`42501`), and `pg_reverse_write_log` triggers are ready while production API still serves from MongoDB.
    - **Abort / Rollback:** Drop any partial migration branch in Neon and re-provision clean `production` branch from Neon snapshot; MongoDB remains live and untouched.
 
@@ -162,13 +162,13 @@ All gates below MUST be **GO** before entering `T-24h`. Any **NO-GO** halts the 
 
 20. **Close 72h reverse-replay trigger window at T+72h (on Founder `"go"`)**
     - **Owner:** DB & Migration Owner + Founder
-    - **Command:** After T+72h reconciliation passes cleanly, run `removeReverseTriggers` per `docs/runbooks/postgres-reverse-replay.md` (`#6429`) while keeping Railway MongoDB `rs0` warm read-only for the full **14–30 days** buffer (`#6441`).
+    - **Command:** After T+72h reconciliation passes cleanly, run `REPLAY_PG_URI_FILE=<pg-secret-file> REPLAY_MONGO_URI_FILE=<mongo-secret-file> node scripts/migration/pg-to-mongo-reverse-replay.mjs --remove-triggers --confirm-target=<mongo-host>` (per `docs/runbooks/postgres-reverse-replay.md` / `#6429`; `--confirm-target` must match the **MongoDB** host) while keeping Railway MongoDB `rs0` warm read-only for the full **14–30 days** buffer (`#6441`).
     - **Pass Check:** Reverse triggers removed cleanly without locking production traffic; MongoDB `rs0` snapshot & warm read-only instance preserved for 14–30 days.
-    - **Abort / Rollback:** If an anomaly appears right before T+72h, defer `removeReverseTriggers` and hold rollback window open until resolved.
+    - **Abort / Rollback:** If an anomaly appears right before T+72h, defer `--remove-triggers` and hold rollback window open until resolved.
 
 21. **Schedule Stage 5 MongoDB retirement (`#6442`–`#6447`) after the 14–30 day warm buffer**
     - **Owner:** Founder + Backend Platform Lead
-    - **Command:** Verify R2 Postgres backups (`scripts/backup/postgres-r2-backup.sh --check-freshness`) and 14–30 days incident-free Neon PG 19 operation before authorizing Stage 5 MongoDB archive & cleanup.
+    - **Command:** Download the latest R2 `.dump.enc`, `.sha256`, and `.meta.json` to `<local-enc-path>`, verify freshness via `bash scripts/backup/postgres-r2-backup.sh --check-freshness --max-age-hours=26 --enc-path=<local-enc-path>`, and confirm 14–30 days incident-free Neon PG 19 operation before authorizing Stage 5 MongoDB archive & cleanup.
     - **Pass Check:** Explicit Founder written go-ahead recorded prior to deleting Railway MongoDB `rs0` or Mongoose adapters.
     - **Abort / Rollback:** Extend the `#6441` warm buffer if any delayed partner settlement or audit discrepancy remains under investigation.
 
@@ -186,7 +186,7 @@ Execute rollback **immediately** (roll back first, debug second) if ANY trigger 
 ### Rollback Procedure (`#6429` Reverse Replay -> Warm MongoDB `rs0` `#6441`)
 
 1. **Freeze money writes & incoming traffic:** Set `WITHDRAWALS_ENABLED=false` and `WITHDRAWAL_SETTLEMENTS_ENABLED=false`, disable `gogocash-worker` (`CRON_ENABLED=false`, `QUEST_TASK_V2_ENABLED=false`), set `FREEZE_HOLD_ACTIVE=1`, and enable Cloudflare maintenance mode.
-2. **Replay Postgres writes back to Railway MongoDB `rs0` (`#6429`):** Run `scripts/migration/pg-to-mongo-reverse-replay.mjs` (documented in `docs/runbooks/postgres-reverse-replay.md`) with `REPLAY_PG_URI` / `REPLAY_MONGO_URI` from env/files and `--confirm-target=<mongo-host>` to idempotently apply all `pg_reverse_write_log` mutations (`seq`-ordered) onto the warm MongoDB `rs0` buffer (`#6441`, retained **14–30 days** post-cutover). Confirm exit `0` and `0` unreplayable rows.
+2. **Replay Postgres writes back to Railway MongoDB `rs0` (`#6429`):** Run `REPLAY_PG_URI_FILE=<pg-secret-file> REPLAY_MONGO_URI_FILE=<mongo-secret-file> node scripts/migration/pg-to-mongo-reverse-replay.mjs --confirm-target=<mongo-host>` (documented in `docs/runbooks/postgres-reverse-replay.md`; `--confirm-target` must match the **MongoDB** host) to idempotently apply all `pg_reverse_write_log` mutations (`seq`-ordered) onto the warm MongoDB `rs0` buffer (`#6441`, retained **14–30 days** post-cutover). Confirm exit `0` and `0` unreplayable rows.
 3. **Flip API & Worker back to MongoDB:** Set `DATA_STORE=mongo` and unset `POSTGRES_PRODUCTION_ENABLED` on Railway `gogocash-api` and `gogocash-worker`; verify `GET /health` returns `200` with `store=mongo`.
 4. **Restore schedulers, replay held callbacks, and unfreeze:** Lift maintenance mode, drain `HOLD_STORE_DO` via `POST /__hold/replay` (with `Authorization: Bearer $HOLD_ADMIN_TOKEN`) against Mongo-backed `api.gogocash.co` until `GET /__hold/status` confirms `heldCount === 0`, set `FREEZE_HOLD_ACTIVE=0`, re-enable `WITHDRAWALS_ENABLED=true` and `WITHDRAWAL_SETTLEMENTS_ENABLED=true` on Founder `"go"`, and post incident notice.
 
@@ -245,9 +245,9 @@ Required before `#6438` can be marked complete and before `#6440` production cut
 - **Fresh-Reader Verifier:** `@verifier-edge`
 - **Unresolved Defects:** `0`
 - **Offline / Synthetic Check Commands:**
-  - `node --test scripts/migration/neon-cutover-runbook.test.mjs scripts/migration/neon-prod-readiness-check.test.mjs scripts/ops/signature-reservation-census.test.mjs scripts/migration/callback-hold/callback-hold.test.mjs scripts/migration/callback-hold/callback-hold-do.test.mjs`
-  - `node scripts/ops/signature-reservation-census.mjs --dry-run`
-  - `node scripts/migration/freeze-runner.mjs --dry-run`
+  - `MONGO_TEST_CACHE_DIR="${MONGO_TEST_CACHE_DIR:-$PWD/.cache/mongodb}" node --test scripts/migration/neon-cutover-runbook.test.mjs scripts/migration/neon-prod-readiness-check.test.mjs scripts/ops/signature-reservation-census.test.mjs scripts/migration/callback-hold/callback-hold.test.mjs scripts/migration/callback-hold/callback-hold-do.test.mjs`
+  - `MONGO_URI="mongodb://127.0.0.1:27017/gogocash" node scripts/ops/signature-reservation-census.mjs --confirm-target=127.0.0.1:27017/gogocash --dry-run`
+  - `FREEZE_MONGO_URI="mongodb://127.0.0.1:27017/gogocash" node scripts/migration/freeze-runner.mjs --confirm-target=127.0.0.1 --dry-run`
   - `node scripts/migration/verify-mongo-pg-parity.mjs --dry-run`
   - `node scripts/migration/pg-to-mongo-reverse-replay.mjs --dry-run`
-  - `MONGO_TEST_CACHE_DIR=/Users/kunanonjarat/Developer/gogocash/.cache/mongodb POSTGRES_TEST_BIN="$HOME/.cache/gogocash-pg19/pgsql/bin" node scripts/migration/stage3-rehearsal.mjs --self-contained --include-reverse --confirm-target=127.0.0.1`
+  - `MONGO_TEST_CACHE_DIR="${MONGO_TEST_CACHE_DIR:-$PWD/.cache/mongodb}" POSTGRES_TEST_BIN="${POSTGRES_TEST_BIN:-$HOME/.cache/gogocash-pg19/pgsql/bin}" node scripts/migration/stage3-rehearsal.mjs --self-contained --include-reverse --confirm-target=127.0.0.1`

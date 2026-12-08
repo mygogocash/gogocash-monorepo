@@ -185,12 +185,19 @@ test("rollback, on-call roster, EN/TH/VI member notices, and preview fresh-reade
     "Preview Fresh-Reader Dry-Run Receipt",
     "@verifier-edge",
     "2026-12-08",
+    "--install-triggers",
+    "--remove-triggers",
   ]) {
     assert.ok(
       md.includes(token),
       `Runbook must include #6485/#6428/Wave-B token: ${token}`,
     );
   }
+  assert.equal(
+    /\/Users\/[^\s`]+/.test(md),
+    false,
+    "Runbook must not contain hardcoded developer /Users/... paths",
+  );
 });
 
 test("runbook contains zero leaked credentials or real connection strings", () => {
