@@ -302,10 +302,26 @@ type ReleaseRowCheck =
  * first, because `mongoTokenFor` refuses a session with no open transaction
  * (#7389).
  */
+function isTransactionToken(value: unknown): value is TransactionToken {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    (value as { kind?: unknown }).kind === 'transaction-token'
+  );
+}
+
+function toTxToken(
+  session: ClientSession | TransactionToken | undefined,
+): TransactionToken | undefined {
+  if (!session) return undefined;
+  return isTransactionToken(session) ? session : mongoTokenFor(session);
+}
+
 function keepWriteSession(
   session: ClientSession | undefined,
 ): [tx: TransactionToken | null, idleSession?: ClientSession] {
   if (!session) return [null];
+  if (isTransactionToken(session)) return [session];
   if (hasOpenMongoTransaction(session)) return [mongoTokenFor(session)];
   return [null, session];
 }
@@ -3456,7 +3472,7 @@ export class ConversionIngestService {
       return this.store.applyPartnerReversal(
         priced,
         notice,
-        mongoTokenFor(session),
+        toTxToken(session),
       );
     }
     return this.store.applyPartnerReversal(priced, notice);
@@ -3824,7 +3840,7 @@ export class ConversionIngestService {
         stage,
         logger,
         failClosed,
-        mongoTokenFor(session),
+        toTxToken(session),
       );
       return;
     }

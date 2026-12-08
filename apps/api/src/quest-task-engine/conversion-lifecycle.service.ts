@@ -15,6 +15,7 @@ import {
   foldPaidToApproved,
   movesFinalConversionStatusBackwards,
 } from 'src/common/conversion-status';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
 import type { WriteFence } from 'src/common/scheduler-lock/scheduler-fence';
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
 import {
@@ -385,7 +386,13 @@ function immutableFinancialIdentityBundle(
 }
 
 function isDuplicateKeyError(error: unknown): boolean {
-  return error instanceof DuplicateKeyError || isMongoDuplicateKey(error);
+  return (
+    error instanceof DuplicateKeyError ||
+    isMongoDuplicateKey(error) ||
+    (typeof error === 'object' &&
+      error !== null &&
+      (error as { code?: unknown }).code === '23505')
+  );
 }
 
 /**
@@ -901,7 +908,11 @@ export class QuestConversionLifecycleService {
     ): Promise<void> => {
       if (this.txPort) {
         await this.txPort.run(async (tx) => {
-          await run(tx, mongoSessionOf(tx));
+          const session =
+            resolveDataStoreConfig(process.env).store === 'postgres'
+              ? (tx as unknown as ClientSession)
+              : mongoSessionOf(tx);
+          await run(tx, session);
         });
         return;
       }

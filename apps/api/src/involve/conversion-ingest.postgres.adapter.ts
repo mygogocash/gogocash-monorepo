@@ -499,7 +499,7 @@ function sameScalar(a: unknown, b: unknown): boolean {
   return a === b;
 }
 
-function matchesMongoFilter(row: Row, filter: unknown): boolean {
+export function matchesMongoFilter(row: Row, filter: unknown): boolean {
   if (!filter || typeof filter !== 'object') return true;
   for (const [key, expected] of Object.entries(filter as Row)) {
     if (key === '$or') {
@@ -746,6 +746,7 @@ export async function storePgOfferRows(
         upsize_max_cap, upsize_start_date, upsize_end_date,
         upsize_start_time, upsize_end_time, upsize_special_commission,
         upsize_all_product_types, upsize_product_types,
+        cashback_allowed,
         stored_null_keys
       ) VALUES (
         ${id},
@@ -767,6 +768,7 @@ export async function storePgOfferRows(
         ${row.upsize_special_commission !== undefined && row.upsize_special_commission !== null ? Number(row.upsize_special_commission) : null}::numeric,
         ${row.upsize_all_product_types !== undefined && row.upsize_all_product_types !== null ? Boolean(row.upsize_all_product_types) : null},
         ${row.upsize_product_types !== undefined && row.upsize_product_types !== null ? JSON.stringify(row.upsize_product_types) : null}::jsonb,
+        ${row.cashback_allowed !== undefined && row.cashback_allowed !== null ? Boolean(row.cashback_allowed) : null},
         ${nullKeys.length > 0 ? nullKeys : null}::text[]
       )
     `);
@@ -809,6 +811,15 @@ export async function storePgLinkRows(
     if ('createdAt' in row && row.createdAt === null) {
       extra.__created_at_is_null = true;
     }
+    const createdAtDate =
+      row.createdAt instanceof Date
+        ? row.createdAt
+        : typeof row.createdAt === 'string'
+          ? (() => {
+              const parsed = new Date(row.createdAt);
+              return Number.isNaN(parsed.getTime()) ? null : parsed;
+            })()
+          : null;
     await exec.execute(pgSql`
       INSERT INTO ${table} (
         id, offer_id, offer_id_kind, merchant_id, user_id, user_id_kind,
@@ -825,7 +836,7 @@ export async function storePgLinkRows(
         ${typeof row.source === 'string' ? row.source : null},
         ${sourceKind},
         ${clickKind},
-        ${row.createdAt instanceof Date ? utcDateBind(row.createdAt) : pgSql`NULL::timestamptz`},
+        ${createdAtDate ? utcDateBind(createdAtDate) : pgSql`NULL::timestamptz`},
         ${row.updatedAt instanceof Date ? utcDateBind(row.updatedAt) : pgSql`NULL::timestamptz`},
         ${Object.keys(extra).length > 0 ? JSON.stringify(extra) : null}::jsonb
       )
@@ -1742,6 +1753,7 @@ export class PostgresConversionIngestAdapter extends ConversionIngestPort {
         AND user_id = ${memberHex}
         AND user_id_kind = 'objectid'
         AND (${idPairs})
+      ORDER BY seq ASC NULLS LAST, id COLLATE "C" ASC
     `);
     return rows.map((r) => String(r.id));
   }
@@ -2630,6 +2642,9 @@ export class PostgresConversionIngestAdapter extends ConversionIngestPort {
           await storePgWalletAdjustmentRows(dbExec, this.schema, withTimes);
         } catch (error) {
           if (isPgUniqueViolation(error)) {
+            // Inside a PG transaction, 23505 aborts the transaction; rethrow so
+            // ConversionLifecycleService's hookDuplicate retry runs on a fresh tx.
+            if (txExec) throw error;
             throw Object.assign(
               new Error(
                 error instanceof Error ? error.message : 'duplicate key error',
