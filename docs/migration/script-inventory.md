@@ -12,14 +12,14 @@ the founder confirms the retire list first.
 
 | What | Count |
 | --- | --- |
-| Files that name MongoDB | 193 (152 in `apps/api/scripts`, 41 in `scripts`) |
-| Keep and port | 191 (60 read only, 131 that write) |
+| Files that name MongoDB | 195 (152 in `apps/api/scripts`, 43 in `scripts`) |
+| Keep and port | 195 (62 read only, 133 that write) |
 | Retire (proposed) | 0 |
-| Ask | 2 |
+| Ask | 0 |
 
 ## Size of the port
 
-**41 to 78 Parts** for the kept scripts. The assumption: one
+**42 to 80 Parts** for the kept scripts. The assumption: one
 Part ports 5 to 8 read-only scripts, or 2 to 4 scripts that write. A
 writing script also needs its dry run and its safety checks ported. The
 ask rows are not in this estimate.
@@ -42,7 +42,7 @@ ask rows are not in this estimate.
   A script marked "no" has none of the four as far as the scan reads,
   which is the script, the
   scripts it loads, and one step into the API source. So "no" is the
-  scan's reading, not a proof. For 58 of the 131 kept scripts that write, the
+  scan's reading, not a proof. For 60 of the 133 kept scripts that write, the
   reason is only in imported code or in booting the API.
 - A script is listed when its code, comments left out, uses the driver or
   its tools or boots the API. Code it loads counts, read from the syntax
@@ -120,7 +120,7 @@ ask rows are not in this estimate.
 | `apps/api/scripts/count-mixed-object-id-collections.ts` | keep-and-port | no | Named by: API source or test, package script. |
 | `apps/api/scripts/count-mixed-object-id-strings.ts` | keep-and-port | no | Named by: package script. |
 | `apps/api/scripts/count-sign-in-field-non-strings.ts` | keep-and-port | no | Named by: API source or test, package script. |
-| `apps/api/scripts/generate-legacy-reward-evidence.ts` | keep-and-port | yes (write method, boots the API) | Named by: API source or test, package script. |
+| `apps/api/scripts/generate-legacy-reward-evidence.ts` | keep-and-port | yes (boots the API) | Named by: API source or test, package script. |
 | `apps/api/scripts/gototrack-recorded-isolation.mjs` | keep-and-port | no | Named by: API source or test. |
 | `apps/api/scripts/gototrack-recorded-probes.mjs` | keep-and-port | yes (write method) | Named by: API source or test. |
 | `apps/api/scripts/ingest-impact-active-offers.ts` | keep-and-port | yes (write method) | Named by: API source or test, package script. |
@@ -185,7 +185,7 @@ ask rows are not in this estimate.
 | `apps/api/scripts/reconcile-legacy-mycashback-companions.ts` | keep-and-port | yes (write method) | Named by: API source or test, package script. |
 | `apps/api/scripts/reconcile-legacy-quest-rewards.ts` | keep-and-port | yes (write method) | Named by: API source or test, another script, document, knowledge page. |
 | `apps/api/scripts/reconcile-quest-task-events.ts` | keep-and-port | yes (boots the API) | Named by: API source or test, document, package script. |
-| `apps/api/scripts/reconcile-referral-attribution.ts` | keep-and-port | yes (write method) | Named by: package script. |
+| `apps/api/scripts/reconcile-referral-attribution.ts` | keep-and-port | yes (write method) | Named by: API source or test, package script. |
 | `apps/api/scripts/repair-merchant-order-quarantine.ts` | keep-and-port | yes (write method) | Named by: API source or test, package script. |
 | `apps/api/scripts/repair-poisoned-affiliate-adoptions.cjs` | keep-and-port | yes (write method) | Named by: API source or test, package script. |
 | `apps/api/scripts/requeue-quest-score-conversions.ts` | keep-and-port | yes (write method) | Named by: API source or test, knowledge page, package script. |
@@ -228,8 +228,10 @@ ask rows are not in this estimate.
 | `scripts/migration/mongo-to-pg-copy.test.mjs` | keep-and-port | no | A test: it follows mongo-to-pg-copy.mjs. |
 | `scripts/migration/prod-facts.cjs` | keep-and-port | no | Named by: document. |
 | `scripts/migration/prod-facts.test.mjs` | keep-and-port | no | A test: it follows prod-facts.cjs. |
-| `scripts/migration/stage3-rehearsal.mjs` | ask | yes (write method) | Nothing in the repo names it, and its name does not say. |
-| `scripts/migration/stage3-rehearsal.test.mjs` | ask | no | A test: it follows stage3-rehearsal.mjs. |
+| `scripts/migration/speed-benchmark.mjs` | keep-and-port | yes (write method) | Named by: document. |
+| `scripts/migration/speed-benchmark.test.mjs` | keep-and-port | no | A test: it follows speed-benchmark.mjs. |
+| `scripts/migration/stage3-rehearsal.mjs` | keep-and-port | yes (write method) | Named by: another script. |
+| `scripts/migration/stage3-rehearsal.test.mjs` | keep-and-port | no | A test: it follows stage3-rehearsal.mjs. |
 | `scripts/migration/verify-mongo-pg-parity.mjs` | keep-and-port | no | Named by: another script. |
 | `scripts/migration/verify-mongo-pg-parity.test.mjs` | keep-and-port | no | A test: it follows verify-mongo-pg-parity.mjs. |
 | `scripts/mongo-compare.mjs` | keep-and-port | no | Named by: document. |

@@ -1,14 +1,14 @@
 {
   "counts": {
-    "rows": 193,
+    "rows": 195,
     "apiScripts": 152,
-    "rootScripts": 41,
-    "keepAndPort": 191,
-    "keepAndPortReadOnly": 60,
-    "keepAndPortWriting": 131,
-    "keepAndPortWritingOnlyThroughImports": 58,
+    "rootScripts": 43,
+    "keepAndPort": 195,
+    "keepAndPortReadOnly": 62,
+    "keepAndPortWriting": 133,
+    "keepAndPortWritingOnlyThroughImports": 60,
     "retire": 0,
-    "ask": 2
+    "ask": 0
   },
   "rows": [
     {
@@ -855,7 +855,6 @@
       "file": "apps/api/scripts/generate-legacy-reward-evidence.ts",
       "writes": true,
       "writesBecause": [
-        "write method",
         "boots the API"
       ],
       "writesOnlyThroughImports": true,
@@ -1764,12 +1763,13 @@
       "writesBecause": [
         "write method"
       ],
-      "writesOnlyThroughImports": false,
+      "writesOnlyThroughImports": true,
       "callers": [
+        "API source or test",
         "package script"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: package script."
+      "reason": "Named by: API source or test, package script."
     },
     {
       "file": "apps/api/scripts/repair-merchant-order-quarantine.ts",
@@ -2321,15 +2321,39 @@
       "reason": "A test: it follows prod-facts.cjs."
     },
     {
+      "file": "scripts/migration/speed-benchmark.mjs",
+      "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
+      "writesOnlyThroughImports": false,
+      "callers": [
+        "document"
+      ],
+      "verdict": "keep-and-port",
+      "reason": "Named by: document."
+    },
+    {
+      "file": "scripts/migration/speed-benchmark.test.mjs",
+      "writes": false,
+      "writesBecause": [],
+      "writesOnlyThroughImports": false,
+      "callers": [],
+      "verdict": "keep-and-port",
+      "reason": "A test: it follows speed-benchmark.mjs."
+    },
+    {
       "file": "scripts/migration/stage3-rehearsal.mjs",
       "writes": true,
       "writesBecause": [
         "write method"
       ],
       "writesOnlyThroughImports": true,
-      "callers": [],
-      "verdict": "ask",
-      "reason": "Nothing in the repo names it, and its name does not say."
+      "callers": [
+        "another script"
+      ],
+      "verdict": "keep-and-port",
+      "reason": "Named by: another script."
     },
     {
       "file": "scripts/migration/stage3-rehearsal.test.mjs",
@@ -2337,7 +2361,7 @@
       "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [],
-      "verdict": "ask",
+      "verdict": "keep-and-port",
       "reason": "A test: it follows stage3-rehearsal.mjs."
     },
     {
