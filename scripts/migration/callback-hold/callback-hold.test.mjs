@@ -353,3 +353,146 @@ test('(e) passthrough when FREEZE_HOLD_ACTIVE !== "1" or route is passthrough', 
   assert.equal(store.size(), 0);
   assert.equal(seen.length, 2);
 });
+
+test('preserves partner auth and HMAC headers encrypted across hold and replay', async () => {
+  const store = makeMemoryHoldStore();
+  const replayedHeaders = [];
+  const keyBase64 = makeTestKeyBase64();
+  const handler = createCallbackHoldHandler({ fetchImpl: async () => new Response('ok') });
+  const env = {
+    FREEZE_HOLD_ACTIVE: '1',
+    ORIGIN_URL: 'https://api.example.invalid',
+    HOLD_ENCRYPTION_KEY: keyBase64,
+    HOLD_STORE: store,
+  };
+
+  const resPartner = await handler.fetch(
+    new Request('https://edge.example.invalid/partner/v1/events', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: 'Bearer partner-secret-jwt',
+        'x-partner-credential-id': 'cred-123',
+        'x-partner-secret': 'sec-456',
+      },
+      body: JSON.stringify({ source_event_id: 'evt-hdr-1' }),
+    }),
+    env,
+  );
+  const resSponsor = await handler.fetch(
+    new Request('https://edge.example.invalid/v1/partner/events', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: 'Bearer sponsor-jwt',
+        'x-gogo-signature': 'hmac-gogo-789',
+      },
+      body: JSON.stringify({ idempotency_key: 'oq-hdr-1' }),
+    }),
+    env,
+  );
+  const resRc = await handler.fetch(
+    new Request('https://edge.example.invalid/customer-billing/webhooks/revenuecat', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: 'Bearer rc-bearer-000',
+        'x-revenuecat-webhook-signature': 'rc-sig-abc',
+      },
+      body: JSON.stringify({ event: { id: 'rc-hdr-1' } }),
+    }),
+    env,
+  );
+
+  for (const res of [resPartner, resSponsor, resRc]) {
+    assert.equal(res.status, 202);
+    const bodyText = await res.text();
+    assert.ok(!bodyText.includes('partner-secret-jwt'));
+    assert.ok(!bodyText.includes('sec-456'));
+    assert.ok(!bodyText.includes('hmac-gogo-789'));
+    assert.ok(!bodyText.includes('rc-sig-abc'));
+  }
+
+  for (const [, stored] of store.rawEntries()) {
+    const serialized = JSON.stringify(stored);
+    assert.ok(!serialized.includes('partner-secret-jwt'));
+    assert.ok(!serialized.includes('sec-456'));
+    assert.ok(!serialized.includes('hmac-gogo-789'));
+    assert.ok(!serialized.includes('rc-sig-abc'));
+  }
+
+  const key = await importHoldKey(Buffer.from(keyBase64, 'base64'));
+  await replayHeldCallbacks({
+    store,
+    key,
+    targetOrigin: 'https://api.example.invalid',
+    fetchImpl: async (_url, init) => {
+      replayedHeaders.push(Object.fromEntries(new Headers(init.headers).entries()));
+      return new Response('ok', { status: 200 });
+    },
+  });
+
+  assert.equal(replayedHeaders[0]['x-partner-credential-id'], 'cred-123');
+  assert.equal(replayedHeaders[0]['x-partner-secret'], 'sec-456');
+  assert.equal(replayedHeaders[0].authorization, 'Bearer partner-secret-jwt');
+  assert.equal(replayedHeaders[1]['x-gogo-signature'], 'hmac-gogo-789');
+  assert.equal(replayedHeaders[1].authorization, 'Bearer sponsor-jwt');
+  assert.equal(replayedHeaders[2]['x-revenuecat-webhook-signature'], 'rc-sig-abc');
+  assert.equal(replayedHeaders[2].authorization, 'Bearer rc-bearer-000');
+});
+
+test('rejects protocol-relative //host SSRF override in worker forward and replay', async () => {
+  const store = makeMemoryHoldStore();
+  let called = false;
+  const handler = createCallbackHoldHandler({
+    fetchImpl: async () => {
+      called = true;
+      return new Response('ok');
+    },
+  });
+
+  const resSsrf = await handler.fetch(
+    new Request('https://edge.example.invalid//attacker.invalid/steal', { method: 'GET' }),
+    {
+      FREEZE_HOLD_ACTIVE: '0',
+      ORIGIN_URL: 'https://api.example.invalid',
+      HOLD_STORE: store,
+    },
+  );
+  assert.equal(resSsrf.status, 400);
+  assert.equal(called, false);
+
+  const keyBytes = Buffer.from(makeTestKeyBase64(), 'base64');
+  const key = await importHoldKey(keyBytes);
+  const badRecord = await encryptHeldPayload({
+    key,
+    plaintextBytes: new TextEncoder().encode(
+      JSON.stringify({
+        method: 'GET',
+        path: '//attacker.invalid/steal',
+        headers: {},
+        bodyBase64: '',
+        idempotencyKey: 'bad-1',
+      }),
+    ),
+    seq: 1,
+    route: 'involve-postback',
+    receivedAt: '2026-12-08T00:00:00.000Z',
+  });
+  await store.put('hold:000000000001', badRecord);
+
+  await assert.rejects(
+    () =>
+      replayHeldCallbacks({
+        store,
+        key,
+        targetOrigin: 'https://api.example.invalid',
+        fetchImpl: async () => {
+          called = true;
+          return new Response('ok');
+        },
+      }),
+    /non-relative replay path/i,
+  );
+  assert.equal(called, false);
+});

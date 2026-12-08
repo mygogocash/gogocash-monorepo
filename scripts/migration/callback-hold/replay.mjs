@@ -28,7 +28,19 @@ export async function replayHeldCallbacks({
     const plaintext = await decryptHeldPayload({ key, record });
     const payload = JSON.parse(textDecoder.decode(plaintext));
 
-    const targetUrl = new URL(payload.path, targetOrigin).toString();
+    const base = new URL(targetOrigin);
+    if (
+      typeof payload.path !== 'string' ||
+      payload.path.startsWith('//') ||
+      payload.path.startsWith('/\\')
+    ) {
+      throw new Error(`Refusing non-relative replay path for seq ${record.seq}`);
+    }
+    const resolved = new URL(payload.path, base);
+    if (resolved.origin !== base.origin) {
+      throw new Error(`Refusing off-origin replay target for seq ${record.seq}`);
+    }
+    const targetUrl = resolved.toString();
     const headers = new Headers(payload.headers || {});
     headers.set('x-gogocash-replay-id', `hold-${record.seq}-${payload.idempotencyKey}`);
 

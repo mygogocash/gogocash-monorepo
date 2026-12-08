@@ -5,14 +5,19 @@ const textEncoder = new TextEncoder();
 
 const SAFE_PASSTHROUGH_HEADER_ALLOWLIST = new Set([
   'accept',
+  'authorization',
   'content-type',
   'svix-id',
   'svix-signature',
   'svix-timestamp',
   'user-agent',
+  'x-gogo-signature',
   'x-hub-signature-256',
   'x-line-signature',
+  'x-partner-credential-id',
+  'x-partner-secret',
   'x-request-id',
+  'x-revenuecat-webhook-signature',
   'x-signature',
   'x-timestamp',
 ]);
@@ -36,6 +41,18 @@ function bytesToBase64(bytes) {
   return btoa(binary);
 }
 
+function resolveSameOriginTarget(pathWithSearch, originUrl) {
+  if (pathWithSearch.startsWith('//') || pathWithSearch.startsWith('/\\')) {
+    return null;
+  }
+  const base = new URL(originUrl);
+  const target = new URL(pathWithSearch, base);
+  if (target.origin !== base.origin) {
+    return null;
+  }
+  return target;
+}
+
 function forwardToOrigin(request, originUrl, fetchImpl) {
   if (!originUrl) {
     return new Response(JSON.stringify({ error: 'ORIGIN_URL_MISSING' }), {
@@ -44,7 +61,13 @@ function forwardToOrigin(request, originUrl, fetchImpl) {
     });
   }
   const incoming = new URL(request.url);
-  const target = new URL(`${incoming.pathname}${incoming.search}`, originUrl);
+  const target = resolveSameOriginTarget(`${incoming.pathname}${incoming.search}`, originUrl);
+  if (!target) {
+    return new Response(JSON.stringify({ error: 'INVALID_ORIGIN_PATH' }), {
+      status: 400,
+      headers: { 'content-type': 'application/json' },
+    });
+  }
   return fetchImpl(target.toString(), {
     method: request.method,
     headers: request.headers,
