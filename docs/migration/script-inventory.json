@@ -1,14 +1,14 @@
 {
   "counts": {
-    "rows": 199,
+    "rows": 203,
     "apiScripts": 152,
-    "rootScripts": 47,
-    "keepAndPort": 199,
-    "keepAndPortReadOnly": 65,
+    "rootScripts": 51,
+    "keepAndPort": 201,
+    "keepAndPortReadOnly": 67,
     "keepAndPortWriting": 134,
     "keepAndPortWritingOnlyThroughImports": 60,
     "retire": 0,
-    "ask": 0
+    "ask": 2
   },
   "rows": [
     {
@@ -2149,6 +2149,26 @@
       "reason": "Named by: another script, document, workflow."
     },
     {
+      "file": "scripts/ci/postgres-specs.mjs",
+      "writes": false,
+      "writesBecause": [],
+      "writesOnlyThroughImports": false,
+      "callers": [
+        "another script"
+      ],
+      "verdict": "keep-and-port",
+      "reason": "Named by: another script."
+    },
+    {
+      "file": "scripts/ci/postgres-specs.test.mjs",
+      "writes": false,
+      "writesBecause": [],
+      "writesOnlyThroughImports": false,
+      "callers": [],
+      "verdict": "keep-and-port",
+      "reason": "A test: it follows postgres-specs.mjs."
+    },
+    {
       "file": "scripts/e2e-init-mongo-rs.sh",
       "writes": false,
       "writesBecause": [],
@@ -2481,10 +2501,11 @@
       "writesBecause": [],
       "writesOnlyThroughImports": false,
       "callers": [
+        "another script",
         "document"
       ],
       "verdict": "keep-and-port",
-      "reason": "Named by: document."
+      "reason": "Named by: another script, document."
     },
     {
       "file": "scripts/ops/signature-reservation-census.test.mjs",
@@ -2588,6 +2609,26 @@
       ],
       "verdict": "keep-and-port",
       "reason": "Named by: another script, document."
+    },
+    {
+      "file": "scripts/stage2-exit-check.mjs",
+      "writes": true,
+      "writesBecause": [
+        "write method"
+      ],
+      "writesOnlyThroughImports": true,
+      "callers": [],
+      "verdict": "ask",
+      "reason": "Nothing in the repo names it, and its name does not say."
+    },
+    {
+      "file": "scripts/stage2-exit-check.test.mjs",
+      "writes": false,
+      "writesBecause": [],
+      "writesOnlyThroughImports": false,
+      "callers": [],
+      "verdict": "ask",
+      "reason": "A test: it follows stage2-exit-check.mjs."
     },
     {
       "file": "scripts/staging-coupon-qa-mongo.cjs",
