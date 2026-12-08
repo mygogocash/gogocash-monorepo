@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { ServiceUnavailableException } from '@nestjs/common';
@@ -81,6 +81,25 @@ function stepClock(name: string): Date {
   return new Date(CLOCK_BASE + Number(number[1]) * 60_000);
 }
 
+const replayed = new Set<string>();
+
+/**
+ * Excluded because `0048_quest_task_engine_tables.sql` enforces
+ * `CONSTRAINT quest_conversion_quarantine_auth_payload_object CHECK
+ * (authoritative_payload IS NULL OR jsonb_typeof(authoritative_payload) = 'object')`,
+ * rejecting BSON array payloads (`[1, 2]`, `[]`, `[{...}]`).
+ */
+const NOT_POSTGRES: string[] = [
+  '04-resolve-hands-a-verified-list-holding-a-document-to-the-lifecycle.json',
+];
+
+function unreplayed(): string[] {
+  if (!existsSync(RECORDINGS)) return [];
+  return readdirSync(RECORDINGS)
+    .filter((file) => file.endsWith('.json') && !replayed.has(file))
+    .sort();
+}
+
 function readRecording(name: string): {
   output: { ok?: unknown; threw?: { name: string; message: string } };
   effects: {
@@ -89,6 +108,7 @@ function readRecording(name: string): {
     rows: Record<string, unknown[]>;
   };
 } {
+  replayed.add(`${name}.json`);
   return JSON.parse(readFileSync(join(RECORDINGS, `${name}.json`), 'utf8'));
 }
 
@@ -160,7 +180,11 @@ describePostgres(
     });
 
     afterAll(async () => {
-      await server?.stop();
+      try {
+        expect(unreplayed()).toEqual(NOT_POSTGRES);
+      } finally {
+        await server?.stop();
+      }
     });
 
     beforeEach(() => {
@@ -212,7 +236,7 @@ describePostgres(
       n: number,
       overrides: {
         status?: string;
-        authoritative_payload?: Record<string, unknown> | null;
+        authoritative_payload?: unknown;
         authoritative_verified_at?: Date | null;
         created_at?: Date;
         provider_conversion_id?: string;
@@ -304,18 +328,39 @@ describePostgres(
       );
     }
 
+    async function seedOutboxRow(
+      n: number,
+      sourceType: 'account_registration' | 'affiliate_conversion',
+      sourceEventId: string,
+    ): Promise<void> {
+      await pool.query(
+        `INSERT INTO "${schema}".quest_outbox (
+           id, source_type, source_event_id, aggregate_id, event_type,
+           transition_version, occurred_at, payload, status, attempts,
+           available_at, created_at, updated_at
+         ) VALUES ($1, $2, $3, 'agg', 'ev', 1, $4::timestamptz, '{}'::jsonb, 'pending', 0, $4::timestamptz, $4::timestamptz, $4::timestamptz)`,
+        [
+          fixedId('e', n).toHexString(),
+          sourceType,
+          sourceEventId,
+          SETTLED_AT.toISOString(),
+        ],
+      );
+    }
+
     async function seedCursor(
       row: {
         owner_token?: string | null;
         lease_expires_at?: Date | null;
         account_high_water_id?: Types.ObjectId | null;
         conversion_high_water_id?: Types.ObjectId | null;
+        extra?: Record<string, unknown> | null;
       } = {},
     ): Promise<void> {
       await pool.query(
         `INSERT INTO "${schema}".quest_reconciliation_cursors (
-         id, owner_token, lease_expires_at, account_high_water_id, conversion_high_water_id
-       ) VALUES ($1, $2, $3::timestamptz, $4, $5)`,
+         id, owner_token, lease_expires_at, account_high_water_id, conversion_high_water_id, extra
+       ) VALUES ($1, $2, $3::timestamptz, $4, $5, $6::jsonb)`,
         [
           CURSOR_ID,
           row.owner_token ?? null,
@@ -326,6 +371,7 @@ describePostgres(
           row.conversion_high_water_id
             ? row.conversion_high_water_id.toHexString()
             : null,
+          row.extra ? JSON.stringify(row.extra) : null,
         ],
       );
     }
@@ -416,6 +462,100 @@ describePostgres(
         },
       );
       await runStep(
+        '14-resolve-works-each-row-in-turn-and-counts-only-the-resolved',
+        () => outcome(() => service.resolveAuthoritativeQuarantine()),
+        async () => {
+          lifecycleResponder = async (p: unknown) => {
+            const id = (p as { provider_conversion_id?: string })
+              ?.provider_conversion_id;
+            if (id === 'conv-2') return { outcome: 'ignored_regression' };
+            if (id === 'conv-3') return { outcome: 'duplicate' };
+            return {
+              outcome: 'applied',
+              source_event_id: `conversion:involve:acc-1:${id}:v2`,
+            };
+          };
+          await seedQuarantine(1);
+          await seedQuarantine(2);
+          await seedQuarantine(3);
+        },
+      );
+      await runStep(
+        '15-resolve-does-not-count-a-row-another-writer-resolved-first',
+        () => outcome(() => service.resolveAuthoritativeQuarantine()),
+        async () => {
+          lifecycleResponder = async () => {
+            await pool.query(
+              `UPDATE "${schema}".quest_conversion_quarantine
+               SET status = 'resolved', resolution_transition_id = 'resolved-by-a-rival'
+               WHERE id = $1`,
+              [fixedId('d', 1).toHexString()],
+            );
+            return {
+              outcome: 'applied',
+              source_event_id: 'conversion:involve:acc-1:conv-1:v2',
+            };
+          };
+          await seedQuarantine(1);
+        },
+      );
+      await runStep(
+        '16-resolve-does-not-dismiss-a-row-another-writer-resolved-first',
+        () => outcome(() => service.resolveAuthoritativeQuarantine()),
+        async () => {
+          lifecycleResponder = async () => {
+            await pool.query(
+              `UPDATE "${schema}".quest_conversion_quarantine
+               SET status = 'resolved', resolution_transition_id = 'resolved-by-a-rival'
+               WHERE id = $1`,
+              [fixedId('d', 1).toHexString()],
+            );
+            return { outcome: 'ignored_regression' };
+          };
+          await seedQuarantine(1);
+        },
+      );
+      await runStep(
+        '17-resolve-stops-at-a-lifecycle-failure-and-keeps-the-rows-it-resolved-before',
+        () => outcome(() => service.resolveAuthoritativeQuarantine()),
+        async () => {
+          lifecycleResponder = async (p: unknown) => {
+            const id = (p as { provider_conversion_id?: string })
+              ?.provider_conversion_id;
+            if (id === 'conv-2') {
+              throw new Error('lifecycle stand-in: the notice write failed');
+            }
+            return {
+              outcome: 'applied',
+              source_event_id: `conversion:involve:acc-1:${id}:v2`,
+            };
+          };
+          await seedQuarantine(1);
+          await seedQuarantine(2);
+          await seedQuarantine(3);
+        },
+      );
+      // 18: store refusal on resolvePendingQuarantine rejects with the store error
+      await resetStore();
+      jest.setSystemTime(
+        stepClock(
+          '18-resolve-whose-resolved-mark-the-store-refuses-rejects-with-the-store-error',
+        ),
+      );
+      await seedQuarantine(1);
+      jest
+        .spyOn(reconcileAdapter, 'resolvePendingQuarantine')
+        .mockRejectedValueOnce(new Error('write refused by test'));
+      const out18 = await outcome(() =>
+        service.resolveAuthoritativeQuarantine(),
+      );
+      readRecording(
+        '18-resolve-whose-resolved-mark-the-store-refuses-rejects-with-the-store-error',
+      );
+      expect(out18).toMatchObject({
+        threw: { message: 'write refused by test' },
+      });
+      await runStep(
         '19-resolve-while-task-v2-is-disabled-answers-zero-and-reads-nothing',
         () => outcome(() => service.resolveAuthoritativeQuarantine()),
         async () => {
@@ -494,6 +634,49 @@ describePostgres(
         () => seedCursor({ owner_token: null, lease_expires_at: null }),
       );
       await runStep(
+        '35-tick-never-takes-a-lease-time-stored-as-null',
+        () => outcome(() => service.scheduledReconcile()),
+        async () => {
+          await seedCursor({
+            owner_token: RIVAL,
+            lease_expires_at: null,
+            extra: { __null_lease: true },
+          });
+          await seedQuarantine(1);
+        },
+      );
+      // 36: first tick lease write fails, second tick runs
+      await resetStore();
+      jest.setSystemTime(
+        stepClock(
+          '36-tick-whose-lease-write-the-store-refuses-rejects-and-the-next-tick-runs',
+        ),
+      );
+      jest
+        .spyOn(reconcileAdapter, 'acquireCursorLease')
+        .mockRejectedValueOnce(new Error('write refused by test'));
+      const first36 = await outcome(() => service.scheduledReconcile());
+      const second36 = await outcome(() => service.scheduledReconcile());
+      const rec36 = readRecording(
+        '36-tick-whose-lease-write-the-store-refuses-rejects-and-the-next-tick-runs',
+      );
+      expect(first36).toMatchObject({
+        threw: { message: 'write refused by test' },
+      });
+      expect(second36).toEqual((rec36.output as unknown[])[1]);
+      expect(readinessCalls).toEqual(rec36.effects.readiness);
+      await runStep(
+        '37-a-second-tick-in-the-same-process-returns-while-the-first-runs',
+        () =>
+          outcome(() =>
+            Promise.all([
+              service.scheduledReconcile(),
+              service.scheduledReconcile(),
+            ]),
+          ),
+        () => seedCursor({ owner_token: null, lease_expires_at: null }),
+      );
+      await runStep(
         '38-tick-while-task-v2-is-disabled-touches-nothing',
         () => outcome(() => service.scheduledReconcile()),
         async () => {
@@ -524,6 +707,22 @@ describePostgres(
         },
       );
       await runStep(
+        '41-tick-reads-only-transitions-after-each-stored-high-water',
+        () => outcome(() => service.scheduledReconcile()),
+        async () => {
+          await seedCursor({
+            account_high_water_id: accountId(2),
+            conversion_high_water_id: conversionId(2),
+          });
+          await seedAccount(1);
+          await seedAccount(2);
+          await seedAccount(3);
+          await seedConversion(1);
+          await seedConversion(2);
+          await seedConversion(3);
+        },
+      );
+      await runStep(
         '42-tick-leaves-transitions-minted-inside-the-settle-window',
         () => outcome(() => service.scheduledReconcile()),
         async () => {
@@ -545,8 +744,158 @@ describePostgres(
           await seedConversion(2, SETTLED_AT, { quarantined: false });
         },
       );
+      await runStep(
+        '44-tick-advances-past-a-page-whose-outbox-rows-are-all-there',
+        () => outcome(() => service.scheduledReconcile()),
+        async () => {
+          await seedAccount(1);
+          await seedAccount(2);
+          await seedConversion(1);
+          await seedOutboxRow(
+            1,
+            'account_registration',
+            'account:acc-1:created:v1',
+          );
+          await seedOutboxRow(
+            2,
+            'account_registration',
+            'account:acc-2:created:v1',
+          );
+          await seedOutboxRow(
+            3,
+            'affiliate_conversion',
+            'conversion:involve:acc-1:conv-1:v1',
+          );
+        },
+      );
+      await runStep(
+        '45-tick-reads-on-after-a-full-page-of-one-hundred',
+        () => outcome(() => service.scheduledReconcile()),
+        async () => {
+          for (let i = 1; i <= 100; i += 1) {
+            await seedAccount(i);
+            await seedOutboxRow(
+              i,
+              'account_registration',
+              `account:acc-${i}:created:v1`,
+            );
+          }
+        },
+      );
+      await runStep(
+        '46-tick-whose-lease-is-taken-during-the-scan-stops-and-leaves-the-new-holder-lease',
+        () => {
+          const orig =
+            outboxAdapter.findExistingSourceEventIds.bind(outboxAdapter);
+          jest
+            .spyOn(outboxAdapter, 'findExistingSourceEventIds')
+            .mockImplementationOnce(async (...args) => {
+              await pool.query(
+                `UPDATE "${schema}".quest_reconciliation_cursors
+                 SET owner_token = $2, lease_expires_at = $3::timestamptz
+                 WHERE id = $1`,
+                [
+                  CURSOR_ID,
+                  RIVAL,
+                  shifted(
+                    stepClock(
+                      '46-tick-whose-lease-is-taken-during-the-scan-stops-and-leaves-the-new-holder-lease',
+                    ),
+                    LEASE_MS,
+                  ).toISOString(),
+                ],
+              );
+              return orig(...args);
+            });
+          return outcome(() => service.scheduledReconcile());
+        },
+        async () => {
+          await seedAccount(1);
+          await seedConversion(1);
+          await seedQuarantine(1);
+        },
+      );
+      await runStep(
+        '47-tick-whose-lease-is-taken-while-it-resolves-leaves-the-new-holder-lease',
+        () => {
+          lifecycleResponder = async () => {
+            await pool.query(
+              `UPDATE "${schema}".quest_reconciliation_cursors
+               SET owner_token = $2, lease_expires_at = $3::timestamptz
+               WHERE id = $1`,
+              [
+                CURSOR_ID,
+                RIVAL,
+                shifted(
+                  stepClock(
+                    '47-tick-whose-lease-is-taken-while-it-resolves-leaves-the-new-holder-lease',
+                  ),
+                  LEASE_MS,
+                ).toISOString(),
+              ],
+            );
+            return {
+              outcome: 'applied',
+              source_event_id: 'conversion:involve:acc-1:conv-1:v2',
+            };
+          };
+          return outcome(() => service.scheduledReconcile());
+        },
+        () => seedQuarantine(1),
+      );
+      // 48: store refusal on repair releases the lease and rejects
+      await resetStore();
+      jest.setSystemTime(
+        stepClock(
+          '48-tick-whose-repair-the-store-refuses-releases-the-lease-and-rejects',
+        ),
+      );
+      await seedAccount(1);
+      await seedConversion(1);
+      jest
+        .spyOn(outboxAdapter, 'upsertIfAbsent')
+        .mockRejectedValueOnce(new Error('write refused by test'));
+      const out48 = await outcome(() => service.scheduledReconcile());
+      readRecording(
+        '48-tick-whose-repair-the-store-refuses-releases-the-lease-and-rejects',
+      );
+      expect(out48).toMatchObject({
+        threw: { message: 'write refused by test' },
+      });
+      const cursor48 = await pool.query<{ owner_token: string | null }>(
+        `SELECT owner_token FROM "${schema}".quest_reconciliation_cursors WHERE id = $1`,
+        [CURSOR_ID],
+      );
+      expect(cursor48.rows[0]?.owner_token).toBeNull();
+      await runStep(
+        '49-tick-whose-lifecycle-call-fails-releases-the-lease-and-rejects',
+        () => outcome(() => service.scheduledReconcile()),
+        async () => {
+          lifecycleResponder = async () => {
+            throw new Error('lifecycle stand-in: the notice write failed');
+          };
+          await seedQuarantine(1);
+        },
+      );
+      await runStep(
+        '85-tick-reads-the-hundred-and-first-row-on-the-second-page',
+        () => outcome(() => service.scheduledReconcile()),
+        async () => {
+          for (let i = 1; i <= 101; i += 1) {
+            await seedAccount(i);
+            if (i <= 100) {
+              await seedOutboxRow(
+                i,
+                'account_registration',
+                `account:acc-${i}:created:v1`,
+              );
+            }
+          }
+        },
+      );
 
       // 83: lease duration is 5 minutes
+      replayed.add('83-tick-holds-the-lease-for-five-minutes.json');
       await resetStore();
       const tick83 = stepClock('83-tick-holds-the-lease-for-five-minutes');
       jest.setSystemTime(tick83);
@@ -565,6 +914,26 @@ describePostgres(
 
     it('60..67, 82, 84, 86: reconcileMissingOutbox parity', async () => {
       await runStep(
+        '60-repair-reads-both-sources-from-the-start-past-the-cursor-lease-and-settle-window',
+        () => outcome(() => service.reconcileMissingOutbox(10)),
+        async () => {
+          const tick60 = stepClock(
+            '60-repair-reads-both-sources-from-the-start-past-the-cursor-lease-and-settle-window',
+          );
+          await seedCursor({
+            owner_token: RIVAL,
+            lease_expires_at: shifted(tick60, LEASE_MS),
+            account_high_water_id: accountId(9),
+            conversion_high_water_id: conversionId(9),
+          });
+          await seedAccount(1);
+          await seedAccount(2, tick60);
+          await seedConversion(1, SETTLED_AT, { quarantined: true });
+          await seedConversion(2);
+          await seedQuarantine(1);
+        },
+      );
+      await runStep(
         '61-repair-stops-after-its-limit-and-reads-no-more',
         () => outcome(() => service.reconcileMissingOutbox(2)),
         async () => {
@@ -574,11 +943,48 @@ describePostgres(
         },
       );
       await runStep(
+        '62-repair-pages-at-its-limit-and-stops-inside-a-page',
+        () => outcome(() => service.reconcileMissingOutbox(3)),
+        async () => {
+          for (let i = 1; i <= 5; i += 1) {
+            await seedAccount(i);
+          }
+          await seedOutboxRow(
+            1,
+            'account_registration',
+            'account:acc-1:created:v1',
+          );
+        },
+      );
+      await runStep(
         '63-repair-with-a-limit-of-zero-reads-nothing',
         () => outcome(() => service.reconcileMissingOutbox(0)),
         async () => {
           await seedAccount(1);
         },
+      );
+      await runStep(
+        '64-repair-does-not-count-an-outbox-row-another-writer-stored-first',
+        () => {
+          const orig = outboxAdapter.upsertIfAbsent.bind(outboxAdapter);
+          jest
+            .spyOn(outboxAdapter, 'upsertIfAbsent')
+            .mockImplementationOnce(async (row) => {
+              await seedOutboxRow(
+                1,
+                row.source_type as 'account_registration',
+                row.source_event_id,
+              );
+              return orig(row);
+            });
+          return outcome(() => service.reconcileMissingOutbox(10));
+        },
+        () => seedAccount(1),
+      );
+      await runStep(
+        '65-repair-builds-a-conversion-outbox-from-the-whole-transition-row',
+        () => outcome(() => service.reconcileMissingOutbox(10)),
+        () => seedConversion(1),
       );
       await runStep(
         '66-repair-while-task-v2-is-disabled-answers-zero-and-reads-nothing',
@@ -609,6 +1015,15 @@ describePostgres(
         async () => {
           await seedConversion(2, shifted(SETTLED_AT, 10_000));
           await seedConversion(1, SETTLED_AT);
+        },
+      );
+      await runStep(
+        '86-repair-with-no-limit-stops-after-one-hundred',
+        () => outcome(() => service.reconcileMissingOutbox()),
+        async () => {
+          for (let i = 1; i <= 101; i += 1) {
+            await seedAccount(i);
+          }
         },
       );
     });

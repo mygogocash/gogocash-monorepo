@@ -1,17 +1,34 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { Test } from '@nestjs/testing';
 import { Types } from 'mongoose';
 import type { Pool } from 'pg';
 
 import { applyAllMigrations } from 'src/data-access/postgres/money-core.testing';
+import type { PgConnection } from 'src/data-access/postgres/pg-sql';
+import {
+  postgresTransactionClient,
+  type PostgresTransactionClient,
+} from 'src/data-access/postgres/transaction.postgres.adapter';
+import { PartnerCircuitBreakerService } from 'src/partner/partner-circuit-breaker.service';
+import { PartnerIdentityReattributionService } from 'src/partner/partner-identity-reattribution.service';
+import { PartnerIngestService } from 'src/partner/partner-ingest.service';
+import { PartnerRegistryService } from 'src/partner/partner-registry.service';
+import { PostgresPartnerAdapter } from 'src/partner/partner.postgres.adapter';
 import {
   externalPostgresConfigured,
   postgresTestSkipReason,
   startTestPostgres,
   type TestPostgres,
 } from 'src/test-support/local-postgres';
+import { UserAccountPort } from 'src/user/user-account.port';
+import { PostgresUserAccountAdapter } from 'src/user/user-account.postgres.adapter';
+import { UserServiceAuxPort } from 'src/user/user-service-aux.port';
+import { PostgresUserServiceAuxAdapter } from 'src/user/user-service-aux.postgres.adapter';
+import { UserService } from 'src/user/user.service';
 
+import { QuestOutboxPort } from './quest-outbox.port';
 import { PostgresQuestOutboxAdapter } from './quest-outbox.postgres.adapter';
 import { PostgresQuestReconciliationAdapter } from './quest-reconciliation.postgres.adapter';
 import { QuestReconciliationService } from './quest-reconciliation.service';
@@ -32,7 +49,9 @@ const OCCURRED_AT = new Date('2026-11-15T05:00:00.000Z');
 const EARLY = new Date('2026-11-01T00:00:00.000Z');
 const LATER = new Date('2026-11-02T00:00:00.000Z');
 
+const PARTNER_USER_ID = new Types.ObjectId('640300000000000000000003');
 const MEMBER_ID = new Types.ObjectId('640300000000000000000001');
+const REFERRER_ID = new Types.ObjectId('640300000000000000000002');
 const RETRY_OLD_ID = new Types.ObjectId('640300000000000000000011');
 const RETRY_NEW_ID = new Types.ObjectId('640300000000000000000012');
 const PENDING_ID = new Types.ObjectId('640300000000000000000013');
@@ -41,17 +60,92 @@ const TRANSITION_PRESENT_ID = new Types.ObjectId('640300000000000000000022');
 const LEGACY_OUTBOX_ID = new Types.ObjectId('640300000000000000000031');
 const EXACT_OUTBOX_ID = new Types.ObjectId('640300000000000000000032');
 const PRESENT_OUTBOX_ID = new Types.ObjectId('640300000000000000000033');
+const RECEIPT_NEW_ID = new Types.ObjectId('640300000000000000000041');
+const RECEIPT_HELD_ID = new Types.ObjectId('640300000000000000000042');
+
+type PartnerConfig = NonNullable<
+  Awaited<ReturnType<PartnerRegistryService['getByKey']>>
+>;
+
+const partnerConfig: PartnerConfig = {
+  partner_key: 'minipay',
+  display_name: 'MiniPay',
+  status: 'live',
+  identity: { primary: 'partner_user_id' },
+  auth_mode: 'hmac',
+  deeplink_key: 'minipay',
+  daily_point_cap: null,
+  config_revision: 3,
+  chain_config: {
+    chain_id: 42220,
+    confirmations: 1,
+    token_allowlist: [],
+  },
+  ingest_limits: {
+    max_batch: 100,
+    max_body_bytes: 262144,
+    replay_window_hours: 24,
+  },
+  actions: [
+    {
+      action_key: 'signup',
+      verification_mode: 'first_party',
+      rank_bearing: false,
+      value_kind: 'count',
+      settlement_hold_hours: 0,
+      per_user_cap: 1,
+      enabled: true,
+    },
+  ],
+} as PartnerConfig;
+
+function makeSchemaPool(
+  rawPool: Pool,
+  schema: string,
+): { query: Pool['query'] } & PgConnection {
+  const setupSql = `SET search_path TO "${schema}";`;
+  return {
+    query: (async (text: string, values?: unknown[]) => {
+      const client = await rawPool.connect();
+      try {
+        await client.query(setupSql);
+        return await client.query(text, values);
+      } finally {
+        client.release();
+      }
+    }) as Pool['query'],
+  };
+}
 
 interface RecordedOutboxEntry {
   op: 'inserted' | 'updated';
   row: Record<string, unknown>;
 }
 
+const replayed = new Set<string>();
+
 function readRecording(name: string): {
   response: { body: Record<string, unknown> };
   effects: { outbox: RecordedOutboxEntry[] };
 } {
+  replayed.add(`${name}.json`);
   return JSON.parse(readFileSync(join(RECORDINGS, `${name}.json`), 'utf8'));
+}
+
+function unreplayed(): string[] {
+  if (!existsSync(RECORDINGS)) return [];
+  return readdirSync(RECORDINGS)
+    .filter((file) => file.endsWith('.json') && !replayed.has(file))
+    .sort();
+}
+
+function signupEvent(eventId: string) {
+  return {
+    event_id: eventId,
+    action_key: 'signup',
+    occurred_at: OCCURRED_AT.toISOString(),
+    external_user_id: 'known-user',
+  };
 }
 
 describePostgres(
@@ -62,7 +156,12 @@ describePostgres(
     let server: TestPostgres;
     let schema: string;
     let pool: Pool;
+    let prisma: PostgresTransactionClient;
     let outboxAdapter: PostgresQuestOutboxAdapter;
+    let partnerAdapter: PostgresPartnerAdapter;
+    let ingestService: PartnerIngestService;
+    let reattributeService: PartnerIdentityReattributionService;
+    let userService: UserService;
     let reconcileAdapter: PostgresQuestReconciliationAdapter;
     let reconcileService: QuestReconciliationService;
 
@@ -71,7 +170,46 @@ describePostgres(
       schema = await server.createSchema('qorec');
       pool = server.newPool(4);
       await applyAllMigrations(pool, schema);
+      prisma = await postgresTransactionClient.open(pool);
       outboxAdapter = new PostgresQuestOutboxAdapter(pool, schema);
+      partnerAdapter = new PostgresPartnerAdapter(makeSchemaPool(pool, schema));
+      const registry = {
+        getByKey: () => Promise.resolve(partnerConfig),
+      } as unknown as PartnerRegistryService;
+      const identities = {
+        findByProviderExternal: (_provider: string, external: string) =>
+          Promise.resolve(
+            external === 'known-user' ? { user_id: PARTNER_USER_ID } : null,
+          ),
+      } as never;
+      const circuitBreaker = {
+        evaluate: () => Promise.resolve({ outcome: 'accept' as const }),
+      } as unknown as PartnerCircuitBreakerService;
+      reattributeService = new PartnerIdentityReattributionService(
+        partnerAdapter,
+        registry,
+        outboxAdapter,
+      );
+      ingestService = new PartnerIngestService(
+        partnerAdapter,
+        registry,
+        identities,
+        circuitBreaker,
+        outboxAdapter,
+        null,
+        reattributeService,
+      );
+      const userAccountAdapter = new PostgresUserAccountAdapter(pool, schema);
+      const userAuxAdapter = new PostgresUserServiceAuxAdapter(prisma, schema);
+      const moduleRef = await Test.createTestingModule({
+        providers: [
+          UserService,
+          { provide: QuestOutboxPort, useValue: outboxAdapter },
+          { provide: UserAccountPort, useValue: userAccountAdapter },
+          { provide: UserServiceAuxPort, useValue: userAuxAdapter },
+        ],
+      }).compile();
+      userService = moduleRef.get(UserService);
       reconcileAdapter = new PostgresQuestReconciliationAdapter(pool, schema);
       reconcileService = new QuestReconciliationService(
         reconcileAdapter,
@@ -82,7 +220,12 @@ describePostgres(
     });
 
     afterAll(async () => {
-      await server?.stop();
+      try {
+        expect(unreplayed()).toEqual([]);
+      } finally {
+        await pool?.end().catch(() => undefined);
+        await server?.stop().catch(() => undefined);
+      }
     });
 
     beforeEach(async () => {
@@ -102,7 +245,12 @@ describePostgres(
       });
       jest.setSystemTime(OCCURRED_AT);
       await pool.query(
-        `TRUNCATE "${schema}".quest_outbox, "${schema}".quest_account_transitions RESTART IDENTITY`,
+        `TRUNCATE
+           "${schema}".quest_outbox,
+           "${schema}".quest_account_transitions,
+           "${schema}".partner_event_receipts,
+           "${schema}".users
+         RESTART IDENTITY CASCADE`,
       );
     });
 
@@ -125,10 +273,10 @@ describePostgres(
     ): Promise<void> {
       await pool.query(
         `INSERT INTO "${schema}".quest_outbox (
-         id, source_type, source_event_id, aggregate_id, event_type,
-         transition_version, occurred_at, payload, status, attempts,
-         available_at, created_at, updated_at
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7::timestamptz, $8::jsonb, $9, 0, $10::timestamptz, $11::timestamptz, $11::timestamptz)`,
+           id, source_type, source_event_id, aggregate_id, event_type,
+           transition_version, occurred_at, payload, status, attempts,
+           available_at, created_at, updated_at
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7::timestamptz, $8::jsonb, $9, 0, $10::timestamptz, $11::timestamptz, $11::timestamptz)`,
         [
           id.toHexString(),
           extras.source_type ?? 'partner_action',
@@ -140,6 +288,49 @@ describePostgres(
           JSON.stringify(extras.payload ?? { user_id: 'recorded' }),
           extras.status ?? 'pending',
           (extras.available_at ?? EARLY).toISOString(),
+          OCCURRED_AT.toISOString(),
+        ],
+      );
+    }
+
+    async function seedReceipt(
+      id: Types.ObjectId,
+      eventId: string,
+    ): Promise<void> {
+      await pool.query(
+        `INSERT INTO "${schema}".partner_event_receipts (
+           id, partner_key, credential_env, event_id, action_key,
+           outcome, quarantine_reason, user_id, identity_provider,
+           external_user_id, occurred_at, config_revision, created_at, updated_at
+         ) VALUES ($1, 'minipay', 'live', $2, 'signup', 'quarantined', 'PARTNER_IDENTITY_UNLINKED', NULL, 'minipay', 'known-user', $3::timestamptz, 3, $4::timestamptz, $4::timestamptz)`,
+        [
+          id.toHexString(),
+          eventId,
+          EARLY.toISOString(),
+          OCCURRED_AT.toISOString(),
+        ],
+      );
+    }
+
+    async function seedUser(
+      id: Types.ObjectId,
+      fields: {
+        id_firebase: string;
+        referred_by?: string;
+        mobile?: string;
+        verified_phone_e164?: string;
+      },
+    ): Promise<void> {
+      await pool.query(
+        `INSERT INTO "${schema}".users (
+           id, id_firebase, referred_by, mobile, verified_phone_e164, created_at, updated_at
+         ) VALUES ($1, $2, $3, $4, $5, $6::timestamptz, $6::timestamptz)`,
+        [
+          id.toHexString(),
+          fields.id_firebase,
+          fields.referred_by ?? null,
+          fields.mobile ?? null,
+          fields.verified_phone_e164 ?? null,
           OCCURRED_AT.toISOString(),
         ],
       );
@@ -178,10 +369,10 @@ describePostgres(
         updated_at: Date;
       }>(
         `SELECT id, source_type, source_event_id, aggregate_id, event_type,
-              transition_version, occurred_at, payload, status, attempts,
-              available_at, created_at, updated_at
-       FROM "${schema}".quest_outbox
-       ORDER BY source_event_id`,
+                transition_version, occurred_at, payload, status, attempts,
+                available_at, created_at, updated_at
+         FROM "${schema}".quest_outbox
+         ORDER BY source_event_id`,
       );
       return res.rows.map((r) => ({
         _id: { $oid: r.id },
@@ -200,156 +391,167 @@ describePostgres(
       }));
     }
 
-    it('01..07: createIfAbsent, hasSourceEventOrLegacy, and upsertIfAbsent match partner outbox recordings', async () => {
+    async function ingest(
+      eventIds: string[],
+      env: 'live' | 'sandbox' = 'live',
+    ) {
+      return ingestService.ingestBatch({
+        partner: {
+          partner_key: 'minipay',
+          credential_id: 'pk_recorded',
+          env,
+        },
+        events: eventIds.map(signupEvent) as never,
+      });
+    }
+
+    it('01..05: partner ingest batch parity matches recordings', async () => {
       const rec01 = readRecording('01-partner-live-accept');
-      const row01 = rec01.effects.outbox[0].row as {
-        source_type: string;
-        source_event_id: string;
-        aggregate_id: string;
-        event_type: string;
-        transition_version: number;
-        occurred_at: { $date: string };
-        payload: Record<string, unknown>;
-        status: 'pending';
-        attempts: number;
-        available_at: { $date: string };
-      };
-      const r01 = await outboxAdapter.createIfAbsent({
-        source_type: row01.source_type,
-        source_event_id: row01.source_event_id,
-        aggregate_id: row01.aggregate_id,
-        event_type: row01.event_type,
-        transition_version: row01.transition_version,
-        occurred_at: new Date(row01.occurred_at.$date),
-        payload: row01.payload,
-        status: row01.status,
-        attempts: row01.attempts,
-        available_at: new Date(row01.available_at.$date),
-      });
-      expect(r01).toEqual({ created: true });
-      const rowsAfter01 = await readOutboxRows();
-      const { _id: _omit01, ...withoutId01 } = rowsAfter01[0];
-      expect(withoutId01).toEqual(row01);
+      const res01 = await ingest(['evt-accept']);
+      expect(JSON.parse(JSON.stringify(res01))).toEqual(rec01.response.body);
+      const rows01 = await readOutboxRows();
+      expect(rows01).toHaveLength(1);
+      const { _id: _omit01, ...withoutId01 } = rows01[0];
+      expect(withoutId01).toEqual(rec01.effects.outbox[0].row);
 
-      // 02: duplicate source_event_id returns { created: false }
-      const r02 = await outboxAdapter.createIfAbsent({
-        source_type: row01.source_type,
-        source_event_id: row01.source_event_id,
-        aggregate_id: row01.aggregate_id,
-        event_type: row01.event_type,
-        transition_version: row01.transition_version,
-        occurred_at: new Date(row01.occurred_at.$date),
-        payload: row01.payload,
-        status: row01.status,
-        attempts: row01.attempts,
-        available_at: new Date(row01.available_at.$date),
-      });
-      expect(r02).toEqual({ created: false });
+      await pool.query(
+        `TRUNCATE "${schema}".quest_outbox, "${schema}".partner_event_receipts RESTART IDENTITY`,
+      );
+      const rec02 = readRecording('02-partner-same-batch-duplicate');
+      const res02 = await ingest(['evt-dup', 'evt-dup']);
+      expect(JSON.parse(JSON.stringify(res02))).toEqual(rec02.response.body);
+      const rows02 = await readOutboxRows();
+      expect(rows02).toHaveLength(1);
+      const { _id: _omit02, ...withoutId02 } = rows02[0];
+      expect(withoutId02).toEqual(rec02.effects.outbox[0].row);
 
-      // 03 & 04: hasSourceEventOrLegacy detects exact and legacy :vN prefix
+      await pool.query(
+        `TRUNCATE "${schema}".quest_outbox, "${schema}".partner_event_receipts RESTART IDENTITY`,
+      );
       await seedOutbox(EXACT_OUTBOX_ID, 'partner:minipay:evt-exact');
-      expect(
-        await outboxAdapter.hasSourceEventOrLegacy(
-          'partner_action',
-          'partner:minipay:evt-exact',
-          '^partner:minipay:evt-exact:v[0-9]+$',
-        ),
-      ).toBe(true);
-      await seedOutbox(LEGACY_OUTBOX_ID, 'partner:minipay:evt-legacy:v3');
-      expect(
-        await outboxAdapter.hasSourceEventOrLegacy(
-          'partner_action',
-          'partner:minipay:evt-legacy',
-          '^partner:minipay:evt-legacy:v[0-9]+$',
-        ),
-      ).toBe(true);
-      expect(
-        await outboxAdapter.hasSourceEventOrLegacy(
-          'partner_action',
-          'partner:minipay:evt-missing',
-          '^partner:minipay:evt-missing:v[0-9]+$',
-        ),
-      ).toBe(false);
+      const rec03 = readRecording('03-partner-exact-outbox-exists');
+      const res03 = await ingest(['evt-exact']);
+      expect(JSON.parse(JSON.stringify(res03))).toEqual(rec03.response.body);
+      expect(await readOutboxRows()).toHaveLength(1);
 
-      // 06 & 07: upsertIfAbsent creates once and ignores duplicate
-      const rec06 = readRecording('06-reattribute-mints-outbox');
-      const row06 = rec06.effects.outbox[0].row as typeof row01;
-      expect(
-        await outboxAdapter.upsertIfAbsent({
-          source_type: row06.source_type,
-          source_event_id: row06.source_event_id,
-          aggregate_id: row06.aggregate_id,
-          event_type: row06.event_type,
-          transition_version: row06.transition_version,
-          occurred_at: new Date(row06.occurred_at.$date),
-          payload: row06.payload,
-          status: row06.status,
-          attempts: row06.attempts,
-          available_at: new Date(row06.available_at.$date),
-        }),
-      ).toEqual({ created: true });
-      expect(
-        await outboxAdapter.upsertIfAbsent({
-          source_type: row06.source_type,
-          source_event_id: row06.source_event_id,
-          aggregate_id: row06.aggregate_id,
-          event_type: row06.event_type,
-          transition_version: row06.transition_version,
-          occurred_at: new Date(row06.occurred_at.$date),
-          payload: row06.payload,
-          status: row06.status,
-          attempts: row06.attempts,
-          available_at: new Date(row06.available_at.$date),
-        }),
-      ).toEqual({ created: false });
+      await pool.query(
+        `TRUNCATE "${schema}".quest_outbox, "${schema}".partner_event_receipts RESTART IDENTITY`,
+      );
+      await seedOutbox(LEGACY_OUTBOX_ID, 'partner:minipay:evt-legacy:v3');
+      const rec04 = readRecording('04-partner-legacy-prefix-exists');
+      const res04 = await ingest(['evt-legacy']);
+      expect(JSON.parse(JSON.stringify(res04))).toEqual(rec04.response.body);
+      expect(await readOutboxRows()).toHaveLength(1);
+
+      await pool.query(
+        `TRUNCATE "${schema}".quest_outbox, "${schema}".partner_event_receipts RESTART IDENTITY`,
+      );
+      const rec05 = readRecording('05-partner-sandbox-no-outbox');
+      const res05 = await ingest(['evt-sandbox'], 'sandbox');
+      expect(JSON.parse(JSON.stringify(res05))).toEqual(rec05.response.body);
+      expect(await readOutboxRows()).toHaveLength(0);
     });
 
-    it('08..10: phone recovery outbox createIfAbsent idempotency matches recordings', async () => {
-      const rec08 = readRecording('08-phone-recovery-inserts');
-      const row08 = rec08.effects.outbox[0].row as {
-        source_type: string;
-        source_event_id: string;
-        aggregate_id: string;
-        event_type: string;
-        transition_version: number;
-        occurred_at: { $date: string };
-        payload: Record<string, unknown>;
-        status: 'pending';
-        attempts: number;
-        available_at: { $date: string };
-      };
-      const write = {
-        source_type: row08.source_type,
-        source_event_id: row08.source_event_id,
-        aggregate_id: row08.aggregate_id,
-        event_type: row08.event_type,
-        transition_version: row08.transition_version,
-        occurred_at: new Date(row08.occurred_at.$date),
-        payload: row08.payload,
-        status: row08.status,
-        attempts: row08.attempts,
-        available_at: new Date(row08.available_at.$date),
-      };
-      expect(await outboxAdapter.createIfAbsent(write)).toEqual({
-        created: true,
+    it('06..07: partner reattribution parity matches recordings', async () => {
+      await seedReceipt(RECEIPT_NEW_ID, 'evt-pre-link');
+      const rec06 = readRecording('06-reattribute-mints-outbox');
+      const promoted06 = await reattributeService.reattributeQuarantined({
+        userId: PARTNER_USER_ID,
+        provider: 'minipay',
+        externalUserId: 'known-user',
       });
-      const rows = await readOutboxRows();
-      expect(rows).toHaveLength(1);
-      const { _id: _omit, ...withoutId } = rows[0];
-      expect(withoutId).toEqual(row08);
+      expect({ promoted: promoted06 }).toEqual(rec06.response.body);
+      const rows06 = await readOutboxRows();
+      expect(rows06).toHaveLength(1);
+      const { _id: _omit06, ...withoutId06 } = rows06[0];
+      expect(withoutId06).toEqual(rec06.effects.outbox[0].row);
 
-      // 09: second claim is idempotent
-      expect(await outboxAdapter.createIfAbsent(write)).toEqual({
-        created: false,
+      await pool.query(
+        `TRUNCATE "${schema}".quest_outbox, "${schema}".partner_event_receipts RESTART IDENTITY`,
+      );
+      await seedOutbox(EXACT_OUTBOX_ID, 'partner:minipay:evt-pre-link');
+      await seedReceipt(RECEIPT_HELD_ID, 'evt-pre-link');
+      const rec07 = readRecording('07-reattribute-outbox-already-there');
+      const promoted07 = await reattributeService.reattributeQuarantined({
+        userId: PARTNER_USER_ID,
+        provider: 'minipay',
+        externalUserId: 'known-user',
       });
+      expect({ promoted: promoted07 }).toEqual(rec07.response.body);
       expect(await readOutboxRows()).toHaveLength(1);
+    });
+
+    it('08..10: phone recovery parity matches recordings', async () => {
+      async function claimPhone() {
+        const updated = (await userService.claimVerifiedPhone(
+          MEMBER_ID.toHexString(),
+          '+66812345678',
+        )) as {
+          _id?: Types.ObjectId | string;
+          mobile?: string;
+          referred_by?: string;
+        } | null;
+        if (!updated) return { id: null, mobile: null, referred_by: null };
+        return {
+          id: updated._id ? String(updated._id) : null,
+          mobile: updated.mobile ?? null,
+          referred_by: updated.referred_by ?? null,
+        };
+      }
+
+      await seedUser(MEMBER_ID, {
+        id_firebase: 'recorded-member',
+        referred_by: REFERRER_ID.toHexString(),
+      });
+      const rec08 = readRecording('08-phone-recovery-inserts');
+      expect(await claimPhone()).toEqual(rec08.response.body);
+      const rows08 = await readOutboxRows();
+      expect(rows08).toHaveLength(1);
+      const { _id: _omit08, ...withoutId08 } = rows08[0];
+      expect(withoutId08).toEqual(rec08.effects.outbox[0].row);
+
+      await pool.query(
+        `TRUNCATE "${schema}".quest_outbox, "${schema}".users RESTART IDENTITY CASCADE`,
+      );
+      await seedUser(MEMBER_ID, {
+        id_firebase: 'recorded-member',
+        referred_by: REFERRER_ID.toHexString(),
+        mobile: '+66812345678',
+        verified_phone_e164: '+66812345678',
+      });
+      await seedOutbox(
+        PRESENT_OUTBOX_ID,
+        `account:${MEMBER_ID.toHexString()}:phone_verified:v1`,
+        {
+          source_type: 'account_registration',
+          aggregate_id: MEMBER_ID.toHexString(),
+          event_type: 'phone_verified',
+          transition_version: 2,
+          payload: {
+            user_id: MEMBER_ID.toHexString(),
+            referrer_id: REFERRER_ID.toHexString(),
+            base_referral_reconciliation_required: true,
+          },
+        },
+      );
+      const rec09 = readRecording('09-phone-recovery-second-time');
+      expect(await claimPhone()).toEqual(rec09.response.body);
+      expect(await readOutboxRows()).toHaveLength(1);
+
+      await pool.query(
+        `TRUNCATE "${schema}".quest_outbox, "${schema}".users RESTART IDENTITY CASCADE`,
+      );
+      await seedUser(MEMBER_ID, { id_firebase: 'recorded-member' });
+      const rec10 = readRecording('10-phone-without-referrer');
+      expect(await claimPhone()).toEqual(rec10.response.body);
+      expect(await readOutboxRows()).toHaveLength(0);
     });
 
     it('11-reconcile-missing-outbox & 12-reconcile-outbox-present parity', async () => {
       await pool.query(
         `INSERT INTO "${schema}".quest_account_transitions
-         (id, transition_id, user_id, version, registration_source, occurred_at, payload_hash)
-       VALUES ($1, 'account:recorded-user:created:v1', $2, 1, 'firebase_google', $3::timestamptz, 'recorded-hash')`,
+           (id, transition_id, user_id, version, registration_source, occurred_at, payload_hash)
+         VALUES ($1, 'account:recorded-user:created:v1', $2, 1, 'firebase_google', $3::timestamptz, 'recorded-hash')`,
         [
           TRANSITION_MISSING_ID.toHexString(),
           MEMBER_ID.toHexString(),
@@ -364,14 +566,13 @@ describePostgres(
       const { _id: _omit11, ...withoutId11 } = rows11[0];
       expect(withoutId11).toEqual(rec11.effects.outbox[0].row);
 
-      // 12: transition already has outbox row
       await pool.query(
         `TRUNCATE "${schema}".quest_outbox, "${schema}".quest_account_transitions RESTART IDENTITY`,
       );
       await pool.query(
         `INSERT INTO "${schema}".quest_account_transitions
-         (id, transition_id, user_id, version, registration_source, occurred_at, payload_hash)
-       VALUES ($1, 'account:recorded-present:created:v1', $2, 1, 'line', $3::timestamptz, 'recorded-hash-present')`,
+           (id, transition_id, user_id, version, registration_source, occurred_at, payload_hash)
+         VALUES ($1, 'account:recorded-present:created:v1', $2, 1, 'line', $3::timestamptz, 'recorded-hash-present')`,
         [
           TRANSITION_PRESENT_ID.toHexString(),
           MEMBER_ID.toHexString(),
@@ -413,7 +614,6 @@ describePostgres(
       );
       expect(updated13).toEqual(rec13.effects.outbox[0].row);
 
-      // 14: limit 1 picks oldest available_at
       await pool.query(`TRUNCATE "${schema}".quest_outbox RESTART IDENTITY`);
       await seedOutbox(RETRY_OLD_ID, 'retry-old', {
         source_type: 'account_registration',

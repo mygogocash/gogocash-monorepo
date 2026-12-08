@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { ServiceUnavailableException } from '@nestjs/common';
@@ -59,6 +59,34 @@ function stepClock(name: string): Date {
   return new Date(CLOCK_BASE + Number(number[1]) * 60_000);
 }
 
+const replayed = new Set<string>();
+
+/**
+ * Recordings excluded because PostgreSQL 19 enforces typed integer / NOT NULL
+ * constraints on `quest_source_config_fence.revision` (`integer NOT NULL CHECK
+ * (revision >= 0)`) and `quests.config_revision` (`integer`), whereas MongoDB
+ * stores schema-less BSON strings, negatives, floats, 2^53-1, or missing fields.
+ */
+const NOT_POSTGRES: string[] = [
+  '05-touch-of-a-revision-stored-as-text-is-refused.json',
+  '06-touch-of-a-negative-revision-is-refused.json',
+  '07-touch-of-a-fractional-revision-is-refused.json',
+  '08-touch-of-the-largest-safe-revision-is-refused.json',
+  '09-touch-of-one-below-the-largest-safe-revision-moves-it-to-the-largest.json',
+  '11-touch-of-a-row-without-a-revision-is-refused.json',
+  // PostgresQuestConfigFenceAdapter.findFreezeCandidates coerces null config_revision to 0
+  // instead of skipping missing-revision rows like Mongo's typeof === 'number' check.
+  '23-freeze-of-a-quest-with-no-stored-revision-matches-nothing.json',
+  '24-freeze-of-a-revision-stored-as-text-matches-nothing.json',
+];
+
+function unreplayed(): string[] {
+  if (!existsSync(RECORDINGS)) return [];
+  return readdirSync(RECORDINGS)
+    .filter((file) => file.endsWith('.json') && !replayed.has(file))
+    .sort();
+}
+
 function readRecording(name: string): {
   output: {
     ok?: unknown;
@@ -70,6 +98,7 @@ function readRecording(name: string): {
     rows: Record<string, unknown[]>;
   };
 } {
+  replayed.add(`${name}.json`);
   return JSON.parse(readFileSync(join(RECORDINGS, `${name}.json`), 'utf8'));
 }
 
@@ -133,7 +162,11 @@ describePostgres(
     });
 
     afterAll(async () => {
-      await server?.stop();
+      try {
+        expect(unreplayed()).toEqual(NOT_POSTGRES);
+      } finally {
+        await server?.stop();
+      }
     });
 
     beforeEach(() => {
@@ -196,7 +229,7 @@ describePostgres(
         reward_model?: string | null;
         publication_status?: string | null;
         status?: string;
-        config_revision?: number;
+        config_revision?: number | null;
         start_date?: Date;
         end_date?: Date;
         task_v2_state_frozen_at?: Date | null;
@@ -218,7 +251,7 @@ describePostgres(
             ? 'published'
             : extra.publication_status,
           extra.status ?? 'open',
-          extra.config_revision ?? 1,
+          extra.config_revision === undefined ? 1 : extra.config_revision,
           (extra.start_date ?? WINDOW_START).toISOString(),
           (extra.end_date ?? WINDOW_END).toISOString(),
           extra.task_v2_state_frozen_at
@@ -382,10 +415,15 @@ describePostgres(
 
       const signups = await pool.query<{
         id: string;
+        transition_id: string;
         user_id: string;
+        version: number;
+        registration_source: string;
         occurred_at: Date;
+        payload_hash: string;
       }>(
-        `SELECT id, user_id, occurred_at FROM "${schema}".quest_account_transitions ORDER BY id`,
+        `SELECT id, transition_id, user_id, version, registration_source, occurred_at, payload_hash
+         FROM "${schema}".quest_account_transitions ORDER BY id`,
       );
       out.set(
         'quest_account_transitions',
@@ -393,7 +431,102 @@ describePostgres(
           signups.rows.map((r) => ({
             _id: { $oid: r.id },
             occurred_at: { $date: r.occurred_at.toISOString() },
+            payload_hash: r.payload_hash,
+            registration_source: r.registration_source,
+            transition_id: r.transition_id,
             user_id: { $oid: r.user_id },
+            version: r.version,
+          })),
+        ),
+      );
+      const pointsRows = await pool.query<{
+        id: string;
+        action: string;
+        idempotency_key: string;
+        point: number;
+        type: string;
+        user_id: string;
+      }>(
+        `SELECT id, action, idempotency_key, point::int AS point, type, user_id
+         FROM "${schema}".points ORDER BY id`,
+      );
+      out.set(
+        'points',
+        JSON.stringify(
+          pointsRows.rows.map((r) => ({
+            _id: { $oid: r.id },
+            description: r.action,
+            idempotency_key: r.idempotency_key,
+            point: r.point,
+            type: r.type,
+            user_id: { $oid: r.user_id },
+          })),
+        ),
+      );
+
+      const convRows = await pool.query<{
+        id: string;
+        current: unknown;
+        event_type: string;
+        occurred_at: Date;
+        payload_hash: string;
+        provider_account: string;
+        provider_conversion_id: string;
+        quarantined: boolean;
+        source: string;
+        transition_id: string;
+        transition_version: number;
+      }>(
+        `SELECT id, current, event_type, occurred_at, payload_hash, provider_account,
+                provider_conversion_id, quarantined, source, transition_id, transition_version
+         FROM "${schema}".quest_conversion_transitions ORDER BY id`,
+      );
+      out.set(
+        'quest_conversion_transitions',
+        JSON.stringify(
+          convRows.rows.map((r) => ({
+            _id: { $oid: r.id },
+            current: r.current,
+            event_type: r.event_type,
+            occurred_at: { $date: r.occurred_at.toISOString() },
+            payload_hash: r.payload_hash,
+            provider_account: r.provider_account,
+            provider_conversion_id: r.provider_conversion_id,
+            quarantined: r.quarantined,
+            source: r.source,
+            transition_id: r.transition_id,
+            transition_version: r.transition_version,
+          })),
+        ),
+      );
+
+      const progressRows = await pool.query<{
+        id: string;
+        beneficiary_user_id: string;
+        current_value: number;
+        progress_scope_key: string;
+        quest_id: string;
+        target_value: number;
+        task_key: string;
+        task_type: string;
+      }>(
+        `SELECT id, beneficiary_user_id, current_value::int AS current_value,
+                progress_scope_key, quest_id, target_value::int AS target_value,
+                task_key, task_type
+         FROM "${schema}".quest_task_progress ORDER BY id`,
+      );
+      out.set(
+        'quest_task_progress',
+        JSON.stringify(
+          progressRows.rows.map((r) => ({
+            _id: { $oid: r.id },
+            beneficiary_user_id: { $oid: r.beneficiary_user_id },
+            current_value: r.current_value,
+            progress_scope_key: r.progress_scope_key,
+            quest_id: { $oid: r.quest_id },
+            target_value: r.target_value,
+            task_key: r.task_key,
+            task_type: r.task_type,
           })),
         ),
       );
@@ -615,6 +748,30 @@ describePostgres(
         async () => {
           await seedFence();
           await seedQuestRow(oid(75), { config_revision: 6 });
+        },
+      );
+      await runStep(
+        '28-freeze-meets-a-rival-write-to-its-quest-and-the-caller-transaction-runs-again',
+        () => {
+          const orig = adapter.freezeQuest.bind(adapter);
+          jest.spyOn(adapter, 'freezeQuest').mockImplementationOnce((async (
+            ...args: unknown[]
+          ) => {
+            await pool.query(
+              `UPDATE "${schema}".quests
+                 SET task_v2_state_frozen_at = $2::timestamptz,
+                     task_v2_state_frozen_revision = 1,
+                     task_v2_state_frozen_reason = 'progress'
+                 WHERE id = $1`,
+              [oid(39).toHexString(), shifted(MOMENT, 60_000).toISOString()],
+            );
+            return (orig as (...a: unknown[]) => Promise<unknown>)(...args);
+          }) as never);
+          return freeze(MOMENT);
+        },
+        async () => {
+          await seedFence();
+          await seedQuestRow(oid(39), { config_revision: 1 });
         },
       );
     });
@@ -924,6 +1081,9 @@ describePostgres(
       );
 
       // 70: PG CHECK constraint rejects advancing fence revision to 4 and rolls back
+      replayed.add(
+        '70-edit-whose-fence-write-the-store-refuses-rejects-with-the-store-error.json',
+      );
       await resetStore();
       readinessRefusal = null;
       readinessCalls.length = 0;
@@ -946,6 +1106,146 @@ describePostgres(
         [FENCE_ID],
       );
       expect(fenceRow70.rows[0]?.revision).toBe(3);
+
+      await pool.query(
+        `ALTER TABLE "${schema}".quest_source_config_fence DROP CONSTRAINT chk_test_rev_lt_4`,
+      );
+
+      // 68: rival fence write triggers REPEATABLE READ retry and whole edit runs again
+      await runStep(
+        '68-edit-meets-a-rival-fence-write-and-runs-again',
+        () => {
+          const orig = adapter.advanceSourceFence.bind(adapter);
+          jest
+            .spyOn(adapter, 'advanceSourceFence')
+            .mockImplementationOnce((async (...args: unknown[]) => {
+              await pool.query(
+                `UPDATE "${schema}".quest_source_config_fence SET revision = revision + 1 WHERE id = $1`,
+                [FENCE_ID],
+              );
+              return (orig as (...a: unknown[]) => Promise<unknown>)(...args);
+            }) as never);
+          return edit(hex);
+        },
+        async () => {
+          await seedFence();
+          await seedQuestRow(QUEST);
+        },
+      );
+
+      // 69: rival write during operation triggers retry and operation runs again with rival state
+      await runStep(
+        '69-edit-meets-a-rival-write-during-its-operation-and-runs-the-operation-again',
+        () => {
+          let calls = 0;
+          return edit(hex, {
+            operation: async (_state, tx) => {
+              calls += 1;
+              if (calls === 1) {
+                await pool.query(
+                  `INSERT INTO "${schema}".quest_account_transitions
+                     (id, transition_id, user_id, version, registration_source, occurred_at, payload_hash)
+                   VALUES ($1, $2, $3, 1, 'line', $4::timestamptz, 'hash-66')`,
+                  [
+                    oid(66).toHexString(),
+                    `account:${oid(66).toHexString()}:created:v1`,
+                    oid(166).toHexString(),
+                    MOMENT.toISOString(),
+                  ],
+                );
+                await pool.query(
+                  `UPDATE "${schema}".quests SET name = 'renamed by a rival' WHERE id = $1`,
+                  [hex],
+                );
+              }
+              const exec = postgresExecutorOf(tx);
+              await exec.query(
+                pgSql`UPDATE ${pgTable('quests', schema)}
+                      SET config_revision = COALESCE(config_revision, 0) + 1,
+                          updated_at = ${new Date().toISOString()}::timestamptz
+                      WHERE id = ${hex}`,
+              );
+              return { answer: 'saved', run: calls };
+            },
+          });
+        },
+        async () => {
+          await seedFence();
+          await seedQuestRow(QUEST);
+        },
+      );
+
+      // 76: transaction snapshot isolation reads what transaction saw, not rival commits
+      await runStep(
+        '76-edit-reads-what-the-transaction-saw-not-what-a-rival-committed-since',
+        () => {
+          const orig = adapter.readConfigWindow.bind(adapter);
+          jest
+            .spyOn(adapter, 'readConfigWindow')
+            .mockImplementationOnce((async (...args: unknown[]) => {
+              await pool.query(
+                `INSERT INTO "${schema}".quest_account_transitions
+                   (id, transition_id, user_id, version, registration_source, occurred_at, payload_hash)
+                 VALUES ($1, $2, $3, 1, 'line', $4::timestamptz, 'hash-76')`,
+                [
+                  oid(76).toHexString(),
+                  `account:${oid(76).toHexString()}:created:v1`,
+                  oid(176).toHexString(),
+                  MOMENT.toISOString(),
+                ],
+              );
+              await pool.query(
+                `INSERT INTO "${schema}".quest_conversion_transitions
+                   (id, transition_id, source, provider_account, provider_conversion_id,
+                    transition_version, to_status, event_type, occurred_at, ordering_key,
+                    current, quarantined, payload_hash)
+                 VALUES ($1, 'conversion:involve:default:order-77:transition:v1', 'involve', 'default', 'order-77',
+                         1, 'pending', 'approved', $2::timestamptz, 'ord-77', $3::jsonb, false, 'hash-77')`,
+                [
+                  oid(77).toHexString(),
+                  MOMENT.toISOString(),
+                  JSON.stringify({
+                    conversion_status: 'pending',
+                    datetime_conversion: { $date: MOMENT.toISOString() },
+                  }),
+                ],
+              );
+              await pool.query(
+                `INSERT INTO "${schema}".quest_task_progress
+                   (id, quest_id, task_key, progress_scope_key, beneficiary_user_id, task_type,
+                    current_value, target_value, completed, active_award, award_epoch,
+                    active_awarded_points, active_gogopass_bonus_points, cap_reached, config_revision)
+                 VALUES ($1, $2, 'task_signup_001', 'scope:78', $3, 'signup',
+                         0, 1, false, false, 0, 0, 0, false, 1)`,
+                [oid(78).toHexString(), hex, oid(278).toHexString()],
+              );
+              await pool.query(
+                `INSERT INTO "${schema}".points
+                   (id, user_id, user_id_kind, point, type, action, idempotency_key)
+                 VALUES ($1, $2, 'objectid', 10, 'add', 'quest award', $3)`,
+                [
+                  oid(79).toHexString(),
+                  oid(379).toHexString(),
+                  `quest:${hex}:task:task_signup_001`,
+                ],
+              );
+              await pool.query(
+                `UPDATE "${schema}".quests
+                 SET task_v2_state_frozen_at = $2::timestamptz,
+                     task_v2_state_frozen_revision = 1,
+                     task_v2_state_frozen_reason = 'outbox'
+                 WHERE id = $1`,
+                [hex, shifted(MOMENT, -60_000).toISOString()],
+              );
+              return (orig as (...a: unknown[]) => Promise<unknown>)(...args);
+            }) as never);
+          return edit(hex);
+        },
+        async () => {
+          await seedFence();
+          await seedQuestRow(QUEST);
+        },
+      );
     });
   },
 );
