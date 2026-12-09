@@ -69,6 +69,42 @@ describe("CountUp", () => {
     expect(frames).toHaveLength(0);
   });
 
+  it("coming back through a page with no frames draws the figure at once", async () => {
+    render(<CountUp value={10} />).unmount();
+    await Promise.resolve();
+    window.history.replaceState(null, "", "/roles");
+    window.history.replaceState(null, "", "/transactions");
+    frames = [];
+    const back = render(<CountUp value={10} />);
+    expect(back.container.innerHTML).toBe("10");
+    expect(frames).toHaveLength(0);
+  });
+
+  it("totals that appear once their data loads, later in a first visit, still count", async () => {
+    const { container, rerender } = render(
+      <>
+        <CountUp key="members" value={10} />
+      </>,
+    );
+    tick(0);
+    tick(5000);
+    await Promise.resolve();
+    rerender(
+      <>
+        <CountUp key="members" value={10} />
+        <CountUp key="month" value={20} />
+      </>,
+    );
+    expect(shownDigits(container)).toBe("0");
+  });
+
+  it("totals remounted when their data loads, later in a first visit, still count", async () => {
+    const { container, rerender } = render(<CountUp key="loading" value="—" />);
+    await Promise.resolve();
+    rerender(<CountUp key="loaded" value={10} />);
+    expect(shownDigits(container)).toBe("0");
+  });
+
   it("frames that appear together on a first visit all count", () => {
     const { container } = render(
       <>

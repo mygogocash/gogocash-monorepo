@@ -3,7 +3,6 @@
 import { QueryClientContext } from "@tanstack/react-query";
 import {
   useContext,
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -25,19 +24,49 @@ const REDUCED = "(prefers-reduced-motion: reduce)";
 // first visit only; coming back to it draws them at once.
 const countedPages = new Set<string>();
 
+// The visit now on screen. Whether it is a page's first visit is decided once,
+// when its first frame appears, and every frame that appears during the visit
+// shares it, so totals that mount once their data loads still count. A visit
+// ends on another path, or once no frame has been on screen for a task (a
+// remount, and React's development double run, come back in the same task).
+type Visit = { path: string; first: boolean; ended: boolean };
+let visit: Visit | null = null;
+let framesOnScreen = 0;
+
 /** Tests only: forget which pages have counted. */
 export function resetCountUp() {
   countedPages.clear();
+  visit = null;
+  framesOnScreen = 0;
 }
 
+// Read in a layout effect: the router moves the URL before layout effects
+// run, but after render.
 function pagePath(): string {
   return typeof window === "undefined" ? "" : window.location.pathname;
 }
 
-// Whether this frame's page had already shown its figures in this tab when the
-// frame first appeared. Read in a layout effect: the router moves the URL
-// before layout effects run, but after render.
-type Page = { seen?: boolean };
+function currentVisit(): Visit {
+  const path = pagePath();
+  if (visit === null || visit.ended || visit.path !== path) {
+    visit = { path, first: !countedPages.has(path), ended: false };
+    countedPages.add(path);
+  }
+  return visit;
+}
+
+function frameShown() {
+  currentVisit();
+  framesOnScreen += 1;
+}
+
+function frameGone() {
+  framesOnScreen -= 1;
+  if (framesOnScreen > 0) return;
+  queueMicrotask(() => {
+    if (framesOnScreen === 0 && visit) visit.ended = true;
+  });
+}
 
 /**
  * A summary frame's number, counting to its value (the owner's review, 6 Dec 2026,
@@ -59,16 +88,11 @@ export default function CountUp({ value }: { value: ReactNode }) {
   // again. React's development double run of an effect replays the same
   // figure, which still counts; a different figure after it is drawn at once.
   const once = useRef<Once | null>(null);
-  // Fixed when the frame appears, so a figure that loads later through "—"
-  // still counts on a first visit.
-  const page = useRef<Page>({});
+  // On screen from here, "—" included, so a figure that loads later through
+  // "—" still belongs to the visit.
   useLayoutEffect(() => {
-    page.current.seen ??= countedPages.has(pagePath());
-  }, []);
-  // After every layout effect of this commit, so frames that appear together
-  // all count.
-  useEffect(() => {
-    countedPages.add(pagePath());
+    frameShown();
+    return frameGone;
   }, []);
   const text =
     typeof value === "number" || typeof value === "string"
@@ -76,7 +100,7 @@ export default function CountUp({ value }: { value: ReactNode }) {
       : null;
   const figure = text === null ? null : parseFigure(text);
   if (text === null || figure === null) return <>{value}</>;
-  return <CountingFigure text={text} figure={figure} once={once} page={page} />;
+  return <CountingFigure text={text} figure={figure} once={once} />;
 }
 
 // `replay`: the figure part whose count was just cut short in this same task.
@@ -88,12 +112,10 @@ function CountingFigure({
   text,
   figure,
   once,
-  page,
 }: {
   text: string;
   figure: Figure;
   once: RefObject<Once | null>;
-  page: RefObject<Page>;
 }) {
   const client = useContext(QueryClientContext);
   // This part's own token: Strict Mode's replay keeps it, a remount does not.
@@ -109,10 +131,9 @@ function CountingFigure({
   useLayoutEffect(() => {
     once.current ??= { text, landed: false, replay: null };
     const mine = once.current;
-    // A child's layout effect runs before its parent's: fix the page here too.
-    const seen = (page.current.seen ??= countedPages.has(pagePath()));
+    // A child's layout effect runs before its parent's: this may start the visit.
     const first =
-      !seen &&
+      currentVisit().first &&
       mine.text === text &&
       (!mine.landed || mine.replay === self.current);
     mine.replay = null;
@@ -183,7 +204,7 @@ function CountingFigure({
       media?.removeEventListener?.("change", onMotion);
       unsubscribe?.();
     };
-  }, [client, once, page, text, minor, decimals, commas]);
+  }, [client, once, text, minor, decimals, commas]);
 
   if (shown === null || shown.text !== text) return <>{text}</>;
   return (
