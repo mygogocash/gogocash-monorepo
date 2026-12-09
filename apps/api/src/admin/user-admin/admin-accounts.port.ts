@@ -184,7 +184,7 @@ export abstract class AdminAccountsPort {
    */
   abstract createAdmin(
     fields: object,
-    tx?: TransactionToken | null,
+    tx: TransactionToken | null,
   ): Promise<AdminAccountRow>;
 
   /**

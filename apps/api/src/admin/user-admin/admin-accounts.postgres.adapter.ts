@@ -474,7 +474,7 @@ export class PostgresAdminAccountsAdapter extends AdminAccountsPort {
 
   async createAdmin(
     fields: object,
-    tx?: TransactionToken | null,
+    tx: TransactionToken | null,
   ): Promise<AdminAccountRow> {
     const input = fields as Record<string, unknown>;
     const username =

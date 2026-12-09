@@ -196,11 +196,14 @@ export class UserAdminService {
       createUserAdminDto.password,
       saltRounds,
     );
-    const created = await this.accounts.createAdmin({
-      ...createUserAdminDto,
-      password: hashedPassword,
-      scope: HQ_SCOPE,
-    });
+    const created = await this.accounts.createAdmin(
+      {
+        ...createUserAdminDto,
+        password: hashedPassword,
+        scope: HQ_SCOPE,
+      },
+      null,
+    );
     await this.adminActivity.append({
       actor_type: 'admin',
       actor_id: actor.id,
@@ -220,7 +223,7 @@ export class UserAdminService {
     createUserAdminDto: CreateAdminDto,
     actor: AdminActor,
   ): Promise<Omit<UserAdmin, 'password'>> {
-    const created = await this.accounts.createAdmin(createUserAdminDto);
+    const created = await this.accounts.createAdmin(createUserAdminDto, null);
     await this.adminActivity.append({
       actor_type: 'admin',
       actor_id: actor.id,

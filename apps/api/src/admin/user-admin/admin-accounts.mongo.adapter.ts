@@ -188,7 +188,7 @@ export class MongoAdminAccountsAdapter extends AdminAccountsPort {
   // given; the answer leaves it out, as both callers did.
   async createAdmin(
     fields: object,
-    _tx?: TransactionToken | null,
+    _tx: TransactionToken | null,
   ): Promise<AdminAccountRow> {
     const created = await this.userAdmin.create(fields as Partial<UserAdmin>);
     const { password: _password, ...row } = plain(created);

@@ -62,7 +62,7 @@ export abstract class AdminAccessRequestsPort {
 
   abstract upsertPending(
     input: CreatePendingAccessRequestInput,
-    tx?: TransactionToken | null,
+    tx: TransactionToken | null,
   ): Promise<AdminAccessRequestRow>;
 
   abstract listByStatus(
@@ -72,11 +72,11 @@ export abstract class AdminAccessRequestsPort {
 
   abstract markApproved(
     input: ApproveAccessRequestInput,
-    tx?: TransactionToken | null,
+    tx: TransactionToken | null,
   ): Promise<AdminAccessRequestRow | null>;
 
   abstract markRejected(
     input: RejectAccessRequestInput,
-    tx?: TransactionToken | null,
+    tx: TransactionToken | null,
   ): Promise<AdminAccessRequestRow | null>;
 }

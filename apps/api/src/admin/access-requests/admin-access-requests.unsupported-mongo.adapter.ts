@@ -40,7 +40,7 @@ export class UnsupportedMongoAdminAccessRequestsAdapter extends AdminAccessReque
 
   async upsertPending(
     _input: CreatePendingAccessRequestInput,
-    _tx?: TransactionToken | null,
+    _tx: TransactionToken | null,
   ): Promise<AdminAccessRequestRow> {
     unavailable();
   }
@@ -54,14 +54,14 @@ export class UnsupportedMongoAdminAccessRequestsAdapter extends AdminAccessReque
 
   async markApproved(
     _input: ApproveAccessRequestInput,
-    _tx?: TransactionToken | null,
+    _tx: TransactionToken | null,
   ): Promise<AdminAccessRequestRow | null> {
     unavailable();
   }
 
   async markRejected(
     _input: RejectAccessRequestInput,
-    _tx?: TransactionToken | null,
+    _tx: TransactionToken | null,
   ): Promise<AdminAccessRequestRow | null> {
     unavailable();
   }

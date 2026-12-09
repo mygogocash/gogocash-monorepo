@@ -127,7 +127,7 @@ export class PostgresAdminAccessRequestsAdapter extends AdminAccessRequestsPort 
 
   async upsertPending(
     input: CreatePendingAccessRequestInput,
-    tx?: TransactionToken | null,
+    tx: TransactionToken | null,
   ): Promise<AdminAccessRequestRow> {
     const id = new Types.ObjectId().toHexString();
     const email = input.email.trim().toLowerCase();
@@ -181,7 +181,7 @@ export class PostgresAdminAccessRequestsAdapter extends AdminAccessRequestsPort 
 
   async markApproved(
     input: ApproveAccessRequestInput,
-    tx?: TransactionToken | null,
+    tx: TransactionToken | null,
   ): Promise<AdminAccessRequestRow | null> {
     const nowIso = new Date().toISOString();
     const exec = tx ? postgresExecutorOf(tx) : this.db;
@@ -205,7 +205,7 @@ export class PostgresAdminAccessRequestsAdapter extends AdminAccessRequestsPort 
 
   async markRejected(
     input: RejectAccessRequestInput,
-    tx?: TransactionToken | null,
+    tx: TransactionToken | null,
   ): Promise<AdminAccessRequestRow | null> {
     const nowIso = new Date().toISOString();
     const exec = tx ? postgresExecutorOf(tx) : this.db;

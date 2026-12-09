@@ -70,36 +70,45 @@ describe('PostgresAdminAccessRequestsAdapter', () => {
   it('enforces pending-only predicate on markApproved / markRejected and returns null on lost race', async () => {
     const { adapter, calls } = setup([[], []]);
 
-    const approved = await adapter.markApproved({
-      id: 'req-lost-race',
-      reviewedById: 'admin-1',
-      reviewedByLabel: 'fronk.kunanon@gogocash.co',
-      reviewNote: null,
-      grantedRole: 'editor',
-      grantedScope: { kind: 'country', countryCodes: ['TH'] },
-    });
+    const approved = await adapter.markApproved(
+      {
+        id: 'req-lost-race',
+        reviewedById: 'admin-1',
+        reviewedByLabel: 'fronk.kunanon@gogocash.co',
+        reviewNote: null,
+        grantedRole: 'editor',
+        grantedScope: { kind: 'country', countryCodes: ['TH'] },
+      },
+      null,
+    );
     expect(approved).toBeNull();
     expect(calls[0].text).toContain("AND status = 'pending'");
 
-    const rejected = await adapter.markRejected({
-      id: 'req-lost-race',
-      reviewedById: 'admin-1',
-      reviewedByLabel: 'fronk.kunanon@gogocash.co',
-      reviewNote: 'Already handled',
-    });
+    const rejected = await adapter.markRejected(
+      {
+        id: 'req-lost-race',
+        reviewedById: 'admin-1',
+        reviewedByLabel: 'fronk.kunanon@gogocash.co',
+        reviewNote: 'Already handled',
+      },
+      null,
+    );
     expect(rejected).toBeNull();
     expect(calls[1].text).toContain("AND status = 'pending'");
   });
 
   it('upserts pending requests case-insensitively on the pending email unique index', async () => {
     const { adapter, calls } = setup([[makeSqlRow()]]);
-    const row = await adapter.upsertPending({
-      email: 'NEW@GoGoCash.co',
-      displayName: 'New User',
-      purpose: 'Review Vietnam merchants daily.',
-      requestedRole: 'viewer',
-      requestedMarkets: ['VN'],
-    });
+    const row = await adapter.upsertPending(
+      {
+        email: 'NEW@GoGoCash.co',
+        displayName: 'New User',
+        purpose: 'Review Vietnam merchants daily.',
+        requestedRole: 'viewer',
+        requestedMarkets: ['VN'],
+      },
+      null,
+    );
     expect(calls[0].text).toContain(
       "ON CONFLICT (lower(email)) WHERE status = 'pending' DO UPDATE",
     );

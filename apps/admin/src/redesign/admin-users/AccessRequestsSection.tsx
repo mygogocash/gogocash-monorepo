@@ -62,6 +62,7 @@ export default function AccessRequestsSection({
 }: Props) {
   const queryClient = useQueryClient();
   const activeFilterRef = useRef<HTMLButtonElement | null>(null);
+  const dialogGenRef = useRef(0);
   const [statusFilter, setStatusFilter] =
     useState<AdminAccessRequestStatus>("pending");
   const [approveTarget, setApproveTarget] =
@@ -92,22 +93,53 @@ export default function AccessRequestsSection({
     return kind === "noAnswer" || kind === "conflict" || kind === "server";
   }
 
+  function openApproveDialog(item: AdminAccessRequestItem) {
+    dialogGenRef.current += 1;
+    approveMutation.reset();
+    setApproveNeedsReconcile(false);
+    setApproveTarget(item);
+    setApproveRole(item.requestedRole || "viewer");
+    setApproveScope("hq");
+    setApproveNote("");
+  }
+
+  function closeApproveDialog() {
+    dialogGenRef.current += 1;
+    setApproveNeedsReconcile(false);
+    setApproveTarget(null);
+  }
+
+  function openRejectDialog(item: AdminAccessRequestItem) {
+    dialogGenRef.current += 1;
+    rejectMutation.reset();
+    setRejectNeedsReconcile(false);
+    setRejectTarget(item);
+    setRejectNote("");
+  }
+
+  function closeRejectDialog() {
+    dialogGenRef.current += 1;
+    setRejectNeedsReconcile(false);
+    setRejectTarget(null);
+  }
+
   async function reconcileDecision(kind: "approve" | "reject") {
+    const gen = dialogGenRef.current;
     const targetId = kind === "approve" ? approveTarget?.id : rejectTarget?.id;
     const res = await listQuery.refetch();
-    if (res.isError) return;
+    if (res.isError || gen !== dialogGenRef.current) return;
     const stillPending = (res.data?.items ?? []).some(
       (item) => item.id === targetId && item.status === "pending",
     );
     if (!stillPending) {
       if (kind === "approve") {
+        await queryClient.invalidateQueries({ queryKey: usersQueryKey });
+        if (gen !== dialogGenRef.current) return;
         approveMutation.reset();
-        setApproveTarget(null);
-        setApproveNeedsReconcile(false);
+        closeApproveDialog();
       } else {
         rejectMutation.reset();
-        setRejectTarget(null);
-        setRejectNeedsReconcile(false);
+        closeRejectDialog();
       }
       restoreSectionFocus();
       return;
@@ -262,14 +294,7 @@ export default function AccessRequestsSection({
                     type="button"
                     size="sm"
                     variant="primary"
-                    onClick={() => {
-                      approveMutation.reset();
-                      setApproveNeedsReconcile(false);
-                      setApproveTarget(item);
-                      setApproveRole(item.requestedRole || "viewer");
-                      setApproveScope("hq");
-                      setApproveNote("");
-                    }}
+                    onClick={() => openApproveDialog(item)}
                   >
                     Approve
                   </Button>
@@ -277,12 +302,7 @@ export default function AccessRequestsSection({
                     type="button"
                     size="sm"
                     variant="secondary"
-                    onClick={() => {
-                      rejectMutation.reset();
-                      setRejectNeedsReconcile(false);
-                      setRejectTarget(item);
-                      setRejectNote("");
-                    }}
+                    onClick={() => openRejectDialog(item)}
                   >
                     Reject
                   </Button>
@@ -305,10 +325,7 @@ export default function AccessRequestsSection({
           closeFocus={() => activeFilterRef.current}
           returnFocus={() => activeFilterRef.current}
           onClose={() => {
-            if (!approveMutation.isPending) {
-              setApproveNeedsReconcile(false);
-              setApproveTarget(null);
-            }
+            if (!approveMutation.isPending) closeApproveDialog();
           }}
           footer={
             <div className="flex justify-end gap-2">
@@ -316,10 +333,7 @@ export default function AccessRequestsSection({
                 type="button"
                 variant="secondary"
                 disabled={approveMutation.isPending}
-                onClick={() => {
-                  setApproveNeedsReconcile(false);
-                  setApproveTarget(null);
-                }}
+                onClick={closeApproveDialog}
               >
                 Cancel
               </Button>
@@ -378,10 +392,7 @@ export default function AccessRequestsSection({
           closeFocus={() => activeFilterRef.current}
           returnFocus={() => activeFilterRef.current}
           onClose={() => {
-            if (!rejectMutation.isPending) {
-              setRejectNeedsReconcile(false);
-              setRejectTarget(null);
-            }
+            if (!rejectMutation.isPending) closeRejectDialog();
           }}
           footer={
             <div className="flex justify-end gap-2">
@@ -389,10 +400,7 @@ export default function AccessRequestsSection({
                 type="button"
                 variant="secondary"
                 disabled={rejectMutation.isPending}
-                onClick={() => {
-                  setRejectNeedsReconcile(false);
-                  setRejectTarget(null);
-                }}
+                onClick={closeRejectDialog}
               >
                 Cancel
               </Button>

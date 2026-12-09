@@ -239,4 +239,111 @@ describe("AccessRequestsSection", () => {
       ).toBeEnabled(),
     );
   });
+
+  it("refreshes usersQueryKey when approval disappears during reconciliation and ignores stale check responses across dialogs", async () => {
+    const user = userEvent.setup();
+    const queryClient = makeTestQueryClient();
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+    const reqA = {
+      id: "req-a",
+      email: "a@gogocash.co",
+      displayName: "User A",
+      purpose: "Manage TH offers.",
+      requestedRole: "editor",
+      requestedMarkets: ["TH"],
+      status: "pending" as const,
+      reviewNote: null,
+      reviewedAt: null,
+      reviewedByLabel: null,
+      grantedRole: null,
+      grantedScopeKind: null,
+      createdAt: "2026-12-09T07:00:00.000Z",
+      updatedAt: "2026-12-09T07:00:00.000Z",
+    };
+    const reqB = {
+      ...reqA,
+      id: "req-b",
+      email: "b@gogocash.co",
+      displayName: "User B",
+    };
+
+    apiMock.listAdminAccessRequests.mockResolvedValueOnce({
+      items: [reqA, reqB],
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AccessRequestsSection
+          usersQueryKey={["admin", "admin-users"]}
+          onToast={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() =>
+      expect(screen.getByText(/a@gogocash\.co/)).toBeInTheDocument(),
+    );
+
+    const approveButtons = screen.getAllByRole("button", { name: "Approve" });
+    await user.click(approveButtons[0]);
+    apiMock.approveAdminAccessRequest.mockRejectedValueOnce(
+      new Error("timeout"),
+    );
+    await user.click(screen.getByRole("button", { name: "Grant access" }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Grant access" }),
+      ).toBeDisabled(),
+    );
+
+    // Late check on A: hold refetch open while cancelling A and opening B.
+    let resolveSlowRefetch!: (v: { items: (typeof reqB)[] }) => void;
+    apiMock.listAdminAccessRequests.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveSlowRefetch = resolve;
+        }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Check if it was saved" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getAllByRole("button", { name: "Approve" })[1]);
+    expect(
+      screen.getByRole("heading", { name: "Approve b@gogocash.co" }),
+    ).toBeInTheDocument();
+
+    resolveSlowRefetch({ items: [reqB] });
+    await waitFor(() =>
+      expect(
+        screen.getByRole("heading", { name: "Approve b@gogocash.co" }),
+      ).toBeInTheDocument(),
+    );
+
+    // Now reconcile B when B is no longer pending: must invalidate usersQueryKey.
+    apiMock.approveAdminAccessRequest.mockRejectedValueOnce(
+      new Error("timeout"),
+    );
+    await user.click(screen.getByRole("button", { name: "Grant access" }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Grant access" }),
+      ).toBeDisabled(),
+    );
+    apiMock.listAdminAccessRequests.mockResolvedValueOnce({ items: [] });
+    await user.click(
+      screen.getByRole("button", { name: "Check if it was saved" }),
+    );
+
+    await waitFor(() =>
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: ["admin", "admin-users"],
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("heading", { name: "Approve b@gogocash.co" }),
+      ).not.toBeInTheDocument(),
+    );
+  });
 });
