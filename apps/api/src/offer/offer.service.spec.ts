@@ -75,6 +75,7 @@ import {
   internalMediaFieldsIn,
   storedMediaAsset,
 } from 'src/test-support/stored-media-asset';
+import { taskBrandsOnlyAt } from 'src/quest-provisional-score/quest-merchant-bonus-overlay';
 
 /**
  * A chainable Mongoose query stub. Each builder method returns `this` so that
@@ -128,6 +129,44 @@ const RECENT_PURCHASE_DATE_ISO = new Date(
  */
 function recentPurchaseDateIso(): string {
   return RECENT_PURCHASE_DATE_ISO;
+}
+
+/**
+ * With no current quest, `GET /offer/extra-point` is decided by the clock
+ * (`taskBrandsOnlyAt`): from 1 Jan 2027 00:00 Bangkok it lists no brand's own
+ * extra_point. A test that expects the legacy brand list with no quest pins
+ * the clock before that switch, or it starts failing on that date. Only
+ * `Date` is faked, so promises and the Nest module's timers run as usual.
+ */
+const BEFORE_TASK_BRANDS_ONLY = new Date('2026-11-15T05:00:00.000Z');
+
+function pinClockBeforeTaskBrandsOnly(): void {
+  beforeEach(() => {
+    jest.useFakeTimers({
+      now: BEFORE_TASK_BRANDS_ONLY,
+      doNotFake: [
+        'hrtime',
+        'nextTick',
+        'performance',
+        'queueMicrotask',
+        'setImmediate',
+        'clearImmediate',
+        'setInterval',
+        'clearInterval',
+        'setTimeout',
+        'clearTimeout',
+      ],
+    });
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('runs before the January 2027 switch, so no quest still means the legacy brand list', () => {
+    expect(new Date()).toEqual(BEFORE_TASK_BRANDS_ONLY);
+    expect(taskBrandsOnlyAt(new Date())).toBe(false);
+  });
 }
 
 describe('OfferService', () => {
@@ -1385,6 +1424,9 @@ describe('OfferService', () => {
     const LOGO = 'https://media.gogocash.co/brands/acme.webp';
     const COVER = 'https://media.gogocash.co/brand-banners/acme.webp';
 
+    // `GET /offer/extra-point` below runs with no current quest.
+    pinClockBeforeTaskBrandsOnly();
+
     function offerWithStoredMedia(id: string) {
       return {
         _id: id,
@@ -1482,6 +1524,9 @@ describe('OfferService', () => {
   // public by default. These assertions run on the serialised JSON.
   describe('public offer lists return an allow-listed shape', () => {
     const MEDIA = 'https://media.gogocash.co/offers';
+
+    // The legacy `GET /offer/extra-point` rows below run with no current quest.
+    pinClockBeforeTaskBrandsOnly();
 
     /** Every field the customer app reads from a list row (see public-offer.contract.spec.ts). */
     const APP_LIST_FIELDS = [

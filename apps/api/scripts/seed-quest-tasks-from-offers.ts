@@ -37,6 +37,7 @@ import {
 } from '../src/offer/schemas/offer.schema';
 import {
   QuestSeed,
+  QuestSeedPlan,
   SEED_OFFER_FIELDS,
   SEED_OFFER_FILTER,
   planQuestTaskSeed,
@@ -72,6 +73,40 @@ export function withoutTaskBrandsOnlyQuests(
     }
   }
   return { seedable, skipped };
+}
+
+/**
+ * The quest fields `main` reads. `start_date` decides the task-brands-only
+ * rule: without it every quest reads as starting before the rule, so a 2027
+ * quest with no tasks would be seeded from brand numbers again.
+ */
+export const SEED_QUEST_PROJECTION = {
+  _id: 1,
+  title: 1,
+  reward_model: 1,
+  tasks: 1,
+  config_revision: 1,
+  start_date: 1,
+  end_date: 1,
+} as const;
+
+/**
+ * What `main` plans from the quests and offers it read: task-brands-only
+ * quests are set aside first, and only the rest reach the planner.
+ */
+export function planSeedForQuests(
+  quests: readonly Record<string, unknown>[],
+  offers: readonly Record<string, unknown>[],
+  now: Date = new Date(),
+): {
+  plan: QuestSeedPlan;
+  taskBrandsOnly: Array<{ quest_id: string; reason: string }>;
+} {
+  const { seedable, skipped } = withoutTaskBrandsOnlyQuests(quests);
+  return {
+    plan: planQuestTaskSeed(seedable, offers, now),
+    taskBrandsOnly: skipped,
+  };
 }
 
 async function applySeed(
@@ -123,15 +158,7 @@ async function main() {
 
     const quests = (await QuestModel.find(
       {},
-      {
-        _id: 1,
-        title: 1,
-        reward_model: 1,
-        tasks: 1,
-        config_revision: 1,
-        start_date: 1,
-        end_date: 1,
-      },
+      SEED_QUEST_PROJECTION,
     ).lean()) as unknown as Record<string, unknown>[];
 
     const offers = (await OfferModel.find({
@@ -143,9 +170,7 @@ async function main() {
       .limit(LEGACY_CATALOG_TASK_LIMIT)
       .lean()) as unknown as Record<string, unknown>[];
 
-    const { seedable, skipped: taskBrandsOnly } =
-      withoutTaskBrandsOnlyQuests(quests);
-    const plan = planQuestTaskSeed(seedable, offers);
+    const { plan, taskBrandsOnly } = planSeedForQuests(quests, offers);
     const outcomes: Record<string, string> = {};
     if (apply) {
       for (const seed of plan.seeds) {
