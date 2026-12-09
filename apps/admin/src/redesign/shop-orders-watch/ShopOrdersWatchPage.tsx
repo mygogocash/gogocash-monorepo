@@ -1,7 +1,7 @@
 "use client";
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useCallback, useEffect } from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import {
@@ -14,6 +14,7 @@ import {
 import PageHeader from "../PageHeader";
 import { formatBangkokTime, formatDateTimeLine } from "../format";
 import Button from "../ui/Button";
+import KeepFocus, { KEEP_FOCUS_TARGET, keepFocusItem } from "../ui/KeepFocus";
 import DataTable, {
   TextCell,
   type DataTableColumn,
@@ -368,6 +369,20 @@ export default function ShopOrdersWatchPage() {
   // A refusal is the whole page's answer: the API refuses every day alike.
   const refused = query.isError && isRefusal(query.error);
   const refusalFocus = useRefusalFocus(refused);
+  const refusalRef = refusalFocus.ref;
+  /**
+   * The refusal line is where KeepFocus sends focus when a refusal removes the
+   * control that held it, such as a cached run's day button (#7479 review).
+   */
+  const refusalLine = useCallback(
+    (line: HTMLParagraphElement | null) => {
+      refusalRef.current = line;
+      for (const name of Object.keys(KEEP_FOCUS_TARGET)) {
+        line?.setAttribute(name, "");
+      }
+    },
+    [refusalRef],
+  );
   const retry = () => {
     refusalFocus.retried();
     void query.refetch();
@@ -419,11 +434,13 @@ export default function ShopOrdersWatchPage() {
     // Only the refusal, even over a cached report: its runs and day buttons
     // would each be refused again (#7479 review).
     body = (
-      <RefusalLine
-        ref={refusalFocus.ref}
-        error={query.error}
-        about="Could not load the shop orders watch."
-      />
+      <div {...keepFocusItem("refusal")}>
+        <RefusalLine
+          ref={refusalLine}
+          error={query.error}
+          about="Could not load the shop orders watch."
+        />
+      </div>
     );
   } else if (!report) {
     // Loading and failed in one place: Try again turns the box back into grey
@@ -541,7 +558,10 @@ export default function ShopOrdersWatchPage() {
         tile="warning"
         subtitle={SUBTITLE}
       />
-      {body}
+      {/* A refusal that removes the focused control (a cached run's day
+          button) moves focus to the refusal line, never the page body; a
+          first-read refusal takes none (#7479 review). */}
+      <KeepFocus className="contents">{body}</KeepFocus>
     </PageContainer>
   );
 }

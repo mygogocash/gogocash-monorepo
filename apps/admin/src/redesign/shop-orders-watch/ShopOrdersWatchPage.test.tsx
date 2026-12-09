@@ -426,6 +426,46 @@ describe("ShopOrdersWatchPage", () => {
     ).toBeNull();
   });
 
+  it("moves focus to the refusal when it removes the cached day button that held it", async () => {
+    const client = makeTestQueryClient();
+    client.setQueryData(
+      ["conversion", "shop-orders-watch", "latest"],
+      report(RUN_02),
+    );
+    let refuse!: (error: unknown) => void;
+    api.getShopOrdersWatchRuns.mockReset().mockReturnValue(
+      new Promise((_resolve, reject) => {
+        refuse = reject;
+      }),
+    );
+    render(
+      <QueryClientProvider client={client}>
+        <ShopOrdersWatchPage />
+      </QueryClientProvider>,
+    );
+    const [day] = await screen.findAllByRole("button", {
+      name: /^Open the run of/,
+    });
+    day.focus();
+    expect(document.activeElement).toBe(day);
+    await act(async () => {
+      refuse(refusal("The shop orders watch is for head-office admins only."));
+    });
+    const line = await screen.findByRole("alert");
+    await waitFor(() => expect(document.activeElement).toBe(line));
+  });
+
+  it("takes no focus when the first read is refused", async () => {
+    api.getShopOrdersWatchRuns
+      .mockReset()
+      .mockRejectedValue(
+        refusal("The shop orders watch is for head-office admins only."),
+      );
+    renderPage();
+    const line = await screen.findByRole("alert");
+    expect(document.activeElement).not.toBe(line);
+  });
+
   it("puts focus on the refusal when Try again comes back refused", async () => {
     const user = userEvent.setup();
     api.getShopOrdersWatchRuns
