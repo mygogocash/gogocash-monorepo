@@ -1237,7 +1237,11 @@ describe("EditQuestPage: Rewards, a save with no clear answer", () => {
   }
 
   it("given a held save that changed a saved rank, resent and refused as the quest started, while the read still says before > no ask, the locked rank is named and focused (#7489 review)", async () => {
-    const form = await resendRefusedOnLockedRank(caps());
+    // A fresh answer that differs from the one before it: the server's word
+    // that the quest runs must be carried onto it (#7489 review round 4).
+    const form = await resendRefusedOnLockedRank(
+      caps({ can_create_revision: true }),
+    );
     await expectLockedRankSaid(form);
   });
 
