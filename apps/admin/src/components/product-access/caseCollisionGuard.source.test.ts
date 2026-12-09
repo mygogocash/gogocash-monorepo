@@ -17,7 +17,8 @@ import { describe, expect, it } from "vitest";
  * It compares stems (the name without its last extension), because the
  * resolver probes extensions: `CountUp.tsx` and `countUp.ts` clash on an
  * import of `./CountUp` even though their full names differ. Two files with
- * the same stem in the same case (`page.ts`, `page.tsx`) do not clash.
+ * the same stem in the same case (`page.ts`, `page.tsx`) do not clash, but
+ * two full names that differ only by case (`rules.ts`, `rules.TS`) still do.
  */
 
 /** The name without its last extension: `countUp.test.ts` -> `countUp.test`. */
@@ -26,7 +27,10 @@ function stemOf(name: string): string {
   return dot > 0 ? name.slice(0, dot) : name;
 }
 
-/** Groups of names in one directory whose stems differ only by case. */
+/**
+ * Groups of names in one directory that clash on a case-insensitive file
+ * system: their stems differ only by case, or their full names do.
+ */
 function caseCollisions(names: readonly string[]): string[][] {
   const byStem = new Map<string, string[]>();
   for (const name of names) {
@@ -34,7 +38,9 @@ function caseCollisions(names: readonly string[]): string[][] {
     byStem.set(key, [...(byStem.get(key) ?? []), name]);
   }
   return [...byStem.values()].filter(
-    (group) => new Set(group.map(stemOf)).size > 1,
+    (group) =>
+      new Set(group.map(stemOf)).size > 1 ||
+      new Set(group.map((name) => name.toLowerCase())).size < group.length,
   );
 }
 
@@ -55,6 +61,12 @@ describe("case collision check", () => {
       ["CountUp.tsx", "countUp.ts"],
     ]);
     expect(caseCollisions(["Toast.tsx", "toast.tsx"])).toHaveLength(1);
+  });
+
+  it("flags full names that differ only by case, even with one stem", () => {
+    expect(caseCollisions(["rules.ts", "rules.TS"])).toEqual([
+      ["rules.ts", "rules.TS"],
+    ]);
   });
 
   it("lets the same stem in the same case through", () => {
