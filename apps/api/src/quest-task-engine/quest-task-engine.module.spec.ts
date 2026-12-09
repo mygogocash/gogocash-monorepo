@@ -23,6 +23,7 @@ import {
   MongoTransactionAdapter,
   POSTGRES_POOL_MISSING_MESSAGE,
 } from 'src/data-access/transaction.mongo.adapter';
+import { PostgresTransactionAdapter } from 'src/data-access/postgres/transaction.postgres.adapter';
 import { TransactionPort } from 'src/data-access/transaction.port';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { Point } from 'src/point/schemas/point.schema';
@@ -195,10 +196,13 @@ describe('QuestTaskEngineModule config fence wiring', () => {
       QuestConfigFencePort,
     )!;
     expect(factoryProvider).toBeDefined();
-    expect(providers).toContainEqual({
-      provide: QUEST_CONFIG_TRANSACTION_PORT,
-      useClass: MongoTransactionAdapter,
-    });
+    const txFactoryProvider = findFactoryProvider(
+      providers,
+      QUEST_CONFIG_TRANSACTION_PORT as unknown as abstract new (
+        ...args: never[]
+      ) => unknown,
+    )!;
+    expect(txFactoryProvider).toBeDefined();
 
     const fakePool = {
       query: jest.fn(),
@@ -218,9 +222,11 @@ describe('QuestTaskEngineModule config fence wiring', () => {
       Test.createTestingModule({
         providers: [
           { provide: POSTGRES_POOL, useValue: poolValue },
+          { provide: getConnectionToken(), useValue: {} },
           ...modelTokens,
           MongoQuestConfigFenceAdapter,
           factoryProvider,
+          txFactoryProvider,
         ],
       }).compile();
 
@@ -229,6 +235,9 @@ describe('QuestTaskEngineModule config fence wiring', () => {
     expect(mongoRef.get(QuestConfigFencePort)).toBeInstanceOf(
       MongoQuestConfigFenceAdapter,
     );
+    expect(mongoRef.get(QUEST_CONFIG_TRANSACTION_PORT)).toBeInstanceOf(
+      MongoTransactionAdapter,
+    );
     await mongoRef.close();
 
     process.env.DATA_STORE = 'postgres';
@@ -236,6 +245,9 @@ describe('QuestTaskEngineModule config fence wiring', () => {
     const pgRef = await buildModule(fakePool);
     expect(pgRef.get(QuestConfigFencePort)).toBeInstanceOf(
       PostgresQuestConfigFenceAdapter,
+    );
+    expect(pgRef.get(QUEST_CONFIG_TRANSACTION_PORT)).toBeInstanceOf(
+      PostgresTransactionAdapter,
     );
     await pgRef.close();
 
@@ -313,10 +325,13 @@ describe('QuestTaskEngineModule outbox drain wiring (#6403 Part 3c-1)', () => {
       QuestOutboxDrainPort,
     )!;
     expect(factoryProvider).toBeDefined();
-    expect(providers).toContainEqual({
-      provide: QUEST_OUTBOX_DRAIN_TRANSACTION_PORT,
-      useClass: MongoTransactionAdapter,
-    });
+    const txFactoryProvider = findFactoryProvider(
+      providers,
+      QUEST_OUTBOX_DRAIN_TRANSACTION_PORT as unknown as abstract new (
+        ...args: never[]
+      ) => unknown,
+    )!;
+    expect(txFactoryProvider).toBeDefined();
 
     const fakePool = {
       query: jest.fn(),
@@ -330,9 +345,11 @@ describe('QuestTaskEngineModule outbox drain wiring (#6403 Part 3c-1)', () => {
       Test.createTestingModule({
         providers: [
           { provide: POSTGRES_POOL, useValue: poolValue },
+          { provide: getConnectionToken(), useValue: {} },
           ...modelTokens,
           MongoQuestOutboxDrainAdapter,
           factoryProvider,
+          txFactoryProvider,
         ],
       }).compile();
 
@@ -341,6 +358,9 @@ describe('QuestTaskEngineModule outbox drain wiring (#6403 Part 3c-1)', () => {
     expect(mongoRef.get(QuestOutboxDrainPort)).toBeInstanceOf(
       MongoQuestOutboxDrainAdapter,
     );
+    expect(mongoRef.get(QUEST_OUTBOX_DRAIN_TRANSACTION_PORT)).toBeInstanceOf(
+      MongoTransactionAdapter,
+    );
     await mongoRef.close();
 
     process.env.DATA_STORE = 'postgres';
@@ -348,6 +368,9 @@ describe('QuestTaskEngineModule outbox drain wiring (#6403 Part 3c-1)', () => {
     const pgRef = await buildModule(fakePool);
     expect(pgRef.get(QuestOutboxDrainPort)).toBeInstanceOf(
       PostgresQuestOutboxDrainAdapter,
+    );
+    expect(pgRef.get(QUEST_OUTBOX_DRAIN_TRANSACTION_PORT)).toBeInstanceOf(
+      PostgresTransactionAdapter,
     );
     await pgRef.close();
 

@@ -1,4 +1,10 @@
+import { Test } from '@nestjs/testing';
+import { getModelToken } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
+import type { Pool } from 'pg';
+
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
 import {
   MongoPosthogPersonDeletionAdapter,
@@ -6,6 +12,7 @@ import {
   summaryPipeline,
 } from './posthog-person-deletion.mongo.adapter';
 import { PosthogPersonDeletionPort } from './posthog-person-deletion.port';
+import { PostgresPosthogPersonDeletionAdapter } from './posthog-person-deletion.postgres.adapter';
 
 /**
  * #6400 Part 11: what the person-deletion adapter sends, call for call,
@@ -674,10 +681,45 @@ describe('MongoPosthogPersonDeletionAdapter queries', () => {
     ).rejects.toBe(failure);
   });
 
-  it('is provided under the port', () => {
-    expect(POSTHOG_PERSON_DELETION_PORT_PROVIDER).toMatchObject({
-      provide: PosthogPersonDeletionPort,
-      inject: expect.any(Array),
-    });
+  it('selects MongoPosthogPersonDeletionAdapter under mongo and PostgresPosthogPersonDeletionAdapter under postgres, failing closed without pool', async () => {
+    const prevStore = process.env.DATA_STORE;
+    const prevUrl = process.env.POSTGRES_URL;
+    const fakePool = {
+      query: jest.fn(),
+      connect: jest.fn(),
+      end: jest.fn(),
+    } as unknown as Pool;
+    const build = (pool: Pool | null) =>
+      Test.createTestingModule({
+        providers: [
+          { provide: POSTGRES_POOL, useValue: pool },
+          { provide: getModelToken('PosthogPersonDeletion'), useValue: {} },
+          POSTHOG_PERSON_DELETION_PORT_PROVIDER,
+        ],
+      }).compile();
+    try {
+      delete process.env.DATA_STORE;
+      const mongoRef = await build(null);
+      expect(mongoRef.get(PosthogPersonDeletionPort)).toBeInstanceOf(
+        MongoPosthogPersonDeletionAdapter,
+      );
+      await mongoRef.close();
+
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL =
+        'postgresql://test_user:test_password@db.example.test:5432/gogocash?sslmode=verify-full';
+      const pgRef = await build(fakePool);
+      expect(pgRef.get(PosthogPersonDeletionPort)).toBeInstanceOf(
+        PostgresPosthogPersonDeletionAdapter,
+      );
+      await pgRef.close();
+
+      await expect(build(null)).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
+    } finally {
+      if (prevStore === undefined) delete process.env.DATA_STORE;
+      else process.env.DATA_STORE = prevStore;
+      if (prevUrl === undefined) delete process.env.POSTGRES_URL;
+      else process.env.POSTGRES_URL = prevUrl;
+    }
   });
 });
