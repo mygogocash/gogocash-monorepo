@@ -32,11 +32,19 @@ function copy<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
-/** Redemptions already recorded for a coupon in this mock process. */
+/**
+ * Redemptions already recorded for a coupon in this mock process, newest
+ * first, as the API lists them (`listRedemptions`: `occurred_at` then id,
+ * both descending). The store keeps them in the order recorded, so among
+ * equal times the later one comes first.
+ */
 export function listMockCouponRedemptions(
   couponId: string,
 ): MockCouponRedemption[] {
-  return copy(store.get(couponId) ?? []);
+  const newestFirst = [...(store.get(couponId) ?? [])]
+    .reverse()
+    .sort((a, b) => Date.parse(b.usedAt) - Date.parse(a.usedAt));
+  return copy(newestFirst);
 }
 
 /** Test helper: wipe recorded uses between suites. */
@@ -64,7 +72,9 @@ function parseBody(body: unknown): {
 
 /**
  * Answers POST /offer/coupons/:couponId/redemptions. Idempotent on
- * referenceId for the same coupon. Returns null for every other route.
+ * referenceId for the same coupon, as the API (`recordRedemptionOnce`): a new
+ * one is `{ recorded: true }`, a repeat `{ recorded: false }`, both 201 (a
+ * Nest `@Post` with no `@HttpCode`). Returns null for every other route.
  */
 export function tryMockCouponRedemptionsRequest(input: Input): Reply | null {
   const { path } = input;
@@ -99,8 +109,9 @@ export function tryMockCouponRedemptionsRequest(input: Input): Reply | null {
   const duplicate = existing.find(
     (row) => row.referenceId === parsed.referenceId,
   );
+  // The API answers a repeat with 201 and `recorded: false`: nothing added.
   if (duplicate) {
-    return { status: 200, body: { recorded: true } };
+    return { status: 201, body: { recorded: false } };
   }
 
   const next: MockCouponRedemption = {

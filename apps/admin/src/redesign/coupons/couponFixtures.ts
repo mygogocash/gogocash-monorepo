@@ -88,7 +88,8 @@ export const FIXTURE_NUMBERS: CouponInsightsResponse = {
   metrics: {
     detailViews: 40,
     codeCopies: 12,
-    copyRate: 0.3,
+    // The server sends a percentage with one decimal: 12 of 40 is 30.0.
+    copyRate: 30,
     usageAmount: 3,
     usageUnit: "redemptions",
   },
