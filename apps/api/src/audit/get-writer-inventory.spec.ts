@@ -81,6 +81,7 @@ const FX_STORE_ROUTES = [
 
 /** Admin GET reads whose only write is `appendRead` (the scan checks that). */
 const READ_AUDIT_ROUTES = [
+  'AdminAccessRequestsController.list',
   'AdminActivityController.exportCsv',
   'AdminController.exportConversionList',
   'AdminController.getDeepLinkList',
@@ -362,7 +363,7 @@ describe('GET handlers that can write', () => {
     expect(count('diverted while frozen (#6406 3A)')).toBe(
       READ_AUDIT_ROUTES.length,
     );
-    expect(READ_AUDIT_ROUTES.length).toBe(42);
+    expect(READ_AUDIT_ROUTES.length).toBe(43);
     expect(count('saves the exchange-rate cache (#6406)')).toBe(5);
     expect(
       Object.values(CLASSIFICATION).filter((c) => c.startsWith('allowed'))
