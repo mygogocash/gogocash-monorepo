@@ -40,6 +40,7 @@ const KIT = "ui/PageContainer.tsx";
 const PAGE_WIDTHS: Readonly<Record<string, readonly PageWidth[]>> = {
   "account/AccountSettingsPage.tsx": ["reading"],
   "account/ProfilePage.tsx": ["reading"],
+  "add-conversion/AddConversionPage.tsx": ["wide"],
   "admin-guide/AdminGuidePage.tsx": ["wide"],
   "alert-routing/AlertRoutingPage.tsx": ["wide"],
   "bulk-attach/BulkAttachPage.tsx": ["wide"],
