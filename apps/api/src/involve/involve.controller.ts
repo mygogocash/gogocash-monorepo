@@ -13,6 +13,8 @@ import {
 import { Types } from 'mongoose';
 import { InvolveService } from './involve.service';
 import { ConversionIngestService } from './conversion-ingest.service';
+import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
+import { requireGlobalSettingWrite } from 'src/admin/scope/global-setting-write';
 import { InvolvePostbackTokenGuard } from './involve-postback-token.guard';
 import { sanitizePostbackQuery } from './involve-postback.mapper';
 import {
@@ -157,6 +159,7 @@ export class InvolveController {
     // #2873 — optional so a missing wire degrades to "not recorded", never to
     // a failed click-out. Recording is fire-and-forget after the outcome.
     @Optional() private readonly trackingTaps?: TrackingTapService,
+    @Optional() private readonly adminScope?: AdminScopeService,
   ) {}
 
   /**
@@ -186,7 +189,8 @@ export class InvolveController {
   @Roles('superadmin')
   @AdminWriteOperation()
   @Get()
-  findAll() {
+  async findAll(@Req() req?: Request) {
+    await requireGlobalSettingWrite(this.adminScope, req);
     return this.involveService.findAll();
   }
 
@@ -200,7 +204,8 @@ export class InvolveController {
   @Roles('superadmin')
   @AdminWriteOperation()
   @Post('import-offer')
-  importOffer(@Body() dto: ImportInvolveOfferDto) {
+  async importOffer(@Body() dto: ImportInvolveOfferDto, @Req() req?: Request) {
+    await requireGlobalSettingWrite(this.adminScope, req);
     return this.involveService.importOfferFromFeed(dto.offer_id);
   }
 
@@ -232,14 +237,20 @@ export class InvolveController {
   @UseGuards(AuthAdminGuard, RolesGuard)
   @Roles('superadmin')
   @Patch(':id')
-  update(@Param('id') id: string, @Body() updateInvolveDto: UpdateInvolveDto) {
+  async update(
+    @Param('id') id: string,
+    @Body() updateInvolveDto: UpdateInvolveDto,
+    @Req() req?: Request,
+  ) {
+    await requireGlobalSettingWrite(this.adminScope, req);
     return this.involveService.update(+id, updateInvolveDto);
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
   @Roles('superadmin')
   @Delete(':id')
-  remove(@Param('id') id: string) {
+  async remove(@Param('id') id: string, @Req() req?: Request) {
+    await requireGlobalSettingWrite(this.adminScope, req);
     return this.involveService.remove(+id);
   }
 

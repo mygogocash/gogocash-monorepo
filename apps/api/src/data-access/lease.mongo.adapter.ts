@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto';
 
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
+import type { Pool } from 'pg';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import {
   QuestProvisionalScoreLease,
   type QuestProvisionalScoreLeaseDocument,
@@ -11,6 +14,7 @@ import {
 
 import { Lease, LeaseLostError, LeasePort } from './lease.port';
 import {
+  POSTGRES_POOL_MISSING_MESSAGE,
   isMongoDuplicateKey,
   mongoSessionOf,
 } from './transaction.mongo.adapter';
@@ -212,5 +216,27 @@ function namespaceMissing(error: unknown): boolean {
 
 export const LEASE_PORT_PROVIDER: Provider = {
   provide: LeasePort,
-  useClass: MongoLeaseAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    leaseModel: Model<QuestProvisionalScoreLeaseDocument> | undefined,
+  ): LeasePort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      const { PostgresLeaseAdapter } =
+        require('./postgres/lease.postgres.adapter') as typeof import('./postgres/lease.postgres.adapter');
+      return new PostgresLeaseAdapter(pool);
+    }
+    if (!leaseModel) {
+      throw new Error(
+        'QuestProvisionalScoreLease model is required when DATA_STORE is mongo',
+      );
+    }
+    return new MongoLeaseAdapter(leaseModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(QuestProvisionalScoreLease.name), optional: true },
+  ],
 };

@@ -18,7 +18,6 @@ import {
   compileTransactionModules,
   TRANSACTION_MODULES,
 } from '../transaction-store.testing';
-import { generatePrismaClient } from './generate-prisma-client';
 import {
   PostgresTransactionAdapter,
   postgresTransactionClient,
@@ -105,7 +104,6 @@ describeLive('DATA_STORE=postgres boots one transaction pool', () => {
     } finally {
       await probe.end().catch(() => undefined);
     }
-    generatePrismaClient();
   }, 180_000);
 
   afterAll(async () => {

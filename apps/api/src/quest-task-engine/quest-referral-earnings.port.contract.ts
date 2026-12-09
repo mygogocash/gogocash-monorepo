@@ -29,6 +29,7 @@ export type QuestReferralEarningsHarness = {
   port(): QuestReferralEarningsPort;
   /** Every collection refuses every read (code 2). */
   brokenPort(): QuestReferralEarningsPort;
+  brokenErrorMatch?: Record<string, unknown>;
   reset(): Promise<void>;
   seed(rows: QuestReferralEarningsSeed): Promise<void>;
 };
@@ -427,27 +428,31 @@ export function describeQuestReferralEarningsPortContract(
     });
 
     it('questWithTaskOffers propagates a refused quest read', async () => {
+      const h = harness();
       await expect(
-        harness().brokenPort().questWithTaskOffers(QUEST),
-      ).rejects.toMatchObject({ code: 2 });
+        h.brokenPort().questWithTaskOffers(QUEST),
+      ).rejects.toMatchObject(h.brokenErrorMatch ?? { code: 2 });
     });
 
     it('friendReferralRows propagates a refused progress read', async () => {
+      const h = harness();
       await expect(
-        harness().brokenPort().friendReferralRows(QUEST, 5001),
-      ).rejects.toMatchObject({ code: 2 });
+        h.brokenPort().friendReferralRows(QUEST, 5001),
+      ).rejects.toMatchObject(h.brokenErrorMatch ?? { code: 2 });
     });
 
     it('usernames propagates a refused user read', async () => {
-      await expect(
-        harness().brokenPort().usernames([INVITER]),
-      ).rejects.toMatchObject({ code: 2 });
+      const h = harness();
+      await expect(h.brokenPort().usernames([INVITER])).rejects.toMatchObject(
+        h.brokenErrorMatch ?? { code: 2 },
+      );
     });
 
     it('countAwaitingPhone propagates a refused count', async () => {
+      const h = harness();
       await expect(
-        harness().brokenPort().countAwaitingPhone(FROM, END),
-      ).rejects.toMatchObject({ code: 2 });
+        h.brokenPort().countAwaitingPhone(FROM, END),
+      ).rejects.toMatchObject(h.brokenErrorMatch ?? { code: 2 });
     });
   });
 }

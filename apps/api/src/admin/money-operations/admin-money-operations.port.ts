@@ -1,3 +1,6 @@
+import type { QuarantineEvidenceLookups } from 'src/involve/quarantine-evidence';
+import type { MyCashbackObservation } from 'src/user/mycashback-adjudication-observations';
+
 import type {
   AdminMoneyOperation,
   AdminMoneyOperationKind,
@@ -236,4 +239,45 @@ export abstract class AdminMoneyOperationsPort {
   abstract findConversion(
     conversionId: string,
   ): Promise<MoneyOperationConversionRow | null>;
+
+  /** Aggregated cohort stats for Involve audit (`cohortStats`). */
+  abstract aggregateCohortStats(
+    cohort: string,
+  ): Promise<Record<string, unknown>[]>;
+
+  /** Funded MyCashback accounts unlinked from any member (`listStrandedMyCashbackAccounts`). */
+  abstract listStrandedMyCashbackAccounts(): Promise<Record<string, unknown>[]>;
+
+  /** Member `_id` + `username` for held conversion rows. */
+  abstract findMemberUsernamesByIds(
+    ids: readonly unknown[],
+  ): Promise<Array<{ _id: unknown; username?: unknown }>>;
+
+  /** Contested MyCashback link candidate users by id. */
+  abstract findContestUsersByIds(
+    ids: readonly string[],
+  ): Promise<Record<string, unknown>[]>;
+
+  /** Click and brand lookups behind quarantined-conversion evidence (`listHeldConversions`, `previewHeldConversion`). */
+  abstract quarantineEvidenceLookups(
+    clicks: boolean,
+  ): QuarantineEvidenceLookups;
+
+  /** Contested MyCashback link evidence (`observeMyCashbackAccount`). */
+  abstract observeMyCashbackAccount(
+    accountId: string,
+  ): Promise<MyCashbackObservation>;
+
+  /** Executes `work` inside one store transaction, passing an opaque session handle. */
+  abstract runInTransaction<T>(
+    work: (txSession: unknown) => Promise<T>,
+  ): Promise<T>;
+
+  /** Links a MyCashback account onto a member inside a transaction and appends optional audit inside that transaction. */
+  abstract adjudicateMyCashbackLink(input: {
+    userId: string;
+    accountId: string;
+    linkedBy: string;
+    afterLink?: (txSession: unknown) => Promise<void>;
+  }): Promise<'linked' | 'user_gained_link' | 'account_already_owned'>;
 }

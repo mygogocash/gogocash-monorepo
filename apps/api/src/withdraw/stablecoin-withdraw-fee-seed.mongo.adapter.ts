@@ -1,6 +1,11 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
+
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
 import { FeeRate } from './schemas/feeRate.schema';
 import {
@@ -8,6 +13,7 @@ import {
   type StablecoinFeeRateRow,
   type StablecoinUsdRegionRule,
 } from './stablecoin-withdraw-fee-seed.port';
+import { PostgresStablecoinWithdrawFeeSeedAdapter } from './stablecoin-withdraw-fee-seed.postgres.adapter';
 
 /**
  * #6405 Part 8: the only file that holds the FeeRate model for the
@@ -55,5 +61,21 @@ export class MongoStablecoinWithdrawFeeSeedAdapter extends StablecoinWithdrawFee
 
 export const STABLECOIN_WITHDRAW_FEE_SEED_PORT_PROVIDER: Provider = {
   provide: StablecoinWithdrawFeeSeedPort,
-  useClass: MongoStablecoinWithdrawFeeSeedAdapter,
+  useFactory: (
+    pool?: Pool | null,
+    feeRateModel?: Model<FeeRate>,
+  ): StablecoinWithdrawFeeSeedPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      return new PostgresStablecoinWithdrawFeeSeedAdapter(pool);
+    }
+    if (!feeRateModel) {
+      throw new Error('FeeRateModel is required when DATA_STORE is mongo');
+    }
+    return new MongoStablecoinWithdrawFeeSeedAdapter(feeRateModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(FeeRate.name), optional: true },
+  ],
 };

@@ -1,4 +1,4 @@
-import { Injectable, type Provider } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
 import { getDomain } from 'tldts';
@@ -88,7 +88,7 @@ export async function findBrandTokenOffer<T extends NamedOffer>(
 }
 
 /** The exact hosts a reviewed `merchant_domains` entry may name for a paste. */
-function merchantDomainCandidates(hostname: string): string[] {
+export function merchantDomainCandidates(hostname: string): string[] {
   const host = hostname
     .replace(/\.$/, '')
     .replace(/^www\./i, '')
@@ -166,9 +166,3 @@ export class MongoGolinkAdapter extends GolinkPort {
     });
   }
 }
-
-/** The GoGoLink port, on MongoDB, for the GoGoLink module's providers. */
-export const GOLINK_PORT_PROVIDER: Provider = {
-  provide: GolinkPort,
-  useClass: MongoGolinkAdapter,
-};

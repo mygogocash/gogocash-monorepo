@@ -1890,6 +1890,10 @@ const PIPELINE_STAGES = new Set([
   '$unwind',
 ]);
 
+export function escapeMarkdownTableCell(text: string): string {
+  return text.replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
+}
+
 /** The short page a person reads: counts, where the work is, every expiry time. */
 export function renderMongoFeatureInventoryMarkdown(
   inventory: MongoFeatureInventory,
@@ -1906,7 +1910,7 @@ export function renderMongoFeatureInventoryMarkdown(
     `| ${head.map(() => '---').join(' | ')} |`,
     ...rows.map((row) => `| ${row.join(' | ')} |`),
   ];
-  const cell = (text: string) => text.replace(/\|/g, '\\|');
+  const cell = escapeMarkdownTableCell;
   const lines = [
     '# MongoDB-only features in the API',
     '',

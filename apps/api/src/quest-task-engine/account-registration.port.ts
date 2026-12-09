@@ -141,4 +141,28 @@ export abstract class AccountRegistrationPort {
     row: RegistrationOutboxWrite,
     tx: TransactionToken,
   ): Promise<void>;
+
+  /**
+   * Resolves a referral code to its kept (post-merge) user id, or `null` when
+   * unknown, blank, or merged into a missing/cyclic chain.
+   */
+  resolveReferralCodeToUserId?(
+    code: string,
+    tx: TransactionToken | null,
+  ): Promise<string | null>;
+
+  /**
+   * Follows `merged_into_user_id` from `referrerId` to the kept user id, or
+   * `null` when `referrerId` does not exist or its merge chain is broken.
+   */
+  resolveKeptInviter?(
+    referrerId: string,
+    tx: TransactionToken | null,
+  ): Promise<string | null>;
+
+  /**
+   * Best-effort allocation of a 6-character referral code when the user has
+   * none yet.
+   */
+  ensureReferralCode?(userId: string): Promise<void>;
 }

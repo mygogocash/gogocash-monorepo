@@ -4,7 +4,6 @@ import { createHash } from 'node:crypto';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import type { AppendActivityInput } from 'src/admin/activity/admin-activity.service';
 import { isTrustedInvolveTrackingLink } from 'src/affiliate/tracking-link-authority';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import {
   TransactionPort,
   type TransactionToken,
@@ -472,17 +471,13 @@ export class StuckReservationAdminService {
 
   /**
    * An adoption's or a clear's activity row, written in its run.
-   * `AdminActivityService.appendRequired` still takes a MongoDB session, so
-   * the run's token hands its session over until the admin activity module
-   * moves behind the data-access layer (#6402 Part 3). This is the one
-   * reference to `mongoSessionOf` in this file, the named exception the lint
-   * lists for it (#6402 Part 32). A failed write is not caught: it ends the
-   * run, and the reservation write with it.
+   * A failed write is not caught: it ends the run, and the reservation write
+   * with it.
    */
   private appendActivity(
     input: AppendActivityInput,
     tx: TransactionToken,
   ): Promise<void> {
-    return this.adminActivity.appendRequired(input, mongoSessionOf(tx));
+    return this.adminActivity.appendRequiredInTx(input, tx);
   }
 }

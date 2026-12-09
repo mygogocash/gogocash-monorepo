@@ -11,6 +11,7 @@ import { AdminPaginationBar } from "@/components/common/AdminPaginationBar";
 import { SUPPORT_BUTTON_CLASS } from "@/components/ui/button/SupportButton";
 import { usePermissions } from "@/hooks/usePermissions";
 import { formatDate } from "@/lib/dateFormat";
+import { cryptoRandomInt } from "@/lib/securityPrimitives";
 import { STATUS_BADGE_BASE } from "@/lib/statusBadge";
 import {
   changedFeeCouponFields,
@@ -165,7 +166,7 @@ function randomCode(): string {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   let out = "GGC";
   for (let i = 0; i < 6; i += 1) {
-    out += alphabet[Math.floor(Math.random() * alphabet.length)];
+    out += alphabet[cryptoRandomInt(alphabet.length)];
   }
   return out;
 }

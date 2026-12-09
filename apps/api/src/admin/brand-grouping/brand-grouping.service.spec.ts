@@ -5,7 +5,10 @@ import {
 } from '@nestjs/common';
 import { Types, type ClientSession } from 'mongoose';
 
-import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
+import {
+  mongoSessionOf,
+  mongoTokenFor,
+} from 'src/data-access/transaction.mongo.adapter';
 
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { MongoBrandGroupingAdapter } from './brand-grouping.mongo.adapter';
@@ -87,8 +90,8 @@ describe('BrandGroupingService (#2875)', () => {
     withNormalWrite: jest.Mock;
     withIntegrityMutationWithTx: jest.Mock;
   };
-  let mediaRegistry: { touchAttachInSession: jest.Mock };
-  let activity: { appendRequired: jest.Mock };
+  let mediaRegistry: { touchAttach: jest.Mock };
+  let activity: { appendRequiredInTx: jest.Mock };
   let service: BrandGroupingService;
 
   const useLegacyWrites = () =>
@@ -139,9 +142,9 @@ describe('BrandGroupingService (#2875)', () => {
       withIntegrityMutationWithTx: jest.fn((work) => work(freshToken())),
     };
     mediaRegistry = {
-      touchAttachInSession: jest.fn().mockResolvedValue({ tracked: false }),
+      touchAttach: jest.fn().mockResolvedValue({ tracked: false }),
     };
-    activity = { appendRequired: jest.fn().mockResolvedValue(undefined) };
+    activity = { appendRequiredInTx: jest.fn().mockResolvedValue(undefined) };
     service = new BrandGroupingService(
       new MongoBrandGroupingAdapter(
         offerModel as never,
@@ -249,7 +252,7 @@ describe('BrandGroupingService (#2875)', () => {
       });
       expect(records[0].applied_at).toBeInstanceOf(Date);
 
-      expect(activity.appendRequired).toHaveBeenCalledWith(
+      expect(activity.appendRequiredInTx).toHaveBeenCalledWith(
         expect.objectContaining({
           actor_type: 'admin',
           actor_id: 'admin-1',
@@ -263,6 +266,9 @@ describe('BrandGroupingService (#2875)', () => {
             brand_before: null,
           }),
         }),
+        expect.objectContaining({ kind: 'transaction-token' }),
+      );
+      expect(mongoSessionOf(activity.appendRequiredInTx.mock.calls[0][1])).toBe(
         SESSION,
       );
       expect(result.grouping).toMatchObject({
@@ -327,7 +333,7 @@ describe('BrandGroupingService (#2875)', () => {
       );
       expect(brandModel.deleteOne).toHaveBeenCalledWith({ _id: brandId });
       expect(groupingModel.create).not.toHaveBeenCalled();
-      expect(activity.appendRequired).not.toHaveBeenCalled();
+      expect(activity.appendRequiredInTx).not.toHaveBeenCalled();
     });
 
     it('given the plan changed since the approved preview > then Apply is refused before writing', async () => {
@@ -485,7 +491,7 @@ describe('BrandGroupingService (#2875)', () => {
           { session: SESSION },
         );
         expect(groupingModel.create).not.toHaveBeenCalled();
-        expect(activity.appendRequired).not.toHaveBeenCalled();
+        expect(activity.appendRequiredInTx).not.toHaveBeenCalled();
       });
 
       it('given the brand was deleted (switched off) between the preview and the unit > then Apply is refused inside the unit and nothing is recorded', async () => {
@@ -501,7 +507,7 @@ describe('BrandGroupingService (#2875)', () => {
           'Shopee was deleted or switched off while you were grouping. Preview again.',
         );
         expect(groupingModel.create).not.toHaveBeenCalled();
-        expect(activity.appendRequired).not.toHaveBeenCalled();
+        expect(activity.appendRequiredInTx).not.toHaveBeenCalled();
       });
 
       it('given no transactions yet > then the brand is checked after the links move, and the links go back if it is gone', async () => {
@@ -586,7 +592,7 @@ describe('BrandGroupingService (#2875)', () => {
           notes: [],
         },
       });
-      expect(activity.appendRequired).toHaveBeenCalledWith(
+      expect(activity.appendRequiredInTx).toHaveBeenCalledWith(
         expect.objectContaining({
           action: 'brand.grouping.undone',
           entity_id: String(SHOPEE),
@@ -595,6 +601,9 @@ describe('BrandGroupingService (#2875)', () => {
             reverted: [String(CPS), String(KOL)],
           }),
         }),
+        expect.objectContaining({ kind: 'transaction-token' }),
+      );
+      expect(mongoSessionOf(activity.appendRequiredInTx.mock.calls[0][1])).toBe(
         SESSION,
       );
       expect(result.grouping.status).toBe('undone');
@@ -682,7 +691,7 @@ describe('BrandGroupingService (#2875)', () => {
       await expect(
         service.undo(String(GROUPING), HQ_ACCESS, ACTOR),
       ).rejects.toBeInstanceOf(ConflictException);
-      expect(activity.appendRequired).not.toHaveBeenCalled();
+      expect(activity.appendRequiredInTx).not.toHaveBeenCalled();
     });
 
     it('given a grouping that changed an existing brand’s cover > then the old cover is put back if it is still the grouped one', async () => {
@@ -864,7 +873,7 @@ describe('BrandGroupingService (#2875)', () => {
         { offer_id: CPS, before_brand_id: null },
         { offer_id: MALL_LINK, before_brand_id: MALL },
       ]);
-      expect(activity.appendRequired).toHaveBeenCalledWith(
+      expect(activity.appendRequiredInTx).toHaveBeenCalledWith(
         expect.objectContaining({
           summary:
             'Grouped 2 links into Shopee (TH), 1 moved from another brand',
@@ -874,6 +883,9 @@ describe('BrandGroupingService (#2875)', () => {
             ],
           }),
         }),
+        expect.objectContaining({ kind: 'transaction-token' }),
+      );
+      expect(mongoSessionOf(activity.appendRequiredInTx.mock.calls[0][1])).toBe(
         SESSION,
       );
     });
@@ -909,7 +921,7 @@ describe('BrandGroupingService (#2875)', () => {
         expect.anything(),
       );
       expect(groupingModel.create).not.toHaveBeenCalled();
-      expect(activity.appendRequired).not.toHaveBeenCalled();
+      expect(activity.appendRequiredInTx).not.toHaveBeenCalled();
     });
 
     it('given a move applied without the approved preview > then it is refused before writing', async () => {

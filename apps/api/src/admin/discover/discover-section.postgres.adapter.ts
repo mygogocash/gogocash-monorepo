@@ -1,8 +1,13 @@
 import { randomBytes } from 'node:crypto';
 
-import { raw, sqltag as sql } from '@prisma/client/runtime/client';
-
-import type { PostgresTransactionClient } from 'src/data-access/postgres/transaction.postgres.adapter';
+import {
+  pgRaw,
+  pgSql,
+  toPgPoolExecutor,
+  type PgPoolConnection,
+  type PgPoolExecutor,
+  type PgRawSql,
+} from 'src/data-access/postgres/pg-sql';
 
 import {
   DiscoverSectionPort,
@@ -18,26 +23,18 @@ import {
 const SCHEMA_NAME = /^[a-z_][a-z0-9_]*$/;
 
 /**
- * The instants are read as text. `@prisma/adapter-pg` 7.10.1 returns a
- * `timestamptz` with the offset overwritten, and node-pg parses
- * `timestamp AT TIME ZONE 'UTC'` in the process zone. A `Z` string parsed
- * with `new Date` is the same instant in UTC and in Asia/Bangkok.
+ * Instants are formatted as UTC `Z` text with `to_char` and parsed via `new Date`,
+ * so reads produce identical instants in UTC and Asia/Bangkok.
  */
-const READ_COLUMNS = raw(
+const READ_COLUMNS = pgRaw(
   'id, type, title, sort_order, is_active, items, ' +
     'to_char(created_at AT TIME ZONE \'UTC\', \'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"\') AS created_at, ' +
     'to_char(updated_at AT TIME ZONE \'UTC\', \'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"\') AS updated_at, ' +
     'version',
 );
 
-/** The Prisma client members the adapter uses. */
-export type DiscoverSectionPrisma = Pick<
-  PostgresTransactionClient,
-  '$queryRaw' | '$executeRaw' | '$transaction'
->;
-
 /** A row as the raw read returns it. `created_at` and `updated_at` are UTC text. */
-interface SectionSqlRow {
+type SectionSqlRow = {
   id: string;
   type: string;
   title: string;
@@ -47,7 +44,7 @@ interface SectionSqlRow {
   created_at: string;
   updated_at: string;
   version: number | string | null;
-}
+};
 
 /**
  * A 24-hex id in ObjectId shape: 8 hex Unix seconds from the bound instant,
@@ -151,11 +148,10 @@ function pushedItem(item: NewDiscoverSectionItem): DiscoverSectionItemRow {
 }
 
 /**
- * `DiscoverSectionPort` on PostgreSQL through Prisma's raw client (#6417
- * Part 1a), from `data-access/postgres/migrations/0016_discover_sections.sql`.
- * It does the same as `MongoDiscoverSectionAdapter`: one statement for each
- * call that can be one statement, every value a bound parameter. Today only
- * tests build it: no module provides it.
+ * `DiscoverSectionPort` on PostgreSQL via direct `pg` (`pg-sql`, #6417 Part 1a),
+ * from `data-access/postgres/migrations/0016_discover_sections.sql`.
+ * Matches `MongoDiscoverSectionAdapter`: one statement for each call that can be
+ * one statement, every value a bound parameter, wired when `DATA_STORE=postgres`.
  *
  * `schema` is written into each statement as a quoted identifier after it
  * matches `SCHEMA_NAME`. Times are bound as `toISOString()::timestamptz`,
@@ -167,23 +163,22 @@ function pushedItem(item: NewDiscoverSectionItem): DiscoverSectionItemRow {
  * comes back as stored.
  */
 export class PostgresDiscoverSectionAdapter extends DiscoverSectionPort {
-  private readonly table: ReturnType<typeof raw>;
+  private readonly db: PgPoolExecutor;
+  private readonly table: PgRawSql;
 
-  constructor(
-    private readonly prisma: DiscoverSectionPrisma,
-    schema?: string,
-  ) {
+  constructor(connection: PgPoolConnection, schema?: string) {
     super();
     if (schema !== undefined && !SCHEMA_NAME.test(schema)) {
       throw new Error('a schema name is lowercase letters, digits and _');
     }
-    this.table = raw(
+    this.db = toPgPoolExecutor(connection);
+    this.table = pgRaw(
       schema ? `"${schema}".discover_sections` : 'discover_sections',
     );
   }
 
   async listSections(): Promise<StoredDiscoverSectionRow[]> {
-    const rows = await this.prisma.$queryRaw<SectionSqlRow[]>(sql`
+    const rows = await this.db.query<SectionSqlRow>(pgSql`
       SELECT ${READ_COLUMNS}
       FROM ${this.table}
       ORDER BY sort_order ASC, seq ASC
@@ -192,22 +187,21 @@ export class PostgresDiscoverSectionAdapter extends DiscoverSectionPort {
   }
 
   async findByType(type: string): Promise<StoredDiscoverSection | null> {
-    const rows = await this.prisma.$queryRaw<SectionSqlRow[]>(sql`
+    const row = await this.db.queryOne<SectionSqlRow>(pgSql`
       SELECT ${READ_COLUMNS}
       FROM ${this.table}
       WHERE type = ${type}
       ORDER BY seq ASC
       LIMIT 1
     `);
-    const row = rows[0];
-    return row === undefined ? null : toMappedSection(row);
+    return row === null ? null : toMappedSection(row);
   }
 
   async findByTypeAndItem(
     type: string,
     itemId: string,
   ): Promise<StoredDiscoverSection | null> {
-    const rows = await this.prisma.$queryRaw<SectionSqlRow[]>(sql`
+    const row = await this.db.queryOne<SectionSqlRow>(pgSql`
       SELECT ${READ_COLUMNS}
       FROM ${this.table}
       WHERE type = ${type}
@@ -219,8 +213,7 @@ export class PostgresDiscoverSectionAdapter extends DiscoverSectionPort {
       ORDER BY seq ASC
       LIMIT 1
     `);
-    const row = rows[0];
-    return row === undefined ? null : toMappedSection(row);
+    return row === null ? null : toMappedSection(row);
   }
 
   async replaceItems(
@@ -231,7 +224,7 @@ export class PostgresDiscoverSectionAdapter extends DiscoverSectionPort {
     assertReplaceItems(items);
     const now = new Date().toISOString();
     const matchAnyVersion = version === null;
-    const count = await this.prisma.$executeRaw(sql`
+    const count = await this.db.execute(pgSql`
       UPDATE ${this.table}
       SET items = ${JSON.stringify(items)}::json,
           version = COALESCE(version, 0) + 1,
@@ -253,7 +246,7 @@ export class PostgresDiscoverSectionAdapter extends DiscoverSectionPort {
     const iso = now.toISOString();
     const id = newSectionId(now);
     const items = JSON.stringify([pushedItem(item)]);
-    const rows = await this.prisma.$queryRaw<SectionSqlRow[]>(sql`
+    const row = await this.db.queryOne<SectionSqlRow>(pgSql`
       INSERT INTO ${this.table} AS discover_sections
         (id, type, title, sort_order, is_active, items, version, created_at, updated_at)
       VALUES (
@@ -284,8 +277,7 @@ export class PostgresDiscoverSectionAdapter extends DiscoverSectionPort {
         updated_at = EXCLUDED.updated_at
       RETURNING ${READ_COLUMNS}
     `);
-    const row = rows[0];
-    return row === undefined ? null : toWireRow(row);
+    return row === null ? null : toWireRow(row);
   }
 
   async updateItem(
@@ -325,9 +317,9 @@ export class PostgresDiscoverSectionAdapter extends DiscoverSectionPort {
     type: string,
     change: (row: SectionSqlRow) => StoredDiscoverSectionRawItem[] | null,
   ): Promise<StoredDiscoverSectionRow | null> {
-    return this.prisma.$transaction(
+    return this.db.runInPoolTransaction(
       async (tx) => {
-        const locked = await tx.$queryRaw<SectionSqlRow[]>(sql`
+        const row = await tx.queryOne<SectionSqlRow>(pgSql`
           SELECT ${READ_COLUMNS}
           FROM ${this.table}
           WHERE type = ${type}
@@ -335,12 +327,11 @@ export class PostgresDiscoverSectionAdapter extends DiscoverSectionPort {
           LIMIT 1
           FOR UPDATE
         `);
-        const row = locked[0];
-        if (row === undefined) return null;
+        if (row === null) return null;
         const items = change(row);
         if (items === null) return null;
         const now = new Date().toISOString();
-        const updated = await tx.$queryRaw<SectionSqlRow[]>(sql`
+        const written = await tx.queryOne<SectionSqlRow>(pgSql`
           UPDATE ${this.table}
           SET items = ${JSON.stringify(items)}::json,
               updated_at = ${now}::timestamptz
@@ -348,13 +339,12 @@ export class PostgresDiscoverSectionAdapter extends DiscoverSectionPort {
             AND type = ${type}
           RETURNING ${READ_COLUMNS}
         `);
-        const written = updated[0];
-        if (written === undefined) {
+        if (written === null) {
           throw new Error('Discover section update did not return the row');
         }
         return toWireRow(written);
       },
-      { maxWait: 5_000, timeout: 10_000 },
+      { lockTimeout: '5s', statementTimeoutMs: 10_000 },
     );
   }
 }

@@ -2,6 +2,7 @@ import { BadGatewayException } from '@nestjs/common';
 import axios from 'axios';
 import { Types } from 'mongoose';
 import { createHash } from 'node:crypto';
+import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
 import { MongoAccesstradeAdapter } from './accesstrade.mongo.adapter';
 import { AccesstradeService } from './accesstrade.service';
 import { buildAccesstradeProvisioningAuth } from './accesstrade.auth';
@@ -693,6 +694,101 @@ describe('AccesstradeService', () => {
       await expect(service.createTrackingLink(req)).resolves.toEqual({
         deeplink: 'http://click.at/adv.php?rk=abc',
       });
+    });
+
+    it('reuses the winning deeplink and appends tap time when concurrent insert hits Mongo 11000 (#6709)', async () => {
+      const { service, deeplinkModel } = makeService();
+      spyPrivate(service, 'createCustomCreative').mockResolvedValue(
+        'http://click.at/adv.php?rk=loser' as never,
+      );
+      deeplinkModel.findOne
+        .mockReturnValueOnce(leanExec(null))
+        .mockReturnValueOnce(
+          leanExec({
+            _id: 'winner-1',
+            deeplink: 'http://click.at/adv.php?rk=winner',
+            destination_url: req.targetUrl,
+          }),
+        );
+      deeplinkModel.create.mockRejectedValueOnce(
+        Object.assign(new Error('E11000 duplicate key'), { code: 11000 }),
+      );
+
+      await expect(service.createTrackingLink(req)).resolves.toEqual({
+        deeplink: 'http://click.at/adv.php?rk=winner',
+      });
+      expect(deeplinkModel.updateOne).toHaveBeenCalledWith(
+        { _id: 'winner-1' },
+        { $push: { click_date: expect.any(Date) } },
+      );
+    });
+
+    it('reuses the winning deeplink when the port throws DuplicateKeyError (#6709)', async () => {
+      const { service, deeplinkModel } = makeService();
+      spyPrivate(service, 'createCustomCreative').mockResolvedValue(
+        'http://click.at/adv.php?rk=loser' as never,
+      );
+      deeplinkModel.findOne
+        .mockReturnValueOnce(leanExec(null))
+        .mockReturnValueOnce(
+          leanExec({
+            _id: 'winner-2',
+            deeplink: 'http://click.at/adv.php?rk=winner2',
+            destination_url: req.targetUrl,
+          }),
+        );
+      deeplinkModel.create.mockRejectedValueOnce(
+        new DuplicateKeyError('duplicate identity'),
+      );
+
+      await expect(service.createTrackingLink(req)).resolves.toEqual({
+        deeplink: 'http://click.at/adv.php?rk=winner2',
+      });
+      expect(deeplinkModel.updateOne).toHaveBeenCalledWith(
+        { _id: 'winner-2' },
+        { $push: { click_date: expect.any(Date) } },
+      );
+    });
+
+    it('refuses with AFFILIATE_MEMBER_TAG_UNAVAILABLE when duplicate winner has a mismatched or missing destinationUrl (#6709)', async () => {
+      const { service, deeplinkModel } = makeService();
+      spyPrivate(service, 'createCustomCreative').mockResolvedValue(
+        'http://click.at/adv.php?rk=loser' as never,
+      );
+      deeplinkModel.findOne
+        .mockReturnValueOnce(leanExec(null))
+        .mockReturnValueOnce(
+          leanExec({
+            _id: 'winner-q',
+            deeplink: 'https://atth.me/untagged',
+          }),
+        );
+      deeplinkModel.create.mockRejectedValueOnce(
+        Object.assign(new Error('E11000 duplicate key'), { code: 11000 }),
+      );
+
+      await expect(service.createTrackingLink(req)).rejects.toMatchObject({
+        response: expect.objectContaining({
+          code: 'AFFILIATE_MEMBER_TAG_UNAVAILABLE',
+        }),
+        status: 422,
+      });
+      expect(deeplinkModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('rethrows non-duplicate insert errors instead of masking them as duplicates (#6709)', async () => {
+      const { service, deeplinkModel } = makeService();
+      spyPrivate(service, 'createCustomCreative').mockResolvedValue(
+        'http://click.at/adv.php?rk=xyz' as never,
+      );
+      deeplinkModel.create.mockRejectedValueOnce(
+        new Error('mongo connection lost'),
+      );
+
+      await expect(service.createTrackingLink(req)).rejects.toThrow(
+        'mongo connection lost',
+      );
+      expect(deeplinkModel.findOne).toHaveBeenCalledTimes(1);
     });
 
     /*

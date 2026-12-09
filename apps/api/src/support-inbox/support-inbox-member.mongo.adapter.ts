@@ -1,8 +1,12 @@
-import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { Injectable, type FactoryProvider } from '@nestjs/common';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Types, type Model } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { marketScopeFilter } from '../admin/scope/admin-geo-scope';
+import { resolveDataStoreConfig } from '../config/data-store.config';
+import { POSTGRES_POOL } from '../data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from '../data-access/transaction.mongo.adapter';
 import {
   MERGED_LIST_PROJECTION,
   rawMergeLinkLoader,
@@ -15,6 +19,7 @@ import {
   SupportInboxMemberPort,
   type SupportInboxScopedMemberQuery,
 } from './support-inbox-member.port';
+import { PostgresSupportInboxMemberAdapter } from './support-inbox-member.postgres.adapter';
 
 /**
  * `SupportInboxMemberPort` on MongoDB, the `users` collection (#6468 Part
@@ -111,8 +116,27 @@ export class MongoSupportInboxMemberAdapter extends SupportInboxMemberPort {
   }
 }
 
-/** The member port, on MongoDB, for the support-inbox module's providers. */
-export const SUPPORT_INBOX_MEMBER_PORT_PROVIDER: Provider = {
-  provide: SupportInboxMemberPort,
-  useClass: MongoSupportInboxMemberAdapter,
-};
+/** The member port for the support-inbox module's providers. */
+export const SUPPORT_INBOX_MEMBER_PORT_PROVIDER: FactoryProvider<SupportInboxMemberPort> =
+  {
+    provide: SupportInboxMemberPort,
+    inject: [
+      { token: POSTGRES_POOL, optional: true },
+      { token: getModelToken(User.name), optional: true },
+    ],
+    useFactory: (
+      pool: Pool | null | undefined,
+      users: Model<User> | undefined,
+    ): SupportInboxMemberPort => {
+      if (resolveDataStoreConfig(process.env).store === 'postgres') {
+        if (!pool) {
+          throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+        }
+        return new PostgresSupportInboxMemberAdapter(pool);
+      }
+      if (!users) {
+        throw new Error('User model is missing for MongoDB support-inbox.');
+      }
+      return new MongoSupportInboxMemberAdapter(users);
+    },
+  };

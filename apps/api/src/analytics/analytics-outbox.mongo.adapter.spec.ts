@@ -42,6 +42,10 @@ describe('MongoAnalyticsOutboxAdapter queries', () => {
             status: 'leased',
             lease_expires_at: { $lte: NOW },
           },
+          {
+            status: 'leased',
+            lease_expires_at: null,
+          },
         ],
       },
       {

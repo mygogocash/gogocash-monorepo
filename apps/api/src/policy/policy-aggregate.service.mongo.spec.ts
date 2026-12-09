@@ -226,11 +226,6 @@ describeLocalMongo(
         new MongoTransactionAdapter(connection),
       );
       const service = new PolicyAggregateService(
-        connection,
-        categories,
-        policies as never,
-        lifecycles as never,
-        sources as never,
         {} as never,
         integrity,
         registry,

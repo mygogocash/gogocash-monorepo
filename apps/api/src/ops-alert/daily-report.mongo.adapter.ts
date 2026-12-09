@@ -1,8 +1,12 @@
-import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { Injectable, type FactoryProvider } from '@nestjs/common';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { MULTI_LINK_PARTNER_SOURCES } from 'src/affiliate/multi-link-brands';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 import { missingOrderNoAnswerFilter } from 'src/offer/missing-order-claim-window';
 import { MISSION_ORDER_COLLECTION } from 'src/offer/schemas/missing-order.schema';
@@ -21,6 +25,7 @@ import {
   type OrderConfirmationRow,
   type PartnerRefreshOffer,
 } from './daily-report.port';
+import { PostgresDailyReportAdapter } from './daily-report.postgres.adapter';
 
 type StoredRow = Record<string, unknown>;
 
@@ -262,8 +267,26 @@ export class MongoDailyReportAdapter extends DailyReportPort {
   }
 }
 
-/** The daily report's port, on MongoDB, for the ops-alert module. */
-export const DAILY_REPORT_PORT_PROVIDER: Provider = {
+/** The daily report's port, selecting MongoDB or PostgreSQL from `DATA_STORE`. */
+export const DAILY_REPORT_PORT_PROVIDER: FactoryProvider = {
   provide: DailyReportPort,
-  useClass: MongoDailyReportAdapter,
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+  ],
+  useFactory: (
+    pool: Pool | null | undefined,
+    offerModel: Model<OfferDocument> | undefined,
+  ): DailyReportPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresDailyReportAdapter(pool);
+    }
+    if (!offerModel) {
+      throw new Error('Offer model is required for MongoDailyReportAdapter');
+    }
+    return new MongoDailyReportAdapter(offerModel);
+  },
 };

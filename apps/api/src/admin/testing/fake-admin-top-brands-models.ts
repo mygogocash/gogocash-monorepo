@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import mongoose, { Types } from 'mongoose';
 
 import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
@@ -40,10 +41,19 @@ import type { TopBrandStore } from '../admin-top-brands.port.contract';
  *   insert. An option it does not know fails the call.
  *
  * Every call is kept in `calls`, in the order made. A broken store fails
- * every call when it runs.
+ * every call when it runs. The membership bridge also uses config
+ * `updateOne` with a list replacement or pull and offer `updateMany` to set
+ * the membership flag.
  */
 
 type Row = Record<string, unknown>;
+type WriteResult = {
+  acknowledged: true;
+  matchedCount: number;
+  modifiedCount: number;
+  upsertedCount: number;
+  upsertedId: Types.ObjectId | null;
+};
 
 export type FakeTopBrandCall = {
   model: string;
@@ -79,7 +89,7 @@ function copy<T>(value: T): T {
   if (value instanceof Date) return new Date(value.getTime()) as T;
   if (value instanceof Types.ObjectId) return value;
   if (Array.isArray(value)) return value.map((item) => copy(item)) as T;
-  if (value && typeof value === 'object') {
+  if (value && Object.getPrototypeOf(value) === Object.prototype) {
     return Object.fromEntries(
       Object.entries(value).map(([key, inner]) => [key, copy(inner)]),
     ) as T;
@@ -375,9 +385,53 @@ class FakeConfigModel {
       { select: false, single: true, sort: false },
     );
   }
+
+  async updateOne(
+    filter: Row,
+    update: { $set?: Row; $pull?: Record<string, Row> },
+    options?: { upsert?: boolean },
+  ): Promise<WriteResult> {
+    this.log(
+      'updateOne',
+      options ? [filter, update, options] : [filter, update],
+    );
+    if (this.store.broken) throw new Error(STORE_DOWN);
+    const row = this.store.configs.find((config) => matches(config, filter));
+    let upsertedId: Types.ObjectId | null = null;
+    const now = new Date();
+    if (row) {
+      Object.assign(row, copy(update.$set ?? {}), { updatedAt: now });
+      for (const [field, condition] of Object.entries(update.$pull ?? {})) {
+        const list = row[field];
+        if (Array.isArray(list)) {
+          row[field] = list.filter((entry) => !matches(entry, condition));
+        }
+      }
+    } else if (options?.upsert) {
+      upsertedId = new Types.ObjectId();
+      this.store.insert('configs', [
+        {
+          market: 'TH',
+          ...copy(equalitiesOf(filter)),
+          ...copy(update.$set ?? {}),
+          _id: upsertedId,
+          createdAt: now,
+          updatedAt: now,
+          __v: 0,
+        },
+      ]);
+    }
+    return {
+      acknowledged: true,
+      matchedCount: row ? 1 : 0,
+      modifiedCount: row ? 1 : 0,
+      upsertedId,
+      upsertedCount: upsertedId ? 1 : 0,
+    };
+  }
 }
 
-/** A model whose only method is `find(filter)` over one store of ids. */
+/** A model over offers or brands, with flag writes supported for offers. */
 class FakeFindModel {
   constructor(
     private readonly store: FakeTopBrandStore,
@@ -401,6 +455,36 @@ class FakeFindModel {
       this.store.broken,
       { select: true, single: false, sort: false },
     );
+  }
+
+  updateMany(filter: Row, update: { $set: { extra_store: boolean } }) {
+    if (this.kind !== 'offers') throw new Error('only offers have extra_store');
+    this.store.calls.push({
+      model: this.name,
+      method: 'updateMany',
+      args: [filter, update],
+    });
+    return {
+      exec: async (): Promise<WriteResult> => {
+        if (this.store.broken) throw new Error(STORE_DOWN);
+        const cast =
+          '_id' in filter
+            ? { ...filter, _id: castIdCondition(filter._id) }
+            : filter;
+        const rows = this.store.offers.filter((row) => matches(row, cast));
+        const updatedAt = new Date();
+        for (const row of rows) {
+          Object.assign(row, update.$set, { updatedAt });
+        }
+        return {
+          acknowledged: true,
+          matchedCount: rows.length,
+          modifiedCount: rows.length,
+          upsertedId: null,
+          upsertedCount: 0,
+        };
+      },
+    };
   }
 }
 
@@ -437,6 +521,28 @@ export class FakeTopBrandStore {
 
   /** Stores rows exactly as given, in the order given. */
   insert(kind: TopBrandStore, rows: readonly Row[]): void {
-    for (const row of rows) this[kind].push(copy(row));
+    for (const row of rows) {
+      const same = (existing: Row, key: string) =>
+        isDeepStrictEqual(existing[key] ?? null, row[key] ?? null);
+      const duplicate = this[kind].some((existing) => {
+        if (same(existing, '_id')) return true;
+        if (kind === 'offers') {
+          return (
+            same(existing, 'source') &&
+            (same(existing, 'offer_id') ||
+              (typeof row.provider_external_id === 'string' &&
+                same(existing, 'provider_external_id')))
+          );
+        }
+        return (
+          kind === 'brands' &&
+          ['brand_slug', 'shop_slug'].some(
+            (key) => key in row && key in existing && same(existing, key),
+          )
+        );
+      });
+      if (duplicate) throw new Error(`Duplicate seed key in ${kind}`);
+      this[kind].push(copy(row));
+    }
   }
 }

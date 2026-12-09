@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   UnauthorizedException,
@@ -10,7 +11,6 @@ import {
   LoginAdminDto,
   RegisterAdminDto,
 } from '../dto/create-admin.dto';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import { TransactionPort } from 'src/data-access/transaction.port';
 import { UserAdmin } from './schemas/user-admin.schema';
 import { UpdateAdminDto } from '../dto/update-admin.dto';
@@ -96,9 +96,58 @@ export class UserAdminService {
       throw new UnauthorizedException('Invalid email or password');
     }
     await this.loginLockout?.recordSuccess(createUserAdminDto.email, clientKey);
+    return this.buildWebLoginResponse(
+      user,
+      Boolean(createUserAdminDto.rememberMe),
+    );
+  }
+
+  /**
+   * Mints a web admin session only for an already-whitelisted account whose
+   * email was proved by a verified Cloudflare Access JWT. Never creates users.
+   */
+  async loginByAccessEmail(
+    email: string,
+  ): Promise<
+    Omit<UserAdmin, 'password'> & { token: string; permissions: string[] }
+  > {
+    const normalized = String(email).trim().toLowerCase();
+    let matches: AdminAccountRow[] = [];
+    if (normalized) {
+      if (this.accounts.findAdminsByEmailIgnoreCase) {
+        matches = await this.accounts.findAdminsByEmailIgnoreCase(normalized);
+      } else {
+        const exact = await this.accounts.findAdminByEmail(normalized);
+        if (exact) matches = [exact];
+      }
+    }
+    if (matches.length > 1) {
+      throw new ForbiddenException({
+        code: 'ADMIN_ACCESS_NOT_WHITELISTED',
+        message:
+          'Multiple admin accounts match this Google email. Ask a Super Admin to resolve the duplicate.',
+      });
+    }
+    const user = matches[0] ?? null;
+    if (!user || user._id == null) {
+      throw new ForbiddenException({
+        code: 'ADMIN_ACCESS_NOT_WHITELISTED',
+        message: 'This Google account is not whitelisted for GoGoCash Admin.',
+      });
+    }
+    return this.buildWebLoginResponse(user, false);
+  }
+
+  private async buildWebLoginResponse(
+    user: AdminAccountRow,
+    rememberMe: boolean,
+  ): Promise<
+    Omit<UserAdmin, 'password'> & { token: string; permissions: string[] }
+  > {
     // Compatibility bearer for the current NextAuth-based web panel. The
-    // guard still rehydrates role and session_version from Mongo on every
-    // request; these signed fields support UI/NextAuth state, not authority.
+    // guard still rehydrates role and session_version from the admin store on
+    // every request; these signed fields support UI/NextAuth state, not
+    // authority.
     const payload = {
       sub: user._id,
       typ: ADMIN_ACCESS_TOKEN_TYPE,
@@ -112,7 +161,7 @@ export class UserAdminService {
       secret: process.env.JWT_ADMIN_SECRET,
       // "Keep me logged in" extends the token to 30 days; otherwise the 7-day
       // default (this overrides the JwtModule signOptions default explicitly).
-      expiresIn: createUserAdminDto.rememberMe ? '30d' : '7d',
+      expiresIn: rememberMe ? '30d' : '7d',
     });
     const access = this.adminScope
       ? await this.adminScope.resolveFromUser(user)
@@ -340,11 +389,7 @@ export class UserAdminService {
       if (result.matchedCount !== 1) {
         throw new NotFoundException('Admin profile not found');
       }
-      // `appendRequired` still takes a MongoDB session, so the run's token
-      // hands its session over until the admin activity module moves behind
-      // the data-access layer (#6402 Part 3): the named exception the lint
-      // lists for this file.
-      await this.adminActivity.appendRequired(
+      await this.adminActivity.appendRequiredInTx(
         {
           actor_type: 'admin',
           actor_id: actor.id,
@@ -355,7 +400,7 @@ export class UserAdminService {
           summary: `Changed password for admin user ${user.email || actor.label}`,
           metadata: { email: user.email },
         },
-        mongoSessionOf(tx),
+        tx,
       );
     });
     return { message: 'Password updated. Please sign in again.' };

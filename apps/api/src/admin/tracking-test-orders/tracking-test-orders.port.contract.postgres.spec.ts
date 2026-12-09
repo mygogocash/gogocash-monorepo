@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 
 import { applyMigrationFile } from 'src/data-access/postgres/apply-migration';
+import type { PgConnection } from 'src/data-access/postgres/pg-sql';
 import { sqlStateOf } from 'src/data-access/postgres/transaction-retry';
 import {
   externalPostgresConfigured,
@@ -8,10 +9,6 @@ import {
   startTestPostgres,
   type TestPostgres,
 } from 'src/test-support/local-postgres';
-import {
-  prismaOnPool,
-  type SpecPrismaClient,
-} from 'src/test-support/prisma-on-pool';
 
 import { PostgresTrackingTestOrdersAdapter } from './tracking-test-orders.postgres.adapter';
 import type { TrackingTestOrderResultUpdate } from './tracking-test-orders.port';
@@ -118,14 +115,9 @@ async function insertRow(pool: Pool, schema: string, row: Row): Promise<void> {
   );
 }
 
-function harness(
-  prisma: SpecPrismaClient,
-  pool: Pool,
-  schema: string,
-  brokenSchema: string,
-) {
+function harness(pool: Pool, schema: string, brokenSchema: string) {
   return {
-    port: () => new PostgresTrackingTestOrdersAdapter(prisma, schema),
+    port: () => new PostgresTrackingTestOrdersAdapter(pool, schema),
     reset: async () => {
       await pool.query(`TRUNCATE "${schema}".${TABLE}`);
     },
@@ -148,8 +140,7 @@ function harness(
     store: async (...rows: Row[]) => {
       for (const row of rows) await insertRow(pool, schema, row);
     },
-    brokenPort: () =>
-      new PostgresTrackingTestOrdersAdapter(prisma, brokenSchema),
+    brokenPort: () => new PostgresTrackingTestOrdersAdapter(pool, brokenSchema),
   };
 }
 
@@ -213,7 +204,6 @@ describePostgres(
     let server: TestPostgres;
     let schema: string;
     let pool: Pool;
-    let prisma: SpecPrismaClient;
     let brokenSchema: string;
 
     beforeAll(async () => {
@@ -221,7 +211,6 @@ describePostgres(
       schema = await server.createSchema('main');
       brokenSchema = await server.createSchema('broken');
       pool = server.newPool();
-      prisma = await prismaOnPool(pool);
       await applyMigrationFile(pool, '0010_tracking_test_orders.sql', schema);
       // Every read evaluates 1/0. A view like this takes no insert or update.
       await pool.query(
@@ -239,18 +228,17 @@ describePostgres(
     });
 
     afterAll(async () => {
-      await prisma?.$disconnect().catch(() => undefined);
       await server?.stop();
     });
 
     describeTrackingTestOrdersPortContract('PostgreSQL', () =>
-      harness(prisma, pool, schema, brokenSchema),
+      harness(pool, schema, brokenSchema),
     );
 
     it('refuses a schema name that is not lowercase letters, digits and _', () => {
-      const client = {} as SpecPrismaClient;
+      const connection = {} as PgConnection;
       expect(
-        () => new PostgresTrackingTestOrdersAdapter(client, 'a"; DROP'),
+        () => new PostgresTrackingTestOrdersAdapter(connection, 'a"; DROP'),
       ).toThrow(/schema name/);
     });
 
@@ -271,7 +259,7 @@ describePostgres(
     });
 
     describe('missing-field and scope-widening', () => {
-      const port = () => new PostgresTrackingTestOrdersAdapter(prisma, schema);
+      const port = () => new PostgresTrackingTestOrdersAdapter(pool, schema);
 
       beforeEach(async () => {
         await pool.query(`TRUNCATE "${schema}".${TABLE}`);
@@ -477,7 +465,6 @@ describePostgres(
 
     describeZones(`with the database TimeZone ${ZONE}`, () => {
       let zonePool: Pool;
-      let zonePrisma: SpecPrismaClient;
       let database: string;
 
       beforeAll(async () => {
@@ -487,18 +474,16 @@ describePostgres(
         database = (current.rows[0] as { name: string }).name;
         await pool.query(`ALTER DATABASE ${database} SET TimeZone = '${ZONE}'`);
         zonePool = server.newPool();
-        zonePrisma = await prismaOnPool(server.newPool(2));
       });
 
       afterAll(async () => {
-        await zonePrisma?.$disconnect().catch(() => undefined);
         await server
           .newPool(1)
           .query(`ALTER DATABASE ${database} RESET TimeZone`);
       });
 
       describeTrackingTestOrdersPortContract(`PostgreSQL, ${ZONE}`, () =>
-        harness(zonePrisma, zonePool, schema, brokenSchema),
+        harness(zonePool, schema, brokenSchema),
       );
     });
   },

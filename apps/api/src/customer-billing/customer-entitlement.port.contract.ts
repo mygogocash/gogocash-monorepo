@@ -283,9 +283,15 @@ const storedPurchase = (fields: MembershipPurchaseFields): Row =>
     ),
   });
 
+export interface CustomerEntitlementContractOptions {
+  /** `users` in 0005_core_users.sql lacks `deletion_requested_at_is_null` for explicit null vs omitted. */
+  omitUsersNullMarkers?: boolean;
+}
+
 export function describeCustomerEntitlementPortContract(
   name: string,
   makeHarness: () => CustomerEntitlementContractHarness,
+  options: CustomerEntitlementContractOptions = {},
 ): void {
   describe(`CustomerEntitlementPort contract: ${name}`, () => {
     const h = makeHarness();
@@ -308,18 +314,25 @@ export function describeCustomerEntitlementPortContract(
           }),
         );
         const row = await h.port().findBillingMember(memberHex(1));
-        expectExactPortRow(row, [
-          '_id',
-          'revenuecat_app_user_id',
-          'disabled',
-          'deletion_requested_at',
-          'anonymized_at',
-        ]);
+        expectExactPortRow(
+          row,
+          options.omitUsersNullMarkers
+            ? ['_id', 'revenuecat_app_user_id', 'disabled', 'anonymized_at']
+            : [
+                '_id',
+                'revenuecat_app_user_id',
+                'disabled',
+                'deletion_requested_at',
+                'anonymized_at',
+              ],
+        );
         expect(row).toStrictEqual({
           _id: memberHex(1),
           revenuecat_app_user_id: rc(1),
           disabled: false,
-          deletion_requested_at: null,
+          ...(options.omitUsersNullMarkers
+            ? {}
+            : { deletion_requested_at: null }),
           anonymized_at: new Date('2026-01-01T00:00:00.000Z'),
         });
       });

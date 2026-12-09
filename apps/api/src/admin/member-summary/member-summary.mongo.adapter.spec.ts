@@ -94,19 +94,19 @@ describe('MongoMemberSummaryAdapter query shapes (#6402 Part 6)', () => {
           model,
           method: 'aggregate',
           chain: ['option', 'exec'],
-          pipeline: main(ID_IN_CAPITALS),
+          pipeline: main(ID),
           options: { maxTimeMS: 5000 },
         },
       ]);
       expect(JSON.stringify(models.calls[0].pipeline)).toBe(
-        JSON.stringify(main(ID_IN_CAPITALS)),
+        JSON.stringify(main(ID)),
       );
-      // The ObjectId arm is an ObjectId; the text arm keeps the capitals typed.
+      // Both ObjectId and text arms are canonicalized to lower case (#6829).
       const match = models.calls[0].pipeline?.[0].$match as {
         user_id: { $in: unknown[] };
       };
       expect(match.user_id.$in[0]).toBeInstanceOf(Types.ObjectId);
-      expect(match.user_id.$in[1]).toBe(ID_IN_CAPITALS);
+      expect(match.user_id.$in[1]).toBe(ID);
     },
   );
 

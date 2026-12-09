@@ -1,8 +1,12 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import {
+  POSTGRES_POOL_MISSING_MESSAGE,
   duplicateIn,
   isMongoDuplicateKey,
   mongoSessionOf,
@@ -128,8 +132,32 @@ export class MongoDailyCheckinAdapter extends DailyCheckinPort {
   }
 }
 
-/** The daily check-in port, on MongoDB, for a module's providers. */
+/** The daily check-in port, switching between MongoDB and Postgres on `DATA_STORE`. */
 export const DAILY_CHECKIN_PORT_PROVIDER: Provider = {
   provide: DailyCheckinPort,
-  useClass: MongoDailyCheckinAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    checkinModel: Model<DailyCheckinDocument> | undefined,
+    fenceModel: Model<DailyCheckinFenceDocument> | undefined,
+  ): DailyCheckinPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      const { DailyCheckinPostgresAdapter } =
+        require('./daily-checkin.postgres.adapter') as typeof import('./daily-checkin.postgres.adapter');
+      return new DailyCheckinPostgresAdapter(pool);
+    }
+    if (!checkinModel || !fenceModel) {
+      throw new Error(
+        'DailyCheckin and DailyCheckinFence models are required when DATA_STORE is mongo',
+      );
+    }
+    return new MongoDailyCheckinAdapter(checkinModel, fenceModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(DailyCheckin.name), optional: true },
+    { token: getModelToken(DailyCheckinFence.name), optional: true },
+  ],
 };

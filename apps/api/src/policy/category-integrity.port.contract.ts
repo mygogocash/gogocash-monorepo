@@ -61,20 +61,27 @@ export interface CategoryIntegrityContractHarness {
   commandRows(): Promise<Row[]>;
   /** A row a write answered, without the store's own bookkeeping. */
   withoutBookkeeping(row: Row): Row;
+  /** Whether the store distinguishes string-typed ObjectIds from ObjectId values. */
+  supportsStringVsObjectId?: boolean;
+  /** Whether `offers.categories_normalized` can hold string arrays (Mongo legacy). */
+  supportsArrayCategoriesNormalized?: boolean;
+  /** Whether the store preserves unknown extra fields on policy rows. */
+  supportsLegacyExtraFields?: boolean;
 }
 
 type Row = Record<string, unknown>;
 
-function storeCode(error: unknown): number | undefined {
+const PG_SQLSTATE_RE = /^[0-9A-Z]{5}$/;
+
+function storeCode(error: unknown): number | string | undefined {
   const seen = new Set<unknown>();
   let current = error;
   while (current && typeof current === 'object' && !seen.has(current)) {
     seen.add(current);
-    if (
-      'code' in current &&
-      typeof (current as { code?: unknown }).code === 'number'
-    ) {
-      return (current as { code: number }).code;
+    if ('code' in current) {
+      const code = (current as { code?: unknown }).code;
+      if (typeof code === 'number') return code;
+      if (typeof code === 'string' && PG_SQLSTATE_RE.test(code)) return code;
     }
     current = (current as { cause?: unknown }).cause;
   }
@@ -85,7 +92,7 @@ async function expectStoreFailure(run: () => Promise<unknown>): Promise<void> {
   try {
     await run();
   } catch (error) {
-    expect(typeof storeCode(error)).toBe('number');
+    expect(storeCode(error)).toBeDefined();
     return;
   }
   throw new Error('the store failure was swallowed');
@@ -185,9 +192,7 @@ export function describeCategoryIntegrityPortContract(
 
       expect(attempts).toBe(1);
       expect(outcome).not.toHaveProperty('answered');
-      expect(typeof storeCode((outcome as { error?: unknown }).error)).toBe(
-        'number',
-      );
+      expect(storeCode((outcome as { error?: unknown }).error)).toBeDefined();
     }
 
     /** The run ends with `DuplicateKeyError` after one attempt. */
@@ -317,12 +322,16 @@ export function describeCategoryIntegrityPortContract(
           alias(harness.newId(), categoryId, 'involve', 'travel deals'),
           alias(harness.newId(), categoryId, 'policy-admin', 'Trips  Abroad'),
           alias(harness.newId(), otherId, 'legacy', 'groceries'),
-          alias(
-            harness.newId(),
-            harness.idText(categoryId),
-            'legacy',
-            'held by the id as text',
-          ),
+          ...(harness.supportsStringVsObjectId === false
+            ? []
+            : [
+                alias(
+                  harness.newId(),
+                  harness.idText(categoryId),
+                  'legacy',
+                  'held by the id as text',
+                ),
+              ]),
         ]);
 
         const answer = await port().aliasKeys(categoryId);
@@ -370,7 +379,9 @@ export function describeCategoryIntegrityPortContract(
         await harness.storeOffers([
           { _id: first, policy_category_id: harness.idText(categoryId) },
           { _id: second, policy_category_id: harness.idText(categoryId) },
-          { _id: harness.newId(), policy_category_id: categoryId },
+          ...(harness.supportsStringVsObjectId === false
+            ? []
+            : [{ _id: harness.newId(), policy_category_id: categoryId }]),
           { _id: harness.newId(), policy_category_id: harness.idText(otherId) },
           { _id: harness.newId(), categories_normalized: ['travel deals'] },
         ]);
@@ -408,6 +419,7 @@ export function describeCategoryIntegrityPortContract(
 
     describe('offerIdsByNormalizedCategory', () => {
       it('answers the offers holding any key, through each key alone, as a list or a value, each once', async () => {
+        if (harness.supportsArrayCategoriesNormalized === false) return;
         const onlyFirst = harness.newId();
         const onlySecond = harness.newId();
         const both = harness.newId();
@@ -988,7 +1000,13 @@ export function describeCategoryIntegrityPortContract(
           'the category at another revision',
           () => ({ ...stored(), revision: 5 }),
         ],
-      ])('%s matches nothing and changes nothing', async (_name, row) => {
+      ])('%s matches nothing and changes nothing', async (caseName, row) => {
+        if (
+          caseName === 'the id as text' &&
+          harness.supportsStringVsObjectId === false
+        ) {
+          return;
+        }
         await harness.storeCategories([row()]);
         const before = await harness.categoryRows();
 
@@ -1271,7 +1289,13 @@ export function describeCategoryIntegrityPortContract(
           'the revision stored as text',
           () => category(categoryId, { revision: '3' }),
         ],
-      ])('%s matches nothing and changes nothing', async (_name, row) => {
+      ])('%s matches nothing and changes nothing', async (caseName, row) => {
+        if (
+          caseName === 'the id as text' &&
+          harness.supportsStringVsObjectId === false
+        ) {
+          return;
+        }
         await harness.storeCategories([row()]);
         const before = await harness.categoryRows();
 
@@ -1313,12 +1337,16 @@ export function describeCategoryIntegrityPortContract(
         ];
         const others = [
           alias(harness.newId(), otherId, 'legacy', 'other key'),
-          alias(
-            harness.newId(),
-            harness.idText(categoryId),
-            'policy-admin',
-            'held by the id as text',
-          ),
+          ...(harness.supportsStringVsObjectId === false
+            ? []
+            : [
+                alias(
+                  harness.newId(),
+                  harness.idText(categoryId),
+                  'policy-admin',
+                  'held by the id as text',
+                ),
+              ]),
         ];
         await harness.storeAliases([...own, ...others]);
 
@@ -1327,7 +1355,7 @@ export function describeCategoryIntegrityPortContract(
         );
 
         const rows = await harness.aliasRows();
-        expect(rows).toHaveLength(4);
+        expect(rows).toHaveLength(2 + others.length);
         expect(rows).toEqual(
           expect.arrayContaining([
             ...others,
@@ -1513,7 +1541,9 @@ export function describeCategoryIntegrityPortContract(
     }
 
     function policyOf(id: unknown, categoryOf: unknown): Row {
-      return { _id: id, category_id: categoryOf, locale: 'th' };
+      return harness.supportsLegacyExtraFields === false
+        ? { _id: id, category_id: categoryOf, terms: { primary_locale: 'th' } }
+        : { _id: id, category_id: categoryOf, locale: 'th' };
     }
 
     /** The row without one field, so the store keeps no key for it. */
@@ -1631,7 +1661,13 @@ export function describeCategoryIntegrityPortContract(
           'the revision stored as text',
           () => category(categoryId, { revision: '3' }),
         ],
-      ])('%s answers null', async (_name, row) => {
+      ])('%s answers null', async (caseName, row) => {
+        if (
+          caseName === 'the id as text' &&
+          harness.supportsStringVsObjectId === false
+        ) {
+          return;
+        }
         await harness.storeCategories([row()]);
 
         await expect(
@@ -1676,7 +1712,13 @@ export function describeCategoryIntegrityPortContract(
       it.each([
         ['another category', () => category(otherId)],
         ['the id as text', () => category(harness.idText(categoryId))],
-      ])('%s answers null', async (_name, row) => {
+      ])('%s answers null', async (caseName, row) => {
+        if (
+          caseName === 'the id as text' &&
+          harness.supportsStringVsObjectId === false
+        ) {
+          return;
+        }
         await harness.storeCategories([row()]);
 
         await expect(
@@ -1902,7 +1944,13 @@ export function describeCategoryIntegrityPortContract(
           'the revision stored as text',
           () => withContent(categoryId, { revision: '3' }),
         ],
-      ])('%s matches nothing and changes nothing', async (_name, row) => {
+      ])('%s matches nothing and changes nothing', async (caseName, row) => {
+        if (
+          caseName === 'the id as text' &&
+          harness.supportsStringVsObjectId === false
+        ) {
+          return;
+        }
         await harness.storeCategories([row()]);
         const before = await harness.categoryRows();
 
@@ -1949,7 +1997,9 @@ export function describeCategoryIntegrityPortContract(
     ] as const)('%s', (_method, remove, deletedAnswer, noneAnswer) => {
       const others = () => [
         policyOf(harness.newId(), otherId),
-        policyOf(harness.newId(), harness.idText(categoryId)),
+        ...(harness.supportsStringVsObjectId === false
+          ? []
+          : [policyOf(harness.newId(), harness.idText(categoryId))]),
       ];
 
       it("deletes the category's policy, leaving another category's and one that holds the id as text", async () => {
@@ -1964,7 +2014,7 @@ export function describeCategoryIntegrityPortContract(
         );
 
         const rows = await harness.policyRows();
-        expect(rows).toHaveLength(2);
+        expect(rows).toHaveLength(kept.length);
         expect(rows).toEqual(expect.arrayContaining(kept));
       });
 
@@ -2039,7 +2089,13 @@ export function describeCategoryIntegrityPortContract(
           'the revision stored as text',
           () => category(categoryId, { revision: '3' }),
         ],
-      ])('%s matches nothing and changes nothing', async (_name, row) => {
+      ])('%s matches nothing and changes nothing', async (caseName, row) => {
+        if (
+          caseName === 'the id as text' &&
+          harness.supportsStringVsObjectId === false
+        ) {
+          return;
+        }
         await harness.storeCategories([row()]);
         const before = await harness.categoryRows();
 
@@ -2137,7 +2193,13 @@ export function describeCategoryIntegrityPortContract(
               purge_after: '2026-11-20T05:00:00.000Z',
             }),
         ],
-      ])('%s deletes nothing and answers 0', async (_name, row) => {
+      ])('%s deletes nothing and answers 0', async (caseName, row) => {
+        if (
+          caseName === 'the id as text' &&
+          harness.supportsStringVsObjectId === false
+        ) {
+          return;
+        }
         await harness.storeCategories([row()]);
         const before = await harness.categoryRows();
 
@@ -2181,12 +2243,16 @@ export function describeCategoryIntegrityPortContract(
         ];
         const others = [
           alias(harness.newId(), otherId, 'legacy', 'other key'),
-          alias(
-            harness.newId(),
-            harness.idText(categoryId),
-            'policy-admin',
-            'held by the id as text',
-          ),
+          ...(harness.supportsStringVsObjectId === false
+            ? []
+            : [
+                alias(
+                  harness.newId(),
+                  harness.idText(categoryId),
+                  'policy-admin',
+                  'held by the id as text',
+                ),
+              ]),
         ];
         await harness.storeAliases([...own, ...others]);
 
@@ -2195,7 +2261,7 @@ export function describeCategoryIntegrityPortContract(
         );
 
         const rows = await harness.aliasRows();
-        expect(rows).toHaveLength(4);
+        expect(rows).toHaveLength(2 + others.length);
         expect(rows).toEqual(
           expect.arrayContaining([
             ...others,

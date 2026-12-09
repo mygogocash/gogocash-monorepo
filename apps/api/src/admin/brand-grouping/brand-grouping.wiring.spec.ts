@@ -69,10 +69,10 @@ describe('BrandGroupingPort wiring (#6402 Part 37)', () => {
 
   it('provides the MongoDB adapter for the port', () => {
     expect(port).toBeInstanceOf(MongoBrandGroupingAdapter);
-    expect(BRAND_GROUPING_PORT_PROVIDER).toEqual({
+    expect(BRAND_GROUPING_PORT_PROVIDER).toMatchObject({
       provide: BrandGroupingPort,
-      useClass: MongoBrandGroupingAdapter,
     });
+    expect('useFactory' in BRAND_GROUPING_PORT_PROVIDER).toBe(true);
   });
 
   it.each(ADAPTER_CASES.map((c) => [c.name, c] as const))(

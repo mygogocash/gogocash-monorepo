@@ -40,6 +40,13 @@ export interface AdminScopeContractHarness {
   isStoreDownError(error: unknown): boolean;
   /** True only for the store's refusal of a value that is not an id's text. */
   isMalformedIdError(error: unknown): boolean;
+  /** Optional Postgres flag: omit Mongoose `__v` on returned/stored rows. */
+  readonly omitVersion?: boolean;
+  /**
+   * Optional Postgres flag (`0044` declares `admin_regions.country_codes`
+   * NOT NULL). Defaults to `true` for MongoDB/Fake.
+   */
+  readonly supportsMissingCountryCodes?: boolean;
 }
 
 /**
@@ -131,7 +138,12 @@ export function describeAdminScopePortContract(
     });
 
     /** A stored row as a read answers it: whole, the id the store's own. */
-    const asStored = (row: SeedRow) => ({ ...row, _id: h.idOf(row._id) });
+    const asStored = (row: SeedRow): Record<string, unknown> => {
+      const base: Record<string, unknown> = { ...row, _id: h.idOf(row._id) };
+      if (!h.omitVersion) return base;
+      const { __v: _omit, ...rest } = base;
+      return rest;
+    };
     /** A stored account as the read answers it: whole, without the hash. */
     const asRead = (row: SeedRow) => {
       const read: Record<string, unknown> = asStored(row);
@@ -200,6 +212,7 @@ export function describeAdminScopePortContract(
       });
 
       it('answers a row stored without a country list or times as stored, with no default filled in', async () => {
+        if (h.supportsMissingCountryCodes === false) return;
         const bare: SeedRow = {
           _id: rowHex(4),
           slug: 'bare',

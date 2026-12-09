@@ -50,16 +50,17 @@ export interface PolicyMediaCleanupContractHarness {
   mediaWriteCommandRows(): Promise<Array<Record<string, unknown>>>;
 }
 
-function storeCode(error: unknown): number | undefined {
+const PG_SQLSTATE_RE = /^[0-9A-Z]{5}$/;
+
+function storeCode(error: unknown): number | string | undefined {
   const seen = new Set<unknown>();
   let current = error;
   while (current && typeof current === 'object' && !seen.has(current)) {
     seen.add(current);
-    if (
-      'code' in current &&
-      typeof (current as { code?: unknown }).code === 'number'
-    ) {
-      return (current as { code: number }).code;
+    if ('code' in current) {
+      const code = (current as { code?: unknown }).code;
+      if (typeof code === 'number') return code;
+      if (typeof code === 'string' && PG_SQLSTATE_RE.test(code)) return code;
     }
     current = (current as { cause?: unknown }).cause;
   }
@@ -70,7 +71,7 @@ async function expectStoreFailure(run: () => Promise<unknown>): Promise<void> {
   try {
     await run();
   } catch (error) {
-    expect(typeof storeCode(error)).toBe('number');
+    expect(storeCode(error)).toBeDefined();
     return;
   }
   throw new Error('the store failure was swallowed');

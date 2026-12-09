@@ -153,9 +153,14 @@ describe('MongoNotificationMemberReadAdapter calls (#6400 Part 24a)', () => {
   });
 
   it('the provider binds the port to this adapter', () => {
-    expect(NOTIFICATION_MEMBER_READ_PORT_PROVIDER).toEqual({
-      provide: NotificationMemberReadPort,
-      useClass: MongoNotificationMemberReadAdapter,
-    });
+    const provider = NOTIFICATION_MEMBER_READ_PORT_PROVIDER as {
+      provide: unknown;
+      useFactory: (pool: unknown, model: unknown) => unknown;
+    };
+    expect(provider.provide).toBe(NotificationMemberReadPort);
+    expect(provider.useFactory(null, {})).toBeInstanceOf(
+      MongoNotificationMemberReadAdapter,
+    );
+    expect(() => provider.useFactory(null, undefined)).toThrow();
   });
 });

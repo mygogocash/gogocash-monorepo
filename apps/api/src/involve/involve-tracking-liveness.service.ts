@@ -772,8 +772,8 @@ export class InvolveTrackingLivenessService implements OnModuleInit {
     let keptHidden = 0;
     const claimed = await relinkMissingInvolveTrackingIdentities(
       {
-        updateOne: (filter, update, options) =>
-          this.port.offerUpdateOne(filter, update, options),
+        applyRelinkPatch: (id, setFields, options) =>
+          this.port.offerUpdateOne({ _id: id }, { $set: setFields }, options),
       },
       rows as unknown as RelinkCatalogRow[],
       feed,

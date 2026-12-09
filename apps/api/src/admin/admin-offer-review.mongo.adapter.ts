@@ -1,7 +1,11 @@
 import { Injectable, Optional, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Types, type Model } from 'mongoose';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import type { PgPoolConnection } from 'src/data-access/postgres/pg-sql';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import {
   INVOLVE_SHOP_SOURCE,
   InvolveShop,
@@ -27,6 +31,7 @@ import {
   type TermsHistoryOfferRow,
   type XtraShopRow,
 } from './admin-offer-review.port';
+import { PostgresAdminOfferReviewAdapter } from './admin-offer-review.postgres.adapter';
 
 /** A document is read as its plain object; a row that is one already stays. */
 function asObject(row: unknown): unknown {
@@ -253,5 +258,29 @@ export class MongoAdminOfferReviewAdapter extends AdminOfferReviewPort {
 
 export const ADMIN_OFFER_REVIEW_PORT_PROVIDER: Provider = {
   provide: AdminOfferReviewPort,
-  useClass: MongoAdminOfferReviewAdapter,
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+    { token: getModelToken(FeeRate.name), optional: true },
+    { token: getModelToken(InvolveShop.name), optional: true },
+    { token: getModelToken(BrandTermsVersion.name), optional: true },
+  ],
+  useFactory: (
+    pgPool?: PgPoolConnection,
+    offerModel?: Model<Offer>,
+    feeRateModel?: Model<FeeRate>,
+    involveShopModel?: Model<InvolveShop>,
+    termsModel?: Model<BrandTermsVersion>,
+  ): AdminOfferReviewPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pgPool) throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      return new PostgresAdminOfferReviewAdapter(pgPool);
+    }
+    return new MongoAdminOfferReviewAdapter(
+      offerModel as Model<Offer>,
+      feeRateModel as Model<FeeRate>,
+      involveShopModel,
+      termsModel,
+    );
+  },
 };

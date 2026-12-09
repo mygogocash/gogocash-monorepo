@@ -12,10 +12,6 @@ import {
   startTestPostgres,
   type TestPostgres,
 } from 'src/test-support/local-postgres';
-import {
-  prismaOnPool,
-  type SpecPrismaClient,
-} from 'src/test-support/prisma-on-pool';
 import { bangkokDayKey } from 'src/utils/bangkok-day';
 
 import { MongoShopOrdersWatchRunsAdapter } from './shop-orders-watch-runs.mongo.adapter';
@@ -176,7 +172,6 @@ describeBoth(
     let server: TestPostgres;
     let schema: string;
     let pool: ReturnType<TestPostgres['newPool']>;
-    let prisma: SpecPrismaClient;
     let mongoPort: ShopOrdersWatchRunsPort;
     let postgresPort: ShopOrdersWatchRunsPort;
 
@@ -198,13 +193,11 @@ describeBoth(
       server = await startTestPostgres();
       schema = await server.createSchema('parity');
       pool = server.newPool(4);
-      prisma = await prismaOnPool(pool);
       await applyMigrationFile(pool, '0014_shop_orders_watch_runs.sql', schema);
-      postgresPort = new PostgresShopOrdersWatchRunsAdapter(prisma, schema);
+      postgresPort = new PostgresShopOrdersWatchRunsAdapter(pool, schema);
     });
 
     afterAll(async () => {
-      await prisma?.$disconnect().catch(() => undefined);
       await connection?.dropDatabase().catch(() => undefined);
       await connection?.close();
       await server?.stop();

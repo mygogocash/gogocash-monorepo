@@ -902,7 +902,7 @@ describe('TrackingTapService.recordOrderState (#3109 B2)', () => {
     expect(m.holdTap).not.toHaveBeenCalled();
   });
 
-  it('a tap already held stays held when its last order becomes final: no deadline is written', async () => {
+  it('a tap already held returns after one read and writes nothing (#6698)', async () => {
     const m = port([
       {
         retention_orders: [{ key: 'k', state: 'open', at: new Date(0) }],
@@ -911,13 +911,9 @@ describe('TrackingTapService.recordOrderState (#3109 B2)', () => {
       },
     ]);
     await tapService(m).recordOrderState(tapId, 'k', 'confirmed', now);
-    expect(m.replaceRetention).toHaveBeenCalledWith({
-      tapId,
-      version: 2,
-      orders: [{ key: 'k', state: 'confirmed', at: now }],
-      hold: true,
-      expiresAt: null,
-    });
+    expect(m.findRetentionState).toHaveBeenCalledTimes(1);
+    expect(m.replaceRetention).not.toHaveBeenCalled();
+    expect(m.holdTap).not.toHaveBeenCalled();
   });
 
   it('re-reads and retries when another order of the same tap wrote first', async () => {

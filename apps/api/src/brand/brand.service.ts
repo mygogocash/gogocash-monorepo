@@ -8,14 +8,9 @@ import {
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { ClientSession, QueryFilter, Model, Types } from 'mongoose';
+import { ClientSession, Types } from 'mongoose';
 import { createHash, randomUUID } from 'node:crypto';
-import {
-  requireObjectId,
-  mongoSetUpdate,
-  mongoCaseInsensitiveRegex,
-} from 'src/common/mongo-query';
+import { requireObjectId, requirePlainString } from 'src/common/mongo-query';
 import {
   countriesToIso2Tokens,
   countryIsoInTokens,
@@ -47,16 +42,13 @@ import {
 import {
   flagManualMemberRateAfterPartnerSync,
   isProgramManualFeeEnabled,
-  manualFeeFlagBefore,
-  manualFeeFlagPercent,
 } from '../offer/program-fee-mode';
 import { ProgrammeRulesService } from '../programme-rules/programme-rules.service';
-import { BrandRoute, BrandRouteDocument } from './schemas/brand-route.schema';
-import {
+import type { BrandRoute } from './schemas/brand-route.schema';
+import type {
   AffiliateProductImport,
   AffiliateProductImportDocument,
 } from './schemas/affiliate-product-import.schema';
-import { CatalogProduct } from '../catalog/schemas/catalog-product.schema';
 import { CatalogService } from '../catalog/catalog.service';
 import type { CreateCatalogProductDto } from '../catalog/dto/catalog.dto';
 import { CreateBrandDto } from './dto/create-brand.dto';
@@ -86,11 +78,6 @@ import {
   projectIntegrationWithBrandPresentation,
 } from './brand-presentation';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
-import { BrandGrouping } from 'src/admin/brand-grouping/brand-grouping.schema';
-import {
-  holdInvolveDuplicates,
-  rowsSplitFromDuplicate,
-} from 'src/admin/brand-grouping/involve-duplicate';
 import {
   AFFILIATE_COMMERCIAL_SYNC_FIELDS,
   buildManagedAffiliateRefreshPatch,
@@ -121,8 +108,6 @@ import {
   shopSlugConflictMessage,
   slugifyBrandName,
 } from './brand-slug';
-import { FeeRate } from '../withdraw/schemas/feeRate.schema';
-import { BrandTermsVersion } from '../withdraw/schemas/brand-terms-version.schema';
 import { capCurrencyGuardMode } from 'src/affiliate/cap-currency-guard';
 import {
   capCurrencySavePatch,
@@ -155,7 +140,13 @@ import {
   type BrandListVariantRow,
 } from './brand-read.port';
 import { BrandWritePort, type StoredBrandRow } from './brand-write.port';
-import { BrandRoutesPort } from './brand-routes.port';
+import {
+  BrandRoutesPort,
+  type NewProgramRow,
+  type ProgramOfBrandRef,
+  type StoredProgramRow,
+} from './brand-routes.port';
+import { BrandOpsPort } from './brand-ops.port';
 import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import {
@@ -494,31 +485,14 @@ function projectIntegrationMutationResponse(
 @Injectable()
 export class BrandService {
   constructor(
-    @InjectModel(Brand.name) private readonly brandModel: Model<BrandDocument>,
-    @InjectModel(Offer.name) private readonly offerModel: Model<OfferDocument>,
-    @InjectModel(BrandRoute.name)
-    private readonly brandRouteModel: Model<BrandRouteDocument>,
-    @InjectModel(AffiliateProductImport.name)
-    private readonly productImportModel: Model<AffiliateProductImportDocument>,
-    @InjectModel(CatalogProduct.name)
-    private readonly catalogProductModel: Model<CatalogProduct>,
-    @InjectModel(FeeRate.name) private readonly feeRateModel: Model<FeeRate>,
     private readonly catalogService: CatalogService,
     private readonly categoryIntegrity: CategoryIntegrityService,
     private readonly mediaRegistry: PolicyMediaAssetRegistryService,
     private readonly policyMediaWrite: PolicyMediaWriteService,
     private readonly adminActivity: AdminActivityService,
     private readonly affiliateProviders: AffiliateProviderRegistry,
-    @InjectModel(BrandGrouping.name)
-    private readonly brandGroupingModel: Model<BrandGrouping>,
     // #3130 slice D: going live needs the programme's rules record.
     private readonly programmeRules: ProgrammeRulesService,
-    // #3106: the brand-terms history a Max cap or member rate save appends to.
-    // Optional so specs that build the service without it keep working;
-    // production registers it in BrandModule.
-    @Optional()
-    @InjectModel(BrandTermsVersion.name)
-    private readonly brandTermsVersionModel?: Model<BrandTermsVersion>,
     // #4365: brand writes take categories from the category list. Without a
     // provider (specs), a write that needs the list fails closed (503).
     @Optional()
@@ -531,12 +505,18 @@ export class BrandService {
     // their committed-owner read. Required like the read port; the `?` keeps
     // older hand-built constructions typed.
     private readonly brandWrite?: BrandWritePort,
-    // #6464 Part 8: the route write path (the integration check of the
-    // route save, the route upserts and the brand's route mode). Required
-    // like the other ports; the `?` keeps older hand-built constructions
-    // typed.
+    // #6464 Part 8: the route write path, route coverage, attach and save.
     private readonly brandRoutes?: BrandRoutesPort,
+    // Wave 4D-2: remaining store reads and writes owned by BrandService.
+    private readonly brandOps?: BrandOpsPort,
   ) {}
+
+  private ops(): BrandOpsPort {
+    if (!this.brandOps) {
+      throw new ServiceUnavailableException('BrandOpsPort is not configured.');
+    }
+    return this.brandOps;
+  }
 
   /** Fee Structure `system` % with the same 30% fallback as admin offer forms. */
   private async loadBulkPlatformFeePercent(): Promise<number> {
@@ -719,10 +699,15 @@ export class BrandService {
    * #6464 Part 8: a route write joins the caller's session-form transaction
    * (the integrity mutation) through a token for that session, and goes out
    * outside any transaction when there is none (the legacy branch), as the
-   * model calls spread `...(session ? { session } : {})`.
+   * model calls spread `...(session ? { session } : {})`. Part 9's route
+   * coverage reads take the same token, as they chained `.session(session)`.
    */
   private routeWriteTx(session?: ClientSession): TransactionToken | null {
     return session ? mongoTokenFor(session) : null;
+  }
+
+  private opsTx(session?: ClientSession): TransactionToken | undefined {
+    return session ? mongoTokenFor(session) : undefined;
   }
 
   /** Create a new parent brand. Auto-generates `brand_slug` if omitted. */
@@ -1398,13 +1383,14 @@ export class BrandService {
     session?: ClientSession,
   ): Promise<{
     brand: BrandLean;
-    integration: OfferDocument;
+    integration: OfferDocument | StoredProgramRow;
     /** #3112: the "Partner allows cashback" answer this attach saved. */
     cashbackAllowedSaved?: boolean;
   }> {
-    let brandQuery = this.brandModel.findOne({ _id: brandId, disabled: false });
-    if (session) brandQuery = brandQuery.session(session);
-    const brand = await brandQuery.lean();
+    // #6464 Part 10: the attach's reads and writes go through the routes
+    // port, in the caller's run when it has a session.
+    const tx = this.routeWriteTx(session);
+    const brand = await this.brandRoutes.findLiveBrand(brandId, tx);
     if (!brand) throw new NotFoundException('Brand not found.');
 
     if (dto.sync_mode === 'manual') {
@@ -1434,54 +1420,51 @@ export class BrandService {
       }
       const ownerId = new Types.ObjectId();
       const manualId = manualIntegrationNumericId(ownerId);
-      const created = await this.offerModel.create(
-        [
-          {
-            _id: ownerId,
-            offer_id: manualId,
-            merchant_id: manualId,
-            offer_name: `${brand.brand_name} - manual`,
-            offer_name_display: brand.brand_name,
-            description: brand.description ?? '',
-            ...(brand.logo ? { logo: brand.logo } : {}),
-            ...(brand.logo_circle ? { logo_circle: brand.logo_circle } : {}),
-            ...(brand.banner ? { banner: brand.banner } : {}),
-            preview_url: trackingLink,
-            currency: dto.currency?.trim().toUpperCase() || 'THB',
-            lookup_value: `${lookupStemFromBrand({ brandName: brand.brand_name, brandSlug: brand.brand_slug })}_manual_${manualId}`,
-            validation_terms: 0,
-            payment_terms: 0,
-            datetime_updated: new Date(),
-            datetime_created: new Date(),
-            marketplace_store_offer: false,
-            categories: (brand.categories ?? []).join(', '),
-            countries: countries.join(', '),
-            countries_iso: countriesToIso2Tokens(countries.join(', ')),
-            commissions: [],
-            special_commissions: [],
-            tracking_link: trackingLink,
-            commission_tracking: 'manual',
-            tracking_type: 'link',
-            directory_page: trackingLink,
-            // Paste-attached offers stay hidden until an admin flips Live.
-            disabled: true,
-            commission_store: dto.commission_store ?? 0,
-            max_cap: dto.max_cap ?? 0,
-            product_type: [],
-            source: 'manual',
-            sync_mode: 'manual',
-            affiliate_network_id: dto.affiliate_network_id?.trim() || null,
-            status: 'pending_review',
-            partner_availability: 'available',
-            partner_last_sync_state: 'never',
-            brand_id: brandId,
-            is_global: Boolean(brand.is_global),
-            default_country: brand.default_country,
-          } as unknown as Offer,
-        ],
-        session ? { session } : {},
+      const integration = await this.brandRoutes.createProgram(
+        {
+          _id: ownerId,
+          offer_id: manualId,
+          merchant_id: manualId,
+          offer_name: `${brand.brand_name} - manual`,
+          offer_name_display: brand.brand_name,
+          description: brand.description ?? '',
+          ...(brand.logo ? { logo: brand.logo } : {}),
+          ...(brand.logo_circle ? { logo_circle: brand.logo_circle } : {}),
+          ...(brand.banner ? { banner: brand.banner } : {}),
+          preview_url: trackingLink,
+          currency: dto.currency?.trim().toUpperCase() || 'THB',
+          lookup_value: `${lookupStemFromBrand({ brandName: brand.brand_name, brandSlug: brand.brand_slug })}_manual_${manualId}`,
+          validation_terms: 0,
+          payment_terms: 0,
+          datetime_updated: new Date(),
+          datetime_created: new Date(),
+          marketplace_store_offer: false,
+          categories: (brand.categories ?? []).join(', '),
+          countries: countries.join(', '),
+          countries_iso: countriesToIso2Tokens(countries.join(', ')),
+          commissions: [],
+          special_commissions: [],
+          tracking_link: trackingLink,
+          commission_tracking: 'manual',
+          tracking_type: 'link',
+          directory_page: trackingLink,
+          // Paste-attached offers stay hidden until an admin flips Live.
+          disabled: true,
+          commission_store: dto.commission_store ?? 0,
+          max_cap: dto.max_cap ?? 0,
+          product_type: [],
+          source: 'manual',
+          sync_mode: 'manual',
+          affiliate_network_id: dto.affiliate_network_id?.trim() || null,
+          status: 'pending_review',
+          partner_availability: 'available',
+          partner_last_sync_state: 'never',
+          brand_id: brandId,
+          is_global: Boolean(brand.is_global),
+          default_country: brand.default_country,
+        } as unknown as NewProgramRow,
+        tx,
       );
-      const integration = created[0]!;
       await this.writeRoutesInSession(
         brandId,
         integration._id,
@@ -1500,12 +1483,11 @@ export class BrandService {
       );
     }
     const integrationId = requireObjectId(dto.integration_id, 'integration id');
-    let candidateQuery = this.offerModel.findOne({
-      _id: integrationId,
-      source: dto.source,
-    });
-    if (session) candidateQuery = candidateQuery.session(session);
-    const candidate = await candidateQuery.lean();
+    const candidate = await this.brandRoutes.findProgramOfSource(
+      integrationId,
+      dto.source,
+      tx,
+    );
     if (!candidate) {
       throw new NotFoundException(
         'The selected partner campaign was not discovered for this provider.',
@@ -1575,12 +1557,7 @@ export class BrandService {
     // conflicts. Without one (before integrity v2) it is only a check, so
     // the duplicate is checked again after this Attach's write, below.
     if (
-      !(await holdInvolveDuplicates(
-        this.offerModel,
-        [candidate],
-        brandId,
-        session,
-      ))
+      !(await this.brandRoutes.holdInvolveDuplicates([candidate], brandId, tx))
     ) {
       throw new ConflictException(
         'Another row of the same Involve campaign is in another Brand, so this one cannot be attached here.',
@@ -1614,27 +1591,18 @@ export class BrandService {
         ? { cashback_allowed: cashbackAllowed }
         : {}),
     };
-    const updated = await this.offerModel.findOneAndUpdate(
+    // Claimed only while it is still a candidate for this brand. Saving the
+    // answer claims only a still-unanswered row (null also matches a missing
+    // field), so an answer stored meanwhile wins.
+    const updated = await this.brandRoutes.claimProgram(
       {
-        _id: integrationId,
+        programId: integrationId,
         source: dto.source,
-        sync_mode: { $ne: 'manual' },
-        partner_availability: { $ne: 'unavailable' },
-        $or: [
-          { brand_id: { $exists: false } },
-          { brand_id: null },
-          { brand_id: brandId },
-        ],
-        // Saving the answer claims only a still-unanswered row (null also
-        // matches a missing field), so an answer stored meanwhile wins.
-        ...(cashbackAllowed !== undefined ? { cashback_allowed: null } : {}),
+        brandId,
+        onlyWithoutCashbackAnswer: cashbackAllowed !== undefined,
       },
-      { $set: attachSet },
-      {
-        returnDocument: 'after',
-        runValidators: true,
-        ...(session ? { session } : {}),
-      },
+      attachSet,
+      tx,
     );
     if (!updated) {
       throw new ConflictException(
@@ -1648,38 +1616,30 @@ export class BrandService {
       // always sees the other). Look again; if so, put this row back as it
       // was read, only while it is still as this Attach left it, and
       // refuse before any route is written.
-      const split = await rowsSplitFromDuplicate(
-        this.offerModel,
+      const split = await this.brandRoutes.programsSplitFromInvolveDuplicate(
         [candidate],
         brandId,
       );
       if (split.size > 0) {
-        const $set: Record<string, unknown> = {};
-        const $unset: Record<string, 1> = {};
+        const set: Record<string, unknown> = {};
+        const unset: string[] = [];
         for (const field of Object.keys(attachSet)) {
           const value = (candidate as unknown as Record<string, unknown>)[
             field
           ];
-          if (value === undefined || value === null) $unset[field] = 1;
-          else $set[field] = value;
+          if (value === undefined || value === null) unset.push(field);
+          else set[field] = value;
         }
         // Only the exact state this Attach left (its `updatedAt`), so a
         // concurrent edit (countries, a partner sync's link) is never
         // reverted; a put-back that finds the row changed leaves it, logged.
-        const back = await this.offerModel.updateOne(
-          {
-            _id: integrationId,
-            brand_id: brandId,
-            status: 'approved',
-            disabled: false,
-            updatedAt: (updated as { updatedAt?: unknown }).updatedAt,
-          },
-          {
-            ...(Object.keys($set).length ? { $set } : {}),
-            ...(Object.keys($unset).length ? { $unset } : {}),
-          },
+        const putBack = await this.brandRoutes.restoreClaimedProgram(
+          integrationId,
+          brandId,
+          updated.updatedAt,
+          { set, unset },
         );
-        if (back.matchedCount !== 1) {
+        if (!putBack) {
           new Logger('BrandService').warn(
             `Attach put-back matched nothing at attach of offer ${String(integrationId)} to brand ${String(brandId)} (another writer changed it meanwhile); the row is left as that writer left it.`,
           );
@@ -1714,12 +1674,11 @@ export class BrandService {
     integrationId: Types.ObjectId,
     dto: UpdateAffiliateIntegrationDto,
   ): Promise<void> {
-    const current = await this.offerModel
-      .findOne({ _id: integrationId, brand_id: brandId })
-      .select(
-        'status disabled cashback_allowed commission_store product_type partner_availability source tracking_link',
-      )
-      .lean();
+    // #6464 Part 11: the go-live state is read through the routes port.
+    const current = await this.brandRoutes.findProgramGoLiveState(
+      brandId,
+      integrationId,
+    );
     if (!current)
       throw new NotFoundException('Affiliate integration not found.');
     const approves =
@@ -1831,19 +1790,15 @@ export class BrandService {
    * answer.
    */
   private async checkMemberRateCeiling(input: {
-    filter: Record<string, unknown>;
+    /** #6464 Part 11: the program, read through the routes port. */
+    program: ProgramOfBrandRef;
     patch: Record<string, unknown>;
     feePercent: number;
     mode: MemberRateRefuseMode;
     offerId: string;
     path: MemberRateSavePath;
   }): Promise<boolean> {
-    const stored = await this.offerModel
-      .findOne(input.filter)
-      .select(
-        'source offer_id commission_store commissions product_type upsize_special_commission upsize_product_types',
-      )
-      .lean();
+    const stored = await this.brandRoutes.findProgramMemberRates(input.program);
     if (!stored) return false;
     return enforceMemberRateCeiling({
       mode: input.mode,
@@ -1866,7 +1821,7 @@ export class BrandService {
     dto: CreateAffiliateIntegrationDto,
     countries: string[],
     session?: ClientSession,
-  ): Promise<{ brand: BrandLean; integration: OfferDocument }> {
+  ): Promise<{ brand: BrandLean; integration: StoredProgramRow }> {
     if (!dto.tracking_link) {
       throw new BadRequestException(
         'Impact integrations require a tracking_link.',
@@ -1886,71 +1841,65 @@ export class BrandService {
       );
     }
 
-    let existingQuery = this.offerModel.findOne({
-      brand_id: brandId,
-      source: 'impact',
-      $or: [
-        { tracking_link: trackingLink },
-        { provider_external_id: String(campaignId) },
-        { offer_id: campaignId },
-      ],
-    });
-    if (session) existingQuery = existingQuery.session(session);
-    const existing = await existingQuery;
+    // #6464 Part 11: the read and the create go through the routes port, in
+    // the caller's run when it has a session.
+    const tx = this.routeWriteTx(session);
+    const existing = await this.brandRoutes.findImpactProgramForLink(
+      brandId,
+      { trackingLink, campaignId },
+      tx,
+    );
     if (existing) {
       return { brand, integration: existing };
     }
 
     const ownerId = new Types.ObjectId();
-    const created = await this.offerModel.create(
-      [
-        {
-          _id: ownerId,
-          offer_id: campaignId,
-          merchant_id: campaignId,
-          provider_external_id: String(campaignId),
-          offer_name: brand.brand_name,
-          offer_name_display: brand.brand_name,
-          partner_display_name: brand.brand_name,
-          description: brand.description ?? '',
-          ...(brand.logo ? { logo: brand.logo } : {}),
-          ...(brand.logo_circle ? { logo_circle: brand.logo_circle } : {}),
-          ...(brand.banner ? { banner: brand.banner } : {}),
-          preview_url: trackingLink,
-          currency: dto.currency?.trim().toUpperCase() || 'USD',
-          lookup_value: `${lookupStemFromBrand({ brandName: brand.brand_name, brandSlug: brand.brand_slug })}_impact_${campaignId}`,
-          validation_terms: 0,
-          payment_terms: 0,
-          datetime_updated: new Date(),
-          datetime_created: new Date(),
-          marketplace_store_offer: false,
-          categories: (brand.categories ?? []).join(', '),
-          countries: countries.join(', '),
-          countries_iso: countriesToIso2Tokens(countries.join(', ')),
-          commissions: [],
-          special_commissions: [],
-          tracking_link: trackingLink,
-          commission_tracking: 'impact',
-          tracking_type: 'link',
-          directory_page: trackingLink,
-          disabled: true,
-          commission_store: dto.commission_store ?? 0,
-          max_cap: dto.max_cap ?? 0,
-          product_type: [],
-          source: 'impact',
-          sync_mode: 'manual',
-          affiliate_network_id: 'impact',
-          status: 'pending_review',
-          partner_availability: 'available',
-          partner_last_sync_state: 'never',
-          brand_id: brandId,
-          is_global: Boolean(brand.is_global),
-          default_country: brand.default_country,
-        } as unknown as Offer,
-      ],
-      session ? { session } : {},
+    const integration = await this.brandRoutes.createProgram(
+      {
+        _id: ownerId,
+        offer_id: campaignId,
+        merchant_id: campaignId,
+        provider_external_id: String(campaignId),
+        offer_name: brand.brand_name,
+        offer_name_display: brand.brand_name,
+        partner_display_name: brand.brand_name,
+        description: brand.description ?? '',
+        ...(brand.logo ? { logo: brand.logo } : {}),
+        ...(brand.logo_circle ? { logo_circle: brand.logo_circle } : {}),
+        ...(brand.banner ? { banner: brand.banner } : {}),
+        preview_url: trackingLink,
+        currency: dto.currency?.trim().toUpperCase() || 'USD',
+        lookup_value: `${lookupStemFromBrand({ brandName: brand.brand_name, brandSlug: brand.brand_slug })}_impact_${campaignId}`,
+        validation_terms: 0,
+        payment_terms: 0,
+        datetime_updated: new Date(),
+        datetime_created: new Date(),
+        marketplace_store_offer: false,
+        categories: (brand.categories ?? []).join(', '),
+        countries: countries.join(', '),
+        countries_iso: countriesToIso2Tokens(countries.join(', ')),
+        commissions: [],
+        special_commissions: [],
+        tracking_link: trackingLink,
+        commission_tracking: 'impact',
+        tracking_type: 'link',
+        directory_page: trackingLink,
+        disabled: true,
+        commission_store: dto.commission_store ?? 0,
+        max_cap: dto.max_cap ?? 0,
+        product_type: [],
+        source: 'impact',
+        sync_mode: 'manual',
+        affiliate_network_id: 'impact',
+        status: 'pending_review',
+        partner_availability: 'available',
+        partner_last_sync_state: 'never',
+        brand_id: brandId,
+        is_global: Boolean(brand.is_global),
+        default_country: brand.default_country,
+      } as unknown as NewProgramRow,
+      tx,
     );
-    const integration = created[0]!;
     await this.writeRoutesInSession(
       brandId,
       integration._id,
@@ -2006,7 +1955,7 @@ export class BrandService {
     // member rate its admin typed; Fee Structure's fee for its flag is read
     // once, and only while the switch is on.
     const keepManualRate = isProgramManualFeeEnabled();
-    const manualFeePercent = await manualFeeFlagPercent(this.feeRateModel);
+    const manualFeePercent = await this.ops().readManualFeeFlagPercent();
 
     // Matched (new attach / slug) + commission-update (already-attached) rows.
     // Re-running commission-only never calls attachIntegration again.
@@ -2021,10 +1970,9 @@ export class BrandService {
         if (row.will_attach_tracking && row.tracking_link) {
           const brandCountries =
             countriesFallback.length > 0 ? countriesFallback : undefined;
-          const brand = await this.brandModel
-            .findById(row.brand_id)
-            .select('default_country')
-            .lean();
+          const brand = await this.brandRoutes.findBrandDefaultCountry(
+            requireObjectId(row.brand_id, 'brand id'),
+          );
           const countries =
             brandCountries && brandCountries.length > 0
               ? brandCountries
@@ -2069,9 +2017,9 @@ export class BrandService {
           }
           if (memberRateFee !== undefined && 'commission_store' in patch) {
             await this.checkMemberRateCeiling({
-              filter: {
-                _id: requireObjectId(integrationId, 'integration id'),
-                brand_id: requireObjectId(row.brand_id, 'brand id'),
+              program: {
+                programId: requireObjectId(integrationId, 'integration id'),
+                brandId: requireObjectId(row.brand_id, 'brand id'),
                 source: 'impact',
               },
               patch,
@@ -2081,10 +2029,9 @@ export class BrandService {
               path: 'bulk-commit',
             });
           }
-          const integrationFilter = {
-            _id: requireObjectId(integrationId, 'integration id'),
-            brand_id: requireObjectId(row.brand_id, 'brand id'),
-            source: 'impact' as const,
+          const integration = {
+            programId: requireObjectId(integrationId, 'integration id'),
+            brandId: requireObjectId(row.brand_id, 'brand id'),
           };
           // #4969: with PROGRAM_MANUAL_FEE_ENABLED=1 a member rate is written
           // only while the program is still not Manual. One set to Manual
@@ -2096,24 +2043,16 @@ export class BrandService {
           // version below names the values this row replaced, even when
           // another save lands at the same moment. Read raw, as the brand-page
           // save reads its before.
-          let replaced = await this.offerModel
-            .findOneAndUpdate(
-              pinned
-                ? { ...integrationFilter, fee_mode: { $ne: 'manual' } }
-                : integrationFilter,
-              { $set: patch },
-              { returnDocument: 'before', runValidators: true },
-            )
-            .lean();
+          let replaced = await this.brandRoutes.setImpactProgramRates(
+            pinned ? { ...integration, feeMode: 'not-manual' } : integration,
+            patch,
+          );
           if (!replaced && pinned) {
             const { commission_store: _typedRateKept, ...partnerOnly } = patch;
-            replaced = await this.offerModel
-              .findOneAndUpdate(
-                { ...integrationFilter, fee_mode: 'manual' },
-                { $set: partnerOnly },
-                { returnDocument: 'before', runValidators: true },
-              )
-              .lean();
+            replaced = await this.brandRoutes.setImpactProgramRates(
+              { ...integration, feeMode: 'manual' },
+              partnerOnly,
+            );
             written = partnerOnly;
           }
           if (!replaced) {
@@ -2270,13 +2209,7 @@ export class BrandService {
     const brands =
       names.length === 0
         ? []
-        : await this.brandModel
-            .find({
-              disabled: false,
-              brand_name: { $in: names },
-            })
-            .select('_id brand_name default_country shop_slug shop_visible')
-            .lean();
+        : await this.brandRoutes.listLiveBrandsNamed(names);
     const brandByExactName = new Map(
       brands.map((brand) => [brand.brand_name, brand]),
     );
@@ -2285,15 +2218,7 @@ export class BrandService {
     const existingImpact =
       brandIds.length === 0
         ? []
-        : await this.offerModel
-            .find({
-              brand_id: { $in: brandIds },
-              source: 'impact',
-            })
-            .select(
-              '_id brand_id tracking_link provider_external_id offer_id fee_mode',
-            )
-            .lean();
+        : await this.brandRoutes.listImpactProgramsOfBrands(brandIds);
 
     const proposedSlugsInBatch = new Map<string, number>();
 
@@ -2468,13 +2393,10 @@ export class BrandService {
         }
         // Same universe as assertSlugAvailability: include disabled brands so
         // dry-run and commit cannot disagree on conflicts.
-        const conflict = await this.brandModel
-          .findOne({
-            shop_slug: proposedSlug,
-            _id: { $ne: brand._id },
-          })
-          .select('_id')
-          .lean();
+        const conflict = await this.brandRoutes.isShopSlugHeldByAnother(
+          proposedSlug,
+          brand._id,
+        );
         if (conflict) {
           slug_conflict.push({
             ...base,
@@ -2667,7 +2589,7 @@ export class BrandService {
     // #2837: a negative Max cap is refused before any read or write.
     assertMaxCapNotNegative(dto.max_cap, 'Max cap');
     const auditActor = this.requireMutationActor(actor);
-    const brand = await this.brandModel.findById(brandId).lean();
+    const brand = await this.brandRoutes.findWholeBrand(brandId);
     if (!brand) throw new NotFoundException('Brand not found.');
     const patch: Record<string, unknown> = {};
     if (dto.tracking_link !== undefined) {
@@ -2698,10 +2620,10 @@ export class BrandService {
     // other cannot carry the member tag). The row is read only for an AccessTrade
     // link, and before any write. A missing row is left to the not-found answer.
     if (isAccesstradeTrackingLink(patch.tracking_link)) {
-      const row = await this.offerModel
-        .findOne({ _id: integrationId, brand_id: brandId })
-        .select('source')
-        .lean();
+      const row = await this.brandRoutes.findProgramSource(
+        brandId,
+        integrationId,
+      );
       if (row && row.source !== 'accesstrade') {
         throw accesstradeLinkRefused();
       }
@@ -2727,7 +2649,7 @@ export class BrandService {
     const memberRateWouldRefuse =
       memberRateFee !== undefined && memberRateRefuse !== 'off'
         ? await this.checkMemberRateCeiling({
-            filter: { _id: integrationId, brand_id: brandId },
+            program: { programId: integrationId, brandId },
             patch: { commission_store: dto.commission_store },
             feePercent: memberRateFee,
             mode: memberRateRefuse,
@@ -2743,13 +2665,8 @@ export class BrandService {
     const sendsCap =
       patch.max_cap !== undefined || patch.upsize_max_cap !== undefined;
     const termsBefore =
-      this.brandTermsVersionModel || sendsCap
-        ? await this.offerModel
-            .findOne({ _id: integrationId, brand_id: brandId })
-            .select(
-              'source offer_id max_cap commission_store currency cap_currency upsize_max_cap',
-            )
-            .lean()
+      this.ops().hasBrandTermsHistory() || sendsCap
+        ? await this.brandRoutes.findProgramTerms(brandId, integrationId)
         : null;
     // Refused while the guard is 1 on a program whose caps keep another
     // currency; off and dry-run save and clear the record.
@@ -2758,10 +2675,10 @@ export class BrandService {
       patch,
       capCurrencyGuardMode(),
     );
-    const updated = await this.offerModel.findOneAndUpdate(
-      { _id: integrationId, brand_id: brandId },
-      { $set: { ...patch, ...capPatch } },
-      { returnDocument: 'after', runValidators: true },
+    const updated = await this.brandRoutes.setProgramOfBrand(
+      brandId,
+      integrationId,
+      { ...patch, ...capPatch },
     );
     if (!updated)
       throw new NotFoundException('Affiliate integration not found.');
@@ -2813,7 +2730,7 @@ export class BrandService {
     after: { max_cap?: unknown; commission_store?: unknown },
     actor: BrandMutationActor,
   ): Promise<void> {
-    if (!this.brandTermsVersionModel) return;
+    if (!this.ops().hasBrandTermsHistory()) return;
     const record = offerTermsVersionRecord({
       before,
       after,
@@ -2822,7 +2739,7 @@ export class BrandService {
     });
     if (!record) return;
     try {
-      await this.brandTermsVersionModel.create([record]);
+      await this.ops().createBrandTermsVersion(record);
     } catch (error) {
       new Logger('BrandService').error(
         `brand_terms_version_not_recorded offer=${String(before?._id)} reason=${
@@ -2845,9 +2762,10 @@ export class BrandService {
     const brandId = requireObjectId(id, 'brand id');
     const integrationId = requireObjectId(integrationIdValue, 'integration id');
     const auditActor = this.requireMutationActor(actor);
-    const integration = await this.offerModel
-      .findOne({ _id: integrationId, brand_id: brandId })
-      .lean();
+    const integration = await this.ops().findIntegrationOfBrand(
+      brandId,
+      integrationId,
+    );
     if (!integration) {
       throw new NotFoundException('Affiliate integration not found.');
     }
@@ -2890,12 +2808,13 @@ export class BrandService {
       // second click may have saved the same partner rate meanwhile, or an
       // admin set it to Manual. Both reads happen only while the switch is
       // on, and neither throws, so neither can fail this sync.
-      const manualFeePercent = await manualFeeFlagPercent(this.feeRateModel);
-      const manualBefore = await manualFeeFlagBefore(
-        this.offerModel,
-        { _id: integrationId, brand_id: brandId, sync_mode: 'managed' },
-        manualFeePercent,
-      );
+      const manualFeePercent = await this.ops().readManualFeeFlagPercent();
+      const manualBefore =
+        await this.ops().readManualFeeFlagBeforeForIntegration(
+          brandId,
+          integrationId,
+          manualFeePercent,
+        );
       const outcome = await this.persistIntegrationSyncOutcome(
         brandId,
         integrationId,
@@ -2964,14 +2883,11 @@ export class BrandService {
       },
     );
     const persist = async (session?: ClientSession) => {
-      const updated = await this.offerModel.findOneAndUpdate(
-        { _id: integrationId, brand_id: brandId, sync_mode: 'managed' },
-        { $set: patch },
-        {
-          returnDocument: 'after',
-          runValidators: true,
-          ...(session ? { session } : {}),
-        },
+      const updated = await this.ops().updateManagedIntegrationSyncOutcome(
+        brandId,
+        integrationId,
+        patch,
+        this.opsTx(session),
       );
       if (!updated) {
         throw new NotFoundException('Affiliate integration not found.');
@@ -3117,50 +3033,29 @@ export class BrandService {
     knownRouteMode: Brand['route_mode'] | undefined,
     session?: ClientSession,
   ): Promise<void> {
+    // #6464 Part 9: the reads and the coverage writes go through the routes
+    // port, in the caller's run when it has a session.
+    const tx = this.routeWriteTx(session);
     let routeMode = knownRouteMode;
     if (!routeMode) {
-      let brandQuery = this.brandModel.findById(brandId).select('route_mode');
-      if (session) brandQuery = brandQuery.session(session);
-      const brand = await brandQuery.lean();
+      const brand = await this.brandRoutes.findRouteModeOfBrand(brandId, tx);
       if (!brand) throw new NotFoundException('Brand not found.');
       routeMode = brand.route_mode;
     }
     if (routeMode === 'route-priority') return;
 
-    let variantsQuery = this.offerModel
-      .find({
-        brand_id: brandId,
-        disabled: false,
-        status: { $nin: ['pending_review', 'rejected'] },
-        partner_availability: { $ne: 'unavailable' },
-      })
-      .select('_id countries');
-    if (session) variantsQuery = variantsQuery.session(session);
-    const variants = await variantsQuery.lean();
+    const variants = await this.brandRoutes.listLiveProgramCountries(
+      brandId,
+      tx,
+    );
     for (const variant of variants) {
-      const integrationId = (variant as VariantLean)._id;
-      for (const country of legacyRouteCountries(
-        (variant as VariantLean).countries,
-      )) {
-        await this.brandRouteModel
-          .findOneAndUpdate(
-            { brand_id: brandId, integration_id: integrationId, country },
-            {
-              $setOnInsert: {
-                brand_id: brandId,
-                integration_id: integrationId,
-                country,
-                priority: LEGACY_ROUTE_PRIORITY,
-                enabled: true,
-              },
-            },
-            {
-              upsert: true,
-              returnDocument: 'after',
-              ...(session ? { session } : {}),
-            },
-          )
-          .exec();
+      const integrationId = variant._id;
+      for (const country of legacyRouteCountries(variant.countries)) {
+        await this.brandRoutes.addRouteIfMissing(
+          { brandId, programId: integrationId, country },
+          { priority: LEGACY_ROUTE_PRIORITY, enabled: true },
+          tx,
+        );
       }
     }
   }
@@ -3176,11 +3071,14 @@ export class BrandService {
     integrationId: Types.ObjectId,
     session?: ClientSession,
   ): Promise<void> {
-    let routesQuery = this.brandRouteModel
-      .find({ brand_id: brandId, integration_id: integrationId, enabled: true })
-      .select('country');
-    if (session) routesQuery = routesQuery.session(session);
-    const routes = await routesQuery.lean();
+    // #6464 Part 9: the enabled-route read and the mirror write go through
+    // the routes port, in the caller's run when it has a session.
+    const tx = this.routeWriteTx(session);
+    const routes = await this.brandRoutes.listEnabledRouteCountries(
+      brandId,
+      integrationId,
+      tx,
+    );
     const countries = [
       ...new Set(
         routes
@@ -3188,15 +3086,14 @@ export class BrandService {
           .filter(Boolean),
       ),
     ];
-    await this.offerModel.findOneAndUpdate(
-      { _id: integrationId, brand_id: brandId },
+    await this.brandRoutes.mirrorProgramCountries(
+      brandId,
+      integrationId,
       {
-        $set: {
-          countries: countries.join(', '),
-          countries_iso: countriesToIso2Tokens(countries.join(', ')),
-        },
+        countries: countries.join(', '),
+        countries_iso: countriesToIso2Tokens(countries.join(', ')),
       },
-      { returnDocument: 'after', ...(session ? { session } : {}) },
+      tx,
     );
   }
 
@@ -3230,10 +3127,7 @@ export class BrandService {
     status?: 'pending_review' | 'approved' | 'rejected',
   ): Promise<AffiliateProductImport[]> {
     const brandId = requireObjectId(id, 'brand id');
-    return this.productImportModel
-      .find({ brand_id: brandId, ...(status ? { status } : {}) })
-      .sort({ updatedAt: -1 })
-      .lean();
+    return this.ops().listProductImports(brandId, status);
   }
 
   /** Private review queue for provider campaigns that have not been linked. */
@@ -3244,55 +3138,26 @@ export class BrandService {
       'accesstrade',
       'impact',
     ] as const;
+    const safeSource =
+      source !== undefined ? requirePlainString(source, 'source') : undefined;
     if (
-      source &&
-      !managedSources.includes(source as (typeof managedSources)[number])
+      safeSource &&
+      !managedSources.includes(safeSource as (typeof managedSources)[number])
     ) {
       throw new BadRequestException('Unknown managed affiliate source.');
     }
-    const filter: QueryFilter<Offer> = {
-      $and: [{ $or: [{ brand_id: { $exists: false } }, { brand_id: null }] }],
-      source: source
-        ? (source as (typeof managedSources)[number])
-        : { $in: [...managedSources] },
-      sync_mode: { $ne: 'manual' },
-      status: 'pending_review',
-      partner_availability: { $ne: 'unavailable' },
-    };
-    if (search?.trim()) {
-      const matcher = mongoCaseInsensitiveRegex(search);
-      const numericId = Number(search.trim());
-      const searchOr: QueryFilter<Offer>[] = [
-        { partner_display_name: matcher },
-        { offer_name: matcher },
-        { offer_name_display: matcher },
-        { provider_external_id: matcher },
-        { countries: matcher },
-      ];
-      if (Number.isFinite(numericId)) {
-        searchOr.push({ offer_id: numericId }, { merchant_id: numericId });
-      }
-      filter.$and!.push({ $or: searchOr });
-    }
-    const rows = await this.offerModel
-      .find(filter)
-      .select(
-        // #3112: cashback_allowed lets the Create Brand form show a stored
-        // "Partner allows cashback" answer and ask only when it is unanswered.
-        // #3112 S4: commission_store and product_type answer has_member_rate
-        // (attaching puts the campaign live, which needs a member rate) and
-        // are not returned.
-        '_id source offer_id merchant_id provider_external_id partner_display_name offer_name offer_name_display countries preview_url partner_availability partner_last_synced_at status disabled cashback_allowed commission_store product_type',
-      )
-      .sort({ partner_display_name: 1, offer_name: 1, _id: 1 })
-      .limit(500)
-      .lean();
+    const safeSearch =
+      search !== undefined ? requirePlainString(search, 'search') : undefined;
+    const rows = await this.ops().findUnlinkedIntegrationCandidates({
+      source: safeSource,
+      search: safeSearch,
+    });
     return rows.map(({ commission_store, product_type, ...row }) => ({
       ...row,
       partner_display_name:
-        row.partner_display_name ||
-        row.offer_name_display ||
-        row.offer_name ||
+        (row.partner_display_name as string | undefined) ||
+        (row.offer_name_display as string | undefined) ||
+        (row.offer_name as string | undefined) ||
         undefined,
       has_member_rate: hasMemberRate({ commission_store, product_type }),
     }));
@@ -3310,9 +3175,10 @@ export class BrandService {
     const brandId = requireObjectId(id, 'brand id');
     const integrationId = requireObjectId(dto.integration_id, 'integration id');
     this.assertBrandAffiliateIndexesReady();
-    const integration = await this.offerModel
-      .findOne({ _id: integrationId, brand_id: brandId })
-      .lean();
+    const integration = await this.ops().findIntegrationOfBrand(
+      brandId,
+      integrationId,
+    );
     if (!integration)
       throw new NotFoundException('Affiliate integration not found.');
     const externalProductId = dto.external_product_id.trim();
@@ -3322,43 +3188,30 @@ export class BrandService {
     const destinationUrl = dto.destination_url
       ? assertSafeTrackingLink(dto.destination_url, 'destination_url')
       : undefined;
-    const candidate = await this.productImportModel
-      .findOneAndUpdate(
-        {
-          brand_id: brandId,
-          integration_id: integrationId,
-          external_product_id: externalProductId,
-        },
-        {
-          $set: {
-            partner_title: dto.partner_title.trim(),
-            ...(dto.partner_description !== undefined
-              ? { partner_description: dto.partner_description.trim() }
-              : {}),
-            ...(destinationUrl ? { destination_url: destinationUrl } : {}),
-            ...(dto.partner_currency !== undefined
-              ? { partner_currency: dto.partner_currency.trim().toUpperCase() }
-              : {}),
-            ...(dto.partner_price_amount !== undefined
-              ? { partner_price_amount: dto.partner_price_amount }
-              : {}),
-            partner_availability: dto.partner_availability ?? 'unknown',
-            partner_last_synced_at: new Date(),
-            partner_last_sync_state: 'succeeded',
-            ...(dto.partner_payload_hash !== undefined
-              ? { partner_payload_hash: dto.partner_payload_hash.trim() }
-              : {}),
-          },
-          $setOnInsert: {
-            brand_id: brandId,
-            integration_id: integrationId,
-            external_product_id: externalProductId,
-            status: 'pending_review',
-          },
-        },
-        { upsert: true, returnDocument: 'after', runValidators: true },
-      )
-      .lean();
+    const candidate = await this.ops().upsertStagedProductImport(
+      brandId,
+      integrationId,
+      externalProductId,
+      {
+        partner_title: dto.partner_title.trim(),
+        ...(dto.partner_description !== undefined
+          ? { partner_description: dto.partner_description.trim() }
+          : {}),
+        ...(destinationUrl ? { destination_url: destinationUrl } : {}),
+        ...(dto.partner_currency !== undefined
+          ? { partner_currency: dto.partner_currency.trim().toUpperCase() }
+          : {}),
+        ...(dto.partner_price_amount !== undefined
+          ? { partner_price_amount: dto.partner_price_amount }
+          : {}),
+        partner_availability: dto.partner_availability ?? 'unknown',
+        partner_last_synced_at: new Date(),
+        partner_last_sync_state: 'succeeded',
+        ...(dto.partner_payload_hash !== undefined
+          ? { partner_payload_hash: dto.partner_payload_hash.trim() }
+          : {}),
+      },
+    );
     if (!candidate) {
       throw new ConflictException('Could not stage affiliate product import.');
     }
@@ -3436,12 +3289,12 @@ export class BrandService {
     actorId: string | undefined,
     session?: ClientSession,
   ): Promise<AffiliateProductImport> {
-    let importQuery = this.productImportModel.findOne({
-      _id: importId,
-      brand_id: brandId,
-    });
-    if (session) importQuery = importQuery.session(session);
-    const candidate = await importQuery.lean();
+    const tx = this.opsTx(session);
+    const candidate = await this.ops().findProductImportForReview(
+      brandId,
+      importId,
+      tx,
+    );
     if (!candidate)
       throw new NotFoundException('Affiliate product import not found.');
     if (candidate.status !== 'pending_review') {
@@ -3451,17 +3304,15 @@ export class BrandService {
     }
 
     if (dto.action === 'reject') {
-      const rejected = await this.productImportModel.findOneAndUpdate(
-        { _id: importId, brand_id: brandId, status: 'pending_review' },
+      const rejected = await this.ops().rejectProductImport(
+        brandId,
+        importId,
         {
-          $set: {
-            status: 'rejected',
-            rejection_reason: dto.rejection_reason?.trim() || undefined,
-            reviewed_by: actorId,
-            reviewed_at: new Date(),
-          },
+          rejection_reason: dto.rejection_reason?.trim() || undefined,
+          reviewed_by: actorId,
+          reviewed_at: new Date(),
         },
-        { returnDocument: 'after', ...(session ? { session } : {}) },
+        tx,
       );
       if (!rejected)
         throw new ConflictException(
@@ -3476,13 +3327,12 @@ export class BrandService {
         dto.catalog_product_id,
         'catalog product id',
       );
-      let productQuery = this.catalogProductModel.findOne({
-        _id: catalogProductId,
-        brand_id: brandId,
-      });
-      if (session) productQuery = productQuery.session(session);
-      const product = await productQuery.lean();
-      if (!product) {
+      const exists = await this.ops().existsCatalogProductForBrand(
+        brandId,
+        catalogProductId,
+        tx,
+      );
+      if (!exists) {
         throw new BadRequestException(
           'The selected canonical product must belong to this Brand.',
         );
@@ -3517,18 +3367,15 @@ export class BrandService {
       );
     }
 
-    const approved = await this.productImportModel.findOneAndUpdate(
-      { _id: importId, brand_id: brandId, status: 'pending_review' },
+    const approved = await this.ops().approveProductImport(
+      brandId,
+      importId,
       {
-        $set: {
-          status: 'approved',
-          approved_catalog_product_id: catalogProductId,
-          reviewed_by: actorId,
-          reviewed_at: new Date(),
-        },
-        $unset: { rejection_reason: 1 },
+        approved_catalog_product_id: catalogProductId,
+        reviewed_by: actorId,
+        reviewed_at: new Date(),
       },
-      { returnDocument: 'after', ...(session ? { session } : {}) },
+      tx,
     );
     if (!approved)
       throw new ConflictException(
@@ -3556,7 +3403,9 @@ export class BrandService {
       (dto.is_global !== undefined || dto.default_country !== undefined);
     const existing =
       needsExistingForSlug || needsExistingForScope
-        ? await this.brandModel.findById(brandId).lean()
+        ? ((await this.ops().findBrandLeanById(
+            brandId,
+          )) as unknown as BrandDocument | null)
         : null;
     if (needsExistingForScope) {
       if (existing?.is_global || dto.is_global === true) {
@@ -3649,11 +3498,7 @@ export class BrandService {
           patch.shop_slug,
           brandId,
         );
-        const updated = await this.brandModel.findByIdAndUpdate(
-          brandId,
-          mongoSetUpdate(patch),
-          { returnDocument: 'after', runValidators: true },
-        );
+        const updated = await this.ops().updateBrandById(brandId, patch);
         if (!updated) throw new NotFoundException('Brand not found.');
         const variantPatch: Partial<Offer> = {};
         if (dto.is_global !== undefined) variantPatch.is_global = dto.is_global;
@@ -3661,15 +3506,16 @@ export class BrandService {
           variantPatch.default_country = dto.default_country;
         }
         if (Object.keys(variantPatch).length > 0) {
-          await this.offerModel.updateMany(
-            { brand_id: updated._id },
-            { $set: variantPatch },
+          await this.ops().mirrorBrandFieldsToOffers(
+            updated._id as Types.ObjectId,
+            variantPatch,
           );
         }
         return updated;
       },
       enforced: () =>
         this.categoryIntegrity.withIntegrityMutation(async (session) => {
+          const tx = this.opsTx(session);
           await this.assertSlugAvailability(
             patch.brand_slug,
             patch.shop_slug,
@@ -3684,11 +3530,7 @@ export class BrandService {
           )) {
             await this.mediaRegistry.touchAttachInSession(url, session);
           }
-          const updated = await this.brandModel.findByIdAndUpdate(
-            brandId,
-            mongoSetUpdate(patch),
-            { returnDocument: 'after', runValidators: true, session },
-          );
+          const updated = await this.ops().updateBrandById(brandId, patch, tx);
           if (!updated) throw new NotFoundException('Brand not found.');
 
           const variantPatch: Partial<Offer> = {};
@@ -3697,10 +3539,10 @@ export class BrandService {
           if (dto.default_country !== undefined)
             variantPatch.default_country = dto.default_country;
           if (Object.keys(variantPatch).length > 0) {
-            await this.offerModel.updateMany(
-              { brand_id: updated._id },
-              { $set: variantPatch },
-              { session },
+            await this.ops().mirrorBrandFieldsToOffers(
+              updated._id as Types.ObjectId,
+              variantPatch,
+              tx,
             );
           }
           return updated;
@@ -3749,13 +3591,11 @@ export class BrandService {
         throw new ConflictException(brandDeleteBlockedBody(blockers));
       }
       forced = true;
-      const target = (await this.brandModel
-        .findById(
-          brandId,
-          'brand_name is_global default_country',
-          session ? { session } : {},
-        )
-        .lean()) as {
+      const target = (await this.ops().findBrandLeanById(
+        brandId,
+        'brand_name is_global default_country',
+        this.opsTx(session),
+      )) as {
         brand_name?: string;
         is_global?: boolean;
         default_country?: string;
@@ -3788,38 +3628,23 @@ export class BrandService {
     const result = await this.categoryIntegrity.withNormalWrite({
       legacy: async () => {
         await guard();
-        const brand = await this.brandModel.findById(brandId);
+        const brand = await this.ops().disableBrandLegacy(brandId);
         if (!brand) throw new NotFoundException('Brand not found.');
-        brand.disabled = true;
-        // #3981: a deleted brand keeps no switch-off record, so it can never
-        // be switched on again.
-        brand.switched_off = undefined;
-        await brand.save();
-        await this.offerModel.updateMany(
-          { brand_id: brand._id },
-          { $set: { disabled: true } },
-        );
+        await this.ops().disableBrandOffers(brand._id);
         return { id: String(brand._id), disabled: true };
       },
       enforced: () =>
         this.categoryIntegrity.withIntegrityMutation(async (session) => {
+          const tx = this.opsTx(session)!;
           await guard(session);
-          const brand = await this.brandModel.findByIdAndUpdate(
-            brandId,
-            { $set: { disabled: true }, $unset: { switched_off: 1 } },
-            { returnDocument: 'after', session },
-          );
+          const brand = await this.ops().disableBrandInTx(brandId, tx);
           if (!brand) throw new NotFoundException('Brand not found.');
-          await this.offerModel.updateMany(
-            { brand_id: brand._id },
-            { $set: { disabled: true } },
-            { session },
-          );
+          await this.ops().disableBrandOffers(brand._id, tx);
           return { id: String(brand._id), disabled: true };
         }),
     });
     if (actor?.id?.trim()) {
-      const disabled = await this.brandModel.findById(brandId).lean();
+      const disabled = await this.ops().findBrandLeanById(brandId);
       await this.recordBrandWriteActivity(
         actor,
         'brand.disabled',
@@ -3859,12 +3684,10 @@ export class BrandService {
     const on = input.on === true;
     const reason = switchReason(input.reason, on);
     await this.assertExistingBrandMutable(id, access);
-    const brand = (await this.brandModel
-      .findById(
-        brandId,
-        'brand_name is_global default_country disabled switched_off',
-      )
-      .lean()) as SwitchTarget | null;
+    const brand = (await this.ops().findBrandLeanById(
+      brandId,
+      'brand_name is_global default_country disabled switched_off',
+    )) as SwitchTarget | null;
     if (!brand) throw new NotFoundException('Brand not found.');
     const name = brand.brand_name?.trim() || 'This brand';
     const geo = activityGeoMetadata(
@@ -3891,11 +3714,8 @@ export class BrandService {
         offer_ids: [],
       };
       const switchOff = async (session?: ClientSession) => {
-        const options = session ? { session } : {};
-        const live = (await this.offerModel
-          .find({ brand_id: brandId, disabled: { $ne: true } }, '_id', options)
-          .lean()) as unknown as Array<{ _id: Types.ObjectId }>;
-        record.offer_ids = (live ?? []).map((row) => row._id);
+        const tx = this.opsTx(session);
+        record.offer_ids = await this.ops().findLiveBrandOfferIds(brandId, tx);
         // The event first, as the forced delete does: before integrity v2
         // there is no transaction, and a switch must never land unrecorded.
         await this.adminActivity.appendRequired(
@@ -3916,27 +3736,17 @@ export class BrandService {
         // switching it off at once cannot both record a hidden set, and if
         // hiding the programs fails the record still names every one of them
         // (switching on and off again finishes it).
-        const claimed = await this.brandModel
-          .findOneAndUpdate(
-            {
-              _id: brandId,
-              disabled: { $ne: true },
-              switched_off: { $exists: false },
-            },
-            { $set: { disabled: true, switched_off: record } },
-            { returnDocument: 'after', ...options },
-          )
-          .lean();
+        const claimed = await this.ops().claimBrandSwitchOff(
+          brandId,
+          record,
+          tx,
+        );
         if (!claimed) throw new ConflictException(brandAlreadyOffBody(name));
         if (record.offer_ids.length > 0) {
-          await this.offerModel.updateMany(
-            {
-              _id: { $in: record.offer_ids },
-              brand_id: brandId,
-              disabled: { $ne: true },
-            },
-            { $set: { disabled: true } },
-            options,
+          await this.ops().disableBrandOffersByIds(
+            brandId,
+            record.offer_ids,
+            tx,
           );
         }
       };
@@ -3959,12 +3769,14 @@ export class BrandService {
       throw new ConflictException(brandNotSwitchedOffBody(name, brand));
     }
     const switchOn = async (session?: ClientSession) => {
-      const options = session ? { session } : {};
+      const tx = this.opsTx(session);
       // Read again in the write (and on every retry of it): another switch
       // or a delete may have landed since the read above.
-      const current = (await this.brandModel
-        .findById(brandId, 'disabled switched_off', options)
-        .lean()) as SwitchTarget | null;
+      const current = (await this.ops().findBrandLeanById(
+        brandId,
+        'disabled switched_off',
+        tx,
+      )) as SwitchTarget | null;
       const cleared = current?.switched_off;
       if (!cleared) {
         throw new ConflictException(
@@ -3981,17 +3793,10 @@ export class BrandService {
       // Exactly the programs the switch-off hid that are still this brand's
       // and still off.
       const hidden = cleared.offer_ids ?? [];
-      const restorable =
+      const ids =
         hidden.length > 0
-          ? ((await this.offerModel
-              .find(
-                { _id: { $in: hidden }, brand_id: brandId, disabled: true },
-                '_id',
-                options,
-              )
-              .lean()) as unknown as Array<{ _id: Types.ObjectId }>)
+          ? await this.ops().findRestorableBrandOfferIds(brandId, hidden, tx)
           : [];
-      const ids = (restorable ?? []).map((row) => row._id);
       await this.adminActivity.appendRequired(
         {
           ...event,
@@ -4015,25 +3820,21 @@ export class BrandService {
       // The programs before the record: if this fails part-way before
       // integrity v2, the record is still there and a retry restores the rest.
       if (ids.length > 0) {
-        await this.offerModel.updateMany(
-          { _id: { $in: ids }, brand_id: brandId, disabled: true },
-          { $set: { disabled: false } },
-          options,
-        );
+        await this.ops().enableBrandOffersByIds(brandId, ids, tx);
       }
-      const switchedOn = await this.brandModel
-        .findOneAndUpdate(
-          { _id: brandId, 'switched_off.at': cleared.at },
-          { $set: { disabled: false }, $unset: { switched_off: 1 } },
-          { returnDocument: 'after', ...options },
-        )
-        .lean();
+      const switchedOn = await this.ops().clearBrandSwitchOff(
+        brandId,
+        cleared.at,
+        tx,
+      );
       if (!switchedOn) {
         // Before integrity v2 only: another request switched it since the
         // read above. Say what it is now.
-        const now = (await this.brandModel
-          .findById(brandId, 'disabled switched_off', options)
-          .lean()) as SwitchTarget | null;
+        const now = (await this.ops().findBrandLeanById(
+          brandId,
+          'disabled switched_off',
+          tx,
+        )) as SwitchTarget | null;
         throw new ConflictException(
           now?.switched_off
             ? brandAlreadyOffBody(name)
@@ -4109,18 +3910,7 @@ export class BrandService {
   ): Promise<{ warnings: string[] }> {
     const brandId = requireObjectId(id, 'brand id');
     await this.assertExistingBrandMutable(id, access);
-    const groupings = (await this.brandGroupingModel
-      .find(
-        { status: 'applied', 'links.before_brand_id': brandId },
-        '_id country brand_after links',
-      )
-      .sort({ applied_at: -1 })
-      .limit(20)
-      .lean()) as unknown as Array<{
-      country?: unknown;
-      brand_after?: { brand_name?: unknown } | null;
-      links?: Array<{ before_brand_id?: unknown }>;
-    }> | null;
+    const groupings = await this.ops().findAppliedGroupingsMovingOut(brandId);
     const warnings = (groupings ?? []).map((grouping) => {
       const moved = (grouping.links ?? []).filter(
         (link) => String(link.before_brand_id ?? '') === String(brandId),
@@ -4146,27 +3936,19 @@ export class BrandService {
     brandId: Types.ObjectId,
     session?: ClientSession,
   ): Promise<BrandDeleteBlockers | null> {
-    const options = session ? { session } : {};
+    const tx = this.opsTx(session);
     // Sequential, not Promise.all: operations inside one transaction session
     // must not run concurrently.
-    const linkedOffers = await this.offerModel.countDocuments(
-      { brand_id: brandId },
-      options,
+    const linkedOffers = await this.ops().countBrandOffers(
+      brandId,
+      undefined,
+      tx,
     );
     const liveLinkedOffers = linkedOffers
-      ? await this.offerModel.countDocuments(
-          { brand_id: brandId, disabled: { $ne: true } },
-          options,
-        )
+      ? await this.ops().countBrandOffers(brandId, { liveOnly: true }, tx)
       : 0;
-    const groupings = await this.brandGroupingModel
-      .find({ brand_id: brandId, status: 'applied' }, '_id country', options)
-      .sort({ applied_at: -1 })
-      .limit(20)
-      .lean();
-    const activeGroupings = (
-      (groupings ?? []) as Array<{ _id: unknown; country?: unknown }>
-    ).map((row) => ({
+    const groupings = await this.ops().findAppliedGroupingsOnBrand(brandId, tx);
+    const activeGroupings = groupings.map((row) => ({
       id: String(row._id),
       country: typeof row.country === 'string' ? row.country : '',
     }));

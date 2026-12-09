@@ -1,11 +1,17 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectConnection } from '@nestjs/mongoose';
+import { getConnectionToken, InjectConnection } from '@nestjs/mongoose';
 import { Connection, Types } from 'mongoose';
+import type { Pool } from 'pg';
+
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
 import {
   AdminGuardAccountsPort,
   type AdminGuardAccountRow,
 } from './admin-guard-accounts.port';
+import { PostgresAdminGuardAccountsAdapter } from './admin-guard-accounts.postgres.adapter';
 import { USER_ADMIN_COLLECTION } from './schemas/user-admin.schema';
 
 /** A stored account as the driver reads it: no schema applies to the values. */
@@ -53,5 +59,25 @@ export class MongoAdminGuardAccountsAdapter extends AdminGuardAccountsPort {
 /** The admin auth guard's port, as `AdminGuardAccountsModule` provides it. */
 export const ADMIN_GUARD_ACCOUNTS_PORT_PROVIDER: Provider = {
   provide: AdminGuardAccountsPort,
-  useClass: MongoAdminGuardAccountsAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    connection: Connection | undefined,
+  ): AdminGuardAccountsPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresAdminGuardAccountsAdapter(pool);
+    }
+    if (!connection) {
+      throw new Error(
+        'MongoDB connection is required when DATA_STORE is mongo',
+      );
+    }
+    return new MongoAdminGuardAccountsAdapter(connection);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getConnectionToken(), optional: true },
+  ],
 };

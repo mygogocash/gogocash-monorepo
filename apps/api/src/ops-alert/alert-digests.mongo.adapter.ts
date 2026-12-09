@@ -1,9 +1,13 @@
-import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { Injectable, type FactoryProvider } from '@nestjs/common';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
 import { Types } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { UserAdmin } from 'src/admin/user-admin/schemas/user-admin.schema';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { partnerPaymentOverdueMongoMatch } from 'src/withdraw/cronjob/involve-reconciliation-cohorts';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
@@ -24,6 +28,7 @@ import {
   type PendingBankWithdrawal,
   type PendingConversion,
 } from './alert-digests.port';
+import { PostgresAlertDigestsAdapter } from './alert-digests.postgres.adapter';
 
 type StoredRow = Record<string, unknown>;
 
@@ -288,8 +293,39 @@ export class MongoAlertDigestsAdapter extends AlertDigestsPort {
   }
 }
 
-/** The digests port, on MongoDB, for the ops-alert module. */
-export const ALERT_DIGESTS_PORT_PROVIDER: Provider = {
+/** The digests port, selecting MongoDB or PostgreSQL from `DATA_STORE`. */
+export const ALERT_DIGESTS_PORT_PROVIDER: FactoryProvider = {
   provide: AlertDigestsPort,
-  useClass: MongoAlertDigestsAdapter,
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Conversion.name), optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+    { token: getModelToken(Withdraw.name), optional: true },
+    { token: getModelToken(UserAdmin.name), optional: true },
+  ],
+  useFactory: (
+    pool: Pool | null | undefined,
+    conversionModel: Model<Conversion> | undefined,
+    offerModel: Model<Offer> | undefined,
+    withdrawModel: Model<Withdraw> | undefined,
+    adminModel: Model<UserAdmin> | undefined,
+  ): AlertDigestsPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresAlertDigestsAdapter(pool);
+    }
+    if (!conversionModel || !offerModel || !withdrawModel || !adminModel) {
+      throw new Error(
+        'Mongo models Conversion, Offer, Withdraw, and UserAdmin are required for MongoAlertDigestsAdapter',
+      );
+    }
+    return new MongoAlertDigestsAdapter(
+      conversionModel,
+      offerModel,
+      withdrawModel,
+      adminModel,
+    );
+  },
 };

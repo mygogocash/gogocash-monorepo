@@ -5,7 +5,6 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import {
   TransactionPort,
   type TransactionToken,
@@ -190,18 +189,13 @@ export class ShopLinksXtraImportService {
 
   /**
    * The import's Platform activity event, written in its run.
-   * `AdminActivityService.appendRequired` still takes a MongoDB session, so
-   * the run's token hands its session over until the admin activity module
-   * moves behind the data-access layer (#6402 Part 3). This is the one
-   * reference to `mongoSessionOf` in this file, the named exception the lint
-   * lists for it (#6402 Part 30). A failed write is not caught: it ends the
-   * run.
+   * A failed write is not caught: it ends the run.
    */
   private appendImportActivity(
     entry: Parameters<AdminActivityService['appendRequired']>[0],
     tx: TransactionToken,
   ): Promise<void> {
-    return this.activity.appendRequired(entry, mongoSessionOf(tx));
+    return this.activity.appendRequiredInTx(entry, tx);
   }
 
   /** Every planned write, or none: a row that moved aborts the transaction. */

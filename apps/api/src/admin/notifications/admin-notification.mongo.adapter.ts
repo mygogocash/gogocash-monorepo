@@ -1,8 +1,12 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Collection } from 'mongoose';
 import { Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import {
   AFFILIATE_MINT_RESERVATION_COLLECTION,
@@ -18,6 +22,7 @@ import {
   type AdminNotificationReadIndexResult,
   ensureAdminNotificationReadIndex,
 } from './admin-notification-read-index';
+import { PostgresAdminNotificationAdapter } from './admin-notification.postgres.adapter';
 import {
   AdminNotificationPort,
   type MarkReadResult,
@@ -360,8 +365,56 @@ export class MongoAdminNotificationAdapter extends AdminNotificationPort {
   }
 }
 
-/** The admin/notifications port, on MongoDB, for a module's providers. */
+/** The admin/notifications port, switching on `DATA_STORE`, for a module's providers. */
 export const ADMIN_NOTIFICATION_PORT_PROVIDER: Provider = {
   provide: AdminNotificationPort,
-  useClass: MongoAdminNotificationAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    withdrawModel: Model<Withdraw> | undefined,
+    offerModel: Model<Offer> | undefined,
+    userModel: Model<User> | undefined,
+    readModel: Model<AdminNotificationRead> | undefined,
+    deeplinkModel: Model<Deeplink> | undefined,
+    conversionModel: Model<Conversion> | undefined,
+    missingOrderModel: Model<MissionOrder> | undefined,
+  ): AdminNotificationPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresAdminNotificationAdapter(pool);
+    }
+    if (
+      !withdrawModel ||
+      !offerModel ||
+      !userModel ||
+      !readModel ||
+      !deeplinkModel ||
+      !conversionModel ||
+      !missingOrderModel
+    ) {
+      throw new Error(
+        'AdminNotification Mongoose models are required when DATA_STORE is mongo',
+      );
+    }
+    return new MongoAdminNotificationAdapter(
+      withdrawModel,
+      offerModel,
+      userModel,
+      readModel,
+      deeplinkModel,
+      conversionModel,
+      missingOrderModel,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Withdraw.name), optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+    { token: getModelToken(User.name), optional: true },
+    { token: getModelToken(AdminNotificationRead.name), optional: true },
+    { token: getModelToken(Deeplink.name), optional: true },
+    { token: getModelToken(Conversion.name), optional: true },
+    { token: getModelToken(MissionOrder.name), optional: true },
+  ],
 };

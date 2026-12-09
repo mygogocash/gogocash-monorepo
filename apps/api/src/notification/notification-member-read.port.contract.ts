@@ -10,6 +10,15 @@ import type { NotificationMemberReadPort } from './notification-member-read.port
  * (`notification-member-read.port.contract.mongo.spec.ts`) and, in CI, over
  * the in-memory users fake (`notification-member-read.port.contract.fake.spec.ts`).
  */
+export interface NotificationMemberReadContractCapabilities {
+  /** PG `users.merged_into_user_id` is nullable text, so NULL omits the key rather than storing explicit null. */
+  supportsExplicitNullMergeLink?: boolean;
+  /** PG `0005` enforces `^[0-9a-f]{24}$` via CHECK constraint. */
+  supportsNonObjectIdMergePointers?: boolean;
+  /** PG `0005` types `email_verified` as boolean. */
+  supportsNonBooleanEmailVerified?: boolean;
+}
+
 export interface NotificationMemberReadContractHarness {
   /** A port over the store the suite empties before each test. */
   port(): NotificationMemberReadPort;
@@ -21,6 +30,7 @@ export interface NotificationMemberReadContractHarness {
   brokenPort(): NotificationMemberReadPort;
   /** True for the error the broken port's store raises. */
   isStoreDownError(error: unknown): boolean;
+  capabilities?: NotificationMemberReadContractCapabilities;
 }
 
 const MEMBER = new Types.ObjectId('6400240a0000000000000001');
@@ -224,6 +234,7 @@ export function describeNotificationMemberReadPortContract(
         await expect(h.port().findMergeLink(MEMBER)).resolves.toEqual({
           _id: MEMBER,
         });
+        if (h.capabilities?.supportsExplicitNullMergeLink === false) return;
         await h.reset();
         await h.store({ _id: MEMBER, merged_into_user_id: null });
         await expect(h.port().findMergeLink(MEMBER)).resolves.toEqual({
@@ -233,6 +244,7 @@ export function describeNotificationMemberReadPortContract(
       });
 
       it('findMergeLink answers a malformed stored pointer as stored, so the caller fails closed', async () => {
+        if (h.capabilities?.supportsNonObjectIdMergePointers === false) return;
         await h.store({ _id: MEMBER, merged_into_user_id: 'not-an-id' });
         await expect(h.port().findMergeLink(MEMBER)).resolves.toEqual({
           _id: MEMBER,
@@ -267,6 +279,14 @@ export function describeNotificationMemberReadPortContract(
 
       it('findChannels leaves a field the member never had absent, and answers stored values as stored', async () => {
         await storeNeighbours(h);
+        if (h.capabilities?.supportsNonBooleanEmailVerified === false) {
+          await h.store({ _id: MEMBER, email_verified: true, locale: 'th' });
+          await expect(h.port().findChannels(MEMBER)).resolves.toEqual({
+            _id: MEMBER,
+            email_verified: true,
+          });
+          return;
+        }
         await h.store({ _id: MEMBER, email_verified: 'yes', locale: 'th' });
         await expect(h.port().findChannels(MEMBER)).resolves.toEqual({
           _id: MEMBER,

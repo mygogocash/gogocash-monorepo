@@ -9,7 +9,6 @@ import type { Pool } from 'pg';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import { applyMigrationFile } from 'src/data-access/postgres/apply-migration';
-import { generatePrismaClient } from 'src/data-access/postgres/generate-prisma-client';
 import { createPostgresPool } from 'src/data-access/postgres/postgres-pool';
 import {
   PostgresTransactionAdapter,
@@ -99,6 +98,7 @@ const MIGRATIONS = [
   '0002_daily_checkins.sql',
   '0003_points.sql',
   '0004_daily_checkin_first_claim_fences.sql',
+  '0005_core_users.sql',
 ];
 /** The preview trial's pool (Fronk, 17 Nov). */
 const POOL_SIZE = 20;
@@ -197,9 +197,13 @@ describeLive(
       }),
     };
 
-    function newMember(): string {
+    async function newMember(): Promise<string> {
       const member = new Types.ObjectId().toHexString();
       members.add(member);
+      await reads!.query(
+        'INSERT INTO users (id, id_firebase) VALUES ($1, $2)',
+        [member, `firebase-${member}`],
+      );
       return member;
     }
 
@@ -236,7 +240,6 @@ describeLive(
         STORE_ENV.map((key) => [key, process.env[key]]),
       );
       savedRewards = snapshotDailyRewardsEnv();
-      generatePrismaClient();
       server = await startLocalServer(postgresTestBin());
       const certificate = new URL(server.url).searchParams.get('sslrootcert');
       if (certificate === null) {
@@ -301,15 +304,12 @@ describeLive(
       expect(transactions).toBeInstanceOf(PostgresTransactionAdapter);
       const client = await postgresTransactionClient.open(pool);
       const same = {
-        checkinsOnTheClient:
-          (checkins as unknown as { prisma: unknown }).prisma === client,
         pointsOnTheClient:
           (points as unknown as { prisma: unknown }).prisma === client,
         transactionsOnThePool:
           (transactions as unknown as { pool: unknown }).pool === pool,
       };
       expect(same).toEqual({
-        checkinsOnTheClient: true,
         pointsOnTheClient: true,
         transactionsOnThePool: true,
       });
@@ -334,7 +334,7 @@ describeLive(
         'fenceFirstClaim',
       );
       for (let round = 0; round < ROUNDS; round += 1) {
-        const member = newMember();
+        const member = await newMember();
         // Every claim starts before any is awaited.
         const started: Promise<ClaimResponse>[] = [];
         for (let i = 0; i < CLAIMS; i += 1) {
@@ -376,7 +376,7 @@ describeLive(
     });
 
     it('a check-in insert that fails after the Point write leaves no Point and no fence, and the next claim grants once', async () => {
-      const member = newMember();
+      const member = await newMember();
       const now = bangkokNoon(DAY);
       // The check-in row is the claim's last write, after the fence and the
       // Point. A trigger refuses it for this member only.

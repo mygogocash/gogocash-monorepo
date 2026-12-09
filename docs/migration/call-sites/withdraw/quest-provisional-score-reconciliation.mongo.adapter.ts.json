@@ -1,0 +1,15 @@
+{
+  "file": "withdraw/quest-provisional-score-reconciliation.mongo.adapter.ts",
+  "module": "withdraw",
+  "calls": 10,
+  "inTransaction": 1,
+  "moved": true,
+  "locked": true,
+  "models": [
+    {
+      "model": "QuestProvisionalScoreLease",
+      "calls": 10,
+      "passingSession": 1
+    }
+  ]
+}

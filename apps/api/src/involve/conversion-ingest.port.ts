@@ -645,6 +645,7 @@ export abstract class ConversionIngestPort {
     stage: CashbackLockStage,
     logger: CashbackLockLogger,
     failClosed: boolean,
+    tx?: TransactionToken | null,
   ): Promise<void>;
 
   /**
@@ -659,9 +660,12 @@ export abstract class ConversionIngestPort {
    * verdict, unlogged. A store failure throws, and a line the store refuses as
    * a duplicate of its key counts as written.
    */
+  hasActivationEvents?(): boolean;
+
   abstract applyPartnerReversal(
     priced: StoredConversionRow,
     notice: PartnerReversalNotice,
+    tx?: TransactionToken | null,
   ): Promise<PartnerReversalVerdict>;
 
   /**

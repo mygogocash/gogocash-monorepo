@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 
+import { DataAccessModule } from 'src/data-access/data-access.module';
+
 import {
   UserAdmin,
   UserAdminSchema,
@@ -11,6 +13,7 @@ import { AdminScopeService } from './admin-scope.service';
 
 @Module({
   imports: [
+    DataAccessModule,
     MongooseModule.forFeature([
       { name: AdminRegion.name, schema: AdminRegionSchema },
       { name: UserAdmin.name, schema: UserAdminSchema },

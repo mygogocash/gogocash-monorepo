@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { Types, type ClientSession } from 'mongoose';
 
 import { unavailableAffiliateSyncPatch } from './affiliate-commercial-sync';
@@ -25,7 +26,10 @@ import type { CatalogueActor, FeedVerdict } from './catalogue-visibility';
 export interface AffiliateCatalogueContractHarness {
   /** The port on the store as it is now. */
   port(): AffiliateCataloguePort;
-  /** A port whose every store call fails. A read fails only on a stored row. */
+  /**
+   * A port whose every store call fails, the Fee Structure read included. A
+   * read fails only on a stored row.
+   */
   broken(): AffiliateCataloguePort;
   reset(): Promise<void>;
   /** Stores a row exactly as given: no schema default, no cast. */
@@ -33,6 +37,13 @@ export interface AffiliateCatalogueContractHarness {
   seedBaseline(doc: Record<string, unknown>): Promise<void>;
   /** #6398 Part 7c: stores a brand exactly as given. */
   seedBrand(doc: Record<string, unknown>): Promise<void>;
+  /** #6398 Part 8: stores a Fee Structure row exactly as given. */
+  seedFee(doc: Record<string, unknown>): Promise<void>;
+  /**
+   * #6398 Part 8: the port on a store wired without the Fee Structure, as
+   * Nest leaves the adapter when a module does not register FeeRate.
+   */
+  noFeeStructure(): AffiliateCataloguePort;
   /** Changes an offer on the caller's transaction before a port call. */
   patchOffer(
     id: Types.ObjectId,
@@ -48,6 +59,16 @@ export interface AffiliateCatalogueContractHarness {
   abortedTransaction(
     work: (session: ClientSession) => Promise<void>,
   ): Promise<void>;
+  /** True when the store allows duplicate `(source, offer_id)` rows (Mongo without autoIndex / fake). */
+  supportsDuplicateSourceOfferId?: () => boolean;
+  /** True when `source: null` is distinguishable from an absent `source` field. */
+  supportsNullSourceDistinction?: () => boolean;
+  /** True when `offers.brand_id` accepts non-24-hex strings. */
+  supportsNonHexBrandId?: () => boolean;
+  /** True when the store allows duplicate `brand_slug` values on `brands`. */
+  supportsDuplicateBrandSlug?: () => boolean;
+  /** True when SQL NULL collapses explicit `null` and omitted fields on `offers`. */
+  omitSqlNullOfferKeys?: () => boolean;
 }
 
 const OLD = new Date('2026-10-01T00:00:00.000Z');
@@ -100,6 +121,16 @@ function portFields(row: Record<string, unknown>): Record<string, unknown> {
   return rest;
 }
 
+function expectedOffer(
+  h: AffiliateCatalogueContractHarness,
+  row: Record<string, unknown>,
+): Record<string, unknown> {
+  if (!h.omitSqlNullOfferKeys?.()) return row;
+  return Object.fromEntries(
+    Object.entries(row).filter(([, value]) => value !== null),
+  );
+}
+
 async function storedOffer(
   h: AffiliateCatalogueContractHarness,
   id: Types.ObjectId,
@@ -109,7 +140,7 @@ async function storedOffer(
     (each) => String(each._id) === String(id),
   );
   if (!row) throw new Error(`no stored offer ${String(id)}`);
-  return portFields(row);
+  return expectedOffer(h, portFields(row));
 }
 
 async function storedBaseline(
@@ -242,6 +273,27 @@ const AUTO_LIVE_FIELDS = [
   'commission_store',
   'product_type',
 ] as const;
+
+/** #6398 Part 8: the brand the rate refresh cases read. */
+const REFRESH_BRAND = oid(0x8b00);
+
+/** The fields the Manual fee flag's before read takes from the row. */
+const FEE_BEFORE_FIELDS = [
+  '_id',
+  'brand_id',
+  'source',
+  'offer_id',
+  'fee_mode',
+  'commission_store',
+  'commissions',
+  'product_type',
+  'upsize_special_commission',
+  'upsize_product_types',
+  'countries_iso',
+  'countries',
+] as const;
+
+const FEE_SWITCH = 'PROGRAM_MANUAL_FEE_ENABLED';
 
 /** The brand fields the auto-live reads. */
 const BRAND_LOGO_FIELDS = [
@@ -511,7 +563,7 @@ export function describeAffiliateCataloguePortContract(
         partner_availability: 'available',
         cashback_allowed: true,
       };
-      const ROWS = {
+      const getRows = () => ({
         // Decoys first: one the feed lists, one of another partner.
         inFeed: {
           _id: oid(0xd1),
@@ -531,7 +583,8 @@ export function describeAffiliateCataloguePortContract(
           _id: oid(0xa1),
           source: 'optimise',
           offer_id: 21,
-          brand_id: 'brand-21',
+          brand_id:
+            h.supportsNonHexBrandId?.() === false ? oid(0x21b) : 'brand-21',
           offer_name: 'Live',
           offer_name_display: 'Live shop',
           merchant_id: 2100,
@@ -596,14 +649,16 @@ export function describeAffiliateCataloguePortContract(
           offer_name: 'Pending, no availability',
           status: 'pending_review',
         },
-      };
+      });
 
-      async function seedWorld(): Promise<void> {
-        for (const row of Object.values(ROWS)) await h.seedOffer(row);
+      async function seedWorld(): Promise<ReturnType<typeof getRows>> {
+        const rows = getRows();
+        for (const row of Object.values(rows)) await h.seedOffer(row);
+        return rows;
       }
 
       it('answers the rows it could hide as stored, the nine fields only, past decoys stored first', async () => {
-        await seedWorld();
+        const rows = await seedWorld();
         const hidden = await h.port().hideProgrammesMissingFromFeed({
           filter: FILTER,
           patch: PATCH,
@@ -613,13 +668,13 @@ export function describeAffiliateCataloguePortContract(
         expect(byId(hidden)).toStrictEqual(
           byId(
             [
-              ROWS.live,
-              ROWS.pending,
-              ROWS.rejected,
-              ROWS.disabled,
-              ROWS.noCashback,
-              ROWS.bare,
-              ROWS.pendingBare,
+              rows.live,
+              rows.pending,
+              rows.rejected,
+              rows.disabled,
+              rows.noCashback,
+              rows.bare,
+              rows.pendingBare,
             ].map(sweepRow),
           ),
         );
@@ -629,50 +684,57 @@ export function describeAffiliateCataloguePortContract(
       });
 
       it('marks the live rows was-live true and the others false, keeps an older hide, and stamps every row the filter matches', async () => {
-        await seedWorld();
+        const rows = await seedWorld();
         await h.port().hideProgrammesMissingFromFeed({
           filter: FILTER,
           patch: PATCH,
           actor: ACTOR,
           now: NOW,
         });
-        for (const row of [ROWS.live, ROWS.bare]) {
-          expect(await storedOffer(h, row._id)).toStrictEqual({
-            ...row,
-            ...PATCH,
-            ...hiddenFields(true),
-          });
+        for (const row of [rows.live, rows.bare]) {
+          expect(await storedOffer(h, row._id)).toStrictEqual(
+            expectedOffer(h, {
+              ...row,
+              ...PATCH,
+              ...hiddenFields(true),
+            }),
+          );
         }
         for (const row of [
-          ROWS.pending,
-          ROWS.rejected,
-          ROWS.disabled,
-          ROWS.noCashback,
-          ROWS.pendingBare,
+          rows.pending,
+          rows.rejected,
+          rows.disabled,
+          rows.noCashback,
+          rows.pendingBare,
         ]) {
-          expect(await storedOffer(h, row._id)).toStrictEqual({
-            ...row,
-            ...PATCH,
-            ...hiddenFields(false),
-          });
+          expect(await storedOffer(h, row._id)).toStrictEqual(
+            expectedOffer(h, {
+              ...row,
+              ...PATCH,
+              ...hiddenFields(false),
+            }),
+          );
         }
-        expect(await storedOffer(h, ROWS.alreadyHidden._id)).toStrictEqual({
-          ...ROWS.alreadyHidden,
-          ...PATCH,
-        });
-        expect(await storedOffer(h, ROWS.inFeed._id)).toStrictEqual(
-          ROWS.inFeed,
+        expect(await storedOffer(h, rows.alreadyHidden._id)).toStrictEqual(
+          expectedOffer(h, {
+            ...rows.alreadyHidden,
+            ...PATCH,
+          }),
         );
-        expect(await storedOffer(h, ROWS.otherPartner._id)).toStrictEqual(
-          ROWS.otherPartner,
+        expect(await storedOffer(h, rows.inFeed._id)).toStrictEqual(
+          rows.inFeed,
         );
-        const live = await storedOffer(h, ROWS.live._id);
+        expect(await storedOffer(h, rows.otherPartner._id)).toStrictEqual(
+          rows.otherPartner,
+        );
+        const live = await storedOffer(h, rows.live._id);
         expect(live.partner_hidden_at).toBeInstanceOf(Date);
       });
 
       it('answers nothing and hides nothing when every row is listed or already hidden, and still stamps the hidden one', async () => {
-        await h.seedOffer(ROWS.inFeed);
-        await h.seedOffer(ROWS.alreadyHidden);
+        const rows = getRows();
+        await h.seedOffer(rows.inFeed);
+        await h.seedOffer(rows.alreadyHidden);
         const hidden = await h.port().hideProgrammesMissingFromFeed({
           filter: FILTER,
           patch: PATCH,
@@ -680,12 +742,14 @@ export function describeAffiliateCataloguePortContract(
           now: NOW,
         });
         expect(hidden).toStrictEqual([]);
-        expect(await storedOffer(h, ROWS.alreadyHidden._id)).toStrictEqual({
-          ...ROWS.alreadyHidden,
-          ...PATCH,
-        });
-        expect(await storedOffer(h, ROWS.inFeed._id)).toStrictEqual(
-          ROWS.inFeed,
+        expect(await storedOffer(h, rows.alreadyHidden._id)).toStrictEqual(
+          expectedOffer(h, {
+            ...rows.alreadyHidden,
+            ...PATCH,
+          }),
+        );
+        expect(await storedOffer(h, rows.inFeed._id)).toStrictEqual(
+          rows.inFeed,
         );
       });
 
@@ -709,11 +773,12 @@ export function describeAffiliateCataloguePortContract(
 
       it('sweeps the offers made available in the caller session and excludes the offers made unavailable there', async () => {
         if (!h.transactions()) return;
+        const rows = getRows();
         const madeAvailable = {
-          ...ROWS.live,
+          ...rows.live,
           partner_availability: 'unavailable',
         };
-        const madeUnavailable = ROWS.pending;
+        const madeUnavailable = rows.pending;
         await h.seedOffer(madeAvailable);
         await h.seedOffer(madeUnavailable);
         const before = await h.offers();
@@ -740,17 +805,21 @@ export function describeAffiliateCataloguePortContract(
           expect(hidden).toStrictEqual([sweepRow(madeAvailable)]);
           expect(
             await storedOffer(h, madeAvailable._id, session),
-          ).toStrictEqual({
-            ...madeAvailable,
-            ...PATCH,
-            ...hiddenFields(true),
-          });
+          ).toStrictEqual(
+            expectedOffer(h, {
+              ...madeAvailable,
+              ...PATCH,
+              ...hiddenFields(true),
+            }),
+          );
           expect(
             await storedOffer(h, madeUnavailable._id, session),
-          ).toStrictEqual({
-            ...madeUnavailable,
-            ...PATCH,
-          });
+          ).toStrictEqual(
+            expectedOffer(h, {
+              ...madeUnavailable,
+              ...PATCH,
+            }),
+          );
         });
 
         expect(byId(await h.offers())).toStrictEqual(byId(before));
@@ -869,10 +938,12 @@ export function describeAffiliateCataloguePortContract(
           ...bare,
           currency: 'VND',
         });
-        expect(await storedOffer(h, nulls._id)).toStrictEqual({
-          ...nulls,
-          currency: 'VND',
-        });
+        expect(await storedOffer(h, nulls._id)).toStrictEqual(
+          expectedOffer(h, {
+            ...nulls,
+            currency: 'VND',
+          }),
+        );
       });
 
       it('keeps a capped program as it is, past an uncapped decoy stored first', async () => {
@@ -1166,7 +1237,7 @@ export function describeAffiliateCataloguePortContract(
         currency: 'THB',
         max_cap: 20,
       };
-      const involveRow = {
+      const getInvolveRow = () => ({
         _id: oid(0x113),
         offer_id: 71,
         source: 'involve',
@@ -1175,8 +1246,9 @@ export function describeAffiliateCataloguePortContract(
         max_cap: 300,
         upsize_max_cap: 0,
         offer_name: 'Involve row',
-        brand_id: 'brand-71',
-      };
+        brand_id:
+          h.supportsNonHexBrandId?.() === false ? oid(0x71b) : 'brand-71',
+      });
       const nullSource = {
         _id: oid(0x114),
         offer_id: 71,
@@ -1186,26 +1258,28 @@ export function describeAffiliateCataloguePortContract(
       };
       const noSource = { _id: oid(0x115), offer_id: 71, max_cap: 5 };
 
-      async function seedPrograms(): Promise<void> {
-        for (const row of [
-          optimiseRow,
-          otherOffer,
-          involveRow,
-          nullSource,
-          noSource,
-        ]) {
+      async function seedPrograms(): Promise<ReturnType<typeof getInvolveRow>> {
+        const involveRow = getInvolveRow();
+        const list =
+          h.supportsDuplicateSourceOfferId?.() === false
+            ? [optimiseRow, otherOffer, involveRow, noSource]
+            : [optimiseRow, otherOffer, involveRow, nullSource, noSource];
+        for (const row of list) {
           await h.seedOffer(row);
         }
+        return involveRow;
       }
 
       it('reads the rows of the offer id whose source is listed, a null entry taking rows with a null or no source, past decoys stored first', async () => {
-        await seedPrograms();
+        const involveRow = await seedPrograms();
         const rows = await h
           .port()
           .findCapPrograms({ offerId: 71, sources: ['involve', null] });
-        expect(byId(rows)).toStrictEqual(
-          byId([involveRow, nullSource, noSource].map(capRow)),
-        );
+        const expected =
+          h.supportsDuplicateSourceOfferId?.() === false
+            ? [involveRow, noSource]
+            : [involveRow, nullSource, noSource];
+        expect(byId(rows)).toStrictEqual(byId(expected.map(capRow)));
         for (const row of rows) {
           expect(row._id).toBeInstanceOf(Types.ObjectId);
         }
@@ -1391,6 +1465,7 @@ export function describeAffiliateCataloguePortContract(
       };
 
       it('reads the live row of the source it names with the seven mint fields, past a decoy for each predicate stored first', async () => {
+        if (h.supportsDuplicateSourceOfferId?.() === false) return;
         await h.seedOffer({ ...target, _id: oid(0x7b02), source: 'involve' });
         await h.seedOffer({ ...target, _id: oid(0x7b03), merchant_id: 8 });
         await h.seedOffer({ ...target, _id: oid(0x7b04), offer_id: 502 });
@@ -1594,9 +1669,10 @@ export function describeAffiliateCataloguePortContract(
       });
 
       it('orders a never-checked row first, then the oldest link check, then by _id, and stops at 200', async () => {
+        const distinctIds = h.supportsDuplicateSourceOfferId?.() === false;
         const rows = Array.from({ length: 201 }, (_, i) =>
           hiddenRow(0x1000 + i, {
-            offer_id: 1,
+            offer_id: distinctIds ? 10 + i : 1,
             tracking_hop_probed_at: new Date(LATER.getTime() - i * 1000),
           }),
         );
@@ -1606,7 +1682,9 @@ export function describeAffiliateCataloguePortContract(
         for (const row of [...rows, neverChecked]) await h.seedOffer(row);
         const found = await h.port().findAutoReturnCandidates({
           network: 'involve',
-          offerIds: [1],
+          offerIds: distinctIds
+            ? [1, ...Array.from({ length: 201 }, (_, i) => 10 + i)]
+            : [1],
           reasons: ['partner_dropped'],
           now: NOW,
           limit: 200,
@@ -1676,7 +1754,7 @@ export function describeAffiliateCataloguePortContract(
             }),
           ).resolves.toBe(true);
           expect(await storedOffer(h, target._id)).toStrictEqual(
-            returned(target),
+            expectedOffer(h, returned(target)),
           );
           expect(await storedOffer(h, other._id)).toStrictEqual(other);
         },
@@ -1704,7 +1782,9 @@ export function describeAffiliateCataloguePortContract(
               now: NOW,
             }),
           ).resolves.toBe(true);
-          expect(await storedOffer(h, row._id)).toStrictEqual(returned(row));
+          expect(await storedOffer(h, row._id)).toStrictEqual(
+            expectedOffer(h, returned(row)),
+          );
         }
       });
 
@@ -1765,10 +1845,12 @@ export function describeAffiliateCataloguePortContract(
         await h.seedOffer(other);
         await h.seedOffer(target);
         await h.port().saveTrackingHopCheck(target._id, MERCHANT_HOP, NOW);
-        expect(await storedOffer(h, target._id)).toStrictEqual({
-          ...target,
-          ...hopFields(NOW),
-        });
+        expect(await storedOffer(h, target._id)).toStrictEqual(
+          expectedOffer(h, {
+            ...target,
+            ...hopFields(NOW),
+          }),
+        );
         expect(await storedOffer(h, other._id)).toStrictEqual(other);
       });
 
@@ -1846,6 +1928,7 @@ export function describeAffiliateCataloguePortContract(
       };
 
       it('reads the row of the source it names with the eight backup fields, whatever its state, past a decoy for each predicate stored first', async () => {
+        if (h.supportsDuplicateSourceOfferId?.() === false) return;
         await h.seedOffer({ ...target, _id: oid(0x7c02), source: 'involve' });
         await h.seedOffer({ ...target, _id: oid(0x7c03), merchant_id: 8 });
         await h.seedOffer({ ...target, _id: oid(0x7c04), offer_id: 702 });
@@ -1862,6 +1945,7 @@ export function describeAffiliateCataloguePortContract(
       });
 
       it("for involve, takes a row stored without a source, not one stored with a null source, and leaves another network's row", async () => {
+        if (h.supportsNullSourceDistinction?.() === false) return;
         const { source: _s, ...legacy } = target;
         await h.seedOffer({ ...target, _id: oid(0x7c05), source: null });
         await h.seedOffer({ ...target, _id: oid(0x7c06), source: 'impact' });
@@ -1968,6 +2052,7 @@ export function describeAffiliateCataloguePortContract(
       });
 
       it('answers false past a decoy for each predicate: another network, cashback allowed, null or missing, another programme', async () => {
+        if (h.supportsDuplicateSourceOfferId?.() === false) return;
         await h.seedOffer({ ...flagged, _id: oid(0x7c12), source: 'involve' });
         await h.seedOffer({
           ...flagged,
@@ -2149,6 +2234,9 @@ export function describeAffiliateCataloguePortContract(
         await h.seedBrand({
           ...brand,
           _id: oid(0x7cb1),
+          ...(h.supportsDuplicateBrandSlug?.() === false
+            ? { brand_slug: 'backup-brand-decoy' }
+            : {}),
           main_links: [{ country: 'VN', offer_id: oid(0x7c53) }],
         });
         await h.seedBrand(brand);
@@ -2196,6 +2284,7 @@ export function describeAffiliateCataloguePortContract(
       });
 
       it('reads the waiting Involve rows it lists with the candidate fields, by _id, past a decoy for each predicate', async () => {
+        if (h.supportsDuplicateSourceOfferId?.() === false) return;
         await h.seedOffer(waiting(0x7c61, { source: 'optimise' }));
         const { source: _s, ...legacy } = waiting(0x7c62);
         await h.seedOffer(legacy);
@@ -2279,12 +2368,14 @@ export function describeAffiliateCataloguePortContract(
         await expect(h.port().takeWaitingProgrammeLive(row._id)).resolves.toBe(
           true,
         );
-        expect(await storedOffer(h, row._id)).toStrictEqual({
-          ...row,
-          reviewed_at: null,
-          status: 'approved',
-          disabled: false,
-        });
+        expect(await storedOffer(h, row._id)).toStrictEqual(
+          expectedOffer(h, {
+            ...row,
+            reviewed_at: null,
+            status: 'approved',
+            disabled: false,
+          }),
+        );
       });
 
       it.each([
@@ -2342,7 +2433,13 @@ export function describeAffiliateCataloguePortContract(
       };
 
       it('reads the brands it names with the on switch and the logo fields, whatever their state, past another brand stored first', async () => {
-        await h.seedBrand({ ...on, _id: oid(0x7c80) });
+        await h.seedBrand({
+          ...on,
+          _id: oid(0x7c80),
+          ...(h.supportsDuplicateBrandSlug?.() === false
+            ? { brand_slug: 'on-decoy' }
+            : {}),
+        });
         await h.seedBrand(off);
         await h.seedBrand(on);
         const rows = await h
@@ -2370,6 +2467,253 @@ export function describeAffiliateCataloguePortContract(
         await expect(
           h.broken().findBrandLogos([String(on._id)]),
         ).rejects.toThrow();
+      });
+    });
+
+    describe('findRateRefreshCandidates (#6398 Part 8)', () => {
+      const live = (n: number, extra: Record<string, unknown> = {}) => ({
+        _id: oid(n),
+        source: 'optimise',
+        offer_id: 8000 + n,
+        merchant_id: 3,
+        brand_id: REFRESH_BRAND,
+        offer_name: `Link ${n}`,
+        countries_iso: ['TH'],
+        disabled: false,
+        status: 'approved',
+        partner_availability: 'available',
+        cashback_allowed: true,
+        commissions: [{ Commission: '5%' }],
+        partner_last_synced_at: OLD,
+        ...extra,
+      });
+
+      it('reads every live row of the named sources that has a brand, whole as stored, past a decoy for each predicate stored first', async () => {
+        const { source: _s, ...noSource } = live(0x8b0a);
+        const { brand_id: _b, ...noBrand } = live(0x8b0b);
+        await h.seedOffer(live(0x8b01, { disabled: true }));
+        await h.seedOffer(live(0x8b02, { status: 'pending_review' }));
+        await h.seedOffer(live(0x8b03, { status: 'rejected' }));
+        await h.seedOffer(
+          live(0x8b04, { partner_availability: 'unavailable' }),
+        );
+        await h.seedOffer(live(0x8b05, { cashback_allowed: false }));
+        await h.seedOffer(live(0x8b06, { source: 'impact' }));
+        await h.seedOffer(live(0x8b07, { source: 'involve' }));
+        await h.seedOffer(live(0x8b08, { source: null }));
+        await h.seedOffer(live(0x8b09, { brand_id: null }));
+        await h.seedOffer(noSource);
+        await h.seedOffer(noBrand);
+        const first = live(0x8b11);
+        const second = live(0x8b12, { source: 'accesstrade', countries: 'SG' });
+        await h.seedOffer(second);
+        await h.seedOffer(first);
+
+        const rows = await h
+          .port()
+          .findRateRefreshCandidates(['optimise', 'accesstrade']);
+
+        expect(
+          byId(rows as unknown as Record<string, unknown>[]),
+        ).toStrictEqual([first, second]);
+        expect(rows[0]._id).toBeInstanceOf(Types.ObjectId);
+      });
+
+      it('takes a row stored without the live fields, and answers no rows when no source is named', async () => {
+        const legacy = {
+          _id: oid(0x8b21),
+          source: 'involve',
+          offer_id: 8021,
+          brand_id: REFRESH_BRAND,
+        };
+        await h.seedOffer(legacy);
+        await expect(
+          h.port().findRateRefreshCandidates(['involve']),
+        ).resolves.toStrictEqual([legacy]);
+        await expect(
+          h.port().findRateRefreshCandidates([]),
+        ).resolves.toStrictEqual([]);
+      });
+
+      it('rate-refresh-candidates-read: rethrows a broken read', async () => {
+        await h.seedOffer(live(0x8b31));
+        await expect(
+          h.broken().findRateRefreshCandidates(['optimise']),
+        ).rejects.toThrow();
+      });
+    });
+
+    describe('saveRateRefresh (#6398 Part 8)', () => {
+      const row = {
+        _id: oid(0x8b41),
+        source: 'optimise',
+        offer_id: 8041,
+        brand_id: REFRESH_BRAND,
+        commissions: [{ Commission: '5%' }],
+        commission_store: 3.5,
+        partner_last_sync_state: 'failed',
+        partner_last_sync_error: 'provider_request_failed',
+        partner_last_synced_at: OLD,
+      };
+      const patch = {
+        commissions: [{ Commission: '4%' }],
+        commission_store: 2.8,
+        partner_last_sync_state: 'ok',
+        partner_last_sync_error: null,
+        partner_last_synced_at: NOW,
+      };
+
+      it("sets each field of the patch on that row only, keeping the row's other fields, past another row stored first", async () => {
+        const other = { ...row, _id: oid(0x8b40), offer_id: 8040 };
+        await h.seedOffer(other);
+        await h.seedOffer({ ...row, offer_name: 'Kept' });
+
+        await expect(
+          h.port().saveRateRefresh(row._id, patch),
+        ).resolves.toBeUndefined();
+
+        expect(await storedOffer(h, row._id)).toStrictEqual(
+          expectedOffer(h, {
+            ...row,
+            offer_name: 'Kept',
+            ...patch,
+          }),
+        );
+        expect(await storedOffer(h, other._id)).toStrictEqual(other);
+      });
+
+      it('rate-refresh-save: writes nothing for an unknown id, and creates no row', async () => {
+        await h.seedOffer(row);
+        await expect(
+          h.port().saveRateRefresh(oid(0x8b4f), patch),
+        ).resolves.toBeUndefined();
+        expect((await h.offers()).map(portFields)).toStrictEqual([row]);
+      });
+
+      it('rate-refresh-save: rethrows a broken write', async () => {
+        await h.seedOffer(row);
+        await expect(
+          h.broken().saveRateRefresh(row._id, patch),
+        ).rejects.toThrow();
+      });
+    });
+
+    describe('the Manual fee flag reads (#6398 Part 8)', () => {
+      const feeEnv = process.env[FEE_SWITCH];
+      let errorSpy: jest.SpyInstance;
+      const logged = (): string[] =>
+        errorSpy.mock.calls.map((call) => String(call[0]));
+
+      const link = {
+        _id: oid(0x8b61),
+        brand_id: REFRESH_BRAND,
+        source: 'involve',
+        offer_id: 8061,
+        fee_mode: 'manual',
+        commission_store: 3,
+        commissions: [{ Commission: '5%' }],
+        product_type: 'percent',
+        upsize_special_commission: 1.5,
+        upsize_product_types: ['app'],
+        countries_iso: ['TH'],
+        countries: 'TH',
+        // Not read by the flag.
+        offer_name: 'Shopee',
+        tracking_link: 'https://track.example/8061',
+        status: 'approved',
+        partner_last_synced_at: OLD,
+      };
+
+      beforeEach(() => {
+        delete process.env[FEE_SWITCH];
+        errorSpy = jest
+          .spyOn(Logger.prototype, 'error')
+          .mockImplementation(() => undefined);
+      });
+
+      afterEach(() => {
+        errorSpy.mockRestore();
+        if (feeEnv === undefined) delete process.env[FEE_SWITCH];
+        else process.env[FEE_SWITCH] = feeEnv;
+      });
+
+      it('rateRefreshFeePercent: answers undefined while the switch is not exactly 1, and reads nothing', async () => {
+        await h.seedFee({ _id: oid(0x8b51), system: 12 });
+        await expect(h.port().rateRefreshFeePercent()).resolves.toBeUndefined();
+        await expect(
+          h.broken().rateRefreshFeePercent(),
+        ).resolves.toBeUndefined();
+        process.env[FEE_SWITCH] = 'true';
+        await expect(h.port().rateRefreshFeePercent()).resolves.toBeUndefined();
+        expect(logged()).toEqual([]);
+      });
+
+      it("rateRefreshFeePercent: answers the stored system percent while the switch is on, and the rule's 30 when no row is stored", async () => {
+        process.env[FEE_SWITCH] = '1';
+        await h.seedFee({ _id: oid(0x8b51), system: 12 });
+        await expect(h.port().rateRefreshFeePercent()).resolves.toBe(12);
+        await h.reset();
+        await expect(h.port().rateRefreshFeePercent()).resolves.toBe(30);
+        expect(logged()).toEqual([]);
+      });
+
+      it('fee-percent-read: answers undefined and logs when the read fails', async () => {
+        process.env[FEE_SWITCH] = '1';
+        await h.seedFee({ _id: oid(0x8b51), system: 12 });
+        await expect(
+          h.broken().rateRefreshFeePercent(),
+        ).resolves.toBeUndefined();
+        expect(logged()).toEqual([
+          expect.stringContaining(
+            'manual_fee_flag_skipped reason=fee_read_failed',
+          ),
+        ]);
+      });
+
+      it('fee-percent-read: answers undefined and logs when the store has no Fee Structure', async () => {
+        process.env[FEE_SWITCH] = '1';
+        await h.seedFee({ _id: oid(0x8b51), system: 12 });
+        await expect(
+          h.noFeeStructure().rateRefreshFeePercent(),
+        ).resolves.toBeUndefined();
+        expect(logged()).toEqual([
+          'manual_fee_flag_skipped reason=no_fee_structure_model',
+        ]);
+      });
+
+      it("readRateRefreshFeeBefore: reads the row's id, brand, source, offer id and the flag fields only, past another row stored first", async () => {
+        await h.seedOffer({ ...link, _id: oid(0x8b60), offer_id: 8060 });
+        await h.seedOffer(link);
+        const before = await h.port().readRateRefreshFeeBefore(link._id, 30);
+        expect(before).toStrictEqual(only(link, FEE_BEFORE_FIELDS));
+        expect(before?._id).toBeInstanceOf(Types.ObjectId);
+        expect(logged()).toEqual([]);
+      });
+
+      it('readRateRefreshFeeBefore: answers null with no fee percent, reading nothing, and null for an unknown id', async () => {
+        await h.seedOffer(link);
+        await expect(
+          h.port().readRateRefreshFeeBefore(link._id, undefined),
+        ).resolves.toBeNull();
+        await expect(
+          h.broken().readRateRefreshFeeBefore(link._id, undefined),
+        ).resolves.toBeNull();
+        await expect(
+          h.port().readRateRefreshFeeBefore(oid(0x8b6f), 30),
+        ).resolves.toBeNull();
+        expect(logged()).toEqual([]);
+      });
+
+      it('fee-before-read: answers null and logs when the read fails', async () => {
+        await h.seedOffer(link);
+        await expect(
+          h.broken().readRateRefreshFeeBefore(link._id, 30),
+        ).resolves.toBeNull();
+        expect(logged()).toEqual([
+          expect.stringContaining(
+            'manual_fee_flag_skipped reason=before_read_failed',
+          ),
+        ]);
       });
     });
 

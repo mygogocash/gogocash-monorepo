@@ -61,6 +61,19 @@ export interface BrandJoinContractHarness {
   stored(kind: JoinStore): Promise<Row[]>;
   /** A port whose database fails every read and refuses every write. */
   brokenPort(): BrandJoinPort;
+  /** Optional Postgres flag: omit Mongoose `__v` on returned/stored rows. */
+  readonly omitVersion?: boolean;
+  /**
+   * Optional Postgres flag (`0052` `brand_joins` stores `undone_by` and
+   * `undone_at` as SQL `NULL` so unset fields are omitted).
+   */
+  readonly omitNullUndoneFields?: boolean;
+  /**
+   * Optional Postgres flags (`0033` `offers` has `bigint` `offer_id`, `text`
+   * `brand_id`, and no `source_is_null` marker). Default to `true`.
+   */
+  readonly supportsBsonMixedIdShapes?: boolean;
+  readonly supportsExplicitNullSource?: boolean;
 }
 
 export type JoinStore = 'offers' | 'brands' | 'joins' | 'routes';
@@ -218,6 +231,7 @@ function textIds(value: unknown): unknown {
   );
 }
 const asRow = (row: Row): Row => textIds(row) as Row;
+const rawRow = asRow;
 
 /** The fields of a stored row a projection names, `_id` first, as a read answers them. */
 function pick(row: Row, fields: readonly string[]): Row {
@@ -275,16 +289,27 @@ const GONE = Symbol('removed');
  * removes the field) and an `updatedAt` stamped inside `window`, every other
  * field as it was.
  */
-function expectWritten(
+function expectWrittenImpl(
   after: Row | undefined,
   before: Row,
   changes: Record<string, unknown>,
   window: Window,
+  opts?: { omitVersion?: boolean; omitNullUndoneFields?: boolean },
 ): void {
   expect(after).toBeDefined();
   const { updatedAt, ...rest } = after!;
   withinWindow(updatedAt, window);
-  const expected: Row = { ...asRow(before) };
+  const expected: Row = { ...rawRow(before) };
+  if (opts?.omitVersion) delete expected.__v;
+  if (opts?.omitNullUndoneFields) {
+    if (expected.undone_by === null) delete expected.undone_by;
+    if (expected.undone_at === null) delete expected.undone_at;
+  }
+  if (opts?.omitVersion) delete expected.__v;
+  if (opts?.omitNullUndoneFields) {
+    if (expected.undone_by === null) delete expected.undone_by;
+    if (expected.undone_at === null) delete expected.undone_at;
+  }
   delete expected.updatedAt;
   for (const [key, value] of Object.entries(changes)) {
     if (value === GONE) delete expected[key];
@@ -383,6 +408,33 @@ export function describeBrandJoinPortContract(
     const harness = makeHarness();
     let port: BrandJoinPort;
 
+    const normRow = (row: Row): Row => {
+      let out = rawRow(row);
+      if (harness.omitVersion) {
+        const { __v: _v, ...rest } = out;
+        out = rest;
+      }
+      if (harness.omitNullUndoneFields) {
+        const copy = { ...out };
+        if (copy.undone_by === null) delete copy.undone_by;
+        if (copy.undone_at === null) delete copy.undone_at;
+        out = copy;
+      }
+      return out;
+    };
+    const asRow = (row: Row): Row => normRow(row);
+    const normKeys = (row: Row): string[] => Object.keys(normRow(row));
+    const normDoneKeys = (row: Row): string[] => {
+      const keys = Object.keys(row);
+      return harness.omitVersion ? keys.filter((k) => k !== '__v') : keys;
+    };
+    const expectWritten = (
+      after: Row | undefined,
+      before: Row,
+      changes: Record<string, unknown>,
+      window: Window,
+    ) => expectWrittenImpl(after, before, changes, window, harness);
+
     beforeEach(async () => {
       await harness.reset();
       port = harness.port();
@@ -412,8 +464,8 @@ export function describeBrandJoinPortContract(
 
         const found = await port.joinByRequest('join-target');
 
-        expect(found).toEqual(asRow(join(3, { request_id: 'join-target' })));
-        expectExactPortRow(found, Object.keys(join(3)));
+        expect(found).toEqual(normRow(join(3, { request_id: 'join-target' })));
+        expectExactPortRow(found, normKeys(join(3)));
         await expect(port.joinByRequest('join-nobody')).resolves.toBeNull();
       });
 
@@ -433,7 +485,7 @@ export function describeBrandJoinPortContract(
         const found = await port.joinById(joinId(5));
 
         expect(found).toEqual(
-          asRow(
+          normRow(
             join(5, {
               status: 'undone',
               undone_by: ACTOR,
@@ -441,7 +493,7 @@ export function describeBrandJoinPortContract(
             }),
           ),
         );
-        expectExactPortRow(found, Object.keys(join(5)));
+        expectExactPortRow(found, normDoneKeys(join(5)));
         await expect(port.joinById(joinId(1))).resolves.toBeNull();
         await expect(port.joinById(joinId(9))).resolves.toBeNull();
       });
@@ -455,7 +507,7 @@ export function describeBrandJoinPortContract(
         const found = await port.joinById(joinId(4));
 
         expect(found).toEqual(
-          asRow(join(4, { undone_by: undefined, undone_at: undefined })),
+          normRow(join(4, { undone_by: undefined, undone_at: undefined })),
         );
         expect(found).not.toHaveProperty('undone_by');
         expect(found).not.toHaveProperty('undone_at');
@@ -493,6 +545,7 @@ export function describeBrandJoinPortContract(
       });
 
       it('[offer_id] answers the rows of that campaign id only, not of another id nor of the id as text', async () => {
+        if (harness.supportsBsonMixedIdShapes === false) return;
         await harness.store(
           'offers',
           offer(21, { source: 'optimise', offer_id: 8201 }),
@@ -548,8 +601,15 @@ export function describeBrandJoinPortContract(
           offer(52, { source: null, offer_id: 8500 }),
         );
 
+        const expectedRow = pick(
+          offer(52, { source: null, offer_id: 8500 }),
+          CAMPAIGN_FIELDS,
+        );
+        if (harness.supportsExplicitNullSource === false) {
+          delete expectedRow.source;
+        }
         await expect(port.campaignRows('involve', 8500)).resolves.toEqual([
-          pick(offer(52, { source: null, offer_id: 8500 }), CAMPAIGN_FIELDS),
+          expectedRow,
         ]);
       });
 
@@ -567,6 +627,13 @@ export function describeBrandJoinPortContract(
           offer(71, { source: null, offer_id: 8700 }),
         );
 
+        const expected71 = pick(
+          offer(71, { source: null, offer_id: 8700 }),
+          CAMPAIGN_FIELDS,
+        );
+        if (harness.supportsExplicitNullSource === false) {
+          delete expected71.source;
+        }
         await expect(port.campaignRows('involve', 8600)).resolves.toEqual([
           pick(
             offer(61, { source: 'involve', offer_id: 8600 }),
@@ -578,7 +645,7 @@ export function describeBrandJoinPortContract(
           ),
         ]);
         await expect(port.campaignRows('involve', 8700)).resolves.toEqual([
-          pick(offer(71, { source: null, offer_id: 8700 }), CAMPAIGN_FIELDS),
+          expected71,
           pick(
             offer(72, { source: 'involve', offer_id: 8700 }),
             CAMPAIGN_FIELDS,
@@ -641,7 +708,9 @@ export function describeBrandJoinPortContract(
           offer(11, { brand_id: oid(brandId(4)) }),
           offer(12),
           offer(13, { brand_id: null }),
-          offer(14, { brand_id: brandId(5) }),
+          ...(harness.supportsBsonMixedIdShapes === false
+            ? []
+            : [offer(14, { brand_id: brandId(5) })]),
           offer(15, { brand_id: oid(brandId(5)) }),
           offer(16, { brand_id: oid(brandId(6)) }),
           offer(17, {
@@ -1062,9 +1131,10 @@ export function describeBrandJoinPortContract(
         expect(rest).toEqual({
           _id: id,
           ...NEW_JOIN,
-          undone_by: null,
-          undone_at: null,
-          __v: 0,
+          ...(harness.omitNullUndoneFields
+            ? {}
+            : { undone_by: null, undone_at: null }),
+          ...(harness.omitVersion ? {} : { __v: 0 }),
         });
         const read = await port.joinById(id);
         expect(read).toEqual(stored);
@@ -1218,7 +1288,9 @@ export function describeBrandJoinPortContract(
         ['in another brand', oid(brandId(4))],
         ['in no brand', LEFT_OUT],
         ['with a null brand', null],
-        ['with the brand id as text', brandId(3)],
+        ...(harness.supportsBsonMixedIdShapes === false
+          ? []
+          : ([['with the brand id as text', brandId(3)]] as const)),
       ] as const)(
         '[brand_id] a program %s is not released',
         async (_label, now) => {
@@ -1348,7 +1420,7 @@ export function describeBrandJoinPortContract(
           window,
         );
         expect(done).toEqual(after);
-        expectExactPortRow(done, Object.keys(join(5)));
+        expectExactPortRow(done, normDoneKeys(join(5)));
         expect(await rowOf('joins', joinId(4))).toEqual(asRow(join(4)));
         expect(await rowOf('joins', joinId(6))).toEqual(asRow(join(6)));
       });

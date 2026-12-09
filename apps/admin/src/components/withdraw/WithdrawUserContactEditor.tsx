@@ -5,10 +5,11 @@ import Input from "@/components/form/input/InputField";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
 import TextButton from "@/components/ui/button/TextButton";
 import { VerifiedPill } from "@/components/withdraw/VerifiedPill";
-import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import {
+  ADMIN_EMAIL_SAVE_DISABLED_MESSAGE,
   sendWithdrawUserContactOtp,
   verifyWithdrawUserContactOtp,
+  withdrawUserContactErrorMessage,
 } from "@/lib/api/withdrawUserContactApi";
 import {
   MAX_WITHDRAW_CONTACT_ROWS,
@@ -79,7 +80,7 @@ export default function WithdrawUserContactEditor({
           return { ...d, [rowKey]: rows };
         });
       } catch (e: unknown) {
-        const msg = getApiErrorMessage(e, "Failed to send OTP");
+        const msg = withdrawUserContactErrorMessage(e, "Failed to send OTP");
         setUserDraft((d) => {
           const rows = [...ensureUserContactRows(d[rowKey])];
           if (!rows[index]) return d;
@@ -134,7 +135,7 @@ export default function WithdrawUserContactEditor({
           return { ...d, [rowKey]: rows };
         });
       } catch (e: unknown) {
-        const msg = getApiErrorMessage(e, "Invalid OTP");
+        const msg = withdrawUserContactErrorMessage(e, "Invalid OTP");
         setUserDraft((d) => {
           const rows = [...ensureUserContactRows(d[rowKey])];
           if (!rows[index]) return d;
@@ -171,8 +172,7 @@ export default function WithdrawUserContactEditor({
         <div className="flex flex-wrap items-end justify-between gap-2">
           <Label className="mb-0">Email addresses</Label>
           <span className="text-xs text-gray-500 dark:text-gray-400">
-            Up to {MAX_WITHDRAW_CONTACT_ROWS} · empty rows ignored · new emails
-            need OTP
+            {ADMIN_EMAIL_SAVE_DISABLED_MESSAGE}
           </span>
         </div>
         <div className="space-y-3">
@@ -195,6 +195,7 @@ export default function WithdrawUserContactEditor({
                       id={i === 0 ? "wd-user-email-0" : undefined}
                       type="email"
                       autoComplete="email"
+                      disabled
                       value={row.value}
                       onChange={(e) =>
                         setUserDraft((d) => ({
@@ -217,10 +218,11 @@ export default function WithdrawUserContactEditor({
                     />
                     <button
                       type="button"
+                      disabled={!row.value.trim()}
                       onClick={() =>
                         setPendingRemoval({ kind: "email", index: i })
                       }
-                      className="shrink-0 rounded-lg border border-gray-200 px-3 py-2 text-xs font-medium text-red-600 hover:bg-red-50 dark:border-gray-600 dark:text-red-400 dark:hover:bg-red-900/20"
+                      className="shrink-0 rounded-lg border border-gray-200 px-3 py-2 text-xs font-medium text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:text-red-400 dark:hover:bg-red-900/20"
                     >
                       Remove
                     </button>
@@ -290,10 +292,7 @@ export default function WithdrawUserContactEditor({
           })}
         </div>
         <TextButton
-          disabled={
-            ensureUserContactRows(userDraft.emailRows).length >=
-            MAX_WITHDRAW_CONTACT_ROWS
-          }
+          disabled
           onClick={() =>
             setUserDraft((d) => ({
               ...d,

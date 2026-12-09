@@ -50,6 +50,7 @@ import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
+import { MEMBER_GUARD_ACCOUNTS_PORT_PROVIDER } from './member-guard-accounts.mongo.adapter';
 import { OtpService } from './otp.service';
 import { RateLimitGuard } from './rate-limit.guard';
 import {
@@ -61,6 +62,18 @@ import {
   TelegramAuthReplay,
   TelegramAuthReplaySchema,
 } from './schemas/telegram-auth-replay.schema';
+import {
+  MongoMobileAuthHandoffAdapter,
+  MOBILE_AUTH_HANDOFF_PORT_PROVIDER,
+} from './mobile-auth-handoff.mongo.adapter';
+import {
+  MongoSiweNonceAdapter,
+  SIWE_NONCE_PORT_PROVIDER,
+} from './siwe-nonce.mongo.adapter';
+import {
+  MongoTelegramAuthReplayAdapter,
+  TELEGRAM_AUTH_REPLAY_PORT_PROVIDER,
+} from './telegram-auth-replay.mongo.adapter';
 
 /**
  * #6399 Part 11, PR A: what the eight model calls of `AuthService` send and
@@ -656,6 +669,10 @@ describeMongo('AuthService model calls before the Part 11 move', () => {
       providers: [
         UserService,
         AuthService,
+        MEMBER_GUARD_ACCOUNTS_PORT_PROVIDER,
+        SIWE_NONCE_PORT_PROVIDER,
+        TELEGRAM_AUTH_REPLAY_PORT_PROVIDER,
+        MOBILE_AUTH_HANDOFF_PORT_PROVIDER,
         { provide: getModelToken(User.name), useValue: users },
         { provide: getModelToken(SiweNonce.name), useValue: nonces },
         { provide: getModelToken(MobileAuthHandoff.name), useValue: handoffs },
@@ -732,10 +749,9 @@ describeMongo('AuthService model calls before the Part 11 move', () => {
         {} as never,
         userService,
         jwt,
-        {} as never,
-        models.nonces as never,
-        models.replays as never,
-        models.handoffs as never,
+        new MongoSiweNonceAdapter(models.nonces as never),
+        new MongoTelegramAuthReplayAdapter(models.replays as never),
+        new MongoMobileAuthHandoffAdapter(models.handoffs as never),
         {} as never,
         {} as never,
         identities as never,

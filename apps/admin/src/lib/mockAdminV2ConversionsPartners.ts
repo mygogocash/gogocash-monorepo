@@ -84,6 +84,7 @@ import {
   type MissingOrderStatus,
 } from "@gogocash/contracts";
 import { roleCan } from "@/lib/rbac/roleStore";
+import { trimTrailingChar } from "@/lib/securityPrimitives";
 import { meetsApiRoleFloor } from "@/lib/rbac/roles";
 
 // Structural copies of mockApiCore's MockApiInput and MockApiResult. A type
@@ -617,13 +618,8 @@ function clamp(value: number, min: number, max: number): number {
 
 /** The API's `partnerNoteKey`: lower case, single spaces, no trailing full stop, cut at 500. */
 function noteKey(note: string): string {
-  return note
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .replace(/\.+$/, "")
-    .slice(0, 500)
-    .trim();
+  const normalized = note.trim().toLowerCase().replace(/\s+/g, " ");
+  return trimTrailingChar(normalized, ".").slice(0, 500).trim();
 }
 
 function isRejectionType(

@@ -46,12 +46,17 @@ describe('quest task mid-campaign audit (#1300)', () => {
       require('node:path').join(__dirname, 'point.service.ts'),
       'utf8',
     );
+    const mongoAdapterSource = require('node:fs').readFileSync(
+      require('node:path').join(__dirname, 'point-store.mongo.adapter.ts'),
+      'utf8',
+    );
     // Read code, not prose: a comment naming appendRequired is not a call.
     const serviceCode = serviceSource.replace(/\/\/.*$/gm, '');
+    const mongoAdapterCode = mongoAdapterSource.replace(/\/\/.*$/gm, '');
 
     it('appends inside the session so a failed audit aborts the edit', () => {
       expect(serviceCode).toContain(
-        'await this.adminActivity.appendRequired(auditInput, session)',
+        'await this.adminActivity.appendRequired(auditInput, session',
       );
     });
 
@@ -62,9 +67,10 @@ describe('quest task mid-campaign audit (#1300)', () => {
       expect(serviceCode).toContain(
         'if (economicChange && campaignWasRunning)',
       );
-      // Placed after the CAS-guarded findOneAndUpdate, so a lost update cannot
-      // leave a phantom audit row behind.
-      const writeAt = serviceCode.indexOf('findOneAndUpdate');
+      // Placed after the CAS-guarded updateQuestTasks write, so a lost update
+      // cannot leave a phantom audit row behind.
+      expect(mongoAdapterCode).toContain('findOneAndUpdate');
+      const writeAt = serviceCode.indexOf('this.store().updateQuestTasks(');
       const auditAt = serviceCode.indexOf(
         'if (economicChange && campaignWasRunning)',
       );

@@ -1,0 +1,30 @@
+{
+  "file": "user/referral-reconcile.mongo.adapter.ts",
+  "module": "user",
+  "calls": 11,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": true,
+  "models": [
+    {
+      "model": "User",
+      "calls": 6,
+      "passingSession": 0
+    },
+    {
+      "model": "ReferralVisit",
+      "calls": 3,
+      "passingSession": 0
+    },
+    {
+      "model": "QuestOutbox",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "ReferralClaim",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

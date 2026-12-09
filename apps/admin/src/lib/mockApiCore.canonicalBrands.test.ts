@@ -23,6 +23,8 @@ const source = (path: string) => readFileSync(resolve(REPO_ROOT, path), "utf8");
 const SERVICE = "apps/api/src/brand/brand.service.ts";
 /** Where #6464 Part 6 moved the list's MongoDB reads (BrandReadPort). */
 const ADAPTER = "apps/api/src/brand/brand-read.mongo.adapter.ts";
+/** Where BrandService's remaining ops moved behind BrandOpsPort. */
+const OPS_ADAPTER = "apps/api/src/brand/brand-ops.mongo.adapter.ts";
 const PRESENTATION = "apps/api/src/brand/brand-presentation.ts";
 const SCHEMA = "apps/api/src/brand/schemas/brand.schema.ts";
 const CONTROLLER = "apps/api/src/brand/brand.controller.ts";
@@ -399,13 +401,21 @@ describe("mock API > GET /brand/:id (BrandController.findOne)", () => {
       program_count: expect.any(Number),
     });
     // #5705 review round 1, M1: the API writes the flag and the record
-    // together, and hides the brand's live programs with them.
+    // together, and hides the brand's live programs with them (delegated from
+    // BrandService.switchBrand to BrandOpsPort).
     const service = source(SERVICE);
-    expect(service).toContain(
-      "{ $set: { disabled: true, switched_off: record } }",
+    expect(service).toMatch(
+      /this\.ops\(\)\.claimBrandSwitchOff\(\s*brandId,\s*record,/,
     );
     expect(service).toMatch(
-      /_id: \{ \$in: record\.offer_ids \},\s*brand_id: brandId,\s*disabled: \{ \$ne: true \},\s*\},\s*\{ \$set: \{ disabled: true \} \}/,
+      /this\.ops\(\)\.disableBrandOffersByIds\(\s*brandId,\s*record\.offer_ids,/,
+    );
+    const opsAdapter = source(OPS_ADAPTER);
+    expect(opsAdapter).toContain(
+      "{ $set: { disabled: true, switched_off: record } }",
+    );
+    expect(opsAdapter).toMatch(
+      /_id: \{ \$in: offerIds \},\s*brand_id: brandId,\s*disabled: \{ \$ne: true \},\s*\},\s*\{ \$set: \{ disabled: true \} \}/,
     );
     expect(read.disabled).toBe(true);
     expect(read.variants.length).toBeGreaterThan(0);

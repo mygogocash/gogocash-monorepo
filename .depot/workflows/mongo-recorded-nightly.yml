@@ -1,8 +1,8 @@
 name: Real-MongoDB recorded specs
 
-# Every real-MongoDB recorded spec, once a night, with the other specs that a
-# run with no paths takes: those under src and test that read MONGO_TEST_URI,
-# QA_LOCAL_MONGO_URI or MONGO_URI. That run leaves out the specs that read
+# Every real-MongoDB recorded spec, once a night: the *.mongo.spec.ts and
+# *.mongo.integration.spec.ts suites under src, plus the test/*.e2e-spec.ts
+# suites that read MONGO_TEST_URI, QA_LOCAL_MONGO_URI or MONGO_URI. That run leaves out the specs that read
 # none of them, among them the two missing-orders specs, which read a real
 # MongoDB through MISSING_ORDERS_NATIVE_MONGO_URI; the runner names each one
 # as "not run" at the top of every log. CI and pre-push do not run these
@@ -50,6 +50,8 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.depot/actions/setup-node-monorepo
       - name: Run every real-MongoDB recorded spec
         run: |

@@ -1,7 +1,11 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
-import { GOGOPASS_BILLING_MEMBER_DATA_PORT_PROVIDER } from './gogopass-billing-member-data.mongo.adapter';
+import { GoGoPassBillingMemberDataPort } from './gogopass-billing-member-data.port';
+import { MongoGoGoPassBillingMemberDataAdapter } from './gogopass-billing-member-data.mongo.adapter';
+import { PostgresGoGoPassBillingMemberDataAdapter } from './gogopass-billing-member-data.postgres.adapter';
 import { GoGoPassBillingMemberDataService } from './gogopass-billing-member-data.service';
 import {
   GoGoPassBillingEvent,
@@ -17,6 +21,7 @@ import {
  */
 @Module({
   imports: [
+    DataAccessModule,
     MongooseModule.forFeature([
       { name: GoGoPassBillingEvent.name, schema: GoGoPassBillingEventSchema },
       { name: User.name, schema: UserSchema },
@@ -24,7 +29,11 @@ import {
   ],
   providers: [
     GoGoPassBillingMemberDataService,
-    GOGOPASS_BILLING_MEMBER_DATA_PORT_PROVIDER,
+    ...createStorePortProvider(
+      GoGoPassBillingMemberDataPort,
+      MongoGoGoPassBillingMemberDataAdapter,
+      (pool) => new PostgresGoGoPassBillingMemberDataAdapter(pool),
+    ),
   ],
   exports: [GoGoPassBillingMemberDataService],
 })

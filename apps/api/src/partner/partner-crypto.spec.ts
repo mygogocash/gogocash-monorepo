@@ -6,6 +6,7 @@ import {
   generateCredentialIdAndSecret,
   hashSecret,
   isHmacEnvelopeAvailable,
+  reencryptHmacSecret,
   verifySecret,
 } from './partner-crypto';
 
@@ -123,11 +124,17 @@ describe('partner-crypto', () => {
 
   describe('AES-GCM envelope under PARTNER_SIGNING_KEK', () => {
     const originalKek = process.env.PARTNER_SIGNING_KEK;
+    const originalPreviousKek = process.env.PARTNER_SIGNING_KEK_PREVIOUS;
     afterEach(() => {
       if (originalKek === undefined) {
         delete process.env.PARTNER_SIGNING_KEK;
       } else {
         process.env.PARTNER_SIGNING_KEK = originalKek;
+      }
+      if (originalPreviousKek === undefined) {
+        delete process.env.PARTNER_SIGNING_KEK_PREVIOUS;
+      } else {
+        process.env.PARTNER_SIGNING_KEK_PREVIOUS = originalPreviousKek;
       }
     });
 
@@ -169,6 +176,66 @@ describe('partner-crypto', () => {
     it('rejects a KEK that does not decode to exactly 32 bytes', () => {
       process.env.PARTNER_SIGNING_KEK = 'too-short';
       expect(isHmacEnvelopeAvailable()).toBe(false);
+    });
+
+    it('falls back to PARTNER_SIGNING_KEK_PREVIOUS on decrypt and re-encrypts under PARTNER_SIGNING_KEK', () => {
+      const oldKek = 'a'.repeat(64);
+      const newKek = 'b'.repeat(64);
+      process.env.PARTNER_SIGNING_KEK = oldKek;
+      delete process.env.PARTNER_SIGNING_KEK_PREVIOUS;
+      const oldEnvelope = encryptHmacSecret('rotated-hmac-secret');
+
+      // Rotate: new key becomes PARTNER_SIGNING_KEK, old key moves to PARTNER_SIGNING_KEK_PREVIOUS.
+      process.env.PARTNER_SIGNING_KEK = newKek;
+      process.env.PARTNER_SIGNING_KEK_PREVIOUS = oldKek;
+
+      expect(isHmacEnvelopeAvailable()).toBe(true);
+      expect(decryptHmacSecret(oldEnvelope)).toBe('rotated-hmac-secret');
+
+      // New encryptions always use PARTNER_SIGNING_KEK, not the previous key.
+      const freshEnvelope = encryptHmacSecret('fresh-hmac-secret');
+      expect(reencryptHmacSecret(freshEnvelope)).toEqual({
+        changed: false,
+        envelope: freshEnvelope,
+      });
+
+      const rotated = reencryptHmacSecret(oldEnvelope);
+      expect(rotated.changed).toBe(true);
+      expect(rotated.envelope).not.toBe(oldEnvelope);
+
+      // Once PARTNER_SIGNING_KEK_PREVIOUS is removed, the re-encrypted envelope still decrypts.
+      delete process.env.PARTNER_SIGNING_KEK_PREVIOUS;
+      expect(decryptHmacSecret(rotated.envelope)).toBe('rotated-hmac-secret');
+      expect(() => decryptHmacSecret(oldEnvelope)).toThrow();
+    });
+
+    it('fails closed when PARTNER_SIGNING_KEK_PREVIOUS is invalid or neither key matches without leaking key material', () => {
+      const oldKek = '1'.repeat(64);
+      const newKek = '2'.repeat(64);
+      const thirdKek = '3'.repeat(64);
+      process.env.PARTNER_SIGNING_KEK = thirdKek;
+      const foreignEnvelope = encryptHmacSecret('foreign-secret');
+
+      process.env.PARTNER_SIGNING_KEK = newKek;
+      process.env.PARTNER_SIGNING_KEK_PREVIOUS = 'bad-previous-key';
+      expect(isHmacEnvelopeAvailable()).toBe(false);
+      expect(() => decryptHmacSecret(foreignEnvelope)).toThrow(
+        /PARTNER_SIGNING_KEK_PREVIOUS must decode to 32 bytes/,
+      );
+
+      process.env.PARTNER_SIGNING_KEK_PREVIOUS = oldKek;
+      let thrown: unknown;
+      try {
+        decryptHmacSecret(foreignEnvelope);
+      } catch (err) {
+        thrown = err;
+      }
+      expect(thrown).toBeInstanceOf(Error);
+      const message = (thrown as Error).message;
+      expect(message).toMatch(/PARTNER_SIGNING_KEK_PREVIOUS/);
+      expect(message).not.toContain(oldKek);
+      expect(message).not.toContain(newKek);
+      expect(message).not.toContain('foreign-secret');
     });
   });
 });

@@ -359,7 +359,7 @@ function makeService(
   const activity = {
     append: jest.fn(),
     appendRead: jest.fn(),
-    appendRequired: jest.fn(),
+    appendRequiredInTx: jest.fn(),
   };
   // #6405 Part Q1a, PR B: the models go behind the port's MongoDB adapter.
   const service = new WithdrawFeeCouponsService(
@@ -768,7 +768,7 @@ describe('WithdrawFeeCouponsService.summary (#4361)', () => {
     await service.list({ search: 'free' }, HQ_ACCESS);
     expect(activity.append).not.toHaveBeenCalled();
     expect(activity.appendRead).not.toHaveBeenCalled();
-    expect(activity.appendRequired).not.toHaveBeenCalled();
+    expect(activity.appendRequiredInTx).not.toHaveBeenCalled();
   });
 
   it('leaves the list as it was: the same rows, newest first, paged, with the total (PIN)', async () => {

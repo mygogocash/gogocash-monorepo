@@ -3,6 +3,10 @@ import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import { MODULE_METADATA } from '@nestjs/common/constants';
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
+import type { Pool } from 'pg';
+
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
 import { CategoryIntegrityService } from 'src/policy/category-integrity.service';
 import { Category } from 'src/offer/schemas/category.schema';
@@ -20,6 +24,7 @@ import {
 } from './involve-storage-index.mongo.adapter';
 import { USER_READ_PORT_PROVIDER } from 'src/user/user-read.mongo.adapter';
 import { InvolveStorageIndexPort } from './involve-storage-index.port';
+import { PostgresInvolveStorageIndexAdapter } from './involve-storage-index.postgres.adapter';
 import { InvolveModule } from './involve.module';
 import { InvolveService } from './involve.service';
 import { Deeplink } from './schemas/deeplink.schema';
@@ -37,16 +42,185 @@ import { Brand } from 'src/brand/schemas/brand.schema';
  * database, so the wiring is pinned here.
  */
 describe('InvolveStorageIndexPort wiring (#6465 Part 3)', () => {
+  const savedStore = process.env.DATA_STORE;
+  const savedPgUrl = process.env.POSTGRES_URL;
+  const savedProdEnabled = process.env.POSTGRES_PRODUCTION_ENABLED;
+
+  afterEach(() => {
+    if (savedStore === undefined) delete process.env.DATA_STORE;
+    else process.env.DATA_STORE = savedStore;
+    if (savedPgUrl === undefined) delete process.env.POSTGRES_URL;
+    else process.env.POSTGRES_URL = savedPgUrl;
+    if (savedProdEnabled === undefined) {
+      delete process.env.POSTGRES_PRODUCTION_ENABLED;
+    } else {
+      process.env.POSTGRES_PRODUCTION_ENABLED = savedProdEnabled;
+    }
+  });
+
   const metadata = (key: string): unknown[] =>
     (Reflect.getMetadata(key, InvolveModule) as unknown[] | undefined) ?? [];
 
-  it('lists the Mongo adapter as the port provider in InvolveModule', () => {
+  it('lists the storage-index port factory provider in InvolveModule', () => {
     expect(metadata(MODULE_METADATA.PROVIDERS)).toContain(
       INVOLVE_STORAGE_INDEX_PORT_PROVIDER,
     );
-    expect(INVOLVE_STORAGE_INDEX_PORT_PROVIDER).toEqual({
+    expect(INVOLVE_STORAGE_INDEX_PORT_PROVIDER).toMatchObject({
       provide: InvolveStorageIndexPort,
-      useClass: MongoInvolveStorageIndexAdapter,
+    });
+  });
+
+  it('resolves PostgresInvolveStorageIndexAdapter with POSTGRES_POOL when DATA_STORE=postgres and fails closed without POSTGRES_POOL', async () => {
+    process.env.DATA_STORE = 'postgres';
+    process.env.POSTGRES_PRODUCTION_ENABLED = '1';
+    process.env.POSTGRES_URL =
+      'postgres://user:pass@localhost:5432/gogocash?sslmode=verify-full&channel_binding=require';
+
+    const validRow = {
+      is_unique: true,
+      is_valid: true,
+      is_ready: true,
+      nulls_not_distinct: true,
+      key_count: 5,
+      columns: [
+        'source',
+        'user_id',
+        'offer_id',
+        'merchant_id',
+        'destination_hash',
+      ],
+      predicate: '((destination_hash IS NOT NULL) AND (source IS NOT NULL))',
+    };
+    const query = jest.fn().mockResolvedValue({ rows: [validRow] });
+    const mockPool = { query } as unknown as Pool;
+
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        INVOLVE_STORAGE_INDEX_PORT_PROVIDER,
+        { provide: POSTGRES_POOL, useValue: mockPool },
+      ],
+    }).compile();
+
+    try {
+      const adapter = moduleRef.get(InvolveStorageIndexPort);
+      expect(adapter).toBeInstanceOf(PostgresInvolveStorageIndexAdapter);
+      await expect(
+        adapter.ensureMintReservationRetentionIndex(),
+      ).resolves.toEqual({ failedLegacyDrops: 0 });
+      await expect(adapter.hasDestinationIdentityIndex()).resolves.toBe(true);
+      await expect(adapter.ensureDestinationIdentityIndex()).resolves.toBe(
+        'ready',
+      );
+      expect(query).toHaveBeenCalledTimes(2);
+    } finally {
+      await moduleRef.close();
+    }
+
+    await expect(
+      Test.createTestingModule({
+        providers: [
+          INVOLVE_STORAGE_INDEX_PORT_PROVIDER,
+          { provide: POSTGRES_POOL, useValue: null },
+        ],
+      }).compile(),
+    ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
+  });
+
+  describe('PostgresInvolveStorageIndexAdapter unit edge cases', () => {
+    function makeRow(overrides: Partial<Record<string, unknown>> = {}) {
+      return {
+        is_unique: true,
+        is_valid: true,
+        is_ready: true,
+        nulls_not_distinct: true,
+        key_count: 5,
+        columns: [
+          'source',
+          'user_id',
+          'offer_id',
+          'merchant_id',
+          'destination_hash',
+        ],
+        predicate: '((destination_hash IS NOT NULL) AND (source IS NOT NULL))',
+        ...overrides,
+      };
+    }
+
+    it('accepts exact predicate in either conjunct order and stricter null predicate, and rejects drifted/invalid indexes', async () => {
+      const query = jest.fn();
+      const adapter = new PostgresInvolveStorageIndexAdapter({
+        query,
+      } as unknown as Pool);
+
+      // Reversed conjunct order
+      query.mockResolvedValueOnce({
+        rows: [
+          makeRow({
+            predicate: '(source IS NOT NULL AND destination_hash IS NOT NULL)',
+          }),
+        ],
+      });
+      await expect(adapter.hasDestinationIdentityIndex()).resolves.toBe(true);
+
+      // Stricter full unique index (no partial filter)
+      query.mockResolvedValueOnce({ rows: [makeRow({ predicate: null })] });
+      await expect(adapter.hasDestinationIdentityIndex()).resolves.toBe(true);
+
+      // Missing index
+      query.mockResolvedValueOnce({ rows: [] });
+      await expect(adapter.hasDestinationIdentityIndex()).resolves.toBe(false);
+
+      // Extra predicate excludes valid cache rows
+      query.mockResolvedValueOnce({
+        rows: [
+          makeRow({
+            predicate:
+              '((destination_hash IS NOT NULL) AND (source IS NOT NULL) AND (offer_id > 0))',
+          }),
+        ],
+      });
+      await expect(adapter.hasDestinationIdentityIndex()).resolves.toBe(false);
+
+      // Non-unique, invalid, wrong column order, or missing NULLS NOT DISTINCT
+      for (const bad of [
+        { is_unique: false },
+        { is_valid: false },
+        { is_ready: false },
+        { nulls_not_distinct: false },
+        {
+          columns: [
+            'user_id',
+            'source',
+            'offer_id',
+            'merchant_id',
+            'destination_hash',
+          ],
+        },
+      ]) {
+        query.mockResolvedValueOnce({ rows: [makeRow(bad)] });
+        await expect(adapter.hasDestinationIdentityIndex()).resolves.toBe(
+          false,
+        );
+      }
+    });
+
+    it('returns duplicates when index is absent and duplicates exist, and throws when index is absent with no duplicates', async () => {
+      const query = jest.fn();
+      const adapter = new PostgresInvolveStorageIndexAdapter({
+        query,
+      } as unknown as Pool);
+
+      query.mockResolvedValueOnce({ rows: [] }); // hasDestinationIdentityIndex -> false
+      query.mockResolvedValueOnce({ rows: [{ dup: 1 }] }); // duplicate found
+      await expect(adapter.ensureDestinationIdentityIndex()).resolves.toBe(
+        'duplicates',
+      );
+
+      query.mockResolvedValueOnce({ rows: [] }); // hasDestinationIdentityIndex -> false
+      query.mockResolvedValueOnce({ rows: [] }); // no duplicates
+      await expect(adapter.ensureDestinationIdentityIndex()).rejects.toThrow(
+        'affiliate_destination_identity_unique_v1',
+      );
     });
   });
 

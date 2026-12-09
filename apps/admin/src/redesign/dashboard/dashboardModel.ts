@@ -18,6 +18,7 @@ import type {
 } from "@/types/api";
 import { marketDisplayName, orderedMarketCodes } from "@/lib/marketFilter";
 import { isHqCountrySet, type AdminCountrySet } from "@/lib/rbac/geoScope";
+import { safeHttpsUrl } from "@/lib/securityPrimitives";
 
 import { EMPTY_VALUE, formatDateTimeLine, formatMoney } from "../format";
 import { FILED_RANGES, type FiledRange } from "../ui/RangeToggle";
@@ -799,16 +800,6 @@ function logoInitials(name: string, kind: "brand" | "partner"): string {
   return letters.toUpperCase();
 }
 
-/** Only an absolute https URL is drawn; anything else keeps the letter tile. */
-function safeLogoUrl(url: string | null | undefined): string | null {
-  if (!url) return null;
-  try {
-    return new URL(url).protocol === "https:" ? url : null;
-  } catch {
-    return null;
-  }
-}
-
 /** Each table shows the top five rows, as drawn; "View all" opens the rest. */
 const TABLE_ROWS = 5;
 
@@ -842,7 +833,7 @@ export function buildShareRows(
         initials: logoInitials(row.name, kind),
         tone:
           kind === "brand" ? BRAND_TONES[rank % BRAND_TONES.length] : "plain",
-        url: kind === "brand" ? safeLogoUrl(row.logoUrl) : null,
+        url: kind === "brand" ? safeHttpsUrl(row.logoUrl) : null,
       },
       tieBreak: row.tieBreak,
     };

@@ -1,4 +1,5 @@
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
+import { MongoAffiliateCatalogueAdapter } from './affiliate-catalogue.mongo.adapter';
 import { MultiLinkRateRefreshService } from './multi-link-rate-refresh.service';
 
 const NOW = new Date('2026-09-27T22:00:00.000Z');
@@ -30,6 +31,14 @@ function offerModelWith(rows: Record<string, unknown>[]) {
   };
 }
 
+/**
+ * #6398 Part 8: the service reads and saves through the catalogue port; the
+ * real MongoDB adapter is built over the stand-in model.
+ */
+function catalogueOver(model: ReturnType<typeof offerModelWith>) {
+  return new MongoAffiliateCatalogueAdapter(model as never, {} as never);
+}
+
 function partner(source: string, refreshOffer: jest.Mock, enabled = true) {
   return { source, isEnabled: () => enabled, refreshOffer };
 }
@@ -53,7 +62,7 @@ describe('MultiLinkRateRefreshService', () => {
       .fn()
       .mockResolvedValue({ commissions: [{ Commission: '1.2%' }] });
     const service = new MultiLinkRateRefreshService(
-      model as never,
+      catalogueOver(model),
       registryWith(partner('involve', refreshOffer)) as never,
     );
 
@@ -73,7 +82,7 @@ describe('MultiLinkRateRefreshService', () => {
   it('loads only live, grouped partner links, by the same rule the shop list uses', async () => {
     const model = offerModelWith([]);
     const service = new MultiLinkRateRefreshService(
-      model as never,
+      catalogueOver(model),
       registryWith() as never,
     );
 
@@ -97,7 +106,7 @@ describe('MultiLinkRateRefreshService', () => {
     ]);
     const refreshOffer = jest.fn().mockResolvedValue({ commissions: [] });
     const service = new MultiLinkRateRefreshService(
-      model as never,
+      catalogueOver(model),
       registryWith(partner('involve', refreshOffer)) as never,
     );
 
@@ -115,7 +124,7 @@ describe('MultiLinkRateRefreshService', () => {
     ]);
     const refreshOffer = jest.fn();
     const service = new MultiLinkRateRefreshService(
-      model as never,
+      catalogueOver(model),
       registryWith(partner('involve', refreshOffer)) as never,
     );
 
@@ -135,7 +144,7 @@ describe('MultiLinkRateRefreshService', () => {
       max_cap: 1,
     });
     const service = new MultiLinkRateRefreshService(
-      model as never,
+      catalogueOver(model),
       registryWith(partner('involve', refreshOffer)) as never,
     );
 
@@ -156,7 +165,7 @@ describe('MultiLinkRateRefreshService', () => {
   it('given a refresh succeeds > then never changes whether the link is shown', async () => {
     const model = offerModelWith([link('cps-5031'), link('kol-5030')]);
     const service = new MultiLinkRateRefreshService(
-      model as never,
+      catalogueOver(model),
       registryWith(
         partner('involve', jest.fn().mockResolvedValue({ commissions: [] })),
       ) as never,
@@ -177,7 +186,7 @@ describe('MultiLinkRateRefreshService', () => {
     ]);
     const refreshOffer = jest.fn().mockResolvedValue({ commissions: [] });
     const service = new MultiLinkRateRefreshService(
-      model as never,
+      catalogueOver(model),
       registryWith(partner('involve', refreshOffer)) as never,
     );
 
@@ -202,7 +211,7 @@ describe('MultiLinkRateRefreshService', () => {
     ]);
     const accesstradeRefresh = jest.fn();
     const service = new MultiLinkRateRefreshService(
-      model as never,
+      catalogueOver(model),
       registryWith(
         partner('involve', jest.fn().mockResolvedValue({ commissions: [] })),
         partner('accesstrade', accesstradeRefresh, false),
@@ -231,7 +240,7 @@ describe('MultiLinkRateRefreshService', () => {
       offer._id === 'new-5096' ? null : { commissions: [] },
     );
     const service = new MultiLinkRateRefreshService(
-      model as never,
+      catalogueOver(model),
       registryWith(partner('involve', refreshOffer)) as never,
     );
 
@@ -250,7 +259,7 @@ describe('MultiLinkRateRefreshService', () => {
       return { commissions: [] };
     });
     const service = new MultiLinkRateRefreshService(
-      model as never,
+      catalogueOver(model),
       registryWith(partner('involve', refreshOffer)) as never,
     );
 
@@ -274,7 +283,7 @@ describe('MultiLinkRateRefreshService', () => {
       offer_name_display: 'Hijacked',
     });
     const service = new MultiLinkRateRefreshService(
-      model as never,
+      catalogueOver(model),
       registryWith(partner('involve', refreshOffer)) as never,
     );
 
@@ -295,7 +304,7 @@ describe('MultiLinkRateRefreshService', () => {
           : jest.fn().mockResolvedValue({ matchedCount: 1 }),
     }));
     const service = new MultiLinkRateRefreshService(
-      model as never,
+      catalogueOver(model),
       registryWith(
         partner('involve', jest.fn().mockResolvedValue({ commissions: [] })),
       ) as never,
@@ -316,7 +325,7 @@ describe('MultiLinkRateRefreshService', () => {
     ]);
     const refreshOffer = jest.fn().mockResolvedValue({ commissions: [] });
     const service = new MultiLinkRateRefreshService(
-      model as never,
+      catalogueOver(model),
       registryWith(partner('involve', refreshOffer)) as never,
     );
 
@@ -333,7 +342,7 @@ describe('MultiLinkRateRefreshService', () => {
     const model = offerModelWith([link('cps-5031'), link('kol-5030')]);
     const refreshOffer = jest.fn().mockResolvedValue({ commissions: [] });
     const service = new MultiLinkRateRefreshService(
-      model as never,
+      catalogueOver(model),
       registryWith(partner('involve', refreshOffer)) as never,
     );
 
@@ -352,7 +361,7 @@ describe('MultiLinkRateRefreshService', () => {
       return null;
     });
     const service = new MultiLinkRateRefreshService(
-      model as never,
+      catalogueOver(model),
       registryWith(partner('involve', refreshOffer)) as never,
     );
 
@@ -379,7 +388,7 @@ describe('MultiLinkRateRefreshService', () => {
     ]);
     const refreshOffer = jest.fn().mockResolvedValue({ commissions: [] });
     const service = new MultiLinkRateRefreshService(
-      model as never,
+      catalogueOver(model),
       registryWith(partner('involve', refreshOffer)) as never,
     );
 
@@ -407,7 +416,7 @@ describe('MultiLinkRateRefreshService', () => {
     ]);
     const refreshOffer = jest.fn().mockResolvedValue({ commissions: [] });
     const service = new MultiLinkRateRefreshService(
-      model as never,
+      catalogueOver(model),
       registryWith(partner('accesstrade', refreshOffer)) as never,
     );
 
@@ -430,7 +439,7 @@ describe('MultiLinkRateRefreshService', () => {
     const optimiseRefresh = jest.fn().mockResolvedValue({ commissions: [] });
     const involveRefresh = jest.fn().mockResolvedValue({ commissions: [] });
     const service = new MultiLinkRateRefreshService(
-      model as never,
+      catalogueOver(model),
       registryWith(
         partner('optimise', optimiseRefresh),
         partner('involve', involveRefresh),
@@ -461,7 +470,7 @@ describe('MultiLinkRateRefreshService', () => {
       link('opt-2', { source: 'optimise' }),
     ]);
     const service = new MultiLinkRateRefreshService(
-      model as never,
+      catalogueOver(model),
       registryWith(partner('optimise', jest.fn(), false)) as never,
     );
     const wait = jest

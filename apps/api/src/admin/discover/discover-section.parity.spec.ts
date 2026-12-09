@@ -12,10 +12,6 @@ import {
   startTestPostgres,
   type TestPostgres,
 } from 'src/test-support/local-postgres';
-import {
-  prismaOnPool,
-  type SpecPrismaClient,
-} from 'src/test-support/prisma-on-pool';
 
 import { MongoDiscoverSectionAdapter } from './discover-section.mongo.adapter';
 import { PostgresDiscoverSectionAdapter } from './discover-section.postgres.adapter';
@@ -163,7 +159,6 @@ describeBoth(
     let server: TestPostgres;
     let schema: string;
     let pool: Pool;
-    let prisma: SpecPrismaClient;
     let mongoPort: DiscoverSectionPort;
     let postgresPort: DiscoverSectionPort;
 
@@ -185,15 +180,13 @@ describeBoth(
       server = await startTestPostgres();
       schema = await server.createSchema('parity');
       pool = server.newPool(4);
-      prisma = await prismaOnPool(pool);
       await applyMigrationFile(pool, '0016_discover_sections.sql', schema);
-      postgresPort = new PostgresDiscoverSectionAdapter(prisma, schema);
+      postgresPort = new PostgresDiscoverSectionAdapter(pool, schema);
       jest.useFakeTimers({ now: T0, doNotFake: [...DO_NOT_FAKE] });
     });
 
     afterAll(async () => {
       jest.useRealTimers();
-      await prisma?.$disconnect().catch(() => undefined);
       await connection?.dropDatabase().catch(() => undefined);
       await connection?.close();
       await server?.stop();

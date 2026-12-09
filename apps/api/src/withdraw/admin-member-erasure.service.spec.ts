@@ -10,6 +10,11 @@ import { Types } from 'mongoose';
 
 import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
 import { AdminMemberErasureService } from './admin-member-erasure.service';
+import { MongoAdminMemberErasureAdapter } from './admin-member-erasure.mongo.adapter';
+import {
+  mongoSessionOf,
+  MongoTransactionAdapter,
+} from 'src/data-access/transaction.mongo.adapter';
 
 const USER = '69520564e1e210338c1d2b87';
 const NOW = new Date('2026-10-28T10:00:00.000Z');
@@ -25,15 +30,16 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
     find: jest.fn(),
     updateMany: jest.fn(),
   };
-  const adminActivity = { appendRequired: jest.fn() };
+  const adminActivity = { appendRequiredInTx: jest.fn() };
+  let lastActivitySession: unknown;
   const analytics = { capture: jest.fn() };
   const withTransaction = jest.fn(async (work: () => Promise<void>) => work());
   const endSession = jest.fn().mockResolvedValue(undefined);
   const session = { withTransaction, endSession };
   const connection = { startSession: jest.fn().mockResolvedValue(session) };
   const service = new AdminMemberErasureService(
-    userModel as never,
-    connection as never,
+    new MongoAdminMemberErasureAdapter(userModel as never),
+    new MongoTransactionAdapter(connection as never),
     adminActivity as never,
     analytics as never,
   );
@@ -57,7 +63,10 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
     withTransaction.mockImplementation(async (work: () => Promise<void>) =>
       work(),
     );
-    adminActivity.appendRequired.mockResolvedValue(undefined);
+    lastActivitySession = undefined;
+    adminActivity.appendRequiredInTx.mockImplementation(async (_row, tx) => {
+      lastActivitySession = tx ? mongoSessionOf(tx) : undefined;
+    });
     analytics.capture.mockResolvedValue(undefined);
     userModel.findById.mockReturnValue(chain(untouched));
     userModel.find.mockReturnValue({ exec: jest.fn().mockResolvedValue([]) });
@@ -89,8 +98,8 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
       deletion_scheduled_for: new Date(IN_30_DAYS),
     });
     expect(options).toEqual({ returnDocument: 'after', session });
-    expect(adminActivity.appendRequired).toHaveBeenCalledTimes(1);
-    expect(adminActivity.appendRequired).toHaveBeenCalledWith(
+    expect(adminActivity.appendRequiredInTx).toHaveBeenCalledTimes(1);
+    expect(adminActivity.appendRequiredInTx).toHaveBeenCalledWith(
       {
         actor_type: 'admin',
         actor_id: 'admin-1',
@@ -101,8 +110,9 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
         summary: 'Scheduled personal data deletion in 30 days',
         metadata: { deletion_scheduled_for: IN_30_DAYS, grace_days: 30 },
       },
-      session,
+      expect.anything(),
     );
+    expect(lastActivitySession).toBe(session);
     expect(endSession).toHaveBeenCalledTimes(1);
   });
 
@@ -126,7 +136,7 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
     expect(connection.startSession).not.toHaveBeenCalled();
     expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
     expect(analytics.capture).not.toHaveBeenCalled();
-    expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+    expect(adminActivity.appendRequiredInTx).not.toHaveBeenCalled();
   });
 
   it('given an anonymized member > then it reports already_deleted and writes nothing', async () => {
@@ -180,7 +190,7 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
   });
 
   it('given the activity record cannot be written > then the call fails and reports nothing scheduled', async () => {
-    adminActivity.appendRequired.mockRejectedValueOnce(
+    adminActivity.appendRequiredInTx.mockRejectedValueOnce(
       new Error('activity store down'),
     );
 
@@ -211,7 +221,7 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
       anonymizedAt: null,
       mergedAccountIds: [],
     });
-    expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+    expect(adminActivity.appendRequiredInTx).not.toHaveBeenCalled();
     expect(analytics.capture).not.toHaveBeenCalled();
   });
 
@@ -249,7 +259,7 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
         deletion_scheduled_for: new Date(IN_30_DAYS),
       };
     });
-    adminActivity.appendRequired.mockImplementation(async () => {
+    adminActivity.appendRequiredInTx.mockImplementation(async () => {
       steps.push('activity');
     });
     withTransaction.mockImplementationOnce(failFirstCommit(steps));
@@ -323,7 +333,7 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
 
   it('given the first commit fails and the retry commits > then the event goes out once, after the commit (#4422)', async () => {
     const steps: string[] = [];
-    adminActivity.appendRequired.mockImplementation(async () => {
+    adminActivity.appendRequiredInTx.mockImplementation(async () => {
       steps.push('activity');
     });
     analytics.capture.mockImplementation(async () => {
@@ -455,7 +465,7 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
         },
       });
       expect(manyOptions).toEqual({ session });
-      expect(adminActivity.appendRequired).toHaveBeenCalledWith(
+      expect(adminActivity.appendRequiredInTx).toHaveBeenCalledWith(
         expect.objectContaining({
           entity_id: KEPT,
           metadata: {
@@ -465,8 +475,9 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
             subject_ids: [CLOSED, CLOSED_OF_CLOSED],
           },
         }),
-        session,
+        expect.anything(),
       );
+      expect(lastActivitySession).toBe(session);
     });
 
     it('given the kept account lists nothing (before B2 writes the lists) > then only it is scheduled, with no read of other accounts', async () => {
@@ -656,7 +667,7 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
       });
       expect(update).toEqual({ $unset: { deletion_follows_user_id: '' } });
       expect(options).toEqual({ returnDocument: 'after', session });
-      expect(adminActivity.appendRequired).toHaveBeenCalledWith(
+      expect(adminActivity.appendRequiredInTx).toHaveBeenCalledWith(
         expect.objectContaining({
           entity_id: CLOSED,
           action: 'user.erasure_scheduled',
@@ -664,8 +675,9 @@ describe('AdminMemberErasureService (#4066, D20)', () => {
             no_longer_follows_user_id: KEPT,
           }),
         }),
-        session,
+        expect.anything(),
       );
+      expect(lastActivitySession).toBe(session);
     });
 
     it('control: a closed account with its own deletion (no follow mark) > then already_scheduled, nothing written', async () => {

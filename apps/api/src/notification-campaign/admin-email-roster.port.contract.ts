@@ -24,6 +24,10 @@ export interface AdminEmailRosterContractHarness {
   brokenPort(): AdminEmailRosterPort;
   /** True for the error the broken port's store raises. */
   isStoreDownError(error: unknown): boolean;
+  /** False when the store column forces string emails (`user_admins.email text`). */
+  supportsNonStringEmail?: boolean;
+  /** False when the store enforces a unique index on `email`. */
+  supportsDuplicateEmails?: boolean;
 }
 
 const ROUTED = ['superadmin', 'accountant'] as const;
@@ -79,6 +83,13 @@ export function describeAdminEmailRosterPortContract(
     });
 
     it('listOpsRoutingAdmins answers an email that is not a string as stored, and a missing one as absent', async () => {
+      if (h.supportsNonStringEmail === false) {
+        await h.storeAdmins(admin(undefined, 'accountant'));
+        expect(sorted(await h.port().listOpsRoutingAdmins(ROUTED))).toEqual([
+          { role: 'accountant' },
+        ]);
+        return;
+      }
       await h.storeAdmins(
         admin(42, 'superadmin'),
         admin(undefined, 'accountant'),
@@ -90,6 +101,14 @@ export function describeAdminEmailRosterPortContract(
     });
 
     it('listOpsRoutingAdmins answers every admin of a listed role, a repeated address included', async () => {
+      if (h.supportsDuplicateEmails === false) {
+        await h.storeAdmins(
+          admin('root@example.test', 'superadmin'),
+          admin('ROOT@example.test', 'superadmin'),
+        );
+        expect(await h.port().listOpsRoutingAdmins(ROUTED)).toHaveLength(2);
+        return;
+      }
       await h.storeAdmins(
         admin('root@example.test', 'superadmin'),
         admin('ROOT@example.test', 'superadmin'),

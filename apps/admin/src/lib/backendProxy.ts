@@ -20,6 +20,8 @@ import {
 
 /** Cap for buffered proxy bodies (banner/brand multipart). Reject before reading. */
 export const MAX_PROXY_BODY_BYTES = MAX_ADMIN_UPLOAD_BYTES;
+/** Upstream deadline so hung backend sockets never hold BFF workers indefinitely. */
+export const DEFAULT_PROXY_UPSTREAM_TIMEOUT_MS = 120_000;
 
 const HOP_BY_HOP_HEADERS = new Set([
   "connection",
@@ -51,6 +53,7 @@ function privateBackendResponseHeaders(upstream?: Headers): Headers {
   headers.set("CDN-Cache-Control", "no-store");
   headers.set("Cloudflare-CDN-Cache-Control", "no-store");
   headers.set("Surrogate-Control", "no-store");
+  headers.set("X-Content-Type-Options", "nosniff");
   // next.config sets no CSP on /api/backend/*, so every response built here
   // forbids framing itself (#3632). A proxied file is given its sandbox CSP
   // after this, in hardenProxiedResponseHeaders.
@@ -436,6 +439,11 @@ export async function proxyToBackend(
     args.search,
   );
 
+  const timeoutSignal = AbortSignal.timeout(DEFAULT_PROXY_UPSTREAM_TIMEOUT_MS);
+  const upstreamSignal = args.signal
+    ? AbortSignal.any([args.signal, timeoutSignal])
+    : timeoutSignal;
+
   const fetchImpl = args.fetchImpl ?? fetch;
   const init: RequestInit = {
     method,
@@ -444,7 +452,7 @@ export async function proxyToBackend(
     cache: "no-store",
     // Native fetch owns abort propagation and its listener/stream cleanup; do
     // not add a second controller or detach the signal after receiving headers.
-    signal: args.signal,
+    signal: upstreamSignal,
   };
   if (method !== "GET" && method !== "HEAD" && args.body) {
     init.body = args.body;

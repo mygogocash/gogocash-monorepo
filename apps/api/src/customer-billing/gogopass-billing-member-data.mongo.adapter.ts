@@ -1,4 +1,4 @@
-import { Injectable, type Provider } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
@@ -137,9 +137,3 @@ export class MongoGoGoPassBillingMemberDataAdapter extends GoGoPassBillingMember
     return rows.map(plainRow);
   }
 }
-
-/** The member reader's port, on MongoDB, for `GoGoPassBillingLedgerDataModule`. */
-export const GOGOPASS_BILLING_MEMBER_DATA_PORT_PROVIDER: Provider = {
-  provide: GoGoPassBillingMemberDataPort,
-  useClass: MongoGoGoPassBillingMemberDataAdapter,
-};

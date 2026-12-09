@@ -66,10 +66,10 @@ describe('BrandJoinPort wiring (#6402 Part 38)', () => {
 
   it('provides the MongoDB adapter for the port', () => {
     expect(port).toBeInstanceOf(MongoBrandJoinAdapter);
-    expect(BRAND_JOIN_PORT_PROVIDER).toEqual({
+    expect(BRAND_JOIN_PORT_PROVIDER).toMatchObject({
       provide: BrandJoinPort,
-      useClass: MongoBrandJoinAdapter,
     });
+    expect('useFactory' in BRAND_JOIN_PORT_PROVIDER).toBe(true);
   });
 
   it.each(JOIN_ADAPTER_CASES.map((c) => [c.name, c] as const))(

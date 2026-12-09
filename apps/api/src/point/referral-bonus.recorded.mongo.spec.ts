@@ -48,6 +48,9 @@ import {
   settleReferralBonuses,
   type ReferralBonusSettleMode,
 } from './referral-bonus-settle';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+
+import { MongoReferralProgrammeAdapter } from './referral-programme.mongo.adapter';
 import { ReferralProgrammeService } from './referral-programme.service';
 import {
   REFERRAL_REWARD_DEFAULTS,
@@ -965,8 +968,8 @@ describeMongo(
           .createIndex(index.key, { name: index.name, unique: index.unique });
       }
       programme = new ReferralProgrammeService(
-        feeRateModel,
-        programmeModel,
+        new MongoReferralProgrammeAdapter(feeRateModel, programmeModel),
+        new MongoTransactionAdapter(programmeModel.db as never),
         new AdminActivityService(
           new (
             await import('../admin/activity/admin-activity.mongo.adapter.ts')
@@ -1996,8 +1999,7 @@ describeMongo(
       },
       async () => {
         const plain = new ReferralProgrammeService(
-          feeRateModel,
-          programmeModel,
+          new MongoReferralProgrammeAdapter(feeRateModel, programmeModel),
         );
         const saved = await log.concurrently(
           () => plain.save(rulesSave, ACTOR),

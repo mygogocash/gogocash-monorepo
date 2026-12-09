@@ -5,14 +5,16 @@
  * Reports stuck affiliate mint reservations and TikTok-family offer rows.
  * Does NOT mutate data. user_id is hashed; preview_url query strings are stripped.
  *
- * Usage (from repo root, with production MONGO_URI in env — never paste URI in chat):
+ * Usage (from repo root, with production MONGO_URI or DATA_STORE=postgres POSTGRES_URL in env — never paste URI in chat):
  *   MONGO_URI='…' node scripts/ops/tiktok-shop-1525-audit.mjs
  *   MONGO_URI='…' node scripts/ops/tiktok-shop-1525-audit.mjs --json
+ *   DATA_STORE=postgres POSTGRES_URL='…' node scripts/ops/tiktok-shop-1525-audit.mjs --json
  */
 "use strict";
 
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 
 import {
   REVIEWED_TIKTOK_SHOP_DOMAINS,
@@ -20,31 +22,28 @@ import {
   TIKTOK_MERCHANT_IDS,
   TIKTOK_OFFER_IDS,
   classifyStuckRow,
+  mapPgOfferRow,
+  mapPgReservationRow,
   redactSecrets,
+  resolveDataStore,
   summarizeOffer,
+  validatePostgresUrl,
 } from "./tiktok-shop-1525-lib.mjs";
 
 const RESERVATION_COLLECTION = "affiliate_mint_reservations";
 const OFFER_COLLECTION = "offers";
+const PG_STATEMENT_TIMEOUT_MS = 20_000;
 
 function parseArgs(argv) {
   return { json: argv.includes("--json") };
 }
 
-async function runAudit({ uri, json, now = Date.now() }) {
-  if (!uri) {
-    console.error("MONGO_URI is required (read-only audit).");
-    process.exitCode = 1;
-    return 1;
-  }
-
+async function fetchAuditDataMongo({ uri, cutoff }) {
   const { MongoClient } = await import("mongodb");
   const client = new MongoClient(uri);
   await client.connect();
   try {
     const db = client.db();
-    const cutoff = new Date(now - STUCK_GRACE_MS);
-
     const stuckRows = await db
       .collection(RESERVATION_COLLECTION)
       .find({
@@ -83,6 +82,91 @@ async function runAudit({ uri, json, now = Date.now() }) {
         updatedAt: 1,
       })
       .toArray();
+
+    return { stuckRows, tiktokOffers };
+  } finally {
+    await client.close();
+  }
+}
+
+async function fetchAuditDataPostgres({ postgresUrl, cutoff }) {
+  const validatedUrl = validatePostgresUrl(postgresUrl);
+  const { Client } = createRequire(
+    resolve(dirname(fileURLToPath(import.meta.url)), "../../apps/api/package.json"),
+  )("pg");
+  const client = new Client({
+    connectionString: validatedUrl,
+    statement_timeout: PG_STATEMENT_TIMEOUT_MS,
+    query_timeout: PG_STATEMENT_TIMEOUT_MS + 10_000,
+    connectionTimeoutMillis: 15_000,
+    application_name: "tiktok-shop-1525-audit",
+  });
+  await client.connect();
+  try {
+    await client.query("BEGIN TRANSACTION READ ONLY");
+    try {
+      await client.query(
+        `SET LOCAL statement_timeout = '${PG_STATEMENT_TIMEOUT_MS}ms'`,
+      );
+      const stuckResult = await client.query(
+        `SELECT id, user_id, offer_id, merchant_id, status, lease_expires_at,
+                provider_status_code, tracked_deeplink, tracked_deeplink_kind
+         FROM affiliate_mint_reservations
+         WHERE status = 'provider_started'
+           AND lease_expires_at IS NOT NULL
+           AND lease_expires_at <= $1
+           AND (offer_id = ANY($2::numeric[]) OR merchant_id = ANY($3::numeric[]))`,
+        [cutoff, TIKTOK_OFFER_IDS, TIKTOK_MERCHANT_IDS],
+      );
+      const offersResult = await client.query(
+        `SELECT id, offer_id, merchant_id, offer_name, offer_name_display,
+                disabled, status, partner_availability, source, commission_store,
+                is_platform, preview_url, merchant_domains, updated_at
+         FROM offers
+         WHERE offer_id = ANY($1::bigint[])
+            OR merchant_id = ANY($2::bigint[])
+            OR offer_name ~* $3
+            OR offer_name_display ~* $3`,
+        [TIKTOK_OFFER_IDS, TIKTOK_MERCHANT_IDS, "tiktok"],
+      );
+      await client.query("COMMIT");
+      return {
+        stuckRows: stuckResult.rows.map(mapPgReservationRow),
+        tiktokOffers: offersResult.rows.map(mapPgOfferRow),
+      };
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw error;
+    }
+  } finally {
+    await client.end().catch(() => {});
+  }
+}
+
+export async function runAudit({
+  dataStore = "mongo",
+  uri,
+  postgresUrl,
+  json,
+  now = Date.now(),
+}) {
+  if (dataStore === "postgres") {
+    if (!postgresUrl) {
+      console.error("POSTGRES_URL is required (read-only audit).");
+      process.exitCode = 1;
+      return 1;
+    }
+  } else if (!uri) {
+    console.error("MONGO_URI is required (read-only audit).");
+    process.exitCode = 1;
+    return 1;
+  }
+
+  const cutoff = new Date(now - STUCK_GRACE_MS);
+  const { stuckRows, tiktokOffers } =
+    dataStore === "postgres"
+      ? await fetchAuditDataPostgres({ postgresUrl, cutoff })
+      : await fetchAuditDataMongo({ uri, cutoff });
 
     const report = {
       schema: "gogocash.tiktok-shop-1525-audit.v1",
@@ -153,20 +237,29 @@ async function runAudit({ uri, json, now = Date.now() }) {
       console.log(`  ${step}`);
     }
     return 0;
-  } finally {
-    await client.close();
-  }
 }
 
 async function main() {
   const { json } = parseArgs(process.argv.slice(2));
+  const dataStore = resolveDataStore(process.env);
+  if (dataStore === "postgres") {
+    const postgresUrl = process.env.POSTGRES_URL?.trim();
+    if (!postgresUrl) {
+      console.error("POSTGRES_URL is required (read-only audit).");
+      process.exitCode = 1;
+      return;
+    }
+    const code = await runAudit({ dataStore, postgresUrl, json });
+    process.exitCode = code;
+    return;
+  }
   const uri = process.env.MONGO_URI?.trim();
   if (!uri) {
     console.error("MONGO_URI is required (read-only audit).");
     process.exitCode = 1;
     return;
   }
-  const code = await runAudit({ uri, json });
+  const code = await runAudit({ dataStore, uri, json });
   process.exitCode = code;
 }
 

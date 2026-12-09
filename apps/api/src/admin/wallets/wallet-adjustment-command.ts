@@ -3,6 +3,13 @@ import { createHash } from 'node:crypto';
 import type { ClientSession, Connection, Model } from 'mongoose';
 import { Types } from 'mongoose';
 
+import {
+  mongoFilter,
+  mongoIn,
+  requireObjectId,
+  requireTrimmedString,
+} from 'src/common/mongo-query';
+
 import type {
   AdminActivityService,
   AppendActivityInput,
@@ -183,7 +190,14 @@ export async function commitWalletAdjustmentWithOutcome(
   deps: WalletAdjustmentWriteDeps,
   input: WalletAdjustmentWriteInput,
 ): Promise<{ adjustment: Record<string, unknown>; created: boolean }> {
-  const { userId, effect, actor, idempotencyKey } = input;
+  const { effect, actor } = input;
+  const memberId = requireObjectId(input.userId, 'user id');
+  const userId = memberId.toHexString();
+  const idempotencyKey = requireTrimmedString(
+    input.idempotencyKey,
+    500,
+    'idempotency key',
+  );
   const effectHash = walletAdjustmentEffectHash(effect);
   // #3114 S2b: the payout record joins this transaction. The mode is decided
   // before it starts, so reading the index can never abort the adjustment.
@@ -200,7 +214,6 @@ export async function commitWalletAdjustmentWithOutcome(
       // write against every concurrent balance check and against a racing
       // retry of the same command. #4336 (#5199 review M2): a merged account
       // is not locked, so nothing is credited or debited on it.
-      const memberId = new Types.ObjectId(userId);
       const user = await deps.userModel
         .findOneAndUpdate(
           { _id: memberId, ...NOT_MERGED },
@@ -221,10 +234,12 @@ export async function commitWalletAdjustmentWithOutcome(
         const owners = await mergedKeyOwners(deps.userModel, memberId, session);
         if (!owners) throw new NotFoundException(`User ${userId} not found`);
         const spent = await deps.walletAdjustmentModel
-          .findOne({
-            user_id: { $in: owners },
-            idempotency_key: idempotencyKey,
-          })
+          .findOne(
+            mongoFilter({
+              user_id: mongoIn(owners),
+              idempotency_key: idempotencyKey,
+            }),
+          )
           .session(session)
           .exec();
         if (spent?.idempotency_effect_hash !== effectHash) {
@@ -235,10 +250,12 @@ export async function commitWalletAdjustmentWithOutcome(
       }
 
       const existing = await deps.walletAdjustmentModel
-        .findOne({
-          user_id: new Types.ObjectId(userId),
-          idempotency_key: idempotencyKey,
-        })
+        .findOne(
+          mongoFilter({
+            user_id: memberId,
+            idempotency_key: idempotencyKey,
+          }),
+        )
         .session(session)
         .exec();
       if (existing) {
@@ -301,7 +318,7 @@ export async function commitWalletAdjustmentWithOutcome(
         [
           {
             ...(input.adjustmentId ? { _id: input.adjustmentId } : {}),
-            user_id: new Types.ObjectId(userId),
+            user_id: memberId,
             type: effect.type,
             amount: effect.amount,
             currency: effect.currency,

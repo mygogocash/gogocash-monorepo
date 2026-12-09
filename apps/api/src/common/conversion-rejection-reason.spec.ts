@@ -57,6 +57,13 @@ describe('conversion rejection reason types (#3131)', () => {
     );
   });
 
+  it('strips repeated trailing dots in linear time without ReDoS backtracking', () => {
+    const startedAt = Date.now();
+    const result = partnerNoteKey(`reason ${'.'.repeat(60_000)}`);
+    expect(result).toBe('reason');
+    expect(Date.now() - startedAt).toBeLessThan(250);
+  });
+
   describe('classifyRejectionReason', () => {
     it('types the known Involve note as shop_cant_find, whatever its casing', () => {
       for (const note of [

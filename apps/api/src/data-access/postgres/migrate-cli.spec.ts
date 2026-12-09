@@ -329,4 +329,72 @@ describe('postgres-migrate, a failure never prints the connection string', () =>
     expect(pool.end).toHaveBeenCalledTimes(1);
     expectNoSecrets(dump);
   });
+
+  it('refuses a -pooler. host without connecting, and prefers POSTGRES_MIGRATE_URL (#6736 L3)', async () => {
+    const createPool = jest.fn(() => {
+      throw new Error('must not be called');
+    });
+    const pooledUrl = `postgres://${USER}:${PASSWORD}@ep-cool-123-pooler.ap-southeast-1.aws.neon.tech:5432/${DATABASE}?sslmode=require`;
+    const { code, dump } = await run(
+      [],
+      { POSTGRES_URL: pooledUrl },
+      {
+        createPool,
+      },
+    );
+    expect(code).toBe(1);
+    expect(createPool).not.toHaveBeenCalled();
+    expect(dump).toContain('POSTGRES_MIGRATE_URL');
+    expectNoSecrets(dump);
+    expect(dump).not.toContain('ep-cool-123-pooler');
+
+    const directUrl = `postgres://${USER}:${PASSWORD}@ep-cool-123.ap-southeast-1.aws.neon.tech:5432/${DATABASE}?sslmode=require`;
+    const seenEnvUrls: Array<string | undefined> = [];
+    const { code: okCode } = await run(
+      [],
+      { POSTGRES_URL: pooledUrl, POSTGRES_MIGRATE_URL: directUrl },
+      {
+        createPool: (e) => {
+          seenEnvUrls.push(e.POSTGRES_URL);
+          return failingPool(new Error('stub'));
+        },
+      },
+    );
+    expect(okCode).toBe(1);
+    expect(seenEnvUrls).toEqual([directUrl]);
+  });
+
+  it('returns exit code 1 on dry-run when recorded files are missing (#6736 L2)', async () => {
+    const dir = folder({ '0001_first.sql': 'SELECT 1;' });
+    const firstSha = require('node:crypto')
+      .createHash('sha256')
+      .update('SELECT 1;')
+      .digest('hex');
+    const fakeClient = {
+      query: jest.fn(async (sql: string) => {
+        if (sql.includes('to_regclass')) return { rows: [{ found: true }] };
+        if (sql.includes('FROM')) {
+          return {
+            rows: [
+              { name: '0001_first.sql', sha256: firstSha },
+              { name: '0002_missing.sql', sha256: 'b'.repeat(64) },
+            ],
+          };
+        }
+        return { rows: [] };
+      }),
+      release: jest.fn(),
+    };
+    const fakePool = {
+      connect: jest.fn(async () => fakeClient),
+      end: jest.fn(async () => undefined),
+    };
+    const { code, dump } = await run(['--dry-run'], env(), {
+      createPool: () => fakePool as never,
+      migrationsDir: dir,
+    });
+    expect(code).toBe(1);
+    expect(dump).toContain('0002_missing.sql');
+    expect(fakePool.end).toHaveBeenCalledTimes(1);
+  });
 });

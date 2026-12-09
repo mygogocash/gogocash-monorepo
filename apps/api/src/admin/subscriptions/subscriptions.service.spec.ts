@@ -2,7 +2,10 @@ import { NotFoundException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
-import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import {
+  MongoTransactionAdapter,
+  mongoSessionOf,
+} from 'src/data-access/transaction.mongo.adapter';
 import { SubscriptionsService } from './subscriptions.service';
 import { MongoSubscriptionPlansAdapter } from './subscription-plans.mongo.adapter';
 
@@ -40,10 +43,16 @@ describe('SubscriptionsService plan saves, with their event (#3960)', () => {
   let session: ReturnType<typeof transactionSession>;
   let appendRequired: jest.Mock;
   let append: jest.Mock;
+  let recordedSessions: unknown[];
 
   beforeEach(() => {
     session = transactionSession();
-    appendRequired = jest.fn().mockResolvedValue(undefined);
+    recordedSessions = [];
+    appendRequired = jest.fn(async (_entry: unknown, tx: unknown) => {
+      if (tx && typeof tx === 'object' && 'kind' in tx) {
+        recordedSessions.push(mongoSessionOf(tx as never));
+      }
+    });
     append = jest.fn().mockResolvedValue(undefined);
   });
 
@@ -56,7 +65,7 @@ describe('SubscriptionsService plan saves, with their event (#3960)', () => {
       new MongoUserReadAdapter({} as never),
       new MongoSubscriptionPlansAdapter(model as never),
       {} as never,
-      { append, appendRequired } as never,
+      { append, appendRequiredInTx: appendRequired } as never,
       new MongoTransactionAdapter(model.db as never),
     );
   }
@@ -100,8 +109,9 @@ describe('SubscriptionsService plan saves, with their event (#3960)', () => {
             ],
           },
         },
-        session,
+        expect.objectContaining({ kind: 'transaction-token' }),
       );
+      expect(recordedSessions).toEqual([session]);
       expect(append).not.toHaveBeenCalled();
       expect(session.withTransaction).toHaveBeenCalledTimes(1);
       expect(session.endSession).toHaveBeenCalledTimes(1);
@@ -161,8 +171,9 @@ describe('SubscriptionsService plan saves, with their event (#3960)', () => {
           summary: 'price 790 → 890',
           metadata: { changes: [{ field: 'price', from: 790, to: 890 }] },
         },
-        session,
+        expect.objectContaining({ kind: 'transaction-token' }),
       );
+      expect(recordedSessions).toEqual([session]);
       expect(append).not.toHaveBeenCalled();
       expect(session.withTransaction).toHaveBeenCalledTimes(1);
       expect(session.endSession).toHaveBeenCalledTimes(1);
@@ -276,8 +287,9 @@ describe('SubscriptionsService plan saves, with their event (#3960)', () => {
             ],
           },
         },
-        session,
+        expect.objectContaining({ kind: 'transaction-token' }),
       );
+      expect(recordedSessions).toEqual([session]);
       expect(append).not.toHaveBeenCalled();
       expect(session.withTransaction).toHaveBeenCalledTimes(1);
       expect(session.endSession).toHaveBeenCalledTimes(1);

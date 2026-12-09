@@ -97,6 +97,7 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
+        "isMongoTransactionToken",
         "writer"
       ],
       "unresolved": true
@@ -160,6 +161,7 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
+        "isMongoTransactionToken",
         "writer"
       ],
       "unresolved": true
@@ -214,6 +216,7 @@
         "CategoryIntegrityPort.retireCategoryAliases",
         "CategoryIntegrityPort.tombstonedAlias",
         "CategoryIntegrityPort.touchActiveCategory",
+        "isMongoTransactionToken",
         "this.integrityFence.fenceReady",
         "writer"
       ],
