@@ -7,6 +7,8 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { AuthModule } from 'src/auth/auth.module';
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
 import { UserModule } from 'src/user/user.module';
 import { PARTNER_REATTRIBUTOR } from 'src/user/partner-reattributor.port';
 import { QuestOutboxDataModule } from 'src/quest-task-engine/quest-outbox-data.module';
@@ -20,7 +22,9 @@ import { PartnerCredentialService } from './partner-credential.service';
 import { PartnerIdentityReattributionService } from './partner-identity-reattribution.service';
 import { PartnerIngestController } from './partner-ingest.controller';
 import { PartnerIngestService } from './partner-ingest.service';
-import { PARTNER_PORT_PROVIDER } from './partner.mongo.adapter';
+import { MongoPartnerAdapter } from './partner.mongo.adapter';
+import { PartnerPort } from './partner.port';
+import { PostgresPartnerAdapter } from './partner.postgres.adapter';
 import { PartnerRegistryService } from './partner-registry.service';
 import { PartnerApp, PartnerAppSchema } from './schemas/partner-app.schema';
 import {
@@ -74,6 +78,7 @@ import {
  */
 @Module({
   imports: [
+    DataAccessModule,
     AuthModule,
     AdminRoleModule,
     AdminScopeModule,
@@ -98,7 +103,11 @@ import {
   ],
   controllers: [PartnerAdminController, PartnerIngestController],
   providers: [
-    PARTNER_PORT_PROVIDER,
+    ...createStorePortProvider(
+      PartnerPort,
+      MongoPartnerAdapter,
+      (pool) => new PostgresPartnerAdapter(pool),
+    ),
     PartnerRegistryService,
     PartnerCredentialService,
     PartnerCredentialGuard,

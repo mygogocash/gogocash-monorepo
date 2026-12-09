@@ -53,6 +53,7 @@ import {
   reseedBrandRecordings,
 } from './testing/recorded-brand-rows';
 import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
+import { MemberGuardAccountsModule } from 'src/auth/member-guard-accounts.module';
 
 /**
  * #6464 Parts 1a, 1b, 3 and 5, one replay of recorded/brand/.
@@ -787,7 +788,11 @@ describeLocalMongo(
       ].map((name) => [name, changedRowsIn(() => connection(), name)]),
     );
     const started = useRecordedApp('brand', baseMongoUri!, {
-      modules: [AdminGuardAccountsModule, BrandRecordedModule],
+      modules: [
+        AdminGuardAccountsModule,
+        MemberGuardAccountsModule,
+        BrandRecordedModule,
+      ],
       guards: [AuthAdminGuard],
       get user() {
         return recordCountryCommands ? countryCaller : caller;

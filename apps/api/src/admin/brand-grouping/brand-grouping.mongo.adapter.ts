@@ -1,7 +1,14 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Types, type ClientSession, type Model } from 'mongoose';
+import type { Pool } from 'pg';
 
+import {
+  requirePlainString,
+  requireStrictFiniteNumber,
+} from 'src/common/mongo-query';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import { Brand } from 'src/brand/schemas/brand.schema';
 import { BrandRoute } from 'src/brand/schemas/brand-route.schema';
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
@@ -9,6 +16,7 @@ import {
   duplicateIn,
   isMongoDuplicateKey,
   mongoSessionOf,
+  POSTGRES_POOL_MISSING_MESSAGE,
 } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import { plainRows } from 'src/offer/offer-plain-rows';
@@ -34,6 +42,7 @@ import {
   type OfferRow,
   type RouteRow,
 } from './brand-grouping.port';
+import { PostgresBrandGroupingAdapter } from './brand-grouping.postgres.adapter';
 import {
   BrandGrouping,
   type BrandGroupingBrandSnapshot,
@@ -171,8 +180,9 @@ export class MongoBrandGroupingAdapter extends BrandGroupingPort {
   // -------------------------------------------------------------------
 
   async findGroupingByRequest(requestId: string): Promise<GroupingRow | null> {
+    const safeRequestId = requirePlainString(requestId, 'request id');
     const row = await this.groupingModel
-      .findOne({ request_id: requestId })
+      .findOne({ request_id: safeRequestId })
       .lean();
     return row ? rowOf<GroupingRow>(row) : null;
   }
@@ -186,15 +196,19 @@ export class MongoBrandGroupingAdapter extends BrandGroupingPort {
     scope: GroupingScope,
     limit: number,
   ): Promise<GroupingRow[]> {
+    const safeLimit = requireStrictFiniteNumber(limit, 'limit');
     const filter: Record<string, unknown> = {};
-    if (scope.by === 'market') filter.country = scope.market;
-    else if (scope.by === 'markets') {
-      filter.country = { $in: [...scope.markets] };
+    if (scope.by === 'market') {
+      filter.country = requirePlainString(scope.market, 'market');
+    } else if (scope.by === 'markets') {
+      filter.country = {
+        $in: scope.markets.map((m) => requirePlainString(m, 'market')),
+      };
     }
     const rows = await this.groupingModel
       .find(filter)
       .sort({ applied_at: -1 })
-      .limit(limit)
+      .limit(safeLimit)
       .lean();
     return rowsOf<GroupingRow>(rows);
   }
@@ -656,5 +670,32 @@ export class MongoBrandGroupingAdapter extends BrandGroupingPort {
 
 export const BRAND_GROUPING_PORT_PROVIDER: Provider = {
   provide: BrandGroupingPort,
-  useClass: MongoBrandGroupingAdapter,
+  useFactory: (
+    pool?: Pool | null,
+    offerModel?: Model<Offer>,
+    brandModel?: Model<Brand>,
+    groupingModel?: Model<BrandGrouping>,
+    routeModel?: Model<BrandRoute>,
+  ): BrandGroupingPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      return new PostgresBrandGroupingAdapter(pool);
+    }
+    if (!offerModel || !brandModel || !groupingModel || !routeModel) {
+      throw new Error('Models are missing for BrandGroupingPort');
+    }
+    return new MongoBrandGroupingAdapter(
+      offerModel,
+      brandModel,
+      groupingModel,
+      routeModel,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+    { token: getModelToken(Brand.name), optional: true },
+    { token: getModelToken(BrandGrouping.name), optional: true },
+    { token: getModelToken(BrandRoute.name), optional: true },
+  ],
 };

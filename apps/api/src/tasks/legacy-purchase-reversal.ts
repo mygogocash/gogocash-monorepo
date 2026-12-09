@@ -69,7 +69,8 @@ interface PointReverser {
 export async function reverseCompletedPurchaseConversion(
   conversion: ReversibleConversion,
   dependencies: {
-    conversionModel: ConversionStateModel;
+    conversionModel?: ConversionStateModel;
+    purchases?: LegacyPurchasePort;
     pointService: PointReverser;
     now?: Date;
   },
@@ -80,10 +81,17 @@ export async function reverseCompletedPurchaseConversion(
    * it is wrapped here, as the writer does; building the adapter reads
    * nothing.
    */
-  const purchases: LegacyPurchasePort = new MongoLegacyPurchaseAdapter(
-    dependencies.conversionModel,
-    NO_MEMBER_READS,
-  );
+  const purchases: LegacyPurchasePort =
+    dependencies.purchases ??
+    (() => {
+      if (!dependencies.conversionModel) {
+        throw new Error('LegacyPurchasePort or conversionModel is required');
+      }
+      return new MongoLegacyPurchaseAdapter(
+        dependencies.conversionModel,
+        NO_MEMBER_READS,
+      );
+    })();
   // Canonical (trims as well as lowercases). Neither 'paid' nor 'approved' is
   // reversible, so the paid->approved fold cannot change a branch here — this
   // strictly adds .trim(), so a padded ' rejected ' is still clawed back.

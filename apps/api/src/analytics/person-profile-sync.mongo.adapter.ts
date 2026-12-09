@@ -1,15 +1,20 @@
-import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { Injectable, type FactoryProvider } from '@nestjs/common';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { purposeCodeAliases } from '@gogocash/analytics-schema';
 import { Model, type PipelineStage } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 
 import {
   PersonProfileSyncPort,
   type AggregatedProfileRow,
 } from './person-profile-sync.port';
+import { PostgresPersonProfileSyncAdapter } from './person-profile-sync.postgres.adapter';
 
 const PRODUCT_ANALYTICS_ALIASES = purposeCodeAliases('product_analytics');
 
@@ -143,7 +148,28 @@ export class MongoPersonProfileSyncAdapter extends PersonProfileSyncPort {
   }
 }
 
-export const PERSON_PROFILE_SYNC_PORT_PROVIDER = {
-  provide: PersonProfileSyncPort,
-  useClass: MongoPersonProfileSyncAdapter,
-};
+export const PERSON_PROFILE_SYNC_PORT_PROVIDER: FactoryProvider<PersonProfileSyncPort> =
+  {
+    provide: PersonProfileSyncPort,
+    inject: [
+      { token: POSTGRES_POOL, optional: true },
+      { token: getModelToken(Conversion.name), optional: true },
+    ],
+    useFactory: (
+      pool: Pool | null | undefined,
+      conversionModel: Model<Conversion> | undefined,
+    ): PersonProfileSyncPort => {
+      if (resolveDataStoreConfig(process.env).store === 'postgres') {
+        if (!pool) {
+          throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+        }
+        return new PostgresPersonProfileSyncAdapter(pool);
+      }
+      if (!conversionModel) {
+        throw new Error(
+          'Conversion model is missing for MongoDB person-profile sync.',
+        );
+      }
+      return new MongoPersonProfileSyncAdapter(conversionModel);
+    },
+  };

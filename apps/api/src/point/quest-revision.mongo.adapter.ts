@@ -2,11 +2,17 @@ import { Injectable, type Provider } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Model, QueryFilter, Types } from 'mongoose';
 
+import { mongoEq } from 'src/common/mongo-query';
 import { Offer } from 'src/offer/schemas/offer.schema';
 
 import {
   QuestRevisionPort,
+  type QuestRevisionDraftInsert,
   type QuestRevisionOfferIdentityRow,
+  type QuestRevisionOwners,
+  type QuestRevisionPublication,
+  type QuestRevisionPublishExpectation,
+  type QuestRevisionQuestRow,
   type QuestRevisionWindow,
 } from './quest-revision.port';
 import { questWindowOverlapScope, type QuestType } from './quest-type';
@@ -24,6 +30,14 @@ function revisionValueClause(
   return expected === 0
     ? { $or: [{ [field]: 0 }, { [field]: { $exists: false } }] }
     : { [field]: expected };
+}
+
+/**
+ * The duplicate-key test `QuestRevisionService` made before the move: code
+ * 11000 only, so any other refusal still reaches the caller as it is.
+ */
+function isDuplicateKeyCode(error: unknown): boolean {
+  return (error as { code?: number } | null)?.code === 11000;
 }
 
 /**
@@ -57,10 +71,11 @@ function mappedWhenAwaited<T, R>(
 }
 
 /**
- * `QuestRevisionPort` on MongoDB (#6403 Part 13b-1): each method sends the
- * query `QuestRevisionPreflightService.evaluate` sent before the move, with
- * the same filter keys in the same order, the same projection and a lean
- * read. An `exists` read answers whether it found a row.
+ * `QuestRevisionPort` on MongoDB (#6403 Part 13b): each method sends the
+ * query `QuestRevisionPreflightService.evaluate` (Part 13b-1) or
+ * `QuestRevisionService` (Part 13b-2) sent before the move, with the same
+ * filter keys in the same order, the same update, options and projection,
+ * and a lean read. An `exists` read answers whether it found a row.
  */
 @Injectable()
 export class MongoQuestRevisionAdapter extends QuestRevisionPort {
@@ -119,6 +134,104 @@ export class MongoQuestRevisionAdapter extends QuestRevisionPort {
       .find(filter)
       .select('_id offer_id merchant_id')
       .lean()) as QuestRevisionOfferIdentityRow[];
+  }
+
+  async questById(id: Types.ObjectId): Promise<QuestRevisionQuestRow | null> {
+    return (await this.questModel
+      .findById(id)
+      .lean()) as QuestRevisionQuestRow | null;
+  }
+
+  async revisionOwners(
+    draftId: Types.ObjectId,
+    requestKey: string,
+  ): Promise<QuestRevisionOwners> {
+    const [idOwner, requestOwner] = await Promise.all([
+      this.questModel.findById(draftId).lean(),
+      this.questModel.findOne({ revision_request_key: requestKey }).lean(),
+    ]);
+    return {
+      idOwner: idOwner as QuestRevisionQuestRow | null,
+      requestOwner: requestOwner as QuestRevisionQuestRow | null,
+    };
+  }
+
+  async insertRevisionDraft(
+    draft: QuestRevisionQuestRow & {
+      _id: Types.ObjectId;
+      revision_request_key: string;
+    },
+  ): Promise<QuestRevisionDraftInsert> {
+    let row: QuestRevisionQuestRow | null;
+    try {
+      row = (await this.questModel
+        .findOneAndUpdate(
+          { _id: draft._id, revision_request_key: draft.revision_request_key },
+          { $setOnInsert: draft },
+          {
+            upsert: true,
+            returnDocument: 'after',
+            setDefaultsOnInsert: true,
+          },
+        )
+        .lean()) as QuestRevisionQuestRow | null;
+    } catch (error) {
+      if (isDuplicateKeyCode(error)) return { outcome: 'duplicate' };
+      throw error;
+    }
+    return row ? { outcome: 'upserted', row } : { outcome: 'stale' };
+  }
+
+  async publishDraft(
+    questId: Types.ObjectId,
+    expected: QuestRevisionPublishExpectation,
+    publication: QuestRevisionPublication,
+  ): Promise<QuestRevisionQuestRow | 'stale' | 'duplicate'> {
+    let row: QuestRevisionQuestRow | null;
+    try {
+      row = (await this.questModel
+        .findOneAndUpdate(
+          {
+            _id: mongoEq(questId),
+            publication_status: 'draft',
+            campaign_revision: mongoEq(expected.campaignRevision),
+            config_revision: mongoEq(expected.configRevision),
+            revision_source_campaign_revision: mongoEq(
+              expected.sourceCampaignRevision,
+            ),
+            revision_source_config_revision: mongoEq(
+              expected.sourceConfigRevision,
+            ),
+            start_date: { $gt: expected.startsAfter },
+          },
+          {
+            $set: {
+              publication_status: 'published',
+              published_at: publication.publishedAt,
+              published_by: publication.publishedBy,
+              publish_request_key: publication.requestKey,
+              publish_payload_hash: publication.payloadHash,
+              status: 'scheduled',
+            },
+          },
+          { returnDocument: 'after' },
+        )
+        .lean()) as QuestRevisionQuestRow | null;
+    } catch (error) {
+      if (isDuplicateKeyCode(error)) return 'duplicate';
+      throw error;
+    }
+    return row ?? 'stale';
+  }
+
+  async latestRevisionOf(
+    sourceId: Types.ObjectId,
+  ): Promise<{ _id?: unknown; revision_number?: unknown } | null> {
+    return (await this.questModel
+      .findOne({ revision_of: sourceId })
+      .sort({ revision_number: -1, _id: -1 })
+      .select('revision_number')
+      .lean()) as { _id?: unknown; revision_number?: unknown } | null;
   }
 }
 

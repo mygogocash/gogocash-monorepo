@@ -48,6 +48,10 @@ export interface AlertSweepsContractHarness {
   storedReservations(): Promise<Row[]>;
   /** A port over a store whose every read and write fails. */
   brokenPort(): AlertSweepsPort;
+  /** False on PostgreSQL where `conversions.offer_id` is `NOT NULL`. */
+  supportsMissingConversionOfferId?: boolean;
+  /** False on PostgreSQL where `conversions.offer_name` is `NOT NULL`. */
+  supportsMissingConversionOfferName?: boolean;
 }
 
 /** A 24-digit hex id, the text of an offer, brand or member id. */
@@ -721,38 +725,49 @@ export function describeAlertSweepsPortContract(
       });
 
       it('names a group by the highest order name it carries, and by null when no order carries one', async () => {
+        const allowMissingName = h.supportsMissingConversionOfferName !== false;
         await h.storeConversions([
           conversion(1, { offer_name: 'Lazada Talent' }),
           conversion(2, { offer_name: 'Lazada Talent Store' }),
           conversion(3, { offer_name: 'Lazada' }),
-          conversion(4, {}, ['offer_name']),
-          conversion(5, { offer_id: 7 }, ['offer_name']),
+          ...(allowMissingName
+            ? [
+                conversion(4, {}, ['offer_name']),
+                conversion(5, { offer_id: 7 }, ['offer_name']),
+              ]
+            : []),
         ]);
 
         const found = dayView(await h.port().untaggedOrderDayCounts(FROM, TO));
 
         expect(found).toEqual([
-          {
-            day: '2026-11-12',
-            source: 'involve',
-            offer_id: 7,
-            count: 1,
-            offer_name: null,
-          },
+          ...(allowMissingName
+            ? [
+                {
+                  day: '2026-11-12',
+                  source: 'involve',
+                  offer_id: 7,
+                  count: 1,
+                  offer_name: null,
+                },
+              ]
+            : []),
           {
             day: '2026-11-12',
             source: 'involve',
             offer_id: 5030,
-            count: 4,
+            count: allowMissingName ? 4 : 3,
             offer_name: 'Lazada Talent Store',
           },
         ]);
       });
 
       it('leaves a key out of a group when no order of it carried one', async () => {
+        const allowMissingOfferId =
+          h.supportsMissingConversionOfferId !== false;
         await h.storeConversions([
           conversion(1, {}, ['source']),
-          conversion(2, {}, ['offer_id']),
+          ...(allowMissingOfferId ? [conversion(2, {}, ['offer_id'])] : []),
         ]);
 
         const found = await h.port().untaggedOrderDayCounts(FROM, TO);
@@ -760,7 +775,11 @@ export function describeAlertSweepsPortContract(
         const keysOf = found
           .map((bucket) => Object.keys(bucket._id).sort().join(','))
           .sort();
-        expect(keysOf).toEqual(['day,offer_id', 'day,source']);
+        expect(keysOf).toEqual(
+          allowMissingOfferId
+            ? ['day,offer_id', 'day,source']
+            : ['day,offer_id'],
+        );
       });
 
       it('returns no member id, member tag or order number', async () => {

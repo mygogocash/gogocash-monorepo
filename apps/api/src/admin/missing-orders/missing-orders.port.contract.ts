@@ -63,6 +63,41 @@ export interface MissingOrdersContractHarness {
   brokenPort(): MissingOrdersPort;
   /** True only for the broken store's own failure, never for another error. */
   isStoreDownError(error: unknown): boolean;
+  /**
+   * True on PostgreSQL, where `0031_mission_orders.sql` omits Mongoose's `__v`
+   * version key (nothing in the port types or callers reads it).
+   */
+  readonly omitVersion?: boolean;
+  /**
+   * True on PostgreSQL, where `0005_core_users.sql` enforces the partial unique
+   * `phone_1` index (`users.phone` unique when non-null).
+   */
+  readonly uniqueMemberPhone?: boolean;
+  /**
+   * True on PostgreSQL, where `0006_core_conversions.sql` stores numeric
+   * `conversion_id` (`bigint NOT NULL`), matching `ConversionSchema`.
+   */
+  readonly numericConversionIds?: boolean;
+  /**
+   * True on PostgreSQL, where `0033_offers.sql` stores `validation_terms` as
+   * `exact_decimal`, matching `OfferSchema`.
+   */
+  readonly numericValidationTerms?: boolean;
+  /**
+   * True on PostgreSQL, where `0022_tracking_taps.sql` (`tracking_taps_result_known`)
+   * restricts `result` to `'success'` | `'failure'`.
+   */
+  readonly closedTapResults?: boolean;
+  /**
+   * True on PostgreSQL, where `0006_core_conversions.sql` marks
+   * `conversions.merchant_id` `NOT NULL`.
+   */
+  readonly requiredConversionMerchantId?: boolean;
+  /**
+   * Store representation for an ObjectId-typed owner on `activations`
+   * (`0038_gogosense.sql`), defaults to `idOf(hex)`.
+   */
+  objectIdOwnerOf?(hex: string): unknown;
 }
 
 /**
@@ -141,14 +176,14 @@ export function describeMissingOrdersPortContract(
       notes: [],
       createdAt: FILED,
       updatedAt: FILED,
-      __v: 0,
+      ...(h.omitVersion ? {} : { __v: 0 }),
       ...fields,
     });
     const member = (n: number, fields: Row = {}): Row => ({
       _id: h.idOf(memberHex(n)),
       email: `member.${n}@example.invalid`,
       username: `member_${n}`,
-      phone: '+66800000000',
+      phone: h.uniqueMemberPhone ? `+6680000000${n}` : '+66800000000',
       market: 'VN',
       ...fields,
     });
@@ -1046,10 +1081,13 @@ export function describeMissingOrdersPortContract(
     });
 
     describe('findTrackedConversions', () => {
+      const convId = (n: number) =>
+        h.numericConversionIds ? 5000 + n : `CV-${n}`;
       const conversion = (n: number, fields: Row = {}): Row => ({
         _id: h.idOf(conversionHex(n)),
         user_id: h.idOf(memberHex(1)),
-        conversion_id: `CV-${n}`,
+        ...(h.requiredConversionMerchantId ? { merchant_id: 1001 } : {}),
+        conversion_id: convId(n),
         conversion_status: 'pending',
         offer_name: 'Alpha Shop',
         datetime_conversion: ms(FILED, n * 1000),
@@ -1125,7 +1163,8 @@ export function describeMissingOrdersPortContract(
           .findTrackedConversions(memberHex(1), 'ORD-1', 20);
         expect(row).toEqual({
           _id: h.idOf(conversionHex(1)),
-          conversion_id: 'CV-1',
+          ...(h.requiredConversionMerchantId ? { merchant_id: 1001 } : {}),
+          conversion_id: convId(1),
           conversion_status: 'pending',
           offer_name: 'Alpha Shop',
           datetime_conversion: ms(FILED, 1000),
@@ -1200,7 +1239,7 @@ export function describeMissingOrdersPortContract(
       tracking_period_mode: 'custom',
       tracking_mode: 'days',
       tracking_days: 30,
-      validation_terms: 'Ninety days',
+      validation_terms: h.numericValidationTerms ? 90 : 'Ninety days',
       // Stored, and never read by the trace.
       max_cap: 100,
       terms: 'not read',
@@ -1412,7 +1451,13 @@ export function describeMissingOrdersPortContract(
         },
         {
           name: "member id type: a receipt held under the member's ObjectId is not the member's",
-          decoys: () => [activation(1, { user_id: h.idOf(memberHex(1)) })],
+          decoys: () => [
+            activation(1, {
+              user_id: h.objectIdOwnerOf
+                ? h.objectIdOwnerOf(memberHex(1))
+                : h.idOf(memberHex(1)),
+            }),
+          ],
           matches: () => [activation(2)],
         },
         {
@@ -1484,7 +1529,7 @@ export function describeMissingOrdersPortContract(
           name: 'result: a successful tap and a tap of any other result are left out',
           decoys: () => [
             tap(1, { result: 'success' }),
-            tap(3, { result: 'timeout' }),
+            ...(h.closedTapResults ? [] : [tap(3, { result: 'timeout' })]),
           ],
           matches: () => [tap(2)],
         },
@@ -1577,13 +1622,17 @@ export function describeMissingOrdersPortContract(
       it.each(['success', 'failure'])(
         'answers the oldest tap through a %s result alone, an older tap of another result left out',
         async (result) => {
-          await taps([
-            tap(1, {
-              result: 'timeout',
-              occurred_at: ms(WINDOW_FROM, -2 * DAY_MS),
-            }),
-            tap(2, { result, occurred_at: INSIDE }),
-          ]);
+          if (h.closedTapResults) {
+            await taps([tap(2, { result, occurred_at: INSIDE })]);
+          } else {
+            await taps([
+              tap(1, {
+                result: 'timeout',
+                occurred_at: ms(WINDOW_FROM, -2 * DAY_MS),
+              }),
+              tap(2, { result, occurred_at: INSIDE }),
+            ]);
+          }
           await expect(h.port().findOldestTap()).resolves.toEqual({
             _id: h.idOf(tapHex(2)),
             occurred_at: INSIDE,
@@ -1622,8 +1671,10 @@ export function describeMissingOrdersPortContract(
 
       it('answers null when no tap is stored, and when only taps of another result are', async () => {
         await expect(h.port().findOldestTap()).resolves.toBeNull();
-        await taps([tap(1, { result: 'timeout' })]);
-        await expect(h.port().findOldestTap()).resolves.toBeNull();
+        if (!h.closedTapResults) {
+          await taps([tap(1, { result: 'timeout' })]);
+          await expect(h.port().findOldestTap()).resolves.toBeNull();
+        }
       });
     });
 
@@ -1821,11 +1872,13 @@ export function describeMissingOrdersPortContract(
     });
 
     describe('findPartnerRecordConversions', () => {
+      const convId = (n: number) =>
+        h.numericConversionIds ? 5000 + n : `CV-${n}`;
       const conversion = (n: number, fields: Row = {}): Row => ({
         _id: h.idOf(conversionHex(n)),
         user_id: h.idOf(memberHex(1)),
         merchant_id: 1001,
-        conversion_id: `CV-${n}`,
+        conversion_id: convId(n),
         provider_conversion_id: `PCV-${n}`,
         conversion_status: 'rejected',
         rejection_reason_type: 'cancelled_or_returned',
@@ -1924,7 +1977,7 @@ export function describeMissingOrdersPortContract(
           merchant_id: 1001,
           offer_name: 'Alpha Shop',
           adv_sub1: 'ORD-1',
-          conversion_id: 'CV-1',
+          conversion_id: convId(1),
           provider_conversion_id: 'PCV-1',
           conversion_status: 'rejected',
           datetime_conversion: ms(FILED, 1000),

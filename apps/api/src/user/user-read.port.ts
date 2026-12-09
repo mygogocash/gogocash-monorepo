@@ -408,10 +408,13 @@ export abstract class UserReadPort {
   /**
    * The market of a conversion's owner, lean, `{ market: 1 }`, with no time
    * limit (unlike `findMarketById`). Null when no document; a row with no
-   * `market` is `_id` only. A store failure throws.
+   * `market` is `_id` only. The id is sent as given, so Mongoose casts a
+   * hex string to an ObjectId, and an id that is not an ObjectId throws
+   * (#6464 Part K6, the commerce order owner's market). A store failure
+   * throws.
    */
   abstract findConversionOwnerMarketById(
-    id: Types.ObjectId,
+    id: Types.ObjectId | string,
   ): Promise<UserMarketRow | null>;
 
   /**

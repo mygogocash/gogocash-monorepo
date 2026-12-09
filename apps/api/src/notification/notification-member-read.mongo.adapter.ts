@@ -1,8 +1,11 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
 
 import { User } from 'src/user/schemas/user.schema';
+
+import { createNotificationStoreProvider } from './notification.postgres.helpers';
+import { PostgresNotificationMemberReadAdapter } from './notification-member-read.postgres.adapter';
 
 import {
   DISPATCH_MEMBER_FIELDS,
@@ -85,8 +88,14 @@ export class MongoNotificationMemberReadAdapter extends NotificationMemberReadPo
   }
 }
 
-/** The member read port, on MongoDB, for a module's providers. */
-export const NOTIFICATION_MEMBER_READ_PORT_PROVIDER: Provider = {
-  provide: NotificationMemberReadPort,
-  useClass: MongoNotificationMemberReadAdapter,
-};
+/** The member read port provider switching between MongoDB and PostgreSQL on `DATA_STORE`. */
+export const NOTIFICATION_MEMBER_READ_PORT_PROVIDER: Provider =
+  createNotificationStoreProvider<NotificationMemberReadPort, User>({
+    port: NotificationMemberReadPort,
+    modelName: User.name,
+    modelToken: getModelToken(User.name),
+    createMongoAdapter: (model) =>
+      new MongoNotificationMemberReadAdapter(model),
+    createPostgresAdapter: (pool) =>
+      new PostgresNotificationMemberReadAdapter(pool),
+  });

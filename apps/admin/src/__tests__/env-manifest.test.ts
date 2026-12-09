@@ -1,6 +1,9 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
+  assertAdminEnv,
   buildAdminEnvManifest,
   ENV_MANIFEST_SCHEMA,
   findAdminEnvProblems,
@@ -74,5 +77,55 @@ describe("admin env manifest", () => {
     expect(ENV_MANIFEST_SCHEMA).toBe("gogocash.env-manifest/1");
     expect(text).toContain(`"${ENV_MANIFEST_SCHEMA}"`);
     expect(JSON.parse(text).apiUrl).toBeNull();
+  });
+
+  it("requires a valid https NEXT_PUBLIC_API_URL only when requirePublicApiUrl is set", () => {
+    expect(findAdminEnvProblems({})).toEqual([]);
+
+    expect(
+      findAdminEnvProblems({}, { requirePublicApiUrl: true }).join(" "),
+    ).toMatch(/NEXT_PUBLIC_API_URL is required/);
+
+    expect(() =>
+      assertAdminEnv(
+        { NEXT_PUBLIC_API_URL: "   " },
+        { requirePublicApiUrl: true },
+      ),
+    ).toThrow(/NEXT_PUBLIC_API_URL is required/);
+
+    expect(
+      findAdminEnvProblems(
+        { NEXT_PUBLIC_API_URL: "http://api-preview.gogocash.co" },
+        { requirePublicApiUrl: true },
+      ).join(" "),
+    ).toMatch(/valid https:\/\/ URL/);
+
+    expect(
+      findAdminEnvProblems(
+        { NEXT_PUBLIC_API_URL: "not-a-url" },
+        { requirePublicApiUrl: true },
+      ).join(" "),
+    ).toMatch(/valid https:\/\/ URL/);
+
+    expect(
+      findAdminEnvProblems(
+        { NEXT_PUBLIC_API_URL: "https://api-preview.gogocash.co" },
+        { requirePublicApiUrl: true },
+      ),
+    ).toEqual([]);
+
+    expect(
+      findAdminEnvProblems(
+        { NEXT_PUBLIC_API_URL: "https://api.gogocash.co" },
+        { requirePublicApiUrl: true },
+      ),
+    ).toEqual([]);
+
+    const adminPkg = JSON.parse(
+      readFileSync(path.resolve(process.cwd(), "package.json"), "utf8"),
+    );
+    expect(adminPkg.scripts["build:cloudflare"]).toContain(
+      "write-env-manifest.mjs --require-public-api-url",
+    );
   });
 });

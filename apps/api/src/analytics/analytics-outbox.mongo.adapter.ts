@@ -39,6 +39,7 @@ export class MongoAnalyticsOutboxAdapter extends AnalyticsOutboxPort {
           { status: 'pending', available_at: { $lte: claim.now } },
           { status: 'retryable', available_at: { $lte: claim.now } },
           { status: 'leased', lease_expires_at: { $lte: claim.now } },
+          { status: 'leased', lease_expires_at: null },
         ],
       },
       {

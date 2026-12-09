@@ -11,6 +11,7 @@ import OffersManagementTabs from "@/components/offer/OffersManagementTabs";
 import Button from "@/components/ui/button/Button";
 import { apiClient } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { safeHttpUrl } from "@/lib/securityPrimitives";
 import { usePermissions } from "@/hooks/usePermissions";
 
 type BrandVariant = {
@@ -187,16 +188,28 @@ export default function BrandParentDetailClient({ brandId }: Props) {
                         {variant.disabled ? " · hidden" : " · live"}
                       </p>
                     </div>
-                    {variant.tracking_link ? (
-                      <a
-                        href={variant.tracking_link}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-head-sm-desc max-w-xs truncate text-gray-600 hover:underline dark:text-gray-400"
-                      >
-                        {variant.tracking_link}
-                      </a>
-                    ) : null}
+                    {(() => {
+                      const safeTrackingLink = safeHttpUrl(
+                        variant.tracking_link,
+                      );
+                      if (!safeTrackingLink) {
+                        return variant.tracking_link ? (
+                          <span className="text-head-sm-desc max-w-xs truncate text-gray-600 dark:text-gray-400">
+                            {variant.tracking_link}
+                          </span>
+                        ) : null;
+                      }
+                      return (
+                        <a
+                          href={safeTrackingLink}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-head-sm-desc max-w-xs truncate text-gray-600 hover:underline dark:text-gray-400"
+                        >
+                          {variant.tracking_link}
+                        </a>
+                      );
+                    })()}
                   </li>
                 ))}
               </ul>

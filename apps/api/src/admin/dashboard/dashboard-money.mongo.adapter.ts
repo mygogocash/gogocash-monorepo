@@ -1,8 +1,12 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { ADMIN_V2_DASHBOARD_UNSENT_WITHDRAW_STATUSES } from '@gogocash/contracts';
 import { Model, type PipelineStage } from 'mongoose';
+import type { Pool } from 'pg';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { buildConversionOfferLookupVariables } from 'src/withdraw/conversion-offer-identity.util';
 import { buildConversionPayoutStages } from 'src/withdraw/conversion-payout-stages';
 import {
@@ -32,6 +36,7 @@ import {
   type WalletFee,
   type WithdrawalStatusRow,
 } from './dashboard-money.port';
+import { PostgresDashboardMoneyAdapter } from './dashboard-money.postgres.adapter';
 import {
   BANGKOK_TIMEZONE,
   MS_DAY,
@@ -991,8 +996,31 @@ export class MongoDashboardMoneyAdapter extends DashboardMoneyPort {
   }
 }
 
-/** The provider for `DashboardMoneyPort`, listed by `AdminModule`. */
+/** The provider for `DashboardMoneyPort`, switched via `DATA_STORE` for `AdminModule`. */
 export const DASHBOARD_MONEY_PORT_PROVIDER: Provider = {
   provide: DashboardMoneyPort,
-  useClass: MongoDashboardMoneyAdapter,
+  useFactory: (
+    pool: Pool | undefined,
+    conversionModel?: Model<Conversion>,
+    withdrawModel?: Model<Withdraw>,
+    feeRateModel?: Model<FeeRate>,
+  ) => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresDashboardMoneyAdapter(pool);
+    }
+    return new MongoDashboardMoneyAdapter(
+      conversionModel!,
+      withdrawModel!,
+      feeRateModel,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Conversion.name), optional: true },
+    { token: getModelToken(Withdraw.name), optional: true },
+    { token: getModelToken(FeeRate.name), optional: true },
+  ],
 };

@@ -185,15 +185,17 @@ export default function SearchConfigManagement() {
       const normalizedKeywords = addKeywords
         ? normalizeSearchRuleKeywords(keywords)
         : [];
-      for (const shop of selectedShops) {
-        await postSearchRule({
-          offer_id: shop.id,
-          treatment,
-          keywords: normalizedKeywords,
-          ...(treatment === "boost" ? { weight: 5 } : {}),
-          is_active: true,
-        });
-      }
+      await Promise.all(
+        selectedShops.map((shop) =>
+          postSearchRule({
+            offer_id: shop.id,
+            treatment,
+            keywords: normalizedKeywords,
+            ...(treatment === "boost" ? { weight: 5 } : {}),
+            is_active: true,
+          }),
+        ),
+      );
       return selectedShops.length;
     },
     onSuccess: (count) => {

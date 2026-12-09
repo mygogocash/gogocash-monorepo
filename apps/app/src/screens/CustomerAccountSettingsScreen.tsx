@@ -9,6 +9,7 @@ import { Text, TextInput } from "@mobile/theme/AppText";
 import { Link } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import type { UserProfileResponse } from "@mobile/api/profileTypes";
+import { safeHttpUrl } from "@mobile/api/safeHttpUrl";
 import {
   AppState,
   Image,
@@ -1475,7 +1476,10 @@ function PdpaDataRightsSection() {
                 <Pressable
                   accessibilityRole="link"
                   onPress={() => {
-                    void Linking.openURL(deletionManagementUrl);
+                    const safeUrl = safeHttpUrl(deletionManagementUrl);
+                    if (safeUrl) {
+                      void Linking.openURL(safeUrl).catch(() => undefined);
+                    }
                   }}
                   style={styles.subscriptionButton}
                 >
@@ -1507,7 +1511,10 @@ function PdpaDataRightsSection() {
                 <Pressable
                   accessibilityRole="link"
                   onPress={() => {
-                    void Linking.openURL(deletionManagementUrl);
+                    const safeUrl = safeHttpUrl(deletionManagementUrl);
+                    if (safeUrl) {
+                      void Linking.openURL(safeUrl).catch(() => undefined);
+                    }
                   }}
                   style={styles.subscriptionButton}
                 >

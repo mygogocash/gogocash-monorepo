@@ -149,6 +149,10 @@ const API_POINTS = readSource("apps/api/src/point/point.service.ts").replace(
   /'\s*\+\s*'/g,
   "",
 );
+/** Duplicate point-grant replay message lives on PointStorePort. */
+const API_POINT_STORE = readSource(
+  "apps/api/src/point/point-store.port.ts",
+).replace(/'\s*\+\s*'/g, "");
 
 function call(
   method: string,
@@ -517,7 +521,9 @@ describe("Admin v2 Phase 5 mock matches the contract (#4379)", () => {
     );
     expect(API_GRANT).toContain(`'${ADMIN_V2_POINT_GRANT_RECIPIENT_MESSAGE}'`);
     expect(API_GRANT).toContain(`'${ADMIN_V2_POINT_GRANT_CONTROL_MESSAGE}'`);
-    expect(API_POINTS).toContain(`'${ADMIN_V2_POINT_GRANT_DUPLICATE_MESSAGE}'`);
+    expect(API_POINT_STORE).toContain(
+      `'${ADMIN_V2_POINT_GRANT_DUPLICATE_MESSAGE}'`,
+    );
     expect(API_POINTS).toContain(`'${ADMIN_V2_POINT_GRANT_AMBIGUOUS_MESSAGE}'`);
     expect(API_POINTS).toContain(`'${ADMIN_V2_POINT_GRANT_NO_MEMBER_MESSAGE}'`);
     const answerBlock = captureOnce(
@@ -637,6 +643,15 @@ const API_DELETION_SCHEDULE = readSource(
 );
 const API_USERS = readSource("apps/api/src/user/user.service.ts");
 const API_WITHDRAWALS = readSource("apps/api/src/withdraw/withdraw.service.ts");
+const API_WITHDRAW_STORE_PORT = readSource(
+  "apps/api/src/withdraw/withdraw-store.port.ts",
+);
+const API_WITHDRAW_STORE_MONGO = readSource(
+  "apps/api/src/withdraw/withdraw-store.mongo.adapter.ts",
+);
+const API_WITHDRAW_STORE_POSTGRES = readSource(
+  "apps/api/src/withdraw/withdraw-store.postgres.adapter.ts",
+);
 const API_PRIZE_DTO = readSource(
   "apps/api/src/user/dto/distribute-quest-rank.dto.ts",
 );
@@ -954,7 +969,12 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
     expect(
       readSource("apps/admin/src/lib/mockAdminV2MembersQuest.ts"),
     ).toContain('if (!(typeof value === "string" && value.length <= max)) {');
-    expect(API_WITHDRAWALS).toContain("reason: questRank.reason,");
+    expect(API_WITHDRAW_STORE_MONGO).toContain(
+      "reason: params.questRank.reason,",
+    );
+    expect(API_WITHDRAW_STORE_POSTGRES).toContain(
+      "reason: params.questRank.reason,",
+    );
     const unreasoned = await call("POST", "withdraw/distribute-quest-rank", {
       ...PRIZE,
       reason: undefined,
@@ -1062,12 +1082,12 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
         ADMIN_V2_QUEST_PRIZE_INDEX_NOT_READY_CODE,
       ),
     ).toBe(false);
-    expect(API_WITHDRAWALS).toContain(
+    expect(API_WITHDRAW_STORE_PORT).toContain(
       `const REWARD_IDEMPOTENCY_CONFLICT_MESSAGE =\n  '${ADMIN_V2_QUEST_PRIZE_KEY_REUSE_MESSAGE}';`,
     );
     const winner = captureOnce(
-      API_WITHDRAWALS,
-      /function assertRewardCommandWinner\([\s\S]*?\n\}\n/,
+      API_WITHDRAW_STORE_PORT,
+      /export function assertRewardCommandWinner\([\s\S]*?\n\}\n/,
     )[0];
     expect(winner).toContain(
       "throw new ConflictException(REWARD_IDEMPOTENCY_CONFLICT_MESSAGE);",
@@ -1165,9 +1185,15 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
       }
     }
     for (const code of questCodes) {
-      expect(carriers.get(code), code).toEqual([
-        "apps/api/src/withdraw/withdraw.service.ts",
-      ]);
+      expect(carriers.get(code), code).toEqual(
+        code === "QUEST_RANK_ALREADY_PAID"
+          ? [
+              "apps/api/src/withdraw/withdraw-store.mongo.adapter.ts",
+              "apps/api/src/withdraw/withdraw-store.postgres.adapter.ts",
+              "apps/api/src/withdraw/withdraw.service.ts",
+            ]
+          : ["apps/api/src/withdraw/withdraw.service.ts"],
+      );
     }
     const credited = await call(
       "POST",
@@ -1355,16 +1381,20 @@ describe("Admin v2 Phase 5 slice 2 mock matches the contract (#4379)", () => {
 
   it("an anonymized member's summary shows no stored edit, as the API refuses edits to an erased member", async () => {
     try {
-      // The classic contact mock still takes the edit (#4700's 409 is not
-      // modelled there); the summary must not show it.
+      // The classic contact mock still takes non-email edits (#4700's 409 is
+      // not modelled there, while #6335 refuses email add/change); the summary
+      // must not show any stored edit.
       const edited = await call("POST", "withdraw/update-withdraw-user", {
         userId: "u82",
-        email: "new@example.com",
+        fullName: "Renamed",
+        mobiles: ["0899999999"],
       });
       expect(edited.status).toBe(200);
       const user = await summaryOf("u82");
       expect(user).not.toHaveProperty("email");
       expect(user).not.toHaveProperty("emails");
+      expect(user).not.toHaveProperty("mobile");
+      expect(user).not.toHaveProperty("mobiles");
     } finally {
       __resetWithdrawDetailUserEditsForTest();
     }

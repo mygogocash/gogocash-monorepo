@@ -9,8 +9,10 @@ import {
   makeTaskConfigDraft,
   questTaskSaveErrorMessage,
   revisionBlockerLabel,
+  syncReferralCapForTasks,
   validateTaskConfig,
 } from "./QuestTable";
+import { resolveQuestRewardModel } from "./questRewardModel";
 import { questTaskErrors, type TaskDraft } from "./questTaskEditor";
 
 /**
@@ -111,6 +113,12 @@ describe("quest task config — the referral cap is back (#2819)", () => {
 
     it("leaves the cap optional when the quest has no referral task", () => {
       expect(validateTaskConfig(configDraft(""), [])).toBeNull();
+    });
+
+    it("warns and names Max referrals per user when a cap remains with no friend referral task (#7323)", () => {
+      expect(validateTaskConfig(configDraft("10"), [])).toMatch(
+        /Max referrals per user/i,
+      );
     });
 
     it("ignores a switched-off referral task, which pays nothing", () => {
@@ -344,6 +352,94 @@ describe("quest task config — the referral cap is back (#2819)", () => {
         } as never),
       );
       expect(payload.reward_caps.max_awards_per_user).toBe(3);
+    });
+  });
+
+  describe("auto-filled referral cap cleanup (#7323)", () => {
+    function brandTask(): TaskDraft {
+      return {
+        clientId: "brand-a",
+        task_type: "brand_purchase",
+        points: 100,
+        enabled: true,
+        wording_en: "Shop a brand",
+        wording_th: "",
+        notes: "",
+      };
+    }
+
+    it("clears the auto-filled 10 when removing the last friend referral task so the save stays legacy_v1", () => {
+      const added = syncReferralCapForTasks(
+        makeTaskConfigDraft(null),
+        false,
+        [referralTask()],
+        "friend_referral",
+      );
+      expect(added.draft.maxReferralsPerUser).toBe("10");
+      expect(added.autoFilled).toBe(true);
+
+      const afterRemove = syncReferralCapForTasks(
+        added.draft,
+        added.autoFilled,
+        [brandTask()],
+      );
+      expect(afterRemove.draft.maxReferralsPerUser).toBe("");
+      expect(afterRemove.autoFilled).toBe(false);
+
+      const payload = buildTaskConfigPayload(afterRemove.draft);
+      const rewardModel = resolveQuestRewardModel({
+        questType: "ggq",
+        hasAdvancedTasks: false,
+        hasNarrowAudience: payload.audience.kind !== "all",
+        hasRewardCaps:
+          payload.reward_caps.max_awards_per_user !== null ||
+          payload.reward_caps.max_referrals_per_user !== null,
+        isInitialCreate: true,
+      });
+      expect(rewardModel).toBe("legacy_v1");
+      expect(payload.reward_caps.max_referrals_per_user).toBeNull();
+    });
+
+    it("clears the auto-filled 10 when switching the task from friend referral to push on brand", () => {
+      const added = syncReferralCapForTasks(
+        makeTaskConfigDraft(null),
+        false,
+        [referralTask()],
+        "friend_referral",
+      );
+      const afterSwitch = syncReferralCapForTasks(
+        added.draft,
+        added.autoFilled,
+        [brandTask()],
+        "brand_purchase",
+      );
+      expect(afterSwitch.draft.maxReferralsPerUser).toBe("");
+      expect(afterSwitch.autoFilled).toBe(false);
+
+      const payload = buildTaskConfigPayload(afterSwitch.draft);
+      const rewardModel = resolveQuestRewardModel({
+        questType: "ggq",
+        hasAdvancedTasks: false,
+        hasNarrowAudience: payload.audience.kind !== "all",
+        hasRewardCaps:
+          payload.reward_caps.max_awards_per_user !== null ||
+          payload.reward_caps.max_referrals_per_user !== null,
+        isInitialCreate: true,
+      });
+      expect(rewardModel).toBe("legacy_v1");
+      expect(payload.reward_caps.max_referrals_per_user).toBeNull();
+    });
+
+    it("preserves an operator-typed cap while a friend referral task remains", () => {
+      const manualDraft = configDraft("5");
+      const synced = syncReferralCapForTasks(
+        manualDraft,
+        false,
+        [referralTask(), brandTask()],
+        "brand_purchase",
+      );
+      expect(synced.draft.maxReferralsPerUser).toBe("5");
+      expect(synced.autoFilled).toBe(false);
     });
   });
 });

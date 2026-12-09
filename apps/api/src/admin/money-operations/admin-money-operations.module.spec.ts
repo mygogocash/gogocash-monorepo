@@ -1,17 +1,28 @@
 import 'reflect-metadata';
 import { MODULE_METADATA } from '@nestjs/common/constants';
-import { getModelToken } from '@nestjs/mongoose';
+import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 
+import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
+import { Offer } from 'src/offer/schemas/offer.schema';
+import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
+import { User } from 'src/user/schemas/user.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 
+import {
+  DataAccessModule,
+  POSTGRES_POOL,
+} from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { AdminModule } from '../admin.module';
 import {
   ADMIN_MONEY_OPERATIONS_PORT_PROVIDER,
   MongoAdminMoneyOperationsAdapter,
 } from './admin-money-operations.mongo.adapter';
 import { AdminMoneyOperationsPort } from './admin-money-operations.port';
+import { PostgresAdminMoneyOperationsAdapter } from './admin-money-operations.postgres.adapter';
 import { AdminMoneyOperationsService } from './admin-money-operations.service';
 import {
   AdminMoneyOperation,
@@ -28,14 +39,51 @@ describe('AdminMoneyOperationsPort wiring (#6405 Part 3)', () => {
   const metadata = (key: string): unknown[] =>
     (Reflect.getMetadata(key, AdminModule) as unknown[] | undefined) ?? [];
 
-  it('lists the Mongo adapter as the port provider in AdminModule', () => {
+  it('lists the port provider and DataAccessModule in AdminModule and switches on DATA_STORE', async () => {
+    expect(metadata(MODULE_METADATA.IMPORTS)).toContain(DataAccessModule);
     expect(metadata(MODULE_METADATA.PROVIDERS)).toContain(
       ADMIN_MONEY_OPERATIONS_PORT_PROVIDER,
     );
-    expect(ADMIN_MONEY_OPERATIONS_PORT_PROVIDER).toEqual({
+    expect(ADMIN_MONEY_OPERATIONS_PORT_PROVIDER).toMatchObject({
       provide: AdminMoneyOperationsPort,
-      useClass: MongoAdminMoneyOperationsAdapter,
+      useFactory: expect.any(Function),
     });
+
+    const prevStore = process.env.DATA_STORE;
+    const prevPgUrl = process.env.POSTGRES_URL;
+    try {
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL =
+        'postgresql://' +
+        'user:placeholder@localhost:5432/test?sslmode=require';
+      const pgMod = await Test.createTestingModule({
+        providers: [
+          ADMIN_MONEY_OPERATIONS_PORT_PROVIDER,
+          {
+            provide: POSTGRES_POOL,
+            useValue: { query: jest.fn(), connect: jest.fn() },
+          },
+        ],
+      }).compile();
+      expect(pgMod.get(AdminMoneyOperationsPort)).toBeInstanceOf(
+        PostgresAdminMoneyOperationsAdapter,
+      );
+      await pgMod.close();
+
+      await expect(
+        Test.createTestingModule({
+          providers: [
+            ADMIN_MONEY_OPERATIONS_PORT_PROVIDER,
+            { provide: POSTGRES_POOL, useValue: null },
+          ],
+        }).compile(),
+      ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
+    } finally {
+      if (prevStore === undefined) delete process.env.DATA_STORE;
+      else process.env.DATA_STORE = prevStore;
+      if (prevPgUrl === undefined) delete process.env.POSTGRES_URL;
+      else process.env.POSTGRES_URL = prevPgUrl;
+    }
   });
 
   it('injects the port into AdminMoneyOperationsService as its first argument, and neither journal model', () => {
@@ -57,7 +105,7 @@ describe('AdminMoneyOperationsPort wiring (#6405 Part 3)', () => {
     );
   });
 
-  it('no longer injects the MissionOrder model into AdminMoneyOperationsService (#6405 Part 4b)', () => {
+  it('no longer injects any Mongoose model or connection token into AdminMoneyOperationsService (#6405 Part 4b / Wave 4D-2)', () => {
     const injectedTokens = (
       (Reflect.getMetadata('self:paramtypes', AdminMoneyOperationsService) ??
         []) as { param: unknown }[]
@@ -71,12 +119,18 @@ describe('AdminMoneyOperationsPort wiring (#6405 Part 3)', () => {
       .sort((a, b) => a.index - b.index)
       .map((entry) => entry.param);
 
-    expect(injectedTokens).not.toContain(getModelToken(MissionOrder.name));
+    expect(injectedTokens).toEqual([]);
     expect(adapterTokens).toEqual([
       getModelToken(AdminMoneyOperation.name),
       getModelToken(AdminMoneyOperationPreview.name),
       getModelToken(Conversion.name),
       getModelToken(MissionOrder.name),
+      getModelToken(User.name),
+      getModelToken(UserMyCashback.name),
+      getModelToken(Deeplink.name),
+      getModelToken(Offer.name),
+      getModelToken(Withdraw.name),
+      getConnectionToken(),
     ]);
   });
 
@@ -93,6 +147,8 @@ describe('AdminMoneyOperationsPort wiring (#6405 Part 3)', () => {
     // #6405 Part 4b: and the conversion and claim models it reads.
     expect(tokens).toContain(getModelToken(Conversion.name));
     expect(tokens).toContain(getModelToken(MissionOrder.name));
+    expect(tokens).toContain(getModelToken(User.name));
+    expect(tokens).toContain(getModelToken(UserMyCashback.name));
   });
 
   it('resolves the port with the run model and the preview model each in its place', async () => {

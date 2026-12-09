@@ -1,3 +1,4 @@
+import { trimTrailingChar } from "@/lib/securityPrimitives";
 import type { Offer } from "@/types/api";
 import type { OfferID } from "@/types/coupon";
 
@@ -37,7 +38,7 @@ function mediaRefIdentity(value: string): string {
   if (!/^https?:\/\//i.test(value)) return value;
   try {
     const parsed = new URL(value);
-    const path = parsed.pathname.replace(/\/+$/, "");
+    const path = trimTrailingChar(parsed.pathname, "/");
     const driveId =
       parsed.hostname.toLowerCase() === "drive.google.com"
         ? parsed.searchParams.get("id")?.trim()

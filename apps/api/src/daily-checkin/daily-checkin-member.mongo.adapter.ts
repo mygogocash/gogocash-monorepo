@@ -1,7 +1,11 @@
-import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { Injectable, Optional, type Provider } from '@nestjs/common';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { User } from 'src/user/schemas/user.schema';
 
 import { DailyCheckinMemberPort } from './daily-checkin-member.port';
@@ -15,6 +19,7 @@ import { DailyCheckinMemberPort } from './daily-checkin-member.port';
 @Injectable()
 export class MongoDailyCheckinMemberAdapter extends DailyCheckinMemberPort {
   constructor(
+    @Optional()
     @InjectModel(User.name)
     private readonly userModel: Model<User>,
   ) {
@@ -30,8 +35,27 @@ export class MongoDailyCheckinMemberAdapter extends DailyCheckinMemberPort {
   }
 }
 
-/** The check-in member port, on MongoDB, for a module's providers. */
+/**
+ * The check-in member port provider, switching on `DATA_STORE` while keeping the
+ * Postgres adapter unloaded on MongoDB boots and failing closed when
+ * `POSTGRES_POOL` is missing on Postgres boots.
+ */
 export const DAILY_CHECKIN_MEMBER_PORT_PROVIDER: Provider = {
   provide: DailyCheckinMemberPort,
-  useClass: MongoDailyCheckinMemberAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    userModel: Model<User>,
+  ): DailyCheckinMemberPort => {
+    if (resolveDataStoreConfig(process.env).store !== 'postgres') {
+      return new MongoDailyCheckinMemberAdapter(userModel);
+    }
+    if (!pool) throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+    const { PostgresDailyCheckinMemberAdapter } =
+      require('./daily-checkin-member.postgres.adapter') as typeof import('./daily-checkin-member.postgres.adapter');
+    return new PostgresDailyCheckinMemberAdapter(pool);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(User.name), optional: true },
+  ],
 };

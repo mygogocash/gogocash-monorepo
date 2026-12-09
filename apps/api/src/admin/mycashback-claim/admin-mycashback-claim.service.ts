@@ -9,7 +9,6 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { randomInt } from 'crypto';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import {
   TransactionPort,
   type TransactionToken,
@@ -260,7 +259,7 @@ export class AdminMyCashbackClaimService {
         },
         tx,
       );
-      await this.adminActivity.appendRequired(
+      await this.adminActivity.appendRequiredInTx(
         {
           actor_type: 'admin',
           actor_id: actor.id,
@@ -276,7 +275,7 @@ export class AdminMyCashbackClaimService {
             already_linked: linkedNow.alreadyLinked,
           },
         },
-        mongoSessionOf(tx),
+        tx,
       );
       return linkedNow;
     });

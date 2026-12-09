@@ -7,10 +7,14 @@ import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 
 import {
-  INVOLVE_MINT_RESERVATION_PORT_PROVIDER,
-  MongoInvolveMintReservationAdapter,
-} from './involve-mint-reservation.mongo.adapter';
+  DataAccessModule,
+  POSTGRES_POOL,
+} from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
+
+import { MongoInvolveMintReservationAdapter } from './involve-mint-reservation.mongo.adapter';
 import { InvolveMintReservationPort } from './involve-mint-reservation.port';
+import { PostgresInvolveMintReservationAdapter } from './involve-mint-reservation.postgres.adapter';
 import { InvolveModule } from './involve.module';
 import { InvolveService } from './involve.service';
 import { Deeplink } from './schemas/deeplink.schema';
@@ -24,14 +28,36 @@ describe('InvolveMintReservationPort wiring (#6465 Part 7b)', () => {
   const metadata = (key: string): unknown[] =>
     (Reflect.getMetadata(key, InvolveModule) as unknown[] | undefined) ?? [];
 
-  it('lists the Mongo adapter as the port provider in InvolveModule', () => {
+  const originalDataStore = process.env.DATA_STORE;
+  const originalPostgresUrl = process.env.POSTGRES_URL;
+
+  afterEach(() => {
+    if (originalDataStore === undefined) delete process.env.DATA_STORE;
+    else process.env.DATA_STORE = originalDataStore;
+    if (originalPostgresUrl === undefined) delete process.env.POSTGRES_URL;
+    else process.env.POSTGRES_URL = originalPostgresUrl;
+  });
+
+  const portProvider = () =>
+    metadata(MODULE_METADATA.PROVIDERS).find(
+      (provider) =>
+        typeof provider === 'object' &&
+        provider !== null &&
+        (provider as { provide?: unknown }).provide ===
+          InvolveMintReservationPort,
+    ) as never;
+
+  it('registers DataAccessModule, MongoInvolveMintReservationAdapter, and the store-switched port provider in InvolveModule', () => {
+    expect(metadata(MODULE_METADATA.IMPORTS)).toContain(DataAccessModule);
     expect(metadata(MODULE_METADATA.PROVIDERS)).toContain(
-      INVOLVE_MINT_RESERVATION_PORT_PROVIDER,
+      MongoInvolveMintReservationAdapter,
     );
-    expect(INVOLVE_MINT_RESERVATION_PORT_PROVIDER).toEqual({
-      provide: InvolveMintReservationPort,
-      useClass: MongoInvolveMintReservationAdapter,
-    });
+    expect(portProvider()).toEqual(
+      expect.objectContaining({
+        provide: InvolveMintReservationPort,
+        useFactory: expect.any(Function),
+      }),
+    );
   });
 
   // #6465 Part 8 (binding review N2): the service takes the port as a
@@ -65,13 +91,15 @@ describe('InvolveMintReservationPort wiring (#6465 Part 7b)', () => {
     expect(tokens).toContain(getModelToken(Deeplink.name));
   });
 
-  it('resolves the port to the adapter over the injected Deeplink model, which reaches the reservations by name', async () => {
+  it('resolves the port to the Mongo adapter when DATA_STORE is unset', async () => {
+    delete process.env.DATA_STORE;
     const id = 'f'.repeat(64);
     const reservations = { findOne: jest.fn().mockResolvedValue(null) };
     const deeplinks = { db: { collection: jest.fn(() => reservations) } };
     const moduleRef = await Test.createTestingModule({
       providers: [
-        INVOLVE_MINT_RESERVATION_PORT_PROVIDER,
+        MongoInvolveMintReservationAdapter,
+        portProvider(),
         { provide: getModelToken(Deeplink.name), useValue: deeplinks },
       ],
     }).compile();
@@ -84,5 +112,40 @@ describe('InvolveMintReservationPort wiring (#6465 Part 7b)', () => {
       'affiliate_mint_reservations',
     );
     expect(reservations.findOne).toHaveBeenCalledWith({ _id: id });
+  });
+
+  it('resolves to PostgresInvolveMintReservationAdapter when DATA_STORE=postgres', async () => {
+    process.env.DATA_STORE = 'postgres';
+    process.env.POSTGRES_URL =
+      'postgresql://user:pass@localhost:5432/gogocash?sslmode=require';
+    const fakePool = { query: jest.fn() };
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        MongoInvolveMintReservationAdapter,
+        portProvider(),
+        { provide: POSTGRES_POOL, useValue: fakePool },
+        { provide: getModelToken(Deeplink.name), useValue: {} },
+      ],
+    }).compile();
+
+    expect(moduleRef.get(InvolveMintReservationPort)).toBeInstanceOf(
+      PostgresInvolveMintReservationAdapter,
+    );
+  });
+
+  it('fails closed when DATA_STORE=postgres and POSTGRES_POOL is null', async () => {
+    process.env.DATA_STORE = 'postgres';
+    process.env.POSTGRES_URL =
+      'postgresql://user:pass@localhost:5432/gogocash?sslmode=require';
+    await expect(
+      Test.createTestingModule({
+        providers: [
+          MongoInvolveMintReservationAdapter,
+          portProvider(),
+          { provide: POSTGRES_POOL, useValue: null },
+          { provide: getModelToken(Deeplink.name), useValue: {} },
+        ],
+      }).compile(),
+    ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
   });
 });

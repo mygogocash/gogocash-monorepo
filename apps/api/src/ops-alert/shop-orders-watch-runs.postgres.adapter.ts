@@ -1,19 +1,18 @@
-import { raw, sqltag as sql } from '@prisma/client/runtime/client';
-
 import {
-  TRANSACTION_MAX_WAIT_MS,
-  TRANSACTION_TIMEOUT_MS,
-  type PostgresTransactionClient,
-} from 'src/data-access/postgres/transaction.postgres.adapter';
+  pgSql,
+  pgTable,
+  toPgPoolExecutor,
+  type PgPoolConnection,
+  type PgPoolExecutor,
+  type PgQueryExecutor,
+  type PgRawSql,
+} from 'src/data-access/postgres/pg-sql';
 
 import {
   ShopOrdersWatchRunsPort,
   type ShopOrdersWatchRunShopWrite,
   type ShopOrdersWatchRunWrite,
 } from './shop-orders-watch-runs.port';
-
-/** A schema name is validated against this before it is written into a statement. */
-const SCHEMA_NAME = /^[a-z_][a-z0-9_]*$/;
 
 /**
  * The list cap and the read limit. The same literals as
@@ -47,16 +46,8 @@ const SHOP_KEYS = [
 /** `to_char` of a UTC clock reading, which `new Date` parses in any process zone. */
 const UTC_INSTANT = 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"';
 
-/** The Prisma client members the adapter uses. */
-export type ShopOrdersWatchRunsPrisma = Pick<
-  PostgresTransactionClient,
-  '$queryRaw' | '$executeRaw' | '$transaction'
->;
-
-type QueryClient = Pick<PostgresTransactionClient, '$queryRaw'>;
-
 /** A row as the raw read returns it. Instants are UTC text, not driver dates. */
-interface RunRow {
+type RunRow = {
   day: string;
   ran_at: string | null;
   mode: string | null;
@@ -72,50 +63,23 @@ interface RunRow {
   shops?: unknown;
   shops_left_out: number | null;
   extra?: unknown;
-}
+};
 
 /**
- * `ShopOrdersWatchRunsPort` on PostgreSQL through Prisma's raw client
- * (#6416 Part 1d), from
+ * `ShopOrdersWatchRunsPort` on PostgreSQL through direct `pg` (`pg-sql.ts`,
+ * #6416 Part 1d, #6529 3A), from
  * `data-access/postgres/migrations/0014_shop_orders_watch_runs.sql`. It does
  * the same as `MongoShopOrdersWatchRunsAdapter`: replace one day, delete
  * strictly older day keys, the newest 30 without shops, and one day in full.
- * Today only tests build it: no module provides it.
- *
- * `schema` is the schema to read and write when it is not the connection's
- * default. It is written into each statement as a quoted identifier, after it
- * matches `SCHEMA_NAME` (the one place an identifier is built into SQL here).
- *
- * `@prisma/adapter-pg` 7.10.1 sends a bound `Date` as wall time with no
- * offset, so each instant is bound as ISO text and cast `::timestamptz`. A
- * `timestamptz` read back through that driver can have its offset
- * overwritten, so each read selects `to_char(<column> AT TIME ZONE 'UTC', ...)`
- * and the adapter parses that UTC text with `new Date`. `shops` is bound as
- * JSON text and cast `::jsonb`, which keeps the array order. The first 100
- * shops are kept.
- *
- * `findDay` is an equality on `day`, served by `uniq_shop_orders_watch_runs_day`.
- * `ORDER BY id` does not change that one row. It makes a read with the
- * predicate removed return the oldest row, so a decoy stored first fails the
- * answer. `listNewest` is `ORDER BY day DESC LIMIT 30` on that same unique
- * index. `deleteOlderThan` is `day < $1` on it. `replaceDay` is
- * `INSERT ... ON CONFLICT (day) DO UPDATE` with no `WHERE`, so the last write
- * wins, including one whose `ran_at` is earlier or equal.
  */
 export class PostgresShopOrdersWatchRunsAdapter extends ShopOrdersWatchRunsPort {
-  private readonly table: ReturnType<typeof raw>;
+  private readonly db: PgPoolExecutor;
+  private readonly table: PgRawSql;
 
-  constructor(
-    private readonly prisma: ShopOrdersWatchRunsPrisma,
-    schema?: string,
-  ) {
+  constructor(connection: PgPoolConnection, schema?: string) {
     super();
-    if (schema !== undefined && !SCHEMA_NAME.test(schema)) {
-      throw new Error('a schema name is lowercase letters, digits and _');
-    }
-    this.table = raw(
-      schema ? `"${schema}".shop_orders_watch_runs` : 'shop_orders_watch_runs',
-    );
+    this.db = toPgPoolExecutor(connection);
+    this.table = pgTable('shop_orders_watch_runs', schema);
   }
 
   /**
@@ -130,67 +94,67 @@ export class PostgresShopOrdersWatchRunsAdapter extends ShopOrdersWatchRunsPort 
     const baseline = doc.baseline_start.toISOString();
     const recentStart = doc.recent_start.toISOString();
     const recentEnd = doc.recent_end.toISOString();
-    await this.prisma.$executeRaw(
-      sql`INSERT INTO ${this.table}
-            (day, ran_at, mode, status, tap_read_reason, baseline_start,
-             recent_start, recent_end, programmes, judged, flagged,
-             near_misses, shops, shops_left_out, extra)
-          VALUES (
-            ${doc._id},
-            ${ranAt}::timestamptz,
-            ${doc.mode},
-            ${doc.status},
-            ${doc.tap_read_reason ?? null},
-            ${baseline}::timestamptz,
-            ${recentStart}::timestamptz,
-            ${recentEnd}::timestamptz,
-            ${doc.programmes},
-            ${doc.judged},
-            ${doc.flagged},
-            ${doc.near_misses},
-            ${shops}::jsonb,
-            ${doc.shops_left_out},
-            NULL
-          )
-          ON CONFLICT (day) DO UPDATE SET
-            ran_at = EXCLUDED.ran_at,
-            mode = EXCLUDED.mode,
-            status = EXCLUDED.status,
-            tap_read_reason = EXCLUDED.tap_read_reason,
-            baseline_start = EXCLUDED.baseline_start,
-            recent_start = EXCLUDED.recent_start,
-            recent_end = EXCLUDED.recent_end,
-            programmes = EXCLUDED.programmes,
-            judged = EXCLUDED.judged,
-            flagged = EXCLUDED.flagged,
-            near_misses = EXCLUDED.near_misses,
-            shops = EXCLUDED.shops,
-            shops_left_out = EXCLUDED.shops_left_out,
-            extra = EXCLUDED.extra`,
+    await this.db.execute(
+      pgSql`INSERT INTO ${this.table}
+              (day, ran_at, mode, status, tap_read_reason, baseline_start,
+               recent_start, recent_end, programmes, judged, flagged,
+               near_misses, shops, shops_left_out, extra)
+            VALUES (
+              ${doc._id},
+              ${ranAt}::timestamptz,
+              ${doc.mode},
+              ${doc.status},
+              ${doc.tap_read_reason ?? null},
+              ${baseline}::timestamptz,
+              ${recentStart}::timestamptz,
+              ${recentEnd}::timestamptz,
+              ${doc.programmes},
+              ${doc.judged},
+              ${doc.flagged},
+              ${doc.near_misses},
+              ${shops}::jsonb,
+              ${doc.shops_left_out},
+              NULL
+            )
+            ON CONFLICT (day) DO UPDATE SET
+              ran_at = EXCLUDED.ran_at,
+              mode = EXCLUDED.mode,
+              status = EXCLUDED.status,
+              tap_read_reason = EXCLUDED.tap_read_reason,
+              baseline_start = EXCLUDED.baseline_start,
+              recent_start = EXCLUDED.recent_start,
+              recent_end = EXCLUDED.recent_end,
+              programmes = EXCLUDED.programmes,
+              judged = EXCLUDED.judged,
+              flagged = EXCLUDED.flagged,
+              near_misses = EXCLUDED.near_misses,
+              shops = EXCLUDED.shops,
+              shops_left_out = EXCLUDED.shops_left_out,
+              extra = EXCLUDED.extra`,
     );
   }
 
   /** Days whose key is strictly older than `beforeDay`. The cutoff day stays. */
   async deleteOlderThan(beforeDay: string): Promise<void> {
-    await this.prisma.$executeRaw(
-      sql`DELETE FROM ${this.table} WHERE day < ${beforeDay}`,
+    await this.db.execute(
+      pgSql`DELETE FROM ${this.table} WHERE day < ${beforeDay}`,
     );
   }
 
   /** The newest 30 days, without their shops, `day` descending. */
   async listNewest(): Promise<Array<Record<string, unknown>>> {
     const rows = await this.limited((tx) =>
-      tx.$queryRaw<RunRow[]>(
-        sql`SELECT day,
-                   to_char(ran_at AT TIME ZONE 'UTC', ${UTC_INSTANT}) AS ran_at,
-                   mode, status, tap_read_reason,
-                   to_char(baseline_start AT TIME ZONE 'UTC', ${UTC_INSTANT}) AS baseline_start,
-                   to_char(recent_start AT TIME ZONE 'UTC', ${UTC_INSTANT}) AS recent_start,
-                   to_char(recent_end AT TIME ZONE 'UTC', ${UTC_INSTANT}) AS recent_end,
-                   programmes, judged, flagged, near_misses, shops_left_out, extra
-            FROM ${this.table}
-            ORDER BY day DESC
-            LIMIT ${LIST_LIMIT}::int`,
+      tx.query<RunRow>(
+        pgSql`SELECT day,
+                     to_char(ran_at AT TIME ZONE 'UTC', ${UTC_INSTANT}) AS ran_at,
+                     mode, status, tap_read_reason,
+                     to_char(baseline_start AT TIME ZONE 'UTC', ${UTC_INSTANT}) AS baseline_start,
+                     to_char(recent_start AT TIME ZONE 'UTC', ${UTC_INSTANT}) AS recent_start,
+                     to_char(recent_end AT TIME ZONE 'UTC', ${UTC_INSTANT}) AS recent_end,
+                     programmes, judged, flagged, near_misses, shops_left_out, extra
+              FROM ${this.table}
+              ORDER BY day DESC
+              LIMIT ${LIST_LIMIT}::int`,
       ),
     );
     return rows.map((row) => toRow(row, false));
@@ -199,18 +163,18 @@ export class PostgresShopOrdersWatchRunsAdapter extends ShopOrdersWatchRunsPort 
   /** One day in full, or null. `'ab'` is not `'Ab'`. */
   async findDay(day: string): Promise<Record<string, unknown> | null> {
     const rows = await this.limited((tx) =>
-      tx.$queryRaw<RunRow[]>(
-        sql`SELECT day,
-                   to_char(ran_at AT TIME ZONE 'UTC', ${UTC_INSTANT}) AS ran_at,
-                   mode, status, tap_read_reason,
-                   to_char(baseline_start AT TIME ZONE 'UTC', ${UTC_INSTANT}) AS baseline_start,
-                   to_char(recent_start AT TIME ZONE 'UTC', ${UTC_INSTANT}) AS recent_start,
-                   to_char(recent_end AT TIME ZONE 'UTC', ${UTC_INSTANT}) AS recent_end,
-                   programmes, judged, flagged, near_misses, shops,
-                   shops_left_out, extra
-            FROM ${this.table}
-            WHERE day = ${day}
-            ORDER BY id`,
+      tx.query<RunRow>(
+        pgSql`SELECT day,
+                     to_char(ran_at AT TIME ZONE 'UTC', ${UTC_INSTANT}) AS ran_at,
+                     mode, status, tap_read_reason,
+                     to_char(baseline_start AT TIME ZONE 'UTC', ${UTC_INSTANT}) AS baseline_start,
+                     to_char(recent_start AT TIME ZONE 'UTC', ${UTC_INSTANT}) AS recent_start,
+                     to_char(recent_end AT TIME ZONE 'UTC', ${UTC_INSTANT}) AS recent_end,
+                     programmes, judged, flagged, near_misses, shops,
+                     shops_left_out, extra
+              FROM ${this.table}
+              WHERE day = ${day}
+              ORDER BY id`,
       ),
     );
     const row = rows[0];
@@ -220,23 +184,10 @@ export class PostgresShopOrdersWatchRunsAdapter extends ShopOrdersWatchRunsPort 
 
   /**
    * One read inside a transaction whose `statement_timeout` is the 3000 ms
-   * literal. PostgreSQL has no per-query limit inside one statement, so the
-   * limit is a second statement, local to the transaction. The server
-   * cancels the read with SQLSTATE 57014 and the call throws.
+   * literal. PostgreSQL cancels the read with SQLSTATE 57014 and the call throws.
    */
-  private limited<T>(read: (tx: QueryClient) => Promise<T>): Promise<T> {
-    return this.prisma.$transaction(
-      async (tx) => {
-        await tx.$queryRaw(
-          sql`SELECT set_config('statement_timeout', ${String(READ_LIMIT_MS)}, true)`,
-        );
-        return read(tx);
-      },
-      {
-        maxWait: TRANSACTION_MAX_WAIT_MS,
-        timeout: TRANSACTION_TIMEOUT_MS,
-      },
-    );
+  private limited<T>(read: (tx: PgQueryExecutor) => Promise<T>): Promise<T> {
+    return this.db.runWithStatementTimeout(String(READ_LIMIT_MS), read);
   }
 }
 

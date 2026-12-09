@@ -21,7 +21,7 @@ export interface MyCashbackGovernanceSummary {
   totalRecords: number;
   totalLinkedAccounts: number;
   unlinkedRecords: number;
-  withdrawalPasswordDistribution: {
+  storedHashFormatCounts: {
     nullOrEmpty: number;
     bcryptHash: number;
     shaOrMd5: number;
@@ -118,7 +118,7 @@ export async function runMyCashbackGovernanceAudit(
     totalRecords,
     totalLinkedAccounts,
     unlinkedRecords,
-    withdrawalPasswordDistribution: {
+    storedHashFormatCounts: {
       nullOrEmpty,
       bcryptHash,
       shaOrMd5,
@@ -162,16 +162,16 @@ async function main() {
       );
       console.log('--- Withdrawal Password Posture ---');
       console.log(
-        `Null / Empty / Unset:             ${summary.withdrawalPasswordDistribution.nullOrEmpty.toLocaleString()}`,
+        `Null / Empty / Unset:             ${summary.storedHashFormatCounts.nullOrEmpty.toLocaleString()}`,
       );
       console.log(
-        `Bcrypt Hash ($2a/$2b):            ${summary.withdrawalPasswordDistribution.bcryptHash.toLocaleString()}`,
+        `Bcrypt Hash ($2a/$2b):            ${summary.storedHashFormatCounts.bcryptHash.toLocaleString()}`,
       );
       console.log(
-        `SHA / MD5 Hex String:             ${summary.withdrawalPasswordDistribution.shaOrMd5.toLocaleString()}`,
+        `SHA / MD5 Hex String:             ${summary.storedHashFormatCounts.shaOrMd5.toLocaleString()}`,
       );
       console.log(
-        `Other Format / Plaintext:         ${summary.withdrawalPasswordDistribution.otherString.toLocaleString()}\n`,
+        `Other Format / Plaintext:         ${summary.storedHashFormatCounts.otherString.toLocaleString()}\n`,
       );
       console.log('--- Balance Posture ---');
       console.log(

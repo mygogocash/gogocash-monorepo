@@ -1,0 +1,43 @@
+{
+  "call": {
+    "helper": "applyPartnerReversal",
+    "session": false,
+    "stores": "no WalletAdjustment store",
+    "switch": "on",
+    "conversion": {
+      "conversion_id": 3402,
+      "source": "involve",
+      "conversion_status": "rejected",
+      "rejection_reason_type": "cancelled_or_returned"
+    },
+    "context": {
+      "adapter": "authoritative_pull",
+      "authoritative": true,
+      "partnerWord": "rejected"
+    }
+  },
+  "output": {
+    "returned": {
+      "refuseNotice": false,
+      "outcome": "take_back_skipped",
+      "reason": "line_store_missing"
+    }
+  },
+  "effects": {
+    "conversions": [],
+    "lines": [],
+    "commands": [
+      {
+        "collection": "conversions",
+        "command": {
+          "find": "conversions",
+          "filter": {
+            "conversion_id": 3402
+          },
+          "limit": 1,
+          "singleBatch": true
+        }
+      }
+    ]
+  }
+}

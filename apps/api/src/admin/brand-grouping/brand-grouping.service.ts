@@ -5,10 +5,9 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
-import { Types, type ClientSession } from 'mongoose';
+import { Types } from 'mongoose';
 
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import { CategoryIntegrityService } from 'src/policy/category-integrity.service';
 import { PolicyMediaAssetRegistryService } from 'src/policy/policy-media-asset-registry.service';
@@ -281,7 +280,6 @@ export class BrandGroupingService {
 
     try {
       const saved = await this.inOneUnit(async (tx, compensate) => {
-        const session = this.sessionOf(tx);
         if (isNew) {
           await this.port.createBrand(
             {
@@ -319,10 +317,9 @@ export class BrandGroupingService {
             );
           }
         }
-        if (session) {
+        if (tx) {
           for (const url of [media.logo?.url, media.banner?.url]) {
-            if (url)
-              await this.mediaRegistry.touchAttachInSession(url, session);
+            if (url) await this.mediaRegistry.touchAttach(url, tx);
           }
         }
 
@@ -403,7 +400,7 @@ export class BrandGroupingService {
           () => this.port.discardGrouping(groupingId),
           `grouping record ${groupingId}`,
         );
-        await this.activity.appendRequired(
+        await this.activity.appendRequiredInTx(
           {
             actor_type: 'admin',
             actor_id: actor.id,
@@ -423,7 +420,7 @@ export class BrandGroupingService {
               brand_after: brandAfter,
             },
           },
-          session,
+          tx,
         );
         return { ...record, _id: groupingId } as GroupingRecord;
       });
@@ -519,7 +516,6 @@ export class BrandGroupingService {
     const brandId = grouping.brand_id;
     try {
       const updated = await this.inOneUnit(async (tx, compensate) => {
-        const session = this.sessionOf(tx);
         const reverted: string[] = [];
         // Every link not put back; `sourceDeleted` are the ones among them
         // that stayed because the brand they came from was deleted.
@@ -730,7 +726,7 @@ export class BrandGroupingService {
           () => this.port.reopenGrouping(grouping._id),
           `undo of grouping ${grouping._id}, its record`,
         );
-        await this.activity.appendRequired(
+        await this.activity.appendRequiredInTx(
           {
             actor_type: 'admin',
             actor_id: actor.id,
@@ -753,7 +749,7 @@ export class BrandGroupingService {
               brand_after: brandRemoved ? null : grouping.brand_before,
             },
           },
-          session,
+          tx,
         );
         return done;
       });
@@ -920,19 +916,6 @@ export class BrandGroupingService {
     work: (tx: TransactionToken | null, compensate: Compensate) => Promise<T>,
   ): Promise<T> {
     return runInOneUnitWithTx(this.categoryIntegrity, work);
-  }
-
-  /**
-   * The MongoDB session of the unit's transaction (undefined without one), for
-   * the two callers that still take a session: the admin activity row
-   * (`AdminActivityService.appendRequired`) and the media registry's touch
-   * (`touchAttachInSession`). Every other write goes through the port with the
-   * token. This is the one reference to `mongoSessionOf` in this file, so it is
-   * the one named exception the model-injection lint will need when the folder
-   * is listed (#6402 Part 39; the admin activity module moves in Part 3).
-   */
-  private sessionOf(tx: TransactionToken | null): ClientSession | undefined {
-    return tx ? mongoSessionOf(tx) : undefined;
   }
 
   private async findByRequest(

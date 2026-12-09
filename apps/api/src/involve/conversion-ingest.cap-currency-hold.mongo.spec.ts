@@ -32,10 +32,12 @@ import {
 } from '../test-support/local-mongo-uri';
 import { ConversionIngestService } from './conversion-ingest.service';
 import { MongoConversionIngestAdapter } from './conversion-ingest.mongo.adapter';
+import { MongoFlaggedProgrammeHoldAdapter } from './flagged-programme-hold.mongo.adapter';
 import { FlaggedProgrammeHoldService } from './flagged-programme-hold.service';
 import { CAP_CURRENCY_MISMATCH_REASON } from './postback-attribution';
 import { Deeplink, DeeplinkSchema } from './schemas/deeplink.schema';
 import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
+import { MongoOfferCashbackAllowedAdapter } from 'src/offer/offer-cashback-allowed.mongo.adapter';
 
 /*
  * #5438 slice 2 against a REAL Mongo, on the writer production runs today
@@ -164,9 +166,9 @@ describeLocalMongo(
         undefined,
         termsModel as never,
         new FlaggedProgrammeHoldService(
-          offerModel as never,
+          new MongoOfferCashbackAllowedAdapter(offerModel as never),
           new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
-          termsModel as never,
+          new MongoFlaggedProgrammeHoldAdapter(termsModel as never),
         ),
       );
       await connection

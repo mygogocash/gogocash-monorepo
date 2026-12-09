@@ -23,6 +23,127 @@ export const REVIEWED_TIKTOK_SHOP_DOMAINS = [
   "www.tiktok.com",
 ];
 
+const WEAK_PG_SSLMODES = new Set(["disable", "allow", "prefer"]);
+
+export function resolveDataStore(env = process.env) {
+  const raw = String(env.DATA_STORE ?? "")
+    .trim()
+    .toLowerCase();
+  if (!raw || raw === "mongo") return "mongo";
+  if (raw === "postgres") return "postgres";
+  throw new TiktokShop1525Error(
+    "DATA_STORE_INVALID",
+    'DATA_STORE must be "mongo" or "postgres".',
+  );
+}
+
+export function validatePostgresUrl(raw) {
+  const value = String(raw ?? "").trim();
+  if (!value) {
+    throw new TiktokShop1525Error(
+      "POSTGRES_URL_REQUIRED",
+      "POSTGRES_URL is required.",
+    );
+  }
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new TiktokShop1525Error(
+      "POSTGRES_URL_INVALID",
+      "POSTGRES_URL is not a valid postgres:// connection string.",
+    );
+  }
+  if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") {
+    throw new TiktokShop1525Error(
+      "POSTGRES_URL_INVALID",
+      "POSTGRES_URL must use postgres:// or postgresql://.",
+    );
+  }
+  const database = url.pathname.replace(/^\/+/, "");
+  if (!url.hostname || !database) {
+    throw new TiktokShop1525Error(
+      "POSTGRES_URL_INVALID",
+      "POSTGRES_URL must include both a host and a database name.",
+    );
+  }
+  const sslmode = url.searchParams.get("sslmode")?.trim().toLowerCase();
+  if (sslmode && WEAK_PG_SSLMODES.has(sslmode)) {
+    throw new TiktokShop1525Error(
+      "POSTGRES_URL_WEAK_TLS",
+      "POSTGRES_URL must not disable or weaken TLS.",
+    );
+  }
+  const rejectUnauthorized = url.searchParams
+    .get("sslrejectunauthorized")
+    ?.trim()
+    .toLowerCase();
+  if (rejectUnauthorized === "false" || rejectUnauthorized === "0") {
+    throw new TiktokShop1525Error(
+      "POSTGRES_URL_WEAK_TLS",
+      "POSTGRES_URL must not disable TLS verification.",
+    );
+  }
+  return value;
+}
+
+function toFiniteNumberOrValue(value) {
+  if (value === null || value === undefined) return value;
+  if (typeof value === "number") return value;
+  if (typeof value === "bigint") return Number(value);
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (trimmed !== "") {
+      const parsed = Number(trimmed);
+      if (Number.isFinite(parsed)) return parsed;
+    }
+  }
+  return value;
+}
+
+export function mapPgReservationRow(row) {
+  const mapped = {
+    _id: row.id,
+    user_id: row.user_id,
+    offer_id: toFiniteNumberOrValue(row.offer_id),
+    merchant_id: toFiniteNumberOrValue(row.merchant_id),
+    status: row.status,
+    lease_expires_at: row.lease_expires_at,
+  };
+  if (row.provider_status_code !== null && row.provider_status_code !== undefined) {
+    mapped.provider_status_code = toFiniteNumberOrValue(row.provider_status_code);
+  }
+  if (
+    (row.tracked_deeplink !== null && row.tracked_deeplink !== undefined) ||
+    row.tracked_deeplink_kind === "null"
+  ) {
+    mapped.tracked_deeplink = row.tracked_deeplink;
+  }
+  return mapped;
+}
+
+export function mapPgOfferRow(row) {
+  return {
+    _id: row.id,
+    offer_id: toFiniteNumberOrValue(row.offer_id),
+    merchant_id: toFiniteNumberOrValue(row.merchant_id),
+    offer_name: row.offer_name,
+    offer_name_display: row.offer_name_display,
+    disabled: row.disabled,
+    status: row.status,
+    partner_availability: row.partner_availability,
+    source: row.source,
+    commission_store: toFiniteNumberOrValue(row.commission_store),
+    is_platform: row.is_platform,
+    preview_url: row.preview_url,
+    merchant_domains: row.merchant_domains,
+    updatedAt:
+      row.updated_at instanceof Date
+        ? row.updated_at.toISOString()
+        : row.updated_at ?? undefined,
+  };
+}
+
 export class TiktokShop1525Error extends Error {
   constructor(code, message) {
     super(message);
@@ -210,6 +331,7 @@ export function summarizeOffer(offer) {
 
 const REDACT_ENV_KEYS = [
   "MONGO_URI",
+  "POSTGRES_URL",
   "GOGOCASH_ADMIN_ACCESS_TOKEN",
   "ADMIN_JWT",
   "ADMIN_PASSWORD",

@@ -33,12 +33,16 @@ import { AuthAdminGuard } from './jwt-auth-admin.guard';
 import { AdminController } from './admin.controller';
 import { AdminService } from './admin.service';
 import { ADMIN_BANNERS_PORT_PROVIDER } from './admin-banners.mongo.adapter';
-import { ADMIN_CATEGORY_PORT_PROVIDER } from './admin-category.mongo.adapter';
+import { AdminCategoryPort } from './admin-category.port';
+import { MongoAdminCategoryAdapter } from './admin-category.mongo.adapter';
+import { PostgresAdminCategoryAdapter } from './admin-category.postgres.adapter';
+import { ADMIN_CONVERSION_PORT_PROVIDER } from './admin-conversion.mongo.adapter';
 import { ADMIN_CURATED_LISTS_PORT_PROVIDER } from './admin-curated-lists.mongo.adapter';
 import { ADMIN_DEEP_LINK_LIST_PORT_PROVIDER } from './admin-deep-link-list.mongo.adapter';
 import { ADMIN_MYCASHBACK_USERS_PORT_PROVIDER } from './admin-mycashback-users.mongo.adapter';
 import { ADMIN_OFFER_REVIEW_PORT_PROVIDER } from './admin-offer-review.mongo.adapter';
 import { ADMIN_MONEY_PORT_PROVIDER } from './admin-money.mongo.adapter';
+import { ADMIN_WITHDRAW_PORT_PROVIDER } from './admin-withdraw.mongo.adapter';
 import { ADMIN_OFFER_SAVE_PORT_PROVIDER } from './admin-offer-save.mongo.adapter';
 import { ADMIN_TOP_BRANDS_PORT_PROVIDER } from './admin-top-brands.mongo.adapter';
 import { UserAdminService } from './user-admin/user-admin-service';
@@ -78,27 +82,40 @@ import {
 
 // Phase 2B: Wallets
 import { WalletsController } from './wallets/wallets.controller';
+import { WALLETS_PORT_PROVIDER } from './wallets/wallets.mongo.adapter';
 import { WalletsService } from './wallets/wallets.service';
 import { RewardsController } from './rewards/rewards.controller';
+import { REWARDS_READ_PORT_PROVIDER } from './rewards/rewards-read.mongo.adapter';
 import { RewardsService } from './rewards/rewards.service';
 import { RewardGiveController } from './rewards/reward-give.controller';
 import { RewardListService } from './rewards/reward-list.service';
+import { REWARD_LIST_PORT_PROVIDER } from './rewards/reward-list.mongo.adapter';
 import { ScheduledRewardPayoutService } from './rewards/scheduled-reward-payout.service';
+import { SCHEDULED_REWARD_PAYOUT_PORT_PROVIDER } from './rewards/scheduled-reward-payout.mongo.adapter';
 import { ScheduledRewardPayoutCron } from './rewards/scheduled-reward-payout.cron';
 import { ScheduledRewardCancelService } from './rewards/scheduled-reward-cancel.service';
+import { SCHEDULED_REWARD_CANCEL_PORT_PROVIDER } from './rewards/scheduled-reward-cancel.mongo.adapter';
 import { RewardKeyReleaseService } from './rewards/reward-key-release.service';
+import { REWARD_KEY_RELEASE_PORT_PROVIDER } from './rewards/reward-key-release.mongo.adapter';
+import { COMPENSATION_ORDER_PORT_PROVIDER } from './rewards/compensation-order.mongo.adapter';
 
 // Phase 3A: Missing Orders
 import { MissingOrdersController } from './missing-orders/missing-orders.controller';
 import { MissingOrdersService } from './missing-orders/missing-orders.service';
-import { MISSING_ORDERS_PORT_PROVIDER } from './missing-orders/missing-orders.mongo.adapter';
+import { MongoMissingOrdersAdapter } from './missing-orders/missing-orders.mongo.adapter';
+import { MissingOrdersPort } from './missing-orders/missing-orders.port';
+import { PostgresMissingOrdersAdapter } from './missing-orders/missing-orders.postgres.adapter';
 import { MissingOrderPartnerTracer } from './missing-orders/missing-order-partner-tracer.service';
 import { MissingOrderPartnerRecordSync } from './missing-orders/missing-order-partner-record.sync';
 import { MissingOrderPartnerRecordCron } from './missing-orders/missing-order-partner-record.cron';
+import { PAYOUT_DETAILS_EXPIRY_PORT_PROVIDER } from './payout-details-expiry/payout-details-expiry.mongo.adapter';
 import { PayoutDetailsExpiryService } from './payout-details-expiry/payout-details-expiry.service';
 import { PayoutDetailsExpiryCron } from './payout-details-expiry/payout-details-expiry.cron';
 
 // Phase 3B: Referrals
+import { REFERRAL_PORT_PROVIDER } from 'src/user/referral.mongo.adapter';
+import { ADMIN_REFERRALS_PORT_PROVIDER } from './referrals/admin-referrals.mongo.adapter';
+import { REFERRAL_ATTRIBUTION_REPAIR_PORT_PROVIDER } from './referrals/referral-attribution-repair.mongo.adapter';
 import { ReferralsController } from './referrals/referrals.controller';
 import { ReferralAttributionRepairController } from './referrals/referral-attribution-repair.controller';
 import { ReferralAttributionRepairService } from './referrals/referral-attribution-repair.service';
@@ -116,7 +133,9 @@ import { MembershipController } from './membership/membership.controller';
 import { MembershipService } from './membership/membership.service';
 import { MEMBERSHIP_SUMMARY_PORT_PROVIDER } from './membership/membership-summary.mongo.adapter';
 import { MembershipSummaryService } from './membership/membership-summary.service';
-import { MEMBERSHIP_PORT_PROVIDER } from './membership/membership.mongo.adapter';
+import { MongoMembershipAdapter } from './membership/membership.mongo.adapter';
+import { MembershipPort } from './membership/membership.port';
+import { PostgresMembershipAdapter } from './membership/membership.postgres.adapter';
 import { TrackingLinksController } from './tracking-links/tracking-links.controller';
 import { TrackingLinksService } from './tracking-links/tracking-links.service';
 import { TRACKING_LINKS_PORT_PROVIDER } from './tracking-links/tracking-links.mongo.adapter';
@@ -131,11 +150,15 @@ import { SUBSCRIPTIONS_PORT_PROVIDER } from './subscriptions/subscriptions.mongo
 
 // Phase 6: Discover & Search
 import { DiscoverController } from './discover/discover.controller';
-import { DISCOVER_SECTION_PORT_PROVIDER } from './discover/discover-section.mongo.adapter';
+import { MongoDiscoverSectionAdapter } from './discover/discover-section.mongo.adapter';
+import { DiscoverSectionPort } from './discover/discover-section.port';
+import { PostgresDiscoverSectionAdapter } from './discover/discover-section.postgres.adapter';
 import { DiscoverService } from './discover/discover.service';
 import { SearchController } from './search/search.controller';
 import { SEARCH_RULES_PORT_PROVIDER } from './search/search-rules.mongo.adapter';
-import { SEARCH_TERMS_PORT_PROVIDER } from './search/search-terms.mongo.adapter';
+import { MongoSearchTermsAdapter } from './search/search-terms.mongo.adapter';
+import { SearchTermsPort } from './search/search-terms.port';
+import { PostgresSearchTermsAdapter } from './search/search-terms.postgres.adapter';
 import { SearchService } from './search/search.service';
 import { CommissionManagementController } from './commission-management/commission-management.controller';
 import { CommissionManagementService } from './commission-management/commission-management.service';
@@ -152,6 +175,7 @@ import { PartnerListsModule } from './partner-lists/partner-lists.module';
 import { TrackingTestOrdersModule } from './tracking-test-orders/tracking-test-orders.module';
 import { CountriesModule } from 'src/countries/countries.module';
 import { DataAccessModule } from 'src/data-access/data-access.module';
+import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
 import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import { TrackingLivenessController } from './tracking-liveness/tracking-liveness.controller';
 import { BrandPagesController } from './brand-pages/brand-pages.controller';
@@ -203,6 +227,7 @@ import { MemberMergeController } from './member-merge/member-merge.controller';
 import { MEMBER_MERGE_PORT_PROVIDER } from './member-merge/member-merge.mongo.adapter';
 import { MEMBER_MERGE_WRITE_PORT_PROVIDER } from './member-merge/member-merge-write.mongo.adapter';
 import { MemberMergePreviewService } from './member-merge/member-merge-preview.service';
+import { MEMBER_MERGE_LATE_SWEEP_PORT_PROVIDER } from './member-merge/member-merge-late-sweep.mongo.adapter';
 import { MemberMergeLateSweepCron } from './member-merge/member-merge-late-sweep.cron';
 import {
   MemberMerge,
@@ -392,9 +417,12 @@ import { UserModule } from 'src/user/user.module';
 import { RatingModule } from 'src/rating/rating.module';
 import { MediaModule } from 'src/media/media.module';
 import { JobService } from 'src/withdraw/cronjob/job.service';
+import { WITHDRAW_CRONJOB_PORT_PROVIDER } from 'src/withdraw/cronjob/withdraw-cronjob.mongo.adapter';
 import { PointModule } from 'src/point/point.module';
 import { MarketAvailabilityModule } from 'src/market-availability/market-availability.module';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
+import { WITHDRAW_READ_PORT_PROVIDER } from 'src/withdraw/withdraw-read.mongo.adapter';
+import { WITHDRAW_STORE_PORT_PROVIDER } from 'src/withdraw/withdraw-store.mongo.adapter';
 import { AnalyticsModule } from 'src/analytics/analytics.module';
 import { CategoryIntegrityModule } from 'src/policy/category-integrity.module';
 import { NotificationModule } from 'src/notification/notification.module';
@@ -684,8 +712,24 @@ import {
     // BrandTermsVersion models). Nothing injects it until Part 33 moves
     // AdminService's fee calls onto it.
     ADMIN_MONEY_PORT_PROVIDER,
+    // #6405 Part 32d: the withdrawal list and summary reads' port (the
+    // Withdraw and User models). Nothing injects it until Part 33c moves
+    // AdminService's list and summary reads onto it.
+    ADMIN_WITHDRAW_PORT_PROVIDER,
+    // #6405 Part 32b: the conversion reads' port, first slice (the
+    // Conversion model). Nothing injects it until Part 33a moves
+    // AdminService's conversion list and export reads onto it.
+    ADMIN_CONVERSION_PORT_PROVIDER,
+    // #6405 Part 17c: the compensation order helper's port (the Offer,
+    // WalletAdjustment, Conversion and MissionOrder models). Nothing injects
+    // it until Part 17c PR C moves the helper's four reads onto it.
+    COMPENSATION_ORDER_PORT_PROVIDER,
     // #6402 Part 28: the category update methods' port (the Category model).
-    ADMIN_CATEGORY_PORT_PROVIDER,
+    ...createStorePortProvider(
+      AdminCategoryPort,
+      MongoAdminCategoryAdapter,
+      (pool) => new PostgresAdminCategoryAdapter(pool),
+    ),
     // #6402 Part 31: the deep-link list's port (the Deeplink model).
     ADMIN_DEEP_LINK_LIST_PORT_PROVIDER,
     // #6402 Part 12: the MyCashback-user methods' port (the UserMyCashback
@@ -762,36 +806,61 @@ import {
     // UserMyCashback and AdminActivityEvent models).
     TRANSACTIONS_PORT_PROVIDER,
     WalletsService,
+    WALLETS_PORT_PROVIDER,
     RewardsService,
+    // #6405 Part 15c: the rewards reads port (WalletAdjustment and User
+    // models).
+    REWARDS_READ_PORT_PROVIDER,
     RewardListService,
+    REWARD_LIST_PORT_PROVIDER,
     // #3504 S2: pays later reward payouts on the stack that owns crons.
     ScheduledRewardPayoutService,
+    SCHEDULED_REWARD_PAYOUT_PORT_PROVIDER,
     ScheduledRewardPayoutCron,
     // #3504 S2b: cancels a later payout before it pays (no switch).
     ScheduledRewardCancelService,
+    SCHEDULED_REWARD_CANCEL_PORT_PROVIDER,
     // #5484: a money approver releases a refused reward key that never paid.
     RewardKeyReleaseService,
+    // #6405 Part 15b: the release's port (RewardKeyRefusal, RewardKeyRelease,
+    // User, Conversion, WalletAdjustment and ScheduledReward models); a
+    // release runs in TRANSACTION_PORT_PROVIDER, listed below.
+    REWARD_KEY_RELEASE_PORT_PROVIDER,
     MissingOrdersService,
     // #6402 Part 33: the missing-order claims' port (MissionOrder, Offer,
-    // User, Conversion and FeeRate models). Each hand-off and note runs in
+    // User, Conversion, FeeRate, Deeplink, GototrackActivationEvent and
+    // TrackingTap models / PostgreSQL 0031, 0033, 0005, 0006, 0034, 0027,
+    // 0038 and 0022). Each hand-off and note runs in
     // TRANSACTION_PORT_PROVIDER, listed below.
-    MISSING_ORDERS_PORT_PROVIDER,
+    ...createStorePortProvider(
+      MissingOrdersPort,
+      MongoMissingOrdersAdapter,
+      (pool) => new PostgresMissingOrdersAdapter(pool),
+    ),
     MissingOrderPartnerTracer,
     MissingOrderPartnerRecordSync,
     MissingOrderPartnerRecordCron,
     PayoutDetailsExpiryService,
+    PAYOUT_DETAILS_EXPIRY_PORT_PROVIDER,
     PayoutDetailsExpiryCron,
     ReferralsService,
+    ADMIN_REFERRALS_PORT_PROVIDER,
+    REFERRAL_PORT_PROVIDER,
     ReferralAttributionRepairService,
+    REFERRAL_ATTRIBUTION_REPAIR_PORT_PROVIDER,
     MembershipService,
     MembershipSummaryService,
     // #6402 Part 21b: the membership summary's port (Membership and
     // GoGoPassBillingEvent models).
     MEMBERSHIP_SUMMARY_PORT_PROVIDER,
     // #6402 Part 21: the membership tiers' and memberships' port (User,
-    // MembershipTier and Membership models). Each tier save, delete and
-    // change runs in TRANSACTION_PORT_PROVIDER, listed below.
-    MEMBERSHIP_PORT_PROVIDER,
+    // MembershipTier and Membership models / PostgreSQL 0021_memberships). Each
+    // tier save, delete and change runs in TRANSACTION_PORT_PROVIDER, listed below.
+    ...createStorePortProvider(
+      MembershipPort,
+      MongoMembershipAdapter,
+      (pool) => new PostgresMembershipAdapter(pool),
+    ),
     TrackingLinksService,
     // #6402 Part 31: the tracking links' port (the Deeplink and Offer models;
     // its populate reads members through the User model registered here).
@@ -805,9 +874,17 @@ import {
     // #6402 Part 22b: the subscriptions' port (Subscription model).
     SUBSCRIPTIONS_PORT_PROVIDER,
     DiscoverService,
-    DISCOVER_SECTION_PORT_PROVIDER,
+    ...createStorePortProvider(
+      DiscoverSectionPort,
+      MongoDiscoverSectionAdapter,
+      (pool) => new PostgresDiscoverSectionAdapter(pool),
+    ),
     SearchService,
-    SEARCH_TERMS_PORT_PROVIDER,
+    ...createStorePortProvider(
+      SearchTermsPort,
+      MongoSearchTermsAdapter,
+      (pool) => new PostgresSearchTermsAdapter(pool),
+    ),
     // #6402 Part 25b: the search rules, the boost rules and their shop reads
     // (SearchBoostRule and Offer models).
     SEARCH_RULES_PORT_PROVIDER,
@@ -863,11 +940,17 @@ import {
     MEMBER_MERGE_WRITE_PORT_PROVIDER,
     // #4336 slice B2 review M1: worker only; runs whatever MEMBER_MERGE_ENABLED
     // says (founder, 6 Nov 2026).
+    MEMBER_MERGE_LATE_SWEEP_PORT_PROVIDER,
     MemberMergeLateSweepCron,
     StuckReservationAutoClearCron,
     JwtService,
     JobService,
+    // #6405 Part 18: JobService's Conversion and MissionOrder reads.
+    WITHDRAW_CRONJOB_PORT_PROVIDER,
     WithdrawService,
+    WITHDRAW_STORE_PORT_PROVIDER,
+    // #6405 Part 25a: WithdrawService's balance gate reads through it.
+    WITHDRAW_READ_PORT_PROVIDER,
     RateLimitGuard,
     AuthAdminGuard,
     RolesGuard,

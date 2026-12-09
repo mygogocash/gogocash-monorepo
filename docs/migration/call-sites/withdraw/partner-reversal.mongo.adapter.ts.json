@@ -1,0 +1,25 @@
+{
+  "file": "withdraw/partner-reversal.mongo.adapter.ts",
+  "module": "withdraw",
+  "calls": 5,
+  "inTransaction": 2,
+  "moved": true,
+  "locked": true,
+  "models": [
+    {
+      "model": "Conversion",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "FeeRate",
+      "calls": 2,
+      "passingSession": 1
+    },
+    {
+      "model": "Offer",
+      "calls": 1,
+      "passingSession": 1
+    }
+  ]
+}

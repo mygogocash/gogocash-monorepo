@@ -76,15 +76,14 @@
                     "$or": [
                       {
                         "$eq": [
-                          "$source",
+                          {
+                            "$ifNull": ["$source", null]
+                          },
                           null
                         ]
                       },
                       {
-                        "$eq": [
-                          "$source",
-                          ""
-                        ]
+                        "$eq": ["$source", ""]
                       }
                     ]
                   },
@@ -101,16 +100,10 @@
                     {
                       "$and": [
                         {
-                          "$ne": [
-                            "$status",
-                            "pending_review"
-                          ]
+                          "$ne": ["$status", "pending_review"]
                         },
                         {
-                          "$ne": [
-                            "$status",
-                            "rejected"
-                          ]
+                          "$ne": ["$status", "rejected"]
                         }
                       ]
                     },
@@ -123,10 +116,7 @@
                 "$sum": {
                   "$cond": [
                     {
-                      "$eq": [
-                        "$status",
-                        "pending_review"
-                      ]
+                      "$eq": ["$status", "pending_review"]
                     },
                     1,
                     0
@@ -137,10 +127,7 @@
                 "$sum": {
                   "$cond": [
                     {
-                      "$eq": [
-                        "$status",
-                        "rejected"
-                      ]
+                      "$eq": ["$status", "rejected"]
                     },
                     1,
                     0

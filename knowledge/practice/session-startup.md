@@ -3,7 +3,7 @@ type: Directive
 title: Session startup
 description: The opening move — greet, confirm Superpower Mode, state branch and status, ask the question.
 tags: [audience:internal, practice]
-timestamp: 2026-07-27T00:00:00Z
+timestamp: 2026-12-07T00:00:00Z
 ---
 
 # Session startup
@@ -14,8 +14,9 @@ On the first message of a session:
 2. Confirm you are locked in **Superpower Mode** under the 7 pillars, with max
    token and credit headroom savings.
 3. State the current **git branch and status**.
-4. Skim [docs/agents/lessons/](../../docs/agents/lessons/README.md) for the area you
-   expect to touch (see [agent-lessons](./agent-lessons.md)).
+4. Read only the relevant `knowledge/<domain>/*.md` concept from `AGENTS.md` (do
+   not bulk-skim [docs/agents/lessons/](../../docs/agents/lessons/README.md);
+   see [agent-lessons](./agent-lessons.md)).
 5. Ask:
 
 > **"What milestone are we cooking today? Let me know and I'll find the leanest,

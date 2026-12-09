@@ -23,6 +23,7 @@ import {
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { parseMarketFilter } from "@/lib/marketFilter";
 import { popupTimezoneForAdminMarket } from "@/lib/appOpenPopupUiStatus";
+import { safeMediaSrc } from "@/lib/securityPrimitives";
 
 import PageHeader from "../PageHeader";
 import Button from "../ui/Button";
@@ -270,13 +271,16 @@ export default function PopupsPage() {
               renderItem={(item) => {
                 const row = rows.find((candidate) => candidate.key === item.id);
                 if (!row) return item.label;
+                const safeSrc = safeMediaSrc(
+                  row.imageMobile || row.imageDesktop,
+                );
                 return (
                   <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
                     <div className="bg-ggc-subtle rounded-ggc-md relative h-12 w-10 shrink-0 overflow-hidden">
-                      {row.imageMobile || row.imageDesktop ? (
+                      {safeSrc ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
-                          src={row.imageMobile || row.imageDesktop}
+                          src={safeSrc}
                           alt=""
                           className="h-full w-full object-cover"
                         />
@@ -405,18 +409,23 @@ function PopupsPhoneArt({ rows }: { rows: ReturnType<typeof popupRows> }) {
           }`}
           data-outlined={first.outlined ? "true" : "false"}
         >
-          {first.imageMobile || first.imageDesktop ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={first.imageMobile || first.imageDesktop}
-              alt=""
-              className="h-full w-full object-cover"
-            />
-          ) : (
-            <span className="text-ggc-caption text-ggc-ink-faint flex h-full items-center justify-center px-3 text-center">
-              {first.label}
-            </span>
-          )}
+          {(() => {
+            const safeSrc = safeMediaSrc(
+              first.imageMobile || first.imageDesktop,
+            );
+            return safeSrc ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={safeSrc}
+                alt=""
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <span className="text-ggc-caption text-ggc-ink-faint flex h-full items-center justify-center px-3 text-center">
+                {first.label}
+              </span>
+            );
+          })()}
         </div>
       ) : (
         <p className="text-ggc-caption text-ggc-ink-muted m-0">No pop-up yet</p>

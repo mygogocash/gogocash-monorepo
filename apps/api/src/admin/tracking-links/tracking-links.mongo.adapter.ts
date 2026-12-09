@@ -1,8 +1,12 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Types, type Model } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { mongoFilter } from 'src/common/mongo-query';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { plainRows } from 'src/offer/offer-plain-rows';
 import { Offer } from 'src/offer/schemas/offer.schema';
@@ -13,6 +17,7 @@ import {
   type TrackingLinkOfferNameRow,
   type TrackingLinkRow,
 } from './tracking-links.port';
+import { PostgresTrackingLinksAdapter } from './tracking-links.postgres.adapter';
 
 /**
  * The filter `TrackingLinksService` built before the move, from the
@@ -110,5 +115,25 @@ export class MongoTrackingLinksAdapter extends TrackingLinksPort {
 
 export const TRACKING_LINKS_PORT_PROVIDER: Provider = {
   provide: TrackingLinksPort,
-  useClass: MongoTrackingLinksAdapter,
+  useFactory: (
+    pool?: Pool | null,
+    deeplinkModel?: Model<Deeplink>,
+    offerModel?: Model<Offer>,
+  ): TrackingLinksPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      return new PostgresTrackingLinksAdapter(pool);
+    }
+    if (!deeplinkModel || !offerModel) {
+      throw new Error(
+        'Deeplink or Offer model is missing for TrackingLinksPort',
+      );
+    }
+    return new MongoTrackingLinksAdapter(deeplinkModel, offerModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Deeplink.name), optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+  ],
 };

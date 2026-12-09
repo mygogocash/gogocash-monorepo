@@ -1,12 +1,16 @@
 import { Injectable, Optional, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Types, type Model } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { mongoSetUpdate } from 'src/common/mongo-query';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import {
   duplicateIn,
   isMongoDuplicateKey,
   mongoSessionOf,
+  POSTGRES_POOL_MISSING_MESSAGE,
 } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import { BrandTermsVersion } from 'src/withdraw/schemas/brand-terms-version.schema';
@@ -18,10 +22,14 @@ import {
   type FeeRateRow,
   type FeeTermsVersionRecord,
 } from './admin-money.port';
+import { PostgresAdminMoneyAdapter } from './admin-money.postgres.adapter';
 
-/** A document as a plain row: its `toObject()`. */
+/** A document as a plain row: its `toObject()`, or the plain row as returned. */
 function rowOf(found: unknown): FeeRateRow {
-  return (found as { toObject(): FeeRateRow }).toObject();
+  const doc = found as { toObject?: () => FeeRateRow };
+  return typeof doc.toObject === 'function'
+    ? doc.toObject()
+    : (found as FeeRateRow);
 }
 
 /**
@@ -160,5 +168,27 @@ export class MongoAdminMoneyAdapter extends AdminMoneyPort {
 
 export const ADMIN_MONEY_PORT_PROVIDER: Provider = {
   provide: AdminMoneyPort,
-  useClass: MongoAdminMoneyAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    feeRateModel?: Model<FeeRate>,
+    termsModel?: Model<BrandTermsVersion>,
+  ): AdminMoneyPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresAdminMoneyAdapter(pool);
+    }
+    if (!feeRateModel) {
+      throw new Error(
+        'FeeRate Mongoose model is required when DATA_STORE is not postgres',
+      );
+    }
+    return new MongoAdminMoneyAdapter(feeRateModel, termsModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(FeeRate.name), optional: true },
+    { token: getModelToken(BrandTermsVersion.name), optional: true },
+  ],
 };

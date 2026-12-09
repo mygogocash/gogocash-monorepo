@@ -1,8 +1,12 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { ShopLink } from 'src/admin/shop-links/schemas/shop-link.schema';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 import { Offer } from 'src/offer/schemas/offer.schema';
 
@@ -11,6 +15,7 @@ import {
   type ShopLinksProgrammeRow,
   type ShopLinksShopRow,
 } from './shop-links-member.port';
+import { PostgresShopLinksMemberAdapter } from './shop-links-member.postgres.adapter';
 
 const MEMBER_SHOP_LINKS_LIMIT = 50;
 
@@ -71,8 +76,33 @@ export class MongoShopLinksMemberAdapter extends ShopLinksMemberPort {
   }
 }
 
-/** The member shop-links port, on MongoDB, for the module's providers. */
+/**
+ * The member shop-links port, switching on `DATA_STORE` (`mongo` default,
+ * `postgres` fail-closed when `POSTGRES_POOL` is missing).
+ */
 export const SHOP_LINKS_MEMBER_PORT_PROVIDER: Provider = {
   provide: ShopLinksMemberPort,
-  useClass: MongoShopLinksMemberAdapter,
+  useFactory: (
+    pool?: Pool | null,
+    shopLinkModel?: Model<ShopLink>,
+    offerModel?: Model<Offer>,
+  ): ShopLinksMemberPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresShopLinksMemberAdapter(pool);
+    }
+    if (!shopLinkModel || !offerModel) {
+      throw new Error(
+        'ShopLinksMemberPort requires ShopLink and Offer models on MongoDB.',
+      );
+    }
+    return new MongoShopLinksMemberAdapter(shopLinkModel, offerModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(ShopLink.name), optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+  ],
 };

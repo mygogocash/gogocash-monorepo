@@ -1,7 +1,11 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
+import type { Pool } from 'pg';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { Point } from 'src/point/schemas/point.schema';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
@@ -24,6 +28,7 @@ import {
   type ShopperMemberIds,
 } from './dashboard-members.port';
 import type { GrowthTruthWindows } from './growth-truth';
+import { PostgresDashboardMembersAdapter } from './dashboard-members.postgres.adapter';
 
 /** A distinct read's ids as text: a store id as its hex, null kept as null. */
 function idTexts(ids: unknown[]): MemberIdText[] {
@@ -313,5 +318,49 @@ export class MongoDashboardMembersAdapter extends DashboardMembersPort {
 /** The provider for `DashboardMembersPort`, listed by `AdminModule`. */
 export const DASHBOARD_MEMBERS_PORT_PROVIDER: Provider = {
   provide: DashboardMembersPort,
-  useClass: MongoDashboardMembersAdapter,
+  useFactory: (
+    pool?: Pool | null,
+    userModel?: Model<User>,
+    myCashbackModel?: Model<UserMyCashback>,
+    deeplinkModel?: Model<Deeplink>,
+    conversionModel?: Model<Conversion>,
+    pointModel?: Model<Point>,
+    withdrawModel?: Model<Withdraw>,
+  ): DashboardMembersPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresDashboardMembersAdapter(pool);
+    }
+    if (
+      !userModel ||
+      !myCashbackModel ||
+      !deeplinkModel ||
+      !conversionModel ||
+      !pointModel ||
+      !withdrawModel
+    ) {
+      throw new Error(
+        'User, UserMyCashback, Deeplink, Conversion, Point, and Withdraw Mongoose models are required when DATA_STORE is not postgres',
+      );
+    }
+    return new MongoDashboardMembersAdapter(
+      userModel,
+      myCashbackModel,
+      deeplinkModel,
+      conversionModel,
+      pointModel,
+      withdrawModel,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(User.name), optional: true },
+    { token: getModelToken(UserMyCashback.name), optional: true },
+    { token: getModelToken(Deeplink.name), optional: true },
+    { token: getModelToken(Conversion.name), optional: true },
+    { token: getModelToken(Point.name), optional: true },
+    { token: getModelToken(Withdraw.name), optional: true },
+  ],
 };

@@ -1,8 +1,12 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { type Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { ADMIN_V2_SUMMARY_MAX_TIME_MS } from 'src/admin/summary/admin-v2-summary';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { activeQuestFilter } from 'src/point/quest-active-filter';
 import { Quest } from 'src/point/schemas/quest.schema';
@@ -21,6 +25,7 @@ import {
   type OfferCatalogueRow,
   type OfferCategoryRef,
 } from './offer-catalogue-read.port';
+import { PostgresOfferCatalogueReadAdapter } from './offer-catalogue-read.postgres.adapter';
 import { plainRows } from './offer-plain-rows';
 import {
   PUBLIC_OFFER_EXTRA_POINT_SELECT,
@@ -154,8 +159,36 @@ export class MongoOfferCatalogueReadAdapter extends OfferCatalogueReadPort {
   }
 }
 
-/** The catalogue read port, on MongoDB, for OfferModule's providers. */
+/** The catalogue read port for OfferModule's providers. */
 export const OFFER_CATALOGUE_READ_PORT_PROVIDER: Provider = {
   provide: OfferCatalogueReadPort,
-  useClass: MongoOfferCatalogueReadAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    offerModel?: Model<Offer>,
+    questModel?: Model<Quest>,
+    deeplinkModel?: Model<Deeplink>,
+  ): OfferCatalogueReadPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresOfferCatalogueReadAdapter(pool);
+    }
+    if (!offerModel || !questModel || !deeplinkModel) {
+      throw new Error(
+        'OfferCatalogueReadPort requires Offer, Quest, and Deeplink models on MongoDB.',
+      );
+    }
+    return new MongoOfferCatalogueReadAdapter(
+      offerModel,
+      questModel,
+      deeplinkModel,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+    { token: getModelToken(Quest.name), optional: true },
+    { token: getModelToken(Deeplink.name), optional: true },
+  ],
 };

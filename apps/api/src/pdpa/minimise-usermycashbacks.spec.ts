@@ -244,7 +244,11 @@ describe('minimise-usermycashbacks: the apply gate', () => {
   it('given no target confirmation > then apply is refused and says which flag is missing', () => {
     expect(() =>
       assertApplyAllowed(apply({ confirmTarget: null }), URI, ENV),
-    ).toThrow(new RegExp(`--confirm-target=${LABEL.replace(/[.]/g, '\\.')}`));
+    ).toThrow(
+      new RegExp(
+        `--confirm-target=${LABEL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`,
+      ),
+    );
   });
 
   it('given a target confirmation for another database > then apply is refused', () => {

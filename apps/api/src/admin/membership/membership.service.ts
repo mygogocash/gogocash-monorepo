@@ -17,7 +17,6 @@ import {
   REVENUECAT_OPTIONS,
   type RevenueCatOptions,
 } from 'src/customer-billing/revenuecat.types';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import {
   TransactionPort,
   type TransactionToken,
@@ -505,17 +504,12 @@ export class MembershipService {
 
   /**
    * A tier save's or delete's Platform activity event, written in its run.
-   * `AdminActivityService.appendRequired` still takes a MongoDB session, so
-   * the run's token hands its session over until the admin activity module
-   * moves behind the data-access layer (#6402 Part 3). This is the one
-   * reference to `mongoSessionOf` in this file, the named exception the lint
-   * will list when this folder joins it (#6402 Part 21b). A failed write is
-   * not caught: it ends the run.
+   * A failed write is not caught: it ends the run.
    */
   private appendTierActivity(
     entry: Parameters<AdminActivityService['appendRequired']>[0],
     tx: TransactionToken,
   ): Promise<void> {
-    return this.adminActivity.appendRequired(entry, mongoSessionOf(tx));
+    return this.adminActivity.appendRequiredInTx(entry, tx);
   }
 }

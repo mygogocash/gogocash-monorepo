@@ -1,3 +1,5 @@
+import { trimTrailingChar } from "@/lib/securityPrimitives";
+
 /**
  * Direct-to-API transport mode (Phase 0 of the Expo migration).
  *
@@ -47,7 +49,9 @@ export function resolveAdminTransportBaseURL(options: {
   bffBaseUrl: string;
   mockBaseUrl: string;
 }): string {
-  const realApi = options.realApiUrl?.trim().replace(/\/+$/, "");
+  const realApi = options.realApiUrl
+    ? trimTrailingChar(options.realApiUrl.trim(), "/")
+    : "";
   if (!realApi) return options.isBrowser ? options.mockBaseUrl : "";
   if (!options.isBrowser) return realApi;
   // Browser direct mode is not a supported transport yet. Even a caller that

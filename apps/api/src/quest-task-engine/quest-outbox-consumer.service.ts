@@ -7,7 +7,6 @@ import { Types } from 'mongoose';
 import { parseQuestTaskAwardKey } from 'src/ads/rewarded-ads-double';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import { TransactionPort } from 'src/data-access/transaction.port';
 import { NotificationService } from 'src/notification/notification.service';
 
@@ -97,7 +96,7 @@ export class QuestOutboxConsumerService {
           try {
             outcome = await this.progress.applyOutboxInSession(
               owned,
-              mongoSessionOf(tx),
+              tx,
               eventFx,
             );
           } catch (error) {

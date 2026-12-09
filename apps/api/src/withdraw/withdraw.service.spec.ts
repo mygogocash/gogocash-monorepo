@@ -76,6 +76,9 @@ import {
   RewardKeyRelease,
 } from 'src/admin/rewards/schemas/reward-key.schema';
 import { fakeRewardKeyStore } from 'src/test-support/reward-key-store';
+import { standInWithdrawReadPort } from './testing/stand-in-withdraw-reads';
+import { WithdrawReadPort } from './withdraw-read.port';
+import { WITHDRAW_STORE_PORT_PROVIDER } from './withdraw-store.mongo.adapter';
 
 const revenueCatOptions = {
   acceptedEnvironment: 'production',
@@ -207,6 +210,7 @@ interface Mocks {
   reauthProofModel: ReturnType<typeof makeReauthProofModel>;
   reauthProofs: ReauthProofService;
   prizeConfirmation: { check: jest.Mock };
+  connection: { startSession: jest.Mock; db?: unknown };
 }
 
 async function buildService(): Promise<Mocks> {
@@ -354,6 +358,20 @@ async function buildService(): Promise<Mocks> {
   const moduleRef: TestingModule = await Test.createTestingModule({
     providers: [
       WithdrawService,
+      WITHDRAW_STORE_PORT_PROVIDER,
+      // #6405 Part 25a: the balance gate reads through the port, over the
+      // stand-in models below.
+      {
+        provide: WithdrawReadPort,
+        useValue: standInWithdrawReadPort({
+          userModel,
+          feeRateModel,
+          conversionModel,
+          withdrawModel,
+          walletAdjustmentModel,
+          userMyCashbackModel,
+        }),
+      },
       { provide: getModelToken(User.name), useValue: userModel },
       { provide: getModelToken(Withdraw.name), useValue: withdrawModel },
       { provide: getModelToken(FeeRate.name), useValue: feeRateModel },
@@ -450,6 +468,7 @@ async function buildService(): Promise<Mocks> {
     reauthProofModel,
     reauthProofs,
     prizeConfirmation,
+    connection,
   };
 }
 
@@ -10315,9 +10334,7 @@ describe('WithdrawService', () => {
         },
       );
       const fake = fakePayoutRecordsDb({ conversions: rows });
-      (
-        mocks.service as unknown as { connection: { db?: unknown } }
-      ).connection.db = fake.db;
+      (mocks.connection as unknown as { db?: unknown }).db = fake.db;
       process.env.PAYOUT_RECORD_DUAL_WRITE_ENABLED = '1';
       try {
         await mocks.service.adminAddRewardConversionForQuest();
@@ -10354,9 +10371,7 @@ describe('WithdrawService', () => {
         },
       );
       const fake = fakePayoutRecordsDb({ conversions: rows, failWrites: true });
-      (
-        mocks.service as unknown as { connection: { db?: unknown } }
-      ).connection.db = fake.db;
+      (mocks.connection as unknown as { db?: unknown }).db = fake.db;
       process.env.PAYOUT_RECORD_DUAL_WRITE_ENABLED = '1';
       let paid: unknown;
       try {

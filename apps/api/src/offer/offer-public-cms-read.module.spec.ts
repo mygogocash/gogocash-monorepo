@@ -67,13 +67,12 @@ describe('Public CMS read port wiring (#6463 Part 8)', () => {
     ['specificPageBannerModel', getModelToken(SPECIFIC_PAGE_BANNER_MODEL)],
   ];
 
-  it('lists the Mongo adapter as the public CMS read port provider in OfferModule', () => {
+  it('lists the public CMS read port provider in OfferModule', () => {
     expect(metadata(MODULE_METADATA.PROVIDERS)).toContain(
       OFFER_PUBLIC_CMS_READ_PORT_PROVIDER,
     );
-    expect(OFFER_PUBLIC_CMS_READ_PORT_PROVIDER).toEqual({
+    expect(OFFER_PUBLIC_CMS_READ_PORT_PROVIDER).toMatchObject({
       provide: OfferPublicCmsReadPort,
-      useClass: MongoOfferPublicCmsReadAdapter,
     });
   });
 

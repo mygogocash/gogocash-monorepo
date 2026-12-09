@@ -1,3 +1,4 @@
+import { type PgConnection } from 'src/data-access/postgres/pg-sql';
 import { applyMigrationFile } from 'src/data-access/postgres/apply-migration';
 import { sqlStateOf } from 'src/data-access/postgres/transaction-retry';
 import {
@@ -6,10 +7,6 @@ import {
   startTestPostgres,
   type TestPostgres,
 } from 'src/test-support/local-postgres';
-import {
-  prismaOnPool,
-  type SpecPrismaClient,
-} from 'src/test-support/prisma-on-pool';
 
 import { POSTBACK_AWAITS_PULL_NOTICE_REASON } from './partner-order-notice';
 import { PostgresPartnerOrderNoticeAdapter } from './partner-order-notice.postgres.adapter';
@@ -108,14 +105,9 @@ function storedRows(pool: Pool, schema: string) {
   };
 }
 
-function harness(
-  prisma: SpecPrismaClient,
-  pool: Pool,
-  schema: string,
-  brokenSchema: string,
-) {
+function harness(pool: Pool, schema: string, brokenSchema: string) {
   return {
-    port: () => new PostgresPartnerOrderNoticeAdapter(prisma, schema),
+    port: () => new PostgresPartnerOrderNoticeAdapter(pool, schema),
     reset: async () => {
       await pool.query(`TRUNCATE "${schema}".${TABLE}`);
     },
@@ -137,8 +129,7 @@ function harness(
         ],
       );
     },
-    brokenPort: () =>
-      new PostgresPartnerOrderNoticeAdapter(prisma, brokenSchema),
+    brokenPort: () => new PostgresPartnerOrderNoticeAdapter(pool, brokenSchema),
   };
 }
 
@@ -149,7 +140,6 @@ describePostgres(
     let server: TestPostgres;
     let schema: string;
     let pool: Pool;
-    let prisma: SpecPrismaClient;
     let brokenSchema: string;
 
     beforeAll(async () => {
@@ -157,7 +147,6 @@ describePostgres(
       schema = await server.createSchema('main');
       brokenSchema = await server.createSchema('broken');
       pool = server.newPool();
-      prisma = await prismaOnPool(pool);
       await applyMigrationFile(pool, '0012_partner_order_notices.sql', schema);
       // A view every read of which fails (division by zero on each column
       // the adapter selects, so the planner cannot drop the failure) and
@@ -176,7 +165,6 @@ describePostgres(
     });
 
     afterAll(async () => {
-      await prisma?.$disconnect().catch(() => undefined);
       await server?.stop();
     });
 
@@ -189,11 +177,11 @@ describePostgres(
     });
 
     describePartnerOrderNoticePortContract('PostgreSQL', () =>
-      harness(prisma, pool, schema, brokenSchema),
+      harness(pool, schema, brokenSchema),
     );
 
     it('refuses a schema name that is not lowercase letters, digits and _', () => {
-      const client = {} as SpecPrismaClient;
+      const client = {} as PgConnection;
       expect(
         () => new PostgresPartnerOrderNoticeAdapter(client, 'a"; DROP'),
       ).toThrow(/schema name/);
@@ -231,7 +219,7 @@ describePostgres(
     });
 
     describe('missing-field and scope-widening', () => {
-      const port = () => new PostgresPartnerOrderNoticeAdapter(prisma, schema);
+      const port = () => new PostgresPartnerOrderNoticeAdapter(pool, schema);
       const readStored = () => storedRows(pool, schema)();
       const decoy: Record<string, unknown> = {
         received_at: new Date('2026-11-01T00:00:00.000Z'),
@@ -243,7 +231,7 @@ describePostgres(
 
       beforeEach(async () => {
         await pool.query(`TRUNCATE "${schema}".${TABLE}`);
-        await harness(prisma, pool, schema, brokenSchema).store(decoy);
+        await harness(pool, schema, brokenSchema).store(decoy);
       });
 
       // Every required column is NOT NULL and, for a string, not blank. The
@@ -555,7 +543,6 @@ describePostgres(
 
     describeZones(`with the database TimeZone ${ZONE}`, () => {
       let zonePool: Pool;
-      let zonePrisma: SpecPrismaClient;
       let database: string;
 
       beforeAll(async () => {
@@ -565,18 +552,16 @@ describePostgres(
         database = (current.rows[0] as { name: string }).name;
         await pool.query(`ALTER DATABASE ${database} SET TimeZone = '${ZONE}'`);
         zonePool = server.newPool();
-        zonePrisma = await prismaOnPool(server.newPool(2));
       });
 
       afterAll(async () => {
-        await zonePrisma?.$disconnect().catch(() => undefined);
         await server
           .newPool(1)
           .query(`ALTER DATABASE ${database} RESET TimeZone`);
       });
 
       describePartnerOrderNoticePortContract(`PostgreSQL, ${ZONE}`, () =>
-        harness(zonePrisma, zonePool, schema, brokenSchema),
+        harness(zonePool, schema, brokenSchema),
       );
     });
   },

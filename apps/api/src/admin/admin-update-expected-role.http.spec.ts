@@ -16,7 +16,11 @@ import request from 'supertest';
 
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { SanitisedExceptionFilter } from 'src/common/sanitised-exception.filter';
-import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import {
+  MongoTransactionAdapter,
+  mongoSessionOf,
+} from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 
 import { AdminActivityService } from './activity/admin-activity.service';
@@ -107,7 +111,12 @@ describe('PATCH /admin/:id: a save made from an older read is refused (#5705)', 
     }),
     endSession: jest.fn(async () => undefined),
   };
-  const appendRequired = jest.fn(async () => undefined);
+  let recordedSessions: unknown[] = [];
+  const appendRequired = jest.fn(
+    async (_entry: unknown, tx: TransactionToken | null) => {
+      recordedSessions.push(tx ? mongoSessionOf(tx) : null);
+    },
+  );
   const existsCustomRole = jest.fn(async () => false);
   // The real update method, over the stand-ins it reads.
   const connection = {
@@ -124,7 +133,7 @@ describe('PATCH /admin/:id: a save made from an older read is refused (#5705)', 
         connection as never,
       ),
       transactions: new MongoTransactionAdapter(connection as never),
-      adminActivity: { appendRequired },
+      adminActivity: { appendRequiredInTx: appendRequired },
       adminRoles: { existsCustomRole },
     },
   );
@@ -185,6 +194,7 @@ describe('PATCH /admin/:id: a save made from an older read is refused (#5705)', 
 
   beforeEach(() => {
     jest.clearAllMocks();
+    recordedSessions = [];
     superadmins = 2;
     stored = {
       _id: TARGET_ID,
@@ -263,8 +273,9 @@ describe('PATCH /admin/:id: a save made from an older read is refused (#5705)', 
             role: 'approver',
           }),
         }),
-        session,
+        expect.anything(),
       );
+      expect(recordedSessions).toEqual([session]);
     });
 
     it.each<[string, Record<string, unknown>]>([

@@ -1,13 +1,18 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
+import type { Pool } from 'pg';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { Category } from 'src/offer/schemas/category.schema';
 
 import {
   CategoryOrderPort,
   type ActiveCategoryRow,
 } from './category-order.port';
+import { PostgresCategoryOrderAdapter } from './category-order.postgres.adapter';
 
 /**
  * The read's filter, as the service held it before the move: the same filter
@@ -63,5 +68,21 @@ export class MongoCategoryOrderAdapter extends CategoryOrderPort {
 
 export const CATEGORY_ORDER_PORT_PROVIDER: Provider = {
   provide: CategoryOrderPort,
-  useClass: MongoCategoryOrderAdapter,
+  useFactory: (
+    pool?: Pool | null,
+    categoryModel?: Model<Category>,
+  ): CategoryOrderPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      return new PostgresCategoryOrderAdapter(pool);
+    }
+    if (!categoryModel) {
+      throw new Error('Category model is missing for CategoryOrderPort');
+    }
+    return new MongoCategoryOrderAdapter(categoryModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Category.name), optional: true },
+  ],
 };

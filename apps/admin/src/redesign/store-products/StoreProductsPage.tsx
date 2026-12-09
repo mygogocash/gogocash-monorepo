@@ -14,6 +14,7 @@ import { useCallback, useMemo, useState } from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { safeMediaSrc } from "@/lib/securityPrimitives";
 import type { CatalogShop } from "@/types/catalog";
 
 import PageHeader from "../PageHeader";
@@ -181,17 +182,19 @@ export default function StoreProductsPage() {
         key: "picture",
         header: "Picture",
         width: "72px",
-        cell: (row) =>
-          row.images?.[0] ? (
+        cell: (row) => {
+          const safeSrc = safeMediaSrc(row.images?.[0]);
+          return safeSrc ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
-              src={row.images[0]}
+              src={safeSrc}
               alt=""
               className="border-ggc-line bg-ggc-subtle rounded-ggc-lg size-12 border object-cover"
             />
           ) : (
             <span className="bg-ggc-subtle rounded-ggc-lg block size-12" />
-          ),
+          );
+        },
       },
       {
         key: "name",

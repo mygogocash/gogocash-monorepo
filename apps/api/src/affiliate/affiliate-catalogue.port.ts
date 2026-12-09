@@ -1,6 +1,7 @@
 import type { ClientSession, Types } from 'mongoose';
 
 import type { AdminV2MaxCapCurrency } from '@gogocash/contracts';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 import type { BrandMainLink } from 'src/brand/schemas/brand.schema';
 import type { InvolveTrackingHopObservation } from 'src/involve/involve-tracking-hop';
 import type {
@@ -9,6 +10,7 @@ import type {
 } from 'src/offer/schemas/offer.schema';
 
 import type { AutoReturnNetwork } from './catalogue-auto-return.service';
+import type { MultiLinkCandidate } from './multi-link-brands';
 import type {
   CatalogueActor,
   CatalogueSweepSource,
@@ -138,15 +140,19 @@ export type BrandLogoRow = { _id: Types.ObjectId; disabled?: boolean } & Record<
  * The store behind catalogue visibility and the cap-currency guard (#6398
  * Part 7a), and, since Part 7b, the mint target read of
  * `affiliate-tracking.service.ts` and the catalogue auto-return, and, since
- * Part 7c, the backup partner and the programme auto-live. The helpers
+ * Part 7c, the backup partner and the programme auto-live, and, since Part
+ * 8, the multi-link rate refresh. The helpers
  * `catalogue-visibility.ts` and `cap-currency-guard.ts` make every store call
  * through this port; InvolveModule, OptimiseModule, AccesstradeModule and
  * AffiliateModule provide it, and InvolveService, the Optimise and
  * AccessTrade adapters, FlaggedProgrammeHoldService, AffiliateTrackingService
- * CatalogueAutoReturnService, BackupPartnerResolver and
- * ProgrammeAutoLiveService take it by injection.
+ * CatalogueAutoReturnService, BackupPartnerResolver,
+ * ProgrammeAutoLiveService and MultiLinkRateRefreshService take it by
+ * injection.
  *
- * Every method rethrows a store error as the store raised it. The helpers
+ * Every method rethrows a store error as the store raised it, except the two
+ * Manual fee flag reads of Part 8, which log and answer nothing, as the
+ * shared helpers in `offer/program-fee-mode.ts` always have. The helpers
  * decide what a failure means: the baseline read fails closed, the baseline
  * write and the held marks log and carry on, and every other call rethrows.
  */
@@ -186,13 +192,13 @@ export abstract class AffiliateCataloguePort {
     patch: Record<string, unknown>;
     actor: CatalogueActor;
     now: Date;
-    session?: ClientSession;
+    session?: ClientSession | TransactionToken;
   }): Promise<CatalogueSweepRow[]>;
 
   /** Removes the program's held-currency record, if it has one. */
   abstract clearPartnerCurrencyHeld(
     programId: unknown,
-    session?: ClientSession,
+    session?: ClientSession | TransactionToken,
   ): Promise<void>;
 
   /**
@@ -204,7 +210,7 @@ export abstract class AffiliateCataloguePort {
   abstract writeGuardedCurrency(
     programId: unknown,
     partnerCurrency: unknown,
-    session?: ClientSession,
+    session?: ClientSession | TransactionToken,
   ): Promise<boolean>;
 
   /**
@@ -214,7 +220,7 @@ export abstract class AffiliateCataloguePort {
   abstract recordCapCurrency(
     programId: unknown,
     capCurrency: AdminV2MaxCapCurrency,
-    session?: ClientSession,
+    session?: ClientSession | TransactionToken,
   ): Promise<boolean>;
 
   /**
@@ -231,7 +237,7 @@ export abstract class AffiliateCataloguePort {
       currency: string;
       kept: string;
     },
-    session?: ClientSession,
+    session?: ClientSession | TransactionToken,
   ): Promise<boolean>;
 
   /**
@@ -398,4 +404,40 @@ export abstract class AffiliateCataloguePort {
    * the logo and banner fields. No time limit.
    */
   abstract findBrandLogos(ids: readonly string[]): Promise<BrandLogoRow[]>;
+
+  /**
+   * #6398 Part 8. Every live row (`ACTIVE_OFFER_FILTER`) whose source is one
+   * of `sources` and that has a brand (`brand_id` neither missing nor null),
+   * whole, as stored. No sort, projection, limit or time limit.
+   */
+  abstract findRateRefreshCandidates(
+    sources: readonly string[],
+  ): Promise<MultiLinkCandidate[]>;
+
+  /**
+   * Sets each field of `patch` on the row with `id`, and nothing else. No
+   * upsert: an unknown id writes nothing and is not reported.
+   */
+  abstract saveRateRefresh(
+    id: unknown,
+    patch: Record<string, unknown>,
+  ): Promise<void>;
+
+  /**
+   * Fee Structure's `system` percent for the Manual fee flag (#4969), with
+   * the member-rate rule's fallback when no fee row is usable. Undefined
+   * while PROGRAM_MANUAL_FEE_ENABLED is not `1` (nothing is read), and,
+   * logged, when the store has no fee structure or its read fails.
+   */
+  abstract rateRefreshFeePercent(): Promise<number | undefined>;
+
+  /**
+   * The row with `id` as the flag's before: its id, brand, source, offer id
+   * and the fields the flag reads. Null when `feePercent` is undefined
+   * (nothing is read), for an unknown id, and, logged, when the read fails.
+   */
+  abstract readRateRefreshFeeBefore(
+    id: unknown,
+    feePercent: number | undefined,
+  ): Promise<Record<string, unknown> | null>;
 }

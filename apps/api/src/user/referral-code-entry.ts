@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 
 import { normalizeReferralCode } from '../common/referral-code';
+import type { ReferralPort } from './referral.port';
 
 /**
  * Keep the code a friend typed, right or wrong (owner call 2026-09-17).
@@ -41,7 +42,12 @@ export type ReferralCodeEntrySource =
   (typeof REFERRAL_CODE_ENTRY_SOURCES)[number];
 
 export interface ReferralCodeEntryDeps {
-  entryModel: { create(doc: Record<string, unknown>): Promise<unknown> };
+  /**
+   * #6467 Part 6: the entry is written through this port. There is no
+   * fallback over the model here: the entry schema imports this file, so
+   * this file cannot import the MongoDB adapter.
+   */
+  referrals: Pick<ReferralPort, 'recordCodeEntry'>;
 }
 
 export interface ReferralCodeEntryInput {
@@ -75,8 +81,8 @@ export async function recordReferralCodeEntry(
       : null;
 
   try {
-    await deps.entryModel.create({
-      ...(resolved ? { resolved_inviter_id: resolved } : {}),
+    await deps.referrals.recordCodeEntry({
+      resolved_inviter_id: resolved,
       source: input.source,
       typed,
       user_id: input.userId,

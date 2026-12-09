@@ -61,6 +61,8 @@ export interface MemberMergeWriteContractHarness {
   stored(kind: MemberMergeWriteStoreKind): Promise<Row[]>;
   /** A port and transactions on a store whose every read and write fails. */
   broken(): { port: MemberMergeWritePort; transactions: TransactionPort };
+  /** False when relational schema enforces ObjectId format on `memberships.user_id`. */
+  supportsBsonMixedMembershipIds?: boolean;
 }
 
 /** A fixed 24-hex id in lower case: `6405b5`, the kind, then the row number. */
@@ -747,6 +749,12 @@ export function describeMemberMergeWritePortContract(
       });
 
       it("does not answer a membership stored under the id's hex text: the path holds ObjectIds", async () => {
+        if (h.supportsBsonMixedMembershipIds === false) {
+          await expect(
+            run((tx) => h.port().membershipsIn(tx, KEPT.toHexString())),
+          ).resolves.toEqual([]);
+          return;
+        }
         await h.store('memberships', membership(KEPT.toHexString(), 1));
         await expect(
           run((tx) => h.port().membershipsIn(tx, KEPT.toHexString())),

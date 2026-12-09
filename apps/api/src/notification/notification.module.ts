@@ -3,6 +3,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { DataAccessModule } from 'src/data-access/data-access.module';
 import { EmailModule } from 'src/email/email.module';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { NotificationActivityService } from './notification-activity.service';
@@ -40,6 +41,7 @@ import {
 
 @Module({
   imports: [
+    DataAccessModule,
     // Reuses the single Resend transport (EmailService) — no second mailer.
     EmailModule,
     // #5813: counts the sends this module's service skips. `@Optional()` in

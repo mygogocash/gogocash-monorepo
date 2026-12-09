@@ -925,9 +925,17 @@ describe('mongo feature inventory (#6362)', () => {
           .filter((site) => site.enclosing === enclosing)
           .flatMap((site) => [...site.stages, ...site.nestedStages]);
       for (const [enclosing, stages] of [
-        ['RewardsService.summary', ['$lookup', '$unionWith', '$facet']],
-        ['RewardsService.listHistory', ['$lookup', '$unionWith', '$facet']],
-        ['RewardsService.listGivers', ['$lookup', '$unionWith']],
+        // #6405 Part 15c moved the three rewards reads behind their port:
+        // the summary pipeline is still built by a helper the call passes on.
+        [
+          'MongoRewardsReadAdapter.rewardsSummary',
+          ['$lookup', '$unionWith', '$facet'],
+        ],
+        [
+          'MongoRewardsReadAdapter.rewardHistoryPage',
+          ['$lookup', '$unionWith', '$facet'],
+        ],
+        ['MongoRewardsReadAdapter.rewardGivers', ['$lookup', '$unionWith']],
         // #6402 Part 11 moved the share read behind the money port: its
         // pipeline is still built by a helper the call passes on.
         ['MongoDashboardMoneyAdapter.currencyShare', ['$lookup']],

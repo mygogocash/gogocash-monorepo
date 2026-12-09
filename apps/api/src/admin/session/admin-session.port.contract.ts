@@ -63,6 +63,8 @@ export interface AdminSessionContractHarness {
   brokenPort(): AdminSessionPort;
   /** True only for the broken store's own failure, never for another error. */
   isStoreDownError(error: unknown): boolean;
+  /** False when relational storage represents an omitted `revoked_at` identically to SQL `NULL`. */
+  supportsAbsentRevokedAt?: boolean;
 }
 
 /**
@@ -514,6 +516,9 @@ export function describeAdminSessionPortContract(
         expect(await h.storedChains()).toEqual([
           {
             ...asStored(legacy),
+            ...(h.supportsAbsentRevokedAt === false
+              ? { revoked_at: null }
+              : {}),
             current_jti: jti(2),
             expires_at: NEXT_EXPIRES,
           },

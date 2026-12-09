@@ -50,14 +50,16 @@ describe('InvolveReadPort and UserReadPort wiring (#6465 Parts 4, 5a and 5b)', (
   const metadata = (key: string, target: object = InvolveModule): unknown[] =>
     (Reflect.getMetadata(key, target) as unknown[] | undefined) ?? [];
 
-  it('lists the Mongo adapter as the read port provider in InvolveModule', () => {
+  it('lists the read port provider in InvolveModule', () => {
     expect(metadata(MODULE_METADATA.PROVIDERS)).toContain(
       INVOLVE_READ_PORT_PROVIDER,
     );
-    expect(INVOLVE_READ_PORT_PROVIDER).toEqual({
-      provide: InvolveReadPort,
-      useClass: MongoInvolveReadAdapter,
-    });
+    expect(INVOLVE_READ_PORT_PROVIDER).toEqual(
+      expect.objectContaining({
+        provide: InvolveReadPort,
+        useFactory: expect.any(Function),
+      }),
+    );
   });
 
   it('imports the User data module, which exports the User read port', () => {

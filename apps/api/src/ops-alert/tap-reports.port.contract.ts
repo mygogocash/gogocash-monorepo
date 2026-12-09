@@ -41,6 +41,8 @@ export interface TapReportsContractHarness {
   storeDropCount(dayKey: string, count: number): Promise<void>;
   /** A port over a store whose every read fails. */
   brokenPort(): TapReportsPort;
+  /** False on PostgreSQL where `offer_id` columns are numeric (`double precision` / `bigint NOT NULL`). */
+  supportsNonNumericOfferId?: boolean;
 }
 
 const FROM = new Date('2026-11-14T17:00:00.000Z');
@@ -464,7 +466,9 @@ export function describeTapReportsPortContract(
           // No partner: still counted, under a key without a source.
           success({ offer_id: 404 }, ['partner']),
           // Rows that must not count.
-          success({ offer_id: '101' }),
+          ...(h.supportsNonNumericOfferId === false
+            ? []
+            : [success({ offer_id: '101' })]),
           success({}, ['offer_id']),
           success({ result: 'failure' }),
           success({ occurred_at: JUST_BEFORE_FROM }),
@@ -496,8 +500,12 @@ export function describeTapReportsPortContract(
           conversion({ quest_synthetic_reward: true }),
           conversion({ offer_name: 'reward_conversion_quest' }),
           conversion({ offer_name: 'referral_bonus_conversion' }),
-          conversion({ offer_id: 'not-a-number' }),
-          conversion({}, ['offer_id']),
+          ...(h.supportsNonNumericOfferId === false
+            ? []
+            : [
+                conversion({ offer_id: 'not-a-number' }),
+                conversion({}, ['offer_id']),
+              ]),
           conversion({ datetime_conversion: JUST_BEFORE_FROM }),
           conversion({ datetime_conversion: TO }),
         ]);
@@ -542,7 +550,9 @@ export function describeTapReportsPortContract(
           ...times(2, () => success({ occurred_at: IN_RECENT })),
           success({ offer_id: 404, occurred_at: IN_RECENT }, ['partner']),
           // Rows that must not count.
-          success({ offer_id: '101', occurred_at: IN_RECENT }),
+          ...(h.supportsNonNumericOfferId === false
+            ? []
+            : [success({ offer_id: '101', occurred_at: IN_RECENT })]),
           success({ result: 'failure', occurred_at: IN_RECENT }),
           success({ occurred_at: JUST_BEFORE_BASELINE }),
           success({ occurred_at: WINDOWS.recentEnd }),
@@ -580,7 +590,9 @@ export function describeTapReportsPortContract(
             offer_name: 'referral_bonus_conversion',
             datetime_conversion: IN_RECENT,
           }),
-          conversion({ offer_id: 'x', datetime_conversion: IN_RECENT }),
+          ...(h.supportsNonNumericOfferId === false
+            ? []
+            : [conversion({ offer_id: 'x', datetime_conversion: IN_RECENT })]),
           conversion({ datetime_conversion: JUST_BEFORE_BASELINE }),
           conversion({ datetime_conversion: WINDOWS.recentEnd }),
         ]);

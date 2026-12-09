@@ -3,7 +3,7 @@ import type { ClientSession, Types } from 'mongoose';
 import type { CatalogProduct } from './schemas/catalog-product.schema';
 
 /**
- * The catalog products' port (Neon move, #6464 Parts K2, K3 and K4).
+ * The catalog products' port (Neon move, #6464 Parts K2, K3, K4 and K6).
  * `CatalogService` reads the `catalog_products` collection through it for the
  * public product list (`GET /catalog/home`, `GET /catalog/products`), the
  * public product page (`GET /catalog/products/:slug`) and the admin product
@@ -13,7 +13,8 @@ import type { CatalogProduct } from './schemas/catalog-product.schema';
  * Brand import approval creates inside its own transaction (K3).
  * `MongoCatalogProductsAdapter` is the MongoDB side, and every adapter runs
  * `catalog-products.port.contract.ts`. The slug check before a product write
- * reads through it too (K4).
+ * reads through it too (K4), and so does `CommerceService` for the product a
+ * cart line is put for (K6).
  *
  * Rows are plain. A read returns each row as stored, unchecked: a field the
  * stored row lacks is absent (no schema default fills it), and ids stay
@@ -51,6 +52,17 @@ export type PublishedProductQuery = {
   slug: string;
 };
 
+/**
+ * The cart's product question (#6464 Part K6), already validated by the
+ * service: the id is an `ObjectId` the service built from the request.
+ */
+export type PublishedProductByIdQuery = {
+  /** The instant the schedule is read at. */
+  now: Date;
+  /** The product's `_id`. */
+  id: Types.ObjectId;
+};
+
 /** The admin list's question, already validated and scoped by the service. */
 export type AdminProductsQuery = {
   /** Only products whose `shop_slug` is exactly this; every shop when absent. */
@@ -71,6 +83,12 @@ export type AdminProductsQuery = {
  * the ids already `ObjectId`, the dates already `Date`.
  */
 export type NewCatalogProduct = Readonly<Record<string, unknown>>;
+
+export type InventoryReservationItem = {
+  product_id: Types.ObjectId;
+  variant_sku: string;
+  quantity: number;
+};
 
 /** A product update, already validated and merged by the service. */
 export type ProductUpdateAtVersion = {
@@ -105,6 +123,15 @@ export abstract class CatalogProductsPort {
    */
   abstract findPublishedBySlug(
     query: PublishedProductQuery,
+  ): Promise<CatalogProductRow | null>;
+
+  /**
+   * The product with this id when it is published and its schedule holds at
+   * `now`, by the same rule as `listPublished`; null otherwise (#6464 Part
+   * K6, the product a cart line is put for).
+   */
+  abstract findPublishedById(
+    query: PublishedProductByIdQuery,
   ): Promise<CatalogProductRow | null>;
 
   /**
@@ -172,4 +199,24 @@ export abstract class CatalogProductsPort {
     exceptId?: Types.ObjectId,
     session?: ClientSession,
   ): Promise<boolean>;
+
+  /** Atomically reserves stock for one variant or default SKU if available. */
+  abstract reserveInventoryItem(
+    item: InventoryReservationItem,
+  ): Promise<boolean>;
+
+  /** Decrements committed inventory and reserved quantity after payment succeeds. */
+  abstract commitReservedInventoryItem(
+    item: InventoryReservationItem,
+  ): Promise<void>;
+
+  /** Releases reserved quantity without changing inventory quantity. */
+  abstract releaseReservedInventoryItem(
+    item: InventoryReservationItem,
+  ): Promise<void>;
+
+  /** Restores committed inventory quantity after refund of a paid order. */
+  abstract restoreCommittedInventoryItem(
+    item: InventoryReservationItem,
+  ): Promise<void>;
 }

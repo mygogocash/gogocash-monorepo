@@ -755,11 +755,6 @@ describe('MongoPolicyAggregateAdapter: the calls it sends (#6462 Part 12)', () =
       {} as never,
       {} as never,
       {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
       () => new Types.ObjectId(),
       adapter,
     );

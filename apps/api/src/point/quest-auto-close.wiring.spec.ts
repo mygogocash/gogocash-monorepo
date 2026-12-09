@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { type FactoryProvider } from '@nestjs/common';
 import {
   MODULE_METADATA,
   OPTIONAL_DEPS_METADATA,
@@ -7,14 +8,17 @@ import {
   SELF_DECLARED_DEPS_METADATA,
 } from '@nestjs/common/constants';
 import { getModelToken } from '@nestjs/mongoose';
+import {
+  DataAccessModule,
+  POSTGRES_POOL,
+} from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { PointModule } from './point.module';
 import { PointService } from './point.service';
 import { QuestAutoCloseCron } from './quest-auto-close.cron';
-import {
-  MongoQuestAutoCloseAdapter,
-  QUEST_AUTO_CLOSE_PORT_PROVIDER,
-} from './quest-auto-close.mongo.adapter';
+import { MongoQuestAutoCloseAdapter } from './quest-auto-close.mongo.adapter';
 import { QuestAutoClosePort } from './quest-auto-close.port';
+import { QuestAutoClosePostgresAdapter } from './quest-auto-close.postgres.adapter';
 import { fixtureId } from './quest-task-catalog.port.contract';
 import { Quest } from './schemas/quest.schema';
 import { fakeQuestCatalogInsightsStore } from './testing/quest-catalog-insights.fake';
@@ -29,17 +33,55 @@ function injections(target: object): Array<{ index: number; param: unknown }> {
 }
 
 describe('quest auto-close port wiring (#6403 Part 13a-2)', () => {
-  it('wires the cron and its adapter in PointModule and lists the cron', () => {
+  const prevDataStore = process.env.DATA_STORE;
+  const prevPostgresUrl = process.env.POSTGRES_URL;
+
+  afterEach(() => {
+    if (prevDataStore === undefined) delete process.env.DATA_STORE;
+    else process.env.DATA_STORE = prevDataStore;
+    if (prevPostgresUrl === undefined) delete process.env.POSTGRES_URL;
+    else process.env.POSTGRES_URL = prevPostgresUrl;
+  });
+
+  it('wires the cron and its store-switched adapter in PointModule and lists the cron', () => {
+    const imports = Reflect.getMetadata(
+      MODULE_METADATA.IMPORTS,
+      PointModule,
+    ) as unknown[];
     const providers = Reflect.getMetadata(
       MODULE_METADATA.PROVIDERS,
       PointModule,
-    );
+    ) as unknown[];
+    expect(imports).toContain(DataAccessModule);
     expect(providers).toContain(QuestAutoCloseCron);
-    expect(providers).toContain(QUEST_AUTO_CLOSE_PORT_PROVIDER);
-    expect(QUEST_AUTO_CLOSE_PORT_PROVIDER).toMatchObject({
-      provide: QuestAutoClosePort,
-      useClass: MongoQuestAutoCloseAdapter,
-    });
+    expect(providers).toContain(MongoQuestAutoCloseAdapter);
+    const factory = providers.find(
+      (entry): entry is FactoryProvider =>
+        typeof entry === 'object' &&
+        entry !== null &&
+        'provide' in entry &&
+        entry.provide === QuestAutoClosePort &&
+        'useFactory' in entry,
+    );
+    expect(factory).toBeDefined();
+
+    delete process.env.DATA_STORE;
+    const mongoAdapter = new MongoQuestAutoCloseAdapter({} as never);
+    expect(factory!.useFactory(undefined, mongoAdapter)).toBe(mongoAdapter);
+
+    process.env.DATA_STORE = 'postgres';
+    process.env.POSTGRES_URL =
+      'postgresql://postgres:postgres@127.0.0.1:5432/postgres?sslmode=require';
+    expect(() => factory!.useFactory(undefined, mongoAdapter)).toThrow(
+      POSTGRES_POOL_MISSING_MESSAGE,
+    );
+    expect(
+      factory!.useFactory({ query: jest.fn() }, mongoAdapter),
+    ).toBeInstanceOf(QuestAutoClosePostgresAdapter);
+    expect(factory!.inject).toEqual([
+      { token: POSTGRES_POOL, optional: true },
+      MongoQuestAutoCloseAdapter,
+    ]);
 
     const params = Reflect.getMetadata(
       PARAMTYPES_METADATA,

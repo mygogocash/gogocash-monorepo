@@ -332,6 +332,7 @@ export class TrackingTapService {
       for (let attempt = 0; attempt < RETENTION_WRITE_ATTEMPTS; attempt += 1) {
         const row = await this.taps.findRetentionState(id);
         if (!row) return;
+        if (row.hold === true) return;
         const next = nextTapRetention(
           { orders: row.orders, hold: row.hold },
           { key, state },

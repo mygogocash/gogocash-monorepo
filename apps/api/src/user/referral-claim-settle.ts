@@ -597,10 +597,17 @@ export async function creditReferralClaimNow(
       ...(input.evidence ? { evidence: input.evidence } : {}),
       inviter_id: input.inviterId,
       masked: input.masked,
-      named_by: input.namedBy,
+      ...(input.namedBy ? { named_by: input.namedBy } : {}),
       status: 'approved',
     })
-    .catch(() => null);
+    .catch((err: unknown) => {
+      deps.warn?.(
+        `referral_claim_audit_write_failed friend=${String(input.friendId)} inviter=${input.inviterId}: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+      return null;
+    });
 
   return { credited: true };
 }

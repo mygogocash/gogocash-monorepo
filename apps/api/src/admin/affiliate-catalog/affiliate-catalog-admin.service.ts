@@ -43,9 +43,29 @@ export class AffiliateCatalogAdminService {
   async coverage(): Promise<{ sources: CatalogSourceCoverage[] }> {
     const grouped = await this.port.coverageBySource();
 
-    const bySource = new Map(
-      grouped.map((row) => [String(row.source || 'involve'), row]),
-    );
+    const bySource = new Map<string, CatalogueCoverageRow>();
+    for (const row of grouped) {
+      const key = String(row.source || 'involve');
+      const existing = bySource.get(key);
+      if (!existing) {
+        bySource.set(key, { ...row, source: key });
+        continue;
+      }
+      const lastSynced =
+        existing.last_synced_at && row.last_synced_at
+          ? existing.last_synced_at > row.last_synced_at
+            ? existing.last_synced_at
+            : row.last_synced_at
+          : (existing.last_synced_at ?? row.last_synced_at ?? null);
+      bySource.set(key, {
+        source: key,
+        total: existing.total + row.total,
+        approved: existing.approved + row.approved,
+        pending_review: existing.pending_review + row.pending_review,
+        rejected: existing.rejected + row.rejected,
+        last_synced_at: lastSynced,
+      });
+    }
     const sources: CatalogSourceCoverage[] = [];
     const seen = new Set<string>();
 

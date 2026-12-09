@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 
 import type { AdminGeoAccess } from 'src/admin/scope/admin-geo-scope';
 import { PointService } from './point.service';
+import { MongoPointLedgerReadAdapter } from './point-ledger-read.mongo.adapter';
 
 const TH_ACCESS: AdminGeoAccess = {
   scope: { kind: 'country', countryCodes: ['TH'] },
@@ -20,10 +21,12 @@ function makeService(deps: {
   userModel?: { find: jest.Mock };
   conversionModel?: { find?: jest.Mock; aggregate?: jest.Mock };
 }) {
+  const users = (deps.userModel ?? {}) as never;
+  const conversions = (deps.conversionModel ?? {}) as never;
   return new PointService(
-    (deps.userModel ?? {}) as never,
+    users,
     {} as never,
-    (deps.conversionModel ?? {}) as never,
+    conversions,
     {} as never,
     { capture: jest.fn() } as never,
     {} as never,
@@ -33,7 +36,13 @@ function makeService(deps: {
     {} as never,
     {} as never,
     { record: jest.fn() } as never,
-    {} as never,
+    new MongoPointLedgerReadAdapter(
+      users,
+      {} as never,
+      conversions,
+      {} as never,
+      {} as never,
+    ),
   );
 }
 
