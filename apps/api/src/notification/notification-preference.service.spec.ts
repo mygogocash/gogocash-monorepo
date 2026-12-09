@@ -10,6 +10,7 @@ import { Types } from 'mongoose';
 
 import { User } from 'src/user/schemas/user.schema';
 import { NotificationPreferenceService } from './notification-preference.service';
+import { NOTIFICATION_MEMBER_READ_PORT_PROVIDER } from './notification-member-read.mongo.adapter';
 
 const USER_ID = new Types.ObjectId().toHexString();
 
@@ -54,6 +55,8 @@ async function buildHarness(overrides?: {
   const moduleRef: TestingModule = await Test.createTestingModule({
     providers: [
       NotificationPreferenceService,
+      // #6400 Part 24a: the member reads, over the same User stand-in.
+      NOTIFICATION_MEMBER_READ_PORT_PROVIDER,
       { provide: getModelToken(User.name), useValue: userModel },
       {
         provide: NotificationPreferencePort,

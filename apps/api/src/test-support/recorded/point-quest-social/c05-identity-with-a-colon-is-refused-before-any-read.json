@@ -1,0 +1,32 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/point/quest-social/facebook/fol:low"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "146",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"92-iOBLupP6ZECdvXt6Rts/NeZd6k8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Invalid social reward identity",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/point/quest-social/facebook/fol:low"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "socialrewards": [],
+    "points": [],
+    "AnalyticsService.capture": [],
+    "QuestProvisionalScoreService.refreshPointDerivedProjection": [],
+    "warnings": [],
+    "errors": [
+      "PATCH /point/quest-social/facebook/fol:low -> 400: Invalid social reward identity"
+    ]
+  }
+}

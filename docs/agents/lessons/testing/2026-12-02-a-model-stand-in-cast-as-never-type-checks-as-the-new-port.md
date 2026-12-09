@@ -1,0 +1,5 @@
+# A model stand-in cast `as never` type-checks as the new port
+
+- Lesson: When a move replaces a service's injected model with a port in the same constructor position, `tsc` cannot find the specs that still pass the old model stand-in there, because `model as never` fits any type. Before running anything, list each `new <Service>(` and read the argument in the moved position: wrap every stand-in that has methods in the real adapter (`new Mongo<M>Adapter(model as never)`). Leave a bare `{} as never` alone only when the spec never reaches the moved calls.
+- Why: in #6464 Part K1, `CatalogBannersPort` took `bannerModel`'s place as the first argument of `CatalogService`. The typecheck passed. Then `catalog-public-shop.spec.ts` and `catalog-brand-presentation.spec.ts` failed at run time with `this.banners.listPublished is not a function`, because each passed a banner `find` stand-in that `getHome` reaches. The first pass had wrapped only the two specs that call the banner methods by name (`catalog-public-catalog.spec.ts` and `catalog-geo-scope.spec.ts`).
+- Source: #6464 Part K1

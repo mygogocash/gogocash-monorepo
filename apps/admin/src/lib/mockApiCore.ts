@@ -3,6 +3,8 @@
  * Used by the Next.js route (dev / Node) and by ApiClient in the browser when
  * `NEXT_PUBLIC_FIREBASE_STATIC=1` (Firebase static export has no API routes).
  */
+import { cryptoRandomBase36 } from "@/lib/securityPrimitives";
+
 import {
   mockAdminUsers,
   mockUsers,
@@ -376,8 +378,8 @@ function mintMockCredential(
   partnerKey: string,
   env: "sandbox" | "live",
 ): { credential: MockPartnerCredentialShape; plaintext: string } {
-  const credentialId = `pk_mock_${Math.random().toString(36).slice(2, 10)}`;
-  const plaintext = `sk_mock_${Math.random().toString(36).slice(2, 24)}`;
+  const credentialId = `pk_mock_${cryptoRandomBase36(8)}`;
+  const plaintext = `sk_mock_${cryptoRandomBase36(22)}`;
   const credential: MockPartnerCredentialShape = {
     partner_key: partnerKey,
     credential_id: credentialId,
@@ -1884,8 +1886,9 @@ function handleMockGET(
       (entry) => entry.offerId,
     );
     const unionIds = [...new Set([...orderDesktop, ...orderMobile])];
+    const offerById = new Map(mockOffers.map((o) => [o._id, o] as const));
     const items = unionIds
-      .map((id) => mockOffers.find((o) => o._id === id))
+      .map((id) => offerById.get(id))
       .filter((o) => o != null);
     const brandsDesktop = liveMockTopBrands(topBrandHomepageBrandsDesktop);
     const brandsMobile = liveMockTopBrands(topBrandHomepageBrandsMobile);
@@ -1910,8 +1913,9 @@ function handleMockGET(
         ]),
       ),
     ];
+    const offerById = new Map(mockOffers.map((o) => [o._id, o] as const));
     const items = unionIds
-      .map((id) => mockOffers.find((o) => o._id === id))
+      .map((id) => offerById.get(id))
       .filter((o) => o != null);
     return ok({
       rails: mockLandingRails
@@ -2983,6 +2987,15 @@ function handleMockGET(
     });
   }
 
+  if (path[0] === "admin" && path[1] === "access-requests") {
+    if (path.length === 2) {
+      return ok({ items: [] });
+    }
+    if (path.length === 3 && path[2] === "mine") {
+      return ok({ request: null });
+    }
+  }
+
   return jsonErr(404, { message: `Mock endpoint not found: GET /${joined}` });
 }
 
@@ -3707,6 +3720,39 @@ async function handleMockPOST(
     if (!userId) {
       return jsonErr(400, { message: "userId is required" });
     }
+    const currentUser = buildWithdrawDetailUser(userId) as {
+      email?: string;
+      emails?: string[];
+    };
+    const currentEmails = new Set(
+      (Array.isArray(currentUser.emails) && currentUser.emails.length > 0
+        ? currentUser.emails
+        : currentUser.email
+          ? [currentUser.email]
+          : []
+      )
+        .map((x) => String(x).trim().toLowerCase())
+        .filter(Boolean),
+    );
+    const requestedEmails = Array.isArray(b.emails)
+      ? (b.emails as unknown[])
+          .map((x) => String(x).trim().toLowerCase())
+          .filter(Boolean)
+      : typeof b.email === "string"
+        ? b.email.trim()
+          ? [b.email.trim().toLowerCase()]
+          : []
+        : null;
+    if (
+      requestedEmails !== null &&
+      requestedEmails.some((email) => !currentEmails.has(email))
+    ) {
+      return jsonErr(400, {
+        code: "ADMIN_EMAIL_SAVE_DISABLED",
+        message:
+          "Adding or changing a member email from admin is disabled (#6335). You can clear an email or edit other profile fields.",
+      });
+    }
     const patch: WithdrawDetailUserPatch = {
       ...withdrawDetailUserEdits[userId],
     };
@@ -3759,9 +3805,11 @@ async function handleMockPOST(
     }
     const target = channel === "email" ? raw.toLowerCase() : raw;
     if (channel === "email") {
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(target)) {
-        return jsonErr(400, { message: "Invalid email address" });
-      }
+      return jsonErr(400, {
+        code: "ADMIN_EMAIL_SAVE_DISABLED",
+        message:
+          "Adding or changing a member email from admin is disabled (#6335). You can clear an email or edit other profile fields.",
+      });
     } else if (raw.replace(/\D/g, "").length < 8) {
       return jsonErr(400, {
         message: "Enter a valid phone number (at least 8 digits)",
@@ -4031,9 +4079,7 @@ async function handleMockPOST(
   // on imageDesktop/imageMobile instead of silently dropping the file.
   if (joined === "admin/app-open-popups/media") {
     return ok({
-      url: `https://mock.gogocash.local/app-open-popups/${Date.now()}-${Math.random()
-        .toString(36)
-        .slice(2, 9)}.png`,
+      url: `https://mock.gogocash.local/app-open-popups/${Date.now()}-${cryptoRandomBase36(7)}.png`,
     });
   }
 

@@ -1,0 +1,33 @@
+{
+  "call": {
+    "method": "QuestTaskEngineModule provider factories",
+    "store": "the collection is a view that refuses every read",
+    "calls": [
+      "REFERRAL_WINDOW_DAYS_PROVIDER()"
+    ]
+  },
+  "output": [
+    {
+      "call": "REFERRAL_WINDOW_DAYS_PROVIDER()",
+      "threw": {
+        "name": "MongoServerError",
+        "code": 2,
+        "codeName": "BadValue",
+        "message": "Failed to optimize pipeline :: caused by :: can't $divide by zero"
+      }
+    }
+  ],
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "referralprogrammes",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "rows": {}
+  }
+}

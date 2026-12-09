@@ -1,17 +1,18 @@
 {
-  // Parts 1 and 3 of #6448: the asset block and the proxy hosts under `vars`.
-  // `main`, the `ASSETS` binding and `run_worker_first` come with the local
-  // check and the deploy (W.2), once Cloudflare's current documentation for
-  // them has been read.
+  // Parts 1, 3 and W.2 of #6448 / #6449: Worker entry, assets binding and the
+  // proxy hosts under `vars`.
   // No `routes`, no custom domain, no secret and no account id: nothing here
-  // can reach a Cloudflare account. The deploy is W.2 (#6449).
+  // can reach a Cloudflare account.
   "name": "gogocash-customer-web",
+  "main": "dist/worker.js",
   "compatibility_date": "2026-09-09",
   "workers_dev": false,
   "preview_urls": false,
   "assets": {
     // The Expo web export (`npm run export:web`), as Dockerfile.web.railway builds it.
     "directory": "../../apps/app/dist",
+    "binding": "ASSETS",
+    "run_worker_first": true,
     // nginx ends `location /` with `try_files ... /index.html`.
     "not_found_handling": "single-page-application",
   },

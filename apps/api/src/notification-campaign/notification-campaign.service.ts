@@ -33,8 +33,7 @@ import {
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import {
   assertCanMutateGlobal,
@@ -44,7 +43,6 @@ import {
 } from 'src/admin/scope/admin-geo-scope';
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { CountriesService } from 'src/countries/countries.service';
-import { User } from 'src/user/schemas/user.schema';
 
 import {
   arePromoUpdatesEnabled,
@@ -57,6 +55,10 @@ import {
   campaignUpdateFieldsError,
   hasValidApproval,
 } from './campaign-inbox-rules';
+import {
+  CampaignMemberReadPort,
+  type CampaignAudienceQuery,
+} from './campaign-member-read.port';
 import { CampaignOutboxPort } from './campaign-outbox.port';
 import { CampaignRecipientPort } from './campaign-recipient.port';
 import {
@@ -69,22 +71,12 @@ import type {
   SendNotificationCampaignDto,
 } from './dto/notification-campaign.dto';
 import {
-  auditNotificationCampaignAudience,
-  type NotificationCampaignAudienceAuditDatabase,
-} from './notification-campaign-audience-audit';
-import {
-  buildCampaignAudienceFilter,
   campaignPushPayload,
-  emailDeliverableUserMatch,
   normalizeAudienceValues,
   normalizeCampaignChannels,
   scopedAdminCampaignMarket,
 } from './notification-campaign-audience';
 import { areNotificationCampaignsEnabled } from './notification-campaign-enabled';
-import {
-  NotificationCampaignDoc,
-  NotificationCampaignDocument,
-} from './schemas/notification-campaign.schema';
 
 const EXACT_OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
 
@@ -312,21 +304,20 @@ export class NotificationCampaignService {
   private indexSetup?: Promise<void>;
 
   constructor(
-    @InjectModel(NotificationCampaignDoc.name)
-    private readonly campaignModel: Model<NotificationCampaignDocument>,
     // The batch rows: index setup, the enqueue and the cancel write (#6400
     // Part 16).
     private readonly outbox: CampaignOutboxPort,
     // The (campaign, member) claim rows: index setup (#6400 Part 17).
     private readonly recipients: CampaignRecipientPort,
-    @InjectModel(User.name)
-    private readonly userModel: Model<User>,
+    // The audience counts, the reach counts and the deliverable email page
+    // read the members (`users`) in the module's own adapter (#6400
+    // Part 24c; #6402 question 2, option A).
+    private readonly members: CampaignMemberReadPort,
     private readonly countries: CountriesService,
     // The index build, the list, the creation and the read by id and market
-    // (#6400 Part 21), and the admin's six state changes: the edit, the two
-    // cancels, the approval, the send-back and the retraction (Part 22). The
-    // send's claim, the scheduler's lease and claim and the review marks (Part
-    // 23). Only the audit's raw handle still uses `campaignModel`.
+    // (#6400 Part 21), the admin's six state changes (Part 22), the send's
+    // claim, the scheduler's lease and claim, the review marks (Part 23),
+    // and the audience audit receipt.
     private readonly campaigns: NotificationCampaignPort,
     // Needed only to build the inbox indexes before an inbox send starts. A
     // send that includes `inbox` refuses (503) when it is absent.
@@ -520,13 +511,19 @@ export class NotificationCampaignService {
       audience,
       access,
     );
-    const filter = buildCampaignAudienceFilter(scope, scoped);
-    const recipientCount = await this.userModel.countDocuments(filter);
+    const recipientCount = await this.members.countAudience({
+      market: scope,
+      audience: scoped,
+    });
     const promotional = options.category === 'promotional';
     const reachable =
       recipientCount === 0
         ? { push: 0, email: 0, inbox: 0 }
-        : await this.countReachable(filter, recipientCount, promotional);
+        : await this.countReachable(
+            { market: scope, audience: scoped },
+            recipientCount,
+            promotional,
+          );
     const preview: NotificationCampaignAudiencePreview = {
       recipient_count: recipientCount,
       reachable_count: reachable.push,
@@ -536,7 +533,7 @@ export class NotificationCampaignService {
     };
     if (!options.listEmails) return preview;
     const listed = await this.listDeliverableEmails(
-      filter,
+      { market: scope, audience: scoped },
       options.emailsCursor,
     );
     return {
@@ -671,8 +668,10 @@ export class NotificationCampaignService {
       );
     }
 
-    const filter = buildCampaignAudienceFilter(scope, existing.audience);
-    const recipientCount = await this.userModel.countDocuments(filter);
+    const recipientCount = await this.members.countAudience({
+      market: scope,
+      audience: existing.audience,
+    });
     if (recipientCount !== Number(dto.expected_recipient_count)) {
       throw new ConflictException(
         `The audience now resolves to ${recipientCount} member(s), not the ${dto.expected_recipient_count} you confirmed. Review the audience and try again.`,
@@ -768,11 +767,10 @@ export class NotificationCampaignService {
       return true;
     }
 
-    const filter = buildCampaignAudienceFilter(
-      String(campaign.market ?? 'TH'),
-      campaign.audience,
-    );
-    const freshCount = await this.userModel.countDocuments(filter);
+    const freshCount = await this.members.countAudience({
+      market: String(campaign.market ?? 'TH'),
+      audience: campaign.audience,
+    });
     if (freshCount !== approved) {
       await this.markScheduleReview(
         campaign,
@@ -1254,103 +1252,20 @@ export class NotificationCampaignService {
    * the promotional consent mode admits.
    */
   private async countReachable(
-    filter: Record<string, unknown>,
+    query: CampaignAudienceQuery,
     recipientCount: number,
     promotional: boolean,
   ): Promise<{ push: number; email: number; inbox: number }> {
     const optOut = promoUpdatesConsentMode() === 'opt_out';
-    const preferenceLookup = (
-      enabledField: 'push_enabled' | 'email_enabled',
-    ) => ({
-      $lookup: {
-        from: 'notificationpreferences',
-        let: { userId: '$_id' },
-        pipeline: [
-          {
-            $match: {
-              $expr: {
-                $and: [
-                  { $eq: ['$user_id', '$$userId'] },
-                  { $eq: [`$${enabledField}`, true] },
-                ],
-              },
-            },
-          },
-          { $limit: 1 },
-        ],
-        as: 'pref',
-      },
+    const counts = await this.members.countReachable({
+      ...query,
+      promotional,
+      optOut,
     });
-
-    const [facet] = await this.userModel.aggregate<{
-      push?: Array<{ count?: number }>;
-      email?: Array<{ count?: number }>;
-      inbox_promo?: Array<{ count?: number }>;
-    }>([
-      { $match: filter },
-      {
-        $facet: {
-          push: [
-            preferenceLookup('push_enabled'),
-            { $match: { 'pref.0': { $exists: true } } },
-            {
-              $lookup: {
-                from: 'pushdevices',
-                let: { userId: '$_id' },
-                pipeline: [
-                  { $match: { $expr: { $eq: ['$user_id', '$$userId'] } } },
-                  { $limit: 1 },
-                ],
-                as: 'pushDevice',
-              },
-            },
-            { $match: { 'pushDevice.0': { $exists: true } } },
-            { $count: 'count' },
-          ],
-          email: [
-            { $match: emailDeliverableUserMatch() },
-            preferenceLookup('email_enabled'),
-            { $match: { 'pref.0': { $exists: true } } },
-            { $count: 'count' },
-          ],
-          ...(promotional
-            ? {
-                // opt_in: members who said yes. opt_out: members who said no.
-                inbox_promo: [
-                  {
-                    $lookup: {
-                      from: 'notificationpreferences',
-                      let: { userId: '$_id' },
-                      pipeline: [
-                        {
-                          $match: {
-                            $expr: {
-                              $and: [
-                                { $eq: ['$user_id', '$$userId'] },
-                                {
-                                  $eq: ['$marketing_in_app_enabled', !optOut],
-                                },
-                              ],
-                            },
-                          },
-                        },
-                        { $limit: 1 },
-                      ],
-                      as: 'promoPref',
-                    },
-                  },
-                  { $match: { 'promoPref.0': { $exists: true } } },
-                  { $count: 'count' },
-                ],
-              }
-            : {}),
-        },
-      },
-    ]);
-    const promoMatched = Number(facet?.inbox_promo?.[0]?.count ?? 0);
+    const promoMatched = counts.inboxPromo;
     return {
-      push: Number(facet?.push?.[0]?.count ?? 0),
-      email: Number(facet?.email?.[0]?.count ?? 0),
+      push: counts.push,
+      email: counts.email,
       inbox: !promotional
         ? recipientCount
         : optOut
@@ -1440,15 +1355,9 @@ export class NotificationCampaignService {
       })
     | null
   > {
-    const database = (
-      this.campaignModel as unknown as { db?: { db?: unknown } }
-    ).db?.db;
-    if (!database) return null;
     try {
-      const report = await auditNotificationCampaignAudience(
-        database as NotificationCampaignAudienceAuditDatabase,
-        String(campaignId),
-      );
+      const report = await this.campaigns.auditAudience(String(campaignId));
+      if (!report) return null;
       return { ...report, audited_at: new Date() };
     } catch (error) {
       this.logger.warn(
@@ -1461,53 +1370,18 @@ export class NotificationCampaignService {
   }
 
   private async listDeliverableEmails(
-    filter: Record<string, unknown>,
+    query: CampaignAudienceQuery,
     cursor?: string,
     pageSize = 50,
   ): Promise<{
     emails: NotificationCampaignEmailRow[];
     nextCursor: string | null;
   }> {
-    const after =
-      cursor && Types.ObjectId.isValid(cursor)
-        ? { _id: { $gt: new Types.ObjectId(cursor) } }
-        : {};
-    const rows = (await this.userModel.aggregate<
-      NotificationCampaignEmailRow & { _id: Types.ObjectId }
-    >([
-      { $match: { ...filter, ...emailDeliverableUserMatch(), ...after } },
-      {
-        $lookup: {
-          from: 'notificationpreferences',
-          let: { userId: '$_id' },
-          pipeline: [
-            {
-              $match: {
-                $expr: {
-                  $and: [
-                    { $eq: ['$user_id', '$$userId'] },
-                    { $eq: ['$email_enabled', true] },
-                  ],
-                },
-              },
-            },
-            { $limit: 1 },
-          ],
-          as: 'emailPreference',
-        },
-      },
-      { $match: { 'emailPreference.0': { $exists: true } } },
-      { $sort: { _id: 1 } },
-      { $limit: pageSize + 1 },
-      {
-        $project: {
-          email: 1,
-          market: 1,
-          country: 1,
-          membership_tier: 1,
-        },
-      },
-    ])) as Array<NotificationCampaignEmailRow & { _id: Types.ObjectId }>;
+    const rows = await this.members.listDeliverableEmailPage({
+      ...query,
+      cursorAfter: cursor,
+      limit: pageSize + 1,
+    });
 
     const hasMore = rows.length > pageSize;
     const page = hasMore ? rows.slice(0, pageSize) : rows;

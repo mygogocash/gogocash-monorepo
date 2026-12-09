@@ -49,6 +49,11 @@ export type EngineCollection =
 export type EngineStoreFault =
   'event' | 'state-update' | 'state-create' | 'projection' | 'acquire';
 
+export interface EngineContractHarnessCapabilities {
+  /** PostgreSQL `quests` (0030_quests.sql) has `name`, not `title`. */
+  questNameField?: 'title' | 'name';
+}
+
 export interface EngineContractHarness {
   port(): QuestProvisionalScoreEnginePort;
   reset(): Promise<void>;
@@ -58,6 +63,7 @@ export interface EngineContractHarness {
   /** The same store, with one operation refusing. */
   broken(fault: EngineStoreFault): QuestProvisionalScoreEnginePort;
   isStoreFailure(error: unknown): boolean;
+  capabilities?: EngineContractHarnessCapabilities;
 }
 
 type Row = Record<string, unknown>;
@@ -545,22 +551,24 @@ export function describeEnginePortContract(
     });
 
     it('returns the quest it was asked for, and null when there is none', async () => {
+      const questNameKey = h.capabilities?.questNameField ?? 'title';
       await h.seed('quests', [
-        { _id: QUEST, title: 'June' },
-        { _id: QUEST_LEGACY, title: 'legacy' },
+        { _id: QUEST, [questNameKey]: 'June' },
+        { _id: QUEST_LEGACY, [questNameKey]: 'legacy' },
       ]);
       const found = (await answered(h.port().findQuestById(QUEST))) as Row;
-      expect(found.title).toBe('June');
+      expect(found[questNameKey]).toBe('June');
       expectTyped(found, { ids: ['_id'] });
       expect(await answered(h.port().findQuestById(QUEST_FROZEN))).toBeNull();
     });
 
     it('returns a legacy quest row that has no version field', async () => {
-      await h.seed('quests', [{ _id: QUEST_LEGACY, title: 'legacy' }]);
+      const questNameKey = h.capabilities?.questNameField ?? 'title';
+      await h.seed('quests', [{ _id: QUEST_LEGACY, [questNameKey]: 'legacy' }]);
       const found = (await answered(
         h.port().findQuestById(QUEST_LEGACY),
       )) as Row;
-      expect(found.title).toBe('legacy');
+      expect(found[questNameKey]).toBe('legacy');
       expect(found.__v).toBeUndefined();
     });
 
@@ -1766,7 +1774,10 @@ export function describeEnginePortContract(
       {
         method: 'findQuestById',
         collection: 'quests',
-        row: () => ({ _id: QUEST, title: 'June' }),
+        row: () => ({
+          _id: QUEST,
+          [h.capabilities?.questNameField ?? 'title']: 'June',
+        }),
         read: (port, tx) => port.findQuestById(QUEST, tx),
         absent: null,
       },

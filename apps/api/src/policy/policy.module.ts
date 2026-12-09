@@ -7,18 +7,18 @@ import { RolesGuard } from 'src/admin/roles.guard';
 import { AdminRoleModule } from 'src/admin/roles/admin-role.module';
 import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
 import { MediaModule } from 'src/media/media.module';
 import { PolicyController } from './policy.controller';
-import {
-  MongoPolicyAggregateAdapter,
-  POLICY_AGGREGATE_PORT_PROVIDER,
-} from './policy-aggregate.mongo.adapter';
+import { MongoPolicyAggregateAdapter } from './policy-aggregate.mongo.adapter';
+import { PolicyAggregatePort } from './policy-aggregate.port';
+import { PostgresPolicyAggregateAdapter } from './policy-aggregate.postgres.adapter';
 import { PolicyAggregateService } from './policy-aggregate.service';
 import { PolicyService } from './policy.service';
-import {
-  MongoPolicyAdapter,
-  POLICY_PORT_PROVIDER,
-} from './policy.mongo.adapter';
+import { MongoPolicyAdapter } from './policy.mongo.adapter';
+import { PolicyPort } from './policy.port';
+import { PostgresPolicyAdapter } from './policy.postgres.adapter';
 import { PolicyTransactionCapabilityGuard } from './policy-transaction-capability.guard';
 import {
   PolicyCategorySource,
@@ -47,6 +47,7 @@ import { PolicyQaFailureInjectionHook } from './policy-qa-failure-injection.hook
  */
 @Module({
   imports: [
+    DataAccessModule,
     MediaModule,
     CategoryIntegrityModule,
     AdminRoleModule,
@@ -71,10 +72,16 @@ import { PolicyQaFailureInjectionHook } from './policy-qa-failure-injection.hook
   ],
   controllers: [PolicyController, PolicyQaFailureInjectionController],
   providers: [
-    MongoPolicyAdapter,
-    POLICY_PORT_PROVIDER,
-    MongoPolicyAggregateAdapter,
-    POLICY_AGGREGATE_PORT_PROVIDER,
+    ...createStorePortProvider(
+      PolicyPort,
+      MongoPolicyAdapter,
+      (pool) => new PostgresPolicyAdapter(pool),
+    ),
+    ...createStorePortProvider(
+      PolicyAggregatePort,
+      MongoPolicyAggregateAdapter,
+      (pool) => new PostgresPolicyAggregateAdapter(pool),
+    ),
     PolicyService,
     PolicyAggregateService,
     PolicyTransactionCapabilityGuard,

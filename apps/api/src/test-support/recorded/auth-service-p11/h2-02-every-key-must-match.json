@@ -1,0 +1,214 @@
+{
+  "call": {
+    "site": "H2",
+    "member": "M_EXCHANGE",
+    "before": "a hand-off stored a minute ago",
+    "calls": [
+      "another code",
+      "another verifier",
+      "another state",
+      "the code upper-cased",
+      "all three keys"
+    ]
+  },
+  "output": {
+    "otherCode": {
+      "refused": {
+        "class": "UnauthorizedException",
+        "status": 401,
+        "response": {
+          "message": "This sign-in link is invalid or has expired. Please try again.",
+          "error": "Unauthorized",
+          "statusCode": 401
+        }
+      }
+    },
+    "otherVerifier": {
+      "refused": {
+        "class": "UnauthorizedException",
+        "status": 401,
+        "response": {
+          "message": "This sign-in link is invalid or has expired. Please try again.",
+          "error": "Unauthorized",
+          "statusCode": 401
+        }
+      }
+    },
+    "otherState": {
+      "refused": {
+        "class": "UnauthorizedException",
+        "status": 401,
+        "response": {
+          "message": "This sign-in link is invalid or has expired. Please try again.",
+          "error": "Unauthorized",
+          "statusCode": 401
+        }
+      }
+    },
+    "upperCode": {
+      "refused": {
+        "class": "UnauthorizedException",
+        "status": 401,
+        "response": {
+          "message": "This sign-in link is invalid or has expired. Please try again.",
+          "error": "Unauthorized",
+          "statusCode": 401
+        }
+      }
+    },
+    "allThree": {
+      "answer": {
+        "_id": "639911000000000000000014",
+        "provider": "google.com",
+        "minted_sha256": [
+          "071f073287d1439a2b64bb2fe0d5612e8fc257a49c80f330377db773f0c1e631",
+          "1faff83a3c78b46f16c459bed4caddfdad8c27b2b8be5d72085441c245c1c84f"
+        ]
+      }
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "findAndModify",
+          "body": {
+            "findAndModify": "mobileauthhandoffs",
+            "query": {
+              "code_hash": "bf7ea562d5d9ea48a8a75097d81d4bf82422eb6368c41f80a9a116457590d595",
+              "code_challenge": "mjIMImCrXKpOT90iBnNoxD7qCgcoz-XoJRrwBtj35Do",
+              "state_hash": "7f35f7e1c133f890cb58aa4e2fabbf49208a60c8aa6723732023b72a43bdc943",
+              "createdAt": {
+                "$gte": {
+                  "$date": {
+                    "$numberLong": "1907643480000"
+                  }
+                }
+              }
+            },
+            "remove": true,
+            "new": false,
+            "upsert": false
+          }
+        },
+        {
+          "command": "findAndModify",
+          "body": {
+            "findAndModify": "mobileauthhandoffs",
+            "query": {
+              "code_hash": "db47862017a88895744e8040e375870f411feac3100bf3c0d65e251823003f7c",
+              "code_challenge": "cxQxGfMBx7J-F0AvwmZrXPAxmIZlp4y4cWwLLr2hwqU",
+              "state_hash": "7f35f7e1c133f890cb58aa4e2fabbf49208a60c8aa6723732023b72a43bdc943",
+              "createdAt": {
+                "$gte": {
+                  "$date": {
+                    "$numberLong": "1907643480000"
+                  }
+                }
+              }
+            },
+            "remove": true,
+            "new": false,
+            "upsert": false
+          }
+        },
+        {
+          "command": "findAndModify",
+          "body": {
+            "findAndModify": "mobileauthhandoffs",
+            "query": {
+              "code_hash": "db47862017a88895744e8040e375870f411feac3100bf3c0d65e251823003f7c",
+              "code_challenge": "mjIMImCrXKpOT90iBnNoxD7qCgcoz-XoJRrwBtj35Do",
+              "state_hash": "a3319e09e0c84484008b2277ef2d9b8ac8d801b4e2dfa03cd96f9fd1e460abc9",
+              "createdAt": {
+                "$gte": {
+                  "$date": {
+                    "$numberLong": "1907643480000"
+                  }
+                }
+              }
+            },
+            "remove": true,
+            "new": false,
+            "upsert": false
+          }
+        },
+        {
+          "command": "findAndModify",
+          "body": {
+            "findAndModify": "mobileauthhandoffs",
+            "query": {
+              "code_hash": "2165f2218ecf738ff43ee526e98ec68c0f38524e9ba78480905d373302d0e65b",
+              "code_challenge": "mjIMImCrXKpOT90iBnNoxD7qCgcoz-XoJRrwBtj35Do",
+              "state_hash": "7f35f7e1c133f890cb58aa4e2fabbf49208a60c8aa6723732023b72a43bdc943",
+              "createdAt": {
+                "$gte": {
+                  "$date": {
+                    "$numberLong": "1907643480000"
+                  }
+                }
+              }
+            },
+            "remove": true,
+            "new": false,
+            "upsert": false
+          }
+        },
+        {
+          "command": "findAndModify",
+          "body": {
+            "findAndModify": "mobileauthhandoffs",
+            "query": {
+              "code_hash": "db47862017a88895744e8040e375870f411feac3100bf3c0d65e251823003f7c",
+              "code_challenge": "mjIMImCrXKpOT90iBnNoxD7qCgcoz-XoJRrwBtj35Do",
+              "state_hash": "7f35f7e1c133f890cb58aa4e2fabbf49208a60c8aa6723732023b72a43bdc943",
+              "createdAt": {
+                "$gte": {
+                  "$date": {
+                    "$numberLong": "1907643480000"
+                  }
+                }
+              }
+            },
+            "remove": true,
+            "new": false,
+            "upsert": false
+          }
+        }
+      ],
+      "rows": [
+        {
+          "collection": "mobileauthhandoffs",
+          "op": "deleted",
+          "row": {
+            "__v": {
+              "$numberInt": "0"
+            },
+            "_id": {
+              "$oid": "639911000000000000000222"
+            },
+            "code_challenge": "mjIMImCrXKpOT90iBnNoxD7qCgcoz-XoJRrwBtj35Do",
+            "code_hash": "db47862017a88895744e8040e375870f411feac3100bf3c0d65e251823003f7c",
+            "createdAt": {
+              "$date": {
+                "$numberLong": "1907643540000"
+              }
+            },
+            "session": {
+              "_id": "639911000000000000000014",
+              "provider": "google.com"
+            },
+            "state_hash": "7f35f7e1c133f890cb58aa4e2fabbf49208a60c8aa6723732023b72a43bdc943",
+            "updatedAt": {
+              "$date": {
+                "$numberLong": "1907643540000"
+              }
+            },
+            "user_id": "639911000000000000000014"
+          }
+        }
+      ],
+      "logs": []
+    }
+  }
+}

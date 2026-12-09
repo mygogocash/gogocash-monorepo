@@ -1,0 +1,44 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-request-withdraw",
+    "body": {
+      "id": "not-an-id",
+      "status": "pending"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "152",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"98-9ahQkF8RtE8tgMaMb5UET+ch4rI\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The withdraw id you provided is not valid.",
+      "timestamp": "2026-11-15T20:01:00.000Z",
+      "path": "/admin/update-request-withdraw"
+    }
+  },
+  "effects": {
+    "wire": [],
+    "ordered": [],
+    "rows": {},
+    "activity": [],
+    "media": [],
+    "outside": [],
+    "fx": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-request-withdraw -> 400: The withdraw id you provided is not valid.",
+          "BadRequestException: The withdraw id you provided is not valid."
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

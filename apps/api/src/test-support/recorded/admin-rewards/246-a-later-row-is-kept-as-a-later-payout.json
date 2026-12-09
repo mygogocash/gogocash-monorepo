@@ -1,0 +1,160 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rewards/give",
+    "headers": {
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "rows": [
+        {
+          "key": "give-key-1",
+          "user": "640514000000000000000001",
+          "reward_kind": "prize",
+          "reason": "Synthetic reward",
+          "amount": "12.30",
+          "currency": "THB",
+          "pay_at": "2099-11-15T09:36:00.000Z",
+          "reference": " REF-LATER "
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "233",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e9-x1BcaKmaABhtYuwTPz1yKi/3Bck\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "results": [
+        {
+          "key": "give-key-1",
+          "user": "640514000000000000000001",
+          "outcome": "scheduled",
+          "scheduled_id": "f448e0780305060402000001",
+          "pay_at": "2099-11-15T09:36:00.000Z",
+          "replayed": false
+        }
+      ],
+      "counts": {
+        "paid": 0,
+        "scheduled": 1,
+        "not_given": 0
+      }
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T09:06:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "reward.scheduled",
+        "entity_type": "scheduled_reward",
+        "entity_id": "f448e0780305060402000001",
+        "summary": "Scheduled 12.3 THB prize for 2099-11-15T09:36:00.000Z",
+        "metadata": {
+          "scheduled_id": "f448e0780305060402000001",
+          "user_id": "640514000000000000000001",
+          "reward_kind": "prize",
+          "reason": "Synthetic reward",
+          "reference": "REF-LATER",
+          "amount": 12.3,
+          "currency": "THB",
+          "pay_at": "2099-11-15T09:36:00.000Z",
+          "source": "reward_list"
+        }
+      },
+      {
+        "occurred_at": "2099-11-15T09:06:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "reward.list_given",
+        "entity_type": "reward_list",
+        "summary": "Gave a list of 1 rewards: 0 paid, 1 scheduled, 0 not given",
+        "metadata": {
+          "rows": 1,
+          "paid": 0,
+          "scheduled": 1,
+          "not_given": 0,
+          "replayed": 0
+        }
+      }
+    ],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"reward_idempotency_key\":\"give-key-1\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "find scheduled_rewards {\"find\":\"scheduled_rewards\",\"filter\":{\"user_id\":{\"$oid\":\"640514000000000000000001\"},\"idempotency_key\":\"give-key-1\"},\"limit\":1,\"singleBatch\":true}",
+      "find walletadjustments {\"find\":\"walletadjustments\",\"filter\":{\"user_id\":{\"$oid\":\"640514000000000000000001\"},\"idempotency_key\":\"give-key-1\"},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"640514000000000000000001\"},\"merged_into_user_id\":null},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T09:06:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}},\"autocommit\":false,\"startTransaction\":true}",
+      "find scheduled_rewards {\"find\":\"scheduled_rewards\",\"filter\":{\"user_id\":{\"$oid\":\"640514000000000000000001\"},\"idempotency_key\":\"give-key-1\"},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find walletadjustments {\"find\":\"walletadjustments\",\"filter\":{\"user_id\":{\"$oid\":\"640514000000000000000001\"},\"idempotency_key\":\"give-key-1\"},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"reward_idempotency_key\":\"give-key-1\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find reward_key_releases {\"find\":\"reward_key_releases\",\"filter\":{\"idempotency_key\":\"give-key-1\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find reward_key_refusals {\"find\":\"reward_key_refusals\",\"filter\":{\"idempotency_key\":\"give-key-1\"},\"projection\":{\"user_id\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "insert scheduled_rewards {\"insert\":\"scheduled_rewards\",\"documents\":[{\"user_id\":{\"$oid\":\"640514000000000000000001\"},\"idempotency_key\":\"give-key-1\",\"idempotency_effect_hash\":\"087e4dbe7a26a4dfae776af1800a905c0db6393d34bdee338b9b6559cb85508e\",\"reward_kind\":\"prize\",\"reason\":\"Synthetic reward\",\"reference\":\"REF-LATER\",\"amount_minor\":1230,\"currency\":\"THB\",\"pay_at\":{\"$date\":\"2099-11-15T09:36:00.000Z\"},\"status\":\"scheduled\",\"admin_id\":\"recorder-admin\",\"admin_name\":\"recorder@example.invalid\",\"attempts\":0,\"_id\":{\"$oid\":\"f448e0780305060402000001\"},\"createdAt\":{\"$date\":\"2099-11-15T09:06:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T09:06:00.000Z\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T09:06:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"reward.scheduled\",\"entity_type\":\"scheduled_reward\",\"entity_id\":\"f448e0780305060402000001\",\"summary\":\"Scheduled 12.3 THB prize for 2099-11-15T09:36:00.000Z\",\"metadata\":{\"scheduled_id\":\"f448e0780305060402000001\",\"user_id\":\"640514000000000000000001\",\"reward_kind\":\"prize\",\"reason\":\"Synthetic reward\",\"reference\":\"REF-LATER\",\"amount\":12.3,\"currency\":\"THB\",\"pay_at\":\"2099-11-15T09:36:00.000Z\",\"source\":\"reward_list\"},\"_id\":{\"$oid\":\"f448e0780305060402000003\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "commitTransaction",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T09:06:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"reward.list_given\",\"entity_type\":\"reward_list\",\"summary\":\"Gave a list of 1 rewards: 0 paid, 1 scheduled, 0 not given\",\"metadata\":{\"rows\":1,\"paid\":0,\"scheduled\":1,\"not_given\":0,\"replayed\":0},\"_id\":{\"$oid\":\"f448e0780305060402000004\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false,\"startTransaction\":true}",
+      "commitTransaction"
+    ],
+    "rows": {
+      "users": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640514000000000000000001"
+            },
+            "email": "member.one@example.invalid",
+            "id_firebase": "recorded-member-1",
+            "market": "TH",
+            "updatedAt": {
+              "$date": "2099-11-15T09:06:00.000Z"
+            },
+            "username": "member.one",
+            "withdraw_lock_seq": 4
+          }
+        }
+      ],
+      "scheduled_rewards": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f448e0780305060402000001"
+            },
+            "admin_id": "recorder-admin",
+            "admin_name": "recorder@example.invalid",
+            "amount_minor": 1230,
+            "attempts": 0,
+            "createdAt": {
+              "$date": "2099-11-15T09:06:00.000Z"
+            },
+            "currency": "THB",
+            "idempotency_effect_hash": "087e4dbe7a26a4dfae776af1800a905c0db6393d34bdee338b9b6559cb85508e",
+            "idempotency_key": "give-key-1",
+            "pay_at": {
+              "$date": "2099-11-15T09:36:00.000Z"
+            },
+            "reason": "Synthetic reward",
+            "reference": "REF-LATER",
+            "reward_kind": "prize",
+            "status": "scheduled",
+            "updatedAt": {
+              "$date": "2099-11-15T09:06:00.000Z"
+            },
+            "user_id": {
+              "$oid": "640514000000000000000001"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

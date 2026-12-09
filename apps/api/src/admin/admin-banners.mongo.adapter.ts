@@ -1,7 +1,11 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Types, type Model } from 'mongoose';
+import type { Pool } from 'pg';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import {
   ALL_BRAND_BANNER_MODEL,
   Banner,
@@ -15,6 +19,7 @@ import {
   type HomeBannerSlot,
   type PageBannerSlot,
 } from './admin-banners.port';
+import { PostgresAdminBannersAdapter } from './admin-banners.postgres.adapter';
 
 type StoredRow = Record<string, unknown>;
 
@@ -135,5 +140,29 @@ export class MongoAdminBannersAdapter extends AdminBannersPort {
 
 export const ADMIN_BANNERS_PORT_PROVIDER: Provider = {
   provide: AdminBannersPort,
-  useClass: MongoAdminBannersAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    homeModel: Model<Banner> | undefined,
+    pageModel: Model<Banner> | undefined,
+    legacyModel: Model<Banner> | undefined,
+  ): AdminBannersPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresAdminBannersAdapter(pool);
+    }
+    if (!homeModel || !pageModel || !legacyModel) {
+      throw new Error(
+        'Banner Mongoose models are required when DATA_STORE is mongo',
+      );
+    }
+    return new MongoAdminBannersAdapter(homeModel, pageModel, legacyModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Banner.name), optional: true },
+    { token: getModelToken(SPECIFIC_PAGE_BANNER_MODEL), optional: true },
+    { token: getModelToken(ALL_BRAND_BANNER_MODEL), optional: true },
+  ],
 };

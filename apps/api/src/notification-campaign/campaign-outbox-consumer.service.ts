@@ -5,9 +5,8 @@ import {
   type NotificationCampaignCopyByLocale,
 } from '@gogocash/contracts';
 import { Injectable, Logger, Optional } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
 import { Interval } from '@nestjs/schedule';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
@@ -20,7 +19,6 @@ import { NotificationDeliveryPort } from 'src/notification/notification-delivery
 import { NotificationPreferencePort } from 'src/notification/notification-preference.port';
 import { PushDispatcherService } from 'src/notification/push-dispatcher.service';
 import { isPushEnabled } from 'src/notification/push-enabled';
-import { User } from 'src/user/schemas/user.schema';
 import { normalizeUserLocale } from '@gogocash/contracts';
 
 import {
@@ -29,15 +27,14 @@ import {
   promoUpdatesConsentMode,
 } from './campaign-inbox-enabled';
 import { updatesFocusPath } from './campaign-inbox-rules';
+import { CampaignMemberReadPort } from './campaign-member-read.port';
 import { CampaignOutboxPort } from './campaign-outbox.port';
 import { CampaignRecipientPort } from './campaign-recipient.port';
 import { CampaignUpdatesService } from './campaign-updates.service';
 import {
-  buildCampaignAudienceFilter,
   campaignEmailCopy,
   campaignPushPayload,
   campaignWantsChannel,
-  emailDeliverableUserMatch,
   normalizeCampaignChannels,
 } from './notification-campaign-audience';
 import { areNotificationCampaignsEnabled } from './notification-campaign-enabled';
@@ -160,8 +157,11 @@ export class CampaignOutboxConsumerService {
      * `campaign_recipients` (#6400 Part 17).
      */
     private readonly recipients: CampaignRecipientPort,
-    @InjectModel(User.name)
-    private readonly userModel: Model<User>,
+    /**
+     * The audience page and the email rows (#6400 Part 24b): the member
+     * reads of `users`, in the campaign module's own adapter.
+     */
+    private readonly members: CampaignMemberReadPort,
     /**
      * The members' channel and in-app marketing choices (#6400 Part 18): the
      * push and email opt-in reads and the promotional inbox consent read.
@@ -381,31 +381,21 @@ export class CampaignOutboxConsumerService {
    *
    * Sorted and paged by `_id` because it is the one field guaranteed present,
    * unique, and immutable — a member cannot move between pages by editing their
-   * profile mid-send. The filter comes from `buildCampaignAudienceFilter`, the
-   * SAME function the dry-run preview counts through, which is what makes the
-   * confirmed number and the walked number the same number.
+   * profile mid-send. The adapter builds the filter with
+   * `buildCampaignAudienceFilter`, the SAME function the dry-run preview counts
+   * through, which is what makes the confirmed number and the walked number
+   * the same number (#6400 Part 24b: the read is `CampaignMemberReadPort`).
    */
   private async readPage(
     campaign: CampaignSendStateRow,
     cursorAfter?: string,
   ): Promise<Types.ObjectId[]> {
-    const filter = buildCampaignAudienceFilter(
-      String(campaign.market ?? 'TH'),
-      campaign.audience,
-    );
-    const cursor =
-      cursorAfter && Types.ObjectId.isValid(cursorAfter)
-        ? { _id: { $gt: new Types.ObjectId(cursorAfter) } }
-        : {};
-
-    const rows = (await this.userModel
-      .find({ ...filter, ...cursor })
-      .select({ _id: 1 })
-      .sort({ _id: 1 })
-      .limit(NOTIFICATION_CAMPAIGN_BATCH_SIZE)
-      .lean()) as unknown as { _id: Types.ObjectId }[];
-
-    return (rows ?? []).map((row) => row._id);
+    return this.members.listAudiencePage({
+      market: String(campaign.market ?? 'TH'),
+      audience: campaign.audience,
+      cursorAfter,
+      limit: NOTIFICATION_CAMPAIGN_BATCH_SIZE,
+    });
   }
 
   /**
@@ -642,21 +632,11 @@ export class CampaignOutboxConsumerService {
   ): Promise<Map<string, { email: string; locale?: string }>> {
     const optedIn = await this.channelOptedInIds(chunk, 'email_enabled');
     if (optedIn.size === 0) return new Map();
-    const rows = (await this.userModel
-      .find({
-        _id: {
-          $in: [...chunk].filter((id) => optedIn.has(String(id))),
-        },
-        ...emailDeliverableUserMatch(),
-      })
-      .select({ email: 1, locale: 1 })
-      .lean()) as Array<{
-      _id: Types.ObjectId;
-      email?: string;
-      locale?: string;
-    }>;
+    const rows = await this.members.findEmailRows(
+      [...chunk].filter((id) => optedIn.has(String(id))),
+    );
     const out = new Map<string, { email: string; locale?: string }>();
-    for (const row of rows ?? []) {
+    for (const row of rows) {
       const email = String(row.email ?? '').trim();
       if (!email) continue;
       out.set(String(row._id), { email, locale: row.locale });

@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-request-withdraw",
+    "body": {
+      "id": "6405031a0200000000000015",
+      "status": "awaiting_payout_details",
+      "payout_correction_fields": [
+        "account_number"
+      ],
+      "payout_correction_note": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "163",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a3-vh7mmkcm9U9yCoRqtxACogo0X8U\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The payout correction note you provided is not valid.",
+      "timestamp": "2026-11-15T19:44:00.000Z",
+      "path": "/admin/update-request-withdraw"
+    }
+  },
+  "effects": {
+    "wire": [],
+    "ordered": [],
+    "rows": {},
+    "activity": [],
+    "media": [],
+    "outside": [],
+    "fx": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-request-withdraw -> 400: The payout correction note you provided is not valid.",
+          "BadRequestException: The payout correction note you provided is not valid."
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

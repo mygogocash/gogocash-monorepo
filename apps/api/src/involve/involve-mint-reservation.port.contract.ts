@@ -1,5 +1,6 @@
 import { expectExactPortRow } from 'src/test-support/mongo-port-contract';
 
+import { textMemberId } from './testing/mint-reservation-rows';
 import type {
   InvolveMintReservationPort,
   MintReservationHolder,
@@ -38,7 +39,8 @@ import type {
 
 /**
  * A reservation stored or read outside the port. `_id` is the reservation
- * id; `user_id` is the member's id as 24 hex digits, or null, or absent; a
+ * id; `user_id` is the member's id as 24 hex digits, a `textMemberId` (a
+ * member's id stored as text), or null, or absent; a
  * date is a `Date`. Every other field is stored as given, and a field a row
  * lacks is no key.
  */
@@ -500,6 +502,28 @@ export function describeInvolveMintReservationPortContract(
         expect(withNull?.user_id).toBeNull();
         expect(withNone).not.toBeNull();
         expect(Object.keys(withNone ?? {})).not.toContain('user_id');
+      });
+
+      it('answers a member id stored as text as null, never as the text that names the member', async () => {
+        await h.seed([
+          reserved({ user_id: textMemberId(MEMBER) }),
+          under(
+            ABOVE,
+            reserved({
+              status: 'provider_succeeded',
+              tracked_deeplink: LINK,
+              user_id: textMemberId(MEMBER),
+            }),
+          ),
+        ]);
+
+        const found = await h.port().findById(ID);
+        const durable = await h.port().findDurableResult(ABOVE, LINK, null);
+
+        expect(found).not.toBeNull();
+        expect(found?.user_id).toBeNull();
+        expect(durable).not.toBeNull();
+        expect(durable?.user_id).toBeNull();
       });
     });
 

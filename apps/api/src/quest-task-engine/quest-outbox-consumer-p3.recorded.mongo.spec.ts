@@ -14,6 +14,7 @@ import {
   MembershipSchema,
 } from 'src/admin/membership/schemas/membership.schema';
 import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import { Point, PointSchema } from 'src/point/schemas/point.schema';
 import { Quest, QuestSchema } from 'src/point/schemas/quest.schema';
 import {
@@ -37,6 +38,7 @@ import {
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 
 import { QuestOutboxConsumerService } from './quest-outbox-consumer.service';
+import { MongoQuestOutboxDrainAdapter } from './quest-outbox-drain.mongo.adapter';
 import { MongoQuestTaskAwardsAdapter } from './quest-task-awards.mongo.adapter';
 import { QuestTaskProgressService } from './quest-task-progress.service';
 import {
@@ -1030,13 +1032,15 @@ describeLocalMongo(
 
     function consumer(withMail = true): QuestOutboxConsumerService {
       return new QuestOutboxConsumerService(
-        connection,
-        outboxes as never,
-        ingestions as never,
+        new MongoTransactionAdapter(connection),
+        new MongoQuestOutboxDrainAdapter(
+          outboxes as never,
+          ingestions as never,
+          points as never,
+        ),
         progress as never,
         transactions as never,
         analytics as never,
-        points as never,
         withMail ? (notifications as never) : undefined,
       );
     }

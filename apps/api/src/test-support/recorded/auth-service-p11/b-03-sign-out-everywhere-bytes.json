@@ -1,0 +1,53 @@
+{
+  "call": {
+    "method": "POST",
+    "path": "/auth/sign-out-everywhere"
+  },
+  "output": {
+    "status": 201,
+    "contentType": "application/json; charset=utf-8",
+    "sha256": "632007d2e7c9a310d1d2c4dad18e68fbb3ade38fa24a1a3ef2689acd3440c446",
+    "byteLength": 36
+  },
+  "effects": {
+    "mongo": {
+      "commands": [],
+      "rows": [
+        {
+          "collection": "users",
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "639911000000000000000060"
+            },
+            "country": "TH",
+            "createdAt": {
+              "$date": {
+                "$numberLong": "1906520400000"
+              }
+            },
+            "id_firebase": "fixture-login",
+            "market": "TH",
+            "session_version": {
+              "$numberInt": "5"
+            },
+            "sessions_revoked_at": {
+              "$date": {
+                "$numberLong": "1907643600000"
+              }
+            },
+            "updatedAt": {
+              "$date": {
+                "$numberLong": "1907643600000"
+              }
+            },
+            "username": "Fixture member"
+          }
+        }
+      ],
+      "logs": [
+        "warn: Firebase session revocation skipped for userRef=000060: no Firebase Admin credential on this process"
+      ]
+    }
+  }
+}

@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 
+import { DataAccessModule } from 'src/data-access/data-access.module';
+
 import { NOTIFICATION_SKIP_COUNT_PORT_PROVIDER } from './notification-skip-count.mongo.adapter';
 import { NotificationSkipCounterService } from './notification-skip-counter.service';
 import {
@@ -24,6 +26,7 @@ import {
  */
 @Module({
   imports: [
+    DataAccessModule,
     MongooseModule.forFeature([
       { name: NotificationSkipCount.name, schema: NotificationSkipCountSchema },
     ]),

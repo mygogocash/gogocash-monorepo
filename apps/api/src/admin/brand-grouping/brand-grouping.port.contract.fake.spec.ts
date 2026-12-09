@@ -5,7 +5,10 @@ import {
 import { plainRows } from 'src/offer/offer-plain-rows';
 
 import { MongoBrandGroupingAdapter } from './brand-grouping.mongo.adapter';
-import { describeBrandGroupingPortContract } from './brand-grouping.port.contract';
+import {
+  describeBrandGroupingPortContract,
+  withRejectedUpdates,
+} from './brand-grouping.port.contract';
 import { FakeBrandGroupingStore } from './testing/fake-brand-grouping-models';
 
 /**
@@ -27,6 +30,15 @@ const adapterOn = (on: FakeBrandGroupingStore) =>
     on.routeModel as never,
   );
 
+/** The working stores, with every offer update rejected. */
+const refusingOfferWrites = () =>
+  new MongoBrandGroupingAdapter(
+    withRejectedUpdates(store.offerModel as object) as never,
+    store.brandModel as never,
+    store.groupingModel as never,
+    store.routeModel as never,
+  );
+
 const textRow = (row: unknown) =>
   plainRows([row])[0] as Record<string, unknown>;
 
@@ -45,4 +57,5 @@ describeBrandGroupingPortContract('fake models', () => ({
     store.insertIn(mongoSessionOf(tx), kind, rows.map(definedOnly)),
   stored: async (kind) => store.rows(kind).map(textRow),
   brokenPort: () => adapterOn(broken),
+  portRefusingOfferWrites: refusingOfferWrites,
 }));

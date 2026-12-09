@@ -1,12 +1,11 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
-import { User } from 'src/user/schemas/user.schema';
 import {
   isLineNotifyAvailable,
   isLineNotifyEnabled,
 } from './line-notify-enabled';
+import { NotificationMemberReadPort } from './notification-member-read.port';
 import { NotificationPreferencePort } from './notification-preference.port';
 import { PushDevicePort } from './push-device.port';
 
@@ -61,7 +60,9 @@ interface Deliverability {
 @Injectable()
 export class NotificationPreferenceService {
   constructor(
-    @InjectModel(User.name) private readonly userModel: Model<User>,
+    // #6400 Part 24a: the member's own account is read through the module's
+    // own port.
+    private readonly members: NotificationMemberReadPort,
     private readonly preferences: NotificationPreferencePort,
     private readonly devices: PushDevicePort,
   ) {}
@@ -219,7 +220,7 @@ export class NotificationPreferenceService {
       throw new BadRequestException('Invalid user id');
     }
     const userObjectId = new Types.ObjectId(trimmed);
-    const user = (await this.userModel.findById(userObjectId).lean()) as {
+    const user = (await this.members.findChannels(userObjectId)) as {
       email?: string;
       email_verified?: boolean;
       id_line?: string;

@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rewards/give",
+    "headers": {
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "rows": [
+        "give-key-1"
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "212",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d4-0GpsiILTD5OCBf9yND3xQ6W5nWo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Row 1: must be an object with key, user, reward_kind, reason, amount and currency. Nothing in the list was given.",
+      "timestamp": "2099-11-15T08:54:00.000Z",
+      "path": "/admin/rewards/give"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/rewards/give -> 400: Row 1: must be an object with key, user, reward_kind, reason, amount and currency. Nothing in the list was given.",
+          "BadRequestException: Row 1: must be an object with key, user, reward_kind, reason, amount and currency. Nothing in the list was given."
+        ]
+      }
+    ]
+  }
+}

@@ -170,16 +170,16 @@ function input(
 }
 
 describe('current Quest conversion-score operation plan', () => {
-  it('pins the November 2026 campaign to the full Bangkok calendar month and six-day grace', () => {
+  it('pins the December 2026 campaign to the full Bangkok calendar month and six-day grace', () => {
     expect(CURRENT_QUEST_SCORE_SCOPE).toEqual({
-      quest_id: '5723351f3844748653028b40',
-      window_start_at: '2026-10-31T17:00:00.000Z',
-      window_end_exclusive_at: '2026-11-30T17:00:00.000Z',
-      arrival_grace_end_at: '2026-12-06T17:00:00.000Z',
+      quest_id: '4c05737f103f4a8eac5a8b02',
+      window_start_at: '2026-11-30T17:00:00.000Z',
+      window_end_exclusive_at: '2026-12-31T17:00:00.000Z',
+      arrival_grace_end_at: '2027-01-06T17:00:00.000Z',
     });
     expect(CURRENT_QUEST_LEGACY_WINDOW_PREIMAGE).toEqual({
-      start_at: '2026-10-31T17:00:00.000Z',
-      end_exclusive_at: '2026-11-30T16:59:00.000Z',
+      start_at: '2026-11-30T17:01:00.000Z',
+      end_exclusive_at: '2026-12-31T16:59:00.000Z',
     });
   });
 
@@ -551,9 +551,9 @@ describe('current Quest conversion-score operation plan', () => {
         ...source,
         rollback: {
           ...source.rollback,
-          // Not the preimage: one minute off, so the check still bites now
-          // that the November preimage start equals the window start.
-          restore_quest_start_at: '2026-10-31T17:01:00.000Z',
+          // Not the preimage: one minute off from the December preimage start
+          // (`2026-11-30T17:01:00.000Z`), so the check still throws.
+          restore_quest_start_at: CURRENT_QUEST_SCORE_SCOPE.window_start_at,
         },
       }),
     ).toThrow(/cutover transition/i);

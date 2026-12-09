@@ -12,7 +12,18 @@
  */
 
 import mongoose from 'mongoose';
+import type { Pool } from 'pg';
+
+import { pgRaw, pgSql, pgTable } from '../src/data-access/postgres/pg-sql';
 import { PHONE_BEARING_BUYER_ID_REGEX } from './mycashback-buyer-id-hash';
+import {
+  createScriptPgPool,
+  describePgTarget,
+  redactPgUri,
+  requireConfirmedPgTarget,
+  resolveScriptDataStore,
+  ScriptUsageError,
+} from './pg-script-client';
 import { describeMongoTarget, redactSecrets } from './read-only-audit-cli';
 
 /**
@@ -1268,6 +1279,8 @@ export type CliConnection = {
 export type CliDeps = {
   /** `database` is the one typed with --database, or null when MONGO_URI names it. */
   connect: (uri: string, database: string | null) => Promise<CliConnection>;
+  /** Optional PG pool factory override for integration tests. */
+  connectPg?: (uri: string, statementTimeoutMs: number) => Promise<Pool>;
   out: (line: string) => void;
   err: (line: string) => void;
 };
@@ -1323,6 +1336,474 @@ export function connectionOptions(database: string | null) {
   };
 }
 
+const pgUserMycashbacksTable = pgTable('user_mycashbacks');
+const pgUserMycashbackBalancesTable = pgTable('user_mycashback_balances');
+const pgUserMycashbackLinksTable = pgTable('user_mycashback_links');
+const pgWithdrawsTable = pgTable('withdraws');
+
+const PG_PHONE_BEARING_BUYER_ID_REGEX = new RegExp(
+  PHONE_BEARING_BUYER_ID_REGEX,
+  'i',
+);
+
+const PG_STRIP_TEXT_COLUMNS = [
+  'phone_number',
+  'email',
+  'first_name',
+  'last_name',
+  'facebook_identity',
+  'instagram_identity',
+  'twitter_identity',
+  'line_identity',
+  'address',
+  'city',
+  'zip_code',
+  'banned_note',
+  'note',
+  'gender',
+  'picture_profile',
+] as const;
+
+const PG_ANY_STRIP_PRESENT_SQL = pgRaw(
+  `(${[
+    ...PG_STRIP_TEXT_COLUMNS.map((c) => `(${c} IS NOT NULL AND ${c} <> '')`),
+    '(date_of_birth IS NOT NULL)',
+  ].join(' OR ')})`,
+);
+
+const PG_EVERY_STRIP_BLANK_SQL = pgRaw(
+  `(${[
+    ...PG_STRIP_TEXT_COLUMNS.map((c) => `(${c} IS NULL OR ${c} = '')`),
+    '(date_of_birth IS NULL)',
+  ].join(' AND ')})`,
+);
+
+const PG_NO_MONEY_GUARD_SQL = pgRaw(
+  `NOT EXISTS (SELECT 1 FROM user_mycashback_balances b WHERE b.user_mycashback_id = user_mycashbacks.id AND NOT (b.amount IS NOT NULL AND b.amount = 0))`,
+);
+
+const PG_UNSET_STRIP_SQL = pgRaw(
+  [...PG_STRIP_TEXT_COLUMNS, 'date_of_birth']
+    .map((c) => `${c} = NULL`)
+    .join(', '),
+);
+
+function assertPgApplyAllowed(
+  options: MinimiseOptions,
+  postgresUri: string | undefined,
+  env: { RAILWAY_ENVIRONMENT_NAME?: string },
+): string {
+  const target = requireConfirmedPgTarget(
+    postgresUri,
+    options.confirmTarget ?? undefined,
+  );
+  const environment = env.RAILWAY_ENVIRONMENT_NAME?.trim();
+  if (!environment) {
+    throw new MinimiseUsageError(
+      'Apply needs RAILWAY_ENVIRONMENT_NAME in the environment, so it runs only inside a Railway container.',
+    );
+  }
+  if (options.confirmEnvironment !== environment) {
+    throw new MinimiseUsageError(
+      `Apply requires --confirm-environment=${environment}.`,
+    );
+  }
+  if (!options.confirmBackup || !BACKUP_REFERENCE.test(options.confirmBackup)) {
+    throw new MinimiseUsageError(
+      'Apply requires --confirm-backup=<your reference for the backup taken for this run> (8 to 120 characters: letters, digits and . _ : / + -).',
+    );
+  }
+  return target.target;
+}
+
+export function pgReads(pool: Pool): MinimiseReads {
+  const normalizeIds = (ids: readonly string[]): string[] =>
+    ids.map((id) => id.toLowerCase());
+
+  const countWithPresence = async (
+    rowIds: readonly string[],
+    predicate: ReturnType<typeof pgRaw>,
+  ): Promise<number> => {
+    if (rowIds.length === 0) return 0;
+    let total = 0;
+    for (const chunk of chunksOf(normalizeIds(rowIds), CHUNK)) {
+      const q = pgSql`
+        SELECT COUNT(*)::int AS count
+        FROM ${pgUserMycashbacksTable}
+        WHERE id = ANY(${chunk}::text[])
+          AND ${predicate}
+      `.compile();
+      const res = await pool.query<{ count: number }>(q.text, q.values);
+      total += Number(res.rows[0]?.count ?? 0);
+    }
+    return total;
+  };
+
+  return {
+    async rowBatch(afterId, limit) {
+      const baseQuery = (
+        afterId === null
+          ? pgSql`
+              SELECT id, balance_stored
+              FROM ${pgUserMycashbacksTable}
+              ORDER BY id COLLATE "C" ASC
+              LIMIT ${limit}
+            `
+          : pgSql`
+              SELECT id, balance_stored
+              FROM ${pgUserMycashbacksTable}
+              WHERE id > ${afterId.toLowerCase()} COLLATE "C"
+              ORDER BY id COLLATE "C" ASC
+              LIMIT ${limit}
+            `
+      ).compile();
+      const accountRes = await pool.query<{
+        id: string;
+        balance_stored: boolean;
+      }>(baseQuery.text, baseQuery.values);
+      if (accountRes.rows.length === 0) return [];
+
+      const storedIds = accountRes.rows
+        .filter((row) => row.balance_stored)
+        .map((row) => row.id);
+      const balancesByAccount = new Map<
+        string,
+        Array<Record<string, unknown>>
+      >();
+      if (storedIds.length > 0) {
+        const balQuery = pgSql`
+          SELECT
+            user_mycashback_id,
+            entry_id,
+            amount::text AS amount,
+            currency,
+            last_updated,
+            created_at,
+            updated_at
+          FROM ${pgUserMycashbackBalancesTable}
+          WHERE user_mycashback_id = ANY(${storedIds}::text[])
+          ORDER BY user_mycashback_id COLLATE "C" ASC, array_index ASC
+        `.compile();
+        const balRes = await pool.query<{
+          user_mycashback_id: string;
+          entry_id: string | null;
+          amount: string | null;
+          currency: string | null;
+          last_updated: Date | null;
+          created_at: Date | null;
+          updated_at: Date | null;
+        }>(balQuery.text, balQuery.values);
+        for (const entry of balRes.rows) {
+          let list = balancesByAccount.get(entry.user_mycashback_id);
+          if (!list) {
+            list = [];
+            balancesByAccount.set(entry.user_mycashback_id, list);
+          }
+          const item: Record<string, unknown> = {};
+          if (entry.entry_id !== null) item._id = entry.entry_id;
+          if (entry.amount !== null) item.amount = Number(entry.amount);
+          if (entry.currency !== null) item.currency = entry.currency;
+          if (entry.last_updated !== null)
+            item.lastUpdated = entry.last_updated;
+          if (entry.created_at !== null) item.createdAt = entry.created_at;
+          if (entry.updated_at !== null) item.updatedAt = entry.updated_at;
+          list.push(item);
+        }
+      }
+
+      return accountRes.rows.map((row) => ({
+        id: row.id,
+        balance: row.balance_stored
+          ? (balancesByAccount.get(row.id) ?? [])
+          : undefined,
+      }));
+    },
+
+    async linkEntriesHolding(rowIds) {
+      if (rowIds.length === 0) return [];
+      const ids = normalizeIds(rowIds);
+      const q = pgSql`
+        SELECT mycashback_id
+        FROM ${pgUserMycashbackLinksTable}
+        WHERE mycashback_id = ANY(${ids}::text[])
+      `.compile();
+      const res = await pool.query<{ mycashback_id: string }>(q.text, q.values);
+      return res.rows.map((row) => row.mycashback_id);
+    },
+
+    async allLinkEntries() {
+      const q = pgSql`
+        SELECT mycashback_id
+        FROM ${pgUserMycashbackLinksTable}
+      `.compile();
+      const res = await pool.query<{ mycashback_id: string }>(q.text, q.values);
+      return res.rows.map((row) => row.mycashback_id);
+    },
+
+    async allWithdrawReferences() {
+      const q = pgSql`
+        SELECT elem
+        FROM ${pgWithdrawsTable}, unnest(mycashback_id) AS elem
+        WHERE mycashback_id IS NOT NULL
+      `.compile();
+      const res = await pool.query<{ elem: string | null }>(q.text, q.values);
+      return res.rows.map((row) => row.elem);
+    },
+
+    async nonObjectIdRows() {
+      const q = pgSql`
+        SELECT COUNT(*)::int AS count
+        FROM ${pgUserMycashbacksTable}
+        WHERE id !~ '^[0-9a-f]{24}$'
+      `.compile();
+      const res = await pool.query<{ count: number }>(q.text, q.values);
+      return Number(res.rows[0]?.count ?? 0);
+    },
+
+    async fieldCensus() {
+      const topQuery = pgSql`
+        SELECT
+          COUNT(*)::int AS total_rows,
+          COUNT(*) FILTER (WHERE buyer_id IS NOT NULL)::int AS buyer_id,
+          COUNT(*) FILTER (WHERE buyer_token IS NOT NULL)::int AS buyer_token,
+          COUNT(*) FILTER (WHERE phone_number IS NOT NULL)::int AS phone_number,
+          COUNT(*) FILTER (WHERE email IS NOT NULL)::int AS email,
+          COUNT(*) FILTER (WHERE publisher_id IS NOT NULL)::int AS publisher_id,
+          COUNT(*) FILTER (WHERE balance_stored)::int AS balance_stored,
+          COUNT(*) FILTER (WHERE binded IS NOT NULL)::int AS binded,
+          COUNT(*) FILTER (WHERE first_name IS NOT NULL)::int AS first_name,
+          COUNT(*) FILTER (WHERE last_name IS NOT NULL)::int AS last_name,
+          COUNT(*) FILTER (WHERE facebook_identity IS NOT NULL)::int AS facebook_identity,
+          COUNT(*) FILTER (WHERE instagram_identity IS NOT NULL)::int AS instagram_identity,
+          COUNT(*) FILTER (WHERE twitter_identity IS NOT NULL)::int AS twitter_identity,
+          COUNT(*) FILTER (WHERE line_identity IS NOT NULL)::int AS line_identity,
+          COUNT(*) FILTER (WHERE
+            metadata_current_language IS NOT NULL OR
+            metadata_first_time_bonus_amount IS NOT NULL OR
+            metadata_got_first_time_bonus IS NOT NULL OR
+            metadata_joined_stair_sequence_bonus IS NOT NULL OR
+            metadata_joined_stair_sequence_bonus_at IS NOT NULL OR
+            metadata_joined_vip_bonus IS NOT NULL OR
+            metadata_joined_vip_bonus_at IS NOT NULL
+          )::int AS metadata,
+          COUNT(*) FILTER (WHERE metadata_current_language IS NOT NULL)::int AS m_lang,
+          COUNT(*) FILTER (WHERE metadata_first_time_bonus_amount IS NOT NULL)::int AS m_ftb_amt,
+          COUNT(*) FILTER (WHERE metadata_got_first_time_bonus IS NOT NULL)::int AS m_got_ftb,
+          COUNT(*) FILTER (WHERE metadata_joined_stair_sequence_bonus IS NOT NULL)::int AS m_stair,
+          COUNT(*) FILTER (WHERE metadata_joined_stair_sequence_bonus_at IS NOT NULL)::int AS m_stair_at,
+          COUNT(*) FILTER (WHERE metadata_joined_vip_bonus IS NOT NULL)::int AS m_vip,
+          COUNT(*) FILTER (WHERE metadata_joined_vip_bonus_at IS NOT NULL)::int AS m_vip_at,
+          COUNT(*) FILTER (WHERE rating IS NOT NULL)::int AS rating,
+          COUNT(*) FILTER (WHERE address IS NOT NULL)::int AS address,
+          COUNT(*) FILTER (WHERE city IS NOT NULL)::int AS city,
+          COUNT(*) FILTER (WHERE zip_code IS NOT NULL)::int AS zip_code,
+          COUNT(*) FILTER (WHERE banned_stored)::int AS banned_stored,
+          COUNT(*) FILTER (WHERE banned_note IS NOT NULL)::int AS banned_note,
+          COUNT(*) FILTER (WHERE note IS NOT NULL)::int AS note,
+          COUNT(*) FILTER (WHERE gender IS NOT NULL)::int AS gender,
+          COUNT(*) FILTER (WHERE credit_score_type IS NOT NULL)::int AS credit_score_type,
+          COUNT(*) FILTER (WHERE is_re_seller IS NOT NULL)::int AS is_re_seller,
+          COUNT(*) FILTER (WHERE date_of_birth IS NOT NULL)::int AS date_of_birth,
+          COUNT(*) FILTER (WHERE email_verified IS NOT NULL)::int AS email_verified,
+          COUNT(*) FILTER (WHERE phone_number_verified IS NOT NULL)::int AS phone_number_verified,
+          COUNT(*) FILTER (WHERE
+            flags_has_request_tngd_token IS NOT NULL OR
+            flags_is_redirected_from_browser IS NOT NULL
+          )::int AS flags,
+          COUNT(*) FILTER (WHERE flags_has_request_tngd_token IS NOT NULL)::int AS f_tngd,
+          COUNT(*) FILTER (WHERE flags_is_redirected_from_browser IS NOT NULL)::int AS f_browser,
+          COUNT(*) FILTER (WHERE picture_profile IS NOT NULL)::int AS picture_profile,
+          COUNT(*) FILTER (WHERE withdrawal_password IS NOT NULL)::int AS withdrawal_password,
+          COUNT(*) FILTER (WHERE created_at IS NOT NULL)::int AS created_at,
+          COUNT(*) FILTER (WHERE updated_at IS NOT NULL)::int AS updated_at
+        FROM ${pgUserMycashbacksTable}
+      `.compile();
+      const balQuery = pgSql`
+        SELECT
+          COUNT(*) FILTER (WHERE entry_id IS NOT NULL)::int AS entry_id,
+          COUNT(*) FILTER (WHERE amount IS NOT NULL)::int AS amount,
+          COUNT(*) FILTER (WHERE currency IS NOT NULL)::int AS currency,
+          COUNT(*) FILTER (WHERE last_updated IS NOT NULL)::int AS last_updated,
+          COUNT(*) FILTER (WHERE created_at IS NOT NULL)::int AS created_at,
+          COUNT(*) FILTER (WHERE updated_at IS NOT NULL)::int AS updated_at
+        FROM ${pgUserMycashbackBalancesTable}
+      `.compile();
+      const [topRes, balRes] = await Promise.all([
+        pool.query<Record<string, number>>(topQuery.text, topQuery.values),
+        pool.query<Record<string, number>>(balQuery.text, balQuery.values),
+      ]);
+      const t = topRes.rows[0] ?? {};
+      const b = balRes.rows[0] ?? {};
+      const onlyPositive = (
+        entries: ReadonlyArray<[string, number | undefined]>,
+      ) =>
+        Object.fromEntries(
+          entries
+            .filter(([, n]) => Number(n ?? 0) > 0)
+            .map(([k, n]) => [k, Number(n)]),
+        );
+      return {
+        top: onlyPositive([
+          ['_id', t.total_rows],
+          ['buyerId', t.buyer_id],
+          ['buyerToken', t.buyer_token],
+          ['phoneNumber', t.phone_number],
+          ['email', t.email],
+          ['publisherId', t.publisher_id],
+          ['balance', t.balance_stored],
+          ['binded', t.binded],
+          ['firstName', t.first_name],
+          ['lastName', t.last_name],
+          ['facebookIdentity', t.facebook_identity],
+          ['instagramIdentity', t.instagram_identity],
+          ['twitterIdentity', t.twitter_identity],
+          ['lineIdentity', t.line_identity],
+          ['metadata', t.metadata],
+          ['rating', t.rating],
+          ['address', t.address],
+          ['city', t.city],
+          ['zipCode', t.zip_code],
+          ['banned', t.banned_stored],
+          ['bannedNote', t.banned_note],
+          ['note', t.note],
+          ['gender', t.gender],
+          ['creditScoreType', t.credit_score_type],
+          ['isReSeller', t.is_re_seller],
+          ['dateOfBirth', t.date_of_birth],
+          ['emailVerified', t.email_verified],
+          ['phoneNumberVerified', t.phone_number_verified],
+          ['flags', t.flags],
+          ['pictureProfile', t.picture_profile],
+          ['withdrawalPassword', t.withdrawal_password],
+          ['createdAt', t.created_at],
+          ['updatedAt', t.updated_at],
+        ]),
+        balance: onlyPositive([
+          ['_id', b.entry_id],
+          ['amount', b.amount],
+          ['currency', b.currency],
+          ['lastUpdated', b.last_updated],
+          ['createdAt', b.created_at],
+          ['updatedAt', b.updated_at],
+        ]),
+        metadata: onlyPositive([
+          ['currentLanguage', t.m_lang],
+          ['firstTimeBonusAmount', t.m_ftb_amt],
+          ['gotFirstTimeBonus', t.m_got_ftb],
+          ['joinedStairSequenceBonus', t.m_stair],
+          ['joinedStairSequenceBonusAt', t.m_stair_at],
+          ['joinedVipBonus', t.m_vip],
+          ['joinedVipBonusAt', t.m_vip_at],
+        ]),
+        flags: onlyPositive([
+          ['hasRequestTNGDToken', t.f_tngd],
+          ['isRedirectedFromBrowser', t.f_browser],
+        ]),
+      };
+    },
+
+    async buyerIdsCarryingPhone(rowIds) {
+      if (rowIds.length === 0) return 0;
+      const ids = normalizeIds(rowIds);
+      const q = pgSql`
+        SELECT buyer_id
+        FROM ${pgUserMycashbacksTable}
+        WHERE id = ANY(${ids}::text[])
+          AND buyer_id IS NOT NULL
+      `.compile();
+      const res = await pool.query<{ buyer_id: string }>(q.text, q.values);
+      let count = 0;
+      for (const row of res.rows) {
+        if (PG_PHONE_BEARING_BUYER_ID_REGEX.test(row.buyer_id)) count += 1;
+      }
+      return count;
+    },
+
+    rowsWithIdentity: (rowIds) =>
+      countWithPresence(rowIds, PG_ANY_STRIP_PRESENT_SQL),
+
+    async passwordsInSpan(afterId, uptoId) {
+      const after = afterId?.toLowerCase() ?? null;
+      const upto = uptoId.toLowerCase();
+      const span =
+        after === null
+          ? pgSql`id <= ${upto} COLLATE "C"`
+          : pgSql`id > ${after} COLLATE "C" AND id <= ${upto} COLLATE "C"`;
+      const q = pgSql`
+        SELECT COUNT(*)::int AS count
+        FROM ${pgUserMycashbacksTable}
+        WHERE ${span}
+          AND withdrawal_password IS NOT NULL
+          AND withdrawal_password <> ''
+      `.compile();
+      const res = await pool.query<{ count: number }>(q.text, q.values);
+      return Number(res.rows[0]?.count ?? 0);
+    },
+
+    async passwordsRemaining() {
+      const q = pgSql`
+        SELECT COUNT(*)::int AS count
+        FROM ${pgUserMycashbacksTable}
+        WHERE withdrawal_password IS NOT NULL
+          AND withdrawal_password <> ''
+      `.compile();
+      const res = await pool.query<{ count: number }>(q.text, q.values);
+      return Number(res.rows[0]?.count ?? 0);
+    },
+
+    linkedRowsWithoutIdentity: (rowIds) =>
+      countWithPresence(rowIds, PG_EVERY_STRIP_BLANK_SQL),
+  };
+}
+
+export function pgWrites(pool: Pool): MinimiseWrites {
+  return {
+    async stripIdentity(rowIds) {
+      const ids = rowIds.map((id) => id.toLowerCase());
+      if (ids.length === 0) return { matched: 0, modified: 0 };
+      const q = pgSql`
+        UPDATE ${pgUserMycashbacksTable}
+        SET ${PG_UNSET_STRIP_SQL}
+        WHERE id = ANY(${ids}::text[])
+          AND ${PG_NO_MONEY_GUARD_SQL}
+          AND ${PG_ANY_STRIP_PRESENT_SQL}
+      `.compile();
+      const res = await pool.query(q.text, q.values);
+      const count = res.rowCount ?? 0;
+      return { matched: count, modified: count };
+    },
+
+    async clearPasswords(afterId, uptoId) {
+      const after = afterId?.toLowerCase() ?? null;
+      const upto = uptoId.toLowerCase();
+      const span =
+        after === null
+          ? pgSql`id <= ${upto} COLLATE "C"`
+          : pgSql`id > ${after} COLLATE "C" AND id <= ${upto} COLLATE "C"`;
+      const q = pgSql`
+        UPDATE ${pgUserMycashbacksTable}
+        SET withdrawal_password = NULL
+        WHERE ${span}
+          AND withdrawal_password IS NOT NULL
+          AND withdrawal_password <> ''
+      `.compile();
+      const res = await pool.query(q.text, q.values);
+      const count = res.rowCount ?? 0;
+      return { matched: count, modified: count };
+    },
+  };
+}
+
+export function buildPgPorts(
+  pool: Pool,
+  options: MinimiseOptions,
+): { reads: MinimiseReads; writes: MinimiseWrites | null } {
+  return {
+    reads: pgReads(pool),
+    writes: options.apply ? pgWrites(pool) : null,
+  };
+}
+
 /**
  * The whole command, with its connection and printing handed in so the order
  * of refusals can be tested: help, then flags, then MONGO_URI, then the apply
@@ -1332,7 +1813,12 @@ export function connectionOptions(database: string | null) {
  */
 export async function runMinimiseCli(
   argv: readonly string[],
-  env: { MONGO_URI?: string; RAILWAY_ENVIRONMENT_NAME?: string },
+  env: {
+    DATA_STORE?: string;
+    MONGO_URI?: string;
+    POSTGRES_URL?: string;
+    RAILWAY_ENVIRONMENT_NAME?: string;
+  },
   deps: CliDeps,
 ): Promise<number> {
   if (argv.includes('--help') || argv.includes('-h')) {
@@ -1341,11 +1827,67 @@ export async function runMinimiseCli(
   }
 
   let options: MinimiseOptions;
+  let store: 'mongo' | 'postgres';
   try {
     options = parseMinimiseOptions(argv);
+    store = resolveScriptDataStore(env);
   } catch (error) {
     deps.err(`${TAG} ${(error as Error).message}`);
     return 2;
+  }
+
+  if (store === 'postgres') {
+    let targetLabel: string;
+    try {
+      const target = describePgTarget(env.POSTGRES_URL);
+      if (options.database && options.database !== target.database) {
+        throw new ScriptUsageError(
+          `--database=${options.database} does not match POSTGRES_URL database ${target.database}.`,
+        );
+      }
+      targetLabel = options.apply
+        ? assertPgApplyAllowed(options, env.POSTGRES_URL, env)
+        : target.target;
+    } catch (error) {
+      deps.err(`${TAG} ${(error as Error).message}`);
+      return 2;
+    }
+
+    deps.out(
+      `${TAG} mode: ${options.apply ? 'APPLY (writes)' : 'DRY RUN (writes nothing)'}; target ${targetLabel}${
+        options.apply ? `; backup reference ${options.confirmBackup}` : ''
+      }`,
+    );
+
+    let pool: Pool | undefined;
+    try {
+      const statementTimeoutMs = options.scanTimeoutSec * 1000;
+      pool = deps.connectPg
+        ? await deps.connectPg(env.POSTGRES_URL!, statementTimeoutMs)
+        : createScriptPgPool(env.POSTGRES_URL!, {
+            applicationName: 'minimise-usermycashbacks',
+            statementTimeoutMs,
+          });
+      const { reads, writes } = buildPgPorts(pool, options);
+      const report = await runMinimise({
+        reads,
+        writes,
+        options,
+        log: (line) => deps.out(`${TAG} ${line}`),
+      });
+      deps.out(JSON.stringify(report, null, 2));
+      for (const problem of report.problems) {
+        deps.err(`${TAG} problem: ${problem}`);
+      }
+      return report.ok ? 0 : 3;
+    } catch (error) {
+      deps.err(
+        `${TAG} failed: ${redactPgUri(describeError(error), env.POSTGRES_URL)}`,
+      );
+      return error instanceof UnsafeStateError ? 3 : 1;
+    } finally {
+      await pool?.end().catch(() => undefined);
+    }
   }
 
   const uri = env.MONGO_URI;

@@ -1,0 +1,299 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/bank-transfer",
+    "headers": {
+      "idempotency-key": "k-131"
+    },
+    "body": {
+      "amount_net": 200,
+      "currency": "THB",
+      "account_name": "Synthetic Member",
+      "bank_name": "Synthetic Bank",
+      "account_number": "1234567890",
+      "conversion_ids": [
+        1001,
+        1002
+      ]
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "412",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"19c-qQqaVldFKN68cscU2zwMsbIG/Jw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "message": "Withdraw request created",
+      "data": {
+        "_id": "f448c5840305060402000001",
+        "status": "pending",
+        "method": "bank_transfer",
+        "currency": "THB",
+        "amount_net": 200,
+        "amount_total": 200,
+        "bank_name": "Synthetic Bank",
+        "account_number": "1234567890",
+        "account_name": "Synthetic Member",
+        "payout_correction_fields": [],
+        "createdAt": "2099-11-15T07:11:00.000Z",
+        "updatedAt": "2099-11-15T07:11:00.000Z"
+      },
+      "status": "success",
+      "reused": false
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64055a000000000000000005\"}},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64055a000000000000000005\"}},\"projection\":{\"_id\":1,\"merged_into_user_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"idempotency_key\":{\"$eq\":\"k-131\",\"$type\":\"string\"},\"user_id\":{\"$oid\":\"64055a000000000000000005\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64055a000000000000000005\"},\"method\":\"on_chain_signature\",\"status\":\"pending\",\"authorization_expires_at\":{\"$lte\":{\"$date\":\"2099-11-15T07:01:00.000Z\"}}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0}}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"64055a000000000000000005\"},\"wallet_frozen\":{\"$ne\":true},\"merged_into_user_id\":null},\"remove\":false,\"new\":false,\"upsert\":false,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T07:11:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}},\"autocommit\":false,\"startTransaction\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64055a000000000000000005\"},\"idempotency_key\":{\"$eq\":\"k-131\",\"$type\":\"string\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64055a000000000000000005\"},\"method\":\"bank_transfer\",\"status\":\"returned\",\"return_fixed_at\":null,\"parent_withdraw_id\":null},\"projection\":{\"account_number\":1,\"bank_name\":1,\"parent_withdraw_id\":1,\"return_fixed_at\":1,\"status\":1},\"autocommit\":false}",
+      "find feerates {\"find\":\"feerates\",\"filter\":{},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64055a000000000000000005\"}},\"projection\":{\"market\":1},\"limit\":1,\"singleBatch\":true}",
+      "find memberships {\"find\":\"memberships\",\"filter\":{\"user_id\":{\"$oid\":\"64055a000000000000000005\"},\"end_date\":{\"$gt\":{\"$date\":\"2099-11-15T07:11:00.000Z\"}},\"last_verified_at\":{\"$gte\":{\"$date\":\"2099-11-14T07:11:00.000Z\"}},\"provider_entitlement_id\":\"gogopass\",\"provider_environment\":\"production\",\"provider_product_id\":{\"$in\":[\"synthetic.gogopass.monthly\"]},\"source\":\"revenuecat\",\"start_date\":{\"$lte\":{\"$date\":\"2099-11-15T07:11:00.000Z\"}},\"status\":\"active\",\"tier_id\":{\"$oid\":\"6405ff000000000000000001\"}},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "listIndexes users {\"listIndexes\":\"users\",\"cursor\":{}}",
+      "listIndexes memberships {\"listIndexes\":\"memberships\",\"cursor\":{}}",
+      "listIndexes gogopass_benefit_redemptions {\"listIndexes\":\"gogopass_benefit_redemptions\",\"cursor\":{}}",
+      "find gogopass_benefit_redemptions {\"find\":\"gogopass_benefit_redemptions\",\"filter\":{\"user_id\":{\"$oid\":\"64055a000000000000000005\"},\"benefit_key\":\"withdraw_fee_waiver_v1\",\"period_start\":{\"$date\":\"2099-11-01T00:00:00.000Z\"}},\"autocommit\":false}",
+      "insert withdraws {\"insert\":\"withdraws\",\"documents\":[{\"address\":\"\",\"account_number\":\"1234567890\",\"account_name\":\"Synthetic Member\",\"bank_name\":\"Synthetic Bank\",\"amount_total\":200,\"amount_net\":200,\"percent_fee\":0,\"status\":\"pending\",\"method\":\"bank_transfer\",\"tx_hash\":\"\",\"tx_hash_record\":\"\",\"user_id\":{\"$oid\":\"64055a000000000000000005\"},\"conversion_id\":[1001,1002],\"currency\":\"THB\",\"market\":\"TH\",\"mycashback_id\":[],\"mycashback_voided_at\":null,\"mycashback_void_reason\":null,\"mycashback_companion_amount\":0,\"idempotency_key\":\"k-131\",\"idempotency_effect_hash\":\"35abb95ed714a03e193e3e7b5616155c13591f816642301806c7e3ecbdbaaea0\",\"chain_record_attempts\":0,\"flagged\":false,\"payout_correction_fields\":[],\"withdraw_mode\":\"auto\",\"withdraw_fee_base\":20,\"withdraw_fee_discount\":20,\"withdraw_fee_final\":0,\"gogopass_fee_waiver\":20,\"gogopass_benefit_period_start\":{\"$date\":\"2099-11-01T00:00:00.000Z\"},\"gogopass_benefit_period_end\":{\"$date\":\"2099-12-01T00:00:00.000Z\"},\"gogopass_benefit_slot\":1,\"_id\":{\"$oid\":\"f448c5840305060402000001\"},\"createdAt\":{\"$date\":\"2099-11-15T07:11:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T07:11:00.000Z\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "insert gogopass_benefit_redemptions {\"insert\":\"gogopass_benefit_redemptions\",\"documents\":[{\"user_id\":{\"$oid\":\"64055a000000000000000005\"},\"membership_id\":{\"$oid\":\"64055d000000000000000005\"},\"withdraw_id\":{\"$oid\":\"f448c5840305060402000001\"},\"benefit_key\":\"withdraw_fee_waiver_v1\",\"period_start\":{\"$date\":\"2099-11-01T00:00:00.000Z\"},\"period_end\":{\"$date\":\"2099-12-01T00:00:00.000Z\"},\"slot\":1,\"base_fee\":20,\"discount_amount\":20,\"final_fee\":0,\"policy_version\":\"gogopass-v1\",\"_id\":{\"$oid\":\"f448c5840305060402000002\"},\"createdAt\":{\"$date\":\"2099-11-15T07:11:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T07:11:00.000Z\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T07:11:00.000Z\"},\"actor_type\":\"customer\",\"actor_id\":\"64055a000000000000000005\",\"actor_label\":\"Synthetic Member 5\",\"action\":\"withdraw.created\",\"entity_type\":\"withdraw\",\"entity_id\":\"f448c5840305060402000001\",\"summary\":\"Bank transfer withdraw 200 THB\",\"metadata\":{\"amount_net\":200,\"currency\":\"THB\",\"method\":\"bank_transfer\",\"withdraw_fee_final\":0},\"_id\":{\"$oid\":\"f448c5840305060402000003\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T07:11:00.000Z\"},\"actor_type\":\"customer\",\"actor_id\":\"64055a000000000000000005\",\"actor_label\":\"Synthetic Member 5\",\"action\":\"withdraw.gogopass_fee_waiver.redeemed\",\"entity_type\":\"gogopass_benefit_redemption\",\"entity_id\":\"f448c5840305060402000001\",\"summary\":\"Redeemed GoGoPass withdrawal fee waiver slot 1\",\"metadata\":{\"withdraw_id\":\"f448c5840305060402000001\",\"benefit_key\":\"withdraw_fee_waiver_v1\",\"slot\":1,\"period_start\":\"2099-11-01T00:00:00.000Z\",\"period_end\":\"2099-12-01T00:00:00.000Z\",\"discount\":20,\"final_fee\":0},\"_id\":{\"$oid\":\"f448c5840305060402000004\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "commitTransaction"
+    ],
+    "rows": {
+      "users": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64055a000000000000000005"
+            },
+            "createdAt": {
+              "$date": "2099-01-01T05:00:00.000Z"
+            },
+            "email": "member.5@example.invalid",
+            "id_firebase": "synthetic-firebase-uid-5",
+            "market": "TH",
+            "updatedAt": {
+              "$date": "2099-11-15T07:11:00.000Z"
+            },
+            "username": "Synthetic Member 5",
+            "withdraw_lock_seq": 1
+          }
+        }
+      ],
+      "withdraws": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f448c5840305060402000001"
+            },
+            "account_name": "Synthetic Member",
+            "account_number": "1234567890",
+            "address": "",
+            "amount_net": 200,
+            "amount_total": 200,
+            "bank_name": "Synthetic Bank",
+            "chain_record_attempts": 0,
+            "conversion_id": [
+              1001,
+              1002
+            ],
+            "createdAt": {
+              "$date": "2099-11-15T07:11:00.000Z"
+            },
+            "currency": "THB",
+            "flagged": false,
+            "gogopass_benefit_period_end": {
+              "$date": "2099-12-01T00:00:00.000Z"
+            },
+            "gogopass_benefit_period_start": {
+              "$date": "2099-11-01T00:00:00.000Z"
+            },
+            "gogopass_benefit_slot": 1,
+            "gogopass_fee_waiver": 20,
+            "idempotency_effect_hash": "35abb95ed714a03e193e3e7b5616155c13591f816642301806c7e3ecbdbaaea0",
+            "idempotency_key": "k-131",
+            "market": "TH",
+            "method": "bank_transfer",
+            "mycashback_companion_amount": 0,
+            "mycashback_id": [],
+            "mycashback_void_reason": null,
+            "mycashback_voided_at": null,
+            "payout_correction_fields": [],
+            "percent_fee": 0,
+            "status": "pending",
+            "tx_hash": "",
+            "tx_hash_record": "",
+            "updatedAt": {
+              "$date": "2099-11-15T07:11:00.000Z"
+            },
+            "user_id": {
+              "$oid": "64055a000000000000000005"
+            },
+            "withdraw_fee_base": 20,
+            "withdraw_fee_discount": 20,
+            "withdraw_fee_final": 0,
+            "withdraw_mode": "auto"
+          }
+        }
+      ],
+      "gogopass_benefit_redemptions": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f448c5840305060402000002"
+            },
+            "base_fee": 20,
+            "benefit_key": "withdraw_fee_waiver_v1",
+            "createdAt": {
+              "$date": "2099-11-15T07:11:00.000Z"
+            },
+            "discount_amount": 20,
+            "final_fee": 0,
+            "membership_id": {
+              "$oid": "64055d000000000000000005"
+            },
+            "period_end": {
+              "$date": "2099-12-01T00:00:00.000Z"
+            },
+            "period_start": {
+              "$date": "2099-11-01T00:00:00.000Z"
+            },
+            "policy_version": "gogopass-v1",
+            "slot": 1,
+            "updatedAt": {
+              "$date": "2099-11-15T07:11:00.000Z"
+            },
+            "user_id": {
+              "$oid": "64055a000000000000000005"
+            },
+            "withdraw_id": {
+              "$oid": "f448c5840305060402000001"
+            }
+          }
+        }
+      ]
+    },
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T07:11:00.000Z",
+        "actor_type": "customer",
+        "actor_id": "64055a000000000000000005",
+        "actor_label": "Synthetic Member 5",
+        "action": "withdraw.created",
+        "entity_type": "withdraw",
+        "entity_id": "f448c5840305060402000001",
+        "summary": "Bank transfer withdraw 200 THB",
+        "metadata": {
+          "amount_net": 200,
+          "currency": "THB",
+          "method": "bank_transfer",
+          "withdraw_fee_final": 0
+        }
+      },
+      {
+        "occurred_at": "2099-11-15T07:11:00.000Z",
+        "actor_type": "customer",
+        "actor_id": "64055a000000000000000005",
+        "actor_label": "Synthetic Member 5",
+        "action": "withdraw.gogopass_fee_waiver.redeemed",
+        "entity_type": "gogopass_benefit_redemption",
+        "entity_id": "f448c5840305060402000001",
+        "summary": "Redeemed GoGoPass withdrawal fee waiver slot 1",
+        "metadata": {
+          "withdraw_id": "f448c5840305060402000001",
+          "benefit_key": "withdraw_fee_waiver_v1",
+          "slot": 1,
+          "period_start": "2099-11-01T00:00:00.000Z",
+          "period_end": "2099-12-01T00:00:00.000Z",
+          "discount": 20,
+          "final_fee": 0
+        }
+      }
+    ],
+    "logs": [],
+    "balanceGate": [
+      [
+        "checkWithdraw",
+        "64055a000000000000000005",
+        {
+          "scope": {
+            "kind": "hq"
+          },
+          "countrySet": "all"
+        },
+        [
+          "warmInto"
+        ]
+      ],
+      [
+        "checkWithdraw",
+        "64055a000000000000000005",
+        {
+          "scope": {
+            "kind": "hq"
+          },
+          "countrySet": "all"
+        },
+        [
+          "cacheOnly"
+        ]
+      ],
+      [
+        "checkWithdraw",
+        "64055a000000000000000005",
+        {
+          "scope": {
+            "kind": "hq"
+          },
+          "countrySet": "all"
+        },
+        [
+          "cacheOnly"
+        ]
+      ]
+    ],
+    "chain": [],
+    "outside": [
+      [
+        "AnalyticsService.capture",
+        "withdraw_requested",
+        {
+          "userId": "64055a000000000000000005",
+          "platform": "api"
+        },
+        {
+          "withdraw_method": "bank_transfer",
+          "amount_band": "100-500",
+          "currency": "THB",
+          "withdrawal_id_hash": "<hash>"
+        }
+      ],
+      [
+        "OpsAlertService.dispatch",
+        {
+          "event": "ops.withdrawal.requested",
+          "occurrenceId": "f448c5840305060402000001",
+          "vars": {
+            "amount": "200.00",
+            "currency": "THB",
+            "method": "bank_transfer",
+            "reference": "f448c5840305060402000001",
+            "userRef": "000005",
+            "occurredAt": "2099-11-15T07:11:00.000Z"
+          }
+        }
+      ]
+    ]
+  }
+}

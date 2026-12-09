@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/request-manual",
+    "headers": {
+      "idempotency-key": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"
+    },
+    "body": {
+      "address": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+      "currency": "USDT",
+      "amount": 10
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "157",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9d-TX0gsc+76tDbzgatn7w2nHGLV1w\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The Idempotency-Key header you provided is not valid.",
+      "timestamp": "2099-11-15T06:47:00.000Z",
+      "path": "/withdraw/request-manual"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/request-manual -> 400: The Idempotency-Key header you provided is not valid.",
+          "BadRequestException: The Idempotency-Key header you provided is not valid."
+        ]
+      }
+    ],
+    "balanceGate": [],
+    "receipts": [],
+    "outside": []
+  }
+}

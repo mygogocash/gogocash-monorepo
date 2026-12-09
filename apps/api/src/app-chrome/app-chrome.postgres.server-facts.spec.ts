@@ -5,7 +5,6 @@ import {
   type TestPostgres,
 } from 'src/test-support/local-postgres';
 import { PostgresAppChromeAdapter } from './app-chrome.postgres.adapter';
-import { prismaOnPool } from 'src/test-support/prisma-on-pool';
 
 /**
  * #6589 Part 3 preparation: what is true of the server `POSTGRES_TEST_URL`
@@ -170,9 +169,8 @@ describeExternal('facts of the PostgreSQL server (#6589 Part 3)', () => {
   it('keeps keys that differ only by case or by Unicode form distinct, on this server', async () => {
     const schema = await server.createSchema('facts');
     const pool = server.newPool(2);
-    const prisma = await prismaOnPool(pool);
     await applyMigrationFile(pool, '0001_market_app_chrome.sql', schema);
-    const port = new PostgresAppChromeAdapter(prisma, schema);
+    const port = new PostgresAppChromeAdapter(pool, schema);
     const at = new Date('2026-11-01T01:02:03.004Z');
     const base = {
       slot: 'bottom_nav_4' as const,
@@ -202,7 +200,6 @@ describeExternal('facts of the PostgreSQL server (#6589 Part 3)', () => {
     expect((duplicate as { constraint?: string }).constraint).toBe(
       'uniq_market_slot',
     );
-    await prisma.$disconnect();
     console.info(
       [
         'COLLATION ON THIS SERVER (safe to paste)',

@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 
 import type { DateInput } from "@/lib/dateFormat";
+import { safeMediaSrc } from "@/lib/securityPrimitives";
 
 import { FrameIcon } from "../frame/frameIcons";
 import { formatDateTimeLine } from "../format";
@@ -73,9 +74,11 @@ function SaveIcon({
       </button>
     );
   }
+  const safeHref = safeMediaSrc(photo.src, { allowData: false });
+  if (!safeHref) return null;
   return (
     <a
-      href={photo.src}
+      href={safeHref}
       download={photo.fileName ?? true}
       aria-label={label}
       title={label}
@@ -123,34 +126,39 @@ export default function ProofPhoto({ photos, brand, onSave }: Props) {
   return (
     <>
       <span className="flex flex-wrap gap-2 py-1">
-        {photos.map((photo) => (
-          <span key={photo.key} className="flex w-[100px] flex-col gap-1">
-            <button
-              type="button"
-              aria-label={`View ${lowerFirst(photo.label)} photo`}
-              title={`View ${lowerFirst(photo.label)} photo`}
-              onClick={(event) => {
-                returnRef.current = event.currentTarget;
-                setOpenKey(photo.key);
-                setOpening((n) => n + 1);
-              }}
-              className="rounded-ggc-md border-ggc-line bg-ggc-subtle focus-visible:outline-ggc-focus block h-[76px] w-[100px] cursor-zoom-in overflow-hidden border p-0 focus-visible:outline-2 focus-visible:outline-offset-2"
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element -- proof photos are signed upload URLs, not optimisable assets */}
-              <img
-                src={photo.src}
-                alt=""
-                className="h-full w-full object-cover object-top"
-              />
-            </button>
-            <span className="text-ggc-caption text-ggc-ink-muted flex items-center gap-0.5">
-              <span className="min-w-0 flex-auto [overflow-wrap:anywhere]">
-                {photo.label}
+        {photos.map((photo) => {
+          const safeSrc = safeMediaSrc(photo.src);
+          return (
+            <span key={photo.key} className="flex w-[100px] flex-col gap-1">
+              <button
+                type="button"
+                aria-label={`View ${lowerFirst(photo.label)} photo`}
+                title={`View ${lowerFirst(photo.label)} photo`}
+                onClick={(event) => {
+                  returnRef.current = event.currentTarget;
+                  setOpenKey(photo.key);
+                  setOpening((n) => n + 1);
+                }}
+                className="rounded-ggc-md border-ggc-line bg-ggc-subtle focus-visible:outline-ggc-focus block h-[76px] w-[100px] cursor-zoom-in overflow-hidden border p-0 focus-visible:outline-2 focus-visible:outline-offset-2"
+              >
+                {safeSrc ? (
+                  // eslint-disable-next-line @next/next/no-img-element -- proof photos are signed upload URLs, not optimisable assets
+                  <img
+                    src={safeSrc}
+                    alt=""
+                    className="h-full w-full object-cover object-top"
+                  />
+                ) : null}
+              </button>
+              <span className="text-ggc-caption text-ggc-ink-muted flex items-center gap-0.5">
+                <span className="min-w-0 flex-auto [overflow-wrap:anywhere]">
+                  {photo.label}
+                </span>
+                <SaveIcon photo={photo} onSave={onSave} />
               </span>
-              <SaveIcon photo={photo} onSave={onSave} />
             </span>
-          </span>
-        ))}
+          );
+        })}
       </span>
       <KitPresence>
         {open ? (
@@ -172,25 +180,37 @@ export default function ProofPhoto({ photos, brand, onSave }: Props) {
                     Save photo
                   </Button>
                 ) : (
-                  <a
-                    href={open.src}
-                    download={open.fileName ?? true}
-                    className={buttonClasses("primary", "md")}
-                  >
-                    <FrameIcon name="download" size={16} />
-                    Save photo
-                  </a>
+                  (() => {
+                    const safeHref = safeMediaSrc(open.src, {
+                      allowData: false,
+                    });
+                    return safeHref ? (
+                      <a
+                        href={safeHref}
+                        download={open.fileName ?? true}
+                        className={buttonClasses("primary", "md")}
+                      >
+                        <FrameIcon name="download" size={16} />
+                        Save photo
+                      </a>
+                    ) : null;
+                  })()
                 )}
               </>
             }
           >
             <div className="rounded-ggc-lg bg-ggc-subtle flex justify-center p-5">
-              {/* eslint-disable-next-line @next/next/no-img-element -- proof photos are signed upload URLs, not optimisable assets */}
-              <img
-                src={open.src}
-                alt={`${open.label} photo`}
-                className="rounded-ggc-lg border-ggc-line block w-[300px] max-w-full border"
-              />
+              {(() => {
+                const safeOpenSrc = safeMediaSrc(open.src);
+                return safeOpenSrc ? (
+                  // eslint-disable-next-line @next/next/no-img-element -- proof photos are signed upload URLs, not optimisable assets
+                  <img
+                    src={safeOpenSrc}
+                    alt={`${open.label} photo`}
+                    className="rounded-ggc-lg border-ggc-line block w-[300px] max-w-full border"
+                  />
+                ) : null;
+              })()}
             </div>
           </Dialog>
         ) : null}

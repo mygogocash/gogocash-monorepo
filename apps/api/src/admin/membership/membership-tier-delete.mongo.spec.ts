@@ -9,6 +9,7 @@ import {
 } from 'src/test-support/local-mongo-uri';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 
+import { MongoAdminActivityAdapter } from '../activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import {
@@ -90,7 +91,7 @@ suite('Tier delete on a real replica set (#4367)', () => {
     // No RevenueCat tier is configured: these races are about members only.
     service = new MembershipService(
       new MongoMembershipAdapter(userModel, tierModel, membershipModel),
-      new AdminActivityService(activityModel),
+      new AdminActivityService(new MongoAdminActivityAdapter(activityModel)),
       createRevenueCatOptions({}),
       new MongoTransactionAdapter(connection),
     );

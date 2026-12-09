@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { PAGE_CSP } from "./routes.ts";
+import { contentTypeForRule } from "./headers.ts";
+import {
+  markdownVariantPath,
+  PAGE_CSP,
+  resolveNormalizedLocation,
+} from "./routes.ts";
 import { handle, rawTargetOf, type Env } from "./worker.ts";
 
 interface Calls {
@@ -590,4 +595,296 @@ test("no secret and no account value is read from the env: only the two host nam
     JSON.stringify([...s.calls.upstream[0]!.headers]).includes("SECRET"),
     false,
   );
+});
+
+// -------------------------------------------- explicit Content-Type & _md ---
+
+test("contentTypeForRule mirrors nginx default_type and cleared types { }", () => {
+  assert.equal(
+    contentTypeForRule(
+      resolveNormalizedLocation("/.well-known/apple-app-site-association")!,
+      "/.well-known/apple-app-site-association",
+      "application/octet-stream",
+    ),
+    "application/json",
+  );
+  assert.equal(
+    contentTypeForRule(
+      resolveNormalizedLocation("/.well-known/api-catalog")!,
+      "/.well-known/api-catalog",
+      "text/plain",
+    ),
+    "application/linkset+json",
+  );
+  assert.equal(
+    contentTypeForRule(
+      resolveNormalizedLocation("/.well-known/x.txt")!,
+      "/.well-known/x.txt",
+      "text/plain; charset=utf-8",
+    ),
+    undefined,
+  );
+  assert.equal(
+    contentTypeForRule(
+      resolveNormalizedLocation("/.well-known/x.txt")!,
+      "/.well-known/x.txt",
+      "application/octet-stream",
+    ),
+    "application/json",
+  );
+  assert.equal(
+    contentTypeForRule(
+      resolveNormalizedLocation("/sitemap.md")!,
+      "/sitemap.md",
+      "text/plain",
+    ),
+    "text/markdown; charset=utf-8",
+  );
+});
+
+test("markdownVariantPath mirrors nginx $accepts_markdown and $markdown_variant", () => {
+  assert.equal(markdownVariantPath("text/markdown", "/"), "/_md/index.md");
+  assert.equal(
+    markdownVariantPath("TEXT/MARKDOWN; q=0", "/faqs/"),
+    "/_md/faqs.md",
+  );
+  assert.equal(
+    markdownVariantPath("text/html, text/markdown;q=0.5", "/about-us"),
+    "/_md/about-us.md",
+  );
+  assert.equal(markdownVariantPath("text/html", "/faqs"), undefined);
+  assert.equal(markdownVariantPath(null, "/"), undefined);
+  assert.equal(markdownVariantPath("text/markdown", "/shop/lazada"), undefined);
+  assert.equal(markdownVariantPath("text/markdown", "/FAQ"), undefined);
+});
+
+test("explicit Content-Type is applied on safe static bodies and skipped on 204/304/4xx", async () => {
+  const s = setup();
+  s.env.ASSETS = {
+    async fetch(req) {
+      const { pathname } = new URL(req.url);
+      if (pathname === "/.well-known/apple-app-site-association") {
+        return new Response('{"applinks":{}}', {
+          status: 200,
+          headers: { "content-type": "application/octet-stream" },
+        });
+      }
+      if (pathname === "/.well-known/x.txt") {
+        return new Response("ok", {
+          status: 200,
+          headers: { "content-type": "text/plain" },
+        });
+      }
+      if (pathname === "/.well-known/api-catalog") {
+        return new Response("{}", {
+          status: 200,
+          headers: { "content-type": "application/octet-stream" },
+        });
+      }
+      if (pathname === "/robots.txt") {
+        return new Response(null, { status: 204 });
+      }
+      return new Response("err", {
+        status: 500,
+        headers: { "content-type": "text/plain" },
+      });
+    },
+  };
+
+  const aasa = await handle(
+    new Request(`${H}/.well-known/apple-app-site-association`),
+    s.env,
+    s.fetchStub,
+  );
+  assert.equal(aasa.headers.get("content-type"), "application/json");
+
+  const apiCatalog = await handle(
+    new Request(`${H}/.well-known/api-catalog`),
+    s.env,
+    s.fetchStub,
+  );
+  assert.equal(
+    apiCatalog.headers.get("content-type"),
+    "application/linkset+json",
+  );
+
+  const knownTxt = await handle(
+    new Request(`${H}/.well-known/x.txt`),
+    s.env,
+    s.fetchStub,
+  );
+  assert.equal(knownTxt.headers.get("content-type"), "text/plain");
+
+  const empty = await handle(
+    new Request(`${H}/robots.txt`),
+    s.env,
+    s.fetchStub,
+  );
+  assert.equal(empty.status, 204);
+  assert.equal(empty.headers.get("content-type"), null);
+
+  const err = await handle(new Request(`${H}/ads.txt`), s.env, s.fetchStub);
+  assert.equal(err.status, 500);
+  assert.equal(err.headers.get("content-type"), "text/plain");
+});
+
+test("markdown negotiation serves /_md/<slug>.md with /_md/ headers and falls through when missing", async () => {
+  const s = setup();
+  s.env.ASSETS = {
+    async fetch(req) {
+      s.calls.assets.push(req);
+      const { pathname } = new URL(req.url);
+      if (pathname === "/_md/index.md") {
+        return new Response("# Home\n", {
+          status: 200,
+          headers: {
+            "content-type": "application/octet-stream",
+            etag: '"md-home"',
+          },
+        });
+      }
+      return shell();
+    },
+  };
+
+  // Hit on "/" (and q=0 still matches nginx ~*text/markdown).
+  for (const accept of ["text/markdown", "text/html, text/markdown;q=0"]) {
+    const res = await handle(
+      new Request(`${H}/`, { headers: { accept } }),
+      s.env,
+      s.fetchStub,
+    );
+    assert.equal(res.status, 200, accept);
+    assert.equal(await res.text(), "# Home\n", accept);
+    assert.equal(
+      res.headers.get("content-type"),
+      "text/markdown; charset=utf-8",
+      accept,
+    );
+    assert.equal(res.headers.get("cache-control"), "no-cache", accept);
+    assert.equal(res.headers.get("vary"), "Accept", accept);
+    assert.equal(res.headers.get("x-content-type-options"), "nosniff", accept);
+    assert.equal(res.headers.get("content-security-policy"), null, accept);
+    assert.equal(res.headers.get("strict-transport-security"), null, accept);
+    assert.equal(res.headers.get("link"), null, accept);
+    assert.equal(res.headers.get("referrer-policy"), null, accept);
+  }
+
+  // Conditional 304 on negotiated markdown twin.
+  const notMod = await handle(
+    new Request(`${H}/`, {
+      headers: { accept: "text/markdown", "if-none-match": '"md-home"' },
+    }),
+    s.env,
+    s.fetchStub,
+  );
+  assert.equal(notMod.status, 304);
+  assert.equal(notMod.headers.get("vary"), "Accept");
+  assert.equal(notMod.headers.get("content-type"), null);
+
+  // Missing twin falls through to SPA shell with full page headers.
+  s.calls.assets.length = 0;
+  const miss = await handle(
+    new Request(`${H}/no-twin`, { headers: { accept: "text/markdown" } }),
+    s.env,
+    s.fetchStub,
+  );
+  assert.equal(miss.status, 200);
+  assert.match(await miss.text(), /shell/);
+  assert.equal(s.calls.assets.length, 2);
+  assert.equal(new URL(s.calls.assets[0]!.url).pathname, "/_md/no-twin.md");
+  assert.equal(new URL(s.calls.assets[1]!.url).pathname, "/no-twin");
+  assert.equal(miss.headers.get("content-security-policy"), PAGE_CSP);
+
+  // Multi-segment page skips /_md/ lookup altogether.
+  s.calls.assets.length = 0;
+  const multi = await handle(
+    new Request(`${H}/shop/lazada`, { headers: { accept: "text/markdown" } }),
+    s.env,
+    s.fetchStub,
+  );
+  assert.equal(multi.status, 200);
+  assert.equal(s.calls.assets.length, 1);
+  assert.equal(new URL(s.calls.assets[0]!.url).pathname, "/shop/lazada");
+  assert.equal(multi.headers.get("content-security-policy"), PAGE_CSP);
+
+  // Direct /_md/ request stays 404 without reaching ASSETS.
+  s.calls.assets.length = 0;
+  const directMd = await handle(
+    new Request(`${H}/_md/index.md`, { headers: { accept: "text/markdown" } }),
+    s.env,
+    s.fetchStub,
+  );
+  assert.equal(directMd.status, 404);
+  assert.equal(s.calls.assets.length, 0);
+});
+
+test("WORKER_COMMIT stamps x-gogocash-worker-commit when valid and omits when unset or invalid", async () => {
+  const validSha = "a1b2c3d4e5f6789012345678901234567890abcd";
+
+  // 1. Valid commit on 200 HTML page, 301 redirect, 404 exact-404, 400 bad request
+  const sValid = setup();
+  const envValid = { ...sValid.env, WORKER_COMMIT: validSha };
+  const page = await handle(new Request(`${H}/`), envValid, sValid.fetchStub);
+  assert.equal(page.status, 200);
+  assert.equal(page.headers.get("x-gogocash-worker-commit"), validSha);
+  assert.equal(page.headers.get("content-security-policy"), PAGE_CSP);
+
+  const redir = await handle(
+    new Request(`${H}/ingest`),
+    envValid,
+    sValid.fetchStub,
+  );
+  assert.equal(redir.status, 301);
+  assert.equal(redir.headers.get("location"), "/ingest/");
+  assert.equal(redir.headers.get("x-gogocash-worker-commit"), validSha);
+
+  const miss = await handle(
+    new Request(`${H}/robots.txt`),
+    envValid,
+    sValid.fetchStub,
+  );
+  assert.equal(miss.status, 404);
+  assert.equal(miss.headers.get("x-gogocash-worker-commit"), validSha);
+
+  const bad = await handle(
+    new Request(`${H}/bad%zz`),
+    envValid,
+    sValid.fetchStub,
+  );
+  assert.equal(bad.status, 400);
+  assert.equal(bad.headers.get("x-gogocash-worker-commit"), validSha);
+
+  // 2. Short tag matching [0-9a-fA-F._-]{7,64} is also accepted
+  const sShort = setup();
+  const shortRes = await handle(
+    new Request(`${H}/`),
+    { ...sShort.env, WORKER_COMMIT: "abc1234" },
+    sShort.fetchStub,
+  );
+  assert.equal(shortRes.headers.get("x-gogocash-worker-commit"), "abc1234");
+
+  // 3. Unset, empty, too short, too long, or CRLF/whitespace values must omit header
+  for (const invalid of [
+    undefined,
+    "",
+    "abc123",
+    "a".repeat(65),
+    "abc1234\r\nx-injected: evil",
+    "abc1234 bad",
+    "abc1234/slash",
+  ]) {
+    const sInv = setup();
+    const invRes = await handle(
+      new Request(`${H}/`),
+      { ...sInv.env, WORKER_COMMIT: invalid },
+      sInv.fetchStub,
+    );
+    assert.equal(invRes.status, 200);
+    assert.equal(
+      invRes.headers.get("x-gogocash-worker-commit"),
+      null,
+      `expected null header for ${JSON.stringify(invalid)}`,
+    );
+  }
 });

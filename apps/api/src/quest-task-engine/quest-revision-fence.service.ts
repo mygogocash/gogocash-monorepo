@@ -1,16 +1,36 @@
 import { Injectable } from '@nestjs/common';
 import type { ClientSession } from 'mongoose';
 import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 
 import { QuestConfigFencePort } from './quest-config-fence.port';
 import { QUEST_TASK_V2_CANONICAL_FENCE_ID } from './quest-task-index.contract';
+
+function isTransactionToken(value: unknown): value is TransactionToken {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    (value as { kind?: unknown }).kind === 'transaction-token'
+  );
+}
+
+function resolveFenceTx(
+  sessionOrTx: ClientSession | TransactionToken | undefined,
+): TransactionToken | undefined {
+  if (!sessionOrTx) return undefined;
+  return isTransactionToken(sessionOrTx)
+    ? sessionOrTx
+    : mongoTokenFor(sessionOrTx);
+}
 
 @Injectable()
 export class QuestRevisionFenceService {
   constructor(private readonly fencePort: QuestConfigFencePort) {}
 
-  async touchSourceConfigFenceInSession(session: ClientSession): Promise<void> {
-    const tx = mongoTokenFor(session);
+  async touchSourceConfigFenceInSession(
+    session: ClientSession | TransactionToken | undefined,
+  ): Promise<void> {
+    const tx = resolveFenceTx(session);
     const fence = await this.fencePort.readSourceFence(tx);
     if (
       !fence ||
@@ -40,10 +60,10 @@ export class QuestRevisionFenceService {
    */
   async freezeMatchingInSession(
     qualifyingAt: Date,
-    session: ClientSession,
+    session: ClientSession | TransactionToken | undefined,
   ): Promise<number> {
-    await this.touchSourceConfigFenceInSession(session);
-    const tx = mongoTokenFor(session);
+    const tx = resolveFenceTx(session);
+    await this.touchSourceConfigFenceInSession(tx);
     const candidates = await this.fencePort.findFreezeCandidates(
       qualifyingAt,
       tx,

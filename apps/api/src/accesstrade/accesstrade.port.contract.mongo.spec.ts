@@ -119,7 +119,7 @@ describeLocalMongo('MongoAccesstradeAdapter on a real MongoDB (#6398)', () => {
       {} as Model<PartnerFeedBaseline>,
     );
 
-  it("raises the server's own duplicate-key error (11000) for a second receipt of one identity, unmapped (needs the unique index affiliate_destination_identity_unique_v1)", async () => {
+  it('maps the server duplicate-key error (11000) to duplicate for a second receipt of one identity (needs the unique index affiliate_destination_identity_unique_v1)', async () => {
     const port = new MongoAccesstradeAdapter(
       offers,
       links,
@@ -135,13 +135,18 @@ describeLocalMongo('MongoAccesstradeAdapter on a real MongoDB (#6398)', () => {
       destinationUrl: 'https://shop.example.test/item',
     };
     await links.deleteMany({});
-    await port.insertDeeplink(doc, new Date('2026-11-17T06:30:00.000Z'));
+    await expect(
+      port.insertDeeplink(doc, new Date('2026-11-17T06:30:00.000Z')),
+    ).resolves.toEqual({
+      result: 'stored',
+      deeplink: 'https://clk.example/first',
+    });
     await expect(
       port.insertDeeplink(
         { ...doc, deeplink: 'https://clk.example/second' },
         new Date('2026-11-17T06:31:00.000Z'),
       ),
-    ).rejects.toMatchObject({ code: 11000 });
+    ).resolves.toEqual({ result: 'duplicate' });
     expect(await links.countDocuments({})).toBe(1);
   });
 

@@ -1,9 +1,20 @@
-import mongoose, { type Connection, Types } from 'mongoose';
+import mongoose, {
+  type ClientSession,
+  type Connection,
+  mongo,
+  Types,
+} from 'mongoose';
 
 import {
   WalletAdjustment,
   WalletAdjustmentSchema,
 } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
+import { RELEASABLE_QUARANTINE_REASONS } from 'src/common/conversion-status';
+import {
+  MongoTransactionAdapter,
+  mongoSessionOf,
+  mongoTokenFor,
+} from 'src/data-access/transaction.mongo.adapter';
 import {
   GototrackActivationEvent,
   GototrackActivationEventSchema,
@@ -16,6 +27,7 @@ import {
 import { createFailingView } from 'src/test-support/mongo-port-contract';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { lockConfirmedCashbackAndLog } from 'src/withdraw/cashback-lock';
+import { MongoConversionTermsStoreAdapter } from 'src/withdraw/conversion-terms-store.mongo.adapter';
 import { applyPartnerReversal } from 'src/withdraw/partner-reversal-line';
 import { stampPurchaseTermsSnapshot } from 'src/withdraw/purchase-terms-snapshot';
 import {
@@ -30,11 +42,23 @@ import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 import { stampUpsizeMaxCapSnapshot } from 'src/withdraw/upsize-max-cap-snapshot';
 
 import { MongoConversionIngestAdapter } from './conversion-ingest.mongo.adapter';
+import type {
+  HoldKeepNoteWrite,
+  HoldKeepWrite,
+} from './conversion-ingest.port';
 import {
   describeConversionIngestPortContract,
   type ConversionIngestContractHarness,
 } from './conversion-ingest.port.contract';
-import { stampProviderShop } from './involve-shopee-shop';
+import {
+  HOLD_KEEP_FIELD,
+  NOT_KEPT_FILTER,
+  type HoldKeepNoteChange,
+  type HoldKeepRecord,
+} from './hold-keep-record';
+import { HOLD_RELEASE_FIELD } from './hold-release-receipt';
+import { providerShopFieldsOf } from './involve-shopee-shop';
+import { QUARANTINE_STATUS } from './postback-attribution';
 import { Deeplink, DeeplinkSchema } from './schemas/deeplink.schema';
 
 /**
@@ -56,6 +80,134 @@ const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
 
 type Row = Record<string, unknown>;
+
+/**
+ * `stampProviderShop` from `involve-shopee-shop.ts` as it was on main at
+ * be812af79, before #6398 Part 10a moved its write into the adapter: the old
+ * side of the same-commands cases below.
+ */
+async function stampProviderShopAsOnMain(
+  conversionModel: {
+    updateOne: (
+      filter: Row,
+      update: Row,
+      options: { timestamps: false },
+    ) => PromiseLike<unknown>;
+  },
+  conversion: Row,
+): Promise<'skipped' | 'stamped' | 'already_set'> {
+  const fields = providerShopFieldsOf(conversion);
+  const conversionId = conversion.conversion_id;
+  if (!fields || conversionId === undefined || conversionId === null) {
+    return 'skipped';
+  }
+  const result = (await conversionModel.updateOne(
+    {
+      conversion_id: conversionId,
+      source: { $in: ['involve', null] },
+      provider_shop_id: null,
+    },
+    { $set: fields },
+    { timestamps: false },
+  )) as { modifiedCount?: number } | null;
+  return (result?.modifiedCount ?? 0) > 0 ? 'stamped' : 'already_set';
+}
+
+/** The model call both Keep writes made on main, as the session-less case sent it. */
+type KeepModel = {
+  updateOne: (filter: Row, update: Row, options: Row) => PromiseLike<unknown>;
+};
+
+/**
+ * `ConversionIngestService.recordQuarantineKeep` as it was on main at
+ * fc068fcfb, before #6466 Part 10 moved its write into the adapter, with no
+ * session: the old side of the same-commands cases below.
+ */
+async function recordQuarantineKeepAsOnMain(
+  conversionModel: KeepModel,
+  conversionId: string,
+  keep: HoldKeepWrite,
+): Promise<boolean> {
+  const result = (await conversionModel.updateOne(
+    {
+      conversion_id: conversionId,
+      conversion_status: QUARANTINE_STATUS,
+      flag_reason: { $in: [...RELEASABLE_QUARANTINE_REASONS] },
+      [HOLD_RELEASE_FIELD]: { $exists: false },
+      ...NOT_KEPT_FILTER,
+    },
+    {
+      $set: {
+        [HOLD_KEEP_FIELD]: {
+          at: keep.now,
+          by: keep.keptBy,
+          note: keep.note,
+        } satisfies HoldKeepRecord,
+        'raw.hold_kept_at': keep.now.toISOString(),
+        'raw.hold_kept_by': keep.keptBy,
+        'raw.hold_kept_note': keep.note,
+      },
+    },
+    {},
+  )) as { matchedCount: number };
+  return result.matchedCount === 1;
+}
+
+/** `ConversionIngestService.recordQuarantineKeepNote` as it was on main at fc068fcfb, with no session. */
+async function recordQuarantineKeepNoteAsOnMain(
+  conversionModel: KeepModel,
+  conversionId: string,
+  change: HoldKeepNoteWrite,
+): Promise<boolean> {
+  const noteChange: HoldKeepNoteChange = {
+    note: change.note,
+    by: change.by,
+    at: change.now,
+  };
+  const openHold = {
+    conversion_id: conversionId,
+    conversion_status: QUARANTINE_STATUS,
+    flag_reason: { $in: [...RELEASABLE_QUARANTINE_REASONS] },
+    [HOLD_RELEASE_FIELD]: { $exists: false },
+  };
+  const write = change.legacy
+    ? {
+        filter: {
+          ...openHold,
+          [HOLD_KEEP_FIELD]: { $exists: false },
+          'raw.hold_kept_at': { $exists: true },
+        },
+        update: {
+          $set: {
+            [HOLD_KEEP_FIELD]: {
+              ...change.legacy,
+              note_change: noteChange,
+              version: 1,
+            },
+          },
+        },
+      }
+    : {
+        filter: {
+          ...openHold,
+          [HOLD_KEEP_FIELD]: { $type: 'object' },
+          [`${HOLD_KEEP_FIELD}.version`]:
+            change.version === 0 ? { $exists: false } : change.version,
+        },
+        update: {
+          $set: {
+            [`${HOLD_KEEP_FIELD}.note_change`]: noteChange,
+            [`${HOLD_KEEP_FIELD}.version`]: change.version + 1,
+          },
+        },
+      };
+  const result = (await conversionModel.updateOne(
+    write.filter,
+    write.update,
+    {},
+  )) as { matchedCount: number };
+  return result.matchedCount === 1;
+}
 
 const FAILING_ROWS = 'conversion_ingest_failing_rows';
 const FAILING_OFFERS = 'conversion_ingest_failing_offers';
@@ -295,7 +447,36 @@ describeLocalMongo(
       storeTermsVersions: (rows) =>
         insert(termsVersions, rows, TERMS_ID_FIELDS),
       brokenPort: () => brokenAdapter,
+      expectStoreFailure: (caught) => {
+        // A write on a view: the server refuses it with CommandNotSupportedOnView.
+        expect(caught).toBeInstanceOf(mongo.MongoServerError);
+        expect(caught).toMatchObject({ code: 166 });
+      },
       portWithFailingTermsHistory: () => historyDownAdapter,
+      transactions: () => new MongoTransactionAdapter(connection),
+      callerTransaction: async (fn) => {
+        const session = await connection.startSession();
+        try {
+          session.startTransaction();
+          try {
+            await fn(mongoTokenFor(session));
+          } catch (error) {
+            await session.abortTransaction();
+            throw error;
+          }
+          await session.commitTransaction();
+        } finally {
+          await session.endSession();
+        }
+      },
+      idleSession: async (fn) => {
+        const session = await connection.startSession();
+        try {
+          await fn(session);
+        } finally {
+          await session.endSession();
+        }
+      },
     });
 
     describeConversionIngestPortContract('MongoDB', harness);
@@ -1196,7 +1377,9 @@ describeLocalMongo(
     // :3397, stampUpsizeSnapshot :3910, stampPurchaseTerms :3782,
     // stampProviderShopFields :3937, lockCashback :3844 with no session,
     // judgePartnerReversal :3469 with no session), on the same models and the
-    // same stored rows. The adapter must send the same commands, byte for
+    // same stored rows. The shop stamp's helper left `involve-shopee-shop.ts`
+    // in #6398 Part 10a; its old call is that helper's body as it was on main
+    // at be812af79 (`stampProviderShopAsOnMain` below). The adapter must send the same commands, byte for
     // byte, answer the same and leave the same rows, and none of them may run
     // in a transaction.
     describe('the helper-wrapped writes and the legacy upsert, on MongoDB (Part 9)', () => {
@@ -1521,7 +1704,10 @@ describeLocalMongo(
           old: () =>
             stampUpsizeMaxCapSnapshot(
               {
-                conversionModel: models().conversionModel as never,
+                store: new MongoConversionTermsStoreAdapter(
+                  models().conversionModel as never,
+                  models().offerModel as never,
+                ),
                 offerModel: models().offerModel as never,
                 enforceFrom: day(1),
               },
@@ -1541,9 +1727,12 @@ describeLocalMongo(
           old: () =>
             stampPurchaseTermsSnapshot(
               {
-                conversionModel: models().conversionModel as never,
+                store: new MongoConversionTermsStoreAdapter(
+                  models().conversionModel as never,
+                  models().offerModel as never,
+                  models().feeRateModel as never,
+                ),
                 offerModel: models().offerModel as never,
-                feeRateModel: models().feeRateModel as never,
                 termsVersionModel: models().termsVersionModel as never,
                 warn: () => undefined,
               },
@@ -1566,9 +1755,12 @@ describeLocalMongo(
           old: () =>
             stampPurchaseTermsSnapshot(
               {
-                conversionModel: models().conversionModel as never,
+                store: new MongoConversionTermsStoreAdapter(
+                  models().conversionModel as never,
+                  models().offerModel as never,
+                  models().feeRateModel as never,
+                ),
                 offerModel: models().offerModel as never,
-                feeRateModel: models().feeRateModel as never,
                 termsVersionModel: models().termsVersionModel as never,
                 warn: () => undefined,
               },
@@ -1583,7 +1775,7 @@ describeLocalMongo(
           name: 'stampProviderShop, a stamp',
           rows: [order()],
           old: () =>
-            stampProviderShop(models().conversionModel as never, { ...shop }),
+            stampProviderShopAsOnMain(models().conversionModel, { ...shop }),
           moved: () => adapter.stampProviderShop({ ...shop }),
           writes: ['update'],
         },
@@ -1591,7 +1783,7 @@ describeLocalMongo(
           name: 'stampProviderShop, a shop already stamped',
           rows: [order({ provider_shop_id: '555' })],
           old: () =>
-            stampProviderShop(models().conversionModel as never, { ...shop }),
+            stampProviderShopAsOnMain(models().conversionModel, { ...shop }),
           moved: () => adapter.stampProviderShop({ ...shop }),
           writes: ['update'],
         },
@@ -1943,6 +2135,320 @@ describeLocalMongo(
         } finally {
           await compensations().dropIndexes();
         }
+      });
+    });
+
+    describe('the Keep writes, on MongoDB (Part 10)', () => {
+      const oid = (n: number) =>
+        new Types.ObjectId(`6466a${String(n).padStart(19, '0')}`);
+      const STORED_AT = new Date('2026-11-02T05:00:00.000Z');
+      const KEEP = {
+        keptBy: 'Synthetic Keeper',
+        note: 'Asked the partner for the order export',
+        now: new Date('2026-11-20T05:00:00.000Z'),
+      };
+      const OTHER_KEEP = {
+        keptBy: 'Other Keeper',
+        note: 'Waiting on the partner',
+        now: new Date('2026-11-21T05:00:00.000Z'),
+      };
+      const NOTE = {
+        by: 'Synthetic Editor',
+        note: 'Partner confirmed the order',
+        now: new Date('2026-11-22T05:00:00.000Z'),
+      };
+      const LEGACY = {
+        at: '2026-10-01T03:00:00.000Z',
+        by: 'Legacy Keeper',
+        note: 'Kept before the record existed',
+      };
+
+      /** Open hold 7001: quarantined, a reason the reviewed release accepts, no release receipt, never kept. */
+      const hold = (over: Row = {}): Row => ({
+        _id: oid(1001),
+        conversion_id: 7001,
+        source: 'involve',
+        conversion_status: 'quarantined',
+        flag_reason: 'unmatched_attribution',
+        createdAt: STORED_AT,
+        updatedAt: STORED_AT,
+        raw: { partner_field: 'synthetic partner payload' },
+        ...over,
+      });
+      const kept = (version?: number): Row =>
+        hold({
+          hold_keep: {
+            at: new Date('2026-11-18T05:00:00.000Z'),
+            by: 'Synthetic Keeper',
+            note: 'First keep note',
+            ...(version === undefined ? {} : { version }),
+          },
+        });
+      const legacy = (): Row =>
+        hold({
+          raw: {
+            partner_field: 'synthetic partner payload',
+            hold_kept_at: LEGACY.at,
+            hold_kept_by: LEGACY.by,
+            hold_kept_note: LEGACY.note,
+          },
+        });
+
+      beforeEach(async () => {
+        await conversions().deleteMany({});
+      });
+
+      /** Each update statement `run` sent, as plain JSON, its `updatedAt` a placeholder. */
+      const updatesOf = async (run: () => Promise<unknown>) => {
+        sent.length = 0;
+        await run();
+        return sent
+          .filter((command) => command.name === 'update')
+          .flatMap((command) => command.command.updates as Row[])
+          .map((statement) =>
+            JSON.parse(
+              JSON.stringify(statement).replace(
+                /"updatedAt":"[^"]+"/g,
+                '"updatedAt":"<updatedAt>"',
+              ),
+            ),
+          );
+      };
+
+      const conversionModel = () => connection.model(Conversion.name);
+
+      it.each<
+        [string, () => Row, () => Promise<unknown>, () => Promise<unknown>]
+      >([
+        [
+          'the Keep',
+          () => hold(),
+          () => adapter.recordHoldKeep('7001', KEEP, null),
+          () => recordQuarantineKeepAsOnMain(conversionModel(), '7001', KEEP),
+        ],
+        [
+          'a note change on version 0',
+          () => kept(),
+          () =>
+            adapter.recordHoldKeepNote(
+              '7001',
+              { ...NOTE, version: 0, legacy: null },
+              null,
+            ),
+          () =>
+            recordQuarantineKeepNoteAsOnMain(conversionModel(), '7001', {
+              ...NOTE,
+              version: 0,
+              legacy: null,
+            }),
+        ],
+        [
+          'a note change on version 2',
+          () => kept(2),
+          () =>
+            adapter.recordHoldKeepNote(
+              '7001',
+              { ...NOTE, version: 2, legacy: null },
+              null,
+            ),
+          () =>
+            recordQuarantineKeepNoteAsOnMain(conversionModel(), '7001', {
+              ...NOTE,
+              version: 2,
+              legacy: null,
+            }),
+        ],
+        [
+          'a note change from the stamp',
+          () => legacy(),
+          () =>
+            adapter.recordHoldKeepNote(
+              '7001',
+              { ...NOTE, version: 0, legacy: LEGACY },
+              null,
+            ),
+          () =>
+            recordQuarantineKeepNoteAsOnMain(conversionModel(), '7001', {
+              ...NOTE,
+              version: 0,
+              legacy: LEGACY,
+            }),
+        ],
+      ])(
+        '%s sends the update statement the service sent on main, and stores the same row',
+        async (_name, makeStored, moved, onMain) => {
+          // A fresh fixture for each write: `structuredClone` would turn the
+          // row's ObjectId into a plain object that no id lookup finds.
+          await conversions().insertOne(makeStored() as never);
+          const before = await updatesOf(onMain);
+          const wroteBefore = await conversions().findOne({ _id: oid(1001) });
+          await conversions().deleteMany({});
+          await conversions().insertOne(makeStored() as never);
+          const after = await updatesOf(moved);
+          const wroteAfter = await conversions().findOne({ _id: oid(1001) });
+
+          expect(before).toHaveLength(1);
+          expect(after).toEqual(before);
+          expect(wroteBefore).not.toBeNull();
+          expect(wroteAfter).not.toBeNull();
+          expect({ ...wroteAfter, updatedAt: null }).toEqual({
+            ...wroteBefore,
+            updatedAt: null,
+          });
+          expect(wroteBefore?.updatedAt).toBeInstanceOf(Date);
+          expect(wroteAfter?.updatedAt).toBeInstanceOf(Date);
+          expect(wroteAfter?.updatedAt).not.toEqual(STORED_AT);
+        },
+      );
+
+      it('reads a conversion id given as numeric text as the number, as the schema casts it, and rejects text that is no number with a cast error', async () => {
+        await conversions().insertOne(hold() as never);
+
+        await expect(
+          adapter.recordHoldKeep('not-a-number', KEEP, null),
+        ).rejects.toMatchObject({ name: 'CastError' });
+        await expect(
+          adapter.recordHoldKeepNote(
+            'not-a-number',
+            { ...NOTE, version: 0, legacy: null },
+            null,
+          ),
+        ).rejects.toMatchObject({ name: 'CastError' });
+        await expect(adapter.recordHoldKeep('7001', KEEP, null)).resolves.toBe(
+          true,
+        );
+        const stored = (await conversions().findOne({ _id: oid(1001) })) as Row;
+        expect(stored.hold_keep).toEqual({
+          at: KEEP.now,
+          by: KEEP.keptBy,
+          note: KEEP.note,
+        });
+      });
+
+      it("sends each write on the caller's idle session (its lsid) with no transaction, and on a session of the driver's own without one", async () => {
+        await conversions().insertMany([
+          hold(),
+          { ...kept(), _id: oid(1002), conversion_id: 7002 },
+        ] as never);
+        const session: ClientSession = await connection.startSession();
+        try {
+          sent.length = 0;
+          await expect(
+            adapter.recordHoldKeep(7001, KEEP, null, session),
+          ).resolves.toBe(true);
+          await expect(
+            adapter.recordHoldKeepNote(
+              7002,
+              { ...NOTE, version: 0, legacy: null },
+              null,
+              session,
+            ),
+          ).resolves.toBe(true);
+          await adapter.recordHoldKeep(7001, KEEP, null);
+          const updates = sent.filter((command) => command.name === 'update');
+          expect(updates).toHaveLength(3);
+          const lsid = (command: SentCommand) =>
+            mongo.BSON.EJSON.stringify(command.command.lsid);
+          expect(lsid(updates[0])).toBe(mongo.BSON.EJSON.stringify(session.id));
+          expect(lsid(updates[1])).toBe(mongo.BSON.EJSON.stringify(session.id));
+          expect(lsid(updates[2])).not.toBe(
+            mongo.BSON.EJSON.stringify(session.id),
+          );
+          // A retryable write carries a txnNumber outside a transaction too;
+          // only a write inside one is sent with `autocommit: false`.
+          for (const update of updates) {
+            expect(update.command.autocommit).toBeUndefined();
+          }
+        } finally {
+          await session.endSession();
+        }
+      });
+
+      it('two Keeps of one hold in conflict, each in its own run: the one that wrote first keeps it, the other hits the write conflict, runs again and answers false, and the hold holds the first Keep whole', async () => {
+        const transactions = new MongoTransactionAdapter(connection);
+        await conversions().insertOne(hold() as never);
+        let attempts = 0;
+        let rivalAnswer: boolean | undefined;
+
+        const answered = await transactions.run(async (tx) => {
+          attempts += 1;
+          const firstAttempt = attempts === 1;
+          // The loser reads the hold first, so its snapshot is taken.
+          await conversions().findOne(
+            { _id: oid(1001) },
+            { session: mongoSessionOf(tx) },
+          );
+          // The winner commits outside the loser's session, on the first attempt only.
+          if (firstAttempt) {
+            rivalAnswer = await adapter.recordHoldKeep(7001, KEEP, null);
+          }
+          // The loser then writes the same row: a write conflict on the first attempt.
+          return adapter.recordHoldKeep(7001, OTHER_KEEP, tx);
+        });
+
+        expect(rivalAnswer).toBe(true);
+        expect(attempts).toBe(2);
+        expect(answered).toBe(false);
+        const stored = (await conversions().findOne({
+          _id: oid(1001),
+        })) as Row;
+        expect(stored.hold_keep).toEqual({
+          at: KEEP.now,
+          by: KEEP.keptBy,
+          note: KEEP.note,
+        });
+        expect(stored.raw).toEqual({
+          partner_field: 'synthetic partner payload',
+          hold_kept_at: KEEP.now.toISOString(),
+          hold_kept_by: KEEP.keptBy,
+          hold_kept_note: KEEP.note,
+        });
+      });
+
+      it('two note changes of one Keep on one version in conflict, each in its own run: the one that wrote first changes it, the other hits the write conflict, runs again and answers false, and the record holds the first change whole', async () => {
+        const transactions = new MongoTransactionAdapter(connection);
+        const OTHER_NOTE = {
+          ...NOTE,
+          by: 'Other Editor',
+          note: 'One more week',
+        };
+        await conversions().insertOne(kept() as never);
+        let attempts = 0;
+        let rivalAnswer: boolean | undefined;
+
+        const answered = await transactions.run(async (tx) => {
+          attempts += 1;
+          const firstAttempt = attempts === 1;
+          await conversions().findOne(
+            { _id: oid(1001) },
+            { session: mongoSessionOf(tx) },
+          );
+          if (firstAttempt) {
+            rivalAnswer = await adapter.recordHoldKeepNote(
+              7001,
+              { ...NOTE, version: 0, legacy: null },
+              null,
+            );
+          }
+          return adapter.recordHoldKeepNote(
+            7001,
+            { ...OTHER_NOTE, version: 0, legacy: null },
+            tx,
+          );
+        });
+
+        expect(rivalAnswer).toBe(true);
+        expect(attempts).toBe(2);
+        expect(answered).toBe(false);
+        const stored = (await conversions().findOne({
+          _id: oid(1001),
+        })) as Row;
+        expect((stored.hold_keep as Row).note_change).toEqual({
+          note: NOTE.note,
+          by: NOTE.by,
+          at: NOTE.now,
+        });
+        expect((stored.hold_keep as Row).version).toBe(1);
       });
     });
   },

@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 import { mapAccesstradeConversionToConversionPayload } from 'src/accesstrade/accesstrade.mappers';
 import { mapOptimiseConversionToConversionPayload } from 'src/optimise/optimise.mappers';
 import { QuestConversionLifecycleService } from 'src/quest-task-engine/conversion-lifecycle.service';
+import { MongoConversionLifecycleAdapter } from 'src/quest-task-engine/conversion-lifecycle.mongo.adapter';
 import { queryReturning } from 'src/test-support/query-returning';
 
 import { ConversionIngestService } from './conversion-ingest.service';
@@ -158,10 +159,13 @@ function build(initial: Doc[] = []) {
   const quarantineModel = { updateOne: jest.fn().mockResolvedValue({}) };
   const lifecycle = new QuestConversionLifecycleService(
     { collection: jest.fn() } as never,
-    store.model as never,
-    { create: jest.fn() } as never,
-    quarantineModel as never,
-    { create: jest.fn() } as never,
+    new MongoConversionLifecycleAdapter(
+      store.model as never,
+      { create: jest.fn() } as never,
+      quarantineModel as never,
+      { create: jest.fn() } as never,
+      { collection: jest.fn() } as never,
+    ),
     {
       durableJournalRequired: jest.fn().mockResolvedValue(false),
       assertReady: jest.fn(),

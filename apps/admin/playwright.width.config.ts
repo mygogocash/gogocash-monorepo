@@ -8,6 +8,7 @@ import {
   WIDTH_HARNESS_THEMES,
   WIDTH_HARNESS_VIEWPORTS,
 } from "./e2e/width-harness/model";
+import { HARNESS_DESIGN_MIX } from "./e2e/width-harness/routes";
 
 /**
  * The admin redesign width harness (#5705 S8): `npm run test:e2e:width`.
@@ -86,7 +87,7 @@ export default defineConfig<WidthHarnessOptions>({
           env: {
             NEXT_PUBLIC_API_URL: "",
             API_URL: "",
-            NEXT_PUBLIC_ADMIN_DESIGN_MIX: "all",
+            NEXT_PUBLIC_ADMIN_DESIGN_MIX: HARNESS_DESIGN_MIX,
             NEXTAUTH_URL: BASE_URL,
             // A throwaway session key for this one local server.
             NEXTAUTH_SECRET:

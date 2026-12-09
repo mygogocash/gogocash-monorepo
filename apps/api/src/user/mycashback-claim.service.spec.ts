@@ -6,12 +6,15 @@ import { verifyFirebaseIdToken } from 'src/auth/firebase-admin.provider';
 import { verifyOtpHash } from 'src/common/otp-hash';
 import type { EmailService } from 'src/email/email.service';
 import { EmailDeliveryError } from 'src/email/email-delivery-error';
+import { fakeAdminMyCashbackClaimStore } from 'src/admin/mycashback-claim/testing/fake-admin-mycashback-claim-store';
 import { heldSends, otpRowStore } from 'src/test-support/otp-row-store';
 import {
   codeInEmail,
   emailServiceWithFakeResend,
   settleOnFakeClock,
 } from 'src/email/testing/fake-resend';
+import { MongoMyCashbackClaimAdapter } from './mycashback-claim.mongo.adapter';
+import { Types } from 'mongoose';
 import { MyCashbackClaimService } from './mycashback-claim.service';
 import { MongoUserReadAdapter } from './user-read.mongo.adapter';
 import type { UserReadPort } from './user-read.port';
@@ -44,10 +47,12 @@ describe('MyCashbackClaimService transition cutoff', () => {
     jest.clearAllMocks();
     process.env.MYCASHBACK_CLAIM_ENABLED = 'true';
     service = new MyCashbackClaimService(
-      otpModel as never,
+      new MongoMyCashbackClaimAdapter(
+        otpModel as never,
+        userModel as never,
+        myCashbackModel as never,
+      ),
       new MongoUserReadAdapter(userModel as never),
-      userModel as never,
-      myCashbackModel as never,
       emailService as never,
     );
   });
@@ -104,10 +109,12 @@ describe('MyCashbackClaimService transition cutoff', () => {
       findEmailVerifiedById: jest.fn(),
     } as unknown as UserReadPort;
     const direct = new MyCashbackClaimService(
-      otpModel as never,
+      new MongoMyCashbackClaimAdapter(
+        otpModel as never,
+        userModel as never,
+        myCashbackModel as never,
+      ),
       users,
-      userModel as never,
-      myCashbackModel as never,
       emailService as never,
     );
     jest
@@ -187,10 +194,12 @@ describe('MyCashbackClaimService transition cutoff', () => {
   describe('email claim request > through the real EmailService and a fake Resend', () => {
     const claimServiceSendingWith = (real: EmailService) => {
       const claims = new MyCashbackClaimService(
-        otpModel as never,
+        new MongoMyCashbackClaimAdapter(
+          otpModel as never,
+          userModel as never,
+          myCashbackModel as never,
+        ),
         new MongoUserReadAdapter(userModel as never),
-        userModel as never,
-        myCashbackModel as never,
         real,
       );
       jest
@@ -293,10 +302,12 @@ describe('MyCashbackClaimService transition cutoff', () => {
       sends: ReturnType<typeof heldSends>,
     ) => {
       const claims = new MyCashbackClaimService(
-        store as never,
+        new MongoMyCashbackClaimAdapter(
+          store as never,
+          userModel as never,
+          myCashbackModel as never,
+        ),
         new MongoUserReadAdapter(userModel as never),
-        userModel as never,
-        myCashbackModel as never,
         {
           sendOtp: jest.fn((_to: string, code: string) => sends.hold(code)),
         } as never,
@@ -364,5 +375,119 @@ describe('MyCashbackClaimService transition cutoff', () => {
 
       expect(store.rows).toHaveLength(0);
     });
+  });
+});
+
+/**
+ * #7943 review L3: which list a linked account lands in, on the in-memory
+ * stand-in for the claim's models (the one the port's contract runs on in
+ * CI), through the verified-phone claim. Linking is closed today; the gate is
+ * lifted for these tests only, to reach the links.
+ */
+describe('MyCashbackClaimService links > on the stand-in store', () => {
+  const PHONE = '+66800000201';
+  const MEMBER = '6399b1000000000000000001';
+  const OTHER_MEMBER = '6399b1000000000000000002';
+  const ACCOUNT = '6399ac000000000000000001';
+  const OTHER_ACCOUNT = '6399ac000000000000000002';
+  const oid = (hex: string) => new Types.ObjectId(hex);
+
+  const store = fakeAdminMyCashbackClaimStore();
+  let adapter: MongoMyCashbackClaimAdapter;
+  let claims: MyCashbackClaimService;
+
+  beforeEach(() => {
+    store.clear();
+    store.insertAccounts([
+      { _id: oid(ACCOUNT), phoneNumber: PHONE },
+      { _id: oid(OTHER_ACCOUNT), phoneNumber: '0800000201' },
+    ]);
+    jest.mocked(verifyFirebaseIdToken).mockResolvedValue({
+      firebase: { sign_in_provider: 'phone' },
+      phone_number: PHONE,
+    } as never);
+    adapter = new MongoMyCashbackClaimAdapter(
+      store.otpModel as never,
+      store.userModel as never,
+      store.myCashbackModel as never,
+    );
+    const users = {
+      existsById: jest.fn().mockResolvedValue(true),
+    } as unknown as UserReadPort;
+    claims = new MyCashbackClaimService(adapter, users, {} as never);
+    jest
+      .spyOn(
+        claims as unknown as { assertNewLinkingClosed: () => void },
+        'assertNewLinkingClosed',
+      )
+      .mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('reports an account the member already holds in alreadyLinked, and one another member holds in conflicted', async () => {
+    store.insertMembers([
+      { _id: oid(MEMBER), mycashback_linked_ids: [oid(ACCOUNT)] },
+      { _id: oid(OTHER_MEMBER), mycashback_linked_ids: [oid(OTHER_ACCOUNT)] },
+    ]);
+
+    await expect(
+      claims.claimByPhoneToken(MEMBER, 'synthetic-id-token'),
+    ).resolves.toStrictEqual({
+      success: true,
+      linked: [],
+      conflicted: [OTHER_ACCOUNT],
+      alreadyLinked: [ACCOUNT],
+    });
+  });
+
+  it('knows its own account when the member id comes in upper case', async () => {
+    store.insertMembers([
+      { _id: oid(MEMBER), mycashback_linked_ids: [oid(ACCOUNT)] },
+    ]);
+
+    await expect(
+      claims.claimByPhoneToken(MEMBER.toUpperCase(), 'synthetic-id-token'),
+    ).resolves.toStrictEqual({
+      success: true,
+      linked: [OTHER_ACCOUNT],
+      conflicted: [],
+      alreadyLinked: [ACCOUNT],
+    });
+  });
+
+  it("reports in conflicted, not in linked, an account whose link write answers 'held' because another member took it after the holder read", async () => {
+    store.insertMembers([{ _id: oid(MEMBER), mycashback_linked_ids: [] }]);
+    const findLinkHolder = adapter.findLinkHolder.bind(adapter);
+    jest
+      .spyOn(adapter, 'findLinkHolder')
+      .mockImplementation(async (accountId) => {
+        const holder = await findLinkHolder(accountId);
+        if (accountId === ACCOUNT) {
+          store.insertMembers([
+            { _id: oid(OTHER_MEMBER), mycashback_linked_ids: [oid(ACCOUNT)] },
+          ]);
+        }
+        return holder;
+      });
+
+    await expect(
+      claims.claimByPhoneToken(MEMBER, 'synthetic-id-token'),
+    ).resolves.toStrictEqual({
+      success: true,
+      linked: [OTHER_ACCOUNT],
+      conflicted: [ACCOUNT],
+      alreadyLinked: [],
+    });
+    expect(store.storedMembers()).toStrictEqual([
+      {
+        _id: oid(MEMBER),
+        mycashback_linked_ids: [oid(OTHER_ACCOUNT)],
+        updatedAt: expect.any(Date),
+      },
+      { _id: oid(OTHER_MEMBER), mycashback_linked_ids: [oid(ACCOUNT)] },
+    ]);
   });
 });

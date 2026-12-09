@@ -1,0 +1,70 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-fee-rate/640531b00100000000000002",
+    "body": {
+      "fee_withdraw_thb": 20.125
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "178",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b2-ggH8QOnZoRUtUxSct0giphrwyqQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "fee withdraw thb must have at most 2 decimal places",
+      "timestamp": "2026-11-15T10:05:00.000Z",
+      "path": "/admin/update-fee-rate/640531b00100000000000002"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {
+          "_id": {
+            "$oid": "640531b00100000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "rows": {},
+    "calls": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-fee-rate/640531b00100000000000002 -> 400: fee withdraw thb must have at most 2 decimal places",
+          "BadRequestException: fee withdraw thb must have at most 2 decimal places"
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

@@ -561,8 +561,8 @@ describe('WithdrawController', () => {
   });
 
   describe('listCheckWithdraw / admin variant', () => {
-    it('listCheckWithdraw > given a self request > then it uses the caller sub and the member status words', () => {
-      controller.listCheckWithdraw(reqWithUser('user-self'));
+    it('listCheckWithdraw > given a self request > then it uses the caller sub and the member status words', async () => {
+      await controller.listCheckWithdraw(reqWithUser('user-self'));
       expect(service.listCheckWithdrawNew).toHaveBeenCalledWith(
         'user-self',
         undefined,
@@ -593,8 +593,8 @@ describe('WithdrawController', () => {
   });
 
   describe('checkWithdrawMyCashback / admin variant', () => {
-    it('checkWithdrawMyCashback > given a self request > then it uses the caller sub', () => {
-      controller.checkWithdrawMyCashback(reqWithUser('user-self'));
+    it('checkWithdrawMyCashback > given a self request > then it uses the caller sub', async () => {
+      await controller.checkWithdrawMyCashback(reqWithUser('user-self'));
       expect(service.checkWithdrawMyCashback).toHaveBeenCalledWith(
         'user-self',
         undefined,
@@ -718,14 +718,14 @@ describe('WithdrawController', () => {
     // Manual payout request is balance-gated downstream; the controller must
     // bind the request to the caller's own id so the balance check applies to
     // the right account.
-    it('createManualRequest > given a manual body > then service is called with the body, caller, and command key', () => {
+    it('createManualRequest > given a manual body > then service is called with the body, caller, and command key', async () => {
       const body: CreateManualWithdrawRequestDto = {
         address: '0x' + 'a'.repeat(40),
         currency: 'USDT',
         amount: 12.5,
       };
 
-      controller.createManualRequest(
+      await controller.createManualRequest(
         reqWithUser('owner-1'),
         body,
         'manual-idem-1',
@@ -1008,8 +1008,11 @@ describe('WithdrawController', () => {
     // only fetch their own withdrawal. The controller must forward the
     // requester sub as the second argument; dropping it would re-open the
     // leak of email/mobile/amount/tx_hash for ANY ObjectId.
-    it('withdrawDetail > given an authed requester > then it scopes the lookup to (id, requesterSub)', () => {
-      controller.withdrawDetail(reqWithUser('requester-1'), 'withdraw-42');
+    it('withdrawDetail > given an authed requester > then it scopes the lookup to (id, requesterSub)', async () => {
+      await controller.withdrawDetail(
+        reqWithUser('requester-1'),
+        'withdraw-42',
+      );
 
       expect(service.detailWithdraw).toHaveBeenCalledWith(
         'withdraw-42',
@@ -1017,8 +1020,8 @@ describe('WithdrawController', () => {
       );
     });
 
-    it('withdrawDetail > given no user on the request > then requesterId is forwarded as undefined (service decides)', () => {
-      controller.withdrawDetail(reqWithUser(undefined), 'withdraw-42');
+    it('withdrawDetail > given no user on the request > then requesterId is forwarded as undefined (service decides)', async () => {
+      await controller.withdrawDetail(reqWithUser(undefined), 'withdraw-42');
 
       expect(service.detailWithdraw).toHaveBeenCalledWith(
         'withdraw-42',
@@ -1243,8 +1246,8 @@ describe('WithdrawController', () => {
       );
     });
 
-    it('getMethodList > given an authed user > then service is scoped to the caller sub', () => {
-      controller.getMethodList(reqWithUser('owner-1'));
+    it('getMethodList > given an authed user > then service is scoped to the caller sub', async () => {
+      await controller.getMethodList(reqWithUser('owner-1'));
       expect(service.getMethodList).toHaveBeenCalledWith('owner-1');
     });
 
@@ -1260,12 +1263,12 @@ describe('WithdrawController', () => {
       expect(result).toEqual([{ code: '004', name: 'KBANK' }]);
     });
 
-    it('deleteMethodData > given a method id > then service.deleteMethodData is scoped to (id, caller sub) — IDOR guard', () => {
-      controller.deleteMethodData('m-1', reqWithUser('owner-1'));
+    it('deleteMethodData > given a method id > then service.deleteMethodData is scoped to (id, caller sub) — IDOR guard', async () => {
+      await controller.deleteMethodData('m-1', reqWithUser('owner-1'));
       expect(service.deleteMethodData).toHaveBeenCalledWith('m-1', 'owner-1');
     });
 
-    it('updateMethodData > given an id and body > then service.updateMethodData is scoped to (id, caller sub, body) — IDOR guard', () => {
+    it('updateMethodData > given an id and body > then service.updateMethodData is scoped to (id, caller sub, body) — IDOR guard', async () => {
       const body = {
         account_no: 1,
         account_name: 'Bob',
@@ -1274,7 +1277,7 @@ describe('WithdrawController', () => {
         is_default: true,
       } as unknown as CreateWithdrawMethod;
 
-      controller.updateMethodData('m-1', body, reqWithUser('owner-1'));
+      await controller.updateMethodData('m-1', body, reqWithUser('owner-1'));
 
       expect(service.updateMethodData).toHaveBeenCalledWith(
         'm-1',
@@ -1283,14 +1286,17 @@ describe('WithdrawController', () => {
       );
     });
 
-    it('correctPayoutDetails > given a body > then service.correctPayoutDetails is scoped to (caller sub, body) — IDOR guard', () => {
+    it('correctPayoutDetails > given a body > then service.correctPayoutDetails is scoped to (caller sub, body) — IDOR guard', async () => {
       const body = {
         account_number: '1234567890',
         account_name: 'Somchai',
         bank_name: 'Krungthai',
       };
 
-      controller.correctPayoutDetails(body as never, reqWithUser('owner-1'));
+      await controller.correctPayoutDetails(
+        body as never,
+        reqWithUser('owner-1'),
+      );
 
       expect(service.correctPayoutDetails).toHaveBeenCalledWith(
         'owner-1',
@@ -1300,7 +1306,7 @@ describe('WithdrawController', () => {
   });
 
   describe('signature', () => {
-    it('getSign > given a sign DTO > then it binds the request to the authenticated subject', () => {
+    it('getSign > given a sign DTO > then it binds the request to the authenticated subject', async () => {
       const dto: GETSignDTO = {
         userid: 'u1',
         userAddress: '0x' + 'a'.repeat(40),
@@ -1310,12 +1316,12 @@ describe('WithdrawController', () => {
         chain: 42220,
       };
 
-      controller.getSign(reqWithUser('u1'), dto);
+      await controller.getSign(reqWithUser('u1'), dto);
 
       expect(service.getSign).toHaveBeenCalledWith(dto, 'u1');
     });
 
-    it('getSign > given no authenticated subject > then it forwards no fallback identity', () => {
+    it('getSign > given no authenticated subject > then it forwards no fallback identity', async () => {
       const dto = {
         userid: 'attacker-controlled',
         userAddress: '0x' + 'a'.repeat(40),
@@ -1325,7 +1331,7 @@ describe('WithdrawController', () => {
         chain: 42220,
       } as GETSignDTO;
 
-      controller.getSign(reqWithUser(undefined), dto);
+      await controller.getSign(reqWithUser(undefined), dto);
 
       expect(service.getSign).toHaveBeenCalledWith(dto, undefined);
     });

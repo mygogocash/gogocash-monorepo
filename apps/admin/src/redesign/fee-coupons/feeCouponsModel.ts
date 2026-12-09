@@ -252,12 +252,12 @@ export function isFeeCouponEnded(row: FeeCoupon, now = new Date()): boolean {
 
 export function randomFeeCouponCode(): string {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  // A code is a bearer key to a fee cut, so it comes from the CSPRNG. The 32
-  // letters divide 256, so `byte % 32` favours none of them.
+  // A code is a bearer key to a fee cut, so it comes from the CSPRNG.
+  // Masking 5 bits (& 0x1f) selects uniformly across all 32 alphabet chars.
   const bytes = crypto.getRandomValues(new Uint8Array(6));
   let out = "GGC";
   for (const byte of bytes) {
-    out += alphabet[byte % alphabet.length]!;
+    out += alphabet[byte & 0x1f]!;
   }
   return out;
 }

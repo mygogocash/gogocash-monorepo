@@ -41,6 +41,8 @@ export interface RevenueCatWebhookInboxContractHarness {
   store(...rows: Row[]): Promise<void>;
   /** The rows as stored, in any order, without `_id`, `__v`, `createdAt` and `updatedAt`. */
   rows(): Promise<Row[]>;
+  /** Set false on typed SQL schemas where `status` is `NOT NULL` (cannot be omitted). */
+  supportsMissingStatus?: boolean;
 }
 
 const MINUTE = 60_000;
@@ -151,15 +153,17 @@ export function describeRevenueCatWebhookInboxPortContract(
         });
       });
 
-      it('answers the hydrated received default when raw status is absent', async () => {
-        const row = received('delivery', { status: undefined });
-        await h.store(row);
-        await expect(h.port().findEvent('delivery')).resolves.toStrictEqual({
-          body_sha256: row.body_sha256,
-          status: 'received',
+      if (h.supportsMissingStatus !== false) {
+        it('answers the hydrated received default when raw status is absent', async () => {
+          const row = received('delivery', { status: undefined });
+          await h.store(row);
+          await expect(h.port().findEvent('delivery')).resolves.toStrictEqual({
+            body_sha256: row.body_sha256,
+            status: 'received',
+          });
+          expect(await rowsNow()).toStrictEqual([row]);
         });
-        expect(await rowsNow()).toStrictEqual([row]);
-      });
+      }
 
       it('answers null when no row holds the event id (decoys: the id in another case, and the id with a suffix)', async () => {
         await h.store(received('Delivery'), received('delivery-2'));
@@ -269,14 +273,16 @@ export function describeRevenueCatWebhookInboxPortContract(
         },
       );
 
-      it('answers false and changes nothing when raw status is absent', async () => {
-        const row = received('delivery', { status: undefined });
-        await h.store(row);
-        await expect(h.port().claim(claimOf('delivery', 2))).resolves.toBe(
-          false,
-        );
-        expect(await rowsNow()).toStrictEqual([row]);
-      });
+      if (h.supportsMissingStatus !== false) {
+        it('answers false and changes nothing when raw status is absent', async () => {
+          const row = received('delivery', { status: undefined });
+          await h.store(row);
+          await expect(h.port().claim(claimOf('delivery', 2))).resolves.toBe(
+            false,
+          );
+          expect(await rowsNow()).toStrictEqual([row]);
+        });
+      }
 
       it.each([
         ['a lease that expires one millisecond after now', at(1)],

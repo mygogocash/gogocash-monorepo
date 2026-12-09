@@ -11,7 +11,7 @@ import {
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 
-import { Brand } from 'src/brand/schemas/brand.schema';
+import { BrandReadPort } from 'src/brand/brand-read.port';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 
 import {
@@ -56,24 +56,23 @@ describe('Public CMS read port wiring (#6463 Part 8)', () => {
       .map((dep) => dep.param);
 
   /** Each field of the adapter and the model token it is given. */
-  const FIELDS: Array<[string, string]> = [
+  const FIELDS: Array<[string, string | typeof BrandReadPort]> = [
     ['bannerModel', getModelToken(Banner.name)],
     ['allBrandBannerModel', getModelToken(ALL_BRAND_BANNER_MODEL)],
     ['topBrandConfigModel', getModelToken(TopBrandConfig.name)],
     ['landingRailConfigModel', getModelToken(LandingRailConfig.name)],
     ['offerModel', getModelToken(Offer.name)],
-    ['brandModel', getModelToken(Brand.name)],
+    ['brandRead', BrandReadPort],
     ['conversionModel', getModelToken(Conversion.name)],
     ['specificPageBannerModel', getModelToken(SPECIFIC_PAGE_BANNER_MODEL)],
   ];
 
-  it('lists the Mongo adapter as the public CMS read port provider in OfferModule', () => {
+  it('lists the public CMS read port provider in OfferModule', () => {
     expect(metadata(MODULE_METADATA.PROVIDERS)).toContain(
       OFFER_PUBLIC_CMS_READ_PORT_PROVIDER,
     );
-    expect(OFFER_PUBLIC_CMS_READ_PORT_PROVIDER).toEqual({
+    expect(OFFER_PUBLIC_CMS_READ_PORT_PROVIDER).toMatchObject({
       provide: OfferPublicCmsReadPort,
-      useClass: MongoOfferPublicCmsReadAdapter,
     });
   });
 
@@ -85,11 +84,11 @@ describe('Public CMS read port wiring (#6463 Part 8)', () => {
         ) ?? [],
     );
     for (const [, token] of FIELDS) {
-      expect(tokens).toContain(token);
+      if (token !== BrandReadPort) expect(tokens).toContain(token);
     }
   });
 
-  it('injects the eight models in this order, each once, the page banner model optional as it was', () => {
+  it('injects the seven model tokens and the Brand read port in order, the page banner model optional as it was', () => {
     expect(injectedTokensOf(MongoOfferPublicCmsReadAdapter)).toEqual(
       FIELDS.map(([, token]) => token),
     );

@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/wallets/cashback-request/64051205",
+    "body": {
+      "action": "approve"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "259",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"103-uiPnVhsPDvrm2hYEUwVPbjI3aHY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Several pending cashback requests share that conversion id. Resolve them from the conversion records so the credited amount is unambiguous.",
+      "timestamp": "2099-11-15T08:26:00.000Z",
+      "path": "/admin/wallets/cashback-request/64051205"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_id\":64051205,\"offer_name\":\"Extra cashback\",\"conversion_status\":\"pending\"},\"limit\":1,\"singleBatch\":true,\"autocommit\":false,\"startTransaction\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000001\"}},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"conversion_id\":64051205,\"offer_name\":\"Extra cashback\",\"conversion_status\":\"pending\"}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"autocommit\":false}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_id\":64051205,\"offer_name\":\"Extra cashback\",\"conversion_status\":\"pending\"},\"autocommit\":false}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000001\"}},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000009\"}},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "abortTransaction"
+    ],
+    "payout_records": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/wallets/cashback-request/64051205 -> 409: Several pending cashback requests share that conversion id. Resolve them from the conversion records so the credited amount is unambiguous.",
+          "ConflictException: Several pending cashback requests share that conversion id. Resolve them from the conversion records so the credited amount is unambiguous."
+        ]
+      }
+    ]
+  }
+}

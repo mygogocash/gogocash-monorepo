@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/withdraw-fee-coupons/13a008000000000000000001",
+    "body": {
+      "usage_per_user": 0
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "170",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"aa-Wk2m2atkAqNgXUXIQZkjmk2cp9I\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "usage_per_user must not be less than 1",
+      "timestamp": "2099-11-15T12:15:00.000Z",
+      "path": "/admin/withdraw-fee-coupons/13a008000000000000000001"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "wire": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/withdraw-fee-coupons/13a008000000000000000001 -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

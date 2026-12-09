@@ -6,7 +6,7 @@
  * `--include-cps-5005`. Mutations go through Admin API, never Mongo writes.
  *
  * Required env (never paste values in chat):
- *   MONGO_URI
+ *   MONGO_URI (default DATA_STORE=mongo) or POSTGRES_URL (with DATA_STORE=postgres)
  *   GOGOCASH_ADMIN_ACCESS_TOKEN or ADMIN_JWT
  *     (the API refuses direct password sign-in since #4065, so an email and
  *     password cannot be used here)
@@ -37,6 +37,8 @@ import {
   requireStuckRows,
   resolveAdminToken,
   resolveApiUrl,
+  resolveDataStore,
+  validatePostgresUrl,
 } from "./tiktok-shop-1525-lib.mjs";
 
 function runAudit(json) {
@@ -111,7 +113,15 @@ async function main() {
     requireAdminCredentialsForApply(process.env);
   }
 
-  if (!process.env.MONGO_URI?.trim()) {
+  const dataStore = resolveDataStore(process.env);
+  if (dataStore === "postgres") {
+    if (!process.env.POSTGRES_URL?.trim()) {
+      console.error("POSTGRES_URL is required.");
+      process.exitCode = 1;
+      return;
+    }
+    validatePostgresUrl(process.env.POSTGRES_URL);
+  } else if (!process.env.MONGO_URI?.trim()) {
     console.error("MONGO_URI is required.");
     process.exitCode = 1;
     return;

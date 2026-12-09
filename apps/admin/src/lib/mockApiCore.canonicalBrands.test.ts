@@ -21,6 +21,10 @@ const REPO_ROOT = resolve(
 );
 const source = (path: string) => readFileSync(resolve(REPO_ROOT, path), "utf8");
 const SERVICE = "apps/api/src/brand/brand.service.ts";
+/** Where #6464 Part 6 moved the list's MongoDB reads (BrandReadPort). */
+const ADAPTER = "apps/api/src/brand/brand-read.mongo.adapter.ts";
+/** Where BrandService's remaining ops moved behind BrandOpsPort. */
+const OPS_ADAPTER = "apps/api/src/brand/brand-ops.mongo.adapter.ts";
 const PRESENTATION = "apps/api/src/brand/brand-presentation.ts";
 const SCHEMA = "apps/api/src/brand/schemas/brand.schema.ts";
 const CONTROLLER = "apps/api/src/brand/brand.controller.ts";
@@ -86,6 +90,21 @@ function listSource(): string {
     service.indexOf("  async list("),
     service.indexOf("  async findOne("),
   );
+}
+
+/**
+ * The body of the adapter method `BrandService.list` reads through, from its
+ * signature to the next marker. The list must still call it, so the pin never
+ * reads adapter code the list has stopped using.
+ */
+function listAdapterMethod(name: string, next: string): string {
+  expect(listSource()).toContain(`this.brandRead.${name}(`);
+  const adapter = source(ADAPTER);
+  const start = adapter.indexOf(`  async ${name}(`);
+  expect(start, `${name} not found in ${ADAPTER}`).toBeGreaterThanOrEqual(0);
+  const end = adapter.indexOf(next, start + 1);
+  expect(end, `${next} not found after ${name}`).toBeGreaterThan(start);
+  return adapter.slice(start, end);
 }
 
 /** `PATCH /brand/:id/switch` as the brand page sends it. */
@@ -214,12 +233,14 @@ describe("mock API > GET /brand (BrandController.list)", () => {
   });
 
   it("sends each variant with the list's own fields (the API's select) and the brand's presentation", async () => {
-    const service = source(SERVICE);
-    const listBody = service.slice(
-      service.indexOf("  async list("),
-      service.indexOf("  async findOne("),
-    );
-    const selected = block(listBody, /\.select\(\s*'([^']+)'/).split(/\s+/);
+    // #6464 Part 6: the list's variant read runs in the adapter, its select
+    // a named constant there.
+    const variantRead = listAdapterMethod("listBrandListVariants", "\n}\n");
+    const selectName = block(variantRead, /\.select\(\s*([A-Z_]+)\s*\)/);
+    const selected = block(
+      source(ADAPTER),
+      new RegExp(`const ${selectName} =\\s*'([^']+)';`),
+    ).split(/\s+/);
     const presented = [
       ...block(
         source(PRESENTATION),
@@ -261,9 +282,11 @@ describe("mock API > GET /brand (BrandController.list)", () => {
   });
 
   it("leaves a switched-off brand out, as the API's { disabled: false } filter, and lists it again once switched on (#5705 review round 1, M1)", async () => {
-    expect(listSource()).toContain(
-      "const filter: QueryFilter<Brand> = { disabled: false };",
-    );
+    // #6464 Part 6: the list's brand page read, filter included, runs in the
+    // adapter.
+    expect(
+      listAdapterMethod("listBrandPage", "  async listBrandListVariants("),
+    ).toContain("const filter: QueryFilter<Brand> = { disabled: false };");
     const before = await list("limit=100");
     expect(before.data.map((brand) => brand._id)).toContain(SHOPEE);
     expect((await list("search=shop&limit=8")).data.map((b) => b._id)).toEqual([
@@ -378,13 +401,21 @@ describe("mock API > GET /brand/:id (BrandController.findOne)", () => {
       program_count: expect.any(Number),
     });
     // #5705 review round 1, M1: the API writes the flag and the record
-    // together, and hides the brand's live programs with them.
+    // together, and hides the brand's live programs with them (delegated from
+    // BrandService.switchBrand to BrandOpsPort).
     const service = source(SERVICE);
-    expect(service).toContain(
-      "{ $set: { disabled: true, switched_off: record } }",
+    expect(service).toMatch(
+      /this\.ops\(\)\.claimBrandSwitchOff\(\s*brandId,\s*record,/,
     );
     expect(service).toMatch(
-      /_id: \{ \$in: record\.offer_ids \},\s*brand_id: brandId,\s*disabled: \{ \$ne: true \},\s*\},\s*\{ \$set: \{ disabled: true \} \}/,
+      /this\.ops\(\)\.disableBrandOffersByIds\(\s*brandId,\s*record\.offer_ids,/,
+    );
+    const opsAdapter = source(OPS_ADAPTER);
+    expect(opsAdapter).toContain(
+      "{ $set: { disabled: true, switched_off: record } }",
+    );
+    expect(opsAdapter).toMatch(
+      /_id: \{ \$in: offerIds \},\s*brand_id: brandId,\s*disabled: \{ \$ne: true \},\s*\},\s*\{ \$set: \{ disabled: true \} \}/,
     );
     expect(read.disabled).toBe(true);
     expect(read.variants.length).toBeGreaterThan(0);

@@ -1,0 +1,77 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/wallets/640511000000000000000001/adjust",
+    "headers": {
+      "idempotency-key": "step-key-0001"
+    },
+    "body": {
+      "type": "credit",
+      "amount": 5,
+      "currency": "THB",
+      "reason": "Synthetic reason the admin typed"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "245",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"f5-UMrAk3ESJ8im2QHIitrBwt9OPJs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This member's wallet is frozen. Unfreeze it before giving a reward. Nothing was credited.",
+      "code": "MEMBER_WALLET_FROZEN",
+      "timestamp": "2099-11-15T07:53:00.000Z",
+      "path": "/admin/wallets/640511000000000000000001/adjust"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [],
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"640511000000000000000001\"},\"merged_into_user_id\":null},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T07:53:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}},\"autocommit\":false,\"startTransaction\":true}",
+      "find walletadjustments {\"find\":\"walletadjustments\",\"filter\":{\"user_id\":{\"$oid\":\"640511000000000000000001\"},\"idempotency_key\":\"step-key-0001\"},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find reward_key_releases {\"find\":\"reward_key_releases\",\"filter\":{\"idempotency_key\":\"step-key-0001\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find reward_key_refusals {\"find\":\"reward_key_refusals\",\"filter\":{\"idempotency_key\":\"step-key-0001\"},\"projection\":{\"user_id\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "abortTransaction"
+    ],
+    "payout_records": [],
+    "rows": {
+      "users": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640511000000000000000001"
+            },
+            "country": "TH",
+            "createdAt": {
+              "$date": "2026-11-01T03:01:00.000Z"
+            },
+            "email": "member.one@example.invalid",
+            "id_firebase": "recorded-firebase-1",
+            "market": "TH",
+            "updatedAt": {
+              "$date": "2026-11-01T19:41:00.000Z"
+            },
+            "username": "Synthetic One",
+            "wallet_frozen": true
+          }
+        }
+      ]
+    },
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/wallets/640511000000000000000001/adjust -> 403: This member's wallet is frozen. Unfreeze it before giving a reward. Nothing was credited.",
+          "ForbiddenException: This member's wallet is frozen. Unfreeze it before giving a reward. Nothing was credited."
+        ]
+      }
+    ]
+  }
+}

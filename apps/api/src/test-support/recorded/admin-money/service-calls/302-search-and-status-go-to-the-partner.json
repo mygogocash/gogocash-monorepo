@@ -1,0 +1,52 @@
+{
+  "call": {
+    "method": "getConversionInvolveAll",
+    "args": [
+      1,
+      10,
+      "Synthetic",
+      "approved"
+    ]
+  },
+  "output": {
+    "answer": {
+      "status": 200,
+      "data": {
+        "data": [
+          {
+            "conversion_id": 7004,
+            "offer_name": "Synthetic Partner Offer 4",
+            "conversion_status": "pending",
+            "datetime_conversion": "2026-11-01T09:00:00.000Z",
+            "aff_sub1": "6405031a0100000000000001",
+            "user": {
+              "username": "alphamember",
+              "email": "alpha.member@example.invalid",
+              "_id": "6405031a0100000000000001"
+            }
+          }
+        ],
+        "count": 1
+      }
+    }
+  },
+  "effects": {
+    "wire": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"6405031a0100000000000001\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "involve": [
+      [
+        "getConversionAll",
+        {
+          "page": 1,
+          "limit": 10
+        },
+        {
+          "offer_name": "Synthetic",
+          "conversion_status": "approved"
+        }
+      ]
+    ],
+    "logs": []
+  }
+}

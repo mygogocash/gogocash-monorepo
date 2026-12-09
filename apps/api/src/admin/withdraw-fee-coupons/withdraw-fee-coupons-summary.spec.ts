@@ -1,6 +1,8 @@
 import { ForbiddenException, Logger } from '@nestjs/common';
 import { ADMIN_V2_OUT_OF_SCOPE_MESSAGE } from '@gogocash/contracts';
 import { Types } from 'mongoose';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import { MongoWithdrawFeeCouponsAdapter } from './withdraw-fee-coupons.mongo.adapter';
 
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import {
@@ -357,14 +359,17 @@ function makeService(
   const activity = {
     append: jest.fn(),
     appendRead: jest.fn(),
-    appendRequired: jest.fn(),
+    appendRequiredInTx: jest.fn(),
   };
+  // #6405 Part Q1a, PR B: the models go behind the port's MongoDB adapter.
   const service = new WithdrawFeeCouponsService(
-    coupons as never,
+    new MongoWithdrawFeeCouponsAdapter(
+      coupons as never,
+      uses as never,
+      withdrawals as never,
+    ),
     activity as never,
-    {} as never,
-    uses as never,
-    withdrawals as never,
+    new MongoTransactionAdapter({} as never),
   );
   return { service, coupons, uses, withdrawals, activity };
 }
@@ -742,11 +747,13 @@ describe('WithdrawFeeCouponsService.summary (#4361)', () => {
       const deps: unknown[] = [coupons, {}, {}, uses, withdrawals];
       deps[missing] = undefined;
       const service = new WithdrawFeeCouponsService(
-        deps[0] as never,
+        new MongoWithdrawFeeCouponsAdapter(
+          deps[0] as never,
+          deps[3] as never,
+          deps[4] as never,
+        ),
         deps[1] as never,
-        deps[2] as never,
-        deps[3] as never,
-        deps[4] as never,
+        new MongoTransactionAdapter(deps[2] as never),
       );
       await expect(service.summary(undefined, NOW, HQ_ACCESS)).rejects.toThrow(
         /is not injected/,
@@ -761,7 +768,7 @@ describe('WithdrawFeeCouponsService.summary (#4361)', () => {
     await service.list({ search: 'free' }, HQ_ACCESS);
     expect(activity.append).not.toHaveBeenCalled();
     expect(activity.appendRead).not.toHaveBeenCalled();
-    expect(activity.appendRequired).not.toHaveBeenCalled();
+    expect(activity.appendRequiredInTx).not.toHaveBeenCalled();
   });
 
   it('leaves the list as it was: the same rows, newest first, paged, with the total (PIN)', async () => {

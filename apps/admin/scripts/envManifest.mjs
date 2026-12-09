@@ -41,7 +41,32 @@ function hostname(value) {
   }
 }
 
-export function findAdminEnvProblems(env) {
+export function findAdminEnvProblems(env, options = {}) {
+  const { requirePublicApiUrl = false } = options;
+  const problems = [];
+
+  if (requirePublicApiUrl) {
+    const publicApiUrl = orNull(env.NEXT_PUBLIC_API_URL);
+    if (!publicApiUrl) {
+      problems.push(
+        "NEXT_PUBLIC_API_URL is required for Cloudflare admin builds so Next does not inline mock mode (/api/mock).",
+      );
+    } else {
+      try {
+        const parsed = new URL(publicApiUrl);
+        if (parsed.protocol !== "https:") {
+          problems.push(
+            "NEXT_PUBLIC_API_URL must be a valid https:// URL for Cloudflare admin builds.",
+          );
+        }
+      } catch {
+        problems.push(
+          "NEXT_PUBLIC_API_URL must be a valid https:// URL for Cloudflare admin builds.",
+        );
+      }
+    }
+  }
+
   const outputUrls = [
     env.NEXT_PUBLIC_API_URL,
     env.NEXT_PUBLIC_APP_URL,
@@ -51,17 +76,19 @@ export function findAdminEnvProblems(env) {
     .map(hostname)
     .filter((host) => LEGACY_PRODUCTION_OUTPUT_HOSTS.has(host));
 
-  return legacyHosts.length === 0
-    ? []
-    : [
-        `Legacy beta hosts are inbound compatibility aliases only and cannot be emitted by an admin build: ${[
-          ...new Set(legacyHosts),
-        ].join(", ")}.`,
-      ];
+  if (legacyHosts.length > 0) {
+    problems.push(
+      `Legacy beta hosts are inbound compatibility aliases only and cannot be emitted by an admin build: ${[
+        ...new Set(legacyHosts),
+      ].join(", ")}.`,
+    );
+  }
+
+  return problems;
 }
 
-export function assertAdminEnv(env) {
-  const problems = findAdminEnvProblems(env);
+export function assertAdminEnv(env, options = {}) {
+  const problems = findAdminEnvProblems(env, options);
   if (problems.length > 0) {
     throw new Error(problems.join("\n"));
   }

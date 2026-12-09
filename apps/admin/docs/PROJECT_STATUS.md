@@ -70,7 +70,7 @@ Internal **Next.js 16 (App Router)** admin dashboard for GoGoCash — users, off
 ```bash
 npm test          # vitest — 456 tests across 64 files (all green)
 npx tsc --noEmit  # type check (clean)
-npm run lint      # eslint (clean; 1 pre-existing warning in OffersTable)
+npm run lint      # oxlint and admin's guard scripts (clean)
 npx prettier --check .
 ```
 

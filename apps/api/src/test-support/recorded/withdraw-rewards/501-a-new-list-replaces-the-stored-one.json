@@ -1,0 +1,97 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/create-reward-list",
+    "body": {
+      "list": [
+        {
+          "rank": 1,
+          "reward": 1200,
+          "currency": "USD"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "186",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ba-JmfRmmff0tmP45+vDZZC82BPa3o\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "name": "quest",
+      "data": [
+        {
+          "rank": 1,
+          "reward": 1200,
+          "currency": "USD"
+        }
+      ],
+      "_id": "f4491c3c0305060402000001",
+      "createdAt": "2099-11-15T13:21:00.000Z",
+      "updatedAt": "2099-11-15T13:21:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "commands": [
+      "find rewardlists {\"find\":\"rewardlists\",\"filter\":{\"name\":\"quest\"},\"limit\":1,\"singleBatch\":true}",
+      "delete rewardlists {\"delete\":\"rewardlists\",\"deletes\":[{\"q\":{\"name\":\"quest\"},\"limit\":1}],\"ordered\":true}",
+      "insert rewardlists {\"insert\":\"rewardlists\",\"documents\":[{\"name\":\"quest\",\"data\":[{\"rank\":1,\"reward\":1200,\"currency\":\"USD\"}],\"_id\":{\"$oid\":\"f4491c3c0305060402000001\"},\"createdAt\":{\"$date\":\"2099-11-15T13:21:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T13:21:00.000Z\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "rows": {
+      "rewardlists": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f4491c3c0305060402000001"
+            },
+            "createdAt": {
+              "$date": "2099-11-15T13:21:00.000Z"
+            },
+            "data": [
+              {
+                "currency": "USD",
+                "rank": 1,
+                "reward": 1200
+              }
+            ],
+            "name": "quest",
+            "updatedAt": {
+              "$date": "2099-11-15T13:21:00.000Z"
+            }
+          }
+        },
+        {
+          "op": "deleted",
+          "row": {
+            "_id": {
+              "$oid": "640571000000000000000001"
+            },
+            "createdAt": {
+              "$date": "2099-11-10T05:00:00.000Z"
+            },
+            "data": [
+              {
+                "currency": "THB",
+                "rank": 1,
+                "reward": 300
+              }
+            ],
+            "name": "quest",
+            "updatedAt": {
+              "$date": "2099-11-10T05:00:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "admin_activity_events": [],
+    "logs": [],
+    "board": [],
+    "outside": []
+  }
+}

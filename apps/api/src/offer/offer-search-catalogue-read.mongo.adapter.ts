@@ -1,13 +1,16 @@
-import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { Inject, Injectable, type Provider } from '@nestjs/common';
+import { InjectModel, getModelToken } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { FeaturedSearchTerm } from 'src/admin/search/schemas/featured-term.schema';
 import { SearchBlacklist } from 'src/admin/search/schemas/blacklist.schema';
 import { SearchBoostRule } from 'src/admin/search/schemas/boost-rule.schema';
-import { Brand } from 'src/brand/schemas/brand.schema';
+import { BrandReadPort } from 'src/brand/brand-read.port';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
-import { MARKET_DEDUPE_BRAND_SELECT } from './offer-market-dedupe';
 import { plainRows } from './offer-plain-rows';
 import {
   OfferSearchCatalogueReadPort,
@@ -17,6 +20,7 @@ import {
   type SearchBoostRuleRow,
   type SearchRankingRules,
 } from './offer-search-catalogue-read.port';
+import { PostgresOfferSearchCatalogueReadAdapter } from './offer-search-catalogue-read.postgres.adapter';
 
 /**
  * `OfferSearchCatalogueReadPort` on MongoDB (#6463). Each read is the one
@@ -24,9 +28,8 @@ import {
  * and `lean` read, and no `.exec()` (the service awaited the query). A store
  * error is rethrown.
  *
- * The three search collections belong to the admin search module (#6402) and
- * Brand to #6464; this adapter is the offer module's named exception for
- * them.
+ * The three search collections belong to admin search (#6402). Brand reads
+ * delegate to BrandReadPort (#6464 Part 21).
  */
 @Injectable()
 export class MongoOfferSearchCatalogueReadAdapter extends OfferSearchCatalogueReadPort {
@@ -37,7 +40,8 @@ export class MongoOfferSearchCatalogueReadAdapter extends OfferSearchCatalogueRe
     private readonly searchBoostModel: Model<SearchBoostRule>,
     @InjectModel(FeaturedSearchTerm.name)
     private readonly featuredSearchModel: Model<FeaturedSearchTerm>,
-    @InjectModel(Brand.name) private readonly brandModel: Model<Brand>,
+    @Inject(BrandReadPort)
+    private readonly brandRead: Pick<BrandReadPort, 'findMarketDedupeBrands'>,
   ) {
     super();
   }
@@ -74,16 +78,50 @@ export class MongoOfferSearchCatalogueReadAdapter extends OfferSearchCatalogueRe
   async findMarketDedupeBrands(
     brandIds: readonly string[],
   ): Promise<MarketDedupeBrandRow[]> {
-    const rows = await this.brandModel
-      .find({ _id: { $in: [...brandIds] }, disabled: { $ne: true } } as never)
-      .select(MARKET_DEDUPE_BRAND_SELECT)
-      .lean();
-    return plainRows(rows) as MarketDedupeBrandRow[];
+    return (await this.brandRead.findMarketDedupeBrands(
+      brandIds,
+    )) as MarketDedupeBrandRow[];
   }
 }
 
-/** The search-catalogue read port, on MongoDB, for OfferModule's providers. */
+/** The search-catalogue read port provider for OfferModule's providers. */
 export const OFFER_SEARCH_CATALOGUE_READ_PORT_PROVIDER: Provider = {
   provide: OfferSearchCatalogueReadPort,
-  useClass: MongoOfferSearchCatalogueReadAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    searchBlacklistModel?: Model<SearchBlacklist>,
+    searchBoostModel?: Model<SearchBoostRule>,
+    featuredSearchModel?: Model<FeaturedSearchTerm>,
+    brandRead?: Pick<BrandReadPort, 'findMarketDedupeBrands'>,
+  ): OfferSearchCatalogueReadPort => {
+    if (resolveDataStoreConfig(process.env).store !== 'postgres') {
+      if (
+        !searchBlacklistModel ||
+        !searchBoostModel ||
+        !featuredSearchModel ||
+        !brandRead
+      ) {
+        throw new Error(
+          'Search models and BrandReadPort are required when DATA_STORE is mongo.',
+        );
+      }
+      return new MongoOfferSearchCatalogueReadAdapter(
+        searchBlacklistModel,
+        searchBoostModel,
+        featuredSearchModel,
+        brandRead,
+      );
+    }
+    if (!pool) {
+      throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+    }
+    return new PostgresOfferSearchCatalogueReadAdapter(pool);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(SearchBlacklist.name), optional: true },
+    { token: getModelToken(SearchBoostRule.name), optional: true },
+    { token: getModelToken(FeaturedSearchTerm.name), optional: true },
+    { token: BrandReadPort, optional: true },
+  ],
 };

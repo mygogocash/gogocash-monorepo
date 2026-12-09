@@ -12,9 +12,26 @@ import {
 } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
 import { AffiliateCataloguePort } from 'src/affiliate/affiliate-catalogue.port';
 import { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline.schema';
+import { Brand } from 'src/brand/schemas/brand.schema';
+import {
+  MongoOfferCashbackAllowedAdapter,
+  OFFER_CASHBACK_ALLOWED_PORT_PROVIDER,
+} from 'src/offer/offer-cashback-allowed.mongo.adapter';
+import { OfferCashbackAllowedPort } from 'src/offer/offer-cashback-allowed.port';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { BrandTermsVersion } from 'src/withdraw/schemas/brand-terms-version.schema';
 
+import {
+  DataAccessModule,
+  POSTGRES_POOL,
+} from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
+import {
+  FLAGGED_PROGRAMME_HOLD_PORT_PROVIDER,
+  MongoFlaggedProgrammeHoldAdapter,
+} from './flagged-programme-hold.mongo.adapter';
+import { PostgresFlaggedProgrammeHoldAdapter } from './flagged-programme-hold.postgres.adapter';
+import { FlaggedProgrammeHoldPort } from './flagged-programme-hold.port';
 import { FlaggedProgrammeHoldService } from './flagged-programme-hold.service';
 import { InvolveModule } from './involve.module';
 
@@ -63,39 +80,93 @@ describe("FlaggedProgrammeHoldService's catalogue port wiring (#6398 Part 7a)", 
     else process.env.BRAND_TERMS_HISTORY_FROM = OLD_FROM;
   });
 
-  it('lists the hold service and the catalogue port in InvolveModule', () => {
+  it('lists the hold service and its ports in InvolveModule', () => {
+    const imports = (Reflect.getMetadata(
+      MODULE_METADATA.IMPORTS,
+      InvolveModule,
+    ) ?? []) as unknown[];
+    expect(imports).toContain(DataAccessModule);
     const providers = Reflect.getMetadata(
       MODULE_METADATA.PROVIDERS,
       InvolveModule,
     ) as unknown[];
     expect(providers).toContain(FlaggedProgrammeHoldService);
+    expect(providers).toContain(OFFER_CASHBACK_ALLOWED_PORT_PROVIDER);
     expect(providers).toContain(AFFILIATE_CATALOGUE_PORT_PROVIDER);
+    expect(providers).toContain(FLAGGED_PROGRAMME_HOLD_PORT_PROVIDER);
   });
 
-  it('takes the port as a required argument', () => {
+  it('switches FlaggedProgrammeHoldPort to PostgresFlaggedProgrammeHoldAdapter when DATA_STORE=postgres and fails closed without POSTGRES_POOL', async () => {
+    const prevStore = process.env.DATA_STORE;
+    const prevPgUrl = process.env.POSTGRES_URL;
+    try {
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL =
+        'postgresql://' +
+        'user:placeholder@localhost:5432/test?sslmode=require';
+
+      const pgModule = await Test.createTestingModule({
+        providers: [
+          FLAGGED_PROGRAMME_HOLD_PORT_PROVIDER,
+          { provide: POSTGRES_POOL, useValue: { query: jest.fn() } },
+        ],
+      }).compile();
+      expect(pgModule.get(FlaggedProgrammeHoldPort)).toBeInstanceOf(
+        PostgresFlaggedProgrammeHoldAdapter,
+      );
+      await pgModule.close();
+
+      await expect(
+        Test.createTestingModule({
+          providers: [
+            FLAGGED_PROGRAMME_HOLD_PORT_PROVIDER,
+            { provide: POSTGRES_POOL, useValue: null },
+          ],
+        }).compile(),
+      ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
+    } finally {
+      if (prevStore === undefined) delete process.env.DATA_STORE;
+      else process.env.DATA_STORE = prevStore;
+      if (prevPgUrl === undefined) delete process.env.POSTGRES_URL;
+      else process.env.POSTGRES_URL = prevPgUrl;
+    }
+  });
+
+  it('takes only ports with no direct Mongoose model tokens', () => {
     const paramtypes = Reflect.getMetadata(
       'design:paramtypes',
       FlaggedProgrammeHoldService,
     ) as unknown[];
+    expect(paramtypes[0]).toBe(OfferCashbackAllowedPort);
     expect(paramtypes[PORT_INDEX]).toBe(AffiliateCataloguePort);
+    expect(paramtypes[2]).toBe(FlaggedProgrammeHoldPort);
     expect(
       (Reflect.getMetadata(
         OPTIONAL_DEPS_METADATA,
         FlaggedProgrammeHoldService,
       ) ?? []) as number[],
     ).toEqual([2]);
+    const declared = (Reflect.getMetadata(
+      SELF_DECLARED_DEPS_METADATA,
+      FlaggedProgrammeHoldService,
+    ) ?? []) as Array<{ index: number; param: unknown }>;
+    expect(declared).toEqual([]);
+  });
+
+  it('builds the hold terms-history adapter from an optional BrandTermsVersion token at index 0', () => {
+    expect(
+      (Reflect.getMetadata(
+        OPTIONAL_DEPS_METADATA,
+        MongoFlaggedProgrammeHoldAdapter,
+      ) ?? []) as number[],
+    ).toEqual([0]);
     const declared = (
       (Reflect.getMetadata(
         SELF_DECLARED_DEPS_METADATA,
-        FlaggedProgrammeHoldService,
+        MongoFlaggedProgrammeHoldAdapter,
       ) ?? []) as Array<{ index: number; param: unknown }>
-    )
-      .map((entry) => [entry.index, entry.param])
-      .sort(([a], [b]) => (a as number) - (b as number));
-    expect(declared).toEqual([
-      [0, getModelToken(Offer.name)],
-      [2, getModelToken(BrandTermsVersion.name)],
-    ]);
+    ).map((entry) => [entry.index, entry.param]);
+    expect(declared).toEqual([[0, getModelToken(BrandTermsVersion.name)]]);
   });
 
   it('refuses to boot without the catalogue port', async () => {
@@ -128,8 +199,11 @@ describe("FlaggedProgrammeHoldService's catalogue port wiring (#6398 Part 7a)", 
     const moduleRef = await Test.createTestingModule({
       providers: [
         FlaggedProgrammeHoldService,
+        OFFER_CASHBACK_ALLOWED_PORT_PROVIDER,
         AFFILIATE_CATALOGUE_PORT_PROVIDER,
+        FLAGGED_PROGRAMME_HOLD_PORT_PROVIDER,
         { provide: getModelToken(Offer.name), useValue: offers },
+        { provide: getModelToken(Brand.name), useValue: {} },
         {
           provide: getModelToken(PartnerFeedBaseline.name),
           useValue: baselines,
@@ -137,6 +211,12 @@ describe("FlaggedProgrammeHoldService's catalogue port wiring (#6398 Part 7a)", 
         { provide: getModelToken(BrandTermsVersion.name), useValue: {} },
       ],
     }).compile();
+    expect(moduleRef.get(OfferCashbackAllowedPort)).toBeInstanceOf(
+      MongoOfferCashbackAllowedAdapter,
+    );
+    expect(moduleRef.get(FlaggedProgrammeHoldPort)).toBeInstanceOf(
+      MongoFlaggedProgrammeHoldAdapter,
+    );
     const port = moduleRef.get(AffiliateCataloguePort);
     expect(port).toBeInstanceOf(MongoAffiliateCatalogueAdapter);
     const hold = moduleRef.get(FlaggedProgrammeHoldService);

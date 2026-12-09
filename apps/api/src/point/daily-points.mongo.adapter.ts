@@ -1,9 +1,13 @@
 import { Injectable, Optional, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import {
   awardReconciledPurchaseConversion,
@@ -301,8 +305,52 @@ export class MongoDailyPointsAdapter extends DailyPointsPort {
   }
 }
 
-/** The daily points port, on MongoDB, for the point module. */
+import { PostgresDailyPointsAdapter } from './daily-points.postgres.adapter';
+
+/** The daily points port, routed by `DATA_STORE` (`mongo` default, `postgres` fail-closed). */
 export const DAILY_POINTS_PORT_PROVIDER: Provider = {
   provide: DailyPointsPort,
-  useClass: MongoDailyPointsAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    conversionModel: Model<Conversion> | undefined,
+    userModel: Model<User> | undefined,
+    feeRateModel: Model<FeeRate> | undefined,
+    referralPayoutModel: Model<ReferralPayout> | undefined,
+    offerModel: Model<Offer> | undefined,
+    walletAdjustmentModel: Model<WalletAdjustment> | undefined,
+  ): DailyPointsPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresDailyPointsAdapter(pool);
+    }
+    if (
+      !conversionModel ||
+      !userModel ||
+      !feeRateModel ||
+      !referralPayoutModel
+    ) {
+      throw new Error(
+        'MongoDailyPointsAdapter requires Conversion, User, FeeRate, and ReferralPayout models when DATA_STORE is mongo.',
+      );
+    }
+    return new MongoDailyPointsAdapter(
+      conversionModel,
+      userModel,
+      feeRateModel,
+      referralPayoutModel,
+      offerModel,
+      walletAdjustmentModel,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Conversion.name), optional: true },
+    { token: getModelToken(User.name), optional: true },
+    { token: getModelToken(FeeRate.name), optional: true },
+    { token: getModelToken(ReferralPayout.name), optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+    { token: getModelToken(WalletAdjustment.name), optional: true },
+  ],
 };

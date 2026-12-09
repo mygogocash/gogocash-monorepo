@@ -1,0 +1,229 @@
+{
+  "call": {
+    "method": "getQuestReferralEarnings",
+    "questId": "000000000000000000000001",
+    "access": "hq",
+    "switch": "true",
+    "startLine": null
+  },
+  "output": {
+    "ok": {
+      "quest_id": "000000000000000000000001",
+      "has_referral_task": true,
+      "rules": {
+        "referral_v2_enabled": true,
+        "referral_v2_started_at": null,
+        "completion_rule": "first_earning_conversion",
+        "points": 101,
+        "joined_points": 50,
+        "purchased_points": 51,
+        "max_referrals_per_user": 10
+      },
+      "totals": {
+        "inviters": 3,
+        "friends_counted": 3,
+        "points_active": 131,
+        "friends_awaiting_phone": null
+      },
+      "inviters": [
+        {
+          "inviter_id": "00000000000000000000000a",
+          "inviter_name": "alice",
+          "friends_counted": 2,
+          "points_active": 101,
+          "friends": [
+            {
+              "friend_id": "000000000000000000000014",
+              "friend_name": "bob",
+              "joined": {
+                "state": "paid",
+                "points": 50
+              },
+              "purchased": {
+                "state": "paid",
+                "points": 51
+              }
+            },
+            {
+              "friend_id": "000000000000000000000015",
+              "friend_name": null,
+              "joined": {
+                "state": "reversed",
+                "points": 0
+              },
+              "purchased": {
+                "state": "none",
+                "points": 0
+              }
+            }
+          ]
+        },
+        {
+          "inviter_id": "00000000000000000000000c",
+          "inviter_name": "carol",
+          "friends_counted": 1,
+          "points_active": 30,
+          "friends": [
+            {
+              "friend_id": "000000000000000000000019",
+              "friend_name": "frank",
+              "joined": {
+                "state": "paid",
+                "points": 30
+              },
+              "purchased": {
+                "state": "none",
+                "points": 0
+              }
+            }
+          ]
+        },
+        {
+          "inviter_id": "00000000000000000000000b",
+          "inviter_name": null,
+          "friends_counted": 0,
+          "points_active": 0,
+          "friends": [
+            {
+              "friend_id": "000000000000000000000016",
+              "friend_name": "dave",
+              "joined": {
+                "state": "refused_cap",
+                "points": 0
+              },
+              "purchased": {
+                "state": "none",
+                "points": 0
+              }
+            },
+            {
+              "friend_id": "000000000000000000000017",
+              "friend_name": null,
+              "joined": {
+                "state": "refused_no_cap",
+                "points": 0
+              },
+              "purchased": {
+                "state": "none",
+                "points": 0
+              }
+            },
+            {
+              "friend_id": "000000000000000000000018",
+              "friend_name": null,
+              "joined": {
+                "state": "none",
+                "points": 0
+              },
+              "purchased": {
+                "state": "pending",
+                "points": 0
+              }
+            }
+          ]
+        }
+      ],
+      "truncated": false
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "000000000000000000000028"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "countries_iso": 1,
+          "countries": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "quest_task_progress",
+        "filter": {
+          "quest_id": {
+            "$oid": "000000000000000000000001"
+          },
+          "task_type": "friend_referral"
+        },
+        "limit": 5001,
+        "sort": null,
+        "projection": {
+          "beneficiary_user_id": 1,
+          "referee_user_id": 1,
+          "progress_scope_key": 1,
+          "active_award": 1,
+          "award_epoch": 1,
+          "cap_reason": 1,
+          "active_awarded_points": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "00000000000000000000000a"
+              },
+              {
+                "$oid": "000000000000000000000014"
+              },
+              {
+                "$oid": "000000000000000000000015"
+              },
+              {
+                "$oid": "00000000000000000000000b"
+              },
+              {
+                "$oid": "000000000000000000000016"
+              },
+              {
+                "$oid": "000000000000000000000017"
+              },
+              {
+                "$oid": "000000000000000000000018"
+              },
+              {
+                "$oid": "00000000000000000000000c"
+              },
+              {
+                "$oid": "000000000000000000000019"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "username": 1
+        }
+      }
+    ],
+    "rows": {},
+    "startLineReads": 1
+  }
+}

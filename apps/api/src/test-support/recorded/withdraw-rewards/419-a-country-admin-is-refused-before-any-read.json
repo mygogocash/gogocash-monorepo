@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/withdraw/admin/add-reward-conversion"
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "139",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8b-4CHtKO2TG/bHHZXTgJoE5teufHU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Minting stays HQ-only.",
+      "timestamp": "2099-11-15T11:59:00.000Z",
+      "path": "/withdraw/admin/add-reward-conversion"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /withdraw/admin/add-reward-conversion -> 403: Minting stays HQ-only.",
+          "ForbiddenException: Minting stays HQ-only."
+        ]
+      }
+    ],
+    "board": [],
+    "outside": []
+  }
+}

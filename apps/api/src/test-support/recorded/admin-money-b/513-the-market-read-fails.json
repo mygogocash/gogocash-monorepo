@@ -1,0 +1,72 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-conversion/5101"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "130",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"82-m35nyNgjkaFlVivWXH6v8hXPJ+o\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T13:33:00.000Z",
+      "path": "/admin/update-conversion/5101"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "calls": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-conversion/5101 -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "failures": [
+      {
+        "model": "Conversion",
+        "method": "findOne",
+        "nth": 1,
+        "call": [
+          {
+            "conversion_id": 5101,
+            "source": {
+              "$in": [
+                "involve",
+                null
+              ]
+            }
+          },
+          {
+            "market": 1,
+            "_id": 0
+          }
+        ]
+      }
+    ]
+  }
+}

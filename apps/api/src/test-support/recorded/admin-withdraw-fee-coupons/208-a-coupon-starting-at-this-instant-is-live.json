@@ -1,0 +1,125 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/withdraw-fee-coupons/summary?search=soon"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "278",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"116-aRuJht4mkHPDD5PWa0ERcydNu5k\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "summary": {
+        "counts": {
+          "live": 1,
+          "ended": 0,
+          "used_this_month": 0
+        },
+        "totals": {
+          "waived_this_month": {
+            "amount": 0,
+            "currency": "THB"
+          }
+        },
+        "items": {
+          "13a008000000000000000005": {
+            "counts": {
+              "used_this_month": 0
+            },
+            "totals": {
+              "waived": {
+                "amount": 0,
+                "currency": "THB"
+              }
+            }
+          }
+        },
+        "asOf": "2099-11-15T08:28:00.000Z"
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "withdraw_fee_coupons",
+        "filter": {
+          "$or": [
+            {
+              "code": {
+                "$regex": "soon",
+                "$options": "i"
+              }
+            },
+            {
+              "name": {
+                "$regex": "soon",
+                "$options": "i"
+              }
+            }
+          ]
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "disabled": 1,
+          "start_at": 1,
+          "end_at": 1,
+          "quantity": 1,
+          "quantity_used": 1,
+          "unlimited_quantity": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "withdraw_fee_coupon_redemptions",
+        "filter": {
+          "coupon_id": {
+            "$in": [
+              {
+                "$oid": "13a008000000000000000005"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "coupon_id": 1,
+          "withdraw_id": 1,
+          "discount_amount": 1,
+          "createdAt": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "find withdraw_fee_coupon_redemptions {\"find\":\"withdraw_fee_coupon_redemptions\",\"filter\":{\"coupon_id\":{\"$in\":[{\"$oid\":\"13a008000000000000000005\"}]}},\"projection\":{\"coupon_id\":1,\"withdraw_id\":1,\"discount_amount\":1,\"createdAt\":1},\"maxTimeMS\":5000}",
+      "find withdraw_fee_coupons {\"find\":\"withdraw_fee_coupons\",\"filter\":{\"$or\":[{\"code\":{\"$regex\":\"soon\",\"$options\":\"i\"}},{\"name\":{\"$regex\":\"soon\",\"$options\":\"i\"}}]},\"projection\":{\"disabled\":1,\"start_at\":1,\"end_at\":1,\"quantity\":1,\"quantity_used\":1,\"unlimited_quantity\":1},\"maxTimeMS\":5000}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

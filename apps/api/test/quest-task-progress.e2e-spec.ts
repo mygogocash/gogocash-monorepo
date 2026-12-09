@@ -18,6 +18,7 @@ import { ClientSession, Connection, Model, Types } from 'mongoose';
 import { AnalyticsService } from '../src/analytics/analytics.service';
 import { ACCOUNT_REGISTRATION_PORT_PROVIDER } from '../src/quest-task-engine/account-registration.mongo.adapter';
 import { AccountRegistrationService } from '../src/quest-task-engine/account-registration.service';
+import { CONVERSION_LIFECYCLE_PORT_PROVIDER } from '../src/quest-task-engine/conversion-lifecycle.mongo.adapter';
 import { QuestConversionLifecycleService } from '../src/quest-task-engine/conversion-lifecycle.service';
 import {
   QuestEngineFailureInjectionHook,
@@ -28,6 +29,10 @@ import {
   QuestFxRateProvider,
 } from '../src/quest-task-engine/quest-fx-rate.provider';
 import { QuestOutboxConsumerService } from '../src/quest-task-engine/quest-outbox-consumer.service';
+import {
+  QUEST_OUTBOX_DRAIN_PORT_PROVIDER,
+  QUEST_OUTBOX_DRAIN_TRANSACTION_PORT_PROVIDER,
+} from '../src/quest-task-engine/quest-outbox-drain.mongo.adapter';
 import {
   QUEST_CONFIG_FENCE_PORT_PROVIDER,
   QUEST_CONFIG_TRANSACTION_PORT_PROVIDER,
@@ -103,6 +108,7 @@ import {
   AdminRegion,
   AdminRegionSchema,
 } from '../src/admin/scope/admin-region.schema';
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from '../src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -641,7 +647,10 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
         QuestRevisionFenceService,
         ACCOUNT_REGISTRATION_PORT_PROVIDER,
         AccountRegistrationService,
+        CONVERSION_LIFECYCLE_PORT_PROVIDER,
         QuestConversionLifecycleService,
+        QUEST_OUTBOX_DRAIN_PORT_PROVIDER,
+        QUEST_OUTBOX_DRAIN_TRANSACTION_PORT_PROVIDER,
         QuestOutboxConsumerService,
         QuestTaskProgressService,
         QUEST_TASK_AWARDS_PORT_PROVIDER,
@@ -651,6 +660,7 @@ suite('Quest task-v2 — real MongoDB 8 rs0', () => {
         MEMBERSHIP_PORT_PROVIDER,
         TRANSACTION_PORT_PROVIDER,
         AdminActivityService,
+        ADMIN_ACTIVITY_PORT_PROVIDER,
         CountriesService,
         COUNTRIES_PORT_PROVIDER,
         MARKET_AVAILABILITY_PORT_PROVIDER,

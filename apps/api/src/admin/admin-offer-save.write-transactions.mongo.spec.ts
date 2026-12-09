@@ -406,10 +406,10 @@ describeLocalMongo(
       it('takes the activity row back with the programme and its terms version when the run fails right after it', async () => {
         const offersBefore = await stored('offers');
         const activity = moduleRef.get(AdminActivityService);
-        const original = activity.appendRequired.bind(activity);
+        const original = activity.appendRequiredInTx.bind(activity);
         let appended = 0;
         const spy = jest
-          .spyOn(activity, 'appendRequired')
+          .spyOn(activity, 'appendRequiredInTx')
           .mockImplementation(async (...args) => {
             await original(...args);
             appended += 1;

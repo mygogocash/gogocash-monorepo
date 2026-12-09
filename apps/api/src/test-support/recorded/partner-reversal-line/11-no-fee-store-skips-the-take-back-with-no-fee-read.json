@@ -1,0 +1,74 @@
+{
+  "call": {
+    "helper": "applyPartnerReversal",
+    "session": false,
+    "stores": "no FeeRate store",
+    "switch": "on",
+    "conversion": {
+      "conversion_id": 3402,
+      "source": "involve",
+      "conversion_status": "rejected",
+      "rejection_reason_type": "cancelled_or_returned"
+    },
+    "context": {
+      "adapter": "authoritative_pull",
+      "authoritative": true,
+      "partnerWord": "rejected"
+    }
+  },
+  "output": {
+    "returned": {
+      "refuseNotice": false,
+      "outcome": "take_back_skipped",
+      "reason": "fee_unreadable"
+    }
+  },
+  "effects": {
+    "conversions": [],
+    "lines": [],
+    "commands": [
+      {
+        "collection": "conversions",
+        "command": {
+          "find": "conversions",
+          "filter": {
+            "conversion_id": 3402
+          },
+          "limit": 1,
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "users",
+        "command": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405b4010000000000000001"
+            }
+          },
+          "projection": {
+            "_id": 1,
+            "merged_into_user_id": 1
+          },
+          "limit": 1,
+          "singleBatch": true
+        }
+      },
+      {
+        "collection": "walletadjustments",
+        "command": {
+          "find": "walletadjustments",
+          "filter": {
+            "user_id": {
+              "$oid": "6405b4010000000000000001"
+            },
+            "idempotency_key": "partner-reversal:6405b4020000000000000001:1:take_back"
+          },
+          "limit": 1,
+          "singleBatch": true
+        }
+      }
+    ]
+  }
+}

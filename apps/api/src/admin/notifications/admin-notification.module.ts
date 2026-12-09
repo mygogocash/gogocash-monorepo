@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 
+import { DataAccessModule } from 'src/data-access/data-access.module';
 import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
 import {
   MissionOrder,
@@ -39,6 +40,7 @@ import {
 @Module({
   imports: [
     JwtModule.register({ secret: process.env.JWT_ADMIN_SECRET }),
+    DataAccessModule,
     AdminScopeModule,
     MongooseModule.forFeature([
       { name: AdminNotificationRead.name, schema: AdminNotificationReadSchema },

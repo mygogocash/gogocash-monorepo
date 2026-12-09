@@ -1,5 +1,6 @@
 import { BadRequestException, Logger } from '@nestjs/common';
 
+import { MongoReferralProgrammeAdapter } from './referral-programme.mongo.adapter';
 import { ReferralProgrammeService } from './referral-programme.service';
 import { REFERRAL_BONUS_DEFAULT_PERCENT } from './referral-bonus';
 
@@ -54,7 +55,9 @@ const programmeModel = (stored: Record<string, unknown> | null = null) => {
  * the methods this service happens to use.
  */
 const build = (fee: unknown, prog: unknown) =>
-  new ReferralProgrammeService(fee as never, prog as never);
+  new ReferralProgrammeService(
+    new MongoReferralProgrammeAdapter(fee as never, prog as never),
+  );
 
 describe('ReferralProgrammeService > what the app is served', () => {
   it('serves the live percentage with the sentences in one read', async () => {

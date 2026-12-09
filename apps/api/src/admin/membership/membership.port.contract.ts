@@ -60,6 +60,8 @@ export interface MembershipContractHarness {
   brokenPort(): MembershipPort;
   /** True only for the broken store's own failure, never for another error. */
   isStoreDownError(error: unknown): boolean;
+  /** True on stores that omit Mongoose's `__v` version key (e.g. Postgres). */
+  readonly omitVersion?: boolean;
 }
 
 /**
@@ -113,7 +115,7 @@ export function describeMembershipPortContract(
       sort_order: 1,
       createdAt: SEEDED,
       updatedAt: SEEDED,
-      __v: 0,
+      ...(h.omitVersion ? {} : { __v: 0 }),
       ...fields,
     });
 
@@ -144,7 +146,7 @@ export function describeMembershipPortContract(
       source: 'admin',
       createdAt: SEEDED,
       updatedAt: SEEDED,
-      __v: 0,
+      ...(h.omitVersion ? {} : { __v: 0 }),
       ...fields,
     });
 

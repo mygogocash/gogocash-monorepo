@@ -96,9 +96,8 @@ available tools:
   remotes, and relevant recent history
 - all applicable `CLAUDE.md`, `CLAUDE.local.md`, `.claude/rules/`, `AGENTS.md`,
   contribution guides, task/spec files, and nested instructions
-- `docs/agents/lessons/<area>/` for the area you will touch, plus the read-only
-  archive `docs/agents/LESSONS.md` (shared AI learning loop — add a dated lesson
-  file in the same PR when you learn something reusable; see
+- `docs/agents/lessons/<area>/` only by targeted grep when troubleshooting a
+  specific failure (frozen archive; default `none` per PR — see
   `knowledge/practice/agent-lessons.md`)
 - stack, framework versions, package manager, lockfiles, test runner,
   build/lint/typecheck scripts, CI workflows, deployment target, and runtime
@@ -238,11 +237,11 @@ materially changes the outcome or risk.
 9. **Handoff:** report outcome, receipts, remaining risk, rollout/rollback, cost,
    git state, and next high-leverage action.
 10. **Learn:** capture only durable, evidence-backed project knowledge. Turn
-    repeated corrections into a proposed rule, skill, test, hook, or
-    automation—not more chat prose. For short reusable pitfalls, add one new
-    file `docs/agents/lessons/<area>/<YYYY-MM-DD>-<slug>.md` in the same PR
-    (Lesson, Why, Source PR); write `none` in the PR template when nothing
-    durable was learned.
+    repeated corrections into a pinning test, lint rule, skill, or
+    `knowledge/<domain>/*.md` update—not more markdown clutter. Write `none` in
+    the PR template **Lessons learned** section by default; add a file under
+    `docs/agents/lessons/<area>/` only for a permanent repo-wide invariant
+    that cannot yet be enforced by code.
 
 ## 7. TEST AND VERIFICATION CONTRACT
 

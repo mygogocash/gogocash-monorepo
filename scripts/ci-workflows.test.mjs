@@ -265,6 +265,7 @@ const BRANCH_SCAN = '.depot/workflows/branch-hidden-code-scan.yml';
 const E2E_PREVIEW = '.depot/workflows/e2e-preview.yml';
 const PERF_BUDGETS = '.depot/workflows/perf-budgets.yml';
 const MONGO_SPECS = '.depot/workflows/mongo-specs.yml';
+const POSTGRES_SPECS = '.depot/workflows/postgres-specs.yml';
 const CI_REVIEWER = '.depot/workflows/ci-reviewer.yml';
 const DEPOT_JSON = 'depot.json';
 const DOCKER_BAKE = 'docker-bake.hcl';
@@ -297,6 +298,7 @@ const ACTIVE_DEPOT = [
   E2E_PREVIEW,
   PERF_BUDGETS,
   MONGO_SPECS,
+  POSTGRES_SPECS,
   CI_REVIEWER,
 ];
 
@@ -490,6 +492,86 @@ test('api runtime image ships no happy-dom (a test-only DOM with a HIGH)', () =>
   );
 });
 
+test('api runtime image pins busybox, busybox-binsh and ssl_client floors past CVE-2026-140044', () => {
+  /*
+   * Since main 760cec5cb8 (2026-12-06) the gogocash-api candidate scan failed
+   * closed on HIGH CVE-2026-140044 in busybox, busybox-binsh and ssl_client
+   * 1.37.0-r31, shipped by the node:alpine base (Alpine 3.24.1) itself. All
+   * three build from Alpine's one busybox source package and the fix is
+   * 1.37.0-r32, so floor all three: one left at r31 keeps the scan red. Same
+   * quoted floor as the app-web runtime (#7634); the unquoted check is a
+   * lookbehind, so a bare `busybox>=` that the shell would read as a redirect
+   * fails.
+   */
+  const source = read('apps/api/Dockerfile');
+  const runtimeStart = source.lastIndexOf('\nFROM node:26.5.1-alpine');
+  assert.notEqual(runtimeStart, -1, 'apps/api/Dockerfile must declare a node:alpine runtime stage');
+  const runtime = source.slice(runtimeStart);
+
+  const apkLine = runtime.match(/^RUN apk add --no-cache --upgrade [^\n]*libcrypto3 libssl3[^\n]*$/m);
+  assert.ok(apkLine, 'apps/api/Dockerfile runtime must keep the libcrypto3/libssl3 upgrade on one apk line');
+  for (const pkg of ['busybox', 'busybox-binsh', 'ssl_client']) {
+    const escaped = pkg.replace('-', '\\-');
+    assert.match(
+      apkLine[0],
+      new RegExp(`\\s"${escaped}>=1\\.37\\.0-r32"(\\s|$)`),
+      `apps/api/Dockerfile runtime must upgrade ${pkg} to >=1.37.0-r32, quoted, on the libcrypto3/libssl3 apk line (CVE-2026-140044)`,
+    );
+    assert.doesNotMatch(
+      runtime,
+      new RegExp(`apk add[^\\n]*(?<!")\\b${escaped}>=`),
+      `apps/api/Dockerfile must quote the ${pkg} floor so the shell does not redirect`,
+    );
+  }
+  const userNode = runtime.indexOf('\nUSER node');
+  if (userNode !== -1) {
+    assert.ok(apkLine.index < userNode, 'apps/api/Dockerfile must upgrade busybox before dropping to USER node');
+  }
+});
+
+test('api runtime image ships no node-tar (dev only, 19 HIGH)', () => {
+  /*
+   * Since main 760cec5cb8 (2026-12-06) the gogocash-api candidate scan failed
+   * on 19 HIGH (CVE-2026-140230 to CVE-2026-140252, fixed in 8.0.2) against
+   * tar 7.5.22 in app/node_modules/tar. The root package-lock.json marks tar
+   * dev only. Nothing under apps/api/src, apps/api/scripts or packages needs
+   * it. Prune it before copying node_modules into the runtime stage because
+   * Railway loses runtime-stage delete whiteouts (#3872).
+   * The `(\s|$)` end keeps the match to tar itself, not tar-fs or tar-stream.
+   */
+  const source = read('apps/api/Dockerfile')
+    .split('\n')
+    .filter((line) => !/^\s*#/.test(line))
+    .join('\n')
+    .replace(/\\\n/g, ' ');
+  const stages = source.split(/(?=^FROM )/m).filter((stage) => stage.startsWith('FROM '));
+  const build = stages.find((stage) => /^FROM .+ AS build$/m.test(stage));
+  const runtime = stages.at(-1);
+  assert.ok(build && runtime !== build, 'the Dockerfile must have separate build and runtime stages');
+  assert.match(
+    runtime,
+    /^COPY --from=build \/app\/node_modules \.\/node_modules$/m,
+    'apps/api runtime must still copy the build stage node_modules',
+  );
+  const buildAt = build.search(/^RUN npm run build -w gogocash-api(\s|$)/m);
+  assert.ok(buildAt >= 0, 'the build stage must run the api build');
+  const removal = build.match(/^RUN rm -rf[^\n]*[ \t]\/app\/node_modules\/tar(?=(\s|$))[^\n]*$/m);
+  assert.ok(
+    removal && removal.index > buildAt,
+    'the build stage must delete /app/node_modules/tar after the api build (dev only, 19 HIGH, CVE-2026-140230 to CVE-2026-140252)',
+  );
+  assert.match(
+    removal[0],
+    /[ \t]\/app\/apps\/api\/node_modules\/tar(\s|$)/,
+    'the nested apps/api copy must go too, not just the hoisted one',
+  );
+  assert.doesNotMatch(
+    runtime,
+    /\brm -rf[^\n]*\bnode_modules\/tar['"]?(\s|$)/,
+    'a runtime-stage tar delete is lost on Railway; delete in the build stage only',
+  );
+});
+
 test('api image is built without braces (#3872)', () => {
   /*
    * braces 3.0.3 carries CVE-2026-93687 and has no fixed release. It reaches
@@ -533,16 +615,12 @@ test('api image is built without braces (#3872)', () => {
   );
 });
 
-test('api image generates and compiles the Prisma client in the build stage (#6408 PR B)', () => {
+test('api image builds without Prisma runtime, CLI, or prisma:compile step (3A complete)', () => {
   /*
-   * DATA_STORE=postgres loads the generated Prisma client when the app boots.
-   * `prisma generate` writes it as TypeScript, and Node refuses to load a `.ts`
-   * file from node_modules (ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING), so the
-   * image compiles it to `.js` next to the `.ts`. `npm ci --ignore-scripts`
-   * generates nothing and the root postinstall stays admin-only, so the step is
-   * its own RUN. It belongs in the BUILD stage for the reason the braces test
-   * gives: a runtime-stage step is lost on Railway, while the runtime's
-   * `COPY --from=build` of apps/api/node_modules is purely additive.
+   * Stage 3A replaced every Prisma adapter and TransactionPort with direct pg.
+   * Neither apps/api/package.json nor apps/api/Dockerfile may carry
+   * prisma:compile, prisma generate, or @prisma/* / prisma dependencies, while
+   * the runtime stage still copies apps/api/node_modules from the build stage.
    */
   const instructions = (text) =>
     text
@@ -550,32 +628,46 @@ test('api image generates and compiles the Prisma client in the build stage (#64
       .filter((line) => !/^\s*#/.test(line))
       .join('\n')
       .replace(/\\\n/g, ' ');
-  const scripts = JSON.parse(read('apps/api/package.json')).scripts;
-  assert.match(
-    scripts['prisma:compile'],
-    /^npm run prisma:generate && swc node_modules\/\.generated\/prisma -d node_modules /,
-    'prisma:compile must generate the client, then compile that folder with swc next to the .ts files',
+  const apiPkg = JSON.parse(read('apps/api/package.json'));
+  const scripts = apiPkg.scripts ?? {};
+  assert.equal(
+    Object.hasOwn(scripts, 'prisma:compile'),
+    false,
+    'apps/api/package.json must not define prisma:compile',
   );
+  assert.equal(
+    Object.hasOwn(scripts, 'prisma:generate'),
+    false,
+    'apps/api/package.json must not define prisma:generate',
+  );
+  for (const field of ['dependencies', 'devDependencies']) {
+    for (const name of Object.keys(apiPkg[field] ?? {})) {
+      assert.doesNotMatch(
+        name,
+        /^(prisma|@prisma\/.+)$/,
+        `apps/api/package.json ${field} must not include ${name}`,
+      );
+    }
+  }
   const source = read('apps/api/Dockerfile');
   const runtimeStart = source.lastIndexOf('\nFROM ');
   assert.ok(runtimeStart > 0, 'the Dockerfile must have a runtime stage');
   const build = instructions(source.slice(0, runtimeStart));
   const runtime = instructions(source.slice(runtimeStart));
-  const scanAt = build.indexOf('RUN node scripts/check-hidden-code.mjs');
-  const compileAt = build.search(/^RUN npm run prisma:compile -w gogocash-api$/m);
-  const bracesAt = build.search(/RUN rm -rf[^\n]*\/app\/node_modules\/braces/);
-  assert.ok(scanAt >= 0, 'the build stage must run the hidden-code scan');
-  assert.ok(compileAt > scanAt, 'the build stage must compile the Prisma client, after the hidden-code scan');
-  assert.ok(bracesAt > compileAt, 'the compile step must run before the braces and Stryker deletes');
+  assert.doesNotMatch(
+    build,
+    /prisma:compile|prisma generate/,
+    'build stage must not run prisma:compile or prisma generate',
+  );
   assert.match(
     runtime,
     /^COPY --from=build \/app\/apps\/api\/node_modules \.\/apps\/api\/node_modules$/m,
-    'the runtime must copy the build stage apps/api/node_modules, which holds the compiled client',
+    'the runtime must copy the build stage apps/api/node_modules',
   );
   assert.doesNotMatch(
     runtime,
     /prisma:compile|prisma generate/,
-    'a runtime-stage step is lost on Railway: compile in the build stage',
+    'runtime stage must not reference prisma:compile or prisma generate',
   );
 });
 
@@ -866,6 +958,37 @@ test('app-web nginx runtime pins a libxml2 floor past CVE-2026-86144', () => {
       /apk add[^\n]*[^"]libxml2>=/,
       `${file} must quote the libxml2 floor so the shell does not redirect`,
     );
+  }
+});
+
+test('app-web nginx runtime pins busybox, busybox-binsh and ssl_client floors past CVE-2026-140044', () => {
+  // The app-web candidate scan on 76a560aebc (2026-12-04) failed closed on HIGH
+  // CVE-2026-140044 in busybox, busybox-binsh and ssl_client 1.37.0-r31, all
+  // built from Alpine's one busybox source package and shipped by nginx:alpine
+  // itself, so the preview app was not repinned. Alpine v3.24 main carries the
+  // fix (1.37.0-r32). Floor all three: one left at r31 keeps the scan red. Same
+  // quoted floor as libexpat and the rest, for the same cache and redirect
+  // reasons; the unquoted check is a lookbehind, as for curl.
+  for (const file of [
+    'apps/app/Dockerfile.web',
+    'apps/app/Dockerfile.web.depot',
+    'apps/app/Dockerfile.web.railway',
+  ]) {
+    const source = read(file);
+    const runtime = source.slice(source.lastIndexOf('\nFROM nginx:alpine\n'));
+    for (const pkg of ['busybox', 'busybox-binsh', 'ssl_client']) {
+      const escaped = pkg.replace('-', '\\-');
+      assert.match(
+        runtime,
+        new RegExp(`apk add --no-cache --upgrade [^\\n]*"${escaped}>=1\\.37\\.0-r32"`),
+        `${file} runtime must upgrade ${pkg} to >=1.37.0-r32, quoted (CVE-2026-140044)`,
+      );
+      assert.doesNotMatch(
+        runtime,
+        new RegExp(`apk add[^\\n]*(?<!")\\b${escaped}>=`),
+        `${file} must quote the ${pkg} floor so the shell does not redirect`,
+      );
+    }
   }
 });
 
@@ -2354,7 +2477,12 @@ test('ci.yml runs the standalone packages suites', () => {
   // Pinned here so the job cannot be dropped and quietly restore that hole.
   const ci = read(CI);
   assert.match(ci, /^\s{2}packages:/m, 'ci.yml must define a packages job');
-  for (const workspace of ['@gogocash/analytics-schema', '@gogocash/brand-shell']) {
+  for (const workspace of [
+    '@gogocash/analytics-schema',
+    '@gogocash/brand-shell',
+    '@gogocash/contracts',
+    '@gogocash/customer-web-worker',
+  ]) {
     assert.match(
       ci,
       new RegExp(`npm run test -w ${escapeRegExp(workspace)}`),
@@ -2400,13 +2528,118 @@ test('pre-push runs the standalone packages suites', () => {
   // same hole has to stay closed locally or a --no-verify-free push is the
   // only thing that ever exercises these packages.
   const hook = read(PRE_PUSH);
-  for (const workspace of ['@gogocash/analytics-schema', '@gogocash/brand-shell']) {
+  for (const workspace of [
+    '@gogocash/analytics-schema',
+    '@gogocash/brand-shell',
+    '@gogocash/contracts',
+    '@gogocash/customer-web-worker',
+  ]) {
     assert.match(
       hook,
       new RegExp(`npm run test -w ${escapeRegExp(workspace)}`),
       `pre-push must run ${workspace} tests`,
     );
   }
+});
+
+test('ci.yml and pre-push run oxlint for the app and every package with a lint script (#7420 Part 3)', () => {
+  // CI and the hook linted the api and admin only. The app and the packages had
+  // lint scripts that nothing ran, so a lint error reached main unnoticed.
+  // ci.yml may run no npm lint script but lint:ci, so every package with a lint
+  // script has a lint:ci that changes no file, and the packages job lints them
+  // all in one call. A new package with a lint script fails here until CI lints it.
+  const ci = read(CI);
+  const hook = read(PRE_PUSH);
+  const linted = [];
+  for (const entry of readdirSync(resolve(repoRoot, 'packages'))) {
+    const manifest = `packages/${entry}/package.json`;
+    if (!exists(manifest)) continue;
+    const { name, scripts = {} } = JSON.parse(read(manifest));
+    if (!scripts.lint) continue;
+    assert.match(scripts['lint:ci'] ?? '', /^oxlint\b/, `${name} must have a lint:ci script that runs oxlint`);
+    assert.doesNotMatch(scripts['lint:ci'], /--fix\b/, `${name} lint:ci must not change files`);
+    linted.push(name);
+  }
+  assert.ok(linted.length > 0, 'no package has a lint script: update this test');
+
+  const packageLint = runLines(jobBlock(ci, 'packages')).filter((line) => line.startsWith('npm run lint:ci '));
+  assert.equal(packageLint.length, 1, 'the packages job must lint the packages in one npm call');
+  assert.deepEqual(
+    [...packageLint[0].matchAll(/\s-w\s+(\S+)/g)].map((match) => match[1]).sort(),
+    [...linted].sort(),
+    'the packages job must lint every package that has a lint script, and only those',
+  );
+  assert.match(
+    hook,
+    new RegExp(`^\\s*run '[^']+'\\s+${escapeRegExp(packageLint[0])}\\s*$`, 'm'),
+    'pre-push must run the same package lint as CI',
+  );
+
+  const appScripts = JSON.parse(read('apps/app/package.json')).scripts;
+  assert.match(appScripts['lint:ci'] ?? '', /^oxlint\b/, 'the app must have a lint:ci script that runs oxlint');
+  assert.doesNotMatch(appScripts['lint:ci'], /--fix\b/, 'the app lint:ci must not change files');
+  assert.ok(runLines(jobBlock(ci, 'app')).includes('npm run lint:ci -w @gogocash/mobile'), 'the app job must run oxlint');
+  assert.match(hook, /^\s*run '[^']+'\s+npm run lint:ci -w @gogocash\/mobile\s*$/m, 'pre-push must run the app oxlint');
+});
+
+test('migration-lint runs Squawk and its tests with plain node on the migrations area, and the gate needs it (#7420 Part 3)', () => {
+  // Squawk (#6408 Part 4) ran in no CI job and no hook, so a migration it
+  // refuses could reach main.
+  const ci = read(CI);
+  const job = jobBlock(ci, 'migration-lint');
+  const scripts = JSON.parse(read('package.json')).scripts;
+  // The job runs the two npm scripts' own commands with plain node: ci.yml may
+  // run no npm lint script but lint:ci, and the script installs tools/squawk
+  // itself. Never the squawk binary: the script checks Squawk's report.
+  assert.deepEqual(
+    [scripts['lint:postgres-migrations'], scripts['test:postgres-migration-lint']],
+    ['node scripts/lint-postgres-migrations.mjs', 'node --test scripts/lint-postgres-migrations.test.mjs'],
+  );
+  assert.deepEqual(
+    runLines(job),
+    [scripts['lint:postgres-migrations'], scripts['test:postgres-migration-lint']],
+    'migration-lint must run what lint:postgres-migrations and test:postgres-migration-lint run',
+  );
+  assert.doesNotMatch(job, /setup-node-monorepo|\bnpm (ci|install|run)\b/, 'migration-lint must stay install-free');
+
+  // It runs for the migrations area alone, and a reused main push skips it.
+  const condition = ciJobIf(ci, 'migration-lint');
+  assert.ok(condition?.startsWith(`${REUSE_SKIP} && `), 'an identical-tree main push must reuse its result');
+  const only = (filter, reuse = 'false') => {
+    const values = { 'needs.changes.outputs.reuse': reuse };
+    for (const name of CI_FILTERS) values[`needs.changes.outputs.${name}`] = name === filter ? 'true' : 'false';
+    return values;
+  };
+  assert.equal(ciJobRuns(condition, only('migrations')), true, 'a migrations change runs migration-lint');
+  assert.equal(ciJobRuns(condition, only('migrations', 'true')), false, 'a reused main push skips migration-lint');
+  for (const filter of CI_FILTERS.filter((name) => name !== 'migrations')) {
+    assert.equal(ciJobRuns(condition, only(filter)), false, `a ${filter}-only change must not run migration-lint`);
+  }
+  assert.match(
+    jobBlock(ci, 'changes'),
+    /^ {6}migrations: \$\{\{ steps\.filter\.outputs\.migrations \}\}\s*$/m,
+    'the changes job must expose the migrations filter',
+  );
+  const area = loadAreasManifest().areas.find((entry) => entry.id === 'migrations');
+  assert.deepEqual(area?.ciJobs, ['migration-lint'], 'the migrations area must name its CI job');
+  for (const path of [
+    'apps/api/src/data-access/postgres/migrations/**',
+    'tools/squawk/**',
+    'scripts/lint-postgres-migrations*',
+    'scripts/fixtures/postgres-migrations/**',
+  ]) {
+    assert.ok(area.paths.includes(path), `the migrations area must list ${path}`);
+  }
+
+  // The gate needs the job and reads its result.
+  const gate = jobBlock(ci, 'ci-gate');
+  assert.ok(gateDependencies(gate).includes('migration-lint'), 'ci-gate must need migration-lint');
+  assert.ok(gateResultReferences(gate).includes('migration-lint'), 'ci-gate must inspect the migration-lint result');
+
+  // The hook runs the same two scripts for the same area.
+  const block = /^if \[ "\$MIGRATIONS" = 1 \]; then\n([\s\S]*?)^fi$/m.exec(read(PRE_PUSH))?.[1] ?? '';
+  assert.match(block, /^\s*run '[^']+'\s+npm run lint:postgres-migrations\s*$/m, 'pre-push must run the migration lint');
+  assert.match(block, /^\s*run '[^']+'\s+npm run test:postgres-migration-lint\s*$/m, 'pre-push must run the linter tests');
 });
 
 test('ci.yml runs targeted GoGoTrack suites (#953 Phase 6)', () => {
@@ -2591,11 +2824,13 @@ test('heavy CI jobs use 8-CPU Depot runners; docker-cache bakes on Depot', () =>
 });
 
 test('install-free, poll-bound jobs ride the 2-vCPU Depot runner (cost cut 2026-11-11)', () => {
-  // These jobs install no monorepo dependencies: a node-only drift guard, a
-  // clean-tree gitleaks scan, and HTTP/Railway polling. Extra CPUs only cost
-  // more minutes. Moving one back up is fine; do it with a reason.
+  // These jobs install no monorepo dependencies: a node-only drift guard, the
+  // Squawk migration lint (it installs only tools/squawk), a clean-tree gitleaks
+  // scan, and HTTP/Railway polling. Extra CPUs only cost more minutes. Moving one
+  // back up is fine; do it with a reason.
   for (const [file, job] of [
     [CI, 'knowledge'],
+    [CI, 'migration-lint'],
     [CI, 'secrets'],
     [VERIFY, 'verify'],
     [PRODUCTION_SMOKE, 'smoke'],
@@ -3241,10 +3476,14 @@ test('staging smoke tests the preview environment through its own addresses and 
     STAGING_SMOKE_JOB_KEYS,
     'the smoke job keeps exactly these keys: a job-level env:, container: or defaults: would change what a pinned step does',
   );
-  assert.match(
-    checkout,
-    /^ {6}- uses: actions\/checkout@\S+\s*$/,
-    'the checkout takes no with:, so no other ref or repository can supply railway-acceptance.sh',
+  assert.deepEqual(
+    stepLines(checkout),
+    [
+      '      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1',
+      '        with:',
+      '          persist-credentials: false',
+    ],
+    'the checkout sets only persist-credentials: false, so no other ref or repository can supply railway-acceptance.sh and no Git credential stays in .git/config',
   );
 });
 
@@ -4418,20 +4657,21 @@ test('real-MongoDB recorded specs run nightly and never gate a pull request (#66
   const w = read(NIGHTLY);
   // The whole set of `on:` keys is compared. A check for one name lets
   // pull_request_target, merge_group and workflow_run through (#6699 review, L2).
-  const onBlock = /^on:[ \t]*\n((?:[ \t]+.*\n|\n)*)/m.exec(w)?.[1] ?? '';
+  const onBlock = /^on:[ \t]*\n((?:[ \t]+.*\n|#.*\n|\n)*)/m.exec(w)?.[1] ?? '';
   assert.deepEqual(
-    [...onBlock.matchAll(/^ {2}([A-Za-z_]+):/gm)].map((m) => m[1]).sort(),
+    [...onBlock.matchAll(/^ {2}["']?([A-Za-z_]+)["']?:/gm)].map((m) => m[1]).sort(),
     ['schedule', 'workflow_dispatch'],
     'the only triggers are schedule and workflow_dispatch: no pull_request, pull_request_target, push, merge_group or workflow_run',
   );
   assert.match(onBlock, /schedule:\s*\n\s+-\s+cron:\s*"0 19 \* \* \*"/, '02:00 Asia/Bangkok');
+  assert.equal((onBlock.match(/^\s+-\s+cron:/gm) ?? []).length, 1, 'one cron schedule');
   // One permissions: line, so no job-level block can override the read-only token.
   assert.equal(
-    (w.match(/^[ \t]*permissions:/gm) ?? []).length,
+    (w.match(/^[ \t]*["']?permissions["']?:/gm) ?? []).length,
     1,
     'one permissions: line: none at job level',
   );
-  const permissions = /^permissions:[ \t]*\n((?:[ \t]+.*\n)*)/m.exec(w)?.[1] ?? '';
+  const permissions = /^["']?permissions["']?:[ \t]*\n((?:[ \t]+.*\n|#.*\n|\n)*)/m.exec(w)?.[1] ?? '';
   assert.deepEqual(
     permissions
       .split('\n')
@@ -4441,6 +4681,7 @@ test('real-MongoDB recorded specs run nightly and never gate a pull request (#66
     'read-only token: contents: read and nothing else',
   );
   assert.doesNotMatch(w, /\bsecrets\b/, 'no secrets context, in any syntax');
+  assert.equal((w.match(/^\s*concurrency:/gm) ?? []).length, 1, 'one concurrency block');
   assert.match(
     w,
     /^concurrency:\n {2}group: mongo-recorded-nightly-\$\{\{ github\.ref \}\}\n {2}cancel-in-progress: true$/m,
@@ -4456,6 +4697,7 @@ test('real-MongoDB recorded specs run nightly and never gate a pull request (#66
     'the test step runs under set -euo pipefail, directly before test:mongo',
   );
   assert.doesNotMatch(w, /continue-on-error/, 'no continue-on-error: a failing step fails the job');
+  assert.equal((w.match(/^\s*if:/gm) ?? []).length, 1, 'only the summary step has an if:');
   assert.match(
     w,
     /^ {10}npm run test:mongo -w gogocash-api 2>&1 \| tee "\$RUNNER_TEMP\/mongo-recorded\.log"$/m,
@@ -4635,6 +4877,224 @@ test('devsecops gitleaks uses a pinned, redacted, deterministic HEAD baseline', 
   }
 });
 
+// The zizmor scan rides the gitleaks job rather than a job of its own: every
+// job starts its own runner, and this one already installs a pinned release
+// the same way (#7439).
+const ZIZMOR_SCAN_STEP = 'Workflow scan (zizmor, fails on Medium+ findings)';
+
+test('devsecops installs a pinned, checksummed zizmor, runs both scans before the one step that runs checked-out code, and skips them when a lane push reuses the main verdict (#7439)', () => {
+  const raw = read(DEVSECOPS);
+  const gitleaks = jobBlock(raw, 'gitleaks');
+  const install = stepRunScript(gitleaks, 'Install zizmor');
+  assert.match(install, /^VERSION=1\.33\.1$/m, 'zizmor must stay pinned');
+  assert.match(
+    install,
+    /^curl -fsSL "https:\/\/github\.com\/zizmorcore\/zizmor\/releases\/download\/v\$\{VERSION\}\/zizmor-x86_64-unknown-linux-gnu\.tar\.gz" -o \/tmp\/zizmor\.tgz$/m,
+  );
+  assert.match(
+    install,
+    /^printf '%s  %s\\n' '3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43' \/tmp\/zizmor\.tgz \| sha256sum -c -$/m,
+    'the release archive must match its pinned SHA-256',
+  );
+  assert.ok(
+    install.indexOf('sha256sum -c -') < install.indexOf('tar -xzf /tmp/zizmor.tgz -C /tmp zizmor'),
+    'the archive must be checked before it is unpacked',
+  );
+
+  // The exact step order (#7439 review H1). Validate runs the checked-out
+  // commit's own tests, as the same user in the same tree, so it could
+  // rewrite a workflow file or replace a scanner before a later scan: it
+  // comes last. The secret scan comes before zizmor, so a zizmor finding
+  // cannot keep it from running. A new step goes into this list on purpose.
+  assert.deepEqual(jobStepIds(rawJobBlock(raw, 'gitleaks')), [
+    'name: Reuse the main scan of this exact commit (lane pushes only)',
+    'uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1',
+    'name: Install gitleaks',
+    'name: Secret scan (commits reachable from HEAD)',
+    'name: Install zizmor',
+    `name: ${ZIZMOR_SCAN_STEP}`,
+    'name: Validate redacted baseline + rotation contract',
+  ]);
+  // Nothing for that last step to read: no job/workflow env, shell, or
+  // defaults overrides (#7439 review L3/N3/N4), and no Git credential kept by
+  // the checkout (#7439 review L7).
+  assert.doesNotMatch(raw, /^['"]?(?:env|defaults)['"]?:/m, 'devsecops must set no top-level env or defaults');
+  assert.doesNotMatch(
+    gitleaks,
+    /^ {4}['"]?(?:env|defaults|shell|continue-on-error)['"]?:/m,
+    'the gitleaks job must set no job-level env, defaults, shell, or continue-on-error',
+  );
+  const checkout = gitleaks.split(/^(?= {6}- )/m).find((step) => /^ {6}- uses: actions\/checkout@/.test(step));
+  assert.match(checkout, /^ {10}persist-credentials: false\s*$/m, 'the gitleaks checkout must not keep its Git credential');
+  for (const name of ['Install zizmor', ZIZMOR_SCAN_STEP]) {
+    const step = stepBlock(gitleaks, name);
+    assert.match(
+      step,
+      /^ {8}if: steps\.reuse\.outputs\.reused != 'true'$/m,
+      `${name} must skip when a lane push reuses the main verdict, as the other scan steps do`,
+    );
+    // zizmor runs --offline: it makes no network call and needs no token. The
+    // step still runs with the job token Depot CI puts in every job's
+    // environment (docs/depot.md); it must add no other.
+    assert.doesNotMatch(
+      step,
+      /^ {8}['"]?(?:env|shell|continue-on-error)['"]?:|secrets\.|github\.token/m,
+      `${name} must add no env, shell, continue-on-error, secret or GitHub token`,
+    );
+  }
+});
+
+// Runs the zizmor step's script in `cwd`, with a stub zizmor on PATH that
+// records its arguments and exits with `code`. `argv` is null when the stub
+// never ran.
+const runZizmorStep = (cwd, code = 0) => {
+  const script = workflowStepScript(read(DEVSECOPS), ZIZMOR_SCAN_STEP);
+  const bin = mkdtempSync(join(tmpdir(), 'zizmor-stub-'));
+  try {
+    const argvFile = join(bin, 'argv');
+    writeFileSync(join(bin, 'zizmor'), `#!/bin/bash\nprintf '%s\\n' "$@" > ${JSON.stringify(argvFile)}\nexit ${code}\n`);
+    chmodSync(join(bin, 'zizmor'), 0o755);
+    const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
+    const run = spawnSync('bash', ['-c', script], { cwd, env, encoding: 'utf8' });
+    const argv = existsSync(argvFile) ? readFileSync(argvFile, 'utf8').trimEnd().split('\n') : null;
+    return { status: run.status, stdout: run.stdout, stderr: run.stderr, argv };
+  } finally {
+    rmSync(bin, { recursive: true, force: true });
+  }
+};
+const ZIZMOR_FLAGS = ['--offline', '--no-config', '--no-ignores', '--strict-collection', '--min-severity', 'medium'];
+// The local composite actions in the repo: action.yml or action.yaml, one
+// folder deep under .depot/actions and .github/actions.
+const localActionFiles = () =>
+  ['.depot/actions', '.github/actions'].flatMap((dir) =>
+    exists(dir)
+      ? readdirSync(resolve(repoRoot, dir), { withFileTypes: true })
+          .filter((entry) => entry.isDirectory())
+          .flatMap((entry) => ['action.yml', 'action.yaml'].map((name) => `${dir}/${entry.name}/${name}`))
+          .filter((file) => exists(file))
+      : [],
+  );
+
+test('the zizmor step gives zizmor every active workflow and local action, fails when zizmor fails, and fails before zizmor runs when there is none (#7439)', () => {
+  // zizmor 1.33.1 collects nothing from .depot/workflows given as a directory
+  // (exit 3, "no inputs collected"): it looks for .github/workflows inside
+  // it. So the step lists the files itself.
+  const scan = runZizmorStep(repoRoot);
+  assert.equal(scan.status, 0, scan.stderr);
+  // --no-config: no file in the tree can turn an audit off.
+  // --no-ignores: no "# zizmor: ignore[...]" comment silences a finding.
+  // Without it, one comment in a low-tier .github/workflows change could
+  // clear a High finding and automerge. Only an edit to this step can.
+  // --strict-collection: a file zizmor cannot parse fails the step instead
+  // of being skipped with a warning.
+  assert.deepEqual(scan.argv.slice(0, 6), ZIZMOR_FLAGS);
+  assert.deepEqual(scan.argv.slice(6).sort(), [...activeWorkflowFiles(), ...localActionFiles()].sort());
+  assert.ok(scan.argv.includes(SETUP), 'the composite that the Depot workflows run is scanned (#7439 review M1)');
+
+  // zizmor exits 14 when it reports a finding, and the step must fail with
+  // it. A stub that only exits 0 passed a step ending in `|| true` (#7439
+  // review M2). The step's script cannot see continue-on-error, so it is
+  // pinned out of the step and the job here.
+  const finding = runZizmorStep(repoRoot, 14);
+  assert.equal(finding.status, 14, 'a zizmor finding must fail the step');
+  const commands = workflowStepScript(read(DEVSECOPS), ZIZMOR_SCAN_STEP)
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith('#'));
+  assert.equal(
+    commands.at(-1),
+    'zizmor --offline --no-config --no-ignores --strict-collection --min-severity medium "${inputs[@]}"',
+    'zizmor is the last command, so its exit status is the step\'s',
+  );
+  const gitleaks = jobBlock(read(DEVSECOPS), 'gitleaks');
+  assert.doesNotMatch(stepBlock(gitleaks, ZIZMOR_SCAN_STEP), /continue-on-error/);
+  assert.doesNotMatch(gitleaks, /^ {4}continue-on-error/m);
+
+  // The globs on a tree that holds each kind of file (#7439 review L4): both
+  // extensions in both workflow folders and both action folders. Not a
+  // workflow in a subfolder (GitHub runs none, so _retired stays out), and
+  // nothing else.
+  const root = mkdtempSync(join(tmpdir(), 'zizmor-step-'));
+  try {
+    const files = {
+      '.depot/workflows/a.yml': true,
+      '.depot/workflows/b.yaml': true,
+      '.depot/workflows/README.md': false,
+      '.github/workflows/c.yml': true,
+      '.github/workflows/d.yaml': true,
+      '.github/workflows/_retired/e.yml': false,
+      '.depot/actions/f/action.yml': true,
+      '.depot/actions/g/action.yaml': true,
+      '.depot/actions/h/nested/action.yml': false,
+      '.github/actions/i/action.yml': true,
+      '.github/actions/j/action.yaml': true,
+      '.github/actions/k/other.yml': false,
+    };
+    for (const file of Object.keys(files)) {
+      mkdirSync(dirname(join(root, file)), { recursive: true });
+      writeFileSync(join(root, file), 'name: fixture\n');
+    }
+    const tree = runZizmorStep(root);
+    assert.equal(tree.status, 0, tree.stderr);
+    assert.deepEqual(tree.argv.slice(0, 6), ZIZMOR_FLAGS);
+    assert.deepEqual(tree.argv.slice(6).sort(), Object.keys(files).filter((file) => files[file]).sort());
+
+    const empty = join(root, 'empty');
+    mkdirSync(empty);
+    const none = runZizmorStep(empty);
+    assert.equal(none.status, 1, none.stderr);
+    assert.match(none.stdout, /^::error::No workflow file to scan/m);
+    assert.equal(none.argv, null, 'zizmor must not run with no input');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('every local action or workflow that a scanned file uses is scanned too (#7439)', () => {
+  // A workflow runs a local composite with `uses: ./<folder>`, and a local
+  // reusable workflow with `uses: ./<file>.yml`. One outside the zizmor
+  // step's list would carry a High finding past the gate (#7439 review M1).
+  const scanned = runZizmorStep(repoRoot).argv.slice(6);
+  const seen = [];
+  for (const file of scanned) {
+    for (const [, target] of stripComments(read(file)).matchAll(/\buses\b["']?[ \t]*:\s*["']?\.\/([^\s"'@]*)/g)) {
+      const path = target.replace(/\/$/, '');
+      const candidates = /\.ya?ml$/.test(path)
+        ? [path]
+        : ['action.yml', 'action.yaml'].map((name) => (path ? `${path}/${name}` : name));
+      const found = candidates.filter((candidate) => exists(candidate));
+      assert.equal(found.length, 1, `${file}: uses ./${path}, which names ${found.length} files`);
+      assert.ok(scanned.includes(found[0]), `${file}: uses ./${path}, but the zizmor step does not scan ${found[0]}`);
+      seen.push(found[0]);
+    }
+  }
+  // The check reads something: eight Depot workflows run the shared composite.
+  assert.ok(seen.includes(SETUP), 'no local uses was read');
+});
+
+test('every active workflow checkout sets persist-credentials: false (#7439 Part B)', () => {
+  let checked = 0;
+  for (const file of activeWorkflowFiles()) {
+    const raw = stripComments(read(file));
+    const jobsBody = raw.slice(raw.search(/^jobs:\s*$/m));
+    const names = [...jobsBody.matchAll(/^ {2}([a-zA-Z0-9_-]+):\s*$/gm)].map((match) => match[1]);
+    assert.ok(names.length > 0, `${file}: expected at least one job`);
+    for (const jobName of names) {
+      const steps = jobSteps(jobBlock(raw, jobName));
+      for (const step of steps) {
+        if (!/^actions\/checkout@/.test(actionOf(step))) continue;
+        checked += 1;
+        assert.match(
+          step,
+          /^ {10}persist-credentials: false\s*$/m,
+          `${file} (${jobName}): actions/checkout must set persist-credentials: false so Git credentials do not stay in .git/config`,
+        );
+      }
+    }
+  }
+  assert.ok(checked >= 50, `expected at least 50 active checkouts, found ${checked}`);
+});
+
 /**
  * Every Trivy exception that has been reviewed and accepted, keyed by CVE.
  *
@@ -4719,8 +5179,26 @@ test('devsecops gitleaks uses a pinned, redacted, deterministic HEAD baseline', 
  * and the "no copy below 1.13.6" floor in dependency-hygiene.test.mjs keeps it
  * out. GitHub withdrew the braces advisory on 2026-10-23 and the Trivy DB of
  * 2026-11-14 holds no record for braces 3.0.3. Empty is the goal state.
+ *
+ * 2026-12-06: CVE-2026-144302 and CVE-2026-144303 (websocket-driver 0.8.2,
+ * GHSA-pgmr-8h6h-x8vv and GHSA-mxfr-rg9v-vp3c) were added, expiring 2026-12-10
+ * (#7934). Both were published 2026-12-04 and failed trivy-fs on main from
+ * 6dab8113dc; 0.8.3 fixes them but stays inside min-release-age=7 until 9 Dec
+ * 02:39 ICT. Both need websocket-driver acting as a WebSocket server, and the
+ * one copy is a client inside the Firebase Realtime Database SDK, which no
+ * first-party code loads (the evidence is in the .trivyignore.yaml comment
+ * block). The 0.8.3 override bump removes both rows.
  */
-const ACCEPTED_TRIVY_EXCEPTIONS = [];
+const ACCEPTED_TRIVY_EXCEPTIONS = [
+  {
+    id: 'CVE-2026-144302',
+    purls: ['pkg:npm/websocket-driver@0.8.2'],
+  },
+  {
+    id: 'CVE-2026-144303',
+    purls: ['pkg:npm/websocket-driver@0.8.2'],
+  },
+];
 
 test('Trivy exceptions are exactly the reviewed, unexpired set', () => {
   assert.ok(exists(TRIVY_EXCEPTIONS), 'Trivy exception policy must be reviewable');
@@ -5138,6 +5616,36 @@ test('images.yml > Depot CI GHCR login > requires PAT secret, never GITHUB_TOKEN
   );
 });
 
+test('images.yml grants id-token and packages to the publish job only, and repin-preview takes contents: read (#7439)', () => {
+  // zizmor excessive-permissions (High): a workflow-level grant reaches every
+  // job. These two reached repin-preview, which holds the Railway preview
+  // write token and needs neither.
+  const raw = read(IMAGES);
+  const jobsAt = raw.search(/^jobs:\s*$/m);
+  const topLevel = /^permissions:\n((?: {2}\S.*\n)+)/m.exec(raw.slice(0, jobsAt))?.[1] ?? '';
+  assert.deepEqual(
+    topLevel.split('\n').map((line) => line.trim()).filter(Boolean),
+    ['contents: read'],
+  );
+  // A new job must be added here on purpose, with its grants.
+  const jobs = [...raw.slice(jobsAt).matchAll(/^ {2}([a-zA-Z0-9_-]+):\s*$/gm)].map(([, job]) => job);
+  assert.deepEqual(jobs, ['publish', 'repin-preview']);
+  assert.deepEqual(jobPermissions(rawJobBlock(raw, 'publish')), [
+    'contents: read',
+    'id-token: write',
+    'packages: write',
+  ]);
+  assert.equal(jobPermissions(rawJobBlock(raw, 'repin-preview')), null, 'repin-preview must take the workflow level');
+  // Grants in block form only: an inline one, such as `permissions:
+  // write-all`, reads as no block above (#7439 review L2).
+  for (const job of jobs) {
+    const lines = rawJobBlock(raw, job)
+      .split('\n')
+      .filter((line) => /^\s*["']?permissions["']?\s*:/.test(line));
+    assert.deepEqual(lines, job === 'publish' ? ['    permissions:'] : [], `${job}: its permissions lines`);
+  }
+});
+
 test('images scan immutable candidates before exact-digest lane promotion', () => {
   const w = stripComments(read(IMAGES));
   const scan = w.indexOf('Resolve and scan immutable candidate digests');
@@ -5499,8 +6007,8 @@ test('secret-bearing manual workflows execute only immutable main code', () => {
   );
   assert.match(
     railway,
-    /actions\/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\s*\n\s*with:\s*\n\s*ref:\s*\$\{\{\s*github\.sha\s*\}\}/,
-    'Railway drift must checkout the immutable trusted main SHA',
+    /actions\/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\s*\n\s*with:\s*\n\s*ref:\s*\$\{\{\s*github\.sha\s*\}\}\s*\n\s*fetch-depth:\s*0\s*\n\s*persist-credentials:\s*false/,
+    'Railway drift must checkout the immutable trusted main SHA without persisting credentials',
   );
 });
 
@@ -6607,7 +7115,15 @@ const HIDDEN_CODE_AT_SHA = 'node scripts/check-hidden-code.mjs --ref "$GITHUB_SH
 const assertChecksOutTheScannedCommit = (steps) => {
   const checkouts = steps.filter((step) => /^actions\/checkout@/.test(actionOf(step)));
   assert.equal(checkouts.length, 1, 'one checkout, of the commit the scan reads');
-  assert.doesNotMatch(checkouts[0], /^\s*with:/m, "the checkout takes no input, so it checks out the run's own commit");
+  assert.deepEqual(
+    stepLines(checkouts[0]),
+    [
+      '      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1',
+      '        with:',
+      '          persist-credentials: false',
+    ],
+    "the checkout sets only persist-credentials: false (no ref or repository), so it checks out the run's own commit without keeping credentials",
+  );
 };
 // The non-blank lines of a step that jobSteps read (its comments are already
 // stripped), with trailing spaces trimmed.
@@ -7707,7 +8223,7 @@ const ciStepScript = (body, job, stepName) => {
   }
   return script.join('\n');
 };
-const CI_FILTERS = ['api', 'app', 'admin', 'admin-reads', 'packages', 'mcp', 'gototrack', 'mutation', 'knowledge', 'delivery', 'workflows', 'root'];
+const CI_FILTERS = ['api', 'app', 'admin', 'admin-reads', 'packages', 'mcp', 'gototrack', 'mutation', 'knowledge', 'migrations', 'delivery', 'workflows', 'root'];
 const REUSE_STEP = "Reuse the pull request's CI result (identical-tree push to main only)";
 
 // 26 Nov 2026: the step reads the accepted app list from its checkout of the
@@ -13596,4 +14112,61 @@ test('the secrets matcher finds each form that reads a secret, and nothing else 
   ]) {
     assert.deepEqual(at(job(lines)), [], label);
   }
+});
+
+test('ci.yml packages job runs the customer-web Worker pre-deploy parity gate (#6450 Part 2)', () => {
+  const packagesJob = jobBlock(read(CI), 'packages');
+  assert.match(
+    packagesJob,
+    /^\s*- run: node scripts\/worker-deploy-gate\.mjs --pre-deploy\s*$/m,
+    'packages job must run node scripts/worker-deploy-gate.mjs --pre-deploy',
+  );
+});
+
+test('pre-deploy-verify verifies live customer-web Worker commit when WORKER_ORIGIN_URL is set without npm ci (#6450 Part 2)', () => {
+  const verifyYaml = read(VERIFY);
+  assert.doesNotMatch(verifyYaml, /setup-node-monorepo|npm ci/, 'pre-deploy-verify must stay dependency-free');
+
+  const verifyJob = jobBlock(verifyYaml, 'verify');
+  const step = stepBlock(verifyJob, 'Verify customer web Worker live commit');
+  assert.match(step, /^ {8}if: steps\.env\.outputs\.lane != ''\s*$/m);
+  assert.match(
+    step,
+    /WORKER_ORIGIN_URL: \$\{\{ steps\.env\.outputs\.lane == 'production' && vars\.WORKER_PRODUCTION_URL \|\| vars\.WORKER_PREVIEW_URL \}\}/,
+  );
+  assert.match(step, /EXPECTED_COMMIT: \$\{\{ steps\.env\.outputs\.expected_sha \}\}/);
+
+  const workerIdx = verifyJob.indexOf('Verify customer web Worker live commit');
+  const emitIdx = verifyJob.indexOf('Emit acceptance evidence');
+  assert.notEqual(emitIdx, -1);
+  assert.ok(workerIdx !== -1 && workerIdx < emitIdx, 'Verify customer web Worker live commit must run before Emit acceptance evidence');
+
+  const run = workflowStepRunner(VERIFY, 'verify', 'Verify customer web Worker live commit', {
+    node: [
+      'printf "node %s\\n" "$*" >> "$FAKE_DIR/calls"',
+      'if [ -n "${FAKE_NODE_EXIT:-}" ]; then exit "$FAKE_NODE_EXIT"; fi',
+    ],
+  });
+
+  const sha = 'a'.repeat(40);
+  const skipped = run([], { WORKER_ORIGIN_URL: '', EXPECTED_COMMIT: sha });
+  assert.equal(skipped.status, 0, skipped.out);
+  assert.match(skipped.out, /::notice::WORKER_ORIGIN_URL not set; skipping live Worker version verification\./);
+  assert.deepEqual(skipped.calls, []);
+
+  const passed = run([], { WORKER_ORIGIN_URL: 'https://preview.gogocash.co', EXPECTED_COMMIT: sha });
+  assert.equal(passed.status, 0, passed.out);
+  assert.deepEqual(passed.calls, [
+    `node scripts/worker-deploy-gate.mjs --verify-live --origin https://preview.gogocash.co --expected-commit ${sha}`,
+  ]);
+
+  const failed = run([], {
+    WORKER_ORIGIN_URL: 'https://app.gogocash.co',
+    EXPECTED_COMMIT: sha,
+    FAKE_NODE_EXIT: '1',
+  });
+  assert.equal(failed.status, 1, failed.out);
+  assert.deepEqual(failed.calls, [
+    `node scripts/worker-deploy-gate.mjs --verify-live --origin https://app.gogocash.co --expected-commit ${sha}`,
+  ]);
 });

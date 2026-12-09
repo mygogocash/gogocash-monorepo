@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/withdraw/64053b000000000000000023/approve"
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "220",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"dc-wfRxaPoSm7pPVtP/ZchiKs2TeyU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "The payout chain configuration cannot be verified. The balance remains reserved for manual review.",
+      "timestamp": "2099-11-15T11:45:00.000Z",
+      "path": "/withdraw/64053b000000000000000023/approve"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64053a000000000000000002\"}},\"projection\":{\"market\":1,\"email\":1},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"64053b000000000000000023\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /withdraw/64053b000000000000000023/approve -> 503: The payout chain configuration cannot be verified. The balance remains reserved for manual review.",
+          "HttpException: The payout chain configuration cannot be verified. The balance remains reserved for manual review."
+        ]
+      }
+    ],
+    "balanceGate": [],
+    "receipts": [],
+    "outside": []
+  }
+}

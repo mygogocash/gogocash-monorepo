@@ -174,7 +174,9 @@ describe("a failed MyCashback link uses the error kit", () => {
     const block = await run("send");
     const alert = await within(block).findByRole("alert");
     expect(alert).toHaveTextContent("Not done: MyCashback email needs a fix.");
-    expect(screen.getByLabelText("MyCashback email")).toHaveFocus();
+    await waitFor(() => {
+      expect(screen.getByLabelText("MyCashback email")).toHaveFocus();
+    });
     expect(
       within(block).queryByRole("button", { name: "Try again" }),
     ).toBeNull();
@@ -185,7 +187,9 @@ describe("a failed MyCashback link uses the error kit", () => {
     const block = await run("verify");
     const alert = await within(block).findByRole("alert");
     expect(alert).toHaveTextContent("Not done: Code needs a fix.");
-    expect(screen.getByLabelText("Code")).toHaveFocus();
+    await waitFor(() => {
+      expect(screen.getByLabelText("Code")).toHaveFocus();
+    });
   });
 
   it.each(["send", "verify"] as const)(

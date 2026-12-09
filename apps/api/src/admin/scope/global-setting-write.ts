@@ -1,6 +1,6 @@
 import { ForbiddenException } from '@nestjs/common';
 
-import type { AdminGeoAccess } from './admin-geo-scope';
+import { ADMIN_GEO_OUT_OF_SCOPE, type AdminGeoAccess } from './admin-geo-scope';
 import type { AdminScopeService } from './admin-scope.service';
 
 /**
@@ -41,9 +41,12 @@ const ONLY_HEAD_OFFICE =
  * such as a fee record that holds no referral bonus yet.
  */
 export function assertGlobalSettingWrite(
-  access: Pick<AdminGeoAccess, 'scope'>,
+  access: Pick<AdminGeoAccess, 'scope'> | null | undefined,
   message = ONLY_HEAD_OFFICE,
 ): void {
+  if (!access) {
+    throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
+  }
   if (access.scope.kind === 'hq') return;
   throw new ForbiddenException({
     code: GLOBAL_SETTING_COUNTRY_SCOPED,

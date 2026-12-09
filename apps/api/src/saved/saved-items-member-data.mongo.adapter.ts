@@ -1,4 +1,4 @@
-import { Injectable, type Provider } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
@@ -43,9 +43,3 @@ export class MongoSavedItemsMemberDataAdapter extends SavedItemsMemberDataPort {
     return result.deletedCount ?? 0;
   }
 }
-
-/** The member-data port, on MongoDB, for the PDPA module's providers. */
-export const SAVED_ITEMS_MEMBER_DATA_PORT_PROVIDER: Provider = {
-  provide: SavedItemsMemberDataPort,
-  useClass: MongoSavedItemsMemberDataAdapter,
-};

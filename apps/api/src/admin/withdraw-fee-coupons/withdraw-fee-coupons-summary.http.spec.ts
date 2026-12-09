@@ -22,10 +22,13 @@ import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.optio
 
 import { AdminRegion } from '../scope/admin-region.schema';
 import { AdminScopeService } from '../scope/admin-scope.service';
+import { ADMIN_SCOPE_PORT_PROVIDER } from '../scope/admin-scope.mongo.adapter';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { UserAdmin } from '../user-admin/schemas/user-admin.schema';
 import { WithdrawFeeCouponsController } from './withdraw-fee-coupons.controller';
 import { WithdrawFeeCouponsService } from './withdraw-fee-coupons.service';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import { MongoWithdrawFeeCouponsAdapter } from './withdraw-fee-coupons.mongo.adapter';
 
 /*
  * #4361 (BE-02, page 49): the HTTP boundary of the fee coupon frames and
@@ -291,9 +294,13 @@ describe('The fee coupon routes for every kind of admin, through the real scope 
       return session;
     }),
   };
+  const recordedSessions: unknown[] = [];
   const activity = {
-    appendRequired: jest.fn(async () => {
+    appendRequiredInTx: jest.fn(async (_entry: unknown, tx: unknown) => {
       if (!storeOpen) throw new Error('a refused admin wrote an activity row');
+      if (tx && typeof tx === 'object' && 'kind' in tx) {
+        recordedSessions.push(tx);
+      }
     }),
   };
   const uses = { find: jest.fn(() => read('the uses', [])) };
@@ -351,16 +358,19 @@ describe('The fee coupon routes for every kind of admin, through the real scope 
       providers: [
         Reflector,
         AdminScopeService,
+        ADMIN_SCOPE_PORT_PROVIDER,
         { provide: getModelToken(AdminRegion.name), useValue: regionModel },
         { provide: getModelToken(UserAdmin.name), useValue: userAdminModel },
         {
           provide: WithdrawFeeCouponsService,
           useValue: new WithdrawFeeCouponsService(
-            coupons as never,
+            new MongoWithdrawFeeCouponsAdapter(
+              coupons as never,
+              uses as never,
+              withdrawals as never,
+            ),
             activity as never,
-            connection as never,
-            uses as never,
-            withdrawals as never,
+            new MongoTransactionAdapter(connection as never),
           ),
         },
       ],
@@ -455,7 +465,7 @@ describe('The fee coupon routes for every kind of admin, through the real scope 
       expect(coupons.create).toHaveBeenCalledTimes(1);
       expect(coupons.findById).toHaveBeenCalledTimes(1);
       expect(connection.startSession).toHaveBeenCalledTimes(2);
-      expect(activity.appendRequired).toHaveBeenCalledTimes(2);
+      expect(activity.appendRequiredInTx).toHaveBeenCalledTimes(2);
       expect(regionModel.find).toHaveBeenCalledTimes(2);
     },
   );
@@ -485,7 +495,7 @@ describe('The fee coupon routes for every kind of admin, through the real scope 
       expect(coupons.create).not.toHaveBeenCalled();
       expect(coupons.findById).not.toHaveBeenCalled();
       expect(connection.startSession).not.toHaveBeenCalled();
-      expect(activity.appendRequired).not.toHaveBeenCalled();
+      expect(activity.appendRequiredInTx).not.toHaveBeenCalled();
       expect(regionModel.find).toHaveBeenCalledTimes(3);
     },
   );
@@ -533,8 +543,8 @@ describe('The fee coupon routes for every kind of admin, through the real scope 
         discount_value: 0,
         disabled: true,
       });
-      expect(activity.appendRequired).toHaveBeenCalledTimes(1);
-      expect(activity.appendRequired).toHaveBeenCalledWith(
+      expect(activity.appendRequiredInTx).toHaveBeenCalledTimes(1);
+      expect(activity.appendRequiredInTx).toHaveBeenCalledWith(
         {
           actor_type: 'admin',
           actor_id: token.sub,
@@ -545,7 +555,7 @@ describe('The fee coupon routes for every kind of admin, through the real scope 
           summary: 'Updated fee coupon TEAM12',
           metadata: { code: 'TEAM12', disabled: true, discount_mode: 'waive' },
         },
-        session,
+        expect.objectContaining({ kind: 'transaction-token' }),
       );
     },
   );
@@ -581,7 +591,7 @@ describe('The fee coupon routes for every kind of admin, through the real scope 
         name: 'Team 12 free withdrawals',
         disabled: false,
       });
-      expect(activity.appendRequired).not.toHaveBeenCalled();
+      expect(activity.appendRequiredInTx).not.toHaveBeenCalled();
     },
   );
 
@@ -603,7 +613,7 @@ describe('The fee coupon routes for every kind of admin, through the real scope 
       expect(res.body.message).toBe(NO_PERMISSION);
       expect(coupons.findById).not.toHaveBeenCalled();
       expect(connection.startSession).not.toHaveBeenCalled();
-      expect(activity.appendRequired).not.toHaveBeenCalled();
+      expect(activity.appendRequiredInTx).not.toHaveBeenCalled();
     },
   );
 });

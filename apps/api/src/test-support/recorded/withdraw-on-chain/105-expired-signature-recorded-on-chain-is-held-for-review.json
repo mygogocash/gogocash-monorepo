@@ -1,0 +1,140 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/signature",
+    "body": {
+      "userid": "64054a000000000000000008",
+      "userAddress": "0xa8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8",
+      "totalCashbackAmount": "12.5",
+      "conversionIdHashes": [
+        "1001",
+        "1002"
+      ],
+      "expireAt": "4098408600",
+      "chain": 42220
+    }
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "164",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a4-6LBo08SUb6MjkmSDisv7LLDooe4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "An expired withdrawal authorization requires manual chain review.",
+      "timestamp": "2099-11-15T06:45:00.000Z",
+      "path": "/withdraw/signature"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64054a000000000000000008\"}},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64054a000000000000000008\"},\"method\":\"on_chain_signature\",\"status\":\"pending\",\"authorization_expires_at\":{\"$lte\":{\"$date\":\"2099-11-15T06:35:00.000Z\"}}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0}}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"64054a000000000000000008\"},\"wallet_frozen\":{\"$ne\":true},\"merged_into_user_id\":null},\"remove\":false,\"new\":false,\"upsert\":false,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T06:45:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}},\"autocommit\":false,\"startTransaction\":true}",
+      "findAndModify withdraws {\"findAndModify\":\"withdraws\",\"query\":{\"_id\":{\"$oid\":\"64054b000000000000000050\"},\"user_id\":{\"$oid\":\"64054a000000000000000008\"},\"method\":\"on_chain_signature\",\"status\":\"pending\",\"authorization_slot_active\":true,\"authorization_expires_at\":{\"$lte\":{\"$date\":\"2099-11-15T06:35:00.000Z\"}}},\"remove\":false,\"new\":false,\"upsert\":false,\"fields\":{\"return_reason\":0,\"return_evidence_file\":0},\"update\":{\"$set\":{\"authorization_state\":\"executed_unclaimed\",\"chain_record_confirmed_at\":{\"$date\":\"2099-11-15T06:45:00.000Z\"},\"flagged\":true,\"flag_reason\":\"signature_executed_unclaimed\",\"flag_source\":\"system\",\"updatedAt\":{\"$date\":\"2099-11-15T06:45:00.000Z\"}}},\"autocommit\":false}",
+      "commitTransaction"
+    ],
+    "rows": {
+      "users": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64054a000000000000000008"
+            },
+            "address": "0xa8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8",
+            "createdAt": {
+              "$date": "2099-01-01T05:00:00.000Z"
+            },
+            "email": "member.8@example.invalid",
+            "id_firebase": "minipay:0xa8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8a8",
+            "market": "TH",
+            "updatedAt": {
+              "$date": "2099-11-15T06:45:00.000Z"
+            },
+            "username": "Synthetic Member 8",
+            "withdraw_lock_seq": 1
+          }
+        }
+      ],
+      "withdraws": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64054b000000000000000050"
+            },
+            "address": "0xa8A8a8A8A8A8A8A8a8a8A8a8a8A8A8a8A8a8A8A8",
+            "amount_net": 12.5,
+            "amount_total": 12.5,
+            "authorization_amount_atomic": "12500000",
+            "authorization_chain_id": 42220,
+            "authorization_contract": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+            "authorization_conversion_hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+            "authorization_expires_at": {
+              "$date": "2099-11-01T00:00:00.000Z"
+            },
+            "authorization_request_hash": "synthetic-80",
+            "authorization_signature": "0xababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab",
+            "authorization_slot_active": true,
+            "authorization_state": "executed_unclaimed",
+            "chain": "42220",
+            "chain_record_confirmed_at": {
+              "$date": "2099-11-15T06:45:00.000Z"
+            },
+            "chain_record_state": "reserved",
+            "conversion_id": [
+              2001,
+              2002
+            ],
+            "createdAt": {
+              "$date": "2099-11-10T05:00:00.000Z"
+            },
+            "currency": "USD",
+            "flag_reason": "signature_executed_unclaimed",
+            "flag_source": "system",
+            "flagged": true,
+            "idempotency_effect_hash": "synthetic-80",
+            "idempotency_key": "signature:synthetic-80",
+            "market": "TH",
+            "method": "on_chain_signature",
+            "mycashback_id": [],
+            "percent_fee": 0,
+            "status": "pending",
+            "tx_hash": "",
+            "tx_hash_record": "",
+            "updatedAt": {
+              "$date": "2099-11-15T06:45:00.000Z"
+            },
+            "user_id": {
+              "$oid": "64054a000000000000000008"
+            }
+          }
+        }
+      ]
+    },
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/signature -> 503: An expired withdrawal authorization requires manual chain review.",
+          "HttpException: An expired withdrawal authorization requires manual chain review."
+        ]
+      }
+    ],
+    "balanceGate": [],
+    "chain": [
+      [
+        "getConversionIdsWithdrawedByUserId",
+        "64054a000000000000000008",
+        42220,
+        true
+      ]
+    ],
+    "outside": []
+  }
+}

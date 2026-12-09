@@ -4,8 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 import {
   ADMIN_GEO_OUT_OF_SCOPE,
   HQ_ACCESS,
@@ -23,10 +22,10 @@ import { isActiveQuestRecord } from './quest-active-filter';
 import { QuestTaskActivityPort } from './quest-task-activity.port';
 import { QuestTaskCatalogService } from './quest-task-catalog.service';
 import {
-  QuestTaskActivity,
-  QuestTaskActivityTaskType,
-} from './schemas/quest-task-activity.schema';
-import { Quest } from './schemas/quest.schema';
+  QuestTaskInsightsPort,
+  type QuestTaskEventRow,
+} from './quest-task-insights.port';
+import type { QuestTaskActivityTaskType } from './schemas/quest-task-activity.schema';
 
 const CATALOG_CACHE_TTL_MS = 60_000;
 const BANGKOK_TIMEZONE = 'Asia/Bangkok';
@@ -35,15 +34,6 @@ type CatalogCacheEntry = {
   keys: Set<string>;
   expiresAt: number;
 };
-
-function isDuplicateKeyError(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    (error as { code?: unknown }).code === 11000
-  );
-}
 
 function bangkokDayBucket(at: Date): string {
   return new Intl.DateTimeFormat('en-CA', {
@@ -84,13 +74,9 @@ export class QuestTaskInsightsService {
   private readonly catalogCache = new Map<string, CatalogCacheEntry>();
 
   constructor(
-    @InjectModel(QuestTaskActivity.name)
-    private readonly activityModel: Model<QuestTaskActivity>,
-    @InjectModel(Quest.name)
-    private readonly questModel: Model<Quest>,
+    private readonly insightsPort: QuestTaskInsightsPort,
     private readonly catalogService: QuestTaskCatalogService,
-    // #6403 Part 2a: the engagement roll-up reads through this port. The
-    // event upsert below still writes through the model.
+    // #6403 Part 2a: the engagement roll-up reads through this port.
     private readonly activityPort: QuestTaskActivityPort,
   ) {}
 
@@ -110,7 +96,9 @@ export class QuestTaskInsightsService {
     }
 
     const questId = new Types.ObjectId(dto.questId);
-    const quest = await this.questModel.findById(questId).lean();
+    const quest = await this.insightsPort.questById(questId, {
+      taskOfferCountries: false,
+    });
     // Soft-skip missing/closed quests — telemetry must not inflate 4xx rates
     // when a screen stays open past quest expiry.
     if (
@@ -155,10 +143,9 @@ export class QuestTaskInsightsService {
   ) {
     const oid = requireObjectId(questId, 'quest id');
     if (!isHqCountrySet(access.countrySet)) {
-      const quest = await this.questModel
-        .findById(oid)
-        .populate({ path: 'tasks.offer', select: 'countries_iso countries' })
-        .lean();
+      const quest = await this.insightsPort.questById(oid, {
+        taskOfferCountries: true,
+      });
       if (!quest) {
         throw new NotFoundException('Quest not found.');
       }
@@ -272,7 +259,7 @@ export class QuestTaskInsightsService {
   ): Promise<boolean> {
     const questIdHex = questId.toHexString();
     const dedupeKey = `${questIdHex}:${event.taskKey}:${event.eventType}:${actor.actorKey}:${dayBucket}`;
-    const setOnInsert: Record<string, unknown> = {
+    const row: QuestTaskEventRow = {
       quest_id: questId,
       task_key: event.taskKey,
       event_type: event.eventType,
@@ -283,26 +270,10 @@ export class QuestTaskInsightsService {
       occurred_at: occurredAt,
     };
     if (event.taskType) {
-      setOnInsert.task_type = event.taskType as QuestTaskActivityTaskType;
+      row.task_type = event.taskType as QuestTaskActivityTaskType;
     }
 
-    try {
-      await this.activityModel.updateOne(
-        { dedupe_key: dedupeKey },
-        {
-          $setOnInsert: setOnInsert,
-          $inc: { occurrences: 1 },
-          $max: { last_occurred_at: occurredAt },
-        },
-        { upsert: true },
-      );
-      return true;
-    } catch (error) {
-      if (isDuplicateKeyError(error)) {
-        // Concurrent insert won the race; the peer row already counts this day.
-        return true;
-      }
-      throw error;
-    }
+    const result = await this.insightsPort.recordEvent(row);
+    return result === 'counted' || result === 'duplicate';
   }
 }

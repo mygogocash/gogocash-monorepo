@@ -34,6 +34,11 @@ export interface OfferBrowseReadContractHarness {
    * (a MongoDB document read does; the in-memory fake keeps no schema).
    */
   fillsSchemaDefaults: boolean;
+  /**
+   * Whether string values in numeric `offer_id`/`merchant_id` columns are
+   * omitted because PostgreSQL enforces `bigint` at the schema boundary.
+   */
+  omitStringNumericIdProbes?: boolean;
 }
 
 /** The fields a public list row carries, and no others. */
@@ -1024,6 +1029,24 @@ export function describeOfferBrowseReadPortContract(
           merchant_id: 8,
           brand_id: h.idAt(900),
           tracking_days: 3,
+          confirm_days: 45,
+          validation_terms: 30,
+          payment_terms: 60,
+          commission_store: 5,
+          max_cap: 100,
+          extra_store: true,
+          extra_point: 2,
+          all_product_types: true,
+          is_global: false,
+          is_platform: false,
+          confirm_mode: 'auto',
+          flow_type: 'three_step',
+          upsize_special_commission: 9,
+          upsize_max_cap: 120,
+          upsize_all_product_types: false,
+          commissions: [{ rate: '9%' }],
+          product_type: [{ name: 'All', amount: 5 }],
+          upsize_product_types: [{ name: 'Fashion', amount: 9 }],
           competitor_rates: [{ platform: 'shopback', net_rate_percent: 4 }],
           offer_display_tags: { brand_category_enabled: true },
         });
@@ -1057,21 +1080,25 @@ export function describeOfferBrowseReadPortContract(
       });
 
       it('answers null for a manual programme, and one with no usable offer id or merchant id, one condition at a time', async () => {
+        const omitStrings = h.omitStringNumericIdProbes === true;
         await h.insertOffers([
           offer(1),
           offer(10, { source: 'manual' }),
           offer(11, { offer_id: 0 }),
           offer(12, { offer_id: -3 }),
           offer(13, { offer_id: undefined }),
-          offer(14, { offer_id: '14' }),
+          ...(omitStrings ? [] : [offer(14, { offer_id: '14' })]),
           offer(15, { merchant_id: 0 }),
           offer(16, { merchant_id: -3 }),
           offer(17, { merchant_id: undefined }),
-          offer(18, { merchant_id: '1018' }),
+          ...(omitStrings ? [] : [offer(18, { merchant_id: '1018' })]),
         ]);
 
         expect(await h.port().findPublicDetail(h.idAt(1))).not.toBeNull();
-        for (const n of [10, 11, 12, 13, 14, 15, 16, 17, 18]) {
+        const checked = omitStrings
+          ? [10, 11, 12, 13, 15, 16, 17]
+          : [10, 11, 12, 13, 14, 15, 16, 17, 18];
+        for (const n of checked) {
           expect(await h.port().findPublicDetail(h.idAt(n))).toBeNull();
         }
       });

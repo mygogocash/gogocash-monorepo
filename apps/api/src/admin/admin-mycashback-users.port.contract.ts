@@ -66,6 +66,8 @@ export interface AdminMyCashbackUsersContractHarness {
   slowPort(): AdminMyCashbackUsersPort;
   /** Whether `error` is the store stopping a read that passed its time limit. */
   isTimeLimit(error: unknown): boolean;
+  /** Store id representation for 24-hex ids when comparing returned rows (defaults to ObjectId). */
+  idOf?(hex: string): unknown;
 }
 
 type Row = Record<string, unknown>;
@@ -477,6 +479,28 @@ export function describeAdminMyCashbackUsersPortContract(
   describe(`AdminMyCashbackUsersPort contract (${name})`, () => {
     const harness = makeHarness();
     const port = () => harness.port();
+    const expectedTyped = (value: unknown): unknown => {
+      if (!harness.idOf) return typed(value);
+      const idOf = harness.idOf;
+      const mapIds = (v: unknown): unknown => {
+        if (
+          v !== null &&
+          typeof v === 'object' &&
+          (v as { _bsontype?: unknown })._bsontype === 'ObjectId'
+        ) {
+          return idOf((v as Types.ObjectId).toHexString());
+        }
+        if (v instanceof Date) return { date: v.toISOString() };
+        if (Array.isArray(v)) return v.map(mapIds);
+        if (v !== null && typeof v === 'object') {
+          return Object.fromEntries(
+            Object.entries(v).map(([k, item]) => [k, mapIds(item)]),
+          );
+        }
+        return v;
+      };
+      return mapIds(value);
+    };
 
     beforeEach(async () => {
       await harness.reset();
@@ -491,7 +515,7 @@ export function describeAdminMyCashbackUsersPortContract(
         await harness.storeMembers(member(4), target, member(6));
         const found = await port().findMemberById(memberHex(5));
         expectPlainRow(found);
-        expect(typed(found)).toEqual(typed(target));
+        expect(typed(found)).toEqual(expectedTyped(target));
       });
 
       it('answers null for an id no member has, between the stored ids and below them', async () => {
@@ -519,7 +543,7 @@ export function describeAdminMyCashbackUsersPortContract(
         const found = await port().findMyCashbackUserById(accountHex(5));
         expectPlainRow(found);
         expect(typed(found)).toEqual(
-          typed(without(target, 'withdrawalPassword')),
+          expectedTyped(without(target, 'withdrawalPassword')),
         );
         expect(found).not.toHaveProperty('withdrawalPassword');
         expect(found).toHaveProperty(
@@ -577,7 +601,7 @@ export function describeAdminMyCashbackUsersPortContract(
         const owner = await port().findLinkOwnerMarket(accountHex(5));
         expectPlainRow(owner);
         expect(typed(owner)).toEqual(
-          typed({ _id: oid(memberHex(2)), market: 'VN' }),
+          expectedTyped({ _id: oid(memberHex(2)), market: 'VN' }),
         );
       });
 
@@ -596,7 +620,7 @@ export function describeAdminMyCashbackUsersPortContract(
           await harness.storeMembers(member(1), owner);
           const found = await port().findLinkOwnerMarket(accountHex(5));
           expect(typed(found)).toEqual(
-            typed({ _id: oid(memberHex(2)), ...answered }),
+            expectedTyped({ _id: oid(memberHex(2)), ...answered }),
           );
         },
       );
@@ -747,7 +771,7 @@ export function describeAdminMyCashbackUsersPortContract(
           await harness.storeAccounts(target);
           const rows = await port().listMyCashbackUsers(NONE, sort, WHOLE);
           expectPlainRow(rows);
-          expect(typed(rows)).toEqual(typed([listed(target)]));
+          expect(typed(rows)).toEqual(expectedTyped([listed(target)]));
         },
       );
     });
@@ -819,7 +843,7 @@ export function describeAdminMyCashbackUsersPortContract(
         await harness.storeAccounts(target);
         const rows = await port().listMyCashbackUsersByBalance(NONE, WHOLE);
         expectPlainRow(rows);
-        expect(typed(rows)).toEqual(typed([listed(target)]));
+        expect(typed(rows)).toEqual(expectedTyped([listed(target)]));
       });
     });
 
@@ -933,7 +957,7 @@ export function describeAdminMyCashbackUsersPortContract(
           String(a._id).localeCompare(String(b._id)),
         );
         expect(typed(byId)).toEqual(
-          typed([
+          expectedTyped([
             {
               _id: oid(memberHex(2)),
               mycashback_linked_ids: [oid(accountHex(8)), oid(accountHex(1))],

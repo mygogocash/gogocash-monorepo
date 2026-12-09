@@ -841,11 +841,6 @@ export class MongoCategoryIntegrityAdapter
   }
 }
 
-export const CATEGORY_INTEGRITY_PORT_PROVIDER: Provider = {
-  provide: CategoryIntegrityPort,
-  useExisting: MongoCategoryIntegrityAdapter,
-};
-
 export const CATEGORY_INTEGRITY_CALLER_SESSION_PROVIDER: Provider = {
   provide: CategoryIntegrityCallerSession,
   useExisting: MongoCategoryIntegrityAdapter,

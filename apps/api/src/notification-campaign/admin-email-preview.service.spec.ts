@@ -17,6 +17,7 @@ import { User } from 'src/user/schemas/user.schema';
 
 import { AdminEmailPreviewService } from './admin-email-preview.service';
 import { CATALOG_SAMPLE_VARS } from './admin-emails.service';
+import { NOTIFICATION_MEMBER_READ_PORT_PROVIDER } from 'src/notification/notification-member-read.mongo.adapter';
 
 /**
  * #5723 (email slice 2.2): the preview is the email a send renders. Each case
@@ -52,6 +53,8 @@ async function sentEmail(
   const moduleRef = await Test.createTestingModule({
     providers: [
       NotificationService,
+      // #6400 Part 24a: the member reads, over the same User stand-in.
+      NOTIFICATION_MEMBER_READ_PORT_PROVIDER,
       {
         provide: getModelToken(User.name),
         useValue: {

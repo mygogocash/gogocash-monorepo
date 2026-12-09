@@ -79,9 +79,18 @@ const CATALOG = [
   ['scope_country_codes', 'text[]', 'C', false],
   ['created_at', 'timestamp with time zone', null, false],
   ['updated_at', 'timestamp with time zone', null, false],
+  ['seq', 'bigint', null, false],
+  ['session_version_text', 'text', 'C', false],
+  ['extra', 'jsonb', null, false],
 ] as const;
 const COLUMNS = CATALOG.map(([column]) => column);
-const MARKERS = ['session_version_stored_null', 'role_stored_null'];
+const MARKERS = [
+  'session_version_stored_null',
+  'role_stored_null',
+  'seq',
+  'session_version_text',
+  'extra',
+];
 
 /** Every stored path of a schema: an embedded sub-document's fields, not the sub-document. */
 function storedPaths(schema: Schema, prefix = ''): string[] {
@@ -122,10 +131,11 @@ const other = (n: number, row: Row = {}): Row => ({
   ...row,
 });
 
-/** A row as `storedRows` reads it: every column, null when not stored. */
+/** A row as `storedRows` reads it: every business column, null when not stored. */
 function asStored(row: Row): Row {
   const out: Row = {};
   for (const column of COLUMNS) {
+    if (column === 'seq') continue;
     const value = row[column];
     if (value === undefined || value === null) out[column] = null;
     else if (value instanceof Date) out[column] = value.toISOString();
@@ -219,6 +229,7 @@ describeLive('the user_admins table on PostgreSQL 19 (#6417 Part 2a)', () => {
     const result = await pool.query(
       `SELECT id, username, password, email,
               session_version, session_version_stored_null,
+              session_version_text, extra,
               role, role_stored_null,
               scope_kind, scope_region_ids, scope_country_codes,
               ${utcText('created_at')} AS created_at,
@@ -326,6 +337,7 @@ describeLive('the user_admins table on PostgreSQL 19 (#6417 Part 2a)', () => {
       // the key column's is the only one.
       expect(constraints.rows).toEqual([
         { name: 'user_admins_email_present', type: 'c' },
+        { name: 'user_admins_extra_object', type: 'c' },
         { name: 'user_admins_id_not_null', type: 'n' },
         { name: 'user_admins_id_objectid', type: 'c' },
         { name: 'user_admins_password_present', type: 'c' },
@@ -344,7 +356,7 @@ describeLive('the user_admins table on PostgreSQL 19 (#6417 Part 2a)', () => {
         [table()],
       );
       expect(others.rows).toEqual([
-        { triggers: 0, rules: 0, policies: 0, row_security: false },
+        { triggers: 1, rules: 0, policies: 0, row_security: false },
       ]);
     });
   });
@@ -359,6 +371,8 @@ describeLive('the user_admins table on PostgreSQL 19 (#6417 Part 2a)', () => {
         email: 'full.admin@example.invalid',
         session_version: '7',
         session_version_stored_null: null,
+        session_version_text: null,
+        extra: null,
         role: 'custom_role_full',
         role_stored_null: null,
         scope_kind: 'region',

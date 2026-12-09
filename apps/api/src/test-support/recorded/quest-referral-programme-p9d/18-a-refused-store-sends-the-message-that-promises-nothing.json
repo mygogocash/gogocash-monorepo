@@ -1,0 +1,36 @@
+{
+  "call": {
+    "method": "QuestTaskEngineModule provider factories",
+    "store": "the collection is a view that refuses every read",
+    "calls": [
+      "REFERRAL_FRIEND_JOINED_NOTIFY(friendBonusEligible=true)"
+    ]
+  },
+  "output": [
+    {
+      "call": "REFERRAL_FRIEND_JOINED_NOTIFY(friendBonusEligible=true)",
+      "ok": "stub-dispatch-result",
+      "dispatched": [
+        {
+          "event": "referral.friend_joined",
+          "occurrenceId": "friend-joined:000000000000000000000014",
+          "userId": "00000000000000000000000a",
+          "vars": {}
+        }
+      ]
+    }
+  ],
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "referralprogrammes",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "rows": {}
+  }
+}

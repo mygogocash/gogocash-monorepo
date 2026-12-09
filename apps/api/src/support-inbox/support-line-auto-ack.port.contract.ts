@@ -53,13 +53,22 @@ export interface SupportLineAutoAckContractHarness {
   /** A port whose database fails every read and refuses every write. */
   brokenPort(): SupportLineAutoAckPort;
   /**
-   * Runs `run` while the store refuses, with its own code 121 and not a
-   * duplicate key, every write of a message whose kind is `auto_reply`. The
-   * refusal comes before the unique key is checked, as on MongoDB, so it is
-   * what the caller sees even while the key is held. The store takes writes
-   * again afterwards.
+   * True on PostgreSQL where `users.locale` (`0005_core_users.sql`) is typed
+   * `text` and cannot store non-text values (`7`, `{ text }`, `['en']`,
+   * `true`). MongoDB runs with this unset so every non-text check still runs.
+   */
+  omitNonTextUserFields?: boolean;
+  /**
+   * Runs `run` while the store refuses, with its own error code (default
+   * `121` on MongoDB; configurable via `refusalErrorCode` for PostgreSQL
+   * SQLSTATE `'23514'`) and not a duplicate key, every write of a message
+   * whose kind is `auto_reply`. The refusal comes before the unique key is
+   * checked, as on MongoDB, so it is what the caller sees even while the key
+   * is held. The store takes writes again afterwards.
    */
   refusingAcks<T>(run: () => Promise<T>): Promise<T>;
+  /** Expected error `.code` raised by `refusingAcks` (defaults to `121`). */
+  refusalErrorCode?: unknown;
 }
 
 export type StoredThreadFixture = {
@@ -681,6 +690,7 @@ export function describeSupportLineAutoAckPortContract(
       });
 
       it('answers null for a language that is stored as something other than text', async () => {
+        if (h.omitNonTextUserFields) return;
         await h.storeMember({ _id: MEMBER(1), locale: 7 });
         await h.storeMember({ _id: MEMBER(2), locale: { text: 'en' } });
         await h.storeMember({ _id: MEMBER(3), locale: ['en'] });
@@ -836,7 +846,9 @@ export function describeSupportLineAutoAckPortContract(
           );
 
         expect(failure).toBeInstanceOf(Error);
-        expect((failure as { code?: unknown }).code).toBe(121);
+        expect((failure as { code?: unknown }).code).toBe(
+          h.refusalErrorCode ?? 121,
+        );
         expect(await h.storedMessages()).toEqual(before);
       });
 
@@ -850,7 +862,9 @@ export function describeSupportLineAutoAckPortContract(
             (error: unknown) => error,
           );
 
-        expect((failure as { code?: unknown } | undefined)?.code).toBe(121);
+        expect((failure as { code?: unknown } | undefined)?.code).toBe(
+          h.refusalErrorCode ?? 121,
+        );
         expect(await h.storedMessages()).toEqual([]);
       });
 

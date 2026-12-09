@@ -7,12 +7,15 @@ import { vi } from "vitest";
 
 import { getQueryClient } from "@/lib/query/queryClient";
 
+import { HARNESS_DESIGN_MIX } from "../../../e2e/width-harness/routes";
+
 import { routeParams, type BuiltPage } from "./builtPages";
 import { sweepAddress, sweepMockAnswers } from "./sweepMocks";
 
 /**
  * Renders one built redesign page the way the admin serves it in mock mode
- * (#5708, S19): every piece on (`NEXT_PUBLIC_ADMIN_DESIGN_MIX=all`), no API
+ * (#5708, S19): every piece on (`HARNESS_DESIGN_MIX`: `all` plus the pieces
+ * a route turns on only by name), no API
  * URL, the route file's own layouts around the page (the redesign frame for
  * `(admin)` pages), and the root layout's body: the mock-data banner and the
  * app's providers.
@@ -57,8 +60,8 @@ let staticMockReady = false;
  * Mock mode, as the static review build runs it: the static-export marker,
  * no API URL, every design piece on. Once per test file.
  */
-async function useStaticMockApi(): Promise<void> {
-  vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "all");
+async function installStaticMockApi(): Promise<void> {
+  vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", HARNESS_DESIGN_MIX);
   vi.stubEnv("NEXT_PUBLIC_API_URL", "");
   if (staticMockReady) return;
   staticMockReady = true;
@@ -106,7 +109,7 @@ async function settle(): Promise<void> {
  * API's answers while it drew are in `sweepMockAnswers` afterwards.
  */
 export async function renderBuiltPage(page: BuiltPage): Promise<void> {
-  await useStaticMockApi();
+  await installStaticMockApi();
   getQueryClient().clear();
   sweepMockAnswers.length = 0;
 

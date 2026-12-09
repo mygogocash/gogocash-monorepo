@@ -1,0 +1,35 @@
+{
+  "file": "admin/referrals/referral-attribution-repair.mongo.adapter.ts",
+  "module": "admin/referrals",
+  "calls": 14,
+  "inTransaction": 12,
+  "moved": true,
+  "locked": true,
+  "models": [
+    {
+      "model": "ReferralAttributionRepair",
+      "calls": 5,
+      "passingSession": 5
+    },
+    {
+      "model": "User",
+      "calls": 5,
+      "passingSession": 3
+    },
+    {
+      "model": "QuestOutbox",
+      "calls": 2,
+      "passingSession": 2
+    },
+    {
+      "model": "QuestTaskProgress",
+      "calls": 1,
+      "passingSession": 1
+    },
+    {
+      "model": "ReferralPayout",
+      "calls": 1,
+      "passingSession": 1
+    }
+  ]
+}

@@ -1,11 +1,21 @@
-import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { BadRequestException, Injectable, type Provider } from '@nestjs/common';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
+import { Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { Brand } from 'src/brand/schemas/brand.schema';
+import {
+  mongoFilter,
+  requireFiniteNumber,
+  requireTrimmedString,
+} from 'src/common/mongo-query';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { plainRows } from 'src/offer/offer-plain-rows';
 import { Offer } from 'src/offer/schemas/offer.schema';
 
+import { PostgresBrandMatchAdapter } from './brand-match.postgres.adapter';
 import {
   BRAND_MATCH_CLOSE_NAME_READ_LIMIT,
   BRAND_MATCH_SAME_NAME_READ_LIMIT,
@@ -84,9 +94,22 @@ export class MongoBrandMatchAdapter extends BrandMatchPort {
     partner: string,
     campaignId: number,
   ): Promise<BrandMatchCampaignRow[]> {
-    const source = partner === 'involve' ? { $in: ['involve', null] } : partner;
+    const safePartner = requireTrimmedString(partner, 100, 'partner');
+    const safeCampaignId = requireFiniteNumber(campaignId, 'campaign id');
+    if (typeof safePartner !== 'string' || !Number.isFinite(safeCampaignId)) {
+      throw new BadRequestException(
+        'The campaign match query you provided is not valid.',
+      );
+    }
+    const source =
+      safePartner === 'involve' ? { $in: ['involve', null] } : safePartner;
     const rows = await this.offerModel
-      .find({ source, offer_id: campaignId } as Record<string, unknown>)
+      .find(
+        mongoFilter({
+          source,
+          offer_id: safeCampaignId,
+        }) as Record<string, unknown>,
+      )
       .select(CAMPAIGN_FIELDS)
       .limit(2)
       .lean()
@@ -95,11 +118,16 @@ export class MongoBrandMatchAdapter extends BrandMatchPort {
   }
 
   async findBrandsByName(key: string): Promise<BrandMatchBrandRow[][]> {
+    if (typeof key !== 'string') {
+      throw new BadRequestException(
+        'The brand name key you provided is not valid.',
+      );
+    }
     const results = await Promise.all(
       brandMatchReads(key).map(
         async (read) =>
           await this.brandModel
-            .find(read.filter)
+            .find(mongoFilter(read.filter))
             .select(BRAND_FIELDS)
             .sort(read.sort)
             .limit(read.limit)
@@ -113,8 +141,22 @@ export class MongoBrandMatchAdapter extends BrandMatchPort {
   async findProgrammesOfBrands(
     brandIds: readonly unknown[],
   ): Promise<BrandMatchProgrammeRow[]> {
+    if (!Array.isArray(brandIds)) {
+      throw new BadRequestException(
+        'The brand ids you provided are not valid.',
+      );
+    }
+    const safeBrandIds = brandIds.map((id) => {
+      if (id instanceof Types.ObjectId) return id;
+      if (typeof id === 'string') return id;
+      throw new BadRequestException('The brand id you provided is not valid.');
+    });
     const programs = await this.offerModel
-      .find({ brand_id: { $in: brandIds } } as Record<string, unknown>)
+      .find(
+        mongoFilter({
+          brand_id: { $in: safeBrandIds },
+        }) as Record<string, unknown>,
+      )
       .select(PROGRAM_FIELDS)
       .lean()
       .exec();
@@ -122,7 +164,25 @@ export class MongoBrandMatchAdapter extends BrandMatchPort {
   }
 }
 
-export const BRAND_MATCH_PORT_PROVIDER = {
+export const BRAND_MATCH_PORT_PROVIDER: Provider = {
   provide: BrandMatchPort,
-  useClass: MongoBrandMatchAdapter,
+  useFactory: (
+    pool?: Pool | null,
+    offerModel?: Model<Offer>,
+    brandModel?: Model<Brand>,
+  ): BrandMatchPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      return new PostgresBrandMatchAdapter(pool);
+    }
+    if (!offerModel || !brandModel) {
+      throw new Error('Offer or Brand model is missing for BrandMatchPort');
+    }
+    return new MongoBrandMatchAdapter(offerModel, brandModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+    { token: getModelToken(Brand.name), optional: true },
+  ],
 };

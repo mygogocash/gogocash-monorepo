@@ -1,10 +1,13 @@
 import 'reflect-metadata';
+import type { FactoryProvider, Provider } from '@nestjs/common';
 import { getModelToken, MongooseModule } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import { User } from 'src/user/schemas/user.schema';
 import { CustomerBillingModule } from './customer-billing.module';
 import { CustomerEntitlementService } from './customer-entitlement.service';
-import { GOGOPASS_BILLING_LEDGER_PORT_PROVIDER } from './gogopass-billing-ledger.mongo.adapter';
+import { MongoGoGoPassBillingLedgerAdapter } from './gogopass-billing-ledger.mongo.adapter';
+import { GoGoPassBillingLedgerPort } from './gogopass-billing-ledger.port';
 import { GoGoPassBillingLedgerService } from './gogopass-billing-ledger.service';
 import { GoGoPassIndexReadinessService } from './gogopass-index-readiness.service';
 import { REVENUECAT_WEBHOOK_INBOX_PORT_PROVIDER } from './revenuecat-webhook-inbox.mongo.adapter';
@@ -38,12 +41,28 @@ describe('customer billing wiring (#4069)', () => {
   });
 
   it('hands the ledger to the webhook service through dependency injection, not undefined', async () => {
+    const billingProviders =
+      (Reflect.getMetadata('providers', CustomerBillingModule) as Provider[]) ??
+      [];
+    const ledgerPortProvider = billingProviders.find(
+      (entry): entry is FactoryProvider<GoGoPassBillingLedgerPort> =>
+        typeof entry === 'object' &&
+        entry !== null &&
+        'provide' in entry &&
+        entry.provide === GoGoPassBillingLedgerPort &&
+        'useFactory' in entry,
+    );
+    if (!ledgerPortProvider) {
+      throw new Error('missing factory provider for GoGoPassBillingLedgerPort');
+    }
     const moduleRef = await Test.createTestingModule({
       providers: [
+        { provide: POSTGRES_POOL, useValue: null },
         RevenueCatWebhookService,
         REVENUECAT_WEBHOOK_INBOX_PORT_PROVIDER,
         GoGoPassBillingLedgerService,
-        GOGOPASS_BILLING_LEDGER_PORT_PROVIDER,
+        MongoGoGoPassBillingLedgerAdapter,
+        ledgerPortProvider,
         { provide: REVENUECAT_OPTIONS, useValue: {} },
         { provide: CustomerEntitlementService, useValue: {} },
         { provide: GoGoPassIndexReadinessService, useValue: {} },

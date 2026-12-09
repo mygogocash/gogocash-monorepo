@@ -32,7 +32,21 @@ test('formatIssuePayload formats Linear IssueCreateInput correctly', () => {
   assert.equal(payload.title, '[GH #2625] Wallet shows mixed THB and USD cashback');
   assert.equal(payload.priority, 2);
   assert.ok(payload.description.includes('Details about the bug.'));
-  assert.ok(payload.description.includes('https://github.com/mygogocash/gogocash-monorepo/issues/2625'));
+  const urls = payload.description.match(/https?:\/\/[^\s)>\]"']+/gi) ?? [];
+  assert.ok(
+    urls.some((rawUrl) => {
+      try {
+        const parsed = new URL(rawUrl);
+        return (
+          parsed.protocol === 'https:' &&
+          parsed.hostname === 'github.com' &&
+          parsed.pathname === '/mygogocash/gogocash-monorepo/issues/2625'
+        );
+      } catch {
+        return false;
+      }
+    }),
+  );
 });
 
 test('isIssueDuplicate detects existing issues by GH tag and URL', () => {

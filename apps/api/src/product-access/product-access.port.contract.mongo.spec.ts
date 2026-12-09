@@ -6,11 +6,17 @@ import {
 } from 'src/test-support/local-mongo-uri';
 import {
   createFailingView,
+  createSlowView,
   storedRows,
 } from 'src/test-support/mongo-port-contract';
+import { User, UserSchema } from 'src/user/schemas/user.schema';
 
 import { MongoProductAccessAdapter } from './product-access.mongo.adapter';
-import { describeProductAccessPortContract } from './product-access.port.contract';
+import {
+  describeProductAccessMemberReadsContract,
+  describeProductAccessPortContract,
+  MEMBER_READ_MS_PER_ACCOUNT,
+} from './product-access.port.contract';
 import {
   ProductAccessGrant,
   ProductAccessGrantSchema,
@@ -25,12 +31,16 @@ import {
 /**
  * #6396 Part 2: the product-access port on a real MongoDB replica set.
  * Skipped unless QA_LOCAL_MONGO_URI is a loopback URI (`npm run test:mongo`).
+ * Part 10 adds the member reads over `users`. No index is built there: the
+ * reads need none, and the users collection's unique indexes would refuse
+ * the synthetic accounts that share a missing field.
  */
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const describeLocalMongo = baseMongoUri ? describe : describe.skip;
 
 const ACCESS = 'product_access';
 const GRANTS = 'product_access_grants';
+const USERS = 'users';
 
 describeLocalMongo(
   'MongoProductAccessAdapter on a real MongoDB (#6396)',
@@ -42,6 +52,9 @@ describeLocalMongo(
     let grants: Model<ProductAccessGrantDocument>;
     let brokenAccess: Model<ProductAccessDocument>;
     let brokenGrants: Model<ProductAccessGrantDocument>;
+    let users: Model<unknown>;
+    let brokenUsers: Model<unknown>;
+    let slowUsers: Model<unknown>;
 
     beforeAll(async () => {
       connection = await mongoose
@@ -79,6 +92,25 @@ describeLocalMongo(
         ProductAccessGrantSchema,
         'product_access_grants_failing',
       ) as never;
+      users = connection.model(User.name, UserSchema) as never;
+      await users.createCollection();
+      await createFailingView(connection, USERS, 'users_failing');
+      await createSlowView(
+        connection,
+        USERS,
+        'users_slow',
+        MEMBER_READ_MS_PER_ACCOUNT,
+      );
+      brokenUsers = connection.model(
+        `${User.name}Failing`,
+        UserSchema,
+        'users_failing',
+      ) as never;
+      slowUsers = connection.model(
+        `${User.name}Slow`,
+        UserSchema,
+        'users_slow',
+      ) as never;
     });
 
     afterAll(async () => {
@@ -87,7 +119,7 @@ describeLocalMongo(
     });
 
     describeProductAccessPortContract('MongoDB', () => ({
-      port: () => new MongoProductAccessAdapter(access, grants),
+      port: () => new MongoProductAccessAdapter(access, grants, users as never),
       reset: async () => {
         await access.deleteMany({});
         await grants.deleteMany({});
@@ -95,7 +127,11 @@ describeLocalMongo(
       storedAccess: () => storedRows(connection, ACCESS),
       storedGrants: () => storedRows(connection, GRANTS),
       brokenPort: () =>
-        new MongoProductAccessAdapter(brokenAccess, brokenGrants),
+        new MongoProductAccessAdapter(
+          brokenAccess,
+          brokenGrants,
+          brokenUsers as never,
+        ),
       seedAccess: async (row) => {
         await access.collection.insertOne({
           product: row.product,
@@ -115,6 +151,26 @@ describeLocalMongo(
         });
       },
     }));
+
+    describeProductAccessMemberReadsContract('MongoDB', () => ({
+      port: () => new MongoProductAccessAdapter(access, grants, users as never),
+      reset: async () => {
+        await users.deleteMany({});
+      },
+      storeUser: async (row) => {
+        const _id = new mongoose.Types.ObjectId();
+        await connection.collection(USERS).insertOne({ _id, ...row });
+        return _id.toHexString();
+      },
+      brokenPort: () =>
+        new MongoProductAccessAdapter(access, grants, brokenUsers as never),
+      slowPort: () =>
+        new MongoProductAccessAdapter(access, grants, slowUsers as never),
+    }));
+
+    it('reads members from the users collection', () => {
+      expect(users.collection.name).toBe(USERS);
+    });
 
     it('keeps the two collections and their unique indexes', async () => {
       expect(access.collection.name).toBe(ACCESS);
@@ -158,7 +214,11 @@ describeLocalMongo(
       const client = connection.getClient();
       client.on('commandStarted', listener);
       try {
-        const port = new MongoProductAccessAdapter(access, grants);
+        const port = new MongoProductAccessAdapter(
+          access,
+          grants,
+          users as never,
+        );
         await port.listGrantUserIds('spend');
         await port.listGrantUserIdsBounded('spend', 5_000);
         await port.findNewestGrants({

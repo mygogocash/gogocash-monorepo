@@ -1,0 +1,32 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/notification-campaigns/preview",
+    "body": {
+      "audience": {
+        "markets": [
+          "VN"
+        ]
+      }
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "200",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c8-s+6j2KhQ+pxq23EWaULt5qFazeY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "audience.markets may only contain the scoped market TH; remove VN or switch market.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/notification-campaigns/preview"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "exact": []
+  }
+}

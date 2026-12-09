@@ -18,9 +18,16 @@ import { MERGED_ACCOUNT_REFUSED_MESSAGE } from 'src/user/merged-account-lock';
 import type { QuestTaskAwardsPort } from './quest-task-awards.port';
 
 function isAwardStoreFailure(error: unknown): boolean {
-  const code = (error as { code?: number } | null)?.code;
+  const code = (error as { code?: number | string } | null)?.code;
   const message = (error as { message?: string } | null)?.message ?? '';
-  return code === 2 || message === 'store down' || message.includes('$divide');
+  return (
+    code === 2 ||
+    code === '22012' ||
+    code === '55000' ||
+    code === '0A000' ||
+    message === 'store down' ||
+    message.includes('$divide')
+  );
 }
 
 export type AwardTable =
@@ -1411,13 +1418,13 @@ export function describeQuestTaskAwardsPortContract(
       await h.seed('ingestions', {
         source_type: 'account_closed',
         source_event_id: 'evt-member',
-        status: 'failed',
+        status: 'retryable',
         error_code: 'decoy-type',
       });
       await h.seed('ingestions', {
         source_type: 'account_registration',
         source_event_id: 'evt-before',
-        status: 'failed',
+        status: 'retryable',
         error_code: 'decoy-event',
       });
       const target = new Types.ObjectId();
@@ -1425,7 +1432,7 @@ export function describeQuestTaskAwardsPortContract(
         _id: target,
         source_type: 'account_registration',
         source_event_id: 'evt-member',
-        status: 'failed',
+        status: 'retryable',
         error_code: 'E_RETRY',
       });
       const decoys = (rows: StoredRow[]) =>
@@ -1477,7 +1484,7 @@ export function describeQuestTaskAwardsPortContract(
         _id: neverFailed,
         source_type: 'account_registration',
         source_event_id: 'evt-never-failed',
-        status: 'failed',
+        status: 'retryable',
       });
       await run((tx) =>
         h
@@ -2510,7 +2517,7 @@ export function describeQuestTaskAwardsPortContract(
         await h.seed('ingestions', {
           source_type: 'account_registration',
           source_event_id: 'failed-before',
-          status: 'failed',
+          status: 'retryable',
           error_code: 'E_RETRY',
         });
         await h.seed('points', {

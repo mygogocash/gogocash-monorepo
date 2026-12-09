@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/conversion-all/summary?search=9008&key=conversion_id"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "119",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"77-adJXGn2A6ZoS1QGXt9oQnTH/mTY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "summary": {
+        "counts": {
+          "pending": 1,
+          "approved": 0,
+          "rejected": 0
+        },
+        "totals": {},
+        "items": {},
+        "asOf": "2026-11-15T13:23:00.000Z"
+      }
+    }
+  },
+  "effects": {
+    "wire": [
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"conversion_id\":{\"$in\":[\"9008\",9008]},\"conversion_status\":{\"$in\":[{\"$regex\":\"^\\\\s*approved\\\\s*$\",\"$options\":\"i\"},{\"$regex\":\"^\\\\s*paid\\\\s*$\",\"$options\":\"i\"}]}}},{\"$count\":\"total\"}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"conversion_id\":{\"$in\":[\"9008\",9008]},\"conversion_status\":{\"$in\":[{\"$regex\":\"^\\\\s*pending\\\\s*$\",\"$options\":\"i\"}]}}},{\"$count\":\"total\"}],\"cursor\":{},\"maxTimeMS\":5000}",
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"conversion_id\":{\"$in\":[\"9008\",9008]},\"conversion_status\":{\"$in\":[{\"$regex\":\"^\\\\s*rejected\\\\s*$\",\"$options\":\"i\"}]}}},{\"$count\":\"total\"}],\"cursor\":{},\"maxTimeMS\":5000}"
+    ],
+    "ordered": "not kept: a read route starts its reads together",
+    "rows": {},
+    "activity": [],
+    "media": [],
+    "outside": [],
+    "fx": [],
+    "logs": [],
+    "failures": []
+  }
+}

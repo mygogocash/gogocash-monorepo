@@ -1,0 +1,45 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/withdraw-all"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "120",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"78-AK31Wxi1baOHVnG9QKfW4kza1s8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T07:35:00.000Z",
+      "path": "/admin/withdraw-all"
+    }
+  },
+  "effects": {
+    "wire": [
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"parent_withdraw_id\":null}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"6405031a0100000000000001\"},{\"$oid\":\"6405031a0100000000000063\"},{\"$oid\":\"6405031a0100000000000002\"},{\"$oid\":\"6405031a0100000000000004\"}]}},\"projection\":{\"username\":1,\"email\":1,\"address\":1,\"_id\":1}}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"parent_withdraw_id\":null},\"sort\":{\"createdAt\":-1},\"skip\":0,\"limit\":10}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"parent_withdraw_id\":{\"$in\":[{\"$oid\":\"6405031a0200000000000010\"},{\"$oid\":\"6405031a020000000000000f\"},{\"$oid\":\"6405031a020000000000000d\"},{\"$oid\":\"6405031a020000000000000c\"},{\"$oid\":\"6405031a020000000000000b\"},{\"$oid\":\"6405031a020000000000000a\"},{\"$oid\":\"6405031a0200000000000009\"},{\"$oid\":\"6405031a0200000000000008\"},{\"$oid\":\"6405031a0200000000000007\"},{\"$oid\":\"6405031a0200000000000006\"}]},\"mycashback_voided_at\":null},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0}}"
+    ],
+    "ordered": "not kept: a read route starts its reads together",
+    "rows": {},
+    "activity": [],
+    "media": [],
+    "outside": [],
+    "fx": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/withdraw-all -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

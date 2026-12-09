@@ -2,6 +2,7 @@ import { REQUEST_ID_HEADER, normalizeRequestId } from "@gogocash/contracts";
 
 import { isResourceNotFoundUnauthorized } from "@/lib/axios/sessionRedirect";
 import { friendlyStatusMessage } from "@/lib/getApiErrorMessage";
+import { cryptoRandomBase36 } from "@/lib/securityPrimitives";
 
 import { isRefusal, refusalWords } from "./refusal";
 
@@ -810,10 +811,7 @@ function earlierTryMayHaveSaved(scope: string | undefined): boolean {
 
 function newKey(): string {
   const random = globalThis.crypto?.randomUUID?.();
-  return (
-    random ??
-    `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
-  );
+  return random ?? `${Date.now().toString(36)}-${cryptoRandomBase36(8)}`;
 }
 
 /** The key to send now: the same one on every send until the outcome settles it. */

@@ -11,6 +11,7 @@ import {
 } from 'src/gototrack/schemas/gototrack-activation-event.schema';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { QuestConversionLifecycleService } from 'src/quest-task-engine/conversion-lifecycle.service';
+import { MongoConversionLifecycleAdapter } from 'src/quest-task-engine/conversion-lifecycle.mongo.adapter';
 import {
   QuestConversionQuarantine,
   QuestConversionQuarantineSchema,
@@ -42,9 +43,11 @@ import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 
 import { ConversionIngestService } from '../conversion-ingest.service';
 import { MongoConversionIngestAdapter } from '../conversion-ingest.mongo.adapter';
+import { MongoFlaggedProgrammeHoldAdapter } from '../flagged-programme-hold.mongo.adapter';
 import { FlaggedProgrammeHoldService } from '../flagged-programme-hold.service';
 import { Deeplink, DeeplinkSchema } from '../schemas/deeplink.schema';
 import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
+import { MongoOfferCashbackAllowedAdapter } from 'src/offer/offer-cashback-allowed.mongo.adapter';
 
 /**
  * The shared harness of the conversion ingest recorded suites (#6466). Part 1
@@ -966,10 +969,13 @@ export function useIngestRig(options: IngestRigOptions) {
     const lifecycle = (durable: boolean) =>
       new QuestConversionLifecycleService(
         connection,
-        models.conversions as never,
-        models.transitions as never,
-        models.quarantines as never,
-        models.outbox as never,
+        new MongoConversionLifecycleAdapter(
+          models.conversions as never,
+          models.transitions as never,
+          models.quarantines as never,
+          models.outbox as never,
+          connection,
+        ),
         {
           durableJournalRequired: async (...args: unknown[]) => {
             calls.durableJournalRequired.push(args);
@@ -1040,12 +1046,14 @@ export function useIngestRig(options: IngestRigOptions) {
         models.walletadjustments as never,
         models.brandtermsversions as never,
         new FlaggedProgrammeHoldService(
-          models.offers as never,
+          new MongoOfferCashbackAllowedAdapter(models.offers as never),
           new MongoAffiliateCatalogueAdapter(
             models.offers as never,
             {} as never,
           ),
-          models.brandtermsversions as never,
+          new MongoFlaggedProgrammeHoldAdapter(
+            models.brandtermsversions as never,
+          ),
         ),
       );
     legacy = build('legacy');
