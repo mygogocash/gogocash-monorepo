@@ -1,0 +1,119 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/release-quarantined-conversion",
+    "body": {
+      "conversion_id": "7201"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "138",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8a-mFck+BBDlZZignjOFXgtjS9APJY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T16:50:00.000Z",
+      "path": "/admin/release-quarantined-conversion"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "conversion_id": 7201
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T16:50:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "conversion.quarantine_release_refused",
+          "entity_type": "conversion",
+          "entity_id": "7201",
+          "summary": "Release refused for held conversion 7201: click_proof_unread",
+          "metadata": {
+            "conversion_id": "7201",
+            "flag_reason": "unmatched_attribution",
+            "refusal": "click_proof_unread"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "calls": [
+      [
+        "ConversionIngestService.releaseQuarantinedAttribution",
+        {
+          "conversionId": "7201",
+          "reviewedBy": "recorder@example.invalid",
+          "note": null,
+          "afterApplyInTransaction": "function",
+          "clickProofReadable": "function"
+        }
+      ],
+      [
+        "ConversionIngestService.issuedMintIds",
+        "640531b00300000000000002",
+        7001,
+        "involve",
+        8001
+      ],
+      [
+        "ConversionIngestService.earliestIssuedMintAt",
+        "640531b00300000000000002",
+        7001,
+        "involve",
+        8001
+      ]
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.warn",
+        "args": [
+          "held_click_proof_read_failed conversion_id=7201 rows=1 error=deeplinks read timed out"
+        ]
+      },
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/release-quarantined-conversion -> 500: Document failed validation",
+          "MongoServerError: Document failed validation"
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

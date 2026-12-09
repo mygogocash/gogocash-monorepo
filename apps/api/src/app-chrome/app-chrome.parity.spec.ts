@@ -26,10 +26,6 @@ import {
   AppChromeEntrySchema,
   type AppChromeEntryDocument,
 } from './schemas/app-chrome.schema';
-import {
-  prismaOnPool,
-  type SpecPrismaClient,
-} from 'src/test-support/prisma-on-pool';
 
 /*
  * Collation. The throwaway PostgreSQL is initialised with the C locale. A
@@ -577,7 +573,6 @@ describeBoth('AppChromePort parity: MongoDB and PostgreSQL (#6589)', () => {
   let server: TestPostgres;
   let schema: string;
   let pool: ReturnType<TestPostgres['newPool']>;
-  let prisma: SpecPrismaClient;
   let mongoPort: AppChromePort;
   let postgresPort: AppChromePort;
 
@@ -599,13 +594,11 @@ describeBoth('AppChromePort parity: MongoDB and PostgreSQL (#6589)', () => {
     server = await startTestPostgres();
     schema = await server.createSchema('parity');
     pool = server.newPool(8);
-    prisma = await prismaOnPool(pool);
     await applyMigrationFile(pool, '0001_market_app_chrome.sql', schema);
-    postgresPort = new PostgresAppChromeAdapter(prisma, schema);
+    postgresPort = new PostgresAppChromeAdapter(pool, schema);
   });
 
   afterAll(async () => {
-    await prisma?.$disconnect().catch(() => undefined);
     await connection?.dropDatabase().catch(() => undefined);
     await connection?.close();
     await server?.stop();
@@ -868,7 +861,6 @@ describeBoth('AppChromePort parity: MongoDB and PostgreSQL (#6589)', () => {
       );
       expect(failure).toBeInstanceOf(Error);
       // 22021: character_not_in_repertoire, PostgreSQL's code for a NUL.
-      // Prisma reports the SQLSTATE inside its own error (`P2010`).
       expect(sqlStateOf(failure)).toBe('22021');
       expect(await postgresPort.listCells()).toEqual([]);
     });

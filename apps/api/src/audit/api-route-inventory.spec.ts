@@ -1201,14 +1201,25 @@ describe('API route inventory', () => {
       //   POINT_GRANT_SCHEDULE_DISABLED while ADMIN_POINT_GRANT_SCHEDULE_ENABLED
       //   is not `1`). Not MCP-allowlisted. Stubs: 501 while on, nothing is
       //   stored or given until a later slice.
-      total: 724,
-      controllers: 127,
-      paths: 629,
+      // +1 path / +1 total / +1 internal 2026-12-09:
+      //   POST /admin/session/access/exchange on AdminSessionController
+      //   (AdminForwarderGuard + RateLimitGuard). Exchanges a verified human
+      //   Cloudflare Access JWT for a whitelisted web admin session.
+      // +1 controller / +5 paths / +5 total / +2 internal / +3 role_gated 2026-12-09:
+      //   AdminAccessRequestsController with POST /admin/access-requests/mine
+      //   and POST /admin/access-requests/submit (`internal`, AdminForwarderGuard
+      //   + RateLimitGuard), plus GET /admin/access-requests,
+      //   POST /admin/access-requests/{id}/approve, and
+      //   POST /admin/access-requests/{id}/reject (`role-gated`, AuthAdminGuard
+      //   + RolesGuard(`superadmin`) + RateLimitGuard + HQ-only check).
+      total: 730,
+      controllers: 128,
+      paths: 635,
       public: 97,
       authenticated: 136,
-      role_gated: 478,
+      role_gated: 481,
       partner_scoped: 1,
-      internal: 12,
+      internal: 15,
     });
 
     const keys = inventory.routes.map(
@@ -1277,6 +1288,44 @@ describe('API route inventory', () => {
       classification: 'role-gated',
       roles: ['viewer'],
     });
+  });
+
+  it('classifies POST /admin/session/access/exchange as internal behind forwarder + rate limit', () => {
+    expect(
+      findRoute(inventory, 'POST', '/admin/session/access/exchange'),
+    ).toMatchObject({
+      classification: 'internal',
+      guards: ['AdminForwarderGuard', 'RateLimitGuard'],
+    });
+  });
+
+  it('classifies all five /admin/access-requests routes accurately', () => {
+    for (const path of [
+      '/admin/access-requests/mine',
+      '/admin/access-requests/submit',
+    ]) {
+      expect(findRoute(inventory, 'POST', path)).toMatchObject({
+        classification: 'internal',
+        guards: ['AdminForwarderGuard', 'RateLimitGuard'],
+      });
+    }
+    expect(findRoute(inventory, 'GET', '/admin/access-requests')).toMatchObject(
+      {
+        classification: 'role-gated',
+        guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
+        roles: ['superadmin'],
+      },
+    );
+    for (const path of [
+      '/admin/access-requests/{id}/approve',
+      '/admin/access-requests/{id}/reject',
+    ]) {
+      expect(findRoute(inventory, 'POST', path)).toMatchObject({
+        classification: 'role-gated',
+        guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
+        roles: ['superadmin'],
+      });
+    }
   });
 
   // #4178: the Given by list of the Rewards history is a viewer read, geo

@@ -1,0 +1,5 @@
+# Probe a fake interpreter's string and number operators on a real server with edge inputs
+
+- Lesson: When a contract's CI leg runs the real adapter over an in-memory interpreter of MongoDB operators, send each string and number operator it implements the same edge inputs on the fake and on a real server (a NUL, U+3000, a byte order mark, an exact binary half at the rounding place), and name in the fake's header every input on which the two answer differently. A header that says unsupported input throws is only true for the stages and operators the fake refuses; an operator it implements with a JavaScript twin answers wrong silently.
+- Why: On #8003 the review's probe found that the fake's `$trim` (JavaScript `.trim()`) and `$round` (`toFixed`) answered four inputs differently from MongoDB 8.3.7, so a reason holding those characters would be a Giveaway or Reward preset on one store and untyped on the other, with no error on either. Fix round 3 names the four inputs in the fake's header.
+- Source: #8003

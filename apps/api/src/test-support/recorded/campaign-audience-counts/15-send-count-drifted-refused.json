@@ -1,0 +1,59 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/notification-campaigns/64c305000000000000000002/send",
+    "body": {
+      "expected_recipient_count": 5
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "240",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"f0-ra7lTG6UxPu/F4uFixKIUWemk2A\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "The audience now resolves to 3 member(s), not the 5 you confirmed. Review the audience and try again.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/notification-campaigns/64c305000000000000000002/send"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "users",
+        "pipeline": [
+          {
+            "$match": {
+              "market": "TH",
+              "disabled": {
+                "$ne": true
+              },
+              "anonymized_at": null,
+              "country": {
+                "$in": [
+                  "SG"
+                ]
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "exact": [
+      "{\"aggregate\":\"users\",\"pipeline\":[{\"$match\":{\"market\":\"TH\",\"disabled\":{\"$ne\":true},\"anonymized_at\":null,\"country\":{\"$in\":[\"SG\"]}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}"
+    ]
+  }
+}

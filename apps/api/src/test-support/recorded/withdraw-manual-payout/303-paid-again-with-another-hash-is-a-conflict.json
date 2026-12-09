@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/withdraw/64053b00000000000000000b/mark-paid",
+    "body": {
+      "tx_hash": "0xf2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2f2",
+      "acknowledged_chain": "CELO",
+      "acknowledged_currency": "USDT",
+      "acknowledged_amount": 9.5,
+      "acknowledged_recipient": "0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "188",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"bc-SFm2P/yaX847viNzuIFQgVIt3fo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This withdrawal was already paid with different payout evidence.",
+      "timestamp": "2099-11-15T10:03:00.000Z",
+      "path": "/withdraw/64053b00000000000000000b/mark-paid"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64053a000000000000000002\"}},\"projection\":{\"market\":1,\"email\":1},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"64053b00000000000000000b\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /withdraw/64053b00000000000000000b/mark-paid -> 409: This withdrawal was already paid with different payout evidence.",
+          "HttpException: This withdrawal was already paid with different payout evidence."
+        ]
+      }
+    ],
+    "balanceGate": [],
+    "receipts": [],
+    "outside": []
+  }
+}

@@ -4,7 +4,9 @@ import { DuplicateKeyError } from './duplicate-key.error';
 import {
   MongoTransactionAdapter,
   duplicateIn,
+  hasOpenMongoTransaction,
   isMongoDuplicateKey,
+  isMongoTransactionToken,
   mongoSessionOf,
   mongoTokenFor,
 } from './transaction.mongo.adapter';
@@ -424,6 +426,17 @@ describe('mongoTokenFor (#6402)', () => {
     );
   });
 
+  it('tells an open transaction from an idle session before any token is asked for (#6402 Part 3)', () => {
+    const opened = openCallerSession();
+    expect(hasOpenMongoTransaction(opened.session)).toBe(true);
+    opened.stop();
+    expect(hasOpenMongoTransaction(opened.session)).toBe(false);
+    opened.next();
+    expect(hasOpenMongoTransaction(opened.session)).toBe(true);
+    const unmarked = { inTransaction: () => true } as ClientSession;
+    expect(hasOpenMongoTransaction(unmarked)).toBe(false);
+  });
+
   it('poisons a bridged token, and the duplicate still wins after the transaction ends', () => {
     const opened = openCallerSession();
     const tx = mongoTokenFor(opened.session);
@@ -436,5 +449,17 @@ describe('mongoTokenFor (#6402)', () => {
     expect(() => mongoSessionOf(tx)).toThrow(poisoned);
     expect(poisoned).toBeInstanceOf(DuplicateKeyError);
     expect(poisoned.cause).toBe(cause);
+  });
+
+  it('identifies Mongo tokens via isMongoTransactionToken and preserves non-Mongo tokens in mongoTokenFor', () => {
+    const opened = openCallerSession();
+    const mongoTx = mongoTokenFor(opened.session);
+    expect(isMongoTransactionToken(mongoTx)).toBe(true);
+
+    const pgLikeToken: TransactionToken = { kind: 'transaction-token' };
+    expect(isMongoTransactionToken(pgLikeToken)).toBe(false);
+    expect(mongoTokenFor(pgLikeToken as unknown as ClientSession)).toBe(
+      pgLikeToken,
+    );
   });
 });

@@ -10,6 +10,7 @@ import { Point, PointSchema } from 'src/point/schemas/point.schema';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 
 import { DailyCheckinMemberDataService } from '../daily-checkin-member-data.service';
+import { MongoDailyCheckinMemberAdapter } from '../daily-checkin-member.mongo.adapter';
 import { MongoDailyCheckinAdapter } from '../daily-checkin.mongo.adapter';
 import { DailyCheckinService } from '../daily-checkin.service';
 import {
@@ -238,7 +239,7 @@ export async function makeHarness(
   const service = new DailyCheckinService(
     // The real adapters, on this harness's own models and connection.
     checkinPort,
-    userModel as never,
+    new MongoDailyCheckinMemberAdapter(userModel as never),
     new MongoPointAdapter(pointModel as never),
     transactions,
     { capture } as never,

@@ -19,18 +19,18 @@
   },
   "allowScripts": {
     "@firebase/util": false,
-    "@prisma/engines": false,
     "@scarf/scarf": false,
     "@sentry/cli@2.58.6 || 3.8.0": true,
     "@swc/core@1.16.21": true,
     "bcrypt@6.0.0": true,
     "core-js": false,
+    "esbuild": false,
     "fsevents@2.3.2 || 2.3.3": true,
-    "prisma": false,
     "protobufjs": false,
     "re2@1.26.1": true,
     "tesseract.js": false,
-    "unrs-resolver@1.12.2": true
+    "unrs-resolver@1.12.2": true,
+    "workerd": false
   },
   "scripts": {
     "eas-build-pre-install": "node scripts/eas-build-pre-install.mjs",
@@ -119,7 +119,8 @@
     "railway:lane-check:all": "node scripts/railway-lane-check.mjs all",
     "security:probe:customer-csp-matrix": "node scripts/probe-customer-csp-matrix.mjs",
     "test:agent-doctor": "node --test scripts/agent-doctor.test.mjs",
-    "test:delivery-scripts": "node --test scripts/agent-doctor.test.mjs scripts/agent-hooks/guard-bash.test.mjs scripts/agent-hooks/settings.test.mjs scripts/lint-model-injection.test.mjs scripts/migration/neon-tcp-probe.test.mjs scripts/migration/prod-facts.test.mjs scripts/migration/prod-switches.test.mjs scripts/migration/freeze-runner.test.mjs scripts/migration/mongo-readonly-drill.test.mjs scripts/verify-android-signing-fingerprint.test.mjs scripts/promote.test.mjs scripts/release-readiness.test.mjs scripts/deployment/release-envelope.test.mjs scripts/deployment/public-build-config.test.mjs scripts/railway-config-drift.test.mjs scripts/railway-apply-secrets.test.mjs scripts/api-react-email-hoist.test.mjs scripts/railway-acceptance.test.mjs scripts/railway-deployment-identity.test.mjs scripts/railway-lane-check.test.mjs scripts/railway-repin-preview-app.test.mjs scripts/promote-status.test.mjs scripts/posthog-web-sourcemaps.test.mjs scripts/probe-cloudflare-image-sources.test.mjs scripts/probe-customer-csp-matrix.test.mjs scripts/probe-public-sourcemaps.test.mjs scripts/store-release-agent-preflight.test.mjs scripts/store-release-l0-01-firebase-files.test.mjs scripts/eas-agent-capability.test.mjs scripts/validate-production-mobile-ota-env.test.mjs scripts/verify-firebase-oauth-redirects.test.mjs scripts/check-ota-runtime-has-build.test.mjs scripts/check-expo-sdk-alignment.test.mjs scripts/check-play-production-access.test.mjs scripts/gcp/artifact-registry-cleanup-policy.test.mjs scripts/ops/tiktok-shop-1525.test.mjs scripts/ops/usage-census.test.mjs scripts/ops/posthog-deletion-queue-state.test.mjs scripts/eas-build-quota-check.test.mjs scripts/backup/mongo-r2-backup.test.mjs scripts/mongo-test-replset.test.mjs scripts/postgres-test.test.mjs scripts/migration/script-inventory-drift.test.mjs scripts/perf-budgets.test.mjs scripts/mutation-changed.test.mjs && node --test scripts/design-tokens/audit.test.mjs",
+    "stage2:exit-check": "node scripts/stage2-exit-check.mjs",
+    "test:delivery-scripts": "node --test scripts/agent-doctor.test.mjs scripts/agent-hooks/guard-bash.test.mjs scripts/agent-hooks/settings.test.mjs scripts/lint-model-injection.test.mjs scripts/lint-money-arithmetic.test.mjs scripts/migration/neon-tcp-probe.test.mjs scripts/migration/prod-facts.test.mjs scripts/migration/prod-switches.test.mjs scripts/migration/freeze-runner.test.mjs scripts/migration/mongo-readonly-drill.test.mjs scripts/verify-android-signing-fingerprint.test.mjs scripts/promote.test.mjs scripts/release-readiness.test.mjs scripts/deployment/release-envelope.test.mjs scripts/deployment/public-build-config.test.mjs scripts/railway-config-drift.test.mjs scripts/railway-apply-secrets.test.mjs scripts/api-react-email-hoist.test.mjs scripts/railway-acceptance.test.mjs scripts/railway-deployment-identity.test.mjs scripts/railway-lane-check.test.mjs scripts/railway-repin-preview-app.test.mjs scripts/promote-status.test.mjs scripts/posthog-web-sourcemaps.test.mjs scripts/probe-cloudflare-image-sources.test.mjs scripts/probe-customer-csp-matrix.test.mjs scripts/probe-public-sourcemaps.test.mjs scripts/store-release-agent-preflight.test.mjs scripts/store-release-l0-01-firebase-files.test.mjs scripts/eas-agent-capability.test.mjs scripts/validate-production-mobile-ota-env.test.mjs scripts/verify-firebase-oauth-redirects.test.mjs scripts/check-ota-runtime-has-build.test.mjs scripts/check-expo-sdk-alignment.test.mjs scripts/check-play-production-access.test.mjs scripts/gcp/artifact-registry-cleanup-policy.test.mjs scripts/ops/tiktok-shop-1525.test.mjs scripts/ops/usage-census.test.mjs scripts/ops/posthog-deletion-queue-state.test.mjs scripts/eas-build-quota-check.test.mjs scripts/backup/mongo-r2-backup.test.mjs scripts/mongo-test-replset.test.mjs scripts/postgres-test.test.mjs scripts/ci/postgres-specs.test.mjs scripts/stage2-exit-check.test.mjs scripts/migration/script-inventory-drift.test.mjs scripts/perf-budgets.test.mjs scripts/mutation-changed.test.mjs scripts/worker-deploy-gate.test.mjs && node --test scripts/design-tokens/audit.test.mjs",
     "test:api-test-shards": "node --test scripts/ci/api-test-shards.test.mjs",
     "test:ci-workflows": "node --test scripts/ci-workflows.test.mjs scripts/ci/touched-areas.test.mjs",
     "test:ci-areas": "node --test scripts/ci/touched-areas.test.mjs",
@@ -165,7 +166,7 @@
     "js-yaml": "4.3.2",
     "knip": "^6.48.0",
     "morgan": "1.12.1",
-    "mongoose": "9.11.4",
+    "mongoose": "9.12.3",
     "react-native-screens": "4.30.1",
     "react-native-svg": "15.15.5",
     "react-native-worklets": "0.13.0",
@@ -186,12 +187,13 @@
     "brace-expansion@>=2 <3": "2.1.7",
     "brace-expansion@>=5 <6": "5.0.12",
     "csv-parse": "$csv-parse",
-    "glob@>=10 <14": "14.0.3",
+    "glob@>=10 <14": "14.0.7",
     "hono": "4.13.21",
     "ip-address": "10.7.4",
     "js-yaml@>=4 <5": "$js-yaml",
     "js-yaml@>=5 <6": "^5.4.3",
-    "minimatch@>=7 <11.0.1": "11.0.9",
+    "minimatch@>=7 <11.0.1": "11.0.10",
+    "tar": "8.0.3",
     "websocket-driver": "0.8.2",
     "ws@>=7 <7.5.14": "7.5.14",
     "ws@>=8 <8.23.0": "8.23.0",
@@ -211,7 +213,8 @@
       "js-yaml": "^4.3.1"
     },
     "exceljs@4.4.0": {
-      "uuid": "11.1.1"
+      "uuid": "11.1.1",
+      "unzipper": "0.12.4"
     },
     "fast-uri": "3.1.9",
     "gaxios@6.7.1": {
@@ -234,7 +237,6 @@
     "@xhmikosr/decompress": "11.1.4",
     "@grpc/grpc-js@>=1.14.0 <1.15.0": "1.14.5",
     "@grpc/grpc-js@>=1.9.0 <1.10.0": "1.14.5",
-    "dompurify": "3.4.17",
-    "effect@<3.22.1": "3.22.4"
+    "dompurify": "3.5.0"
   }
 }

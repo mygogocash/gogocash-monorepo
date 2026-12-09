@@ -1,4 +1,4 @@
-import { Injectable, type Provider } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
 
@@ -139,9 +139,3 @@ export class MongoCampaignInboxItemAdapter extends CampaignInboxItemPort {
     return result.deletedCount ?? 0;
   }
 }
-
-/** The inbox item port, on MongoDB, for a module's providers. */
-export const CAMPAIGN_INBOX_ITEM_PORT_PROVIDER: Provider = {
-  provide: CampaignInboxItemPort,
-  useClass: MongoCampaignInboxItemAdapter,
-};

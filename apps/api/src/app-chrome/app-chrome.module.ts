@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 
+import { DataAccessModule } from '../data-access/data-access.module';
+import { createStorePortProvider } from '../data-access/postgres/store-provider';
 import { AdminActivityModule } from '../admin/activity/admin-activity.module';
 import { CountriesModule } from '../countries/countries.module';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
@@ -9,7 +11,9 @@ import { RolesGuard } from '../admin/roles.guard';
 import { AdminScopeModule } from '../admin/scope/admin-scope.module';
 import { AdminAppChromeController } from './admin-app-chrome.controller';
 import { AppChromeController } from './app-chrome.controller';
-import { APP_CHROME_PORT_PROVIDER } from './app-chrome.mongo.adapter';
+import { MongoAppChromeAdapter } from './app-chrome.mongo.adapter';
+import { AppChromePort } from './app-chrome.port';
+import { PostgresAppChromeAdapter } from './app-chrome.postgres.adapter';
 import { AppChromeService } from './app-chrome.service';
 import {
   AppChromeEntry,
@@ -33,11 +37,16 @@ import {
     // #5650: the admin controller reads each admin's countries from it.
     AdminScopeModule,
     CountriesModule,
+    DataAccessModule,
   ],
   controllers: [AdminAppChromeController, AppChromeController],
   providers: [
     AppChromeService,
-    APP_CHROME_PORT_PROVIDER,
+    ...createStorePortProvider(
+      AppChromePort,
+      MongoAppChromeAdapter,
+      (pool) => new PostgresAppChromeAdapter(pool),
+    ),
     AuthAdminGuard,
     RolesGuard,
   ],

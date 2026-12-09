@@ -11,10 +11,6 @@ import {
   startTestPostgres,
   type TestPostgres,
 } from 'src/test-support/local-postgres';
-import {
-  prismaOnPool,
-  type SpecPrismaClient,
-} from 'src/test-support/prisma-on-pool';
 
 import {
   SearchBlacklist,
@@ -127,7 +123,6 @@ describeBoth('SearchTermsPort parity, MongoDB and PostgreSQL (#6417)', () => {
   jest.setTimeout(120_000);
   let server: TestPostgres;
   let pool: Pool;
-  let prisma: SpecPrismaClient;
   let schema: string;
   let connection: Connection;
   let featured: Model<FeaturedSearchTerm>;
@@ -139,9 +134,8 @@ describeBoth('SearchTermsPort parity, MongoDB and PostgreSQL (#6417)', () => {
     server = await startTestPostgres();
     schema = await server.createSchema('parity');
     pool = server.newPool();
-    prisma = await prismaOnPool(pool);
     await applyMigrationFile(pool, '0017_search_terms.sql', schema);
-    postgres = new PostgresSearchTermsAdapter(prisma, schema);
+    postgres = new PostgresSearchTermsAdapter(pool, schema);
     const database = `data_access_search_terms_parity_${process.pid}_${Date.now()}`;
     connection = await mongoose
       .createConnection(localMongoDatabaseUri(mongoUri!, database), {
@@ -162,7 +156,6 @@ describeBoth('SearchTermsPort parity, MongoDB and PostgreSQL (#6417)', () => {
   });
 
   afterAll(async () => {
-    await prisma?.$disconnect().catch(() => undefined);
     await server?.stop();
     await connection?.dropDatabase().catch(() => undefined);
     await connection?.close();

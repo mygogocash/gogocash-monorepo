@@ -1356,8 +1356,7 @@ const WithdrawDetail = () => {
         toast(notice.message);
       }
       setDeleteConfirmText("");
-      await fetchWithdrawDetail();
-      await fetchMCBDetail();
+      await Promise.all([fetchWithdrawDetail(), fetchMCBDetail()]);
       void queryClient.invalidateQueries({
         queryKey: ["admin", "subscription", "withdraw-detail", withdrawUserId],
       });

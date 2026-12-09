@@ -1,0 +1,22 @@
+{
+  "call": {
+    "method": "getQuestReferralEarnings",
+    "questId": "not-an-id"
+  },
+  "output": {
+    "threw": {
+      "name": "BadRequestException",
+      "status": 400,
+      "response": {
+        "message": "The quest id you provided is not valid.",
+        "error": "Bad Request",
+        "statusCode": 400
+      }
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "startLineReads": 0
+  }
+}

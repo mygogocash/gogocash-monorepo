@@ -1,0 +1,539 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+const SCRIPT_PATH = fileURLToPath(
+  new URL("./neon-prod-readiness-check.mjs", import.meta.url),
+);
+
+const TEST_DIR = path.dirname(SCRIPT_PATH);
+const REPO_ROOT = path.resolve(TEST_DIR, "../..");
+
+function makeCanarySecrets() {
+  const backupKeyHex = randomBytes(32).toString("hex");
+  const holdKeyBase64 = randomBytes(32).toString("base64");
+  return {
+    poolUser: "canary_pool_user_9182",
+    poolPass: "canary_pool_secret_pass_9182",
+    poolHost: "ep-canary-secret-pooler.ap-southeast-1.aws.neon.tech",
+    directUser: "canary_direct_user_7364",
+    directPass: "canary_direct_secret_pass_7364",
+    directHost: "ep-canary-secret-direct.ap-southeast-1.aws.neon.tech",
+    dbName: "canary_gogocash_db",
+    backupKeyHex,
+    holdKeyBase64,
+    slackTokenPath: "T000CANARY/B000CANARY/secretWebhookToken999",
+    heartbeatToken: "canaryHeartbeatToken888",
+  };
+}
+
+function makeValidEnv(mode = "pre-cutover", canary = makeCanarySecrets()) {
+  const postgresUrl = `postgres://${canary.poolUser}:${canary.poolPass}@${canary.poolHost}:5432/${canary.dbName}?sslmode=verify-full&channel_binding=require`;
+  const directUrl = `postgres://${canary.directUser}:${canary.directPass}@${canary.directHost}:5432/${canary.dbName}?sslmode=verify-full&channel_binding=require`;
+  const env = {
+    POSTGRES_URL: postgresUrl,
+    POSTGRES_DIRECT_URL: directUrl,
+    POSTGRES_BACKUP_KEY: canary.backupKeyHex,
+    HOLD_ENCRYPTION_KEY: canary.holdKeyBase64,
+    POSTGRES_ALLOWED_CIDRS: "203.0.113.10/32,198.51.100.0/24",
+    SLACK_ALERT_WEBHOOK_URL: `https://hooks.slack.com/services/${canary.slackTokenPath}`,
+    BETTERSTACK_HEARTBEAT_URL: `https://uptime.betterstack.com/api/v1/heartbeat/${canary.heartbeatToken}`,
+  };
+  if (mode === "cutover") {
+    env.POSTGRES_PRODUCTION_ENABLED = "1";
+  }
+  return { env, canary };
+}
+
+function makeHealthyMockPool(expectedMigrationCount) {
+  const queries = [];
+  const client = {
+    async query(sql) {
+      queries.push(sql);
+      if (sql.includes("BEGIN") || sql.includes("ROLLBACK")) {
+        return { rows: [] };
+      }
+      if (sql.includes("server_version_num")) {
+        return { rows: [{ version_num: 190000 }] };
+      }
+      if (sql.includes("pg_stat_ssl")) {
+        return { rows: [{ ssl: true }] };
+      }
+      if (sql.includes("pg_roles")) {
+        return {
+          rows: [
+            {
+              rolname: "gogocash_migrator",
+              rolsuper: false,
+              rolcreaterole: false,
+              rolcreatedb: false,
+              rolbypassrls: false,
+            },
+            {
+              rolname: "gogocash_api_rw",
+              rolsuper: false,
+              rolcreaterole: false,
+              rolcreatedb: false,
+              rolbypassrls: false,
+            },
+            {
+              rolname: "gogocash_api",
+              rolsuper: false,
+              rolcreaterole: false,
+              rolcreatedb: false,
+              rolbypassrls: false,
+            },
+            {
+              rolname: "gogocash_app",
+              rolsuper: false,
+              rolcreaterole: false,
+              rolcreatedb: false,
+              rolbypassrls: false,
+            },
+            {
+              rolname: "gogocash_readonly",
+              rolsuper: false,
+              rolcreaterole: false,
+              rolcreatedb: false,
+              rolbypassrls: false,
+            },
+          ],
+        };
+      }
+      if (sql.includes("schema_migrations")) {
+        return { rows: [{ applied_count: expectedMigrationCount }] };
+      }
+      throw new Error(`Unexpected query: ${sql}`);
+    },
+    release() {},
+  };
+  return {
+    queries,
+    ended: false,
+    async connect() {
+      return client;
+    },
+    async end() {
+      this.ended = true;
+    },
+  };
+}
+
+test("parses CLI flags and refuses secrets or URIs passed on argv", async () => {
+  const mod = await import("./neon-prod-readiness-check.mjs");
+
+  const defaults = mod.parseReadinessArgs([]);
+  assert.equal(defaults.mode, "pre-cutover");
+  assert.equal(defaults.checkDb, false);
+  assert.equal(defaults.maxRotationDays, 90);
+  assert.equal(defaults.json, false);
+
+  const parsed = mod.parseReadinessArgs([
+    "--mode=cutover",
+    "--check-db",
+    "--rotation-owner=krit",
+    "--rotation-date=2026-12-01",
+    "--max-rotation-days=30",
+    "--json",
+  ]);
+  assert.deepEqual(parsed, {
+    mode: "cutover",
+    checkDb: true,
+    rotationOwner: "krit",
+    rotationDate: "2026-12-01",
+    maxRotationDays: 30,
+    json: true,
+  });
+
+  const secretArgs = [
+    ["postgres://user:secret_pass_xyz@ep-host:5432/db?sslmode=verify-full"],
+    ["--url=postgresql://user:secret@host/db"],
+    ["--password=supersecret"],
+    [`--key=${"ab".repeat(32)}`],
+    ["--webhook=https://hooks.slack.com/services/T1/B1/SECRET"],
+    ["--mode=invalid"],
+    ["--unknown-flag"],
+  ];
+  for (const args of secretArgs) {
+    assert.throws(
+      () => mod.parseReadinessArgs(args),
+      (err) => {
+        assert.equal(err instanceof Error, true);
+        assert.equal(err.message.includes("secret_pass_xyz"), false);
+        assert.equal(err.message.includes("supersecret"), false);
+        assert.equal(err.message.includes("ab".repeat(32)), false);
+        return true;
+      },
+    );
+  }
+});
+
+test("passes offline pre-cutover and cutover checks with zero DB connections and supports key aliases", async () => {
+  const mod = await import("./neon-prod-readiness-check.mjs");
+
+  const { env } = makeValidEnv("pre-cutover");
+  let poolFactoryCalled = false;
+  const preResult = await mod.runReadinessCheck({
+    env,
+    mode: "pre-cutover",
+    checkDb: false,
+    rotationOwner: "krit",
+    rotationDate: "2026-12-01",
+    maxRotationDays: 90,
+    now: new Date("2026-12-08T00:00:00Z"),
+    createPool: () => {
+      poolFactoryCalled = true;
+      throw new Error("offline mode must never create a pool");
+    },
+  });
+  assert.equal(preResult.ok, true);
+  assert.equal(poolFactoryCalled, false);
+  assert.equal(
+    preResult.checks.every((check) => check.status === "PASS"),
+    true,
+  );
+
+  // Alias keys (PG_BACKUP_ENCRYPTION_KEY, CALLBACK_HOLD_ENCRYPTION_KEY, OPS_HEARTBEAT_PING_URL)
+  const canary = makeCanarySecrets();
+  const { env: cutoverBase } = makeValidEnv("cutover", canary);
+  const aliasEnv = {
+    POSTGRES_URL: cutoverBase.POSTGRES_URL,
+    POSTGRES_DIRECT_URL: cutoverBase.POSTGRES_DIRECT_URL,
+    POSTGRES_PRODUCTION_ENABLED: "1",
+    PG_BACKUP_ENCRYPTION_KEY: canary.backupKeyHex,
+    CALLBACK_HOLD_ENCRYPTION_KEY: canary.holdKeyBase64,
+    POSTGRES_ALLOWED_CIDRS: "203.0.113.10/32",
+    OPS_HEARTBEAT_PING_URL: `https://uptime.betterstack.com/api/v1/heartbeat/${canary.heartbeatToken}`,
+  };
+  const cutoverResult = await mod.runReadinessCheck({
+    env: aliasEnv,
+    mode: "cutover",
+    checkDb: false,
+    rotationOwner: "krit",
+    rotationDate: "2026-12-01",
+    maxRotationDays: 90,
+    now: new Date("2026-12-08T00:00:00Z"),
+  });
+  assert.equal(cutoverResult.ok, true);
+  assert.equal(
+    cutoverResult.checks.every((check) => check.status === "PASS"),
+    true,
+  );
+});
+
+test("reports MISSING and FAIL cleanly for every env and rotation check", async () => {
+  const mod = await import("./neon-prod-readiness-check.mjs");
+
+  // Empty env + missing rotation metadata -> MISSING
+  const missingRes = await mod.runReadinessCheck({
+    env: {},
+    mode: "cutover",
+    checkDb: false,
+    now: new Date("2026-12-08T00:00:00Z"),
+  });
+  assert.equal(missingRes.ok, false);
+  const byNameMissing = new Map(missingRes.checks.map((c) => [c.name, c]));
+  assert.equal(byNameMissing.get("POSTGRES_URL")?.status, "MISSING");
+  assert.equal(byNameMissing.get("POSTGRES_DIRECT_URL")?.status, "MISSING");
+  assert.equal(
+    byNameMissing.get("POSTGRES_PRODUCTION_ENABLED")?.status,
+    "MISSING",
+  );
+  assert.equal(byNameMissing.get("BACKUP_ENCRYPTION_KEY")?.status, "MISSING");
+  assert.equal(byNameMissing.get("HOLD_ENCRYPTION_KEY")?.status, "MISSING");
+  assert.equal(byNameMissing.get("POSTGRES_ALLOWED_CIDRS")?.status, "MISSING");
+  assert.equal(byNameMissing.get("ALERT_WEBHOOK")?.status, "MISSING");
+  assert.equal(byNameMissing.get("ROTATION_OWNER")?.status, "MISSING");
+  assert.equal(byNameMissing.get("ROTATION_DATE")?.status, "MISSING");
+
+  // Invalid / mismatched values -> FAIL
+  const badRes = await mod.runReadinessCheck({
+    env: {
+      // Missing -pooler and weak sslmode
+      POSTGRES_URL:
+        "postgres://u:p@ep-no-pooler.ap-southeast-1.aws.neon.tech:5432/db?sslmode=require&channel_binding=require",
+      // Direct URL mistakenly points at -pooler
+      POSTGRES_DIRECT_URL:
+        "postgres://u:p@ep-direct-pooler.ap-southeast-1.aws.neon.tech:5432/db?sslmode=verify-full&channel_binding=require",
+      // Enabled during pre-cutover
+      POSTGRES_PRODUCTION_ENABLED: "1",
+      POSTGRES_BACKUP_KEY: "0".repeat(64),
+      HOLD_ENCRYPTION_KEY: "not-a-valid-32-byte-key",
+      POSTGRES_ALLOWED_CIDRS: "0.0.0.0/0,203.0.113.10/32",
+      SLACK_ALERT_WEBHOOK_URL: "http://insecure.example/webhook",
+    },
+    mode: "pre-cutover",
+    checkDb: false,
+    rotationOwner: "   ",
+    rotationDate: "2026-01-01",
+    maxRotationDays: 90,
+    now: new Date("2026-12-08T00:00:00Z"),
+  });
+  assert.equal(badRes.ok, false);
+  const byNameBad = new Map(badRes.checks.map((c) => [c.name, c]));
+  assert.equal(byNameBad.get("POSTGRES_URL")?.status, "FAIL");
+  assert.equal(byNameBad.get("POSTGRES_DIRECT_URL")?.status, "FAIL");
+  assert.equal(byNameBad.get("POSTGRES_PRODUCTION_ENABLED")?.status, "FAIL");
+  assert.equal(byNameBad.get("BACKUP_ENCRYPTION_KEY")?.status, "FAIL");
+  assert.equal(byNameBad.get("HOLD_ENCRYPTION_KEY")?.status, "FAIL");
+  assert.equal(byNameBad.get("POSTGRES_ALLOWED_CIDRS")?.status, "FAIL");
+  assert.equal(byNameBad.get("ALERT_WEBHOOK")?.status, "FAIL");
+  assert.equal(byNameBad.get("ROTATION_OWNER")?.status, "MISSING");
+  assert.equal(byNameBad.get("ROTATION_DATE")?.status, "FAIL");
+});
+
+test("verifies --check-db read-only Postgres 19 version, SSL, non-superuser roles, and migration count parity", async () => {
+  const mod = await import("./neon-prod-readiness-check.mjs");
+  const expectedCount = mod.countRepoMigrations(REPO_ROOT);
+  assert.ok(expectedCount >= 61);
+
+  const { env } = makeValidEnv("pre-cutover");
+  const healthyPool = makeHealthyMockPool(expectedCount);
+  const okResult = await mod.runReadinessCheck({
+    env,
+    mode: "pre-cutover",
+    checkDb: true,
+    rotationOwner: "krit",
+    rotationDate: "2026-12-01",
+    maxRotationDays: 90,
+    now: new Date("2026-12-08T00:00:00Z"),
+    repoRoot: REPO_ROOT,
+    createPool: () => healthyPool,
+  });
+  assert.equal(okResult.ok, true);
+  assert.equal(healthyPool.ended, true);
+  assert.equal(healthyPool.queries[0], "BEGIN READ ONLY");
+  assert.equal(healthyPool.queries.at(-1), "ROLLBACK");
+
+  const checkMap = new Map(okResult.checks.map((c) => [c.name, c]));
+  assert.equal(checkMap.get("DB_VERSION")?.status, "PASS");
+  assert.equal(checkMap.get("DB_SSL")?.status, "PASS");
+  assert.equal(checkMap.get("DB_ROLES")?.status, "PASS");
+  assert.equal(checkMap.get("DB_MIGRATIONS")?.status, "PASS");
+
+  // Unhealthy DB: PG 17, SSL off, superuser gogocash_app, migration drift
+  const unhealthyPool = {
+    async connect() {
+      return {
+        async query(sql) {
+          if (sql.includes("BEGIN") || sql.includes("ROLLBACK")) {
+            return { rows: [] };
+          }
+          if (sql.includes("server_version_num")) {
+            return { rows: [{ version_num: 170004 }] };
+          }
+          if (sql.includes("pg_stat_ssl")) {
+            return { rows: [{ ssl: false }] };
+          }
+          if (sql.includes("pg_roles")) {
+            return {
+              rows: [
+                {
+                  rolname: "gogocash_migrator",
+                  rolsuper: false,
+                  rolcreaterole: false,
+                  rolcreatedb: false,
+                  rolbypassrls: false,
+                },
+                {
+                  rolname: "gogocash_app",
+                  rolsuper: true,
+                  rolcreaterole: false,
+                  rolcreatedb: false,
+                  rolbypassrls: false,
+                },
+              ],
+            };
+          }
+          if (sql.includes("schema_migrations")) {
+            return { rows: [{ applied_count: expectedCount - 2 }] };
+          }
+          return { rows: [] };
+        },
+        release() {},
+      };
+    },
+    async end() {},
+  };
+
+  const badDbResult = await mod.runReadinessCheck({
+    env,
+    mode: "pre-cutover",
+    checkDb: true,
+    rotationOwner: "krit",
+    rotationDate: "2026-12-01",
+    maxRotationDays: 90,
+    now: new Date("2026-12-08T00:00:00Z"),
+    repoRoot: REPO_ROOT,
+    createPool: () => unhealthyPool,
+  });
+  assert.equal(badDbResult.ok, false);
+  const badMap = new Map(badDbResult.checks.map((c) => [c.name, c]));
+  assert.equal(badMap.get("DB_VERSION")?.status, "FAIL");
+  assert.equal(badMap.get("DB_SSL")?.status, "FAIL");
+  assert.equal(badMap.get("DB_ROLES")?.status, "FAIL");
+  assert.equal(badMap.get("DB_MIGRATIONS")?.status, "FAIL");
+
+  // Proxy-terminated TLS (e.g. Neon Cloud): pg_stat_ssl.ssl=false, client TLS stream authorized=true -> PASS
+  const makeProxyTlsPool = (authorized) => ({
+    async connect() {
+      return {
+        connection: {
+          stream: {
+            encrypted: true,
+            authorized,
+            getProtocol: () => "TLSv1.3",
+          },
+        },
+        async query(sql) {
+          if (sql.includes("BEGIN") || sql.includes("ROLLBACK")) {
+            return { rows: [] };
+          }
+          if (sql.includes("server_version_num")) {
+            return { rows: [{ version_num: 190000 }] };
+          }
+          if (sql.includes("pg_stat_ssl")) {
+            return { rows: [{ ssl: false }] };
+          }
+          if (sql.includes("pg_roles")) {
+            return {
+              rows: [
+                {
+                  rolname: "gogocash_migrator",
+                  rolsuper: false,
+                  rolcreaterole: false,
+                  rolcreatedb: false,
+                  rolbypassrls: false,
+                },
+                {
+                  rolname: "gogocash_api_rw",
+                  rolsuper: false,
+                  rolcreaterole: false,
+                  rolcreatedb: false,
+                  rolbypassrls: false,
+                },
+                {
+                  rolname: "gogocash_api",
+                  rolsuper: false,
+                  rolcreaterole: false,
+                  rolcreatedb: false,
+                  rolbypassrls: false,
+                },
+                {
+                  rolname: "gogocash_readonly",
+                  rolsuper: false,
+                  rolcreaterole: false,
+                  rolcreatedb: false,
+                  rolbypassrls: false,
+                },
+              ],
+            };
+          }
+          if (sql.includes("schema_migrations")) {
+            return { rows: [{ applied_count: expectedCount }] };
+          }
+          return { rows: [] };
+        },
+        release() {},
+      };
+    },
+    async end() {},
+  });
+
+  const proxyOk = await mod.runReadinessCheck({
+    env,
+    mode: "pre-cutover",
+    checkDb: true,
+    rotationOwner: "krit",
+    rotationDate: "2026-12-01",
+    maxRotationDays: 90,
+    now: new Date("2026-12-08T00:00:00Z"),
+    repoRoot: REPO_ROOT,
+    createPool: () => makeProxyTlsPool(true),
+  });
+  assert.equal(proxyOk.ok, true);
+  assert.match(
+    proxyOk.checks.find((c) => c.name === "DB_SSL")?.detail ?? "",
+    /client TLS active \(TLSv1\.3, authorized; proxy-terminated\)/,
+  );
+
+  const proxyUnauth = await mod.runReadinessCheck({
+    env,
+    mode: "pre-cutover",
+    checkDb: true,
+    rotationOwner: "krit",
+    rotationDate: "2026-12-01",
+    maxRotationDays: 90,
+    now: new Date("2026-12-08T00:00:00Z"),
+    repoRoot: REPO_ROOT,
+    createPool: () => makeProxyTlsPool(false),
+  });
+  assert.equal(proxyUnauth.ok, false);
+  assert.equal(
+    proxyUnauth.checks.find((c) => c.name === "DB_SSL")?.status,
+    "FAIL",
+  );
+});
+
+test("CLI execution never leaks canary secrets in stdout, stderr, or JSON output", async () => {
+  const mod = await import("./neon-prod-readiness-check.mjs");
+  const { env, canary } = makeValidEnv("pre-cutover");
+
+  const passRun = spawnSync(
+    process.execPath,
+    [
+      SCRIPT_PATH,
+      "--mode=pre-cutover",
+      "--offline",
+      "--rotation-owner=krit",
+      `--rotation-date=${new Date().toISOString().slice(0, 10)}`,
+      "--json",
+    ],
+    {
+      cwd: REPO_ROOT,
+      env: { PATH: process.env.PATH, ...env },
+      encoding: "utf8",
+    },
+  );
+  assert.equal(passRun.status, 0, passRun.stderr);
+  const combinedPass = `${passRun.stdout}\n${passRun.stderr}`;
+  for (const secretValue of Object.values(canary)) {
+    assert.equal(
+      combinedPass.includes(secretValue),
+      false,
+      "canary secret leaked in pass CLI output",
+    );
+  }
+  const parsed = JSON.parse(passRun.stdout);
+  assert.equal(parsed.ok, true);
+
+  // Also test DB driver error redaction containing a credentialed URL
+  const leakyErrPool = {
+    async connect() {
+      throw new Error(
+        `connect ECONNREFUSED postgres://${canary.directUser}:${canary.directPass}@${canary.directHost}:5432/${canary.dbName}`,
+      );
+    },
+    async end() {},
+  };
+  const dbFailReport = await mod.runReadinessCheck({
+    env,
+    mode: "pre-cutover",
+    checkDb: true,
+    rotationOwner: "krit",
+    rotationDate: new Date().toISOString().slice(0, 10),
+    createPool: () => leakyErrPool,
+  });
+  assert.equal(dbFailReport.ok, false);
+  const serializedFail = JSON.stringify(dbFailReport);
+  for (const secretValue of Object.values(canary)) {
+    assert.equal(
+      serializedFail.includes(secretValue),
+      false,
+      "canary secret leaked in redacted DB error report",
+    );
+  }
+});

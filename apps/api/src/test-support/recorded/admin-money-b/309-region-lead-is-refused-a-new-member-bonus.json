@@ -1,0 +1,71 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-fee-rate/640531b00100000000000002",
+    "body": {
+      "referral_bonus_percent": 18
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "258",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"102-EjKoyx9w4pJFbhlsyQ05SdUHMmo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This setting applies to every country, so only head office can change it. Nothing was saved.",
+      "code": "GLOBAL_SETTING_COUNTRY_SCOPED",
+      "timestamp": "2026-11-15T10:09:00.000Z",
+      "path": "/admin/update-fee-rate/640531b00100000000000002"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {
+          "_id": {
+            "$oid": "640531b00100000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "rows": {},
+    "calls": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /admin/update-fee-rate/640531b00100000000000002 -> 403: This setting applies to every country, so only head office can change it. Nothing was saved.",
+          "ForbiddenException: This setting applies to every country, so only head office can change it. Nothing was saved."
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

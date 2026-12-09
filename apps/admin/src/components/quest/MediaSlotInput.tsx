@@ -6,6 +6,7 @@ import { QUEST_MEDIA_MAX_HEIGHT_MULTIPLE } from "@gogocash/contracts";
 
 import Label from "@/components/form/Label";
 import { useObjectUrl } from "@/hooks/useObjectUrl";
+import { safeMediaSrc } from "@/lib/securityPrimitives";
 import type { QuestBannerAssetProvenance } from "@/types/quest";
 
 import {
@@ -182,43 +183,49 @@ export function MediaSlotInput({
         names the mismatch; this just stops the picture from lying about it.
       */}
       <div className="mb-2 flex items-start gap-2">
-        {currentUrl ? (
-          <figure className="min-w-0 flex-1">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={currentUrl}
-              alt={`Current ${field.label}`}
-              className="h-auto w-full rounded-lg border border-gray-200 object-contain dark:border-gray-800"
-              onLoad={(event) =>
-                measureFromImg(event.currentTarget, currentUrl)
-              }
-              ref={(node) => {
-                if (node?.complete) {
-                  measureFromImg(node, currentUrl);
+        {(() => {
+          const safeCurrentUrl = safeMediaSrc(currentUrl);
+          return safeCurrentUrl ? (
+            <figure className="min-w-0 flex-1">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={safeCurrentUrl}
+                alt={`Current ${field.label}`}
+                className="h-auto w-full rounded-lg border border-gray-200 object-contain dark:border-gray-800"
+                onLoad={(event) =>
+                  measureFromImg(event.currentTarget, safeCurrentUrl)
                 }
-              }}
-            />
-            <figcaption className="mt-1 truncate text-xs text-gray-500 dark:text-gray-400">
-              {provenanceCaption(state, provenance)}
-            </figcaption>
-          </figure>
-        ) : null}
-        {previewUrl ? (
-          <figure className="min-w-0 flex-1">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={previewUrl}
-              alt={`New ${field.label}`}
-              onLoad={(event) =>
-                measureFromImg(event.currentTarget, previewUrl)
-              }
-              className="border-brand-500 h-auto w-full rounded-lg border-2 object-contain"
-            />
-            <figcaption className="text-brand-600 dark:text-brand-400 mt-1 truncate text-xs">
-              Replacing on save
-            </figcaption>
-          </figure>
-        ) : null}
+                ref={(node) => {
+                  if (node?.complete) {
+                    measureFromImg(node, safeCurrentUrl);
+                  }
+                }}
+              />
+              <figcaption className="mt-1 truncate text-xs text-gray-500 dark:text-gray-400">
+                {provenanceCaption(state, provenance)}
+              </figcaption>
+            </figure>
+          ) : null;
+        })()}
+        {(() => {
+          const safePreviewUrl = safeMediaSrc(previewUrl);
+          return safePreviewUrl ? (
+            <figure className="min-w-0 flex-1">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={safePreviewUrl}
+                alt={`New ${field.label}`}
+                onLoad={(event) =>
+                  measureFromImg(event.currentTarget, safePreviewUrl)
+                }
+                className="border-brand-500 h-auto w-full rounded-lg border-2 object-contain"
+              />
+              <figcaption className="text-brand-600 dark:text-brand-400 mt-1 truncate text-xs">
+                Replacing on save
+              </figcaption>
+            </figure>
+          ) : null;
+        })()}
       </div>
 
       {/*

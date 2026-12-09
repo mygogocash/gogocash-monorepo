@@ -3,10 +3,12 @@ import { JwtModule } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { DataAccessModule } from 'src/data-access/data-access.module';
 import { EmailModule } from 'src/email/email.module';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { NotificationActivityService } from './notification-activity.service';
 import { NOTIFICATION_DELIVERY_PORT_PROVIDER } from './notification-delivery.mongo.adapter';
+import { NOTIFICATION_MEMBER_READ_PORT_PROVIDER } from './notification-member-read.mongo.adapter';
 import { NotificationController } from './notification.controller';
 import { NOTIFICATION_PREFERENCE_PORT_PROVIDER } from './notification-preference.mongo.adapter';
 import { NotificationPreferenceService } from './notification-preference.service';
@@ -39,6 +41,7 @@ import {
 
 @Module({
   imports: [
+    DataAccessModule,
     // Reuses the single Resend transport (EmailService) — no second mailer.
     EmailModule,
     // #5813: counts the sends this module's service skips. `@Optional()` in
@@ -59,6 +62,9 @@ import {
   ],
   controllers: [NotificationController],
   providers: [
+    // #6400 Part 24a: the module's member reads (the `users` collection) go
+    // through its own port, by the rule for records another module owns.
+    NOTIFICATION_MEMBER_READ_PORT_PROVIDER,
     NotificationService,
     // #6400 Part 2: the preference service reaches its collection and the
     // member's devices through these ports.

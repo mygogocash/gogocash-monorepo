@@ -215,7 +215,7 @@ const ROOT_WITHOUT_FOLDER =
  * place, so namedPaths leaves them out.
  */
 const pathCallPattern = (aliases) =>
-  new RegExp(`(?<![\\w$])(${["join", "resolve", ...aliases].map((name) => name.replace(/\$/g, "\\$")).join("|")})\\s*\\(`, "g");
+  new RegExp(`(?<![\\w$])(${["join", "resolve", ...aliases].map((name) => name.replace(/[$\\]/g, "\\$&")).join("|")})\\s*\\(`, "g");
 /** A plain string literal (no `${...}`), as a whole argument. */
 const PLAIN_STRING = /^(["'`])((?:(?!\1)[^\\$\n])*)\1$/;
 /**
@@ -564,7 +564,7 @@ function declaredFunctions(masked) {
  */
 function helperCalls(source, masked, helpers) {
   if (helpers.size === 0) return [];
-  const names = [...helpers].map((name) => name.replace(/\$/g, "\\$")).join("|");
+  const names = [...helpers].map((name) => name.replace(/[$\\]/g, "\\$&")).join("|");
   const calls = [];
   for (const match of masked.matchAll(new RegExp(`(?<![\\w$])(${names})\\s*\\(`, "g"))) {
     if (/\bfunction\s*\*?\s*$/.test(masked.slice(Math.max(0, match.index - 24), match.index))) continue;
@@ -701,7 +701,7 @@ function forwardingFunction(functions, call, masked, scopes) {
     (scope) => scope.binds.has(call.value) && scope.start >= owner.start && scope.end <= owner.end && !(scope.kind === "params" && scope.start === owner.start),
   );
   if (inner.some((scope) => scope.start <= call.index && call.index <= scope.end)) return null;
-  const name = call.value.replace(/\$/g, "\\$");
+  const name = call.value.replace(/[$\\]/g, "\\$&");
   for (const match of masked.slice(owner.start, owner.end + 1).matchAll(assigns(name))) {
     const at = owner.start + match.index;
     if (!inner.some((scope) => scope.start <= at && at <= scope.end)) return null;
@@ -998,7 +998,7 @@ function namedPaths({ text, source, masked, repoFile, specifiers, typeOnly, repo
     }
   }
   if (constants.size > 0) {
-    const names = [...constants.keys()].map((name) => name.replace(/\$/g, "\\$")).join("|");
+    const names = [...constants.keys()].map((name) => name.replace(/[$\\]/g, "\\$&")).join("|");
     // `${NAME}/docs/x.json`: the text after the name; at a further `${...}`
     // the path so far is a folder.
     for (const match of text.matchAll(new RegExp(`\`\\$\\{\\s*(${names})\\s*\\}((?:[^\`\\\\$]|\\$(?!\\{))*)(\\$\\{)?`, "g"))) {

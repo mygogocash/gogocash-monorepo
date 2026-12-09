@@ -1,0 +1,50 @@
+{
+  "file": "admin/referrals/admin-referrals.mongo.adapter.ts",
+  "module": "admin/referrals",
+  "calls": 31,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": true,
+  "models": [
+    {
+      "model": "User",
+      "calls": 15,
+      "passingSession": 0
+    },
+    {
+      "model": "ReferralPayout",
+      "calls": 6,
+      "passingSession": 0
+    },
+    {
+      "model": "ReferralVisit",
+      "calls": 3,
+      "passingSession": 0
+    },
+    {
+      "model": "Conversion",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "ReferralClaim",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "FeeRate",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "ReferralFunnelDay",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "ReferralLinkOpen",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

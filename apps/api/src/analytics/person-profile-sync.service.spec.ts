@@ -11,6 +11,7 @@ import {
   rfmMonetaryScore,
   rfmRecencyScore,
 } from './person-profile-sync.service';
+import { MongoPersonProfileSyncAdapter } from './person-profile-sync.mongo.adapter';
 
 const mockIdentify = jest.fn();
 const mockFlush = jest.fn();
@@ -178,7 +179,9 @@ describe('PersonProfileSyncService', () => {
 
   it('nightlyPersonProfileSync > given legacy cron off > then no-ops', async () => {
     (isLegacyCronEnabled as jest.Mock).mockReturnValue(false);
-    const service = new PersonProfileSyncService(conversionModel as never);
+    const service = new PersonProfileSyncService(
+      new MongoPersonProfileSyncAdapter(conversionModel as never),
+    );
     const runSync = jest.spyOn(service, 'runSync');
 
     await service.nightlyPersonProfileSync();
@@ -188,7 +191,9 @@ describe('PersonProfileSyncService', () => {
 
   it('nightlyPersonProfileSync > given PERSON_PROFILE_SYNC_ENABLED off > then no-ops', async () => {
     delete process.env.PERSON_PROFILE_SYNC_ENABLED;
-    const service = new PersonProfileSyncService(conversionModel as never);
+    const service = new PersonProfileSyncService(
+      new MongoPersonProfileSyncAdapter(conversionModel as never),
+    );
     const runSync = jest.spyOn(service, 'runSync');
 
     await service.nightlyPersonProfileSync();
@@ -197,7 +202,9 @@ describe('PersonProfileSyncService', () => {
   });
 
   it('aggregateActiveProfiles > uses one $group and allowDiskUse', async () => {
-    const service = new PersonProfileSyncService(conversionModel as never);
+    const service = new PersonProfileSyncService(
+      new MongoPersonProfileSyncAdapter(conversionModel as never),
+    );
     jest.useFakeTimers();
     jest.setSystemTime(new Date('2026-07-27T05:00:00.000Z'));
 
@@ -242,7 +249,9 @@ describe('PersonProfileSyncService', () => {
   });
 
   it('aggregateActiveProfiles > given a disabled or anonymized user > then excludes them from the sync (PH-1.3)', async () => {
-    const service = new PersonProfileSyncService(conversionModel as never);
+    const service = new PersonProfileSyncService(
+      new MongoPersonProfileSyncAdapter(conversionModel as never),
+    );
 
     await service.aggregateActiveProfiles();
 
@@ -287,7 +296,9 @@ describe('PersonProfileSyncService', () => {
       } satisfies AggregatedProfileRow,
     ]);
 
-    const service = new PersonProfileSyncService(conversionModel as never);
+    const service = new PersonProfileSyncService(
+      new MongoPersonProfileSyncAdapter(conversionModel as never),
+    );
     const result = await service.runSync(new Date('2026-07-27T05:00:00.000Z'));
 
     expect(result).toEqual({ synced: 1 });
@@ -317,7 +328,9 @@ describe('PersonProfileSyncService', () => {
 
   it('runSync > given no PostHog client > then syncs zero', async () => {
     mockCreatePostHogClient.mockReturnValue(null);
-    const service = new PersonProfileSyncService(conversionModel as never);
+    const service = new PersonProfileSyncService(
+      new MongoPersonProfileSyncAdapter(conversionModel as never),
+    );
 
     await expect(service.runSync()).resolves.toEqual({ synced: 0 });
     expect(mockIdentify).not.toHaveBeenCalled();

@@ -39,6 +39,8 @@ import {
   SupportThreadSchema,
   type SupportThreadDocument,
 } from './schemas/support-thread.schema';
+import { MongoSupportCampaignInboxPurgeAdapter } from './support-campaign-inbox-purge.mongo.adapter';
+import { MongoSupportInboxMemberRecordsAdapter } from './support-inbox-member-records.mongo.adapter';
 import { MongoSupportRetentionAdapter } from './support-retention.mongo.adapter';
 import {
   SupportRetentionService,
@@ -69,6 +71,14 @@ import {
  * write, and a wrapper on the message delete that runs a writer's step
  * between the two deletes of a thread or refuses the straggler delete. Data is
  * synthetic.
+ *
+ * #6468 Part 10b, PR A added steps 20 to 33 on the same code, before the
+ * missing-order read and the "GoGoCash updates" purge move into the module's
+ * own adapter: the purge's pages, caps and dry-run counts, its rows at the
+ * 12-month line and in each stored form of a missing time, a cursor moved
+ * between its page read and its delete, and a failure at each of those reads
+ * and deletes (`arrangeCall`, on the models the service is given). Steps 01
+ * to 19 and their recordings are unchanged.
  */
 const NOW = new Date('2026-11-15T05:00:00.000Z');
 const DAY = 24 * 60 * 60 * 1000;
@@ -254,9 +264,15 @@ type Stores = {
 function buildService(stores: Stores): SupportRetentionService {
   return new SupportRetentionService(
     new MongoSupportRetentionAdapter(stores.threads, stores.messages),
-    stores.missingOrders as never,
-    stores.campaignItems as never,
-    stores.campaignCursors as never,
+    new MongoSupportInboxMemberRecordsAdapter(
+      stores.missingOrders as never,
+      undefined as never,
+      undefined as never,
+    ),
+    new MongoSupportCampaignInboxPurgeAdapter(
+      stores.campaignItems,
+      stores.campaignCursors,
+    ),
   );
 }
 
@@ -521,6 +537,45 @@ describeLocalMongo('support retention sweep, recorded (#6468 Part 3)', () => {
         return result;
       };
       return run();
+    });
+  }
+
+  /**
+   * #6468 Part 10b. Arranges call number `nth` of `method` on one of the
+   * three models the sweep reads for other modules (the missing orders, the
+   * "GoGoCash updates" items and their read cursors): `fail` makes it reject
+   * when awaited, sending no command; `before` runs a writer's step through
+   * the reader connection right before it is sent. Either way the call
+   * returns the real query, so the chain still builds. The model underneath
+   * is the one the service is given, so the arrangement holds wherever that
+   * model's calls are made.
+   */
+  function arrangeCall(
+    model: 'missingOrders' | 'campaignItems' | 'campaignCursors',
+    method: 'find' | 'countDocuments' | 'deleteMany',
+    nth: number,
+    plan: { fail: true } | { before: () => Promise<unknown> },
+  ): void {
+    // Typed by hand, as in `wrapMessageDelete`.
+    const owner = stores[model] as unknown as Record<
+      string,
+      (...args: unknown[]) => unknown
+    >;
+    const original = owner[method].bind(stores[model]);
+    let calls = 0;
+    jest.spyOn(owner, method).mockImplementation((...args) => {
+      calls += 1;
+      const query = original(...args) as { exec: () => Promise<unknown> };
+      if (calls !== nth) return query;
+      const exec = query.exec.bind(query);
+      query.exec =
+        'fail' in plan
+          ? () =>
+              Promise.reject(
+                new Error(`stand-in: ${model} ${method} number ${nth} fails`),
+              )
+          : () => plan.before().then(() => exec());
+      return query;
     });
   }
 
@@ -1075,6 +1130,277 @@ describeLocalMongo('support retention sweep, recorded (#6468 Part 3)', () => {
       options,
       () => {
         wrapMessageDelete({ refuseFrom: 2 });
+        return sweepOf(service, options);
+      },
+      () => seed(fullWorld(), 'on'),
+    );
+  });
+
+  // ---- #6468 Part 10b: the reads and deletes for other modules' records ----
+  // Recorded before the missing-order read and the "GoGoCash updates" purge
+  // move into the module's own adapter (founder rule, 18 Nov 2026, #6402
+  // question 2, option A). Steps 01 to 19 above are unchanged.
+
+  const CUTOFF = daysAgo(365);
+  const justBefore = (at: Date) => new Date(at.getTime() - 1);
+
+  /** An item of member `n` (one per member: the unique key is per member and campaign). */
+  function itemRow(n: number, createdAt: unknown, idAt: Date): Row {
+    const row: Row = {
+      _id: itemIdAt(idAt, n),
+      user_id: memberId(100 + n),
+      campaign_id: campaignId(21),
+    };
+    if (createdAt !== undefined) row.created_at = createdAt;
+    return row;
+  }
+
+  /** A read cursor of member `n` (the unique key is the member). */
+  function cursorRow(n: number, readThrough: unknown, updatedAt: unknown): Row {
+    const row: Row = {
+      _id: cursorId(n),
+      user_id: memberId(200 + n),
+      createdAt: daysAgo(500),
+    };
+    if (readThrough !== undefined) row.read_through_at = readThrough;
+    if (updatedAt !== undefined) row.updatedAt = updatedAt;
+    return row;
+  }
+
+  /** Five old items and four old cursors, one fresh of each, no threads. */
+  function campaignWorld(): World {
+    const items = [1, 2, 3, 4, 5].map((n) =>
+      itemRow(n, daysAgo(400 + 10 * (6 - n)), daysAgo(400 + 10 * (6 - n))),
+    );
+    items.push(itemRow(6, daysAgo(30), daysAgo(30)));
+    const cursors = [1, 2, 3, 4].map((n) =>
+      cursorRow(n, daysAgo(400), daysAgo(390)),
+    );
+    cursors.push(cursorRow(5, daysAgo(400), daysAgo(3)));
+    return { items, cursors };
+  }
+
+  it('20-campaign-purge-pages-to-its-cap-and-the-next-run-continues', async () => {
+    const first = {
+      dryRun: false,
+      now: NOW,
+      maxCampaignRows: 3,
+      campaignPageSize: 2,
+    };
+    const rest = { dryRun: false, now: NOW };
+    await replay(
+      '20-campaign-purge-pages-to-its-cap-and-the-next-run-continues',
+      { first, rest },
+      async () => ({
+        first: await sweepOf(service, first),
+        rest: await sweepOf(service, rest),
+      }),
+      () => seed(campaignWorld(), 'on'),
+    );
+  });
+
+  it('21-campaign-dry-run-counts-one-past-its-cap', async () => {
+    const options = { dryRun: true, now: NOW, maxCampaignRows: 2 };
+    await replay(
+      '21-campaign-dry-run-counts-one-past-its-cap',
+      options,
+      () => sweepOf(service, options),
+      () => seed(campaignWorld(), 'off'),
+    );
+  });
+
+  it('22-an-uncapped-campaign-dry-run-counts-every-row-with-no-limit', async () => {
+    // The recorded call shows Infinity as null (JSON); the trace shows the
+    // counts sent with no `limit`.
+    const options = { dryRun: true, now: NOW, maxCampaignRows: Infinity };
+    await replay(
+      '22-an-uncapped-campaign-dry-run-counts-every-row-with-no-limit',
+      options,
+      () => sweepOf(service, options),
+      () => seed(campaignWorld(), 'off'),
+    );
+  });
+
+  it('23-campaign-rows-at-the-line-and-in-each-stored-form', async () => {
+    const options = { dryRun: false, now: NOW };
+    const old = daysAgo(400);
+    await replay(
+      '23-campaign-rows-at-the-line-and-in-each-stored-form',
+      options,
+      () => sweepOf(service, options),
+      () =>
+        seed(
+          {
+            items: [
+              // One millisecond past the line, its id a second before it: goes.
+              itemRow(1, justBefore(CUTOFF), justBefore(CUTOFF)),
+              // Exactly at the line: stays.
+              itemRow(2, CUTOFF, CUTOFF),
+              // Old, but its id was minted after the line: the id bound keeps it.
+              itemRow(3, old, daysAgo(10)),
+              // Its id is old, its delivery recent: stays.
+              itemRow(4, daysAgo(10), old),
+              // A null, an absent and a text delivery time: each stays.
+              itemRow(5, null, old),
+              itemRow(6, undefined, old),
+              itemRow(7, '2024-01-01T00:00:00.000Z', old),
+            ],
+            cursors: [
+              // Neither moved nor written for a year, by a millisecond: goes.
+              cursorRow(1, old, justBefore(CUTOFF)),
+              // Written exactly at the line: stays.
+              cursorRow(2, old, CUTOFF),
+              // Moved exactly at the line: stays.
+              cursorRow(3, CUTOFF, old),
+              // A null and an absent read time: each stays.
+              cursorRow(4, null, old),
+              cursorRow(5, undefined, old),
+              // No write time stored: stays.
+              cursorRow(6, old, undefined),
+            ],
+          },
+          'on',
+        ),
+    );
+  });
+
+  it('24-a-campaign-page-of-exactly-the-page-size-reads-one-more-page', async () => {
+    const options = { dryRun: false, now: NOW, campaignPageSize: 2 };
+    await replay(
+      '24-a-campaign-page-of-exactly-the-page-size-reads-one-more-page',
+      options,
+      () => sweepOf(service, options),
+      () =>
+        seed(
+          {
+            items: [1, 2].map((n) => itemRow(n, daysAgo(400), daysAgo(400))),
+            cursors: [1, 2].map((n) =>
+              cursorRow(n, daysAgo(400), daysAgo(390)),
+            ),
+          },
+          'on',
+        ),
+    );
+  });
+
+  it('25-a-campaign-cap-of-zero-deletes-nothing-and-reports-more', async () => {
+    const options = { dryRun: false, now: NOW, maxCampaignRows: 0 };
+    await replay(
+      '25-a-campaign-cap-of-zero-deletes-nothing-and-reports-more',
+      options,
+      () => sweepOf(service, options),
+      () => seed(fullWorld(), 'on'),
+    );
+  });
+
+  it('26-a-cursor-moved-after-its-page-was-read-is-kept', async () => {
+    const options = { dryRun: false, now: NOW };
+    await replay(
+      '26-a-cursor-moved-after-its-page-was-read-is-kept',
+      options,
+      () => {
+        // The member reads their updates between the page read and the
+        // delete: the delete repeats the rule, so this cursor stays.
+        arrangeCall('campaignCursors', 'deleteMany', 1, {
+          before: () =>
+            reader
+              .collection(CAMPAIGN_CURSORS)
+              .updateOne(
+                { _id: cursorId(2) },
+                { $set: { read_through_at: NOW, updatedAt: NOW } },
+              ),
+        });
+        return sweepOf(service, options);
+      },
+      () => seed(campaignWorld(), 'on'),
+    );
+  });
+
+  it('27-the-missing-order-read-fails-and-no-thread-goes', async () => {
+    const options = { dryRun: false, now: NOW };
+    await replay(
+      '27-the-missing-order-read-fails-and-no-thread-goes',
+      options,
+      () => {
+        arrangeCall('missingOrders', 'find', 1, { fail: true });
+        return sweepOf(service, options);
+      },
+      () => seed(fullWorld(), 'on'),
+    );
+  });
+
+  it('28-the-campaign-item-count-fails-in-a-dry-run', async () => {
+    const options = { dryRun: true, now: NOW };
+    await replay(
+      '28-the-campaign-item-count-fails-in-a-dry-run',
+      options,
+      () => {
+        arrangeCall('campaignItems', 'countDocuments', 1, { fail: true });
+        return sweepOf(service, options);
+      },
+      () => seed(fullWorld(), 'off'),
+    );
+  });
+
+  it('29-the-cursor-count-fails-in-a-dry-run-after-the-items-were-counted', async () => {
+    const options = { dryRun: true, now: NOW };
+    await replay(
+      '29-the-cursor-count-fails-in-a-dry-run-after-the-items-were-counted',
+      options,
+      () => {
+        arrangeCall('campaignCursors', 'countDocuments', 1, { fail: true });
+        return sweepOf(service, options);
+      },
+      () => seed(fullWorld(), 'off'),
+    );
+  });
+
+  it('30-the-campaign-item-page-read-fails-after-the-threads-went', async () => {
+    const options = { dryRun: false, now: NOW };
+    await replay(
+      '30-the-campaign-item-page-read-fails-after-the-threads-went',
+      options,
+      () => {
+        arrangeCall('campaignItems', 'find', 1, { fail: true });
+        return sweepOf(service, options);
+      },
+      () => seed(fullWorld(), 'on'),
+    );
+  });
+
+  it('31-the-campaign-item-delete-is-refused-after-its-page-was-read', async () => {
+    const options = { dryRun: false, now: NOW };
+    await replay(
+      '31-the-campaign-item-delete-is-refused-after-its-page-was-read',
+      options,
+      () => {
+        arrangeCall('campaignItems', 'deleteMany', 1, { fail: true });
+        return sweepOf(service, options);
+      },
+      () => seed(fullWorld(), 'on'),
+    );
+  });
+
+  it('32-the-cursor-page-read-fails-after-the-items-went', async () => {
+    const options = { dryRun: false, now: NOW };
+    await replay(
+      '32-the-cursor-page-read-fails-after-the-items-went',
+      options,
+      () => {
+        arrangeCall('campaignCursors', 'find', 1, { fail: true });
+        return sweepOf(service, options);
+      },
+      () => seed(fullWorld(), 'on'),
+    );
+  });
+
+  it('33-the-cursor-delete-is-refused-after-its-page-was-read', async () => {
+    const options = { dryRun: false, now: NOW };
+    await replay(
+      '33-the-cursor-delete-is-refused-after-its-page-was-read',
+      options,
+      () => {
+        arrangeCall('campaignCursors', 'deleteMany', 1, { fail: true });
         return sweepOf(service, options);
       },
       () => seed(fullWorld(), 'on'),

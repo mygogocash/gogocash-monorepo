@@ -1,0 +1,249 @@
+{
+  "call": {
+    "method": "loginUser",
+    "calls": [
+      {
+        "identifier": "TG@example.com",
+        "isEmail": true
+      },
+      {
+        "identifier": "tg@example.co",
+        "isEmail": true
+      },
+      {
+        "identifier": " tg@example.com",
+        "isEmail": true
+      },
+      {
+        "identifier": "t.@example.com",
+        "isEmail": true
+      },
+      {
+        "identifier": "+66800000201",
+        "isEmail": true
+      },
+      {
+        "identifier": "tg@example.com",
+        "isEmail": false
+      },
+      {
+        "identifier": "+6680000020",
+        "isEmail": false
+      }
+    ]
+  },
+  "output": [
+    {
+      "error": {
+        "class": "Error",
+        "message": "User not found. Please register first."
+      }
+    },
+    {
+      "error": {
+        "class": "Error",
+        "message": "User not found. Please register first."
+      }
+    },
+    {
+      "error": {
+        "class": "Error",
+        "message": "User not found. Please register first."
+      }
+    },
+    {
+      "error": {
+        "class": "Error",
+        "message": "User not found. Please register first."
+      }
+    },
+    {
+      "error": {
+        "class": "Error",
+        "message": "User not found. Please register first."
+      }
+    },
+    {
+      "error": {
+        "class": "Error",
+        "message": "User not found. Please register first."
+      }
+    },
+    {
+      "error": {
+        "class": "Error",
+        "message": "User not found. Please register first."
+      }
+    }
+  ],
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "find",
+          "body": {
+            "find": "users",
+            "filter": {
+              "email": "TG@example.com"
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        },
+        {
+          "command": "find",
+          "body": {
+            "find": "users",
+            "filter": {
+              "email": "tg@example.co"
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        },
+        {
+          "command": "find",
+          "body": {
+            "find": "users",
+            "filter": {
+              "email": " tg@example.com"
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        },
+        {
+          "command": "find",
+          "body": {
+            "find": "users",
+            "filter": {
+              "email": "t.@example.com"
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        },
+        {
+          "command": "find",
+          "body": {
+            "find": "users",
+            "filter": {
+              "email": "+66800000201"
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        },
+        {
+          "command": "find",
+          "body": {
+            "find": "users",
+            "filter": {
+              "mobile": "tg@example.com"
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        },
+        {
+          "command": "find",
+          "body": {
+            "find": "users",
+            "filter": {
+              "mobile": "+6680000020"
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        }
+      ],
+      "rows": [],
+      "logs": [
+        {
+          "level": "error",
+          "message": "Error logging in user:",
+          "rest": [
+            {
+              "class": "Error",
+              "message": "User not found. Please register first."
+            }
+          ]
+        },
+        {
+          "level": "error",
+          "message": "Error logging in user:",
+          "rest": [
+            {
+              "class": "Error",
+              "message": "User not found. Please register first."
+            }
+          ]
+        },
+        {
+          "level": "error",
+          "message": "Error logging in user:",
+          "rest": [
+            {
+              "class": "Error",
+              "message": "User not found. Please register first."
+            }
+          ]
+        },
+        {
+          "level": "error",
+          "message": "Error logging in user:",
+          "rest": [
+            {
+              "class": "Error",
+              "message": "User not found. Please register first."
+            }
+          ]
+        },
+        {
+          "level": "error",
+          "message": "Error logging in user:",
+          "rest": [
+            {
+              "class": "Error",
+              "message": "User not found. Please register first."
+            }
+          ]
+        },
+        {
+          "level": "error",
+          "message": "Error logging in user:",
+          "rest": [
+            {
+              "class": "Error",
+              "message": "User not found. Please register first."
+            }
+          ]
+        },
+        {
+          "level": "error",
+          "message": "Error logging in user:",
+          "rest": [
+            {
+              "class": "Error",
+              "message": "User not found. Please register first."
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -6,8 +6,7 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import {
   ADMIN_V2_MEMBER_MERGE_BAD_ID_MESSAGE,
@@ -23,20 +22,12 @@ import {
   type AdminV2MemberMergePreviewResponse,
 } from '@gogocash/contracts';
 
-import { Point } from 'src/point/schemas/point.schema';
-import { User } from 'src/user/schemas/user.schema';
-import { affSub1ForUserId } from 'src/withdraw/conversion-user-id.util';
-import { Conversion } from 'src/withdraw/schemas/conversion.schema';
-import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
-import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { isUnsentReservedWithdrawStatus } from 'src/withdraw/withdraw-status';
 import {
   BALANCE_READ_FX,
   WithdrawService,
 } from 'src/withdraw/withdraw.service';
 import { bangkokRewardPeriods } from '../rewards/rewards-summary';
-import { Membership } from '../membership/schemas/membership.schema';
-import { MembershipTier } from '../membership/schemas/membership-tier.schema';
 import {
   HQ_ACCESS,
   assertInScope,
@@ -44,16 +35,11 @@ import {
   requireAdminGeoAccess,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
-import { UserAdmin } from '../user-admin/schemas/user-admin.schema';
 import { isAccountDisabled } from '../wallets/frozen-wallet-refusal';
 import {
-  MEMBER_MERGE_MEMBERSHIP_PROJECTION,
-  MEMBER_MERGE_SCOPE_PROJECTION,
-  MEMBER_MERGE_USER_PROJECTION,
   isoOrNull,
   memberMergeDeletion,
   memberMergeGoGoPassOf,
-  memberMergeIdForms,
   memberMergeKeptName,
   memberMergeMarket,
   memberMergeMembershipLabel,
@@ -63,23 +49,15 @@ import {
   memberMergeSameFacts,
   memberMergeSignInMethods,
   memberMergeTierRow,
-  type MemberMergeMembershipRow,
   type MemberMergeUserRow,
 } from './member-merge-facts';
 import { isMemberMergeEnabled } from './member-merge-switch';
+import {
+  MemberMergePort,
+  type MemberMergeUserFields,
+} from './member-merge.port';
 
 const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
-/** What naming a kept account reads: its name, erasure and market. */
-const MEMBER_MERGE_KEPT_NAME_PROJECTION = {
-  _id: 1,
-  username: 1,
-  anonymized_at: 1,
-  market: 1,
-} as const;
-/** Each read stops after this long instead of scanning on. */
-const READ_MAX_TIME_MS = 5_000;
-/** One row per stored id form at most (`uniq_membership_user_id`); a bound, not a page. */
-const MEMBERSHIP_ROWS_MAX = 10;
 
 /** A 24-hex id in lower case, or null for anything else (a list, a blank, a name). */
 function memberId(value: unknown): string | null {
@@ -141,25 +119,17 @@ function balanceErrorCode(error: HttpException): string {
  * `blocked` is the contract's shared `adminV2MemberMergeBlock`, the same
  * order the admin mock uses; `switched_off` while MEMBER_MERGE_ENABLED is not
  * the literal `1`.
+ *
+ * #6405 Part 6a: every read goes through `MemberMergePort`
+ * (`MongoMemberMergeAdapter` on MongoDB), which takes lower-case hex ids and
+ * sends the same reads, with the same 5-second limit, that this service sent.
  */
 @Injectable()
 export class MemberMergePreviewService {
   private readonly logger = new Logger(MemberMergePreviewService.name);
 
   constructor(
-    @InjectModel(User.name) private readonly userModel: Model<User>,
-    @InjectModel(Withdraw.name) private readonly withdrawModel: Model<Withdraw>,
-    @InjectModel(WithdrawMethod.name)
-    private readonly withdrawMethodModel: Model<WithdrawMethod>,
-    @InjectModel(Conversion.name)
-    private readonly conversionModel: Model<Conversion>,
-    @InjectModel(Point.name) private readonly pointModel: Model<Point>,
-    @InjectModel(Membership.name)
-    private readonly membershipModel: Model<Membership>,
-    @InjectModel(MembershipTier.name)
-    private readonly membershipTierModel: Model<MembershipTier>,
-    @InjectModel(UserAdmin.name)
-    private readonly userAdminModel: Model<UserAdmin>,
+    private readonly memberMergePort: MemberMergePort,
     private readonly withdrawService: WithdrawService,
   ) {}
 
@@ -185,8 +155,8 @@ export class MemberMergePreviewService {
 
     // L1 (#5165 review): ids and markets only, until both are in scope.
     const [memberScope, otherScope] = await Promise.all([
-      this.user(memberHex, MEMBER_MERGE_SCOPE_PROJECTION),
-      this.user(otherHex, MEMBER_MERGE_SCOPE_PROJECTION),
+      this.user(memberHex, 'scope'),
+      this.user(otherHex, 'scope'),
     ]);
     if (!memberScope || !otherScope) {
       throw new NotFoundException(ADMIN_V2_MEMBER_MERGE_NOT_FOUND_MESSAGE);
@@ -222,17 +192,11 @@ export class MemberMergePreviewService {
     };
   }
 
-  private async user(
+  private user(
     hex: string,
-    projection: Record<string, 1> = MEMBER_MERGE_USER_PROJECTION,
+    fields: MemberMergeUserFields = 'facts',
   ): Promise<MemberMergeUserRow | null> {
-    const [row] = (await this.userModel
-      .find({ _id: { $in: [new Types.ObjectId(hex)] } })
-      .select(projection)
-      .lean()
-      .maxTimeMS(READ_MAX_TIME_MS)
-      .exec()) as unknown as MemberMergeUserRow[];
-    return row ?? null;
+    return this.memberMergePort.findMember(hex, fields);
   }
 
   private async account(
@@ -256,26 +220,12 @@ export class MemberMergePreviewService {
       walletFrozenBy,
     ] = await Promise.all([
       this.walletBalance(hex),
-      this.conversionModel
-        .countDocuments({
-          $or: [
-            { user_id: memberMergeIdForms(id) },
-            { aff_sub1: affSub1ForUserId(id) },
-          ],
-        })
-        .maxTimeMS(READ_MAX_TIME_MS)
-        .exec(),
-      this.userModel
-        .countDocuments({ referred_by: hex })
-        .maxTimeMS(READ_MAX_TIME_MS)
-        .exec(),
-      this.withdrawals(id),
-      this.withdrawMethodModel
-        .countDocuments({ user_id: memberMergeIdForms(id) })
-        .maxTimeMS(READ_MAX_TIME_MS)
-        .exec(),
-      this.questPointsThisMonth(id, now),
-      this.membership(id, now, env),
+      this.memberMergePort.countConversions(hex),
+      this.memberMergePort.countInvitedFriends(hex),
+      this.withdrawals(hex),
+      this.memberMergePort.countPayoutMethods(hex),
+      this.questPointsThisMonth(hex, now),
+      this.membership(hex, now, env),
       this.mergedInto(user.merged_into_user_id, access),
       walletFrozen ? this.adminName(user.wallet_frozen_by) : null,
     ]);
@@ -349,14 +299,9 @@ export class MemberMergePreviewService {
   }
 
   private async withdrawals(
-    id: Types.ObjectId,
+    hex: string,
   ): Promise<{ total: number; unfinished: number }> {
-    const rows = (await this.withdrawModel
-      .find({ user_id: memberMergeIdForms(id) })
-      .select({ _id: 0, status: 1 })
-      .lean()
-      .maxTimeMS(READ_MAX_TIME_MS)
-      .exec()) as unknown as { status?: unknown }[];
+    const rows = await this.memberMergePort.withdrawalStatuses(hex);
     return {
       total: rows.length,
       unfinished: rows.filter((row) =>
@@ -365,20 +310,13 @@ export class MemberMergePreviewService {
     };
   }
 
-  private async questPointsThisMonth(
-    id: Types.ObjectId,
-    now: Date,
-  ): Promise<number> {
+  private async questPointsThisMonth(hex: string, now: Date): Promise<number> {
     const { monthStart, nextMonthStart } = bangkokRewardPeriods(now);
-    const rows = (await this.pointModel
-      .find({
-        user_id: memberMergeIdForms(id),
-        createdAt: { $gte: monthStart, $lt: nextMonthStart },
-      })
-      .select({ _id: 0, type: 1, point: 1 })
-      .lean()
-      .maxTimeMS(READ_MAX_TIME_MS)
-      .exec()) as unknown as { type?: unknown; point?: unknown }[];
+    const rows = await this.memberMergePort.pointMovements(
+      hex,
+      monthStart,
+      nextMonthStart,
+    );
     let net = 0;
     for (const row of rows) {
       const point = Number(row.point);
@@ -389,7 +327,7 @@ export class MemberMergePreviewService {
   }
 
   private async membership(
-    id: Types.ObjectId,
+    hex: string,
     now: Date,
     env: NodeJS.ProcessEnv,
   ): Promise<{
@@ -397,24 +335,13 @@ export class MemberMergePreviewService {
     gogopass: AdminV2MemberMergeAccount['gogopass'];
   }> {
     // L3 (#5165 review): every row under either id form, chosen by rule.
-    const rows = (await this.membershipModel
-      .find({ user_id: memberMergeIdForms(id) })
-      .select(MEMBER_MERGE_MEMBERSHIP_PROJECTION)
-      .limit(MEMBERSHIP_ROWS_MAX)
-      .lean()
-      .maxTimeMS(READ_MAX_TIME_MS)
-      .exec()) as unknown as MemberMergeMembershipRow[];
+    const rows = await this.memberMergePort.memberships(hex);
     const gogopass = memberMergeGoGoPassOf(rows, now, env);
     if (gogopass) return { label: 'GoGoPass', gogopass };
     const row = memberMergeTierRow(rows, now);
     const tierId = objectIdOf(row?.tier_id);
     const tier = tierId
-      ? ((await this.membershipTierModel
-          .findOne({ _id: tierId })
-          .select({ _id: 0, name: 1 })
-          .lean()
-          .maxTimeMS(READ_MAX_TIME_MS)
-          .exec()) as unknown as { name?: unknown } | null)
+      ? await this.memberMergePort.membershipTierName(tierId.toHexString())
       : null;
     const tierName =
       typeof tier?.name === 'string' && tier.name.trim()
@@ -442,7 +369,7 @@ export class MemberMergePreviewService {
       return { userId: '', name: ADMIN_V2_MEMBER_MERGE_UNKNOWN_KEPT_NAME };
     }
     const keptHex = pointer.keptId.toHexString();
-    const kept = await this.user(keptHex, MEMBER_MERGE_KEPT_NAME_PROJECTION);
+    const kept = await this.user(keptHex, 'kept_name');
     return {
       userId: keptHex,
       name: memberMergeKeptName(kept, pointer.keptId, access),
@@ -455,12 +382,9 @@ export class MemberMergePreviewService {
     if (!stored) return null;
     const adminId = objectIdOf(stored);
     if (!adminId) return stored;
-    const admin = (await this.userAdminModel
-      .findById(adminId)
-      .select({ _id: 0, username: 1 })
-      .lean()
-      .maxTimeMS(READ_MAX_TIME_MS)
-      .exec()) as unknown as { username?: unknown } | null;
+    const admin = await this.memberMergePort.adminUsername(
+      adminId.toHexString(),
+    );
     const username =
       typeof admin?.username === 'string' ? admin.username.trim() : '';
     return username || stored;

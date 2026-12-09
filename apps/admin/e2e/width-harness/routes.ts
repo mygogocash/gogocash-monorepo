@@ -59,6 +59,15 @@ export type HarnessRoute = {
 };
 
 /**
+ * The design mix every harness run builds with: every piece through `all`,
+ * plus the pieces a route turns on only when named (`isAdminDesignMixNamed`),
+ * which `all` leaves on the classic page. `edit-quest` is named so the
+ * redesigned Edit quest is measured while `all` (preview) keeps the classic
+ * editor until its last step lands.
+ */
+export const HARNESS_DESIGN_MIX = "all,edit-quest";
+
+/**
  * Redesign folders whose side panel no URL here opens, and why. The routes pin
  * fails when a folder starts drawing a DetailPanel without an opener or an
  * entry here.
@@ -506,6 +515,7 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     pieces: ["create-quest"],
   },
   {
+    // Turned on by name only (`HARNESS_DESIGN_MIX`), not through `all`.
     route: "/quest/[questId]/edit",
     url: "/quest/q_open_2026_06/edit",
     heading: "Edit quest",
@@ -786,6 +796,14 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/accept-invite",
     heading: "Accept invite",
     pieces: ["auth"],
+    signedOut: true,
+    outsideFrame: true,
+  },
+  {
+    route: "/request-access",
+    url: "/request-access",
+    heading: "Request admin access",
+    pieces: [],
     signedOut: true,
     outsideFrame: true,
   },

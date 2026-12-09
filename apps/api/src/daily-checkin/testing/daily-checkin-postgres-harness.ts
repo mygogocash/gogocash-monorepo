@@ -2,15 +2,13 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { ConflictException, type HttpException } from '@nestjs/common';
-import { PrismaPg } from '@prisma/adapter-pg';
 import { Types } from 'mongoose';
 import type { Pool, PoolClient } from 'pg';
 
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
-import { generatePrismaClient } from 'src/data-access/postgres/generate-prisma-client';
 import {
   PostgresTransactionAdapter,
-  type PostgresTransactionClient,
+  postgresTransactionClient,
 } from 'src/data-access/postgres/transaction.postgres.adapter';
 import {
   TransactionPort,
@@ -22,6 +20,7 @@ import {
   type TestPostgres,
 } from 'src/test-support/local-postgres';
 
+import { MongoDailyCheckinMemberAdapter } from '../daily-checkin-member.mongo.adapter';
 import type { DailyCheckinPort } from '../daily-checkin.port';
 import { DailyCheckinPostgresAdapter } from '../daily-checkin.postgres.adapter';
 import { DailyCheckinService } from '../daily-checkin.service';
@@ -35,29 +34,20 @@ import {
 
 /**
  * Shared wiring for the Daily Rewards claim on PostgreSQL (#6602 Part 5).
- * The real `DailyCheckinService` is built with the Prisma transaction adapter
- * (`PostgresTransactionAdapter`, #6408 Part 3a) and the Prisma check-in and
- * Point adapters on ONE `pg` pool against the throwaway server of
- * `local-postgres.ts`, with migrations 0002, 0003 and 0004 applied in a schema
- * of its own. The one model the service still reads, `User`, is the real
- * Mongoose model on the real test MongoDB (the Mongo harness's), so only the
- * three ports are swapped.
+ * The real `DailyCheckinService` is built with the direct-pg transaction
+ * adapter (`PostgresTransactionAdapter`, #6408 Part 3a), the direct-pg
+ * check-in adapter (`DailyCheckinPostgresAdapter`), and the Point adapter on
+ * ONE `pg` pool against the throwaway server of `local-postgres.ts`, with
+ * migrations 0002, 0003 and 0004 applied in a schema of its own. The one model
+ * the service still reads, `User`, is the real Mongoose model on the real test
+ * MongoDB (the Mongo harness's), so only the three ports are swapped.
  */
 
-const API_DIR = path.resolve(__dirname, '../../..');
 const MIGRATIONS = [
   '0002_daily_checkins.sql',
   '0003_points.sql',
   '0004_daily_checkin_first_claim_fences.sql',
 ];
-
-/** The Prisma client the adapters read and delete with outside a transaction. */
-export type SidePrisma = Pick<
-  PostgresTransactionClient,
-  '$queryRaw' | '$executeRaw'
-> & {
-  $disconnect(): Promise<void>;
-};
 
 export type PostgresSide = {
   server: TestPostgres;
@@ -66,11 +56,7 @@ export type PostgresSide = {
   pool: Pool;
   /** A pool of one connection, for the specs' own SQL and for sampling. */
   reads: Pool;
-  /** The Prisma client over `pool`. */
-  prisma: SidePrisma;
   poolMax: number;
-  /** A Prisma client over `pool` (the generated client, loaded at run time). */
-  prismaOn(pool: Pool): Promise<SidePrisma>;
   /** A new schema with migrations 0002, 0003 and 0004 applied. */
   freshSchema(label: string): Promise<string>;
   /** Applies one migration file in one transaction, tables created in `schema`. */
@@ -78,31 +64,12 @@ export type PostgresSide = {
   stop(): Promise<void>;
 };
 
-let clientGenerated = false;
-
-async function loadPrismaOn(pool: Pool): Promise<SidePrisma> {
-  // Once for each worker: the client is git-ignored and made at test time.
-  if (!clientGenerated) {
-    generatePrismaClient();
-    clientGenerated = true;
-  }
-  // The generated client is loaded at run time, as the contract-run specs do.
-  const generated = (await import(
-    path.join(API_DIR, 'node_modules', '.generated', 'prisma', 'client.ts')
-  )) as {
-    PrismaClient: new (options: { adapter: unknown }) => SidePrisma;
-  };
-  // @prisma/adapter-pg types its pool from its own @types/pg, hence the cast.
-  return new generated.PrismaClient({ adapter: new PrismaPg(pool as never) });
-}
-
 export async function startPostgresSide(
   poolMax: number,
 ): Promise<PostgresSide> {
   const server = await startTestPostgres();
   const pool = server.newPool(poolMax);
   const reads = server.newPool(1);
-  const prisma = await loadPrismaOn(pool);
   const applyMigration = async (
     file: string,
     schema: string,
@@ -138,13 +105,10 @@ export async function startPostgresSide(
     schema,
     pool,
     reads,
-    prisma,
     poolMax,
-    prismaOn: loadPrismaOn,
     freshSchema,
     applyMigration,
     stop: async () => {
-      await prisma.$disconnect().catch(() => undefined);
       await server.stop();
     },
   };
@@ -352,9 +316,9 @@ export async function buildClaimSide(
 ): Promise<ClaimSide> {
   const schema = options.schema ?? side.schema;
   const pool = options.pool ?? side.pool;
-  const prisma = options.pool ? await side.prismaOn(pool) : side.prisma;
-  const checkins = new DailyCheckinPostgresAdapter(prisma, schema);
-  const points = new PointPostgresAdapter(prisma, schema);
+  const pointClient = await postgresTransactionClient.open(pool);
+  const checkins = new DailyCheckinPostgresAdapter(pool, schema);
+  const points = new PointPostgresAdapter(pointClient, schema);
   const transactions = new CountingTransactions(
     new PostgresTransactionAdapter(pool),
     options.afterRun,
@@ -362,7 +326,7 @@ export async function buildClaimSide(
   const capture = jest.fn(async (..._args: unknown[]) => undefined);
   const service = new DailyCheckinService(
     options.wrapCheckins ? options.wrapCheckins(checkins) : checkins,
-    userModel as never,
+    new MongoDailyCheckinMemberAdapter(userModel as never),
     points,
     transactions,
     { capture } as never,

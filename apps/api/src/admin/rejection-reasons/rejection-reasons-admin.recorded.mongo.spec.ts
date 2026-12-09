@@ -14,6 +14,7 @@ import {
 import { optionalLocalMongoUri } from 'src/test-support/local-mongo-uri';
 import type { RecordedRequest } from 'src/test-support/recorded-response';
 
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from '../activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -103,6 +104,7 @@ const hoursBefore = (hours: number) =>
     RejectionReasonService,
     REJECTION_REASON_PORT_PROVIDER,
     AdminActivityService,
+    ADMIN_ACTIVITY_PORT_PROVIDER,
     // #6402 Part 14: the controller's admin accounts port (saver labels).
     ADMIN_ACCOUNTS_PORT_PROVIDER,
   ],

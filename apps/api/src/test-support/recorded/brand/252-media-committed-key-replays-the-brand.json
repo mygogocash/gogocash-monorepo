@@ -1,0 +1,133 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/brand/00000000000000000000000e/media",
+    "headers": {
+      "idempotency-key": "recorded-media-252",
+      "content-type": "multipart/form-data; boundary=SyntheticBrandMedia6464"
+    },
+    "body": "--SyntheticBrandMedia6464\r\nContent-Disposition: form-data; name=\"logo\"; filename=\"logo.png\"\r\nContent-Type: image/png\r\n\r\nsynthetic image bytes of logo.png\r\n--SyntheticBrandMedia6464--\r\n"
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "772",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"304-SC6SFfYesgeRgtVGImTHuaPaln0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "shop_status": "draft",
+      "shop_visible": false,
+      "fulfillment_owner": "gogocash",
+      "_id": "00000000000000000000000e",
+      "brand_name": "89 Media",
+      "brand_slug": "media-shop",
+      "default_country": "Thailand",
+      "is_global": false,
+      "disabled": false,
+      "route_mode": "legacy",
+      "categories": [],
+      "description": "",
+      "createdAt": "2026-11-15T05:01:00.000Z",
+      "updatedAt": "2026-11-15T05:00:00.000Z",
+      "logo": "https://media.example.invalid/brands/brand-media/00000000000000000000000e/recorded-media-252/logo/00000000-0000-4000-8000-000000000002/logo.png",
+      "logo_asset": {
+        "url": "https://media.example.invalid/brands/brand-media/00000000000000000000000e/recorded-media-252/logo/00000000-0000-4000-8000-000000000002/logo.png",
+        "content_type": "image/png",
+        "uploaded_at": "2026-11-15T05:00:00.000Z"
+      },
+      "logo_circle": "",
+      "banner": ""
+    }
+  },
+  "effects": {
+    "brands": [],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500604060401000001"
+          },
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "brand.media.updated",
+          "entity_type": "brand",
+          "entity_id": "00000000000000000000000e",
+          "summary": "Changed the brand logo",
+          "metadata": {
+            "market": "TH",
+            "scope_kind": "hq",
+            "brand_name": "89 Media"
+          }
+        }
+      }
+    ],
+    "mediaWrite": {
+      "commands": [
+        {
+          "op": "find",
+          "collection": "policy_media_write_commands",
+          "filter": {
+            "request_key": "brand-media:00000000000000000000000e:recorded-media-252"
+          },
+          "limit": 1,
+          "sort": null,
+          "projection": null,
+          "inTransaction": false
+        },
+        {
+          "op": "find",
+          "collection": "brands",
+          "filter": {
+            "_id": {
+              "$oid": "00000000000000000000000e"
+            }
+          },
+          "limit": 1,
+          "sort": null,
+          "projection": null,
+          "inTransaction": false
+        },
+        {
+          "op": "insert",
+          "collection": "admin_activity_events",
+          "document": {
+            "occurred_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "actor_type": "admin",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "action": "brand.media.updated",
+            "entity_type": "brand",
+            "entity_id": "00000000000000000000000e",
+            "summary": "Changed the brand logo",
+            "metadata": {
+              "market": "TH",
+              "scope_kind": "hq",
+              "brand_name": "89 Media"
+            },
+            "__v": 0
+          },
+          "inTransaction": false
+        }
+      ],
+      "media": [],
+      "rows": {
+        "policy_media_write_commands": [],
+        "policy_media_asset_registry": [],
+        "policy_media_cleanup": [],
+        "policy_integrity_states": []
+      }
+    }
+  }
+}

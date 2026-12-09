@@ -35,11 +35,13 @@ import {
   type SupportThreadDocument,
 } from './schemas/support-thread.schema';
 import { MongoSupportInboxListAdapter } from './support-inbox-list.mongo.adapter';
+import { MongoSupportInboxMemberRecordsAdapter } from './support-inbox-member-records.mongo.adapter';
 import { MongoSupportInboxSendAdapter } from './support-inbox-send.mongo.adapter';
 import { MongoSupportInboxStoreAdapter } from './support-inbox-store.mongo.adapter';
 import { MongoSupportInboxThreadAdapter } from './support-inbox-thread.mongo.adapter';
 import { SupportInboxService } from './support-inbox.service';
 import { MongoSupportLineAutoAckAdapter } from './support-line-auto-ack.mongo.adapter';
+import { MongoSupportInboxMemberAdapter } from './support-inbox-member.mongo.adapter';
 
 /**
  * #6468 Part 8. `SupportInboxService.getOrCreateMemberThread`, the member's own
@@ -448,9 +450,12 @@ describeLocalMongo('support inbox member chat, recorded (#6468 Part 8)', () => {
       MissionOrderSchema,
     );
     service = new SupportInboxService(
-      users,
-      conversions as never,
-      missingOrders as never,
+      new MongoSupportInboxMemberAdapter(users),
+      new MongoSupportInboxMemberRecordsAdapter(
+        missingOrders as never,
+        undefined as never,
+        conversions as never,
+      ),
       new MongoSupportLineAutoAckAdapter(threads, messages, users),
       new MongoSupportInboxListAdapter(threads, users),
       new MongoSupportInboxThreadAdapter(threads, messages, users),

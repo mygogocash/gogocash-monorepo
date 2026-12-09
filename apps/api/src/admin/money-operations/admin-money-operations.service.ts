@@ -7,19 +7,14 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { createHash, randomBytes } from 'node:crypto';
-import { ClientSession, Connection, Model, Types } from 'mongoose';
 import {
   adminV2MemberName,
   type AdminV2MemberName,
   type AdminV2StrandedAccountsResponse,
 } from '@gogocash/contracts';
 
-import {
-  ORDER_NUMBER_KEY_FIELDS,
-  orderNumberKeysOf,
-} from 'src/admin/rewards/compensation-order';
+import { orderNumberKeysOf } from 'src/admin/rewards/compensation-order';
 import {
   canonicalConversionStatus,
   isReleasableOriginalConversionStatus,
@@ -49,37 +44,23 @@ import {
   UNATTRIBUTED_LINK_REASON,
 } from 'src/involve/postback-attribution';
 import {
-  buildCohortAggregationPipeline,
   compileAuditSummary,
   type CohortAuditStats,
 } from 'src/involve/involve-pending-audit.util';
 import {
-  collectionQuarantineEvidenceLookups,
   countQuarantineClicks,
   maskQuarantineRef,
   QUARANTINE_EVIDENCE_BUCKETS,
   readQuarantineEvidence,
   type QuarantineEvidence,
   type QuarantineEvidenceBucket,
-  type QuarantineEvidenceCollection,
   type QuarantineEvidenceLookups,
   type QuarantineLink,
 } from 'src/involve/quarantine-evidence';
-import { Deeplink } from 'src/involve/schemas/deeplink.schema';
-import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
-import { Offer } from 'src/offer/schemas/offer.schema';
 import { adjudicateMyCashbackLink } from 'src/user/mycashback-adjudication';
-import {
-  observeMyCashbackAccount,
-  type MyCashbackObservationModels,
-} from 'src/user/mycashback-adjudication-observations';
+import type { MyCashbackObservation } from 'src/user/mycashback-adjudication-observations';
 import { maskTail } from 'src/user/mycashback-backfill-claims';
-import {
-  assertMyCashbackLinkSubject,
-  writeAdjudicatedLink,
-} from 'src/user/mycashback-link-subject';
-import { User } from 'src/user/schemas/user.schema';
-import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
+import { assertMyCashbackLinkSubject } from 'src/user/mycashback-link-subject';
 import {
   INVOLVE_NEVER_STORED_FLOOR_COHORT,
   INVOLVE_RECONCILIATION_BOUNDS,
@@ -90,8 +71,6 @@ import {
   type InvolveCohortPreviewRow,
 } from 'src/withdraw/cronjob/job.service';
 import { isInvolveReconciliationEnabled } from 'src/withdraw/involve-reconciliation-enabled';
-import { Conversion } from 'src/withdraw/schemas/conversion.schema';
-import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 
 import { AdminActivityService } from '../activity/admin-activity.service';
 import type { AdminActor } from '../activity/admin-activity.actor';
@@ -104,12 +83,13 @@ import {
   sumDecimals,
   sumDecimalsByCurrency,
 } from './exact-decimal';
-import {
+import { AdminMoneyOperationsPort } from './admin-money-operations.port';
+import type {
   AdminMoneyOperation,
+  AdminMoneyOperationKind,
   AdminMoneyOperationPreview,
-  type AdminMoneyOperationKind,
-  type AdminMoneyOperationStatus,
-  type AdminMoneyPreviewKind,
+  AdminMoneyOperationStatus,
+  AdminMoneyPreviewKind,
 } from './schemas/admin-money-operation.schema';
 import { isMyCashbackAdjudicationEnabled } from './mycashback-adjudication-enabled';
 import {
@@ -197,25 +177,6 @@ const UNCLAIMED_DEFAULT_LIMIT = 50;
  */
 const CLAIM_SCAN_LIMIT = 5_000;
 const CLAIM_READ_MAX_TIME_MS = 5_000;
-const CLAIM_FIELDS =
-  '_id user_id order_id orderId status offer_snapshot createdAt';
-const UNCLAIMED_FIELDS = [
-  ...new Set([
-    'conversion_id',
-    'source',
-    'offer_id',
-    'offer_name',
-    'market',
-    'payout',
-    'sale_amount',
-    'currency',
-    'datetime_conversion',
-    'ingest_fx_pending',
-    'createdAt',
-    'raw.original_conversion_status',
-    ...ORDER_NUMBER_KEY_FIELDS,
-  ]),
-].join(' ');
 
 /**
  * Why a held row cannot be released, in the order the reviewed-release path
@@ -645,14 +606,6 @@ function involveRereadIds(raw: readonly string[] | undefined): string[] {
   return ids;
 }
 
-function isDuplicateKeyError(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    (error as { code?: unknown }).code === 11000
-  );
-}
-
 function maskEmail(email: unknown): string {
   if (typeof email !== 'string' || !email.includes('@')) return '(none)';
   const [local, domain] = email.split('@');
@@ -842,29 +795,12 @@ export class AdminMoneyOperationsService {
   private indexSetupError?: unknown;
 
   constructor(
-    @InjectModel(AdminMoneyOperation.name)
-    private readonly operationModel: Model<AdminMoneyOperation>,
-    @InjectModel(AdminMoneyOperationPreview.name)
-    private readonly previewModel: Model<AdminMoneyOperationPreview>,
-    @InjectModel(Conversion.name)
-    private readonly conversionModel: Model<Conversion>,
-    @InjectModel(Deeplink.name)
-    private readonly deeplinkModel: Model<Deeplink>,
-    @InjectModel(Offer.name)
-    private readonly offerModel: Model<Offer>,
-    @InjectModel(User.name)
-    private readonly userModel: Model<User>,
-    @InjectModel(UserMyCashback.name)
-    private readonly myCashbackModel: Model<UserMyCashback>,
-    @InjectModel(Withdraw.name)
-    private readonly withdrawModel: Model<Withdraw>,
-    @InjectConnection() private readonly connection: Connection,
+    /** #6405 Part 4a / Wave 4D-2: all store reads, writes and transactions. */
+    private readonly moneyOperations: AdminMoneyOperationsPort,
     private readonly adminService: AdminService,
     private readonly conversionIngest: ConversionIngestService,
     private readonly jobService: JobService,
     private readonly adminActivity: AdminActivityService,
-    @InjectModel(MissionOrder.name)
-    private readonly claimModel: Model<MissionOrder>,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -897,40 +833,10 @@ export class AdminMoneyOperationsService {
     options: { includeReview?: boolean } = {},
   ) {
     this.assertHq(access);
-    const rows = (await this.conversionModel
-      .find({
-        conversion_status: QUARANTINED,
-        flag_reason: { $in: [...RELEASABLE_QUARANTINE_REASONS] },
-      } as never)
-      .select({
-        conversion_id: 1,
-        offer_id: 1,
-        offer_name: 1,
-        user_id: 1,
-        aff_sub1: 1,
-        payout: 1,
-        // #3484 S2b (S2a r2 L12): the status word and the sale amount were missing,
-        // so every row read `not_quarantined` and "No longer held".
-        conversion_status: 1,
-        sale_amount: 1,
-        currency: 1,
-        market: 1,
-        flag_reason: 1,
-        ingest_fx_pending: 1,
-        createdAt: 1,
-        datetime_conversion: 1,
-        hold_release: 1,
-        // #5218: the Keep record, which `kept` reads first.
-        hold_keep: 1,
-        raw: 1,
-        // #5185: the first link is judged by the order's network and merchant.
-        merchant_id: 1,
-        source: 1,
-      })
-      .sort({ createdAt: 1 })
-      .limit(HELD_LIST_LIMIT + 1)
-      .lean()
-      .exec()) as unknown as Record<string, unknown>[];
+    const rows = await this.moneyOperations.findHeldConversions(
+      RELEASABLE_QUARANTINE_REASONS,
+      HELD_LIST_LIMIT + 1,
+    );
 
     const truncated = rows.length > HELD_LIST_LIMIT;
     const page = rows.slice(0, HELD_LIST_LIMIT);
@@ -1173,7 +1079,7 @@ export class AdminMoneyOperationsService {
               note: input.reason,
               now: new Date(),
             },
-            session,
+            session as never,
           );
           if (!matched) return false;
           await this.adminActivity.appendRequired(
@@ -1192,7 +1098,7 @@ export class AdminMoneyOperationsService {
                 after,
               },
             },
-            session,
+            session as never,
           );
           return true;
         });
@@ -1234,30 +1140,7 @@ export class AdminMoneyOperationsService {
   ): Promise<AdminV2StrandedAccountsResponse> {
     this.assertHq(access);
     const search = typeof q === 'string' ? q.trim() : '';
-    const rows = (await this.myCashbackModel
-      .aggregate([
-        {
-          $lookup: {
-            from: this.userModel.collection.collectionName,
-            localField: '_id',
-            foreignField: 'mycashback_linked_ids',
-            pipeline: [{ $project: { _id: 1 } }],
-            as: 'owners',
-          },
-        },
-        { $match: { owners: { $size: 0 }, 'balance.0': { $exists: true } } },
-        {
-          $project: {
-            _id: 1,
-            buyerId: 1,
-            phoneNumber: 1,
-            email: 1,
-            balance: 1,
-          },
-        },
-        { $sort: { _id: 1 } },
-      ])
-      .exec()) as Record<string, unknown>[];
+    const rows = await this.moneyOperations.listStrandedMyCashbackAccounts();
 
     const funded = rows
       .map((row) => ({ row, thb: myCashbackThb(row.balance) }))
@@ -1401,47 +1284,36 @@ export class AdminMoneyOperationsService {
           };
         }
 
-        const accountOid = new Types.ObjectId(input.account_id);
         const after = {
           user_mycashback_linked_ids: [input.account_id],
           account_owner_user_id: input.user_id,
         };
-        const outcome = await this.inTransaction(async (session) => {
-          // The script's fence (`writeAdjudicatedLink`, shared with it):
-          // only onto an EMPTY link set, and (#4786) never onto a member who
-          // was erased or asked for deletion since the read.
-          const written = await writeAdjudicatedLink(this.userModel, {
-            userId: new Types.ObjectId(input.user_id),
-            accountId: accountOid,
-            linkedBy: `admin:adjudication:${actor.id}`,
-            session,
-          });
-          if (written !== 'linked') return written;
-          await this.adminActivity.appendRequired(
-            {
-              actor_type: 'admin',
-              actor_id: actor.id,
-              actor_label: actor.label,
-              action: 'usermycashback.ownership_adjudicated',
-              entity_type: 'usermycashback',
-              entity_id: input.account_id,
-              summary: `Assigned MyCashback account ${input.account_id} to user ${input.user_id}`,
-              metadata: {
-                idempotency_key: input.idempotency_key,
-                reason: input.reason,
-                subject_ids: [input.user_id],
-                warnings: verdict.warnings,
-                before,
-                after,
+        const outcome = await this.moneyOperations.adjudicateMyCashbackLink({
+          userId: input.user_id,
+          accountId: input.account_id,
+          linkedBy: `admin:adjudication:${actor.id}`,
+          afterLink: async (session) => {
+            await this.adminActivity.appendRequired(
+              {
+                actor_type: 'admin',
+                actor_id: actor.id,
+                actor_label: actor.label,
+                action: 'usermycashback.ownership_adjudicated',
+                entity_type: 'usermycashback',
+                entity_id: input.account_id,
+                summary: `Assigned MyCashback account ${input.account_id} to user ${input.user_id}`,
+                metadata: {
+                  idempotency_key: input.idempotency_key,
+                  reason: input.reason,
+                  subject_ids: [input.user_id],
+                  warnings: verdict.warnings,
+                  before,
+                  after,
+                },
               },
-            },
-            session,
-          );
-          return 'linked' as const;
-        }).catch((error: unknown) => {
-          if (isDuplicateKeyError(error))
-            return 'account_already_owned' as const;
-          throw error;
+              session as never,
+            );
+          },
         });
 
         if (outcome !== 'linked') {
@@ -1726,22 +1598,10 @@ export class AdminMoneyOperationsService {
     this.assertHq(access);
     const page = query.page ?? 1;
     const limit = query.limit ?? UNCLAIMED_DEFAULT_LIMIT;
-    const filter = {
-      conversion_status: QUARANTINED,
-      flag_reason: UNATTRIBUTED_LINK_REASON,
-    };
-    const [found, total] = await Promise.all([
-      this.conversionModel
-        .find(filter as never)
-        .select(UNCLAIMED_FIELDS)
-        .sort({ createdAt: 1, _id: 1 })
-        .skip((page - 1) * limit)
-        .limit(limit)
-        .lean()
-        .exec(),
-      this.conversionModel.countDocuments(filter as never).exec(),
-    ]);
-    const rows = found as unknown as Record<string, unknown>[];
+    const { rows, total } = await this.moneyOperations.findHeldConversionPage(
+      UNATTRIBUTED_LINK_REASON,
+      { skip: (page - 1) * limit, limit },
+    );
     const entries = rows.map((row) => ({
       row,
       numbers: orderNumberKeysOf(row),
@@ -1801,13 +1661,10 @@ export class AdminMoneyOperationsService {
    */
   private async readClaimIndex(): Promise<Map<string, ClaimRef[]> | null> {
     try {
-      const rows = (await this.claimModel
-        .find({ status: { $ne: 'rejected' } } as never)
-        .select(CLAIM_FIELDS)
-        .limit(CLAIM_SCAN_LIMIT + 1)
-        .maxTimeMS(CLAIM_READ_MAX_TIME_MS)
-        .lean()
-        .exec()) as unknown as Record<string, unknown>[];
+      const rows = await this.moneyOperations.findOpenClaims(
+        CLAIM_SCAN_LIMIT + 1,
+        CLAIM_READ_MAX_TIME_MS,
+      );
       if (rows.length > CLAIM_SCAN_LIMIT) {
         this.logger.warn('unclaimed_claims_scan_capped');
         return null;
@@ -1832,14 +1689,9 @@ export class AdminMoneyOperationsService {
     user_id: string;
     order_id: string;
   }): Promise<ClaimFence> {
-    const row = (await this.conversionModel
-      .findOne({
-        conversion_id: params.conversion_id,
-        source: { $in: ['involve', null] },
-      } as never)
-      .select(ORDER_NUMBER_KEY_FIELDS.join(' '))
-      .lean()
-      .exec()) as unknown as Record<string, unknown> | null;
+    const row = await this.moneyOperations.findInvolveConversionOrderKeys(
+      params.conversion_id,
+    );
     if (!row) throw new NotFoundException('That conversion does not exist.');
     const orderNumbers = orderNumberKeysOf(row);
     const index = orderNumbers.length > 0 ? await this.readClaimIndex() : null;
@@ -2169,11 +2021,7 @@ export class AdminMoneyOperationsService {
       }
       const after = await this.involveStatusOf(conversionId);
       const row = involveRereadRow(conversionId, before, after, failure);
-      await this.operationModel
-        .updateOne({ idempotency_key: idempotencyKey } as never, {
-          $push: { progress: row },
-        })
-        .exec();
+      await this.moneyOperations.pushRunProgress(idempotencyKey, row);
       results.push(row);
     }
     return results;
@@ -2194,17 +2042,9 @@ export class AdminMoneyOperationsService {
     if (!/^\d+$/.test(conversionId) || !Number.isSafeInteger(numericId)) {
       return null;
     }
-    const row = (await this.conversionModel
-      .findOne(
-        {
-          conversion_id: numericId,
-          // Involve rows only; legacy Involve rows have no `source`.
-          source: { $in: ['involve', null] },
-        } as never,
-        { conversion_status: 1, _id: 0 },
-      )
-      .lean()
-      .exec()) as { conversion_status?: unknown } | null;
+    // Involve rows only; legacy Involve rows have no `source`.
+    const row =
+      await this.moneyOperations.findInvolveConversionStatus(numericId);
     return row ? String(row.conversion_status ?? '') : null;
   }
 
@@ -2599,15 +2439,12 @@ export class AdminMoneyOperationsService {
     offerId?: number,
   ): Promise<{ count: number }> {
     const range = this.cohortRange(cohort);
-    const match: Record<string, unknown> = {
+    const count = await this.moneyOperations.countConversionsMadeBetween({
       source,
-      datetime_conversion: {
-        $gte: new Date(`${range.start_date}T00:00:00.000Z`),
-        $lte: new Date(`${range.end_date}T23:59:59.999Z`),
-      },
-    };
-    if (offerId !== undefined) match.offer_id = offerId;
-    const count = await this.conversionModel.countDocuments(match).exec();
+      from: new Date(`${range.start_date}T00:00:00.000Z`),
+      to: new Date(`${range.end_date}T23:59:59.999Z`),
+      offerId,
+    });
     return { count };
   }
 
@@ -2631,10 +2468,7 @@ export class AdminMoneyOperationsService {
   private async ensureIndexReady(): Promise<void> {
     if (!this.indexSetup) {
       this.indexSetupError = undefined;
-      this.indexSetup = Promise.all([
-        this.operationModel.createIndexes(),
-        this.previewModel.createIndexes(),
-      ]).then(
+      this.indexSetup = this.moneyOperations.ensureIndexes().then(
         () => undefined,
         (error: unknown) => {
           this.indexSetupError = error;
@@ -2674,26 +2508,15 @@ export class AdminMoneyOperationsService {
   }
 
   /** #5185: `clicks` also reads when each link was clicked (include_review). */
-  private evidenceLookups(clicks: boolean) {
-    return collectionQuarantineEvidenceLookups(
-      {
-        deeplinks: this.deeplinkModel
-          .collection as unknown as QuarantineEvidenceCollection,
-        offers: this.offerModel
-          .collection as unknown as QuarantineEvidenceCollection,
-      },
-      { clicks },
-    );
+  private evidenceLookups(clicks: boolean): QuarantineEvidenceLookups {
+    return this.moneyOperations.quarantineEvidenceLookups(clicks);
   }
 
   private async loadConversion(conversionId: string) {
     if (!conversionId) {
       throw new BadRequestException('conversion_id is required.');
     }
-    const row = (await this.conversionModel
-      .findOne({ conversion_id: conversionId } as never)
-      .lean()
-      .exec()) as unknown as Record<string, unknown> | null;
+    const row = await this.moneyOperations.findConversion(conversionId);
     if (!row) throw new NotFoundException('That conversion does not exist.');
     return row;
   }
@@ -2826,7 +2649,7 @@ export class AdminMoneyOperationsService {
       const matched = await this.conversionIngest.recordQuarantineKeepNote(
         conversionId,
         { by, note, now: new Date(), version, legacy },
-        session,
+        session as never,
       );
       if (!matched) return false;
       await this.adminActivity.appendRequired(
@@ -2848,7 +2671,7 @@ export class AdminMoneyOperationsService {
             after: noteAfter,
           },
         },
-        session,
+        session as never,
       );
       return true;
     });
@@ -2908,11 +2731,7 @@ export class AdminMoneyOperationsService {
     if (ids.length === 0) return usernames;
     let users: Array<{ _id: unknown; username?: unknown }>;
     try {
-      users = (await this.userModel
-        .find({ _id: { $in: ids } } as never)
-        .select('username')
-        .lean()
-        .exec()) as unknown as Array<{ _id: unknown; username?: unknown }>;
+      users = await this.moneyOperations.findMemberUsernamesByIds(ids);
     } catch (error) {
       this.logger.warn(
         `held_member_name_read_failed members=${ids.length} error=${logErrorText(error)}`,
@@ -3091,14 +2910,8 @@ export class AdminMoneyOperationsService {
   }
 
   private async observeContest(accountId: string, userId?: string) {
-    const observation = await observeMyCashbackAccount(
-      {
-        users: this.userModel,
-        accounts: this.myCashbackModel,
-        withdraws: this.withdrawModel,
-      } as unknown as MyCashbackObservationModels,
-      accountId,
-    );
+    const observation =
+      await this.moneyOperations.observeMyCashbackAccount(accountId);
     if (!observation.account) {
       throw new NotFoundException('That MyCashback account does not exist.');
     }
@@ -3112,23 +2925,7 @@ export class AdminMoneyOperationsService {
         ].filter((id): id is string => typeof id === 'string' && id.length > 0),
       ),
     ].sort();
-    const users = (await this.userModel
-      .find({ _id: { $in: ids.map((id) => new Types.ObjectId(id)) } })
-      .select({
-        _id: 1,
-        mobile: 1,
-        email: 1,
-        verified_phone_e164: 1,
-        createdAt: 1,
-        disabled: 1,
-        mycashback_linked_ids: 1,
-        // #4786: the preview and Link refuse an erased member, and one who
-        // asked for deletion (MYCASHBACK_LINK_SUBJECT_PROJECTION).
-        anonymized_at: 1,
-        deletion_requested_at: 1,
-      })
-      .lean()
-      .exec()) as unknown as Record<string, unknown>[];
+    const users = await this.moneyOperations.findContestUsersByIds(ids);
     const byId = new Map(users.map((user) => [String(user._id), user]));
     const accountKey = String(observation.account._id);
 
@@ -3176,7 +2973,7 @@ export class AdminMoneyOperationsService {
   private adjudicationVerdict(
     userId: string,
     subject: Record<string, unknown>,
-    observation: Awaited<ReturnType<typeof observeMyCashbackAccount>>,
+    observation: MyCashbackObservation,
   ) {
     return adjudicateMyCashbackLink({
       userId,
@@ -3195,7 +2992,7 @@ export class AdminMoneyOperationsService {
   private contestState(
     userId: string,
     subject: Record<string, unknown>,
-    observation: Awaited<ReturnType<typeof observeMyCashbackAccount>>,
+    observation: MyCashbackObservation,
   ) {
     return {
       user_id: userId,
@@ -3210,11 +3007,7 @@ export class AdminMoneyOperationsService {
   }
 
   private async cohortStats(cohort: string) {
-    const raw = (await this.conversionModel
-      .aggregate(
-        buildCohortAggregationPipeline({ source: 'involve', cohort }) as never,
-      )
-      .exec()) as Record<string, unknown>[];
+    const raw = await this.moneyOperations.aggregateCohortStats(cohort);
     const stats: CohortAuditStats[] = raw.map((doc) => ({
       cohort: String(doc._id),
       totalCount: Number(doc.totalCount ?? 0),
@@ -3369,7 +3162,7 @@ export class AdminMoneyOperationsService {
     await this.ensureIndexReady();
     const token = randomBytes(24).toString('base64url');
     const expiresAt = new Date(Date.now() + PREVIEW_TTL_MS);
-    await this.previewModel.create({
+    await this.moneyOperations.insertPreview({
       token,
       kind,
       actor_id: actor.id,
@@ -3391,10 +3184,7 @@ export class AdminMoneyOperationsService {
     params: Record<string, unknown>,
     token: string,
   ) {
-    const preview = (await this.previewModel
-      .findOne({ token } as never)
-      .lean()
-      .exec()) as unknown as AdminMoneyOperationPreview | null;
+    const preview = await this.moneyOperations.findPreview(token);
     if (
       !preview ||
       preview.kind !== kind ||
@@ -3421,19 +3211,10 @@ export class AdminMoneyOperationsService {
     }
   }
 
-  private async inTransaction<T>(
-    work: (session: ClientSession) => Promise<T>,
+  private inTransaction<T>(
+    work: (txSession: unknown) => Promise<T>,
   ): Promise<T> {
-    const session = await this.connection.startSession();
-    try {
-      let result: T | undefined;
-      await session.withTransaction(async () => {
-        result = await work(session);
-      });
-      return result as T;
-    } finally {
-      await session.endSession();
-    }
+    return this.moneyOperations.runInTransaction(work);
   }
 
   /**
@@ -3482,17 +3263,11 @@ export class AdminMoneyOperationsService {
 
     // A used request id: `replay` refuses it for another operation, target
     // or admin before it ends anything, and then ends only its own stale run.
-    const existing = await this.operationModel
-      .findOne({ idempotency_key: spec.input.idempotency_key } as never)
-      .lean()
-      .exec();
+    const existing = await this.moneyOperations.findRun(
+      spec.input.idempotency_key,
+    );
     if (existing) {
-      return this.replay(
-        existing as unknown as AdminMoneyOperation,
-        spec,
-        paramsKey,
-        staleMs,
-      );
+      return this.replay(existing, spec, paramsKey, staleMs);
     }
 
     const preview = await spec.requirePreview();
@@ -3507,32 +3282,26 @@ export class AdminMoneyOperationsService {
     await this.abandonStaleLock(spec.lockKey);
 
     const now = new Date();
-    try {
-      await this.operationModel.create({
-        idempotency_key: spec.input.idempotency_key,
-        operation: spec.operation,
-        lock_key: spec.lockKey,
-        status: 'running',
-        actor_id: spec.actor.id,
-        actor_label: spec.actor.label,
-        reason,
-        params_key: paramsKey,
-        preview_token: spec.input.preview_token,
-        started_at: now,
-      });
-    } catch (error) {
-      if (!isDuplicateKeyError(error)) throw error;
-      const raced = await this.operationModel
-        .findOne({ idempotency_key: spec.input.idempotency_key } as never)
-        .lean()
-        .exec();
+    // The port stores the run as `running`; `duplicate` is a unique fence's
+    // refusal (main's code-11000 test): the request id is taken, or another
+    // run holds the lock. Any other failure rejects.
+    const started = await this.moneyOperations.startRun({
+      idempotency_key: spec.input.idempotency_key,
+      operation: spec.operation,
+      lock_key: spec.lockKey,
+      actor_id: spec.actor.id,
+      actor_label: spec.actor.label,
+      reason,
+      params_key: paramsKey,
+      preview_token: spec.input.preview_token,
+      started_at: now,
+    });
+    if (started === 'duplicate') {
+      const raced = await this.moneyOperations.findRun(
+        spec.input.idempotency_key,
+      );
       if (raced) {
-        return this.replay(
-          raced as unknown as AdminMoneyOperation,
-          spec,
-          paramsKey,
-          staleMs,
-        );
+        return this.replay(raced, spec, paramsKey, staleMs);
       }
       throw new ConflictException({
         code: 'OPERATION_IN_PROGRESS',
@@ -3582,17 +3351,9 @@ export class AdminMoneyOperationsService {
     outcome: { status: AdminMoneyOperationStatus } & Record<string, unknown>,
   ) {
     const key = spec.input.idempotency_key;
-    const finished = await this.operationModel
-      .updateOne({ idempotency_key: key, status: 'running' } as never, {
-        $set: outcome,
-      })
-      .exec();
-    if (finished.matchedCount !== 0) return;
-    await this.operationModel
-      .updateOne({ idempotency_key: key, status: 'abandoned' } as never, {
-        $set: { late_outcome: outcome },
-      })
-      .exec();
+    const finished = await this.moneyOperations.finishRun(key, outcome);
+    if (finished === 'finished') return;
+    await this.moneyOperations.recordLateOutcome(key, outcome);
     this.logger.warn(
       `admin_money_operation_late_finish operation=${spec.operation} idempotency_key=${key} late_status=${outcome.status}`,
     );
@@ -3604,10 +3365,7 @@ export class AdminMoneyOperationsService {
    * takes over a partner refresh still inside its 90 minutes.
    */
   private async abandonStaleLock(lockKey: string, now: Date = new Date()) {
-    const holder = (await this.operationModel
-      .findOne({ lock_key: lockKey, status: 'running' } as never)
-      .lean()
-      .exec()) as unknown as AdminMoneyOperation | null;
+    const holder = await this.moneyOperations.findRunningRun(lockKey);
     if (!holder) return;
     await this.abandonStaleRuns(
       { idempotency_key: holder.idempotency_key },
@@ -3628,22 +3386,11 @@ export class AdminMoneyOperationsService {
     staleMs: number,
     now: Date = new Date(),
   ) {
-    await this.operationModel
-      .updateMany(
-        {
-          ...target,
-          status: 'running',
-          started_at: { $lt: new Date(now.getTime() - staleMs) },
-        } as never,
-        {
-          $set: {
-            status: 'abandoned',
-            finished_at: now,
-            error: 'lock expired',
-          },
-        },
-      )
-      .exec();
+    await this.moneyOperations.abandonStaleRun(
+      target.idempotency_key,
+      new Date(now.getTime() - staleMs),
+      now,
+    );
   }
 
   /**
@@ -3679,11 +3426,7 @@ export class AdminMoneyOperationsService {
         { idempotency_key: run.idempotency_key },
         staleMs,
       );
-      run =
-        ((await this.operationModel
-          .findOne({ idempotency_key: run.idempotency_key } as never)
-          .lean()
-          .exec()) as unknown as AdminMoneyOperation | null) ?? run;
+      run = (await this.moneyOperations.findRun(run.idempotency_key)) ?? run;
     }
     if (run.status === 'running') {
       throw new ConflictException({

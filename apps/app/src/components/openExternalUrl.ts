@@ -1,15 +1,20 @@
 import { Linking } from "react-native";
 
+import { safeHttpUrl } from "@mobile/api/safeHttpUrl";
+
 /**
- * Open a URL outside the current surface: a browser tab on web, the system
- * browser (or owning app, e.g. LINE) on native. Shared by the Contact Support
- * card and the Learn Center viewer's escape hatch so the app keeps exactly one
- * way out.
+ * Open a validated http(s) URL outside the current surface: a browser tab on
+ * web, the system browser (or owning app, e.g. LINE) on native. Shared across
+ * customer surfaces so external links enforce one scheme allowlist and one
+ * safe exit path.
  */
-export function openExternalUrl(url: string) {
+export function openExternalUrl(url: string): boolean {
+  const safe = safeHttpUrl(url);
+  if (!safe) return false;
   if (typeof window !== "undefined" && typeof window.open === "function") {
-    window.open(url, "_blank", "noopener,noreferrer");
-    return;
+    window.open(safe, "_blank", "noopener,noreferrer");
+    return true;
   }
-  void Linking.openURL(url);
+  void Linking.openURL(safe).catch(() => undefined);
+  return true;
 }

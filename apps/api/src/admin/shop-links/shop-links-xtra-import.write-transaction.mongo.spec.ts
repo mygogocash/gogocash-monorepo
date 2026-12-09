@@ -18,6 +18,7 @@ import {
   ConversionSchema,
 } from 'src/withdraw/schemas/conversion.schema';
 
+import { MongoAdminActivityAdapter } from '../activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -95,7 +96,7 @@ describeLocalMongo(
     const serviceOn = () =>
       new ShopLinksXtraImportService(
         new MongoShopLinksAdapter(shops, offers, conversions, feed),
-        new AdminActivityService(activity),
+        new AdminActivityService(new MongoAdminActivityAdapter(activity)),
         new MongoTransactionAdapter(connection),
       );
     const storedShops = async () =>

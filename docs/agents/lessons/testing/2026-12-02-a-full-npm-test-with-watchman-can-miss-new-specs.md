@@ -1,0 +1,5 @@
+# A full npm test with watchman can miss new specs
+
+- Lesson: When a full `npm test -w gogocash-api` run is the receipt, pass `--no-watchman`, and compare `npx jest --listTests` with and without `--no-watchman` in `apps/api` before citing the run. In #6402 Part 18, watchman's view of the worktree was stale. `jest --listTests` found 2554 spec files with watchman and 2558 without. The four missing files were specs created in that session: the contract's fake and MongoDB legs, the wiring spec and the race spec. A plain full run passed without running them. `npm run test:mongo` already passes `--no-watchman`, so the targeted runs did find them.
+- Why: A full-suite receipt says every spec ran. With a stale watchman, the new specs of the PR, which a reviewer most needs, can be the ones left out. See also `docs/agents/lessons/agents/2026-11-27-pass-no-watchman-and-exclude-watchman-cookies-under-no-removal.md`, which gives a second reason for the same flag.
+- Source: #6402 Part 18 (admin/roles)

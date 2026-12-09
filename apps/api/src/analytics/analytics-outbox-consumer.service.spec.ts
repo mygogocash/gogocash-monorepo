@@ -1,5 +1,6 @@
 import { AnalyticsOutboxConsumerService } from './analytics-outbox-consumer.service';
 import { MongoAnalyticsOutboxAdapter } from './analytics-outbox.mongo.adapter';
+import { outboxEventUuid } from './outbox-event-uuid';
 
 jest.mock('src/common/legacy-cron-gate', () => ({
   isLegacyCronEnabled: jest.fn(() => true),
@@ -96,6 +97,11 @@ describe('AnalyticsOutboxConsumerService', () => {
         distinct_id: 'user-1',
         properties: { withdraw_method: 'bank_transfer', amount_band: '1k-5k' },
         timestamp: '2026-07-01T00:00:00.000Z',
+        uuid: outboxEventUuid({
+          _id: 'row-1' as never,
+          source_type: undefined,
+          source_event_id: undefined,
+        }),
       });
       expect(model.updateOne).toHaveBeenCalledWith(
         { _id: 'row-1', lease_token: expect.any(String) },
@@ -186,6 +192,51 @@ describe('AnalyticsOutboxConsumerService', () => {
           }),
         }),
       );
+    });
+
+    it('given a retried delivery after lease expiry > then sends the identical deterministic uuid, timestamp, and distinct_id', async () => {
+      const rowData = {
+        _id: 'row-1',
+        source_type: 'withdraw',
+        source_event_id: 'wd-99',
+        attempts: 1,
+      };
+      model.findOneAndUpdate
+        .mockResolvedValueOnce(leasedRow(rowData))
+        .mockResolvedValueOnce(leasedRow({ ...rowData, attempts: 2 }));
+      fetchMock
+        .mockResolvedValueOnce({ ok: false, status: 500 })
+        .mockResolvedValueOnce({ ok: true, status: 200 });
+
+      await service.drainOne();
+      await service.drainOne();
+
+      const first = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+      const second = JSON.parse(fetchMock.mock.calls[1][1].body as string);
+      expect(first.uuid).toBe(second.uuid);
+      expect(first.timestamp).toBe(second.timestamp);
+      expect(first.distinct_id).toBe(second.distinct_id);
+    });
+
+    it('given markCompleted, markRetryable, or markQuarantined returns lost (stale lease) > then warns and returns false so the drain loop stops', async () => {
+      const warn = jest
+        .spyOn(require('@nestjs/common').Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      model.updateOne.mockResolvedValue({ matchedCount: 0 });
+
+      model.findOneAndUpdate.mockResolvedValueOnce(leasedRow());
+      fetchMock.mockResolvedValueOnce({ ok: true, status: 200 });
+      await expect(service.drainOne()).resolves.toBe(false);
+
+      model.findOneAndUpdate.mockResolvedValueOnce(leasedRow({ attempts: 1 }));
+      fetchMock.mockResolvedValueOnce({ ok: false, status: 500 });
+      await expect(service.drainOne()).resolves.toBe(false);
+
+      model.findOneAndUpdate.mockResolvedValueOnce(leasedRow({ attempts: 10 }));
+      fetchMock.mockResolvedValueOnce({ ok: false, status: 400 });
+      await expect(service.drainOne()).resolves.toBe(false);
+
+      expect(warn).toHaveBeenCalledTimes(3);
     });
   });
 

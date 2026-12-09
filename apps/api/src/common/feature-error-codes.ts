@@ -236,4 +236,9 @@ export const FEATURE_ERROR_CODES = [
   'PROBLEM_REPORT_DAILY_LIMIT',
   'PROBLEM_REPORT_SEND_FAILED',
   'PROBLEM_REPORT_SEND_UNCONFIRMED',
+  // Cloudflare Access web SSO exchange when the Google / Passkey identity
+  // passed edge Access but has no row in user_admins (strict whitelist), and
+  // self-service request submission when already whitelisted.
+  'ADMIN_ACCESS_NOT_WHITELISTED',
+  'ADMIN_ACCESS_ALREADY_WHITELISTED',
 ] as const;

@@ -1,4 +1,4 @@
-import { Injectable, type Provider } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
 
@@ -40,9 +40,3 @@ export class MongoCustomerBillingAccountAdapter extends CustomerBillingAccountPo
     };
   }
 }
-
-/** The billing account port, on MongoDB, for `CustomerBillingModule`. */
-export const CUSTOMER_BILLING_ACCOUNT_PORT_PROVIDER: Provider = {
-  provide: CustomerBillingAccountPort,
-  useClass: MongoCustomerBillingAccountAdapter,
-};

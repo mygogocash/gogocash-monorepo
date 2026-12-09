@@ -1,8 +1,14 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import {
+  mongoSessionOf,
+  POSTGRES_POOL_MISSING_MESSAGE,
+} from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 
 import { SubscriptionPlan } from './schemas/subscription-plan.schema';
@@ -12,6 +18,7 @@ import {
   type SubscriptionPlanRow,
   SubscriptionPlansPort,
 } from './subscription-plans.port';
+import { PostgresSubscriptionPlansAdapter } from './subscription-plans.postgres.adapter';
 
 /**
  * `SubscriptionPlansPort` on MongoDB (#6402 Part 22), the only file of the
@@ -99,5 +106,25 @@ export class MongoSubscriptionPlansAdapter extends SubscriptionPlansPort {
 
 export const SUBSCRIPTION_PLANS_PORT_PROVIDER: Provider = {
   provide: SubscriptionPlansPort,
-  useClass: MongoSubscriptionPlansAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    planModel: Model<SubscriptionPlan> | null | undefined,
+  ): SubscriptionPlansPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresSubscriptionPlansAdapter(pool);
+    }
+    if (!planModel) {
+      throw new Error(
+        'SubscriptionPlan model is missing for SubscriptionPlansPort',
+      );
+    }
+    return new MongoSubscriptionPlansAdapter(planModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(SubscriptionPlan.name), optional: true },
+  ],
 };

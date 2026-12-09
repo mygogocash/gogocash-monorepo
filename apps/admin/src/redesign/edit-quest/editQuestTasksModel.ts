@@ -188,6 +188,51 @@ export function tasksChanged(
 }
 
 /**
+ * True when the stored tasks differ only in their keys: the same tasks in the
+ * same order, audience and caps. A schedule change (General's own date save,
+ * say) gives every task a new key and changes nothing else (#7485 review).
+ */
+export function onlyTaskKeysMoved(
+  base: ResponseQuestDate,
+  latest: ResponseQuestDate,
+): boolean {
+  const before = tasksFromQuest(base);
+  const after = tasksFromQuest(latest);
+  return (
+    before.tasks.length === after.tasks.length &&
+    JSON.stringify(comparable(before, false)) ===
+      JSON.stringify(comparable(after, false))
+  );
+}
+
+/**
+ * The draft carried onto `latest`'s task keys: each task that held a key of
+ * `base` takes the key at the same place in `latest`. Use only when
+ * `onlyTaskKeysMoved(base, latest)`; the editor's own row ids stay, so an
+ * open task stays open with what was typed.
+ */
+export function withLatestTaskKeys(
+  draft: EditQuestTasks,
+  base: ResponseQuestDate,
+  latest: ResponseQuestDate,
+): EditQuestTasks {
+  const before = tasksFromQuest(base).tasks;
+  const after = tasksFromQuest(latest).tasks;
+  const keys = new Map<string, string | undefined>();
+  before.forEach((task, index) => {
+    if (task.task_key) keys.set(task.task_key, after[index]?.task_key);
+  });
+  return {
+    ...draft,
+    tasks: draft.tasks.map((task) =>
+      task.task_key && keys.has(task.task_key)
+        ? { ...task, task_key: keys.get(task.task_key) }
+        : task,
+    ),
+  };
+}
+
+/**
  * A save body reduced to what the server stores: the audience, the caps and
  * the tasks in their order. The task keys are left out, since the server
  * gives new tasks theirs; the revision and the reward model are not stored

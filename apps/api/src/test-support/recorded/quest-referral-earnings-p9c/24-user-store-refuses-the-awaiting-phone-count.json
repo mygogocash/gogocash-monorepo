@@ -1,0 +1,110 @@
+{
+  "call": {
+    "method": "getQuestReferralEarnings",
+    "questId": "000000000000000000000001",
+    "store": "users refuse reads",
+    "switch": "true"
+  },
+  "output": {
+    "threw": {
+      "name": "MongoServerError",
+      "code": 2,
+      "codeName": "BadValue",
+      "message": "Failed to optimize pipeline :: caused by :: can't $divide by zero"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "000000000000000000000028"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "countries_iso": 1,
+          "countries": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "quest_task_progress",
+        "filter": {
+          "quest_id": {
+            "$oid": "000000000000000000000001"
+          },
+          "task_type": "friend_referral"
+        },
+        "limit": 5001,
+        "sort": null,
+        "projection": {
+          "beneficiary_user_id": 1,
+          "referee_user_id": 1,
+          "progress_scope_key": 1,
+          "active_award": 1,
+          "award_epoch": 1,
+          "cap_reason": 1,
+          "active_awarded_points": 1
+        }
+      },
+      {
+        "op": "aggregate",
+        "collection": "users",
+        "pipeline": [
+          {
+            "$match": {
+              "referred_by": {
+                "$exists": true,
+                "$nin": [
+                  null,
+                  ""
+                ]
+              },
+              "createdAt": {
+                "$gte": {
+                  "$date": "2026-10-10T00:00:00.000Z"
+                },
+                "$lte": {
+                  "$date": "2026-10-31T16:59:59.999Z"
+                }
+              },
+              "verified_phone_e164": {
+                "$exists": false
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "rows": {},
+    "startLineReads": 1
+  }
+}

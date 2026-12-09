@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/request-manual",
+    "headers": {
+      "idempotency-key": "k-113"
+    },
+    "body": {
+      "address": "0xa1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+      "currency": "USDT",
+      "amount": 10,
+      "chain": "POLYGON"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "150",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"96-lTHf/iuw9U/LJy7xgDu04bp8pvA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "This payout chain/asset pair is not available.",
+      "timestamp": "2099-11-15T06:53:00.000Z",
+      "path": "/withdraw/request-manual"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/request-manual -> 400: This payout chain/asset pair is not available.",
+          "BadRequestException: This payout chain/asset pair is not available."
+        ]
+      }
+    ],
+    "balanceGate": [],
+    "receipts": [],
+    "outside": []
+  }
+}

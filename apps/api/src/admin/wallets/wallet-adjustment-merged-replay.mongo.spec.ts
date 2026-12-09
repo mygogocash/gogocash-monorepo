@@ -1,6 +1,7 @@
 import { ConflictException } from '@nestjs/common';
 import mongoose, { type Connection, type Model, Types } from 'mongoose';
 
+import { MongoAdminActivityAdapter } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -122,7 +123,9 @@ describeLocalMongo(
         RewardKeyRelease.name,
         RewardKeyReleaseSchema,
       ) as AnyModel;
-      activity = new AdminActivityService(activityModel as never);
+      activity = new AdminActivityService(
+        new MongoAdminActivityAdapter(activityModel as never),
+      );
       await Promise.allSettled(
         Object.values(connection.models).map((model) => model.init()),
       );

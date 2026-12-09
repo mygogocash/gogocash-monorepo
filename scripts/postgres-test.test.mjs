@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -18,8 +20,6 @@ const e2eSpec = "test/sample.postgres.e2e-spec.ts";
 const legacySpecs = [
   "src/app-chrome/app-chrome.postgres.prisma.spec.ts",
   "src/data-access/postgres/postgres-pool.spec.ts",
-  "src/data-access/postgres/prisma-client.spec.ts",
-  "src/data-access/postgres/prisma-pg-leak.spec.ts",
   "src/data-access/postgres/transaction.postgres.adapter.spec.ts",
 ];
 const dualStoreSpecs = [
@@ -199,9 +199,9 @@ for (const spec of legacySpecs) {
 }
 
 test("names every missing original Postgres spec, in list order", (t) => {
-  const missing = [legacySpecs[1], legacySpecs[4]];
+  const missing = [legacySpecs[0], legacySpecs[2]];
   const { status, output } = fixture(t, {
-    missingLegacySpecs: [legacySpecs[4], legacySpecs[1]],
+    missingLegacySpecs: [legacySpecs[2], legacySpecs[0]],
   })();
   assert.equal(status, 1, output);
   assert.ok(output.includes(missingMessage(missing)), output);
@@ -284,4 +284,25 @@ test("preserves a failed Jest exit with a complete passing report", (t) => {
   assert.equal(status, 1, output);
   assert.match(output, /1 passed across 1 spec files/);
   assert.doesNotMatch(output, /\["test"\]/);
+});
+
+test("copies Jest JSON reports to POSTGRES_TEST_REPORT_DIR when set and refuses invalid dirs", (t) => {
+  const keepDir = mkdtempSync(path.join(tmpdir(), "gogocash-pg-keep-"));
+  t.after(() => rmSync(keepDir, { recursive: true, force: true }));
+
+  const { status, output } = fixture(t, {
+    env: { POSTGRES_TEST_REPORT_DIR: keepDir },
+  })([postgresSpec]);
+  assert.equal(status, 0, output);
+  const copied = path.join(keepDir, "jest-report.json");
+  assert.equal(existsSync(copied), true);
+  assert.ok(
+    Array.isArray(JSON.parse(readFileSync(copied, "utf8")).testResults),
+  );
+
+  const bad = fixture(t, {
+    env: { POSTGRES_TEST_REPORT_DIR: "relative/dir" },
+  })([postgresSpec]);
+  assert.equal(bad.status, 1);
+  assert.match(bad.output, /give an absolute path/);
 });

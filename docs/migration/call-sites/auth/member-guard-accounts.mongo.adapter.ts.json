@@ -1,0 +1,15 @@
+{
+  "file": "auth/member-guard-accounts.mongo.adapter.ts",
+  "module": "auth",
+  "calls": 4,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "User",
+      "calls": 4,
+      "passingSession": 0
+    }
+  ]
+}

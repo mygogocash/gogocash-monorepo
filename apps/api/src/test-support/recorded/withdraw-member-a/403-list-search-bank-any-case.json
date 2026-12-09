@@ -1,0 +1,173 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/withdraw?search=krung"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "3063",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"bf7-3By2D8nCQMnIkF0XcF108QSusEE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "64052400000000000000000e",
+          "status": "pending",
+          "method": "bank",
+          "currency": "THB",
+          "amount_net": 8,
+          "amount_total": 8,
+          "bank_name": "Krung Example Bank",
+          "account_number": "0000000001",
+          "account_name": "Member One",
+          "createdAt": "2026-10-14T06:00:00.000Z",
+          "updatedAt": "2026-10-14T07:00:00.000Z"
+        },
+        {
+          "_id": "64052400000000000000000b",
+          "status": "pending",
+          "method": "bank",
+          "currency": "THB",
+          "amount_net": 8.88,
+          "amount_total": 8.88,
+          "bank_name": "Krung Example Bank",
+          "account_number": "0000000001",
+          "account_name": "Member One",
+          "createdAt": "2026-10-11T06:00:00.000Z",
+          "updatedAt": "2026-10-11T07:00:00.000Z"
+        },
+        {
+          "_id": "64052400000000000000000a",
+          "status": "approved",
+          "method": "bank",
+          "currency": "THB",
+          "amount_net": 4,
+          "amount_total": 4,
+          "bank_name": "Krung Example Bank",
+          "account_number": "0000000001",
+          "account_name": "Member One",
+          "createdAt": "2026-10-10T06:00:00.000Z",
+          "updatedAt": "2026-10-10T07:00:00.000Z"
+        },
+        {
+          "_id": "640524000000000000000009",
+          "status": "Pending",
+          "method": "bank",
+          "currency": "THB",
+          "amount_net": 3,
+          "amount_total": 3,
+          "bank_name": "Krung Example Bank",
+          "account_number": "0000000001",
+          "account_name": "Member One",
+          "createdAt": "2026-10-09T06:00:00.000Z",
+          "updatedAt": "2026-10-09T07:00:00.000Z"
+        },
+        {
+          "_id": "640524000000000000000008",
+          "status": " Paid ",
+          "method": "bank",
+          "currency": "THB",
+          "amount_net": 6.5,
+          "amount_total": 7,
+          "bank_name": "Krung Example Bank",
+          "account_number": "0000000001",
+          "account_name": "Member One",
+          "createdAt": "2026-10-08T06:00:00.000Z",
+          "updatedAt": "2026-10-08T07:00:00.000Z"
+        },
+        {
+          "_id": "640524000000000000000006",
+          "status": "rejected",
+          "method": "bank",
+          "currency": "THB",
+          "amount_net": 985,
+          "amount_total": 1000,
+          "bank_name": "Krung Example Bank",
+          "account_number": "0000000001",
+          "account_name": "Member One",
+          "createdAt": "2026-10-06T06:00:00.000Z",
+          "updatedAt": "2026-10-06T07:00:00.000Z"
+        },
+        {
+          "_id": "640524000000000000000005",
+          "status": "completed",
+          "method": "crypto",
+          "currency": "USDT",
+          "amount_net": 2,
+          "amount_total": 2,
+          "bank_name": "Krung Example Bank",
+          "account_number": "0000000001",
+          "account_name": "Member One",
+          "createdAt": "2026-10-05T06:00:00.000Z",
+          "updatedAt": "2026-10-05T07:00:00.000Z"
+        },
+        {
+          "_id": "640524000000000000000004",
+          "status": "paid",
+          "method": "crypto",
+          "currency": "USD",
+          "amount_net": 1.2,
+          "amount_total": 1.234567,
+          "bank_name": "Krung Example Bank",
+          "account_number": "0000000001",
+          "account_name": "Member One",
+          "createdAt": "2026-10-04T06:00:00.000Z",
+          "updatedAt": "2026-10-04T07:00:00.000Z"
+        },
+        {
+          "_id": "640524000000000000000003",
+          "status": "approved",
+          "method": "bank",
+          "currency": "THB",
+          "amount_net": 18.5,
+          "amount_total": 20,
+          "bank_name": "Krung Example Bank",
+          "account_number": "0000000001",
+          "account_name": "Member One",
+          "createdAt": "2026-10-03T06:00:00.000Z",
+          "updatedAt": "2026-10-03T07:00:00.000Z"
+        },
+        {
+          "_id": "640524000000000000000002",
+          "status": "awaiting_payout_details",
+          "method": "bank",
+          "currency": "THB",
+          "amount_net": 5.5,
+          "amount_total": 5.5,
+          "bank_name": "Krung Example Bank",
+          "account_number": "0000000001",
+          "account_name": "Member One",
+          "createdAt": "2026-10-02T06:00:00.000Z",
+          "updatedAt": "2026-10-02T07:00:00.000Z"
+        }
+      ],
+      "pagination": {
+        "total": 11,
+        "page": 1,
+        "limit": 10,
+        "totalPages": 2
+      },
+      "totalAmount": 1042.58,
+      "pending": 3,
+      "approved": 4,
+      "rejected": 2
+    }
+  },
+  "effects": {
+    "commands": [
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"$or\":[{\"address\":{\"$regex\":\"krung\",\"$options\":\"i\"}},{\"account_name\":{\"$regex\":\"krung\",\"$options\":\"i\"}},{\"bank_name\":{\"$regex\":\"krung\",\"$options\":\"i\"}},{\"account_number\":{\"$regex\":\"krung\",\"$options\":\"i\"}}],\"user_id\":{\"$oid\":\"640522000000000000000001\"}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"user_id\":{\"$oid\":\"640522000000000000000001\"},\"status\":\"pending\"}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"user_id\":{\"$oid\":\"640522000000000000000001\"},\"status\":{\"$in\":[\"approved\",\"paid\",\"completed\"]}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"user_id\":{\"$oid\":\"640522000000000000000001\"},\"status\":{\"$in\":[\"rejected\",\"returned\"]}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640522000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"$or\":[{\"address\":{\"$regex\":\"krung\",\"$options\":\"i\"}},{\"account_name\":{\"$regex\":\"krung\",\"$options\":\"i\"}},{\"bank_name\":{\"$regex\":\"krung\",\"$options\":\"i\"}},{\"account_number\":{\"$regex\":\"krung\",\"$options\":\"i\"}}],\"user_id\":{\"$oid\":\"640522000000000000000001\"}},\"sort\":{\"createdAt\":-1},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"skip\":0,\"limit\":10}"
+    ],
+    "rows": {},
+    "logs": [],
+    "fx": [],
+    "outside": []
+  }
+}

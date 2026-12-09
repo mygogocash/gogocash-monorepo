@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/getConversionInWithdraw",
+    "body": {}
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "234",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ea-gnQ8GT4YoH3S+haJJFXt5QVBjac\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "each value in data must be a number conforming to the specified constraints, data should not be empty, data must be an array",
+      "timestamp": "2026-11-15T16:46:00.000Z",
+      "path": "/admin/getConversionInWithdraw"
+    }
+  },
+  "effects": {
+    "wire": [],
+    "ordered": "not kept: a read route starts its reads together",
+    "rows": {},
+    "activity": [],
+    "media": [],
+    "outside": [],
+    "fx": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/getConversionInWithdraw -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

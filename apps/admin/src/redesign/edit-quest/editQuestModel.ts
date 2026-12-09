@@ -10,6 +10,7 @@ import {
   bangkokDateTimeInputToISOString,
   toBangkokDateTimeInput,
 } from "@/components/quest/questDateTime";
+import { serverLength } from "../ui/serverLength";
 import type {
   QuestMutationCapabilities,
   ResponseQuestDate,
@@ -154,7 +155,8 @@ function picturesMoved(
 
 /**
  * True when this step's own fields (words, dates or stored pictures) differ
- * between the two copies. Another step's save moves only the revisions.
+ * between the two copies. Another step's save (Rewards, Tasks) moves only the
+ * revisions.
  */
 export function generalFieldsMoved(
   base: ResponseQuestDate,
@@ -201,7 +203,8 @@ export function generalOutcome(
   return picked.length > 0 ? "unsure" : "saved";
 }
 
-export type GeneralField = "name" | "startDate" | "endDate";
+export type GeneralField =
+  "name" | "cardTh" | "cardEn" | "startDate" | "endDate";
 
 /** Problems the page can see before sending; the API still checks everything. */
 export function generalProblems(
@@ -216,11 +219,23 @@ export function generalProblems(
       field: "name",
       message: "Enter a name. A quest's name can be changed, not removed.",
     });
-  } else if (draft.name.trim().length > QUEST_NAME_MAX) {
+  } else if (serverLength(draft.name.trim()) > QUEST_NAME_MAX) {
     problems.push({
       field: "name",
       message: `The name is ${QUEST_NAME_MAX} characters at most.`,
     });
+  }
+  // Counted as the API's `@MaxLength(160)` counts: each Thai mark is one.
+  for (const [field, language] of [
+    ["cardTh", "Thai"],
+    ["cardEn", "English"],
+  ] as const) {
+    if (serverLength(draft[field]) > CARD_LINE_MAX) {
+      problems.push({
+        field,
+        message: `The ${language} card line is ${CARD_LINE_MAX} characters at most, each Thai mark counted.`,
+      });
+    }
   }
   const start = Date.parse(bangkokDateTimeInputToISOString(draft.startDate));
   const end = Date.parse(bangkokDateTimeInputToISOString(draft.endDate));

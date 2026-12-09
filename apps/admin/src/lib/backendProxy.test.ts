@@ -1291,6 +1291,8 @@ describe("BFF response privacy", () => {
       expect(response?.headers.get("Content-Security-Policy")).toBe(
         "frame-ancestors 'none'",
       );
+      expect(response?.headers.get("X-Content-Type-Options")).toBe("nosniff");
+      expect(response?.headers.get("Cache-Control")).toBe("private, no-store");
     },
   );
 });
@@ -1314,6 +1316,14 @@ describe("BFF request cancellation", () => {
       proxyToBackend({ ...proxyArgs, signal: controller.signal, fetchImpl }),
     ).rejects.toMatchObject({ name: "AbortError" });
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("attaches an AbortSignal timeout bound even when caller omits signal", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(new Response("ok"));
+    await proxyToBackend({ ...proxyArgs, fetchImpl });
+    const [, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+    expect(init.signal?.aborted).toBe(false);
   });
 
   it.each([false, true])(

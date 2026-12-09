@@ -2,7 +2,7 @@ import { Injectable, type Provider } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
 import {
-  MongoTransactionAdapter,
+  createStoreTransactionPortProvider,
   mongoSessionOf,
 } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
@@ -205,8 +205,5 @@ export const QUEST_CONFIG_FENCE_PORT_PROVIDER: Provider = {
   useClass: MongoQuestConfigFenceAdapter,
 };
 
-// The config mutation callback still writes on MongoDB through its native session.
-export const QUEST_CONFIG_TRANSACTION_PORT_PROVIDER: Provider = {
-  provide: QUEST_CONFIG_TRANSACTION_PORT,
-  useClass: MongoTransactionAdapter,
-};
+export const QUEST_CONFIG_TRANSACTION_PORT_PROVIDER: Provider =
+  createStoreTransactionPortProvider(QUEST_CONFIG_TRANSACTION_PORT);

@@ -1,6 +1,13 @@
-import { Injectable, Logger, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { isMongoDuplicateKey } from 'src/data-access/transaction.mongo.adapter';
+import { Injectable, Logger, type FactoryProvider } from '@nestjs/common';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
+import type { Pool } from 'pg';
+
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import {
+  isMongoDuplicateKey,
+  POSTGRES_POOL_MISSING_MESSAGE,
+} from 'src/data-access/transaction.mongo.adapter';
 import {
   type ClientSession,
   type Model,
@@ -21,6 +28,7 @@ import {
   InvolveTrackingLivenessRun,
   type InvolveTrackingLivenessRunDocument,
 } from './schemas/involve-tracking-liveness-run.schema';
+import { PostgresInvolveTrackingLivenessAdapter } from './involve-tracking-liveness.postgres.adapter';
 
 function plainRunRow(
   row: unknown,
@@ -326,13 +334,39 @@ export class MongoInvolveTrackingLivenessAdapter extends InvolveTrackingLiveness
   }
 }
 
-/** The tracking-liveness port on MongoDB for `InvolveModule`'s providers. */
-export const INVOLVE_TRACKING_LIVENESS_PORT_PROVIDER: Provider = {
+/** The tracking-liveness port, selecting MongoDB or PostgreSQL from `DATA_STORE`. */
+export const INVOLVE_TRACKING_LIVENESS_PORT_PROVIDER: FactoryProvider = {
   provide: InvolveTrackingLivenessPort,
-  useClass: MongoInvolveTrackingLivenessAdapter,
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+    { token: getModelToken(InvolveTrackingLivenessRun.name), optional: true },
+  ],
+  useFactory: (
+    pool: Pool | null | undefined,
+    offerModel: Model<Offer> | undefined,
+    runModel: Model<InvolveTrackingLivenessRunDocument> | undefined,
+  ): InvolveTrackingLivenessPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresInvolveTrackingLivenessAdapter(pool);
+    }
+    if (!offerModel || !runModel) {
+      throw new Error(
+        'Mongo models Offer and InvolveTrackingLivenessRun are required for MongoInvolveTrackingLivenessAdapter',
+      );
+    }
+    return new MongoInvolveTrackingLivenessAdapter(offerModel, runModel);
+  },
 };
 
-/** Offer-only hop persist for callers that still hold the Offer model (e.g. InvolveService sync). */
+/**
+ * Offer-only hop persist over a given Offer model, for tests and test support.
+ * Since #6465 Part 11 no production code calls it: InvolveService takes
+ * InvolveTrackingLivenessPort from InvolveModule.
+ */
 export function offerHopPersistPort(
   offerModel: Model<Offer>,
 ): InvolveTrackingLivenessPort {

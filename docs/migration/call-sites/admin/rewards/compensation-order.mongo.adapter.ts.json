@@ -1,0 +1,30 @@
+{
+  "file": "admin/rewards/compensation-order.mongo.adapter.ts",
+  "module": "admin/rewards",
+  "calls": 4,
+  "inTransaction": 3,
+  "moved": true,
+  "locked": true,
+  "models": [
+    {
+      "model": "Conversion",
+      "calls": 1,
+      "passingSession": 1
+    },
+    {
+      "model": "MissionOrder",
+      "calls": 1,
+      "passingSession": 1
+    },
+    {
+      "model": "Offer",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "WalletAdjustment",
+      "calls": 1,
+      "passingSession": 1
+    }
+  ]
+}

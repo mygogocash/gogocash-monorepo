@@ -1,6 +1,9 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
+
+import { createNotificationStoreProvider } from './notification.postgres.helpers';
+import { PostgresNotificationPreferenceAdapter } from './notification-preference.postgres.adapter';
 
 import {
   NotificationPreferencePort,
@@ -73,8 +76,17 @@ export class MongoNotificationPreferenceAdapter extends NotificationPreferencePo
   }
 }
 
-/** The preference port, on MongoDB, for a module's providers. */
-export const NOTIFICATION_PREFERENCE_PORT_PROVIDER: Provider = {
-  provide: NotificationPreferencePort,
-  useClass: MongoNotificationPreferenceAdapter,
-};
+/** The preference port provider switching between MongoDB and PostgreSQL on `DATA_STORE`. */
+export const NOTIFICATION_PREFERENCE_PORT_PROVIDER: Provider =
+  createNotificationStoreProvider<
+    NotificationPreferencePort,
+    NotificationPreference
+  >({
+    port: NotificationPreferencePort,
+    modelName: NotificationPreference.name,
+    modelToken: getModelToken(NotificationPreference.name),
+    createMongoAdapter: (model) =>
+      new MongoNotificationPreferenceAdapter(model),
+    createPostgresAdapter: (pool) =>
+      new PostgresNotificationPreferenceAdapter(pool),
+  });

@@ -40,16 +40,27 @@ concurrency:
   group: images-${{ github.ref }}
   cancel-in-progress: true
 
+# Every job gets contents: read. A grant at this level reaches every job,
+# repin-preview included, so publish states its own (#7439).
 permissions:
   contents: read
-  id-token: write
-  packages: write
 
 jobs:
   publish:
     name: Candidate · scan · promote digest
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 60
+    # id-token: write: "Bake immutable candidates" signs in to Depot with a
+    # GitHub OIDC token when the job has no DEPOT_TOKEN. Depot CI injects one,
+    # so this is depot/bake-action's fallback (src/depot.ts at the pinned SHA).
+    # packages: write: no step is known to use it. "Login to GHCR", which every
+    # GHCR push after it relies on, signs in with a personal access token,
+    # since GitHub Packages refuses the job token on Depot CI. It stays until a
+    # publish run without it passes.
+    permissions:
+      contents: read
+      id-token: write
+      packages: write
     outputs:
       lane: ${{ steps.lane.outputs.group }}
       app_image_ref: ${{ steps.evidence.outputs.app_image_ref }}
@@ -67,6 +78,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Resolve bake group
         id: lane
@@ -415,6 +427,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "26.5.1"

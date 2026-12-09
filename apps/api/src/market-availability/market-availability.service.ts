@@ -3,8 +3,6 @@ import {
   ConflictException,
   Injectable,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 
 import {
   HOME_MARKET,
@@ -25,14 +23,6 @@ import {
   requireAdminGeoAccess,
 } from '../admin/scope/admin-geo-scope';
 import { CountriesService } from '../countries/countries.service';
-import {
-  LegalDocument,
-  type LegalDocumentDocument,
-} from '../legal-documents/schemas/legal-document.schema';
-import {
-  FeeRate,
-  type FeeRateDocument,
-} from '../withdraw/schemas/feeRate.schema';
 import { UpdateMarketAvailabilityDto } from './dto/update-market-availability.dto';
 import {
   MarketAvailabilityPort,
@@ -105,10 +95,6 @@ const NON_HOME_FEE_LANE_CURRENCY = 'USD';
 export class MarketAvailabilityService {
   constructor(
     private readonly rows: MarketAvailabilityPort,
-    @InjectModel(FeeRate.name)
-    private readonly feeRateModel: Model<FeeRateDocument>,
-    @InjectModel(LegalDocument.name)
-    private readonly legalDocumentModel: Model<LegalDocumentDocument>,
     private readonly activity: AdminActivityService,
     private readonly countries: CountriesService,
   ) {}
@@ -362,11 +348,8 @@ export class MarketAvailabilityService {
    */
   private async readReadiness(): Promise<MarketReadiness[]> {
     const [feeRate, marketDocs] = await Promise.all([
-      this.feeRateModel.findOne().lean().exec(),
-      this.legalDocumentModel
-        .find({ market: { $ne: null } }, { market: 1 })
-        .lean()
-        .exec(),
+      this.rows.readFeeRate(),
+      this.rows.readLegalDocumentMarkets(),
     ]);
 
     const feeRateLike = (feeRate ?? {}) as WithdrawFeeRateLike;

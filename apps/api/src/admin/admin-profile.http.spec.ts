@@ -21,6 +21,7 @@ import { AdminRoleService } from './roles/admin-role.service';
 import { permissionsForAdminRole } from './roles/built-in-admin-roles';
 import { SEA_ADMIN_REGION } from './scope/admin-geo-scope';
 import { AdminScopeService } from './scope/admin-scope.service';
+import { MongoAdminScopeAdapter } from './scope/admin-scope.mongo.adapter';
 import { AdminSessionService } from './session/admin-session.service';
 import {
   UserAdmin,
@@ -175,7 +176,9 @@ describe('GET /admin/profile over HTTP (#5112)', () => {
         },
         {
           provide: AdminScopeService,
-          useValue: new AdminScopeService(regionModel as never, model as never),
+          useValue: new AdminScopeService(
+            new MongoAdminScopeAdapter(regionModel as never, model as never),
+          ),
         },
         { provide: AdminRoleService, useValue: roles },
       ],

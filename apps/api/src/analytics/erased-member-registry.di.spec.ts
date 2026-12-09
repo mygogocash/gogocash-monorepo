@@ -9,6 +9,7 @@ import { AnalyticsOutboxPort } from './analytics-outbox.port';
 import { AnalyticsOutboxService } from './analytics-outbox.service';
 import { AnalyticsService } from './analytics.service';
 import { ErasedMemberRegistry } from './erased-member-registry';
+import { PersonProfileSyncPort } from './person-profile-sync.port';
 import { PersonProfileSyncService } from './person-profile-sync.service';
 import { PosthogPersonDeletionPort } from './posthog-person-deletion.port';
 import { PosthogPersonDeletionService } from './posthog-person-deletion.service';
@@ -36,6 +37,7 @@ describe('ErasedMemberRegistry provider graph', () => {
         { provide: AnalyticsOutboxPort, useValue: {} },
         { provide: PdpaConsentService, useValue: {} },
         { provide: getModelToken(Conversion.name), useValue: {} },
+        { provide: PersonProfileSyncPort, useValue: {} },
       ],
     }).compile();
 

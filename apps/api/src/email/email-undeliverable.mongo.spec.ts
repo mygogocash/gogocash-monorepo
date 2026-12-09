@@ -30,6 +30,7 @@ import {
   UserContactOtpSchema,
 } from '../withdraw/schemas/user-contact-otp.schema';
 import { UserContactOtpService } from '../withdraw/user-contact-otp.service';
+import { MongoUserContactOtpAdapter } from '../withdraw/user-contact-otp.mongo.adapter';
 import { BrandedEmailRenderer } from './branded-email.renderer';
 import { markEmailUndeliverable } from './email-undeliverable';
 import type { ResendLike } from './resend.provider';
@@ -45,6 +46,7 @@ import {
   ResendWebhookEvent,
   ResendWebhookEventSchema,
 } from './resend-webhook/schemas/resend-webhook-event.schema';
+import { MongoNotificationMemberReadAdapter } from 'src/notification/notification-member-read.mongo.adapter';
 
 /**
  * #5724 slice 3.2 on a REAL MongoDB, end to end: a signed hard bounce from
@@ -78,6 +80,7 @@ describeLocalMongo(
     let deliveries: Model<NotificationDelivery>;
     let preferences: Model<NotificationPreference>;
     let webhook: ResendWebhookService;
+    let webhookPort: MongoResendWebhookAdapter;
     let notifications: NotificationService;
     let sendEmail: jest.Mock;
     let memberId: Types.ObjectId;
@@ -92,7 +95,11 @@ describeLocalMongo(
           address: string,
           now?: Date,
         ) => Promise<number>
-      ).call({ userModel: users }, address, now);
+      ).call(
+        { userAccountPort: new MongoUserAccountAdapter(users) },
+        address,
+        now,
+      );
 
     // The two writers that store a code-proven address (#5724 review round 1,
     // M1), called on a stand-in `this` with the account port over the real
@@ -201,16 +208,19 @@ describeLocalMongo(
       );
       otps = connection.model(UserContactOtp.name, UserContactOtpSchema);
       await Promise.all([users.init(), deliveries.init(), otps.init()]);
-      webhook = new ResendWebhookService(
+      webhookPort = new MongoResendWebhookAdapter(
+        inbox,
         deliveries,
         opsAlerts,
-        new MongoResendWebhookAdapter(inbox, deliveries, opsAlerts),
-        new Resend('re_test_local_key') as unknown as ResendLike,
         users,
+      );
+      webhook = new ResendWebhookService(
+        webhookPort,
+        new Resend('re_test_local_key') as unknown as ResendLike,
       );
       sendEmail = jest.fn();
       notifications = new NotificationService(
-        users,
+        new MongoNotificationMemberReadAdapter(users as never),
         new MongoNotificationPreferenceAdapter(preferences),
         new MongoNotificationDeliveryAdapter(deliveries),
         { sendEmail } as never,
@@ -220,11 +230,9 @@ describeLocalMongo(
       );
       sendOtp = jest.fn();
       contacts = new UserContactOtpService(
-        otps as never,
-        users,
+        new MongoUserContactOtpAdapter(otps as never, users, {} as never),
         { sendOtp } as never,
         notifications,
-        {} as never,
         // The session end is UserService's own write, pinned elsewhere.
         { incrementSessionVersion: async () => 1 } as never,
       );
@@ -689,7 +697,7 @@ describeLocalMongo(
       );
 
       await expect(
-        markEmailUndeliverable(users, {
+        markEmailUndeliverable(webhookPort, {
           userId: memberId,
           reason: 'hard_bounce',
           at: new Date('2026-11-07T01:02:00.000Z'),

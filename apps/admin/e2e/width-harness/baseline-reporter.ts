@@ -242,7 +242,7 @@ export default class BaselineReporter implements Reporter {
       }
       for (const [problem, projects] of where) {
         lines.push(
-          `| \`${page.url}\` | ${projects.join(", ")} | ${problem.replace(/\|/g, "\\|")} |`,
+          `| \`${page.url}\` | ${projects.join(", ")} | ${problem.replaceAll("\\", "\\\\").replaceAll("|", "\\|")} |`,
         );
       }
     }

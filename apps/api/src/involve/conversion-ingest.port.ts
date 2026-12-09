@@ -1,9 +1,13 @@
 import type { Logger } from '@nestjs/common';
+import type { ClientSession } from 'mongoose';
 
+import type { TransactionToken } from 'src/data-access/transaction.port';
 import type { CashbackLockStage } from 'src/withdraw/cashback-lock';
 import type { PartnerReversalVerdict } from 'src/withdraw/partner-reversal-line';
 import type { PurchaseTermsOutcome } from 'src/withdraw/purchase-terms-snapshot';
 import type { UpsizeSnapshotOutcome } from 'src/withdraw/upsize-max-cap-snapshot';
+
+import type { LegacyHoldKeep } from './hold-keep-record';
 
 /**
  * The conversion ingest's reads and stamps, as a port of the data-access
@@ -96,6 +100,19 @@ import type { UpsizeSnapshotOutcome } from 'src/withdraw/upsize-max-cap-snapshot
  * let it escape). The payloads come in as the caller holds them, a member id
  * included, and the times a rule judges by (`firstStoredFrom`, `enforceFrom`)
  * come in from the caller.
+ *
+ * The Keep writes (Part 10) record an admin's decision to keep an open hold
+ * (`recordHoldKeep`) and a later change of its note (`recordHoldKeepNote`).
+ * Each is one guarded update of one stored row, and answers whether a row
+ * matched its guard; a row its guard does not find is left exactly as it was.
+ * Each runs inside the caller's transaction when it is handed a token (from
+ * `TransactionPort.run`, or from `mongoTokenFor` on a transaction the caller
+ * opened), so the write commits and aborts with it. With no token it writes on
+ * its own, committed when the call answers. `idleSession` is a bridge for the
+ * callers that still hand `ConversionIngestService` a MongoDB session (admin
+ * money operations, #6405): a session with no open transaction, which the
+ * MongoDB adapter sends the write on. A store with no such session writes as
+ * with no token. The times come in from the caller.
  */
 
 /** The two log levels the cashback lock writes its lines at; the caller's logger is passed through. */
@@ -154,6 +171,23 @@ export type ReleaseRefusalStamp = {
   at: Date;
   reason: string;
   by: string;
+};
+
+/** A first Keep of an open hold (#2889, #5218): who kept it, why, and when. */
+export type HoldKeepWrite = { keptBy: string; note: string; now: Date };
+
+/**
+ * A change of a Keep's note (#5218 round 3): the new note, who changed it and
+ * when, the `hold_keep.version` the caller read with the row (0 before any
+ * change), and the first Keep of a row kept before the record existed, read
+ * from its stamp in `raw` (null for a row that has the record).
+ */
+export type HoldKeepNoteWrite = {
+  by: string;
+  note: string;
+  now: Date;
+  version: number;
+  legacy: LegacyHoldKeep | null;
 };
 
 /** The networks a member's tracking link (a mint) is counted for. */
@@ -611,6 +645,7 @@ export abstract class ConversionIngestPort {
     stage: CashbackLockStage,
     logger: CashbackLockLogger,
     failClosed: boolean,
+    tx?: TransactionToken | null,
   ): Promise<void>;
 
   /**
@@ -625,8 +660,53 @@ export abstract class ConversionIngestPort {
    * verdict, unlogged. A store failure throws, and a line the store refuses as
    * a duplicate of its key counts as written.
    */
+  hasActivationEvents?(): boolean;
+
   abstract applyPartnerReversal(
     priced: StoredConversionRow,
     notice: PartnerReversalNotice,
+    tx?: TransactionToken | null,
   ): Promise<PartnerReversalVerdict>;
+
+  /**
+   * #2889, #5218: an admin's Keep of an open hold. On a row whose
+   * `conversion_id` is `conversionId`, whose `conversion_status` is
+   * `quarantined`, whose `flag_reason` is one the reviewed release accepts
+   * (`RELEASABLE_QUARANTINE_REASONS`), with no release receipt
+   * (`hold_release` absent; a stored null counts as present) and not kept yet
+   * (neither `hold_keep` nor `raw.hold_kept_at` present, a null of either
+   * included), it sets the Keep record `hold_keep` (`at`, `by`, `note`) and
+   * the forensic stamp `raw.hold_kept_at` (the ISO text of `now`),
+   * `raw.hold_kept_by` and `raw.hold_kept_note`. Every other field, and every
+   * other member of `raw`, stays as it was. Answers true when a row matched,
+   * false when none did. Of two Keeps of one hold at once, one matches.
+   */
+  abstract recordHoldKeep(
+    conversionId: unknown,
+    keep: HoldKeepWrite,
+    tx: TransactionToken | null,
+    idleSession?: ClientSession,
+  ): Promise<boolean>;
+
+  /**
+   * #5218 round 3: a change of the note of a Keep, on a row that is still an
+   * open hold (`conversion_id`, `quarantined`, a releasable `flag_reason`, no
+   * `hold_release`, as for `recordHoldKeep`).
+   * - With `legacy` null, on a row whose `hold_keep` is an object and whose
+   *   `hold_keep.version` is the `version` read (absent for 0), it sets
+   *   `hold_keep.note_change` (`note`, `by`, `at`) and `hold_keep.version` to
+   *   `version + 1`. The first Keep's `at`, `by` and `note` stay. Of two
+   *   changes at once on one version, one matches.
+   * - With `legacy`, on a row with no `hold_keep` and a `raw.hold_kept_at`,
+   *   it sets `hold_keep` to the first Keep copied unchanged, with the
+   *   `note_change` and `version` 1.
+   * Nothing else of the row moves. Answers true when a row matched, false
+   * when none did.
+   */
+  abstract recordHoldKeepNote(
+    conversionId: unknown,
+    change: HoldKeepNoteWrite,
+    tx: TransactionToken | null,
+    idleSession?: ClientSession,
+  ): Promise<boolean>;
 }

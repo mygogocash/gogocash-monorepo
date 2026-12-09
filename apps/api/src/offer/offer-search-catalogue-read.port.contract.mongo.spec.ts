@@ -1,4 +1,5 @@
 import mongoose, { type Connection, type Model } from 'mongoose';
+import { MongoBrandReadAdapter } from 'src/brand/brand-read.mongo.adapter';
 
 import {
   FeaturedSearchTerm,
@@ -106,7 +107,7 @@ describeLocalMongo(
           blacklist,
           boosts,
           featured,
-          brands,
+          MongoBrandReadAdapter.forPublicReads(brands),
         ),
       reset: async () => {
         await Promise.all(
@@ -125,7 +126,7 @@ describeLocalMongo(
           brokenBlacklist,
           brokenBoosts,
           brokenFeatured,
-          brokenBrands,
+          MongoBrandReadAdapter.forPublicReads(brokenBrands),
         ),
     }));
   },

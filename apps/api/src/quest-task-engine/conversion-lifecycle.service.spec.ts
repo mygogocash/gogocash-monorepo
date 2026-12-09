@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 import { hashAnalyticsId } from 'src/analytics/actor-key';
 
 import { QuestConversionLifecycleService } from './conversion-lifecycle.service';
+import { MongoConversionLifecycleAdapter } from './conversion-lifecycle.mongo.adapter';
 import { merchantOrderClaim } from './merchant-order-claim';
 
 describe('QuestConversionLifecycleService', () => {
@@ -59,6 +60,8 @@ describe('QuestConversionLifecycleService', () => {
 
   function makeService(existing: Record<string, unknown> | null = null) {
     const session = {
+      // #6403 Part 9b, remainder: the field `mongoTokenFor` reads.
+      transaction: { isActive: true },
       withTransaction: jest.fn(async (operation: () => Promise<void>) =>
         operation(),
       ),
@@ -97,10 +100,13 @@ describe('QuestConversionLifecycleService', () => {
     };
     const service = new QuestConversionLifecycleService(
       connection as never,
-      conversionModel as never,
-      transitionModel as never,
-      quarantineModel as never,
-      outboxModel as never,
+      new MongoConversionLifecycleAdapter(
+        conversionModel as never,
+        transitionModel as never,
+        quarantineModel as never,
+        outboxModel as never,
+        connection as never,
+      ),
       transactions as never,
       revisionFence as never,
       analytics as never,
@@ -1266,7 +1272,7 @@ describe('QuestConversionLifecycleService', () => {
     expect(mocks.conversionModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
     expect(mocks.revisionFence.freezeMatchingInSession).toHaveBeenCalledWith(
       new Date('2026-07-17T01:00:00.000Z'),
-      mocks.session,
+      expect.objectContaining({ kind: 'transaction-token' }),
     );
     expect(mocks.transitionModel.create).toHaveBeenCalledWith(
       [

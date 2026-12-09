@@ -4,6 +4,7 @@ import { confirmedAfterCutoverMongoMatch } from 'src/common/confirmed-conversion
 
 import { buildApprovedUserConversionsFilter } from './conversion-user-id.util';
 import { WithdrawService } from './withdraw.service';
+import { withStandInWithdrawReads } from './testing/stand-in-withdraw-reads';
 
 /*
  * #3107 D3: from PAID_ONLY_WITHDRAW_FROM, an Involve order approved at or after
@@ -180,30 +181,32 @@ function buildService(rows: Row[]) {
   };
   const unused = {};
   const find: jest.Mock = jest.fn(() => chain([]));
-  const service = new WithdrawService(
-    userModel as never,
-    { find: jest.fn(() => chain([])) } as never, // withdrawModel
-    feeRateModel as never,
-    unused as never, // offer
-    { aggregate, find } as never, // conversionModel
-    unused as never, // rewardList
-    unused as never, // quest
-    { find: jest.fn(() => chain([])) } as never, // withdrawMethodModel
-    { find: jest.fn(() => chain([])) } as never, // userMyCashbackModel
-    unused as never, // withdrawFeeCoupon
-    unused as never, // withdrawFeeCouponRedemption
-    unused as never, // gogopassBenefitRedemption
-    unused as never, // membership
-    { find: jest.fn(() => chain([])) } as never, // walletAdjustmentModel
-    unused as never, // involveService
-    unused as never, // pointService
-    unused as never, // connection
-    unused as never, // adminActivity
-    unused as never, // notifications
-    unused as never, // opsAlerts
-    unused as never, // revenueCatOptions
-    unused as never, // gogopassIndexReadiness
-    unused as never, // marketAvailability
+  const service = withStandInWithdrawReads(
+    new WithdrawService(
+      userModel as never,
+      { find: jest.fn(() => chain([])) } as never, // withdrawModel
+      feeRateModel as never,
+      unused as never, // offer
+      { aggregate, find } as never, // conversionModel
+      unused as never, // rewardList
+      unused as never, // quest
+      { find: jest.fn(() => chain([])) } as never, // withdrawMethodModel
+      { find: jest.fn(() => chain([])) } as never, // userMyCashbackModel
+      unused as never, // withdrawFeeCoupon
+      unused as never, // withdrawFeeCouponRedemption
+      unused as never, // gogopassBenefitRedemption
+      unused as never, // membership
+      { find: jest.fn(() => chain([])) } as never, // walletAdjustmentModel
+      unused as never, // involveService
+      unused as never, // pointService
+      unused as never, // connection
+      unused as never, // adminActivity
+      unused as never, // notifications
+      unused as never, // opsAlerts
+      unused as never, // revenueCatOptions
+      unused as never, // gogopassIndexReadiness
+      unused as never, // marketAvailability
+    ),
   );
   // No live FX in a unit test: THB converts to itself.
   jest.spyOn(service, 'convertCurrencyUsd').mockImplementation((async (

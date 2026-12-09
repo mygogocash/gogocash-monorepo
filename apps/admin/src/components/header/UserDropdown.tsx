@@ -6,7 +6,7 @@ import { signOut, useSession } from "next-auth/react";
 import { ThemeToggleButton } from "@/components/common/ThemeToggleButton";
 import { isAdminDirectApiEnabled } from "@/lib/adminDirectApi";
 import { apiClient } from "@/lib/api";
-import { performAdminSignOut } from "@/lib/adminSignOut";
+import { performHostAwareAdminSignOut } from "@/lib/adminSignOut";
 
 type UserDropdownProps = {
   /** Avatar-only trigger (phone header); name stays inside the menu. */
@@ -56,17 +56,16 @@ export default function UserDropdown({
     setIsSigningOut(true);
     setSignOutError("");
     try {
-      await performAdminSignOut({
+      await performHostAwareAdminSignOut({
+        hostname: window.location.hostname,
         directApi: isAdminDirectApiEnabled(),
         revokeDirectSession: () => apiClient.logoutDirectAdminSession(),
         revokeBffSession: () => apiClient.logoutBffAdminSession(),
-        nextAuthSignOut: async () => {
-          await signOut({ callbackUrl: "/signin" });
-        },
+        nextAuthSignOut: (options) => signOut(options),
         clearMockSession: () =>
           window.localStorage.removeItem("mock_authenticated"),
-        redirectToSignIn: () => {
-          window.location.href = "/signin";
+        navigate: (url) => {
+          window.location.assign(url);
         },
       });
     } catch {

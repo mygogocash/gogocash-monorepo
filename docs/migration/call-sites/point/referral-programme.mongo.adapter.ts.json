@@ -1,0 +1,20 @@
+{
+  "file": "point/referral-programme.mongo.adapter.ts",
+  "module": "point",
+  "calls": 7,
+  "inTransaction": 1,
+  "moved": true,
+  "locked": true,
+  "models": [
+    {
+      "model": "ReferralProgramme",
+      "calls": 6,
+      "passingSession": 1
+    },
+    {
+      "model": "FeeRate",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

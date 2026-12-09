@@ -45,6 +45,10 @@ import { MINIPAY_PARTNER_KEY } from './partner-program.contract';
 import { PartnerRegistryService } from './partner-registry.service';
 import { PartnerApp, PartnerAppSchema } from './schemas/partner-app.schema';
 import {
+  PartnerChainClaim,
+  PartnerChainClaimSchema,
+} from './schemas/partner-chain-claim.schema';
+import {
   PartnerCircuitBreakerEvent,
   PartnerCircuitBreakerEventSchema,
 } from './schemas/partner-circuit-breaker-event.schema';
@@ -385,6 +389,12 @@ describeLocalMongo(
                 partnerCreds as never,
                 receipts as never,
                 breakerEvents as never,
+                // The verifier is null in this suite, so no claim is written.
+                model(
+                  connection,
+                  PartnerChainClaim.name,
+                  PartnerChainClaimSchema,
+                ) as never,
               ),
           },
           {

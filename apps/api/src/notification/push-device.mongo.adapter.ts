@@ -1,6 +1,9 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
+
+import { createNotificationStoreProvider } from './notification.postgres.helpers';
+import { PostgresPushDeviceAdapter } from './push-device.postgres.adapter';
 
 import {
   PushDevicePort,
@@ -132,8 +135,12 @@ export class MongoPushDeviceAdapter extends PushDevicePort {
   }
 }
 
-/** The push device port, on MongoDB, for a module's providers. */
-export const PUSH_DEVICE_PORT_PROVIDER: Provider = {
-  provide: PushDevicePort,
-  useClass: MongoPushDeviceAdapter,
-};
+/** The push device port provider switching between MongoDB and PostgreSQL on `DATA_STORE`. */
+export const PUSH_DEVICE_PORT_PROVIDER: Provider =
+  createNotificationStoreProvider<PushDevicePort, PushDevice>({
+    port: PushDevicePort,
+    modelName: PushDevice.name,
+    modelToken: getModelToken(PushDevice.name),
+    createMongoAdapter: (model) => new MongoPushDeviceAdapter(model),
+    createPostgresAdapter: (pool) => new PostgresPushDeviceAdapter(pool),
+  });

@@ -18,11 +18,10 @@ file — **read the concept before acting on its subject**, and read
 
 Canonical source: [knowledge/index.md](knowledge/index.md).
 
-**Lessons loop:** before meaningful work, skim
-[docs/agents/lessons/](docs/agents/lessons/README.md) for the area you will touch.
-When you learn something reusable, add one new file
-\`docs/agents/lessons/<area>/<YYYY-MM-DD>-<slug>.md\` in the **same PR** (or
-write \`none\` in the PR template). \`docs/agents/LESSONS.md\` is a read-only archive. See
+**Lessons policy (invariant-only):** do not bulk-skim or add per-PR files to
+[docs/agents/lessons/](docs/agents/lessons/README.md) (frozen read-only archive;
+default \`none\`). Prefer tests, lints, or updating \`knowledge/\`; only add a
+lesson for a permanent repo-wide architectural invariant. See
 [agent-lessons](knowledge/practice/agent-lessons.md).`;
 
 const isIndex = (concept) => concept.data.type === 'Index';

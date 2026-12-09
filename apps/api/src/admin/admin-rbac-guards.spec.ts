@@ -57,6 +57,9 @@ import {
   AdminProblemReportsController,
   PROBLEM_REPORT_RATE_LIMIT,
 } from 'src/problem-report/admin-problem-reports.controller';
+import { AdminAccessRequestsController } from './access-requests/admin-access-requests.controller';
+import { AdminForwarderGuard } from 'src/auth/admin-forwarder.guard';
+import { thrownBy } from 'src/test-support/thrown-by';
 
 /**
  * Pins the admin-controller authorization contract so a future edit that drops
@@ -276,15 +279,13 @@ describe('#3113 accountant-only money approval', () => {
     );
 
     it('names the Accountant role in the 403 without echoing the caller role', () => {
-      try {
-        run(WithdrawController, 'approveWithdraw', superadmin);
-        throw new Error('expected ForbiddenException');
-      } catch (error) {
-        expect(error).toBeInstanceOf(ForbiddenException);
-        const message = (error as ForbiddenException).message;
-        expect(message).toMatch(/Accountant role/);
-        expect(message).not.toMatch(/superadmin/i);
-      }
+      const error = thrownBy(() =>
+        run(WithdrawController, 'approveWithdraw', superadmin),
+      );
+      expect(error).toBeInstanceOf(ForbiddenException);
+      const message = (error as ForbiddenException).message;
+      expect(message).toMatch(/Accountant role/);
+      expect(message).not.toMatch(/superadmin/i);
     });
   });
 
@@ -3566,5 +3567,68 @@ describe('Send to Super Admin: who may reach each route (#5710 E7)', () => {
         Reflect.getMetadata(ADMIN_MCP_WRITE_KEY, handlerOf(method)),
       ).toBeUndefined();
     }
+  });
+});
+
+describe('AdminAccessRequestsController RBAC wiring', () => {
+  const accessProto =
+    AdminAccessRequestsController.prototype as unknown as Record<
+      string,
+      object
+    >;
+  const reflector = new Reflector();
+  const rolesGuard = new RolesGuard(reflector);
+
+  it('guards mine/submit with AdminForwarderGuard before RateLimitGuard', () => {
+    for (const method of ['mine', 'submit']) {
+      expect(Reflect.getMetadata(GUARDS_METADATA, accessProto[method])).toEqual(
+        [AdminForwarderGuard, RateLimitGuard],
+      );
+      expect(
+        Reflect.getMetadata(ROLES_KEY, accessProto[method]),
+      ).toBeUndefined();
+    }
+  });
+
+  it('guards review routes with AuthAdminGuard, RolesGuard(@Roles superadmin), and RateLimitGuard', () => {
+    for (const method of ['list', 'approve', 'reject']) {
+      expect(Reflect.getMetadata(GUARDS_METADATA, accessProto[method])).toEqual(
+        [AuthAdminGuard, RolesGuard, RateLimitGuard],
+      );
+      expect(Reflect.getMetadata(ROLES_KEY, accessProto[method])).toEqual([
+        'superadmin',
+      ]);
+      const ctx = {
+        getHandler: () => accessProto[method],
+        getClass: () => AdminAccessRequestsController,
+        switchToHttp: () => ({
+          getRequest: () => ({ user: { sub: 'viewer-1', role: 'viewer' } }),
+        }),
+      } as unknown as ExecutionContext;
+      expect(() => rolesGuard.canActivate(ctx)).toThrow(ForbiddenException);
+    }
+  });
+
+  it('pins configured @RateLimit budgets for all five handlers', () => {
+    expect(Reflect.getMetadata(RATE_LIMIT_KEY, accessProto.mine)).toEqual({
+      windowMs: 60_000,
+      max: 30,
+    });
+    expect(Reflect.getMetadata(RATE_LIMIT_KEY, accessProto.submit)).toEqual({
+      windowMs: 60_000,
+      max: 10,
+    });
+    expect(Reflect.getMetadata(RATE_LIMIT_KEY, accessProto.list)).toEqual({
+      windowMs: 60_000,
+      max: 60,
+    });
+    expect(Reflect.getMetadata(RATE_LIMIT_KEY, accessProto.approve)).toEqual({
+      windowMs: 60_000,
+      max: 20,
+    });
+    expect(Reflect.getMetadata(RATE_LIMIT_KEY, accessProto.reject)).toEqual({
+      windowMs: 60_000,
+      max: 20,
+    });
   });
 });

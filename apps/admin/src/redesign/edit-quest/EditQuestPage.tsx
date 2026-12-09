@@ -712,9 +712,9 @@ function GeneralEditor({
 
   const changed = generalChanged(draft, base);
   const moved = questMoved(base, quest);
-  // A save that left this step's fields as they were (the Tasks step's own,
-  // say) moves only the revisions: the edit carries on from the latest. A
-  // held save keeps what it sent until it is settled.
+  // A save that left this step's fields as they were (another admin's
+  // Rewards or Tasks save, say) moves only the revisions: the edit carries on
+  // from the latest. A held save keeps what it sent until it is settled.
   const ownFieldsMoved = generalFieldsMoved(base, quest);
   if (moved && (!changed || !ownFieldsMoved) && held === null) {
     setBase(quest);
@@ -1124,6 +1124,8 @@ function GeneralEditor({
         languages={[{ code: "th" }, { code: "en" }]}
         value={{ th: draft.cardTh, en: draft.cardEn }}
         maxCharacters={CARD_LINE_MAX}
+        countAs="server"
+        errors={{ th: problemFor("cardTh"), en: problemFor("cardEn") }}
         disabled={textOff}
         hint="Shown on the member's quest card."
         onChange={(next) =>

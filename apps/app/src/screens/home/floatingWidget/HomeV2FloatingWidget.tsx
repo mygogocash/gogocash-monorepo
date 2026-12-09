@@ -28,6 +28,7 @@ import {
 } from "@gogocash/contracts";
 
 import { trackClientEvent } from "@mobile/analytics/bus";
+import { safeHttpUrl } from "@mobile/api/safeHttpUrl";
 import { resolveRemoteImageUri } from "@mobile/api/mediaUrl";
 import { SpringPressable } from "@mobile/components/SpringPressable";
 import { useSessionEntrance } from "@mobile/components/v2/useSessionEntrance";
@@ -421,7 +422,10 @@ export function FloatingWidgetBubble({
       openLink(target.href);
       return;
     }
-    void Linking.openURL(target.url).catch(() => undefined);
+    const safeUrl = safeHttpUrl(target.url);
+    if (safeUrl) {
+      void Linking.openURL(safeUrl).catch(() => undefined);
+    }
   };
 
   const dismiss = () => {

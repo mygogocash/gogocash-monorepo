@@ -1,0 +1,79 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/admin/wallets/640511000000000000000002/unfreeze",
+    "body": {
+      "reason": "Synthetic cleared"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "56",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"38-ID8p9OU8elKJHZMLEpSoRhu9zS0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "640511000000000000000002",
+      "wallet_frozen": false
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T06:02:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "wallet.unfrozen",
+        "entity_type": "user",
+        "entity_id": "640511000000000000000002",
+        "summary": "Unfroze customer wallet",
+        "metadata": {
+          "reason": "Synthetic cleared",
+          "actor_role": "approver",
+          "market": "VN",
+          "scope_kind": "hq"
+        }
+      }
+    ],
+    "balance_reads": [],
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000002\"}},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"640511000000000000000002\"},\"wallet_frozen\":true,\"merged_into_user_id\":null},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"wallet_frozen\":false,\"updatedAt\":{\"$date\":\"2099-11-15T06:02:00.000Z\"}}},\"autocommit\":false,\"startTransaction\":true}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T06:02:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"wallet.unfrozen\",\"entity_type\":\"user\",\"entity_id\":\"640511000000000000000002\",\"summary\":\"Unfroze customer wallet\",\"metadata\":{\"reason\":\"Synthetic cleared\",\"actor_role\":\"approver\",\"market\":\"VN\",\"scope_kind\":\"hq\"},\"_id\":{\"$oid\":\"f448b5580305060402000001\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "commitTransaction"
+    ],
+    "payout_records": [],
+    "rows": {
+      "users": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640511000000000000000002"
+            },
+            "country": "VN",
+            "createdAt": {
+              "$date": "2026-11-01T03:02:00.000Z"
+            },
+            "email": "member.two@example.invalid",
+            "id_firebase": "recorded-firebase-2",
+            "market": "VN",
+            "updatedAt": {
+              "$date": "2099-11-15T06:02:00.000Z"
+            },
+            "username": "Synthetic Two",
+            "wallet_frozen": false,
+            "wallet_frozen_at": {
+              "$date": "2026-11-01T11:20:00.000Z"
+            },
+            "wallet_frozen_by": "admin-who-froze"
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

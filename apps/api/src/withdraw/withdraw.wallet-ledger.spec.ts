@@ -11,6 +11,7 @@ import { mapListCheckToWalletTxRows } from '../../../app/src/api/walletTransacti
 import { toMemberListCheck } from './member-withdraw';
 import { QUEST_REWARD_OFFER_NAME } from './synthetic-payout-conversion';
 import { WithdrawService } from './withdraw.service';
+import { withStandInWithdrawReads } from './testing/stand-in-withdraw-reads';
 
 /**
  * The member wallet's numbers must add up on screen.
@@ -170,30 +171,32 @@ function buildService(
   const userMyCashbackModel = { find: jest.fn(() => rows([])) };
   const walletAdjustmentModel = { find: jest.fn(() => rows(adjustments)) };
   const unused = {};
-  return new WithdrawService(
-    userModel as never,
-    withdrawModel as never,
-    feeRateModel as never,
-    unused as never, // offer
-    conversionModel as never,
-    unused as never, // rewardList
-    unused as never, // quest
-    withdrawMethodModel as never,
-    userMyCashbackModel as never,
-    unused as never, // withdrawFeeCoupon
-    unused as never, // withdrawFeeCouponRedemption
-    unused as never, // gogopassBenefitRedemption
-    unused as never, // membership
-    walletAdjustmentModel as never,
-    unused as never, // involveService
-    unused as never, // pointService
-    unused as never, // connection
-    unused as never, // adminActivity
-    unused as never, // notifications
-    unused as never, // opsAlerts
-    unused as never, // revenueCatOptions
-    unused as never, // gogopassIndexReadiness
-    unused as never, // marketAvailability
+  return withStandInWithdrawReads(
+    new WithdrawService(
+      userModel as never,
+      withdrawModel as never,
+      feeRateModel as never,
+      unused as never, // offer
+      conversionModel as never,
+      unused as never, // rewardList
+      unused as never, // quest
+      withdrawMethodModel as never,
+      userMyCashbackModel as never,
+      unused as never, // withdrawFeeCoupon
+      unused as never, // withdrawFeeCouponRedemption
+      unused as never, // gogopassBenefitRedemption
+      unused as never, // membership
+      walletAdjustmentModel as never,
+      unused as never, // involveService
+      unused as never, // pointService
+      unused as never, // connection
+      unused as never, // adminActivity
+      unused as never, // notifications
+      unused as never, // opsAlerts
+      unused as never, // revenueCatOptions
+      unused as never, // gogopassIndexReadiness
+      unused as never, // marketAvailability
+    ),
   );
 }
 

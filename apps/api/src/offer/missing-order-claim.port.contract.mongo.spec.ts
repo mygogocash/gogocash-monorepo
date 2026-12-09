@@ -367,6 +367,41 @@ describeLocalMongo(
       });
 
       it.each([
+        ['not a number', Number.NaN],
+        ['positive infinity', Number.POSITIVE_INFINITY],
+        ['negative infinity', Number.NEGATIVE_INFINITY],
+      ])(
+        'sends no tap command for a provider id of %s (#6398 Part 9a)',
+        async (_name, providerOfferId) => {
+          expect(
+            await sent(() =>
+              adapter().findClaimTapSnapshot({
+                userId: member,
+                partner: 'involve',
+                providerOfferId,
+                purchaseDate: new Date('2026-11-05T00:00:00.000Z'),
+              }),
+            ),
+          ).toEqual([]);
+        },
+      );
+
+      it('rejects a member id that is not an id and sends no tap command first (#6398 Part 9a)', async () => {
+        await commands.begin();
+        await expect(
+          adapter().findClaimTapSnapshot({
+            userId: 'not-an-object-id',
+            partner: 'involve',
+            providerOfferId: 501,
+            purchaseDate: new Date('2026-11-05T00:00:00.000Z'),
+          }),
+        ).rejects.toThrow();
+        await turn();
+
+        expect(await commands.end()).toEqual([]);
+      });
+
+      it.each([
         ['without a tap', {}, [] as string[]],
         [
           'with a tap',

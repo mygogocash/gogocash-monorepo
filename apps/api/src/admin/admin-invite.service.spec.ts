@@ -9,7 +9,10 @@ import {
   settleOnFakeClock,
   tokenInEmail,
 } from 'src/email/testing/fake-resend';
-import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import {
+  MongoTransactionAdapter,
+  mongoSessionOf,
+} from 'src/data-access/transaction.mongo.adapter';
 import { MongoAdminInviteAdapter } from './admin-invite.mongo.adapter';
 import { AdminInviteService } from './admin-invite.service';
 import { AdminController } from './admin.controller';
@@ -51,8 +54,14 @@ function makeService(over: {
 }) {
   const sendEmail = over.sendEmail ?? jest.fn().mockResolvedValue(undefined);
   const append = over.append ?? jest.fn().mockResolvedValue(undefined);
+  const recordedSessions: unknown[] = [];
   const appendRequired =
-    over.appendRequired ?? jest.fn().mockResolvedValue(undefined);
+    over.appendRequired ??
+    jest.fn(async (_entry: unknown, tx: unknown) => {
+      if (tx && typeof tx === 'object' && 'kind' in tx) {
+        recordedSessions.push(mongoSessionOf(tx as never));
+      }
+    });
   const userAdminModel = {
     findOne: mockQuery(null),
     create: jest.fn().mockResolvedValue({ _id: 'a1' }),
@@ -102,7 +111,7 @@ function makeService(over: {
     new MongoTransactionAdapter(connection),
     sendEmailService(sendEmail),
     config,
-    { append, appendRequired } as never,
+    { append, appendRequiredInTx: appendRequired } as never,
     new BrandedEmailRenderer({
       get: () => 'https://logo.test/gogocash-logo.png',
     } as never),
@@ -119,6 +128,7 @@ function makeService(over: {
     appendRequired,
     connection,
     session,
+    recordedSessions,
   };
 }
 
@@ -1202,15 +1212,21 @@ describe('AdminInviteService', () => {
 
     it('claims the token and updates the bound account generation in one transaction', async () => {
       const raw = 'resetraw';
-      const { service, tokenModel, userAdminModel, appendRequired, session } =
-        makeService({
-          token: {
-            findOneAndUpdate: mockQuery(resetRecord),
-          },
-          userAdmin: {
-            updateOne: mockQuery({ matchedCount: 1, modifiedCount: 1 }),
-          },
-        });
+      const {
+        service,
+        tokenModel,
+        userAdminModel,
+        appendRequired,
+        session,
+        recordedSessions,
+      } = makeService({
+        token: {
+          findOneAndUpdate: mockQuery(resetRecord),
+        },
+        userAdmin: {
+          updateOne: mockQuery({ matchedCount: 1, modifiedCount: 1 }),
+        },
+      });
 
       await service.resetPassword({
         token: raw,
@@ -1257,8 +1273,9 @@ describe('AdminInviteService', () => {
           actor_label: 'me@gogocash.co',
           action: 'admin_user.password_reset',
         }),
-        session,
+        expect.objectContaining({ kind: 'transaction-token' }),
       );
+      expect(recordedSessions).toEqual([session]);
     });
 
     // FE-1: a reset proves the operator owns the mailbox, so it lifts the
@@ -1407,7 +1424,7 @@ describe('AdminInviteService', () => {
 
       expect(appendRequired).toHaveBeenCalledWith(
         expect.objectContaining({ action: 'admin_user.password_reset' }),
-        session,
+        expect.objectContaining({ kind: 'transaction-token' }),
       );
       expect(session.endSession).toHaveBeenCalled();
     });

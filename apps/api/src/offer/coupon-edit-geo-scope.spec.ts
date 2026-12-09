@@ -109,9 +109,7 @@ describe('OfferService brand coupon edit, country scope (#5603)', () => {
         return chain;
       }),
     };
-    const positional = Array.from({ length: 23 }, () => ({}) as never);
-    positional[0] = offers as never;
-    positional[5] = coupons as never;
+    const positional = Array.from({ length: 6 }, () => ({}) as never);
     const service = new (
       OfferService as unknown as new (...args: never[]) => OfferService
     )(...positional);
@@ -119,7 +117,7 @@ describe('OfferService brand coupon edit, country scope (#5603)', () => {
     // the coupon write port over the stand-in models, and the transaction port
     // over a connection whose session is the stand-in one (#6463 Part 15).
     Object.assign(service, {
-      adminActivity: { append, appendRequired },
+      adminActivity: { append, appendRequiredInTx: appendRequired },
       couponWrites: new MongoOfferCouponWriteAdapter(
         coupons as never,
         offers as never,

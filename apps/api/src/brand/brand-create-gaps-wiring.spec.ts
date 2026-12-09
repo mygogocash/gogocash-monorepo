@@ -18,6 +18,11 @@ import { ProgrammeRulesService } from 'src/programme-rules/programme-rules.servi
 import { BrandTermsVersion } from 'src/withdraw/schemas/brand-terms-version.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 
+import {
+  BRAND_CATEGORY_LIST_PORT_PROVIDER,
+  MongoBrandCategoryListAdapter,
+} from './brand-category-list.mongo.adapter';
+import { BrandCategoryListPort } from './brand-category-list.port';
 import { BrandCategoryResolver } from './brand-category-resolver';
 import {
   BRAND_COUNTRIES_PORT_PROVIDER,
@@ -25,6 +30,10 @@ import {
 } from './brand-countries.mongo.adapter';
 import { BrandCountriesPort } from './brand-countries.port';
 import { BrandCountriesService } from './brand-countries.service';
+import { BRAND_READ_PORT_PROVIDER } from './brand-read.mongo.adapter';
+import { BRAND_WRITE_PORT_PROVIDER } from './brand-write.mongo.adapter';
+import { BRAND_ROUTES_PORT_PROVIDER } from './brand-routes.mongo.adapter';
+import { BRAND_OPS_PORT_PROVIDER } from './brand-ops.mongo.adapter';
 import { BrandModule } from './brand.module';
 import { BrandService } from './brand.service';
 import { AffiliateProductImport } from './schemas/affiliate-product-import.schema';
@@ -49,6 +58,7 @@ describe('Brand create gaps wiring (#4365)', () => {
     expect(providers).toEqual(
       expect.arrayContaining([
         BrandCategoryResolver,
+        BRAND_CATEGORY_LIST_PORT_PROVIDER,
         BrandCountriesService,
         BRAND_COUNTRIES_PORT_PROVIDER,
       ]),
@@ -90,8 +100,17 @@ describe('Brand create gaps wiring (#4365)', () => {
       providers: [
         BrandService,
         BrandCategoryResolver,
+        BRAND_CATEGORY_LIST_PORT_PROVIDER,
         BrandCountriesService,
         BRAND_COUNTRIES_PORT_PROVIDER,
+        // #6464 Part 4: BrandService's read port.
+        BRAND_READ_PORT_PROVIDER,
+        // #6464 Part 5: BrandService's write port.
+        BRAND_WRITE_PORT_PROVIDER,
+        // #6464 Part 8: BrandService's route write port.
+        BRAND_ROUTES_PORT_PROVIDER,
+        // Wave 4D-2: BrandService's remaining store reads and writes.
+        BRAND_OPS_PORT_PROVIDER,
         ...models,
         ...services,
         { provide: getModelToken(Category.name), useValue: categoryModel },
@@ -109,6 +128,16 @@ describe('Brand create gaps wiring (#4365)', () => {
       'Shopping',
     ]);
     expect(categoryModel.find).toHaveBeenCalledTimes(1);
+    // #6464 Part 2: the resolver reads the list through the port, whose
+    // adapter holds the category model.
+    const categoryList = moduleRef.get(BrandCategoryListPort);
+    expect(categoryList).toBeInstanceOf(MongoBrandCategoryListAdapter);
+    expect(
+      (resolver as unknown as { categoryList: unknown }).categoryList,
+    ).toBe(categoryList);
+    expect(
+      (categoryList as unknown as { categoryModel: unknown }).categoryModel,
+    ).toBe(categoryModel);
 
     const brandCountries = moduleRef.get(BrandCountriesService);
     expect(

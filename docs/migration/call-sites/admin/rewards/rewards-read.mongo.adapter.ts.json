@@ -1,0 +1,20 @@
+{
+  "file": "admin/rewards/rewards-read.mongo.adapter.ts",
+  "module": "admin/rewards",
+  "calls": 4,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": true,
+  "models": [
+    {
+      "model": "WalletAdjustment",
+      "calls": 3,
+      "passingSession": 0
+    },
+    {
+      "model": "User",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

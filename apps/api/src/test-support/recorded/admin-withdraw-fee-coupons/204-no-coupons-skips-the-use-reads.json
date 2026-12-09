@@ -1,0 +1,75 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/withdraw-fee-coupons/summary"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "169",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a9-oe4N99/IO1Nc5JVGT04QMpfqRoE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "summary": {
+        "counts": {
+          "live": 0,
+          "ended": 0,
+          "used_this_month": 0
+        },
+        "totals": {
+          "waived_this_month": {
+            "amount": 0,
+            "currency": "THB"
+          }
+        },
+        "items": {},
+        "asOf": "2099-11-15T08:24:00.000Z"
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "withdraw_fee_coupons",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "disabled": 1,
+          "start_at": 1,
+          "end_at": 1,
+          "quantity": 1,
+          "quantity_used": 1,
+          "unlimited_quantity": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "find withdraw_fee_coupons {\"find\":\"withdraw_fee_coupons\",\"filter\":{},\"projection\":{\"disabled\":1,\"start_at\":1,\"end_at\":1,\"quantity\":1,\"quantity_used\":1,\"unlimited_quantity\":1},\"maxTimeMS\":5000}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

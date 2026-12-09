@@ -156,7 +156,6 @@ describe('refresh through the real UserService.findMergeLink (#4336 review round
       unused,
       unused,
       unused,
-      unused,
     );
     return { service, jwtService };
   }

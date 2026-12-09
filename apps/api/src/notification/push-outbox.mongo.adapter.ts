@@ -1,6 +1,9 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
+
+import { createNotificationStoreProvider } from './notification.postgres.helpers';
+import { PostgresPushOutboxAdapter } from './push-outbox.postgres.adapter';
 
 import {
   PushOutboxPort,
@@ -183,8 +186,12 @@ function applied(result: { matchedCount?: number }): PushOutboxWrite {
   return result?.matchedCount === 1 ? 'applied' : 'lost';
 }
 
-/** The push outbox port, on MongoDB, for a module's providers. */
-export const PUSH_OUTBOX_PORT_PROVIDER: Provider = {
-  provide: PushOutboxPort,
-  useClass: MongoPushOutboxAdapter,
-};
+/** The push outbox port provider switching between MongoDB and PostgreSQL on `DATA_STORE`. */
+export const PUSH_OUTBOX_PORT_PROVIDER: Provider =
+  createNotificationStoreProvider<PushOutboxPort, PushOutboxDocument>({
+    port: PushOutboxPort,
+    modelName: PushOutbox.name,
+    modelToken: getModelToken(PushOutbox.name),
+    createMongoAdapter: (model) => new MongoPushOutboxAdapter(model),
+    createPostgresAdapter: (pool) => new PostgresPushOutboxAdapter(pool),
+  });

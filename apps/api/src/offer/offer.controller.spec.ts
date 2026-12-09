@@ -367,16 +367,16 @@ describe('OfferController', () => {
     // The public listing endpoint must NOT pass admin=true; that flag is what
     // unhides pending/rejected offers, so a regression here would leak
     // unapproved offers to the customer app.
-    it('findAll > given an empty query > then applies default page/limit and never requests admin data', () => {
-      controller.findAll(makeRequest({}));
+    it('findAll > given an empty query > then applies default page/limit and never requests admin data', async () => {
+      await controller.findAll(makeRequest({}));
 
       expect(service.findAll).toHaveBeenCalledTimes(1);
       // page=1, limit=10, search='', category='', country=''
       expect(service.findAll).toHaveBeenCalledWith(1, 10, '', '', '');
     });
 
-    it('findAll > given string query params > then casts page/limit to numbers and passes search/category/country', () => {
-      controller.findAll(
+    it('findAll > given string query params > then casts page/limit to numbers and passes search/category/country', async () => {
+      await controller.findAll(
         makeRequest({
           page: '4',
           limit: '50',
@@ -397,39 +397,39 @@ describe('OfferController', () => {
 
     // Paging bounds. Before this, `?limit=100000` returned the whole catalogue
     // in one response and `?page=1e9` became an unindexed skip.
-    it('findAll > given a limit above the public cap > then clamps to 100', () => {
-      controller.findAll(makeRequest({ limit: '500' }));
+    it('findAll > given a limit above the public cap > then clamps to 100', async () => {
+      await controller.findAll(makeRequest({ limit: '500' }));
 
       expect(service.findAll).toHaveBeenCalledWith(1, 100, '', '', '');
     });
 
-    it('findAll > given the largest real client limit (80) > then forwards it unchanged', () => {
+    it('findAll > given the largest real client limit (80) > then forwards it unchanged', async () => {
       // CATEGORY_OFFER_BROWSE_LIMIT in the customer app. If this ever fails the
       // cap has been lowered under a live caller.
-      controller.findAll(makeRequest({ limit: '80' }));
+      await controller.findAll(makeRequest({ limit: '80' }));
 
       expect(service.findAll).toHaveBeenCalledWith(1, 80, '', '', '');
     });
 
     it.each([['abc'], ['-1'], ['0'], ['NaN']])(
       'findAll > given a non-positive/garbage limit %s > then falls back to the default 10',
-      (limit) => {
-        controller.findAll(makeRequest({ limit }));
+      async (limit) => {
+        await controller.findAll(makeRequest({ limit }));
 
         expect(service.findAll).toHaveBeenCalledWith(1, 10, '', '', '');
       },
     );
 
-    it('findAll > given an absurd page > then clamps the skip depth', () => {
-      controller.findAll(makeRequest({ page: '99999999' }));
+    it('findAll > given an absurd page > then clamps the skip depth', async () => {
+      await controller.findAll(makeRequest({ page: '99999999' }));
 
       expect(service.findAll).toHaveBeenCalledWith(1000, 10, '', '', '');
     });
 
     it.each([['-3'], ['abc']])(
       'findAll > given a non-positive/garbage page %s > then falls back to page 1 (never a negative skip)',
-      (page) => {
-        controller.findAll(makeRequest({ page }));
+      async (page) => {
+        await controller.findAll(makeRequest({ page }));
 
         expect(service.findAll).toHaveBeenCalledWith(1, 10, '', '', '');
       },
@@ -575,6 +575,30 @@ describe('OfferController', () => {
         },
       );
     });
+
+    it.each([
+      ['100000', 10000],
+      ['10001', 10000],
+      ['10000', 10000],
+      ['0', 1],
+      ['-4', 1],
+      ['abc', 1],
+    ])(
+      'findAllAdmin > given page=%p > then forwards the clamped page %p',
+      async (raw, expected) => {
+        await controller.findAllAdmin(makeRequest({ page: raw }));
+
+        expect(service.findAll).toHaveBeenCalledWith(
+          expected,
+          10,
+          '',
+          '',
+          '',
+          true,
+          expect.any(Object),
+        );
+      },
+    );
   });
 
   describe('findOne', () => {
@@ -609,22 +633,22 @@ describe('OfferController', () => {
   });
 
   describe('getCategoryList', () => {
-    it('getCategoryList > given a search query > then forwards the search term', () => {
-      controller.getCategoryList(makeRequest({ search: 'beauty' }));
+    it('getCategoryList > given a search query > then forwards the search term', async () => {
+      await controller.getCategoryList(makeRequest({ search: 'beauty' }));
 
       expect(service.getCategoryList).toHaveBeenCalledWith('beauty');
     });
 
-    it('getCategoryList > given no search query > then forwards an empty string', () => {
-      controller.getCategoryList(makeRequest({}));
+    it('getCategoryList > given no search query > then forwards an empty string', async () => {
+      await controller.getCategoryList(makeRequest({}));
 
       expect(service.getCategoryList).toHaveBeenCalledWith('');
     });
 
-    it('getCategoryList > stays public and never serves the admin list', () => {
+    it('getCategoryList > stays public and never serves the admin list', async () => {
       const method = OfferController.prototype.getCategoryList;
 
-      controller.getCategoryList(makeRequest({}));
+      await controller.getCategoryList(makeRequest({}));
 
       expect(Reflect.getMetadata(GUARDS_METADATA, method) ?? []).toEqual([]);
       expect(Reflect.getMetadata(ROLES_KEY, method)).toBeUndefined();
@@ -642,8 +666,8 @@ describe('OfferController', () => {
       expect(Reflect.getMetadata(ROLES_KEY, method)).toEqual(['viewer']);
     });
 
-    it('getAdminCategoryList > given a search query > then forwards it to the admin list', () => {
-      controller.getAdminCategoryList(makeRequest({ search: 'beauty' }));
+    it('getAdminCategoryList > given a search query > then forwards it to the admin list', async () => {
+      await controller.getAdminCategoryList(makeRequest({ search: 'beauty' }));
 
       expect(service.getAdminCategoryList).toHaveBeenCalledWith('beauty');
       expect(service.getCategoryList).not.toHaveBeenCalled();
@@ -653,10 +677,10 @@ describe('OfferController', () => {
   describe('myOffers', () => {
     // Auth-gated: the offer list must be scoped to the authenticated caller's
     // id (request.user.sub), never to a client-supplied id.
-    it('myOffers > given an authenticated user > then scopes the query to request.user.sub', () => {
+    it('myOffers > given an authenticated user > then scopes the query to request.user.sub', async () => {
       const body = { page: 1, limit: 10 } as GetMyOfferDto;
 
-      controller.myOffers(makeAuthRequest('user-123'), body);
+      await controller.myOffers(makeAuthRequest('user-123'), body);
 
       expect(service.findMyOffer).toHaveBeenCalledTimes(1);
       expect(service.findMyOffer).toHaveBeenCalledWith('user-123', body);

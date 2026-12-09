@@ -1032,4 +1032,52 @@ describe('MongoNotificationCampaignAdapter', () => {
       ).rejects.toBe(boom);
     });
   });
+
+  describe('auditAudience', () => {
+    const id = new Types.ObjectId();
+
+    it('returns null when no underlying database handle is attached', async () => {
+      const adapter = new MongoNotificationCampaignAdapter({} as never);
+      await expect(adapter.auditAudience(String(id))).resolves.toBeNull();
+    });
+
+    it('delegates to auditNotificationCampaignAudience using the model database handle', async () => {
+      const db = {
+        collection: jest.fn((name: string) =>
+          name === 'notification_campaigns'
+            ? {
+                findOne: jest.fn().mockResolvedValue({
+                  market: 'TH',
+                  audience: { countries: ['TH'] },
+                }),
+              }
+            : {
+                countDocuments: jest.fn().mockResolvedValue(2),
+                aggregate: jest.fn(() => ({
+                  toArray: jest.fn().mockResolvedValue([
+                    {
+                      by_market: [{ _id: 'TH', count: 2 }],
+                      by_country: [{ _id: 'TH', count: 2 }],
+                      by_tier: [{ _id: 'gold', count: 2 }],
+                      cross_check: [{ count: 2 }],
+                    },
+                  ]),
+                })),
+              },
+        ),
+      };
+      const adapter = new MongoNotificationCampaignAdapter({
+        db: { db },
+      } as never);
+
+      await expect(adapter.auditAudience(String(id))).resolves.toEqual({
+        audience_count: 2,
+        cross_check_count: 2,
+        counts_match: true,
+        by_market: [{ value: 'TH', count: 2 }],
+        by_country: [{ value: 'TH', count: 2 }],
+        by_membership_tier: [{ value: 'gold', count: 2 }],
+      });
+    });
+  });
 });

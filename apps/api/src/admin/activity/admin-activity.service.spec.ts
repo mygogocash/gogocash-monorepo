@@ -2,11 +2,15 @@ import { BadRequestException, Logger } from '@nestjs/common';
 import { MAINTENANCE_WRITES_FROZEN_ENV } from 'src/common/maintenance-gate';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
+import type { TransactionToken } from 'src/data-access/transaction.port';
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from './admin-activity.mongo.adapter';
+import { AdminActivityPort } from './admin-activity.port';
 import { AdminActivityService } from './admin-activity.service';
 import { AdminActivityEvent } from './schemas/admin-activity-event.schema';
 
 describe('AdminActivityService', () => {
   let service: AdminActivityService;
+  let port: AdminActivityPort;
   let activityModel: {
     create: jest.Mock;
     find: jest.Mock;
@@ -34,6 +38,7 @@ describe('AdminActivityService', () => {
     const moduleRef: TestingModule = await Test.createTestingModule({
       providers: [
         AdminActivityService,
+        ADMIN_ACTIVITY_PORT_PROVIDER,
         {
           provide: getModelToken(AdminActivityEvent.name),
           useValue: activityModel,
@@ -42,6 +47,7 @@ describe('AdminActivityService', () => {
     }).compile();
 
     service = moduleRef.get(AdminActivityService);
+    port = moduleRef.get(AdminActivityPort);
   });
 
   it('append > given valid event > then persists with occurred_at', async () => {
@@ -80,22 +86,28 @@ describe('AdminActivityService', () => {
     ).rejects.toThrow('mongo down');
   });
 
-  it('appendRequired > writes through the supplied transaction session', async () => {
-    const session = { id: 'audit-session' } as never;
+  const REQUIRED_INPUT = {
+    actor_type: 'admin' as const,
+    actor_id: 'admin-1',
+    actor_label: 'Synthetic Admin 1',
+    action: 'wallet.adjusted',
+    entity_type: 'wallet_adjustment',
+    entity_id: 'adjustment-1',
+    summary: 'Credited customer wallet',
+  };
 
-    await service.appendRequired(
-      {
-        actor_type: 'admin',
-        actor_id: 'admin-1',
-        actor_label: 'ops@gogocash.com',
-        action: 'wallet.adjusted',
-        entity_type: 'wallet_adjustment',
-        entity_id: 'adjustment-1',
-        summary: 'Credited customer wallet',
-      },
+  it('appendRequired > given an idle session (no open transaction) > then the port gets the session itself and no token', async () => {
+    const session = { id: 'audit-session' } as never;
+    const insert = jest.spyOn(port, 'insertRequiredChange');
+
+    await service.appendRequired(REQUIRED_INPUT, session);
+
+    expect(insert).toHaveBeenCalledTimes(1);
+    expect(insert).toHaveBeenCalledWith(
+      expect.objectContaining({ entity_id: 'adjustment-1' }),
+      null,
       session,
     );
-
     expect(activityModel.create).toHaveBeenCalledWith(
       [
         expect.objectContaining({
@@ -105,6 +117,38 @@ describe('AdminActivityService', () => {
         }),
       ],
       { session },
+    );
+  });
+
+  it('appendRequired > given a session with an open transaction > then the port gets its token and no session', async () => {
+    const session = {
+      id: 'audit-session',
+      transaction: { isActive: true },
+    } as never;
+    const insert = jest.spyOn(port, 'insertRequiredChange');
+
+    await service.appendRequired(REQUIRED_INPUT, session);
+
+    expect(insert).toHaveBeenCalledTimes(1);
+    const [row, tx, idleSession] = insert.mock.calls[0];
+    expect(row).toEqual(expect.objectContaining({ entity_id: 'adjustment-1' }));
+    expect(tx).toEqual(expect.objectContaining({ kind: 'transaction-token' }));
+    expect(idleSession).toBeUndefined();
+    // The token's session is the caller's: the insert rides its transaction.
+    expect(activityModel.create).toHaveBeenCalledWith(
+      [expect.objectContaining({ entity_id: 'adjustment-1' })],
+      { session },
+    );
+  });
+
+  it('appendRequired > given no session > then the port gets neither a token nor a session', async () => {
+    const insert = jest.spyOn(port, 'insertRequiredChange');
+
+    await service.appendRequired(REQUIRED_INPUT);
+
+    expect(insert).toHaveBeenCalledWith(
+      expect.objectContaining({ entity_id: 'adjustment-1' }),
+      null,
     );
   });
 
@@ -881,6 +925,67 @@ describe('AdminActivityService', () => {
       expect(lines[1].startsWith('e1,')).toBe(true);
       expect(lines[2].startsWith('e2,')).toBe(true);
       expect(lines[3]).toBe('');
+    });
+  });
+
+  describe('appendRequiredInTx with TransactionToken (PG / port-owned tx)', () => {
+    it('passes a TransactionToken directly to port.insertRequiredChange without idleSession and invokes onAppended after write', async () => {
+      const pgToken: TransactionToken = { kind: 'transaction-token' };
+      const insert = jest
+        .spyOn(port, 'insertRequiredChange')
+        .mockResolvedValue(undefined);
+      const events: string[] = [];
+      const unsubscribe = service.onAppended((event) => {
+        events.push(`${event.action}:${event.entity_id ?? ''}`);
+      });
+
+      await service.appendRequiredInTx(REQUIRED_INPUT, pgToken);
+      unsubscribe();
+
+      expect(insert).toHaveBeenCalledTimes(1);
+      expect(insert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'wallet.adjusted',
+          entity_id: 'adjustment-1',
+        }),
+        pgToken,
+      );
+      expect(insert.mock.calls[0]).toHaveLength(2);
+      expect(events).toEqual(['wallet.adjusted:adjustment-1']);
+    });
+
+    it('passes null to port.insertRequiredChange when called without an active transaction', async () => {
+      const insert = jest
+        .spyOn(port, 'insertRequiredChange')
+        .mockResolvedValue(undefined);
+
+      await service.appendRequiredInTx(REQUIRED_INPUT, null);
+
+      expect(insert).toHaveBeenCalledTimes(1);
+      expect(insert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'wallet.adjusted',
+          entity_id: 'adjustment-1',
+        }),
+        null,
+      );
+      expect(insert.mock.calls[0]).toHaveLength(2);
+    });
+
+    it('propagates port write failure and skips onAppended when TransactionToken write rejects', async () => {
+      const pgToken: TransactionToken = { kind: 'transaction-token' };
+      jest
+        .spyOn(port, 'insertRequiredChange')
+        .mockRejectedValue(new Error('pg write failed'));
+      const onAppended = jest.fn();
+      const unsubscribe = service.onAppended(onAppended);
+
+      await expect(
+        service.appendRequiredInTx(REQUIRED_INPUT, pgToken),
+      ).rejects.toThrow('pg write failed');
+      unsubscribe();
+
+      expect(onAppended).not.toHaveBeenCalled();
     });
   });
 });

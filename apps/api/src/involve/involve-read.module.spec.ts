@@ -30,7 +30,12 @@ import { InvolveModule } from './involve.module';
 import { InvolveService } from './involve.service';
 import { Deeplink } from './schemas/deeplink.schema';
 import { AFFILIATE_CATALOGUE_PORT_PROVIDER } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
+import { INVOLVE_MINT_RESERVATION_PORT_PROVIDER } from './involve-mint-reservation.mongo.adapter';
+import { INVOLVE_CATALOGUE_SYNC_PORT_PROVIDER } from './involve-catalogue-sync.mongo.adapter';
+import { INVOLVE_TRACKING_LIVENESS_PORT_PROVIDER } from './involve-tracking-liveness.mongo.adapter';
+import { InvolveTrackingLivenessRun } from './schemas/involve-tracking-liveness-run.schema';
 import { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline.schema';
+import { Brand } from 'src/brand/schemas/brand.schema';
 
 /**
  * #6465 Parts 4, 5a and 5b: InvolveModule provides the read port and imports
@@ -45,14 +50,16 @@ describe('InvolveReadPort and UserReadPort wiring (#6465 Parts 4, 5a and 5b)', (
   const metadata = (key: string, target: object = InvolveModule): unknown[] =>
     (Reflect.getMetadata(key, target) as unknown[] | undefined) ?? [];
 
-  it('lists the Mongo adapter as the read port provider in InvolveModule', () => {
+  it('lists the read port provider in InvolveModule', () => {
     expect(metadata(MODULE_METADATA.PROVIDERS)).toContain(
       INVOLVE_READ_PORT_PROVIDER,
     );
-    expect(INVOLVE_READ_PORT_PROVIDER).toEqual({
-      provide: InvolveReadPort,
-      useClass: MongoInvolveReadAdapter,
-    });
+    expect(INVOLVE_READ_PORT_PROVIDER).toEqual(
+      expect.objectContaining({
+        provide: InvolveReadPort,
+        useFactory: expect.any(Function),
+      }),
+    );
   });
 
   it('imports the User data module, which exports the User read port', () => {
@@ -131,12 +138,22 @@ describe('InvolveReadPort and UserReadPort wiring (#6465 Parts 4, 5a and 5b)', (
           InvolveService,
           // #6398 Part 7a: InvolveService takes the catalogue port.
           AFFILIATE_CATALOGUE_PORT_PROVIDER,
+          // #6465 Part 8: InvolveService takes the mint reservation port.
+          INVOLVE_MINT_RESERVATION_PORT_PROVIDER,
+          INVOLVE_CATALOGUE_SYNC_PORT_PROVIDER,
+          // #6465 Part 11: and the tracking-hop writes.
+          INVOLVE_TRACKING_LIVENESS_PORT_PROVIDER,
+          {
+            provide: getModelToken(InvolveTrackingLivenessRun.name),
+            useValue: {},
+          },
           INVOLVE_STORAGE_INDEX_PORT_PROVIDER,
           INVOLVE_READ_PORT_PROVIDER,
           INVOLVE_CLICK_WRITE_PORT_PROVIDER,
           USER_READ_PORT_PROVIDER,
           { provide: CACHE_MANAGER, useValue: {} },
           { provide: getModelToken(Offer.name), useValue: model.offers },
+          { provide: getModelToken(Brand.name), useValue: {} },
           { provide: getModelToken(PartnerFeedBaseline.name), useValue: {} },
           { provide: getModelToken(User.name), useValue: model.users },
           {

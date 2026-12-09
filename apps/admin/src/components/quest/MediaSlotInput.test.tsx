@@ -364,4 +364,24 @@ describe("preview height", () => {
       screen.getByAltText(`New ${heroField.label}`).style.aspectRatio,
     ).toBe("");
   });
+
+  it("drops unsafe javascript: and SVG data: current URLs without rendering img", () => {
+    const { rerender } = renderSlot({
+      currentUrl: "javascript:alert(1)",
+    });
+    expect(screen.queryByRole("img")).toBeNull();
+
+    rerender(
+      <MediaSlotInput
+        field={heroField}
+        currentUrl="data:image/svg+xml;base64,PHN2Zz4="
+        provenance={undefined}
+        file={null}
+        creatingNew={false}
+        disabled={false}
+        onSelect={() => {}}
+      />,
+    );
+    expect(screen.queryByRole("img")).toBeNull();
+  });
 });

@@ -4,12 +4,14 @@ import {
   PartnerFeedBaseline,
   PartnerFeedBaselineSchema,
 } from 'src/affiliate/schemas/partner-feed-baseline.schema';
+import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import {
   localMongoDatabaseUri,
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
 import { createFailingView } from 'src/test-support/mongo-port-contract';
+import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 
 import { MongoAffiliateCatalogueAdapter } from './affiliate-catalogue.mongo.adapter';
 import {
@@ -23,11 +25,29 @@ const describeLocalMongo = baseMongoUri ? describe : describe.skip;
 const ROLLBACK = 'contract rollback';
 
 /**
+ * #6398 Part 7c: the adapter over the three models. Nest sets the Brand
+ * model as a property; a spec that builds the adapter itself sets it here.
+ * Part 8 adds the FeeRate model the same way, left out to build the adapter
+ * as Nest does when a module does not register it.
+ */
+function withBrands(
+  offers: Model<Offer>,
+  baselines: Model<PartnerFeedBaseline>,
+  brands: Model<Brand>,
+  feeRates?: Model<FeeRate>,
+): MongoAffiliateCatalogueAdapter {
+  const adapter = new MongoAffiliateCatalogueAdapter(offers, baselines);
+  Object.assign(adapter, feeRates ? { brands, feeRates } : { brands });
+  return adapter;
+}
+
+/**
  * #6398 Part 7a: the catalogue port contract on MongoDB. Rows are stored
  * with `collection.insertOne`, so the Offer schema's defaults
  * (`partner_availability`, `status`) never fill a field a case leaves out,
  * and read back with the driver, as stored. The broken port reads and writes
- * views whose every row fails.
+ * views whose every row fails. Part 7c adds the brands collection, stored and
+ * failing the same way, and Part 8 the feerates collection.
  */
 describeLocalMongo(
   'MongoAffiliateCatalogueAdapter contract (#6398 Part 7a)',
@@ -39,6 +59,10 @@ describeLocalMongo(
     let baselines: Model<PartnerFeedBaseline>;
     let brokenOffers: Model<Offer>;
     let brokenBaselines: Model<PartnerFeedBaseline>;
+    let brands: Model<Brand>;
+    let brokenBrands: Model<Brand>;
+    let feeRates: Model<FeeRate>;
+    let brokenFeeRates: Model<FeeRate>;
     let transactions = false;
 
     beforeAll(async () => {
@@ -55,8 +79,32 @@ describeLocalMongo(
         PartnerFeedBaseline.name,
         PartnerFeedBaselineSchema,
       );
+      brands = connection.model(Brand.name, BrandSchema);
       await offers.createCollection();
       await baselines.createCollection();
+      await brands.createCollection();
+      feeRates = connection.model(FeeRate.name, FeeRateSchema);
+      await feeRates.createCollection();
+      await createFailingView(
+        connection,
+        feeRates.collection.name,
+        'feerates_contract_failing',
+      );
+      brokenFeeRates = connection.model(
+        `${FeeRate.name}Failing`,
+        FeeRateSchema,
+        'feerates_contract_failing',
+      );
+      await createFailingView(
+        connection,
+        brands.collection.name,
+        'brands_contract_failing',
+      );
+      brokenBrands = connection.model(
+        `${Brand.name}Failing`,
+        BrandSchema,
+        'brands_contract_failing',
+      );
       await createFailingView(
         connection,
         offers.collection.name,
@@ -85,18 +133,27 @@ describeLocalMongo(
     });
 
     const harness = (): AffiliateCatalogueContractHarness => ({
-      port: () => new MongoAffiliateCatalogueAdapter(offers, baselines),
+      port: () => withBrands(offers, baselines, brands, feeRates),
       broken: () =>
-        new MongoAffiliateCatalogueAdapter(brokenOffers, brokenBaselines),
+        withBrands(brokenOffers, brokenBaselines, brokenBrands, brokenFeeRates),
+      noFeeStructure: () => withBrands(offers, baselines, brands),
       reset: async () => {
         await offers.collection.deleteMany({});
         await baselines.collection.deleteMany({});
+        await brands.collection.deleteMany({});
+        await feeRates.collection.deleteMany({});
       },
       seedOffer: async (doc) => {
         await offers.collection.insertOne({ ...doc });
       },
       seedBaseline: async (doc) => {
         await baselines.collection.insertOne({ ...doc } as never);
+      },
+      seedBrand: async (doc) => {
+        await brands.collection.insertOne({ ...doc });
+      },
+      seedFee: async (doc) => {
+        await feeRates.collection.insertOne({ ...doc });
       },
       patchOffer: async (_id, patch, session) => {
         await offers.collection.updateOne(

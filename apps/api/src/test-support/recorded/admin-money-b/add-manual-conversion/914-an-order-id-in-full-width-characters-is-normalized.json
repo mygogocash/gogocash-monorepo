@@ -1,0 +1,177 @@
+{
+  "call": {
+    "method": "AdminService.addManualConversion",
+    "input": {
+      "offer_id": 7001,
+      "user": "640531b00300000000000002",
+      "sale_amount": 1000,
+      "payout": 40,
+      "order_id": "ＳＹＮ-１２",
+      "remark": "  Matched the partner export  "
+    },
+    "actor": {
+      "id": "recorder-admin",
+      "label": "recorder@example.invalid"
+    },
+    "access": {
+      "scope": {
+        "kind": "hq"
+      },
+      "countrySet": "all"
+    }
+  },
+  "output": {
+    "answered": {
+      "provider_conversion_id": "admin-order:2f749d93fb4f2d4900110fb6b4eee4a563ebaf70e164639283623bbf16916c61",
+      "conversion_id": -834846502925554,
+      "conversion_status": "pending",
+      "offer_name": "Synthetic Involve 7001"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "640531b00300000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": "involve",
+          "offer_id": 7001
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "offer_name": 1,
+          "merchant_id": 1,
+          "currency": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "merchant_id": 8001,
+          "adv_sub2": "SYN-12"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "conversion_id": 1,
+          "conversion_status": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T20:14:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "conversion.create",
+          "entity_type": "conversion",
+          "entity_id": "admin-order:2f749d93fb4f2d4900110fb6b4eee4a563ebaf70e164639283623bbf16916c61",
+          "summary": "Recorded a manual THB 40 conversion for order SYN-12",
+          "metadata": {
+            "offer_id": 7001,
+            "offer_name": "Synthetic Involve 7001",
+            "user_id": "640531b00300000000000002",
+            "sale_amount": 1000,
+            "payout": 40,
+            "order_id": "SYN-12"
+          },
+          "__v": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "rows": {
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6afa12880604000503000001"
+            },
+            "action": "conversion.create",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "actor_type": "admin",
+            "entity_id": "admin-order:2f749d93fb4f2d4900110fb6b4eee4a563ebaf70e164639283623bbf16916c61",
+            "entity_type": "conversion",
+            "metadata": {
+              "offer_id": 7001,
+              "offer_name": "Synthetic Involve 7001",
+              "order_id": "SYN-12",
+              "payout": 40,
+              "sale_amount": 1000,
+              "user_id": "640531b00300000000000002"
+            },
+            "occurred_at": {
+              "$date": "2026-11-15T20:14:00.000Z"
+            },
+            "summary": "Recorded a manual THB 40 conversion for order SYN-12"
+          }
+        }
+      ]
+    },
+    "calls": [
+      [
+        "ConversionIngestService.upsertConversion",
+        {
+          "conversion_id": -834846502925554,
+          "provider_conversion_id": "admin-order:2f749d93fb4f2d4900110fb6b4eee4a563ebaf70e164639283623bbf16916c61",
+          "provider_account": "default",
+          "source": "involve",
+          "offer_id": 7001,
+          "offer_name": "Synthetic Involve 7001",
+          "merchant_id": 8001,
+          "aff_sub1": "user_id:640531b00300000000000002",
+          "adv_sub2": "SYN-12",
+          "sale_amount": 1000,
+          "payout": 40,
+          "base_payout": 40,
+          "bonus_payout": 0,
+          "currency": "THB",
+          "conversion_status": "pending",
+          "datetime_conversion": "2026-11-15T20:14:00.000Z",
+          "affiliate_remarks": "Matched the partner export",
+          "raw": {
+            "source": "admin_manual",
+            "admin_actor_id": "recorder-admin",
+            "admin_actor_label": "recorder@example.invalid",
+            "remark": "Matched the partner export"
+          },
+          "admin_manual_effect_hash": "d1bed351b20a930b314d4ad5345e13d9de025dce0c5f7fc7b0808b03e94be9fd"
+        },
+        {
+          "adapter": "admin",
+          "authoritative": true,
+          "afterApplyInTransaction": "function"
+        }
+      ]
+    ],
+    "logs": [],
+    "failures": []
+  }
+}

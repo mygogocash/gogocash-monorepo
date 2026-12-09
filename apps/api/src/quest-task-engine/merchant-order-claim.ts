@@ -127,10 +127,26 @@ function isLineItemMerchant(merchantId: unknown): boolean {
   return Number.isSafeInteger(id) && LINE_ITEM_MERCHANT_IDS.has(id);
 }
 
+function matchesTripOfferName(lowerName: string): boolean {
+  const tokens = lowerName.split(/[\s()[\],]+/).filter(Boolean);
+  return tokens.some((token) => {
+    if (token === 'trip.com') return true;
+    if (token.includes('://')) {
+      try {
+        const host = new URL(token).hostname.toLowerCase();
+        return host === 'trip.com' || host.endsWith('.trip.com');
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  });
+}
+
 function offerNetwork(offerName: unknown): 'shopee' | 'trip' | 'other' {
   const name = normalizeToken(offerName).toLowerCase();
   if (name.includes('shopee')) return 'shopee';
-  if (name.includes('trip.com')) return 'trip';
+  if (matchesTripOfferName(name)) return 'trip';
   return 'other';
 }
 

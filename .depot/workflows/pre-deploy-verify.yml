@@ -85,6 +85,7 @@ jobs:
           # whenever auto-promote is held. Depth 0 removes the class instead of
           # raising the number until it stops hurting.
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "26.5.1"
@@ -558,6 +559,19 @@ jobs:
           set -euo pipefail
           mkdir -p release-evidence
           node scripts/probe-public-sourcemaps.mjs --receipt release-evidence/public-sourcemaps.md
+
+      - name: Verify customer web Worker live commit
+        if: steps.env.outputs.lane != ''
+        env:
+          WORKER_ORIGIN_URL: ${{ steps.env.outputs.lane == 'production' && vars.WORKER_PRODUCTION_URL || vars.WORKER_PREVIEW_URL }}
+          EXPECTED_COMMIT: ${{ steps.env.outputs.expected_sha }}
+        run: |
+          set -euo pipefail
+          if [ -z "${WORKER_ORIGIN_URL:-}" ]; then
+            echo "::notice::WORKER_ORIGIN_URL not set; skipping live Worker version verification."
+            exit 0
+          fi
+          node scripts/worker-deploy-gate.mjs --verify-live --origin "$WORKER_ORIGIN_URL" --expected-commit "$EXPECTED_COMMIT"
 
       - name: Emit acceptance evidence
         if: ${{ always() }}

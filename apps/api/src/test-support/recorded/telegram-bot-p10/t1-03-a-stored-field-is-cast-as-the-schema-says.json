@@ -1,0 +1,45 @@
+{
+  "call": {
+    "method": "loginUser",
+    "identifier": "+66800000202",
+    "isEmail": false,
+    "stored": {
+      "email": 12345
+    }
+  },
+  "output": {
+    "answer": {
+      "_id": {
+        "$oid": "639910000000000000000071"
+      },
+      "email": "12345",
+      "mobile": "+66800000202"
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "find",
+          "body": {
+            "find": "users",
+            "filter": {
+              "mobile": "+66800000202"
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        }
+      ],
+      "rows": [],
+      "logs": [
+        {
+          "level": "log",
+          "message": "User logged in via Telegram: 639910000000000000000071"
+        }
+      ]
+    }
+  }
+}

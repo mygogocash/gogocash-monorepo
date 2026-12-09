@@ -151,6 +151,7 @@ export default function MemberConversions({
     filter.search !== START_FILTER.search;
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
+  // eslint-disable-next-line react-hooks/purity -- the date filter is counted back from the current time
   const shown = filterConversions(lines, filter, new Date());
   const pages = Math.max(1, Math.ceil(shown.length / pageSize));
   const current = Math.min(page, pages);

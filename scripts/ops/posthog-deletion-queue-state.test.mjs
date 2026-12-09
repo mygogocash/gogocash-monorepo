@@ -5,17 +5,27 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import net from "node:net";
 import os from "node:os";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { MongoClient, ObjectId } from "mongodb";
 import ts from "typescript";
+
+const { Client: PgClient, Pool: PgPool } = createRequire(
+  path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../../apps/api/package.json",
+  ),
+)("pg");
 
 import {
   MONGODB_VERSION,
@@ -27,11 +37,15 @@ import {
 } from "../mongo-test-replset.mjs";
 import {
   UsageError,
+  buildPgQueueQuery,
   buildPipeline,
   main,
   parseArgs,
   readOnlyDb,
+  readOnlyPgDb,
+  requireConfirmedPgTarget,
   requireConfirmedTarget,
+  resolveDataStore,
   runQueueState,
   summarize,
 } from "./posthog-deletion-queue-state.mjs";
@@ -187,6 +201,7 @@ const ALLOWED_IMPORTS = new Set([
   "node:url",
   "mongodb",
 ]);
+const ALLOWED_REQUIRED_MODULES = new Set(["mongodb-connection-string-url", "pg"]);
 const WRITE_NAMES = new Set([
   "insertOne",
   "insertMany",
@@ -239,8 +254,10 @@ function guardViolations(source) {
       (n) => ts.isFunctionDeclaration(n) && n.name?.text === name,
     );
   const wrapper = fn("readOnlyDb");
+  const pgWrapper = fn("readOnlyPgDb");
   const mainFn = fn("main");
-  if (!wrapper || !mainFn) return ["readOnlyDb or main is missing"];
+  if (!wrapper || !pgWrapper || !mainFn)
+    return ["readOnlyDb, readOnlyPgDb, or main is missing"];
   const inside = (node, outer) =>
     node.pos >= outer.pos && node.end <= outer.end;
   const visit = (node) => {
@@ -254,12 +271,24 @@ function guardViolations(source) {
       if (!prop && !key) {
         if (t === "rawDb" && !inside(node, wrapper))
           found.push(`rawDb outside wrapper ${at}`);
+        if (t === "rawPgClient" && !inside(node, pgWrapper))
+          found.push(`rawPgClient outside pgWrapper ${at}`);
         if (/^(db|coll|collection)$/.test(t))
           found.push(`raw-looking name ${t} ${at}`);
         if (t === "client" && !inside(node, mainFn))
           found.push(`client outside main ${at}`);
+        if (t === "pgClient" && !inside(node, mainFn))
+          found.push(`pgClient outside main ${at}`);
         if (/^(Reflect|eval|Function|Proxy|globalThis|require)$/.test(t))
           found.push(`${t} ${at}`);
+        if (t === "PgClient") {
+          const okDecl = ts.isBindingElement(node.parent);
+          const okNew =
+            ts.isNewExpression(node.parent) &&
+            node.parent.expression === node &&
+            inside(node, mainFn);
+          if (!okDecl && !okNew) found.push(`PgClient used ${at}`);
+        }
         if (t === "MongoClient") {
           const okImport = ts.isImportSpecifier(node.parent);
           const okNew =
@@ -278,7 +307,7 @@ function guardViolations(source) {
     if (
       ts.isElementAccessExpression(node) &&
       ts.isIdentifier(node.expression) &&
-      /^(rawDb|client)$/.test(node.expression.text)
+      /^(rawDb|rawPgClient|client|pgClient)$/.test(node.expression.text)
     )
       found.push(`computed access ${at}`);
     if (ts.isPropertyAccessExpression(node) && WRITE_NAMES.has(node.name.text))
@@ -310,11 +339,27 @@ function guardViolations(source) {
         ))
           found.push(`client.db() not passed to readOnlyDb ${at}`);
       }
+      if (name === "query") {
+        const recv = node.expression.expression;
+        if (!(
+          ts.isIdentifier(recv) &&
+          recv.text === "rawPgClient" &&
+          inside(node, pgWrapper)
+        ))
+          found.push(`.query() outside readOnlyPgDb or not on rawPgClient ${at}`);
+      }
       if (
         inside(node, wrapper) &&
         !["collection", "aggregate", "toArray"].includes(name)
       )
         found.push(`call .${name} in the wrapper ${at}`);
+      if (
+        inside(node, pgWrapper) &&
+        ts.isIdentifier(node.expression.expression) &&
+        node.expression.expression.text === "rawPgClient" &&
+        name !== "query"
+      )
+        found.push(`call rawPgClient.${name} in the pg wrapper ${at}`);
     }
     if (
       ts.isCallExpression(node) &&
@@ -325,7 +370,7 @@ function guardViolations(source) {
       if (!(
         a0 &&
         ts.isStringLiteral(a0) &&
-        a0.text === "mongodb-connection-string-url"
+        ALLOWED_REQUIRED_MODULES.has(a0.text)
       ))
         found.push(`createRequire loads an unpinned module ${at}`);
     }
@@ -344,14 +389,26 @@ function guardViolations(source) {
   }).outputText;
   for (const text of FORBIDDEN_TEXT)
     if (code.includes(text)) found.push(`stage ${text}`);
+  if (/\b(INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE)\b/.test(code))
+    found.push("SQL write keyword");
   if (FORBIDDEN_LOG.test(code)) found.push("a verbose or debug mode");
   return found;
 }
 
-test("the script touches the database only through readOnlyDb, with one aggregation", () => {
+test("the script touches the database only through readOnlyDb/readOnlyPgDb, with one aggregation", () => {
   const source = readFileSync(SCRIPT, "utf8");
   assert.deepEqual(guardViolations(source), []);
   assert.match(source, /readPreference: "secondaryPreferred"/);
+  assert.match(source, /BEGIN TRANSACTION READ ONLY/);
+  const { sql } = buildPgQueueQuery(NOW);
+  for (const forbidden of [
+    "distinct_id",
+    "user_id_hash",
+    "last_error",
+    "lease_token",
+  ]) {
+    assert.ok(!sql.includes(forbidden), `${forbidden} must not be selected in PG query`);
+  }
 });
 
 test("the structural guard catches an evasion", () => {
@@ -374,6 +431,9 @@ test("the structural guard catches an evasion", () => {
     ],
     [/\$sum: \{ \$cond: \[\{ \$gte/, 'x: "$out", $sum: { $cond: [{ $gte'],
     [/const flatten =/, "const verbose = true;\nconst flatten ="],
+    [/\nconst RELIES_ON =/, '\nasync function leakPg(c) { return c.query("DELETE FROM x"); }\nconst RELIES_ON ='],
+    [/await pgClient\.connect\(\);/, 'await pgClient.connect();\nawait pgClient.query("SELECT 1");'],
+    [/await rawPgClient\.query\("COMMIT"\);/, 'await rawPgClient.end();'],
   ];
   for (const [from, to] of mutants) {
     assert.ok(from.test(source), `mutant anchor missing: ${from}`);
@@ -790,5 +850,289 @@ test(
       ),
       UsageError,
     );
+  },
+);
+
+test("Postgres target confirmation, TLS checks, and DATA_STORE refusal never leak secrets", () => {
+  assert.equal(resolveDataStore({}), "mongo");
+  assert.equal(resolveDataStore({ DATA_STORE: "postgres" }), "postgres");
+  assert.throws(() => resolveDataStore({ DATA_STORE: "other" }), UsageError);
+
+  assert.equal(
+    requireConfirmedPgTarget(
+      "postgres://pgreader:pgsecret@B.Example:5432/Prod",
+      "b.example/Prod",
+    ).database,
+    "Prod",
+  );
+
+  const inputs = [
+    { uri: "postgres://pgbob:p%40ss@pghost1:5432/prod", confirm: "pghost1:5432/other" },
+    { uri: "postgres://pgbob:Zq99@pghost1:5432", confirm: "pghost1:5432/prod" },
+    { uri: "not-a-pg-uri://pgbob:Zq7vKm@h9/prod", confirm: "h9:5432/prod" },
+    { uri: "postgres://pgbob:Zq55@pghost1:5432/prod", confirm: "" },
+    { uri: "postgres://pgbob:Zq44@pghost1:5432/prod?sslmode=disable", confirm: "pghost1:5432/prod" },
+    { uri: "postgres://pgbob:Zq33@pghost1:5432/prod?sslmode=prefer", confirm: "pghost1:5432/prod" },
+    { uri: "postgres://pgbob:Zq22@pghost1:5432/prod?sslrejectunauthorized=false", confirm: "pghost1:5432/prod" },
+  ];
+  for (const { uri, confirm } of inputs) {
+    assert.throws(() => requireConfirmedPgTarget(uri, confirm), UsageError);
+    const run = spawnSync(
+      process.execPath,
+      [SCRIPT, `--confirm-target=${confirm}`],
+      {
+        encoding: "utf8",
+        timeout: 60_000,
+        env: { PATH: process.env.PATH, DATA_STORE: "postgres", POSTGRES_URL: uri },
+      },
+    );
+    assert.equal(run.status, 2, `${uri}: ${run.stderr}`);
+    for (const fragment of ["pgbob", "Zq99", "Zq7vKm", "Zq55", "Zq44", "Zq33", "Zq22", "pghost1", "p%40ss"]) {
+      assert.ok(
+        !run.stdout.includes(fragment) && !run.stderr.includes(fragment),
+        `PG refusal holds ${fragment}`,
+      );
+    }
+  }
+});
+
+function findPg19BinDir() {
+  const explicit = process.env.POSTGRES_TEST_BIN;
+  if (explicit && existsSync(path.join(explicit, "postgres"))) return explicit;
+  const cached = path.join(os.homedir(), ".cache", "gogocash-pg19", "pgsql", "bin");
+  if (existsSync(path.join(cached, "postgres"))) return cached;
+  return null;
+}
+
+const pg19Bin = findPg19BinDir();
+const pgSkip = pg19Bin
+  ? false
+  : "no PG19 binaries (set POSTGRES_TEST_BIN or install ~/.cache/gogocash-pg19/pgsql/bin)";
+
+test(
+  "PG19 integration > DATA_STORE=postgres read-only role summarizes queue, preserves privacy, writes nothing, and matches TZ=America/New_York",
+  { skip: pgSkip, timeout: 60_000 },
+  async () => {
+    const tmpDir = mkdtempSync(path.join(os.tmpdir(), "posthog-queue-pg19-"));
+    const dataDir = path.join(tmpDir, "data");
+    const pwFile = path.join(tmpDir, "pgpass");
+    const readerPw = randomBytes(12).toString("hex");
+    writeFileSync(pwFile, "pgtest_secret\n", { mode: 0o600 });
+
+    const init = spawnSync(
+      path.join(pg19Bin, "initdb"),
+      ["-D", dataDir, "-U", "pgtest", "--auth=scram-sha-256", `--pwfile=${pwFile}`, "-E", "UTF8", "--locale=C"],
+      { encoding: "utf8" },
+    );
+    assert.equal(init.status, 0, init.stderr);
+
+    const pgPort = await new Promise((resolvePort) => {
+      const s = net.createServer().listen(0, "127.0.0.1", () => {
+        const { port: p } = s.address();
+        s.close(() => resolvePort(p));
+      });
+    });
+
+    const pgProc = spawn(
+      path.join(pg19Bin, "postgres"),
+      [
+        "-D", dataDir,
+        "-p", String(pgPort),
+        "-h", "127.0.0.1",
+        "-c", "listen_addresses=127.0.0.1",
+        "-c", "unix_socket_directories=",
+        "-c", "fsync=off",
+        "-c", "synchronous_commit=off",
+        "-c", "full_page_writes=off",
+      ],
+      { stdio: ["ignore", "pipe", "pipe"] },
+    );
+
+    const adminUri = `postgres://pgtest:pgtest_secret@127.0.0.1:${pgPort}/postgres`;
+    const pgReaderUri = `postgres://pgreader:${readerPw}@127.0.0.1:${pgPort}/postgres`;
+    const pool = new PgPool({ connectionString: adminUri, max: 2 });
+
+    try {
+      const deadline = Date.now() + 15_000;
+      let ready = false;
+      while (Date.now() < deadline) {
+        try {
+          await pool.query("SELECT 1");
+          ready = true;
+          break;
+        } catch {
+          await new Promise((r) => setTimeout(r, 100));
+        }
+      }
+      assert.ok(ready, "PG19 failed to start");
+
+      const migrationsDir = path.resolve(here, "../../apps/api/src/data-access/postgres/migrations");
+      const files = readdirSync(migrationsDir)
+        .filter((f) => /^\d{4}_[a-z0-9_]+\.sql$/.test(f))
+        .sort();
+      const migClient = await pool.connect();
+      try {
+        for (const file of files) {
+          const sql = readFileSync(path.join(migrationsDir, file), "utf8");
+          await migClient.query("BEGIN");
+          await migClient.query(sql);
+          await migClient.query("COMMIT");
+        }
+      } finally {
+        migClient.release();
+      }
+
+      await pool.query(`CREATE ROLE pgreader LOGIN PASSWORD '${readerPw}'`);
+      await pool.query("GRANT USAGE ON SCHEMA public TO pgreader");
+      await pool.query(`GRANT SELECT ON TABLE ${COLL} TO pgreader`);
+
+      // Prove read-only PG role cannot write
+      const roClient = new PgClient({ connectionString: pgReaderUri });
+      await roClient.connect();
+      try {
+        await assert.rejects(
+          roClient.query(`DELETE FROM ${COLL}`),
+          (err) => err.code === "42501",
+        );
+      } finally {
+        await roClient.end();
+      }
+
+      // Empty table gives zeroed report
+      const emptyClient = new PgClient({ connectionString: pgReaderUri });
+      await emptyClient.connect();
+      try {
+        const report = json(
+          await runQueueState(readOnlyPgDb(emptyClient, 5000), { now: NOW }),
+        );
+        assert.equal(report.total, 0);
+        assert.equal(report.waiting.count, 0);
+        assert.equal(report.done.count, 0);
+      } finally {
+        await emptyClient.end();
+      }
+
+      const markers = {
+        distinct: "DISTINCT-PG-SECRET",
+        hash: "HASH-PG-SECRET",
+        err: "ERROR-PG-SECRET",
+        lease: "LEASE-PG-SECRET",
+      };
+      const ids = Array.from({ length: 6 }, (_, i) => `65000000000000000000000${i + 1}`);
+      await pool.query(
+        `INSERT INTO ${COLL} (
+           id, distinct_id, user_id_hash, status, attempts, available_at,
+           lease_token, last_error, vendor_job_id, error_count, requested_at, completed_at
+         ) VALUES
+           ($1, $7, $8, 'pending', 2, $11, $9, $10, NULL, 0, $12, NULL),
+           ($2, $13, $8, 'pending', 8, $11, $9, $10, 'job-2', 1, $14, NULL),
+           ($3, $15, $8, 'leased', 1, $11, $9, $10, '', 0, $16, NULL),
+           ($4, $17, $8, 'failed', 9, $11, $9, $10, 'job-4', 3, $18, NULL),
+           ($5, $19, $8, 'completed', 1, $11, $9, $10, 'job-5', 0, $16, $20),
+           ($6, $21, $8, 'suppressed', 0, $11, $9, $10, NULL, 0, $16, $22)`,
+        [
+          ids[0], ids[1], ids[2], ids[3], ids[4], ids[5],
+          `${markers.distinct}-1`, markers.hash, markers.lease, markers.err, NOW,
+          daysAgo(14),
+          `${markers.distinct}-2`, daysAgo(15),
+          `${markers.distinct}-3`, daysAgo(7),
+          `${markers.distinct}-4`, daysAgo(40),
+          `${markers.distinct}-5`, daysAgo(2),
+          `${markers.distinct}-6`, daysAgo(10),
+        ],
+      );
+
+      const nyClient = new PgClient({ connectionString: pgReaderUri });
+      await nyClient.connect();
+      try {
+        await nyClient.query("SET TIME ZONE 'America/New_York'");
+        const report = json(
+          await runQueueState(readOnlyPgDb(nyClient, 5000), { now: NOW }),
+        );
+        assert.equal(report.total, 6);
+        assert.deepEqual(report.by_status, {
+          pending: 2,
+          leased: 1,
+          completed: 1,
+          failed: 1,
+          suppressed: 1,
+          other: 0,
+        });
+        assert.equal(report.waiting.count, 3);
+        assert.equal(report.waiting.oldest_requested_age_days, 15);
+        assert.equal(report.waiting.newest_requested_age_days, 7);
+        assert.equal(report.waiting.older_than_14_days, 1);
+        assert.equal(report.waiting.older_than_7_days, 2);
+        assert.equal(report.waiting.request_sent, 1);
+        assert.equal(report.waiting.request_never_sent, 2);
+        assert.equal(report.waiting.max_attempts, 8);
+        assert.equal(report.waiting.with_attempts_at_least_8, 1);
+        assert.equal(report.failed.count, 1);
+        assert.equal(report.failed.oldest_requested_age_days, 40);
+        assert.equal(report.done.count, 2);
+        assert.equal(report.done.request_sent, 1);
+        assert.equal(report.done.request_never_sent, 1);
+        assert.equal(report.done.oldest_completed_age_days, 10);
+        assert.equal(report.done.newest_completed_age_days, 2);
+      } finally {
+        await nyClient.end();
+      }
+
+      const cliRun = spawnSync(
+        process.execPath,
+        [SCRIPT, `--confirm-target=127.0.0.1:${pgPort}/postgres`],
+        {
+          encoding: "utf8",
+          timeout: 60_000,
+          env: {
+            PATH: process.env.PATH,
+            TZ: "America/New_York",
+            DATA_STORE: "postgres",
+            POSTGRES_URL: pgReaderUri,
+          },
+        },
+      );
+      assert.equal(cliRun.status, 0, cliRun.stderr);
+      const combined = `${cliRun.stdout}\n${cliRun.stderr}`;
+      for (const marker of Object.values(markers)) {
+        assert.ok(!combined.includes(marker), `output leaked ${marker}`);
+      }
+      for (const id of ids) {
+        assert.ok(!combined.includes(id), `output leaked id ${id}`);
+      }
+      assert.ok(!combined.includes(readerPw), "output leaked PG password");
+      assert.ok(!combined.includes("pgreader"), "output leaked PG user");
+      assert.equal(json(cliRun.stdout).total, 6);
+
+      // Connection failure prints no password or host
+      const badRun = spawnSync(
+        process.execPath,
+        [SCRIPT, `--confirm-target=127.0.0.1:${pgPort}/postgres`],
+        {
+          encoding: "utf8",
+          timeout: 60_000,
+          env: {
+            PATH: process.env.PATH,
+            DATA_STORE: "postgres",
+            POSTGRES_URL: `postgres://pgreader:WrongPgPw99@127.0.0.1:${pgPort}/postgres`,
+          },
+        },
+      );
+      assert.equal(badRun.status, 1, badRun.stderr);
+      assert.ok(!badRun.stderr.includes("WrongPgPw99"));
+      assert.ok(!badRun.stderr.includes("127.0.0.1"));
+      assert.match(badRun.stderr, /posthog-deletion-queue-state failed \(/);
+    } finally {
+      await pool.end().catch(() => {});
+      await new Promise((resolveExit) => {
+        pgProc.once("exit", resolveExit);
+        pgProc.kill("SIGTERM");
+        setTimeout(() => {
+          pgProc.kill("SIGKILL");
+          resolveExit();
+        }, 3000);
+      });
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
   },
 );

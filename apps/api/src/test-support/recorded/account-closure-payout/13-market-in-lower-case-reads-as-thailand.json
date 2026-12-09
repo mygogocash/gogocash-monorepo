@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/withdraw/account-closure-payout"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "168",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a8-9xlyr6CEbi+oLkv0YKNaTpTP6M8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "amount": 1234.56,
+      "currency": "THB",
+      "min_withdraw": 100,
+      "payable": true,
+      "reason": null,
+      "bank": {
+        "bank_name": "Synthetic Bank",
+        "account_last4": "0006"
+      },
+      "files_on_delete": false
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64050a000000000000000009\"}},\"projection\":{\"market\":1,\"wallet_frozen\":1,\"anonymized_at\":1,\"deletion_requested_at\":1},\"limit\":1,\"singleBatch\":true}",
+      "find withdrawmethods {\"find\":\"withdrawmethods\",\"filter\":{\"user_id\":{\"$oid\":\"64050a000000000000000009\"}}}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64050a000000000000000009\"},\"idempotency_key\":\"account-closure:v1\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "balanceGate": [
+      [
+        "checkWithdraw",
+        "64050a000000000000000009",
+        null,
+        {
+          "staleWhileRevalidate": true
+        }
+      ]
+    ]
+  }
+}

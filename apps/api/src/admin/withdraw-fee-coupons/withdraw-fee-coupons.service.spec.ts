@@ -3,6 +3,11 @@ import { Test } from '@nestjs/testing';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 import { WithdrawFeeCouponsService } from './withdraw-fee-coupons.service';
+import {
+  TRANSACTION_PORT_PROVIDER,
+  mongoSessionOf,
+} from 'src/data-access/transaction.mongo.adapter';
+import { WITHDRAW_FEE_COUPONS_PORT_PROVIDER } from './withdraw-fee-coupons.mongo.adapter';
 import { WithdrawFeeCoupon } from 'src/withdraw/schemas/withdraw-fee-coupon.schema';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import {
@@ -29,7 +34,12 @@ describe('WithdrawFeeCouponsService', () => {
   const countDocuments = jest.fn();
   const findById = jest.fn();
   const append = jest.fn().mockResolvedValue(undefined);
-  const appendRequired = jest.fn().mockResolvedValue(undefined);
+  const recordedSessions: unknown[] = [];
+  const appendRequired = jest.fn(async (_entry?: unknown, tx?: unknown) => {
+    if (tx && typeof tx === 'object' && 'kind' in tx) {
+      recordedSessions.push(mongoSessionOf(tx as never));
+    }
+  });
   const withTransaction = jest.fn();
   const endSession = jest.fn().mockResolvedValue(undefined);
   const session = { withTransaction, endSession };
@@ -41,7 +51,14 @@ describe('WithdrawFeeCouponsService', () => {
     countDocuments.mockReset();
     findById.mockReset();
     append.mockClear();
-    appendRequired.mockReset().mockResolvedValue(undefined);
+    appendRequired
+      .mockReset()
+      .mockImplementation(async (_entry?: unknown, tx?: unknown) => {
+        if (tx && typeof tx === 'object' && 'kind' in tx) {
+          recordedSessions.push(mongoSessionOf(tx as never));
+        }
+      });
+    recordedSessions.length = 0;
     withTransaction
       .mockReset()
       .mockImplementation(async (callback: () => Promise<void>) => callback());
@@ -53,6 +70,10 @@ describe('WithdrawFeeCouponsService', () => {
     const moduleRef = await Test.createTestingModule({
       providers: [
         WithdrawFeeCouponsService,
+        // #6405 Part Q1a, PR B: the model and the connection below are
+        // reached through the port's MongoDB adapter and TransactionPort.
+        WITHDRAW_FEE_COUPONS_PORT_PROVIDER,
+        TRANSACTION_PORT_PROVIDER,
         {
           provide: getModelToken(WithdrawFeeCoupon.name),
           useValue: {
@@ -64,7 +85,7 @@ describe('WithdrawFeeCouponsService', () => {
         },
         {
           provide: AdminActivityService,
-          useValue: { append, appendRequired },
+          useValue: { append, appendRequiredInTx: appendRequired },
         },
         { provide: getConnectionToken(), useValue: { startSession } },
       ],
@@ -225,8 +246,9 @@ describe('WithdrawFeeCouponsService', () => {
         actor_id: actor.id,
         actor_label: actor.label,
       }),
-      session,
+      expect.objectContaining({ kind: 'transaction-token' }),
     );
+    expect(recordedSessions).toEqual([session]);
   });
 
   it.each([
@@ -283,7 +305,7 @@ describe('WithdrawFeeCouponsService', () => {
       );
       expect(appendRequired).toHaveBeenCalledWith(
         expect.objectContaining({ action: 'fee_coupon.created' }),
-        session,
+        expect.objectContaining({ kind: 'transaction-token' }),
       );
       expect(withTransaction).toHaveBeenCalledTimes(1);
       expect(endSession).toHaveBeenCalledTimes(1);
@@ -366,7 +388,7 @@ describe('WithdrawFeeCouponsService', () => {
       expect(withTransaction).toHaveBeenCalledTimes(1);
       expect(appendRequired).toHaveBeenCalledWith(
         expect.objectContaining({ action: 'fee_coupon.created' }),
-        session,
+        expect.objectContaining({ kind: 'transaction-token' }),
       );
       expect(endSession).toHaveBeenCalledTimes(1);
     });
@@ -396,7 +418,7 @@ describe('WithdrawFeeCouponsService', () => {
       expect(coupon.save).toHaveBeenCalledWith({ session });
       expect(appendRequired).toHaveBeenCalledWith(
         expect.objectContaining({ action: 'fee_coupon.updated' }),
-        session,
+        expect.objectContaining({ kind: 'transaction-token' }),
       );
       expect(withTransaction).toHaveBeenCalledTimes(1);
       expect(endSession).toHaveBeenCalledTimes(1);
@@ -461,7 +483,7 @@ describe('WithdrawFeeCouponsService', () => {
       expect(coupon.save).toHaveBeenCalledWith({ session });
       expect(appendRequired).toHaveBeenCalledWith(
         expect.objectContaining({ action: 'fee_coupon.updated' }),
-        session,
+        expect.objectContaining({ kind: 'transaction-token' }),
       );
       expect(withTransaction).toHaveBeenCalledTimes(1);
       expect(endSession).toHaveBeenCalledTimes(1);
@@ -580,9 +602,10 @@ describe('WithdrawFeeCouponsService', () => {
                 discount_mode: before.discount_mode,
               },
             },
-            session,
+            expect.objectContaining({ kind: 'transaction-token' }),
           ],
         ]);
+        expect(recordedSessions).toEqual([session]);
         expect(withTransaction).toHaveBeenCalledTimes(1);
         expect(endSession).toHaveBeenCalledTimes(1);
       },
@@ -616,8 +639,9 @@ describe('WithdrawFeeCouponsService', () => {
             action: 'fee_coupon.updated',
             actor_id: 'admin-1',
           }),
-          session,
+          expect.objectContaining({ kind: 'transaction-token' }),
         );
+        expect(recordedSessions).toEqual([session]);
       },
     );
 
@@ -859,7 +883,7 @@ describe('WithdrawFeeCouponsService', () => {
           action: 'fee_coupon.updated',
           actor_id: 'admin-1',
         }),
-        session,
+        expect.objectContaining({ kind: 'transaction-token' }),
       );
       expect(withTransaction).toHaveBeenCalledTimes(1);
       expect(endSession).toHaveBeenCalledTimes(1);

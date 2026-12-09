@@ -13,6 +13,7 @@ import Button from "@/components/ui/button/Button";
 import toast from "react-hot-toast";
 import { isDirty } from "@/lib/isDirty";
 import { devApiError } from "@/lib/devConsole";
+import { cryptoRandomBase36 } from "@/lib/securityPrimitives";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { MAX_ADMIN_UPLOAD_BYTES } from "@/lib/uploadLimits";
 import {
@@ -77,7 +78,7 @@ const DURATION_LABELS: Record<AppOpenPopupDuration, string> = {
 };
 
 function makeKey() {
-  return `popup-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+  return `popup-${Date.now()}-${cryptoRandomBase36(7)}`;
 }
 
 function serverToItem(popup: AppOpenPopup): AppOpenPopupFormItem {
@@ -384,6 +385,7 @@ export default function AppOpenPopupSettingsForm({
     [items, initialSnapshot],
   );
 
+  // eslint-disable-next-line react-hooks/purity -- each draft's status is judged at the current time
   const now = new Date();
 
   if (loadError) {
