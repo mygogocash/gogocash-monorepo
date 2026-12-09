@@ -188,6 +188,8 @@ describe("CouponsPage: drawn states", () => {
     expect(within(panel).getByText("40")).toBeTruthy();
     expect(within(panel).getByText("Code copied")).toBeTruthy();
     expect(within(panel).getByText("12")).toBeTruthy();
+    // The server's copy rate is a percentage already: never 3000%.
+    expect(within(panel).getByText("30.0%")).toBeTruthy();
     expect(within(panel).getByText("Uses recorded")).toBeTruthy();
   });
 
