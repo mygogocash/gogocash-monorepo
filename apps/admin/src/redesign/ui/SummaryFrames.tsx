@@ -76,6 +76,11 @@ type Props = {
   onToggle?: (key: string) => void;
   /** Small-frame minimum column: 180 on Page 5, 220 (the default) on Page 4. */
   typeMinWidth?: 180 | 220;
+  /**
+   * The frames are the answer to an action (a preview, a dry run, an apply):
+   * drawn at once, never counted, so no motion delays the answer.
+   */
+  still?: boolean;
 };
 
 const FRAME = "rounded-ggc-2xl border bg-ggc-surface min-w-0";
@@ -92,18 +97,20 @@ function NumberLine({
   unit,
   sub,
   large,
+  still,
 }: {
   value: ReactNode;
   unit: string;
   sub?: ReactNode;
   large: boolean;
+  still: boolean;
 }) {
   return (
     <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1 tabular-nums">
       <span
         className={`${large ? "text-ggc-stat-large" : "text-ggc-stat"} text-ggc-ink font-bold`}
       >
-        {isAdminDesignMixOn("motion-extras") ? (
+        {!still && isAdminDesignMixOn("motion-extras") ? (
           <CountUp value={value} />
         ) : (
           value
@@ -155,6 +162,7 @@ export default function SummaryFrames({
   pressedKey = null,
   onToggle,
   typeMinWidth = 220,
+  still = false,
 }: Props) {
   return (
     <div className="flex flex-col gap-4">
@@ -171,6 +179,7 @@ export default function SummaryFrames({
                 unit={total.unit}
                 sub={total.sub}
                 large
+                still={still}
               />
               {total.foot ? (
                 <span className="text-ggc-caption text-ggc-ink-faint mt-2 tabular-nums">
@@ -232,6 +241,7 @@ export default function SummaryFrames({
                     unit={type.unit}
                     sub={type.sub}
                     large={false}
+                    still={still}
                   />
                 </span>
               </>
