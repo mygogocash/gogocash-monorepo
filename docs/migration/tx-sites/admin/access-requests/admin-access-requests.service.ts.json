@@ -1,0 +1,71 @@
+{
+  "file": "admin/access-requests/admin-access-requests.service.ts",
+  "wrappers": [
+    {
+      "name": "runInTx",
+      "file": "admin/access-requests/admin-access-requests.service.ts",
+      "reach": "private"
+    }
+  ],
+  "sites": [
+    {
+      "kind": "wrapper",
+      "file": "admin/access-requests/admin-access-requests.service.ts",
+      "enclosing": "AdminAccessRequestsService.runInTx",
+      "via": "TransactionPort.run",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "fn"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/access-requests/admin-access-requests.service.ts",
+      "enclosing": "AdminAccessRequestsService.submit",
+      "via": "runInTx",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequiredInTx",
+        "this.requests.upsertPending"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/access-requests/admin-access-requests.service.ts",
+      "enclosing": "AdminAccessRequestsService.approve",
+      "via": "runInTx",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.accounts.createAdmin",
+        "this.adminActivity.appendRequiredInTx",
+        "this.findExistingAdminsByEmail",
+        "this.requests.findByIdForUpdate",
+        "this.requests.markApproved"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/access-requests/admin-access-requests.service.ts",
+      "enclosing": "AdminAccessRequestsService.reject",
+      "via": "runInTx",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequiredInTx",
+        "this.requests.findByIdForUpdate",
+        "this.requests.markRejected"
+      ],
+      "unresolved": true
+    }
+  ]
+}
