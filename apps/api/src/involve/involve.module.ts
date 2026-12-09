@@ -1,7 +1,10 @@
 import { Module } from '@nestjs/common';
 import { InvolveService } from './involve.service';
+import { INVOLVE_CATALOGUE_SYNC_PORT_PROVIDER } from './involve-catalogue-sync.mongo.adapter';
 import { INVOLVE_CLICK_WRITE_PORT_PROVIDER } from './involve-click-write.mongo.adapter';
-import { INVOLVE_MINT_RESERVATION_PORT_PROVIDER } from './involve-mint-reservation.mongo.adapter';
+import { MongoInvolveMintReservationAdapter } from './involve-mint-reservation.mongo.adapter';
+import { InvolveMintReservationPort } from './involve-mint-reservation.port';
+import { PostgresInvolveMintReservationAdapter } from './involve-mint-reservation.postgres.adapter';
 import { INVOLVE_READ_PORT_PROVIDER } from './involve-read.mongo.adapter';
 import { INVOLVE_STORAGE_INDEX_PORT_PROVIDER } from './involve-storage-index.mongo.adapter';
 import { InvolveMintQuotaService } from './involve-mint-quota.service';
@@ -17,13 +20,21 @@ import {
   InvolveTrackingLivenessRunSchema,
 } from './schemas/involve-tracking-liveness-run.schema';
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
+import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module';
 import { ConversionIngestService } from './conversion-ingest.service';
 import { CONVERSION_INGEST_PORT_PROVIDER } from './conversion-ingest.mongo.adapter';
-import { INVOLVE_MINT_QUOTA_PORT_PROVIDER } from './involve-mint-quota.mongo.adapter';
-import { MINT_LEDGER_RETENTION_PORT_PROVIDER } from './mint-ledger-retention.mongo.adapter';
-import { REJECTION_REASON_PORT_PROVIDER } from './rejection-reason.mongo.adapter';
+import { MongoInvolveMintQuotaAdapter } from './involve-mint-quota.mongo.adapter';
+import { InvolveMintQuotaPort } from './involve-mint-quota.port';
+import { PostgresInvolveMintQuotaAdapter } from './involve-mint-quota.postgres.adapter';
+import { MongoMintLedgerRetentionAdapter } from './mint-ledger-retention.mongo.adapter';
+import { MintLedgerRetentionPort } from './mint-ledger-retention.port';
+import { PostgresMintLedgerRetentionAdapter } from './mint-ledger-retention.postgres.adapter';
+import { MongoRejectionReasonAdapter } from './rejection-reason.mongo.adapter';
+import { RejectionReasonPort } from './rejection-reason.port';
+import { PostgresRejectionReasonAdapter } from './rejection-reason.postgres.adapter';
+import { PARTNER_REVERSAL_PORT_PROVIDER } from 'src/withdraw/partner-reversal.mongo.adapter';
 import { CacheModule } from '@nestjs/cache-manager';
 import { MongooseModule } from '@nestjs/mongoose';
 import { Offer, OfferSchema } from '../offer/schemas/offer.schema';
@@ -36,6 +47,7 @@ import {
   ConversionSchema,
 } from 'src/withdraw/schemas/conversion.schema';
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
+import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
 import {
   BrandTermsVersion,
   BrandTermsVersionSchema,
@@ -60,12 +72,16 @@ import { QuestProvisionalScoreModule } from 'src/quest-provisional-score/quest-p
 import { SponsorAttributionModule } from 'src/sponsor/sponsor-attribution.module';
 import { TrackingTapModule } from 'src/tracking-tap/tracking-tap.module';
 import { UserDataModule } from 'src/user/user-data.module';
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
 import {
   InvolveShop,
   InvolveShopSchema,
 } from 'src/involve-xtra/schemas/involve-shop.schema';
 import { RejectionReasonService } from './rejection-reason.service';
+import { FLAGGED_PROGRAMME_HOLD_PORT_PROVIDER } from './flagged-programme-hold.mongo.adapter';
 import { FlaggedProgrammeHoldService } from './flagged-programme-hold.service';
+import { OFFER_CASHBACK_ALLOWED_PORT_PROVIDER } from 'src/offer/offer-cashback-allowed.mongo.adapter';
 import { AFFILIATE_CATALOGUE_PORT_PROVIDER } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
 import {
   PartnerFeedBaseline,
@@ -97,6 +113,7 @@ import {
     // involve.module.spec asserts this too.
     OpsAlertModule,
     AdminActivityModule,
+    AdminScopeModule,
     // #3825 — the unhide go-live gate injects ProgrammeRulesService REQUIRED.
     // Leaf-only imports (see programme-rules.module.ts), so no cycle.
     ProgrammeRulesModule,
@@ -113,6 +130,7 @@ import {
     // `getConversationAllPage` reads through UserReadPort. Leaf module
     // (Mongoose only), so it cannot join a cycle.
     UserDataModule,
+    DataAccessModule,
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
       { name: Deeplink.name, schema: DeeplinkSchema },
@@ -155,6 +173,10 @@ import {
         name: PartnerFeedBaseline.name,
         schema: PartnerFeedBaselineSchema,
       },
+      // #6398 Part 7c: the catalogue port's adapter injects Brand too (the
+      // backup partner's and the auto-live's brand reads), so a dropped
+      // registration fails boot.
+      { name: Brand.name, schema: BrandSchema },
       // #3114: ConversionIngestService reads a member's compensations to hold
       // a partner row for an order already compensated. @Optional(), so a
       // dropped registration would stop the hold without any boot error.
@@ -186,7 +208,15 @@ import {
     // #6465 Part 7b: the distributed mint reservation lock. Nothing injects it
     // until Part 8 moves InvolveService onto it;
     // involve-mint-reservation.module.spec pins the wiring.
-    INVOLVE_MINT_RESERVATION_PORT_PROVIDER,
+    ...createStorePortProvider(
+      InvolveMintReservationPort,
+      MongoInvolveMintReservationAdapter,
+      (pool) => new PostgresInvolveMintReservationAdapter(pool),
+    ),
+    // #6465 Part 9: the catalogue sync's offer and Fee Structure calls. Nothing
+    // injects it until Part 10 moves InvolveService onto it;
+    // involve-catalogue-sync.module.spec pins the wiring.
+    INVOLVE_CATALOGUE_SYNC_PORT_PROVIDER,
     // #6398 Part 7a: the catalogue port (the short-list guard's baseline, the
     // hide sweep and the cap-currency guard). InvolveService and
     // FlaggedProgrammeHoldService inject it non-optionally, so a dropped
@@ -194,7 +224,11 @@ import {
     // flagged-programme-hold.catalogue-port.di.spec pin the wiring.
     AFFILIATE_CATALOGUE_PORT_PROVIDER,
     // #6398 Part 3: mint quota reads through its port.
-    INVOLVE_MINT_QUOTA_PORT_PROVIDER,
+    ...createStorePortProvider(
+      InvolveMintQuotaPort,
+      MongoInvolveMintQuotaAdapter,
+      (pool) => new PostgresInvolveMintQuotaAdapter(pool),
+    ),
     InvolveMintQuotaService,
     // #6398 Part 4 PR B: offer and run store for tracking liveness. A dropped
     // provider fails Nest bootstrap because the service injects the port
@@ -205,7 +239,11 @@ import {
     InvolveTokenPrewarmCron,
     // #3109 (D28): the mint ledger keeps a row by its member's order status.
     // #6398 Part 3: retention reads User, Offer and Conversion in its adapter.
-    MINT_LEDGER_RETENTION_PORT_PROVIDER,
+    ...createStorePortProvider(
+      MintLedgerRetentionPort,
+      MongoMintLedgerRetentionAdapter,
+      (pool) => new PostgresMintLedgerRetentionAdapter(pool),
+    ),
     MintLedgerRetentionService,
     MintLedgerRetentionCron,
     ConversionIngestService,
@@ -214,13 +252,24 @@ import {
     // bootstrap, because the service injects the port non-optionally;
     // conversion-ingest.module.spec pins the wiring.
     CONVERSION_INGEST_PORT_PROVIDER,
+    // #6405 Part 34b: the partner reversal line helper's order, marker, fee,
+    // offer, member and line calls (the helper runs inside
+    // ConversionIngestService's reversal). Nothing injects it until PR C
+    // moves the helper onto it; conversion-ingest.module.spec pins the wiring.
+    PARTNER_REVERSAL_PORT_PROVIDER,
     // #3131 — injected @Optional() into ConversionIngestService, so
     // involve.module.spec asserts it stays registered here.
     // #6398 Part 3: rejection reason reads and writes through its port.
-    REJECTION_REASON_PORT_PROVIDER,
+    ...createStorePortProvider(
+      RejectionReasonPort,
+      MongoRejectionReasonAdapter,
+      (pool) => new PostgresRejectionReasonAdapter(pool),
+    ),
     RejectionReasonService,
     // #3118 item 5: injected @Optional() into ConversionIngestService, so
     // involve.module.spec asserts it stays registered here.
+    OFFER_CASHBACK_ALLOWED_PORT_PROVIDER,
+    FLAGGED_PROGRAMME_HOLD_PORT_PROVIDER,
     FlaggedProgrammeHoldService,
     JwtService,
     RateLimitGuard,

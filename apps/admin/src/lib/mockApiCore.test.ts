@@ -8,6 +8,7 @@ import {
 } from "@/lib/mockApiCore";
 import { ROLE_PERMISSIONS } from "@/lib/rbac/permissions";
 import { __resetRolesForTest } from "@/lib/rbac/roleStore";
+import { escapeRegExp } from "@/lib/securityPrimitives";
 
 beforeEach(() => {
   __resetRolesForTest();
@@ -491,7 +492,7 @@ describe("policy category create (mock parity with POST /admin/create-category)"
       .body as Array<{ _id: string; banner?: string }>;
     expect(
       categories.find((category) => category._id === categoryId)?.banner,
-    ).toMatch(new RegExp(`^category-banner/${categoryId}/`));
+    ).toMatch(new RegExp(`^category-banner/${escapeRegExp(categoryId)}/`));
   });
 });
 

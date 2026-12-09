@@ -144,6 +144,7 @@ constant stopped Sep.
    `npm run requeue:quest-score:dry -- --quest=<id>` and
    `npm run requeue:quest-score -- --quest=<id> --apply --confirm-target=<hosts>/<db>`
    do the same. Never add `--apply` to the `:dry` command: `--dry-run` wins.
+
 7. Verify: jobs completed or ingest path proven, projections >0,
    `GET /point/quest-leaderboard/<quest_id>` rows >0.
 
@@ -167,17 +168,19 @@ Refusals, all 409 with nothing paid:
 
 ## UTC window (Bangkok, no DST)
 
-| Month | `window_start_at` | `window_end_exclusive_at` | `arrival_grace_end_at` |
-| --- | --- | --- | --- |
-| Sep 2026 | `2026-08-31T17:00:00.000Z` | `2026-09-30T17:00:00.000Z` | `2026-10-06T17:00:00.000Z` |
-| Oct 2026 | `2026-09-30T17:00:00.000Z` | `2026-10-31T17:00:00.000Z` | `2026-11-06T17:00:00.000Z` |
-| Nov 2026 (live pin, quest `5723351f3844748653028b40`) | `2026-10-31T17:00:00.000Z` | `2026-11-30T17:00:00.000Z` | `2026-12-06T17:00:00.000Z` |
+| Month                                                 | `window_start_at`          | `window_end_exclusive_at`  | `arrival_grace_end_at`     |
+| ----------------------------------------------------- | -------------------------- | -------------------------- | -------------------------- |
+| Sep 2026                                              | `2026-08-31T17:00:00.000Z` | `2026-09-30T17:00:00.000Z` | `2026-10-06T17:00:00.000Z` |
+| Oct 2026                                              | `2026-09-30T17:00:00.000Z` | `2026-10-31T17:00:00.000Z` | `2026-11-06T17:00:00.000Z` |
+| Nov 2026 (quest `5723351f3844748653028b40`)           | `2026-10-31T17:00:00.000Z` | `2026-11-30T17:00:00.000Z` | `2026-12-06T17:00:00.000Z` |
+| Dec 2026 (live pin, quest `4c05737f103f4a8eac5a8b02`) | `2026-11-30T17:00:00.000Z` | `2026-12-31T17:00:00.000Z` | `2027-01-06T17:00:00.000Z` |
 
 Legacy preimage is the quest document's own `start_date` / `end_date` as read
 from production, not a fixed rule. Sep used +1 minute on start and −1 minute on
 end exclusive; Nov 2026 starts exactly on the window start
-(`2026-10-31T17:00:00.000Z`) and ends at `2026-11-30T16:59:00.000Z`. Read the
-new quest's dates before pinning.
+(`2026-10-31T17:00:00.000Z`) and ends at `2026-11-30T16:59:00.000Z`; Dec 2026
+starts at `2026-11-30T17:01:00.000Z` and ends at `2026-12-31T16:59:00.000Z`.
+Read the new quest's dates before pinning.
 
 The quest document's own `start_date` / `end_date` may use that inset (Sep
 live end is `2026-09-30T16:59:00.000Z`). The **scope constant** uses the

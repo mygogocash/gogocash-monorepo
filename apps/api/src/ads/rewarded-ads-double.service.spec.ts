@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { MongoAdDoubleLedgerAdapter } from './ad-double-ledger.mongo.adapter';
 import { MongoRewardedAdPermitAdapter } from './rewarded-ad-permit.mongo.adapter';
 import { RewardedAdsDoubleService } from './rewarded-ads-double.service';
 import {
@@ -16,7 +17,7 @@ const CHECKIN_KEY = `daily_checkin:${USER}:${DAY}`;
 function setup() {
   const store = createFakeAdsStore(() => NOW);
   const service = new RewardedAdsDoubleService(
-    store.pointModel as never,
+    new MongoAdDoubleLedgerAdapter(store.pointModel as never),
     new MongoRewardedAdPermitAdapter(store.permitModel as never),
   );
   return { store, service };

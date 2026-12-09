@@ -3,6 +3,7 @@ import {
   FirebaseAuthGuard,
   resetSessionVersionCacheForTests,
 } from './firebase-auth.guard';
+import { MongoMemberGuardAccountsAdapter } from './member-guard-accounts.mongo.adapter';
 
 jest.mock('./firebase-admin.provider', () => ({
   getAdminAuth: jest.fn(),
@@ -38,7 +39,13 @@ describe('FirebaseAuthGuard (backend JWT path)', () => {
     }));
     const userModel = { findOne } as never;
     const jwtService = { verify: jest.fn(() => claims) } as never;
-    return { findOne, guard: new FirebaseAuthGuard(userModel, jwtService) };
+    return {
+      findOne,
+      guard: new FirebaseAuthGuard(
+        new MongoMemberGuardAccountsAdapter(userModel),
+        jwtService,
+      ),
+    };
   };
 
   const contextFor = () => {
@@ -224,7 +231,7 @@ describe('FirebaseAuthGuard (backend JWT path)', () => {
         lean: () => ({ exec: () => Promise.reject(new Error('mongo down')) }),
       }));
       const guard = new FirebaseAuthGuard(
-        { findOne } as never,
+        new MongoMemberGuardAccountsAdapter({ findOne } as never),
         {
           verify: jest.fn(() => ({
             firebaseId: 'firebase-uid',

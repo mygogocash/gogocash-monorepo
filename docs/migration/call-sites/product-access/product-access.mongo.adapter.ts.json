@@ -1,7 +1,7 @@
 {
   "file": "product-access/product-access.mongo.adapter.ts",
   "module": "product-access",
-  "calls": 10,
+  "calls": 15,
   "inTransaction": 0,
   "moved": true,
   "locked": false,
@@ -9,6 +9,11 @@
     {
       "model": "ProductAccessGrant",
       "calls": 6,
+      "passingSession": 0
+    },
+    {
+      "model": "User",
+      "calls": 5,
       "passingSession": 0
     },
     {

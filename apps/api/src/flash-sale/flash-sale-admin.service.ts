@@ -33,7 +33,6 @@ import {
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 import { CountriesService } from 'src/countries/countries.service';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import {
   TransactionPort,
   type TransactionToken,
@@ -243,7 +242,7 @@ export class FlashSaleAdminService {
         } satisfies FlashSaleCampaignInsert,
         tx,
       );
-      await this.activity.appendRequired(
+      await this.activity.appendRequiredInTx(
         {
           actor_type: 'admin',
           actor_id: actor.id,
@@ -257,7 +256,7 @@ export class FlashSaleAdminService {
             ...activityGeoMetadata([campaign.market], access),
           },
         },
-        mongoSessionOf(tx),
+        tx,
       );
       return row;
     });
@@ -287,7 +286,7 @@ export class FlashSaleAdminService {
         tx,
       );
       if (!row) throw new NotFoundException('Flash Sale not found.');
-      await this.activity.appendRequired(
+      await this.activity.appendRequiredInTx(
         {
           actor_type: 'admin',
           actor_id: actor.id,
@@ -307,7 +306,7 @@ export class FlashSaleAdminService {
             ),
           },
         },
-        mongoSessionOf(tx),
+        tx,
       );
       return { saved: row, existing: current };
     });
@@ -336,7 +335,7 @@ export class FlashSaleAdminService {
       if (deletedCount === 0) {
         throw new NotFoundException('Flash Sale not found.');
       }
-      await this.activity.appendRequired(
+      await this.activity.appendRequiredInTx(
         {
           actor_type: 'admin',
           actor_id: actor.id,
@@ -350,7 +349,7 @@ export class FlashSaleAdminService {
             ...activityGeoMetadata([storedMarket], access),
           },
         },
-        mongoSessionOf(tx),
+        tx,
       );
       return storedMarket;
     });

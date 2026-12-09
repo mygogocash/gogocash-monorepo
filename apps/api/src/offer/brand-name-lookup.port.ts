@@ -1,13 +1,7 @@
-/**
- * The Brand name read the customer offer-name helper uses (#6463 Part 5).
- * Brand stays owned by #6464. This port is the named exception the offer
- * module will declare when Part 18 lists it. `MongoBrandNameLookupAdapter`
- * is the MongoDB side. A store failure throws.
- */
-export type BrandNameRow = {
-  id: string;
-  brand_name: unknown;
-};
+import type { EnabledBrandNameRow } from 'src/brand/brand-read.port';
+
+/** The Brand name read the customer offer-name helper uses. Store failures throw. */
+export type BrandNameRow = EnabledBrandNameRow;
 
 export abstract class BrandNameLookupPort {
   /**

@@ -25,10 +25,6 @@ import {
   type TestPostgres,
 } from 'src/test-support/local-postgres';
 import {
-  prismaOnPool,
-  type SpecPrismaClient,
-} from 'src/test-support/prisma-on-pool';
-import {
   startRecordedApp,
   type BootHandles,
   type RecordedRequest,
@@ -580,7 +576,6 @@ describeBoth(
     jest.setTimeout(180_000);
     let server: TestPostgres;
     let pool: ReturnType<TestPostgres['newPool']>;
-    let prisma: SpecPrismaClient;
     let schema: string;
     let adapter: PostgresSearchTermsAdapter | undefined;
     let side: Connection;
@@ -634,9 +629,8 @@ describeBoth(
       server = await startTestPostgres();
       schema = await server.createSchema('recorded');
       pool = server.newPool(4);
-      prisma = await prismaOnPool(pool);
       await applyMigrationFile(pool, '0017_search_terms.sql', schema);
-      adapter = new PostgresSearchTermsAdapter(prisma, schema);
+      adapter = new PostgresSearchTermsAdapter(pool, schema);
       const database = `recorded_admin_search_terms_${process.pid}_${Date.now()}`;
       const handles: BootHandles = {};
       const progress = bootProgress();
@@ -680,7 +674,6 @@ describeBoth(
       await side?.close();
       await mongoConnection?.dropDatabase().catch(() => undefined);
       await app?.close();
-      await prisma?.$disconnect().catch(() => undefined);
       await server?.stop();
       jest.useRealTimers();
     });

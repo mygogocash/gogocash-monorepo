@@ -1,0 +1,60 @@
+{
+  "call": {
+    "method": "purgeForUser",
+    "userId": "6404a7000000000000000020"
+  },
+  "output": {
+    "rejected": {
+      "name": "MongoServerError",
+      "code": 2,
+      "codeName": "BadValue",
+      "message": "Failed to optimize pipeline :: caused by :: can't $divide by zero"
+    }
+  },
+  "effects": {
+    "spend_import_jobs": [],
+    "spend_txs": [],
+    "spend_wallets": [],
+    "spend_categories": [],
+    "spend_bank_connections": [],
+    "calls": [
+      {
+        "method": "isConfigured",
+        "commandsStartedBefore": 0
+      }
+    ],
+    "logs": [],
+    "commands": [
+      {
+        "concurrent": [
+          {
+            "op": "find",
+            "collection": "spend_bank_connections_failing_read",
+            "arguments": [
+              [
+                "filter",
+                [
+                  [
+                    "user_id",
+                    {
+                      "$oid": "6404a7000000000000000020"
+                    }
+                  ]
+                ]
+              ],
+              [
+                "projection",
+                [
+                  [
+                    "saltedge_customer_id",
+                    1
+                  ]
+                ]
+              ]
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

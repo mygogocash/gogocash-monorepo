@@ -7,7 +7,7 @@ import {
   type CallSiteShard,
 } from './call-site-inventory';
 import { serializeRows } from './inventory-rows';
-import { byCodeUnit } from './mongo-feature-inventory';
+import { byCodeUnit, escapeMarkdownTableCell } from './mongo-feature-inventory';
 
 /**
  * The per-module table for the Stage 1 re-plan (#6529 Part 1, plan on #2137):
@@ -615,7 +615,7 @@ function stage1TotalsLine(table: Stage1Modules, inputs: Stage1Inputs): string {
 
 /** The "Options" section of the generated page: counts and derived Parts, in a fixed order. */
 function renderOptions(options: Stage1Options): string[] {
-  const cell = (text: string) => text.replace(/\|/g, '\\|');
+  const cell = escapeMarkdownTableCell;
   const grid = (head: string[], rows: string[][]) => [
     `| ${head.join(' | ')} |`,
     `| ${head.map(() => '---').join(' | ')} |`,
@@ -693,7 +693,7 @@ export function renderStage1ModulesMarkdown(
   table: Stage1Modules,
   inputs: Stage1Inputs,
 ): string {
-  const cell = (text: string) => text.replace(/\|/g, '\\|');
+  const cell = escapeMarkdownTableCell;
   const grid = (head: string[], rows: string[][]) => [
     `| ${head.join(' | ')} |`,
     `| ${head.map(() => '---').join(' | ')} |`,

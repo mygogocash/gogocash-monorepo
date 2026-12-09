@@ -1,7 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { Model, Types } from 'mongoose';
-
-import type { User } from '../user/schemas/user.schema';
+import type { Types } from 'mongoose';
 
 /**
  * Undeliverable addresses (#5724 slice 3.2).
@@ -153,6 +151,25 @@ export const UNDELIVERABLE_MARK_UNSET = Object.freeze({
   email_undeliverable_fingerprint: '',
 } as const);
 
+/**
+ * One mark to write (#6400 Part 25b): the address `markEmailUndeliverable`
+ * read and checked, its fingerprint, and the event's reason, time and send
+ * time. The store writes it in one compare-and-set
+ * (`ResendWebhookPort.markMemberAddressUndeliverable`).
+ */
+export type UndeliverableAddressMark = {
+  readonly userId: Types.ObjectId;
+  /** The address just read: the write applies only while the member has it. */
+  readonly email: string;
+  /** `emailAddressFingerprint(email)`. */
+  readonly fingerprint: string;
+  readonly reason: EmailUndeliverableReason;
+  /** The event's time. The caller's, never the store's clock. */
+  readonly at: Date;
+  /** When the email the event is about was sent; null when the row has none. */
+  readonly sentAt: Date | null;
+};
+
 export type MarkUndeliverableOutcome =
   | 'marked'
   | 'unchanged'
@@ -161,16 +178,30 @@ export type MarkUndeliverableOutcome =
   | 'not_normalized';
 
 /**
+ * What the mark reads and writes (#6400 Part 25b): the two methods of
+ * `ResendWebhookPort`, so this decision stays the same on every store.
+ */
+type UndeliverableMarkStore = {
+  findMemberAddress(
+    userId: Types.ObjectId,
+  ): Promise<{ email?: unknown } | null>;
+  markMemberAddressUndeliverable(
+    mark: UndeliverableAddressMark,
+  ): Promise<'marked' | 'unchanged'>;
+};
+
+/**
  * Marks the member's address, when the event is about the address the member
  * has now (its recipient's fingerprint matches) and that address is stored
- * trimmed and lower-cased ({@link isMarkableAddress}). One compare-and-set:
+ * trimmed and lower-cased ({@link isMarkableAddress}). One compare-and-set
+ * (`ResendWebhookPort.markMemberAddressUndeliverable`):
  * - `email` is the address just read, so a change that lands meanwhile wins;
  * - an address already marked keeps its first time and reason;
  * - an address cleared at or after the email was sent is not marked again
  *   (a row with no send time can mark only an address never cleared).
  */
 export async function markEmailUndeliverable(
-  users: Model<User>,
+  store: UndeliverableMarkStore,
   input: {
     userId: Types.ObjectId;
     reason: EmailUndeliverableReason;
@@ -179,10 +210,7 @@ export async function markEmailUndeliverable(
     recipientFingerprint: string | undefined;
   },
 ): Promise<MarkUndeliverableOutcome> {
-  const user = (await users
-    .findById(input.userId)
-    .select({ email: 1 })
-    .lean()) as { email?: unknown } | null;
+  const user = await store.findMemberAddress(input.userId);
   const email = typeof user?.email === 'string' ? user.email : null;
   const fingerprint = emailAddressFingerprint(email);
   if (
@@ -195,29 +223,14 @@ export async function markEmailUndeliverable(
   // #5724 review round 2, F2: a mark the member's code cannot clear is never
   // written; the address fails open.
   if (!isMarkableAddress(email)) return 'not_normalized';
-  const result = await users.updateOne(
-    {
-      _id: input.userId,
-      email,
-      email_undeliverable_fingerprint: { $ne: fingerprint },
-      ...(input.sentAt
-        ? {
-            $or: [
-              { email_undeliverable_cleared_at: null },
-              { email_undeliverable_cleared_at: { $lt: input.sentAt } },
-            ],
-          }
-        : { email_undeliverable_cleared_at: null }),
-    },
-    {
-      $set: {
-        email_undeliverable_at: input.at,
-        email_undeliverable_reason: input.reason,
-        email_undeliverable_fingerprint: fingerprint,
-      },
-    },
-  );
-  return result.modifiedCount > 0 ? 'marked' : 'unchanged';
+  return store.markMemberAddressUndeliverable({
+    userId: input.userId,
+    email,
+    fingerprint,
+    reason: input.reason,
+    at: input.at,
+    sentAt: input.sentAt,
+  });
 }
 
 /**
@@ -233,23 +246,25 @@ export async function markEmailUndeliverable(
  * contact save) is covered by the writer that stores it, which lifts the mark
  * itself.
  */
+export type UndeliverableClearStore = {
+  clearMemberAddressUndeliverable(input: {
+    addresses: readonly string[];
+    fingerprint: string;
+    clearedAt: Date;
+  }): Promise<number>;
+};
+
 export async function clearEmailUndeliverable(
-  users: Model<User>,
+  store: UndeliverableClearStore,
   address: string,
   now: Date,
 ): Promise<number> {
   const fingerprint = emailAddressFingerprint(address);
   if (!fingerprint) return 0;
   const typed = address.trim();
-  const result = await users.updateMany(
-    {
-      email: { $in: [...new Set([typed, typed.toLowerCase()])] },
-      email_undeliverable_fingerprint: fingerprint,
-    },
-    {
-      $set: { email_undeliverable_cleared_at: now },
-      $unset: { ...UNDELIVERABLE_MARK_UNSET },
-    },
-  );
-  return result.modifiedCount;
+  return store.clearMemberAddressUndeliverable({
+    addresses: [...new Set([typed, typed.toLowerCase()])],
+    fingerprint,
+    clearedAt: now,
+  });
 }

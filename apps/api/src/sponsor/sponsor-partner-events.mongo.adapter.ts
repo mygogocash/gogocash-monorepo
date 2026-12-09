@@ -1,4 +1,4 @@
-import { Injectable, type Provider } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
@@ -155,9 +155,3 @@ function idString(value: unknown): string | null {
   }
   return null;
 }
-
-/** The partner-event port, on MongoDB, for the sponsor module's providers. */
-export const SPONSOR_PARTNER_EVENTS_PORT_PROVIDER: Provider = {
-  provide: SponsorPartnerEventsPort,
-  useClass: MongoSponsorPartnerEventsAdapter,
-};

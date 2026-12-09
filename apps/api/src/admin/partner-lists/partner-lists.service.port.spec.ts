@@ -5,7 +5,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 
-import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import {
+  MongoTransactionAdapter,
+  mongoSessionOf,
+} from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
@@ -103,11 +106,13 @@ function build(
   const connection = { startSession: jest.fn().mockResolvedValue(session) };
   const transactions = new MongoTransactionAdapter(connection as never);
   const activity = {
-    appendRequired: jest.fn(async (entry: { action: string }, s: unknown) => {
-      log.push(
-        `appendRequired ${entry.action} ${s === session ? 'in run' : 'outside'}`,
-      );
-    }),
+    appendRequiredInTx: jest.fn(
+      async (entry: { action: string }, tx: TransactionToken) => {
+        log.push(
+          `appendRequired ${entry.action} ${(mongoSessionOf(tx) as unknown) === session ? 'in run' : 'outside'}`,
+        );
+      },
+    ),
   };
   const service = new PartnerListsService(
     port as unknown as PartnerListsPort,
@@ -233,7 +238,7 @@ describe('PartnerListsService on PartnerListsPort (#6402 Part 31)', () => {
       ).rejects.toThrow(
         "Optimise's list changed since the preview. Preview again before accepting.",
       );
-      expect(h.activity.appendRequired).not.toHaveBeenCalled();
+      expect(h.activity.appendRequiredInTx).not.toHaveBeenCalled();
     });
 
     it('answers already_accepted from the stored accept, with no write and no row', async () => {
@@ -258,7 +263,7 @@ describe('PartnerListsService on PartnerListsPort (#6402 Part 31)', () => {
         accepted_by_label: 'earlier@example.invalid',
       });
       expect(h.port.acceptRefusedList).not.toHaveBeenCalled();
-      expect(h.activity.appendRequired).not.toHaveBeenCalled();
+      expect(h.activity.appendRequiredInTx).not.toHaveBeenCalled();
     });
 
     it('answers no label for a stored accept whose label is not text', async () => {
@@ -333,7 +338,7 @@ describe('PartnerListsService on PartnerListsPort (#6402 Part 31)', () => {
         expect(error).toBeInstanceOf(ConflictException);
         expect((error as Error).message).toBe(message);
         expect(h.port.acceptRefusedList).not.toHaveBeenCalled();
-        expect(h.activity.appendRequired).not.toHaveBeenCalled();
+        expect(h.activity.appendRequiredInTx).not.toHaveBeenCalled();
       },
     );
 
@@ -381,7 +386,7 @@ describe('PartnerListsService on PartnerListsPort (#6402 Part 31)', () => {
         await expect(
           h.service.accept('optimise', CONFIRM, HQ_ACCESS, ACTOR),
         ).rejects.toBe(down);
-        expect(h.activity.appendRequired).not.toHaveBeenCalled();
+        expect(h.activity.appendRequiredInTx).not.toHaveBeenCalled();
         if (method === 'readBaseline') {
           expect(h.port.acceptRefusedList).not.toHaveBeenCalled();
         }
@@ -391,7 +396,7 @@ describe('PartnerListsService on PartnerListsPort (#6402 Part 31)', () => {
     it('rejects with the error of the activity row, which ends the run', async () => {
       const h = build();
       const refused = new Error('the activity row was refused');
-      h.activity.appendRequired.mockRejectedValueOnce(refused);
+      h.activity.appendRequiredInTx.mockRejectedValueOnce(refused);
       await expect(
         h.service.accept('optimise', CONFIRM, HQ_ACCESS, ACTOR),
       ).rejects.toBe(refused);

@@ -1,4 +1,4 @@
-import { Injectable, type Provider } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
 
@@ -59,9 +59,3 @@ export class MongoCompareAdapter extends ComparePort {
     });
   }
 }
-
-/** The compare port, on MongoDB, for the compare module's providers. */
-export const COMPARE_PORT_PROVIDER: Provider = {
-  provide: ComparePort,
-  useClass: MongoCompareAdapter,
-};

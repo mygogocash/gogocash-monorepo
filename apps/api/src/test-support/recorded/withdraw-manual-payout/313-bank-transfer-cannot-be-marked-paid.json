@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/withdraw/64053b000000000000000015/mark-paid",
+    "body": {
+      "tx_hash": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1",
+      "acknowledged_chain": "CELO",
+      "acknowledged_currency": "USDT",
+      "acknowledged_amount": 9.5,
+      "acknowledged_recipient": "0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "166",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a6-pd+Z9Tk4zdHPucpCwe4r7lMbhNw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Only manual withdrawals can be marked paid",
+      "timestamp": "2099-11-15T10:13:00.000Z",
+      "path": "/withdraw/64053b000000000000000015/mark-paid"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64053a000000000000000002\"}},\"projection\":{\"market\":1,\"email\":1},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"64053b000000000000000015\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /withdraw/64053b000000000000000015/mark-paid -> 400: Only manual withdrawals can be marked paid",
+          "HttpException: Only manual withdrawals can be marked paid"
+        ]
+      }
+    ],
+    "balanceGate": [],
+    "receipts": [],
+    "outside": []
+  }
+}

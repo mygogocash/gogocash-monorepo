@@ -4,6 +4,7 @@ jest.mock('src/auth/firebase-admin.provider', () => ({
 
 import { MODULE_METADATA } from '@nestjs/common/constants';
 
+import { MongoQuestReferralProgrammeAdapter } from './quest-referral-programme.mongo.adapter';
 import { QuestTaskEngineModule } from './quest-task-engine.module';
 import { REFERRAL_V2_START_LINE_PROVIDER } from './referral-v2';
 
@@ -33,19 +34,23 @@ describe('QuestTaskEngineModule referral v2 start line wiring (#2586)', () => {
 
   it('reads the line drawn on the programme singleton', async () => {
     const drawnAt = new Date('2026-10-01T03:00:00.000Z');
-    const read = provider()!.useFactory!({
-      findOne: () => ({
-        lean: async () => ({ referral_v2_started_at: drawnAt }),
-      }),
-    });
+    const read = provider()!.useFactory!(
+      new MongoQuestReferralProgrammeAdapter({
+        findOne: () => ({
+          lean: async () => ({ referral_v2_started_at: drawnAt }),
+        }),
+      } as never),
+    );
 
     await expect(read()).resolves.toEqual(drawnAt);
   });
 
   it('reads no line from an empty collection', async () => {
-    const read = provider()!.useFactory!({
-      findOne: () => ({ lean: async () => null }),
-    });
+    const read = provider()!.useFactory!(
+      new MongoQuestReferralProgrammeAdapter({
+        findOne: () => ({ lean: async () => null }),
+      } as never),
+    );
 
     await expect(read()).resolves.toBeNull();
   });

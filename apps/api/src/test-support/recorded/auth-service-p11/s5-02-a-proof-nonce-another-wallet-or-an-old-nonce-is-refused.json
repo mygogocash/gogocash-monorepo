@@ -1,0 +1,210 @@
+{
+  "call": {
+    "site": "S5",
+    "member": "M_MINIPAY",
+    "calls": [
+      "a proof nonce for this member and wallet",
+      "a nonce for another wallet",
+      "a nonce stored 300001 ms ago",
+      "a nonce stored exactly 300000 ms ago"
+    ]
+  },
+  "output": {
+    "proofNonce": {
+      "refused": {
+        "class": "UnauthorizedException",
+        "status": 401,
+        "response": {
+          "message": "Your wallet sign-in request expired.",
+          "error": "Unauthorized",
+          "statusCode": 401
+        }
+      }
+    },
+    "otherWallet": {
+      "refused": {
+        "class": "UnauthorizedException",
+        "status": 401,
+        "response": {
+          "message": "Your wallet sign-in request expired.",
+          "error": "Unauthorized",
+          "statusCode": 401
+        }
+      }
+    },
+    "tooOld": {
+      "refused": {
+        "class": "UnauthorizedException",
+        "status": 401,
+        "response": {
+          "message": "Your wallet sign-in request expired.",
+          "error": "Unauthorized",
+          "statusCode": 401
+        }
+      }
+    },
+    "atTheBoundary": {
+      "answer": {
+        "userId": "639911000000000000000001",
+        "address": "0x5d5c99edf529335160ff180fa141dd4967fc00d2",
+        "provider": "minipay",
+        "is_new_user": false,
+        "auth_flow": "login",
+        "minted_sha256": [
+          "211f00260d77ff226300cd65ef409d00787f7404736aabc0c240897a49911381",
+          "262d37dbe89f781ea33913b0195ed5ee729d919d59f932202ffc2bdb8abd33ee"
+        ]
+      }
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "findAndModify",
+          "body": {
+            "findAndModify": "siwenonces",
+            "query": {
+              "nonce": "p11nonceS502a",
+              "address": "0x5d5c99edf529335160ff180fa141dd4967fc00d2",
+              "createdAt": {
+                "$gte": {
+                  "$date": {
+                    "$numberLong": "1907643300000"
+                  }
+                }
+              },
+              "purpose": {
+                "$exists": false
+              }
+            },
+            "remove": true,
+            "new": false,
+            "upsert": false
+          }
+        },
+        {
+          "command": "findAndModify",
+          "body": {
+            "findAndModify": "siwenonces",
+            "query": {
+              "nonce": "p11nonceS502b",
+              "address": "0x5d5c99edf529335160ff180fa141dd4967fc00d2",
+              "createdAt": {
+                "$gte": {
+                  "$date": {
+                    "$numberLong": "1907643300000"
+                  }
+                }
+              },
+              "purpose": {
+                "$exists": false
+              }
+            },
+            "remove": true,
+            "new": false,
+            "upsert": false
+          }
+        },
+        {
+          "command": "findAndModify",
+          "body": {
+            "findAndModify": "siwenonces",
+            "query": {
+              "nonce": "p11nonceS502c",
+              "address": "0x5d5c99edf529335160ff180fa141dd4967fc00d2",
+              "createdAt": {
+                "$gte": {
+                  "$date": {
+                    "$numberLong": "1907643300000"
+                  }
+                }
+              },
+              "purpose": {
+                "$exists": false
+              }
+            },
+            "remove": true,
+            "new": false,
+            "upsert": false
+          }
+        },
+        {
+          "command": "findAndModify",
+          "body": {
+            "findAndModify": "siwenonces",
+            "query": {
+              "nonce": "p11nonceS502d",
+              "address": "0x5d5c99edf529335160ff180fa141dd4967fc00d2",
+              "createdAt": {
+                "$gte": {
+                  "$date": {
+                    "$numberLong": "1907643300000"
+                  }
+                }
+              },
+              "purpose": {
+                "$exists": false
+              }
+            },
+            "remove": true,
+            "new": false,
+            "upsert": false
+          }
+        }
+      ],
+      "rows": [
+        {
+          "collection": "users",
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "639911000000000000000001"
+            },
+            "address": "0x5d5c99edf529335160ff180fa141dd4967fc00d2",
+            "createdAt": {
+              "$date": {
+                "$numberLong": "1906520400000"
+              }
+            },
+            "id_firebase": "minipay:0x5d5c99edf529335160ff180fa141dd4967fc00d2",
+            "provider": "minipay",
+            "session_version": {
+              "$numberInt": "2"
+            },
+            "updatedAt": {
+              "$date": {
+                "$numberLong": "1907643600000"
+              }
+            }
+          }
+        },
+        {
+          "collection": "siwenonces",
+          "op": "deleted",
+          "row": {
+            "__v": {
+              "$numberInt": "0"
+            },
+            "_id": {
+              "$oid": "63991100000000000000062d"
+            },
+            "address": "0x5d5c99edf529335160ff180fa141dd4967fc00d2",
+            "createdAt": {
+              "$date": {
+                "$numberLong": "1907643300000"
+              }
+            },
+            "nonce": "p11nonceS502d",
+            "updatedAt": {
+              "$date": {
+                "$numberLong": "1907643300000"
+              }
+            }
+          }
+        }
+      ],
+      "logs": []
+    }
+  }
+}

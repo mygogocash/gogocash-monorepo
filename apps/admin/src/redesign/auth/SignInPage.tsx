@@ -14,9 +14,11 @@ import {
   safeAppPathFromCallback,
 } from "@/lib/safeCallbackUrl";
 
+import { CLOUDFLARE_ACCESS_LOGOUT_PATH } from "@/lib/cloudflareAccessSso";
 import Button from "../ui/Button";
 import FormField from "../ui/FormField";
 import Notice from "../ui/Notice";
+import AuthAlert from "./AuthAlert";
 import AuthPasswordField from "./AuthPasswordField";
 import AuthRemember from "./AuthRemember";
 import AuthShell from "./AuthShell";
@@ -43,6 +45,10 @@ function SignInForm() {
   const searchParams = useSearchParams();
   const showPasswordChanged =
     searchParams.get(PASSWORD_CHANGED_PARAM) === PASSWORD_CHANGED_VALUE;
+  const ssoError = searchParams.get("sso_error");
+  const isNotWhitelistedSso = ssoError === "not_whitelisted";
+  const isFailedSso = ssoError === "access_failed";
+  const showPasswordBreakGlass = searchParams.get("password") === "1";
 
   // Sign in is always on (#5705 P2-18): a password manager can fill the boxes
   // without an input event, and a grey button with no words tells the admin
@@ -121,66 +127,111 @@ function SignInForm() {
   };
 
   return (
-    <AuthShell title="Sign in" subtitle="Use your email and password.">
+    <AuthShell
+      title={isNotWhitelistedSso ? "Access not granted" : "Sign in"}
+      subtitle={
+        isNotWhitelistedSso
+          ? "Only whitelisted admin accounts can open GoGoCash Admin."
+          : "Use your email and password."
+      }
+    >
       <div className="text-left">
         {showPasswordChanged ? (
           <div className="mb-4">
             <Notice tone="confirmation">Password changed</Notice>
           </div>
         ) : null}
-        <form onSubmit={handleSignIn} className="flex flex-col gap-6">
-          {error ? (
-            <p role="alert" className="text-ggc-body text-ggc-danger m-0">
-              {error}
-            </p>
-          ) : null}
-          <FormField
-            id={emailInputId}
-            label="Email"
-            name="email"
-            type="email"
-            value={email}
-            autoComplete="username"
-            onChange={(event) => setEmail(event.target.value)}
-            state={emailMissing ? "invalid" : "default"}
-            help={emailMissing ? "Type your email." : undefined}
-          />
-          <AuthPasswordField
-            id={passwordInputId}
-            label="Password"
-            name="password"
-            value={password}
-            autoComplete="current-password"
-            onChange={setPassword}
-            state={
-              passwordMissing || error === WRONG_EMAIL_OR_PASSWORD
-                ? "invalid"
-                : "default"
-            }
-            help={passwordMissing ? "Type your password." : undefined}
-          />
-          <div className="flex items-center justify-between gap-3">
-            <AuthRemember
-              id={rememberInputId}
-              checked={rememberMe}
-              onChange={setRememberMe}
-            />
-            <Link
-              href="/forgot-password"
-              className="font-ggc text-ggc-body text-ggc-accent focus-visible:outline-ggc-focus rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2"
+        {isNotWhitelistedSso ? (
+          <div className="mb-4 flex flex-col gap-3">
+            <AuthAlert>
+              This Google account is not whitelisted for GoGoCash Admin. Ask a
+              Super Admin to grant access, or switch to a whitelisted account.
+            </AuthAlert>
+            <a
+              href={CLOUDFLARE_ACCESS_LOGOUT_PATH}
+              className="rounded-ggc-md border-ggc-line-strong text-ggc-ink hover:bg-ggc-hover font-ggc text-ggc-body focus-visible:outline-ggc-focus inline-flex items-center justify-center border px-4 py-2.5 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2"
             >
-              Forgot password?
-            </Link>
+              Switch Google account
+            </a>
           </div>
-          <Button
-            type="submit"
-            variant="primary"
-            className="w-full"
-            disabled={isLoading}
-          >
-            {isLoading ? "Signing in" : "Sign in"}
-          </Button>
-        </form>
+        ) : null}
+        {isFailedSso ? (
+          <div className="mb-4 flex flex-col gap-3">
+            <AuthAlert>
+              Could not verify your Google or Passkey session. Try again or
+              switch accounts.
+            </AuthAlert>
+            <div className="flex gap-2">
+              <a
+                href="/api/auth/access-sso"
+                className="rounded-ggc-md bg-ggc-accent text-ggc-on-accent font-ggc text-ggc-body focus-visible:outline-ggc-focus inline-flex flex-1 items-center justify-center px-4 py-2 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2"
+              >
+                Retry sign-in
+              </a>
+              <a
+                href={CLOUDFLARE_ACCESS_LOGOUT_PATH}
+                className="rounded-ggc-md border-ggc-line-strong text-ggc-ink hover:bg-ggc-hover font-ggc text-ggc-body focus-visible:outline-ggc-focus inline-flex flex-1 items-center justify-center border px-4 py-2 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2"
+              >
+                Switch account
+              </a>
+            </div>
+          </div>
+        ) : null}
+        {!isNotWhitelistedSso || showPasswordBreakGlass ? (
+          <form onSubmit={handleSignIn} className="flex flex-col gap-6">
+            {error ? (
+              <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+                {error}
+              </p>
+            ) : null}
+            <FormField
+              id={emailInputId}
+              label="Email"
+              name="email"
+              type="email"
+              value={email}
+              autoComplete="username"
+              onChange={(event) => setEmail(event.target.value)}
+              state={emailMissing ? "invalid" : "default"}
+              help={emailMissing ? "Type your email." : undefined}
+            />
+            <AuthPasswordField
+              id={passwordInputId}
+              label="Password"
+              name="password"
+              value={password}
+              autoComplete="current-password"
+              onChange={setPassword}
+              state={
+                passwordMissing || error === WRONG_EMAIL_OR_PASSWORD
+                  ? "invalid"
+                  : "default"
+              }
+              help={passwordMissing ? "Type your password." : undefined}
+            />
+            <div className="flex items-center justify-between gap-3">
+              <AuthRemember
+                id={rememberInputId}
+                checked={rememberMe}
+                onChange={setRememberMe}
+              />
+              <Link
+                href="/forgot-password"
+                className="font-ggc text-ggc-body text-ggc-accent focus-visible:outline-ggc-focus rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2"
+              >
+                Forgot password?
+              </Link>
+            </div>
+            <Button
+              type="submit"
+              variant="primary"
+              className="w-full"
+              disabled={isLoading}
+            >
+              {isLoading ? "Signing in" : "Sign in"}
+            </Button>
+          </form>
+        ) : null}
       </div>
     </AuthShell>
   );

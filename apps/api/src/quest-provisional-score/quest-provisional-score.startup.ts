@@ -1,11 +1,17 @@
 import {
+  Inject,
   Injectable,
   Logger,
-  OnModuleInit,
+  Optional,
+  type OnModuleInit,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
 import { Connection } from 'mongoose';
+import type { Pool } from 'pg';
+
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 
 import {
   QUEST_PROVISIONAL_SCORE_REQUIRED_INDEXES,
@@ -19,11 +25,24 @@ import {
   provisionalScoreQuestIds,
 } from './quest-provisional-score.policy';
 
+const REQUIRED_POSTGRES_TABLES = [
+  'quest_conversion_score_events',
+  'quest_conversion_score_states',
+  'quest_provisional_score_jobs',
+  'quest_provisional_score_leases',
+  'quest_user_score_projections',
+] as const;
+
 @Injectable()
 export class QuestProvisionalScoreStartupGuard implements OnModuleInit {
   private readonly logger = new Logger(QuestProvisionalScoreStartupGuard.name);
 
-  constructor(@InjectConnection() private readonly connection: Connection) {}
+  constructor(
+    @InjectConnection() private readonly connection: Connection,
+    @Optional()
+    @Inject(POSTGRES_POOL)
+    private readonly pgPool: Pool | null = null,
+  ) {}
 
   async onModuleInit(): Promise<void> {
     const mode = provisionalScoreMode();
@@ -34,17 +53,42 @@ export class QuestProvisionalScoreStartupGuard implements OnModuleInit {
     );
     if (mode === 'off') return;
     this.assertRawAllowlist(ids);
-    // Nest resolves providers before Mongoose has necessarily opened. Reading
-    // `connection.db` here on a cold boot found `undefined` and threw a FATAL
-    // bootstrap error — which reads exactly like the topology check below
-    // failing, and cost this feature months switched off on a wrong diagnosis.
-    // Wait, but bounded: a connection that never opens must still fail the boot.
-    await awaitMongoReadiness(this.connection);
-    await this.assertTransactionalTopology();
-    await this.assertRequiredIndexes();
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      await this.assertPostgresTablesReady();
+    } else {
+      // Nest resolves providers before Mongoose has necessarily opened. Reading
+      // `connection.db` here on a cold boot found `undefined` and threw a FATAL
+      // bootstrap error — which reads exactly like the topology check below
+      // failing, and cost this feature months switched off on a wrong diagnosis.
+      // Wait, but bounded: a connection that never opens must still fail the boot.
+      await awaitMongoReadiness(this.connection);
+      await this.assertTransactionalTopology();
+      await this.assertRequiredIndexes();
+    }
     if (!consumer) {
       this.logger.warn(
         'quest_provisional_score_consumer_disabled active_mode_requires_operator_monitoring=true',
+      );
+    }
+  }
+
+  private async assertPostgresTablesReady(): Promise<void> {
+    if (!this.pgPool) {
+      throw new ServiceUnavailableException(
+        'Quest provisional score Postgres readiness is unavailable.',
+      );
+    }
+    const missing: string[] = [];
+    for (const table of REQUIRED_POSTGRES_TABLES) {
+      const { rows } = await this.pgPool.query<{ rel: string | null }>(
+        'SELECT to_regclass($1) AS rel',
+        [table],
+      );
+      if (!rows[0]?.rel) missing.push(table);
+    }
+    if (missing.length > 0) {
+      throw new ServiceUnavailableException(
+        `Quest provisional score Postgres tables are missing (${missing.join(', ')}). Run migrations before activation.`,
       );
     }
   }

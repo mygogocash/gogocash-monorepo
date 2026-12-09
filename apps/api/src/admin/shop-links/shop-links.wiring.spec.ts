@@ -8,6 +8,7 @@ import { Types } from 'mongoose';
 
 import {
   MongoTransactionAdapter,
+  mongoSessionOf,
   TRANSACTION_PORT_PROVIDER,
 } from 'src/data-access/transaction.mongo.adapter';
 import { TransactionPort } from 'src/data-access/transaction.port';
@@ -51,7 +52,12 @@ async function wired() {
     (stores.connection as { startSession: () => Promise<unknown> })
       .startSession,
   );
-  const appendRequired = jest.fn().mockResolvedValue(undefined);
+  const recordedSessions: unknown[] = [];
+  const appendRequired = jest.fn(async (_entry: unknown, tx: unknown) => {
+    if (tx && typeof tx === 'object' && 'kind' in tx) {
+      recordedSessions.push(mongoSessionOf(tx as never));
+    }
+  });
   const moduleRef = await Test.createTestingModule({
     providers: [
       ShopLinksService,
@@ -69,7 +75,10 @@ async function wired() {
         provide: getModelToken(InvolveShop.name),
         useValue: stores.involveShopModel,
       },
-      { provide: AdminActivityService, useValue: { appendRequired } },
+      {
+        provide: AdminActivityService,
+        useValue: { appendRequiredInTx: appendRequired },
+      },
     ],
   }).compile();
   stores.buildFence('link-key');
@@ -122,6 +131,7 @@ async function wired() {
     stores,
     startSession,
     appendRequired,
+    recordedSessions,
     shopLinks: moduleRef.get(ShopLinksService),
     xtraImport: moduleRef.get(ShopLinksXtraImportService),
   };
@@ -235,7 +245,13 @@ describe('shop-links wiring (#6402 Part 30)', () => {
   });
 
   it("runs an apply in a transaction of the connection, its writes on the shop-link model and its activity event on the run's session", async () => {
-    const { xtraImport, stores, startSession, appendRequired } = await wired();
+    const {
+      xtraImport,
+      stores,
+      startSession,
+      appendRequired,
+      recordedSessions,
+    } = await wired();
     const { plan_hash } = await xtraImport.preview(
       { country: 'TH' },
       HQ_ACCESS,
@@ -255,7 +271,7 @@ describe('shop-links wiring (#6402 Part 30)', () => {
     expect(writes.map((call) => call.model)).toEqual(['ShopLink']);
     expect((writes[0].args[1] as { session?: unknown }).session).toBe(session);
     expect(appendRequired).toHaveBeenCalledTimes(1);
-    expect(appendRequired.mock.calls[0][1]).toBe(session);
+    expect(recordedSessions).toEqual([session]);
     expect(
       stores
         .storedShopLinks()

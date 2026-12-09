@@ -16,6 +16,7 @@ import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { REWARD_BATCH_ENABLED_ENV } from './reward-list-switch';
 import { REWARD_SCHEDULE_ENABLED_ENV } from './reward-schedule-switch';
 import { RewardListService } from './reward-list.service';
+import { MongoRewardListAdapter } from './reward-list.mongo.adapter';
 
 /**
  * #3504 S1 (BE-12): POST /admin/rewards/give, against
@@ -227,14 +228,16 @@ function harness() {
     }),
   };
   const service = new RewardListService(
-    userModel as never,
-    walletAdjustmentModel as never,
-    conversionModel as never,
-    connection as never,
-    adminActivity as never,
-    scheduledRewardModel as never,
-    keys.refusalModel as never,
-    keys.releaseModel as never,
+    new MongoRewardListAdapter(
+      userModel as never,
+      walletAdjustmentModel as never,
+      conversionModel as never,
+      connection as never,
+      adminActivity as never,
+      scheduledRewardModel as never,
+      keys.refusalModel as never,
+      keys.releaseModel as never,
+    ),
   );
   const member = (fields: Row = {}): string => {
     const id = new Types.ObjectId().toHexString();

@@ -8,6 +8,7 @@ import {
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import { MongoAdminActivityAdapter } from '../activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -70,7 +71,9 @@ suite('rev 3960 races', () => {
     await plan.createCollection();
     await tier.createCollection();
     await act.createCollection();
-    const activity = new AdminActivityService(act);
+    const activity = new AdminActivityService(
+      new MongoAdminActivityAdapter(act),
+    );
     subs = new SubscriptionsService(
       new MongoUserReadAdapter(c.model<User>(User.name, UserSchema) as never),
       new MongoSubscriptionPlansAdapter(plan),

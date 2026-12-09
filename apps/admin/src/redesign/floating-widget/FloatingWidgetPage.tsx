@@ -25,6 +25,7 @@ import {
 } from "@/lib/floatingWidgetApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { parseMarketFilter } from "@/lib/marketFilter";
+import { safeMediaSrc } from "@/lib/securityPrimitives";
 import type { AdminFeatureKey } from "@/types/adminModules";
 
 import PageHeader from "../PageHeader";
@@ -156,25 +157,22 @@ export default function FloatingWidgetPage() {
       // Upload any blob: URLs before save (local object URLs from ImageUpload).
       const withUrls = await Promise.all(
         ordered.map(async (item) => {
-          let imageStaticUrl = item.imageStaticUrl;
-          let imageAnimatedUrl = item.imageAnimatedUrl;
-          if (imageStaticUrl.startsWith("blob:")) {
-            const blob = await fetch(imageStaticUrl).then((r) => r.blob());
-            const file = new File([blob], "still.webp", {
+          const uploadBlobUrl = async (
+            url: string,
+            filename: string,
+            kind: "static" | "animated",
+          ): Promise<string> => {
+            if (!url.startsWith("blob:")) return url;
+            const blob = await fetch(url).then((r) => r.blob());
+            const file = new File([blob], filename, {
               type: blob.type || "image/webp",
             });
-            imageStaticUrl = await uploadFloatingWidgetMedia(file, "static");
-          }
-          if (imageAnimatedUrl.startsWith("blob:")) {
-            const blob = await fetch(imageAnimatedUrl).then((r) => r.blob());
-            const file = new File([blob], "loop.webp", {
-              type: blob.type || "image/webp",
-            });
-            imageAnimatedUrl = await uploadFloatingWidgetMedia(
-              file,
-              "animated",
-            );
-          }
+            return uploadFloatingWidgetMedia(file, kind);
+          };
+          const [imageStaticUrl, imageAnimatedUrl] = await Promise.all([
+            uploadBlobUrl(item.imageStaticUrl, "still.webp", "static"),
+            uploadBlobUrl(item.imageAnimatedUrl, "loop.webp", "animated"),
+          ]);
           return { ...item, imageStaticUrl, imageAnimatedUrl };
         }),
       );
@@ -328,11 +326,12 @@ export default function FloatingWidgetPage() {
                 renderItem={(row) => {
                   const item = row as SortRow;
                   const status = widgetStatusForItem(item, timezone, nowMs);
+                  const safeStaticSrc = safeMediaSrc(item.imageStaticUrl);
                   return (
                     <div className="flex min-w-0 flex-auto flex-wrap items-center gap-3">
-                      {item.imageStaticUrl ? (
+                      {safeStaticSrc ? (
                         <img
-                          src={item.imageStaticUrl}
+                          src={safeStaticSrc}
                           alt=""
                           className="border-ggc-line rounded-ggc-lg size-10 border object-cover"
                         />
@@ -385,35 +384,38 @@ export default function FloatingWidgetPage() {
               <p className="text-ggc-caption text-ggc-ink-muted absolute top-4 left-4 m-0">
                 App home
               </p>
-              {showingNow?.imageStaticUrl ? (
-                <div
-                  className={`absolute ${
-                    (showingNow.appearance?.corner ?? "bottom-right").includes(
-                      "top",
-                    )
-                      ? "top-6"
-                      : "bottom-6"
-                  } ${
-                    (showingNow.appearance?.corner ?? "bottom-right").includes(
-                      "left",
-                    )
-                      ? "left-6"
-                      : "right-6"
-                  }`}
-                >
-                  <img
-                    src={showingNow.imageStaticUrl}
-                    alt=""
-                    className="shadow-ggc-panel size-16 object-cover"
-                    style={{
-                      borderRadius:
-                        showingNow.appearance?.shape === "circle"
-                          ? "999px"
-                          : "12px",
-                    }}
-                  />
-                </div>
-              ) : null}
+              {(() => {
+                const safeShowingSrc = safeMediaSrc(showingNow?.imageStaticUrl);
+                return safeShowingSrc ? (
+                  <div
+                    className={`absolute ${
+                      (
+                        showingNow?.appearance?.corner ?? "bottom-right"
+                      ).includes("top")
+                        ? "top-6"
+                        : "bottom-6"
+                    } ${
+                      (
+                        showingNow?.appearance?.corner ?? "bottom-right"
+                      ).includes("left")
+                        ? "left-6"
+                        : "right-6"
+                    }`}
+                  >
+                    <img
+                      src={safeShowingSrc}
+                      alt=""
+                      className="shadow-ggc-panel size-16 object-cover"
+                      style={{
+                        borderRadius:
+                          showingNow?.appearance?.shape === "circle"
+                            ? "999px"
+                            : "12px",
+                      }}
+                    />
+                  </div>
+                ) : null;
+              })()}
               {showingNow ? (
                 <p className="text-ggc-caption text-ggc-ink-muted absolute bottom-4 left-4 m-0 max-w-[200px]">
                   {`${cornerLabel(showingNow.appearance?.corner)} · ${motionLabel(showingNow.motion)}`}

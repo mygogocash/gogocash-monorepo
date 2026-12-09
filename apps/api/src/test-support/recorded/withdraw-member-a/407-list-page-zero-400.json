@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/withdraw?page=0"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "133",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"85-ukTuwH96wVGSzgJAmwX7WKfOW0c\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "page must not be less than 1",
+      "timestamp": "2099-11-15T11:47:00.000Z",
+      "path": "/withdraw?page=[redacted]"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /withdraw?page=[redacted] -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "fx": [],
+    "outside": []
+  }
+}

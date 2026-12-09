@@ -1,6 +1,8 @@
 import { ForbiddenException } from '@nestjs/common';
 import { OPS_ALERT_EVENT_KEYS } from 'src/ops-alert/ops-alert-event.catalog';
+import { MongoAdminEmailRosterAdapter } from './admin-email-roster.mongo.adapter';
 import { AdminEmailsService } from './admin-emails.service';
+import { MongoCampaignMemberReadAdapter } from './campaign-member-read.mongo.adapter';
 
 describe('AdminEmailsService', () => {
   function build(
@@ -33,8 +35,8 @@ describe('AdminEmailsService', () => {
       }),
     }));
     const service = new AdminEmailsService(
-      { aggregate } as never,
-      { find } as never,
+      new MongoCampaignMemberReadAdapter({ aggregate } as never),
+      new MongoAdminEmailRosterAdapter({ find } as never),
       { get: () => options.mailbox ?? 'ops@gogocash.co' } as never,
       { listIso2Codes: () => Promise.resolve(['TH', 'VN', 'LA']) } as never,
     );

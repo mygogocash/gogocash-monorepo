@@ -23,6 +23,7 @@ import {
 } from 'src/withdraw/schemas/conversion.schema';
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 
+import { MongoAdminActivityAdapter } from '../activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -247,7 +248,9 @@ describeLocalMongo(
     ) =>
       new MissingOrdersService(
         undefined,
-        new AdminActivityService(options.events ?? events),
+        new AdminActivityService(
+          new MongoAdminActivityAdapter(options.events ?? events),
+        ),
         options.port ?? adapter(),
         options.transactions ?? new MongoTransactionAdapter(connection),
       );

@@ -1,0 +1,5 @@
+# A partial slice's wiring spec pins the provider and the port, not the adapter's model list
+
+- Lesson: When a port grows across several PRs, the first PR's wiring spec should pin only what stays true to the end: the provider beside the service and the port as a required argument. Do not pin the adapter's exact injected models (`SELF_DECLARED_DEPS_METADATA` equal to a fixed list) until the final slice. Every later slice that adds a model to the same adapter then has to edit that expectation, and in a founder-locked folder an edited expectation is outside the test-only unlock and needs a ruling.
+- Why: #6403 Part 12b-1 added `quest-media-write-journal.wiring.spec.ts`, whose third test required the adapter to inject exactly the command model. Part 12b-2 moves the quest reads and the quest commit into the same adapter, which must inject `Quest` too, so that test failed until its expected list gained the quest model. The Plan for 12b-1 asked only for "the provider and the port".
+- Source: #6403 Part 12b-2 (`apps/api/src/point/quest-media-write-journal.wiring.spec.ts`, `apps/api/src/point/quest-media-write.wiring.spec.ts`)

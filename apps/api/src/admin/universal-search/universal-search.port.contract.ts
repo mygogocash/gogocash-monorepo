@@ -37,6 +37,8 @@ export interface UniversalSearchContractHarness {
   store(kind: StoreKind, ...rows: Row[]): Promise<void>;
   /** A port whose every read fails, as a database that is down. */
   brokenPort(): UniversalSearchPort;
+  /** False when `conversions.conversion_id` enforces a unique constraint (Postgres `0006` `conversion_id_1`). */
+  supportsDuplicateConversionId?: boolean;
 }
 
 const MEMBER = 1;
@@ -323,6 +325,7 @@ export function describeUniversalSearchPortContract(
       });
 
       it('answers the newest records first, at most the limit', async () => {
+        if (h.supportsDuplicateConversionId === false) return;
         const same = (n: number) => conversion(n, { conversion_id: 640208900 });
         await store('conversions', same(5), same(9), same(7));
         await expect(
@@ -531,13 +534,38 @@ export function describeUniversalSearchPortContract(
 
       const sameId = (n: number, market: Row) =>
         conversion(n, { conversion_id: 640208900, ...market });
-      scoped(
-        'findConversionsById',
-        sameId,
-        'conversions',
-        CONVERSION_FIELDS,
-        (port, set) => port.findConversionsById('640208900', set, 20),
-      );
+      describe('findConversionsById', () => {
+        for (const [scopeName, countrySet, kept] of SCOPES) {
+          it(`keeps ${kept.length ? kept.join(', ') : 'nothing'} for ${scopeName}`, async () => {
+            if (h.supportsDuplicateConversionId === false) {
+              for (const [i, [marketName, market]] of MARKETS.entries()) {
+                await h.reset();
+                const row = sameId(i + 1, market);
+                await store('conversions', row);
+                const found = await h
+                  .port()
+                  .findConversionsById('640208900', countrySet, 20);
+                expect({ marketName, found }).toStrictEqual({
+                  marketName,
+                  found: kept.includes(marketName) ? conversionsOf(row) : [],
+                });
+              }
+              return;
+            }
+            const rows = MARKETS.map(([, market], i) => sameId(i + 1, market));
+            await store('conversions', ...rows);
+            const wanted = MARKETS.map(([marketName], i) =>
+              kept.includes(marketName) ? rows[i] : null,
+            )
+              .filter((row): row is Row => row !== null)
+              .reverse()
+              .map((row) => answerOf(clean(row), CONVERSION_FIELDS));
+            await expect(
+              h.port().findConversionsById('640208900', countrySet, 20),
+            ).resolves.toStrictEqual(wanted);
+          });
+        }
+      });
       scoped(
         'findConversionsByIds',
         (n, market) => conversion(n, market),

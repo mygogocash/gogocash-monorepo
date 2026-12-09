@@ -1,0 +1,79 @@
+{
+  "call": {
+    "fn": "goLiveApprovedInvolve",
+    "mode": "1",
+    "feed": [
+      {
+        "offer_id": 7401,
+        "application_status": "approved",
+        "offer_status": "active",
+        "description": "Allowed Promotion Methods: Cashback, Social Media"
+      }
+    ],
+    "store": "failing view"
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "mode": "apply",
+      "candidates": 0,
+      "wouldGoLive": [],
+      "wentLive": [],
+      "viaPartnerTerms": [],
+      "approvalUnchecked": [],
+      "kept": []
+    }
+  },
+  "effects": {
+    "logs": [
+      {
+        "level": "error",
+        "message": "Programme auto-live failed: Failed to optimize pipeline :: caused by :: can't $divide by zero"
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers_failing",
+        "filter": {
+          "source": "involve",
+          "sync_mode": "managed",
+          "status": "pending_review",
+          "disabled": true,
+          "reviewed_at": null,
+          "offer_id": {
+            "$in": [
+              7401
+            ]
+          }
+        },
+        "limit": null,
+        "sort": {},
+        "projection": {
+          "_id": 1,
+          "source": 1,
+          "offer_id": 1,
+          "brand_id": 1,
+          "cashback_allowed": 1,
+          "partner_availability": 1,
+          "tracking_link": 1,
+          "commission_store": 1,
+          "product_type": 1
+        },
+        "sortKeys": [
+          [
+            "_id",
+            1
+          ]
+        ],
+        "maxTimeMS": null
+      }
+    ],
+    "offerChanges": [],
+    "providerCalls": [],
+    "probeCalls": [],
+    "rulesCalls": [],
+    "activityCalls": [],
+    "alertCalls": []
+  }
+}

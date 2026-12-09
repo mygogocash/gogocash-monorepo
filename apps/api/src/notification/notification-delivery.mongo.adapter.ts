@@ -1,9 +1,11 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
 
-import { memberCountIndexReady } from './email-count-index.migration';
 import { emailCountsPipeline } from './email-count.pipeline';
+import { memberCountIndexReady } from './email-count-index.migration';
+import { createNotificationStoreProvider } from './notification.postgres.helpers';
+import { PostgresNotificationDeliveryAdapter } from './notification-delivery.postgres.adapter';
 
 import {
   NotificationDeliveryPort,
@@ -212,8 +214,16 @@ function visibleFilter(userId: Types.ObjectId, channel: string): QueryFilter {
   };
 }
 
-/** The delivery port, on MongoDB, for a module's providers. */
-export const NOTIFICATION_DELIVERY_PORT_PROVIDER: Provider = {
-  provide: NotificationDeliveryPort,
-  useClass: MongoNotificationDeliveryAdapter,
-};
+/** The delivery port provider switching between MongoDB and PostgreSQL on `DATA_STORE`. */
+export const NOTIFICATION_DELIVERY_PORT_PROVIDER: Provider =
+  createNotificationStoreProvider<
+    NotificationDeliveryPort,
+    NotificationDelivery
+  >({
+    port: NotificationDeliveryPort,
+    modelName: NotificationDelivery.name,
+    modelToken: getModelToken(NotificationDelivery.name),
+    createMongoAdapter: (model) => new MongoNotificationDeliveryAdapter(model),
+    createPostgresAdapter: (pool) =>
+      new PostgresNotificationDeliveryAdapter(pool),
+  });

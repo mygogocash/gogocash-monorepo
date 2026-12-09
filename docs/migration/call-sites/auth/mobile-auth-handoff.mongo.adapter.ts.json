@@ -1,0 +1,15 @@
+{
+  "file": "auth/mobile-auth-handoff.mongo.adapter.ts",
+  "module": "auth",
+  "calls": 2,
+  "inTransaction": 1,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "MobileAuthHandoff",
+      "calls": 2,
+      "passingSession": 1
+    }
+  ]
+}

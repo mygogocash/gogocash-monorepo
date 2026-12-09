@@ -4,6 +4,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { DataAccessModule } from 'src/data-access/data-access.module';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 
 import { PLAY_INTEGRITY_PORT_PROVIDER } from './play-integrity.mongo.adapter';
@@ -36,6 +37,7 @@ import {
  */
 @Module({
   imports: [
+    DataAccessModule,
     JwtModule.register({ secret: process.env.JWT_SECRET }),
     MongooseModule.forFeature([
       {

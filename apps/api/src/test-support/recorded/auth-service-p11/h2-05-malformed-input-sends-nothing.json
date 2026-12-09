@@ -1,0 +1,52 @@
+{
+  "call": {
+    "site": "H2",
+    "calls": [
+      "a short code",
+      "a verifier that is not hex",
+      "a short state"
+    ]
+  },
+  "output": {
+    "shortCode": {
+      "refused": {
+        "class": "UnauthorizedException",
+        "status": 401,
+        "response": {
+          "message": "This sign-in link is invalid or has expired. Please try again.",
+          "error": "Unauthorized",
+          "statusCode": 401
+        }
+      }
+    },
+    "badVerifier": {
+      "refused": {
+        "class": "UnauthorizedException",
+        "status": 401,
+        "response": {
+          "message": "This sign-in link is invalid or has expired. Please try again.",
+          "error": "Unauthorized",
+          "statusCode": 401
+        }
+      }
+    },
+    "shortState": {
+      "refused": {
+        "class": "UnauthorizedException",
+        "status": 401,
+        "response": {
+          "message": "This sign-in link is invalid or has expired. Please try again.",
+          "error": "Unauthorized",
+          "statusCode": 401
+        }
+      }
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [],
+      "rows": [],
+      "logs": []
+    }
+  }
+}

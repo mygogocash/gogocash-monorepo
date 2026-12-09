@@ -31,6 +31,11 @@ import type { QuestProvisionalScoreQueuePort } from './quest-provisional-score.q
 export type QueueCollection =
   'quests' | 'conversions' | 'jobs' | 'leases' | 'states';
 
+export interface QueueContractHarnessCapabilities {
+  /** PostgreSQL `quests` (0030_quests.sql) lacks `provisional_scoring_frozen_at_is_null` marker. */
+  omitFrozenAtNull?: boolean;
+}
+
 export interface QueueContractHarness {
   port(): QuestProvisionalScoreQueuePort;
   transactions(): TransactionPort;
@@ -42,6 +47,7 @@ export interface QueueContractHarness {
   /** The same port over a store whose every read fails and every write is refused. */
   brokenPort(): QuestProvisionalScoreQueuePort;
   isStoreFailure(error: unknown): boolean;
+  capabilities?: QueueContractHarnessCapabilities;
 }
 
 type Row = Record<string, unknown>;
@@ -170,6 +176,7 @@ export function describeQueuePortContract(
   describe(`${name}: the quest provisional-score queue port`, () => {
     const harness = makeHarness();
     const port = () => harness.port();
+    const caps = harness.capabilities ?? {};
 
     beforeEach(async () => {
       jest.useFakeTimers({
@@ -508,7 +515,10 @@ export function describeQueuePortContract(
         });
       const answered = (n: number, scoring: Row = {}, drop: string[] = []) => ({
         _id: quest(n),
-        provisional_scoring: without({ ...SCORING, ...scoring }, drop),
+        provisional_scoring: without(
+          { ...SCORING, ...scoring },
+          caps.omitFrozenAtNull ? [...drop, 'frozen_at'] : drop,
+        ),
       });
 
       it('answers the listed quests on the policy, in shadow or live, with grace after the observation and a window holding the conversion, after a decoy for each', async () => {

@@ -111,6 +111,8 @@ export function describeHomeFeedPortContract(
   describe(`HomeFeedPort contract: ${name}`, () => {
     let h: HomeFeedContractHarness;
     beforeEach(async () => {
+      nextOfferSeq = 1000;
+      nextBannerSeq = 1;
       h = harness();
       await h.reset();
     });
@@ -122,6 +124,7 @@ export function describeHomeFeedPortContract(
       const wildcard = h.idAt(13);
       await h.insertOffers([
         offer(kept, {
+          offer_id: 101,
           countries_iso: ['TH'],
           logo: 'https://cdn.example/a.png',
         }),
@@ -424,13 +427,16 @@ export function describeHomeFeedPortContract(
   });
 }
 
+let nextOfferSeq = 1000;
+let nextBannerSeq = 1;
+
 function offer(
   id: string,
   extra: Record<string, unknown>,
 ): Record<string, unknown> {
   return {
     _id: id,
-    offer_id: 101,
+    offer_id: nextOfferSeq++,
     merchant_id: 201,
     offer_name: 'Alpha',
     source: 'involve',
@@ -488,6 +494,7 @@ function deal(
   return {
     _id: id,
     source: 'involve_campaigns',
+    campaignBannerId: nextBannerSeq++,
     country: 'Thailand',
     active: true,
     offerId: parentId,

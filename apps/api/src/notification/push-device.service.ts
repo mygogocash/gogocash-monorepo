@@ -12,11 +12,13 @@ import {
   type WebPushSubscription,
 } from '@gogocash/contracts';
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
-import { refuseIfMerged } from 'src/user/merged-account-lock';
-import { User } from 'src/user/schemas/user.schema';
+import {
+  hasMergePointer,
+  mergedAccountRefusal,
+} from 'src/user/merged-account-lock';
+import { NotificationMemberReadPort } from './notification-member-read.port';
 import {
   PushDevicePort,
   type PushDeviceChange,
@@ -39,7 +41,8 @@ export class PushDeviceService {
   private readonly logger = new Logger(PushDeviceService.name);
 
   constructor(
-    @InjectModel(User.name) private readonly userModel: Model<User>,
+    // #6400 Part 24a: the member reads go through the module's own port.
+    private readonly members: NotificationMemberReadPort,
     private readonly devices: PushDevicePort,
   ) {}
 
@@ -242,10 +245,9 @@ export class PushDeviceService {
     if (typeof requested === 'string' && requested.trim().length > 0) {
       return normalizeUserLocale(requested);
     }
-    const user = (await this.userModel
-      .findById(userObjectId)
-      .select({ locale: 1 })
-      .lean()) as { locale?: string } | null;
+    const user = (await this.members.findLocale(userObjectId)) as {
+      locale?: string;
+    } | null;
     // `normalizeUserLocale` already resolves undefined and unshipped tags to
     // the default, so a pre-locale user document needs no branch here.
     return normalizeUserLocale(user?.locale);
@@ -258,7 +260,7 @@ export class PushDeviceService {
       throw new BadRequestException('Invalid user id');
     }
     const userObjectId = new Types.ObjectId(trimmed);
-    const exists = await this.userModel.exists({ _id: userObjectId });
+    const exists = await this.members.existsById(userObjectId);
     if (!exists) {
       throw new BadRequestException('User not found');
     }
@@ -266,8 +268,11 @@ export class PushDeviceService {
     // still pass the guard for up to 60 s after the merge. Registering then
     // would put a device back on the account the merge signed out, so both
     // writes refuse it with the merged-account 409 (MEMBER_ACCOUNT_MERGED),
-    // from a raw read of the pointer, as saving a payout method does.
-    await refuseIfMerged(this.userModel, userObjectId);
+    // from a raw read of the pointer, as saving a payout method does
+    // (`refuseIfMerged`'s read and test, through the port since #6400 Part 24a).
+    if (hasMergePointer(await this.members.findMergeLink(userObjectId))) {
+      throw mergedAccountRefusal();
+    }
     return userObjectId;
   }
 }

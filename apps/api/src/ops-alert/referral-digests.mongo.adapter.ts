@@ -1,6 +1,10 @@
-import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { Injectable, type FactoryProvider } from '@nestjs/common';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
+import type { Pool } from 'pg';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { resolveReferralBonusPercent } from 'src/point/referral-bonus-hook';
@@ -23,6 +27,7 @@ import {
   type MarkedPurchase,
   type WaitingReferralBonus,
 } from './referral-digests.port';
+import { PostgresReferralDigestsAdapter } from './referral-digests.postgres.adapter';
 
 type StoredRow = Record<string, unknown>;
 
@@ -180,8 +185,36 @@ export class MongoReferralDigestsAdapter extends ReferralDigestsPort {
   }
 }
 
-/** The referral digests port, on MongoDB, for the ops-alert module. */
-export const REFERRAL_DIGESTS_PORT_PROVIDER: Provider = {
+/** The referral digests port, store-switched between MongoDB and Postgres, for the ops-alert module. */
+export const REFERRAL_DIGESTS_PORT_PROVIDER: FactoryProvider = {
   provide: ReferralDigestsPort,
-  useClass: MongoReferralDigestsAdapter,
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Conversion.name), optional: true },
+    { token: getModelToken(FeeRate.name), optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+  ],
+  useFactory: (
+    pool?: Pool,
+    conversionModel?: Model<Conversion>,
+    feeRateModel?: Model<FeeRate>,
+    offerModel?: Model<Offer>,
+  ): ReferralDigestsPort => {
+    if (resolveDataStoreConfig().store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresReferralDigestsAdapter(pool);
+    }
+    if (!conversionModel || !feeRateModel || !offerModel) {
+      throw new Error(
+        'Conversion, FeeRate, and Offer Mongoose models are required when DATA_STORE=mongo',
+      );
+    }
+    return new MongoReferralDigestsAdapter(
+      conversionModel,
+      feeRateModel,
+      offerModel,
+    );
+  },
 };

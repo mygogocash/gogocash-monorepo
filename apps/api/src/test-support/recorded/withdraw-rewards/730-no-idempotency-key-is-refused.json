@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/distribute-quest-rank",
+    "headers": {
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "quest_id": "64056b00000000000000000a",
+      "rank": 1,
+      "expected_amount": 500,
+      "expected_currency": "THB",
+      "user": "64056a000000000000000001",
+      "reason": "Synthetic rank prize, paid by hand"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "164",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a4-LpcIPg5e27uHR4zgWVt8ullPuCw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The Idempotency-Key header you provided is not valid.",
+      "timestamp": "2099-11-15T17:10:00.000Z",
+      "path": "/withdraw/distribute-quest-rank"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/distribute-quest-rank -> 400: The Idempotency-Key header you provided is not valid.",
+          "BadRequestException: The Idempotency-Key header you provided is not valid."
+        ]
+      }
+    ],
+    "board": [],
+    "outside": []
+  }
+}

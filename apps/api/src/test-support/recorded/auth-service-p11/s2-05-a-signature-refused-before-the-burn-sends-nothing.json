@@ -1,0 +1,55 @@
+{
+  "call": {
+    "site": "S2",
+    "member": "M_MINIPAY",
+    "purpose": "payout_wallet",
+    "before": "a proof nonce for the member, wallet and purpose",
+    "calls": [
+      "signed by another wallet",
+      "for another site",
+      "stale"
+    ]
+  },
+  "output": {
+    "otherSigner": {
+      "refused": {
+        "class": "BadRequestException",
+        "status": 400,
+        "response": {
+          "code": "SIGN_IN_MISMATCH",
+          "message": "Sign in with the account you use for GoGoCash."
+        }
+      }
+    },
+    "otherSite": {
+      "refused": {
+        "class": "BadRequestException",
+        "status": 400,
+        "response": {
+          "code": "FRESH_SIGN_IN_REQUIRED",
+          "message": "Sign in again with your usual method, then try again."
+        }
+      }
+    },
+    "stale": {
+      "refused": {
+        "class": "BadRequestException",
+        "status": 400,
+        "response": {
+          "code": "FRESH_SIGN_IN_REQUIRED",
+          "message": "Sign in again with your usual method, then try again."
+        }
+      }
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [],
+      "rows": [],
+      "logs": [
+        "warn: Add sign-in (payout_wallet) MiniPay proof refused: not fresh or not for this site",
+        "warn: Add sign-in (payout_wallet) MiniPay proof refused: not fresh or not for this site"
+      ]
+    }
+  }
+}

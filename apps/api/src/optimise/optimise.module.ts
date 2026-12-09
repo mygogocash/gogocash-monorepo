@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
 import { InvolveModule } from 'src/involve/involve.module';
@@ -18,6 +20,7 @@ import { OptimiseController } from './optimise.controller';
 
 @Module({
   imports: [
+    DataAccessModule,
     InvolveModule,
     // #3112 S1: the catalogue sync's hide audit trail and its short-list
     // alert. Both are @Optional() in OptimiseService, so a dropped import
@@ -31,6 +34,9 @@ import { OptimiseController } from './optimise.controller';
       // #3112 S1: the short-list guard's baseline. Since #6398 Part 7a the
       // catalogue port's adapter injects it (with Offer).
       { name: PartnerFeedBaseline.name, schema: PartnerFeedBaselineSchema },
+      // #6398 Part 7c: the catalogue port's adapter injects Brand too.
+      // Nothing in Optimise reads it.
+      { name: Brand.name, schema: BrandSchema },
       // #4969: Fee Structure's fee for the Manual fee flag.
       { name: FeeRate.name, schema: FeeRateSchema },
     ]),

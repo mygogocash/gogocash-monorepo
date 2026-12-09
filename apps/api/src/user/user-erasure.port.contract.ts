@@ -27,16 +27,23 @@ export type UserErasureContractHarness = {
   port(): UserErasurePort;
   brokenPort(): UserErasurePort;
   /** Runs one method on a port missing that method's collection. */
-  withoutCollection(
+  withoutCollection?: (
     method: ErasureMethod,
     run: (port: UserErasurePort) => Promise<void>,
-  ): Promise<void>;
+  ) => Promise<void>;
   reset(method: ErasureMethod): Promise<void>;
   seed(method: ErasureMethod, rows: Row[]): Promise<void>;
   stored(method: ErasureMethod): Promise<Row[]>;
+  /**
+   * Optional Postgres capability flags when the SQL schema normalizes
+   * `user_id` to lowercase 24-hex text `NOT NULL` without `user_id_kind`.
+   */
+  supportsStringOwnerDecoy?: boolean;
+  supportsNullOrMissingOwner?: boolean;
+  brokenPortErrorMatch?: Record<string, unknown>;
 };
 
-function fixture(method: ErasureMethod) {
+function fixture(method: ErasureMethod, supportsStringOwnerDecoy: boolean) {
   if (method === 'deleteDataExportClaim') {
     return {
       targets: [{ _id: member, user_id: lower }],
@@ -51,13 +58,16 @@ function fixture(method: ErasureMethod) {
   if (method !== 'deleteNotificationPreferences') {
     targets.push({ _id: second, [key]: target, account_no: 'fixture-b' });
   }
+  const decoys: Array<Record<string, unknown> & { _id: Types.ObjectId }> = [
+    { _id: lower, [key]: quest ? 'other-actor-lower' : lower },
+    { _id: higher, [key]: quest ? 'other-actor-higher' : higher },
+  ];
+  if (quest || supportsStringOwnerDecoy) {
+    decoys.push({ _id: new Types.ObjectId(), [key]: String(member) });
+  }
   return {
     targets,
-    decoys: [
-      { _id: lower, [key]: quest ? 'other-actor-lower' : lower },
-      { _id: higher, [key]: quest ? 'other-actor-higher' : higher },
-      { _id: new Types.ObjectId(), [key]: String(member) },
-    ],
+    decoys,
   };
 }
 
@@ -93,9 +103,16 @@ export function describeUserErasurePortContract(
   name: string,
   harness: UserErasureContractHarness,
 ): void {
+  const supportsStringOwnerDecoy = harness.supportsStringOwnerDecoy ?? true;
+  const supportsNullOrMissingOwner = harness.supportsNullOrMissingOwner ?? true;
+  const brokenPortErrorMatch = harness.brokenPortErrorMatch ?? {
+    name: 'MongoServerError',
+    code: 166,
+  };
+
   describe(`UserErasurePort (${name})`, () => {
     describe.each(ERASURE_METHODS)('%s', (method) => {
-      const { targets, decoys } = fixture(method);
+      const { targets, decoys } = fixture(method, supportsStringOwnerDecoy);
       const remove = (port: UserErasurePort) =>
         method === 'deleteQuestActivity'
           ? port[method](actor)
@@ -113,7 +130,9 @@ export function describeUserErasurePortContract(
         expect(await harness.stored(method)).toStrictEqual(decoys);
       });
 
-      const ownerless = ownerlessSeeds(method);
+      const ownerless = supportsNullOrMissingOwner
+        ? ownerlessSeeds(method)
+        : [];
       if (ownerless.length > 0) {
         it.each(ownerless)(
           'keeps %s beside the deleted rows',
@@ -152,10 +171,9 @@ export function describeUserErasurePortContract(
       });
 
       it('propagates a server refusal without deleting a row', async () => {
-        await expect(remove(harness.brokenPort())).rejects.toMatchObject({
-          name: 'MongoServerError',
-          code: 166,
-        });
+        await expect(remove(harness.brokenPort())).rejects.toMatchObject(
+          brokenPortErrorMatch,
+        );
         expect(await harness.stored(method)).toStrictEqual([
           decoys[0],
           ...targets,
@@ -163,31 +181,34 @@ export function describeUserErasurePortContract(
         ]);
       });
 
-      if (
-        method !== 'deleteQuestActivity' &&
-        method !== 'deleteWithdrawMethods'
-      ) {
-        it('reports zero without its optional collection', async () => {
-          await harness.withoutCollection(method, async (port) => {
-            expect(await remove(port)).toStrictEqual({ deletedCount: 0 });
+      if (harness.withoutCollection) {
+        const runWithoutCollection = harness.withoutCollection;
+        if (
+          method !== 'deleteQuestActivity' &&
+          method !== 'deleteWithdrawMethods'
+        ) {
+          it('reports zero without its optional collection', async () => {
+            await runWithoutCollection(method, async (port) => {
+              expect(await remove(port)).toStrictEqual({ deletedCount: 0 });
+            });
+            expect(await harness.stored(method)).toStrictEqual([
+              decoys[0],
+              ...targets,
+              ...decoys.slice(1),
+            ]);
           });
-          expect(await harness.stored(method)).toStrictEqual([
-            decoys[0],
-            ...targets,
-            ...decoys.slice(1),
-          ]);
-        });
-      } else {
-        it('rejects when the required collection was not provided', async () => {
-          await harness.withoutCollection(method, async (port) => {
-            await expect(remove(port)).rejects.toBeInstanceOf(TypeError);
+        } else {
+          it('rejects when the required collection was not provided', async () => {
+            await runWithoutCollection(method, async (port) => {
+              await expect(remove(port)).rejects.toBeInstanceOf(TypeError);
+            });
+            expect(await harness.stored(method)).toStrictEqual([
+              decoys[0],
+              ...targets,
+              ...decoys.slice(1),
+            ]);
           });
-          expect(await harness.stored(method)).toStrictEqual([
-            decoys[0],
-            ...targets,
-            ...decoys.slice(1),
-          ]);
-        });
+        }
       }
     });
   });

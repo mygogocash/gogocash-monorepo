@@ -1,0 +1,110 @@
+{
+  "call": {
+    "site": "H1",
+    "member": "M_HANDOFF_FULL",
+    "tag": "h101"
+  },
+  "output": {
+    "answer": {
+      "code": "<code>",
+      "state": "0063685de8fab7a1133a95caf3b59d76",
+      "codeIsHex64": true
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "insert",
+          "body": {
+            "insert": "mobileauthhandoffs",
+            "documents": [
+              {
+                "code_hash": "<code-hash>",
+                "state_hash": "78fd37ca3dcc6dbf01cf69a2ec6428a95607deaeb66e3485f48abc3d5562b9f7",
+                "code_challenge": "jY46JvJUwYElEqZamcolW3tCIi4HPomgEzlAJpJRTBc",
+                "user_id": "639911000000000000000010",
+                "session": {
+                  "_id": "639911000000000000000010",
+                  "provider": "line",
+                  "email": "handoff@example.com",
+                  "username": "Fixture hand-off",
+                  "region": "TH",
+                  "market": "TH",
+                  "mobile": "0800000111",
+                  "wallet": "0x00000000000000000000000000000000000000f2",
+                  "birthdate": "1990-01-02",
+                  "gender": "other",
+                  "id_telegram": "100000111",
+                  "avatar_url": "https://example.com/avatar.png",
+                  "membership_tier": "gold"
+                },
+                "_id": {
+                  "$oid": "<new-id-1>"
+                },
+                "createdAt": {
+                  "$date": {
+                    "$numberLong": "1907643600000"
+                  }
+                },
+                "updatedAt": {
+                  "$date": {
+                    "$numberLong": "1907643600000"
+                  }
+                },
+                "__v": {
+                  "$numberInt": "0"
+                }
+              }
+            ],
+            "ordered": true
+          }
+        }
+      ],
+      "rows": [
+        {
+          "collection": "mobileauthhandoffs",
+          "op": "inserted",
+          "row": {
+            "__v": {
+              "$numberInt": "0"
+            },
+            "_id": {
+              "$oid": "<new-id-1>"
+            },
+            "code_challenge": "jY46JvJUwYElEqZamcolW3tCIi4HPomgEzlAJpJRTBc",
+            "code_hash": "<code-hash>",
+            "createdAt": {
+              "$date": {
+                "$numberLong": "1907643600000"
+              }
+            },
+            "session": {
+              "_id": "639911000000000000000010",
+              "provider": "line",
+              "email": "handoff@example.com",
+              "username": "Fixture hand-off",
+              "region": "TH",
+              "market": "TH",
+              "mobile": "0800000111",
+              "wallet": "0x00000000000000000000000000000000000000f2",
+              "birthdate": "1990-01-02",
+              "gender": "other",
+              "id_telegram": "100000111",
+              "avatar_url": "https://example.com/avatar.png",
+              "membership_tier": "gold"
+            },
+            "state_hash": "78fd37ca3dcc6dbf01cf69a2ec6428a95607deaeb66e3485f48abc3d5562b9f7",
+            "updatedAt": {
+              "$date": {
+                "$numberLong": "1907643600000"
+              }
+            },
+            "user_id": "639911000000000000000010"
+          }
+        }
+      ],
+      "logs": []
+    }
+  }
+}

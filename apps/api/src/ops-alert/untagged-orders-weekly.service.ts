@@ -110,8 +110,10 @@ export class UntaggedOrdersWeeklyService {
     weeks: number = REPORT_WEEKS,
   ): Promise<UntaggedWeeklyReport> {
     const read = await this.readWeeks(now, weeks);
-    const brandByOffer = await this.brandPageIdsForRows(read.rows);
-    const settings = await this.resolveAlertSettings();
+    const [brandByOffer, settings] = await Promise.all([
+      this.brandPageIdsForRows(read.rows),
+      this.resolveAlertSettings(),
+    ]);
     return {
       timezone: 'Asia/Bangkok',
       threshold: settings.weekly_threshold,

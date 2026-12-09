@@ -1,6 +1,11 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
+
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
 import { UserAdmin } from '../user-admin/schemas/user-admin.schema';
 import {
@@ -13,6 +18,7 @@ import {
   type AdminSessionAdminRow,
   type AdminSessionVersionWrite,
 } from './admin-session.port';
+import { PostgresAdminSessionAdapter } from './admin-session.postgres.adapter';
 import { AdminRefreshChain } from './schemas/admin-refresh-chain.schema';
 
 /** A unique index refused the write (MongoDB's duplicate-key code). */
@@ -197,5 +203,27 @@ export class MongoAdminSessionAdapter extends AdminSessionPort {
 /** The session port, as `AdminModule` provides it (#6402 Part 16). */
 export const ADMIN_SESSION_PORT_PROVIDER: Provider = {
   provide: AdminSessionPort,
-  useClass: MongoAdminSessionAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    userAdmin: Model<UserAdmin> | undefined,
+    refreshChain: Model<AdminRefreshChain> | undefined,
+  ): AdminSessionPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresAdminSessionAdapter(pool);
+    }
+    if (!userAdmin || !refreshChain) {
+      throw new Error(
+        'UserAdmin and AdminRefreshChain Mongoose models are required when DATA_STORE is mongo',
+      );
+    }
+    return new MongoAdminSessionAdapter(userAdmin, refreshChain);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(UserAdmin.name), optional: true },
+    { token: getModelToken(AdminRefreshChain.name), optional: true },
+  ],
 };

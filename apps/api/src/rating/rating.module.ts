@@ -24,6 +24,7 @@ import {
 } from 'src/admin/credit-scores/schemas/credit-score-audit.schema';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { RevenueCatConfigurationModule } from 'src/customer-billing/revenuecat-configuration.module';
+import { DataAccessModule } from 'src/data-access/data-access.module';
 
 /**
  * Customer rating + shared CreditScoresService for admin.
@@ -35,6 +36,7 @@ import { RevenueCatConfigurationModule } from 'src/customer-billing/revenuecat-c
  */
 @Module({
   imports: [
+    DataAccessModule,
     AdminActivityModule,
     RevenueCatConfigurationModule,
     JwtModule.register({ secret: process.env.JWT_SECRET }),

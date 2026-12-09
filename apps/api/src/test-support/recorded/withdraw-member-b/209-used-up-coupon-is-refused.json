@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/coupons/lookup",
+    "body": {
+      "code": "USEDUP"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "138",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8a-VHVbM/VGk7l5v/QwPhaCLNRJiBw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "This coupon has no remaining uses.",
+      "timestamp": "2099-11-15T08:29:00.000Z",
+      "path": "/withdraw/coupons/lookup"
+    }
+  },
+  "effects": {
+    "commands": [
+      "aggregate withdraw_fee_coupon_redemptions {\"aggregate\":\"withdraw_fee_coupon_redemptions\",\"pipeline\":[{\"$match\":{\"coupon_id\":{\"$oid\":\"64050e000000000000000008\"},\"user_id\":{\"$oid\":\"64052b000000000000000001\"}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find withdraw_fee_coupons {\"find\":\"withdraw_fee_coupons\",\"filter\":{\"code\":\"USEDUP\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/coupons/lookup -> 400: This coupon has no remaining uses.",
+          "HttpException: This coupon has no remaining uses."
+        ]
+      }
+    ],
+    "balanceGate": []
+  }
+}

@@ -1,0 +1,74 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/withdraw/64053b00000000000000000b/mark-paid",
+    "body": {
+      "tx_hash": "0xe1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1",
+      "acknowledged_chain": "CELO",
+      "acknowledged_currency": "USDT",
+      "acknowledged_amount": 9.5,
+      "acknowledged_recipient": "0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "935",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"3a7-dFEaQyNUYR5BsGmtdKU8l2BAyUY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "success": true,
+      "data": {
+        "mycashback_voided_at": null,
+        "mycashback_void_reason": null,
+        "chain_record_attempts": 0,
+        "flagged": false,
+        "payout_correction_fields": [],
+        "_id": "64053b00000000000000000b",
+        "user_id": "64053a000000000000000002",
+        "market": "TH",
+        "status": "paid",
+        "address": "0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+        "account_name": "Synthetic Member 2",
+        "bank_name": "",
+        "account_number": "",
+        "tx_hash": "0xe1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1",
+        "tx_hash_record": "",
+        "percent_fee": 0,
+        "amount_total": 10,
+        "amount_net": 9.5,
+        "method": "minipay_manual",
+        "currency": "USDT",
+        "chain": "CELO",
+        "conversion_id": [],
+        "mycashback_id": [],
+        "rate": 0,
+        "withdraw_mode": "manual",
+        "payout_address_differs_from_signin_wallet": true,
+        "withdraw_fee_base": 0.5,
+        "withdraw_fee_discount": 0,
+        "withdraw_fee_final": 0.5,
+        "createdAt": "2099-11-10T05:00:00.000Z",
+        "updatedAt": "2099-11-10T05:00:00.000Z",
+        "__v": 0,
+        "paid_by": "another-admin",
+        "paid_at": "2099-11-11T05:00:00.000Z"
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64053a000000000000000002\"}},\"projection\":{\"market\":1,\"email\":1},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"64053b00000000000000000b\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"parent_withdraw_id\":{\"$oid\":\"64053b00000000000000000b\"},\"mycashback_voided_at\":null},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0}}"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [],
+    "balanceGate": [],
+    "receipts": [],
+    "outside": []
+  }
+}

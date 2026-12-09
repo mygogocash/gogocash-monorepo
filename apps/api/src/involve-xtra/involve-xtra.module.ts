@@ -4,6 +4,8 @@ import { MongooseModule } from '@nestjs/mongoose';
 
 import { RateLimitGuard } from '../auth/rate-limit.guard';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
+import { DataAccessModule } from '../data-access/data-access.module';
+import { createStorePortProvider } from '../data-access/postgres/store-provider';
 import { InvolveModule } from '../involve/involve.module';
 import { Offer, OfferSchema } from '../offer/schemas/offer.schema';
 import { FeeRate, FeeRateSchema } from '../withdraw/schemas/feeRate.schema';
@@ -12,8 +14,9 @@ import { CommissionsXtraSyncController } from './commissions-xtra-sync.controlle
 import { CommissionsXtraSyncService } from './commissions-xtra-sync.service';
 import { ExploreController } from './explore.controller';
 import { ExploreService } from './explore.service';
-import { INVOLVE_XTRA_PORT_PROVIDER } from './involve-xtra.mongo.adapter';
+import { MongoInvolveXtraAdapter } from './involve-xtra.mongo.adapter';
 import { InvolveXtraPort } from './involve-xtra.port';
+import { PostgresInvolveXtraAdapter } from './involve-xtra.postgres.adapter';
 import {
   InvolveCampaign,
   InvolveCampaignSchema,
@@ -31,6 +34,7 @@ import { InvolveShop, InvolveShopSchema } from './schemas/involve-shop.schema';
     // InvolveService (exported by InvolveModule) supplies the shared Involve
     // Bearer-token cache used for CX auth (REQ-CFG-1).
     InvolveModule,
+    DataAccessModule,
     MongooseModule.forFeature([
       { name: InvolveShop.name, schema: InvolveShopSchema },
       { name: InvolveCampaign.name, schema: InvolveCampaignSchema },
@@ -42,7 +46,11 @@ import { InvolveShop, InvolveShopSchema } from './schemas/involve-shop.schema';
   ],
   controllers: [CommissionsXtraSyncController, ExploreController],
   providers: [
-    INVOLVE_XTRA_PORT_PROVIDER,
+    ...createStorePortProvider(
+      InvolveXtraPort,
+      MongoInvolveXtraAdapter,
+      (pool) => new PostgresInvolveXtraAdapter(pool),
+    ),
     CommissionsXtraSyncService,
     CommissionsXtraScheduler,
     ExploreService,

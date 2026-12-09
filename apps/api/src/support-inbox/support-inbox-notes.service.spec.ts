@@ -21,6 +21,7 @@ import { SupportSavedReplySchema } from './schemas/support-saved-reply.schema';
 import { SUPPORT_MEMBER_NOTE_INDEXES } from './support-inbox-indexes';
 import { MongoSupportInboxNotesAdapter } from './support-inbox-notes.mongo.adapter';
 import { SupportInboxNotesService } from './support-inbox-notes.service';
+import { MongoSupportInboxMemberAdapter } from './support-inbox-member.mongo.adapter';
 
 /**
  * #4273 slice 2 (BE-08, page 12): notes for admins about a member and the
@@ -224,7 +225,7 @@ function makeWorld() {
   const replyModel = fakeModel(replies);
   const service = new SupportInboxNotesService(
     new MongoSupportInboxNotesAdapter(noteModel as never, replyModel as never),
-    userModel as never,
+    new MongoSupportInboxMemberAdapter(userModel as never),
   );
   const seedUser = (over: Row = {}) => {
     const row: Row = { _id: oid(), ...over };

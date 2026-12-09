@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 
 import { PointService } from './point.service';
+import { MongoPointLedgerReadAdapter } from './point-ledger-read.mongo.adapter';
 import { REFERRAL_BONUS_OFFER_NAME } from 'src/withdraw/synthetic-payout-conversion';
 
 /**
@@ -107,7 +108,13 @@ function makeService(opts: {
     {} as never,
     {} as never,
     { record: jest.fn() } as never,
-    referralPayoutModel as never,
+    new MongoPointLedgerReadAdapter(
+      userModel as never,
+      pointModel as never,
+      conversionModel as never,
+      referralPayoutModel as never,
+      {} as never,
+    ),
   );
 }
 

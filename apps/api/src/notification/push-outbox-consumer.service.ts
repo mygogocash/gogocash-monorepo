@@ -211,10 +211,15 @@ export class PushOutboxConsumerService {
       return true;
     }
 
-    await this.outbox.markRetryable(leased._id, leaseToken, {
+    const write = await this.outbox.markRetryable(leased._id, leaseToken, {
       availableAt: new Date(now.getTime() + pushRetryBackoffMs(attempts)),
       errorClass: result.reason,
     });
+    if (write === 'lost') {
+      this.logger.warn(
+        `Push outbox lease lost before markRetryable for row ${leased._id.toHexString()}`,
+      );
+    }
     return true;
   }
 
@@ -225,10 +230,16 @@ export class PushOutboxConsumerService {
     errorClass?: string,
   ): Promise<void> {
     const settle = { at: new Date(), errorClass };
-    if (status === 'completed') {
-      await this.outbox.markCompleted(id, leaseToken, settle);
-    } else {
-      await this.outbox.markQuarantined(id, leaseToken, settle);
+    const write =
+      status === 'completed'
+        ? await this.outbox.markCompleted(id, leaseToken, settle)
+        : await this.outbox.markQuarantined(id, leaseToken, settle);
+    if (write === 'lost') {
+      this.logger.warn(
+        `Push outbox lease lost before mark${
+          status === 'completed' ? 'Completed' : 'Quarantined'
+        } for row ${id.toHexString()}`,
+      );
     }
   }
 

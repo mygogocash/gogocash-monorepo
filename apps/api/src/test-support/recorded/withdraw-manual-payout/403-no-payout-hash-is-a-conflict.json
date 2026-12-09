@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/withdraw/64053b000000000000000021/approve"
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "242",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"f2-+fHckzXT3LdhfnONeDMkA1hmIWk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "A customer payout transaction hash is required. The server recordConversionId receipt is not payout settlement evidence.",
+      "timestamp": "2099-11-15T11:43:00.000Z",
+      "path": "/withdraw/64053b000000000000000021/approve"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64053a000000000000000002\"}},\"projection\":{\"market\":1,\"email\":1},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"64053b000000000000000021\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /withdraw/64053b000000000000000021/approve -> 409: A customer payout transaction hash is required. The server recordConversionId receipt is not payout settlement evidence.",
+          "ConflictException: A customer payout transaction hash is required. The server recordConversionId receipt is not payout settlement evidence."
+        ]
+      }
+    ],
+    "balanceGate": [],
+    "receipts": [],
+    "outside": []
+  }
+}

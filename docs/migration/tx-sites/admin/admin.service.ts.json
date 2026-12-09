@@ -2,97 +2,108 @@
   "file": "admin/admin.service.ts",
   "wrappers": [
     {
-      "name": "withAdminRosterLock",
+      "name": "runInTx",
       "file": "admin/admin.service.ts",
       "reach": "private"
     }
   ],
   "sites": [
     {
-      "kind": "wrapper-caller",
+      "kind": "wrapper",
       "file": "admin/admin.service.ts",
-      "enclosing": "AdminService.update",
-      "via": "withAdminRosterLock",
+      "enclosing": "AdminService.runInTx",
+      "via": "TransactionPort.run",
       "ordinal": 1,
-      "models": [
-        "userAdminModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.adminActivity.appendRequired",
-        "this.assertAnotherSuperadminExists"
+        "fn (work passed in)"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "opening",
       "file": "admin/admin.service.ts",
-      "enclosing": "AdminService.updateRequestWithdraw",
-      "via": "withTransaction",
+      "enclosing": "AdminService.update",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
-        "goGoPassBenefitRedemptionModel",
-        "userModel",
-        "withdrawFeeCouponModel",
-        "withdrawFeeCouponRedemptionModel",
-        "withdrawMethodModel",
-        "withdrawModel"
+        "userAdmin"
       ],
-      "collections": [],
-      "sessionPassedTo": [
-        "refuseIfMerged",
-        "releaseWithdrawReservation",
-        "this.adminActivity.appendRequired"
-      ],
-      "unresolved": false
-    },
-    {
-      "kind": "wrapper-caller",
-      "file": "admin/admin.service.ts",
-      "enclosing": "AdminService.remove",
-      "via": "withAdminRosterLock",
-      "ordinal": 1,
-      "models": [
-        "userAdminModel"
-      ],
-      "collections": [],
-      "sessionPassedTo": [
-        "this.adminActivity.appendRequired",
-        "this.assertAnotherSuperadminExists"
-      ],
-      "unresolved": false
-    },
-    {
-      "kind": "wrapper",
-      "file": "admin/admin.service.ts",
-      "enclosing": "AdminService.withAdminRosterLock",
-      "via": "withTransaction",
-      "ordinal": 1,
-      "models": [],
       "collections": [
         "(dynamic)"
       ],
       "sessionPassedTo": [
-        "work"
+        "AdminAccountsPort.countAdminsWithRole",
+        "AdminAccountsPort.findRosterAccount",
+        "AdminAccountsPort.takeRosterLock",
+        "AdminAccountsPort.updateRosterAccount",
+        "this.appendActivityInRun",
+        "this.assertAnotherSuperadminExists"
       ],
       "unresolved": false
     },
     {
-      "kind": "opening",
+      "kind": "wrapper-caller",
       "file": "admin/admin.service.ts",
-      "enclosing": "AdminService.updateFeeRate",
-      "via": "withTransaction",
+      "enclosing": "AdminService.updateRequestWithdraw",
+      "via": "runInTx",
       "ordinal": 1,
-      "models": [
-        "brandTermsVersionModel",
-        "feeRateModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "created.save",
-        "this.adminActivity.appendRequired"
+        "this.appendActivityInRun",
+        "this.withdrawPort().casWithdrawInRun",
+        "this.withdrawPort().correctCompanionPayoutsInRun",
+        "this.withdrawPort().findWithdrawOwnerInRun",
+        "this.withdrawPort().flagReturnedPayoutMethodsInRun",
+        "this.withdrawPort().liveCompanionsInRun",
+        "this.withdrawPort().lockApprovedWithdrawMemberInRun",
+        "this.withdrawPort().lockReturnedWithdrawMemberInRun",
+        "this.withdrawPort().moveCompanionStatusInRun",
+        "this.withdrawPort().releaseReservationInRun",
+        "this.withdrawPort().withdrawInRun"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "opening",
+      "file": "admin/admin.service.ts",
+      "enclosing": "AdminService.remove",
+      "via": "TransactionPort.run",
+      "ordinal": 1,
+      "models": [
+        "userAdmin"
+      ],
+      "collections": [
+        "(dynamic)"
+      ],
+      "sessionPassedTo": [
+        "AdminAccountsPort.countAdminsWithRole",
+        "AdminAccountsPort.deleteRosterAccount",
+        "AdminAccountsPort.findRosterAccount",
+        "AdminAccountsPort.takeRosterLock",
+        "this.appendActivityInRun",
+        "this.assertAnotherSuperadminExists"
       ],
       "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/admin.service.ts",
+      "enclosing": "AdminService.updateFeeRate",
+      "via": "runInTx",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.appendActivityInRun",
+        "this.moneyPort().addFeeTermsVersion",
+        "this.moneyPort().createFeeRate",
+        "this.moneyPort().feeRateInRun",
+        "this.moneyPort().setFeeRate"
+      ],
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
@@ -164,13 +175,26 @@
       "kind": "wrapper-caller",
       "file": "admin/admin.service.ts",
       "enclosing": "AdminService.updateCategoryWithIntegrity",
+      "via": "executeWithTx",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "commitCategoryUpdate",
+        "this.categoryIntegrity.reserveLegacyCategoryRenameWithTx"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/admin.service.ts",
+      "enclosing": "AdminService.updateCategoryWithIntegrity",
       "via": "execute",
       "ordinal": 1,
       "models": [],
       "collections": [],
       "sessionPassedTo": [
         "mongoTokenFor",
-        "this.adminCategory.committedCategory (no session)",
         "this.categoryIntegrity.reserveLegacyCategoryRenameInSession"
       ],
       "unresolved": true

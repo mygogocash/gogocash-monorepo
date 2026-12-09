@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from 'crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
 
 import { Logger, UnauthorizedException } from '@nestjs/common';
 
@@ -20,12 +20,14 @@ export function configuredSharedSecret(
   return env[name]?.trim() ?? '';
 }
 
-const sha256 = (value: string): Buffer =>
-  createHash('sha256').update(value).digest();
+const HMAC_DIGEST_KEY = randomBytes(32);
+
+const keyedDigest = (value: string): Buffer =>
+  createHmac('sha256', HMAC_DIGEST_KEY).update(value).digest();
 
 /**
- * True only when `provided` equals `expected`. Both are hashed to SHA-256
- * digests and the digests are compared through `timingSafeEqual`, so neither
+ * True only when `provided` equals `expected`. Both are mapped to fixed 32-byte
+ * keyed HMAC-SHA256 digests and compared through `timingSafeEqual`, so neither
  * the comparison time nor a length check tells a caller anything about the
  * secret, its length included. An empty value on either side never matches.
  */
@@ -34,7 +36,7 @@ export function sharedSecretMatches(
   expected: string,
 ): boolean {
   if (!expected || !provided) return false;
-  return timingSafeEqual(sha256(provided), sha256(expected));
+  return timingSafeEqual(keyedDigest(provided), keyedDigest(expected));
 }
 
 /** The first string value of a query parameter; empty otherwise. */

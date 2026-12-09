@@ -374,9 +374,14 @@ describe('MongoPushOutboxAdapter queries', () => {
   });
 
   it('is provided under the port', () => {
-    expect(PUSH_OUTBOX_PORT_PROVIDER).toEqual({
-      provide: PushOutboxPort,
-      useClass: MongoPushOutboxAdapter,
-    });
+    const provider = PUSH_OUTBOX_PORT_PROVIDER as {
+      provide: unknown;
+      useFactory: (pool: unknown, model: unknown) => unknown;
+    };
+    expect(provider.provide).toBe(PushOutboxPort);
+    expect(provider.useFactory(null, {})).toBeInstanceOf(
+      MongoPushOutboxAdapter,
+    );
+    expect(() => provider.useFactory(null, undefined)).toThrow();
   });
 });

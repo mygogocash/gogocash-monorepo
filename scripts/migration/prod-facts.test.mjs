@@ -60,7 +60,7 @@ test('the source makes no write call and no write stage', () => {
   assert.equal(/\$out\b|\$merge\b/.test(source), false);
   // Every aggregate, find, listIndexes, listCollections and command call sets a limit.
   for (const call of ['aggregate(', 'listIndexes(', 'listCollections(', '.find(']) {
-    const at = [...source.matchAll(new RegExp(call.replace(/[.(]/g, '\\$&'), 'g'))];
+    const at = [...source.matchAll(new RegExp(call.replace(/[\\.(]/g, '\\$&'), 'g'))];
     assert.ok(at.length > 0, `${call} is used`);
     for (const m of at) {
       const window = source.slice(m.index, m.index + 260);

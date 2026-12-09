@@ -1,0 +1,77 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/bank-transfer",
+    "headers": {
+      "idempotency-key": "k-141"
+    },
+    "body": {
+      "amount_net": 200,
+      "currency": "THB",
+      "account_name": "Synthetic Member",
+      "bank_name": "Synthetic Bank",
+      "account_number": "1234567890",
+      "conversion_ids": [
+        1001,
+        1002
+      ]
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "239",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ef-n9yjiKTVuoi2ZoYl0z0dNXeAEd4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This account was merged into another account, so nothing was changed. Use the account it was merged into.",
+      "code": "MEMBER_ACCOUNT_MERGED",
+      "timestamp": "2099-11-15T07:21:00.000Z",
+      "path": "/withdraw/bank-transfer"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64055a000000000000000001\"}},\"projection\":{\"_id\":1,\"merged_into_user_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64055a000000000000000004\"}},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64055a000000000000000004\"}},\"projection\":{\"_id\":1,\"merged_into_user_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"idempotency_key\":{\"$eq\":\"k-141\",\"$type\":\"string\"},\"user_id\":{\"$in\":[{\"$oid\":\"64055a000000000000000004\"},{\"$oid\":\"64055a000000000000000001\"}]}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"idempotency_key\":{\"$eq\":\"k-141\",\"$type\":\"string\"},\"user_id\":{\"$oid\":\"64055a000000000000000004\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64055a000000000000000004\"},\"method\":\"on_chain_signature\",\"status\":\"pending\",\"authorization_expires_at\":{\"$lte\":{\"$date\":\"2099-11-15T07:11:00.000Z\"}}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0}}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"64055a000000000000000004\"},\"wallet_frozen\":{\"$ne\":true},\"merged_into_user_id\":null},\"remove\":false,\"new\":false,\"upsert\":false,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T07:21:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}},\"autocommit\":false,\"startTransaction\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64055a000000000000000004\"}},\"projection\":{\"_id\":1,\"merged_into_user_id\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "abortTransaction"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/bank-transfer -> 409: This account was merged into another account, so nothing was changed. Use the account it was merged into.",
+          "ConflictException: This account was merged into another account, so nothing was changed. Use the account it was merged into."
+        ]
+      }
+    ],
+    "balanceGate": [
+      [
+        "checkWithdraw",
+        "64055a000000000000000004",
+        {
+          "scope": {
+            "kind": "hq"
+          },
+          "countrySet": "all"
+        },
+        [
+          "warmInto"
+        ]
+      ]
+    ],
+    "chain": [],
+    "outside": []
+  }
+}

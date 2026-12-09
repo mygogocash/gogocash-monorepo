@@ -1,0 +1,15 @@
+{
+  "file": "quest-task-engine/quest-referral-programme.mongo.adapter.ts",
+  "module": "quest-task-engine",
+  "calls": 1,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": true,
+  "models": [
+    {
+      "model": "ReferralProgramme",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

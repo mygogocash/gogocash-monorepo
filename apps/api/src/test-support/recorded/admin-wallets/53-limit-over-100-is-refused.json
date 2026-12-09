@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/wallets/640511000000000000000002/freeze-log?limit=101"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "189",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"bd-w6/1Lto6pK/CTR2Ed3W6s0SJuq8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "limit must be an integer between 1 and 100",
+      "timestamp": "2099-11-15T05:53:00.000Z",
+      "path": "/admin/wallets/640511000000000000000002/freeze-log?limit=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [],
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000002\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "payout_records": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/wallets/640511000000000000000002/freeze-log?limit=[redacted] -> 400: limit must be an integer between 1 and 100",
+          "BadRequestException: limit must be an integer between 1 and 100"
+        ]
+      }
+    ]
+  }
+}

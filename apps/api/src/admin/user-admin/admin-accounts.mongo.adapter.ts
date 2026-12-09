@@ -1,9 +1,24 @@
-import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Types, type Model, type UpdateQuery } from 'mongoose';
+import { Injectable, Optional, type Provider } from '@nestjs/common';
+import {
+  getConnectionToken,
+  getModelToken,
+  InjectConnection,
+  InjectModel,
+} from '@nestjs/mongoose';
+import { Types, type Connection, type Model, type UpdateQuery } from 'mongoose';
+import type { Pool } from 'pg';
 
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import { escapeRegexLiteral } from 'src/common/escape-regex';
+import { mongoSetUpdate } from 'src/common/mongo-query';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import {
+  mongoSessionOf,
+  POSTGRES_POOL_MISSING_MESSAGE,
+} from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
+
+import { PostgresAdminAccountsAdapter } from './admin-accounts.postgres.adapter';
 
 import {
   AdminAccountsPort,
@@ -13,8 +28,57 @@ import {
   type AdminAccountWithPasswordRow,
   type AdminLabelRow,
   type AdminPasswordChange,
+  type AdminRosterPage,
+  type AdminRosterPatch,
+  type AdminRosterQuery,
+  type AdminRosterRow,
+  type AdminRosterTarget,
 } from './admin-accounts.port';
+import {
+  adminRosterScopeFilter,
+  SEA_ADMIN_REGION,
+} from '../scope/admin-geo-scope';
 import { UserAdmin } from './schemas/user-admin.schema';
+
+/** The roster lock (#6402 Part 19): one record, taken first in every roster run. */
+const ADMIN_SECURITY_LOCK_COLLECTION = 'admin_security_locks';
+const ADMIN_ROSTER_LOCK_ID = 'superadmin-roster';
+
+/**
+ * The roster list's filter, as `AdminService.findAll` built it: the viewer's
+ * scope clause and the search `$or`, joined by `$and` when both apply. Null
+ * for an empty assignment, which reads nothing.
+ */
+function rosterFilter(query: AdminRosterQuery): object | null {
+  const roster = adminRosterScopeFilter(query.countrySet, [SEA_ADMIN_REGION]);
+  if (roster.kind === 'empty') return null;
+  const { search } = query;
+  const searchFilter = search
+    ? {
+        $or: [
+          { username: { $regex: escapeRegexLiteral(search), $options: 'i' } },
+          { email: { $regex: escapeRegexLiteral(search), $options: 'i' } },
+        ],
+      }
+    : null;
+  if (roster.kind === 'unrestricted') return searchFilter ?? {};
+  return searchFilter ? { $and: [searchFilter, roster.filter] } : roster.filter;
+}
+
+/**
+ * The roster write's identity, as `adminRosterIdentityFilter` built it.
+ * Legacy rows predate `role` (schema default `'viewer'`), so a target read
+ * with no role matches a stored absence, a null or an empty role, never the
+ * default.
+ */
+function rosterIdentityFilter(target: AdminRosterTarget): object {
+  const _id = new Types.ObjectId(target.id);
+  if (target.role) return { _id, role: target.role };
+  return {
+    _id,
+    $or: [{ role: { $exists: false } }, { role: null }, { role: '' }],
+  };
+}
 
 /**
  * A read's document as the plain value the service used: its `toObject()`,
@@ -31,7 +95,9 @@ function plain(doc: unknown): Record<string, unknown> {
 
 /**
  * #6402 Part 14: the admin accounts on MongoDB, the only holder of the
- * `UserAdmin` model for `UserAdminService` and the rejection-reason labels.
+ * `UserAdmin` model for `UserAdminService` and the rejection-reason labels,
+ * and (#6402 Part 19) for the roster methods of `AdminService`, with the
+ * connection for the roster lock's raw collection.
  * Each method sends the query its caller sent before the move, call for call:
  * the same filters, projections, options, session, hydrated or lean read and
  * `.exec()`. Ids reach it as the caller had them and are cast by the schema,
@@ -43,6 +109,12 @@ export class MongoAdminAccountsAdapter extends AdminAccountsPort {
   constructor(
     @InjectModel(UserAdmin.name)
     private readonly userAdmin: Model<UserAdmin>,
+    // #6402 Part 19: the roster lock's raw collection. Optional so the
+    // constructions that read and write accounts only keep compiling; the
+    // lock refuses without it, so no roster change runs unlocked.
+    @Optional()
+    @InjectConnection()
+    private readonly connection?: Connection,
   ) {
     super();
   }
@@ -65,6 +137,21 @@ export class MongoAdminAccountsAdapter extends AdminAccountsPort {
       .select('-password')
       .exec();
     return admin ? (plain(admin) as AdminAccountRow) : null;
+  }
+
+  async findAdminsByEmailIgnoreCase(email: string): Promise<AdminAccountRow[]> {
+    const normalized = String(email).trim().toLowerCase();
+    if (!normalized) return [];
+    // Reuse `listAdmins()` rather than adding a new `$regex` driver query to a
+    // deprecated Mongo store; the admin roster is tiny (~dozens of rows).
+    const admins = await this.listAdmins();
+    return admins
+      .filter(
+        (admin) =>
+          typeof admin.email === 'string' &&
+          admin.email.trim().toLowerCase() === normalized,
+      )
+      .slice(0, 2);
   }
 
   /**
@@ -193,10 +280,131 @@ export class MongoAdminAccountsAdapter extends AdminAccountsPort {
       .exec();
     return rows as AdminLabelRow[];
   }
+
+  // `AdminService.findAll`: the page and the count share one filter.
+  async findRosterPage(
+    query: AdminRosterQuery,
+    page: AdminRosterPage,
+  ): Promise<AdminRosterRow[]> {
+    const filter = rosterFilter(query);
+    if (!filter) return [];
+    const rows = await this.userAdmin
+      .find(filter)
+      .select('-password')
+      .skip(page.skip)
+      .limit(page.limit)
+      .lean<AdminRosterRow[]>()
+      .exec();
+    return rows;
+  }
+
+  async countRoster(query: AdminRosterQuery): Promise<number> {
+    const filter = rosterFilter(query);
+    if (!filter) return 0;
+    return this.userAdmin.countDocuments(filter).exec();
+  }
+
+  // `AdminService.withAdminRosterLock` took the lock on the raw collection,
+  // first in every roster run.
+  async takeRosterLock(tx: TransactionToken): Promise<void> {
+    if (!this.connection) {
+      throw new Error(
+        'the roster lock needs the MongoDB connection; no roster change runs without it',
+      );
+    }
+    await this.connection
+      .collection<{ _id: string; sequence: number }>(
+        ADMIN_SECURITY_LOCK_COLLECTION,
+      )
+      .findOneAndUpdate(
+        { _id: ADMIN_ROSTER_LOCK_ID },
+        { $inc: { sequence: 1 } },
+        { upsert: true, session: mongoSessionOf(tx) },
+      );
+  }
+
+  // `update` and `remove`, the read in the lock: lean, so a legacy row
+  // without a role reads without one (the write's filter depends on it).
+  async findRosterAccount(
+    id: string,
+    tx: TransactionToken,
+  ): Promise<AdminRosterRow | null> {
+    const row = await this.userAdmin
+      .findById(new Types.ObjectId(id))
+      .select('-password')
+      .session(mongoSessionOf(tx))
+      .lean<AdminRosterRow>()
+      .exec();
+    return row ?? null;
+  }
+
+  // `assertAnotherSuperadminExists`.
+  async countAdminsWithRole(
+    roles: readonly string[],
+    tx: TransactionToken,
+  ): Promise<number> {
+    return this.userAdmin
+      .countDocuments({ role: { $in: roles } })
+      .session(mongoSessionOf(tx))
+      .exec();
+  }
+
+  // `update`, the compare-and-set write.
+  async updateRosterAccount(
+    target: AdminRosterTarget,
+    patch: AdminRosterPatch,
+    tx: TransactionToken,
+  ): Promise<AdminAccountRow | null> {
+    const updated = await this.userAdmin
+      .findOneAndUpdate(
+        rosterIdentityFilter(target),
+        mongoSetUpdate(patch as Record<string, unknown>),
+        { returnDocument: 'after', session: mongoSessionOf(tx) },
+      )
+      .select('-password')
+      .exec();
+    return updated ? (plain(updated) as AdminAccountRow) : null;
+  }
+
+  // `remove`, the compare-and-set delete.
+  async deleteRosterAccount(
+    target: AdminRosterTarget,
+    tx: TransactionToken,
+  ): Promise<AdminAccountRow | null> {
+    const deleted = await this.userAdmin
+      .findOneAndDelete(rosterIdentityFilter(target), {
+        session: mongoSessionOf(tx),
+      })
+      .select('-password')
+      .exec();
+    return deleted ? (plain(deleted) as AdminAccountRow) : null;
+  }
 }
 
 /** The admin accounts port, as `AdminModule` provides it (#6402 Part 14). */
 export const ADMIN_ACCOUNTS_PORT_PROVIDER: Provider = {
   provide: AdminAccountsPort,
-  useClass: MongoAdminAccountsAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    userAdmin: Model<UserAdmin> | undefined,
+    connection: Connection | undefined,
+  ): AdminAccountsPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresAdminAccountsAdapter(pool);
+    }
+    if (!userAdmin) {
+      throw new Error(
+        'UserAdmin Mongoose model is required when DATA_STORE is mongo',
+      );
+    }
+    return new MongoAdminAccountsAdapter(userAdmin, connection);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(UserAdmin.name), optional: true },
+    { token: getConnectionToken(), optional: true },
+  ],
 };

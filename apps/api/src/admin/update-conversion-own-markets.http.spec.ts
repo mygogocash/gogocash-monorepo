@@ -24,6 +24,7 @@ import { AuthAdminGuard } from './jwt-auth-admin.guard';
 import { AdminMyCashbackClaimService } from './mycashback-claim/admin-mycashback-claim.service';
 import { SEA_ADMIN_REGION } from './scope/admin-geo-scope';
 import { AdminScopeService } from './scope/admin-scope.service';
+import { MongoAdminScopeAdapter } from './scope/admin-scope.mongo.adapter';
 import { AdminSessionService } from './session/admin-session.service';
 import { UserAdminService } from './user-admin/user-admin-service';
 
@@ -278,8 +279,7 @@ describe("PATCH /admin/update-conversion/:id: the admin's own markets (#5211)", 
     findById: () => ({ lean: () => ({ exec: async () => null }) }),
   };
   const scope = new AdminScopeService(
-    regionModel as never,
-    userAdminModel as never,
+    new MongoAdminScopeAdapter(regionModel as never, userAdminModel as never),
   );
   const SWITCH_BEFORE = process.env.INVOLVE_RECONCILIATION_ENABLED;
 

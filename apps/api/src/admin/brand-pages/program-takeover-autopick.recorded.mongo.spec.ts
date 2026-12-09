@@ -5,6 +5,7 @@ import { MongooseModule, getConnectionToken } from '@nestjs/mongoose';
 import { Test, type TestingModule } from '@nestjs/testing';
 import mongoose, { type Connection, type Types } from 'mongoose';
 
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -122,6 +123,7 @@ const adminServiceStandIn = {
     ProgramTakeoverService,
     MainLinkAutoPickCron,
     AdminActivityService,
+    ADMIN_ACTIVITY_PORT_PROVIDER,
     { provide: AdminService, useValue: adminServiceStandIn },
   ],
 })

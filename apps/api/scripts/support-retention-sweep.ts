@@ -21,6 +21,7 @@
 
 import 'dotenv/config';
 import mongoose, { Model } from 'mongoose';
+import type { Pool } from 'pg';
 
 import {
   CampaignInboxCursor,
@@ -42,13 +43,23 @@ import {
   SupportThread,
   SupportThreadSchema,
 } from '../src/support-inbox/schemas/support-thread.schema';
+import { MongoSupportCampaignInboxPurgeAdapter } from '../src/support-inbox/support-campaign-inbox-purge.mongo.adapter';
+import { PostgresSupportCampaignInboxPurgeAdapter } from '../src/support-inbox/support-campaign-inbox-purge.postgres.adapter';
+import { MongoSupportInboxMemberRecordsAdapter } from '../src/support-inbox/support-inbox-member-records.mongo.adapter';
+import { PostgresSupportInboxMemberRecordsAdapter } from '../src/support-inbox/support-inbox-member-records.postgres.adapter';
 import { MongoSupportRetentionAdapter } from '../src/support-inbox/support-retention.mongo.adapter';
+import { PostgresSupportRetentionAdapter } from '../src/support-inbox/support-retention.postgres.adapter';
 import {
   formatSupportRetentionReport,
   SupportRetentionDisabledError,
   SupportRetentionService,
   type SupportRetentionSweepOptions,
 } from '../src/support-inbox/support-retention.service';
+import {
+  createScriptPgPool,
+  describePgTarget,
+  resolveScriptDataStore,
+} from './pg-script-client';
 
 export type SupportRetentionSweepCliOptions = { apply: boolean };
 
@@ -84,27 +95,74 @@ function modelFor<T>(name: string, schema: mongoose.Schema): Model<T> {
   return (mongoose.models[name] ?? mongoose.model(name, schema)) as Model<T>;
 }
 
-async function main() {
-  const options = parseSupportRetentionSweepOptions(process.argv.slice(2));
-  const mongoUri = process.env.MONGO_URI;
-  if (!mongoUri) {
-    console.error('MONGO_URI is not set. Aborting.');
-    process.exit(1);
-  }
-  log(
-    options.apply ? 'mode: APPLY (deletes)' : 'mode: DRY RUN (writes nothing)',
-  );
-  await mongoose.connect(mongoUri);
+export async function runSupportRetentionSweepCli(
+  argv: readonly string[],
+  env: Readonly<Record<string, string | undefined>> = process.env,
+  deps: { connectPg?: (uri: string) => Promise<Pool> } = {},
+): Promise<number> {
+  const options = parseSupportRetentionSweepOptions(argv);
+  const store = resolveScriptDataStore(env);
 
-  const service = new SupportRetentionService(
-    new MongoSupportRetentionAdapter(
-      modelFor(SupportThread.name, SupportThreadSchema) as never,
-      modelFor(SupportMessage.name, SupportMessageSchema) as never,
-    ),
-    modelFor(MissionOrder.name, MissionOrderSchema) as never,
-    modelFor(CampaignInboxItem.name, CampaignInboxItemSchema) as never,
-    modelFor(CampaignInboxCursor.name, CampaignInboxCursorSchema) as never,
-  );
+  let service: SupportRetentionService;
+  let closeStore: () => Promise<void>;
+
+  if (store === 'postgres') {
+    const pgUri = env.POSTGRES_URL?.trim();
+    const target = describePgTarget(pgUri);
+    log(
+      options.apply
+        ? `mode: APPLY (deletes) target=${target.target}`
+        : `mode: DRY RUN (writes nothing) target=${target.target}`,
+    );
+    const pool = deps.connectPg
+      ? await deps.connectPg(pgUri!)
+      : createScriptPgPool(pgUri!, {
+          applicationName: 'support-retention-sweep',
+        });
+    await pool.query('SELECT 1');
+    service = new SupportRetentionService(
+      new PostgresSupportRetentionAdapter(pool),
+      new PostgresSupportInboxMemberRecordsAdapter(pool),
+      new PostgresSupportCampaignInboxPurgeAdapter(pool),
+    );
+    closeStore = () => pool.end();
+  } else {
+    const mongoUri = env.MONGO_URI;
+    if (!mongoUri) {
+      console.error('MONGO_URI is not set. Aborting.');
+      return 1;
+    }
+    log(
+      options.apply
+        ? 'mode: APPLY (deletes)'
+        : 'mode: DRY RUN (writes nothing)',
+    );
+    await mongoose.connect(mongoUri);
+    service = new SupportRetentionService(
+      new MongoSupportRetentionAdapter(
+        modelFor(SupportThread.name, SupportThreadSchema) as never,
+        modelFor(SupportMessage.name, SupportMessageSchema) as never,
+      ),
+      // #6468 Part 10b: the sweep reads only claims through this port. The
+      // withdrawal and conversion models stay unregistered here: registering
+      // them would build their indexes when the script connects.
+      new MongoSupportInboxMemberRecordsAdapter(
+        modelFor(MissionOrder.name, MissionOrderSchema) as never,
+        undefined as never,
+        undefined as never,
+      ),
+      // #6468 Part 10c: the "GoGoCash updates" purge, on the two models the
+      // script already registered.
+      new MongoSupportCampaignInboxPurgeAdapter(
+        modelFor(CampaignInboxItem.name, CampaignInboxItemSchema) as never,
+        modelFor(CampaignInboxCursor.name, CampaignInboxCursorSchema) as never,
+      ),
+    );
+    closeStore = async () => {
+      await mongoose.disconnect();
+    };
+  }
+
   try {
     const report = await service.sweep(
       supportRetentionSweepRunOptions(options),
@@ -115,18 +173,26 @@ async function main() {
     } else if (report.truncated) {
       log('stopped at the per-run cap — run again to continue.');
     }
+    return 0;
   } catch (error) {
     if (error instanceof SupportRetentionDisabledError) {
       console.error(
         '[support-retention-sweep] refused: SUPPORT_RETENTION_SWEEP_ENABLED is not 1.',
       );
-      process.exitCode = 1;
-    } else {
-      throw error;
+      return 1;
     }
+    throw error;
   } finally {
-    await mongoose.disconnect();
+    await closeStore();
   }
+}
+
+async function main() {
+  const code = await runSupportRetentionSweepCli(
+    process.argv.slice(2),
+    process.env,
+  );
+  if (code !== 0) process.exit(code);
 }
 
 // Only run when executed directly, so the spec can import the pure helpers.

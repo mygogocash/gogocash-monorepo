@@ -88,8 +88,8 @@ describeWithMongo('brand grouping real-Mongo concurrency (#3112)', () => {
         routeModel as never,
       ),
       integrity as never,
-      { touchAttachInSession: async () => ({ tracked: false }) } as never,
-      { appendRequired: () => gate() } as never,
+      { touchAttach: async () => ({ tracked: false }) } as never,
+      { appendRequiredInTx: () => gate() } as never,
     );
   });
 

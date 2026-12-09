@@ -1,6 +1,12 @@
 import { canonicalConversionStatus } from 'src/common/conversion-status';
 import { canonicalConversionIdentity } from '../quest-task-engine/conversion-provider-identity';
 import { resolveConversionUserId } from 'src/withdraw/conversion-user-id.util';
+import {
+  type ConversionStateModel,
+  type MemberStateReader,
+  MongoLegacyPurchaseAdapter,
+} from './legacy-purchase.mongo.adapter';
+import type { LegacyPurchasePort } from './legacy-purchase.port';
 
 /** Reversal identity — deliberately distinct from the payout key so the add
  * and the remove rows can coexist under the unique idempotency index. */
@@ -25,15 +31,15 @@ interface ReversibleConversion {
   legacy_point_reversal_key?: string;
 }
 
-interface ConversionStateModel {
-  updateOne(
-    filter: Record<string, unknown>,
-    update: Record<string, unknown>,
-  ): Promise<{ modifiedCount?: number; matchedCount?: number }>;
-  findOne(filter: Record<string, unknown>): {
-    lean(): Promise<ReversibleConversion | null>;
-  };
-}
+/*
+ * #6403 Part 15b: the reversal reads no member, so the adapter it builds gets
+ * no User model. A member read through it is refused, never answered empty.
+ */
+const NO_MEMBER_READS: MemberStateReader = {
+  findById() {
+    throw new Error('The purchase reversal reads no member');
+  },
+};
 
 interface PointReverser {
   removePointsFromUser(
@@ -63,11 +69,29 @@ interface PointReverser {
 export async function reverseCompletedPurchaseConversion(
   conversion: ReversibleConversion,
   dependencies: {
-    conversionModel: ConversionStateModel;
+    conversionModel?: ConversionStateModel;
+    purchases?: LegacyPurchasePort;
     pointService: PointReverser;
     now?: Date;
   },
 ) {
+  /*
+   * #6403 Part 15b: the purchase row is claimed and read only through
+   * `LegacyPurchasePort`. The caller still hands over the Conversion model, so
+   * it is wrapped here, as the writer does; building the adapter reads
+   * nothing.
+   */
+  const purchases: LegacyPurchasePort =
+    dependencies.purchases ??
+    (() => {
+      if (!dependencies.conversionModel) {
+        throw new Error('LegacyPurchasePort or conversionModel is required');
+      }
+      return new MongoLegacyPurchaseAdapter(
+        dependencies.conversionModel,
+        NO_MEMBER_READS,
+      );
+    })();
   // Canonical (trims as well as lowercases). Neither 'paid' nor 'approved' is
   // reversible, so the paid->approved fold cannot change a branch here — this
   // strictly adds .trim(), so a padded ' rejected ' is still clawed back.
@@ -118,33 +142,24 @@ export async function reverseCompletedPurchaseConversion(
   // reconciliation planner, or a status the network flipped back to
   // approved, all lose the match and fall through to the fence-lost check
   // below instead of silently debiting the wrong number or a condemned row.
-  const claim = await dependencies.conversionModel.updateOne(
-    {
-      _id: conversion._id,
-      legacy_point_reconciliation_status: 'completed',
-      add_point: true,
-      conversion_status: conversion.conversion_status,
-      legacy_point_amount: Number(amount),
-      legacy_point_payout_key: conversion.legacy_point_payout_key,
-    },
-    {
-      $set: {
-        legacy_point_reconciliation_status: 'quarantined',
-        legacy_point_reversal_key: reversalKey,
-        legacy_point_reversed_at: dependencies.now ?? new Date(),
-      },
-    },
-  );
-  if (claim.matchedCount === 0) {
+  const claim = await purchases.claimReversal({
+    id: conversion._id,
+    payoutKey: conversion.legacy_point_payout_key,
+    // The reversible check above proved the snapshot carries a status; the
+    // claim pins it exactly as the snapshot holds it.
+    conversionStatus: conversion.conversion_status as string,
+    amount: Number(amount),
+    reversalKey,
+    reversedAt: dependencies.now ?? new Date(),
+  });
+  if (claim === 'lost') {
     // 'quarantined' is the reconciliation planner's shared anomaly marker —
     // it is also written for unrelated data-integrity holds (amount/currency
     // mismatches, lineage conflicts, missing manifests, ...). Only OUR
     // reversal key proves this run's claim (or an earlier, crashed run of
     // this exact reversal) actually won; the status alone must never be
     // trusted as that proof, or a condemned row could be debited anyway.
-    const winner = await dependencies.conversionModel
-      .findOne({ _id: conversion._id })
-      .lean();
+    const winner = await purchases.purchaseRow(conversion._id);
     if (winner?.legacy_point_reversal_key !== reversalKey) {
       throw new Error('Purchase conversion reversal fence was lost');
     }

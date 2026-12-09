@@ -126,4 +126,37 @@ describe('AffiliateCatalogAdminService', () => {
       last_synced_at: '2026-09-01T12:00:00.000Z',
     });
   });
+
+  it('coverage > given duplicate groups that map to involve > merges counts and max last_synced_at (#6844)', async () => {
+    offerModel.aggregate.mockResolvedValue([
+      {
+        _id: 'involve',
+        total: 4,
+        approved: 3,
+        pending_review: 1,
+        rejected: 0,
+        last_synced_at: new Date('2026-09-01T12:00:00.000Z'),
+      },
+      {
+        _id: null,
+        total: 2,
+        approved: 1,
+        pending_review: 0,
+        rejected: 1,
+        last_synced_at: new Date('2026-09-02T12:00:00.000Z'),
+      },
+    ]);
+
+    const result = await service.coverage();
+    const involve = result.sources.find((s) => s.source === 'involve');
+    expect(involve).toEqual({
+      source: 'involve',
+      enabled: false,
+      total: 6,
+      approved: 4,
+      pending_review: 1,
+      rejected: 1,
+      last_synced_at: '2026-09-02T12:00:00.000Z',
+    });
+  });
 });

@@ -1,0 +1,92 @@
+{
+  "call": {
+    "method": "addPointsToUser",
+    "args": [
+      "64030b000000000000000001",
+      40,
+      9301,
+      "purchase",
+      "add-key-0001"
+    ]
+  },
+  "output": {
+    "outcome": "returned",
+    "value": {
+      "_id": "64030b000000000000000771",
+      "action": "purchase",
+      "conversion_id": 9301,
+      "createdAt": "2026-11-03T03:00:00.000Z",
+      "idempotency_key": "add-key-0001",
+      "point": 40,
+      "type": "add",
+      "updatedAt": "2026-11-15T05:00:00.000Z",
+      "user_id": "64030b000000000000000001"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "findAndModify",
+        "collection": "points",
+        "filter": {
+          "idempotency_key": "add-key-0001"
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$setOnInsert": {
+            "user_id": {
+              "$oid": "64030b000000000000000001"
+            },
+            "point": 40,
+            "conversion_id": 9301,
+            "type": "add",
+            "action": "purchase",
+            "idempotency_key": "add-key-0001",
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          }
+        },
+        "upsert": true,
+        "new": true,
+        "fields": null,
+        "sort": null,
+        "inTransaction": false
+      }
+    ],
+    "points": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "64030b000000000000000771"
+          },
+          "action": "purchase",
+          "conversion_id": 9301,
+          "createdAt": {
+            "$date": "2026-11-03T03:00:00.000Z"
+          },
+          "idempotency_key": "add-key-0001",
+          "point": 40,
+          "type": "add",
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "user_id": {
+            "$oid": "64030b000000000000000001"
+          }
+        }
+      }
+    ],
+    "users": [],
+    "admin_activity_events": [],
+    "AnalyticsService.capture": [],
+    "QuestProvisionalScoreService.refreshPointDerivedProjection": [],
+    "errors": []
+  }
+}

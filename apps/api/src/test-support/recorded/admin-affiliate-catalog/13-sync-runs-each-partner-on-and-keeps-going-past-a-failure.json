@@ -108,15 +108,14 @@
                     "$or": [
                       {
                         "$eq": [
-                          "$source",
+                          {
+                            "$ifNull": ["$source", null]
+                          },
                           null
                         ]
                       },
                       {
-                        "$eq": [
-                          "$source",
-                          ""
-                        ]
+                        "$eq": ["$source", ""]
                       }
                     ]
                   },
@@ -133,16 +132,10 @@
                     {
                       "$and": [
                         {
-                          "$ne": [
-                            "$status",
-                            "pending_review"
-                          ]
+                          "$ne": ["$status", "pending_review"]
                         },
                         {
-                          "$ne": [
-                            "$status",
-                            "rejected"
-                          ]
+                          "$ne": ["$status", "rejected"]
                         }
                       ]
                     },
@@ -155,10 +148,7 @@
                 "$sum": {
                   "$cond": [
                     {
-                      "$eq": [
-                        "$status",
-                        "pending_review"
-                      ]
+                      "$eq": ["$status", "pending_review"]
                     },
                     1,
                     0
@@ -169,10 +159,7 @@
                 "$sum": {
                   "$cond": [
                     {
-                      "$eq": [
-                        "$status",
-                        "rejected"
-                      ]
+                      "$eq": ["$status", "rejected"]
                     },
                     1,
                     0
@@ -192,9 +179,7 @@
     "logs": [
       {
         "via": "Logger.prototype.log",
-        "args": [
-          "affiliate sync: involve upserted 3"
-        ]
+        "args": ["affiliate sync: involve upserted 3"]
       },
       {
         "via": "Logger.prototype.error",
@@ -212,41 +197,19 @@
       },
       {
         "via": "Logger.prototype.log",
-        "args": [
-          "affiliate sync: impact upserted 0"
-        ]
+        "args": ["affiliate sync: impact upserted 0"]
       },
       {
         "via": "Logger.prototype.log",
-        "args": [
-          "affiliate sync: alerted ops about 2 pending offer(s)"
-        ]
+        "args": ["affiliate sync: alerted ops about 2 pending offer(s)"]
       }
     ],
     "calls": [
-      [
-        "syncOffers",
-        "involve",
-        0
-      ],
-      [
-        "syncOffers",
-        "optimise",
-        0
-      ],
-      [
-        "syncOffers",
-        "accesstrade",
-        0
-      ],
-      [
-        "syncOffers",
-        "impact",
-        0
-      ],
-      [
-        "sweepAndAlert"
-      ]
+      ["syncOffers", "involve", 0],
+      ["syncOffers", "optimise", 0],
+      ["syncOffers", "accesstrade", 0],
+      ["syncOffers", "impact", 0],
+      ["sweepAndAlert"]
     ]
   }
 }

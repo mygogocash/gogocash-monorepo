@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
-import { Types, type ClientSession } from 'mongoose';
+import { Types } from 'mongoose';
 import {
   ADMIN_V2_BRAND_JOIN_BAD_ID_MESSAGE,
   ADMIN_V2_BRAND_JOIN_BRAND_DELETED_MESSAGE,
@@ -32,8 +32,6 @@ import {
 } from '@gogocash/contracts';
 
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
-import type { TransactionToken } from 'src/data-access/transaction.port';
 import { CategoryIntegrityService } from 'src/policy/category-integrity.service';
 
 import type { AdminActor } from '../activity/admin-activity.actor';
@@ -356,7 +354,7 @@ export class BrandJoinService {
             () => this.port.discardJoin(joinId),
             `join record ${joinId}`,
           );
-          await this.activity.appendRequired(
+          await this.activity.appendRequiredInTx(
             {
               actor_type: 'admin',
               actor_id: actor.id,
@@ -377,7 +375,7 @@ export class BrandJoinService {
                 program_after: { brand_id: String(brand._id) },
               },
             },
-            this.sessionOf(tx),
+            tx,
           );
           return { ...record, _id: joinId } as JoinRecord;
         },
@@ -506,7 +504,7 @@ export class BrandJoinService {
             throw new ConflictException('This join was already undone.');
           }
           recordUndone = true;
-          await this.activity.appendRequired(
+          await this.activity.appendRequiredInTx(
             {
               actor_type: 'admin',
               actor_id: actor.id,
@@ -528,7 +526,7 @@ export class BrandJoinService {
                 program_after: { brand_id: null },
               },
             },
-            this.sessionOf(tx),
+            tx,
           );
           return finished;
         },
@@ -583,19 +581,6 @@ export class BrandJoinService {
 
   private async findByRequest(requestId: string): Promise<JoinRecord | null> {
     return this.port.joinByRequest(requestId);
-  }
-
-  /**
-   * The MongoDB session of the unit's transaction (undefined without one),
-   * for the one caller that still takes a session: the admin activity row
-   * (`AdminActivityService.appendRequired`, which the recorded specs hook by
-   * name). Every other read and write goes through the port with the token.
-   * This is the one reference to `mongoSessionOf` in this file, so it is the
-   * one named exception the model-injection lint will need when the folder is
-   * listed (#6402 Part 39; the admin activity module moves in Part 3).
-   */
-  private sessionOf(tx: TransactionToken | null): ClientSession | undefined {
-    return tx ? mongoSessionOf(tx) : undefined;
   }
 
   /**

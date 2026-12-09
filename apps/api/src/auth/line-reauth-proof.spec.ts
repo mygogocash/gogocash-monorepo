@@ -39,11 +39,13 @@ import {
 } from './auth.service';
 import { ProveForPhoneAddDto, ProveForSignInAddDto } from './dto/auth.dto';
 import { ReauthProofService, hashReauthSubject } from './reauth-proof.service';
+import { MongoReauthProofAdapter } from './reauth-proof.mongo.adapter';
 import {
   ADD_SIGN_IN_PURPOSES,
   REAUTH_PROOF_TTL_MS,
   ReauthProofSchema,
 } from './schemas/reauth-proof.schema';
+import { MongoTelegramAuthReplayAdapter } from './telegram-auth-replay.mongo.adapter';
 
 type Row = Record<string, unknown>;
 type AddPurpose = (typeof ADD_SIGN_IN_PURPOSES)[number];
@@ -280,13 +282,12 @@ function makeHarness(options: { lineChannels?: boolean } = {}) {
     } as never,
     new JwtService({}),
     unused,
-    unused,
-    replayModel as never,
+    new MongoTelegramAuthReplayAdapter(replayModel as never),
     unused,
     unused,
     unused,
     undefined,
-    new ReauthProofService(proofModel as never),
+    new ReauthProofService(new MongoReauthProofAdapter(proofModel as never)),
   );
   return {
     service,

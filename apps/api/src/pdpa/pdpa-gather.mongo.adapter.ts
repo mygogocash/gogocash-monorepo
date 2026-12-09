@@ -1,6 +1,13 @@
-import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { Injectable, type Provider } from '@nestjs/common';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
+
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
+
+import { PostgresPdpaGatherAdapter } from './pdpa-gather.postgres.adapter';
 
 import { Membership } from 'src/admin/membership/schemas/membership.schema';
 import { CommerceOrder } from 'src/catalog/schemas/order.schema';
@@ -230,9 +237,109 @@ export class MongoPdpaGatherAdapter extends PdpaGatherPort {
   }
 }
 
-export const PDPA_GATHER_PORT_PROVIDER = {
+export const PDPA_GATHER_PORT_PROVIDER: Provider = {
   provide: PdpaGatherPort,
-  useClass: MongoPdpaGatherAdapter,
+  useFactory: (
+    pool?: Pool | null,
+    userModel?: Model<User>,
+    myCashbackModel?: Model<UserMyCashback>,
+    withdrawMethodModel?: Model<WithdrawMethod>,
+    withdrawModel?: Model<Withdraw>,
+    favoriteOfferModel?: Model<FavoriteOffer>,
+    missionOrderModel?: Model<MissionOrder>,
+    pointModel?: Model<Point>,
+    socialRewardModel?: Model<SocialReward>,
+    deeplinkModel?: Model<Deeplink>,
+    affiliateMintReservationModel?: Model<AffiliateMintReservation>,
+    gototrackActivationEventModel?: Model<GototrackActivationEvent>,
+    gototrackSettingsModel?: Model<GototrackUserSettings>,
+    termsAcceptanceModel?: Model<TermsAcceptance>,
+    termsDecisionModel?: Model<TermsDecision>,
+    membershipModel?: Model<Membership>,
+    enrollmentPermitModel?: Model<GoGoPassEnrollmentPermit>,
+    spendWalletModel?: Model<SpendWallet>,
+    spendCategoryModel?: Model<SpendCategory>,
+    spendTxModel?: Model<SpendTx>,
+    commerceOrderModel?: Model<CommerceOrder>,
+  ): PdpaGatherPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresPdpaGatherAdapter(pool);
+    }
+    if (
+      !userModel ||
+      !myCashbackModel ||
+      !withdrawMethodModel ||
+      !withdrawModel ||
+      !favoriteOfferModel ||
+      !missionOrderModel ||
+      !pointModel ||
+      !socialRewardModel ||
+      !deeplinkModel ||
+      !affiliateMintReservationModel ||
+      !gototrackActivationEventModel ||
+      !gototrackSettingsModel ||
+      !termsAcceptanceModel ||
+      !termsDecisionModel ||
+      !membershipModel ||
+      !enrollmentPermitModel ||
+      !spendWalletModel ||
+      !spendCategoryModel ||
+      !spendTxModel ||
+      !commerceOrderModel
+    ) {
+      throw new Error(
+        'MongoPdpaGatherAdapter requires Mongoose models when DATA_STORE is mongodb',
+      );
+    }
+    return new MongoPdpaGatherAdapter(
+      userModel,
+      myCashbackModel,
+      withdrawMethodModel,
+      withdrawModel,
+      favoriteOfferModel,
+      missionOrderModel,
+      pointModel,
+      socialRewardModel,
+      deeplinkModel,
+      affiliateMintReservationModel,
+      gototrackActivationEventModel,
+      gototrackSettingsModel,
+      termsAcceptanceModel,
+      termsDecisionModel,
+      membershipModel,
+      enrollmentPermitModel,
+      spendWalletModel,
+      spendCategoryModel,
+      spendTxModel,
+      commerceOrderModel,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(User.name), optional: true },
+    { token: getModelToken(UserMyCashback.name), optional: true },
+    { token: getModelToken(WithdrawMethod.name), optional: true },
+    { token: getModelToken(Withdraw.name), optional: true },
+    { token: getModelToken(FavoriteOffer.name), optional: true },
+    { token: getModelToken(MissionOrder.name), optional: true },
+    { token: getModelToken(Point.name), optional: true },
+    { token: getModelToken(SocialReward.name), optional: true },
+    { token: getModelToken(Deeplink.name), optional: true },
+    { token: getModelToken(AffiliateMintReservation.name), optional: true },
+    { token: getModelToken(GototrackActivationEvent.name), optional: true },
+    { token: getModelToken(GototrackUserSettings.name), optional: true },
+    { token: getModelToken(TermsAcceptance.name), optional: true },
+    { token: getModelToken(TermsDecision.name), optional: true },
+    { token: getModelToken(Membership.name), optional: true },
+    { token: getModelToken(GoGoPassEnrollmentPermit.name), optional: true },
+    { token: getModelToken(SpendWallet.name), optional: true },
+    { token: getModelToken(SpendCategory.name), optional: true },
+    { token: getModelToken(SpendTx.name), optional: true },
+    { token: getModelToken(CommerceOrder.name), optional: true },
+  ],
 };
 
 /** The member id as the ObjectId the reads that key by id sent. */

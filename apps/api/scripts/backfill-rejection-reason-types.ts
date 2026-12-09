@@ -32,6 +32,7 @@ import {
   runRejectionReasonBackfill,
   type RejectionReasonBackfillConversionModel,
 } from '../src/involve/rejection-reason-backfill';
+import { createMongoRejectionReasonBackfillStore } from '../src/involve/rejection-reason-backfill.mongo.adapter';
 import {
   RejectionReasonNoteMap,
   RejectionReasonNoteMapSchema,
@@ -104,8 +105,9 @@ async function main() {
 
     const report = await runRejectionReasonBackfill(
       {
-        conversionModel:
+        store: createMongoRejectionReasonBackfillStore(
           conversionModel as unknown as RejectionReasonBackfillConversionModel,
+        ),
         rejectionReasons: new RejectionReasonService(
           new MongoRejectionReasonAdapter(unmappedModel, mapModel),
         ),

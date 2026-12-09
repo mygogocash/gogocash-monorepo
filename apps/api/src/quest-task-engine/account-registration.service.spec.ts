@@ -555,7 +555,7 @@ describe('AccountRegistrationService', () => {
     expect(mocks.accountTransitionModel.create).toHaveBeenCalledTimes(1);
     expect(mocks.revisionFence.freezeMatchingInSession).toHaveBeenCalledWith(
       input().occurred_at,
-      mocks.session,
+      expect.objectContaining({ kind: 'transaction-token' }),
     );
     expect(mocks.outboxModel.create).toHaveBeenCalledWith(
       [

@@ -8,51 +8,36 @@
     }
   },
   "response": {
-    "status": 200,
+    "status": 400,
     "headers": {
-      "content-length": "393",
+      "content-length": "182",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"189-B/yOotiVgfvhSSku8eQyqi1Q97c\"",
+      "etag": "W/\"b6-vCkxxUnZtB0pRyXszpROigy/ZXQ\"",
       "x-powered-by": "Express"
     },
     "body": {
-      "user_id": "200100000000000000000002",
-      "previous_score": 420,
-      "new_score": 1001,
-      "previous_tier": "Silver",
-      "new_tier": "none",
-      "change_type": "manual_override",
-      "reason": "Synthetic reason",
-      "admin_id": "recorder-admin",
-      "admin_label": "recorder@example.invalid",
-      "admin_role": "superadmin",
-      "_id": "6af9f9740200060402000001",
-      "createdAt": "2026-11-15T18:27:00.000Z",
-      "updatedAt": "2026-11-15T18:27:00.000Z",
-      "__v": 0
+      "statusCode": 400,
+      "message": "newScore (1001) must not exceed max_score (1000)",
+      "timestamp": "2026-11-15T18:27:00.000Z",
+      "path": "/admin/credit-scores/200100000000000000000002/override"
     }
   },
   "effects": {
-    "admin_activity_events": [
-      {
-        "occurred_at": "2026-11-15T18:27:00.000Z",
-        "actor_type": "admin",
-        "actor_id": "recorder-admin",
-        "actor_label": "recorder@example.invalid",
-        "action": "credit_score.overridden",
-        "entity_type": "user",
-        "entity_id": "200100000000000000000002",
-        "summary": "Credit score 420 → 1001 (Silver → none)",
-        "metadata": {
-          "previous_score": 420,
-          "new_score": 1001,
-          "previous_tier": "Silver",
-          "new_tier": "none",
-          "reason": "Synthetic reason"
-        }
-      }
-    ],
+    "admin_activity_events": [],
     "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "200100000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      },
       {
         "op": "find",
         "collection": "creditscoreconfigs",
@@ -61,146 +46,17 @@
         "sort": null,
         "projection": null,
         "session": "no transaction"
-      },
-      {
-        "op": "find",
-        "collection": "users",
-        "filter": {
-          "_id": {
-            "$oid": "200100000000000000000002"
-          }
-        },
-        "limit": 1,
-        "sort": null,
-        "projection": null,
-        "session": "no transaction"
-      },
-      {
-        "op": "update",
-        "collection": "users",
-        "filter": {
-          "_id": {
-            "$oid": "200100000000000000000002"
-          },
-          "anonymized_at": null
-        },
-        "update": {
-          "$set": {
-            "credit_score": 1001,
-            "credit_tier": "none",
-            "updatedAt": {
-              "$date": "2026-11-15T18:27:00.000Z"
-            }
-          }
-        },
-        "upsert": false,
-        "multi": false,
-        "session": "no transaction"
-      },
-      {
-        "op": "insert",
-        "collection": "creditscoreaudits",
-        "document": {
-          "user_id": {
-            "$oid": "200100000000000000000002"
-          },
-          "previous_score": 420,
-          "new_score": 1001,
-          "previous_tier": "Silver",
-          "new_tier": "none",
-          "change_type": "manual_override",
-          "reason": "Synthetic reason",
-          "admin_id": "recorder-admin",
-          "admin_label": "recorder@example.invalid",
-          "admin_role": "superadmin",
-          "createdAt": {
-            "$date": "2026-11-15T18:27:00.000Z"
-          },
-          "updatedAt": {
-            "$date": "2026-11-15T18:27:00.000Z"
-          },
-          "__v": 0
-        },
-        "session": "no transaction"
-      },
-      {
-        "op": "insert",
-        "collection": "admin_activity_events",
-        "document": {
-          "occurred_at": {
-            "$date": "2026-11-15T18:27:00.000Z"
-          },
-          "actor_type": "admin",
-          "actor_id": "recorder-admin",
-          "actor_label": "recorder@example.invalid",
-          "action": "credit_score.overridden",
-          "entity_type": "user",
-          "entity_id": "200100000000000000000002",
-          "summary": "Credit score 420 <U+2192> 1001 (Silver <U+2192> none)",
-          "metadata": {
-            "previous_score": 420,
-            "new_score": 1001,
-            "previous_tier": "Silver",
-            "new_tier": "none",
-            "reason": "Synthetic reason"
-          },
-          "__v": 0
-        },
-        "session": "no transaction"
       }
     ],
-    "rows": {
-      "users": [
-        {
-          "op": "updated",
-          "row": {
-            "_id": {
-              "$oid": "200100000000000000000002"
-            },
-            "createdAt": {
-              "$date": "2026-08-15T05:00:00.000Z"
-            },
-            "credit_score": 1001,
-            "credit_tier": "none",
-            "email": "member.2@example.invalid",
-            "id_firebase": "synthetic-firebase-2",
-            "market": "TH",
-            "updatedAt": {
-              "$date": "2026-11-15T18:27:00.000Z"
-            },
-            "username": "synthetic_two"
-          }
-        }
-      ],
-      "creditscoreaudits": [
-        {
-          "op": "inserted",
-          "row": {
-            "_id": {
-              "$oid": "6af9f9740200060402000001"
-            },
-            "admin_id": "recorder-admin",
-            "admin_label": "recorder@example.invalid",
-            "admin_role": "superadmin",
-            "change_type": "manual_override",
-            "createdAt": {
-              "$date": "2026-11-15T18:27:00.000Z"
-            },
-            "new_score": 1001,
-            "new_tier": "none",
-            "previous_score": 420,
-            "previous_tier": "Silver",
-            "reason": "Synthetic reason",
-            "updatedAt": {
-              "$date": "2026-11-15T18:27:00.000Z"
-            },
-            "user_id": {
-              "$oid": "200100000000000000000002"
-            }
-          }
-        }
-      ]
-    },
-    "logs": []
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PUT /admin/credit-scores/200100000000000000000002/override -> 400: newScore (1001) must not exceed max_score (1000)",
+          "BadRequestException: newScore (1001) must not exceed max_score (1000)"
+        ]
+      }
+    ]
   }
 }

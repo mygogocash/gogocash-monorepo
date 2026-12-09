@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import mongoose, { type Connection } from 'mongoose';
 
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -60,6 +61,7 @@ import {
 } from '../money-operations/testing/recording-effects';
 import { MemberMergeController } from './member-merge.controller';
 import { MemberMergePreviewService } from './member-merge-preview.service';
+import { MEMBER_MERGE_PORT_PROVIDER } from './member-merge.mongo.adapter';
 import {
   ADMINS,
   CONVERSIONS,
@@ -123,7 +125,9 @@ const balanceGate = balanceGateStandIn();
   controllers: [MemberMergeController],
   providers: [
     MemberMergePreviewService,
+    MEMBER_MERGE_PORT_PROVIDER,
     AdminActivityService,
+    ADMIN_ACTIVITY_PORT_PROVIDER,
     RolesGuard,
     { provide: WithdrawService, useValue: balanceGate.standIn },
   ],

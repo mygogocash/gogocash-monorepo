@@ -175,8 +175,7 @@ function ProductCard({
     try {
       await apiClient.addProductAccessGrant(product, id);
       toast.success("Grant added.");
-      await onChanged();
-      await loadGrants();
+      await Promise.all([onChanged(), loadGrants()]);
       return true;
     } catch (error) {
       toast.error(getApiErrorMessage(error));
@@ -193,8 +192,7 @@ function ProductCard({
       await apiClient.removeProductAccessGrant(product, removeId);
       setRemoveId(null);
       toast.success("Grant removed.");
-      await onChanged();
-      await loadGrants();
+      await Promise.all([onChanged(), loadGrants()]);
     } catch (error) {
       toast.error(getApiErrorMessage(error));
     } finally {

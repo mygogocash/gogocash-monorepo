@@ -1,0 +1,103 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/point/admin-quest/6403b4000000000000000001/tasks",
+    "body": {
+      "reward_model": "legacy_v1",
+      "expected_config_revision": 2,
+      "timezone": "Asia/Bangkok",
+      "audience": {
+        "kind": "all"
+      },
+      "reward_caps": {
+        "max_awards_per_user": null,
+        "max_referrals_per_user": null
+      },
+      "tasks": [
+        {
+          "task_type": "brand_purchase",
+          "task_key": "task_seed_brand_01",
+          "offer": "6403b40000000000000000a1",
+          "points": 50,
+          "enabled": true,
+          "wording_en": "Order from Shop 1"
+        },
+        {
+          "task_type": "brand_purchase",
+          "task_key": "task_seed_brand_02",
+          "offer": "6403b40000000000000000a2",
+          "points": 60,
+          "enabled": true,
+          "wording_en": "Order from Shop 2"
+        },
+        {
+          "task_type": "brand_purchase",
+          "task_key": "task_seed_brand_03",
+          "offer": "6403b40000000000000000a3",
+          "points": 70,
+          "enabled": true,
+          "wording_en": "Order from Shop 3"
+        },
+        {
+          "task_type": "brand_purchase",
+          "task_key": "task_seed_brand_04",
+          "offer": "6403b40000000000000000a4",
+          "points": 80,
+          "enabled": true,
+          "wording_en": "Order from Shop 4"
+        },
+        {
+          "task_type": "brand_purchase",
+          "task_key": "task_seed_brand_05",
+          "offer": "6403b40000000000000000a5",
+          "points": 90,
+          "enabled": true,
+          "wording_en": "Order from Shop 5"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "224",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e0-1PJYlVt4R6Cjnfpy+ablzGTokW4\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Quest task configuration changed. Reload and try again.",
+      "code": "QUEST_CONFIG_REVISION_CONFLICT",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/point/admin-quest/6403b4000000000000000001/tasks"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "6403b4000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "transaction": null
+      }
+    ],
+    "transactions": [],
+    "quests": [],
+    "offers": [],
+    "admin_activity_events": [],
+    "QuestTaskStateInspector.withTaskConfigEditFence": [],
+    "QuestMediaWriteService.execute": [],
+    "AnalyticsService.capture": [],
+    "errors": [
+      "PATCH /point/admin-quest/6403b4000000000000000001/tasks -> 409: Quest task configuration changed. Reload and try again."
+    ]
+  }
+}

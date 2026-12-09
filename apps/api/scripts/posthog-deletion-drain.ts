@@ -27,12 +27,14 @@ import {
   parseDrainArgs,
   runDrainCommand,
   type DrainPort,
+  type DrainTarget,
 } from '../src/analytics/posthog-deletion-drain.command';
 import {
   readKeyFromInput,
   type KeyInput,
 } from '../src/analytics/posthog-deletion-drain.key-input';
 import { MongoPosthogPersonDeletionAdapter } from '../src/analytics/posthog-person-deletion.mongo.adapter';
+import { PostgresPosthogPersonDeletionAdapter } from '../src/analytics/posthog-person-deletion.postgres.adapter';
 import {
   PosthogPersonDeletionService,
   type PosthogDeletionAuth,
@@ -42,6 +44,11 @@ import {
   PosthogPersonDeletion,
   PosthogPersonDeletionSchema,
 } from '../src/analytics/schemas/posthog-person-deletion.schema';
+import {
+  createScriptPgPool,
+  describePgTarget,
+  resolveScriptDataStore,
+} from './pg-script-client';
 import { describeMongoTarget } from './read-only-audit-cli';
 
 /** What a connection gives the command: the port, one claim, and a way to close. */
@@ -92,6 +99,27 @@ async function connectMongo(uri: string): Promise<DrainConnection> {
   };
 }
 
+/** The adapter and the service, built by hand on one direct-`pg` pool. */
+async function connectPostgres(uri: string): Promise<DrainConnection> {
+  Logger.overrideLogger(false);
+  const pool = createScriptPgPool(uri, {
+    applicationName: 'gogocash-posthog-deletion-drain',
+  });
+  try {
+    await pool.query('SELECT 1');
+  } catch (error) {
+    await pool.end().catch(() => undefined);
+    throw error;
+  }
+  const port = new PostgresPosthogPersonDeletionAdapter(pool);
+  const service = new PosthogPersonDeletionService(port);
+  return {
+    port,
+    advance: (now, auth) => service.advanceOne(now, auth),
+    close: () => pool.end(),
+  };
+}
+
 /** The whole command. Answers the exit code; never throws. */
 export async function runDrainScript(
   argv: readonly string[],
@@ -108,20 +136,47 @@ export async function runDrainScript(
     return DRAIN_EXIT.refused;
   }
 
-  const uri = io.env.MONGO_URI?.trim();
-  if (!uri) {
-    io.stderr('refused: MONGO_URI is required.');
+  let store: 'mongo' | 'postgres';
+  try {
+    store = resolveScriptDataStore(io.env);
+  } catch (error) {
+    io.stderr(
+      `refused: ${error instanceof Error ? error.message : 'invalid DATA_STORE.'}`,
+    );
     return DRAIN_EXIT.refused;
   }
-  const target = describeMongoTarget(uri);
-  if (!target) {
-    io.stderr('refused: MONGO_URI could not be read safely.');
-    return DRAIN_EXIT.refused;
+
+  let uri: string | undefined;
+  let target: DrainTarget | null = null;
+  if (store === 'postgres') {
+    uri = io.env.POSTGRES_URL?.trim();
+    try {
+      const pgTarget = describePgTarget(uri);
+      target = { hosts: pgTarget.hosts, database: pgTarget.database };
+    } catch (error) {
+      io.stderr(
+        `refused: ${error instanceof Error ? error.message : 'POSTGRES_URL could not be read safely.'}`,
+      );
+      return DRAIN_EXIT.refused;
+    }
+  } else {
+    uri = io.env.MONGO_URI?.trim();
+    if (!uri) {
+      io.stderr('refused: MONGO_URI is required.');
+      return DRAIN_EXIT.refused;
+    }
+    target = describeMongoTarget(uri);
+    if (!target) {
+      io.stderr('refused: MONGO_URI could not be read safely.');
+      return DRAIN_EXIT.refused;
+    }
   }
 
   let connection: DrainConnection;
   try {
-    connection = await (io.connect ?? connectMongo)(uri);
+    const connector =
+      io.connect ?? (store === 'postgres' ? connectPostgres : connectMongo);
+    connection = await connector(uri!);
   } catch {
     io.stderr(
       'failed: could not connect to the database. No detail is printed.',

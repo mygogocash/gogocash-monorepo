@@ -185,7 +185,8 @@ describe('OpsAlertModule wiring', () => {
     expect(providersOf(OpsAlertModule)).toContainEqual(
       expect.objectContaining({
         provide: ReferralDigestsPort,
-        useClass: MongoReferralDigestsAdapter,
+        inject: expect.any(Array),
+        useFactory: expect.any(Function),
       }),
     );
     const conversionModel = { stands_in_for: 'Conversion' };

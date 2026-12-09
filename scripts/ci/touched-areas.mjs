@@ -8,12 +8,12 @@
  *   - npm run verify:changed      (--verify)
  *   - scripts/ci/touched-areas.test.mjs  (parity with ci.yml filters)
  *
- * Zero npm deps: Node built-ins only (path.matchesGlob).
+ * Zero npm deps: Node built-ins only.
  */
 import { spawnSync } from 'node:child_process';
 import { scrubGitEnv } from '../lib/scrub-git-env.mjs';
 import { readFileSync } from 'node:fs';
-import { dirname, matchesGlob, resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { isatty } from 'node:tty';
 import { fileURLToPath } from 'node:url';
 
@@ -34,10 +34,48 @@ export function ciAreas(manifest = loadAreasManifest()) {
   return manifest.areas.filter((area) => area.ci === true);
 }
 
+const GLOB_REGEX_CACHE = new Map();
+
+function compileDotGlob(pattern) {
+  let cached = GLOB_REGEX_CACHE.get(pattern);
+  if (cached) return cached;
+
+  // Match picomatch/dorny paths-filter `dot: true` semantics without npm deps.
+  let regex = '^';
+  let i = 0;
+  while (i < pattern.length) {
+    const ch = pattern[i];
+    if (ch === '*') {
+      if (pattern[i + 1] === '*') {
+        if (pattern[i + 2] === '/') {
+          regex += '(?:.*/)?';
+          i += 3;
+        } else {
+          regex += '.*';
+          i += 2;
+        }
+      } else {
+        regex += '[^/]*';
+        i += 1;
+      }
+    } else if (ch === '?') {
+      regex += '[^/]';
+      i += 1;
+    } else {
+      regex += ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      i += 1;
+    }
+  }
+  regex += '$';
+  cached = new RegExp(regex);
+  GLOB_REGEX_CACHE.set(pattern, cached);
+  return cached;
+}
+
 export function pathMatches(file, pattern) {
   // Normalise to forward slashes; git diffs always use them.
   const normalised = file.replaceAll('\\', '/');
-  return matchesGlob(normalised, pattern);
+  return compileDotGlob(pattern).test(normalised);
 }
 
 export function areaMatches(file, area) {

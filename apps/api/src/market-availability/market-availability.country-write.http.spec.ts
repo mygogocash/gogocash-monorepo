@@ -12,12 +12,11 @@ import { RolesGuard } from '../admin/roles.guard';
 import { ADMIN_GEO_OUT_OF_SCOPE } from '../admin/scope/admin-geo-scope';
 import { AdminRegion } from '../admin/scope/admin-region.schema';
 import { AdminScopeService } from '../admin/scope/admin-scope.service';
+import { ADMIN_SCOPE_PORT_PROVIDER } from '../admin/scope/admin-scope.mongo.adapter';
 import { UserAdmin } from '../admin/user-admin/schemas/user-admin.schema';
 import { SanitisedExceptionFilter } from '../common/sanitised-exception.filter';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from '../common/validation-pipe.options';
 import { CountriesService } from '../countries/countries.service';
-import { LegalDocument } from '../legal-documents/schemas/legal-document.schema';
-import { FeeRate } from '../withdraw/schemas/feeRate.schema';
 import { AdminMarketAvailabilityController } from './admin-market-availability.controller';
 import { MongoMarketAvailabilityAdapter } from './market-availability.mongo.adapter';
 import { MarketAvailabilityPort } from './market-availability.port';
@@ -151,6 +150,7 @@ async function buildApp(
       ...(withScopeService
         ? [
             AdminScopeService,
+            ADMIN_SCOPE_PORT_PROVIDER,
             {
               provide: getModelToken(AdminRegion.name),
               useValue: db.regions,
@@ -163,12 +163,11 @@ async function buildApp(
         : []),
       {
         provide: MarketAvailabilityPort,
-        useValue: new MongoMarketAvailabilityAdapter(db.entries as never),
-      },
-      { provide: getModelToken(FeeRate.name), useValue: db.feeRates },
-      {
-        provide: getModelToken(LegalDocument.name),
-        useValue: db.legalDocuments,
+        useValue: new MongoMarketAvailabilityAdapter(
+          db.entries as never,
+          db.feeRates as never,
+          db.legalDocuments as never,
+        ),
       },
       { provide: AdminActivityService, useValue: db.activity },
       { provide: CountriesService, useValue: db.countries },

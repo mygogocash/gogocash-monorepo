@@ -106,9 +106,9 @@ function build(
   const events: Array<{ entry: Record<string, unknown>; session: unknown }> =
     [];
   const activity = {
-    appendRequired: jest.fn(
-      async (entry: Record<string, unknown>, s: unknown) => {
-        events.push({ entry, session: s });
+    appendRequiredInTx: jest.fn(
+      async (entry: Record<string, unknown>, tx: TransactionToken) => {
+        events.push({ entry, session: mongoSessionOf(tx) });
       },
     ),
   };

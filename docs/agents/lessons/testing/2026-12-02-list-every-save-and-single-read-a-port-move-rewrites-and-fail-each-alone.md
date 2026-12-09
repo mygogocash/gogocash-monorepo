@@ -1,0 +1,5 @@
+# List every call a port move rewrites, `doc.save()` included, and give each a step that fails it alone
+
+- Lesson: In a recordings PR, list every read and write the next PR moves or rewrites, including document `save()` writes that the call-site shard does not count, and name the step that fails each one alone. Then swallow each failure in a scratch copy and check that exactly one new step dies. A `collMod` validator fails writes only and cannot fail a read or a delete: fail a read with a view over the collection that errors, a delete with a schema clone whose `pre('deleteOne')` hook throws, and one read of several with a `pre('findOne')` hook on that filter.
+- Why: #6399 Part 12 PR A at its first head. Neither OTP `doc.save()` in `verifyEmailClaim`, the holder read, the code read or the give-up delete failed in any step, and a swallow mutant of each replayed 32/32. Fix round 1 added steps 21x, 35x, 39x, 39y and 39z, and a step 37x that seeds the refused account first so a `break` in place of `continue` dies.
+- Source: #7393 (binding review M1, L1, L2, L3)

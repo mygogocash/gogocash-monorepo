@@ -11,6 +11,7 @@ import {
 
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { ScheduledRewardCancelService } from './scheduled-reward-cancel.service';
+import { MongoScheduledRewardCancelAdapter } from './scheduled-reward-cancel.mongo.adapter';
 import { ScheduledRewardSchema } from './schemas/scheduled-reward.schema';
 
 /**
@@ -139,10 +140,12 @@ function harness() {
     }),
   };
   const service = new ScheduledRewardCancelService(
-    scheduledRewardModel as never,
-    userModel as never,
-    connection as never,
-    adminActivity as never,
+    new MongoScheduledRewardCancelAdapter(
+      scheduledRewardModel as never,
+      userModel as never,
+      connection as never,
+      adminActivity as never,
+    ),
   );
   const member = (fields: Row = { username: 'somchai.k' }): string => {
     const id = new Types.ObjectId().toHexString();

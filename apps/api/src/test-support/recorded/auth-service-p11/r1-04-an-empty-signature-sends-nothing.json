@@ -1,0 +1,40 @@
+{
+  "call": {
+    "site": "R1",
+    "calls": [
+      "empty string",
+      "a number"
+    ]
+  },
+  "output": {
+    "empty": {
+      "refused": {
+        "class": "UnauthorizedException",
+        "status": 401,
+        "response": {
+          "message": "Telegram login failed",
+          "error": "Unauthorized",
+          "statusCode": 401
+        }
+      }
+    },
+    "number": {
+      "refused": {
+        "class": "UnauthorizedException",
+        "status": 401,
+        "response": {
+          "message": "Telegram login failed",
+          "error": "Unauthorized",
+          "statusCode": 401
+        }
+      }
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [],
+      "rows": [],
+      "logs": []
+    }
+  }
+}

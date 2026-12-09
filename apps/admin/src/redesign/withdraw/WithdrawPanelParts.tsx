@@ -1,5 +1,7 @@
 import { useId, useRef, type ReactNode } from "react";
 
+import { safeMediaSrc } from "@/lib/securityPrimitives";
+
 import { FrameIcon } from "../frame/frameIcons";
 import { EMPTY_VALUE } from "../format";
 import { CopyButton } from "../ui/IdCopy";
@@ -221,11 +223,12 @@ function SlipRow({
   name: string;
   action?: ReactNode;
 }) {
+  const safeSrc = safeMediaSrc(src);
   return (
     <div className="rounded-ggc-lg border-ggc-line flex items-center gap-3 border px-3 py-2.5">
-      {src ? (
+      {safeSrc ? (
         <img
-          src={src}
+          src={safeSrc}
           alt="Payment slip preview"
           className="rounded-ggc-md border-ggc-line size-12 shrink-0 border object-cover object-top"
         />
@@ -529,20 +532,27 @@ export function RecordPhoto({
   alt: string;
   wide?: boolean;
 }) {
+  const safeSrc = safeMediaSrc(src);
+  if (!safeSrc) return null;
+  const safeHref = safeMediaSrc(src, { allowData: false });
+  const img = (
+    <img
+      src={safeSrc}
+      alt={alt}
+      className={`rounded-ggc-lg border-ggc-line block max-w-full border ${
+        wide ? "h-[120px] w-full object-cover" : "h-auto w-[220px]"
+      }`}
+    />
+  );
+  if (!safeHref) return img;
   return (
     <a
-      href={src}
+      href={safeHref}
       target="_blank"
       rel="noopener noreferrer"
       className={`focus-visible:outline-ggc-focus focus-visible:outline-2 focus-visible:outline-offset-2 ${wide ? "self-stretch" : "self-start"}`}
     >
-      <img
-        src={src}
-        alt={alt}
-        className={`rounded-ggc-lg border-ggc-line block max-w-full border ${
-          wide ? "h-[120px] w-full object-cover" : "h-auto w-[220px]"
-        }`}
-      />
+      {img}
     </a>
   );
 }

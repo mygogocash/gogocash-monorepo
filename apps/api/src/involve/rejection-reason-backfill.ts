@@ -79,6 +79,17 @@ export type RejectionReasonBackfillRow = {
   raw?: unknown;
 };
 
+export type RejectionReasonBackfillStore = {
+  streamCandidates(
+    filter: Record<string, unknown>,
+    projection: Record<string, 1>,
+  ): AsyncIterable<RejectionReasonBackfillRow>;
+  stampReasonType(
+    filter: Record<string, unknown>,
+    reasonType: ConversionRejectionReasonType,
+  ): Promise<{ modifiedCount?: number }>;
+};
+
 export type RejectionReasonBackfillConversionModel = {
   find(
     filter: Record<string, unknown>,
@@ -106,7 +117,7 @@ export type RejectionReasonBackfillReport = {
 
 export async function runRejectionReasonBackfill(
   deps: {
-    conversionModel: RejectionReasonBackfillConversionModel;
+    store: RejectionReasonBackfillStore;
     rejectionReasons: Pick<
       RejectionReasonService,
       'loadOverrides' | 'queueUnmapped'
@@ -128,8 +139,9 @@ export async function runRejectionReasonBackfill(
     await deps.rejectionReasons.loadOverrides();
   const unmappedKeys = new Set<string>();
 
-  const cursor = deps.conversionModel
-    .find(rejectionReasonBackfillFilter(options), {
+  const cursor = deps.store.streamCandidates(
+    rejectionReasonBackfillFilter(options),
+    {
       _id: 1,
       conversion_id: 1,
       conversion_status: 1,
@@ -139,9 +151,8 @@ export async function runRejectionReasonBackfill(
       'raw.status': 1,
       'raw.conversion_status': 1,
       'raw.rejectionCode': 1,
-    })
-    .lean()
-    .cursor();
+    },
+  );
 
   for await (const row of cursor) {
     report.scanned += 1;
@@ -168,13 +179,13 @@ export async function runRejectionReasonBackfill(
       continue;
     }
     try {
-      const result = await deps.conversionModel.updateOne(
+      const result = await deps.store.stampReasonType(
         {
           _id: row._id,
           conversion_status: row.conversion_status,
           rejection_reason_type: storedType,
         },
-        { $set: { rejection_reason_type: classified.type } },
+        classified.type,
       );
       if (result.modifiedCount === 1) {
         report.typed[classified.type] =

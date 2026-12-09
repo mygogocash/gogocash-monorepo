@@ -5,7 +5,10 @@ import { Logger } from '@nestjs/common';
 import mongoose, { Types, type Connection, type Model } from 'mongoose';
 
 import { MongoLeaseAdapter } from 'src/data-access/lease.mongo.adapter';
-import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import {
+  MongoTransactionAdapter,
+  mongoSessionOf,
+} from 'src/data-access/transaction.mongo.adapter';
 import type { LeasePort } from 'src/data-access/lease.port';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { Point, PointSchema } from 'src/point/schemas/point.schema';
@@ -1460,13 +1463,18 @@ describeLocalMongo(
             .spyOn(scoreService, 'applyPreparedInSession')
             .mockImplementationOnce(async (prepared, session) => {
               const res = await origApply(prepared, session);
-              await connection
-                .collection(COLLECTIONS.jobs)
-                .updateOne(
-                  { _id: oid(JOB_1) },
-                  { $set: { lease_token: 'stolen-inside-tx' } },
-                  { session },
-                );
+              await connection.collection(COLLECTIONS.jobs).updateOne(
+                { _id: oid(JOB_1) },
+                { $set: { lease_token: 'stolen-inside-tx' } },
+                {
+                  session: (session &&
+                  typeof session === 'object' &&
+                  'kind' in session &&
+                  session.kind === 'transaction-token'
+                    ? mongoSessionOf(session)
+                    : session) as mongoose.mongo.ClientSession,
+                },
+              );
               return res;
             });
         },

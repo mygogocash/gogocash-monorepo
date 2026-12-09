@@ -11,6 +11,7 @@ import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
 import { AdminRegion } from '../admin/scope/admin-region.schema';
 import { AdminScopeService } from '../admin/scope/admin-scope.service';
+import { ADMIN_SCOPE_PORT_PROVIDER } from '../admin/scope/admin-scope.mongo.adapter';
 import { ADMIN_V2_SUMMARY_MAX_TIME_MS } from '../admin/summary/admin-v2-summary';
 import { UserAdmin } from '../admin/user-admin/schemas/user-admin.schema';
 import { SanitisedExceptionFilter } from '../common/sanitised-exception.filter';
@@ -222,6 +223,7 @@ describe('Product access members follow the admin countries over HTTP (#5302)', 
       providers: [
         Reflector,
         AdminScopeService,
+        ADMIN_SCOPE_PORT_PROVIDER,
         PRODUCT_ACCESS_PORT_PROVIDER,
         ProductAccessService,
         { provide: getModelToken(AdminRegion.name), useValue: regionModel },

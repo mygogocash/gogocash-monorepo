@@ -32,7 +32,6 @@
     "react-dom",
     "@nestjs/common",
     "@nestjs/core",
-    "@prisma/client",
     "reflect-metadata",
     "rxjs",
     "@fullcalendar/list",

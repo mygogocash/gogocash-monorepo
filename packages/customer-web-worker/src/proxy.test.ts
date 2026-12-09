@@ -827,3 +827,29 @@ test("wrangler.jsonc names the env hosts the table needs, as placeholders, with 
   assert.deepEqual(entries.map((e) => e[1]).sort(), needed);
   for (const e of entries) assert.match(e[2]!, /\.invalid$/);
 });
+
+test("/__/auth/ replaces upstream Cache-Control max-age=1800 with strictly no-store while keeping other headers", () => {
+  const upstream = new Response("<html>auth</html>", {
+    status: 200,
+    headers: {
+      "cache-control": "public, max-age=1800",
+      "content-security-policy": "default-src 'self'",
+      "content-type": "text/html; charset=utf-8",
+    },
+  });
+  const res = proxyResponse(upstream, ruleOf("^~ /__/auth/"));
+  assert.equal(res.headers.get("cache-control"), "no-store");
+  assert.equal(
+    res.headers.get("content-security-policy"),
+    "default-src 'self', frame-ancestors 'self' https://web.telegram.org https://*.telegram.org https://line.me https://*.line.me",
+  );
+  assert.equal(res.headers.get("x-content-type-options"), "nosniff");
+
+  // Other proxy routes without no-store keep upstream Cache-Control untouched.
+  const shareUp = new Response("ok", {
+    status: 200,
+    headers: { "cache-control": "public, max-age=60" },
+  });
+  const shareRes = proxyResponse(shareUp, ruleOf("^~ /q/"));
+  assert.equal(shareRes.headers.get("cache-control"), "public, max-age=60");
+});

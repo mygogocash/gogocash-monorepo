@@ -40,27 +40,20 @@ import {
   MYCASHBACK_USER_SORTS,
   type MyCashbackUserSort,
 } from './dto/update-admin.dto';
-import { InjectConnection, InjectModel } from '@nestjs/mongoose';
-import { UserAdmin } from './user-admin/schemas/user-admin.schema';
 import {
-  ClientSession,
-  Connection,
-  Model,
-  Types,
-  type PipelineStage,
-} from 'mongoose';
-import {
-  Withdraw,
-  type WithdrawDocument,
-} from 'src/withdraw/schemas/withdraw.schema';
-import { WithdrawFeeCoupon } from 'src/withdraw/schemas/withdraw-fee-coupon.schema';
-import { WithdrawFeeCouponRedemption } from 'src/withdraw/schemas/withdraw-fee-coupon-redemption.schema';
-import { GoGoPassBenefitRedemption } from 'src/withdraw/schemas/gogopass-benefit-redemption.schema';
+  AdminAccountsPort,
+  type AdminRosterTarget,
+} from './user-admin/admin-accounts.port';
+import type { Connection, Model } from 'mongoose';
+import { Types } from 'mongoose';
+import type { WithdrawDocument } from 'src/withdraw/schemas/withdraw.schema';
+import type { WithdrawFeeCoupon } from 'src/withdraw/schemas/withdraw-fee-coupon.schema';
+import type { WithdrawFeeCouponRedemption } from 'src/withdraw/schemas/withdraw-fee-coupon-redemption.schema';
+import type { GoGoPassBenefitRedemption } from 'src/withdraw/schemas/gogopass-benefit-redemption.schema';
 import {
   isAllowedWithdrawStatusTransition,
   WITHDRAW_ADMIN_STATUSES,
 } from './restore-withdraw-fee-coupon';
-import { releaseWithdrawReservation } from './withdraw-reservation-release';
 import {
   payoutCorrectionClockUnset,
   withPayoutCorrectionClockReset,
@@ -76,10 +69,9 @@ import {
   isUnsentReservedWithdrawStatus,
 } from 'src/withdraw/withdraw-status';
 import { withdrawSlaPauseFields } from 'src/withdraw/withdraw-sla-clock';
-import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
+import type { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import {
   payoutAccountKey,
-  payoutMethodIdsForAccounts,
   withdrawRowAccount,
 } from 'src/withdraw/withdraw-returned';
 import { convertToTHB } from 'src/utils/helper';
@@ -93,7 +85,6 @@ import {
   dualPayoutIncompleteConflict,
   evaluateDualPayoutSettlement,
   isSelfVoidedWithdraw,
-  liveCompanionMongoFilter,
   selfVoidedWithdrawConflict,
   type DualPayoutCompanionRow,
 } from 'src/withdraw/withdraw-dual-payout';
@@ -132,10 +123,9 @@ import { affSub1ForUserId } from 'src/withdraw/conversion-user-id.util';
 import { isBoundedAdminMoneyAmount } from 'src/common/admin-money-amount';
 import { isConversionMerchantOrderClaimsReady } from 'src/quest-task-engine/merchant-order-claim';
 
-import { NOT_MERGED, refuseIfMerged } from 'src/user/merged-account-lock';
-import { User } from 'src/user/schemas/user.schema';
-import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
-import { BrandTermsVersion } from 'src/withdraw/schemas/brand-terms-version.schema';
+import type { User } from 'src/user/schemas/user.schema';
+import type { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
+import type { BrandTermsVersion } from 'src/withdraw/schemas/brand-terms-version.schema';
 import {
   brandTermsVersionRecord,
   feeStructureTermsChange,
@@ -144,15 +134,18 @@ import {
 import { REFERRAL_BONUS_DEFAULT_PERCENT } from 'src/point/referral-bonus';
 import { StoredMediaService } from 'src/media/stored-media.service';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
-import { Offer } from 'src/offer/schemas/offer.schema';
-import { Brand } from 'src/brand/schemas/brand.schema';
+import type { Offer } from 'src/offer/schemas/offer.schema';
+import type { Brand } from 'src/brand/schemas/brand.schema';
 import { projectIntegrationWithBrandPresentation } from 'src/brand/brand-presentation';
 import { OfferDisplayTags } from 'src/offer/offer-display-tags.util';
 import { assertMaxCapNotNegative } from 'src/offer/negative-max-cap';
-import { Conversion } from 'src/withdraw/schemas/conversion.schema';
-import { buildConversionOfferLookupVariables } from 'src/withdraw/conversion-offer-identity.util';
-import { buildConversionPayoutStages } from 'src/withdraw/conversion-payout-stages';
-import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
+import type { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import { MongoAdminConversionAdapter } from './admin-conversion.mongo.adapter';
+import { AdminConversionPort } from './admin-conversion.port';
+import { MongoAdminMoneyAdapter } from './admin-money.mongo.adapter';
+import { AdminMoneyPort } from './admin-money.port';
+import { MongoAdminWithdrawAdapter } from './admin-withdraw.mongo.adapter';
+import { AdminWithdrawPort } from './admin-withdraw.port';
 import {
   AdminBannersPort,
   type BannerFields,
@@ -190,7 +183,6 @@ import {
   type AdminCmsMarket,
 } from 'src/utils/strict-cms-market';
 import { requireSpecificPageBannerTarget } from 'src/offer/specific-page-banner.contract';
-import { TopBrandConfig } from 'src/offer/schemas/top-brand-config.schema';
 import {
   MAX_TOP_BRANDS,
   normalizeTopBrandEntries,
@@ -205,23 +197,13 @@ import {
   normalizeLandingRailsForSave,
   sortLandingRails,
 } from 'src/offer/landing-rail.contract';
-import {
-  mirrorTopBrandExtraStoreFlags,
-  syncOfferTopBrandMembership,
-  topBrandMemberIds,
-} from 'src/offer/top-brand-membership';
+import { topBrandMemberIds } from 'src/offer/top-brand-membership';
 import { UserService } from 'src/user/user.service';
 import { JobService } from 'src/withdraw/cronjob/job.service';
 import { anomalousApprovedConversionStatusMongoMatch } from 'src/common/conversion-status';
 import { resolvePaidOnlyWithdrawFrom } from 'src/common/confirmed-conversion';
-import {
-  adminPaidOnlyFactsProjection,
-  labelAwaitingPartnerPayment,
-} from 'src/common/awaiting-partner-payment';
-import {
-  adminPartnerReversalProjection,
-  labelOpenPartnerReversal,
-} from 'src/common/partner-reversal';
+import { labelAwaitingPartnerPayment } from 'src/common/awaiting-partner-payment';
+import { labelOpenPartnerReversal } from 'src/common/partner-reversal';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { adminListPaging } from 'src/common/admin-list-paging';
 import {
@@ -244,7 +226,6 @@ import {
 } from './offer-partner-currency-accept';
 import {
   CONVERSION_EXPORT_MARKET_MESSAGE,
-  CONVERSION_EXPORT_PROJECTION,
   renderConversionCsv,
   type ConversionExportRow,
 } from './conversion-export';
@@ -254,7 +235,6 @@ import {
   ADMIN_GEO_OUT_OF_SCOPE,
   HQ_ACCESS,
   activityGeoMetadata,
-  adminRosterScopeFilter,
   assertActorCanManageAdmin,
   assertCanMutateGlobal,
   assertInScope,
@@ -284,11 +264,15 @@ import {
   requireOneOf,
   requireTrimmedString,
 } from 'src/common/mongo-query';
+import { DirectPgTransactionAdapter } from 'src/data-access/postgres/pg-sql';
 import {
-  mongoSessionOf,
+  MongoTransactionAdapter,
   mongoTokenFor,
 } from 'src/data-access/transaction.mongo.adapter';
-import type { TransactionToken } from 'src/data-access/transaction.port';
+import {
+  TransactionPort,
+  type TransactionToken,
+} from 'src/data-access/transaction.port';
 import { resolveAdminOfferLinkFields } from './admin-offer-link-fields';
 import {
   heldMemberId,
@@ -362,7 +346,6 @@ import {
   refusesAboveLimit,
 } from 'src/offer/member-rate-refusal';
 import { programFeeModePatch } from 'src/offer/program-fee-mode';
-import { InvolveShop } from 'src/involve-xtra/schemas/involve-shop.schema';
 import type { CompetitorRate } from 'src/offer/competitor-rates';
 import { ProgrammeRulesService } from 'src/programme-rules/programme-rules.service';
 import { buildSuggestedAppDeeplink } from './commission-management/commission-partner.util';
@@ -784,8 +767,12 @@ type AdminCategoryUpdateData = {
 };
 
 const SUPERADMIN_ROLES = ['superadmin', 'super_admin'] as const;
-const ADMIN_SECURITY_LOCK_COLLECTION = 'admin_security_locks';
-const ADMIN_ROSTER_LOCK_ID = 'superadmin-roster';
+/**
+ * #6402 Part 19: a roster change runs under the roster lock in one
+ * transaction, so a service built without a transaction runner refuses it.
+ */
+const NO_ROSTER_TRANSACTIONS_MESSAGE =
+  'A transaction runner is required to change the admin roster';
 
 function isSuperadminRole(role: unknown): boolean {
   return SUPERADMIN_ROLES.includes(
@@ -798,30 +785,26 @@ function storedAdminRole(role: unknown): string | undefined {
 }
 
 /**
- * Optimistic identity for roster CAS. Legacy rows predate `role` (schema
- * default `'viewer'`). A hydrated document would match `{ role: 'viewer' }`
- * against a BSON doc with no role field and 409. Read lean, then match the
- * stored value or its absence.
+ * The account a roster write may change: the id and the role read in the
+ * lock. Legacy rows predate `role` (schema default `'viewer'`); the read is
+ * lean, so such a row reads with no role, and the write matches its absence
+ * (`AdminAccountsPort.updateRosterAccount` and `deleteRosterAccount`).
  */
-function adminRosterIdentityFilter(
+function adminRosterTarget(
   adminId: Types.ObjectId,
-  role: unknown,
-):
-  | { _id: Types.ObjectId; role: string }
-  | {
-      _id: Types.ObjectId;
-      $or: Array<
-        { role: { $exists: false } } | { role: null } | { role: string }
-      >;
-    } {
-  const stored = storedAdminRole(role);
-  if (stored) {
-    return { _id: adminId, role: stored };
+  role: string | undefined,
+): AdminRosterTarget {
+  return { id: adminId.toHexString(), role };
+}
+
+/** The value a roster run committed; a run that answered nothing did not complete. */
+function rosterRunResult<T>(result: T | undefined): T {
+  if (result === undefined) {
+    throw new ServiceUnavailableException(
+      'Admin account mutation did not complete.',
+    );
   }
-  return {
-    _id: adminId,
-    $or: [{ role: { $exists: false } }, { role: null }, { role: '' }],
-  };
+  return result;
 }
 
 function adminGeoScopesEqual(left: unknown, right: AdminGeoScope): boolean {
@@ -908,43 +891,34 @@ export class AdminService {
   /** Analytics emits are fire-and-forget; a rejection must be logged, not thrown. */
   private readonly logger = new Logger(AdminService.name);
   constructor(
-    @InjectModel(UserAdmin.name) private userAdminModel: Model<UserAdmin>,
-    @InjectModel(Withdraw.name) private withdrawModel: Model<Withdraw>,
-    @InjectModel(WithdrawFeeCoupon.name)
-    private withdrawFeeCouponModel: Model<WithdrawFeeCoupon>,
-    @InjectModel(WithdrawFeeCouponRedemption.name)
-    private withdrawFeeCouponRedemptionModel: Model<WithdrawFeeCouponRedemption>,
-    @InjectModel(GoGoPassBenefitRedemption.name)
-    private goGoPassBenefitRedemptionModel: Model<GoGoPassBenefitRedemption>,
-    @InjectModel(User.name) private userModel: Model<User>,
-    @InjectModel(FeeRate.name) private feeRateModel: Model<FeeRate>,
-    @InjectModel(Offer.name) private offerModel: Model<Offer>,
-    @InjectModel(Brand.name) private brandModel: Model<Brand>,
+    // #6402 Part 19: the admin roster (list, edit, delete and the roster
+    // lock), read and written only through the accounts port. Required: a
+    // module without ADMIN_ACCOUNTS_PORT_PROVIDER fails to boot.
+    private readonly accounts: AdminAccountsPort,
+    // #6405 Part 32d/32e1: withdrawal list, summary, and approval transaction
+    // reads/writes through AdminWithdrawPort.
+    private readonly adminWithdraw: AdminWithdrawPort,
     // #6402 Part 28: the categories the update methods read and save, only
-    // through their port. In the Category model's place, so no positional
-    // argument moves. Required: a module without
+    // through their port. Required: a module without
     // ADMIN_CATEGORY_PORT_PROVIDER fails to boot.
     private readonly adminCategory: AdminCategoryPort,
-    @InjectModel(Conversion.name) private conversionModel: Model<Conversion>,
-    // #6402 Part 12: the MyCashback accounts and the members the
-    // MyCashback-user methods read, only through their port. In the
-    // UserMyCashback model's place, so no positional argument moves.
-    // Required: a module without ADMIN_MYCASHBACK_USERS_PORT_PROVIDER fails
-    // to boot.
+    // #6405 Parts 32b/32c: conversion list, summary, export, created list, and
+    // manual conversion reads through AdminConversionPort.
+    private readonly adminConversion: AdminConversionPort,
+    // #6402 Part 12: the MyCashback accounts and members are read through
+    // their port. Nest requires ADMIN_MYCASHBACK_USERS_PORT_PROVIDER.
     private readonly myCashbackUsers: AdminMyCashbackUsersPort,
     // #6402 Part 27: the home, page and legacy all-brand banners, read and
     // written only through their port (the three banner models).
     private readonly banners: AdminBannersPort,
-    @InjectModel(TopBrandConfig.name)
-    private topBrandConfigModel: Model<TopBrandConfig>,
     // #6402 Part 27b: the landing rails and the curated-list offer check, read
     // and written only through their port (the LandingRailConfig model).
     private readonly curatedLists: AdminCuratedListsPort,
-    // #6402 Part 31: the deep-link list, read only through its port (the
-    // Deeplink model). In the model's place, so no positional argument
-    // moves. Required: a module without ADMIN_DEEP_LINK_LIST_PORT_PROVIDER
-    // fails to boot.
+    // #6402 Part 31: the deep-link list is read through its port.
+    // Nest requires ADMIN_DEEP_LINK_LIST_PORT_PROVIDER.
     private readonly deepLinkList: AdminDeepLinkListPort,
+    // #6405 Part 32: fee singleton and fee-structure terms history.
+    private readonly adminMoney: AdminMoneyPort,
 
     private readonly storedMediaService: StoredMediaService,
     private involveService: InvolveService,
@@ -959,7 +933,6 @@ export class AdminService {
     private readonly countries: CountriesService,
     // #3130 slice D: going live needs the programme's rules record.
     private readonly programmeRules: ProgrammeRulesService,
-    @InjectConnection() private readonly connection: Connection,
     @Optional() private readonly analytics?: AnalyticsService,
     /**
      * Optional for the same reason as `analytics`: a member notification is a
@@ -967,23 +940,6 @@ export class AdminService {
      * that does not wire it still approves withdrawals; it just tells nobody.
      */
     @Optional() private readonly notifications?: NotificationService,
-    // Flags a saved payout method when a transfer to it comes back (#3113).
-    // Registered in AdminModule; optional only so positional test
-    // constructions keep compiling.
-    @Optional()
-    @InjectModel(WithdrawMethod.name)
-    private readonly withdrawMethodModel?: Model<WithdrawMethod>,
-    // #3106: the brand-terms history. Optional so specs that build the
-    // service without it keep working; production registers it in AdminModule.
-    @Optional()
-    @InjectModel(BrandTermsVersion.name)
-    private readonly brandTermsVersionModel?: Model<BrandTermsVersion>,
-    // #3129 item 4: the save warning reads linked Xtra shops. Optional so a
-    // spec that does not register the model still flags catalogue rates.
-    // Registered in AdminModule. Read only: a flag never writes a shop.
-    @Optional()
-    @InjectModel(InvolveShop.name)
-    private readonly involveShopModel?: Model<InvolveShop>,
     // #4262: resolve custom role ids on PATCH /admin/:id. Optional so specs
     // that construct AdminService without AdminRoleModule still compile.
     @Optional() private readonly adminRoles?: AdminRoleService,
@@ -993,29 +949,87 @@ export class AdminService {
     @Optional() private readonly adminScope?: AdminScopeService,
     // #6402 Part 42: the offer review's reads and writes (approve, reject,
     // the country membership, the member-rate check and the terms history),
-    // and the Fee Structure and Xtra shop reads the offer save shares. Last,
-    // so no positional argument moves. Not `@Optional()`: a module without
-    // ADMIN_OFFER_REVIEW_PORT_PROVIDER fails to boot; the `?` only lets the
-    // older positional constructions that stop before it compile.
+    // and the Fee Structure and Xtra shop reads the offer save shares.
     private readonly offerReview?: AdminOfferReviewPort,
-    // #6402 Part 27c: the Top brands config and the offer and brand reads
-    // around it, read and written only through their port. Last, so no
-    // positional argument moves (the TopBrandConfig and Brand models stay in
-    // their places until Part 44, the first for the offer module's membership
-    // bridge). Not `@Optional()`: a module without
-    // ADMIN_TOP_BRANDS_PORT_PROVIDER fails to boot; the `?` only lets the
-    // older positional constructions that stop before it compile.
+    // #6402 Parts 27c and 44b: Top brands config, membership and flag writes,
+    // and the offer and brand reads around them. Nest requires the provider.
     private readonly topBrands?: AdminTopBrandsPort,
-    // #6402 Part 43: the offer save's reads and writes (the brand page's
-    // save, its checks and the programme history's before, the partner
-    // currency accept and the brand terms history), read and written only
-    // through their port. Last, so no positional argument moves (the Offer
-    // and BrandTermsVersion models stay injected until Part 44, for the
-    // money half). Not `@Optional()`: a module without
-    // ADMIN_OFFER_SAVE_PORT_PROVIDER fails to boot; the `?` only lets the
-    // older positional constructions that stop before it compile.
+    // #6402 Part 43: the offer save's reads and writes.
     private readonly offerSave?: AdminOfferSavePort,
+    // #6402 Part 19: transaction runner (kept last).
+    private readonly transactions?: TransactionPort,
   ) {}
+
+  private moneyPort(): AdminMoneyPort {
+    if (this.adminMoney) return this.adminMoney;
+    const legacy = this as unknown as {
+      feeRateModel?: Model<FeeRate>;
+      brandTermsVersionModel?: Model<BrandTermsVersion>;
+    };
+    if (legacy.feeRateModel) {
+      return new MongoAdminMoneyAdapter(
+        legacy.feeRateModel,
+        legacy.brandTermsVersionModel,
+      );
+    }
+    throw new Error('AdminMoneyPort is not configured.');
+  }
+
+  private conversionPort(): AdminConversionPort {
+    if (this.adminConversion) return this.adminConversion;
+    const legacy = this as unknown as {
+      conversionModel?: Model<Conversion>;
+      userModel?: Model<User>;
+      offerModel?: Model<Offer>;
+    };
+    if (legacy.conversionModel || legacy.userModel || legacy.offerModel) {
+      return new MongoAdminConversionAdapter(
+        legacy.conversionModel as Model<Conversion>,
+        legacy.userModel as Model<User>,
+        legacy.offerModel as Model<Offer>,
+      );
+    }
+    throw new Error('AdminConversionPort is not configured.');
+  }
+
+  private withdrawPort(): AdminWithdrawPort {
+    if (this.adminWithdraw) return this.adminWithdraw;
+    const legacy = this as unknown as {
+      withdrawModel?: Model<WithdrawDocument>;
+      userModel?: Model<User>;
+      withdrawMethodModel?: Model<WithdrawMethod>;
+      goGoPassBenefitRedemptionModel?: Model<GoGoPassBenefitRedemption>;
+      withdrawFeeCouponRedemptionModel?: Model<WithdrawFeeCouponRedemption>;
+      withdrawFeeCouponModel?: Model<WithdrawFeeCoupon>;
+    };
+    if (
+      legacy.withdrawModel ||
+      legacy.userModel ||
+      legacy.withdrawMethodModel ||
+      legacy.goGoPassBenefitRedemptionModel ||
+      legacy.withdrawFeeCouponRedemptionModel ||
+      legacy.withdrawFeeCouponModel
+    ) {
+      return new MongoAdminWithdrawAdapter(
+        legacy.withdrawModel as never,
+        legacy.userModel as Model<User>,
+        legacy.withdrawMethodModel,
+        legacy.goGoPassBenefitRedemptionModel,
+        legacy.withdrawFeeCouponRedemptionModel,
+        legacy.withdrawFeeCouponModel,
+      );
+    }
+    throw new Error('AdminWithdrawPort is not configured.');
+  }
+
+  private runInTx<T>(fn: (tx: TransactionToken) => Promise<T>): Promise<T> {
+    if (this.transactions) return this.transactions.run(fn);
+    const legacy = this as unknown as { connection?: Connection };
+    if (legacy.connection) {
+      return new MongoTransactionAdapter(legacy.connection).run(fn);
+    }
+    throw new Error('TransactionPort is not configured.');
+  }
 
   private async registeredCmsCodes(): Promise<readonly string[]> {
     return this.countries.listIso2Codes();
@@ -1065,10 +1079,7 @@ export class AdminService {
     access: AdminGeoAccess,
   ) {
     requireAdminGeoAccess(access);
-    const roster = adminRosterScopeFilter(access.countrySet, [
-      SEA_ADMIN_REGION,
-    ]);
-    if (roster.kind === 'empty') {
+    if (isEmptyCountryAssignment(access.countrySet)) {
       return {
         data: [],
         pagination: {
@@ -1081,31 +1092,11 @@ export class AdminService {
     }
 
     const skip = (page - 1) * limit;
-
-    const searchFilter = search
-      ? {
-          $or: [
-            { username: { $regex: escapeRegexLiteral(search), $options: 'i' } },
-            { email: { $regex: escapeRegexLiteral(search), $options: 'i' } },
-          ],
-        }
-      : null;
-    const query =
-      roster.kind === 'unrestricted'
-        ? (searchFilter ?? {})
-        : searchFilter
-          ? { $and: [searchFilter, roster.filter] }
-          : roster.filter;
+    const query = { countrySet: access.countrySet, search };
 
     const [data, total] = await Promise.all([
-      this.userAdminModel
-        .find(query)
-        .select('-password')
-        .skip(skip)
-        .limit(limit)
-        .lean()
-        .exec(),
-      this.userAdminModel.countDocuments(query).exec(),
+      this.accounts.findRosterPage(query, { skip, limit }),
+      this.accounts.countRoster(query),
     ]);
 
     const totalPages = Math.ceil(total / limit);
@@ -1125,10 +1116,7 @@ export class AdminService {
   }
 
   findOne(id: string) {
-    return this.userAdminModel
-      .findById(requireObjectId(id))
-      .select('-password')
-      .exec();
+    return this.accounts.findAdminById(requireObjectId(id).toHexString());
   }
 
   async update(
@@ -1156,14 +1144,14 @@ export class AdminService {
       updateAdminDto.scope !== undefined
         ? await this.adminScope?.listRegions()
         : undefined;
-    const { updated, changed } = await this.withAdminRosterLock(
-      async (session) => {
-        const previous = await this.userAdminModel
-          .findById(adminId)
-          .select('-password')
-          .session(session)
-          .lean()
-          .exec();
+    if (!this.transactions) throw new Error(NO_ROSTER_TRANSACTIONS_MESSAGE);
+    const { updated, changed } = rosterRunResult(
+      await this.transactions.run(async (tx) => {
+        await this.accounts.takeRosterLock(tx);
+        const previous = await this.accounts.findRosterAccount(
+          adminId.toHexString(),
+          tx,
+        );
         if (!previous) {
           throw new NotFoundException('Admin user not found.');
         }
@@ -1199,27 +1187,24 @@ export class AdminService {
           isSuperadminRole(previousRole) &&
           !isSuperadminRole(role)
         ) {
-          await this.assertAnotherSuperadminExists(session);
+          await this.assertAnotherSuperadminExists(tx);
         }
 
         const patch: { role?: string; scope?: AdminGeoScope } = {};
         if (!roleUnchanged) patch.role = role;
         if (nextScope !== undefined) patch.scope = nextScope;
 
-        const updated = await this.userAdminModel
-          .findOneAndUpdate(
-            adminRosterIdentityFilter(adminId, previousRole),
-            mongoSetUpdate(patch),
-            { returnDocument: 'after', session },
-          )
-          .select('-password')
-          .exec();
+        const updated = await this.accounts.updateRosterAccount(
+          adminRosterTarget(adminId, previousRole),
+          patch,
+          tx,
+        );
         if (!updated) {
           throw new ConflictException(
             'The admin role changed while you were editing. Refresh and try again.',
           );
         }
-        await this.adminActivity.appendRequired(
+        await this.appendActivityInRun(
           {
             actor_type: 'admin',
             actor_id: actorId,
@@ -1239,10 +1224,10 @@ export class AdminService {
               ...(nextScope !== undefined ? { scope: nextScope } : {}),
             },
           },
-          session,
+          tx,
         );
         return { previous, updated, changed: true };
-      },
+      }),
     );
 
     if (!changed) return updated;
@@ -1366,7 +1351,6 @@ export class AdminService {
       else slipFile = stored;
     }
 
-    let session: ClientSession | undefined;
     let updated: WithdrawDocument | undefined;
     let previousStatus: string | undefined;
     let statusChanged = false;
@@ -1380,8 +1364,7 @@ export class AdminService {
     let returnEvidenceUnused = false;
     let payoutMethodsFlagged = 0;
     try {
-      session = await this.connection.startSession();
-      await session.withTransaction(async () => {
+      await this.runInTx(async (tx) => {
         // Mongo may retry this callback after a transient conflict. Clear all
         // attempt-local audit state so an aborted attempt cannot leak events.
         updated = undefined;
@@ -1394,19 +1377,18 @@ export class AdminService {
         returnEvidenceUnused = false;
         payoutMethodsFlagged = 0;
 
-        const existing = await this.withdrawModel
-          .findById(withdrawId)
-          .session(session)
-          .exec();
+        const existing = (await this.withdrawPort().withdrawInRun(
+          tx,
+          withdrawId,
+        )) as unknown as WithdrawDocument | null;
         if (!existing) {
           throw new NotFoundException('Withdrawal request not found.');
         }
         const owner = existing.user_id
-          ? await this.userModel
-              .findById(existing.user_id)
-              .session(session)
-              .lean()
-              .exec()
+          ? await this.withdrawPort().findWithdrawOwnerInRun(
+              tx,
+              existing.user_id,
+            )
           : null;
         assertInScope(marketCodesOf(owner ?? {}), access.countrySet);
         // #3113 two-person rule: whoever approves, pays or records a return
@@ -1491,33 +1473,17 @@ export class AdminService {
           // #5441: the same member lock as WithdrawService.runSerializedWithdraw,
           // so a merged (closed) account is never locked and nothing is
           // approved on it (`merged-account-lock.ts`).
-          const payoutUser = await this.userModel
-            .findOneAndUpdate(
-              {
-                _id: existing.user_id,
-                wallet_frozen: { $ne: true },
-                ...NOT_MERGED,
-              },
-              { $inc: { withdraw_lock_seq: 1 } },
-              { returnDocument: 'after', session },
-            )
-            .exec();
-          if (!payoutUser) {
-            // The merged check first, through the shared lean read: a hydrated
-            // read drops a pointer that is not an id, which would answer
-            // "frozen" or "not found" instead of the merged 409 (#5199 round 2).
-            if (existing.user_id) {
-              await refuseIfMerged(this.userModel, existing.user_id, session);
-            }
-            const currentUser = await this.userModel
-              .findById(existing.user_id)
-              .session(session)
-              .exec();
-            if (currentUser?.wallet_frozen) {
-              throw new ForbiddenException(
-                'This wallet is frozen. Unfreeze it before approving a payout.',
-              );
-            }
+          const lockOutcome =
+            await this.withdrawPort().lockApprovedWithdrawMemberInRun(
+              tx,
+              existing.user_id,
+            );
+          if (lockOutcome === 'frozen') {
+            throw new ForbiddenException(
+              'This wallet is frozen. Unfreeze it before approving a payout.',
+            );
+          }
+          if (lockOutcome === 'not_found') {
             throw new NotFoundException('Withdrawal owner not found.');
           }
         }
@@ -1529,30 +1495,18 @@ export class AdminService {
         }
 
         if (statusChanged && nextStatus === WITHDRAW_RETURNED) {
-          // Same per-member serialisation point as withdrawal creation: a
-          // createBankTransfer running now conflicts with this transaction and
-          // retries after it, so it sees the returned-account block (#3113).
-          // No frozen-wallet check: money coming back is not a payout.
-          // #5441, decided: no NOT_MERGED either. A merged account cannot
-          // start a bank transfer (runSerializedWithdraw refuses it), and the
-          // bank has already sent this one back, so refusing would only leave
-          // a real return unrecorded.
-          await this.userModel
-            .updateOne(
-              { _id: existing.user_id },
-              { $inc: { withdraw_lock_seq: 1 } },
-              { session },
-            )
-            .exec();
+          await this.withdrawPort().lockReturnedWithdrawMemberInRun(
+            tx,
+            existing.user_id,
+          );
         }
 
         let liveCompanions: DualPayoutCompanionRow[] = [];
         if (statusChanged) {
-          liveCompanions = (await this.withdrawModel
-            .find(liveCompanionMongoFilter(withdrawId))
-            .session(session)
-            .lean()
-            .exec()) as DualPayoutCompanionRow[];
+          liveCompanions = (await this.withdrawPort().liveCompanionsInRun(
+            tx,
+            withdrawId,
+          )) as DualPayoutCompanionRow[];
           // The member notice names what moved with the parent; a half
           // already released never reached the bank, so it is not counted.
           liveCompanionAmountTotal = liveCompanions
@@ -1608,64 +1562,51 @@ export class AdminService {
           }
         }
 
-        const nextWithdraw = await this.withdrawModel
-          .findOneAndUpdate(
-            withdrawCas,
-            withPayoutCorrectionClockReset(
-              mongoSetUpdate({
-                status: nextStatus,
-                ...(slipFile ? { slip_file: slipFile } : {}),
-                ...(statusChanged && nextStatus === 'approved'
-                  ? { approved_by: actorId, approved_at: new Date() }
-                  : {}),
-                // Written on the rejection itself so the reason and the status it
-                // explains land in the same atomic update — a separate write could
-                // leave a rejected request with no reason on it.
-                ...(rejectionReason
-                  ? { rejection_reason: rejectionReason }
-                  : {}),
-                ...(payoutCorrectionFields
-                  ? {
-                      payout_correction_fields: payoutCorrectionFields,
-                      payout_correction_requested_at: new Date(),
-                      payout_correction_requested_by: actorId,
-                      ...(payoutCorrectionNote
-                        ? { payout_correction_note: payoutCorrectionNote }
-                        : {}),
-                    }
-                  : {}),
-                // #3113: written in the same atomic update as the status, so a
-                // return never exists without its reason, evidence and ask.
-                ...(statusChanged && nextStatus === WITHDRAW_RETURNED
-                  ? {
-                      returned_at: new Date(),
-                      returned_by: actorId,
-                      return_reason: returnReason,
-                      return_evidence_file: returnEvidenceFile,
-                      payout_correction_fields: returnCorrectionFields,
-                      payout_correction_requested_at: new Date(),
-                      payout_correction_requested_by: actorId,
-                      ...(returnCorrectionNote
-                        ? { payout_correction_note: returnCorrectionNote }
-                        : {}),
-                    }
-                  : {}),
-                // #3113: the 3-day payout clock pauses while the member owes us
-                // bank details. The pause starts and ends with the status.
-                ...withdrawSlaPauseFields({
-                  previousStatus,
-                  nextStatus,
-                  row: existing,
-                  now: new Date(),
-                }),
+        const nextWithdraw = (await this.withdrawPort().casWithdrawInRun(
+          tx,
+          withdrawCas,
+          withPayoutCorrectionClockReset(
+            mongoSetUpdate({
+              status: nextStatus,
+              ...(slipFile ? { slip_file: slipFile } : {}),
+              ...(statusChanged && nextStatus === 'approved'
+                ? { approved_by: actorId, approved_at: new Date() }
+                : {}),
+              ...(rejectionReason ? { rejection_reason: rejectionReason } : {}),
+              ...(payoutCorrectionFields
+                ? {
+                    payout_correction_fields: payoutCorrectionFields,
+                    payout_correction_requested_at: new Date(),
+                    payout_correction_requested_by: actorId,
+                    ...(payoutCorrectionNote
+                      ? { payout_correction_note: payoutCorrectionNote }
+                      : {}),
+                  }
+                : {}),
+              ...(statusChanged && nextStatus === WITHDRAW_RETURNED
+                ? {
+                    returned_at: new Date(),
+                    returned_by: actorId,
+                    return_reason: returnReason,
+                    return_evidence_file: returnEvidenceFile,
+                    payout_correction_fields: returnCorrectionFields,
+                    payout_correction_requested_at: new Date(),
+                    payout_correction_requested_by: actorId,
+                    ...(returnCorrectionNote
+                      ? { payout_correction_note: returnCorrectionNote }
+                      : {}),
+                  }
+                : {}),
+              ...withdrawSlaPauseFields({
+                previousStatus,
+                nextStatus,
+                row: existing,
+                now: new Date(),
               }),
-              // #3473: an ask starts a new payout-details clock (see the
-              // expiry job). A return is not an ask of this clock.
-              payoutCorrectionFields !== undefined,
-            ),
-            { returnDocument: 'after', session },
-          )
-          .exec();
+            }),
+            payoutCorrectionFields !== undefined,
+          ),
+        )) as unknown as WithdrawDocument | null;
         if (!nextWithdraw) {
           throw new ConflictException(
             'The withdrawal changed while you were editing. Refresh and try again.',
@@ -1673,39 +1614,31 @@ export class AdminService {
         }
         updated = nextWithdraw;
 
-        // A re-ask keeps the status, so the block below does not run for it.
-        // Its MyCashback halves still take the new ask time, so the admin view
-        // and the audit read the same clock for the whole request (#3473).
         if (!statusChanged && payoutCorrectionFields !== undefined) {
-          await this.withdrawModel
-            .updateMany(
-              {
-                ...liveCompanionMongoFilter(withdrawId),
-                status: existing.status,
+          await this.withdrawPort().correctCompanionPayoutsInRun(
+            tx,
+            withdrawId,
+            existing.status,
+            {
+              $set: {
+                payout_correction_fields: payoutCorrectionFields,
+                payout_correction_requested_at: new Date(),
+                payout_correction_requested_by: actorId,
+                ...(payoutCorrectionNote
+                  ? { payout_correction_note: payoutCorrectionNote }
+                  : {}),
               },
-              {
-                $set: {
-                  payout_correction_fields: payoutCorrectionFields,
-                  payout_correction_requested_at: new Date(),
-                  payout_correction_requested_by: actorId,
-                  ...(payoutCorrectionNote
-                    ? { payout_correction_note: payoutCorrectionNote }
-                    : {}),
-                },
-                $unset: payoutCorrectionClockUnset(),
-              },
-              { session },
-            )
-            .exec();
+              $unset: payoutCorrectionClockUnset(),
+            },
+          );
         }
 
         if (statusChanged) {
-          const companions = await this.withdrawModel
-            .updateMany(
-              {
-                ...liveCompanionMongoFilter(withdrawId),
-                status: existing.status,
-              },
+          companionStatusChanges =
+            await this.withdrawPort().moveCompanionStatusInRun(
+              tx,
+              withdrawId,
+              existing.status,
               withPayoutCorrectionClockReset(
                 mongoSetUpdate({
                   status: nextStatus,
@@ -1722,12 +1655,7 @@ export class AdminService {
                 }),
                 payoutCorrectionFields !== undefined,
               ),
-              { session },
-            )
-            .exec();
-          companionStatusChanges = Number(
-            companions.matchedCount ?? companions.modifiedCount ?? 0,
-          );
+            );
           const settled = evaluateDualPayoutSettlement({
             expectedCompanionAmount: existing.mycashback_companion_amount,
             companions: liveCompanions,
@@ -1764,78 +1692,37 @@ export class AdminService {
         // A status change is needed: a replay of an already-released row never
         // reaches this block.
         if (statusChanged) {
-          await releaseWithdrawReservation(
-            {
-              goGoPassBenefitRedemptionModel:
-                this.goGoPassBenefitRedemptionModel,
-              withdrawFeeCouponRedemptionModel:
-                this.withdrawFeeCouponRedemptionModel,
-              withdrawFeeCouponModel: this.withdrawFeeCouponModel,
-              adminActivity: this.adminActivity,
+          await this.withdrawPort().releaseReservationInRun(tx, {
+            withdrawId,
+            couponId: existing.coupon_id,
+            previousStatus,
+            nextStatus,
+            releaseLabel,
+            actor: {
+              actor_type: 'admin',
+              actor_id: actorId,
+              actor_label: actorLabel,
             },
-            {
-              withdrawId,
-              couponId: existing.coupon_id,
-              previousStatus,
-              nextStatus,
-              releaseLabel,
-              actor: {
-                actor_type: 'admin',
-                actor_id: actorId,
-                actor_label: actorLabel,
-              },
-              session,
-            },
-          );
+            appendActivity: (entry) => this.appendActivityInRun(entry, tx),
+          });
         }
 
         if (
           statusChanged &&
           nextStatus === WITHDRAW_RETURNED &&
-          this.withdrawMethodModel &&
           payoutAccountKey(existing.account_number)
         ) {
-          // The member must fix the account the bank refused before using it
-          // again: flag every saved method for it. Matched as one account by
-          // `isSamePayoutAccount`: the digits, since a method can hold the
-          // number with the separators the member typed, and a PromptPay
-          // phone with or without its leading 0. Cleared by the member's
-          // correction (WithdrawService.correctPayoutDetails or the method
-          // editor).
-          const savedMethods = (await this.withdrawMethodModel
-            .find(
-              { user_id: existing.user_id },
-              { account_no: 1, bank_name: 1 },
-            )
-            .session(session)
-            .lean()
-            .exec()) as Array<{
-            _id: Types.ObjectId;
-            account_no?: unknown;
-            bank_name?: unknown;
-          }>;
-          const methodIds = payoutMethodIdsForAccounts(savedMethods, [
-            withdrawRowAccount(existing),
-          ]);
-          if (methodIds.length > 0) {
-            const flagged = await this.withdrawMethodModel
-              .updateMany(
-                { _id: { $in: methodIds }, user_id: existing.user_id },
-                {
-                  $set: {
-                    needs_update_at: new Date(),
-                    needs_update_reason: 'transfer_returned',
-                  },
-                },
-                { session },
-              )
-              .exec();
-            payoutMethodsFlagged = Number(flagged.modifiedCount ?? 0);
-          }
+          payoutMethodsFlagged =
+            await this.withdrawPort().flagReturnedPayoutMethodsInRun(
+              tx,
+              existing.user_id,
+              [withdrawRowAccount(existing)],
+              new Date(),
+            );
         }
 
         if (slipChanged && slipFile) {
-          await this.adminActivity.appendRequired(
+          await this.appendActivityInRun(
             {
               actor_type: 'admin',
               actor_id: actorId,
@@ -1850,12 +1737,12 @@ export class AdminService {
                 status: nextStatus,
               },
             },
-            session!,
+            tx,
           );
         }
 
         if (statusChanged) {
-          await this.adminActivity.appendRequired(
+          await this.appendActivityInRun(
             {
               actor_type: 'admin',
               actor_id: actorId,
@@ -1883,7 +1770,7 @@ export class AdminService {
                   : {}),
               },
             },
-            session!,
+            tx,
           );
         }
       });
@@ -1893,14 +1780,10 @@ export class AdminService {
 
       let authoritative: WithdrawDocument | null;
       try {
-        const authoritativeQuery = this.withdrawModel.findById(withdrawId);
-        authoritative = await (
-          returnEvidenceFile
-            ? authoritativeQuery.select('+return_evidence_file')
-            : authoritativeQuery
-        )
-          .read('primary')
-          .exec();
+        authoritative = (await this.withdrawPort().findAuthoritativeWithdraw(
+          withdrawId,
+          Boolean(returnEvidenceFile),
+        )) as unknown as WithdrawDocument | null;
       } catch {
         // The transaction may have committed even though the driver surfaced an
         // error. Without a primary read we cannot prove that this object is
@@ -1935,8 +1818,6 @@ export class AdminService {
         }
         throw error;
       }
-    } finally {
-      await session?.endSession();
     }
 
     // Analytics AFTER commit. Skip approveWithdrawRequest's on-chain path —
@@ -2142,13 +2023,13 @@ export class AdminService {
       320,
       'admin actor label',
     );
-    await this.withAdminRosterLock(async (session) => {
-      const existing = await this.userAdminModel
-        .findById(adminId)
-        .select('-password')
-        .session(session)
-        .lean()
-        .exec();
+    if (!this.transactions) throw new Error(NO_ROSTER_TRANSACTIONS_MESSAGE);
+    const outcome = await this.transactions.run(async (tx) => {
+      await this.accounts.takeRosterLock(tx);
+      const existing = await this.accounts.findRosterAccount(
+        adminId.toHexString(),
+        tx,
+      );
       if (!existing) {
         throw new NotFoundException('Admin user not found.');
       }
@@ -2158,20 +2039,18 @@ export class AdminService {
       });
       const existingRole = storedAdminRole(existing.role);
       if (isSuperadminRole(existingRole)) {
-        await this.assertAnotherSuperadminExists(session);
+        await this.assertAnotherSuperadminExists(tx);
       }
-      const deleted = await this.userAdminModel
-        .findOneAndDelete(adminRosterIdentityFilter(adminId, existingRole), {
-          session,
-        })
-        .select('-password')
-        .exec();
+      const deleted = await this.accounts.deleteRosterAccount(
+        adminRosterTarget(adminId, existingRole),
+        tx,
+      );
       if (!deleted) {
         throw new ConflictException(
           'The admin account changed while you were deleting it. Refresh and try again.',
         );
       }
-      await this.adminActivity.appendRequired(
+      await this.appendActivityInRun(
         {
           actor_type: 'admin',
           actor_id: actorId,
@@ -2185,53 +2064,19 @@ export class AdminService {
             role: deleted.role,
           },
         },
-        session,
+        tx,
       );
       return deleted;
     });
+    rosterRunResult(outcome);
     // Do not return the deleted document: it still contains the password hash.
     return { acknowledged: true, deletedCount: 1 };
   }
 
-  /** Serialize mutations that could otherwise concurrently remove every root. */
-  private async withAdminRosterLock<T>(
-    work: (session: ClientSession) => Promise<T>,
-  ): Promise<T> {
-    const session = await this.connection.startSession();
-    let result: T | undefined;
-    try {
-      await session.withTransaction(async () => {
-        // Reset on driver retries so an aborted attempt cannot leak a result.
-        result = undefined;
-        await this.connection
-          .collection<{ _id: string; sequence: number }>(
-            ADMIN_SECURITY_LOCK_COLLECTION,
-          )
-          .findOneAndUpdate(
-            { _id: ADMIN_ROSTER_LOCK_ID },
-            { $inc: { sequence: 1 } },
-            { upsert: true, session },
-          );
-        result = await work(session);
-      });
-    } finally {
-      await session.endSession();
-    }
-    if (result === undefined) {
-      throw new ServiceUnavailableException(
-        'Admin account mutation did not complete.',
-      );
-    }
-    return result;
-  }
-
   private async assertAnotherSuperadminExists(
-    session: ClientSession,
+    tx: TransactionToken,
   ): Promise<void> {
-    const count = await this.userAdminModel
-      .countDocuments({ role: { $in: SUPERADMIN_ROLES } })
-      .session(session)
-      .exec();
+    const count = await this.accounts.countAdminsWithRole(SUPERADMIN_ROLES, tx);
     if (count <= 1) {
       throw new ConflictException(
         'At least one superadmin account must remain active.',
@@ -2313,21 +2158,17 @@ export class AdminService {
       clauses.push({ user_id: new Types.ObjectId(trimmed) });
     }
 
-    const withdrawerIds = await this.withdrawModel.distinct('user_id', scope);
+    const withdrawerIds = await this.withdrawPort().withdrawerIds(scope);
     if (!withdrawerIds.length) return clauses;
 
-    const matched = await this.userModel
-      .find({
-        _id: { $in: withdrawerIds },
-        $or: [{ email: like }, { username: like }],
-      })
-      .select('_id')
-      .lean()
-      .exec();
+    const matchedIds = await this.withdrawPort().matchingWithdrawers(
+      withdrawerIds,
+      like,
+    );
     // No match is not the same as no filter — an empty `$in` would match
     // nothing, but omitting the clause keeps the other six honest.
-    if (matched.length) {
-      clauses.push({ user_id: { $in: matched.map((row) => row._id) } });
+    if (matchedIds.length) {
+      clauses.push({ user_id: { $in: matchedIds } });
     }
 
     return clauses;
@@ -2460,17 +2301,12 @@ export class AdminService {
       sortNorm === 'oldest' || sortNorm === 'asc' ? 1 : -1;
 
     const [data, total] = await Promise.all([
-      this.withdrawModel
-        .find(scopedQuery)
-        // Admin-only, `select: false` on the schema (#3113): opted in here,
-        // where the operator reviews a returned transfer.
-        .select('+return_reason +return_evidence_file')
-        .populate('user_id', 'username email address _id')
-        .skip(skip)
-        .limit(limit)
-        .sort({ createdAt: sortDirection })
-        .exec(),
-      this.withdrawModel.countDocuments(scopedQuery).exec(),
+      this.withdrawPort().withdrawPage(scopedQuery, {
+        skip,
+        limit,
+        sortDirection,
+      }),
+      this.withdrawPort().countWithdraws(scopedQuery),
     ]);
 
     const parentIds = (data ?? []).map((row) => row?._id).filter(Boolean);
@@ -2479,18 +2315,14 @@ export class AdminService {
     // under a request still to be sent, neither does a half whose own money
     // is no longer to be sent (`foldedCompanionByRequest`).
     const companions = parentIds.length
-      ? await this.withdrawModel
-          .find(liveCompanionMongoFilter({ $in: parentIds }))
-          .lean()
-          .exec()
+      ? await this.withdrawPort().liveCompanionsOf(parentIds, 'all')
       : [];
-    const companionByParent = foldedCompanionByRequest(data ?? [], companions);
+    const companionByParent = foldedCompanionByRequest(
+      (data ?? []) as ReadonlyArray<{ _id?: unknown; status?: unknown } | null>,
+      companions,
+    );
 
-    const rows = (data ?? []).map((row) => {
-      const plain: Record<string, unknown> =
-        typeof row?.toObject === 'function'
-          ? (row.toObject() as unknown as Record<string, unknown>)
-          : { ...(row as unknown as Record<string, unknown>) };
+    const rows = (data ?? []).map((plain) => {
       const companion = companionByParent.get(String(plain._id));
       return companion ? { ...plain, mycashback_companion: companion } : plain;
     });
@@ -2537,24 +2369,15 @@ export class AdminService {
     if (marketFilter) query.market = marketListFilterMatch(marketFilter);
     const scopedQuery = mergeMarketScope(query, access.countrySet);
 
-    const parents = await this.withdrawModel
-      .find(scopedQuery)
-      .select(
-        '_id status method amount_total percent_fee withdraw_fee_final currency bank_name createdAt',
-      )
-      .lean()
-      .exec();
+    const parents =
+      await this.withdrawPort().withdrawSummaryParents(scopedQuery);
 
     const parentIds = (parents ?? []).map((row) => row?._id).filter(Boolean);
     // #4809: the totals add only halves that still settle, as the list does,
     // and under a pending request only a half still to be sent
     // (`foldedCompanionByRequest`), so the half's status is read too.
     const companions = parentIds.length
-      ? await this.withdrawModel
-          .find(liveCompanionMongoFilter({ $in: parentIds }))
-          .select('parent_withdraw_id amount_total status')
-          .lean()
-          .exec()
+      ? await this.withdrawPort().liveCompanionsOf(parentIds, 'summary')
       : [];
     const companionByParent = foldedCompanionByRequest(
       parents ?? [],
@@ -2691,7 +2514,7 @@ export class AdminService {
         if (conversion.aff_sub1?.includes('user_id:')) {
           conversion.aff_sub1 = conversion.aff_sub1.replace('user_id:', '');
         }
-        const user = await this.userModel.findById(
+        const user = await this.conversionPort().findInvolveConversionMember(
           new Types.ObjectId(conversion.aff_sub1),
         );
         if (user) {
@@ -2741,7 +2564,7 @@ export class AdminService {
       };
     }
     const requestedMarket = clamped.kind === 'value' ? clamped.value : market;
-    const fee = await this.feeRateModel.findOne().exec();
+    const fee = await this.moneyPort().firstFeeRate();
     if (!fee) {
       throw new HttpException({ message: 'Fee rate not found' }, 400);
     }
@@ -2755,93 +2578,12 @@ export class AdminService {
     // exactly: no facts are projected and no row is marked.
     const paidOnlyFrom = resolvePaidOnlyWithdrawFrom();
 
-    const allConversions = await this.conversionModel
-      .aggregate([
-        {
-          $match: filter,
-        },
-        // Sort BEFORE paginating — otherwise each page is sorted internally
-        // but pages come back in natural insertion order (global newest-first
-        // ordering regressed). And paginate BEFORE the offers $lookup: every
-        // stage below is 1:1 per conversion (the join is $limit:1 and the
-        // $unwind preserves nulls), so only this page needs joining.
-        {
-          $sort: { datetime_conversion: -1 },
-        },
-        { $skip: skip },
-        { $limit: limit },
-        ...this.conversionListOfferPayoutStages(fee),
-        {
-          $project: {
-            conversion_id: 1,
-            adv_sub1: 1,
-            adv_sub2: 1,
-            adv_sub3: 1,
-            adv_sub4: 1,
-            adv_sub5: 1,
-            aff_sub1: 1,
-            aff_sub2: 1,
-            aff_sub3: 1,
-            aff_sub4: 1,
-            aff_sub5: 1,
-            affiliate_remarks: 1,
-            base_payout: 1,
-            bonus_payout: 1,
-            conversion_status: 1,
-            // #1874 — the release control needs both of these, and neither was
-            // projected. Without `flag_reason` the admin table cannot tell an
-            // attribution quarantine from one raised for a different threat, so
-            // a Release button conditioned on it never renders at all.
-            flag_reason: 1,
-            // What a release would restore the row TO. `quarantineConversion`
-            // preserves it, and it is not the operator's choice — surfacing it
-            // means they see whether releasing makes the row payable
-            // (`approved`) or merely returns it to validation (`pending`)
-            // BEFORE they click, rather than discovering it afterwards.
-            original_conversion_status: '$raw.original_conversion_status',
-            // #1874 leftover honesty — hide Release after a reviewed refusal
-            // so the leftover 10 (4 network-rejected, 6 lifecycle-fenced)
-            // stop looking clickable.
-            release_refused_reason: '$raw.release_refused_reason',
-            currency: 1,
-            datetime_conversion: 1,
-            merchant_id: 1,
-            offer_id: 1,
-            offer_name: 1,
-            payout: 1,
-            sale_amount: 1,
-            // #1890 — the ledger Market column reads this. Dropping it left
-            // every row as "—" even when ingest stamped a launch market.
-            market: 1,
-            // #1953 — VN withdraw-leg receipt. Present only when ingest
-            // converted a non-ledger currency (VND, PHP, ...) to USD. The
-            // admin modal shows these so the pin can be proven without Mongo.
-            original_currency: 1,
-            original_sale_amount: 1,
-            original_payout: 1,
-            original_base_payout: 1,
-            original_bonus_payout: 1,
-            ingest_fx_rate: 1,
-            ingest_fx_at: 1,
-            // #3097 — which rate priced the row: the provider, the Bank of
-            // Thailand day and whether a stored last-good rate answered.
-            ingest_fx_source: 1,
-            ingest_fx_bot_day: 1,
-            ingest_fx_last_good: 1,
-            add_point: 1,
-            payoutNew: 1,
-            catalog_policy_resolved: 1,
-            _id: 1,
-            // #3107 follow-up 6: the facts the admin label reads, only while
-            // the cut-over is set. Deleted from every row below.
-            ...(paidOnlyFrom ? adminPaidOnlyFactsProjection() : {}),
-            // #3107 D3-B follow-up 2: the take-back marker, for the "Taken
-            // back" label, whatever the cut-over says. Deleted below.
-            ...adminPartnerReversalProjection(),
-          },
-        },
-      ])
-      .exec();
+    const allConversions = await this.conversionPort().conversionPage(
+      filter,
+      { skip, limit },
+      { system: Number(fee.system), max_cap: Number(fee.max_cap) },
+      paidOnlyFrom,
+    );
     // #3107 follow-up 6: an approved order that waits for the partner's
     // payment is marked `awaiting_partner_payment: true`; its stored status
     // stays as it is. The facts never leave this call.
@@ -2849,27 +2591,15 @@ export class AdminService {
     // #3107 D3-B follow-up 2: an order whose take-back line is open is marked
     // `partner_reversal_open: true`; its stored status stays approved.
     labelOpenPartnerReversal(allConversions);
-    const [data, counted] = await Promise.all([
-      // this.conversionModel
-      //   .find(filter)
-      //   .skip(skip)
-      //   .limit(limit)
-      //   .sort({ datetime_conversion: -1 })
-      //   .exec(),
-      allConversions,
-      // #3053: count with the rows' own uncast `$match`. `countDocuments`
-      // casts the filter to the schema, so a Conversion ID search counted a
-      // row the list never returned, and a non-numeric one threw a CastError.
-      this.conversionModel
-        .aggregate<{ total: number }>([{ $match: filter }, { $count: 'total' }])
-        .exec(),
-    ]);
-    const total = counted[0]?.total ?? 0;
+    // #3053: count with the rows' own uncast `$match`. `countDocuments`
+    // casts the filter to the schema, so a Conversion ID search counted a
+    // row the list never returned, and a non-numeric one threw a CastError.
+    const total = await this.conversionPort().countConversions(filter);
 
     const totalPages = Math.ceil(total / limit);
 
     return {
-      data,
+      data: allConversions,
       pagination: {
         page,
         limit,
@@ -2924,18 +2654,12 @@ export class AdminService {
         frameMatch('rejected'),
       ];
       const [pending, approved, rejected] = await Promise.all(
-        matches.map(async (filter) => {
-          // #3053: the list's own uncast `$match` and `$count`. A
-          // `countDocuments` casts the filter and miscounts a Conversion ID
-          // search.
-          const [counted] = await this.conversionModel
-            .aggregate<{ total: number }>(
-              [{ $match: filter }, { $count: 'total' }],
-              { maxTimeMS: ADMIN_V2_SUMMARY_MAX_TIME_MS },
-            )
-            .exec();
-          return counted?.total ?? 0;
-        }),
+        matches.map((filter) =>
+          this.conversionPort().countConversionsInFrame(
+            filter,
+            ADMIN_V2_SUMMARY_MAX_TIME_MS,
+          ),
+        ),
       );
       Object.assign(counts, { pending, approved, rejected });
     }
@@ -2984,83 +2708,30 @@ export class AdminService {
       ),
       access.countrySet,
     );
-    const counted = await this.conversionModel
-      .aggregate<{ total: number }>([{ $match: filter }, { $count: 'total' }])
-      .exec();
-    if ((counted[0]?.total ?? 0) > ADMIN_V2_CONVERSION_EXPORT_MAX_ROWS) {
+    const total = await this.conversionPort().countConversions(filter);
+    if (total > ADMIN_V2_CONVERSION_EXPORT_MAX_ROWS) {
       throw new BadRequestException(
         ADMIN_V2_CONVERSION_EXPORT_TOO_LARGE_MESSAGE,
       );
     }
-    const fee = await this.feeRateModel.findOne().exec();
+    const fee = await this.moneyPort().firstFeeRate();
     if (!fee) {
       throw new HttpException({ message: 'Fee rate not found' }, 400);
     }
-    const rows = await this.conversionModel
-      .aggregate<ConversionExportRow>([
-        { $match: filter },
-        { $sort: { datetime_conversion: -1 } },
-        { $limit: ADMIN_V2_CONVERSION_EXPORT_MAX_ROWS + 1 },
-        ...this.conversionListOfferPayoutStages(fee),
-        { $project: CONVERSION_EXPORT_PROJECTION },
-      ])
-      .exec();
+    const rows = await this.conversionPort().conversionExportRows(
+      filter,
+      ADMIN_V2_CONVERSION_EXPORT_MAX_ROWS + 1,
+      { system: Number(fee.system), max_cap: Number(fee.max_cap) },
+    );
     if (rows.length > ADMIN_V2_CONVERSION_EXPORT_MAX_ROWS) {
       throw new BadRequestException(
         ADMIN_V2_CONVERSION_EXPORT_TOO_LARGE_MESSAGE,
       );
     }
-    return { csv: renderConversionCsv(rows), rowCount: rows.length };
-  }
-
-  /**
-   * The conversion list's offer join and member cashback (`payoutNew`), shared
-   * by the list and its CSV export (#4364) so both read the same amount. Run
-   * after the rows are cut to a page (or the export cap): every stage is 1:1
-   * per conversion.
-   */
-  private conversionListOfferPayoutStages(fee: {
-    system: number;
-    max_cap: number;
-  }): PipelineStage[] {
-    return [
-      {
-        // offer_id is unique only WITHIN a source (Involve vs Optimise/
-        // Accesstrade can share a numeric offer_id). Match the offer on BOTH
-        // source and offer_id so $unwind can't duplicate the conversion by
-        // joining a same-id offer from another network. For Involve-only data
-        // $$src === 'involve', i.e. byte-identical to the previous behaviour.
-        $lookup: {
-          from: 'offers',
-          let: buildConversionOfferLookupVariables(),
-          pipeline: [
-            {
-              $match: {
-                $expr: {
-                  $and: [
-                    { $eq: [{ $ifNull: ['$source', 'involve'] }, '$$src'] },
-                    { $eq: ['$offer_id', '$$oid'] },
-                  ],
-                },
-              },
-            },
-            { $limit: 1 },
-          ],
-          as: 'offer',
-        },
-      },
-      { $unwind: { path: '$offer', preserveNullAndEmptyArrays: true } },
-      // #2848: the wallet's own payoutNew rule (fee and Max cap exemptions,
-      // Max cap only from the enforcement cutoff), so support reads the
-      // amount the wallet actually pays.
-      ...buildConversionPayoutStages({
-        feeSystemPercent: fee.system,
-        feeMaxCap: fee.max_cap,
-        maxCapEnforceFrom: resolveMaxCapEnforceFrom(
-          process.env.MAX_CAP_ENFORCE_FROM,
-        ),
-      }),
-    ];
+    return {
+      csv: renderConversionCsv(rows as ConversionExportRow[]),
+      rowCount: rows.length,
+    };
   }
 
   async getConversionInWithdraw(body: number[], access: AdminGeoAccess) {
@@ -3071,23 +2742,20 @@ export class AdminService {
     const conversionIds = body.map((id) =>
       requireFiniteNumber(id, 'conversion id'),
     );
-    return this.conversionModel
-      .find(
-        mongoFilter(
-          mergeMarketScope(
-            {
-              conversion_id: mongoIn(conversionIds),
-            },
-            access.countrySet,
-          ),
+    return this.conversionPort().findConversionsByIds(
+      mongoFilter(
+        mergeMarketScope(
+          {
+            conversion_id: mongoIn(conversionIds),
+          },
+          access.countrySet,
         ),
-      )
-      .sort({ datetime_conversion: -1 })
-      .lean();
+      ),
+    );
   }
 
   async getFeeRate() {
-    return this.feeRateModel.find().exec();
+    return this.moneyPort().listFeeRates();
   }
 
   /**
@@ -3097,10 +2765,7 @@ export class AdminService {
    * the schema default when no singleton exists yet.
    */
   async getReferralBonusPercent(): Promise<{ referral_bonus_percent: number }> {
-    const feeRate = await this.feeRateModel
-      .findOne()
-      .select('referral_bonus_percent')
-      .lean();
+    const feeRate = await this.moneyPort().referralBonusPercentRow();
     const value = feeRate?.referral_bonus_percent;
     return {
       referral_bonus_percent:
@@ -3137,82 +2802,55 @@ export class AdminService {
         'Your admin session is missing an identity. Please sign in again.',
       );
     }
-    const session = await this.connection.startSession();
-    let saved: unknown;
-    try {
-      await session.withTransaction(async () => {
-        // Mongo may retry this callback; an aborted attempt leaks nothing.
-        saved = undefined;
-        const before = (await this.feeRateModel
-          .findOne({ _id: objectId })
-          .session(session)
-          .lean()
-          .exec()) as unknown as Record<string, unknown> | null;
-        // #5366: only head office changes the referral bonus, or creates
-        // the fee record (a new record carries one). Checked here, against
-        // the record this transaction read, so a save that sends the
-        // stored number back is not a change and a newer head-office
-        // number is never missed.
-        assertReferralBonusWrite(update, before, access);
-        // Refuse inside the transaction, before the write, so a rejected
-        // change is never recorded and an untouched legacy field can be
-        // compared with this request.
-        assertFeeRateUpdate(update, before);
-        let feeRateId: string;
-        if (before) {
-          saved = await this.feeRateModel
-            .findOneAndUpdate({ _id: objectId }, mongoSetUpdate(update), {
-              upsert: true,
-              returnDocument: 'after',
-              session,
-            })
-            .exec();
-          feeRateId = objectId.toHexString();
-        } else {
-          const created = new this.feeRateModel(update);
-          feeRateId = String(created._id);
-          saved = await created.save({ session });
-        }
-        const changes = diffFeeRate(before, update);
-        if (!changes.length) return;
-        await this.adminActivity.appendRequired(
-          {
-            actor_type: 'admin',
-            actor_id: actor.id,
-            actor_label: actor.label,
-            action: FEE_RATE_UPDATED_ACTION,
-            entity_type: FEE_RATE_ENTITY_TYPE,
-            entity_id: feeRateId,
-            summary: summarizeFeeRateChanges(changes),
-            metadata: {
-              ...(actor.role ? { actor_role: actor.role } : {}),
-              changes,
-            },
+    return this.runInTx(async (tx) => {
+      const before = await this.moneyPort().feeRateInRun(id, tx);
+      assertReferralBonusWrite(update, before, access);
+      assertFeeRateUpdate(update, before);
+      let feeRateId: string;
+      let saved: unknown;
+      if (before) {
+        saved = await this.moneyPort().setFeeRate(id, update, tx);
+        feeRateId = objectId.toHexString();
+      } else {
+        const created = await this.moneyPort().createFeeRate(update, tx);
+        feeRateId = created.id;
+        saved = created.row;
+      }
+      const changes = diffFeeRate(before, update);
+      if (!changes.length) return saved;
+      await this.appendActivityInRun(
+        {
+          actor_type: 'admin',
+          actor_id: actor.id,
+          actor_label: actor.label,
+          action: FEE_RATE_UPDATED_ACTION,
+          entity_type: FEE_RATE_ENTITY_TYPE,
+          entity_id: feeRateId,
+          summary: summarizeFeeRateChanges(changes),
+          metadata: {
+            ...(actor.role ? { actor_role: actor.role } : {}),
+            changes,
           },
-          session,
+        },
+        tx,
+      );
+      // #3106: a change to the fee % or the global Max cap is a new terms
+      // version, committed with the fee. A failed write aborts the save.
+      const termsChange = feeStructureTermsChange(before, update);
+      if (termsChange) {
+        await this.moneyPort().addFeeTermsVersion(
+          brandTermsVersionRecord({
+            scope: 'fee_structure',
+            change: termsChange,
+            effectiveFrom: new Date(),
+            actor,
+            feeRateId,
+          }),
+          tx,
         );
-        // #3106: a change to the fee % or the global Max cap is a new terms
-        // version, committed with the fee. A failed write aborts the save.
-        const termsChange = feeStructureTermsChange(before, update);
-        if (termsChange && this.brandTermsVersionModel) {
-          await this.brandTermsVersionModel.create(
-            [
-              brandTermsVersionRecord({
-                scope: 'fee_structure',
-                change: termsChange,
-                effectiveFrom: new Date(),
-                actor,
-                feeRateId,
-              }),
-            ],
-            { session },
-          );
-        }
-      });
-    } finally {
-      await session.endSession();
-    }
-    return saved;
+      }
+      return saved;
+    });
   }
 
   /**
@@ -3628,16 +3266,13 @@ export class AdminService {
 
   /**
    * #6402 Part 43: an activity row of the offer save written in its run.
-   * `AdminActivityService.appendRequired` still takes a MongoDB session, so
-   * the run's token hands its session over until that service moves behind
-   * the data-access layer. This is the one reference to `mongoSessionOf` in
-   * this file. A failed write is not caught: it ends the run.
+   * A failed write is not caught: it ends the run.
    */
   private appendActivityInRun(
     entry: AppendActivityInput,
     tx: TransactionToken,
   ): Promise<void> {
-    return this.adminActivity.appendRequired(entry, mongoSessionOf(tx));
+    return this.adminActivity.appendRequiredInTx(entry, tx);
   }
 
   /**
@@ -3712,7 +3347,7 @@ export class AdminService {
       // #475 — enable Top Brand only after curated list accepts the offer
       // (throws at max capacity before we persist a divergent extra_store flag).
       if (updateData.extra_store === true) {
-        await syncOfferTopBrandMembership(this.topBrandConfigModel, id, true);
+        await this.topBrands.syncOfferTopBrandMembership(id, true);
       }
       let legacyProgrammeBefore = null as Record<string, unknown> | null;
       const updated = await this.categoryIntegrity.withNormalWrite({
@@ -3728,11 +3363,11 @@ export class AdminService {
           this.updateOfferWithIntegrity(id, updateData, actor, programmeAudit),
       });
       if (updateData.extra_store === false) {
-        await syncOfferTopBrandMembership(this.topBrandConfigModel, id, false);
+        await this.topBrands.syncOfferTopBrandMembership(id, false);
       }
       // #479 — disabling an offer pulls it out of curated Top brands.
       if (updateData.disabled === true) {
-        await syncOfferTopBrandMembership(this.topBrandConfigModel, id, false);
+        await this.topBrands.syncOfferTopBrandMembership(id, false);
       }
       return { updated, legacyProgrammeBefore };
     } catch (error) {
@@ -4753,7 +4388,7 @@ export class AdminService {
     const categoryKey = ownerId.toHexString();
     const requestKey = `category-media:${ownerId}:${randomUUID()}`;
     const cleanupAttemptToken = randomUUID();
-    const saved = await this.policyMediaWrite.execute({
+    const mediaWriteBase = {
       requestKey,
       payloadHash: policyMediaWritePayloadHash({
         request_key: requestKey,
@@ -4762,14 +4397,14 @@ export class AdminService {
         has_image: Boolean(updateData.image),
         has_banner: Boolean(updateData.banner),
       }),
-      ownerType: 'category',
+      ownerType: 'category' as const,
       ownerId,
-      operation: 'category-update',
+      operation: 'category-update' as const,
       uploads: [
         ...(updateData.image
           ? [
               {
-                role: 'image',
+                role: 'image' as const,
                 file: updateData.image,
                 folder: MEDIA_FOLDER.CATEGORIES,
               },
@@ -4778,84 +4413,109 @@ export class AdminService {
         ...(updateData.banner
           ? [
               {
-                role: 'banner',
+                role: 'banner' as const,
                 file: updateData.banner,
                 folder: MEDIA_FOLDER.CATEGORIES,
               },
             ]
           : []),
       ],
-      // #6402 Part 28: the owner commit keeps `execute`'s session, through
-      // the Part 1 bridge, as the #6402 Plan says for this Part: the rename
-      // reservation still takes the session, and the category reads and
-      // writes and the cleanup journal take a token bridged from it
-      // (`mongoTokenFor`). A duplicate key in the save ends the run as
-      // `DuplicateKeyError` (the adapter's `duplicateIn` spoils this token),
-      // and `execute` hands the store's own error to the failure resolution,
-      // as before: the command's `last_error` and the 500's log line keep the
-      // store's text, which `executeWithTx` would replace with the port's.
-      // Nothing in this commit may catch a store error: only this token is
-      // spoiled, so a swallowed duplicate would leave the run's own token
-      // usable and the driver would run the commit again for up to 120 s
-      // (the #6668 review's L1).
-      commit: async (assets, session) => {
-        const tx = mongoTokenFor(session);
-        const current = await this.adminCategory.activeCategoryInRun(
-          categoryKey,
-          tx,
-        );
-        if (!current) {
-          throw new NotFoundException('Category not found or inactive');
-        }
-        const set: Record<string, unknown> = {};
-        const replaced: unknown[] = [];
-        if (updateData.name !== undefined) {
-          Object.assign(
-            set,
-            await this.categoryIntegrity.reserveLegacyCategoryRenameInSession(
-              id,
-              updateData.name,
-              session,
-            ),
-          );
-        }
-        if (assets.image) {
-          set.image = assets.image.url;
-          set.image_asset = assets.image;
-          replaced.push(current.image_asset ?? current.image);
-        }
-        if (assets.banner) {
-          set.banner = assets.banner.url;
-          set.banner_asset = assets.banner;
-          replaced.push(current.banner_asset ?? current.banner);
-        }
-        const updated = await this.adminCategory.saveCategoryAtRevision(
-          categoryKey,
-          current.revision,
-          set,
-          tx,
-        );
-        if (!updated) {
-          throw new ConflictException(
-            'Category changed; refresh and try again.',
-          );
-        }
-        await this.policyMediaCleanup.journalLegacyReplacements(
-          {
-            owner_type: 'category',
-            owner_id: ownerId,
-            request_key: requestKey,
-            attempt_token: cleanupAttemptToken,
-            reason: 'legacy-category-replaced',
-            references: replaced.filter(Boolean),
-          },
-          tx,
-        );
-        return updated;
-      },
       readCommittedOwner: () =>
         this.adminCategory.committedCategory(categoryKey),
-    });
+    };
+    const commitCategoryUpdate = async (
+      assets: {
+        image?: { url: string; [key: string]: unknown };
+        banner?: { url: string; [key: string]: unknown };
+      },
+      tx: TransactionToken,
+      reserveRename: (name: string) => Promise<Record<string, unknown>>,
+    ) => {
+      const current = await this.adminCategory.activeCategoryInRun(
+        categoryKey,
+        tx,
+      );
+      if (!current) {
+        throw new NotFoundException('Category not found or inactive');
+      }
+      const set: Record<string, unknown> = {};
+      const replaced: unknown[] = [];
+      if (updateData.name !== undefined) {
+        Object.assign(set, await reserveRename(updateData.name));
+      }
+      if (assets.image) {
+        set.image = assets.image.url;
+        set.image_asset = assets.image;
+        replaced.push(current.image_asset ?? current.image);
+      }
+      if (assets.banner) {
+        set.banner = assets.banner.url;
+        set.banner_asset = assets.banner;
+        replaced.push(current.banner_asset ?? current.banner);
+      }
+      const updated = await this.adminCategory.saveCategoryAtRevision(
+        categoryKey,
+        current.revision,
+        set,
+        tx,
+      );
+      if (!updated) {
+        throw new ConflictException('Category changed; refresh and try again.');
+      }
+      await this.policyMediaCleanup.journalLegacyReplacements(
+        {
+          owner_type: 'category',
+          owner_id: ownerId,
+          request_key: requestKey,
+          attempt_token: cleanupAttemptToken,
+          reason: 'legacy-category-replaced',
+          references: replaced.filter(Boolean),
+        },
+        tx,
+      );
+      return updated;
+    };
+    const usePgTx =
+      process.env.DATA_STORE === 'postgres' ||
+      this.transactions instanceof DirectPgTransactionAdapter;
+    const saved = usePgTx
+      ? await this.policyMediaWrite.executeWithTx({
+          ...mediaWriteBase,
+          commit: (assets, tx) =>
+            commitCategoryUpdate(assets, tx, (name) =>
+              this.categoryIntegrity.reserveLegacyCategoryRenameWithTx(
+                id,
+                name,
+                tx,
+              ),
+            ),
+        })
+      : await this.policyMediaWrite.execute({
+          ...mediaWriteBase,
+          // #6402 Part 28: the owner commit keeps `execute`'s session, through
+          // the Part 1 bridge, as the #6402 Plan says for this Part: the rename
+          // reservation still takes the session, and the category reads and
+          // writes and the cleanup journal take a token bridged from it
+          // (`mongoTokenFor`). A duplicate key in the save ends the run as
+          // `DuplicateKeyError` (the adapter's `duplicateIn` spoils this token),
+          // and `execute` hands the store's own error to the failure resolution,
+          // as before: the command's `last_error` and the 500's log line keep the
+          // store's text, which `executeWithTx` would replace with the port's.
+          // Nothing in this commit may catch a store error: only this token is
+          // spoiled, so a swallowed duplicate would leave the run's own token
+          // usable and the driver would run the commit again for up to 120 s
+          // (the #6668 review's L1).
+          commit: (assets, session) => {
+            const tx = mongoTokenFor(session);
+            return commitCategoryUpdate(assets, tx, (name) =>
+              this.categoryIntegrity.reserveLegacyCategoryRenameInSession(
+                id,
+                name,
+                session,
+              ),
+            );
+          },
+        });
     return this.surfaceMediaCleanup(
       saved,
       requestKey,
@@ -5780,18 +5440,7 @@ export class AdminService {
     if (!/^\d+$/.test(target) || !Number.isSafeInteger(numericId)) {
       return null;
     }
-    return (await this.conversionModel
-      .findOne(
-        {
-          conversion_id: numericId,
-          // Involve rows only, as the re-read stores them; legacy Involve
-          // rows have no `source`.
-          source: { $in: ['involve', null] },
-        } as never,
-        { market: 1, _id: 0 },
-      )
-      .lean()
-      .exec()) as { market?: unknown } | null;
+    return this.conversionPort().storedInvolveMarket(numericId);
   }
 
   async getDeepLinkList(access: AdminGeoAccess) {
@@ -5827,16 +5476,8 @@ export class AdminService {
     );
 
     const [data, total] = await Promise.all([
-      this.conversionModel
-        .find(query)
-        // `raw` contains the authoring admin's audit identity. The table only
-        // needs conversion facts, so keep privileged provenance server-side.
-        .select('-raw')
-        .sort({ datetime_conversion: -1 })
-        .skip(skip)
-        .limit(limit)
-        .lean(),
-      this.conversionModel.countDocuments(query),
+      this.conversionPort().createdConversionPage(query, { skip, limit }),
+      this.conversionPort().countCreatedConversions(query),
     ]);
 
     return {
@@ -6017,8 +5658,7 @@ export class AdminService {
         persistedDesktop,
         persistedMobile,
       );
-      await mirrorTopBrandExtraStoreFlags(
-        this.offerModel,
+      await this.topBrands.mirrorTopBrandExtraStoreFlags(
         topBrandMemberIds(brandsDesktop, brandsMobile),
       );
       if (actor?.id) {
@@ -6076,8 +5716,7 @@ export class AdminService {
       persistedBrands,
       persistedBrands,
     );
-    await mirrorTopBrandExtraStoreFlags(
-      this.offerModel,
+    await this.topBrands.mirrorTopBrandExtraStoreFlags(
       topBrandMemberIds(normalizedBrands, normalizedBrands),
     );
     if (actor?.id) {
@@ -6589,7 +6228,7 @@ export class AdminService {
     if (!updated) {
       throw new HttpException('Offer not found', 404);
     }
-    await syncOfferTopBrandMembership(this.topBrandConfigModel, offerId, false);
+    await this.topBrands.syncOfferTopBrandMembership(offerId, false);
     await this.adminActivity.append({
       actor_type: 'admin',
       actor_id: adminId,
@@ -6724,10 +6363,8 @@ export class AdminService {
     if (!conversionId) {
       throw new BadRequestException('conversion_id is required.');
     }
-    const existing = await this.conversionModel
-      .findOne({ conversion_id: conversionId } as never)
-      .lean()
-      .exec();
+    const existing =
+      await this.conversionPort().findConversionByConversionId(conversionId);
     if (existing) {
       assertInScope(marketCodesOf(existing), access.countrySet);
     }
@@ -6921,7 +6558,9 @@ export class AdminService {
       }
     }
 
-    const user = await this.userModel.findById(input.user).lean();
+    const user = await this.conversionPort().findMemberForManualConversion(
+      input.user,
+    );
     if (!user) {
       throw new BadRequestException('That member does not exist.');
     }
@@ -6930,21 +6569,12 @@ export class AdminService {
     // provider account contract. Offer ids are unique only within a source,
     // so never let a same-number Optimise/AccessTrade/manual row be selected
     // nondeterministically and then mislabeled as Involve.
-    let offer = await this.offerModel
-      .findOne({ source: 'involve', offer_id: input.offer_id })
-      .select('offer_name merchant_id currency')
-      .lean();
+    let offer = await this.conversionPort().findInvolveOffer(input.offer_id);
     if (!offer) {
       // The Involve source backfill is not confirmed in every environment.
       // Explicit source wins; a missing-source legacy row is only a fallback,
       // matching the live conversion-ingest catalogue contract.
-      offer = await this.offerModel
-        .findOne({
-          source: { $exists: false },
-          offer_id: input.offer_id,
-        })
-        .select('offer_name merchant_id currency')
-        .lean();
+      offer = await this.conversionPort().findLegacyOffer(input.offer_id);
     }
     if (!offer) {
       throw new BadRequestException('That offer does not exist.');
@@ -6974,10 +6604,10 @@ export class AdminService {
     // A merchant order is scoped by merchant: different merchants commonly
     // reuse short order sequences. The lifecycle's durable order claim closes
     // the concurrent/manual-first race after this legacy-row pre-check.
-    const existing = await this.conversionModel
-      .findOne({ merchant_id: merchantId, adv_sub2: orderId })
-      .select('_id conversion_id conversion_status')
-      .lean();
+    const existing = await this.conversionPort().findConversionByMerchantOrder(
+      merchantId,
+      orderId,
+    );
     if (existing) {
       throw new ConflictException({
         message:

@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 
+import { DataAccessModule } from '../data-access/data-access.module';
+import { createStorePortProvider } from '../data-access/postgres/store-provider';
 import { AdminActivityModule } from '../admin/activity/admin-activity.module';
 import { CountriesModule } from '../countries/countries.module';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
@@ -9,7 +11,9 @@ import { RolesGuard } from '../admin/roles.guard';
 import { AdminScopeModule } from '../admin/scope/admin-scope.module';
 import { AdminHomeLayoutController } from './admin-home-layout.controller';
 import { HomeLayoutController } from './home-layout.controller';
-import { HOME_LAYOUT_PORT_PROVIDER } from './home-layout.mongo.adapter';
+import { MongoHomeLayoutAdapter } from './home-layout.mongo.adapter';
+import { HomeLayoutPort } from './home-layout.port';
+import { PostgresHomeLayoutAdapter } from './home-layout.postgres.adapter';
 import { HomeLayoutService } from './home-layout.service';
 import {
   HomeLayoutEntry,
@@ -33,11 +37,16 @@ import {
     // #5650: the admin controller reads each admin's countries from it.
     AdminScopeModule,
     CountriesModule,
+    DataAccessModule,
   ],
   controllers: [AdminHomeLayoutController, HomeLayoutController],
   providers: [
     HomeLayoutService,
-    HOME_LAYOUT_PORT_PROVIDER,
+    ...createStorePortProvider(
+      HomeLayoutPort,
+      MongoHomeLayoutAdapter,
+      (pool) => new PostgresHomeLayoutAdapter(pool),
+    ),
     AuthAdminGuard,
     RolesGuard,
   ],

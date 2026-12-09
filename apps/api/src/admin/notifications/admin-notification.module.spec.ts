@@ -8,6 +8,7 @@ import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 
 import { loadStage1Inputs } from 'src/audit/stage-1-modules';
+import { DataAccessModule } from 'src/data-access/data-access.module';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
@@ -88,7 +89,8 @@ describe('AdminNotificationModule wiring (#6402 Part 9)', () => {
     expect(loadStage1Inputs().behindTheLayer).toContain('admin/notifications');
   });
 
-  it('provides the service, its guards, and the port as the MongoDB adapter', () => {
+  it('provides the service, its guards, DataAccessModule, and the switching port provider', () => {
+    expect(importsOf(AdminNotificationModule)).toContain(DataAccessModule);
     expect(providersOf(AdminNotificationModule)).toEqual(
       expect.arrayContaining([
         AdminNotificationService,
@@ -97,9 +99,9 @@ describe('AdminNotificationModule wiring (#6402 Part 9)', () => {
         ADMIN_NOTIFICATION_PORT_PROVIDER,
       ]),
     );
-    expect(ADMIN_NOTIFICATION_PORT_PROVIDER).toEqual({
+    expect(ADMIN_NOTIFICATION_PORT_PROVIDER).toMatchObject({
       provide: AdminNotificationPort,
-      useClass: MongoAdminNotificationAdapter,
+      useFactory: expect.any(Function),
     });
   });
 

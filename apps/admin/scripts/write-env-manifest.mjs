@@ -18,7 +18,8 @@ const adminRoot = path.resolve(
 );
 const publicDir = path.join(adminRoot, "public");
 
-assertAdminEnv(process.env);
+const requirePublicApiUrl = process.argv.includes("--require-public-api-url");
+assertAdminEnv(process.env, { requirePublicApiUrl });
 fs.mkdirSync(publicDir, { recursive: true });
 fs.writeFileSync(
   path.join(publicDir, ENV_MANIFEST_FILENAME),

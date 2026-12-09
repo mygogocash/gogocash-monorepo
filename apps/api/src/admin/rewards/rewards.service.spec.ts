@@ -16,6 +16,7 @@ import {
   bangkokRewardPeriods,
   rewardsSummaryPipeline,
 } from './rewards-summary';
+import { MongoRewardsReadAdapter } from './rewards-read.mongo.adapter';
 import { RewardsService } from './rewards.service';
 
 /**
@@ -62,8 +63,10 @@ function buildHarness(
     ),
   };
   const service = new RewardsService(
-    walletAdjustmentModel as never,
-    userModel as never,
+    new MongoRewardsReadAdapter(
+      walletAdjustmentModel as never,
+      userModel as never,
+    ),
     adminActivity as never,
   );
   return { service, pipelines, walletAdjustmentModel, adminActivity };

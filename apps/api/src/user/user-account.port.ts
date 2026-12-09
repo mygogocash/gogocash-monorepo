@@ -140,4 +140,11 @@ export abstract class UserAccountPort {
     update: Record<string, unknown>,
     options: UserAccountWriteOptions,
   ): Promise<Record<string, unknown> | null>;
+
+  /** Clear undeliverable mail marks matching `addresses` and `fingerprint`. */
+  abstract clearMemberAddressUndeliverable(input: {
+    addresses: readonly string[];
+    fingerprint: string;
+    clearedAt: Date;
+  }): Promise<number>;
 }

@@ -126,6 +126,213 @@ export function mongoUpdate<T>(update: T): T {
   return update;
 }
 
+const PROTOTYPE_POLLUTION_KEYS = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+]);
+
+function isPlainRecordObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const proto = Object.getPrototypeOf(value) as unknown;
+  return proto === Object.prototype || proto === null;
+}
+
+function isSafeBsonOrBuiltInValue(value: unknown): boolean {
+  if (value === null || typeof value !== 'object') return true;
+  if (
+    value instanceof Date ||
+    value instanceof RegExp ||
+    value instanceof Types.ObjectId ||
+    Buffer.isBuffer(value) ||
+    ArrayBuffer.isView(value) ||
+    '_bsontype' in value
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function validateAndCleanMongoValue(
+  value: unknown,
+  label: string,
+  rebuild: boolean,
+  seen: WeakSet<object>,
+): unknown {
+  if (value === undefined || value === null) return value;
+  const kind = typeof value;
+  if (kind === 'string' || kind === 'number' || kind === 'boolean') {
+    return value;
+  }
+  if (kind !== 'object') {
+    throw new BadRequestException(`The ${label} you provided is not valid.`);
+  }
+  const obj = value as object;
+  if (isSafeBsonOrBuiltInValue(obj)) {
+    return value;
+  }
+  if (seen.has(obj)) {
+    throw new BadRequestException(`The ${label} you provided is not valid.`);
+  }
+  seen.add(obj);
+  if (Array.isArray(value)) {
+    const cleaned = value.map((item) =>
+      validateAndCleanMongoValue(item, label, rebuild, seen),
+    );
+    return rebuild ? cleaned : value;
+  }
+  if (!isPlainRecordObject(value)) {
+    throw new BadRequestException(`The ${label} you provided is not valid.`);
+  }
+  const target: Record<string, unknown> = {};
+  for (const key of Object.keys(value)) {
+    if (key.startsWith('$') || PROTOTYPE_POLLUTION_KEYS.has(key)) {
+      throw new BadRequestException(`The ${label} you provided is not valid.`);
+    }
+    const cleaned = validateAndCleanMongoValue(
+      value[key],
+      label,
+      rebuild,
+      seen,
+    );
+    if (rebuild) {
+      Object.defineProperty(target, key, {
+        value: cleaned,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    }
+  }
+  return rebuild ? target : value;
+}
+
+/** Validate a string value (allowing empty string) before a Mongo query. */
+export function requirePlainString(value: unknown, label = 'value'): string {
+  if (typeof value !== 'string') {
+    throw new BadRequestException(`The ${label} you provided is not valid.`);
+  }
+  return String(value);
+}
+
+/** Validate a strictly numeric finite number before a Mongo query. */
+export function requireStrictFiniteNumber(
+  value: unknown,
+  label = 'value',
+): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new BadRequestException(`The ${label} you provided is not valid.`);
+  }
+  return Number(value);
+}
+
+/** Validate a finite Date instance before a Mongo query. */
+export function requireValidDate(value: unknown, label = 'date'): Date {
+  if (!(value instanceof Date) || !Number.isFinite(value.getTime())) {
+    throw new BadRequestException(`The ${label} you provided is not valid.`);
+  }
+  return value;
+}
+
+/** Accept either a Types.ObjectId instance or valid 24-hex ObjectId string. */
+export function requireObjectIdValue(
+  value: unknown,
+  label = 'id',
+): Types.ObjectId {
+  if (value instanceof Types.ObjectId) {
+    return value;
+  }
+  return requireObjectId(value, label);
+}
+
+/** Validate that a document/update record has no `$` operators or prototype keys, preserving identity. */
+export function assertSafeMongoRecord<T extends Record<string, unknown>>(
+  value: T,
+  label = 'document',
+): T {
+  if (!isPlainRecordObject(value)) {
+    throw new BadRequestException(`The ${label} you provided is not valid.`);
+  }
+  return validateAndCleanMongoValue(value, label, false, new WeakSet()) as T;
+}
+
+/** Copy a document/update record while rejecting `$` operators and prototype keys. */
+export function sanitizeMongoRecord<T extends Record<string, unknown>>(
+  value: T,
+  label = 'document',
+): T {
+  if (!isPlainRecordObject(value)) {
+    throw new BadRequestException(`The ${label} you provided is not valid.`);
+  }
+  return validateAndCleanMongoValue(value, label, true, new WeakSet()) as T;
+}
+
+function isSafeFilterScalar(value: unknown): boolean {
+  return (
+    value === null ||
+    typeof value === 'string' ||
+    (typeof value === 'number' && Number.isFinite(value)) ||
+    typeof value === 'boolean' ||
+    value instanceof Date ||
+    value instanceof Types.ObjectId
+  );
+}
+
+/** Sanitize a flat allowlisted Mongo filter allowing scalars, `$eq`, or `$in`. */
+export function sanitizeAllowlistedMongoFilter(
+  filter: unknown,
+  allowedFields: ReadonlySet<string>,
+  label = 'filter',
+): Record<string, unknown> {
+  if (!isPlainRecordObject(filter)) {
+    throw new BadRequestException(`The ${label} you provided is not valid.`);
+  }
+  const clean: Record<string, unknown> = {};
+  for (const key of Object.keys(filter)) {
+    if (
+      key.startsWith('$') ||
+      PROTOTYPE_POLLUTION_KEYS.has(key) ||
+      !allowedFields.has(key)
+    ) {
+      throw new BadRequestException(`The ${label} you provided is not valid.`);
+    }
+    const raw = filter[key];
+    if (isSafeFilterScalar(raw)) {
+      clean[key] = raw;
+      continue;
+    }
+    if (!isPlainRecordObject(raw)) {
+      throw new BadRequestException(`The ${label} you provided is not valid.`);
+    }
+    const opKeys = Object.keys(raw);
+    if (opKeys.length !== 1) {
+      throw new BadRequestException(`The ${label} you provided is not valid.`);
+    }
+    const opKey = opKeys[0];
+    if (opKey === '$eq') {
+      if (!isSafeFilterScalar(raw.$eq)) {
+        throw new BadRequestException(
+          `The ${label} you provided is not valid.`,
+        );
+      }
+      clean[key] = { $eq: raw.$eq };
+    } else if (opKey === '$in') {
+      const list = raw.$in;
+      if (!Array.isArray(list) || !list.every(isSafeFilterScalar)) {
+        throw new BadRequestException(
+          `The ${label} you provided is not valid.`,
+        );
+      }
+      clean[key] = { $in: [...list] };
+    } else {
+      throw new BadRequestException(`The ${label} you provided is not valid.`);
+    }
+  }
+  return clean;
+}
+
 /** Build a $set update from validated field values. */
 export function mongoSetUpdate<T extends Record<string, unknown>>(
   fields: T,

@@ -1,4 +1,4 @@
-import { Injectable, type Provider } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
 
@@ -186,6 +186,7 @@ export class MongoRewardedAdPermitAdapter extends RewardedAdPermitPort {
   }
 
   async consumedGrantKeys(grantKeys: string[]): Promise<string[]> {
+    if (grantKeys.length === 0) return [];
     const consumed = (await this.permitModel
       .find({
         grant_key: { $in: grantKeys },
@@ -196,9 +197,3 @@ export class MongoRewardedAdPermitAdapter extends RewardedAdPermitPort {
     return consumed.map((permit) => String(permit.grant_key));
   }
 }
-
-/** The permit's port, on MongoDB, for a module's providers. */
-export const REWARDED_AD_PERMIT_PORT_PROVIDER: Provider = {
-  provide: RewardedAdPermitPort,
-  useClass: MongoRewardedAdPermitAdapter,
-};

@@ -1,4 +1,4 @@
-import { Injectable, type Provider } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
 
@@ -52,9 +52,3 @@ export class MongoUntaggedOrderAlertSettingsAdapter extends UntaggedOrderAlertSe
       .exec();
   }
 }
-
-/** The settings port, on MongoDB, for the ops-alert module. */
-export const UNTAGGED_ORDER_ALERT_SETTINGS_PORT_PROVIDER: Provider = {
-  provide: UntaggedOrderAlertSettingsPort,
-  useClass: MongoUntaggedOrderAlertSettingsAdapter,
-};
