@@ -8,6 +8,7 @@ import {
   WIDTH_HARNESS_THEMES,
   WIDTH_HARNESS_VIEWPORTS,
 } from "./e2e/width-harness/model";
+import { HARNESS_DESIGN_MIX } from "./e2e/width-harness/routes";
 
 /**
  * The admin redesign width harness (#5705 S8): `npm run test:e2e:width`.
@@ -23,7 +24,11 @@ import {
  * Set WIDTH_HARNESS_URL to measure a mock admin that is already running (for
  * example `next start` on a mock build). That server must have BOTH API URLs
  * unset: the banner shows only `NEXT_PUBLIC_API_URL`, and a production-mode
- * server with `API_URL` set sends the mock sign-in to that API.
+ * server with `API_URL` set sends the mock sign-in to that API. It must also
+ * be built with `NEXT_PUBLIC_ADMIN_DESIGN_MIX` set to `HARNESS_DESIGN_MIX`
+ * (`all,edit-quest`), since the mix is fixed at build time: a build with
+ * `all` alone draws the classic Edit quest page, which a piece turns on only
+ * by name, so `/quest/q_open_2026_06/edit` would be measured as the wrong page.
  *
  * Not in CI yet: wiring it into a workflow is a `.depot/**` change, which the
  * founder merges.
@@ -86,7 +91,7 @@ export default defineConfig<WidthHarnessOptions>({
           env: {
             NEXT_PUBLIC_API_URL: "",
             API_URL: "",
-            NEXT_PUBLIC_ADMIN_DESIGN_MIX: "all",
+            NEXT_PUBLIC_ADMIN_DESIGN_MIX: HARNESS_DESIGN_MIX,
             NEXTAUTH_URL: BASE_URL,
             // A throwaway session key for this one local server.
             NEXTAUTH_SECRET:

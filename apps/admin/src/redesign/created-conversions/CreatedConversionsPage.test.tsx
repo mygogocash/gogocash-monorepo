@@ -280,7 +280,7 @@ describe("CreatedConversionsPage: stacked cards below 768px (#5707 S12)", () => 
     // No h2 sits between the page's h1 and the list, so the cards are h2.
     expect(first.level).toBe(2);
     expect(first.status?.textContent).toMatch(/\S/);
-    expect(first.facts).toEqual(["When", "Shop", "Member", "Amount"]);
+    expect(first.facts).toEqual(["Date", "Shop", "Member", "Amount"]);
     expect(first.more).toEqual(["Note"]);
     // Read only: no card has an action group.
     expect(first.actions).toBeNull();

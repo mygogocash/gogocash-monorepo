@@ -88,6 +88,25 @@ describe("summary frames rise in once", () => {
     ]);
   });
 
+  it("with motion-extras on > frames that answer an action (still) never rise", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,motion-extras");
+    const all = frames(
+      render(
+        <SummaryFrames
+          totals={totals}
+          types={types}
+          onToggle={() => {}}
+          still
+        />,
+      ).container,
+    );
+    expect(all).toHaveLength(9);
+    for (const frame of all) {
+      expect(frame.className).not.toContain(RISE_CLASS);
+      expect(frame.style.animationDelay).toBe("");
+    }
+  });
+
   it("plays once per page in a visit: back on the page, the frames stay still", () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,motion-extras");
     expect(frames(draw())[0].className).toContain(RISE_CLASS);

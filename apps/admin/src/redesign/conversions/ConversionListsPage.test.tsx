@@ -2545,8 +2545,8 @@ describe("Conversion lists: stacked cards below 768px (#5707 S12)", () => {
     expect(first.level).toBe(2);
     expect(first.status?.textContent).toMatch(/\S/);
     expect(first.facts).toEqual(["Shop", "Member", "Order", "Commission"]);
-    // When is not a card fact, so it sits under More details.
-    expect(first.more).toEqual(["When"]);
+    // Date is not a card fact, so it sits under More details.
+    expect(first.more).toEqual(["Date"]);
     expect(first.action("View conversion 600100")).toBeTruthy();
   });
 
