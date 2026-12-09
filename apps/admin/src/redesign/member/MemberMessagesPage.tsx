@@ -31,7 +31,7 @@ const NOTE =
 const COLUMNS: readonly DataTableColumn<MessageLine>[] = [
   {
     key: "when",
-    header: "When",
+    header: "Date",
     width: "140px",
     cell: (row) => <DateTimeCell value={row.at} />,
   },

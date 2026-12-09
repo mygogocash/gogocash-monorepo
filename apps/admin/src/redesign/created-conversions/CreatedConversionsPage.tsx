@@ -96,7 +96,7 @@ export default function CreatedConversionsPage() {
   const columns: readonly DataTableColumn<DataConversion>[] = [
     {
       key: "when",
-      header: "When",
+      header: "Date",
       width: "minmax(110px, 0.7fr)",
       cell: (row) => (
         <DateTimeCell value={row.datetime_conversion} variant="stack" />
