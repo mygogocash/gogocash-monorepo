@@ -33,7 +33,7 @@ export const TASK_TYPE_WORDS: Readonly<Record<QuestTaskType, string>> = {
   partner_action: "Partner action",
 };
 
-export const TASK_TYPES: readonly QuestTaskType[] = [
+const TASK_TYPES: readonly QuestTaskType[] = [
   "brand_purchase",
   "spend_target",
   "friend_referral",
@@ -55,8 +55,8 @@ export function taskTypeChoices(
 }
 
 /** The API's enabled-task minimums (`MIN_QUEST_TASKS_BEFORE_START`, `..._WHILE_LIVE`). */
-export const MIN_TASKS_BEFORE_START = 5;
-export const MIN_TASKS_WHILE_RUNNING = 1;
+const MIN_TASKS_BEFORE_START = 5;
+const MIN_TASKS_WHILE_RUNNING = 1;
 
 /**
  * The Tasks step of Edit quest: what `PATCH /point/admin-quest/:id/tasks`
@@ -367,7 +367,7 @@ function addsOrChangesReferralTerms(
 }
 
 /** The reward model the task save would send for this draft. */
-export function draftRewardModel(
+function draftRewardModel(
   base: ResponseQuestDate,
   draft: EditQuestTasks,
 ): "legacy_v1" | "task_v2" {
