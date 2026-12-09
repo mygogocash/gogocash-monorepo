@@ -3,10 +3,12 @@ import Link from "next/link";
 import { Suspense } from "react";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import ConversionSubNav from "@/components/conversion/ConversionSubNav";
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
 import {
   awaitPageDynamicProps,
   type DefaultAppPageProps,
 } from "@/lib/nextAppPageProps";
+import AddConversionRedesignPage from "@/redesign/add-conversion/AddConversionPage";
 
 export const metadata: Metadata = {
   title: "Add conversion | GoGoCash Admin",
@@ -20,6 +22,9 @@ export const metadata: Metadata = {
  */
 export default async function AddConversionPage(props: DefaultAppPageProps) {
   await awaitPageDynamicProps(props);
+  if (isAdminDesignMixOn("add-conversion")) {
+    return <AddConversionRedesignPage />;
+  }
   return (
     <div className="min-w-0">
       <PageBreadcrumb

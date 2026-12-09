@@ -50,6 +50,7 @@ export const ADMIN_DESIGN_MIX_PIECES = [
   // Conversions pages drawn on the leftover-pages review canvas (approved
   // 3 Dec 2026), so the Conversions section can switch on whole.
   "shop-orders-watch",
+  "add-conversion",
   "mycashback-users",
   "credit-score",
   "membership",
@@ -110,6 +111,10 @@ export const ADMIN_DESIGN_MIX_PIECES = [
   "auth",
   "errors",
   "account",
+  // Not a page: the customer app's motion the admin did not have yet (the owner's
+  // review, 6 Dec 2026): totals that count up, summary frames that rise in
+  // once, a done tick, a Live pulse, and page changes on the kit's timing.
+  "motion-extras",
 ] as const;
 
 export type AdminDesignMixPiece = (typeof ADMIN_DESIGN_MIX_PIECES)[number];
