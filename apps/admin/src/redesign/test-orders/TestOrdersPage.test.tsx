@@ -1164,7 +1164,7 @@ describe("TestOrdersPage: round 2 review guards", () => {
     expect(
       (
         await screen.findAllByText(
-          "In 2 of 3 logged test orders: 1 could not be read.",
+          "In 2 of the 3 logged test orders. 1 could not be read.",
         )
       ).length,
     ).toBe(3);
@@ -1238,5 +1238,130 @@ describe("TestOrdersPage: round 2 review guards", () => {
     } finally {
       onlineManager.setOnline(true);
     }
+  });
+});
+
+describe("TestOrdersPage: round 3 review guards", () => {
+  async function openPanel(shop: string) {
+    const row = await logRow(shop);
+    await userEvent.click(
+      within(row).getByRole("button", { name: /^Set result/ }),
+    );
+    return screen.findByRole("dialog", { name: new RegExp(shop) });
+  }
+
+  function resultSave(panel: HTMLElement) {
+    return within(panel).getByRole("button", {
+      name: /^(Save result|Saving…)$/,
+    }) as HTMLButtonElement;
+  }
+
+  it("given a re-read with the same result but another partner record > the alert stays and the typed id is kept", async () => {
+    const client = appClient();
+    render(
+      <QueryClientProvider client={client}>
+        <TestOrdersPage />
+      </QueryClientProvider>,
+    );
+    const panel = await openPanel("Lazada TH");
+    await userEvent.selectOptions(
+      within(panel).getByLabelText("Result"),
+      "tracked",
+    );
+    await userEvent.type(
+      within(panel).getByLabelText(/Partner record id/),
+      "123456",
+    );
+    // Another admin sets the same result, with a different partner record.
+    api.list.mockResolvedValue([
+      order({ result: "tracked", conversionId: "90512233" }),
+      SHOPEE,
+      AGODA,
+    ]);
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    expect(
+      await within(panel).findByText(
+        /This order changed while you were editing/,
+      ),
+    ).toBeTruthy();
+    // The typed id is not quietly replaced, and nothing can be saved over
+    // the other admin's link until the admin starts from the latest.
+    expect(
+      (within(panel).getByLabelText(/Partner record id/) as HTMLInputElement)
+        .value,
+    ).toBe("123456");
+    expect(resultSave(panel).disabled).toBe(true);
+    await userEvent.click(resultSave(panel));
+    expect(api.update).not.toHaveBeenCalled();
+  });
+
+  it("given a result save with no clear answer > the panel's own check reads again with the result words", async () => {
+    api.update.mockRejectedValue(httpError(502, "Bad gateway"));
+    renderPage();
+    const panel = await openPanel("Lazada TH");
+    await userEvent.selectOptions(
+      within(panel).getByLabelText("Result"),
+      "tracked",
+    );
+    await userEvent.click(resultSave(panel));
+    expect(await within(panel).findByRole("alert")).toBeTruthy();
+    const listCalls = api.list.mock.calls.length;
+    await userEvent.click(
+      within(panel).getByRole("button", { name: "Check if it was saved" }),
+    );
+    expect(
+      await screen.findByText(
+        /check each field you changed on that order: the result and the partner record ID/,
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Look for your order in it/)).toBeNull();
+    expect(api.list.mock.calls.length).toBeGreaterThan(listCalls);
+    // The panel's failure line is cleared, and writes are back on.
+    await waitFor(() => expect(within(panel).queryByRole("alert")).toBeNull());
+    expect(resultSave(panel).disabled).toBe(false);
+  });
+
+  it("given rows the page cannot read > the caption says how many, in plain words", async () => {
+    const rows = Array.from({ length: 98 }, (_, index) =>
+      order({ id: `r${index}`, shopName: `Shop ${index}` }),
+    );
+    api.list.mockResolvedValue({ rows, sent: 100 });
+    renderPage();
+    const heading = await screen.findByRole("heading", {
+      name: /^Test orders/,
+      level: 2,
+    });
+    expect(heading.textContent).toBe("Test orders · 98 of 100 most recent");
+    expect(
+      screen.getByText(
+        "Showing 98 of the 100 most recent test orders. 2 could not be read. Newest first. Open a row to set its result.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("given every row unreadable > says none could be read, never the empty log", async () => {
+    api.list.mockResolvedValue({ rows: [], sent: 100 });
+    renderPage();
+    expect(
+      await screen.findByText("No test orders could be read"),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "None of the 100 most recent test orders could be read. Tell the team that owns the test-order log.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText("No test orders yet")).toBeNull();
+    expect(screen.queryByRole("table", { name: "Test orders" })).toBeNull();
+  });
+
+  it("given every row read > the caption has no could-not-be-read sentence", async () => {
+    renderPage();
+    await logRow("Lazada TH");
+    expect(
+      screen.getByText("Newest first. Open a row to set its result."),
+    ).toBeTruthy();
+    expect(screen.queryByText(/could not be read/)).toBeNull();
   });
 });

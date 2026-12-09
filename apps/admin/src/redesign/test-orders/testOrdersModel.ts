@@ -82,29 +82,54 @@ export function resultCounts(
  */
 export function countScope(shown: number, sent: number = shown): string {
   const unread = Math.max(0, sent - shown);
+  if (unread > 0)
+    return `In ${unreadScope(shown, sent)}. ${unreadWords(unread)}.`;
   if (sent >= TRACKING_TEST_ORDERS_LIMIT) {
-    return unread > 0
-      ? `In the ${TRACKING_TEST_ORDERS_LIMIT} most recent test orders, less ${unreadWords(unread)}.`
-      : `In the ${TRACKING_TEST_ORDERS_LIMIT} most recent test orders.`;
-  }
-  if (unread > 0) {
-    return `In ${shown} of ${sent} logged test orders: ${unreadWords(unread)}.`;
+    return `In the ${TRACKING_TEST_ORDERS_LIMIT} most recent test orders.`;
   }
   return `In all ${sent} logged test ${sent === 1 ? "order" : "orders"}.`;
 }
 
-function unreadWords(unread: number): string {
-  return unread === 1 ? "1 could not be read" : `${unread} could not be read`;
+/** "98 of the 100 most recent test orders", "2 of the 3 logged test orders". */
+function unreadScope(shown: number, sent: number): string {
+  return sent >= TRACKING_TEST_ORDERS_LIMIT
+    ? `${shown} of the ${TRACKING_TEST_ORDERS_LIMIT} most recent test orders`
+    : `${shown} of the ${sent} logged test ${sent === 1 ? "order" : "orders"}`;
 }
 
-/** The list's caption: "26 logged", or "100 most recent" at the API's cap. */
+function unreadWords(unread: number): string {
+  return `${unread} could not be read`;
+}
+
+/**
+ * The list's caption: "26 logged", or "100 most recent" at the API's cap.
+ * When rows could not be read it counts only the rows shown: "98 of 100
+ * most recent" (#7481 review).
+ */
 export function loggedWords(shown: number, sent: number = shown): string {
   const base =
     sent >= TRACKING_TEST_ORDERS_LIMIT
       ? `${TRACKING_TEST_ORDERS_LIMIT} most recent`
       : `${sent} logged`;
+  return sent > shown ? `${shown} of ${base}` : base;
+}
+
+/**
+ * The sentence under the list when the server sent rows this page could not
+ * read; null when every row was read (#7481 review).
+ */
+export function unreadSentence(shown: number, sent: number): string | null {
   const unread = Math.max(0, sent - shown);
-  return unread > 0 ? `${base}, ${unread} could not be read` : base;
+  if (unread === 0) return null;
+  if (shown === 0) {
+    if (sent >= TRACKING_TEST_ORDERS_LIMIT) {
+      return `None of the ${TRACKING_TEST_ORDERS_LIMIT} most recent test orders could be read.`;
+    }
+    return sent === 1
+      ? "The 1 logged test order could not be read."
+      : `None of the ${sent} logged test orders could be read.`;
+  }
+  return `Showing ${unreadScope(shown, sent)}. ${unreadWords(unread)}.`;
 }
 
 export type TestOrderDraft = {

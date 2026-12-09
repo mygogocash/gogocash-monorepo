@@ -52,6 +52,7 @@ import {
   resultTone,
   resultWords,
   shopSubWords,
+  unreadSentence,
 } from "./testOrdersModel";
 
 const TEST_ORDERS_QUERY_KEY = ["conversion", "test-orders"] as const;
@@ -486,7 +487,7 @@ function TestOrdersLog({ rows, sent, canWrite, openId, onOpen }: LogProps) {
       <StateBlock
         variant="empty"
         title="No test orders could be read"
-        text={`The server sent ${loggedWords(0, sent)}. Tell the team that owns the test-order log.`}
+        text={`${unreadSentence(0, sent)} Tell the team that owns the test-order log.`}
       />
     );
   }
@@ -504,6 +505,7 @@ function TestOrdersLog({ rows, sent, canWrite, openId, onOpen }: LogProps) {
     );
   }
 
+  const unread = unreadSentence(rows.length, sent);
   const columns: readonly DataTableColumn<TrackingTestOrder>[] = [
     {
       key: "date",
@@ -615,7 +617,8 @@ function TestOrdersLog({ rows, sent, canWrite, openId, onOpen }: LogProps) {
           </span>
         </h2>
         <p className="text-ggc-caption text-ggc-ink-muted m-0">
-          Newest first. Open a row to {canWrite ? "set its result" : "see it"}.
+          {unread ? `${unread} ` : ""}Newest first. Open a row to{" "}
+          {canWrite ? "set its result" : "see it"}.
         </p>
       </div>
       <DataTable
