@@ -1300,6 +1300,83 @@ describe("EditQuestPage: Tasks, a save with no clear answer", () => {
     expect(sentTasks(1).tasks[0]?.points).toBe(250);
   });
 
+  it.each([
+    ["left on the line > the task list's heading takes it", false],
+    ["moved elsewhere > it stays there", true],
+  ])(
+    "Check finds someone else's save, then a read takes the stale line away, focus %s; a later stale line never takes it (#7485 review)",
+    async (_label, movedAway) => {
+      const { view, client } = await saveWithNoAnswer();
+      view.unmount();
+      const form = await remount(client);
+      const check = await within(form).findByRole("button", {
+        name: "Check if the tasks were saved",
+      });
+      // The Check read: someone else changed a task.
+      const other = quest({ campaign_revision: 4, config_revision: 8 });
+      other.tasks = other.tasks?.map((task, index) => ({
+        ...task,
+        task_key: `${task.task_key}-r8`,
+        ...(index === 1 ? { points: 900 } : {}),
+      }));
+      api.list.mockResolvedValue([other]);
+      check.focus();
+      await userEvent.click(check);
+      const line = await within(form).findByText(
+        /Someone else saved this quest's tasks/,
+      );
+      expect(document.activeElement).toBe(line.closest("[tabindex]"));
+      // Somewhere the admin moved focus, outside the line.
+      const elsewhere = document.createElement("button");
+      document.body.append(elsewhere);
+      onTestFinished(() => elsewhere.remove());
+      if (movedAway) elsewhere.focus();
+      // The next read: that change undone with a date move, so only the keys
+      // differ from the copy the held save was built on. The edit carries on
+      // and the focused line goes.
+      const rekeyed = quest({ campaign_revision: 5, config_revision: 9 });
+      rekeyed.tasks = rekeyed.tasks?.map((task) => ({
+        ...task,
+        task_key: `${task.task_key}-r9`,
+      }));
+      api.list.mockResolvedValue([rekeyed]);
+      await act(async () => {
+        await client.invalidateQueries({ queryKey: questListQueryKey });
+      });
+      await waitFor(() => expect(saveOff(form)).toBe(false));
+      expect(
+        within(form).queryByText(/Someone else saved this quest's tasks/),
+      ).toBeNull();
+      // Focus is on the list's heading, not lost on the page, or where the
+      // admin put it.
+      expect(document.activeElement).toBe(
+        movedAway
+          ? elsewhere
+          : within(form).getByRole("heading", { name: "5 tasks" }),
+      );
+      expect(rows(form)[0]?.textContent).toContain("250 points");
+
+      // The admin moves on. A later read with someone else's real change
+      // draws the stale line, which never takes focus unasked.
+      const cap = within(form).getByLabelText(/^Max awards per member/);
+      cap.focus();
+      const changed = quest({ campaign_revision: 6, config_revision: 10 });
+      changed.tasks = changed.tasks?.map((task, index) => ({
+        ...task,
+        task_key: `${task.task_key}-r10`,
+        ...(index === 1 ? { points: 900 } : {}),
+      }));
+      api.list.mockResolvedValue([changed]);
+      await act(async () => {
+        await client.invalidateQueries({ queryKey: questListQueryKey });
+      });
+      expect(
+        await within(form).findByText(/Someone else saved this quest's tasks/),
+      ).toBeTruthy();
+      expect(document.activeElement).toBe(cap);
+    },
+  );
+
   it("Check, and the tasks hold the change, new keys and all > says they are saved", async () => {
     const { view, client } = await saveWithNoAnswer();
     view.unmount();

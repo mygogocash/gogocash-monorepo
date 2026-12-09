@@ -681,7 +681,7 @@ function GeneralEditor({
   const [checking, setChecking] = useState(false);
   const [checked, setChecked] = useState<string | null>(null);
   const [focusOn, setFocusOn] = useState<
-    "done" | "checked" | "stale" | "heading" | "refused" | null
+    "done" | "checked" | "stale" | "heading" | "refused" | "lost" | null
   >(null);
   // A Check or Reload read the server refused (403): trying it again cannot
   // change the answer, so there is no Check or Reload, and the save stays
@@ -707,6 +707,17 @@ function GeneralEditor({
   const checkedRef = useRef<HTMLDivElement>(null);
   const staleRef = useRef<HTMLParagraphElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  // Stands in for a stale line that went, or will not come: the step's
+  // heading takes focus only if focus went with the line or its Check;
+  // wherever the admin has moved it, it stays (#7485 review).
+  const lostRef = {
+    get current() {
+      const active = document.activeElement;
+      return active instanceof HTMLElement && active !== document.body
+        ? active
+        : headingRef.current;
+    },
+  };
   useEffect(() => {
     if (focusOn === null) return;
     const target = {
@@ -715,6 +726,7 @@ function GeneralEditor({
       stale: staleRef,
       heading: headingRef,
       refused: refusedRef,
+      lost: lostRef,
     }[focusOn].current;
     // The target can arrive a render later (the stale line waits for the
     // list read to reach the page): keep asking until it is there.
@@ -729,9 +741,16 @@ function GeneralEditor({
   // Rewards or Tasks save, say) moves only the revisions: the edit carries on
   // from the latest. A held save keeps what it sent until it is settled.
   const ownFieldsMoved = generalFieldsMoved(base, quest);
+  // Whether the stale line was drawn on the last render.
+  const [staleShown, setStaleShown] = useState(false);
   if (moved && (!changed || !ownFieldsMoved) && held === null) {
     setBase(quest);
     if (!changed) setDraft(generalFromQuest(quest));
+    // The stale line goes with this copy, or the one a Check asked to focus
+    // is not coming: the wait for it ends here, so a later stale line never
+    // takes focus unasked, and the heading takes focus if it was lost
+    // (#7485 review).
+    if (focusOn === "stale" || staleShown) setFocusOn("lost");
   }
   const staleCopy = moved && changed && ownFieldsMoved && held === null;
 
@@ -795,6 +814,7 @@ function GeneralEditor({
   // someone else's save, so the warning waits until the write settles
   // (#7489 review).
   const stale = (staleCopy && !save.isPending) || unsure;
+  if (stale !== staleShown) setStaleShown(stale);
 
   // A save refused for an older copy (409) would be refused again from the
   // same copy: Save stays off until a read moves the quest past it, then
