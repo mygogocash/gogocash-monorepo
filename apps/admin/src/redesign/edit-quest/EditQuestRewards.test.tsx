@@ -76,7 +76,7 @@ vi.mock("next/link", () => ({
 }));
 
 import EditQuestPage from "./EditQuestPage";
-import { settleWrites } from "./editQuestHeld";
+import { clearUnsure, settleWrites } from "./editQuestHeld";
 
 /** The tests' clock: 3 Dec 2026, noon in Bangkok. */
 const NOW = new Date("2026-12-03T05:00:00.000Z");
@@ -307,6 +307,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   settleWrites("q1");
+  clearUnsure("q1", "rewards");
   vi.useRealTimers();
 });
 
@@ -970,7 +971,7 @@ describe("EditQuestPage: Rewards, a save with no clear answer", () => {
     expect(api.saveRewards).toHaveBeenCalledTimes(1);
   });
 
-  it("Check, and nothing moved > not saved: the change is kept and the fields open", async () => {
+  it("Check, and nothing moved > not saved, the hold stays until Edit the rewards again (#7489 security review)", async () => {
     const { view, client } = await saveWithNoAnswer();
     view.unmount();
     const form = await remount(client);
@@ -980,10 +981,26 @@ describe("EditQuestPage: Rewards, a save with no clear answer", () => {
       }),
     );
     const words = await within(form).findByText(
-      /Your save was not in the quest just read\./,
+      /Your save was not in the quest just read, but it may still land/,
     );
     expect(document.activeElement).toBe(words.closest("[tabindex]"));
     expect(words.closest("[role='status']")).not.toBeNull();
+    // The first save can still land: every write stays off, General's too.
+    await act(async () => {});
+    expect(saveRewards(form).disabled).toBe(true);
+    const general = screen.getByRole("form", { name: "General" });
+    expect(
+      (within(general).getByLabelText("Name") as HTMLInputElement).disabled,
+    ).toBe(true);
+    expect(amountBox(form, 1).value).toBe("5500");
+    // The admin's own choice opens the edit again.
+    await userEvent.click(
+      within(form).getByRole("button", { name: "Edit the rewards again" }),
+    );
+    const again = await within(form).findByText(
+      /Your changes are still here, and Save rewards sends them/,
+    );
+    expect(document.activeElement).toBe(again.closest("[tabindex]"));
     await waitFor(() => expect(saveRewards(form).disabled).toBe(false));
     expect(amountBox(form, 1).value).toBe("5500");
   });
@@ -1007,7 +1024,13 @@ describe("EditQuestPage: Rewards, a save with no clear answer", () => {
         name: "Check if the rewards were saved",
       }),
     );
-    const notice = await within(form).findByText(/Rewards saved/);
+    // A read, never the save's own answer: it says what is stored, not
+    // whose save stored it (#7489 security review).
+    const notice = await within(form).findByText(
+      /The quest just read has the rewards you sent: 3 ranks/,
+    );
+    expect(notice.textContent).toMatch(/not whose save stored it/);
+    expect(within(form).queryByText(/Rewards saved/)).toBeNull();
     expect(document.activeElement).toBe(notice.closest("[tabindex]"));
     expect(within(form).queryByText(/while you were editing/)).toBeNull();
   });
@@ -1030,6 +1053,118 @@ describe("EditQuestPage: Rewards, a save with no clear answer", () => {
     const line = await within(form).findByText(/while you were editing/);
     await waitFor(() => expect(document.activeElement).toBe(line));
     expect(line).toHaveAttribute("tabindex", "-1");
+  });
+
+  it("Check, and someone else's prizes are stored, then a revisit > the attempt and the doubt stay until Start again from the latest (#7489 security review)", async () => {
+    const { view, client } = await saveWithNoAnswer();
+    view.unmount();
+    let form = await remount(client);
+    api.list.mockResolvedValue([
+      quest({
+        config_revision: 8,
+        rewards: [{ rank: 1, reward: 9000, currency: "THB" }],
+      }),
+    ]);
+    await userEvent.click(
+      await within(form).findByRole("button", {
+        name: "Check if the rewards were saved",
+      }),
+    );
+    await within(form).findByText(/while you were editing/);
+    cleanup();
+    form = await remount(client);
+    // Back on the page: the attempt is still drawn, with the doubt, never
+    // the stored terms in its place.
+    expect(
+      await within(form).findByText(/while you were editing/),
+    ).toBeTruthy();
+    expect(amountBox(form, 1).value).toBe("5500");
+    expect(saveRewards(form).disabled).toBe(true);
+    await userEvent.click(
+      within(form).getByRole("button", { name: "Start again from the latest" }),
+    );
+    expect(amountBox(form, 1).value).toBe("9000");
+    cleanup();
+    form = await remount(client);
+    await waitFor(() => expect(amountBox(form, 1).value).toBe("9000"));
+    expect(within(form).queryByText(/while you were editing/)).toBeNull();
+  });
+
+  it("given a held save sent before the start, and the quest now runs > Send again asks, then sends the same body with consent (#7489 security review)", async () => {
+    api.saveRewards.mockRejectedValueOnce(
+      new Error("timeout of 30000ms exceeded"),
+    );
+    renderPage();
+    const form = await openForm();
+    // A new rank: still allowed once the quest runs.
+    await userEvent.click(
+      within(form).getByRole("button", { name: "Add a rank" }),
+    );
+    await typeAmount(form, 4, "500");
+    await userEvent.click(saveRewards(form));
+    const retry = await within(form).findByRole("button", {
+      name: /try again/i,
+    });
+    // The quest has started since; the server refuses the body without
+    // consent and writes nothing.
+    api.saveRewards
+      .mockRejectedValueOnce(
+        httpError(
+          409,
+          "This campaign is running.",
+          "QUEST_REWARD_LIVE_CHANGE_UNCONFIRMED",
+        ),
+      )
+      .mockResolvedValueOnce(quest({ config_revision: 8 }));
+    await userEvent.click(retry);
+    const ask = await screen.findByRole("dialog");
+    expect(sent(1).acknowledge_live_reward_change).toBeUndefined();
+    await userEvent.click(
+      within(ask).getByRole("button", { name: "Save rewards" }),
+    );
+    await waitFor(() => expect(api.saveRewards).toHaveBeenCalledTimes(3));
+    expect(sent(2).acknowledge_live_reward_change).toBe(true);
+    expect(sent(2).expected_config_revision).toBe(
+      sent(0).expected_config_revision,
+    );
+    expect(sent(2).rewards).toEqual(sent(0).rewards);
+    await within(form).findByText(/Rewards saved/);
+  });
+
+  it("given a held save sent before the start, and a revisit once the quest runs > Send again asks before anything goes (#7489 security review)", async () => {
+    api.saveRewards.mockRejectedValueOnce(
+      new Error("timeout of 30000ms exceeded"),
+    );
+    const client = appClient();
+    const view = renderPage(client);
+    let form = await openForm();
+    await userEvent.click(
+      within(form).getByRole("button", { name: "Add a rank" }),
+    );
+    await typeAmount(form, 4, "500");
+    await userEvent.click(saveRewards(form));
+    await within(form).findByRole("button", { name: /try again/i });
+    view.unmount();
+    // The quest has started since, and this page knows it.
+    api.list.mockResolvedValue([quest(RUNNING)]);
+    api.effective.mockResolvedValue(caps(RUNNING_CAPS));
+    api.saveRewards.mockResolvedValueOnce(
+      quest({ ...RUNNING, config_revision: 8 }),
+    );
+    form = await remount(client);
+    await userEvent.click(
+      await within(form).findByRole("button", {
+        name: "Send the rewards again",
+      }),
+    );
+    const ask = await screen.findByRole("dialog");
+    expect(api.saveRewards).toHaveBeenCalledTimes(1);
+    await userEvent.click(
+      within(ask).getByRole("button", { name: "Save rewards" }),
+    );
+    await waitFor(() => expect(api.saveRewards).toHaveBeenCalledTimes(2));
+    expect(sent(1).acknowledge_live_reward_change).toBe(true);
+    expect(sent(1).rewards).toEqual(sent(0).rewards);
   });
 
   it("Check, and the read is refused > the server's words, no Check again, still held", async () => {

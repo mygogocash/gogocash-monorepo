@@ -66,7 +66,9 @@ export function rewardsFromQuest(quest: ResponseQuestDate): EditQuestRewards {
   const distribution = distributionFromQuest(quest);
   return {
     rows: sortedPrizes(quest.rewards).map((prize) => {
-      const amount = Number(prize.reward);
+      // The stored amount travels as it came: the API sends a JSON number,
+      // and it is never re-parsed or re-cut (Money Rule; #7489 review).
+      const amount = prize.reward;
       return {
         rank: Number(prize.rank),
         text: storedText(amount),
@@ -144,6 +146,17 @@ function plainDecimal(text: string): string {
 function sameDecimal(text: string, stored: string): boolean {
   const typed = canonicalDecimal(text);
   return typed !== null && typed === canonicalDecimal(stored);
+}
+
+/**
+ * Two amounts compared as the exact decimals they print as, digit by digit,
+ * never as floats (Money Rule; #7489 review). A row that is not a prize is
+ * never the same as a saved one.
+ */
+function sameAmount(row: number | null, stored: number): boolean {
+  if (row === null) return false;
+  const a = canonicalDecimal(storedText(row));
+  return a !== null && a === canonicalDecimal(storedText(stored));
 }
 
 /** The prizes the draft would save, or null while a row is not a prize. */
@@ -355,6 +368,16 @@ export function rewardsSavedWords(quest: ResponseQuestDate): string {
 }
 
 /**
+ * What a Check's read found when it holds the rewards that were sent. It
+ * says what is stored, never that this save stored it: another admin could
+ * have saved the same terms (#7489 security review).
+ */
+export function rewardsReadWords(quest: ResponseQuestDate): string {
+  const count = quest.rewards?.length ?? 0;
+  return `The quest just read has the rewards you sent: ${count} ${count === 1 ? "rank" : "ranks"}, ${poolWords(sortedPrizes(quest.rewards))} in all. A read shows what is stored, not whose save stored it.`;
+}
+
+/**
  * A saved rank the draft changed or dropped while it was still open, and
  * which has locked since (the quest started under the edit). The server
  * would refuse the save, so the step says so first.
@@ -367,7 +390,7 @@ export function lockedRankProblem(
   const saved = new Map(
     sortedPrizes(base.rewards).map((prize) => [
       Number(prize.rank),
-      { amount: Number(prize.reward), currency: prizeCurrency(prize.currency) },
+      { amount: prize.reward, currency: prizeCurrency(prize.currency) },
     ]),
   );
   for (const rank of [...locked].sort((a, b) => a - b)) {
@@ -378,7 +401,7 @@ export function lockedRankProblem(
     if (
       !row ||
       !stored ||
-      rowAmount(row) !== stored.amount ||
+      !sameAmount(rowAmount(row), stored.amount) ||
       prizeCurrency(row.currency) !== stored.currency
     ) {
       return {

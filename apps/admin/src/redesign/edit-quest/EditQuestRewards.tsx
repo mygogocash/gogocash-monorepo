@@ -39,7 +39,9 @@ import { isRefusal } from "../ui/refusal";
 import {
   heldNoticeShown,
   isRevisionConflict,
+  clearUnsure,
   noteUnread,
+  noteUnsure,
   noteWriteFailure,
   resendRefused,
   readQuests,
@@ -50,6 +52,7 @@ import {
   settleWrites,
   useHeldWrite,
   useNeedsRead,
+  useUnsureWrite,
   unreadWords,
   type HeldWrite,
 } from "./editQuestHeld";
@@ -67,6 +70,7 @@ import {
   rewardsOutcome,
   rewardsProblems,
   rewardsSaveInput,
+  rewardsReadWords,
   rewardsSavedWords,
   withNewRank,
   withSavedRanksRestored,
@@ -96,6 +100,10 @@ type Props = {
 /** The write as it went: a running quest's save carries the admin's consent. */
 type RewardsWrite = HeldWrite<EditQuestRewards> & { acknowledgeLive: boolean };
 
+/** A Check that found the quest without the save, while it stays held. */
+const NOT_IN_READ_HELD =
+  "Your save was not in the quest just read, but it may still land, so every write on this quest stays off. Check again in a moment, or choose Edit the rewards again: if the first save lands after that, the server refuses the next one as out of date.";
+
 /**
  * Edit quest, Rewards step (board 4, step 3). Saves
  * `PATCH /point/admin-quest/:id/rewards` (`@Roles('superadmin')`) with the
@@ -113,10 +121,26 @@ export default function EditQuestRewardsStep({
   const idBase = useId();
   const held = useHeldWrite(quest._id);
   const heldHere = held?.step === "rewards" ? (held as RewardsWrite) : null;
-  const [base, setBase] = useState(() => heldHere?.base ?? quest);
-  const [draft, setDraft] = useState<EditQuestRewards>(
-    () => heldHere?.draft ?? rewardsFromQuest(quest),
+  // A save a Check found newer, different terms over: the attempt stays,
+  // across a revisit, until the admin starts again from the latest (#7489
+  // security review).
+  const unsureWrite = useUnsureWrite(
+    quest._id,
+    "rewards",
+  ) as RewardsWrite | null;
+  const [base, setBase] = useState(
+    () => heldHere?.base ?? unsureWrite?.base ?? quest,
   );
+  const [draft, setDraft] = useState<EditQuestRewards>(
+    () => heldHere?.draft ?? unsureWrite?.draft ?? rewardsFromQuest(quest),
+  );
+  // A Check that found the quest without the save keeps the hold: the first
+  // save can still land, so nothing else is written until the admin chooses
+  // to edit again (#7489 security review).
+  const [notSavedHeld, setNotSavedHeld] = useState<RewardsWrite | null>(null);
+  // The ask is for sending a held save again, now with the running quest's
+  // consent (#7489 security review).
+  const [resendAsk, setResendAsk] = useState(false);
   // A save sent before a revisit can fail after it: the hold then appears
   // here, and the fields take what it sent (#7485 review, as in Tasks).
   const [shownHeld, setShownHeld] = useState(heldHere);
@@ -131,7 +155,7 @@ export default function EditQuestRewardsStep({
   const [asking, setAsking] = useState(false);
   // A save refused because the quest has started: the ask waits for the
   // read of what it allows now, then Save runs again from the top.
-  const askAfterRead = useRef(false);
+  const askAfterRead = useRef<false | "save" | "resend">(false);
   const [done, setDone] = useState<{
     key: number;
     text: string;
@@ -336,7 +360,15 @@ export default function EditQuestRewardsStep({
         setRunningSaid({ capabilities });
         setNowMs(clockNow());
         readAfterStage();
-        askAfterRead.current = true;
+        // A held save sent again before the start: its hold stays, and the
+        // ask that follows is for sending it again with consent (#7489
+        // security review).
+        askAfterRead.current =
+          heldHere !== null &&
+          sent.base === heldHere.base &&
+          sent.draft === heldHere.draft
+            ? "resend"
+            : "save";
         setFocusOn("reading");
         return;
       }
@@ -352,6 +384,9 @@ export default function EditQuestRewardsStep({
       setDraft(rewardsFromQuest(latest));
       setAttempted(false);
       setAsking(false);
+      setResendAsk(false);
+      setNotSavedHeld(null);
+      clearUnsure(saved._id, "rewards");
       // A read without the quest, or with an older copy of it, has not seen
       // this save: every write waits for a read that has (#7485 review).
       const readSaw = row !== null && !questMoved(row, saved);
@@ -510,7 +545,29 @@ export default function EditQuestRewardsStep({
   // without consent is never sent again from here.
   useEffect(() => {
     if (!askAfterRead.current || stageReadPending) return;
+    const asked = askAfterRead.current;
     askAfterRead.current = false;
+    if (asked === "resend") {
+      // The held save, refused because the quest started: the hold stays,
+      // and the ask offers to send it again with consent, under the locks
+      // the read just gave (#7489 security review).
+      if (!heldHere || !maySendAgain || checking || writing || needsRead)
+        return;
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- the read's answer is only known once its update is on the page
+      setRunningSaid({ capabilities });
+      const now = withServerStage(
+        rewardsLocks(quest, capabilities, clockNow()),
+        true,
+      );
+      if (now.all) {
+        setFocusOn("stage");
+        return;
+      }
+      if (lockedRankProblem(heldHere.draft, heldHere.base, now.ranks)) return;
+      setResendAsk(true);
+      setAsking(true);
+      return;
+    }
     // A read that failed or a step that cannot write: the reading line's
     // hand-off places focus.
     if (!editable || locked || stale || !changed) return;
@@ -580,7 +637,59 @@ export default function EditQuestRewardsStep({
       if (!heldHere && save.isError) save.reset();
       return;
     }
+    if (current.stage === "running" && !again.acknowledgeLive) {
+      // Sent before the start, without the running quest's consent: the
+      // server would refuse it as it is. A held save asks first and goes
+      // with consent; a rate-limit wait just ends, and Save asks (#7489
+      // security review).
+      if (heldHere) {
+        setResendAsk(true);
+        setAsking(true);
+      } else if (save.isError) {
+        save.reset();
+      }
+      return;
+    }
     save.mutate(again);
+  }
+
+  /**
+   * The ask's Save for a held save sent again: everything Send again
+   * checks, on the locks of now, then the same body with the running
+   * quest's consent. The hold stays until that save answers; the revision it
+   * carries means a first save that lands meanwhile makes this one refused,
+   * never applied twice (#7489 security review).
+   */
+  function confirmResend() {
+    setResendAsk(false);
+    const again = heldHere;
+    if (
+      !again ||
+      !maySendAgain ||
+      checking ||
+      writing ||
+      needsRead ||
+      stageReadPending
+    ) {
+      setAsking(false);
+      return;
+    }
+    const current = locksNow();
+    if (current.all) {
+      setAsking(false);
+      setFocusOn("stage");
+      return;
+    }
+    if (current.stage !== locks.stage) {
+      setAsking(false);
+      setFocusOn("reading");
+      return;
+    }
+    if (lockedRankProblem(again.draft, again.base, current.ranks) !== null) {
+      setAsking(false);
+      return;
+    }
+    save.mutate({ ...again, acknowledgeLive: true });
   }
 
   /**
@@ -649,30 +758,55 @@ export default function EditQuestRewardsStep({
       setFocusOn("checked");
       return;
     }
+    const outcome = rewardsOutcome(write, latest);
+    if (outcome === "notSaved") {
+      // The read shows the save had not landed when it ran, not that it
+      // never can: the hold stays, and every write on the quest with it,
+      // until the admin chooses to edit again (#7489 security review).
+      setBase(write.base);
+      setDraft(write.draft);
+      setNotSavedHeld(write);
+      setChecked(NOT_IN_READ_HELD);
+      setFocusOn("checked");
+      return;
+    }
+    // A newer, different copy: the attempt is kept beyond this visit before
+    // the hold goes, so no render shows neither (#7489 security review).
+    if (outcome !== "saved") noteUnsure(write.base._id, write);
     releaseWrite(write.base._id, write);
     save.reset();
-    const outcome = rewardsOutcome(write, latest);
+    setNotSavedHeld(null);
     if (outcome === "saved") {
+      clearUnsure(write.base._id, "rewards");
       setBase(latest);
       setDraft(rewardsFromQuest(latest));
       setAttempted(false);
-      setDone({ key: clockNow(), text: rewardsSavedWords(latest) });
+      // A read, not the save's own answer: it shows what is stored, not
+      // whose save stored it (#7489 security review).
+      setDone({ key: clockNow(), text: rewardsReadWords(latest) });
       setFocusOn("done");
       return;
     }
     setBase(write.base);
     setDraft(write.draft);
-    if (outcome === "notSaved") {
-      // The read shows the save had not landed when it ran, not that it
-      // never can: a late one moves the config revision, so a second save
-      // built on the old one is refused, never applied twice.
-      setChecked(
-        "Your save was not in the quest just read. Your changes are still here, and Save rewards sends them. If the first save lands meanwhile, the server refuses the second as out of date.",
-      );
-      setFocusOn("checked");
-    } else {
-      setFocusOn("stale");
-    }
+    setFocusOn("stale");
+  }
+
+  /**
+   * The admin's choice after a Check that found the quest without the save:
+   * the hold goes and the edit opens again. A late first save then moves the
+   * config revision, so the next one is refused, never applied twice.
+   */
+  function editAgain() {
+    const write = notSavedHeld;
+    if (!write || write !== heldHere) return;
+    releaseWrite(write.base._id, write);
+    save.reset();
+    setNotSavedHeld(null);
+    setChecked(
+      "Your changes are still here, and Save rewards sends them. If the first save lands meanwhile, the server refuses the second as out of date.",
+    );
+    setFocusOn("checked");
   }
 
   /** After a conflict: the 409 stays until a read can move the edit on. */
@@ -713,6 +847,7 @@ export default function EditQuestRewardsStep({
   }
 
   function startFromLatest() {
+    clearUnsure(quest._id, "rewards");
     setBase(quest);
     setDraft(rewardsFromQuest(quest));
     setAttempted(false);
@@ -775,6 +910,17 @@ export default function EditQuestRewardsStep({
               <Notice ref={checkedRef} tabIndex={-1} tone="rule" live={false}>
                 {checked}
               </Notice>
+            ) : null}
+            {notSavedHeld !== null && notSavedHeld === heldHere ? (
+              <Button
+                type="button"
+                variant="secondary"
+                className="mt-2"
+                disabled={checking || writing}
+                onClick={editAgain}
+              >
+                Edit the rewards again
+              </Button>
             ) : null}
           </div>
           {editable && stageReadPending && !locks.all ? (
@@ -1082,8 +1228,11 @@ export default function EditQuestRewardsStep({
           .join(" ")}
         confirmLabel="Save rewards"
         busy={save.isPending}
-        onConfirm={confirmLive}
-        onCancel={() => setAsking(false)}
+        onConfirm={resendAsk ? confirmResend : confirmLive}
+        onCancel={() => {
+          setAsking(false);
+          setResendAsk(false);
+        }}
       />
     </>
   );

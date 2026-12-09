@@ -875,3 +875,22 @@ describe("rank prizes > review round 5 (#4252)", () => {
     ]);
   });
 });
+
+describe("parsePrize: the cut is made on the typed digits (Money Rule, #7489)", () => {
+  it("cuts at two places on the text, whatever a float would round to", () => {
+    expect(parsePrize("0.29")).toEqual({ amount: 0.29 });
+    expect(parsePrize("19.99")).toEqual({ amount: 19.99 });
+    expect(parsePrize("1.005")).toEqual({ amount: 1 });
+    expect(parsePrize("4.355")).toEqual({ amount: 4.35 });
+    expect(parsePrize("000012.349")).toEqual({ amount: 12.34 });
+    expect(parsePrize("999999.9999999999999")).toEqual({ amount: 999999.99 });
+    expect(parsePrize("1000000.009")).toEqual({ amount: 1_000_000 });
+  });
+
+  it("a whole part longer than any prize is over the limit, never a number", () => {
+    expect(parsePrize("10000000")).toEqual({
+      error: "The prize can be at most 1,000,000.00 THB.",
+    });
+    expect(parsePrize("0000001000000")).toEqual({ amount: 1_000_000 });
+  });
+});
