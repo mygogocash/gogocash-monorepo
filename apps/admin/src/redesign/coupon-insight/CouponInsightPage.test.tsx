@@ -274,6 +274,59 @@ describe("CouponInsightPage", () => {
     expect(await screen.findByText("lazada-order-1")).toBeTruthy();
   });
 
+  it("given a new page from a page with rows > the table stays drawn while it loads", async () => {
+    renderPage();
+    await screen.findByText("lazada-order-1");
+    const next = deferred<ReturnType<typeof answer>>();
+    api.get.mockReturnValue(next.promise);
+    await userEvent.click(
+      within(screen.getByRole("navigation", { name: /pages$/ })).getByRole(
+        "button",
+        { name: /Next/ },
+      ),
+    );
+    await waitFor(() =>
+      expect(api.get).toHaveBeenLastCalledWith("cp1", { limit: 25, page: 2 }),
+    );
+    // The last page's rows stay until the new page answers: no loading
+    // block in their place, so focus can stay on Next.
+    expect(
+      screen.getByRole("table", { name: "Confirmed redemptions" }),
+    ).toBeTruthy();
+    expect(screen.queryByText("Loading confirmed redemptions")).toBeNull();
+    await act(async () => {
+      next.resolve(answer({ data: [redemptionRow(26)], page: 2 }));
+    });
+    expect(await screen.findByText("lazada-order-26")).toBeTruthy();
+  });
+
+  it("given a new page from an empty page > loading, never the empty state or an empty table", async () => {
+    startAt(`${PATH}?page=2`);
+    const first = deferred<ReturnType<typeof answer>>();
+    api.get.mockImplementation((_id: string, { page }: { page: number }) =>
+      page === 2
+        ? Promise.resolve(answer({ data: [], total: 0, totalPages: 0 }))
+        : first.promise,
+    );
+    renderPage();
+    await screen.findByText("No confirmed redemptions yet");
+    await act(async () => {
+      window.history.pushState({}, "", PATH);
+    });
+    await waitFor(() =>
+      expect(api.get).toHaveBeenLastCalledWith("cp1", { limit: 25, page: 1 }),
+    );
+    // Page 2's empty answer is still held while page 1 reads: it never
+    // answers for page 1.
+    expect(screen.getByText("Loading confirmed redemptions")).toBeTruthy();
+    expect(screen.queryByText("No confirmed redemptions yet")).toBeNull();
+    expect(screen.queryByRole("table")).toBeNull();
+    await act(async () => {
+      first.resolve(answer());
+    });
+    expect(await screen.findByText("lazada-order-1")).toBeTruthy();
+  });
+
   it("given no Coupon manage > no Record form", async () => {
     api.perms.granted = [];
     renderPage();
@@ -343,7 +396,7 @@ describe("CouponInsightPage: Record a confirmed redemption", () => {
       resolve({ recorded: true });
     });
     const notice = await within(f).findByText(
-      "Redemption lazada-order-99 recorded. Usage went up by one.",
+      "Redemption lazada-order-99 recorded.",
     );
     expect(api.get.mock.calls.length).toBeGreaterThan(reads);
     await waitFor(() =>
@@ -383,9 +436,7 @@ describe("CouponInsightPage: Record a confirmed redemption", () => {
     await act(async () => {
       reread.resolve(answer());
     });
-    await within(f).findByText(
-      "Redemption p1-ref recorded. Usage went up by one.",
-    );
+    await within(f).findByText("Redemption p1-ref recorded.");
   });
 
   it("while a save runs, a revisit cannot send another", async () => {
@@ -435,7 +486,7 @@ describe("CouponInsightPage: Record a confirmed redemption", () => {
     );
     expect(
       await within(f).findByText(
-        "Redemption dup-1 was already recorded, so usage did not change.",
+        "Redemption dup-1 was already recorded; nothing was added.",
       ),
     ).toBeTruthy();
   });
@@ -452,9 +503,7 @@ describe("CouponInsightPage: Record a confirmed redemption", () => {
     );
     expect(await within(f).findByRole("alert")).toBeTruthy();
     await userEvent.click(within(f).getByRole("button", { name: "Try again" }));
-    await within(f).findByText(
-      "Redemption ref-503 recorded. Usage went up by one.",
-    );
+    await within(f).findByText("Redemption ref-503 recorded.");
     expect(api.record).toHaveBeenCalledTimes(2);
     expect(api.record.mock.calls[1]?.[1].referenceId).toBe("ref-503");
     // The confirmed retry releases the hold.
@@ -624,9 +673,7 @@ describe("CouponInsightPage: Record a confirmed redemption", () => {
     // The resend completed: its confirmation shows, the form opens again,
     // and only then is the turned-away notice gone for good.
     expect(
-      await within(again).findByText(
-        "Redemption ref-429 recorded. Usage went up by one.",
-      ),
+      await within(again).findByText("Redemption ref-429 recorded."),
     ).toBeTruthy();
     await waitFor(() => expect(box.disabled).toBe(false));
     expect(box.value).toBe("");
@@ -704,7 +751,7 @@ describe("CouponInsightPage: Record a confirmed redemption", () => {
       await within(again).findByRole("button", { name: "Send it again" }),
     );
     await within(again).findByText(
-      "Redemption ref-504 was already recorded, so usage did not change.",
+      "Redemption ref-504 was already recorded; nothing was added.",
     );
     expect(api.record).toHaveBeenCalledTimes(2);
     expect(api.record.mock.calls[1]?.[1]).toEqual(
@@ -758,7 +805,7 @@ describe("CouponInsightPage: Record a confirmed redemption", () => {
       within(again).getByRole("button", { name: "Send it again" }),
     );
     await within(again).findByText(
-      "Redemption ref-old was already recorded, so usage did not change.",
+      "Redemption ref-old was already recorded; nothing was added.",
     );
     api.record.mockRejectedValueOnce(httpError(502, "Bad gateway"));
     await userEvent.type(
@@ -807,5 +854,136 @@ describe("CouponInsightPage: Record a confirmed redemption", () => {
       ),
     ).toBeTruthy();
     expect(api.record).toHaveBeenCalledTimes(1);
+  });
+  it("given a confirmed save whose re-read fails > still says it was recorded, and Try again opens the form with it", async () => {
+    api.record.mockResolvedValue({ recorded: true });
+    renderPage();
+    const f = await form();
+    await userEvent.type(within(f).getByLabelText("Reference ID"), "ref-ok");
+    api.get.mockRejectedValue(httpError(500, "Boom"));
+    await userEvent.click(
+      within(f).getByRole("button", { name: "Record redemption" }),
+    );
+    // The list's error replaces the form; the receipt stays on screen.
+    const told = await screen.findByText(
+      "Redemption ref-ok recorded. The list could not be read again to show it.",
+    );
+    expect(screen.queryByRole("form")).toBeNull();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(told.closest("[tabindex]")),
+    );
+    api.get.mockResolvedValue(answer());
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    const back = await form();
+    expect(within(back).getByText("Redemption ref-ok recorded.")).toBeTruthy();
+    const box = within(back).getByLabelText("Reference ID") as HTMLInputElement;
+    expect(box.disabled).toBe(false);
+    expect(box.value).toBe("");
+    expect(screen.queryByText(/got no clear answer/)).toBeNull();
+    expect(api.record).toHaveBeenCalledTimes(1);
+  });
+
+  it("given a refusal > nothing is held, here or after a revisit", async () => {
+    api.record.mockRejectedValue(httpError(403, "Not your country."));
+    const client = appClient();
+    const view = renderPage(client);
+    const f = await form();
+    await userEvent.type(within(f).getByLabelText("Reference ID"), "ref-403");
+    await userEvent.click(
+      within(f).getByRole("button", { name: "Record redemption" }),
+    );
+    expect(await within(f).findByText(/Not your country\./)).toBeTruthy();
+    // A refusal saved nothing: no hold, and the form stays open as typed.
+    const box = within(f).getByLabelText("Reference ID") as HTMLInputElement;
+    expect(box.disabled).toBe(false);
+    expect(box.value).toBe("ref-403");
+    expect(within(f).queryByText(/got no clear answer/)).toBeNull();
+    view.unmount();
+    renderPage(client);
+    const again = await form();
+    const fresh = within(again).getByLabelText(
+      "Reference ID",
+    ) as HTMLInputElement;
+    expect(fresh.disabled).toBe(false);
+    expect(fresh.value).toBe("");
+    expect(within(again).queryByText(/got no clear answer/)).toBeNull();
+    expect(api.record).toHaveBeenCalledTimes(1);
+  });
+
+  it("given a held redemption, while Read the list again runs > both buttons are off and nothing is sent", async () => {
+    api.record.mockRejectedValueOnce(httpError(502, "Bad gateway"));
+    const client = appClient();
+    const view = renderPage(client);
+    const f = await form();
+    await userEvent.type(within(f).getByLabelText("Reference ID"), "ref-run");
+    await userEvent.click(
+      within(f).getByRole("button", { name: "Record redemption" }),
+    );
+    await within(f).findByRole("alert");
+    // After a revisit the notice offers both Read the list again and Send it again.
+    view.unmount();
+    renderPage(client);
+    const again = await form();
+    const send = (await within(again).findByRole("button", {
+      name: "Send it again",
+    })) as HTMLButtonElement;
+    const reading = deferred<ReturnType<typeof answer>>();
+    api.get.mockReturnValue(reading.promise);
+    await userEvent.click(
+      within(again).getByRole("button", { name: "Read the list again" }),
+    );
+    const read = (await within(again).findByRole("button", {
+      name: "Reading…",
+    })) as HTMLButtonElement;
+    expect(read.disabled).toBe(true);
+    expect(send.disabled).toBe(true);
+    await userEvent.click(send);
+    expect(api.record).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      reading.resolve(answer());
+    });
+    await waitFor(() => expect(send.disabled).toBe(false));
+  });
+
+  it("given a turned-away redemption resent and refused > the turned-away notice goes and the form opens", async () => {
+    api.record
+      .mockRejectedValueOnce(
+        httpError(429, "Too many requests", { "retry-after": "60" }),
+      )
+      .mockRejectedValueOnce(httpError(400, "occurredAt is in the future."));
+    const client = appClient();
+    const view = renderPage(client);
+    const f = await form();
+    await userEvent.type(within(f).getByLabelText("Reference ID"), "ref-429");
+    await userEvent.click(
+      within(f).getByRole("button", { name: "Record redemption" }),
+    );
+    await waitFor(() => expect(api.record).toHaveBeenCalledTimes(1));
+    view.unmount();
+    renderPage(client);
+    const again = await form();
+    await within(again).findByText(/ref-429 was not recorded/);
+    await userEvent.click(
+      within(again).getByRole("button", { name: "Send it again" }),
+    );
+    expect(
+      await within(again).findByText(/occurredAt is in the future\./),
+    ).toBeTruthy();
+    expect(api.record).toHaveBeenCalledTimes(2);
+    // Any answer but a rate limit settles the turned-away redemption: the
+    // refusal shows, and the form is open again.
+    expect(within(again).queryByText(/was not recorded/)).toBeNull();
+    const box = within(again).getByLabelText(
+      "Reference ID",
+    ) as HTMLInputElement;
+    expect(box.disabled).toBe(false);
+    expect(
+      (
+        within(again).getByRole("button", {
+          name: "Record redemption",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(false);
   });
 });

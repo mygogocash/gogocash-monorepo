@@ -50,9 +50,15 @@ export function nowInputValue(now: Date = new Date()): string {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
 }
 
-/** The confirmation from the server's answer: a new use, or one it already had. */
+/**
+ * The confirmation from the server's answer: a new use, or one it already had.
+ * `recorded` only says whether a new activity row went in. It says nothing of
+ * the Usage total, which is the larger of the legacy `quantity_used` and the
+ * tracked count (`coupon-insights.service.ts`), so these words never claim
+ * how usage moved (#7483 review).
+ */
 export function recordedWords(recorded: boolean, reference: string): string {
   return recorded
-    ? `Redemption ${reference} recorded. Usage went up by one.`
-    : `Redemption ${reference} was already recorded, so usage did not change.`;
+    ? `Redemption ${reference} recorded.`
+    : `Redemption ${reference} was already recorded; nothing was added.`;
 }

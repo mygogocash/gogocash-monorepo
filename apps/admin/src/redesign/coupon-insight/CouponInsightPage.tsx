@@ -7,7 +7,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 
 import { usePermissions } from "@/hooks/usePermissions";
@@ -88,6 +88,11 @@ export default function CouponInsightPage({ couponId }: { couponId: string }) {
     meetsApiRoleFloor(apiRole, "support", () => can("coupon:manage"));
   const address = useAddressView();
   const { replace } = address;
+  // What the last save confirmed. It lives here, not in the form: when the
+  // re-read after a confirmed save fails, the list's error replaces the form,
+  // and the admin must still be told the redemption was recorded (#7483
+  // review). Leaving the page drops it.
+  const [receipt, setReceipt] = useState<Receipt | null>(null);
   const pageSize = readInsightPageSize(address.params);
   const page = address.page;
 
@@ -134,7 +139,7 @@ export default function CouponInsightPage({ couponId }: { couponId: string }) {
       </>
     );
   } else if (query.isError) {
-    body = isRefusal(query.error) ? (
+    const failed = isRefusal(query.error) ? (
       <RefusalLine
         error={query.error}
         about="Could not load this coupon's insight."
@@ -147,6 +152,16 @@ export default function CouponInsightPage({ couponId }: { couponId: string }) {
         onRetry={() => void query.refetch()}
       />
     );
+    body = receipt ? (
+      <>
+        <ReceiptNotice receipt={receipt}>
+          {receipt.text} The list could not be read again to show it.
+        </ReceiptNotice>
+        {failed}
+      </>
+    ) : (
+      failed
+    );
   } else {
     // The last page's rows are on screen while this one loads: never say
     // "No confirmed redemptions" from them.
@@ -156,6 +171,8 @@ export default function CouponInsightPage({ couponId }: { couponId: string }) {
         data={query.data}
         couponId={couponId}
         canRecord={canRecord}
+        receipt={receipt}
+        onReceipt={setReceipt}
         pending={query.isPlaceholderData}
         placeholderEmpty={query.isPlaceholderData && shownRows === 0}
         page={page}
@@ -174,10 +191,34 @@ export default function CouponInsightPage({ couponId }: { couponId: string }) {
   );
 }
 
+/** A save's confirmation, keyed so each new one is announced and focused. */
+type Receipt = { key: number; text: string };
+
+/** The confirmation, focused when it appears, so focus never drops to body. */
+function ReceiptNotice({
+  receipt,
+  children,
+}: {
+  receipt: Receipt;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    ref.current?.focus();
+  }, [receipt.key]);
+  return (
+    <Notice key={receipt.key} ref={ref} tabIndex={-1} tone="confirmation">
+      {children}
+    </Notice>
+  );
+}
+
 type BodyProps = {
   data: CouponInsightsResponse;
   couponId: string;
   canRecord: boolean;
+  receipt: Receipt | null;
+  onReceipt: (receipt: Receipt | null) => void;
   /** The table still shows the last page while this one loads. */
   pending: boolean;
   /** That last page had no rows: draw loading, never "No confirmed redemptions". */
@@ -192,6 +233,8 @@ function InsightBody({
   data,
   couponId,
   canRecord,
+  receipt,
+  onReceipt,
   pending,
   placeholderEmpty,
   page,
@@ -346,7 +389,12 @@ function InsightBody({
       </section>
 
       {canRecord ? (
-        <RecordRedemption couponId={couponId} onRecorded={() => onPage(1)} />
+        <RecordRedemption
+          couponId={couponId}
+          receipt={receipt}
+          onReceipt={onReceipt}
+          onRecorded={() => onPage(1)}
+        />
       ) : null}
     </>
   );
@@ -354,9 +402,13 @@ function InsightBody({
 
 function RecordRedemption({
   couponId,
+  receipt,
+  onReceipt,
   onRecorded,
 }: {
   couponId: string;
+  receipt: Receipt | null;
+  onReceipt: (receipt: Receipt | null) => void;
   onRecorded: () => void;
 }) {
   const idBase = useId();
@@ -365,11 +417,6 @@ function RecordRedemption({
   const [when, setWhen] = useState(() => nowInputValue());
   const [problem, setProblem] = useState<string | null>(null);
   const [whenProblem, setWhenProblem] = useState<string | null>(null);
-  const [done, setDone] = useState<{ key: number; text: string } | null>(null);
-  const doneRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (done) doneRef.current?.focus();
-  }, [done]);
   const [checking, setChecking] = useState(false);
   const [checkWords, setCheckWords] = useState<string | null>(null);
   const checkRef = useRef<HTMLSpanElement>(null);
@@ -393,13 +440,13 @@ function RecordRedemption({
       await queryClient.invalidateQueries({ queryKey: insightKey(couponId) });
       return answer;
     },
-    onMutate: () => setDone(null),
+    onMutate: () => onReceipt(null),
     onError: (error, input) => noteRedemptionFailure(couponId, input, error),
     onSuccess: ({ recorded }, input) => {
       releaseRedemption(couponId);
       setReference("");
       setWhen(nowInputValue());
-      setDone({
+      onReceipt({
         key: Date.now(),
         text: recordedWords(recorded, input.referenceId),
       });
@@ -482,7 +529,7 @@ function RecordRedemption({
     record.reset();
     setReference("");
     setWhen(nowInputValue());
-    setDone({
+    onReceipt({
       key: Date.now(),
       text: `${sent.referenceId} is in the list, so it was recorded.`,
     });
@@ -536,10 +583,8 @@ function RecordRedemption({
           Shown to admins with Coupon manage only.
         </p>
       </div>
-      {done ? (
-        <Notice key={done.key} ref={doneRef} tabIndex={-1} tone="confirmation">
-          {done.text}
-        </Notice>
+      {receipt ? (
+        <ReceiptNotice receipt={receipt}>{receipt.text}</ReceiptNotice>
       ) : null}
       <div className="flex flex-wrap items-start gap-4">
         <FormField

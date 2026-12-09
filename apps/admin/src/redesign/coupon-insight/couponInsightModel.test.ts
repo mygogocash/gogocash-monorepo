@@ -39,11 +39,9 @@ describe("couponInsightModel", () => {
   });
 
   it("says what the server did", () => {
-    expect(recordedWords(true, "r1")).toBe(
-      "Redemption r1 recorded. Usage went up by one.",
-    );
+    expect(recordedWords(true, "r1")).toBe("Redemption r1 recorded.");
     expect(recordedWords(false, "r1")).toBe(
-      "Redemption r1 was already recorded, so usage did not change.",
+      "Redemption r1 was already recorded; nothing was added.",
     );
   });
 });
