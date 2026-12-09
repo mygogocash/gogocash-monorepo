@@ -580,6 +580,7 @@ export default function EditQuestPage({ questId }: { questId: string }) {
           }
           locks={tasksLocks(capsQ.data?.capabilities)}
           nowMs={nowMs}
+          capabilities={capsQ.data?.capabilities}
         />
         <EditQuestRewardsStep
           key={`rewards-${quest._id}`}

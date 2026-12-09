@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import type { ResponseQuestDate } from "@/types/quest";
+import type {
+  QuestMutationCapabilities,
+  ResponseQuestDate,
+} from "@/types/quest";
 
 import { defaultQuestTaskWording } from "@/lib/questTaskWording";
 
@@ -520,15 +523,126 @@ describe("editQuestTasksModel: CodeRabbit round on #7485", () => {
     expect(questStage(dated, at("2026-12-31T23:59:59.000Z"))).toEqual({
       started: false,
       ended: false,
+      modelLocked: false,
     });
     expect(questStage(dated, at("2027-01-01T00:00:00.000Z"))).toEqual({
       started: true,
       ended: false,
+      modelLocked: true,
     });
     expect(questStage(dated, at("2027-02-01T00:00:01.000Z"))).toEqual({
       started: true,
       ended: true,
+      modelLocked: true,
     });
+  });
+
+  describe("a page clock off from the server's (#7489 review round 5)", () => {
+    const dated = quest({
+      start_date: "2027-01-01T00:00:00.000Z",
+      end_date: "2027-02-01T00:00:00.000Z",
+    } as Partial<ResponseQuestDate>);
+    const before = Date.parse("2027-01-01T00:00:00.000Z") - 60_000;
+    const after = Date.parse("2027-01-01T00:00:00.000Z") + 60_000;
+    const caps = (
+      over: Partial<QuestMutationCapabilities>,
+    ): QuestMutationCapabilities => ({
+      can_edit_campaign_economics: false,
+      can_edit_task_economics: false,
+      can_edit_task_economics_live: true,
+      can_edit_rewards: false,
+      can_edit_presentation: true,
+      can_create_revision: true,
+      freeze_reason: null,
+      ...over,
+    });
+    const open = caps({
+      can_edit_campaign_economics: true,
+      can_edit_task_economics: true,
+    });
+
+    it("the server says started, the page clock is 60 s behind > the running rules, never the five-task minimum", () => {
+      const stage = questStage(
+        dated,
+        before,
+        caps({ freeze_reason: "QUEST_ALREADY_STARTED" }),
+      );
+      expect(stage).toEqual({
+        started: true,
+        ended: false,
+        modelLocked: false,
+      });
+      const two = tasksFromQuest(five({ reward_model: "task_v2" }));
+      two.tasks = two.tasks.slice(0, 2);
+      expect(
+        listWords(tasksProblems(two, offers, { base: dated, ...stage })),
+      ).toEqual([]);
+    });
+
+    it("the server says before, the page clock is 60 s past > nothing the server might take is blocked; the reward model stays open", () => {
+      const stage = questStage(dated, after, open);
+      expect(stage).toEqual({
+        started: true,
+        ended: false,
+        modelLocked: false,
+      });
+      const legacy = five({ reward_model: "legacy_v1" });
+      const upgraded = tasksFromQuest(legacy);
+      upgraded.tasks[1] = changeTaskType(upgraded.tasks[1]!, "spend_target");
+      expect(upgradesRunningQuest({ base: legacy, ...stage }, upgraded)).toBe(
+        false,
+      );
+    });
+
+    it("frozen for effects or a published revision > the dates alone say the stage", () => {
+      for (const reason of [
+        "QUEST_HAS_EFFECTS",
+        "QUEST_REVISION_PUBLISHED",
+      ] as const) {
+        const frozen = caps({ freeze_reason: reason });
+        expect(questStage(dated, before, frozen), reason).toEqual({
+          started: false,
+          ended: false,
+          modelLocked: false,
+        });
+        expect(questStage(dated, after, frozen), reason).toEqual({
+          started: true,
+          ended: false,
+          modelLocked: true,
+        });
+      }
+      // Not read at all: the dates too.
+      expect(questStage(dated, before, null).started).toBe(false);
+      // The settlement window closed: started.
+      expect(
+        questStage(
+          dated,
+          before,
+          caps({ freeze_reason: "QUEST_ECONOMICS_WINDOW_CLOSED" }),
+        ).started,
+      ).toBe(true);
+    });
+  });
+
+  it("a partner action as the first task is said too, and every list problem is said, not only the first (round 5)", () => {
+    const base = five({ reward_model: "task_v2" });
+    base.tasks![0] = {
+      task_key: "k1",
+      task_type: "partner_action",
+      points: 100,
+      sort_order: 0,
+      enabled: true,
+      partner_key: "p",
+      action_key: "a",
+      wording_en: "Do the thing",
+    } as NonNullable<ResponseQuestDate["tasks"]>[number];
+    const draft = tasksFromQuest(base);
+    draft.tasks[4] = { ...draft.tasks[4]!, enabled: false };
+    expect(
+      listWords(tasksProblems(draft, offers, { base, started: false })),
+    ).toEqual([
+      "Task 1 is a partner action, which the server no longer saves. Change its type or remove it. A quest needs at least 5 tasks switched on before it starts. This list has 4; switched-off tasks do not count.",
+    ]);
   });
 
   it("an ended quest has no minimum of tasks switched on (round 3)", () => {
@@ -615,7 +729,10 @@ describe("editQuestTasksModel: CodeRabbit round on #7485", () => {
       capsLocked: true,
     });
     expect(audienceWords(locked)).toEqual([]);
-    expect(listWords(locked)).toEqual([tierWords]);
+    // The boxes are locked: say what can still be done (round 5).
+    expect(listWords(locked)).toEqual([
+      "A membership tier this quest is open to is switched off or gone, and who can join cannot change now, so a save that changes tasks or points would be refused. Switch the tier back on in Membership tiers, or save wording only.",
+    ]);
     // Every tier ticked is on: nothing to say.
     expect(
       audienceWords(

@@ -18,6 +18,7 @@ import {
   saveQuestTasks,
 } from "@/lib/query/questQueries";
 import type {
+  QuestMutationCapabilities,
   QuestTaskConfigSavePayload,
   QuestTaskType,
   ResponseQuestDate,
@@ -93,6 +94,11 @@ type Props = {
    * judged on the quest's stage by its dates at that time.
    */
   nowMs?: number;
+  /**
+   * The quest's capabilities as read, which say the stage on the server's
+   * clock when they can (#7489 review round 5).
+   */
+  capabilities?: QuestMutationCapabilities | null;
 };
 
 /**
@@ -149,6 +155,7 @@ export default function EditQuestTasksStep({
   editable,
   locks,
   nowMs,
+  capabilities,
 }: Props) {
   const queryClient = useQueryClient();
   const idBase = useId();
@@ -342,12 +349,13 @@ export default function EditQuestTasksStep({
   // refused on a save that changes what the quest pays (#7485 review round 3).
   const activeTierIds = activeTierIdsOf(tiersQ.isSuccess ? tiersQ.data : null);
   /**
-   * What the save is judged on: the quest's stage by its own dates, as the
-   * API reads it, never by what its capabilities lock (#7485 review round 3).
+   * What the save is judged on: the quest's stage by its dates and, where
+   * they can tell, its capabilities (`questStage`; #7485 review round 3,
+   * #7489 review round 5).
    */
   const saveContext = (on: ResponseQuestDate): TasksSaveContext => ({
     base: on,
-    ...questStage(on, nowMs),
+    ...questStage(on, nowMs, capabilities),
     capsLocked: locks.eligibility,
     activeTierIds,
   });
@@ -635,7 +643,7 @@ export default function EditQuestTasksStep({
       const needsWork = hasProblems(
         tasksProblems(write.draft, offers, {
           base: write.base,
-          ...questStage(write.base, nowMs),
+          ...questStage(write.base, nowMs, capabilities),
           capsLocked: locks.eligibility,
           activeTierIds: activeTierIdsOf(tiersQ.isSuccess ? tiersQ.data : null),
         }),

@@ -347,6 +347,12 @@ async function editTask(form: HTMLElement, index: number) {
 }
 
 beforeEach(() => {
+  // Only Date is faked, at a moment before the fixture's start, so the
+  // stage the save is judged on never follows the day the tests run
+  // (#7489 review round 5). The clock still moves with real time, so a
+  // rate-limit wait ends; timers, promises and user events run as usual.
+  vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
+  vi.setSystemTime(FIXED_NOW);
   api.list.mockReset().mockResolvedValue([quest()]);
   api.effective.mockReset().mockResolvedValue(caps());
   api.saveCampaign.mockReset();
@@ -366,6 +372,15 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   settleWrites("q1");
+  vi.useRealTimers();
+});
+
+describe("EditQuestTasks: the tests' clock (#7489 review round 5)", () => {
+  it("reads a moment before the fixture's start, whatever the day", () => {
+    expect(Date.now()).toBeGreaterThanOrEqual(FIXED_NOW);
+    expect(Date.now()).toBeLessThan(FIXED_NOW + 60_000);
+    expect(Date.now()).toBeLessThan(Date.parse(quest().start_date as string));
+  });
 });
 
 describe("EditQuestPage: Tasks, the stored list", () => {
@@ -2912,6 +2927,103 @@ describe("EditQuestTasks: KunanonJ round 3 on #7485", () => {
       ),
     ).toBeTruthy();
     expect(api.saveTasks).not.toHaveBeenCalled();
+  });
+
+  async function keepTwoTasks(form: HTMLElement) {
+    for (const n of [5, 4, 3]) {
+      await userEvent.click(
+        within(rows(form)[n - 1] as HTMLElement).getByRole("button", {
+          name: new RegExp(`^Remove task ${n}, `),
+        }),
+      );
+    }
+  }
+
+  it("given the server says the quest started and the page clock is 60 s behind > two tasks go, never the five-task minimum (round 5)", async () => {
+    api.list.mockResolvedValue([
+      quest({ start_date: new Date(Date.now() + 60_000).toISOString() }),
+    ]);
+    api.effective.mockResolvedValue(
+      caps({
+        can_edit_task_economics: false,
+        can_edit_task_economics_live: true,
+        freeze_reason: "QUEST_ALREADY_STARTED",
+      }),
+    );
+    api.saveTasks.mockResolvedValue(quest({ config_revision: 8 }));
+    renderPage();
+    const form = await openForm();
+    await keepTwoTasks(form);
+    await userEvent.click(saveTasks(form));
+    await waitFor(() => expect(api.saveTasks).toHaveBeenCalledTimes(1));
+    expect(sentTasks().tasks).toHaveLength(2);
+    expect(within(form).queryByText(/at least 5 tasks/)).toBeNull();
+  });
+
+  it("given the server says before the start and the page clock is 60 s past > the save goes, and the server judges it (round 5)", async () => {
+    api.list.mockResolvedValue([
+      quest({ start_date: new Date(Date.now() - 60_000).toISOString() }),
+    ]);
+    api.saveTasks.mockResolvedValue(quest({ config_revision: 8 }));
+    renderPage();
+    const form = await openForm();
+    await keepTwoTasks(form);
+    await userEvent.click(saveTasks(form));
+    await waitFor(() => expect(api.saveTasks).toHaveBeenCalledTimes(1));
+    expect(within(form).queryByText(/at least 5 tasks/)).toBeNull();
+  });
+
+  it("Check, not saved, and the capabilities no longer tell the stage > judged by the dates: an uncapped referral task needs work before the start (round 5)", async () => {
+    api.list.mockResolvedValue([
+      quest({
+        reward_caps: {
+          max_awards_per_user: null,
+          max_referrals_per_user: null,
+        },
+      }),
+    ]);
+    // Sent while the server said the quest had started: only a new or
+    // repriced referral term needs the cap then.
+    api.effective.mockResolvedValue(
+      caps({
+        can_edit_task_economics: false,
+        can_edit_task_economics_live: true,
+        freeze_reason: "QUEST_ALREADY_STARTED",
+      }),
+    );
+    api.saveTasks.mockRejectedValueOnce(
+      new Error("timeout of 30000ms exceeded"),
+    );
+    const client = appClient();
+    const view = renderPage(client);
+    let form = await openForm();
+    const editor = await editTask(form, 0);
+    const points = within(editor).getByLabelText("Points");
+    await userEvent.clear(points);
+    await userEvent.type(points, "250");
+    await userEvent.click(saveTasks(form));
+    await within(form).findByRole("button", { name: /try again/i });
+    view.unmount();
+    // Frozen now for its effects: the capabilities cannot say the stage, and
+    // the dates say before, where any economic save needs the cap.
+    api.effective.mockResolvedValue(
+      caps({
+        can_edit_task_economics: false,
+        can_edit_task_economics_live: true,
+        freeze_reason: "QUEST_HAS_EFFECTS",
+      }),
+    );
+    renderPage(client);
+    form = await tasksForm();
+    await userEvent.click(
+      await within(form).findByRole("button", {
+        name: "Check if the tasks were saved",
+      }),
+    );
+    expect(
+      await within(form).findByText(/some need fixing before Save tasks/),
+    ).toBeTruthy();
+    expect(within(form).queryByText(/and Save tasks sends them/)).toBeNull();
   });
 
   it("Check, not saved, and a tier the held save ticks was switched off since > says what to fix, not that Save sends it", async () => {
