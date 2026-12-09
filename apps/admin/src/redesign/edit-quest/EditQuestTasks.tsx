@@ -511,10 +511,16 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
       (!heldHere &&
         save.variables !== undefined &&
         questMoved(save.variables.base, quest)) ||
-      // The audience or a cap the save changes has locked since it went.
+      // The audience or a cap the save changes has locked since it went,
+      // or the quest started on legacy_v1 and the save moves it to task_v2
+      // (CodeRabbit on #7485).
       (again !== undefined &&
         locks.eligibility &&
-        eligibilityChanged(again.draft, again.base));
+        (eligibilityChanged(again.draft, again.base) ||
+          upgradesRunningQuest(
+            { base: again.base, started: true },
+            again.draft,
+          )));
     if (blocked) {
       if (!heldHere && save.isError) save.reset();
       return;
@@ -904,7 +910,10 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
             }}
             number={draft.tasks.indexOf(openTask) + 1}
             offers={offers}
-            brandOptions={offersQ.data?.data ?? []}
+            // Cached rows are never offered while a read is out, on a reopen
+            // as well as a new search: only the task's own brand shows until
+            // the fresh list lands (CodeRabbit on #7485).
+            brandOptions={offersQ.isFetching ? [] : (offersQ.data?.data ?? [])}
             brandsLoading={offersQ.isFetching}
             brandsError={offersQ.isError ? offersQ.error : null}
             brandSearch={brandSearch}

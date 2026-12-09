@@ -301,6 +301,22 @@ export function generalProblems(
  * from, so the API refuses it (409) when someone saved in between rather
  * than writing over their change.
  */
+/**
+ * The instant a save sends for a date box. A box left as read sends the
+ * stored instant exactly: the box shows whole minutes, and a stored start
+ * with seconds sent back rounded is a schedule change to the API
+ * (`PointService` compares instants), so a name-only save would need the
+ * schedule unlocked and its refusal would read as a name conflict
+ * (CodeRabbit on #7485).
+ */
+function sentInstant(box: string, stored: string | Date | undefined): string {
+  if (stored !== undefined && box === toBangkokDateTimeInput(stored)) {
+    const instant = new Date(stored);
+    if (!Number.isNaN(instant.getTime())) return instant.toISOString();
+  }
+  return bangkokDateTimeInputToISOString(box);
+}
+
 export function generalCampaignInput(
   base: ResponseQuestDate,
   draft: EditQuestGeneral,
@@ -310,8 +326,8 @@ export function generalCampaignInput(
     campaignRevision: base.campaign_revision ?? 0,
     configRevision: base.config_revision ?? 0,
     name: draft.name.trim(),
-    startDate: bangkokDateTimeInputToISOString(draft.startDate),
-    endDate: bangkokDateTimeInputToISOString(draft.endDate),
+    startDate: sentInstant(draft.startDate, base.start_date),
+    endDate: sentInstant(draft.endDate, base.end_date),
     questType: base.quest_type === "sponsor" ? "sponsor" : "ggq",
     descriptionEn: draft.cardEn,
     descriptionTh: draft.cardTh,

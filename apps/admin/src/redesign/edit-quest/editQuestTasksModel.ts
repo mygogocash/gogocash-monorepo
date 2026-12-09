@@ -366,6 +366,62 @@ function addsOrChangesReferralTerms(
   return [...referralTerms(draft.tasks)].some((term) => !before.has(term));
 }
 
+/**
+ * The API's economic view of a task save (`economicProjection` in
+ * `quest-task.contract.ts`): the reward model, audience, caps, and each
+ * task's key, type, points, place, switch and what it scores. Wording and
+ * notes are not in it.
+ */
+function economicView(payload: QuestTaskConfigSavePayload): string {
+  return JSON.stringify({
+    reward_model: payload.reward_model,
+    audience:
+      payload.audience.kind === "membership_tiers"
+        ? {
+            kind: "membership_tiers",
+            tier_ids: [...payload.audience.tier_ids].sort(),
+          }
+        : { kind: "all" },
+    reward_caps: payload.reward_caps,
+    tasks: payload.tasks.map((task, index) => {
+      const fields = task as unknown as Record<string, unknown>;
+      return {
+        task_key: String(task.task_key ?? ""),
+        task_type: task.task_type,
+        points: Number(task.points),
+        sort_order: index,
+        enabled: task.enabled !== false,
+        offer: fields.offer,
+        completion_rule: fields.completion_rule,
+        partner_key: fields.partner_key,
+        action_key: fields.action_key,
+        spend_scope: fields.spend_scope,
+        target_thb_minor: fields.target_thb_minor,
+      };
+    }),
+  });
+}
+
+/**
+ * True when the save changes what the quest pays (the API's
+ * `hasQuestTaskEconomicChange`), not only wording or notes.
+ */
+function tasksEconomicChange(
+  base: ResponseQuestDate,
+  draft: EditQuestTasks,
+  offers: ReadonlyMap<string, OfferLike>,
+): boolean {
+  try {
+    return (
+      economicView(tasksSaveInput(base, draft, offers)) !==
+      economicView(storedPayload(base))
+    );
+  } catch {
+    // A draft the save cannot build yet: judge it as a change.
+    return true;
+  }
+}
+
 /** The reward model the task save would send for this draft. */
 export function draftRewardModel(
   base: ResponseQuestDate,
@@ -423,9 +479,13 @@ export function tasksProblems(
     context &&
     enabledTasks(draft).some((task) => task.task_type === "friend_referral") &&
     readCap(draft.maxReferrals) === null &&
-    // Once the quest runs, the API judges only a referral term this save
-    // adds or reprices: an older uncapped referral task can stay.
-    (!context.started || addsOrChangesReferralTerms(context.base, draft))
+    // The API judges the referral terms only on an economic save
+    // (`hasQuestTaskEconomicChange`): a wording-only save of an older
+    // uncapped referral task goes through. Once the quest runs, only a
+    // referral term this save adds or reprices counts (CodeRabbit on #7485).
+    (context.started
+      ? addsOrChangesReferralTerms(context.base, draft)
+      : tasksEconomicChange(context.base, draft, offers))
   ) {
     fields.push({
       field: "maxReferrals",

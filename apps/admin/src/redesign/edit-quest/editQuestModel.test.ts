@@ -246,3 +246,23 @@ describe("editQuestModel: CodeRabbit round on #7485", () => {
     expect(refusedCopyPassed(dated, configOnly)).toBe(true);
   });
 });
+
+describe("editQuestModel: CodeRabbit round on #7485, stored seconds", () => {
+  it("a date box left as read sends the stored instant exactly; a changed box sends its minute", () => {
+    const base = {
+      ...QUEST,
+      start_date: "2026-12-31T17:00:30.000Z",
+      end_date: "2027-01-31T16:59:59.000Z",
+    } as ResponseQuestDate;
+    const draft = { ...generalFromQuest(base), name: "Renamed" };
+    expect(generalScheduleChanged(draft, base)).toBe(false);
+    const input = generalCampaignInput(base, draft);
+    expect(input.startDate).toBe("2026-12-31T17:00:30.000Z");
+    expect(input.endDate).toBe("2027-01-31T16:59:59.000Z");
+    const moved = generalCampaignInput(base, {
+      ...draft,
+      startDate: "2027-01-02T00:00",
+    });
+    expect(moved.startDate).toBe("2027-01-01T17:00:00.000Z");
+  });
+});
