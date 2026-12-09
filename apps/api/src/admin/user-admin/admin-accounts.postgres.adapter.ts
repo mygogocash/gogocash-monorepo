@@ -410,6 +410,22 @@ export class PostgresAdminAccountsAdapter extends AdminAccountsPort {
       : null;
   }
 
+  async findAdminsByEmailIgnoreCase(email: string): Promise<AdminAccountRow[]> {
+    const normalized = String(email).trim().toLowerCase();
+    if (!normalized) return [];
+    const rows = await this.db.query<UserAdminSqlRow>(
+      pgSql`SELECT ${selectCols(false)}
+            FROM ${this.table}
+            WHERE lower(email) = ${normalized}
+            ORDER BY seq ASC NULLS LAST, id ASC
+            LIMIT 2`,
+    );
+    return rows.map(
+      (row) =>
+        rowToSchemaAdmin(row, { includePassword: false }) as AdminAccountRow,
+    );
+  }
+
   async findAdminById(id: AdminAccountId): Promise<AdminAccountRow | null> {
     const normalized = requireAdminId(id);
     const row = await this.db.queryOne<UserAdminSqlRow>(

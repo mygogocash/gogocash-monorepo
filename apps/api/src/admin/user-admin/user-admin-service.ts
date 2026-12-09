@@ -112,9 +112,23 @@ export class UserAdminService {
     Omit<UserAdmin, 'password'> & { token: string; permissions: string[] }
   > {
     const normalized = String(email).trim().toLowerCase();
-    const user = normalized
-      ? await this.accounts.findAdminByEmail(normalized)
-      : null;
+    let matches: AdminAccountRow[] = [];
+    if (normalized) {
+      if (this.accounts.findAdminsByEmailIgnoreCase) {
+        matches = await this.accounts.findAdminsByEmailIgnoreCase(normalized);
+      } else {
+        const exact = await this.accounts.findAdminByEmail(normalized);
+        if (exact) matches = [exact];
+      }
+    }
+    if (matches.length > 1) {
+      throw new ForbiddenException({
+        code: 'ADMIN_ACCESS_NOT_WHITELISTED',
+        message:
+          'Multiple admin accounts match this Google email. Ask a Super Admin to resolve the duplicate.',
+      });
+    }
+    const user = matches[0] ?? null;
     if (!user || user._id == null) {
       throw new ForbiddenException({
         code: 'ADMIN_ACCESS_NOT_WHITELISTED',

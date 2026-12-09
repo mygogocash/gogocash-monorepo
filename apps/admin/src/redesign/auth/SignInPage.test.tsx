@@ -522,9 +522,9 @@ describe("SignInPage safety rules (#5109)", () => {
     await act(async () => {
       render(<SignInPage />);
     });
-    expect(
-      screen.getByText(/Could not verify your Google or Passkey session/i),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /Could not verify your Google or Passkey session/i,
+    );
     expect(
       screen.getByRole("link", { name: /retry sign-in/i }),
     ).toHaveAttribute("href", "/api/auth/access-sso");

@@ -5,6 +5,7 @@ import {
   type JWK,
   type KeyLike,
 } from "jose";
+import { encode } from "next-auth/jwt";
 import { NextRequest } from "next/server";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -123,8 +124,9 @@ describe("Cloudflare Access gate in the proxy", () => {
     expect(response.headers.get("x-middleware-next")).toBe("1");
   });
 
-  it("auto-redirects human Access users to /api/auth/access-sso from protected pages and /signin", async () => {
+  it("auto-redirects human Access users to /api/auth/access-sso from protected pages and /signin (even with stale cookie)", async () => {
     onRailway(true);
+    vi.stubEnv("NEXTAUTH_SECRET", "test-secret-for-proxy-access-spec-32chars");
     const users = await proxy(
       await viaAccess("/users?tab=active", {
         email: "fronk.kunanon@gogocash.co",
@@ -141,6 +143,39 @@ describe("Cloudflare Access gate in the proxy", () => {
     expect(signin.status).toBe(307);
     expect(signin.headers.get("location")).toBe(
       "https://admin.gogocash.co/api/auth/access-sso?callbackUrl=%2Fdashboard",
+    );
+
+    // Simulate a NextAuth cookie whose Nest bearer was revoked (apiClient
+    // bounced to /signin?callbackUrl=%2Fusers without clearing the cookie).
+    const staleCookie = await encode({
+      token: {
+        sub: "a1",
+        email: "fronk.kunanon@gogocash.co",
+        role: "super_admin",
+      },
+      secret: "test-secret-for-proxy-access-spec-32chars",
+    });
+    const accessToken = await new SignJWT({
+      email: "fronk.kunanon@gogocash.co",
+    })
+      .setProtectedHeader({ alg: "RS256", kid: "k1" })
+      .setIssuer(TEAM)
+      .setAudience(AUD)
+      .setExpirationTime("5m")
+      .sign(signingKey);
+    const reauthReq = new NextRequest(
+      "https://admin.gogocash.co/signin?callbackUrl=%2Fusers",
+      {
+        headers: {
+          [ACCESS_JWT_HEADER]: accessToken,
+          cookie: `__Secure-next-auth.session-token=${staleCookie}`,
+        },
+      },
+    );
+    const reauthRes = await proxy(reauthReq);
+    expect(reauthRes.status).toBe(307);
+    expect(reauthRes.headers.get("location")).toBe(
+      "https://admin.gogocash.co/api/auth/access-sso?callbackUrl=%2Fusers",
     );
   });
 

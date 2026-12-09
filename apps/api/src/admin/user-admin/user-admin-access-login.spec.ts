@@ -20,6 +20,7 @@ describe('UserAdminService.loginByAccessEmail', () => {
   it('throws 403 ADMIN_ACCESS_NOT_WHITELISTED and never creates an account when email is absent', async () => {
     const createAdmin = jest.fn();
     const accounts = {
+      findAdminsByEmailIgnoreCase: jest.fn().mockResolvedValue([]),
       findAdminByEmail: jest.fn().mockResolvedValue(null),
       createAdmin,
     } as unknown as AdminAccountsPort;
@@ -40,24 +41,60 @@ describe('UserAdminService.loginByAccessEmail', () => {
     expect((thrown as ForbiddenException).getResponse()).toMatchObject({
       code: 'ADMIN_ACCESS_NOT_WHITELISTED',
     });
-    expect(accounts.findAdminByEmail).toHaveBeenCalledWith(
+    expect(accounts.findAdminsByEmailIgnoreCase).toHaveBeenCalledWith(
       'unlisted@gogocash.co',
     );
     expect(createAdmin).not.toHaveBeenCalled();
   });
 
-  it('signs a web admin session JWT without leaking password for whitelisted admins', async () => {
+  it('fails closed on ambiguous case-variant accounts', async () => {
+    const accounts = {
+      findAdminsByEmailIgnoreCase: jest.fn().mockResolvedValue([
+        {
+          _id: '507f1f77bcf86cd799439011',
+          email: 'Ops@GoGoCash.co',
+          role: 'viewer',
+        },
+        {
+          _id: '507f1f77bcf86cd799439012',
+          email: 'ops@gogocash.co',
+          role: 'superadmin',
+        },
+      ]),
+    } as unknown as AdminAccountsPort;
+    const service = new UserAdminService(
+      accounts,
+      new JwtService(),
+      {} as AdminActivityService,
+    );
+
+    let thrown: unknown;
+    try {
+      await service.loginByAccessEmail('ops@gogocash.co');
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(ForbiddenException);
+    expect((thrown as ForbiddenException).getResponse()).toMatchObject({
+      code: 'ADMIN_ACCESS_NOT_WHITELISTED',
+    });
+  });
+
+  it('matches mixed-case stored emails and signs a web admin session JWT without leaking password', async () => {
     const jwtService = new JwtService();
     const accounts = {
-      findAdminByEmail: jest.fn().mockResolvedValue({
-        _id: '507f1f77bcf86cd799439011',
-        email: 'fronk.kunanon@gogocash.co',
-        username: 'fronk.kunanon',
-        password: '$2b$10$hiddenhashshouldneverleak',
-        role: 'superadmin',
-        session_version: 2,
-        scope: { kind: 'hq', regionIds: [], countryCodes: [] },
-      }),
+      findAdminsByEmailIgnoreCase: jest.fn().mockResolvedValue([
+        {
+          _id: '507f1f77bcf86cd799439011',
+          email: 'Fronk.Kunanon@GoGoCash.co',
+          username: 'fronk.kunanon',
+          password: '$2b$10$hiddenhashshouldneverleak',
+          role: 'superadmin',
+          session_version: 2,
+          scope: { kind: 'hq', regionIds: [], countryCodes: [] },
+        },
+      ]),
     } as unknown as AdminAccountsPort;
     const service = new UserAdminService(
       accounts,
@@ -71,7 +108,7 @@ describe('UserAdminService.loginByAccessEmail', () => {
 
     expect(result).toMatchObject({
       _id: '507f1f77bcf86cd799439011',
-      email: 'fronk.kunanon@gogocash.co',
+      email: 'Fronk.Kunanon@GoGoCash.co',
       username: 'fronk.kunanon',
       role: 'superadmin',
       countrySet: 'all',
@@ -84,7 +121,7 @@ describe('UserAdminService.loginByAccessEmail', () => {
       sub: '507f1f77bcf86cd799439011',
       typ: 'admin_access',
       session_channel: 'web',
-      email: 'fronk.kunanon@gogocash.co',
+      email: 'Fronk.Kunanon@GoGoCash.co',
       role: 'superadmin',
       session_version: 2,
     });

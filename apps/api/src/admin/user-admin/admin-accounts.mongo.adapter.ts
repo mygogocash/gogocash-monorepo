@@ -139,6 +139,21 @@ export class MongoAdminAccountsAdapter extends AdminAccountsPort {
     return admin ? (plain(admin) as AdminAccountRow) : null;
   }
 
+  async findAdminsByEmailIgnoreCase(email: string): Promise<AdminAccountRow[]> {
+    const normalized = String(email).trim();
+    if (!normalized) return [];
+    const admins = await this.userAdmin
+      .find({
+        email: {
+          $regex: new RegExp(`^${escapeRegexLiteral(normalized)}$`, 'i'),
+        },
+      })
+      .select('-password')
+      .limit(2)
+      .exec();
+    return admins.map((admin) => plain(admin) as AdminAccountRow);
+  }
+
   /**
    * `findById`, `findOne`, and the reads before `update` and
    * `updateOwnProfile`. Three of those four sent `findById(id)` and relied on

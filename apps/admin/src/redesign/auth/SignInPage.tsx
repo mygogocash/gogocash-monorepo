@@ -157,10 +157,10 @@ function SignInForm() {
         ) : null}
         {isFailedSso ? (
           <div className="mb-4 flex flex-col gap-3">
-            <Notice tone="rule">
+            <AuthAlert>
               Could not verify your Google or Passkey session. Try again or
               switch accounts.
-            </Notice>
+            </AuthAlert>
             <div className="flex gap-2">
               <a
                 href="/api/auth/access-sso"

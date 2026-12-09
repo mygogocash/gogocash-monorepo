@@ -133,21 +133,20 @@ export async function proxy(req: NextRequest) {
 
   // Operators entering through human Cloudflare Access (Google Workspace or
   // Passkey) skip the email/password /signin screen automatically unless an SSO
-  // error or explicit break-glass `?password=1` flag is present.
+  // error or explicit break-glass `?password=1` flag is present. Always route
+  // through `/api/auth/access-sso` even if a NextAuth cookie is still present,
+  // because a revoked Nest bearer redirects to `/signin?callbackUrl=...`
+  // without clearing that cookie and must re-exchange instead of looping.
   if (
     isHumanAccess &&
     pathname === "/signin" &&
     !req.nextUrl.searchParams.has("sso_error") &&
     req.nextUrl.searchParams.get("password") !== "1"
   ) {
-    const existingToken = secret ? await getToken({ req, secret }) : null;
     const requestedCallback =
       safeAppPathFromCallback(req.nextUrl.searchParams.get("callbackUrl")) ??
       DEFAULT_POST_LOGIN_PATH;
-    const target = existingToken
-      ? requestedCallback
-      : buildAccessSsoRedirectPath(requestedCallback);
-    const url = new URL(target, req.url);
+    const url = new URL(buildAccessSsoRedirectPath(requestedCallback), req.url);
     return NextResponse.redirect(url, 307);
   }
 
