@@ -112,6 +112,26 @@ describe("editQuestModel", () => {
     };
     expect(generalFieldsMoved(QUEST, moved)).toBe(false);
     expect(generalFieldsMoved(QUEST, { ...moved, name: "Renamed" })).toBe(true);
+    // A date moved within the minute the boxes show is still a move.
+    expect(
+      generalFieldsMoved(QUEST, {
+        ...moved,
+        start_date: "2026-12-31T17:00:30.000Z",
+      }),
+    ).toBe(true);
+    expect(
+      generalFieldsMoved(QUEST, {
+        ...moved,
+        end_date: "2027-01-31T16:59:59.000Z",
+      }),
+    ).toBe(true);
+    // The same instant written another way is not.
+    expect(
+      generalFieldsMoved(QUEST, {
+        ...moved,
+        start_date: "2026-12-31T17:00:00Z",
+      }),
+    ).toBe(false);
     expect(
       generalFieldsMoved(QUEST, {
         ...moved,

@@ -116,6 +116,21 @@ describe("redesign BilingualFields", () => {
     expect(onProblems).toHaveBeenLastCalledWith(false);
   });
 
+  it("given ids by language > then each box carries its own, so a page can focus it", () => {
+    render(
+      <BilingualFields
+        label="Card line"
+        languages={EN_TH}
+        value={{ en: "Hi", th: "สวัสดี" }}
+        ids={{ th: "card-th" }}
+        onChange={() => {}}
+      />,
+    );
+    expect(box("Thai").id).toBe("card-th");
+    expect(box("English").id).not.toBe("");
+    expect(box("English").id).not.toBe("card-th");
+  });
+
   it("given Vietnamese typed composed or pasted decomposed (NFD) > then both count the same", () => {
     const composed = "Việt Nam".normalize("NFC");
     const decomposed = "Việt Nam".normalize("NFD");
