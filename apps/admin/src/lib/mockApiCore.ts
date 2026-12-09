@@ -1649,12 +1649,19 @@ function buildMockUnclaimedConversions(searchParams: URLSearchParams) {
   const day = 24 * 60 * 60 * 1000;
   const at = (daysAgo: number) =>
     new Date(Date.now() - daysAgo * day).toISOString();
-  const claim = (id: string, user: string, order: string) => ({
+  // Claim ids and order numbers are the missing-orders mock's own seeded
+  // claims, so a claim link opens a claim that mock can return.
+  const claim = (
+    id: string,
+    user: string,
+    order: string,
+    programme = "Shopee TH",
+  ) => ({
     claim_id: id,
     user_id: user,
     order_number: order,
     status: "pending" as const,
-    programme: "Shopee TH",
+    programme,
     provider_offer_id: 5030,
     filed_at: at(2),
   });
@@ -1675,8 +1682,14 @@ function buildMockUnclaimedConversions(searchParams: URLSearchParams) {
       sale_amount: "1290.00",
       ordered_at: at(9),
       held_since: at(8),
-      order_numbers: ["240915ABCD01"],
-      claims: [claim("c501", "64b7f0c2a1e4d5f6a7b8c9d0", "240915ABCD01")],
+      order_numbers: ["250927ABCD1234"],
+      claims: [
+        claim(
+          "665f0c0ffee00000000000c1",
+          "64b7f0c2a1e4d5f6a7b8c9d0",
+          "250927ABCD1234",
+        ),
+      ],
       claimant_ids: ["64b7f0c2a1e4d5f6a7b8c9d0"],
       attach_block: null,
     },
@@ -1700,10 +1713,20 @@ function buildMockUnclaimedConversions(searchParams: URLSearchParams) {
       sale_amount: "240.00",
       ordered_at: at(3),
       held_since: at(2),
-      order_numbers: ["240921IJKL03"],
+      order_numbers: ["LZ-88812", "AG-1"],
       claims: [
-        claim("c527a", "64b7f0c2a1e4d5f6a7b8c9d1", "240921IJKL03"),
-        claim("c527b", "64b7f0c2a1e4d5f6a7b8c9d2", "240921IJKL03"),
+        claim(
+          "665f0c0ffee00000000000c2",
+          "64b7f0c2a1e4d5f6a7b8c9d1",
+          "LZ-88812",
+          "Lazada TH",
+        ),
+        claim(
+          "665f0c0ffee00000000000c3",
+          "64b7f0c2a1e4d5f6a7b8c9d2",
+          "AG-1",
+          "Agoda",
+        ),
       ],
       claimant_ids: ["64b7f0c2a1e4d5f6a7b8c9d1", "64b7f0c2a1e4d5f6a7b8c9d2"],
       attach_block: "claims_conflict",
