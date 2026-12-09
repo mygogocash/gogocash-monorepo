@@ -18,8 +18,9 @@ import { Component, type ReactNode } from "react";
 const EditQuestPage = dynamic(() => import("./EditQuestPage"), {
   // The app's `next/dynamic` throws a failed load to the boundary below; the
   // other build of it hands the error to this fallback instead. Both say so.
-  loading: ({ error }) =>
-    error ? (
+  loading: ({ error }) => {
+    if (error && !isChunkLoadError(error)) throw error;
+    return error ? (
       <ChunkFailed />
     ) : (
       <div
@@ -29,8 +30,25 @@ const EditQuestPage = dynamic(() => import("./EditQuestPage"), {
       >
         Loading the quest editor…
       </div>
-    ),
+    );
+  },
 });
+
+/**
+ * Whether an error is a chunk that failed to load: webpack names it
+ * `ChunkLoadError` ("Loading chunk 12 failed", or "Loading CSS chunk"), and a
+ * browser's own `import()` says it in its own words. Anything else is a crash
+ * in the page, for the route's `error.tsx` (#7485 review round 3).
+ */
+export function isChunkLoadError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  return (
+    error.name === "ChunkLoadError" ||
+    /Loading (CSS )?chunk|Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/i.test(
+      error.message,
+    )
+  );
+}
 
 /** A chunk that failed to load: said, with a reload, never a blank page. */
 function ChunkFailed() {
@@ -52,20 +70,26 @@ function ChunkFailed() {
 
 /**
  * A chunk that fails to load (a deploy replaced it, or the network dropped)
- * says so, with a reload, instead of leaving a blank page.
+ * says so, with a reload, instead of leaving a blank page. Any other error is
+ * thrown on, so the route's `error.tsx` still sees a crash in the page.
  */
 export class ChunkFailure extends Component<
   { children: ReactNode },
-  { failed: boolean }
+  { error: unknown; failed: boolean }
 > {
-  state = { failed: false };
+  state = { error: undefined as unknown, failed: false };
 
-  static getDerivedStateFromError(): { failed: boolean } {
-    return { failed: true };
+  static getDerivedStateFromError(error: unknown): {
+    error: unknown;
+    failed: boolean;
+  } {
+    return { error, failed: true };
   }
 
   render() {
-    return this.state.failed ? <ChunkFailed /> : this.props.children;
+    if (!this.state.failed) return this.props.children;
+    if (!isChunkLoadError(this.state.error)) throw this.state.error;
+    return <ChunkFailed />;
   }
 }
 

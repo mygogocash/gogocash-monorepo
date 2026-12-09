@@ -7,6 +7,7 @@ import {
   type TaskDraft,
 } from "@/components/quest/questTaskEditor";
 import { getOfferDisplayName, type OfferLike } from "@/lib/offerDisplay";
+import { deriveQuestStatus } from "@/lib/questStatus";
 import {
   defaultQuestTaskWording,
   normalizeQuestTaskWordingDraft,
@@ -322,11 +323,33 @@ export type TasksProblems = {
 const CAP_WORDS = `Leave it blank for no cap, or enter a whole number from 1 to ${CAP_MAX_WORDS}.`;
 
 /**
- * What the task save checks beyond the fields: the quest it is built on, and
- * whether it has started (the server's word: the audience and caps lock
- * then, `TasksLocks.eligibility`).
+ * What the task save checks beyond the fields, as `PointService` judges it:
+ * the quest it is built on; whether it has started or ended, by its own
+ * dates (`deriveQuestStatus`), never by what its capabilities lock; whether
+ * the audience and caps are locked here, so a problem with them is said on
+ * the list's line, which can take focus; and the membership tiers that are
+ * switched on, once read (#7485 review round 3).
  */
-export type TasksSaveContext = { base: ResponseQuestDate; started: boolean };
+export type TasksSaveContext = {
+  base: ResponseQuestDate;
+  started: boolean;
+  ended?: boolean;
+  capsLocked?: boolean;
+  activeTierIds?: ReadonlySet<string> | null;
+};
+
+/** The quest's stage by its own dates, as the task save reads it. */
+export function questStage(
+  quest: ResponseQuestDate,
+  nowMs: number | undefined,
+): { started: boolean; ended: boolean } {
+  const status = deriveQuestStatus(
+    quest.start_date,
+    quest.end_date,
+    nowMs === undefined ? undefined : new Date(nowMs),
+  );
+  return { started: status !== "scheduled", ended: status === "close" };
+}
 
 function enabledTasks(draft: EditQuestTasks): TaskDraft[] {
   return draft.tasks.filter((task) => task.enabled !== false);
@@ -473,6 +496,25 @@ export function tasksProblems(
   if (readCap(draft.maxAwards) === "bad") {
     fields.push({ field: "maxAwards", message: CAP_WORDS });
   }
+  // Said on the list's line when the audience and caps are locked: a locked
+  // field cannot take focus (#7485 review round 3).
+  const eligibilityField: TasksField = context?.capsLocked
+    ? "taskCount"
+    : "maxReferrals";
+  const listWords: string[] = [];
+  if (
+    context?.activeTierIds &&
+    draft.audience === "membership_tiers" &&
+    draft.tierIds.some((id) => !context.activeTierIds?.has(id)) &&
+    // The API checks the tiers only on a save that changes what the quest
+    // pays (QUEST_MEMBERSHIP_TIERS_UNAVAILABLE).
+    tasksEconomicChange(context.base, draft, offers)
+  ) {
+    const message =
+      "A membership tier ticked here is switched off or gone, so the save would be refused. Untick it.";
+    if (context.capsLocked) listWords.push(message);
+    else fields.push({ field: "audience", message });
+  }
   if (readCap(draft.maxReferrals) === "bad") {
     fields.push({ field: "maxReferrals", message: CAP_WORDS });
   } else if (
@@ -487,32 +529,42 @@ export function tasksProblems(
       ? addsOrChangesReferralTerms(context.base, draft)
       : tasksEconomicChange(context.base, draft, offers))
   ) {
-    fields.push({
-      field: "maxReferrals",
-      message: context.started
-        ? "A new or changed friend referral task needs a limit on friends per member, and the limit cannot change once the quest has started. Switch the referral task off or undo its change."
-        : "A friend referral task needs a limit on how many friends each member can score. Enter 1 or more, or switch the referral task off.",
-    });
+    const message = context.started
+      ? "A new or changed friend referral task needs a limit on friends per member, and the limit cannot change once the quest has started. Switch the referral task off or undo its change."
+      : "A friend referral task needs a limit on how many friends each member can score. Enter 1 or more, or switch the referral task off.";
+    if (eligibilityField === "taskCount") listWords.push(message);
+    else fields.push({ field: "maxReferrals", message });
   }
   if (context) {
+    // The task save refuses any partner action ("Quest task_type is
+    // invalid"), a stored one included (#7485 review round 3).
+    const partner = draft.tasks.findIndex(
+      (task) => task.task_type === "partner_action",
+    );
+    if (partner >= 0) {
+      listWords.push(
+        `Task ${partner + 1} is a partner action, which the server no longer saves. Change its type or remove it.`,
+      );
+    }
     const enabled = enabledTasks(draft).length;
     if (upgradesRunningQuest(context, draft)) {
-      fields.push({
-        field: "taskCount",
-        message:
-          "This quest started with brand tasks only, so it cannot take a spend, referral or partner task, an audience or a cap now. Switch those tasks back to brand tasks or remove them.",
-      });
+      listWords.push(
+        "This quest started with brand tasks only, so it cannot take a spend, referral or partner task, an audience or a cap now. Switch those tasks back to brand tasks or remove them.",
+      );
+    } else if (context.ended) {
+      // An ended quest has no minimum.
     } else if (context.started && enabled < MIN_TASKS_WHILE_RUNNING) {
-      fields.push({
-        field: "taskCount",
-        message: "A running quest must keep at least one task switched on.",
-      });
+      listWords.push(
+        "A running quest must keep at least one task switched on.",
+      );
     } else if (!context.started && enabled < MIN_TASKS_BEFORE_START) {
-      fields.push({
-        field: "taskCount",
-        message: `A quest needs at least ${MIN_TASKS_BEFORE_START} tasks switched on before it starts. This list has ${enabled}; switched-off tasks do not count.`,
-      });
+      listWords.push(
+        `A quest needs at least ${MIN_TASKS_BEFORE_START} tasks switched on before it starts. This list has ${enabled}; switched-off tasks do not count.`,
+      );
     }
+  }
+  if (listWords.length > 0) {
+    fields.push({ field: "taskCount", message: listWords.join(" ") });
   }
   return { fields, tasks: questTaskErrors(draft.tasks, offers) };
 }

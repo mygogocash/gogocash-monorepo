@@ -8,6 +8,7 @@ import {
   changeTaskType,
   customerWords,
   eligibilityChanged,
+  questStage,
   onlyTaskKeysMoved,
   tasksChanged,
   tasksFromQuest,
@@ -508,6 +509,137 @@ describe("editQuestTasksModel: CodeRabbit round on #7485", () => {
     const onV2 = tasksFromQuest(v2);
     onV2.tasks[1] = changeTaskType(onV2.tasks[1]!, "spend_target");
     expect(upgradesRunningQuest({ base: v2, started: true }, onV2)).toBe(false);
+  });
+
+  it("reads the stage from the quest's own dates, never from what its capabilities lock (round 3)", () => {
+    const dated = quest({
+      start_date: "2027-01-01T00:00:00.000Z",
+      end_date: "2027-02-01T00:00:00.000Z",
+    } as Partial<ResponseQuestDate>);
+    const at = (iso: string) => Date.parse(iso);
+    expect(questStage(dated, at("2026-12-31T23:59:59.000Z"))).toEqual({
+      started: false,
+      ended: false,
+    });
+    expect(questStage(dated, at("2027-01-01T00:00:00.000Z"))).toEqual({
+      started: true,
+      ended: false,
+    });
+    expect(questStage(dated, at("2027-02-01T00:00:01.000Z"))).toEqual({
+      started: true,
+      ended: true,
+    });
+  });
+
+  it("an ended quest has no minimum of tasks switched on (round 3)", () => {
+    const base = five({ reward_model: "task_v2" });
+    const draft = tasksFromQuest(base);
+    draft.tasks = draft.tasks.map((task) => ({ ...task, enabled: false }));
+    expect(
+      listWords(
+        tasksProblems(draft, offers, { base, started: true, ended: true }),
+      ),
+    ).toEqual([]);
+  });
+
+  it("a stored partner action is refused by the task save, so it is said first (round 3)", () => {
+    const base = five({ reward_model: "task_v2" });
+    base.tasks![2] = {
+      task_key: "k3",
+      task_type: "partner_action",
+      points: 100,
+      sort_order: 2,
+      enabled: false,
+      partner_key: "p",
+      action_key: "a",
+      wording_en: "Do the thing",
+    } as NonNullable<ResponseQuestDate["tasks"]>[number];
+    base.tasks!.push({
+      ...base.tasks![0]!,
+      task_key: "k6",
+      sort_order: 5,
+      offer: "o6",
+    });
+    const draft = tasksFromQuest(base);
+    expect(
+      listWords(tasksProblems(draft, offers, { base, started: false })),
+    ).toEqual([
+      "Task 3 is a partner action, which the server no longer saves. Change its type or remove it.",
+    ]);
+    // Without one, nothing is said.
+    draft.tasks[2] = changeTaskType(draft.tasks[2]!, "spend_target");
+    expect(
+      listWords(tasksProblems(draft, offers, { base, started: false })),
+    ).not.toContainEqual(expect.stringContaining("partner action"));
+  });
+
+  it("a ticked tier switched off is refused on a save that changes what the quest pays, not on a wording one (round 3)", () => {
+    const base = five({
+      reward_model: "task_v2",
+      audience: { kind: "membership_tiers", tier_ids: ["gold", "old"] },
+    } as Partial<ResponseQuestDate>);
+    const active = new Set(["gold"]);
+    const tierWords =
+      "A membership tier ticked here is switched off or gone, so the save would be refused. Untick it.";
+    const audienceWords = (problems: ReturnType<typeof tasksProblems>) =>
+      problems.fields
+        .filter((f) => f.field === "audience")
+        .map((f) => f.message);
+    const reworded = tasksFromQuest(base);
+    reworded.tasks[0] = { ...reworded.tasks[0]!, wording_en: "Shop now" };
+    expect(
+      audienceWords(
+        tasksProblems(reworded, offers, {
+          base,
+          started: false,
+          activeTierIds: active,
+        }),
+      ),
+    ).toEqual([]);
+    const repriced = tasksFromQuest(base);
+    repriced.tasks[0] = { ...repriced.tasks[0]!, points: 999 };
+    const context = { base, started: false, activeTierIds: active };
+    expect(audienceWords(tasksProblems(repriced, offers, context))).toEqual([
+      tierWords,
+    ]);
+    // Before the tiers are read, nothing is judged.
+    expect(
+      audienceWords(
+        tasksProblems(repriced, offers, { ...context, activeTierIds: null }),
+      ),
+    ).toEqual([]);
+    // With the audience locked, said on the list's line, which takes focus.
+    const locked = tasksProblems(repriced, offers, {
+      ...context,
+      started: true,
+      capsLocked: true,
+    });
+    expect(audienceWords(locked)).toEqual([]);
+    expect(listWords(locked)).toEqual([tierWords]);
+    // Every tier ticked is on: nothing to say.
+    expect(
+      audienceWords(
+        tasksProblems(repriced, offers, {
+          ...context,
+          activeTierIds: new Set(["gold", "old"]),
+        }),
+      ),
+    ).toEqual([]);
+  });
+
+  it("with the caps locked, the referral cap refusal is said on the list's line (round 3)", () => {
+    const base = five({ reward_model: "task_v2" });
+    const draft = tasksFromQuest(base);
+    draft.tasks[0] = changeTaskType(draft.tasks[0]!, "friend_referral");
+    const locked = tasksProblems(draft, offers, {
+      base,
+      started: true,
+      capsLocked: true,
+    });
+    expect(referralWords(locked)).toEqual([]);
+    expect(listWords(locked)).toEqual([
+      "A new or changed friend referral task needs a limit on friends per member, and the limit cannot change once the quest has started. Switch the referral task off or undo its change.",
+    ]);
   });
 
   it("an unclear save is not in a read that moved only the task keys", () => {

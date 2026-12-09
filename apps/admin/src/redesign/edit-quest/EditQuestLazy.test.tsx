@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { cleanup, render, screen } from "@testing-library/react";
+import { Component, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -61,9 +62,13 @@ describe("Edit quest: its own chunk (#7485)", () => {
   });
 
   it("given a chunk that fails to load > says so, with a reload", async () => {
-    vi.doMock("./EditQuestPage", () => {
-      throw new Error("Failed to fetch dynamically imported module");
-    });
+    // A factory that throws is wrapped in vitest's own words, so the
+    // browser's error is thrown where the loader reads the page instead.
+    vi.doMock("./EditQuestPage", () => ({
+      get default(): never {
+        throw new TypeError("Failed to fetch dynamically imported module");
+      },
+    }));
     const { default: Lazy } = await import("./EditQuestLazy");
     const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
@@ -95,6 +100,89 @@ describe("Edit quest: its own chunk (#7485)", () => {
       );
     } finally {
       quiet.mockRestore();
+    }
+  });
+
+  it("given a crash in the page that is not a chunk > thrown on to the route's error boundary (round 3)", async () => {
+    const { ChunkFailure } = await import("./EditQuestLazy");
+    const crash = new TypeError("Cannot read properties of undefined");
+    function Broken(): never {
+      throw crash;
+    }
+    const caught: unknown[] = [];
+    class Outer extends Component<{ children: ReactNode }, { up: boolean }> {
+      state = { up: false };
+      static getDerivedStateFromError() {
+        return { up: true };
+      }
+      componentDidCatch(error: unknown) {
+        caught.push(error);
+      }
+      render() {
+        return this.state.up ? <p>route error page</p> : this.props.children;
+      }
+    }
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      render(
+        <Outer>
+          <ChunkFailure>
+            <Broken />
+          </ChunkFailure>
+        </Outer>,
+      );
+      expect(screen.getByText("route error page")).toBeTruthy();
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(caught).toContain(crash);
+    } finally {
+      quiet.mockRestore();
+    }
+  });
+
+  it("given the other build's loader hands a crash that is not a chunk to the fallback > thrown on too (round 3)", async () => {
+    type Loading = (props: { error?: Error | null }) => ReactNode;
+    const seen: { loading?: Loading } = {};
+    vi.doMock("next/dynamic", () => ({
+      default: (_load: unknown, options: { loading: Loading }) => {
+        seen.loading = options.loading;
+        return () => null;
+      },
+    }));
+    try {
+      await import("./EditQuestLazy");
+      const loading = seen.loading!;
+      const crash = new TypeError("Cannot read properties of undefined");
+      expect(() => loading({ error: crash })).toThrow(crash);
+      render(<>{loading({ error: new Error("Loading chunk 4 failed.") })}</>);
+      expect(screen.getByRole("alert").textContent).toMatch(
+        /Could not load the quest editor\./,
+      );
+    } finally {
+      vi.doUnmock("next/dynamic");
+    }
+  });
+
+  it("knows a chunk load by its name and by the words each browser uses, and nothing else (round 3)", async () => {
+    const { isChunkLoadError } = await import("./EditQuestLazy");
+    const named = new Error("anything");
+    named.name = "ChunkLoadError";
+    for (const error of [
+      named,
+      new Error("Loading chunk 12 failed."),
+      new Error("Loading CSS chunk 7 failed."),
+      new TypeError("Failed to fetch dynamically imported module: /x.js"),
+      new TypeError("Importing a module script failed."),
+      new TypeError("error loading dynamically imported module"),
+    ]) {
+      expect(isChunkLoadError(error), error.message).toBe(true);
+    }
+    for (const error of [
+      new TypeError("Cannot read properties of undefined"),
+      new Error("Request failed with status 500"),
+      "Loading chunk 1 failed",
+      undefined,
+    ]) {
+      expect(isChunkLoadError(error), String(error)).toBe(false);
     }
   });
 

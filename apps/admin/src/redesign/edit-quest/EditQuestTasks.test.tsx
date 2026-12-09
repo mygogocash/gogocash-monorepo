@@ -2526,9 +2526,12 @@ describe("EditQuestTasks: CodeRabbit round on #7485", () => {
   });
 
   it("given a running brand-only quest > a spend task is refused here, as the API would", async () => {
+    // Running by its dates: the save judges the stage as the API does.
     const legacy = quest({
       reward_model: "legacy_v1",
       reward_caps: { max_awards_per_user: null, max_referrals_per_user: null },
+      start_date: "2020-01-01T00:00:00.000Z",
+      end_date: "2099-01-01T00:00:00.000Z",
     });
     legacy.tasks = legacy.tasks?.filter(
       (task) => task.task_type === "brand_purchase",
@@ -2824,5 +2827,125 @@ describe("EditQuestTasks: CodeRabbit round on #7485", () => {
     expect(
       await within(editor).findByRole("option", { name: "Lazada TH" }),
     ).toBeTruthy();
+  });
+});
+
+describe("EditQuestTasks: KunanonJ round 3 on #7485", () => {
+  const frozen = () =>
+    caps({
+      can_edit_task_economics: false,
+      can_edit_task_economics_live: true,
+    });
+  const RUNNING_DATES = {
+    start_date: "2020-01-01T00:00:00.000Z",
+    end_date: "2099-01-01T00:00:00.000Z",
+  };
+
+  it("given a frozen quest that has not started > judged by its dates: the minimum before the start, never 'started'", async () => {
+    api.effective.mockResolvedValue(frozen());
+    renderPage();
+    const form = await openForm();
+    await userEvent.click(
+      within(rows(form)[4] as HTMLElement).getByRole("button", {
+        name: /^Remove task 5, /,
+      }),
+    );
+    await userEvent.click(saveTasks(form));
+    const alert = await within(form).findByText(
+      "A quest needs at least 5 tasks switched on before it starts. This list has 4; switched-off tasks do not count.",
+    );
+    expect(document.activeElement).toBe(alert);
+    expect(within(form).queryByText(/must keep at least one task/)).toBeNull();
+    expect(api.saveTasks).not.toHaveBeenCalled();
+  });
+
+  it("given a running quest with the caps locked and a repriced uncapped referral task > said on the list's line, which takes focus", async () => {
+    api.list.mockResolvedValue([
+      quest({
+        ...RUNNING_DATES,
+        reward_caps: {
+          max_awards_per_user: null,
+          max_referrals_per_user: null,
+        },
+      }),
+    ]);
+    api.effective.mockResolvedValue(frozen());
+    renderPage();
+    const form = await openForm();
+    const cap = within(form).getByLabelText(
+      /^Max referrals per member/,
+    ) as HTMLInputElement;
+    expect(cap.disabled).toBe(true);
+    const editor = await editTask(form, 2);
+    const points = within(editor).getByLabelText("Points");
+    await userEvent.clear(points);
+    await userEvent.type(points, "400");
+    await userEvent.click(saveTasks(form));
+    const alert = await within(form).findByText(
+      "A new or changed friend referral task needs a limit on friends per member, and the limit cannot change once the quest has started. Switch the referral task off or undo its change.",
+    );
+    expect(alert).toHaveAttribute("role", "alert");
+    expect(document.activeElement).toBe(alert);
+    expect(document.activeElement).not.toBe(cap);
+    expect(api.saveTasks).not.toHaveBeenCalled();
+  });
+
+  it("given a ticked tier switched off and a save that changes the points > says so on the audience, sends nothing", async () => {
+    api.list.mockResolvedValue([
+      quest({ audience: { kind: "membership_tiers", tier_ids: ["gold"] } }),
+    ]);
+    api.tiers.mockResolvedValue([
+      { id: "silver", name: "Silver", isActive: true },
+      { id: "gold", name: "Gold", isActive: false },
+    ]);
+    renderPage();
+    const form = await openForm();
+    await within(form).findByLabelText("Gold (switched off)");
+    const editor = await editTask(form, 0);
+    const points = within(editor).getByLabelText("Points");
+    await userEvent.clear(points);
+    await userEvent.type(points, "250");
+    await userEvent.click(saveTasks(form));
+    expect(
+      await within(form).findByText(
+        "A membership tier ticked here is switched off or gone, so the save would be refused. Untick it.",
+      ),
+    ).toBeTruthy();
+    expect(api.saveTasks).not.toHaveBeenCalled();
+  });
+
+  it("Check, not saved, and a tier the held save ticks was switched off since > says what to fix, not that Save sends it", async () => {
+    api.list.mockResolvedValue([
+      quest({ audience: { kind: "membership_tiers", tier_ids: ["gold"] } }),
+    ]);
+    api.saveTasks.mockRejectedValueOnce(
+      new Error("timeout of 30000ms exceeded"),
+    );
+    const client = appClient();
+    const view = renderPage(client);
+    let form = await openForm();
+    const editor = await editTask(form, 0);
+    const points = within(editor).getByLabelText("Points");
+    await userEvent.clear(points);
+    await userEvent.type(points, "250");
+    await userEvent.click(saveTasks(form));
+    await within(form).findByRole("button", { name: /try again/i });
+    view.unmount();
+    api.tiers.mockResolvedValue([
+      { id: "silver", name: "Silver", isActive: true },
+      { id: "gold", name: "Gold", isActive: false },
+    ]);
+    renderPage(client);
+    form = await tasksForm();
+    await within(form).findByLabelText("Gold (switched off)");
+    await userEvent.click(
+      await within(form).findByRole("button", {
+        name: "Check if the tasks were saved",
+      }),
+    );
+    expect(
+      await within(form).findByText(/some need fixing before Save tasks/),
+    ).toBeTruthy();
+    expect(within(form).queryByText(/and Save tasks sends them/)).toBeNull();
   });
 });
