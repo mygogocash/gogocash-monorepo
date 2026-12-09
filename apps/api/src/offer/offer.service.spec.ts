@@ -22,7 +22,10 @@ import { OFFER_PUBLIC_CMS_READ_PORT_PROVIDER } from './offer-public-cms-read.mon
 import { OFFER_SEARCH_CATALOGUE_READ_PORT_PROVIDER } from './offer-search-catalogue-read.mongo.adapter';
 import { BRAND_NAME_LOOKUP_PORT_PROVIDER } from './brand-name-lookup.mongo.adapter';
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
-import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import {
+  MongoTransactionAdapter,
+  mongoSessionOf,
+} from 'src/data-access/transaction.mongo.adapter';
 import {
   TransactionPort,
   type TransactionToken,
@@ -191,7 +194,11 @@ describe('OfferService', () => {
       return fn(tx);
     });
   let analytics: { capture: jest.Mock };
-  let adminActivity: { append: jest.Mock; appendRequired: jest.Mock };
+  let adminActivity: {
+    append: jest.Mock;
+    appendRequiredInTx: jest.Mock;
+  };
+  let recordedCouponSessions: unknown[];
   // #3960: coupon saves and their event share one transaction.
   let couponSession: {
     withTransaction: jest.Mock;
@@ -200,10 +207,15 @@ describe('OfferService', () => {
 
   beforeEach(async () => {
     integrityTokens = [];
+    recordedCouponSessions = [];
     analytics = { capture: jest.fn().mockResolvedValue(undefined) };
     adminActivity = {
       append: jest.fn().mockResolvedValue(undefined),
-      appendRequired: jest.fn().mockResolvedValue(undefined),
+      appendRequiredInTx: jest.fn(
+        async (_entry: unknown, tx: TransactionToken) => {
+          recordedCouponSessions.push(mongoSessionOf(tx));
+        },
+      ),
     };
     couponSession = {
       withTransaction: jest.fn(async (work: () => Promise<unknown>) => work()),
@@ -5442,13 +5454,14 @@ describe('OfferService', () => {
       ]);
       await saveCoupon(baseBody());
       // #3960: in the create's own transaction.
-      expect(adminActivity.appendRequired).toHaveBeenCalledWith(
+      expect(adminActivity.appendRequiredInTx).toHaveBeenCalledWith(
         expect.objectContaining({
           action: 'brand_coupon.created',
           entity_type: 'brand_coupon',
         }),
-        couponSession,
+        expect.objectContaining({ kind: 'transaction-token' }),
       );
+      expect(recordedCouponSessions).toEqual([couponSession]);
       expect(adminActivity.append).not.toHaveBeenCalled();
     });
 

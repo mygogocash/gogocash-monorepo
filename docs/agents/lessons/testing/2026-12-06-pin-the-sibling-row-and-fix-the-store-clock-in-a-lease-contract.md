@@ -1,0 +1,5 @@
+# Pin the sibling row, the lease key and the no-op write of a lease port contract
+
+- Lesson: In a contract over a collection that holds more than one lease, a helper that reads the other leases must compare them with the rows the test stored, never with a constant that turns into `[]` when none was read, or a write that deletes the sibling passes. Pin a lease-key guard with an unexpired sibling that holds the same token (an expired one is blocked by the expiry guard alone). Pin a "matched, not modified" answer by fixing the store's write time (fake timers that fake only `Date`) so the second write sends the same `updatedAt`, and make the fake count `modifiedCount` from the before and after images, timestamps included.
+- Why: On #8036 CodeRabbit showed three tests that stayed green when the guard they claim was dropped: the sibling check expected `[]` when no sibling was read, the renewal test's sibling had already run out, and the second checkpoint changed `updatedAt` so an adapter reading `modifiedCount` still answered true. The fake reported `modifiedCount: 1` for every match, so it could not tell the two apart either.
+- Source: #8036 fix round 1

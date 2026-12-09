@@ -41,7 +41,14 @@ function harness(
     /** The recipient port's index setup fails. */
     recipientIndexError?: Error;
     inboxIndexError?: Error;
-    auditDb?: unknown;
+    auditReport?: {
+      audience_count: number;
+      cross_check_count: number;
+      counts_match: boolean;
+      by_market: Array<{ value: string; count: number }>;
+      by_country: Array<{ value: string; count: number }>;
+      by_membership_tier: Array<{ value: string; count: number }>;
+    } | null;
   } = {},
 ) {
   const countCalls: Record<string, unknown>[] = [];
@@ -58,10 +65,6 @@ function harness(
     ...(options.campaign ?? {}),
   };
   let dueLeaseClaimed = false;
-
-  // The model is only the audit's raw database handle now (#6400 Part 23):
-  // every write goes through the campaign port.
-  const campaignModel = options.auditDb ? { db: { db: options.auditDb } } : {};
 
   // The six compare-and-set writes of the admin's state changes (#6400 Part
   // 22). Like the stored campaign, each answers the row after the write, or
@@ -229,6 +232,7 @@ function harness(
     findInMarket: jest.fn(() =>
       Promise.resolve(options.campaign === null ? null : { ...stored }),
     ),
+    auditAudience: jest.fn(() => Promise.resolve(options.auditReport ?? null)),
   };
 
   // The campaign outbox port (#6400 Part 16). What the adapter sends for each
@@ -284,7 +288,6 @@ function harness(
   };
 
   const service = new NotificationCampaignService(
-    campaignModel as never,
     outbox as never,
     recipients as never,
     // The member reads run in the module's adapter (#6400 Part 24c): the
@@ -298,7 +301,6 @@ function harness(
   return {
     service,
     updates,
-    campaignModel,
     campaigns,
     outbox,
     recipients,
@@ -1620,30 +1622,13 @@ describe('send — inbox guards', () => {
   });
 
   it('sends an approved claim, pins the copy it validated, records the sender and the audience audit', async () => {
-    const auditDb = {
-      collection: (name: string) =>
-        name === 'notification_campaigns'
-          ? {
-              findOne: () =>
-                Promise.resolve({
-                  market: 'TH',
-                  audience: { markets: ['TH'] },
-                }),
-            }
-          : {
-              countDocuments: () => Promise.resolve(3),
-              aggregate: () => ({
-                toArray: () =>
-                  Promise.resolve([
-                    {
-                      by_market: [{ _id: 'TH', count: 3 }],
-                      by_country: [{ _id: 'TH', count: 3 }],
-                      by_tier: [],
-                      cross_check: [{ count: 3 }],
-                    },
-                  ]),
-              }),
-            },
+    const auditReport = {
+      audience_count: 3,
+      cross_check_count: 3,
+      counts_match: true,
+      by_market: [{ value: 'TH', count: 3 }],
+      by_country: [{ value: 'TH', count: 3 }],
+      by_membership_tier: [],
     };
     const approvedClaim = {
       ...SERVICE_UPDATE,
@@ -1653,7 +1638,7 @@ describe('send — inbox guards', () => {
     };
     const h = harness({
       userCount: 3,
-      auditDb,
+      auditReport,
       campaign: {
         ...approvedClaim,
         approved_by: 'approver-1',

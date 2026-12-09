@@ -54,12 +54,19 @@ import {
   FirebaseAuthGuard,
   resetSessionVersionCacheForTests,
 } from './firebase-auth.guard';
+import {
+  MEMBER_GUARD_ACCOUNTS_PORT_PROVIDER,
+  MongoMemberGuardAccountsAdapter,
+} from './member-guard-accounts.mongo.adapter';
 import { OptionalFirebaseAuthGuard } from './optional-firebase-auth.guard';
 import { OtpService } from './otp.service';
 import { RateLimitGuard } from './rate-limit.guard';
 import { MobileAuthHandoff } from './schemas/mobile-auth-handoff.schema';
 import { SiweNonce } from './schemas/siwe-nonce.schema';
 import { TelegramAuthReplay } from './schemas/telegram-auth-replay.schema';
+import { SIWE_NONCE_PORT_PROVIDER } from './siwe-nonce.mongo.adapter';
+import { TELEGRAM_AUTH_REPLAY_PORT_PROVIDER } from './telegram-auth-replay.mongo.adapter';
+import { MOBILE_AUTH_HANDOFF_PORT_PROVIDER } from './mobile-auth-handoff.mongo.adapter';
 
 /**
  * #6399 Part 10, PR A: what `FirebaseAuthGuard` sends and answers today, on a
@@ -620,8 +627,14 @@ describeMongo('FirebaseAuthGuard before the Part 10 move', () => {
       UserSchema,
       REFUSING_READS,
     );
-    guard = new FirebaseAuthGuard(users, jwt);
-    refusingGuard = new FirebaseAuthGuard(refusingReads, jwt);
+    guard = new FirebaseAuthGuard(
+      new MongoMemberGuardAccountsAdapter(users),
+      jwt,
+    );
+    refusingGuard = new FirebaseAuthGuard(
+      new MongoMemberGuardAccountsAdapter(refusingReads),
+      jwt,
+    );
   });
 
   beforeEach(async () => {
@@ -1440,6 +1453,10 @@ describeMongo('FirebaseAuthGuard before the Part 10 move', () => {
           UserService,
           AuthService,
           { provide: getModelToken(User.name), useValue: users },
+          MEMBER_GUARD_ACCOUNTS_PORT_PROVIDER,
+          SIWE_NONCE_PORT_PROVIDER,
+          TELEGRAM_AUTH_REPLAY_PORT_PROVIDER,
+          MOBILE_AUTH_HANDOFF_PORT_PROVIDER,
           ...[
             DataExportClaim,
             NotificationDelivery,

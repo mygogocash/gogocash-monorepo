@@ -6,14 +6,16 @@
       "kind": "opening",
       "file": "withdraw/admin-member-erasure.service.ts",
       "enclosing": "AdminMemberErasureService.scheduleErasure",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
         "userModel"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "this.adminActivity.appendRequired"
+        "AdminMemberErasurePort.stampDeletionRequest",
+        "AdminMemberErasurePort.stampFollowerDeletions",
+        "this.appendActivityInRun"
       ],
       "unresolved": false
     },
@@ -21,14 +23,15 @@
       "kind": "opening",
       "file": "withdraw/admin-member-erasure.service.ts",
       "enclosing": "AdminMemberErasureService.adoptFollowedDeletion",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
         "userModel"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "this.adminActivity.appendRequired"
+        "AdminMemberErasurePort.clearDeletionFollows",
+        "this.appendActivityInRun"
       ],
       "unresolved": false
     }

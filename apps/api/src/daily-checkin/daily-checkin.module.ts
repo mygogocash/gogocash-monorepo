@@ -40,10 +40,9 @@ import {
  * `DailyCheckinDataModule`, so PdpaModule and UserModule never mount the
  * routes.
  *
- * The claim's three ports (the transaction, the check-in rows and the Point
- * row) follow `DATA_STORE` together: MongoDB unless it is `postgres`, then
- * all three on the one Postgres pool (`daily-checkin-store.providers.ts`).
- * The member port stays on MongoDB, where the users are.
+ * The claim's four ports (the transaction, the check-in rows, the Point
+ * row, and the member existence check) follow `DATA_STORE` together: MongoDB
+ * unless it is `postgres`, then all four on the one Postgres pool.
  */
 @Module({
   imports: [

@@ -17,6 +17,7 @@ import {
   methodLabels,
   programmeRulesStatusLines,
 } from "@/lib/programmeRules";
+import { safeHttpUrl } from "@/lib/securityPrimitives";
 import type { Offer } from "@/types/api";
 
 import FormField from "../../ui/FormField";
@@ -39,18 +40,6 @@ function choicesFrom(view: ProgrammeRulesView): Record<string, Choice> {
         : "";
   }
   return choices;
-}
-
-function safeHttp(value: string): string | null {
-  try {
-    const url = new URL(value);
-    if (url.protocol === "https:" || url.protocol === "http:") {
-      return url.toString();
-    }
-  } catch {
-    return null;
-  }
-  return null;
 }
 
 /**
@@ -253,7 +242,7 @@ export default function RulesSection({
                 {
                   label: "Source",
                   value: current?.source_url
-                    ? (safeHttp(current.source_url) ?? current.source_url)
+                    ? (safeHttpUrl(current.source_url) ?? current.source_url)
                     : "—",
                   mono: Boolean(current?.source_url),
                 },

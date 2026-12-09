@@ -734,4 +734,82 @@ describeLocal('runMigrations on PostgreSQL', () => {
       }
     });
   });
+
+  describe('#6736 L1 & L2 guards', () => {
+    it('refuses a migration file that issues COMMIT or ROLLBACK before recording it', async () => {
+      for (const [label, badSql] of [
+        ['xactcommit', 'CREATE TABLE sneaky_commit (id int); COMMIT;'],
+        ['xactrollback', 'CREATE TABLE sneaky_rollback (id int); ROLLBACK;'],
+      ] as const) {
+        const dir = tempFolder();
+        fs.writeFileSync(path.join(dir, '0001_bad.sql'), badSql);
+        const { schema, pool } = await fresh(label);
+        await expect(
+          runMigrations(pool, schema, { apply: true, dir }),
+        ).rejects.toMatchObject({ reason: 'failed' });
+        const dry = await runMigrations(pool, schema, { dir });
+        expect(dry.counts.applied).toBe(0);
+        expect(dry.counts.pending).toBe(1);
+      }
+    });
+
+    it('refuses missing before any pending file runs in the same apply', async () => {
+      const dir = tempFolder();
+      fs.writeFileSync(
+        path.join(dir, '0001_first.sql'),
+        'CREATE TABLE first_t (id int);',
+      );
+      fs.writeFileSync(
+        path.join(dir, '0002_second.sql'),
+        'CREATE TABLE second_t (id int);',
+      );
+      const { schema, pool } = await fresh('missingbefore');
+      await runMigrations(pool, schema, { apply: true, dir });
+      fs.rmSync(path.join(dir, '0002_second.sql'));
+      fs.writeFileSync(
+        path.join(dir, '0002_pending.sql'),
+        'CREATE TABLE should_not_exist (id int);',
+      );
+      await expect(
+        runMigrations(pool, schema, { apply: true, dir }),
+      ).rejects.toMatchObject({ reason: 'missing' });
+      const tableCheck = await inspect.query<{ count: string }>(
+        `SELECT count(*)::text AS count FROM information_schema.tables WHERE table_schema = $1 AND table_name = 'should_not_exist'`,
+        [schema],
+      );
+      expect(tableCheck.rows[0]?.count).toBe('0');
+    });
+
+    it('discards the pooled connection (release(true)) when pg_advisory_unlock fails', async () => {
+      const dir = tempFolder();
+      fs.writeFileSync(
+        path.join(dir, '0001_ok.sql'),
+        'CREATE TABLE ok_t (id int);',
+      );
+      const { schema, pool } = await fresh('unlockdiscard');
+      const realConnect = pool.connect.bind(pool);
+      const releaseCalls: boolean[] = [];
+      const wrappedPool = {
+        async connect() {
+          const client = await realConnect();
+          const origQuery = client.query.bind(client);
+          const origRelease = client.release.bind(client);
+          const patched = Object.create(client) as typeof client;
+          patched.query = ((sql: unknown, params?: unknown) => {
+            if (typeof sql === 'string' && sql.includes('pg_advisory_unlock')) {
+              return Promise.reject(new Error('unlock failed'));
+            }
+            return origQuery(sql as never, params as never);
+          }) as typeof client.query;
+          patched.release = ((err?: boolean | Error) => {
+            releaseCalls.push(Boolean(err));
+            origRelease(true);
+          }) as typeof client.release;
+          return patched;
+        },
+      };
+      await runMigrations(wrappedPool, schema, { apply: true, dir });
+      expect(releaseCalls).toEqual([true]);
+    });
+  });
 });

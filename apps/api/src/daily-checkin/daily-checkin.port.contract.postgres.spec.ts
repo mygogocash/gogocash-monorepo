@@ -1,12 +1,10 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { PrismaPg } from '@prisma/adapter-pg';
-import { raw, sqltag as sql } from '@prisma/client/runtime/client';
 import { Types } from 'mongoose';
 import type { Pool } from 'pg';
 
-import { generatePrismaClient } from 'src/data-access/postgres/generate-prisma-client';
+import type { PgQueryExecutor } from 'src/data-access/postgres/pg-sql';
 import { PostgresTransactionAdapter } from 'src/data-access/postgres/transaction.postgres.adapter';
 import { uniqueViolationName } from 'src/data-access/postgres/unique-violation-name';
 import {
@@ -19,10 +17,7 @@ import {
   withSessionTimeZone,
 } from 'src/test-support/session-time-zone';
 
-import {
-  DailyCheckinPostgresAdapter,
-  type DailyCheckinPrisma,
-} from './daily-checkin.postgres.adapter';
+import { DailyCheckinPostgresAdapter } from './daily-checkin.postgres.adapter';
 import type { NewDailyCheckin } from './daily-checkin.port';
 import { describeDailyCheckinPortContract } from './daily-checkin.port.contract';
 
@@ -41,12 +36,6 @@ const MIGRATION = '0002_daily_checkins.sql';
 const FENCE_MIGRATION = '0004_daily_checkin_first_claim_fences.sql';
 const TABLE = 'daily_checkins';
 const FENCE_TABLE = 'daily_checkin_first_claim_fences';
-const API_DIR = path.resolve(__dirname, '../..');
-
-/** The generated client is loaded at run time, after `generatePrismaClient()` made it. */
-interface PrismaHandle extends DailyCheckinPrisma {
-  $disconnect(): Promise<void>;
-}
 
 /**
  * Runs one migration file in one transaction with the tables created in
@@ -85,11 +74,8 @@ describePostgres('DailyCheckinPostgresAdapter on PostgreSQL (#6602)', () => {
   let pool: Pool;
   let reads: Pool;
   let migrations: Pool;
-  let prisma: PrismaHandle;
-  let PrismaClientCtor: new (options: { adapter: unknown }) => PrismaHandle;
 
   beforeAll(async () => {
-    generatePrismaClient();
     server = await startTestPostgres();
     schema = await server.createSchema('main');
     brokenSchema = await server.createSchema('broken');
@@ -97,17 +83,6 @@ describePostgres('DailyCheckinPostgresAdapter on PostgreSQL (#6602)', () => {
     pool = server.newPool(4);
     reads = server.newPool(1);
     migrations = server.newPool(1);
-    // @prisma/adapter-pg types its pool from its own @types/pg (see
-    // prisma-client.spec.ts), hence the cast.
-    const generated = (await import(
-      path.join(API_DIR, 'node_modules', '.generated', 'prisma', 'client.ts')
-    )) as {
-      PrismaClient: new (options: { adapter: unknown }) => PrismaHandle;
-    };
-    PrismaClientCtor = generated.PrismaClient;
-    prisma = new generated.PrismaClient({
-      adapter: new PrismaPg(server.newPool(4) as never),
-    });
     await applyMigration(migrations, MIGRATION, schema);
     await applyMigration(migrations, FENCE_MIGRATION, schema);
     // A view every read of which fails (division by zero) and which takes no
@@ -121,11 +96,10 @@ describePostgres('DailyCheckinPostgresAdapter on PostgreSQL (#6602)', () => {
   });
 
   afterAll(async () => {
-    await prisma?.$disconnect().catch(() => undefined);
     await server?.stop();
   });
 
-  const port = () => new DailyCheckinPostgresAdapter(prisma, schema);
+  const port = () => new DailyCheckinPostgresAdapter(pool, schema);
 
   describeDailyCheckinPortContract('PostgreSQL', () => ({
     port,
@@ -194,13 +168,13 @@ describePostgres('DailyCheckinPostgresAdapter on PostgreSQL (#6602)', () => {
         ],
       );
     },
-    brokenPort: () => new DailyCheckinPostgresAdapter(prisma, brokenSchema),
+    brokenPort: () => new DailyCheckinPostgresAdapter(pool, brokenSchema),
     transientError: () =>
       Object.assign(new Error('planned transient failure'), { code: '40001' }),
   }));
 
   it('ensureStorage throws where the table does not exist, and does not create it', async () => {
-    const empty = new DailyCheckinPostgresAdapter(prisma, emptySchema);
+    const empty = new DailyCheckinPostgresAdapter(pool, emptySchema);
     await expect(empty.ensureStorage()).rejects.toThrow(/migration 0002/);
     const found = await reads.query(
       `SELECT to_regclass('"${emptySchema}".${TABLE}') AS t`,
@@ -237,7 +211,7 @@ describePostgres('DailyCheckinPostgresAdapter on PostgreSQL (#6602)', () => {
   it('ensureStorage throws where only the fence table is missing, naming migration 0004, and does not create it', async () => {
     const half = await server.createSchema('half');
     await applyMigration(migrations, MIGRATION, half);
-    const adapter = new DailyCheckinPostgresAdapter(prisma, half);
+    const adapter = new DailyCheckinPostgresAdapter(pool, half);
     await expect(adapter.ensureStorage()).rejects.toThrow(/migration 0004/);
     const found = await reads.query(
       `SELECT to_regclass('"${half}".${FENCE_TABLE}') AS t`,
@@ -452,21 +426,18 @@ describePostgres('DailyCheckinPostgresAdapter on PostgreSQL (#6602)', () => {
     ): Promise<void> {
       await withSessionTimeZone(zone, async () => {
         const txPool = server.newPool(1);
-        const client = new PrismaClientCtor({
-          adapter: new PrismaPg(server.newPool(1) as never),
-        });
+        const adapterPool = server.newPool(1);
         try {
           const shown = await txPool.query('SHOW TimeZone');
           expect(shown.rows).toEqual([{ TimeZone: zone }]);
-          expect(await client.$queryRaw(sql`SHOW TimeZone`)).toEqual([
-            { TimeZone: zone },
-          ]);
+          const adapterShown = await adapterPool.query('SHOW TimeZone');
+          expect(adapterShown.rows).toEqual([{ TimeZone: zone }]);
           await run({
-            adapter: new DailyCheckinPostgresAdapter(client, schema),
+            adapter: new DailyCheckinPostgresAdapter(adapterPool, schema),
             transactions: new PostgresTransactionAdapter(txPool),
           });
         } finally {
-          await client.$disconnect().catch(() => undefined);
+          await adapterPool.end().catch(() => undefined);
           await txPool.end().catch(() => undefined);
         }
       });
@@ -548,50 +519,46 @@ describePostgres('DailyCheckinPostgresAdapter on PostgreSQL (#6602)', () => {
   });
 
   describe('a real unique violation', () => {
-    it("reaches the adapter as the driver's own error, with the constraint at meta.driverAdapterError, and is this table's duplicate", async () => {
+    it("reaches the adapter as the driver's own error, with the constraint on `constraint`, and is this table's duplicate", async () => {
       await reads.query(`TRUNCATE "${schema}".${TABLE}`);
       const user = new Types.ObjectId();
       const insertRow = () =>
-        prisma.$executeRaw(
-          sql`INSERT INTO ${raw(`"${schema}".${TABLE}`)}
-                (id, user_id, day_key, cycle_id, cycle_day, streak_length,
-                 points, schedule_version, point_idempotency_key)
-              VALUES (${new Types.ObjectId().toHexString()}, ${user.toHexString()},
-                      '2026-11-01', '2026-11-01', 1, 1, 5, 'v', ${new Types.ObjectId().toHexString()})`,
+        pool.query(
+          `INSERT INTO "${schema}".${TABLE}
+             (id, user_id, day_key, cycle_id, cycle_day, streak_length,
+              points, schedule_version, point_idempotency_key)
+           VALUES ($1, $2, '2026-11-01', '2026-11-01', 1, 1, 5, 'v', $3)`,
+          [
+            new Types.ObjectId().toHexString(),
+            user.toHexString(),
+            new Types.ObjectId().toHexString(),
+          ],
         );
       await insertRow();
       const error = await insertRow().then(
         () => undefined,
         (e: unknown) => e,
       );
-      // Shape 1, not the bare `constraint` field of the second shape.
-      expect(
-        (
-          error as {
-            meta?: {
-              driverAdapterError?: {
-                cause?: { constraint?: { index?: string } };
-              };
-            };
-          }
-        ).meta?.driverAdapterError?.cause?.constraint?.index,
-      ).toBe('uniq_daily_checkin_user_day');
+      expect((error as { constraint?: unknown }).constraint).toBe(
+        'uniq_daily_checkin_user_day',
+      );
       expect(uniqueViolationName(error)).toBe('uniq_daily_checkin_user_day');
     });
   });
 });
 
 describe('DailyCheckinPostgresAdapter without a server', () => {
-  it('refuses a limit that is NaN or infinite as no limit, not as `LIMIT NULL` bound by Prisma', async () => {
+  it('refuses a limit that is NaN or infinite as no limit, not as a bound LIMIT', async () => {
     const statements: string[] = [];
-    const client = {
-      $queryRaw: (query: { strings?: readonly string[]; sql?: string }) => {
-        statements.push(query.sql ?? (query.strings ?? []).join('?'));
+    const executor: PgQueryExecutor = {
+      query: (stmt) => {
+        statements.push(stmt.compile().text);
         return Promise.resolve([]);
       },
-      $executeRaw: () => Promise.resolve(0),
-    } as unknown as DailyCheckinPrisma;
-    const adapter = new DailyCheckinPostgresAdapter(client);
+      queryOne: () => Promise.resolve(null),
+      execute: () => Promise.resolve(0),
+    };
+    const adapter = new DailyCheckinPostgresAdapter(executor);
     const user = new Types.ObjectId();
     for (const limit of [NaN, Infinity, -Infinity]) {
       await adapter.findRecentForMember(user, { limit });

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeQueryClient } from "@/lib/query/queryClient";
 
-import CountUp from "./CountUp";
+import CountUp, { resetCountUp } from "./CountUp";
 import SummaryFrames from "./SummaryFrames";
 
 let frames: FrameRequestCallback[] = [];
@@ -14,6 +14,8 @@ let reduced = false;
 let motionListeners: ((event: { matches: boolean }) => void)[] = [];
 
 beforeEach(() => {
+  resetCountUp();
+  window.history.replaceState(null, "", "/transactions");
   frames = [];
   reduced = false;
   motionListeners = [];
@@ -54,6 +56,40 @@ function shownDigits(container: HTMLElement): string | null {
 }
 
 describe("CountUp", () => {
+  it("counts on a page's first visit only: coming back draws the figure at once", () => {
+    const first = render(<CountUp value={10} />);
+    expect(shownDigits(first.container)).toBe("0");
+    first.unmount();
+    window.history.replaceState(null, "", "/roles");
+    render(<CountUp value={5} />).unmount();
+    window.history.replaceState(null, "", "/transactions");
+    frames = [];
+    const back = render(<CountUp value={10} />);
+    expect(back.container.innerHTML).toBe("10");
+    expect(frames).toHaveLength(0);
+  });
+
+  it("frames that appear together on a first visit all count", () => {
+    const { container } = render(
+      <>
+        <CountUp value={10} />
+        <CountUp value={20} />
+      </>,
+    );
+    expect(container.querySelectorAll('[aria-hidden="true"]')).toHaveLength(2);
+  });
+
+  it("a figure drawn at once under reduced motion is not counted when motion comes back", () => {
+    reduced = true;
+    const { container, rerender } = render(<CountUp value={10} />);
+    expect(container.innerHTML).toBe("10");
+    reduced = false;
+    rerender(<CountUp value="—" />);
+    rerender(<CountUp value={10} />);
+    expect(container.innerHTML).toBe("10");
+    expect(frames).toHaveLength(0);
+  });
+
   it("counts up from 0 and lands on the page's exact text, which a screen reader hears all along", () => {
     const { container } = render(<CountUp value="1,290.00" />);
     expect(shownDigits(container)).toBe("0.00");

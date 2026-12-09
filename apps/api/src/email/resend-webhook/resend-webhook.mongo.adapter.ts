@@ -1,6 +1,11 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
+
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
 import { NotificationDelivery } from '../../notification/schemas/notification-delivery.schema';
 import { OpsAlertDelivery } from '../../ops-alert/schemas/ops-alert-delivery.schema';
@@ -17,6 +22,7 @@ import {
   type ResendMemberSend,
   type StoredResendWebhookEvent,
 } from './resend-webhook.port';
+import { PostgresResendWebhookAdapter } from './resend-webhook.postgres.adapter';
 import { ResendWebhookEvent } from './schemas/resend-webhook-event.schema';
 
 /** MongoDB's duplicate key error: the unique `webhook_id` index refused the row. */
@@ -203,8 +209,39 @@ function ledgerUpdate(outcome: ResendLedgerOutcome): {
   };
 }
 
-/** The Resend webhook port, on MongoDB, for a module's providers. */
+/** The Resend webhook port provider switching via `DATA_STORE`. */
 export const RESEND_WEBHOOK_PORT_PROVIDER: Provider = {
   provide: ResendWebhookPort,
-  useClass: MongoResendWebhookAdapter,
+  useFactory: (
+    pool?: Pool | null,
+    inbox?: Model<ResendWebhookEvent>,
+    notificationDeliveries?: Model<NotificationDelivery>,
+    opsAlertDeliveries?: Model<OpsAlertDelivery>,
+    users?: Model<User>,
+  ): ResendWebhookPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresResendWebhookAdapter(pool);
+    }
+    if (!inbox || !notificationDeliveries || !opsAlertDeliveries || !users) {
+      throw new Error(
+        'MongoResendWebhookAdapter requires Mongoose models when DATA_STORE is mongodb',
+      );
+    }
+    return new MongoResendWebhookAdapter(
+      inbox,
+      notificationDeliveries,
+      opsAlertDeliveries,
+      users,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(ResendWebhookEvent.name), optional: true },
+    { token: getModelToken(NotificationDelivery.name), optional: true },
+    { token: getModelToken(OpsAlertDelivery.name), optional: true },
+    { token: getModelToken(User.name), optional: true },
+  ],
 };

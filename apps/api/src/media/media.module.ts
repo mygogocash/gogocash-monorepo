@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 
+import { DataAccessModule } from 'src/data-access/data-access.module';
 import { GoogleDriveModule } from 'src/google-drive/google-drive.module';
 
 import { R2ObjectStorageService } from './r2-object-storage.service';
@@ -16,6 +17,7 @@ import {
 
 @Module({
   imports: [
+    DataAccessModule,
     GoogleDriveModule,
     MongooseModule.forFeature([
       { name: MediaOriginalArchive.name, schema: MediaOriginalArchiveSchema },

@@ -57,6 +57,8 @@ export interface StuckReservationsContractHarness {
   brokenPort(): StuckReservationsPort;
   /** True only for the broken store's own failure, never for another error. */
   isStoreDownError(error: unknown): boolean;
+  /** Whether the backing store allows duplicate deeplinks with the same identity (true in MongoDB; false under PG unique index `affiliate_destination_identity_unique_v1`). */
+  supportsDuplicateCachedDeeplinks?: boolean;
 }
 
 /**
@@ -265,8 +267,12 @@ export function describeStuckReservationsPortContract(
 
       it('answers the one link stored under exactly the identity, every field as stored, never a link that differs in one value (stored first)', async () => {
         const target = linkFor(row, 50);
+        const batchDecoys =
+          h.supportsDuplicateCachedDeeplinks === false
+            ? decoys.filter(([label]) => label !== "the member's id as text")
+            : decoys;
         await h.insertDeeplinks([
-          ...decoys.map(([, extra], i) => linkFor(row, 10 + i, extra)),
+          ...batchDecoys.map(([, extra], i) => linkFor(row, 10 + i, extra)),
           target,
         ]);
 
@@ -287,6 +293,7 @@ export function describeStuckReservationsPortContract(
       );
 
       it('answers at most two links, the first two stored, when more share the identity', async () => {
+        if (h.supportsDuplicateCachedDeeplinks === false) return;
         const links = [linkFor(row, 1), linkFor(row, 2), linkFor(row, 3)];
         await h.insertDeeplinks(links);
         expect(await port().findCachedDeeplinks(identityOf(row))).toStrictEqual(
@@ -295,6 +302,7 @@ export function describeStuckReservationsPortContract(
       });
 
       it('answers both when exactly two share the identity', async () => {
+        if (h.supportsDuplicateCachedDeeplinks === false) return;
         const links = [linkFor(row, 1), linkFor(row, 2)];
         await h.insertDeeplinks(links);
         expect(await port().findCachedDeeplinks(identityOf(row))).toStrictEqual(

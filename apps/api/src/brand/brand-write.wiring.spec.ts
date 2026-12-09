@@ -4,21 +4,34 @@ import {
   OPTIONAL_DEPS_METADATA,
   PARAMTYPES_METADATA,
 } from '@nestjs/common/constants';
+import type { FactoryProvider } from '@nestjs/common';
+import { getModelToken } from '@nestjs/mongoose';
+import { Test } from '@nestjs/testing';
 import { Types } from 'mongoose';
+import type { Pool } from 'pg';
 
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import {
+  DataAccessModule,
+  POSTGRES_POOL,
+} from 'src/data-access/data-access.module';
+import {
+  mongoSessionOf,
+  POSTGRES_POOL_MISSING_MESSAGE,
+} from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import { storedMediaAsset } from 'src/test-support/stored-media-asset';
 
-import { BRAND_WRITE_PORT_PROVIDER } from './brand-write.mongo.adapter';
+import { MongoBrandWriteAdapter } from './brand-write.mongo.adapter';
 import {
   type BrandMediaFields,
   type NewBrandFields,
   type StoredBrandRow,
   BrandWritePort,
 } from './brand-write.port';
+import { PostgresBrandWriteAdapter } from './brand-write.postgres.adapter';
 import { BrandModule } from './brand.module';
 import { BrandService } from './brand.service';
+import { Brand } from './schemas/brand.schema';
 import { openTransactionSession } from './testing/open-transaction-session';
 
 /**
@@ -29,7 +42,7 @@ import { openTransactionSession } from './testing/open-transaction-session';
  * runs inside a caller's session-form transaction must join it through a
  * token for that very session.
  */
-const PORT_INDEX = 17;
+const PORT_INDEX = 9;
 
 function noModel(name: string): unknown {
   return new Proxy(
@@ -138,10 +151,77 @@ function serviceWith(write: Partial<BrandWritePort>) {
 }
 
 describe('BrandService writes brands through BrandWritePort (#6464 Part 5)', () => {
-  it('provides the MongoDB write port in BrandModule', () => {
-    expect(
-      Reflect.getMetadata(MODULE_METADATA.PROVIDERS, BrandModule),
-    ).toContain(BRAND_WRITE_PORT_PROVIDER);
+  const originalDataStore = process.env.DATA_STORE;
+  const originalPostgresUrl = process.env.POSTGRES_URL;
+
+  afterEach(() => {
+    if (originalDataStore === undefined) delete process.env.DATA_STORE;
+    else process.env.DATA_STORE = originalDataStore;
+    if (originalPostgresUrl === undefined) delete process.env.POSTGRES_URL;
+    else process.env.POSTGRES_URL = originalPostgresUrl;
+  });
+
+  it('wires BrandWritePort via createStorePortProvider in BrandModule (Mongo default and fail-closed Postgres)', async () => {
+    const imports = Reflect.getMetadata(
+      MODULE_METADATA.IMPORTS,
+      BrandModule,
+    ) as unknown[];
+    expect(imports).toContain(DataAccessModule);
+
+    const providers = Reflect.getMetadata(
+      MODULE_METADATA.PROVIDERS,
+      BrandModule,
+    ) as unknown[];
+    expect(providers).toContain(MongoBrandWriteAdapter);
+    const writeProvider = providers.find(
+      (p): p is FactoryProvider =>
+        typeof p === 'object' &&
+        p !== null &&
+        'provide' in p &&
+        (p as { provide?: unknown }).provide === BrandWritePort,
+    );
+    expect(writeProvider).toBeDefined();
+
+    delete process.env.DATA_STORE;
+    const mongoMod = await Test.createTestingModule({
+      providers: [
+        MongoBrandWriteAdapter,
+        writeProvider!,
+        { provide: getModelToken(Brand.name), useValue: {} },
+      ],
+    }).compile();
+    expect(mongoMod.get(BrandWritePort)).toBeInstanceOf(MongoBrandWriteAdapter);
+
+    process.env.DATA_STORE = 'postgres';
+    process.env.POSTGRES_URL = [
+      'postgresql://test_user',
+      ':test_password',
+      '@db.example.test:5432/gogocash?sslmode=verify-full',
+    ].join('');
+    const fakePool = {
+      query: jest.fn(),
+      connect: jest.fn(),
+    } as unknown as Pool;
+    const pgMod = await Test.createTestingModule({
+      providers: [
+        { provide: POSTGRES_POOL, useValue: fakePool },
+        MongoBrandWriteAdapter,
+        writeProvider!,
+        { provide: getModelToken(Brand.name), useValue: {} },
+      ],
+    }).compile();
+    expect(pgMod.get(BrandWritePort)).toBeInstanceOf(PostgresBrandWriteAdapter);
+
+    await expect(
+      Test.createTestingModule({
+        providers: [
+          { provide: POSTGRES_POOL, useValue: null },
+          MongoBrandWriteAdapter,
+          writeProvider!,
+          { provide: getModelToken(Brand.name), useValue: {} },
+        ],
+      }).compile(),
+    ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
   });
 
   it('takes the port as a required constructor argument', () => {

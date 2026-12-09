@@ -1,7 +1,11 @@
 import { Injectable, Optional, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { type Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import {
   manualFeeFlagBefore,
@@ -9,6 +13,8 @@ import {
 } from 'src/offer/program-fee-mode';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
+
+import { PostgresImpactAdapter } from './impact.postgres.adapter';
 
 import {
   IMPACT_REFRESH_STORED_FILTER,
@@ -117,10 +123,32 @@ export class MongoImpactAdapter extends ImpactPort {
   }
 }
 
-/** The impact port, on MongoDB, for the impact module's providers. */
+/** The impact port, switching on DATA_STORE and failing closed without POSTGRES_POOL. */
 export const IMPACT_PORT_PROVIDER: Provider = {
   provide: ImpactPort,
-  useClass: MongoImpactAdapter,
+  useFactory: (
+    pool?: Pool | null,
+    offerModel?: Model<Offer>,
+    deeplinkModel?: Model<Deeplink>,
+    feeRateModel?: Model<FeeRate>,
+  ): ImpactPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      return new PostgresImpactAdapter(pool);
+    }
+    if (!offerModel || !deeplinkModel) {
+      throw new Error(
+        'ImpactPort requires Offer and Deeplink models on MongoDB.',
+      );
+    }
+    return new MongoImpactAdapter(offerModel, deeplinkModel, feeRateModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+    { token: getModelToken(Deeplink.name), optional: true },
+    { token: getModelToken(FeeRate.name), optional: true },
+  ],
 };
 
 /** The row a refresh write and the read before it both match. */

@@ -6,6 +6,10 @@ import {
 } from 'src/admin/scope/admin-geo-scope';
 
 import { CommerceService } from './commerce.service';
+import { MongoCommerceCartAdapter } from './commerce-cart.mongo.adapter';
+import { MongoCommerceOrdersAdapter } from './commerce-orders.mongo.adapter';
+import { MongoCatalogProductsAdapter } from './catalog-products.mongo.adapter';
+import { MongoUserReadAdapter } from '../user/user-read.mongo.adapter';
 
 const TH_ACCESS: AdminGeoAccess = {
   scope: { kind: 'country', countryCodes: ['TH'] },
@@ -48,11 +52,13 @@ describe('CommerceService geo scope', () => {
     const orderModel = { find: jest.fn() };
     const service = new CommerceService(
       {} as never,
-      {} as never,
-      orderModel as never,
-      {} as never,
-      {} as never,
-      {} as never,
+      new MongoCommerceCartAdapter({} as never),
+      new MongoCatalogProductsAdapter({} as never),
+      new MongoCommerceOrdersAdapter(
+        orderModel as never,
+        {} as never,
+        {} as never,
+      ),
     );
 
     await expect(service.listAdminOrders({}, EMPTY_ACCESS)).resolves.toEqual(
@@ -71,12 +77,15 @@ describe('CommerceService geo scope', () => {
     };
     const service = new CommerceService(
       {} as never,
-      {} as never,
-      orderModel as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      userModel as never,
+      new MongoCommerceCartAdapter({} as never),
+      new MongoCatalogProductsAdapter({} as never),
+      new MongoCommerceOrdersAdapter(
+        orderModel as never,
+        {} as never,
+        {} as never,
+        userModel as never,
+      ),
+      new MongoUserReadAdapter(userModel as never),
     );
 
     await service.listAdminOrders({ status: 'paid' }, TH_ACCESS);
@@ -107,12 +116,15 @@ describe('CommerceService geo scope', () => {
     };
     const service = new CommerceService(
       {} as never,
-      {} as never,
-      orderModel as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      userModel as never,
+      new MongoCommerceCartAdapter({} as never),
+      new MongoCatalogProductsAdapter({} as never),
+      new MongoCommerceOrdersAdapter(
+        orderModel as never,
+        {} as never,
+        {} as never,
+        userModel as never,
+      ),
+      new MongoUserReadAdapter(userModel as never),
     );
 
     await expect(

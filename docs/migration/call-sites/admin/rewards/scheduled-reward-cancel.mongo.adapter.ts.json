@@ -1,0 +1,20 @@
+{
+  "file": "admin/rewards/scheduled-reward-cancel.mongo.adapter.ts",
+  "module": "admin/rewards",
+  "calls": 3,
+  "inTransaction": 3,
+  "moved": true,
+  "locked": true,
+  "models": [
+    {
+      "model": "ScheduledReward",
+      "calls": 2,
+      "passingSession": 2
+    },
+    {
+      "model": "User",
+      "calls": 1,
+      "passingSession": 1
+    }
+  ]
+}

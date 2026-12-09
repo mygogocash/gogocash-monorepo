@@ -131,8 +131,13 @@ export async function assertInvolveCardAllowsCashback(
   await assertInvolveProgrammeAllowsCashback(offerModel, offerId);
   const wrapped =
     await cashbackReads(offerModel).distinctInvolveProviderOfferIds(offerId);
-  for (const programmeId of wrappedProgrammeIds(wrapped, offerId)) {
-    await assertInvolveProgrammeAllowsCashback(offerModel, programmeId);
+  const programmeIds = wrappedProgrammeIds(wrapped, offerId);
+  if (programmeIds.length > 0) {
+    await Promise.all(
+      programmeIds.map((programmeId) =>
+        assertInvolveProgrammeAllowsCashback(offerModel, programmeId),
+      ),
+    );
   }
 }
 

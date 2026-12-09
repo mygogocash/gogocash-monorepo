@@ -6,7 +6,14 @@ import {
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 
+import type { Pool } from 'pg';
+
 import { AdminModule } from 'src/admin/admin.module';
+import {
+  DataAccessModule,
+  POSTGRES_POOL,
+} from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { Point } from 'src/point/schemas/point.schema';
 import { UserDataModule } from 'src/user/user-data.module';
 import { UserReadPort } from 'src/user/user-read.port';
@@ -18,6 +25,7 @@ import {
   MongoAdminGoGoPassAdapter,
 } from './admin-gogopass.mongo.adapter';
 import { AdminGoGoPassPort } from './admin-gogopass.port';
+import { PostgresAdminGoGoPassAdapter } from './admin-gogopass.postgres.adapter';
 import { AdminGoGoPassService } from './admin-gogopass.service';
 
 /**
@@ -53,6 +61,9 @@ describe('admin GoGoPass wiring (#6402 Part 9b)', () => {
     expect(providers).toContain(AdminGoGoPassService);
     expect(providers).toContain(ADMIN_GOGOPASS_PORT_PROVIDER);
     expect(metadataOf(MODULE_METADATA.IMPORTS, AdminModule)).toContain(
+      DataAccessModule,
+    );
+    expect(metadataOf(MODULE_METADATA.IMPORTS, AdminModule)).toContain(
       UserDataModule,
     );
     for (const name of ADAPTER_MODELS) {
@@ -70,11 +81,67 @@ describe('admin GoGoPass wiring (#6402 Part 9b)', () => {
     ).toEqual([]);
   });
 
-  it('the provider binds the port to the MongoDB adapter', () => {
+  it('the provider wires AdminGoGoPassPort to switch between Mongo and Postgres', () => {
     expect(ADMIN_GOGOPASS_PORT_PROVIDER).toStrictEqual({
       provide: AdminGoGoPassPort,
-      useClass: MongoAdminGoGoPassAdapter,
+      useFactory: expect.any(Function),
+      inject: [
+        { token: POSTGRES_POOL, optional: true },
+        ...ADAPTER_MODELS.map((name) => getModelToken(name)),
+      ],
     });
+  });
+
+  it('switches AdminGoGoPassPort on DATA_STORE and fails closed without POSTGRES_POOL', async () => {
+    const prevStore = process.env.DATA_STORE;
+    const prevUrl = process.env.POSTGRES_URL;
+    const fakePool = {
+      query: jest.fn(),
+      connect: jest.fn(),
+      end: jest.fn(),
+    } as unknown as Pool;
+
+    const buildPort = (poolValue?: Pool | null) =>
+      Test.createTestingModule({
+        providers: [
+          ADMIN_GOGOPASS_PORT_PROVIDER,
+          ...(poolValue === undefined
+            ? []
+            : [{ provide: POSTGRES_POOL, useValue: poolValue }]),
+          ...ADAPTER_MODELS.map((name) => ({
+            provide: getModelToken(name),
+            useValue: {},
+          })),
+        ],
+      }).compile();
+
+    try {
+      delete process.env.DATA_STORE;
+      const mongoRef = await buildPort(null);
+      expect(mongoRef.get(AdminGoGoPassPort)).toBeInstanceOf(
+        MongoAdminGoGoPassAdapter,
+      );
+
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL =
+        'postgresql://test_user:test_password@db.example.test:5432/gogocash?sslmode=verify-full';
+      const pgRef = await buildPort(fakePool);
+      expect(pgRef.get(AdminGoGoPassPort)).toBeInstanceOf(
+        PostgresAdminGoGoPassAdapter,
+      );
+
+      await expect(buildPort(undefined)).rejects.toThrow(
+        POSTGRES_POOL_MISSING_MESSAGE,
+      );
+      await expect(buildPort(null)).rejects.toThrow(
+        POSTGRES_POOL_MISSING_MESSAGE,
+      );
+    } finally {
+      if (prevStore === undefined) delete process.env.DATA_STORE;
+      else process.env.DATA_STORE = prevStore;
+      if (prevUrl === undefined) delete process.env.POSTGRES_URL;
+      else process.env.POSTGRES_URL = prevUrl;
+    }
   });
 
   it('the adapter injects the Membership, waiver and point models, each into its own parameter', () => {

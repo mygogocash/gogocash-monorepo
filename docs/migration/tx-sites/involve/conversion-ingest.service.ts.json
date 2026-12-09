@@ -148,18 +148,29 @@
       "enclosing": "ConversionIngestService.ingestUnderWriteFence",
       "via": "ingest",
       "ordinal": 1,
-      "models": [
-        "conversionModel",
-        "feeRateModel",
-        "offerModel",
-        "userModel",
-        "walletAdjustmentModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "fence.assertInSession",
         "this.judgePartnerReversal",
         "this.lockCashback"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper",
+      "file": "involve/conversion-ingest.service.ts",
+      "enclosing": "ConversionIngestService.lockCashbackUnderFence",
+      "via": "TransactionPort.run",
+      "ordinal": 1,
+      "models": [
+        "conversionModel",
+        "feeRateModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "ConversionIngestPort.lockConfirmedCashback",
+        "fence.assertInSession"
       ],
       "unresolved": false
     },
@@ -169,16 +180,13 @@
       "enclosing": "ConversionIngestService.lockCashbackUnderFence",
       "via": "withTransaction",
       "ordinal": 1,
-      "models": [
-        "conversionModel",
-        "feeRateModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "fence.assertInSession",
         "this.lockCashback"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper",

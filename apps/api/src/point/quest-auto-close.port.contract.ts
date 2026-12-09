@@ -14,6 +14,14 @@ type Harness = {
   brokenPort(): QuestAutoClosePort;
   reset(): Promise<void>;
   seed(rows: CatalogSeed): Promise<void>;
+  capabilities?: {
+    /** PG `0030` stores absent and explicit-null `status` identically as SQL `NULL`. */
+    supportsExplicitNullStatus?: boolean;
+    /** PG `0030` declares `end_date timestamptz` so non-date strings cannot be stored. */
+    supportsUnreadableEndDate?: boolean;
+    /** Custom verifier for broken-store errors (defaults to Mongo error `{ code: 2 }`). */
+    expectBrokenError?: (error: unknown) => void;
+  };
 };
 
 /** The sweep's query has no sort, so the contract compares rows by id. */
@@ -33,19 +41,23 @@ export function describeQuestAutoClosePortContract(
     beforeEach(async () => harness().reset());
 
     it('questsNotClosed answers every quest not stored closed, a missing or null status included, and leaves a closed quest out', async () => {
-      const { port, seed } = harness();
+      const { port, seed, capabilities } = harness();
       const due = {
         start_date: start,
         end_date: end,
         campaign_revision: 2,
       };
+      const supportsNullStatus =
+        capabilities?.supportsExplicitNullStatus !== false;
       await seed({
         quests: [
           { _id: fixtureId(21), status: 'open', ...due },
           // The decoy: every field the same, but stored closed.
           { _id: fixtureId(22), status: 'close', ...due },
           { _id: fixtureId(23), ...due },
-          { _id: fixtureId(24), status: null, ...due },
+          ...(supportsNullStatus
+            ? [{ _id: fixtureId(24), status: null, ...due }]
+            : []),
           { _id: fixtureId(25), status: 'scheduled', ...due },
         ],
       });
@@ -55,20 +67,26 @@ export function describeQuestAutoClosePortContract(
       expect(byId(rows)).toStrictEqual([
         { _id: fixtureId(21), status: 'open', ...due },
         { _id: fixtureId(23), ...due },
-        { _id: fixtureId(24), status: null, ...due },
+        ...(supportsNullStatus
+          ? [{ _id: fixtureId(24), status: null, ...due }]
+          : []),
         { _id: fixtureId(25), status: 'scheduled', ...due },
       ]);
     });
 
     it('questsNotClosed answers only the five candidate fields, each as stored, and leaves absent fields absent', async () => {
-      const { port, seed } = harness();
+      const { port, seed, capabilities } = harness();
+      const endDateField =
+        capabilities?.supportsUnreadableEndDate === false
+          ? {}
+          : { end_date: 'unreadable' };
       await seed({
         quests: [
           {
             _id: fixtureId(31),
             status: 'open',
             start_date: start,
-            end_date: 'unreadable',
+            ...endDateField,
             campaign_revision: 7,
             // Stored fields outside the projection.
             name: 'Field outside candidate projection',
@@ -86,7 +104,7 @@ export function describeQuestAutoClosePortContract(
           _id: fixtureId(31),
           status: 'open',
           start_date: start,
-          end_date: 'unreadable',
+          ...endDateField,
           campaign_revision: 7,
         },
         { _id: fixtureId(32), status: 'open' },
@@ -107,9 +125,21 @@ export function describeQuestAutoClosePortContract(
     });
 
     it('questsNotClosed propagates a failed quest read', async () => {
+      const expectBrokenError =
+        harness().capabilities?.expectBrokenError ??
+        ((error: unknown) => expect(error).toMatchObject({ code: 2 }));
       await expect(
-        harness().brokenPort().questsNotClosed(),
-      ).rejects.toMatchObject({ code: 2 });
+        harness()
+          .brokenPort()
+          .questsNotClosed()
+          .then(
+            () => 'answered',
+            (error) => {
+              expectBrokenError(error);
+              return 'rejected';
+            },
+          ),
+      ).resolves.toBe('rejected');
     });
   });
 }

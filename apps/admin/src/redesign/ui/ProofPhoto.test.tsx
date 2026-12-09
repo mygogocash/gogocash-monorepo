@@ -247,4 +247,33 @@ describe("redesign ProofPhoto motion (#5709 M2)", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(view).toHaveFocus();
   });
+
+  it("drops unsafe javascript: and SVG data: URLs instead of rendering img or download href", () => {
+    render(
+      <ProofPhoto
+        photos={[
+          {
+            key: "bad-js",
+            label: "Order page",
+            src: "javascript:alert(1)",
+            fileName: "bad.png",
+          },
+          {
+            key: "bad-svg",
+            label: "Payment slip",
+            src: "data:image/svg+xml;base64,PHN2Zz4=",
+            fileName: "bad.svg",
+          },
+        ]}
+      />,
+    );
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: "View order page photo" }),
+    );
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).queryByRole("img")).toBeNull();
+    expect(within(dialog).queryByRole("link")).toBeNull();
+  });
 });

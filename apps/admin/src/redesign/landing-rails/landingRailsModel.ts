@@ -10,6 +10,7 @@ import type {
   SaveLandingRailsPayload,
 } from "@/types/api";
 import { getOfferDisplayName } from "@/lib/offerDisplay";
+import { slugifyWithSeparator } from "@/lib/securityPrimitives";
 
 const DEFAULT_CARD_VARIANT = "brandLogoBadge";
 
@@ -124,12 +125,7 @@ function normalizeForCompare(rails: readonly RailDraft[]) {
 }
 
 export function slugifyRailId(raw: string, fallback: string): string {
-  const slug = raw
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-  return slug || fallback;
+  return slugifyWithSeparator(raw, "-") || fallback;
 }
 
 export function toSavePayload(

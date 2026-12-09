@@ -1,4 +1,5 @@
 import { PartnerRereadHealthService } from './partner-reread-health.service';
+import { MongoPartnerRereadHealthAdapter } from './partner-reread-health.mongo.adapter';
 
 describe('PartnerRereadHealthService (#3110)', () => {
   // 03:30 Bangkok on 21 Oct 2026.
@@ -21,7 +22,7 @@ describe('PartnerRereadHealthService (#3110)', () => {
       dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
     };
     const service = new PartnerRereadHealthService(
-      healthModel as never,
+      new MongoPartnerRereadHealthAdapter(healthModel as never),
       opsAlerts as never,
     );
     return { service, healthModel, opsAlerts };
@@ -133,13 +134,13 @@ describe('PartnerRereadHealthService (#3110)', () => {
 
   it('never throws when Mongo or mail is down', async () => {
     const service = new PartnerRereadHealthService(
-      {
+      new MongoPartnerRereadHealthAdapter({
         findById: () => ({
           lean: () => ({
             exec: () => Promise.reject(new Error('mongo down')),
           }),
         }),
-      } as never,
+      } as never),
       { dispatch: jest.fn() } as never,
     );
     await expect(

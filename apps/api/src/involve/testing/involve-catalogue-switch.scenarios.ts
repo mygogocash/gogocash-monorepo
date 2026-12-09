@@ -7,7 +7,6 @@ import { Types } from 'mongoose';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import { AffiliateCataloguePort } from 'src/affiliate/affiliate-catalogue.port';
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { CategoryIntegrityService } from 'src/policy/category-integrity.service';
@@ -61,8 +60,8 @@ class IntegrityStandIn {
   enforced = false;
   /** Runs open right now. */
   open = 0;
-  /** The `ClientSession` of each run's token, in run order. */
-  readonly runSessions: unknown[] = [];
+  /** The `TransactionToken` of each run, in run order. */
+  readonly runTokens: TransactionToken[] = [];
   /** Thrown inside the run once `fn` has made its writes. */
   afterWrites: Error | null = null;
 
@@ -89,7 +88,7 @@ class IntegrityStandIn {
     fn: (tx: TransactionToken) => Promise<T>,
   ): Promise<T> {
     return this.run(async (tx) => {
-      this.runSessions.push(mongoSessionOf(tx));
+      this.runTokens.push(tx);
       this.open += 1;
       try {
         const out = await fn(tx);
@@ -342,8 +341,8 @@ export function describeInvolveCatalogueSwitch(
       };
       const activity = {
         append: jest.fn(async (_entry: Row) => undefined),
-        appendRequired: jest.fn(
-          async (_entry: Row, _session?: unknown) => undefined,
+        appendRequiredInTx: jest.fn(
+          async (_entry: Row, _tx: TransactionToken | null) => undefined,
         ),
       };
       const opsAlerts = { dispatch: jest.fn(async () => ({ status: 'sent' })) };
@@ -428,7 +427,7 @@ export function describeInvolveCatalogueSwitch(
 
           await expect(service.findAll()).resolves.toBe(feed);
 
-          expect(integrity.runSessions).toHaveLength(enforced ? 1 : 0);
+          expect(integrity.runTokens).toHaveLength(enforced ? 1 : 0);
           // Claimed by its provider offer id: refreshed in place (readClaimedProgramme, writeClaimedProgramme).
           expect(
             pick(await storedById(CLAIMED), [
@@ -493,7 +492,7 @@ export function describeInvolveCatalogueSwitch(
       );
 
       it.each(PATHS)(
-        "on %s hands the sweep and the held-currency clear the run's own session",
+        "on %s hands the sweep and the held-currency clear the run's own token",
         async (_path, enforced) => {
           integrity.enforced = enforced;
           await seedCatalogue();
@@ -501,19 +500,19 @@ export function describeInvolveCatalogueSwitch(
 
           await service.findAll();
 
-          const session = enforced ? integrity.runSessions[0] : undefined;
-          if (enforced) expect(session).toBeDefined();
+          const token = enforced ? integrity.runTokens[0] : undefined;
+          if (enforced) expect(token).toBeDefined();
           expect(catalogue.hideProgrammesMissingFromFeed).toHaveBeenCalledTimes(
             1,
           );
           expect(
             catalogue.hideProgrammesMissingFromFeed.mock.calls[0][0].session,
-          ).toBe(session);
+          ).toBe(token);
           expect(catalogue.clearPartnerCurrencyHeld).toHaveBeenCalledTimes(1);
           const [heldId, heldSession] =
             catalogue.clearPartnerCurrencyHeld.mock.calls[0];
           expect(hex(heldId)).toBe(REFRESHED);
-          expect(heldSession).toBe(session);
+          expect(heldSession).toBe(token);
           // The sweep's record follows the write.
           expect(catalogue.recordFeedVerdict).toHaveBeenCalledTimes(1);
         },
@@ -529,7 +528,7 @@ export function describeInvolveCatalogueSwitch(
 
         await expect(service.findAll()).rejects.toBe(failure);
 
-        expect(integrity.runSessions).toHaveLength(1);
+        expect(integrity.runTokens).toHaveLength(1);
         expect(await stored()).toStrictEqual(before);
         // Nothing that follows the commit ran.
         expect(catalogue.recordFeedVerdict).not.toHaveBeenCalled();
@@ -622,7 +621,7 @@ export function describeInvolveCatalogueSwitch(
       );
 
       it.each(PATHS)(
-        "on %s records the partner's cashback answer for a new programme with the run's own session",
+        "on %s records the partner's cashback answer for a new programme with the run's own token",
         async (_path, enforced) => {
           integrity.enforced = enforced;
           process.env.PROGRAMME_INTAKE_RULES_ENABLED = '1';
@@ -640,11 +639,11 @@ export function describeInvolveCatalogueSwitch(
 
           const inserted = await storedByOfferId(610);
           expect(inserted?.cashback_allowed).toBe(false);
-          expect(activity.appendRequired).toHaveBeenCalledTimes(1);
-          const [entry, session] = activity.appendRequired.mock.calls[0];
+          expect(activity.appendRequiredInTx).toHaveBeenCalledTimes(1);
+          const [entry, tx] = activity.appendRequiredInTx.mock.calls[0];
           expect(entry.entity_id).toBe(inserted?._id);
-          expect(session).toBe(enforced ? integrity.runSessions[0] : undefined);
-          if (enforced) expect(session).toBeDefined();
+          expect(tx).toBe(enforced ? integrity.runTokens[0] : null);
+          if (enforced) expect(tx).not.toBeNull();
         },
       );
 
@@ -765,7 +764,7 @@ export function describeInvolveCatalogueSwitch(
 
           await expect(service.syncRecentlyUpdatedOffers()).resolves.toBe(feed);
 
-          expect(integrity.runSessions).toHaveLength(enforced ? 1 : 0);
+          expect(integrity.runTokens).toHaveLength(enforced ? 1 : 0);
           expect(
             pick(await storedById(REFRESHED), ['max_cap', ...SYNCED]),
           ).toStrictEqual({ max_cap: 500, ...MANAGED });
@@ -790,7 +789,7 @@ export function describeInvolveCatalogueSwitch(
 
         await expect(service.syncRecentlyUpdatedOffers()).rejects.toBe(failure);
 
-        expect(integrity.runSessions).toHaveLength(1);
+        expect(integrity.runTokens).toHaveLength(1);
         expect(await stored()).toStrictEqual(before);
       });
     });
@@ -835,7 +834,7 @@ export function describeInvolveCatalogueSwitch(
 
           const answer = await service.importOfferFromFeed(IMPORTED);
 
-          expect(integrity.runSessions).toHaveLength(enforced ? 1 : 0);
+          expect(integrity.runTokens).toHaveLength(enforced ? 1 : 0);
           const row = await storedByOfferId(IMPORTED);
           expect(answer).toStrictEqual({
             outcome: 'imported',
@@ -879,7 +878,7 @@ export function describeInvolveCatalogueSwitch(
           failure,
         );
 
-        expect(integrity.runSessions).toHaveLength(1);
+        expect(integrity.runTokens).toHaveLength(1);
         expect(await stored()).toStrictEqual([]);
       });
 
@@ -1015,7 +1014,7 @@ export function describeInvolveCatalogueSwitch(
       feed = [{ offer_id: 5117, merchant_id: 78, offer_name: 'One more' }];
       await service.importOfferFromFeed(5117);
 
-      expect(integrity.runSessions).toHaveLength(3);
+      expect(integrity.runTokens).toHaveLength(3);
       const kinds = new Set(
         http.map((call) =>
           call.url.startsWith('https://invol.co/')

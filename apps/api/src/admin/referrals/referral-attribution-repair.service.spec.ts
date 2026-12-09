@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 
 import { NO_INVITER_YET } from 'src/user/referral-claim-settle';
 import { ReferralAttributionRepairService } from './referral-attribution-repair.service';
+import { MongoReferralAttributionRepairAdapter } from './referral-attribution-repair.mongo.adapter';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { hashRepairRecord } from './referral-attribution-repair';
 
@@ -22,15 +23,16 @@ function build(
     updateOne: jest.fn(async () => ({ modifiedCount })),
     db: { startSession: jest.fn() },
   };
-  const service = new ReferralAttributionRepairService(
+  const adapter = new MongoReferralAttributionRepairAdapter(
     userModel as never,
-    {} as never,
     {} as never,
     {} as never,
     {} as never,
     (models.questOutboxModel ?? {}) as never,
     (models.questProgressModel ?? {}) as never,
   );
+  const service = new ReferralAttributionRepairService(adapter, {} as never);
+  void service;
   type Store = {
     setInviterIfUnset(f: string, i: string, s?: unknown): Promise<boolean>;
     restoreInviterIfStill(
@@ -48,7 +50,7 @@ function build(
     questPointsEarned(f: string, i: string, s?: unknown): Promise<boolean>;
     joinPointsUnsettled(f: string, s?: unknown): Promise<boolean>;
   };
-  const store = (service as unknown as { store(): Store }).store();
+  const store = adapter.store() as unknown as Store;
   return { store, userModel };
 }
 
@@ -146,15 +148,15 @@ describe('ReferralAttributionRepairService history names (#4067)', () => {
       find: jest.fn((_filter: Record<string, any>) => historyChain(people)),
     };
     const repairModel = { find: jest.fn(() => historyChain(rows)) };
-    const service = new ReferralAttributionRepairService(
+    const adapter = new MongoReferralAttributionRepairAdapter(
       userModel as never,
       {} as never,
       repairModel as never,
       {} as never,
       {} as never,
       {} as never,
-      {} as never,
     );
+    const service = new ReferralAttributionRepairService(adapter, {} as never);
     return { service, userModel };
   }
 
@@ -372,15 +374,10 @@ describe('ReferralAttributionRepairService join-points brake (#2608 D17)', () =>
 
   function contextOf() {
     const service = new ReferralAttributionRepairService(
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
+      { store: () => ({}) } as never,
       {
         rewardSettings: jest.fn(async () => ({ inviter_max_conversions: 10 })),
       } as never,
-      {} as never,
-      {} as never,
     );
     return (
       service as unknown as {

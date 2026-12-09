@@ -1,7 +1,11 @@
-import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { Injectable, type FactoryProvider } from '@nestjs/common';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
+import type { Pool } from 'pg';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { Offer, type OfferDocument } from 'src/offer/schemas/offer.schema';
 import {
   TRACKING_TAP_COLLECTION,
@@ -24,6 +28,7 @@ import {
   type TapReportWindows,
   type TapWindowBucket,
 } from './tap-reports.port';
+import { PostgresTapReportsAdapter } from './tap-reports.postgres.adapter';
 
 /** Bounds each of the watch's reads, so a slow one fails the run instead of holding it. */
 const TAP_READ_MAX_MS = 60_000;
@@ -301,8 +306,30 @@ export class MongoTapReportsAdapter extends TapReportsPort {
   }
 }
 
-/** The tap-reports port, on MongoDB, for the ops-alert module. */
-export const TAP_REPORTS_PORT_PROVIDER: Provider = {
+/** The tap-reports port provider, selecting MongoDB or PostgreSQL from `DATA_STORE`. */
+export const TAP_REPORTS_PORT_PROVIDER: FactoryProvider = {
   provide: TapReportsPort,
-  useClass: MongoTapReportsAdapter,
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+    { token: getModelToken(Conversion.name), optional: true },
+  ],
+  useFactory: (
+    pool: Pool | null | undefined,
+    offerModel: Model<OfferDocument> | undefined,
+    conversionModel: Model<Conversion> | undefined,
+  ): TapReportsPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresTapReportsAdapter(pool);
+    }
+    if (!offerModel || !conversionModel) {
+      throw new Error(
+        'Mongo models Offer and Conversion are required for MongoTapReportsAdapter',
+      );
+    }
+    return new MongoTapReportsAdapter(offerModel, conversionModel);
+  },
 };

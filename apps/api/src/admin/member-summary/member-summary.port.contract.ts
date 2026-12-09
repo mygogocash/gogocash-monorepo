@@ -163,7 +163,7 @@ export function describeMemberSummaryPortContract(
         ]);
       });
 
-      it('compares the text id as given: in capitals it misses a lower-case text id and keeps the ObjectId one', async () => {
+      it('canonicalizes an uppercase id to lower case so it still matches lower-case text ids (#6829)', async () => {
         await store(
           'conversions',
           conversion(6, { locked_cashback: 6 }),
@@ -175,7 +175,7 @@ export function describeMemberSummaryPortContract(
         );
         await expect(
           conversionsOf(MEMBER_HEX.toUpperCase()),
-        ).resolves.toStrictEqual([cashback('THB', 2, 806)]);
+        ).resolves.toStrictEqual([cashback('THB', 2, 76)]);
         await expect(conversionsOf()).resolves.toStrictEqual([
           cashback('THB', 2, 76),
         ]);
@@ -292,7 +292,7 @@ export function describeMemberSummaryPortContract(
         ]);
       });
 
-      it('compares the text id as given: in capitals it misses a lower-case text id and keeps the ObjectId one', async () => {
+      it('canonicalizes an uppercase id to lower case so it still matches lower-case text ids (#6829)', async () => {
         await store(
           'withdraws',
           withdrawal(9),
@@ -301,7 +301,7 @@ export function describeMemberSummaryPortContract(
         );
         await expect(
           withdrawalsOf(MEMBER_HEX.toUpperCase()),
-        ).resolves.toStrictEqual([withdrawn('THB', 2, 2000)]);
+        ).resolves.toStrictEqual([withdrawn('THB', 2, 1900)]);
         await expect(withdrawalsOf()).resolves.toStrictEqual([
           withdrawn('THB', 2, 1900),
         ]);

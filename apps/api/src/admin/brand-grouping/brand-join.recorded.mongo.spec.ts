@@ -404,7 +404,7 @@ describeLocalMongo(
       joinFinish: () =>
         failCalls(modelOf(BrandJoin.name), 'findOneAndUpdate', [1]),
       activity: () =>
-        failCalls(AdminActivityService.prototype, 'appendRequired', [1]),
+        failCalls(AdminActivityService.prototype, 'appendRequiredInTx', [1]),
     };
 
     async function runStep(
@@ -1176,7 +1176,7 @@ describeLocalMongo(
               around: failing(() =>
                 failCalls(
                   AdminActivityService.prototype,
-                  'appendRequired',
+                  'appendRequiredInTx',
                   [1],
                   async () => {
                     await rows(Offer.name).updateOne(

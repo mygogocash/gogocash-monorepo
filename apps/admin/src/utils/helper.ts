@@ -4,6 +4,8 @@ import {
   AsYouType,
   CountryCode,
 } from "libphonenumber-js";
+
+import { trimTrailingChar } from "@/lib/securityPrimitives";
 export function formatPhone(value: string, country?: string) {
   return new AsYouType(country as CountryCode).input(value);
 }
@@ -93,7 +95,7 @@ function googleDriveThumbnailUrl(
  * must be left untouched).
  */
 function googleDriveFileIdFromUrl(parsed: URL): string {
-  const path = parsed.pathname.replace(/\/+$/, "") || "/";
+  const path = trimTrailingChar(parsed.pathname, "/") || "/";
 
   // The id is a PATH SEGMENT here, not a query param — stop at the next slash so
   // the trailing `/view` (or `/preview`, `/edit`) never gets glued onto the id.

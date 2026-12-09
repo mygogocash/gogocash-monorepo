@@ -36,6 +36,11 @@ export interface DashboardMembersContractHarness {
   store(kind: DashboardMembersStoreKind, ...rows: Row[]): Promise<void>;
   /** A port whose database fails every read. */
   brokenPort(): DashboardMembersPort;
+  /**
+   * False on PostgreSQL where `0027` `deeplinks.user_id` is constrained to
+   * 24-hex ObjectIds (`deeplinks_user_id_hex`).
+   */
+  readonly supportsNonHexDeeplinkUserId?: boolean;
 }
 
 /** The collections the port reads. */
@@ -540,6 +545,7 @@ export function describeDashboardMembersPortContract(
       });
 
       it('reads deeplinks minted or clicked in each window, each member once', async () => {
+        const allowTextUserId = harness.supportsNonHexDeeplinkUserId !== false;
         await harness.store(
           'deeplinks',
           // Minted in the 30-day window only: active there, not a shopper.
@@ -559,7 +565,9 @@ export function describeDashboardMembersPortContract(
           { user_id: memberId(9), createdAt: T(1), click_date: [T(20, 1)] },
           // Member 2 again, and ids stored as text and as null.
           { user_id: memberId(2), createdAt: T(14), click_date: [T(14)] },
-          { user_id: 'legacy-member-1', createdAt: T(15), click_date: [] },
+          ...(allowTextUserId
+            ? [{ user_id: 'legacy-member-1', createdAt: T(15), click_date: [] }]
+            : []),
           { user_id: null, createdAt: T(15), click_date: [T(15)] },
           // Minted at the end of the 30-day window, and a millisecond after
           // it (inside the week); clicked at its start.
@@ -577,7 +585,7 @@ export function describeDashboardMembersPortContract(
               memberText(7),
               memberText(11),
               memberText(13),
-              'legacy-member-1',
+              ...(allowTextUserId ? ['legacy-member-1'] : []),
               null,
             ]),
             [],

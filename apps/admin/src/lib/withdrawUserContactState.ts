@@ -1,3 +1,5 @@
+import { cryptoRandomBase36 } from "@/lib/securityPrimitives";
+
 /** Max rows per contact type in the withdraw user editor (emails / phones). */
 export const MAX_WITHDRAW_CONTACT_ROWS = 20;
 
@@ -38,7 +40,7 @@ export function createContactRow(value: string): UserContactRow {
     clientId:
       typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
         ? crypto.randomUUID()
-        : `c-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`,
+        : `c-${Date.now()}-${cryptoRandomBase36(9)}`,
     value,
     otpVerified: true,
     otpInput: "",

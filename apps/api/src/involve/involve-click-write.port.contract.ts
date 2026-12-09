@@ -60,6 +60,10 @@ export interface InvolveClickWriteContractHarness {
   storedOffers(): Promise<StoredRow[]>;
   storedDeeplinks(): Promise<StoredRow[]>;
   storedReceipts(): Promise<StoredRow[]>;
+  /**
+   * False when `users.email` enforces a unique index (Postgres `users.email_1`).
+   */
+  supportsDuplicateUserEmail?: boolean;
 }
 
 /** 24 hex digits: `0f`, a two-character group, then the number. */
@@ -340,6 +344,7 @@ export function describeInvolveClickWritePortContract(
       });
 
       it('answers one id when two members hold the email', async () => {
+        if (h.supportsDuplicateUserEmail === false) return;
         await h.seedUsers([user(1), user(2)]);
 
         const found = await h.port().findMemberIdByEmail(EMAIL);

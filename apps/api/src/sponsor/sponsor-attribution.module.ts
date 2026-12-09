@@ -1,6 +1,9 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
+
 import {
   AttributionEvent,
   AttributionEventSchema,
@@ -9,8 +12,10 @@ import {
   SponsorCampaign,
   SponsorCampaignSchema,
 } from './schemas/sponsor-campaign.schema';
+import { MongoSponsorAttributionAdapter } from './sponsor-attribution.mongo.adapter';
+import { SponsorAttributionPort } from './sponsor-attribution.port';
+import { PostgresSponsorAttributionAdapter } from './sponsor-attribution.postgres.adapter';
 import { SponsorAttributionService } from './sponsor-attribution.service';
-import { SPONSOR_ATTRIBUTION_PORT_PROVIDER } from './sponsor-attribution.mongo.adapter';
 
 /**
  * Leaf module for confirmed-CPA observation (#2464).
@@ -21,12 +26,20 @@ import { SPONSOR_ATTRIBUTION_PORT_PROVIDER } from './sponsor-attribution.mongo.a
  */
 @Module({
   imports: [
+    DataAccessModule,
     MongooseModule.forFeature([
       { name: AttributionEvent.name, schema: AttributionEventSchema },
       { name: SponsorCampaign.name, schema: SponsorCampaignSchema },
     ]),
   ],
-  providers: [SPONSOR_ATTRIBUTION_PORT_PROVIDER, SponsorAttributionService],
+  providers: [
+    ...createStorePortProvider(
+      SponsorAttributionPort,
+      MongoSponsorAttributionAdapter,
+      (pool) => new PostgresSponsorAttributionAdapter(pool),
+    ),
+    SponsorAttributionService,
+  ],
   exports: [SponsorAttributionService],
 })
 export class SponsorAttributionModule {}

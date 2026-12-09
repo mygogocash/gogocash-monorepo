@@ -149,6 +149,10 @@ for (const [value, label] of [
   [initialPassword, 'initial password'],
   [newPassword, 'new password'],
   [incorrectPassword, 'incorrect password'],
+]) {
+  markers.set(value, `<${label}>`);
+}
+for (const [value, label] of [
   [inviteInput, 'invite input'],
   [resetInput, 'reset input'],
 ]) {

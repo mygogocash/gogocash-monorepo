@@ -6,17 +6,110 @@ export type LegalMarkdownBlock =
   | { kind: "table"; headers: string[]; rows: string[][] }
   | { kind: "paragraph"; text: string };
 
-const ORDERED_LIST_RE = /^(\d+)\.\s+(.+)$/;
-const HEADING_RE = /^(#{1,3})\s+(.+)$/;
-const TABLE_SEPARATOR_RE = /^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$/;
+function isWhitespaceChar(ch: string): boolean {
+  return ch.length === 1 && ch.trim() === "";
+}
+
+function isSeparatorCell(rawCell: string): boolean {
+  const cell = rawCell.trim();
+  if (cell.length === 0) return false;
+  let start = 0;
+  let end = cell.length;
+  if (cell.charCodeAt(start) === 58 /* ':' */) start += 1;
+  if (end > start && cell.charCodeAt(end - 1) === 58 /* ':' */) end -= 1;
+  if (end <= start) return false;
+  for (let i = start; i < end; i += 1) {
+    if (cell.charCodeAt(i) !== 45 /* '-' */) return false;
+  }
+  return true;
+}
+
+/**
+ * Linear-time replacement for `/^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$/`
+ * so pathological pipe/dash/space inputs cannot trigger polynomial backtracking.
+ */
+function isTableSeparatorLine(line: string): boolean {
+  let inner = line.trim();
+  if (inner.startsWith("|")) inner = inner.slice(1);
+  if (inner.endsWith("|")) inner = inner.slice(0, -1);
+  if (inner.length === 0) return false;
+
+  const cells = inner.split("|");
+  if (cells.length < 2) return false;
+  return cells.every(isSeparatorCell);
+}
+
+/**
+ * Linear-time replacement for `/^(#{1,3})\s+(.+)$/` on a trimmed single line.
+ */
+function parseHeadingLine(
+  trimmed: string,
+): { level: 1 | 2 | 3; text: string } | null {
+  let hashes = 0;
+  while (
+    hashes < trimmed.length &&
+    trimmed.charCodeAt(hashes) === 35 /* '#' */
+  ) {
+    hashes += 1;
+    if (hashes > 3) return null;
+  }
+  if (hashes === 0) return null;
+
+  let textStart = hashes;
+  while (textStart < trimmed.length && isWhitespaceChar(trimmed[textStart])) {
+    textStart += 1;
+  }
+  if (textStart === hashes || textStart >= trimmed.length) return null;
+
+  return {
+    level: hashes as 1 | 2 | 3,
+    text: trimmed.slice(textStart),
+  };
+}
+
+/**
+ * Linear-time replacement for `/^(\d+)\.\s+(.+)$/` on a trimmed single line.
+ */
+function parseOrderedListLine(
+  trimmed: string,
+): { startNumber: number; text: string } | null {
+  let digitEnd = 0;
+  while (digitEnd < trimmed.length) {
+    const code = trimmed.charCodeAt(digitEnd);
+    if (code < 48 || code > 57) break;
+    digitEnd += 1;
+  }
+  if (digitEnd === 0 || trimmed.charCodeAt(digitEnd) !== 46 /* '.' */) {
+    return null;
+  }
+
+  let textStart = digitEnd + 1;
+  while (textStart < trimmed.length && isWhitespaceChar(trimmed[textStart])) {
+    textStart += 1;
+  }
+  if (textStart === digitEnd + 1 || textStart >= trimmed.length) {
+    return null;
+  }
+
+  return {
+    startNumber: Number(trimmed.slice(0, digitEnd)),
+    text: trimmed.slice(textStart),
+  };
+}
+
+function hasTrailingHardBreak(line: string): boolean {
+  return (
+    line.length >= 2 &&
+    isWhitespaceChar(line[line.length - 1]) &&
+    isWhitespaceChar(line[line.length - 2])
+  );
+}
 
 function splitTableRow(line: string): string[] {
-  return line
-    .trim()
-    .replace(/^\|/, "")
-    .replace(/\|$/, "")
-    .split("|")
-    .map((cell) => cell.trim());
+  let inner = line.trim();
+  if (inner.startsWith("|")) inner = inner.slice(1);
+  if (inner.endsWith("|")) inner = inner.slice(0, -1);
+  return inner.split("|").map((cell) => cell.trim());
 }
 
 export function parseLegalMarkdown(markdown: string): LegalMarkdownBlock[] {
@@ -45,7 +138,7 @@ export function parseLegalMarkdown(markdown: string): LegalMarkdownBlock[] {
     if (
       trimmed.startsWith("|") &&
       index + 1 < lines.length &&
-      TABLE_SEPARATOR_RE.test(lines[index + 1]?.trim() ?? "")
+      isTableSeparatorLine(lines[index + 1] ?? "")
     ) {
       flushParagraph();
       const headers = splitTableRow(trimmed);
@@ -53,7 +146,7 @@ export function parseLegalMarkdown(markdown: string): LegalMarkdownBlock[] {
       index += 2;
       while (index < lines.length) {
         const rowLine = lines[index].trim();
-        if (!rowLine.startsWith("|") || TABLE_SEPARATOR_RE.test(rowLine)) {
+        if (!rowLine.startsWith("|") || isTableSeparatorLine(rowLine)) {
           index -= 1;
           break;
         }
@@ -63,13 +156,13 @@ export function parseLegalMarkdown(markdown: string): LegalMarkdownBlock[] {
       blocks.push({ kind: "table", headers, rows });
       continue;
     }
-    const heading = HEADING_RE.exec(trimmed);
+    const heading = parseHeadingLine(trimmed);
     if (heading) {
       flushParagraph();
       blocks.push({
         kind: "heading",
-        level: heading[1].length as 1 | 2 | 3,
-        text: heading[2],
+        level: heading.level,
+        text: heading.text,
       });
       continue;
     }
@@ -88,25 +181,28 @@ export function parseLegalMarkdown(markdown: string): LegalMarkdownBlock[] {
       blocks.push({ kind: "list", items });
       continue;
     }
-    const orderedStart = ORDERED_LIST_RE.exec(trimmed);
+    const orderedStart = parseOrderedListLine(trimmed);
     if (orderedStart) {
       flushParagraph();
-      const items = [orderedStart[2]];
-      const startNumber = Number(orderedStart[1]);
+      const items = [orderedStart.text];
+      const startNumber = orderedStart.startNumber;
       index += 1;
       while (index < lines.length) {
-        const itemMatch = ORDERED_LIST_RE.exec(lines[index].trim());
+        const itemMatch = parseOrderedListLine(lines[index].trim());
         if (!itemMatch) {
           index -= 1;
           break;
         }
-        items.push(itemMatch[2]);
+        items.push(itemMatch.text);
         index += 1;
       }
       blocks.push({ kind: "orderedList", items, startNumber });
       continue;
     }
-    paragraphLines.push(line.trimEnd(), /\s{2,}$/.test(line) ? "\n" : " ");
+    paragraphLines.push(
+      line.trimEnd(),
+      hasTrailingHardBreak(line) ? "\n" : " ",
+    );
   }
   flushParagraph();
   return blocks;

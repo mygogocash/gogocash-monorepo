@@ -25,8 +25,12 @@ import {
 } from '../wallets/schemas/wallet-adjustment.schema';
 import { WalletsService } from '../wallets/wallets.service';
 import { RewardKeyReleaseService } from './reward-key-release.service';
+import { MongoRewardKeyReleaseAdapter } from './reward-key-release.mongo.adapter';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import { RewardListService } from './reward-list.service';
+import { MongoRewardListAdapter } from './reward-list.mongo.adapter';
 import { ScheduledRewardPayoutService } from './scheduled-reward-payout.service';
+import { MongoScheduledRewardPayoutAdapter } from './scheduled-reward-payout.mongo.adapter';
 import {
   RewardKeyRefusal,
   RewardKeyRefusalSchema,
@@ -195,33 +199,39 @@ describeLocalMongo(
         releaseModel as never,
       );
       releases = new RewardKeyReleaseService(
-        refusalModel as never,
-        releaseModel as never,
-        userModel as never,
-        conversionModel as never,
-        adjustmentModel as never,
-        scheduledModel as never,
-        connection as never,
+        new MongoRewardKeyReleaseAdapter(
+          releaseModel as never,
+          refusalModel as never,
+          userModel as never,
+          conversionModel as never,
+          adjustmentModel as never,
+          scheduledModel as never,
+        ),
+        new MongoTransactionAdapter(connection),
         activity,
       );
       list = new RewardListService(
-        userModel as never,
-        adjustmentModel as never,
-        conversionModel as never,
-        connection as never,
-        activity,
-        scheduledModel as never,
-        refusalModel as never,
-        releaseModel as never,
+        new MongoRewardListAdapter(
+          userModel as never,
+          adjustmentModel as never,
+          conversionModel as never,
+          connection as never,
+          activity,
+          scheduledModel as never,
+          refusalModel as never,
+          releaseModel as never,
+        ),
       );
       payouts = new ScheduledRewardPayoutService(
-        scheduledModel as never,
-        userModel as never,
-        adjustmentModel as never,
-        conversionModel as never,
-        connection as never,
-        activity,
-        releaseModel as never,
+        new MongoScheduledRewardPayoutAdapter(
+          scheduledModel as never,
+          userModel as never,
+          adjustmentModel as never,
+          conversionModel as never,
+          connection as never,
+          activity,
+          releaseModel as never,
+        ),
       );
       // A credit not for an order reads no withdrawal, balance, catalogue
       // or claim.

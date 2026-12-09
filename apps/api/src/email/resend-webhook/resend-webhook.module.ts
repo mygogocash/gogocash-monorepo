@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
+import { DataAccessModule } from 'src/data-access/data-access.module';
 
 import {
   NotificationDelivery,
@@ -27,6 +28,7 @@ import {
  */
 @Module({
   imports: [
+    DataAccessModule,
     EmailModule,
     MongooseModule.forFeature([
       { name: NotificationDelivery.name, schema: NotificationDeliverySchema },

@@ -172,7 +172,7 @@ describe('PATCH /admin/update-fee-rate/:id: the referral bonus is head office on
     {
       feeRateModel,
       connection: { startSession },
-      adminActivity: { appendRequired },
+      adminActivity: { appendRequiredInTx: appendRequired },
     },
   );
   const scope = {

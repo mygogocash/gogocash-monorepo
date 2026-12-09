@@ -68,6 +68,8 @@ export interface ShopLinksContractHarness {
   slowConversionsPort(msPerRow: number): Promise<ShopLinksPort>;
   /** True only for a read the store stopped at its time limit. */
   isTimeLimitError(error: unknown): boolean;
+  /** False when relational schema enforces typed columns on `conversions.provider_shop_id`, `conversions.adv_sub1`, and `conversions.provider_same_shop`. */
+  supportsBsonMixedConversionTypes?: boolean;
 }
 
 /**
@@ -735,6 +737,51 @@ export function describeShopLinksPortContract(
         expect(await h.storedShopLinks()).toEqual([shop(1), shop(2)]);
       });
 
+      it('surfaces a previously absent field once set after createShopLink', async () => {
+        await h.buildFences('both');
+        const created = await h.port().createShopLink({
+          shop_name: 'Created Shop',
+          marketplace: 'shopee',
+          country: 'TH',
+          shop_url: 'https://shopee.co.th/created-shop',
+          shop_key: 'shopee.co.th/created-shop',
+          offer_id: h.idOf(offerHex(3)),
+          cashback_rate: 2.25,
+          logo_url: null,
+          source: 'admin',
+          xtra_valid_from: STAMP,
+          xtra_valid_until: null,
+          enabled: true,
+          created_by: 'admin-1',
+          updated_by: 'admin-1',
+        });
+        expect(created.outcome).toBe('created');
+        const createdRow = (created as { row: Row }).row;
+        const editedAt = ms(STAMP, 3 * DAY_MS);
+
+        const updated = await h.port().updateShopLink(createdRow._id, {
+          updated_by: 'admin-2',
+          logo_url: 'https://example.invalid/updated.png',
+          admin_edited_at: editedAt,
+        });
+        expect(updated.outcome).toBe('updated');
+        const row = (updated as { row: Row }).row;
+        expect(row.logo_url).toBe('https://example.invalid/updated.png');
+        expect(row.admin_edited_at).toEqual(editedAt);
+
+        const found = (await h
+          .port()
+          .findShopLink(h.hexOf(createdRow._id))) as Row | null;
+        expect(found?.admin_edited_at).toEqual(editedAt);
+        expect(found?.logo_url).toBe('https://example.invalid/updated.png');
+
+        const listed = (await h
+          .port()
+          .listShopLinks({}, everyPage)) as readonly Row[];
+        expect(listed).toHaveLength(1);
+        expect(listed[0]?.admin_edited_at).toEqual(editedAt);
+      });
+
       it('rejects, and answers no duplicate, when the store fails', async () => {
         const error = await failureOf(() =>
           h.brokenPort().updateShopLink(h.idOf(shopHex(1)), {
@@ -847,7 +894,14 @@ export function describeShopLinksPortContract(
         await h.insert({
           conversions: [
             conversion(1, { provider_shop_id: '9999', adv_sub1: 'other' }),
-            conversion(2, { provider_shop_id: 1001, adv_sub1: 'a number' }),
+            ...(h.supportsBsonMixedConversionTypes === false
+              ? []
+              : [
+                  conversion(2, {
+                    provider_shop_id: 1001,
+                    adv_sub1: 'a number',
+                  }),
+                ]),
             conversion(3, { adv_sub1: 'A' }),
             conversion(4, { adv_sub1: 'A' }),
             conversion(5, { adv_sub1: 'B' }),
@@ -887,12 +941,18 @@ export function describeShopLinksPortContract(
       });
 
       it('counts an order by its conversion id when adv_sub1 is empty text, not text, or absent', async () => {
+        const expectedOrders =
+          h.supportsBsonMixedConversionTypes === false ? 5 : 7;
         await h.insert({
           conversions: [
             conversion(1, { adv_sub1: '' }),
             conversion(2, { adv_sub1: '' }),
-            conversion(3, { adv_sub1: 5 }),
-            conversion(4, { adv_sub1: 5 }),
+            ...(h.supportsBsonMixedConversionTypes === false
+              ? []
+              : [
+                  conversion(3, { adv_sub1: 5 }),
+                  conversion(4, { adv_sub1: 5 }),
+                ]),
             conversion(5, { adv_sub1: undefined }),
             conversion(6, { adv_sub1: undefined }),
             conversion(7, { adv_sub1: 'shared', conversion_id: 'shared-1' }),
@@ -905,18 +965,26 @@ export function describeShopLinksPortContract(
         });
         await expect(
           h.port().countShopOrders(['1001'], SINCE),
-        ).resolves.toEqual([{ _id: '1001', orders: 7, same_shop_orders: 0 }]);
+        ).resolves.toEqual([
+          { _id: '1001', orders: expectedOrders, same_shop_orders: 0 },
+        ]);
       });
 
       it('counts an order as same-shop when any of its conversions has provider_same_shop true, and only true', async () => {
+        const expectedOrders =
+          h.supportsBsonMixedConversionTypes === false ? 3 : 5;
         await h.insert({
           conversions: [
             conversion(1, { adv_sub1: 'X', provider_same_shop: true }),
             conversion(2, { adv_sub1: 'X', provider_same_shop: false }),
             conversion(3, { adv_sub1: 'Y', provider_same_shop: false }),
             conversion(4, { adv_sub1: 'Y', provider_same_shop: true }),
-            conversion(5, { adv_sub1: 'Z', provider_same_shop: 'true' }),
-            conversion(6, { adv_sub1: 'W', provider_same_shop: 1 }),
+            ...(h.supportsBsonMixedConversionTypes === false
+              ? []
+              : [
+                  conversion(5, { adv_sub1: 'Z', provider_same_shop: 'true' }),
+                  conversion(6, { adv_sub1: 'W', provider_same_shop: 1 }),
+                ]),
             conversion(7, { adv_sub1: 'V', provider_same_shop: undefined }),
           ].map((row) => {
             const copy = { ...row };
@@ -928,7 +996,9 @@ export function describeShopLinksPortContract(
         });
         await expect(
           h.port().countShopOrders(['1001'], SINCE),
-        ).resolves.toEqual([{ _id: '1001', orders: 5, same_shop_orders: 2 }]);
+        ).resolves.toEqual([
+          { _id: '1001', orders: expectedOrders, same_shop_orders: 2 },
+        ]);
       });
 
       it('answers within its time limit when the read takes about 2 seconds', async () => {
@@ -1167,17 +1237,40 @@ export function describeShopLinksPortContract(
       it('changes an imported link that has no admin edit field at all', async () => {
         const bare = imported(1);
         delete bare.admin_edited_at;
+        delete bare.imported_at;
+        delete bare.logo_url;
+        delete bare.xtra_valid_from;
+        delete bare.xtra_valid_until;
         await h.insert({ shopLinks: [bare] });
+        const nextFrom = ms(STAMP, DAY_MS);
+        const nextUntil = ms(STAMP, 90 * DAY_MS);
         const written = await inRun((tx) =>
           h.port().importXtraShops(
             write({
-              update: [{ id: h.idOf(shopHex(1)), set: { cashback_rate: 9 } }],
+              update: [
+                {
+                  id: h.idOf(shopHex(1)),
+                  set: {
+                    cashback_rate: 9,
+                    logo_url: 'https://example.invalid/imported.png',
+                    xtra_valid_from: nextFrom,
+                    xtra_valid_until: nextUntil,
+                  },
+                },
+              ],
             }),
             tx,
           ),
         );
         expect(written).toEqual({ inserted: 0, matched: 1 });
-        expect((await h.storedShopLinks())[0].cashback_rate).toBe(9);
+        const found = await h.port().findShopLink(shopHex(1));
+        expect(found).toMatchObject({
+          cashback_rate: 9,
+          imported_at: IMPORTED_AT,
+          logo_url: 'https://example.invalid/imported.png',
+          xtra_valid_from: nextFrom,
+          xtra_valid_until: nextUntil,
+        });
       });
 
       it('answers zero and zero, and changes nothing, with nothing to write', async () => {

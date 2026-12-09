@@ -20,6 +20,13 @@ export type EmailOtpContractHarness = {
   seed(rows: readonly EmailOtpSeed[]): Promise<void>;
   /** Stored rows by ascending id, without store timestamps or `__v`. */
   stored(): Promise<Record<string, unknown>[]>;
+  /** Matcher for store errors; defaults to `{ name: 'MongoServerError' }`. */
+  readonly storeErrorMatch?: Record<string, unknown>;
+  /**
+   * False on PostgreSQL, where `0049` marks `expires_at`, `attempts`,
+   * `failed_total`, and `verified` `NOT NULL`.
+   */
+  readonly supportsMissingRequiredFields?: boolean;
 };
 
 const NOW = new Date('2099-01-01T00:00:00.000Z');
@@ -103,18 +110,20 @@ export function describeEmailOtpPortContract(
         expect(portFields(answer)).toStrictEqual(spent);
       });
 
-      it('answers the schema defaults for the fields the row lacks', async () => {
-        const bare = row({
-          attempts: undefined,
-          failedTotal: undefined,
-          lockedUntil: undefined,
-          verified: undefined,
+      if (harness.supportsMissingRequiredFields !== false) {
+        it('answers the schema defaults for the fields the row lacks', async () => {
+          const bare = row({
+            attempts: undefined,
+            failedTotal: undefined,
+            lockedUntil: undefined,
+            verified: undefined,
+          });
+          await seed(bare);
+          const answer = await harness.port().findByEmail(ADDRESS);
+          expect(portFields(answer)).toStrictEqual(row());
+          await unchanged(bare);
         });
-        await seed(bare);
-        const answer = await harness.port().findByEmail(ADDRESS);
-        expect(portFields(answer)).toStrictEqual(row());
-        await unchanged(bare);
-      });
+      }
 
       it('answers null for an address with no row, matching case exactly', async () => {
         await seed();
@@ -138,11 +147,15 @@ export function describeEmailOtpPortContract(
         ['verified', { verified: true }],
         ['expiring at now', { expiresAt: NOW }],
         ['expired', { expiresAt: at(-1) }],
-        ['without an expiry', { expiresAt: undefined }],
-        ['without a verified state', { verified: undefined }],
-        ['with a null verified state', { verified: null }],
+        ...(harness.supportsMissingRequiredFields === false
+          ? []
+          : [
+              ['without an expiry', { expiresAt: undefined }] as const,
+              ['without a verified state', { verified: undefined }] as const,
+              ['with a null verified state', { verified: null }] as const,
+            ]),
         ['of another address', { email: 'member-address-fixture-2' }],
-      ])('answers null for a row %s', async (_, fields) => {
+      ] as const)('answers null for a row %s', async (_, fields) => {
         const stored = row(fields);
         await seed(stored);
         expect(await harness.port().findPending(ADDRESS, NOW)).toBeNull();
@@ -236,12 +249,19 @@ export function describeEmailOtpPortContract(
         ['at the attempt limit', { attempts: 5 }],
         ['verified', { verified: true }],
         ['expiring at now', { expiresAt: NOW }],
-        ['without an expiry', { expiresAt: undefined }],
-        ['without a stored attempt count', { attempts: undefined }],
-        ['without a verified state', { verified: undefined }],
-        ['with a null verified state', { verified: null }],
+        ...(harness.supportsMissingRequiredFields === false
+          ? []
+          : [
+              ['without an expiry', { expiresAt: undefined }] as const,
+              [
+                'without a stored attempt count',
+                { attempts: undefined },
+              ] as const,
+              ['without a verified state', { verified: undefined }] as const,
+              ['with a null verified state', { verified: null }] as const,
+            ]),
         ['of another address', { email: 'member-address-fixture-2' }],
-      ])('writes nothing to a row %s', async (_, fields) => {
+      ] as const)('writes nothing to a row %s', async (_, fields) => {
         const stored = row(fields);
         await seed(stored);
         expect(await harness.port().reserveGuess(ADDRESS, NOW, 5)).toBeNull();
@@ -282,12 +302,14 @@ export function describeEmailOtpPortContract(
         await unchanged(after);
       });
 
-      it('counts from one on a row without a running total', async () => {
-        await seed(row({ failedTotal: undefined }));
-        const answer = await harness.port().countFailure(TARGET);
-        expect(portFields(answer)).toStrictEqual(row({ failedTotal: 1 }));
-        await unchanged(row({ failedTotal: 1 }));
-      });
+      if (harness.supportsMissingRequiredFields !== false) {
+        it('counts from one on a row without a running total', async () => {
+          await seed(row({ failedTotal: undefined }));
+          const answer = await harness.port().countFailure(TARGET);
+          expect(portFields(answer)).toStrictEqual(row({ failedTotal: 1 }));
+          await unchanged(row({ failedTotal: 1 }));
+        });
+      }
 
       it('answers null and writes nothing for an unknown id', async () => {
         await seed(row());
@@ -380,9 +402,9 @@ export function describeEmailOtpPortContract(
       ];
 
       it.each(calls)('%s propagates the store error', async (_, call) => {
-        await expect(call(harness.brokenPort())).rejects.toMatchObject({
-          name: 'MongoServerError',
-        });
+        await expect(call(harness.brokenPort())).rejects.toMatchObject(
+          harness.storeErrorMatch ?? { name: 'MongoServerError' },
+        );
       });
     });
   });

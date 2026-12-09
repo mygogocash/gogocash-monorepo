@@ -1,8 +1,14 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { InjectModel, getModelToken } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
+import type { Pool } from 'pg';
+
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
 import { MediaPort, type MediaOriginalRecord } from './media.port';
+import { PostgresMediaAdapter } from './media.postgres.adapter';
 import {
   MediaOriginalArchive,
   type MediaOriginalArchiveDocument,
@@ -41,8 +47,28 @@ export class MongoMediaAdapter extends MediaPort {
   }
 }
 
-/** The archive port, on MongoDB, for the media module's providers. */
+/** The archive port, routed by `DATA_STORE` (`mongo` default, `postgres` fail-closed). */
 export const MEDIA_PORT_PROVIDER: Provider = {
   provide: MediaPort,
-  useClass: MongoMediaAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    archiveModel: Model<MediaOriginalArchiveDocument> | undefined,
+  ): MediaPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresMediaAdapter(pool);
+    }
+    if (!archiveModel) {
+      throw new Error(
+        'MongoMediaAdapter requires MediaOriginalArchive model when DATA_STORE is mongo.',
+      );
+    }
+    return new MongoMediaAdapter(archiveModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(MediaOriginalArchive.name), optional: true },
+  ],
 };

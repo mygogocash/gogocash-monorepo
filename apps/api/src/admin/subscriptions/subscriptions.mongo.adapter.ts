@@ -1,8 +1,12 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { mongoFilter } from 'src/common/mongo-query';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
 import { Subscription } from './schemas/subscription.schema';
 import {
@@ -16,6 +20,7 @@ import {
   type SubscriptionRow,
   SubscriptionsPort,
 } from './subscriptions.port';
+import { PostgresSubscriptionsAdapter } from './subscriptions.postgres.adapter';
 
 /**
  * Both forms a member's id may be kept in on the Mixed `user_id` path
@@ -196,5 +201,23 @@ export class MongoSubscriptionsAdapter extends SubscriptionsPort {
 
 export const SUBSCRIPTIONS_PORT_PROVIDER: Provider = {
   provide: SubscriptionsPort,
-  useClass: MongoSubscriptionsAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    subscriptionModel: Model<Subscription> | null | undefined,
+  ): SubscriptionsPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresSubscriptionsAdapter(pool);
+    }
+    if (!subscriptionModel) {
+      throw new Error('Subscription model is missing for SubscriptionsPort');
+    }
+    return new MongoSubscriptionsAdapter(subscriptionModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Subscription.name), optional: true },
+  ],
 };

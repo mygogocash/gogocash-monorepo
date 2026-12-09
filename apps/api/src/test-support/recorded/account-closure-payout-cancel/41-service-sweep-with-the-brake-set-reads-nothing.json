@@ -1,0 +1,30 @@
+{
+  "call": {
+    "sweepCancelledDeletions": true,
+    "WITHDRAWALS_ENABLED": "false"
+  },
+  "output": {
+    "returned": {
+      "found": 0,
+      "rejected": 0,
+      "kept": 0,
+      "failed": 0
+    }
+  },
+  "effects": {
+    "withdraws": [],
+    "users": [],
+    "activity": [],
+    "gogopass": [],
+    "couponRedemptions": [],
+    "coupons": [],
+    "locks": [],
+    "logs": [
+      [
+        "warn",
+        "account_closure_payout sweep skipped WITHDRAWALS_ENABLED=false"
+      ]
+    ],
+    "commands": []
+  }
+}

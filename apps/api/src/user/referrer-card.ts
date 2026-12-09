@@ -1,5 +1,10 @@
 import { Model, Types, isValidObjectId } from 'mongoose';
 import { normalizeReferralCode } from 'src/common/referral-code';
+import {
+  createMongoReferrerCardStore,
+  isReferrerCardStore,
+  type ReferrerCardStore,
+} from './referrer-card.mongo.adapter';
 import type { User } from './schemas/user.schema';
 
 /**
@@ -28,8 +33,19 @@ const REFERRAL_ID_PATTERN = /^[0-9a-f]{24}$/i;
  * Junk is rejected before it reaches Mongo, so a malformed or oversized value
  * costs a string comparison rather than a query.
  */
+function referrerCardStoreOf(
+  userModelOrStore: Pick<Model<User>, 'findOne'> | ReferrerCardStore,
+): ReferrerCardStore {
+  if (isReferrerCardStore(userModelOrStore)) {
+    return userModelOrStore;
+  }
+  return createMongoReferrerCardStore(
+    userModelOrStore as Pick<Model<User>, 'findOne'>,
+  );
+}
+
 export async function resolveReferrerCard(
-  userModel: Pick<Model<User>, 'findOne'>,
+  userModelOrStore: Pick<Model<User>, 'findOne'> | ReferrerCardStore,
   value?: string | null,
 ): Promise<ReferrerCard | null> {
   const raw = typeof value === 'string' ? value.trim() : '';
@@ -52,13 +68,8 @@ export async function resolveReferrerCard(
     return null;
   }
 
-  const row = (await userModel
-    .findOne(filter, 'username avatar_url disabled')
-    .lean()) as {
-    avatar_url?: unknown;
-    disabled?: unknown;
-    username?: unknown;
-  } | null;
+  const row =
+    await referrerCardStoreOf(userModelOrStore).findReferrerByFilter(filter);
 
   // A disabled account must not be advertised on a landing page — the referral
   // itself is still recorded server-side, this only governs what is displayed.

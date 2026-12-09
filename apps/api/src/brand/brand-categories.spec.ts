@@ -11,6 +11,7 @@ import { MongoBrandCategoryListAdapter } from './brand-category-list.mongo.adapt
 import { MongoBrandReadAdapter } from './brand-read.mongo.adapter';
 import { MongoBrandWriteAdapter } from './brand-write.mongo.adapter';
 import { MongoBrandRoutesAdapter } from './brand-routes.mongo.adapter';
+import { MongoBrandOpsAdapter } from './brand-ops.mongo.adapter';
 import { openTransactionSession } from './testing/open-transaction-session';
 
 /*
@@ -104,21 +105,13 @@ function harness(
   };
   const unused = {} as never;
   const service = new BrandService(
-    brandModel as never,
-    offerModel as never,
-    unused, // BrandRoute
-    unused, // AffiliateProductImport
-    unused, // CatalogProduct
-    unused, // FeeRate
     unused, // CatalogService
     categoryIntegrity as never,
     unused, // PolicyMediaAssetRegistryService
     policyMediaWrite as never,
     adminActivity as never,
     unused, // AffiliateProviderRegistry
-    unused, // BrandGrouping
     unused, // ProgrammeRulesService
-    undefined, // BrandTermsVersion
     // No provider: the service's own resolver has no category model.
     options.categories === null
       ? undefined
@@ -139,6 +132,14 @@ function harness(
       unused, // BrandRoute
       brandModel as never,
       offerModel as never,
+    ),
+    new MongoBrandOpsAdapter(
+      brandModel as never,
+      offerModel as never,
+      unused, // AffiliateProductImport
+      unused, // CatalogProduct
+      unused, // FeeRate
+      unused, // BrandGrouping
     ),
   );
   return {

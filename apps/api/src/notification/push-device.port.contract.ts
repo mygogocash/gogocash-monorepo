@@ -13,6 +13,13 @@ import type {
  * The MongoDB adapter runs it now; a later adapter runs the same suite. The
  * race cases pin what the old service code did, not what would be better.
  */
+export interface PushDeviceContractCapabilities {
+  /** PG `0045` does not store `__v`. */
+  storesMongooseVersion?: boolean;
+  /** PG `0045` requires non-null `platform`, `locale`, and `last_seen_at`. */
+  supportsMissingRequiredDeviceColumns?: boolean;
+}
+
 export interface PushDeviceContractHarness {
   port(): PushDevicePort;
   reset(): Promise<void>;
@@ -24,6 +31,7 @@ export interface PushDeviceContractHarness {
   stored(): Promise<Array<Record<string, unknown>>>;
   /** A port whose database fails every read and refuses every write. */
   brokenPort(): PushDevicePort;
+  capabilities?: PushDeviceContractCapabilities;
 }
 
 const AT = new Date('2026-11-15T05:00:00.000Z');
@@ -104,7 +112,9 @@ export function describePushDevicePortContract(
       const [only, ...rest] = await h.stored();
       expect(rest).toEqual([]);
       expect(only._id).toEqual(row._id);
-      expect(only.__v).toBe(0);
+      if (h.capabilities?.storesMongooseVersion !== false) {
+        expect(only.__v).toBe(0);
+      }
     });
 
     it('upsertByToken twice for one token updates the same row', async () => {
@@ -355,6 +365,21 @@ export function describePushDevicePortContract(
       });
 
       it('listForUser keeps only the fields a row holds (no defaults, no subscription on an expo row)', async () => {
+        if (h.capabilities?.supportsMissingRequiredDeviceColumns === false) {
+          const legacy = await h.storeRaw({
+            user_id: member,
+            transport: 'expo',
+            token: 'legacy',
+            platform: 'ios',
+            locale: 'en',
+            last_seen_at: AT,
+          });
+          const [row] = await h.port().listForUser(member);
+          expect(row._id).toEqual(legacy);
+          expect(row).not.toHaveProperty('subscription');
+          expect(row).not.toHaveProperty('endpoint_refused_at');
+          return;
+        }
         const legacy = await h.storeRaw({
           user_id: member,
           transport: 'expo',

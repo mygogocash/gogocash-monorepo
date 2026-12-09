@@ -15,7 +15,7 @@ import {
 
 import { BrandService } from './brand.service';
 import { Brand, BrandSchema } from './schemas/brand.schema';
-import { BrandRoute, BrandRouteSchema } from './schemas/brand-route.schema';
+import { BrandRoute } from './schemas/brand-route.schema';
 import {
   BrandGrouping,
   BrandGroupingSchema,
@@ -23,6 +23,7 @@ import {
 import { MongoBrandReadAdapter } from './brand-read.mongo.adapter';
 import { MongoBrandWriteAdapter } from './brand-write.mongo.adapter';
 import { MongoBrandRoutesAdapter } from './brand-routes.mongo.adapter';
+import { MongoBrandOpsAdapter } from './brand-ops.mongo.adapter';
 
 /**
  * #3981 against a REAL Mongo: the unit spec fakes the store, so only this
@@ -81,12 +82,6 @@ suite('Brand switch on a real Mongo (#3981)', () => {
     };
     const unused = {} as never;
     service = new BrandService(
-      brandModel as never,
-      offerModel as never,
-      connection.model<BrandRoute>(BrandRoute.name, BrandRouteSchema) as never,
-      unused, // AffiliateProductImport
-      unused, // CatalogProduct
-      unused, // FeeRate
       unused, // CatalogService
       categoryIntegrity as never,
       unused, // PolicyMediaAssetRegistryService
@@ -95,12 +90,7 @@ suite('Brand switch on a real Mongo (#3981)', () => {
         new MongoAdminActivityAdapter(activityModel as never),
       ),
       unused, // AffiliateProviderRegistry
-      connection.model<BrandGrouping>(
-        BrandGrouping.name,
-        BrandGroupingSchema,
-      ) as never,
       unused, // ProgrammeRulesService
-      undefined, // BrandTermsVersion
       undefined, // BrandCategoryResolver
       // #6464 Part 4: the guards read through the port, over the same models.
       new MongoBrandReadAdapter(
@@ -116,6 +106,17 @@ suite('Brand switch on a real Mongo (#3981)', () => {
         connection.model<BrandRoute>(BrandRoute.name) as never,
         brandModel as never,
         offerModel as never,
+      ),
+      new MongoBrandOpsAdapter(
+        brandModel as never,
+        offerModel as never,
+        unused, // AffiliateProductImport
+        unused, // CatalogProduct
+        unused, // FeeRate
+        connection.model<BrandGrouping>(
+          BrandGrouping.name,
+          BrandGroupingSchema,
+        ) as never,
       ),
     );
   });

@@ -13,10 +13,6 @@ import {
   startTestPostgres,
   type TestPostgres,
 } from 'src/test-support/local-postgres';
-import {
-  prismaOnPool,
-  type SpecPrismaClient,
-} from 'src/test-support/prisma-on-pool';
 
 import { PostgresAlertLedgerAdapter } from './alert-ledger.postgres.adapter';
 import { AlertLedgerPort, type AlertLedgerClaim } from './alert-ledger.port';
@@ -135,7 +131,6 @@ describeBoth(
     let server: TestPostgres;
     let schema: string;
     let pool: Pool;
-    let prisma: SpecPrismaClient;
     let mongoLedger: AlertLedgerPort;
     let postgresLedger: AlertLedgerPort;
     let mongoDelivery: OpsAlertDeliveryPort;
@@ -160,14 +155,12 @@ describeBoth(
       server = await startTestPostgres();
       schema = await server.createSchema('parity');
       pool = server.newPool(4);
-      prisma = await prismaOnPool(pool);
       await applyMigrationFile(pool, '0011_ops_alert_deliveries.sql', schema);
-      postgresLedger = new PostgresAlertLedgerAdapter(prisma, schema);
-      postgresDelivery = new PostgresOpsAlertDeliveryAdapter(prisma, schema);
+      postgresLedger = new PostgresAlertLedgerAdapter(pool, schema);
+      postgresDelivery = new PostgresOpsAlertDeliveryAdapter(pool, schema);
     });
 
     afterAll(async () => {
-      await prisma?.$disconnect().catch(() => undefined);
       await connection?.dropDatabase().catch(() => undefined);
       await connection?.close();
       await server?.stop();

@@ -1,4 +1,4 @@
-import { Injectable, type Provider } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
 
@@ -311,8 +311,3 @@ export class MongoPolicyMediaWriteAdapter extends PolicyMediaWritePort {
     return Boolean(committed);
   }
 }
-
-export const POLICY_MEDIA_WRITE_PORT_PROVIDER: Provider = {
-  provide: PolicyMediaWritePort,
-  useExisting: MongoPolicyMediaWriteAdapter,
-};

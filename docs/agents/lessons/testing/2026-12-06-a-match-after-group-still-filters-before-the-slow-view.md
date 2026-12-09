@@ -1,0 +1,5 @@
+# A $match after $group still filters before the slow view's sleep
+
+- Lesson: When a read groups rows and then matches on the group key (`$group: { _id: '$giver_id' }` then `$match: { _id: ... }`), the server moves that match back through the `$group`, renames it through any `$project`, pushes it into each `$unionWith` branch and runs it inside the collection scan, before the view's `$expr` sleep. Give the slow rows a value every later key match accepts too, not only the first stage's filter. Find the hidden filter with `explain` on the read over the slow view: the scan's `filter` lists it.
+- Why: On #6405 Part 15c, the Given by read's time-bound case resolved in 2 ms on real MongoDB while the summary and history reads over the same slow view timed out. The six slow credits had no `admin_id`, so `rewardGiverStages`' admin-id `$match` dropped them before any sleep. With a valid `admin_id` on each slow credit, the stock `createSlowView` made the case throw code 50. This extends `2026-11-17-a-slow-view-sleeps-only-for-the-rows-the-filter-keeps.md` to filters that sit later in the pipeline.
+- Source: #6405 Part 15c, PR B

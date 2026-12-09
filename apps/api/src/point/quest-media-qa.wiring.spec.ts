@@ -32,9 +32,9 @@ describe('QuestMediaQaPort wiring', () => {
         unknown[] | undefined) ?? [];
     expect(providers).toContain(QUEST_MEDIA_QA_PORT_PROVIDER);
     expect(providers).toContain(QuestMediaQaService);
-    expect(QUEST_MEDIA_QA_PORT_PROVIDER).toEqual({
+    expect(QUEST_MEDIA_QA_PORT_PROVIDER).toMatchObject({
       provide: QuestMediaQaPort,
-      useClass: MongoQuestMediaQaAdapter,
+      useFactory: expect.any(Function),
     });
   });
 

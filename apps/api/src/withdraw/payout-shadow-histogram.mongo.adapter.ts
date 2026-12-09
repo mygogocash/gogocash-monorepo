@@ -1,16 +1,22 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectConnection } from '@nestjs/mongoose';
+import { getConnectionToken, InjectConnection } from '@nestjs/mongoose';
 import { Connection } from 'mongoose';
+import type { Pool } from 'pg';
 
 import type {
   PayoutIdentifierField,
   PayoutIdentifierReason,
 } from '@gogocash/contracts';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
+
 import {
   PayoutShadowHistogramStorePort,
   type PayoutShadowRejectionDay,
 } from './payout-shadow-histogram.port';
+import { PostgresPayoutShadowHistogramAdapter } from './payout-shadow-histogram.postgres.adapter';
 import { PAYOUT_SHADOW_COLLECTION } from './payout-shadow-histogram.store';
 
 type ShadowDoc = {
@@ -71,5 +77,23 @@ export class MongoPayoutShadowHistogramAdapter extends PayoutShadowHistogramStor
 
 export const PAYOUT_SHADOW_HISTOGRAM_STORE_PORT_PROVIDER: Provider = {
   provide: PayoutShadowHistogramStorePort,
-  useClass: MongoPayoutShadowHistogramAdapter,
+  useFactory: (
+    pool?: Pool | null,
+    connection?: Connection,
+  ): PayoutShadowHistogramStorePort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      return new PostgresPayoutShadowHistogramAdapter(pool);
+    }
+    if (!connection) {
+      throw new Error(
+        'Mongoose Connection is required when DATA_STORE is mongo',
+      );
+    }
+    return new MongoPayoutShadowHistogramAdapter(connection);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getConnectionToken(), optional: true },
+  ],
 };

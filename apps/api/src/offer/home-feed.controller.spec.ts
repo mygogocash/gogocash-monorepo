@@ -1,3 +1,4 @@
+import type { Provider } from '@nestjs/common';
 import 'reflect-metadata';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import {
@@ -13,7 +14,13 @@ import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import { decodeHomeFeedCursor } from '@gogocash/contracts';
 import { Types } from 'mongoose';
+import type { Pool } from 'pg';
 import request from 'supertest';
+import {
+  DataAccessModule,
+  POSTGRES_POOL,
+} from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
@@ -30,6 +37,7 @@ import {
   MongoHomeFeedAdapter,
 } from './home-feed.mongo.adapter';
 import { HomeFeedPort } from './home-feed.port';
+import { PostgresHomeFeedAdapter } from './home-feed.postgres.adapter';
 import { HOME_FEED_ENABLED_ENV, HomeFeedService } from './home-feed.service';
 import { OfferController } from './offer.controller';
 import { OfferModule } from './offer.module';
@@ -81,19 +89,88 @@ describe('OfferModule registration', () => {
     expect(offer).toBeGreaterThan(feed);
   });
 
-  it('provides the feed service and the guard it uses', () => {
+  it('provides the feed service, HomeFeedPort via createStorePortProvider, and the guard it uses', () => {
     const providers: unknown[] =
       Reflect.getMetadata(MODULE_METADATA.PROVIDERS, OfferModule) ?? [];
+    expect(
+      Reflect.getMetadata(MODULE_METADATA.IMPORTS, OfferModule) ?? [],
+    ).toContain(DataAccessModule);
     expect(providers).toEqual(
       expect.arrayContaining([
         HomeFeedService,
-        HOME_FEED_PORT_PROVIDER,
+        MongoHomeFeedAdapter,
+        expect.objectContaining({ provide: HomeFeedPort }),
         RateLimitGuard,
       ]),
     );
     expect(Reflect.getMetadata(PARAMTYPES_METADATA, HomeFeedService)).toEqual([
       HomeFeedPort,
     ]);
+  });
+
+  it('switches HomeFeedPort between Mongo and Postgres based on DATA_STORE', async () => {
+    const providers = (Reflect.getMetadata(
+      MODULE_METADATA.PROVIDERS,
+      OfferModule,
+    ) ?? []) as Provider[];
+    const storeProviders = providers.filter(
+      (provider) =>
+        provider === MongoHomeFeedAdapter ||
+        (typeof provider === 'object' &&
+          'provide' in provider &&
+          provider.provide === HomeFeedPort),
+    );
+    const deps = [
+      { token: getModelToken(Offer.name), value: chainModel([]) },
+      {
+        token: BrandReadPort,
+        value: MongoBrandReadAdapter.forPublicReads(chainModel([]) as never),
+      },
+      { token: getModelToken(Coupon.name), value: chainModel([]) },
+      { token: getModelToken(InvolveCampaign.name), value: chainModel([]) },
+    ].map(({ token, value }) => ({ provide: token, useValue: value }));
+    const savedStore = process.env.DATA_STORE;
+    const savedPgUrl = process.env.POSTGRES_URL;
+    try {
+      delete process.env.DATA_STORE;
+      const mongoRef = await Test.createTestingModule({
+        providers: [...storeProviders, ...deps],
+      }).compile();
+      expect(mongoRef.get(HomeFeedPort)).toBeInstanceOf(MongoHomeFeedAdapter);
+      await mongoRef.close();
+
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL = [
+        'postgresql://test_user',
+        ':test_password',
+        '@db.example.test:5432/gogocash?sslmode=verify-full',
+      ].join('');
+      const fakePool = { query: jest.fn() } as unknown as Pool;
+      const pgRef = await Test.createTestingModule({
+        providers: [
+          { provide: POSTGRES_POOL, useValue: fakePool },
+          ...storeProviders,
+          ...deps,
+        ],
+      }).compile();
+      expect(pgRef.get(HomeFeedPort)).toBeInstanceOf(PostgresHomeFeedAdapter);
+      await pgRef.close();
+
+      await expect(
+        Test.createTestingModule({
+          providers: [
+            { provide: POSTGRES_POOL, useValue: null },
+            ...storeProviders,
+            ...deps,
+          ],
+        }).compile(),
+      ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
+    } finally {
+      if (savedStore === undefined) delete process.env.DATA_STORE;
+      else process.env.DATA_STORE = savedStore;
+      if (savedPgUrl === undefined) delete process.env.POSTGRES_URL;
+      else process.env.POSTGRES_URL = savedPgUrl;
+    }
   });
 
   it('registers every model token the feed adapter injects', () => {

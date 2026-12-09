@@ -1,13 +1,25 @@
 import { Types } from 'mongoose';
 
-import { relinkMissingInvolveTrackingIdentities } from './involve-tracking-relink-apply';
+import {
+  relinkMissingInvolveTrackingIdentities,
+  type OfferRelinkWriter,
+} from './involve-tracking-relink-apply';
+
+function makeFakeWriter() {
+  const updateOne = jest.fn().mockResolvedValue({ matchedCount: 1 });
+  const writer: OfferRelinkWriter = {
+    applyRelinkPatch: (id, setFields, options) =>
+      updateOne({ _id: id }, { $set: setFields }, options),
+  };
+  return { updateOne, writer };
+}
 
 describe('relinkMissingInvolveTrackingIdentities', () => {
   it('does not GET and applies the in-place patch on a unique host match', async () => {
-    const updateOne = jest.fn().mockResolvedValue({ matchedCount: 1 });
+    const { updateOne, writer } = makeFakeWriter();
     const catalogId = new Types.ObjectId();
     const claimed = await relinkMissingInvolveTrackingIdentities(
-      { updateOne },
+      writer,
       [
         {
           _id: catalogId,
@@ -39,9 +51,9 @@ describe('relinkMissingInvolveTrackingIdentities', () => {
   });
 
   it('includes unavailable catalog rows in the unique-match set', async () => {
-    const updateOne = jest.fn().mockResolvedValue({ matchedCount: 1 });
+    const { updateOne, writer } = makeFakeWriter();
     await relinkMissingInvolveTrackingIdentities(
-      { updateOne },
+      writer,
       [
         {
           _id: new Types.ObjectId(),
@@ -66,10 +78,10 @@ describe('relinkMissingInvolveTrackingIdentities', () => {
   });
 
   it('passes the integrity session through to updateOne', async () => {
-    const updateOne = jest.fn().mockResolvedValue({ matchedCount: 1 });
+    const { updateOne, writer } = makeFakeWriter();
     const session = { id: 'txn' } as never;
     await relinkMissingInvolveTrackingIdentities(
-      { updateOne },
+      writer,
       [
         {
           _id: new Types.ObjectId(),
@@ -116,10 +128,10 @@ describe('relinkMissingInvolveTrackingIdentities', () => {
     ];
 
     it('given mayRevive resolves false > then the link is written without partner_availability and the provider id is still claimed', async () => {
-      const updateOne = jest.fn().mockResolvedValue({ matchedCount: 1 });
+      const { updateOne, writer } = makeFakeWriter();
       const mayRevive = jest.fn().mockResolvedValue(false);
       const claimed = await relinkMissingInvolveTrackingIdentities(
-        { updateOne },
+        writer,
         [hiddenRow],
         liveFeed,
         new Date('2026-08-22T00:00:00.000Z'),
@@ -139,9 +151,9 @@ describe('relinkMissingInvolveTrackingIdentities', () => {
     });
 
     it('given mayRevive resolves true > then the write sets partner_availability to available', async () => {
-      const updateOne = jest.fn().mockResolvedValue({ matchedCount: 1 });
+      const { updateOne, writer } = makeFakeWriter();
       const claimed = await relinkMissingInvolveTrackingIdentities(
-        { updateOne },
+        writer,
         [hiddenRow],
         liveFeed,
         new Date('2026-08-22T00:00:00.000Z'),
@@ -155,9 +167,9 @@ describe('relinkMissingInvolveTrackingIdentities', () => {
     });
 
     it('given no mayRevive > then the write sets partner_availability to available, as before', async () => {
-      const updateOne = jest.fn().mockResolvedValue({ matchedCount: 1 });
+      const { updateOne, writer } = makeFakeWriter();
       await relinkMissingInvolveTrackingIdentities(
-        { updateOne },
+        writer,
         [hiddenRow],
         liveFeed,
         new Date('2026-08-22T00:00:00.000Z'),
@@ -169,9 +181,9 @@ describe('relinkMissingInvolveTrackingIdentities', () => {
 
     // #4108 L2: a write that revives the row clears the saved hide reason with it.
     it('given mayRevive resolves true > then the same write clears the saved hide reason', async () => {
-      const updateOne = jest.fn().mockResolvedValue({ matchedCount: 1 });
+      const { updateOne, writer } = makeFakeWriter();
       await relinkMissingInvolveTrackingIdentities(
-        { updateOne },
+        writer,
         [hiddenRow],
         liveFeed,
         new Date('2026-08-22T00:00:00.000Z'),
@@ -191,9 +203,9 @@ describe('relinkMissingInvolveTrackingIdentities', () => {
     });
 
     it('given no mayRevive > then the same write clears the saved hide reason with the revive', async () => {
-      const updateOne = jest.fn().mockResolvedValue({ matchedCount: 1 });
+      const { updateOne, writer } = makeFakeWriter();
       await relinkMissingInvolveTrackingIdentities(
-        { updateOne },
+        writer,
         [hiddenRow],
         liveFeed,
         new Date('2026-08-22T00:00:00.000Z'),
@@ -209,9 +221,9 @@ describe('relinkMissingInvolveTrackingIdentities', () => {
 
     // Guard: a write that keeps the row hidden leaves its saved reason alone.
     it('given mayRevive resolves false > then the saved hide reason is left as it is', async () => {
-      const updateOne = jest.fn().mockResolvedValue({ matchedCount: 1 });
+      const { updateOne, writer } = makeFakeWriter();
       await relinkMissingInvolveTrackingIdentities(
-        { updateOne },
+        writer,
         [hiddenRow],
         liveFeed,
         new Date('2026-08-22T00:00:00.000Z'),

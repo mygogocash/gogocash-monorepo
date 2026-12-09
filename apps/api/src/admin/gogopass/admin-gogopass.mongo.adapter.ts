@@ -1,6 +1,7 @@
-import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { Injectable, type Provider } from '@nestjs/common';
+import { InjectModel, getModelToken } from '@nestjs/mongoose';
 import { Model, Types, type PipelineStage } from 'mongoose';
+import type { Pool } from 'pg';
 
 import {
   ADMIN_V2_GOGOPASS_BENEFIT_KEY,
@@ -12,7 +13,10 @@ import {
 } from '@gogocash/contracts';
 
 import { mongoCaseInsensitiveRegex } from 'src/common/mongo-query';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
 import type { GoGoPassBenefitEnvironment } from 'src/customer-billing/gogopass-benefits';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { Point } from 'src/point/schemas/point.schema';
 import { GoGoPassBenefitRedemption } from 'src/withdraw/schemas/gogopass-benefit-redemption.schema';
 import { Membership } from '../membership/schemas/membership.schema';
@@ -20,6 +24,7 @@ import {
   mergeMarketScope,
   type AdminCountrySet,
 } from '../scope/admin-geo-scope';
+import { PostgresAdminGoGoPassAdapter } from './admin-gogopass.postgres.adapter';
 import {
   AdminGoGoPassPort,
   MEMBER_ID_TEXT,
@@ -250,7 +255,30 @@ export class MongoAdminGoGoPassAdapter extends AdminGoGoPassPort {
   }
 }
 
-export const ADMIN_GOGOPASS_PORT_PROVIDER = {
+export const ADMIN_GOGOPASS_PORT_PROVIDER: Provider = {
   provide: AdminGoGoPassPort,
-  useClass: MongoAdminGoGoPassAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    membershipModel: Model<Membership>,
+    redemptionModel: Model<GoGoPassBenefitRedemption>,
+    pointModel: Model<Point>,
+  ): AdminGoGoPassPort => {
+    if (resolveDataStoreConfig(process.env).store !== 'postgres') {
+      return new MongoAdminGoGoPassAdapter(
+        membershipModel,
+        redemptionModel,
+        pointModel,
+      );
+    }
+    if (!pool) {
+      throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+    }
+    return new PostgresAdminGoGoPassAdapter(pool);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    getModelToken(Membership.name),
+    getModelToken(GoGoPassBenefitRedemption.name),
+    getModelToken(Point.name),
+  ],
 };

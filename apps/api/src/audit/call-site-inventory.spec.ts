@@ -62,7 +62,8 @@ const grid = (head: string[], rows: string[][]): string[] => [
   `| ${head.map(() => '---').join(' | ')} |`,
   ...rows.map((row) => `| ${row.join(' | ')} |`),
 ];
-const cell = (text: string) => text.replace(/\|/g, '\\|');
+const cell = (text: string) =>
+  text.replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
 const rowsText = (rows: readonly object[]) =>
   `${rows.map((row) => JSON.stringify(row)).join('\n\n')}\n`;
 const jsonText = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;

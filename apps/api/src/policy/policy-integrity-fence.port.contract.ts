@@ -27,6 +27,8 @@ export interface PolicyIntegrityFenceContractHarness {
   brokenPort(): PolicyIntegrityFencePort;
   /** The hello command itself fails. */
   downPort(): PolicyIntegrityFencePort;
+  /** Expected reason pattern for a down capability check (Mongo default exact string). */
+  downReasonPattern?: RegExp;
 }
 
 const REQUIRED_INDEXES: Array<{ slot: number; name: string }> = [
@@ -48,16 +50,17 @@ const REQUIRED_INDEXES: Array<{ slot: number; name: string }> = [
   { slot: 8, name: 'policy_media_asset_registry_state_lease_v1' },
 ];
 
-function storeCode(error: unknown): number | undefined {
+const PG_SQLSTATE_RE = /^[0-9A-Z]{5}$/;
+
+function storeCode(error: unknown): number | string | undefined {
   const seen = new Set<unknown>();
   let current = error;
   while (current && typeof current === 'object' && !seen.has(current)) {
     seen.add(current);
-    if (
-      'code' in current &&
-      typeof (current as { code?: unknown }).code === 'number'
-    ) {
-      return (current as { code: number }).code;
+    if ('code' in current) {
+      const code = (current as { code?: unknown }).code;
+      if (typeof code === 'number') return code;
+      if (typeof code === 'string' && PG_SQLSTATE_RE.test(code)) return code;
     }
     current = (current as { cause?: unknown }).cause;
   }
@@ -68,7 +71,7 @@ async function expectStoreFailure(run: () => Promise<unknown>): Promise<void> {
   try {
     await run();
   } catch (error) {
-    expect(typeof storeCode(error)).toBe('number');
+    expect(storeCode(error)).toBeDefined();
     return;
   }
   throw new Error('the store failure was swallowed');
@@ -93,11 +96,13 @@ export function describePolicyIntegrityFencePortContract(
     });
 
     it('a failed hello is unsupported, not a thrown empty answer', async () => {
+      const pattern =
+        h.downReasonPattern ??
+        /^MongoDB transaction capability check failed \(MongoServerError\)$/;
       await expect(h.downPort().transactionCapability()).resolves.toEqual({
         supported: false,
         topology: 'unavailable',
-        reason:
-          'MongoDB transaction capability check failed (MongoServerError)',
+        reason: expect.stringMatching(pattern),
       });
     });
 

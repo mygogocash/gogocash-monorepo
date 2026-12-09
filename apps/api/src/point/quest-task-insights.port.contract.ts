@@ -32,6 +32,9 @@ type Harness = {
   seed(rows: CatalogSeed): Promise<void>;
   storedEvents(): Promise<Record<string, unknown>[]>;
   withActorUniqueness(work: () => Promise<void>): Promise<void>;
+  capabilities?: {
+    expectBrokenError?: (error: unknown, operation: 'read' | 'write') => void;
+  };
 };
 
 export function describeQuestTaskInsightsPortContract(
@@ -129,23 +132,57 @@ export function describeQuestTaskInsightsPortContract(
     });
 
     it('questById without country scope propagates a failed quest read', async () => {
+      const expectBrokenError =
+        harness().capabilities?.expectBrokenError ??
+        ((error: unknown) => expect(error).toMatchObject({ code: 2 }));
       await expect(
         harness()
           .brokenPort()
-          .questById(questId, { taskOfferCountries: false }),
-      ).rejects.toMatchObject({ code: 2 });
+          .questById(questId, { taskOfferCountries: false })
+          .then(
+            () => 'answered',
+            (error) => {
+              expectBrokenError(error, 'read');
+              return 'rejected';
+            },
+          ),
+      ).resolves.toBe('rejected');
     });
 
     it('questById with country scope propagates a failed quest read', async () => {
+      const expectBrokenError =
+        harness().capabilities?.expectBrokenError ??
+        ((error: unknown) => expect(error).toMatchObject({ code: 2 }));
       await expect(
-        harness().brokenPort().questById(questId, { taskOfferCountries: true }),
-      ).rejects.toMatchObject({ code: 2 });
+        harness()
+          .brokenPort()
+          .questById(questId, { taskOfferCountries: true })
+          .then(
+            () => 'answered',
+            (error) => {
+              expectBrokenError(error, 'read');
+              return 'rejected';
+            },
+          ),
+      ).resolves.toBe('rejected');
     });
 
     it('recordEvent propagates a nonduplicate write refusal without writing a row', async () => {
+      const expectBrokenError =
+        harness().capabilities?.expectBrokenError ??
+        ((error: unknown) => expect(error).toMatchObject({ code: 166 }));
       await expect(
-        harness().brokenPort().recordEvent(event),
-      ).rejects.toMatchObject({ code: 166 });
+        harness()
+          .brokenPort()
+          .recordEvent(event)
+          .then(
+            () => 'answered',
+            (error) => {
+              expectBrokenError(error, 'write');
+              return 'rejected';
+            },
+          ),
+      ).resolves.toBe('rejected');
       await expect(harness().storedEvents()).resolves.toEqual([]);
     });
   });

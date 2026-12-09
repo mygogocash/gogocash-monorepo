@@ -11,8 +11,8 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "mongoTokenFor",
-        "this.commitQuest"
+        "this.commitQuest",
+        "transactionTokenFor"
       ],
       "unresolved": true
     }

@@ -33,7 +33,10 @@
           "_id": {
             "$oid": "65f000000000000000000a01"
           },
-          "retention_version": 2
+          "retention_version": 2,
+          "retention_hold": {
+            "$ne": true
+          }
         },
         "update": {
           "$inc": {
