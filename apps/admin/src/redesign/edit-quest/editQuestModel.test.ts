@@ -10,7 +10,9 @@ import {
   generalFieldsMoved,
   generalOutcome,
   generalProblems,
+  generalScheduleChanged,
   questMoved,
+  refusedCopyPassed,
 } from "./editQuestModel";
 
 const QUEST = {
@@ -27,6 +29,19 @@ const QUEST = {
 } as unknown as ResponseQuestDate;
 
 describe("editQuestModel", () => {
+  it("given null or undefined typed in an empty share link > no date or link change, as the save sends it (#7485 review)", () => {
+    const draft = generalFromQuest(QUEST);
+    expect(
+      generalScheduleChanged({ ...draft, facebookPost: "null" }, QUEST),
+    ).toBe(false);
+    expect(
+      generalScheduleChanged({ ...draft, line: " undefined " }, QUEST),
+    ).toBe(false);
+    expect(
+      generalScheduleChanged({ ...draft, line: "https://line.me/x" }, QUEST),
+    ).toBe(true);
+  });
+
   it("reads Bangkok dates and drops the old null sentinels", () => {
     const draft = generalFromQuest(QUEST);
     expect(draft.startDate).toBe("2027-01-01T00:00");
@@ -164,6 +179,10 @@ describe("editQuestModel", () => {
     expect(
       generalOutcome(sent, { ...QUEST, name: "Other", campaign_revision: 4 }),
     ).toBe("other");
+    // Only another step's save moved the quest: this one did not land.
+    expect(generalOutcome(sent, { ...QUEST, config_revision: 8 })).toBe(
+      "notSaved",
+    );
   });
 
   it("given a picture-only save > never counts it saved: a new picture may be someone else's", () => {
@@ -203,5 +222,47 @@ describe("editQuestModel", () => {
         can_edit_presentation: false,
       } as never),
     ).toEqual({ schedule: false, pictures: true });
+  });
+});
+
+describe("editQuestModel: CodeRabbit round on #7485", () => {
+  it("a refused schedule save waits for the config revision; any other save for either revision", () => {
+    const draft = generalFromQuest(QUEST);
+    const renamed = { base: QUEST, draft: { ...draft, name: "Renamed" } };
+    const dated = {
+      base: QUEST,
+      draft: { ...draft, line: "https://line.me/x" },
+    };
+    const campaignOnly = {
+      ...QUEST,
+      campaign_revision: 4,
+    } as ResponseQuestDate;
+    const configOnly = { ...QUEST, config_revision: 8 } as ResponseQuestDate;
+    expect(refusedCopyPassed(renamed, QUEST)).toBe(false);
+    expect(refusedCopyPassed(renamed, campaignOnly)).toBe(true);
+    expect(refusedCopyPassed(renamed, configOnly)).toBe(true);
+    expect(refusedCopyPassed(dated, QUEST)).toBe(false);
+    expect(refusedCopyPassed(dated, campaignOnly)).toBe(false);
+    expect(refusedCopyPassed(dated, configOnly)).toBe(true);
+  });
+});
+
+describe("editQuestModel: CodeRabbit round on #7485, stored seconds", () => {
+  it("a date box left as read sends the stored instant exactly; a changed box sends its minute", () => {
+    const base = {
+      ...QUEST,
+      start_date: "2026-12-31T17:00:30.000Z",
+      end_date: "2027-01-31T16:59:59.000Z",
+    } as ResponseQuestDate;
+    const draft = { ...generalFromQuest(base), name: "Renamed" };
+    expect(generalScheduleChanged(draft, base)).toBe(false);
+    const input = generalCampaignInput(base, draft);
+    expect(input.startDate).toBe("2026-12-31T17:00:30.000Z");
+    expect(input.endDate).toBe("2027-01-31T16:59:59.000Z");
+    const moved = generalCampaignInput(base, {
+      ...draft,
+      startDate: "2027-01-02T00:00",
+    });
+    expect(moved.startDate).toBe("2027-01-01T17:00:00.000Z");
   });
 });
