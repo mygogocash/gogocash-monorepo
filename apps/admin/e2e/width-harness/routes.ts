@@ -223,6 +223,14 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     panel: { name: /^Attach unclaimed order /, folder: "unclaimed" },
   },
   {
+    route: "/conversion/test-orders",
+    url: "/conversion/test-orders",
+    heading: "Test orders",
+    pieces: ["test-orders"],
+    stacked: "Test orders",
+    panel: { name: /^Set result of the test order at /, folder: "test-orders" },
+  },
+  {
     route: "/conversion/add",
     url: "/conversion/add",
     heading: "Add conversion",
