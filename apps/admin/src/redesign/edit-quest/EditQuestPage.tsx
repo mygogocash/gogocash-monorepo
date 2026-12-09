@@ -180,6 +180,13 @@ function capsNote(
   return capsNotes.get(queryClient)?.get(questId);
 }
 
+/** How the held-save line names the step that sent it. */
+const HELD_STEP_WORDS: Record<HeldWrite["step"], string> = {
+  general: "General",
+  tasks: "task",
+  rewards: "rewards",
+};
+
 /**
  * Edit quest, General and Tasks steps (leftover-pages canvas, board 4,
  * approved 3 Dec 2026). Behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=edit-quest on
@@ -192,12 +199,6 @@ function capsNote(
  * share links once it has started, and the pictures when presentation is
  * frozen.
  */
-/** How the held-save line names the step that sent it. */
-const HELD_STEP_WORDS: Record<HeldWrite["step"], string> = {
-  general: "General",
-  tasks: "task",
-  rewards: "rewards",
-};
 
 export default function EditQuestPage({ questId }: { questId: string }) {
   const { apiRole, can, canChangeGlobalSetting } = usePermissions();
