@@ -343,9 +343,13 @@ test("Dockerfile.postgres and railway.postgres.json keep R2 checksum pin, PG19 c
   assert.ok(
     instructions.some(
       (line) =>
-        line.startsWith("RUN ") && line.includes("postgresql-client-19"),
+        line.startsWith("RUN ") &&
+        line.includes("postgresql-client-19") &&
+        line.includes("/etc/os-release") &&
+        line.includes("${VERSION_CODENAME}-pgdg") &&
+        !line.includes("bookworm-pgdg"),
     ),
-    "active RUN installing postgresql-client-19 must be present",
+    "active RUN installing postgresql-client-19 must derive VERSION_CODENAME from /etc/os-release instead of hardcoding bookworm-pgdg",
   );
   assert.ok(
     instructions.some(
