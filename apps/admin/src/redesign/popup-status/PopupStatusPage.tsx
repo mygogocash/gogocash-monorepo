@@ -120,7 +120,7 @@ export default function PopupStatusPage() {
       },
       {
         key: "why",
-        header: "Why",
+        header: "Reason",
         width: "160px",
         cell: (row) => <StatusPill label={row.reason} tone={row.reasonTone} />,
       },
