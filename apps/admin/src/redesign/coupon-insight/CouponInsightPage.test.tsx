@@ -55,7 +55,7 @@ import { releaseRedemption } from "./couponInsightHeld";
 
 const NOON = new Date(2026, 11, 2, 12, 0).toISOString();
 
-function use(n: number): CouponInsightRedemption {
+function redemptionRow(n: number): CouponInsightRedemption {
   return {
     id: `r${n}`,
     referenceId: `lazada-order-${n}`,
@@ -83,7 +83,7 @@ function answer(
       usageUnit: "redemptions",
     },
     redemptions: {
-      data: [use(1), use(2)],
+      data: [redemptionRow(1), redemptionRow(2)],
       limit: 25,
       page: 1,
       total: 212,
@@ -530,7 +530,10 @@ describe("CouponInsightPage: Record a confirmed redemption", () => {
     // focus lands on the words that say so.
     api.get.mockResolvedValue(
       answer({
-        data: [{ ...use(9), referenceId: "ref-502" }, use(1)],
+        data: [
+          { ...redemptionRow(9), referenceId: "ref-502" },
+          redemptionRow(1),
+        ],
       }),
     );
     await userEvent.click(
