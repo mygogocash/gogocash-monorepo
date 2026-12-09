@@ -16,7 +16,15 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import { makeQueryClient } from "@/lib/query/queryClient";
 import {
@@ -866,6 +874,60 @@ describe("EditQuestPage: a save with no clear answer", () => {
     expect(document.activeElement).toBe(alert);
     expect(saveButton().disabled).toBe(true);
   });
+
+  it.each([
+    ["left on the line > General's heading takes it", false],
+    ["moved elsewhere > it stays there", true],
+  ])(
+    "Check finds someone else's change, then a read takes the stale line away, focus %s; a later stale line never takes it (#7485 review)",
+    async (_label, movedAway) => {
+      const { user, view, client } = await saveWithNoAnswer();
+      view.unmount();
+      renderPage(client);
+      api.list.mockResolvedValue([
+        quest({ name: "Renamed by someone", campaign_revision: 4 }),
+      ]);
+      await user.click(
+        await screen.findByRole("button", { name: "Check if it was saved" }),
+      );
+      const alert = await screen.findByText(/Someone else saved this quest/);
+      expect(document.activeElement).toBe(alert);
+      // Somewhere the admin moved focus, outside the line.
+      const elsewhere = document.createElement("button");
+      document.body.append(elsewhere);
+      onTestFinished(() => elsewhere.remove());
+      if (movedAway) elsewhere.focus();
+      // The next read: the rename undone, so General's own fields are as the
+      // held save found them. The edit carries on and the focused line goes.
+      api.list.mockResolvedValue([quest({ campaign_revision: 5 })]);
+      await act(async () => {
+        await client.invalidateQueries({ queryKey: questListQueryKey });
+      });
+      await waitFor(() => expect(saveButton().disabled).toBe(false));
+      expect(screen.queryByText(/Someone else saved this quest/)).toBeNull();
+      expect(field("Name").value).toBe("GGQ January 2027!");
+      // Focus is on the step's heading, not lost on the page, or where the
+      // admin put it.
+      expect(document.activeElement).toBe(
+        movedAway
+          ? elsewhere
+          : screen.getByRole("heading", { name: "General" }),
+      );
+      // The admin moves on. A later read with someone else's change draws
+      // the stale line, which never takes focus unasked.
+      field("Name").focus();
+      api.list.mockResolvedValue([
+        quest({ name: "Renamed again", campaign_revision: 6 }),
+      ]);
+      await act(async () => {
+        await client.invalidateQueries({ queryKey: questListQueryKey });
+      });
+      expect(
+        await screen.findByText(/Someone else saved this quest/),
+      ).toBeTruthy();
+      expect(document.activeElement).toBe(field("Name"));
+    },
+  );
 
   it("Check, and the read is refused > the server's words, no Check again, still held", async () => {
     const { user, view, client } = await saveWithNoAnswer();

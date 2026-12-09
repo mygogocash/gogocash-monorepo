@@ -1,5 +1,9 @@
 import type { ReactNode } from "react";
 
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
+
+import CountUp from "./CountUp";
+
 /** The `chart-*` tokens: swatches and bar segments only, never text. */
 export type ChartColor =
   "green" | "blue" | "grey" | "mint" | "red" | "gold" | "violet";
@@ -99,7 +103,11 @@ function NumberLine({
       <span
         className={`${large ? "text-ggc-stat-large" : "text-ggc-stat"} text-ggc-ink font-bold`}
       >
-        {value}
+        {isAdminDesignMixOn("motion-extras") ? (
+          <CountUp value={value} />
+        ) : (
+          value
+        )}
       </span>
       <span className="text-ggc-body text-ggc-ink-muted">{unit}</span>
       {sub ? (
