@@ -251,7 +251,7 @@ function campaignColumns(
     },
     {
       key: "when",
-      header: "When",
+      header: "Date",
       width: "120px",
       cell: (row) => {
         const parts = bangkokParts(whenIso(row));

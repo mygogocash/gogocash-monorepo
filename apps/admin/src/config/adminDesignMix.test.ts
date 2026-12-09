@@ -103,6 +103,7 @@ describe("resolveAdminDesignMix", () => {
       "quest-home",
       "quest-list",
       "create-quest",
+      "edit-quest",
       "quest-tasks",
       "quest-winners",
       "rank-prizes",

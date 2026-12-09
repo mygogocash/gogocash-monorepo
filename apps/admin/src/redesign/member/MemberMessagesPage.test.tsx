@@ -173,7 +173,7 @@ describe("MemberMessagesPage, the member's Messages tab (#5723 slice 2.4)", () =
       within(table)
         .getAllByRole("columnheader")
         .map((cell) => cell.textContent),
-    ).toEqual(["When", "Message", "Channel", "Status", "Provider ID"]);
+    ).toEqual(["Date", "Message", "Channel", "Status", "Provider ID"]);
     expect(cells(table)).toEqual([
       [
         when(ROWS[0].at),
