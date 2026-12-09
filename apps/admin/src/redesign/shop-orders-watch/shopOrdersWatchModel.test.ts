@@ -32,7 +32,8 @@ function shop(
     recentRate: "2%",
     expected: 5,
     drop: 0.805,
-    z: -3.006,
+    // The API's z, cut to 2 places: a fall scores above 0.
+    z: 3.01,
   };
 }
 
@@ -84,7 +85,9 @@ describe("shopOrdersWatchModel", () => {
       "24/11/2026 to 30/11/2026",
     );
     expect(dropWords(0.805)).toBe("81%");
-    expect(scoreWords(-3.006)).toBe("-3.01");
+    expect(scoreWords(3.01)).toBe("3.01");
+    // An OK shop whose orders rose scores below 0.
+    expect(scoreWords(-0.5)).toBe("-0.50");
     expect(rateWords(shop("ok", 1))).toBe("— → 2%");
   });
 });

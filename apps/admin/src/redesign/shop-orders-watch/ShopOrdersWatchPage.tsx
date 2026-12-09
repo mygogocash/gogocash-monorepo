@@ -21,7 +21,7 @@ import DataTable, {
 } from "../ui/DataTable";
 import Notice from "../ui/Notice";
 import PageContainer from "../ui/PageContainer";
-import RefusalLine from "../ui/RefusalLine";
+import RefusalLine, { useRefusalFocus } from "../ui/RefusalLine";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import SummaryFrames, { type SummaryTotal } from "../ui/SummaryFrames";
@@ -365,6 +365,13 @@ export default function ShopOrdersWatchPage() {
   });
 
   const report = query.data ?? null;
+  // A refusal is the whole page's answer: the API refuses every day alike.
+  const refused = query.isError && isRefusal(query.error);
+  const refusalFocus = useRefusalFocus(refused);
+  const retry = () => {
+    refusalFocus.retried();
+    void query.refetch();
+  };
   const newestDay = report?.runs[0]?.day ?? null;
 
   // A default, malformed or unknown view leaves the address once the runs
@@ -408,9 +415,12 @@ export default function ShopOrdersWatchPage() {
   }
 
   let body;
-  if (query.isError && !report && isRefusal(query.error)) {
+  if (refused) {
+    // Only the refusal, even over a cached report: its runs and day buttons
+    // would each be refused again (#7479 review).
     body = (
       <RefusalLine
+        ref={refusalFocus.ref}
         error={query.error}
         about="Could not load the shop orders watch."
       />
@@ -426,7 +436,7 @@ export default function ShopOrdersWatchPage() {
         count={5}
         label="Loading the shop orders watch"
         error={query.isError && !query.isFetching ? query.error : null}
-        onRetry={() => void query.refetch()}
+        onRetry={retry}
       />
     );
   } else {
@@ -438,9 +448,7 @@ export default function ShopOrdersWatchPage() {
     const runShown = query.isPlaceholderData ? null : run;
     body = (
       <>
-        {query.isError && isRefusal(query.error) ? (
-          <RefusalLine error={query.error} about="Could not load that run." />
-        ) : query.isError || query.isPlaceholderData ? (
+        {query.isError || query.isPlaceholderData ? (
           <StateBlock
             variant="read"
             what="that run"
@@ -448,7 +456,7 @@ export default function ShopOrdersWatchPage() {
             count={4}
             label="Loading the run"
             error={query.isError && !query.isFetching ? query.error : null}
-            onRetry={() => void query.refetch()}
+            onRetry={retry}
           />
         ) : runShown ? (
           <>

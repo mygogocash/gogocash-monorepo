@@ -60,7 +60,9 @@ function shop(
     recentRate: "0.7%",
     expected: 41.2,
     drop: 0.78,
-    z: -4.912,
+    // The API's z = (expected - recent) / spread, cut to 2 places: a fall
+    // scores above 0 (41.2 expected, 9 came, about 82 orders before).
+    z: 4.09,
   };
 }
 
@@ -113,6 +115,9 @@ function report(run: ShopOrdersWatchRunDetail | null): ShopOrdersWatchReport {
 }
 
 const PATH = "/conversion/shop-orders-watch";
+
+/** The Could not load box's drawn title, for either read. */
+const COULD_NOT_LOAD = /^Could not load (the shop orders watch|that run)$/;
 
 function renderPage() {
   return render(
@@ -180,7 +185,7 @@ describe("ShopOrdersWatchPage", () => {
     ).toBeTruthy();
     expect(screen.getAllByText("3.4% → 0.7%").length).toBe(2);
     expect(screen.getAllByText("78%").length).toBe(2);
-    expect(screen.getAllByText("-4.91").length).toBe(2);
+    expect(screen.getAllByText("4.09").length).toBe(2);
     expect(screen.getAllByText("41").length).toBe(2);
 
     expect(
@@ -243,6 +248,68 @@ describe("ShopOrdersWatchPage", () => {
     );
     expect(await screen.findByText("Latest run")).toBeTruthy();
     expect(address()).toBe(PATH);
+  });
+
+  it("shows loading, never No run, while an older day is read; the mark moves when it lands", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("Lazada TH");
+    const dayButton = (day: string) =>
+      screen.getByRole("button", { name: `Open the run of ${day}` });
+    expect(dayButton("02/12/2026").getAttribute("aria-current")).toBe("true");
+
+    let answer: (value: ShopOrdersWatchReport) => void = () => {};
+    api.getShopOrdersWatchRuns.mockImplementation(
+      () =>
+        new Promise<ShopOrdersWatchReport>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    await user.click(dayButton("01/12/2026"));
+    expect(address()).toBe(`${PATH}?day=2026-12-01`);
+    expect(api.getShopOrdersWatchRuns).toHaveBeenLastCalledWith("2026-12-01");
+
+    // The newest report is only kept while 1 Dec is read.
+    expect(await screen.findByText("Loading the run")).toBeTruthy();
+    expect(screen.queryByText("No run on 01/12/2026")).toBeNull();
+    expect(screen.queryByText("Lazada TH")).toBeNull();
+    expect(screen.queryByText("Latest run")).toBeNull();
+    // Neither day is marked shown until 1 Dec's own read lands.
+    expect(dayButton("02/12/2026").getAttribute("aria-current")).toBeNull();
+    expect(dayButton("01/12/2026").getAttribute("aria-current")).toBeNull();
+
+    await act(async () => {
+      answer(report(RUN_01));
+    });
+    expect(await screen.findByText("Run shown")).toBeTruthy();
+    expect(screen.queryByText("Loading the run")).toBeNull();
+    expect(dayButton("01/12/2026").getAttribute("aria-current")).toBe("true");
+    expect(dayButton("02/12/2026").getAttribute("aria-current")).toBeNull();
+  });
+
+  it("says how many judged shops past the kept 100 are not shown", async () => {
+    api.getShopOrdersWatchRuns.mockResolvedValue({
+      ...report({ ...RUN_02, shopsLeftOut: 12 }),
+    });
+    renderPage();
+    expect(
+      await screen.findByText("12 more judged shops are not shown."),
+    ).toBeTruthy();
+    cleanup();
+
+    api.getShopOrdersWatchRuns.mockResolvedValue({
+      ...report({ ...RUN_02, shopsLeftOut: 1 }),
+    });
+    renderPage();
+    expect(
+      await screen.findByText("1 more judged shop is not shown."),
+    ).toBeTruthy();
+    cleanup();
+
+    api.getShopOrdersWatchRuns.mockResolvedValue(report(RUN_02));
+    renderPage();
+    await screen.findByText("Lazada TH");
+    expect(screen.queryByText(/not shown\.$/)).toBeNull();
   });
 
   it("reads the day from a copied link, and drops a malformed day and show", async () => {
@@ -323,6 +390,60 @@ describe("ShopOrdersWatchPage", () => {
       "The shop orders watch is for head-office admins only.",
     );
     expect(screen.queryByRole("button", { name: /try again/i })).toBeNull();
+    // Never drawn as the Could not load box (checklist 11).
+    expect(screen.queryByText(COULD_NOT_LOAD)).toBeNull();
+  });
+
+  it("draws only the refusal when a revisit with a cached report is refused", async () => {
+    const client = makeTestQueryClient();
+    client.setQueryData(
+      ["conversion", "shop-orders-watch", "latest"],
+      report(RUN_02),
+    );
+    api.getShopOrdersWatchRuns
+      .mockReset()
+      .mockRejectedValue(
+        refusal("The shop orders watch is for head-office admins only."),
+      );
+    render(
+      <QueryClientProvider client={client}>
+        <ShopOrdersWatchPage />
+      </QueryClientProvider>,
+    );
+    const line = await screen.findByRole("alert");
+    expect(line.textContent).toContain(
+      "The shop orders watch is for head-office admins only.",
+    );
+    expect(api.getShopOrdersWatchRuns).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(COULD_NOT_LOAD)).toBeNull();
+    expect(screen.queryByRole("button", { name: /try again/i })).toBeNull();
+    // The cached run, its runs and their day buttons all leave: each day
+    // would be refused again.
+    expect(screen.queryByText("Lazada TH")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Runs" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /^Open the run of/ }),
+    ).toBeNull();
+  });
+
+  it("puts focus on the refusal when Try again comes back refused", async () => {
+    const user = userEvent.setup();
+    api.getShopOrdersWatchRuns
+      .mockReset()
+      .mockRejectedValue(new Error("Network Error"));
+    renderPage();
+    const retry = await screen.findByRole("button", { name: /try again/i });
+    api.getShopOrdersWatchRuns.mockRejectedValue(
+      refusal("The shop orders watch is for head-office admins only."),
+    );
+    await user.click(retry);
+    const line = await screen.findByText(
+      "The shop orders watch is for head-office admins only.",
+    );
+    await waitFor(() =>
+      expect(document.activeElement).toBe(line.closest('[role="alert"]')),
+    );
+    expect(screen.queryByText(COULD_NOT_LOAD)).toBeNull();
   });
 
   it("offers Try again when the read fails, and reads again", async () => {
