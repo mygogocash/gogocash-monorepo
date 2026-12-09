@@ -28,7 +28,7 @@ describe("width harness config", () => {
     const server = config.webServer as { env?: Record<string, string> };
     expect(server.env?.NEXT_PUBLIC_API_URL).toBe("");
     expect(server.env?.API_URL).toBe("");
-    expect(server.env?.NEXT_PUBLIC_ADMIN_DESIGN_MIX).toBe("all");
+    expect(server.env?.NEXT_PUBLIC_ADMIN_DESIGN_MIX).toBe("all,edit-quest");
   });
 
   it("runs one project per width and theme, the set the reporter calls a full run", async () => {
