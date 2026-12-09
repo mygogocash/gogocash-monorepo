@@ -2987,6 +2987,15 @@ function handleMockGET(
     });
   }
 
+  if (path[0] === "admin" && path[1] === "access-requests") {
+    if (path.length === 2) {
+      return ok({ items: [] });
+    }
+    if (path.length === 3 && path[2] === "mine") {
+      return ok({ request: null });
+    }
+  }
+
   return jsonErr(404, { message: `Mock endpoint not found: GET /${joined}` });
 }
 

@@ -126,6 +126,7 @@ describe("resolveAdminDesignMix", () => {
       "auth",
       "errors",
       "account",
+      "motion-extras",
     ]);
     expect([...resolveAdminDesignMix("frame, withdraw")]).toEqual([
       "frame",

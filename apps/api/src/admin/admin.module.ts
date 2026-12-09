@@ -250,6 +250,11 @@ import { AFFILIATE_CATALOG_PORT_PROVIDER } from './affiliate-catalog/affiliate-c
 import { AdminSessionController } from './session/admin-session.controller';
 import { AdminSessionService } from './session/admin-session.service';
 import { ADMIN_SESSION_PORT_PROVIDER } from './session/admin-session.mongo.adapter';
+import { AdminAccessRequestsController } from './access-requests/admin-access-requests.controller';
+import { AdminAccessRequestsService } from './access-requests/admin-access-requests.service';
+import { AdminAccessRequestsPort } from './access-requests/admin-access-requests.port';
+import { PostgresAdminAccessRequestsAdapter } from './access-requests/admin-access-requests.postgres.adapter';
+import { UnsupportedMongoAdminAccessRequestsAdapter } from './access-requests/admin-access-requests.unsupported-mongo.adapter';
 import { StuckReservationAdminService } from './stuck-reservations/stuck-reservation-admin.service';
 import { STUCK_RESERVATIONS_PORT_PROVIDER } from './stuck-reservations/stuck-reservations.mongo.adapter';
 import { StuckReservationAutoClearCron } from './stuck-reservations/stuck-reservation-autoclear.cron';
@@ -690,6 +695,7 @@ import {
     CategoryOrderController,
     ShopLinksController,
     AdminSessionController,
+    AdminAccessRequestsController,
   ],
   providers: [
     AdminService,
@@ -777,6 +783,12 @@ import {
     AdminSessionService,
     // #6402 Part 16: the session store (UserAdmin and AdminRefreshChain models).
     ADMIN_SESSION_PORT_PROVIDER,
+    AdminAccessRequestsService,
+    ...createStorePortProvider(
+      AdminAccessRequestsPort,
+      UnsupportedMongoAdminAccessRequestsAdapter,
+      (pool) => new PostgresAdminAccessRequestsAdapter(pool),
+    ),
     AdminInviteService,
     // #6402 Part 17: the invite and reset store (UserAdmin, AdminToken and
     // AdminInviteState models); a reset runs on TRANSACTION_PORT_PROVIDER.

@@ -410,10 +410,14 @@ export class PostgresAdminAccountsAdapter extends AdminAccountsPort {
       : null;
   }
 
-  async findAdminsByEmailIgnoreCase(email: string): Promise<AdminAccountRow[]> {
+  async findAdminsByEmailIgnoreCase(
+    email: string,
+    tx?: TransactionToken | null,
+  ): Promise<AdminAccountRow[]> {
     const normalized = String(email).trim().toLowerCase();
     if (!normalized) return [];
-    const rows = await this.db.query<UserAdminSqlRow>(
+    const exec = tx ? postgresExecutorOf(tx) : this.db;
+    const rows = await exec.query<UserAdminSqlRow>(
       pgSql`SELECT ${selectCols(false)}
             FROM ${this.table}
             WHERE lower(email) = ${normalized}
@@ -468,7 +472,10 @@ export class PostgresAdminAccountsAdapter extends AdminAccountsPort {
     );
   }
 
-  async createAdmin(fields: object): Promise<AdminAccountRow> {
+  async createAdmin(
+    fields: object,
+    tx: TransactionToken | null,
+  ): Promise<AdminAccountRow> {
     const input = fields as Record<string, unknown>;
     const username =
       typeof input.username === 'string' && input.username.length > 0
@@ -528,7 +535,8 @@ export class PostgresAdminAccountsAdapter extends AdminAccountsPort {
     const nowIso = now.toISOString();
     const extraJson = JSON.stringify({ __v: 0 });
 
-    const row = await this.db.queryOne<UserAdminSqlRow>(
+    const exec = tx ? postgresExecutorOf(tx) : this.db;
+    const row = await exec.queryOne<UserAdminSqlRow>(
       pgSql`INSERT INTO ${this.table} (
               id, username, password, email,
               session_version, session_version_stored_null,
