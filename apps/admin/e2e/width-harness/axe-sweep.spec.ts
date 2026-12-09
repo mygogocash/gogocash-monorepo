@@ -87,8 +87,24 @@ async function openRoute(
   // page and is not subject to the page's CSP. @axe-core/playwright is not
   // a dependency of this app.
   await page.addInitScript({ content: axe.source });
+  if (route.route === "/request-access") {
+    await page.route("**/api/auth/access-request", (reqRoute) =>
+      reqRoute.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          email: "applicant@gogocash.co",
+          whitelisted: false,
+          request: null,
+        }),
+      }),
+    );
+  }
   const response = await page.goto(route.url);
   await settle(page);
+  if (route.route === "/request-access") {
+    await expect(page.locator("#request-access-purpose")).toBeVisible();
+  }
   const status = statusProblem(response?.status() ?? null, route.expectStatus);
   expect(status, status ?? "").toBeNull();
   const landed = new URL(page.url()).pathname;

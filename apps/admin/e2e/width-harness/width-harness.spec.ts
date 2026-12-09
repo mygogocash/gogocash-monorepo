@@ -331,8 +331,24 @@ async function checkRoute(
   page.on("pageerror", (error) => {
     pageErrors.push(error.message.split("\n")[0].slice(0, 200));
   });
+  if (route.route === "/request-access") {
+    await page.route("**/api/auth/access-request", (reqRoute) =>
+      reqRoute.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          email: "applicant@gogocash.co",
+          whitelisted: false,
+          request: null,
+        }),
+      }),
+    );
+  }
   const response = await page.goto(route.url);
   await settle(page);
+  if (route.route === "/request-access") {
+    await expect(page.locator("#request-access-purpose")).toBeVisible();
+  }
 
   // A run that is not drawing what it claims proves nothing: a typo's 404,
   // a redirect to the sign-in or Access denied page, or an error boundary

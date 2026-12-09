@@ -422,12 +422,15 @@ export function describeAdminAccountsPortContract(
       it("stores the fields given with the schema's defaults and times, and answers the account without its hash", async () => {
         const rows = twinAndTarget();
         await h.store(rows);
-        const created = await h.port().createAdmin({
-          username: 'New Synthetic Admin',
-          email: 'new.admin@example.invalid',
-          password: 'synthetic-hash-new',
-          scope: { kind: 'hq' },
-        });
+        const created = await h.port().createAdmin(
+          {
+            username: 'New Synthetic Admin',
+            email: 'new.admin@example.invalid',
+            password: 'synthetic-hash-new',
+            scope: { kind: 'hq' },
+          },
+          null,
+        );
         expectPlainRow(created);
         const stored = await h.stored();
         expect(stored).toHaveLength(3);
@@ -450,13 +453,16 @@ export function describeAdminAccountsPortContract(
       });
 
       it('keeps a role given, and drops a field the schema does not know', async () => {
-        const created = await h.port().createAdmin({
-          username: 'New Synthetic Admin',
-          email: 'new.admin@example.invalid',
-          password: 'synthetic-hash-new',
-          role: 'support',
-          expectedRole: 'superadmin',
-        });
+        const created = await h.port().createAdmin(
+          {
+            username: 'New Synthetic Admin',
+            email: 'new.admin@example.invalid',
+            password: 'synthetic-hash-new',
+            role: 'support',
+            expectedRole: 'superadmin',
+          },
+          null,
+        );
         const [stored] = await h.stored();
         expect(stored).toStrictEqual({
           _id: created._id,
@@ -475,11 +481,14 @@ export function describeAdminAccountsPortContract(
         const rows = twinAndTarget();
         await h.store(rows);
         const error = await failureOf(() =>
-          h.port().createAdmin({
-            username: 'New Synthetic Admin',
-            email: 'admin-2@example.invalid',
-            password: 'synthetic-hash-new',
-          }),
+          h.port().createAdmin(
+            {
+              username: 'New Synthetic Admin',
+              email: 'admin-2@example.invalid',
+              password: 'synthetic-hash-new',
+            },
+            null,
+          ),
         );
         expect(error).not.toBe(ANSWERED);
         expect(h.isStoreDownError(error)).toBe(false);
@@ -491,7 +500,7 @@ export function describeAdminAccountsPortContract(
 
       it('rejects fields missing what the schema requires, and stores nothing', async () => {
         const error = await failureOf(() =>
-          h.port().createAdmin({ username: 'No Email Or Hash' }),
+          h.port().createAdmin({ username: 'No Email Or Hash' }, null),
         );
         expect(error).not.toBe(ANSWERED);
         expect(h.isStoreDownError(error)).toBe(false);
@@ -501,11 +510,14 @@ export function describeAdminAccountsPortContract(
 
       it('rejects when the store is down', async () => {
         await expectStoreDown(() =>
-          h.brokenPort().createAdmin({
-            username: 'New Synthetic Admin',
-            email: 'new.admin@example.invalid',
-            password: 'synthetic-hash-new',
-          }),
+          h.brokenPort().createAdmin(
+            {
+              username: 'New Synthetic Admin',
+              email: 'new.admin@example.invalid',
+              password: 'synthetic-hash-new',
+            },
+            null,
+          ),
         );
       });
     });
