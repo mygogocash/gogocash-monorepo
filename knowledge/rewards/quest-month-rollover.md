@@ -46,6 +46,12 @@ constant stopped Sep.
 ## Checklist (before each 1st)
 
 1. Create/open the new month's GGQ quest in admin. Copy `_id`.
+   **Set this month's task brands before the 1st (there is no default set).**
+   From the January 2027 GGQ (`TASK_BRANDS_ONLY_FROM`, 1 Jan 2027 00:00
+   Bangkok) only the quest's own task brands pay extra points, once per brand
+   per month. A quest with no task brands pays no extra points, the customer
+   extra-point list is empty, and `seed-quest-tasks-from-offers` will not fill
+   it from brands' own `extra_point`.
 2. PR: pin `CURRENT_QUEST_SCORE_SCOPE` to that `quest_id` plus the Bangkok
    calendar month in UTC, and six-day `arrival_grace_end_at`. Update
    `CURRENT_QUEST_LEGACY_WINDOW_PREIMAGE` to the quest document's own

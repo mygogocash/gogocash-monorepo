@@ -53,6 +53,7 @@ import { isQuestWinnerGeneratorEnabled } from 'src/common/quest-winner-generator
 import { PointService } from 'src/point/point.service';
 import { deriveQuestStatus } from 'src/point/quest-status';
 import { Quest } from 'src/point/schemas/quest.schema';
+import { questPaysTaskBrandsOnly } from 'src/quest-provisional-score/quest-merchant-bonus-overlay';
 import {
   buildLegacyRewardEvidence,
   computeGeneratorSnapshotHash,
@@ -251,6 +252,18 @@ export async function runGenerate(
   if (quest.provisional_scoring != null) {
     throw new Error(
       'Refuse: legacy reward evidence is disabled for provisional-score Quests. Ranking does not authorize payout; use a separate Finance-approved frozen-manifest workflow.',
+    );
+  }
+
+  // From the January 2027 GGQ only the month's task brands pay extra points,
+  // and the leaderboard decides that rule from the quest covering the window.
+  // The window below is cut as UTC days, so a quest starting at Bangkok
+  // midnight reads as starting the day before: the covering quest is missed
+  // and the brands' own extra_point is priced again. Refuse such a quest until
+  // the window is cut as Bangkok days.
+  if (questPaysTaskBrandsOnly(quest)) {
+    throw new Error(
+      'Refuse: legacy reward evidence is not available for a Quest that starts on or after 1 January 2027 (Bangkok). Its leaderboard window would be cut as UTC days and price brands that are not task brands of that month.',
     );
   }
 

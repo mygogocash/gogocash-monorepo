@@ -222,6 +222,49 @@ describe('generate-legacy-reward-evidence > runGenerate gate', () => {
       expect(deps.writeFile).not.toHaveBeenCalled();
     },
   );
+
+  // Review round 2 (#7962): the window is cut as UTC days, so a January 2027
+  // GGQ stored at Bangkok midnight (2026-12-31T17:00Z) reads as starting on
+  // 31 Dec, misses its covering quest and prices brands' own extra_point.
+  it.each([
+    ['as a Date', new Date('2026-12-31T17:00:00.000Z')],
+    ['as a string', '2026-12-31T17:00:00.000Z'],
+  ])(
+    'refuses a Quest starting at 1 Jan 2027 00:00 Bangkok (start %s) before any leaderboard IO',
+    async (_label, start_date) => {
+      const deps = makeDeps({
+        now: new Date('2027-02-01T00:00:00.000Z'),
+        loadQuest: jest.fn(async () =>
+          questDoc({ start_date, end_date: '2027-01-31T16:59:59.000Z' }),
+        ),
+      });
+
+      await expect(runGenerate(baseOptions(), deps)).rejects.toThrow(
+        /not available for a Quest that starts on or after 1 January 2027/,
+      );
+      expect(deps.fetchLeaderboard).not.toHaveBeenCalled();
+      expect(deps.fetchSpecial).not.toHaveBeenCalled();
+      expect(deps.fetchExistingManifests).not.toHaveBeenCalled();
+      expect(deps.writeFile).not.toHaveBeenCalled();
+    },
+  );
+
+  it('still runs for the December 2026 GGQ (starts 1 Dec 00:00 Bangkok)', async () => {
+    const deps = makeDeps({
+      now: new Date('2027-01-02T00:00:00.000Z'),
+      loadQuest: jest.fn(async () =>
+        questDoc({
+          start_date: new Date('2026-11-30T17:00:00.000Z'),
+          end_date: new Date('2026-12-31T16:59:59.000Z'),
+        }),
+      ),
+    });
+
+    const result = await runGenerate(baseOptions(), deps);
+
+    expect(result.mode).toBe('dry-run');
+    expect(deps.fetchLeaderboard).toHaveBeenCalled();
+  });
 });
 
 describe('generate-legacy-reward-evidence > runGenerate drift refuse', () => {
