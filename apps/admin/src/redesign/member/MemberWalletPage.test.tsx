@@ -401,6 +401,9 @@ describe("MemberWalletPage as board 4A draws it (owner, 25 Oct 2026)", () => {
   it("freeze log > who changed it, with their role", async () => {
     renderPage();
     const log = await screen.findByRole("table", { name: "Freeze log" });
+    expect(
+      within(log).getByRole("columnheader", { name: "Changed by" }),
+    ).toBeTruthy();
     expect(within(log).getByText("ploy.k · Approver")).toBeTruthy();
     expect(screen.getByText("1 change")).toBeTruthy();
   });
