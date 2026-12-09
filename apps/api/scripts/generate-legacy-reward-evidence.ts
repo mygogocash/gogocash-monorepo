@@ -198,7 +198,12 @@ export function parseArgs(argv: string[]): CliOptions {
   return options;
 }
 
-/** Same one-liner as PointService.formatQuestDate (YYYY-MM-DD or ''). */
+/**
+ * The quest window as UTC days (YYYY-MM-DD or ''). PointService cuts Bangkok
+ * days instead, so a quest stored at Bangkok midnight reads here as starting
+ * the day before. That is why `runGenerate` refuses any quest from January
+ * 2027, whose pricing depends on finding the covering quest.
+ */
 function formatQuestWindowDate(
   value: Date | string | null | undefined,
 ): string {

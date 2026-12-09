@@ -135,8 +135,10 @@ function recentPurchaseDateIso(): string {
  * With no current quest, `GET /offer/extra-point` is decided by the clock
  * (`taskBrandsOnlyAt`): from 1 Jan 2027 00:00 Bangkok it lists no brand's own
  * extra_point. A test that expects the legacy brand list with no quest pins
- * the clock before that switch, or it starts failing on that date. Only
- * `Date` is faked, so promises and the Nest module's timers run as usual.
+ * the clock before that switch, or it starts failing on that date. Only the
+ * clock is faked: `Date`, and with it `Intl` and `Temporal`, which jest 30
+ * fakes whenever `Date` is faked (`doNotFake` has no entry for them).
+ * Promises and the Nest module's timers run as usual.
  */
 const BEFORE_TASK_BRANDS_ONLY = new Date('2026-11-15T05:00:00.000Z');
 

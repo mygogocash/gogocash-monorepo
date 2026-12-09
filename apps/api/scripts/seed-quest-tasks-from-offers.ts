@@ -138,14 +138,91 @@ async function applySeed(
   return result.modifiedCount === 1 ? 'applied' : 'lost_race';
 }
 
-async function main() {
-  const apply = process.argv.includes('--apply');
-  const confirmed = process.argv.includes('--confirm-quest-task-seed');
-  if (apply && !confirmed) {
+export interface SeedOptions {
+  apply: boolean;
+  confirmed: boolean;
+}
+
+/** Injected IO, so `runSeed`'s wiring is unit-testable without Mongo. */
+export interface SeedDeps {
+  /** `QuestModel.find({}, projection).lean()`. */
+  loadQuests(
+    projection: typeof SEED_QUEST_PROJECTION,
+  ): Promise<Record<string, unknown>[]>;
+  /** The qualifying offers, in catalogue order. */
+  loadOffers(): Promise<Record<string, unknown>[]>;
+  applySeed(seed: QuestSeed): Promise<'applied' | 'lost_race'>;
+  stdout?: (chunk: string) => void;
+  now?: Date;
+}
+
+/** Apply is refused unless the operator confirmed it. */
+export function assertSeedConfirmed(options: SeedOptions): void {
+  if (options.apply && !options.confirmed) {
     throw new Error(
       'Apply requires --confirm-quest-task-seed after reviewing a captured dry run and a database backup.',
     );
   }
+}
+
+/**
+ * Everything `main` does once connected: read the quests and offers, plan
+ * through `planSeedForQuests` (task-brands-only quests set aside first),
+ * apply only on --apply, and print the report. Returns the report printed.
+ */
+export async function runSeed(
+  options: SeedOptions,
+  deps: SeedDeps,
+): Promise<Record<string, unknown>> {
+  assertSeedConfirmed(options);
+  const stdout =
+    deps.stdout ?? ((chunk: string) => void process.stdout.write(chunk));
+
+  const quests = await deps.loadQuests(SEED_QUEST_PROJECTION);
+  const offers = await deps.loadOffers();
+
+  const { plan, taskBrandsOnly } = planSeedForQuests(
+    quests,
+    offers,
+    deps.now ?? new Date(),
+  );
+  const outcomes: Record<string, string> = {};
+  if (options.apply) {
+    for (const seed of plan.seeds) {
+      outcomes[seed.quest_id] = await deps.applySeed(seed);
+    }
+  }
+
+  const report = {
+    mode: options.apply ? 'apply' : 'dry-run',
+    qualifying_offers: offers.length,
+    scanned: quests.length,
+    skipped: [...taskBrandsOnly, ...plan.skipped],
+    rejected_offers: plan.rejected_offers,
+    seeds: plan.seeds.map((seed) => ({
+      quest_id: seed.quest_id,
+      title: seed.title,
+      expected_config_revision: seed.expected_config_revision,
+      task_count: seed.tasks.length,
+      tasks: seed.tasks.map((task) => ({
+        merchant_id: task.merchant_id,
+        points: task.points,
+        wording_en: task.wording_en,
+      })),
+      ...(options.apply ? { outcome: outcomes[seed.quest_id] } : {}),
+    })),
+  };
+  stdout(`${JSON.stringify(report, null, 2)}\n`);
+  return report;
+}
+
+async function main() {
+  const options: SeedOptions = {
+    apply: process.argv.includes('--apply'),
+    confirmed: process.argv.includes('--confirm-quest-task-seed'),
+  };
+  // Refuse before connecting, as before.
+  assertSeedConfirmed(options);
   const mongoUri = process.env.MONGO_URI;
   if (!mongoUri) throw new Error('MONGO_URI is not set. Aborting.');
 
@@ -156,53 +233,23 @@ async function main() {
     const OfferModel = (mongoose.models[Offer.name] ??
       mongoose.model(Offer.name, OfferSchema)) as Model<OfferDocument>;
 
-    const quests = (await QuestModel.find(
-      {},
-      SEED_QUEST_PROJECTION,
-    ).lean()) as unknown as Record<string, unknown>[];
-
-    const offers = (await OfferModel.find({
-      extra_point: { $gt: 1 },
-      ...SEED_OFFER_FILTER,
-    } as any)
-      .select(SEED_OFFER_FIELDS)
-      .sort(CATALOG_ORDER)
-      .limit(LEGACY_CATALOG_TASK_LIMIT)
-      .lean()) as unknown as Record<string, unknown>[];
-
-    const { plan, taskBrandsOnly } = planSeedForQuests(quests, offers);
-    const outcomes: Record<string, string> = {};
-    if (apply) {
-      for (const seed of plan.seeds) {
-        outcomes[seed.quest_id] = await applySeed(QuestModel, seed);
-      }
-    }
-
-    console.log(
-      JSON.stringify(
-        {
-          mode: apply ? 'apply' : 'dry-run',
-          qualifying_offers: offers.length,
-          scanned: quests.length,
-          skipped: [...taskBrandsOnly, ...plan.skipped],
-          rejected_offers: plan.rejected_offers,
-          seeds: plan.seeds.map((seed) => ({
-            quest_id: seed.quest_id,
-            title: seed.title,
-            expected_config_revision: seed.expected_config_revision,
-            task_count: seed.tasks.length,
-            tasks: seed.tasks.map((task) => ({
-              merchant_id: task.merchant_id,
-              points: task.points,
-              wording_en: task.wording_en,
-            })),
-            ...(apply ? { outcome: outcomes[seed.quest_id] } : {}),
-          })),
-        },
-        null,
-        2,
-      ),
-    );
+    await runSeed(options, {
+      loadQuests: async (projection) =>
+        (await QuestModel.find({}, projection).lean()) as unknown as Record<
+          string,
+          unknown
+        >[],
+      loadOffers: async () =>
+        (await OfferModel.find({
+          extra_point: { $gt: 1 },
+          ...SEED_OFFER_FILTER,
+        } as any)
+          .select(SEED_OFFER_FIELDS)
+          .sort(CATALOG_ORDER)
+          .limit(LEGACY_CATALOG_TASK_LIMIT)
+          .lean()) as unknown as Record<string, unknown>[],
+      applySeed: (seed) => applySeed(QuestModel, seed),
+    });
   } finally {
     await mongoose.disconnect();
   }

@@ -2,6 +2,8 @@ import { Types } from 'mongoose';
 import {
   SEED_QUEST_PROJECTION,
   planSeedForQuests,
+  runSeed,
+  type SeedDeps,
   withoutTaskBrandsOnlyQuests,
 } from '../../scripts/seed-quest-tasks-from-offers';
 
@@ -103,6 +105,78 @@ describe('seed-quest-tasks-from-offers and the task-brands-only rule', () => {
       expect(plan.seeds[0].tasks.map((task) => task.merchant_id)).toEqual([
         101,
       ]);
+    });
+
+    // Review round 3 (#7962): `main()` is only connection wiring around
+    // `runSeed`, so the run itself is pinned: it reads quests through the
+    // projection and plans through `planSeedForQuests`.
+    describe('runSeed, the body of main()', () => {
+      const stored = [
+        storedQuest(
+          januaryId,
+          '2026-12-31T17:00:00.000Z',
+          '2027-01-31T16:59:59.999Z',
+        ),
+        storedQuest(
+          decemberId,
+          '2026-11-30T17:00:00.000Z',
+          '2026-12-31T16:59:59.999Z',
+        ),
+      ];
+
+      function deps(): SeedDeps & {
+        loadQuests: jest.Mock;
+        applySeed: jest.Mock;
+        stdout: jest.Mock;
+      } {
+        return {
+          now: NOW,
+          loadQuests: jest.fn(async (projection) =>
+            stored.map((quest) => readThrough(quest, projection)),
+          ),
+          loadOffers: jest.fn(async () => offers),
+          applySeed: jest.fn(async () => 'applied' as const),
+          stdout: jest.fn(),
+        };
+      }
+
+      it('given a dry run > then January is reported as task_brands_only, only December is planned, and nothing is written', async () => {
+        const io = deps();
+
+        const report = await runSeed({ apply: false, confirmed: false }, io);
+
+        expect(io.loadQuests).toHaveBeenCalledWith(SEED_QUEST_PROJECTION);
+        expect(report.skipped).toEqual([
+          { quest_id: januaryId, reason: 'task_brands_only' },
+        ]);
+        expect(
+          (report.seeds as Array<{ quest_id: string }>).map(
+            (seed) => seed.quest_id,
+          ),
+        ).toEqual([decemberId]);
+        expect(io.applySeed).not.toHaveBeenCalled();
+        expect(JSON.parse(io.stdout.mock.calls[0][0])).toEqual(report);
+      });
+
+      it('given --apply with confirmation > then only December is written', async () => {
+        const io = deps();
+
+        await runSeed({ apply: true, confirmed: true }, io);
+
+        expect(io.applySeed.mock.calls.map(([seed]) => seed.quest_id)).toEqual([
+          decemberId,
+        ]);
+      });
+
+      it('given --apply without confirmation > then it refuses before reading anything', async () => {
+        const io = deps();
+
+        await expect(
+          runSeed({ apply: true, confirmed: false }, io),
+        ).rejects.toThrow(/--confirm-quest-task-seed/);
+        expect(io.loadQuests).not.toHaveBeenCalled();
+        expect(io.applySeed).not.toHaveBeenCalled();
+      });
     });
   });
 });
