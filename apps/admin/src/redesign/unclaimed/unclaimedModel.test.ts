@@ -1,3 +1,7 @@
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { describe, expect, it } from "vitest";
 
 import type { Permission } from "@/lib/rbac";
@@ -31,6 +35,21 @@ import {
   startingMember,
   startingOrderNumber,
 } from "./unclaimedModel";
+
+/**
+ * Recorded fixture 116, read from apps/api (not copied): the API's recorded
+ * specs replay it, so if the service's words for an expired preview change,
+ * the fixture is re-recorded and this test goes red.
+ */
+const FIXTURE_116 = JSON.parse(
+  readFileSync(
+    resolve(
+      dirname(fileURLToPath(import.meta.url)),
+      "../../../../api/src/test-support/recorded/admin-money-operations/116-preview-at-the-end-of-its-15-minutes-is-refused.json",
+    ),
+    "utf8",
+  ),
+) as { response: { status: number; body: Record<string, unknown> } };
 
 const all = () => true;
 const none = () => false;
@@ -261,19 +280,15 @@ describe("unclaimedModel: outcomes", () => {
   });
 
   it("knows the real expired-preview 409 (no code: the API filter drops it) and nothing else", () => {
-    // Fixture 116's body, exactly as the server sends it.
+    // Fixture 116's reply, read from the API's recorded file.
     const real = {
       response: {
-        status: 409,
-        data: {
-          statusCode: 409,
-          message:
-            "Preview this change again before confirming it. Previews last 15 minutes and belong to the admin who made them.",
-          timestamp: "2099-11-15T07:11:00.000Z",
-          path: "/admin/money-operations/held-conversions/decide",
-        },
+        status: FIXTURE_116.response.status,
+        data: FIXTURE_116.response.body,
       },
     };
+    expect(real.response.status).toBe(409);
+    expect(real.response.data).not.toHaveProperty("code");
     expect(previewRequired(real)).toBe(true);
     // Still known if the API one day lets the code through.
     expect(

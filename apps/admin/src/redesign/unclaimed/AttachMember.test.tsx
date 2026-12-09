@@ -1,4 +1,8 @@
 // @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
@@ -37,23 +41,31 @@ import { ATTACH_UNKNOWN, ATTACH_UNKNOWN_CLOSED } from "./unclaimedModel";
 const REASON = "Member claim matches the order number";
 
 /**
- * The body the API really sends for an expired preview, copied exactly from
- * apps/api/src/test-support/recorded/admin-money-operations/
- * 116-preview-at-the-end-of-its-15-minutes-is-refused.json: the
- * SanitisedExceptionFilter drops PREVIEW_REQUIRED (not in
+ * The body the API really sends for an expired preview, read (not copied)
+ * from apps/api/src/test-support/recorded/admin-money-operations/
+ * 116-preview-at-the-end-of-its-15-minutes-is-refused.json, which the API's
+ * recorded specs replay: if the service's words change, these tests go red.
+ * The SanitisedExceptionFilter drops PREVIEW_REQUIRED (not in
  * FEATURE_ERROR_CODES), so no `code` reaches the admin.
  */
-const PREVIEW_EXPIRED_REPLY = {
-  statusCode: 409,
-  message:
-    "Preview this change again before confirming it. Previews last 15 minutes and belong to the admin who made them.",
-  timestamp: "2099-11-15T07:11:00.000Z",
-  path: "/admin/money-operations/held-conversions/decide",
-};
+const PREVIEW_EXPIRED_REPLY = (
+  JSON.parse(
+    readFileSync(
+      resolve(
+        dirname(fileURLToPath(import.meta.url)),
+        "../../../../api/src/test-support/recorded/admin-money-operations/116-preview-at-the-end-of-its-15-minutes-is-refused.json",
+      ),
+      "utf8",
+    ),
+  ) as { response: { body: { message: string } } }
+).response.body;
 
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  // Drop queued once-answers too, so one failing test cannot feed the next.
+  h.previewClaimAttach.mockReset();
+  h.claimAttach.mockReset();
 });
 
 function setup(
@@ -627,6 +639,71 @@ describe("AttachMember: the attach", () => {
     );
     expect(screen.queryByText("The attach to send again")).toBeNull();
   });
+
+  it.each([
+    {
+      branch: "an expired preview",
+      error: { response: { status: 409, data: PREVIEW_EXPIRED_REPLY } },
+    },
+    {
+      branch: "OPERATION_FAILED_EARLIER",
+      error: {
+        status: 409,
+        data: {
+          code: "OPERATION_FAILED_EARLIER",
+          message:
+            "This attempt stopped before it finished, so it may have failed earlier or may already have been applied. Check the record, then preview it again.",
+        },
+      },
+    },
+  ])(
+    "on a resend refused by $branch, re-reads the list and the preview, and the next Attach is a new request on the new preview",
+    async ({ error }) => {
+      h.previewClaimAttach
+        .mockResolvedValueOnce(attachablePreview({ token: "pt-old" }))
+        .mockResolvedValue(attachablePreview({ token: "pt-new" }));
+      h.claimAttach
+        .mockRejectedValueOnce(new Error("Network Error"))
+        .mockRejectedValueOnce(error)
+        .mockResolvedValueOnce({
+          operation_status: "completed",
+          replayed: false,
+        });
+      const user = userEvent.setup();
+      const calls = setup();
+      await previewAndConfirm(user);
+      await user.click(attachButton());
+      await screen.findByText(ATTACH_UNKNOWN);
+      // No clear answer yet: the list is not re-read.
+      expect(calls.onListChanged).not.toHaveBeenCalled();
+      await user.click(tick());
+      await user.click(attachButton());
+      await waitFor(() => expect(h.claimAttach).toHaveBeenCalledTimes(2));
+      // The refusal re-reads the list and the preview, unasked.
+      await waitFor(() => expect(calls.onListChanged).toHaveBeenCalledTimes(1));
+      await waitFor(() =>
+        expect(h.previewClaimAttach).toHaveBeenCalledTimes(2),
+      );
+      // The next Attach sends the new preview's token with a new request id.
+      const reason = screen.getByRole("textbox", { name: "Reason" });
+      await user.clear(reason);
+      await user.type(reason, REASON);
+      if (!(tick() as HTMLInputElement).checked) await user.click(tick());
+      await waitFor(() => expect(attachButton()).toBeEnabled());
+      await user.click(attachButton());
+      await waitFor(() => expect(h.claimAttach).toHaveBeenCalledTimes(3));
+      const [first, second, third] = h.claimAttach.mock.calls.map(
+        ([body]) => body,
+      );
+      expect(first.preview_token).toBe("pt-old");
+      expect(second.idempotency_key).toBe(first.idempotency_key);
+      expect(third.preview_token).toBe("pt-new");
+      expect(third.idempotency_key).toEqual(expect.any(String));
+      expect(third.idempotency_key).not.toBe(first.idempotency_key);
+      await waitFor(() => expect(calls.onAttached).toHaveBeenCalled());
+      expect(calls.onListChanged).toHaveBeenCalledTimes(2);
+    },
+  );
 
   it("on a first send, an expired preview is an answer in the server's words", async () => {
     h.previewClaimAttach.mockResolvedValue(attachablePreview());

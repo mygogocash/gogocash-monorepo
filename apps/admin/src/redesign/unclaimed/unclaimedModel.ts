@@ -375,7 +375,8 @@ export function lockedByAnother(error: unknown): boolean {
  * the service's words (recorded fixture
  * admin-money-operations/116-preview-at-the-end-of-its-15-minutes-is-refused).
  * The code is still read in case the API lets it through one day. If the
- * words change, this reads as a plain refusal.
+ * words change, this reads as a plain refusal; the admin tests read fixture
+ * 116 itself (not a copy), so they go red when the recorded words change.
  */
 export function previewRequired(error: unknown): boolean {
   const reply = replyOf(error);
