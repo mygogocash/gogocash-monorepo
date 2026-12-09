@@ -100,6 +100,29 @@ describe("Coupon insight: its own chunk (#7483)", () => {
     }
   });
 
+  it("given the page throws once loaded (the app's lazy load throws to the boundary) > the default export says so, with a reload", async () => {
+    // The app router's `next/dynamic` throws a failed chunk to the nearest
+    // boundary instead of handing it to `loading`: only the default export's
+    // `<ChunkFailure>` can catch it (#7483 review round 3).
+    vi.doMock("./CouponInsightPage", () => ({
+      default: function Broken(): never {
+        throw new Error("Loading chunk 123 failed");
+      },
+    }));
+    const { default: Lazy } = await import("./CouponInsightLazy");
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      render(<Lazy couponId="cp1" />);
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toMatch(
+        /Could not load the coupon insight page\. Reload to try again\./,
+      );
+      expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
+    } finally {
+      quiet.mockRestore();
+    }
+  });
+
   it("given the chunk loads > draws the page with its coupon id", async () => {
     vi.doMock("./CouponInsightPage", () => ({
       default: ({ couponId }: { couponId: string }) => (

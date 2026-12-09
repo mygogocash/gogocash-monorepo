@@ -864,8 +864,11 @@ describe("CouponInsightPage: Record a confirmed redemption", () => {
     await userEvent.click(
       within(f).getByRole("button", { name: "Record redemption" }),
     );
-    // The last answer stays drawn, and the form with it.
-    const told = await within(f).findByText("Redemption ref-ok recorded.");
+    // The last answer stays drawn, and the form with it; the words say the
+    // list and Usage are from before the save (#7483 review round 3).
+    const told = await within(f).findByText(
+      "Redemption ref-ok recorded. The list could not be read again to show it.",
+    );
     await waitFor(() =>
       expect(document.activeElement).toBe(told.closest("[tabindex]")),
     );
@@ -888,8 +891,65 @@ describe("CouponInsightPage: Record a confirmed redemption", () => {
         }),
       ),
     );
+    // The list now shows it: the words lose the suffix.
     expect(within(f).getByText("Redemption ref-ok recorded.")).toBeTruthy();
     expect(api.record).toHaveBeenCalledTimes(1);
+  });
+
+  it("given a confirmed save whose re-read is refused > the server's words above the list, no Try again", async () => {
+    api.record.mockResolvedValue({ recorded: true });
+    renderPage();
+    const f = await form();
+    await userEvent.type(within(f).getByLabelText("Reference ID"), "ref-403");
+    api.get.mockRejectedValue(httpError(403, "Not your country."));
+    await userEvent.click(
+      within(f).getByRole("button", { name: "Record redemption" }),
+    );
+    await within(f).findByText(
+      "Redemption ref-403 recorded. The list could not be read again to show it.",
+    );
+    expect(screen.getByText(/Not your country\./)).toBeTruthy();
+    // Retrying cannot change a refusal (#7483 review round 3).
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.getByText("lazada-order-1")).toBeTruthy();
+  });
+
+  it("given a failed Try again on a re-read > a later read that answers never pulls focus to the list heading", async () => {
+    const client = appClient();
+    renderPage(client);
+    await screen.findByText("lazada-order-1");
+    // A read again of this page fails: the last answer stays drawn.
+    api.get.mockRejectedValue(httpError(500, "Boom"));
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ["coupon-insights", "cp1"] });
+    });
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    // Try again fails too, and its read is over.
+    const asked = api.get.mock.calls.length;
+    await userEvent.click(retry);
+    await waitFor(() => {
+      expect(api.get.mock.calls.length).toBeGreaterThan(asked);
+      expect(client.isFetching()).toBe(0);
+    });
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    // The admin moves on, outside the page body (as to the menu).
+    const elsewhere = document.createElement("button");
+    elsewhere.textContent = "Elsewhere";
+    document.body.append(elsewhere);
+    try {
+      elsewhere.focus();
+      api.get.mockResolvedValue(answer());
+      // A read the admin did not ask for (focus or reconnect) answers.
+      await act(async () => {
+        await client.refetchQueries({ queryKey: ["coupon-insights", "cp1"] });
+      });
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: "Try again" })).toBeNull(),
+      );
+      expect(document.activeElement).toBe(elsewhere);
+    } finally {
+      elsewhere.remove();
+    }
   });
 
   /** On page 2, a save goes back to page 1, whose read fails: nothing to draw. */

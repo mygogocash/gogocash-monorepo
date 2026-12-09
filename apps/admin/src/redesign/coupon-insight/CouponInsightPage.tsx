@@ -492,6 +492,7 @@ function InsightBody({
         <RecordRedemption
           couponId={couponId}
           receipt={receipt}
+          readFailed={readError !== null}
           onReceipt={onReceipt}
           claimReceiptFocus={claimReceiptFocus}
           onRecorded={onRecorded}
@@ -504,12 +505,18 @@ function InsightBody({
 function RecordRedemption({
   couponId,
   receipt,
+  readFailed,
   onReceipt,
   claimReceiptFocus,
   onRecorded,
 }: {
   couponId: string;
   receipt: Receipt | null;
+  /**
+   * The last read of this page failed, so the list and Usage above are from
+   * before the save: the words say so (#7483 review round 3).
+   */
+  readFailed: boolean;
   onReceipt: (receipt: Receipt | null) => void;
   claimReceiptFocus: (key: number) => boolean;
   onRecorded: () => void;
@@ -693,6 +700,7 @@ function RecordRedemption({
       {receipt ? (
         <ReceiptNotice receipt={receipt} claimFocus={claimReceiptFocus}>
           {receipt.text}
+          {readFailed ? " The list could not be read again to show it." : null}
         </ReceiptNotice>
       ) : null}
       <div className="flex flex-wrap items-start gap-4">
