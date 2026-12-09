@@ -324,31 +324,67 @@ const CAP_WORDS = `Leave it blank for no cap, or enter a whole number from 1 to 
 
 /**
  * What the task save checks beyond the fields, as `PointService` judges it:
- * the quest it is built on; whether it has started or ended, by its own
- * dates (`deriveQuestStatus`), never by what its capabilities lock; whether
- * the audience and caps are locked here, so a problem with them is said on
- * the list's line, which can take focus; and the membership tiers that are
+ * the quest it is built on; its stage (see `questStage`); whether the
+ * audience and caps are locked here, so a problem with them is said on the
+ * list's line, which can take focus; and the membership tiers that are
  * switched on, once read (#7485 review round 3).
  */
 export type TasksSaveContext = {
   base: ResponseQuestDate;
+  /** False only when the before-start rules surely apply. */
   started: boolean;
   ended?: boolean;
+  /**
+   * The reward model can no longer move: the dates say the quest started
+   * and its economics are not editable. Defaults to `started`.
+   */
+  modelLocked?: boolean;
   capsLocked?: boolean;
   activeTierIds?: ReadonlySet<string> | null;
 };
 
-/** The quest's stage by its own dates, as the task save reads it. */
+/**
+ * True when the capabilities say the quest started on the server's clock:
+ * frozen for the start, or for the settlement window. Open, they say it has
+ * not; frozen for effects or a published revision, or not read, they
+ * cannot tell, and the dates decide.
+ */
+function capabilitiesSayStarted(
+  capabilities: QuestMutationCapabilities | null | undefined,
+): boolean {
+  const reason = capabilities?.freeze_reason;
+  return (
+    reason === "QUEST_ALREADY_STARTED" ||
+    reason === "QUEST_ECONOMICS_WINDOW_CLOSED"
+  );
+}
+
+/**
+ * The quest's stage as the task save is judged on it. The API reads its own
+ * clock against the dates (`deriveQuestStatus`); this page's clock can be
+ * off, so a rule only blocks when it surely applies (#7485 review rounds 3
+ * and 5): the before-start minimum only while the dates and the
+ * capabilities both say before (the dates alone when the capabilities
+ * cannot tell), and the reward model lock only once the dates say started
+ * and the economics are not editable. Near the start, a save the page lets
+ * through is judged by the server, which refuses it in its own words.
+ */
 export function questStage(
   quest: ResponseQuestDate,
   nowMs: number | undefined,
-): { started: boolean; ended: boolean } {
+  capabilities?: QuestMutationCapabilities | null,
+): { started: boolean; ended: boolean; modelLocked: boolean } {
   const status = deriveQuestStatus(
     quest.start_date,
     quest.end_date,
     nowMs === undefined ? undefined : new Date(nowMs),
   );
-  return { started: status !== "scheduled", ended: status === "close" };
+  const datesStarted = status !== "scheduled";
+  return {
+    started: datesStarted || capabilitiesSayStarted(capabilities),
+    ended: status === "close",
+    modelLocked: datesStarted && capabilities?.can_edit_task_economics !== true,
+  };
 }
 
 function enabledTasks(draft: EditQuestTasks): TaskDraft[] {
@@ -478,7 +514,10 @@ export function upgradesRunningQuest(
 ): boolean {
   const stored =
     context.base.reward_model === "task_v2" ? "task_v2" : "legacy_v1";
-  return context.started && draftRewardModel(context.base, draft) !== stored;
+  return (
+    (context.modelLocked ?? context.started) &&
+    draftRewardModel(context.base, draft) !== stored
+  );
 }
 
 export function tasksProblems(
@@ -512,8 +551,13 @@ export function tasksProblems(
   ) {
     const message =
       "A membership tier ticked here is switched off or gone, so the save would be refused. Untick it.";
-    if (context.capsLocked) listWords.push(message);
-    else fields.push({ field: "audience", message });
+    // Locked, the boxes cannot change: say what still can (#7489 review
+    // round 5).
+    if (context.capsLocked) {
+      listWords.push(
+        "A membership tier this quest is open to is switched off or gone, and who can join cannot change now, so a save that changes tasks or points would be refused. Switch the tier back on in Membership tiers, or save wording only.",
+      );
+    } else fields.push({ field: "audience", message });
   }
   if (readCap(draft.maxReferrals) === "bad") {
     fields.push({ field: "maxReferrals", message: CAP_WORDS });
