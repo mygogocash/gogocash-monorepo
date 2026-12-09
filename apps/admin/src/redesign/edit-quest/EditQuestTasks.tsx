@@ -182,7 +182,7 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
   // that read once, for every step).
   const needsRead = useNeedsRead(quest._id);
   const [focusOn, setFocusOn] = useState<
-    "done" | "checked" | "stale" | "refused" | null
+    "done" | "checked" | "stale" | "refused" | "lost" | null
   >(null);
   // A Check or Reload read the server refused (403): trying it again cannot
   // change the answer, so there is no Check or Reload, and the save stays
@@ -207,6 +207,17 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
   const doneRef = useRef<HTMLDivElement>(null);
   const checkedRef = useRef<HTMLDivElement>(null);
   const staleRef = useRef<HTMLParagraphElement>(null);
+  // Stands in for a stale line that went, or will not come: the task list's
+  // heading takes focus only if focus went with the line or its Check;
+  // wherever the admin has moved it, it stays (#7485 review).
+  const lostRef = {
+    get current() {
+      const active = document.activeElement;
+      return active instanceof HTMLElement && active !== document.body
+        ? active
+        : document.getElementById(`${idBase}-list`);
+    },
+  };
   useEffect(() => {
     if (focusOn === null) return;
     const target = {
@@ -214,6 +225,7 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
       checked: checkedRef,
       stale: staleRef,
       refused: refusedRef,
+      lost: lostRef,
     }[focusOn].current;
     // The stale line can arrive a render later, with the list read.
     if (!target) return;
@@ -231,10 +243,17 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
   // edit carries on, its tasks on the new keys, since the API refuses a key
   // the quest no longer has (#7485 review).
   const keysOnly = ownFieldsMoved && onlyTaskKeysMoved(base, quest);
+  // Whether the stale line was drawn on the last render.
+  const [staleShown, setStaleShown] = useState(false);
   if (moved && (!changed || !ownFieldsMoved || keysOnly) && held === null) {
     setBase(quest);
     if (!changed) replaceDraft(tasksFromQuest(quest));
     else if (keysOnly) setDraft(withLatestTaskKeys(draft, base, quest));
+    // The stale line goes with this copy, or the one a Check asked to focus
+    // is not coming: the wait for it ends here, so a later stale line never
+    // takes focus unasked, and the list's heading takes focus if it was
+    // lost (#7485 review).
+    if (focusOn === "stale" || staleShown) setFocusOn("lost");
   }
   const staleCopy =
     moved && changed && ownFieldsMoved && !keysOnly && held === null;
@@ -356,6 +375,7 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
   // someone else's save, so the warning waits until the write settles
   // (#7489 review).
   const stale = staleCopy && !save.isPending;
+  if (stale !== staleShown) setStaleShown(stale);
 
   // A save refused for an older copy (409) would be refused again from the
   // same copy: Save stays off until a read moves the settings revision past
