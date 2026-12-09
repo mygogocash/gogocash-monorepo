@@ -1,4 +1,4 @@
-import { Injectable, type Provider } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
 
@@ -94,9 +94,3 @@ export function alertLedgerFrom(value: AlertLedgerPort): AlertLedgerPort {
   }
   return new MongoAlertLedgerAdapter(value as never);
 }
-
-/** The alert-ledger port, on MongoDB, for the ops-alert module. */
-export const ALERT_LEDGER_PORT_PROVIDER: Provider = {
-  provide: AlertLedgerPort,
-  useClass: MongoAlertLedgerAdapter,
-};

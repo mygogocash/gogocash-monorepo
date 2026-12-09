@@ -114,17 +114,19 @@ export abstract class TrackingTapPort {
 
   /**
    * Writes the order list, the hold flag, the deadline and one version bump,
-   * only if the row still has the version the caller read. Answers `'stale'`
-   * when no row matched (another write moved first, or the row is gone) and
-   * `'written'` otherwise.
+   * only if the row still has the version the caller read and is not already
+   * held (`retention_hold` is not `true`). Answers `'stale'` when no row
+   * matched (another write or `holdTap` moved first, the row is already held,
+   * or the row is gone) and `'written'` otherwise.
    */
   abstract replaceRetention(
     write: TapRetentionWrite,
   ): Promise<'written' | 'stale'>;
 
   /**
-   * Keeps a tap for good: sets the hold flag and removes the deadline, with no
-   * version check. Does nothing when the row is gone.
+   * Keeps a tap for good: atomically sets the hold flag and removes the
+   * deadline, with no version change (so `retention_version: null` rows still
+   * succeed). Does nothing when the row is gone.
    */
   abstract holdTap(tapId: Types.ObjectId): Promise<void>;
 

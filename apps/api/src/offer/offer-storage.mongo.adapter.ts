@@ -1,6 +1,11 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
+import type { Pool } from 'pg';
+
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
 import { LANDING_RAIL_MARKET_INDEX_NAME } from './landing-rail-market-index.reporter';
 import {
@@ -8,6 +13,7 @@ import {
   type LandingRailStorageReady,
   type SpecificPageBannerStorageReady,
 } from './offer-storage.port';
+import { PostgresOfferStorageAdapter } from './offer-storage.postgres.adapter';
 import { Banner } from './schemas/banner.schema';
 import { LandingRailConfig } from './schemas/landing-rail-config.schema';
 import { Offer } from './schemas/offer.schema';
@@ -107,8 +113,36 @@ export class MongoOfferStorageAdapter extends OfferStoragePort {
   }
 }
 
-/** The offer storage port, on MongoDB, for `OfferModule`'s providers. */
+/** The offer storage port, routed by `DATA_STORE`, for `OfferModule`'s providers. */
 export const OFFER_STORAGE_PORT_PROVIDER: Provider = {
   provide: OfferStoragePort,
-  useClass: MongoOfferStorageAdapter,
+  useFactory: (
+    pool?: Pool | null,
+    landingRailConfigModel?: Model<LandingRailConfig>,
+    specificPageBannerModel?: Model<Banner>,
+    offerModel?: Model<Offer>,
+  ): OfferStoragePort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresOfferStorageAdapter(pool);
+    }
+    if (!landingRailConfigModel || !specificPageBannerModel || !offerModel) {
+      throw new Error(
+        'MongoOfferStorageAdapter requires LandingRailConfig, SpecificPageBanner, and Offer models when DATA_STORE is mongo.',
+      );
+    }
+    return new MongoOfferStorageAdapter(
+      landingRailConfigModel,
+      specificPageBannerModel,
+      offerModel,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(LandingRailConfig.name), optional: true },
+    { token: getModelToken(SPECIFIC_PAGE_BANNER_MODEL), optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+  ],
 };

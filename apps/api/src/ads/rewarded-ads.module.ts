@@ -4,10 +4,14 @@ import { MongooseModule } from '@nestjs/mongoose';
 
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
 import { PointModule } from 'src/point/point.module';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 
-import { REWARDED_AD_PERMIT_PORT_PROVIDER } from './rewarded-ad-permit.mongo.adapter';
+import { MongoRewardedAdPermitAdapter } from './rewarded-ad-permit.mongo.adapter';
+import { RewardedAdPermitPort } from './rewarded-ad-permit.port';
+import { PostgresRewardedAdPermitAdapter } from './rewarded-ad-permit.postgres.adapter';
 import { RewardedAdsController } from './rewarded-ads.controller';
 import { RewardedAdsService } from './rewarded-ads.service';
 import { RewardedAdsDoubleModule } from './rewarded-ads-double.module';
@@ -19,6 +23,7 @@ import {
 
 @Module({
   imports: [
+    DataAccessModule,
     PointModule,
     RewardedAdsDoubleModule,
     JwtModule.register({ secret: process.env.JWT_SECRET }),
@@ -30,7 +35,11 @@ import {
   controllers: [RewardedAdsController],
   providers: [
     RewardedAdsService,
-    REWARDED_AD_PERMIT_PORT_PROVIDER,
+    ...createStorePortProvider(
+      RewardedAdPermitPort,
+      MongoRewardedAdPermitAdapter,
+      (pool) => new PostgresRewardedAdPermitAdapter(pool),
+    ),
     RewardedAdsSsvVerifier,
     RateLimitGuard,
     FirebaseAuthGuard,

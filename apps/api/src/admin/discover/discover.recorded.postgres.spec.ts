@@ -41,10 +41,6 @@ import {
   type BootHandles,
   type RecordedRequest,
 } from 'src/test-support/recorded-response';
-import {
-  prismaOnPool,
-  type SpecPrismaClient,
-} from 'src/test-support/prisma-on-pool';
 
 import { PostgresDiscoverSectionAdapter } from './discover-section.postgres.adapter';
 import { DISCOVER_SECTION_PORT_PROVIDER } from './discover-section.mongo.adapter';
@@ -160,7 +156,6 @@ describeBoth('admin discover routes on PostgreSQL (#6417)', () => {
   jest.setTimeout(180_000);
   let server: TestPostgres;
   let pool: ReturnType<TestPostgres['newPool']>;
-  let prisma: SpecPrismaClient;
   let schema: string;
   let adapter: PostgresDiscoverSectionAdapter | undefined;
   let bumpAfterRead = false;
@@ -209,9 +204,8 @@ describeBoth('admin discover routes on PostgreSQL (#6417)', () => {
     server = await startTestPostgres();
     schema = await server.createSchema('recorded');
     pool = server.newPool(4);
-    prisma = await prismaOnPool(pool);
     await applyMigrationFile(pool, '0016_discover_sections.sql', schema);
-    adapter = new PostgresDiscoverSectionAdapter(prisma, schema);
+    adapter = new PostgresDiscoverSectionAdapter(pool, schema);
 
     const database = `recorded_admin_discover_${process.pid}_${Date.now()}`;
     const progress = bootProgress();
@@ -252,7 +246,6 @@ describeBoth('admin discover routes on PostgreSQL (#6417)', () => {
           : [],
       dir: RECORDINGS_DIR,
     });
-    await prisma?.$disconnect().catch(() => undefined);
     await server?.stop();
   }, RECORDED_TEARDOWN_HOOK_TIMEOUT_MS);
 

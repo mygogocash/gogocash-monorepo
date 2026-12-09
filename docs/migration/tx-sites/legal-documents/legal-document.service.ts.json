@@ -30,7 +30,7 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.activity.appendRequired",
+        "this.activity.appendRequiredInTx",
         "this.legalPort().insertDefinition",
         "this.legalPort().insertRevision"
       ],
@@ -45,7 +45,7 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.activity.appendRequired",
+        "this.activity.appendRequiredInTx",
         "this.legalPort().insertRevision"
       ],
       "unresolved": true
@@ -59,7 +59,7 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.activity.appendRequired",
+        "this.activity.appendRequiredInTx",
         "this.legalPort().updateDraft"
       ],
       "unresolved": true
@@ -73,7 +73,7 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.activity.appendRequired",
+        "this.activity.appendRequiredInTx",
         "this.legalPort().publishDraft"
       ],
       "unresolved": true
@@ -87,7 +87,7 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.activity.appendRequired",
+        "this.activity.appendRequiredInTx",
         "this.legalPort().cancelScheduled"
       ],
       "unresolved": true
@@ -101,7 +101,7 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.activity.appendRequired",
+        "this.activity.appendRequiredInTx",
         "this.legalPort().archiveDocument"
       ],
       "unresolved": true

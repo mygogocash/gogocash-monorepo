@@ -13,8 +13,14 @@ import { JwtModule, JwtService } from '@nestjs/jwt';
 import { getConnectionToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import { Types } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { AppModule } from 'src/app.module';
+import {
+  DataAccessModule,
+  POSTGRES_POOL,
+} from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import {
@@ -23,6 +29,7 @@ import {
 } from './admin-guard-accounts.mongo.adapter';
 import { AdminGuardAccountsModule } from './admin-guard-accounts.module';
 import { AdminGuardAccountsPort } from './admin-guard-accounts.port';
+import { PostgresAdminGuardAccountsAdapter } from './admin-guard-accounts.postgres.adapter';
 import { USER_ADMIN_COLLECTION } from './schemas/user-admin.schema';
 import { fakeAdminGuardAccountsStore } from './testing/fake-admin-guard-accounts-store';
 
@@ -98,8 +105,47 @@ describe("the admin auth guard's port wiring (#6402 Part 15)", () => {
     expect(
       Reflect.getMetadata(MODULE_METADATA.EXPORTS, AdminGuardAccountsModule),
     ).toEqual([AdminGuardAccountsPort]);
-    expect(importsOf(AdminGuardAccountsModule)).toEqual([]);
+    expect(importsOf(AdminGuardAccountsModule)).toEqual([DataAccessModule]);
     expect(importsOf(AppModule)).toContain(AdminGuardAccountsModule);
+  });
+
+  it('switches AdminGuardAccountsPort on DATA_STORE and fails closed without POSTGRES_POOL', async () => {
+    const originalDataStore = process.env.DATA_STORE;
+    const originalPostgresUrl = process.env.POSTGRES_URL;
+    try {
+      const fakePool = {
+        query: jest.fn(),
+        connect: jest.fn(),
+        end: jest.fn(),
+      } as unknown as Pool;
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL =
+        'postgresql://user:pass@localhost:5432/gogocash_test?sslmode=require';
+
+      const pgRef = await Test.createTestingModule({
+        providers: [
+          { provide: POSTGRES_POOL, useValue: fakePool },
+          ADMIN_GUARD_ACCOUNTS_PORT_PROVIDER,
+        ],
+      }).compile();
+      expect(pgRef.get(AdminGuardAccountsPort)).toBeInstanceOf(
+        PostgresAdminGuardAccountsAdapter,
+      );
+
+      await expect(
+        Test.createTestingModule({
+          providers: [
+            { provide: POSTGRES_POOL, useValue: null },
+            ADMIN_GUARD_ACCOUNTS_PORT_PROVIDER,
+          ],
+        }).compile(),
+      ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
+    } finally {
+      if (originalDataStore === undefined) delete process.env.DATA_STORE;
+      else process.env.DATA_STORE = originalDataStore;
+      if (originalPostgresUrl === undefined) delete process.env.POSTGRES_URL;
+      else process.env.POSTGRES_URL = originalPostgresUrl;
+    }
   });
 
   it('provides the port once: no other module lists its provider or imports its module', () => {

@@ -155,6 +155,15 @@ export abstract class AdminAccountsPort {
   /** The account whose email is exactly `email`, without its hash, or null. */
   abstract findAdminByEmail(email: string): Promise<AdminAccountRow | null>;
 
+  /**
+   * Case-insensitive email lookup used by Cloudflare Access SSO so mixed-case
+   * stored emails still match. Returns up to 2 rows so callers can fail closed
+   * if ambiguous case variants exist.
+   */
+  abstract findAdminsByEmailIgnoreCase?(
+    email: string,
+  ): Promise<AdminAccountRow[]>;
+
   /** The account of `id`, without its hash, or null. */
   abstract findAdminById(id: AdminAccountId): Promise<AdminAccountRow | null>;
 

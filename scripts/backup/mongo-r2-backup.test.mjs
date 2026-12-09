@@ -581,7 +581,12 @@ function runBackup(t, { env = {}, omit = [], seed = [], timeout = 60_000, system
   const childEnv = Object.fromEntries(
     Object.entries(merged).filter(([, value]) => value !== undefined),
   );
-  const result = spawnSync("bash", ["-c", 'export FAKE_BACKUP_PID=$$; command -v timeout > "$FAKE_STATE/timeout-path" || :; exec bash "$1"', "backup-fixture", resolve(dir, "mongo-r2-backup.sh")], {
+  const runnerPath = join(root, "run-backup-fixture.sh");
+  writeFileSync(
+    runnerPath,
+    '#!/usr/bin/env bash\nexport FAKE_BACKUP_PID=$$\ncommand -v timeout > "$FAKE_STATE/timeout-path" || :\nexec bash "$1"\n',
+  );
+  const result = spawnSync("bash", [runnerPath, resolve(dir, "mongo-r2-backup.sh")], {
     encoding: "utf8",
     env: childEnv,
     timeout,

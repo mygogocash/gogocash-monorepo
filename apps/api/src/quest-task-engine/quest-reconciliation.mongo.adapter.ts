@@ -1,6 +1,15 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectConnection, InjectModel } from '@nestjs/mongoose';
+import {
+  getConnectionToken,
+  getModelToken,
+  InjectConnection,
+  InjectModel,
+} from '@nestjs/mongoose';
 import type { Connection, Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import {
   lockConfirmedCashbackAndLog,
   type CashbackLockStage,
@@ -21,6 +30,7 @@ import {
   type TransitionIdRange,
   type VerifiedQuarantineRow,
 } from './quest-reconciliation.port';
+import { PostgresQuestReconciliationAdapter } from './quest-reconciliation.postgres.adapter';
 import {
   QuestAccountTransition,
   type QuestAccountTransitionDocument,
@@ -241,5 +251,52 @@ function idFilter(range: TransitionIdRange): Record<string, unknown> {
 
 export const QUEST_RECONCILIATION_PORT_PROVIDER: Provider = {
   provide: QuestReconciliationPort,
-  useClass: MongoQuestReconciliationAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    connection: Connection | null | undefined,
+    accountTransitionModel:
+      Model<QuestAccountTransitionDocument> | null | undefined,
+    conversionTransitionModel:
+      Model<QuestConversionTransitionDocument> | null | undefined,
+    quarantineModel:
+      Model<QuestConversionQuarantineDocument> | null | undefined,
+    conversionModel: Model<ConversionDocument> | null | undefined,
+    feeRateModel: Model<FeeRate> | null | undefined,
+  ): QuestReconciliationPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresQuestReconciliationAdapter(pool);
+    }
+    if (
+      !connection ||
+      !accountTransitionModel ||
+      !conversionTransitionModel ||
+      !quarantineModel ||
+      !conversionModel ||
+      !feeRateModel
+    ) {
+      throw new Error(
+        'Mongoose connection or models are missing for QuestReconciliationPort',
+      );
+    }
+    return new MongoQuestReconciliationAdapter(
+      connection,
+      accountTransitionModel,
+      conversionTransitionModel,
+      quarantineModel,
+      conversionModel,
+      feeRateModel,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getConnectionToken(), optional: true },
+    { token: getModelToken(QuestAccountTransition.name), optional: true },
+    { token: getModelToken(QuestConversionTransition.name), optional: true },
+    { token: getModelToken(QuestConversionQuarantine.name), optional: true },
+    { token: getModelToken(Conversion.name), optional: true },
+    { token: getModelToken(FeeRate.name), optional: true },
+  ],
 };

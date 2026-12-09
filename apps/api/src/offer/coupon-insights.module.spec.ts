@@ -1,3 +1,4 @@
+import type { Provider } from '@nestjs/common';
 import 'reflect-metadata';
 import {
   MODULE_METADATA,
@@ -5,12 +6,20 @@ import {
 } from '@nestjs/common/constants';
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
+import type { Pool } from 'pg';
+
+import {
+  DataAccessModule,
+  POSTGRES_POOL,
+} from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
 import {
   COUPON_INSIGHTS_PORT_PROVIDER,
   MongoCouponInsightsAdapter,
 } from './coupon-insights.mongo.adapter';
 import { CouponInsightsPort } from './coupon-insights.port';
+import { PostgresCouponInsightsAdapter } from './coupon-insights.postgres.adapter';
 import { CouponInsightsController } from './coupon-insights.controller';
 import { CouponInsightsService } from './coupon-insights.service';
 import { OfferModule } from './offer.module';
@@ -50,14 +59,78 @@ describe('Coupon insights wiring (#6463 Part 14)', () => {
       .sort((a, b) => a.index - b.index)
       .map((dep) => dep.param);
 
-  it('lists the Mongo adapter as the coupon insights port provider in OfferModule', () => {
-    expect(metadata(MODULE_METADATA.PROVIDERS)).toContain(
-      COUPON_INSIGHTS_PORT_PROVIDER,
+  it('registers CouponInsightsPort via createStorePortProvider in OfferModule and switches on DATA_STORE', async () => {
+    const providers = metadata(MODULE_METADATA.PROVIDERS) as Provider[];
+    expect(metadata(MODULE_METADATA.IMPORTS)).toContain(DataAccessModule);
+    expect(providers).toContain(MongoCouponInsightsAdapter);
+    expect(providers).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ provide: CouponInsightsPort }),
+      ]),
     );
     expect(COUPON_INSIGHTS_PORT_PROVIDER).toEqual({
       provide: CouponInsightsPort,
       useClass: MongoCouponInsightsAdapter,
     });
+
+    const storeProviders = providers.filter(
+      (provider) =>
+        provider === MongoCouponInsightsAdapter ||
+        (typeof provider === 'object' &&
+          'provide' in provider &&
+          provider.provide === CouponInsightsPort),
+    );
+    const modelProviders = [
+      { provide: getModelToken(Coupon.name), useValue: {} },
+      { provide: getModelToken(CouponActivity.name), useValue: {} },
+      { provide: getModelToken(Offer.name), useValue: {} },
+    ];
+    const savedStore = process.env.DATA_STORE;
+    const savedPgUrl = process.env.POSTGRES_URL;
+    try {
+      delete process.env.DATA_STORE;
+      const mongoRef = await Test.createTestingModule({
+        providers: [...storeProviders, ...modelProviders],
+      }).compile();
+      expect(mongoRef.get(CouponInsightsPort)).toBeInstanceOf(
+        MongoCouponInsightsAdapter,
+      );
+      await mongoRef.close();
+
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL = [
+        'postgresql://test_user',
+        ':test_password',
+        '@db.example.test:5432/gogocash?sslmode=verify-full',
+      ].join('');
+      const fakePool = { query: jest.fn() } as unknown as Pool;
+      const pgRef = await Test.createTestingModule({
+        providers: [
+          { provide: POSTGRES_POOL, useValue: fakePool },
+          ...storeProviders,
+          ...modelProviders,
+        ],
+      }).compile();
+      expect(pgRef.get(CouponInsightsPort)).toBeInstanceOf(
+        PostgresCouponInsightsAdapter,
+      );
+      await pgRef.close();
+
+      await expect(
+        Test.createTestingModule({
+          providers: [
+            { provide: POSTGRES_POOL, useValue: null },
+            ...storeProviders,
+            ...modelProviders,
+          ],
+        }).compile(),
+      ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
+    } finally {
+      if (savedStore === undefined) delete process.env.DATA_STORE;
+      else process.env.DATA_STORE = savedStore;
+      if (savedPgUrl === undefined) delete process.env.POSTGRES_URL;
+      else process.env.POSTGRES_URL = savedPgUrl;
+    }
   });
 
   it('still lists the service and the controller the three routes run through', () => {

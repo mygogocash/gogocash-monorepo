@@ -1,7 +1,11 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
+import type { Pool } from 'pg';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { plainRows } from 'src/offer/offer-plain-rows';
 
@@ -9,6 +13,7 @@ import {
   AdminDeepLinkListPort,
   type DeepLinkListRow,
 } from './admin-deep-link-list.port';
+import { PostgresAdminDeepLinkListAdapter } from './admin-deep-link-list.postgres.adapter';
 import {
   marketScopeFilter,
   type AdminCountrySet,
@@ -88,5 +93,25 @@ export class MongoAdminDeepLinkListAdapter extends AdminDeepLinkListPort {
 
 export const ADMIN_DEEP_LINK_LIST_PORT_PROVIDER: Provider = {
   provide: AdminDeepLinkListPort,
-  useClass: MongoAdminDeepLinkListAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    deeplinkModel: Model<Deeplink> | undefined,
+  ): AdminDeepLinkListPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresAdminDeepLinkListAdapter(pool);
+    }
+    if (!deeplinkModel) {
+      throw new Error(
+        'Deeplink Mongoose model is required when DATA_STORE is mongo',
+      );
+    }
+    return new MongoAdminDeepLinkListAdapter(deeplinkModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Deeplink.name), optional: true },
+  ],
 };

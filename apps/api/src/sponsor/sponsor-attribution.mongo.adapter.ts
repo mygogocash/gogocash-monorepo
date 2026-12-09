@@ -1,4 +1,4 @@
-import { Injectable, type Provider } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
@@ -180,9 +180,3 @@ function idString(value: unknown): string | null {
   }
   return null;
 }
-
-/** The attribution port, on MongoDB, for the attribution module's providers. */
-export const SPONSOR_ATTRIBUTION_PORT_PROVIDER: Provider = {
-  provide: SponsorAttributionPort,
-  useClass: MongoSponsorAttributionAdapter,
-};

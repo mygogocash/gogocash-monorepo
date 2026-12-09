@@ -74,6 +74,7 @@ jobs:
           # Depot has no origin remote, so paths-filter can only diff against a
           # pre-push commit that is already in the clone (see e2e-preview.yml).
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "26.5.1"
@@ -200,6 +201,8 @@ jobs:
       RAILWAY_GIT_COMMIT_SHA: ${{ github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # The one caller that still restores, and only in a pull request run:
       # this workflow is not a release gate (#7020 cut 2 left it unchanged).
       - uses: ./.depot/actions/setup-node-monorepo
@@ -231,6 +234,8 @@ jobs:
       RAILWAY_GIT_COMMIT_SHA: ${{ github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # As the web job: restores only in a pull request run (#7020 cut 2).
       - uses: ./.depot/actions/setup-node-monorepo
         with:

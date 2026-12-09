@@ -32,9 +32,9 @@ describe('QuestMediaCleanupPort wiring', () => {
         unknown[] | undefined) ?? [];
     expect(providers).toContain(QUEST_MEDIA_CLEANUP_PORT_PROVIDER);
     expect(providers).toContain(QuestMediaCleanupService);
-    expect(QUEST_MEDIA_CLEANUP_PORT_PROVIDER).toEqual({
+    expect(QUEST_MEDIA_CLEANUP_PORT_PROVIDER).toMatchObject({
       provide: QuestMediaCleanupPort,
-      useClass: MongoQuestMediaCleanupAdapter,
+      useFactory: expect.any(Function),
     });
   });
 

@@ -409,11 +409,6 @@ export class MongoPolicyMediaCleanupAdapter
   }
 }
 
-export const POLICY_MEDIA_CLEANUP_PORT_PROVIDER: Provider = {
-  provide: PolicyMediaCleanupPort,
-  useExisting: MongoPolicyMediaCleanupAdapter,
-};
-
 export const POLICY_MEDIA_CLEANUP_CALLER_SESSION_PROVIDER: Provider = {
   provide: PolicyMediaCleanupCallerSession,
   useExisting: MongoPolicyMediaCleanupAdapter,

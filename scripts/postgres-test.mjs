@@ -7,6 +7,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import {
+  copyFileSync,
   existsSync,
   mkdtempSync,
   readdirSync,
@@ -17,7 +18,7 @@ import {
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   JEST_SETUPS,
   pickSpecs,
@@ -33,8 +34,6 @@ const repoRoot = path.resolve(
 const legacySpecs = [
   "src/app-chrome/app-chrome.postgres.prisma.spec.ts",
   "src/data-access/postgres/postgres-pool.spec.ts",
-  "src/data-access/postgres/prisma-client.spec.ts",
-  "src/data-access/postgres/prisma-pg-leak.spec.ts",
   "src/data-access/postgres/transaction.postgres.adapter.spec.ts",
 ];
 
@@ -56,9 +55,34 @@ const dualStoreSpecs = new Set([
   "src/ops-alert/scheduler-health.recorded.postgres.spec.ts", // #6416 Part 1c
   "src/ops-alert/shop-orders-watch-runs.recorded.postgres.spec.ts", // #6416 Part 1d
   "src/ops-alert/untagged-order-alert-settings.recorded.postgres.spec.ts", // #6416 Part 1e
+  "src/quest-provisional-score/quest-provisional-score-p7.recorded.postgres.spec.ts", // #6403 Part 7 (unmigrated operator collections)
 ]);
 
-function discoverSpecs(apiDir) {
+export const REPORT_DIR_VARIABLE = "POSTGRES_TEST_REPORT_DIR";
+
+export function reportDir(env = process.env) {
+  const value = String(env[REPORT_DIR_VARIABLE] ?? "").trim();
+  if (value === "") return null;
+  if (!path.isAbsolute(value)) {
+    throw new Error(
+      `refused: ${REPORT_DIR_VARIABLE}=${value}: give an absolute path`,
+    );
+  }
+  let stats;
+  try {
+    stats = statSync(value);
+  } catch {
+    throw new Error(
+      `refused: ${REPORT_DIR_VARIABLE}=${value}: no such folder; make it first`,
+    );
+  }
+  if (!stats.isDirectory()) {
+    throw new Error(`refused: ${REPORT_DIR_VARIABLE}=${value} is not a folder`);
+  }
+  return value;
+}
+
+export function discoverSpecs(apiDir) {
   const missingLegacySpecs = legacySpecs.filter(
     (spec) =>
       !statSync(path.join(apiDir, spec), { throwIfNoEntry: false })?.isFile(),
@@ -184,18 +208,21 @@ async function main(args) {
     throw new Error("no Postgres specs found");
   }
 
+  const keepReportsDir = reportDir(process.env);
   const env = {
     ...process.env,
     POSTGRES_TEST_BIN: postgresBin(),
     GOGOCASH_TEST_PG: "1",
   };
-  const reportDir = mkdtempSync(path.join(os.tmpdir(), "gogocash-pg-jest-"));
+  const tempReportDir = mkdtempSync(
+    path.join(os.tmpdir(), "gogocash-pg-jest-"),
+  );
   let status = 0;
   try {
     for (const { kind, npmArgs, jestArgs, reportName } of JEST_SETUPS) {
       const specs = picked[kind];
       if (!specs.length) continue;
-      const reportFile = path.join(reportDir, reportName);
+      const reportFile = path.join(tempReportDir, reportName);
       const child = spawn(
         "npm",
         [
@@ -213,6 +240,9 @@ async function main(args) {
         { cwd: repoRoot, stdio: "inherit", env },
       );
       const [code, signal] = await once(child, "close");
+      if (keepReportsDir && existsSync(reportFile)) {
+        copyFileSync(reportFile, path.join(keepReportsDir, reportName));
+      }
       if (signal) {
         console.error(
           `[test:pg] FAIL: ${kind} Jest process exited on ${signal}`,
@@ -223,14 +253,19 @@ async function main(args) {
       status = status || code || verdict;
     }
   } finally {
-    rmSync(reportDir, { recursive: true, force: true });
+    rmSync(tempReportDir, { recursive: true, force: true });
   }
   return status;
 }
 
-try {
-  process.exitCode = await main(process.argv.slice(2));
-} catch (error) {
-  console.error(`[test:pg] ${error.message}`);
-  process.exitCode = 1;
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
+  try {
+    process.exitCode = await main(process.argv.slice(2));
+  } catch (error) {
+    console.error(`[test:pg] ${error.message}`);
+    process.exitCode = 1;
+  }
 }

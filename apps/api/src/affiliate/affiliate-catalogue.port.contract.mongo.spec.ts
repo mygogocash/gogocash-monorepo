@@ -11,6 +11,7 @@ import {
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
 import { createFailingView } from 'src/test-support/mongo-port-contract';
+import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 
 import { MongoAffiliateCatalogueAdapter } from './affiliate-catalogue.mongo.adapter';
 import {
@@ -26,14 +27,17 @@ const ROLLBACK = 'contract rollback';
 /**
  * #6398 Part 7c: the adapter over the three models. Nest sets the Brand
  * model as a property; a spec that builds the adapter itself sets it here.
+ * Part 8 adds the FeeRate model the same way, left out to build the adapter
+ * as Nest does when a module does not register it.
  */
 function withBrands(
   offers: Model<Offer>,
   baselines: Model<PartnerFeedBaseline>,
   brands: Model<Brand>,
+  feeRates?: Model<FeeRate>,
 ): MongoAffiliateCatalogueAdapter {
   const adapter = new MongoAffiliateCatalogueAdapter(offers, baselines);
-  Object.assign(adapter, { brands });
+  Object.assign(adapter, feeRates ? { brands, feeRates } : { brands });
   return adapter;
 }
 
@@ -43,7 +47,7 @@ function withBrands(
  * (`partner_availability`, `status`) never fill a field a case leaves out,
  * and read back with the driver, as stored. The broken port reads and writes
  * views whose every row fails. Part 7c adds the brands collection, stored and
- * failing the same way.
+ * failing the same way, and Part 8 the feerates collection.
  */
 describeLocalMongo(
   'MongoAffiliateCatalogueAdapter contract (#6398 Part 7a)',
@@ -57,6 +61,8 @@ describeLocalMongo(
     let brokenBaselines: Model<PartnerFeedBaseline>;
     let brands: Model<Brand>;
     let brokenBrands: Model<Brand>;
+    let feeRates: Model<FeeRate>;
+    let brokenFeeRates: Model<FeeRate>;
     let transactions = false;
 
     beforeAll(async () => {
@@ -77,6 +83,18 @@ describeLocalMongo(
       await offers.createCollection();
       await baselines.createCollection();
       await brands.createCollection();
+      feeRates = connection.model(FeeRate.name, FeeRateSchema);
+      await feeRates.createCollection();
+      await createFailingView(
+        connection,
+        feeRates.collection.name,
+        'feerates_contract_failing',
+      );
+      brokenFeeRates = connection.model(
+        `${FeeRate.name}Failing`,
+        FeeRateSchema,
+        'feerates_contract_failing',
+      );
       await createFailingView(
         connection,
         brands.collection.name,
@@ -115,12 +133,15 @@ describeLocalMongo(
     });
 
     const harness = (): AffiliateCatalogueContractHarness => ({
-      port: () => withBrands(offers, baselines, brands),
-      broken: () => withBrands(brokenOffers, brokenBaselines, brokenBrands),
+      port: () => withBrands(offers, baselines, brands, feeRates),
+      broken: () =>
+        withBrands(brokenOffers, brokenBaselines, brokenBrands, brokenFeeRates),
+      noFeeStructure: () => withBrands(offers, baselines, brands),
       reset: async () => {
         await offers.collection.deleteMany({});
         await baselines.collection.deleteMany({});
         await brands.collection.deleteMany({});
+        await feeRates.collection.deleteMany({});
       },
       seedOffer: async (doc) => {
         await offers.collection.insertOne({ ...doc });
@@ -130,6 +151,9 @@ describeLocalMongo(
       },
       seedBrand: async (doc) => {
         await brands.collection.insertOne({ ...doc });
+      },
+      seedFee: async (doc) => {
+        await feeRates.collection.insertOne({ ...doc });
       },
       patchOffer: async (_id, patch, session) => {
         await offers.collection.updateOne(

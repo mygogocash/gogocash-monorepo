@@ -76,9 +76,9 @@ describe('credit-score port wiring (#6402 Part 23a)', () => {
 
     expect(providers).toContain(CreditScoresService);
     expect(providers).toContain(CREDIT_SCORES_PORT_PROVIDER);
-    expect(CREDIT_SCORES_PORT_PROVIDER).toEqual({
+    expect(CREDIT_SCORES_PORT_PROVIDER).toMatchObject({
       provide: CreditScoresPort,
-      useClass: MongoCreditScoresAdapter,
+      useFactory: expect.any(Function),
     });
   });
 

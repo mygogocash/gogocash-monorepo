@@ -52,6 +52,76 @@ import type {
 /** The tier a member with no stored tier shows as, and filters as. */
 export const NO_CREDIT_TIER = 'none';
 
+/**
+ * Default four-tier ladder returned when no config document is stored, and
+ * persisted on a first partial config insert (#5285).
+ *
+ * #1426 — `benefit_keys` is what the customer app consumes; `benefits` stays
+ * admin-facing prose. Keys are CUMULATIVE up the ladder so a tier lists
+ * everything it grants, not only what it adds.
+ */
+export const DEFAULT_CREDIT_SCORE_TIERS: CreditScoreTier[] = [
+  {
+    name: 'Bronze',
+    min_score: 0,
+    max_score: 200,
+    color: '#CD7F32',
+    benefits: ['Basic cashback'],
+    benefit_keys: ['cashback_every_purchase', 'standard_payout', 'all_quests'],
+  },
+  {
+    name: 'Silver',
+    min_score: 201,
+    max_score: 500,
+    color: '#C0C0C0',
+    benefits: ['Basic cashback', 'Priority support'],
+    benefit_keys: [
+      'cashback_every_purchase',
+      'standard_payout',
+      'all_quests',
+      'priority_support',
+      'exclusive_quests',
+    ],
+  },
+  {
+    name: 'Gold',
+    min_score: 501,
+    max_score: 800,
+    color: '#FFD700',
+    benefits: ['Enhanced cashback', 'Priority support', 'Exclusive offers'],
+    benefit_keys: [
+      'cashback_every_purchase',
+      'standard_payout',
+      'all_quests',
+      'priority_support',
+      'exclusive_quests',
+      'exclusive_offers',
+    ],
+  },
+  {
+    name: 'Platinum',
+    min_score: 801,
+    max_score: 1000,
+    color: '#E5E4E2',
+    benefits: [
+      'Maximum cashback',
+      'VIP support',
+      'Exclusive offers',
+      'Early access',
+    ],
+    benefit_keys: [
+      'cashback_every_purchase',
+      'standard_payout',
+      'all_quests',
+      'priority_support',
+      'exclusive_quests',
+      'exclusive_offers',
+      'vip_support',
+      'early_access',
+    ],
+  },
+];
+
 /** The members list's filters, as the admin sent them. */
 export type CreditScoreListQuery = {
   countrySet: AdminCountrySet;
@@ -315,9 +385,10 @@ export abstract class CreditScoresPort {
   /**
    * Writes each field of `patch` whole over the stored config, leaving every
    * field it does not name as stored. With no config stored it stores one
-   * from `patch`, the rest at the shipped defaults (no bands, every weight
-   * 0.25, a ceiling of 1000); it never stores a second config. Answers the
-   * config as stored after the write: its bands, weights and ceiling.
+   * from `patch`, the rest at the shipped defaults (`DEFAULT_CREDIT_SCORE_TIERS`,
+   * every weight 0.25, a ceiling of 1000); it never stores a second config.
+   * Answers the config as stored after the write: its bands, weights and
+   * ceiling.
    */
   abstract saveConfig(
     patch: CreditScoreConfigPatch,

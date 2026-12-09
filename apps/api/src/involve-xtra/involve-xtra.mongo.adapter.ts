@@ -1,7 +1,11 @@
 import { Injectable, Optional, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { type Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 
@@ -152,5 +156,38 @@ export class MongoInvolveXtraAdapter extends InvolveXtraPort {
 
 export const INVOLVE_XTRA_PORT_PROVIDER: Provider = {
   provide: InvolveXtraPort,
-  useClass: MongoInvolveXtraAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    shopModel: Model<InvolveShopDocument> | undefined,
+    campaignModel: Model<InvolveCampaignDocument> | undefined,
+    offerModel: Model<Offer> | undefined,
+    feeRateModel: Model<FeeRate> | undefined,
+  ): InvolveXtraPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      const { PostgresInvolveXtraAdapter } =
+        require('./involve-xtra.postgres.adapter') as typeof import('./involve-xtra.postgres.adapter');
+      return new PostgresInvolveXtraAdapter(pool);
+    }
+    if (!shopModel || !campaignModel || !offerModel) {
+      throw new Error(
+        'InvolveShop, InvolveCampaign, and Offer models are required when DATA_STORE is mongo',
+      );
+    }
+    return new MongoInvolveXtraAdapter(
+      shopModel,
+      campaignModel,
+      offerModel,
+      feeRateModel,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    getModelToken(InvolveShop.name),
+    getModelToken(InvolveCampaign.name),
+    getModelToken(Offer.name),
+    { token: getModelToken(FeeRate.name), optional: true },
+  ],
 };

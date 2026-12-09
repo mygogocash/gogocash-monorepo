@@ -1,9 +1,8 @@
 import { randomUUID } from 'node:crypto';
 
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
 import { Interval } from '@nestjs/schedule';
-import { type ClientSession, Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 import {
   type WriteFence,
   WriteFenceLostError,
@@ -16,19 +15,17 @@ import {
   provisionalScoreQuestIds,
   TRACKED_PENDING_POLICY,
 } from 'src/quest-provisional-score/quest-provisional-score.policy';
-import { Quest, QuestDocument } from 'src/point/schemas/quest.schema';
-import {
-  QuestProvisionalScoreLease,
-  QuestProvisionalScoreLeaseDocument,
-} from 'src/quest-provisional-score/schemas/quest-provisional-score-lease.schema';
 import { CURRENT_QUEST_SCORE_SCOPE } from 'src/tasks/quest-conversion-score-operator';
 
 import { JobService } from './cronjob/job.service';
 import { isInvolveReconciliationEnabled } from './involve-reconciliation-enabled';
-import { Conversion, ConversionDocument } from './schemas/conversion.schema';
+import {
+  QuestProvisionalScoreReconciliationPort,
+  type QuestProvisionalScoreReconciliationLease,
+  type ReconciliationCandidate,
+  type ReconciliationCandidateFilter,
+} from './quest-provisional-score-reconciliation.port';
 
-const RECONCILIATION_LEASE_KEY =
-  'quest-provisional-score:authoritative-reconciliation:v1';
 const RECONCILIATION_BATCH_SIZE = 10;
 const RECONCILIATION_TICK_MS = 60_000;
 const RECONCILIATION_LEASE_MS = 5 * 60_000;
@@ -39,19 +36,7 @@ const MAX_RETRY_AFTER_MS = 24 * 60 * 60_000;
 /** Server-side time limit on each lease fence check, as the scheduler lock's. */
 const LEASE_FENCE_CALL_MS = 5_000;
 
-type ReconciliationLease = {
-  owner_token: string;
-  reconciliation_cursor_id?: Types.ObjectId;
-  reconciliation_high_water_id?: Types.ObjectId;
-  last_reconciliation_at?: Date;
-  backoff_until?: Date;
-  backoff_attempts?: number;
-};
-
-type ReconciliationConversion = {
-  _id: Types.ObjectId;
-  conversion_id: number;
-};
+type ReconciliationLease = QuestProvisionalScoreReconciliationLease;
 
 type ErrorShape = {
   code?: unknown;
@@ -74,13 +59,8 @@ export class QuestProvisionalScoreReconciliationService {
   );
 
   constructor(
-    @InjectModel(Quest.name)
-    private readonly questModel: Model<QuestDocument>,
-    @InjectModel(Conversion.name)
-    private readonly conversionModel: Model<ConversionDocument>,
-    @InjectModel(QuestProvisionalScoreLease.name)
-    private readonly leaseModel: Model<QuestProvisionalScoreLeaseDocument>,
     private readonly jobService: JobService,
+    private readonly leaseStore: QuestProvisionalScoreReconciliationPort,
   ) {}
 
   @Interval(
@@ -233,26 +213,19 @@ export class QuestProvisionalScoreReconciliationService {
       return false;
     }
 
-    const quest = await this.questModel
-      .findOne({
-        _id: new Types.ObjectId(CURRENT_QUEST_SCORE_SCOPE.quest_id),
-        'provisional_scoring.policy': TRACKED_PENDING_POLICY,
-        'provisional_scoring.state': { $in: ['shadow', 'live'] },
-        'provisional_scoring.projection_version': 1,
-        'provisional_scoring.window_start_at': new Date(
-          CURRENT_QUEST_SCORE_SCOPE.window_start_at,
-        ),
-        'provisional_scoring.window_end_exclusive_at': new Date(
-          CURRENT_QUEST_SCORE_SCOPE.window_end_exclusive_at,
-        ),
-        'provisional_scoring.arrival_grace_end_at': new Date(
-          CURRENT_QUEST_SCORE_SCOPE.arrival_grace_end_at,
-        ),
-        'provisional_scoring.frozen_at': null,
-      })
-      .select('_id')
-      .lean();
-    return Boolean(quest);
+    return this.leaseStore.isScopeQuestEligible({
+      questId: CURRENT_QUEST_SCORE_SCOPE.quest_id,
+      policy: TRACKED_PENDING_POLICY,
+      states: ['shadow', 'live'],
+      projectionVersion: 1,
+      windowStartAt: new Date(CURRENT_QUEST_SCORE_SCOPE.window_start_at),
+      windowEndExclusiveAt: new Date(
+        CURRENT_QUEST_SCORE_SCOPE.window_end_exclusive_at,
+      ),
+      arrivalGraceEndAt: new Date(
+        CURRENT_QUEST_SCORE_SCOPE.arrival_grace_end_at,
+      ),
+    });
   }
 
   private async acquireLease(
@@ -262,58 +235,23 @@ export class QuestProvisionalScoreReconciliationService {
     const cycleCutoff = new Date(
       now.getTime() - RECONCILIATION_CYCLE_INTERVAL_MS,
     );
-    try {
-      const lease = await this.leaseModel.findOneAndUpdate(
-        {
-          lease_key: RECONCILIATION_LEASE_KEY,
-          $and: [
-            {
-              $or: [
-                { expires_at: { $lte: now } },
-                { expires_at: { $exists: false } },
-              ],
-            },
-            {
-              $or: [
-                { backoff_until: { $lte: now } },
-                { backoff_until: { $exists: false } },
-              ],
-            },
-            {
-              $or: [
-                { reconciliation_high_water_id: { $exists: true } },
-                { last_reconciliation_at: { $lte: cycleCutoff } },
-                { last_reconciliation_at: { $exists: false } },
-              ],
-            },
-          ],
-        },
-        {
-          $setOnInsert: { lease_key: RECONCILIATION_LEASE_KEY },
-          $set: {
-            owner_token: ownerToken,
-            expires_at: new Date(now.getTime() + RECONCILIATION_LEASE_MS),
-          },
-        },
-        { upsert: true, returnDocument: 'after' },
-      );
-      if (!lease || lease.owner_token !== ownerToken) return null;
-      return lease as unknown as ReconciliationLease;
-    } catch (error) {
-      if ((error as { code?: number })?.code === 11000) return null;
-      throw error;
-    }
+    const lease = await this.leaseStore.takeLease(
+      ownerToken,
+      now,
+      new Date(now.getTime() + RECONCILIATION_LEASE_MS),
+      cycleCutoff,
+    );
+    if (!lease || lease.owner_token !== ownerToken) return null;
+    return lease;
   }
 
   private async latestCandidate(
     windowStart: Date,
     windowEnd: Date,
-  ): Promise<ReconciliationConversion | null> {
-    return this.conversionModel
-      .findOne(this.candidateFilter(windowStart, windowEnd))
-      .sort({ _id: -1 })
-      .select('_id conversion_id')
-      .lean<ReconciliationConversion | null>();
+  ): Promise<ReconciliationCandidate | null> {
+    return this.leaseStore.latestCandidate(
+      this.candidateFilter(windowStart, windowEnd),
+    );
   }
 
   private async candidates(
@@ -321,45 +259,31 @@ export class QuestProvisionalScoreReconciliationService {
     windowEnd: Date,
     highWater: Types.ObjectId,
     cursor?: Types.ObjectId,
-  ): Promise<ReconciliationConversion[]> {
-    return this.conversionModel
-      .find({
-        ...this.candidateFilter(windowStart, windowEnd),
-        _id: {
-          ...(cursor ? { $gt: cursor } : {}),
-          $lte: highWater,
-        },
-      })
-      .sort({ _id: 1 })
-      .limit(RECONCILIATION_BATCH_SIZE)
-      .select('_id conversion_id')
-      .lean<ReconciliationConversion[]>();
+  ): Promise<ReconciliationCandidate[]> {
+    return this.leaseStore.candidates(
+      this.candidateFilter(windowStart, windowEnd),
+      highWater,
+      cursor,
+      RECONCILIATION_BATCH_SIZE,
+    );
   }
 
   private candidateFilter(
     windowStart: Date,
     windowEnd: Date,
-  ): Record<string, unknown> {
+  ): ReconciliationCandidateFilter {
     return {
-      datetime_conversion: { $gte: windowStart, $lt: windowEnd },
-      conversion_id: { $type: 'number', $gte: 1 },
+      windowStart,
+      windowEnd,
       // Grace refresh is deliberately limited to unresolved provider states.
       // Approved/paid transitions keep using normal ingestion plus the gap scan.
-      conversion_status: {
-        $in: [
-          'pending',
-          'yet_to_consume',
-          'yet-to-consume',
-          'yet to consume',
-          'yet_to_be_consumed',
-          'yet to be consumed',
-        ],
-      },
-      quest_synthetic_reward: { $ne: true },
-      $or: [
-        { source: 'involve' },
-        { source: { $exists: false } },
-        { source: null },
+      statuses: [
+        'pending',
+        'yet_to_consume',
+        'yet-to-consume',
+        'yet to consume',
+        'yet_to_be_consumed',
+        'yet to be consumed',
       ],
     };
   }
@@ -369,22 +293,11 @@ export class QuestProvisionalScoreReconciliationService {
     highWater: Types.ObjectId,
     now: Date,
   ): Promise<boolean> {
-    const result = await this.leaseModel.updateOne(
-      { lease_key: RECONCILIATION_LEASE_KEY, owner_token: ownerToken },
-      {
-        $set: {
-          reconciliation_high_water_id: highWater,
-          expires_at: new Date(now.getTime() + RECONCILIATION_LEASE_MS),
-          backoff_attempts: 0,
-        },
-        $unset: {
-          reconciliation_cursor_id: 1,
-          backoff_until: 1,
-          last_error_code: 1,
-        },
-      },
+    return this.leaseStore.startCycle(
+      ownerToken,
+      highWater,
+      new Date(now.getTime() + RECONCILIATION_LEASE_MS),
     );
-    return result.matchedCount === 1;
   }
 
   /**
@@ -408,56 +321,34 @@ export class QuestProvisionalScoreReconciliationService {
    * and renews it.
    */
   private leaseFence(ownerToken: string, clock: () => Date): WriteFence {
-    const filter = Object.freeze({
-      lease_key: RECONCILIATION_LEASE_KEY,
-      owner_token: ownerToken,
-    });
     return Object.freeze({
-      assertInSession: async (session: ClientSession): Promise<void> => {
-        if (!session.inTransaction()) {
-          throw new Error('A write fence check needs an open transaction.');
-        }
-        const fenced = await this.leaseModel
-          .updateOne(
-            { ...filter },
-            {
-              $set: {
-                expires_at: new Date(
-                  clock().getTime() + RECONCILIATION_LEASE_MS,
-                ),
-              },
-              $inc: { fenced_writes: 1 },
-            },
-            { session },
-          )
-          .maxTimeMS(LEASE_FENCE_CALL_MS)
-          .exec();
-        if (fenced.matchedCount !== 1) throw new WriteFenceLostError();
+      assertInSession: async (
+        session: Parameters<WriteFence['assertInSession']>[0],
+      ): Promise<void> => {
+        const ok = await this.leaseStore.assertLeaseFenceInRun(
+          ownerToken,
+          new Date(clock().getTime() + RECONCILIATION_LEASE_MS),
+          session,
+          LEASE_FENCE_CALL_MS,
+        );
+        if (!ok) throw new WriteFenceLostError();
       },
       assertHeld: async (): Promise<void> => {
-        const found = await this.leaseModel
-          .exists({ ...filter })
-          .maxTimeMS(LEASE_FENCE_CALL_MS)
-          .exec();
-        if (found === null) throw new WriteFenceLostError();
+        const ok = await this.leaseStore.assertLeaseFenceHeld(
+          ownerToken,
+          LEASE_FENCE_CALL_MS,
+        );
+        if (!ok) throw new WriteFenceLostError();
       },
     });
   }
 
   private async renewLease(ownerToken: string, now: Date): Promise<boolean> {
-    const result = await this.leaseModel.updateOne(
-      {
-        lease_key: RECONCILIATION_LEASE_KEY,
-        owner_token: ownerToken,
-        expires_at: { $gt: now },
-      },
-      {
-        $set: {
-          expires_at: new Date(now.getTime() + RECONCILIATION_LEASE_MS),
-        },
-      },
+    return this.leaseStore.renewLease(
+      ownerToken,
+      now,
+      new Date(now.getTime() + RECONCILIATION_LEASE_MS),
     );
-    return result.matchedCount === 1;
   }
 
   private async checkpoint(
@@ -465,59 +356,26 @@ export class QuestProvisionalScoreReconciliationService {
     cursor: Types.ObjectId,
     now: Date,
   ): Promise<boolean> {
-    const result = await this.leaseModel.updateOne(
-      { lease_key: RECONCILIATION_LEASE_KEY, owner_token: ownerToken },
-      {
-        $set: {
-          reconciliation_cursor_id: cursor,
-          expires_at: new Date(now.getTime() + RECONCILIATION_LEASE_MS),
-          backoff_attempts: 0,
-        },
-        $unset: { backoff_until: 1, last_error_code: 1 },
-      },
+    return this.leaseStore.checkpoint(
+      ownerToken,
+      cursor,
+      new Date(now.getTime() + RECONCILIATION_LEASE_MS),
     );
-    return result.matchedCount === 1;
   }
 
   private async completeCycle(ownerToken: string, now: Date): Promise<void> {
-    await this.leaseModel.updateOne(
-      { lease_key: RECONCILIATION_LEASE_KEY, owner_token: ownerToken },
-      {
-        $set: {
-          last_reconciliation_at: now,
-          expires_at: now,
-          backoff_attempts: 0,
-        },
-        $unset: {
-          reconciliation_cursor_id: 1,
-          reconciliation_high_water_id: 1,
-          backoff_until: 1,
-          last_error_code: 1,
-        },
-      },
-    );
+    await this.leaseStore.completeCycle(ownerToken, now);
   }
 
   private async releaseLease(ownerToken: string, now: Date): Promise<void> {
-    await this.leaseModel.updateOne(
-      { lease_key: RECONCILIATION_LEASE_KEY, owner_token: ownerToken },
-      { $set: { expires_at: now } },
-    );
+    await this.leaseStore.releaseLease(ownerToken, now);
   }
 
   private async markGraceClosedIncomplete(
     ownerToken: string,
     now: Date,
   ): Promise<void> {
-    await this.leaseModel.updateOne(
-      { lease_key: RECONCILIATION_LEASE_KEY, owner_token: ownerToken },
-      {
-        $set: {
-          expires_at: now,
-          last_error_code: 'grace_closed_incomplete',
-        },
-      },
-    );
+    await this.leaseStore.markGraceClosedIncomplete(ownerToken, now);
     this.logger.warn(
       'quest_provisional_score_authoritative_reconciliation_paused code=grace_closed_incomplete',
     );
@@ -551,17 +409,12 @@ export class QuestProvisionalScoreReconciliationService {
         ? 'provider_rate_limited'
         : 'authoritative_sync_failed';
 
-    await this.leaseModel.updateOne(
-      { lease_key: RECONCILIATION_LEASE_KEY, owner_token: ownerToken },
-      {
-        $set: {
-          expires_at: now,
-          backoff_until: backoffUntil,
-          backoff_attempts: attempts,
-          last_error_code: code,
-        },
-      },
-    );
+    await this.leaseStore.persistFailure(ownerToken, {
+      expiresAt: now,
+      backoffUntil,
+      backoffAttempts: attempts,
+      lastErrorCode: code,
+    });
     this.logger.warn(
       `quest_provisional_score_authoritative_reconciliation_paused code=${code}`,
     );

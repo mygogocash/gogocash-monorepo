@@ -4,9 +4,9 @@ import type { Model, Types } from 'mongoose';
 import { MongoAdDoubleLedgerAdapter } from 'src/ads/ad-double-ledger.mongo.adapter';
 import { reverseQuestTaskAdDoubleIfAwardReversed } from 'src/ads/ad-double-reversal';
 import {
+  createStoreTransactionPortProvider,
   duplicateIn,
   isMongoDuplicateKey,
-  MongoTransactionAdapter,
   mongoSessionOf,
 } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
@@ -233,9 +233,5 @@ export const QUEST_OUTBOX_DRAIN_PORT_PROVIDER: Provider = {
   useClass: MongoQuestOutboxDrainAdapter,
 };
 
-// The award inside the drain's transaction still writes on MongoDB through
-// its native session, so the drain keeps a MongoDB transaction.
-export const QUEST_OUTBOX_DRAIN_TRANSACTION_PORT_PROVIDER: Provider = {
-  provide: QUEST_OUTBOX_DRAIN_TRANSACTION_PORT,
-  useClass: MongoTransactionAdapter,
-};
+export const QUEST_OUTBOX_DRAIN_TRANSACTION_PORT_PROVIDER: Provider =
+  createStoreTransactionPortProvider(QUEST_OUTBOX_DRAIN_TRANSACTION_PORT);

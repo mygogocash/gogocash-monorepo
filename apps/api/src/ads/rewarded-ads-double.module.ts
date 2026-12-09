@@ -1,10 +1,14 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
 import { Point, PointSchema } from 'src/point/schemas/point.schema';
 
 import { AD_DOUBLE_LEDGER_PORT_PROVIDER } from './ad-double-ledger.mongo.adapter';
-import { REWARDED_AD_PERMIT_PORT_PROVIDER } from './rewarded-ad-permit.mongo.adapter';
+import { MongoRewardedAdPermitAdapter } from './rewarded-ad-permit.mongo.adapter';
+import { RewardedAdPermitPort } from './rewarded-ad-permit.port';
+import { PostgresRewardedAdPermitAdapter } from './rewarded-ad-permit.postgres.adapter';
 import { RewardedAdsDoubleService } from './rewarded-ads-double.service';
 import {
   RewardedAdPermit,
@@ -21,6 +25,7 @@ import {
  */
 @Module({
   imports: [
+    DataAccessModule,
     MongooseModule.forFeature([
       { name: Point.name, schema: PointSchema },
       { name: RewardedAdPermit.name, schema: RewardedAdPermitSchema },
@@ -29,7 +34,11 @@ import {
   providers: [
     RewardedAdsDoubleService,
     AD_DOUBLE_LEDGER_PORT_PROVIDER,
-    REWARDED_AD_PERMIT_PORT_PROVIDER,
+    ...createStorePortProvider(
+      RewardedAdPermitPort,
+      MongoRewardedAdPermitAdapter,
+      (pool) => new PostgresRewardedAdPermitAdapter(pool),
+    ),
   ],
   exports: [RewardedAdsDoubleService],
 })

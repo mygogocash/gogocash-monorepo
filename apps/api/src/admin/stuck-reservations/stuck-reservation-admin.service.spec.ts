@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto';
 
-import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import {
+  MongoTransactionAdapter,
+  mongoSessionOf,
+} from 'src/data-access/transaction.mongo.adapter';
 
 import { StuckReservationAdminService } from './stuck-reservation-admin.service';
 import { MongoStuckReservationsAdapter } from './stuck-reservations.mongo.adapter';
@@ -119,10 +122,15 @@ describe('StuckReservationAdminService', () => {
         startSession: jest.fn().mockResolvedValue(session),
       },
     };
+    const recordedSessions: unknown[] = [];
     const appendRequired = auditError
       ? jest.fn().mockRejectedValue(auditError)
-      : jest.fn().mockResolvedValue(undefined);
-    const adminActivity = { appendRequired };
+      : jest.fn(async (_entry: unknown, tx: unknown) => {
+          if (tx && typeof tx === 'object' && 'kind' in tx) {
+            recordedSessions.push(mongoSessionOf(tx as never));
+          }
+        });
+    const adminActivity = { appendRequiredInTx: appendRequired };
     const service = new StuckReservationAdminService(
       new MongoStuckReservationsAdapter(deeplinkModel as never),
       adminActivity as never,
@@ -132,6 +140,7 @@ describe('StuckReservationAdminService', () => {
       adminActivity,
       deeplinkCollection,
       reservationCollection,
+      recordedSessions,
       service,
       session,
       updateOne,
@@ -157,10 +166,11 @@ describe('StuckReservationAdminService', () => {
 
   it('atomically adopts one exact trusted row and copies the cached link', async () => {
     const row = reservation();
-    const { service, updateOne, adminActivity, session } = harness({
-      reservations: [row],
-      deeplinks: [deeplink(row)],
-    });
+    const { service, updateOne, adminActivity, recordedSessions, session } =
+      harness({
+        reservations: [row],
+        deeplinks: [deeplink(row)],
+      });
 
     await expect(service.autoClear()).resolves.toEqual({
       adopted: 1,
@@ -187,13 +197,14 @@ describe('StuckReservationAdminService', () => {
       updated_at: expect.any(Date),
     });
     expect(options.session).toBe(session);
-    expect(adminActivity.appendRequired).toHaveBeenCalledWith(
+    expect(adminActivity.appendRequiredInTx).toHaveBeenCalledWith(
       expect.objectContaining({
         action: 'affiliate.stuck_reservation.auto_adopted',
         actor_type: 'system',
       }),
-      session,
+      expect.objectContaining({ kind: 'transaction-token' }),
     );
+    expect(recordedSessions).toEqual([session]);
   });
 
   it.each([
@@ -225,7 +236,7 @@ describe('StuckReservationAdminService', () => {
         ],
       });
       expect(updateOne).not.toHaveBeenCalled();
-      expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+      expect(adminActivity.appendRequiredInTx).not.toHaveBeenCalled();
     },
   );
 
@@ -351,7 +362,7 @@ describe('StuckReservationAdminService', () => {
       });
       expect(session.withTransaction).not.toHaveBeenCalled();
       expect(updateOne).not.toHaveBeenCalled();
-      expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+      expect(adminActivity.appendRequiredInTx).not.toHaveBeenCalled();
     },
   );
 
@@ -370,7 +381,7 @@ describe('StuckReservationAdminService', () => {
       ],
     });
     expect(updateOne).not.toHaveBeenCalled();
-    expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+    expect(adminActivity.appendRequiredInTx).not.toHaveBeenCalled();
   });
 
   it('refuses when a tracked link appears before the transactional authorization read', async () => {
@@ -392,7 +403,7 @@ describe('StuckReservationAdminService', () => {
       tracked_deeplink: { $exists: false },
     });
     expect(updateOne).not.toHaveBeenCalled();
-    expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+    expect(adminActivity.appendRequiredInTx).not.toHaveBeenCalled();
   });
 
   it('keeps a missing cache match fenced for authenticated manual review', async () => {
@@ -423,7 +434,7 @@ describe('StuckReservationAdminService', () => {
 
     expect(result.adopted).toBe(0);
     expect(result.refused[0].reason).toBe('auto_adoption_not_proven');
-    expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+    expect(adminActivity.appendRequiredInTx).not.toHaveBeenCalled();
   });
 
   it('propagates an adoption audit failure from the same transaction', async () => {
@@ -474,6 +485,7 @@ describe('StuckReservationAdminService', () => {
       updateOne,
       adminActivity,
       reservationCollection,
+      recordedSessions,
       session,
     } = harness({ reservations: [row] });
 
@@ -494,7 +506,10 @@ describe('StuckReservationAdminService', () => {
       provider_status_code: { $exists: false },
       tracked_deeplink: { $exists: false },
     });
-    expect(adminActivity.appendRequired.mock.calls[0][1]).toBe(session);
+    expect(adminActivity.appendRequiredInTx.mock.calls[0][1]).toEqual(
+      expect.objectContaining({ kind: 'transaction-token' }),
+    );
+    expect(recordedSessions).toEqual([session]);
   });
 
   it('rejects a missing admin identity before a manual write', async () => {

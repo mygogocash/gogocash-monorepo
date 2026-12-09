@@ -3,6 +3,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { sha256HexDigest } from '../common/sha256-hex';
+
 import { ReauthProofPort } from './reauth-proof.port';
 import {
   REAUTH_PROOF_TTL_MS,
@@ -14,9 +16,9 @@ export type ReauthProofConsumeResult =
   | { ok: true; method: ReauthProofMethod }
   | { ok: false; reason: 'PROOF_INVALID' | 'PROOF_SUBJECT_MISMATCH' };
 
-/** What the database stores instead of the proof itself. */
+/** What the database stores instead of the 256-bit random proof token itself. */
 export function hashReauthProof(proof: string): string {
-  return createHash('sha256').update(proof.trim()).digest('hex');
+  return sha256HexDigest(proof.trim());
 }
 
 /**

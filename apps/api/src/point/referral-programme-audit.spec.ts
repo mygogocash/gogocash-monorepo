@@ -1,5 +1,8 @@
 import { BadRequestException } from '@nestjs/common';
 
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+
+import { MongoReferralProgrammeAdapter } from './referral-programme.mongo.adapter';
 import { ReferralProgrammeService } from './referral-programme.service';
 
 /**
@@ -92,8 +95,11 @@ const build = (
   percent: unknown = 15,
 ) =>
   new ReferralProgrammeService(
-    feeRateModel(percent) as never,
-    prog as never,
+    new MongoReferralProgrammeAdapter(
+      feeRateModel(percent) as never,
+      prog as never,
+    ),
+    new MongoTransactionAdapter((prog as { db: unknown }).db as never),
     audit as never,
   );
 

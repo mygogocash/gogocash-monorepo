@@ -64,6 +64,10 @@ export interface AdminOfferSaveContractHarness {
   asRead(row: Row, options: { minimize: boolean }): Row;
   /** A port whose database fails every read and refuses every write. */
   brokenPort(): AdminOfferSavePort;
+  /** Store id representation for 24-hex ids when comparing expected fixtures (defaults to ObjectId). */
+  idOf?(hex: string): unknown;
+  /** Predicate validating store-generated ids (defaults to ObjectId check). */
+  isStoreId?(value: unknown): boolean;
 }
 
 export type OfferSaveStore = 'offers' | 'terms';
@@ -255,8 +259,32 @@ const MEMBER_RATES = [
 const CATEGORIES = ['categories'] as const;
 
 type Fields = readonly string[] | 'every field';
-const answerOf = (row: Row, fields: Fields) =>
-  typed(fields === 'every field' ? row : picked(row, fields));
+function mapObjectIds(
+  value: unknown,
+  idOf?: (hex: string) => unknown,
+): unknown {
+  if (!idOf) return value;
+  if (
+    value !== null &&
+    typeof value === 'object' &&
+    (value as { _bsontype?: unknown })._bsontype === 'ObjectId'
+  ) {
+    return idOf((value as Types.ObjectId).toHexString());
+  }
+  if (value instanceof Date || value === null || typeof value !== 'object') {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => mapObjectIds(item, idOf));
+  }
+  return Object.fromEntries(
+    Object.entries(value).map(([k, v]) => [k, mapObjectIds(v, idOf)]),
+  );
+}
+const answerOf = (row: Row, fields: Fields, idOf?: (hex: string) => unknown) =>
+  typed(
+    mapObjectIds(fields === 'every field' ? row : picked(row, fields), idOf),
+  );
 
 type ByIdRead = [
   string,
@@ -406,7 +434,9 @@ function unstamped(row: Row): Row {
 }
 
 const isId = (row: Row, n: number) =>
-  (row._id as Types.ObjectId).toHexString() === offerKey(n);
+  (row._id instanceof Types.ObjectId
+    ? row._id.toHexString()
+    : String(row._id)) === offerKey(n);
 
 /** The 409 the accept answers when the programme no longer holds what the check read. */
 function expectNotHeld(error: unknown): void {
@@ -426,6 +456,9 @@ export function describeAdminOfferSavePortContract(
   describe(`AdminOfferSavePort contract: ${name}`, () => {
     let h: AdminOfferSaveContractHarness;
     let port: AdminOfferSavePort;
+    const expectedTyped = (value: unknown) =>
+      typed(mapObjectIds(value, h.idOf));
+    const ans = (row: Row, fields: Fields) => answerOf(row, fields, h.idOf);
     const run = <T>(fn: (tx: TransactionToken) => Promise<T>) =>
       h.transactions().run(fn);
 
@@ -449,7 +482,7 @@ export function describeAdminOfferSavePortContract(
         const target = offer(21);
         await h.store('offers', twinOf(target, 20), target, offer(22));
         const answer = await read(port, offerKey(21));
-        expect(typed(answer)).toStrictEqual(answerOf(target, fields));
+        expect(typed(answer)).toStrictEqual(ans(target, fields));
       });
 
       it('answers each field as stored: no default filled in, no value cast, a field the row lacks absent', async () => {
@@ -471,7 +504,7 @@ export function describeAdminOfferSavePortContract(
         });
         await h.store('offers', target);
         const answer = await read(port, offerKey(31));
-        expect(typed(answer)).toStrictEqual(answerOf(target, fields));
+        expect(typed(answer)).toStrictEqual(ans(target, fields));
       });
 
       it('answers no document: a plain object', async () => {
@@ -493,7 +526,7 @@ export function describeAdminOfferSavePortContract(
         const target = offer(51);
         await h.store('offers', twinOf(target, 50), target);
         const answer = await read(port, offerKey(51).toUpperCase());
-        expect(typed(answer)).toStrictEqual(answerOf(target, fields));
+        expect(typed(answer)).toStrictEqual(ans(target, fields));
       });
 
       it('rejects an id that cannot be a programme id, and does not throw at once', async () => {
@@ -533,9 +566,9 @@ export function describeAdminOfferSavePortContract(
           );
         }
         expect(typed(unstamped(inRunRow))).toStrictEqual(
-          answerOf(unstamped({ ...target, ...changed }), fields),
+          ans(unstamped({ ...target, ...changed }), fields),
         );
-        expect(typed(outside)).toStrictEqual(typed(target));
+        expect(typed(outside)).toStrictEqual(expectedTyped(target));
       });
 
       it('answers the stored row past a twin stored first, and null for an id no programme has', async () => {
@@ -549,7 +582,7 @@ export function describeAdminOfferSavePortContract(
           between = await read(port, offerKey(82), tx);
           below = await read(port, offerKey(79), tx);
         });
-        expect(typed(found)).toStrictEqual(answerOf(target, fields));
+        expect(typed(found)).toStrictEqual(ans(target, fields));
         expect(between).toBeNull();
         expect(below).toBeNull();
       });
@@ -566,7 +599,7 @@ export function describeAdminOfferSavePortContract(
         await run(async (tx) => {
           found = await read(port, offerKey(85).toUpperCase(), tx);
         });
-        expect(typed(found)).toStrictEqual(answerOf(target, fields));
+        expect(typed(found)).toStrictEqual(ans(target, fields));
       });
 
       it('rejects an id that cannot be a programme id, and does not throw at once', async () => {
@@ -692,7 +725,7 @@ export function describeAdminOfferSavePortContract(
         );
         const written = after.find((row) => isId(row, 101));
         expect(typed(stamped(written))).toStrictEqual(
-          typed(unstamped({ ...target, ...SET })),
+          expectedTyped(unstamped({ ...target, ...SET })),
         );
         expect(typed(answer)).toStrictEqual(
           typed(h.asRead(written as Row, { minimize: true })),
@@ -859,7 +892,7 @@ export function describeAdminOfferSavePortContract(
         const { partner_currency_held: _held, ...kept } = target;
         void _held;
         expect(typed(stamped(written))).toStrictEqual(
-          typed(
+          expectedTyped(
             unstamped({
               ...kept,
               currency: 'USD',
@@ -1047,7 +1080,11 @@ export function describeAdminOfferSavePortContract(
       function withoutNewId(row: Row | undefined): Row {
         expect(row).toBeDefined();
         const { _id, ...rest } = row as Row;
-        expect((_id as { _bsontype?: unknown })._bsontype).toBe('ObjectId');
+        if (h.isStoreId) {
+          expect(h.isStoreId(_id)).toBe(true);
+        } else {
+          expect((_id as { _bsontype?: unknown })._bsontype).toBe('ObjectId');
+        }
         return rest;
       }
 
@@ -1057,7 +1094,9 @@ export function describeAdminOfferSavePortContract(
         expect(rows).toHaveLength(1);
         const { recorded_at, ...rest } = withoutNewId(rows[0]);
         expect(recorded_at).toBeInstanceOf(Date);
-        expect(typed(rest)).toStrictEqual(typed({ ...version(131), __v: 0 }));
+        expect(typed(rest)).toStrictEqual(
+          expectedTyped({ ...version(131), __v: 0 }),
+        );
       });
 
       it('appends beside the stored versions, changing none', async () => {
@@ -1066,7 +1105,7 @@ export function describeAdminOfferSavePortContract(
         await port.addOfferTermsVersion(version(132), null);
         const rows = await h.stored('terms');
         expect(rows).toHaveLength(2);
-        expect(typed(rows[0])).toStrictEqual(typed(kept));
+        expect(typed(rows[0])).toStrictEqual(expectedTyped(kept));
       });
 
       it('with a token, commits with its run', async () => {
@@ -1112,7 +1151,9 @@ export function describeAdminOfferSavePortContract(
         ).rejects.toBeInstanceOf(DuplicateKeyError);
         expect(thrown[0]).toBeInstanceOf(DuplicateKeyError);
         expect(thrown[1]).toBe(thrown[0]);
-        expect(typed(await h.stored('terms'))).toStrictEqual(typed([kept]));
+        expect(typed(await h.stored('terms'))).toStrictEqual(
+          expectedTyped([kept]),
+        );
         expect((await storedOffer(135))?.max_cap).toBe(100);
       });
 
@@ -1125,7 +1166,9 @@ export function describeAdminOfferSavePortContract(
             null,
           ),
         ).rejects.toBeDefined();
-        expect(typed(await h.stored('terms'))).toStrictEqual(typed([kept]));
+        expect(typed(await h.stored('terms'))).toStrictEqual(
+          expectedTyped([kept]),
+        );
       });
 
       it('writes nothing, and resolves, when the adapter has no terms history store', async () => {

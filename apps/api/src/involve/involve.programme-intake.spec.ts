@@ -7,6 +7,7 @@ import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogu
 import { MongoInvolveMintReservationAdapter } from './involve-mint-reservation.mongo.adapter';
 import { MongoInvolveCatalogueSyncAdapter } from './involve-catalogue-sync.mongo.adapter';
 import { runOnSession } from './testing/run-on-session';
+import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import { offerHopPersistPort } from './involve-tracking-liveness.mongo.adapter';
 
@@ -59,9 +60,14 @@ function setup(input: {
     })),
     updateOne: jest.fn(() => ({ exec: () => Promise.resolve({}) })),
   };
+  const recordedSessions: unknown[] = [];
   const adminActivity = {
     append: jest.fn().mockResolvedValue(undefined),
-    appendRequired: jest.fn().mockResolvedValue(undefined),
+    appendRequiredInTx: jest.fn(
+      async (_entry: unknown, tx: TransactionToken | null) => {
+        recordedSessions.push(tx ? mongoSessionOf(tx) : null);
+      },
+    ),
   };
   const opsAlerts = {
     dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
@@ -114,6 +120,7 @@ function setup(input: {
     offerModel,
     feedBaselines,
     adminActivity,
+    recordedSessions,
     opsAlerts,
     categoryIntegrity,
   };
@@ -241,7 +248,7 @@ describe('InvolveService.findAll: #3884 programme intake', () => {
 
     await service.findAll();
 
-    const written = adminActivity.appendRequired.mock.calls.map(
+    const written = adminActivity.appendRequiredInTx.mock.calls.map(
       ([row]) => row as Row,
     );
     expect(written).toEqual([
@@ -264,9 +271,9 @@ describe('InvolveService.findAll: #3884 programme intake', () => {
       }),
     ]);
 
-    adminActivity.appendRequired.mockClear();
+    adminActivity.appendRequiredInTx.mockClear();
     await service.findAll();
-    expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+    expect(adminActivity.appendRequiredInTx).not.toHaveBeenCalled();
   });
 
   it('#4419 > a programme seeded with no countries writes its activity row with no market key', async () => {
@@ -291,7 +298,7 @@ describe('InvolveService.findAll: #3884 programme intake', () => {
 
     await service.findAll();
 
-    const [row] = adminActivity.appendRequired.mock.calls.map(
+    const [row] = adminActivity.appendRequiredInTx.mock.calls.map(
       ([activity]) => activity as Row,
     );
     expect(row.entity_id).toBe('oid-4');
@@ -304,7 +311,13 @@ describe('InvolveService.findAll: #3884 programme intake', () => {
 
   it('#3884 > on the transactional path the insert and its activity row share one session', async () => {
     process.env.PROGRAMME_INTAKE_RULES_ENABLED = '1';
-    const { service, offerModel, adminActivity, categoryIntegrity } = setup({
+    const {
+      service,
+      offerModel,
+      adminActivity,
+      recordedSessions,
+      categoryIntegrity,
+    } = setup({
       baseline: null,
       feed: FEED,
     });
@@ -331,10 +344,8 @@ describe('InvolveService.findAll: #3884 programme intake', () => {
       upsert: true,
       session: SESSION,
     });
-    expect(adminActivity.appendRequired).toHaveBeenCalledTimes(2);
-    for (const [, session] of adminActivity.appendRequired.mock.calls) {
-      expect(session).toBe(SESSION);
-    }
+    expect(adminActivity.appendRequiredInTx).toHaveBeenCalledTimes(2);
+    expect(recordedSessions).toEqual([SESSION, SESSION]);
   });
 
   it('#3884 > a programme left out by its terms still counts as listed', async () => {

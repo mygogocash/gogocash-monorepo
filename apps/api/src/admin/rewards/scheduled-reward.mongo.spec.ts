@@ -23,15 +23,19 @@ import {
 } from '../wallets/schemas/wallet-adjustment.schema';
 import { commitWalletAdjustment } from '../wallets/wallet-adjustment-command';
 import { RewardListService } from './reward-list.service';
+import { MongoRewardListAdapter } from './reward-list.mongo.adapter';
 import {
   RewardKeyRefusal,
   RewardKeyRefusalSchema,
   RewardKeyRelease,
   RewardKeyReleaseSchema,
 } from './schemas/reward-key.schema';
+import { MongoRewardsReadAdapter } from './rewards-read.mongo.adapter';
 import { RewardsService } from './rewards.service';
 import { ScheduledRewardCancelService } from './scheduled-reward-cancel.service';
+import { MongoScheduledRewardCancelAdapter } from './scheduled-reward-cancel.mongo.adapter';
 import { ScheduledRewardPayoutService } from './scheduled-reward-payout.service';
+import { MongoScheduledRewardPayoutAdapter } from './scheduled-reward-payout.mongo.adapter';
 import {
   ScheduledReward,
   ScheduledRewardSchema,
@@ -93,13 +97,15 @@ describeLocalMongo(
     /** A worker; `users` stands in for the member model when a test acts at its lock. */
     const worker = (users: unknown = userModel) =>
       new ScheduledRewardPayoutService(
-        scheduledModel as never,
-        users as never,
-        adjustmentModel as never,
-        conversionModel as never,
-        connection as never,
-        activity(),
-        releaseModel as never,
+        new MongoScheduledRewardPayoutAdapter(
+          scheduledModel as never,
+          users as never,
+          adjustmentModel as never,
+          conversionModel as never,
+          connection as never,
+          activity(),
+          releaseModel as never,
+        ),
       );
 
     beforeAll(async () => {
@@ -172,14 +178,16 @@ describeLocalMongo(
         },
       );
       list = new RewardListService(
-        userModel as never,
-        adjustmentModel as never,
-        conversionModel as never,
-        connection as never,
-        activity(),
-        scheduledModel as never,
-        refusalModel as never,
-        releaseModel as never,
+        new MongoRewardListAdapter(
+          userModel as never,
+          adjustmentModel as never,
+          conversionModel as never,
+          connection as never,
+          activity(),
+          scheduledModel as never,
+          refusalModel as never,
+          releaseModel as never,
+        ),
       );
       payout = worker();
     });
@@ -793,10 +801,12 @@ describeLocalMongo(
     // status, on the same replica set.
     const cancelService = (audit: unknown = activity()) =>
       new ScheduledRewardCancelService(
-        scheduledModel as never,
-        userModel as never,
-        connection as never,
-        audit as never,
+        new MongoScheduledRewardCancelAdapter(
+          scheduledModel as never,
+          userModel as never,
+          connection as never,
+          audit as never,
+        ),
       );
     const keepOne = async (user: string, payAtMs: number) => {
       const kept = await list.give(
@@ -948,29 +958,31 @@ describeLocalMongo(
       // The worker's credit has flipped the payout to paid and not committed
       // yet when the cancel starts.
       const holding = new ScheduledRewardPayoutService(
-        scheduledModel as never,
-        userModel as never,
-        adjustmentModel as never,
-        conversionModel as never,
-        connection as never,
-        {
-          appendRequired: async (
-            input: { action?: string },
-            session: unknown,
-          ) => {
-            if (input.action === 'conversion.reward_granted' && !lateCancel) {
-              lateCancel = cancelService()
-                .cancel(id, 'Sent twice', CANCEL_ACTOR, HQ_ACCESS, due)
-                .then(
-                  () => 'cancelled',
-                  (error: unknown) => error,
-                );
-              await new Promise((resolve) => setTimeout(resolve, 100));
-            }
-            await activity().appendRequired(input as never, session as never);
-          },
-        } as never,
-        releaseModel as never,
+        new MongoScheduledRewardPayoutAdapter(
+          scheduledModel as never,
+          userModel as never,
+          adjustmentModel as never,
+          conversionModel as never,
+          connection as never,
+          {
+            appendRequired: async (
+              input: { action?: string },
+              session: unknown,
+            ) => {
+              if (input.action === 'conversion.reward_granted' && !lateCancel) {
+                lateCancel = cancelService()
+                  .cancel(id, 'Sent twice', CANCEL_ACTOR, HQ_ACCESS, due)
+                  .then(
+                    () => 'cancelled',
+                    (error: unknown) => error,
+                  );
+                await new Promise((resolve) => setTimeout(resolve, 100));
+              }
+              await activity().appendRequired(input as never, session as never);
+            },
+          } as never,
+          releaseModel as never,
+        ),
       );
 
       await expect(holding.payDue(due)).resolves.toEqual({
@@ -1095,8 +1107,10 @@ describeLocalMongo(
         NOW,
       );
       const read = new RewardsService(
-        adjustmentModel as never,
-        userModel as never,
+        new MongoRewardsReadAdapter(
+          adjustmentModel as never,
+          userModel as never,
+        ),
         activity(),
       );
 

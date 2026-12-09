@@ -11,6 +11,7 @@ import type { Permission } from "./permissions";
 import { ROLE_PERMISSIONS } from "./permissions";
 import { ROLES, ROLE_LABELS, type Role } from "./roles";
 import type { RoleDef } from "@/types/api";
+import { slugifyWithSeparator } from "@/lib/securityPrimitives";
 
 const SYSTEM_DESCRIPTIONS: Record<Role, string> = {
   super_admin: "Full access, including managing admin users and roles.",
@@ -57,11 +58,7 @@ export function roleCan(id: string, permission: Permission): boolean {
 }
 
 function slugify(name: string): string {
-  return name
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "");
+  return slugifyWithSeparator(name, "_");
 }
 
 export function createRole(input: {

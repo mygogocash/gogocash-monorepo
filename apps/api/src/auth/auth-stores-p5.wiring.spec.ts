@@ -1,31 +1,32 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 
-import { Module } from '@nestjs/common';
+import { Global, Module, type FactoryProvider } from '@nestjs/common';
 import {
   GLOBAL_MODULE_METADATA,
   MODULE_METADATA,
   OPTIONAL_DEPS_METADATA,
   SELF_DECLARED_DEPS_METADATA,
 } from '@nestjs/common/constants';
-import { getModelToken } from '@nestjs/mongoose';
+import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 
 import { AppModule } from 'src/app.module';
+import {
+  DataAccessModule,
+  POSTGRES_POOL,
+} from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
 import { AuthModule } from './auth.module';
-import {
-  EMAIL_OTP_PORT_PROVIDER,
-  MongoEmailOtpAdapter,
-} from './email-otp.mongo.adapter';
+import { MongoEmailOtpAdapter } from './email-otp.mongo.adapter';
 import { EmailOtpPort } from './email-otp.port';
+import { PostgresEmailOtpAdapter } from './email-otp.postgres.adapter';
 import { OtpService } from './otp.service';
 import { ReauthProofDataModule } from './reauth-proof-data.module';
-import {
-  MongoReauthProofAdapter,
-  REAUTH_PROOF_PORT_PROVIDER,
-} from './reauth-proof.mongo.adapter';
+import { MongoReauthProofAdapter } from './reauth-proof.mongo.adapter';
 import { ReauthProofPort } from './reauth-proof.port';
+import { PostgresReauthProofAdapter } from './reauth-proof.postgres.adapter';
 import { ReauthProofService } from './reauth-proof.service';
 import { EmailOtpVerification } from './schemas/email-otp.schema';
 import { ReauthProof } from './schemas/reauth-proof.schema';
@@ -53,6 +54,31 @@ const declaredDeps = (target: object) =>
 @Module({ providers: [ReauthProofService] })
 class ListsTheProofServiceModule {}
 
+@Global()
+@Module({
+  providers: [{ provide: getConnectionToken(), useValue: {} }],
+  exports: [getConnectionToken()],
+})
+class FakeConnectionModule {}
+
+function findFactoryProvider(
+  providers: unknown[],
+  token: unknown,
+): FactoryProvider {
+  const found = providers.find(
+    (entry): entry is FactoryProvider =>
+      typeof entry === 'object' &&
+      entry !== null &&
+      'provide' in entry &&
+      entry.provide === token &&
+      'useFactory' in entry,
+  );
+  if (!found) {
+    throw new Error(`FactoryProvider missing for ${String(token)}`);
+  }
+  return found;
+}
+
 describe("the auth stores' port wiring (#6399 Part 5)", () => {
   it.each([
     ['OtpService', OtpService, EmailOtpPort],
@@ -73,36 +99,38 @@ describe("the auth stores' port wiring (#6399 Part 5)", () => {
     expect(declaredDeps(adapter)).toEqual([[0, getModelToken(model)]]);
   });
 
-  it('provides the OTP port in AuthModule, beside OtpService', () => {
+  it('provides the OTP port in AuthModule via createStorePortProvider, beside OtpService', () => {
+    expect(metadata(MODULE_METADATA.IMPORTS, AuthModule)).toContain(
+      DataAccessModule,
+    );
     const providers = metadata(MODULE_METADATA.PROVIDERS, AuthModule);
     expect(providers).toContain(OtpService);
-    expect(providers).toContain(EMAIL_OTP_PORT_PROVIDER);
-    expect(EMAIL_OTP_PORT_PROVIDER).toEqual({
-      provide: EmailOtpPort,
-      useClass: MongoEmailOtpAdapter,
-    });
+    expect(providers).toContain(MongoEmailOtpAdapter);
+    expect(findFactoryProvider(providers, EmailOtpPort)).toBeDefined();
   });
 
-  it('provides the proof port from a global module that only exports it, and AppModule imports that module', () => {
+  it('provides the proof port from a global module that imports DataAccessModule and only exports the port, and AppModule imports that module', () => {
     expect(
       Reflect.getMetadata(GLOBAL_MODULE_METADATA, ReauthProofDataModule),
     ).toBe(true);
-    expect(metadata(MODULE_METADATA.PROVIDERS, ReauthProofDataModule)).toEqual([
-      REAUTH_PROOF_PORT_PROVIDER,
-    ]);
+    expect(metadata(MODULE_METADATA.IMPORTS, ReauthProofDataModule)).toContain(
+      DataAccessModule,
+    );
+    const providers = metadata(
+      MODULE_METADATA.PROVIDERS,
+      ReauthProofDataModule,
+    );
+    expect(providers).toContain(MongoReauthProofAdapter);
+    expect(findFactoryProvider(providers, ReauthProofPort)).toBeDefined();
     expect(metadata(MODULE_METADATA.EXPORTS, ReauthProofDataModule)).toEqual([
       ReauthProofPort,
     ]);
-    expect(REAUTH_PROOF_PORT_PROVIDER).toEqual({
-      provide: ReauthProofPort,
-      useClass: MongoReauthProofAdapter,
-    });
     expect(metadata(MODULE_METADATA.IMPORTS, AppModule)).toContain(
       ReauthProofDataModule,
     );
   });
 
-  it('provides each port once: no other module lists its provider, and only AppModule imports the proof module', () => {
+  it('provides each port once: no other module wires its provider, and only AppModule imports the proof module', () => {
     const modules = (readdirSync(SRC, { recursive: true }) as string[])
       .filter((file) => file.endsWith('.module.ts'))
       .map((file) => file.split(path.sep).join('/'));
@@ -112,8 +140,8 @@ describe("the auth stores' port wiring (#6399 Part 5)", () => {
           readFileSync(path.join(SRC, file), 'utf8').includes(text),
         )
         .sort();
-    expect(naming('EMAIL_OTP_PORT_PROVIDER')).toEqual(['auth/auth.module.ts']);
-    expect(naming('REAUTH_PROOF_PORT_PROVIDER')).toEqual([
+    expect(naming('EmailOtpPort')).toEqual(['auth/auth.module.ts']);
+    expect(naming('ReauthProofPort')).toEqual([
       'auth/reauth-proof-data.module.ts',
     ]);
     expect(naming('import { ReauthProofDataModule }')).toEqual([
@@ -124,16 +152,119 @@ describe("the auth stores' port wiring (#6399 Part 5)", () => {
   it('gives a module that lists the proof service, and imports nothing new, the global adapter', async () => {
     const model = { modelName: ReauthProof.name };
     const moduleRef = await Test.createTestingModule({
-      imports: [ReauthProofDataModule, ListsTheProofServiceModule],
+      imports: [
+        FakeConnectionModule,
+        ReauthProofDataModule,
+        ListsTheProofServiceModule,
+      ],
     })
       .overrideProvider(getModelToken(ReauthProof.name))
       .useValue(model)
       .compile();
-    const service = moduleRef.get(ReauthProofService, { strict: false });
-    const port = (service as unknown as { proofStore: unknown }).proofStore;
-    expect(port).toBeInstanceOf(MongoReauthProofAdapter);
-    expect(port).toBe(moduleRef.get(ReauthProofPort, { strict: false }));
-    expect((port as unknown as { proofModel: unknown }).proofModel).toBe(model);
+    try {
+      const service = moduleRef.get(ReauthProofService, { strict: false });
+      const port = (service as unknown as { proofStore: unknown }).proofStore;
+      expect(port).toBeInstanceOf(MongoReauthProofAdapter);
+      expect(port).toBe(moduleRef.get(ReauthProofPort, { strict: false }));
+      expect((port as unknown as { proofModel: unknown }).proofModel).toBe(
+        model,
+      );
+    } finally {
+      await moduleRef.close();
+    }
+  });
+
+  describe('DATA_STORE=postgres', () => {
+    const prevDataStore = process.env.DATA_STORE;
+    const prevPostgresUrl = process.env.POSTGRES_URL;
+
+    beforeEach(() => {
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL = [
+        'postgresql://test_user',
+        ':test_password',
+        '@db.example.test:5432/gogocash?sslmode=verify-full',
+      ].join('');
+    });
+
+    afterEach(() => {
+      if (prevDataStore === undefined) delete process.env.DATA_STORE;
+      else process.env.DATA_STORE = prevDataStore;
+      if (prevPostgresUrl === undefined) delete process.env.POSTGRES_URL;
+      else process.env.POSTGRES_URL = prevPostgresUrl;
+    });
+
+    it('resolves EmailOtpPort and ReauthProofPort to Postgres adapters when POSTGRES_POOL is provided and fails closed when missing', async () => {
+      const otpProviders = metadata(MODULE_METADATA.PROVIDERS, AuthModule);
+      const emailModel = { modelName: EmailOtpVerification.name };
+      const proofModel = { modelName: ReauthProof.name };
+      const fakePool = { query: jest.fn(), connect: jest.fn(), end: jest.fn() };
+
+      const pgOtpRef = await Test.createTestingModule({
+        providers: [
+          { provide: POSTGRES_POOL, useValue: fakePool },
+          {
+            provide: getModelToken(EmailOtpVerification.name),
+            useValue: emailModel,
+          },
+          MongoEmailOtpAdapter,
+          findFactoryProvider(otpProviders, EmailOtpPort),
+        ],
+      }).compile();
+      expect(pgOtpRef.get(EmailOtpPort)).toBeInstanceOf(
+        PostgresEmailOtpAdapter,
+      );
+      await pgOtpRef.close();
+
+      await expect(
+        Test.createTestingModule({
+          providers: [
+            { provide: POSTGRES_POOL, useValue: null },
+            {
+              provide: getModelToken(EmailOtpVerification.name),
+              useValue: emailModel,
+            },
+            MongoEmailOtpAdapter,
+            findFactoryProvider(otpProviders, EmailOtpPort),
+          ],
+        }).compile(),
+      ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
+
+      const pgProofRef = await Test.createTestingModule({
+        imports: [
+          FakeConnectionModule,
+          ReauthProofDataModule,
+          ListsTheProofServiceModule,
+        ],
+      })
+        .overrideProvider(POSTGRES_POOL)
+        .useValue(fakePool)
+        .overrideProvider(getModelToken(ReauthProof.name))
+        .useValue(proofModel)
+        .compile();
+      try {
+        expect(pgProofRef.get(ReauthProofPort)).toBeInstanceOf(
+          PostgresReauthProofAdapter,
+        );
+      } finally {
+        await pgProofRef.close();
+      }
+
+      await expect(
+        Test.createTestingModule({
+          imports: [
+            FakeConnectionModule,
+            ReauthProofDataModule,
+            ListsTheProofServiceModule,
+          ],
+        })
+          .overrideProvider(POSTGRES_POOL)
+          .useValue(null)
+          .overrideProvider(getModelToken(ReauthProof.name))
+          .useValue(proofModel)
+          .compile(),
+      ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
+    });
   });
 
   /**

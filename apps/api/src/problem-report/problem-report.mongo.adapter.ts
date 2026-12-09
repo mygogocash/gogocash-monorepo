@@ -1,6 +1,11 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { InjectModel, getModelToken } from '@nestjs/mongoose';
 import { Types, type Model } from 'mongoose';
+import type { Pool } from 'pg';
+
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
 import { ADMIN_V2_SUMMARY_MAX_TIME_MS } from '../admin/summary/admin-v2-summary';
 
@@ -9,6 +14,7 @@ import {
   type NewProblemReportRecord,
   type StoredProblemReportSettings,
 } from './problem-report.port';
+import { PostgresProblemReportAdapter } from './problem-report.postgres.adapter';
 import { ProblemReportRecord } from './schemas/problem-report-record.schema';
 import {
   PROBLEM_REPORT_SETTINGS_ID,
@@ -87,8 +93,30 @@ export class MongoProblemReportAdapter extends ProblemReportPort {
   }
 }
 
-/** The problem report port, on MongoDB, for a module's providers. */
+/** The problem report port, routed by `DATA_STORE` (`mongo` default, `postgres` fail-closed). */
 export const PROBLEM_REPORT_PORT_PROVIDER: Provider = {
   provide: ProblemReportPort,
-  useClass: MongoProblemReportAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    settingsModel: Model<ProblemReportSettings> | undefined,
+    recordModel: Model<ProblemReportRecord> | undefined,
+  ): ProblemReportPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresProblemReportAdapter(pool);
+    }
+    if (!settingsModel || !recordModel) {
+      throw new Error(
+        'MongoProblemReportAdapter requires ProblemReportSettings and ProblemReportRecord models when DATA_STORE is mongo.',
+      );
+    }
+    return new MongoProblemReportAdapter(settingsModel, recordModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(ProblemReportSettings.name), optional: true },
+    { token: getModelToken(ProblemReportRecord.name), optional: true },
+  ],
 };

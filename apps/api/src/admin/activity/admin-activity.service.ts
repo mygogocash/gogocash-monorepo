@@ -10,6 +10,10 @@ import {
   hasOpenMongoTransaction,
   mongoTokenFor,
 } from 'src/data-access/transaction.mongo.adapter';
+import {
+  isTransactionToken,
+  type TransactionToken,
+} from 'src/data-access/transaction.port';
 import { AdminActivityActorType } from './schemas/admin-activity-event.schema';
 import {
   AdminActivityPort,
@@ -206,12 +210,30 @@ export class AdminActivityService {
     // its token; an idle one is the session the insert goes on.
     if (!session) {
       await this.port.insertRequiredChange(row, null);
+    } else if (isTransactionToken(session)) {
+      await this.appendRequiredInTx(input, session);
+      return;
     } else if (hasOpenMongoTransaction(session)) {
       await this.port.insertRequiredChange(row, mongoTokenFor(session));
     } else {
       await this.port.insertRequiredChange(row, null, session);
     }
     this.notify(input, session);
+  }
+
+  /**
+   * Port-owned transaction variant of `appendRequired` (#6402 / #6407).
+   * Passes a `TransactionToken` (or `null` when a service falls back outside a
+   * transaction) straight to `AdminActivityPort.insertRequiredChange` without
+   * opening or unwrapping a MongoDB session.
+   */
+  async appendRequiredInTx(
+    input: AppendActivityInput,
+    tx: TransactionToken | null,
+  ): Promise<void> {
+    const row = this.toDocument(input);
+    await this.port.insertRequiredChange(row, tx);
+    this.notify(input);
   }
 
   async list(query: ListActivityQuery, access: AdminGeoAccess = HQ_ACCESS) {

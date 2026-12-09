@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import type { FactoryProvider, Provider } from '@nestjs/common';
 import {
   MODULE_METADATA,
   SELF_DECLARED_DEPS_METADATA,
@@ -6,18 +7,22 @@ import {
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import { Types } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { MembershipTier } from 'src/admin/membership/schemas/membership-tier.schema';
 import { Membership } from 'src/admin/membership/schemas/membership.schema';
+import {
+  DataAccessModule,
+  POSTGRES_POOL,
+} from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { Quest } from 'src/point/schemas/quest.schema';
 import { QuestTaskTransactionService } from 'src/quest-task-engine/quest-task-transaction.service';
 import { User } from 'src/user/schemas/user.schema';
 import { CustomerBillingModule } from './customer-billing.module';
-import {
-  CUSTOMER_ENTITLEMENT_PORT_PROVIDER,
-  MongoCustomerEntitlementAdapter,
-} from './customer-entitlement.mongo.adapter';
+import { MongoCustomerEntitlementAdapter } from './customer-entitlement.mongo.adapter';
 import { CustomerEntitlementPort } from './customer-entitlement.port';
+import { PostgresCustomerEntitlementAdapter } from './customer-entitlement.postgres.adapter';
 import { CustomerEntitlementService } from './customer-entitlement.service';
 import { GoGoPassIndexReadinessService } from './gogopass-index-readiness.service';
 import {
@@ -34,10 +39,36 @@ import { fakeEntitlementStore } from './testing/fake-customer-entitlement-store'
  * to the wrong collection and fail here, in CI); and the service gets the
  * port through dependency injection and asks for no model.
  */
-const providersOf = (mod: object): unknown[] =>
-  (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, mod) as unknown[]) ?? [];
+const importsOf = (mod: object): unknown[] =>
+  (Reflect.getMetadata(MODULE_METADATA.IMPORTS, mod) as unknown[]) ?? [];
+const providersOf = (mod: object): Provider[] =>
+  (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, mod) as Provider[]) ?? [];
 const exportsOf = (mod: object): unknown[] =>
   (Reflect.getMetadata(MODULE_METADATA.EXPORTS, mod) as unknown[]) ?? [];
+
+function findFactoryProvider<T>(
+  providers: Provider[],
+  token: abstract new (...args: never[]) => T,
+): FactoryProvider<T> {
+  const found = providers.find(
+    (entry): entry is FactoryProvider<T> =>
+      typeof entry === 'object' &&
+      entry !== null &&
+      'provide' in entry &&
+      entry.provide === token &&
+      'useFactory' in entry,
+  );
+  if (!found) {
+    throw new Error(`missing factory provider for ${token.name}`);
+  }
+  return found;
+}
+
+const VALID_POSTGRES_URL = [
+  'postgresql://test_user',
+  ':test_password',
+  '@db.example.test:5432/gogocash?sslmode=verify-full',
+].join('');
 
 const HEX = '6404c0b60100000000000001';
 const TIER_HEX = '6404c0b60200000000000001';
@@ -63,23 +94,66 @@ function modelProviders(store: ReturnType<typeof fakeEntitlementStore>) {
 }
 
 describe('customer entitlement port wiring (#6404 Part 6)', () => {
-  it('CustomerBillingModule provides the port beside the service, and exports neither the port nor its provider', () => {
+  it('CustomerBillingModule imports DataAccessModule, wires the port beside the service, and exports neither the port nor its adapter', () => {
+    expect(importsOf(CustomerBillingModule)).toContain(DataAccessModule);
     const providers = providersOf(CustomerBillingModule);
     expect(providers).toContain(CustomerEntitlementService);
-    expect(providers).toContain(CUSTOMER_ENTITLEMENT_PORT_PROVIDER);
+    expect(providers).toContain(MongoCustomerEntitlementAdapter);
+    expect(
+      findFactoryProvider(providers, CustomerEntitlementPort),
+    ).toBeDefined();
     expect(exportsOf(CustomerBillingModule)).not.toContain(
       CustomerEntitlementPort,
     );
     expect(exportsOf(CustomerBillingModule)).not.toContain(
-      CUSTOMER_ENTITLEMENT_PORT_PROVIDER,
+      MongoCustomerEntitlementAdapter,
     );
   });
 
-  it('maps the port to its MongoDB adapter', () => {
-    expect(CUSTOMER_ENTITLEMENT_PORT_PROVIDER).toStrictEqual({
-      provide: CustomerEntitlementPort,
-      useClass: MongoCustomerEntitlementAdapter,
-    });
+  it('switches CustomerEntitlementPort on DATA_STORE and fails closed without POSTGRES_POOL', async () => {
+    const prevDataStore = process.env.DATA_STORE;
+    const prevPostgresUrl = process.env.POSTGRES_URL;
+    const providers = providersOf(CustomerBillingModule);
+    const store = fakeEntitlementStore();
+    const fakePool = {
+      query: jest.fn(),
+      connect: jest.fn(),
+      end: jest.fn(),
+    } as unknown as Pool;
+
+    const buildPort = (poolValue: Pool | null) =>
+      Test.createTestingModule({
+        providers: [
+          { provide: POSTGRES_POOL, useValue: poolValue },
+          MongoCustomerEntitlementAdapter,
+          findFactoryProvider(providers, CustomerEntitlementPort),
+          ...modelProviders(store),
+        ],
+      }).compile();
+
+    try {
+      delete process.env.DATA_STORE;
+      const mongoRef = await buildPort(null);
+      expect(mongoRef.get(CustomerEntitlementPort)).toBeInstanceOf(
+        MongoCustomerEntitlementAdapter,
+      );
+
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL = VALID_POSTGRES_URL;
+      const pgRef = await buildPort(fakePool);
+      expect(pgRef.get(CustomerEntitlementPort)).toBeInstanceOf(
+        PostgresCustomerEntitlementAdapter,
+      );
+
+      await expect(buildPort(null)).rejects.toThrow(
+        POSTGRES_POOL_MISSING_MESSAGE,
+      );
+    } finally {
+      if (prevDataStore === undefined) delete process.env.DATA_STORE;
+      else process.env.DATA_STORE = prevDataStore;
+      if (prevPostgresUrl === undefined) delete process.env.POSTGRES_URL;
+      else process.env.POSTGRES_URL = prevPostgresUrl;
+    }
   });
 
   it('the service asks for the port first and for no model token', () => {
@@ -109,7 +183,15 @@ describe('customer entitlement port wiring (#6404 Part 6)', () => {
   it('the adapter reads and writes each collection through its own model token', async () => {
     const store = fakeEntitlementStore();
     const moduleRef = await Test.createTestingModule({
-      providers: [CUSTOMER_ENTITLEMENT_PORT_PROVIDER, ...modelProviders(store)],
+      providers: [
+        { provide: POSTGRES_POOL, useValue: null },
+        MongoCustomerEntitlementAdapter,
+        findFactoryProvider(
+          providersOf(CustomerBillingModule),
+          CustomerEntitlementPort,
+        ),
+        ...modelProviders(store),
+      ],
     }).compile();
     const port = moduleRef.get(CustomerEntitlementPort);
     expect(port).toBeInstanceOf(MongoCustomerEntitlementAdapter);
@@ -136,8 +218,13 @@ describe('customer entitlement port wiring (#6404 Part 6)', () => {
     });
     const moduleRef = await Test.createTestingModule({
       providers: [
+        { provide: POSTGRES_POOL, useValue: null },
         CustomerEntitlementService,
-        CUSTOMER_ENTITLEMENT_PORT_PROVIDER,
+        MongoCustomerEntitlementAdapter,
+        findFactoryProvider(
+          providersOf(CustomerBillingModule),
+          CustomerEntitlementPort,
+        ),
         ...modelProviders(store),
         {
           provide: QuestTaskTransactionService,

@@ -10,10 +10,7 @@ import {
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import { Category } from 'src/offer/schemas/category.schema';
 
-import {
-  MongoPolicyAdapter,
-  POLICY_PORT_PROVIDER,
-} from './policy.mongo.adapter';
+import { MongoPolicyAdapter } from './policy.mongo.adapter';
 import { PolicyPort, type PolicyContentRecord } from './policy.port';
 import { Policy } from './schemas/policy.schema';
 
@@ -116,7 +113,7 @@ async function wired(answers: Record<string, unknown> = {}) {
   const moduleRef = await Test.createTestingModule({
     providers: [
       MongoPolicyAdapter,
-      POLICY_PORT_PROVIDER,
+      { provide: PolicyPort, useExisting: MongoPolicyAdapter },
       {
         provide: getModelToken(Policy.name),
         useValue: recordingModel('Policy', calls, answers),

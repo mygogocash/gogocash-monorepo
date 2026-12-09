@@ -29,6 +29,8 @@
  * BrandController's preview and commit.
  */
 
+import { slugifyWithSeparator } from "@/lib/securityPrimitives";
+
 /** `BulkAttachTrackingRow` in `@/lib/api`: one row of the file. */
 export type MockBulkAttachFileRow = {
   brand_name: string;
@@ -393,12 +395,7 @@ function clickProgramId(link: string): number | null | "untrusted" {
   return Number.parseInt(match[2]!, 10);
 }
 
-const normalizeSlug = (raw: string) =>
-  raw
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+const normalizeSlug = (raw: string) => slugifyWithSeparator(raw, "-");
 
 function classify(
   rows: BulkAttachTrackingRow[],

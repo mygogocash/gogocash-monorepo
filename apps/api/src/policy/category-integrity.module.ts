@@ -5,37 +5,41 @@ import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
 import { Category, CategorySchema } from 'src/offer/schemas/category.schema';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { DataAccessModule } from 'src/data-access/data-access.module';
+import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
 import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import { MediaModule } from 'src/media/media.module';
 
 import {
   CATEGORY_INTEGRITY_CALLER_SESSION_PROVIDER,
-  CATEGORY_INTEGRITY_PORT_PROVIDER,
   MongoCategoryIntegrityAdapter,
 } from './category-integrity.mongo.adapter';
+import { CategoryIntegrityPort } from './category-integrity.port';
+import { PostgresCategoryIntegrityAdapter } from './category-integrity.postgres.adapter';
 import { CategoryIntegrityService } from './category-integrity.service';
 import {
   MongoPolicyIntegrityFenceAdapter,
   POLICY_FENCE_CALLER_SESSION_PROVIDER,
-  POLICY_INTEGRITY_FENCE_PORT_PROVIDER,
 } from './policy-integrity-fence.mongo.adapter';
+import { PolicyIntegrityFencePort } from './policy-integrity-fence.port';
+import { PostgresPolicyIntegrityFenceAdapter } from './policy-integrity-fence.postgres.adapter';
 import { PolicyIntegrityFenceService } from './policy-integrity-fence.service';
 import {
   MongoPolicyMediaAssetRegistryAdapter,
-  POLICY_MEDIA_ASSET_REGISTRY_PORT_PROVIDER,
   POLICY_MEDIA_REGISTRY_CALLER_SESSION_PROVIDER,
 } from './policy-media-asset-registry.mongo.adapter';
+import { PolicyMediaAssetRegistryPort } from './policy-media-asset-registry.port';
+import { PostgresPolicyMediaAssetRegistryAdapter } from './policy-media-asset-registry.postgres.adapter';
 import { PolicyMediaAssetRegistryService } from './policy-media-asset-registry.service';
 import {
   MongoPolicyMediaCleanupAdapter,
   POLICY_MEDIA_CLEANUP_CALLER_SESSION_PROVIDER,
-  POLICY_MEDIA_CLEANUP_PORT_PROVIDER,
 } from './policy-media-cleanup.mongo.adapter';
+import { PolicyMediaCleanupPort } from './policy-media-cleanup.port';
+import { PostgresPolicyMediaCleanupAdapter } from './policy-media-cleanup.postgres.adapter';
 import { PolicyMediaCleanupService } from './policy-media-cleanup.service';
-import {
-  MongoPolicyMediaWriteAdapter,
-  POLICY_MEDIA_WRITE_PORT_PROVIDER,
-} from './policy-media-write.mongo.adapter';
+import { MongoPolicyMediaWriteAdapter } from './policy-media-write.mongo.adapter';
+import { PolicyMediaWritePort } from './policy-media-write.port';
+import { PostgresPolicyMediaWriteAdapter } from './policy-media-write.postgres.adapter';
 import { PolicyMediaWriteService } from './policy-media-write.service';
 import {
   PolicyCategorySource,
@@ -94,21 +98,36 @@ import { Policy, PolicySchema } from './schemas/policy.schema';
     ]),
   ],
   providers: [
-    MongoPolicyIntegrityFenceAdapter,
-    POLICY_INTEGRITY_FENCE_PORT_PROVIDER,
+    ...createStorePortProvider(
+      PolicyIntegrityFencePort,
+      MongoPolicyIntegrityFenceAdapter,
+      (pool) => new PostgresPolicyIntegrityFenceAdapter(pool),
+    ),
     POLICY_FENCE_CALLER_SESSION_PROVIDER,
     TRANSACTION_PORT_PROVIDER,
     PolicyIntegrityFenceService,
-    MongoPolicyMediaAssetRegistryAdapter,
-    POLICY_MEDIA_ASSET_REGISTRY_PORT_PROVIDER,
+    ...createStorePortProvider(
+      PolicyMediaAssetRegistryPort,
+      MongoPolicyMediaAssetRegistryAdapter,
+      (pool) => new PostgresPolicyMediaAssetRegistryAdapter(pool),
+    ),
     POLICY_MEDIA_REGISTRY_CALLER_SESSION_PROVIDER,
-    MongoPolicyMediaCleanupAdapter,
-    POLICY_MEDIA_CLEANUP_PORT_PROVIDER,
+    ...createStorePortProvider(
+      PolicyMediaCleanupPort,
+      MongoPolicyMediaCleanupAdapter,
+      (pool) => new PostgresPolicyMediaCleanupAdapter(pool),
+    ),
     POLICY_MEDIA_CLEANUP_CALLER_SESSION_PROVIDER,
-    MongoPolicyMediaWriteAdapter,
-    POLICY_MEDIA_WRITE_PORT_PROVIDER,
-    MongoCategoryIntegrityAdapter,
-    CATEGORY_INTEGRITY_PORT_PROVIDER,
+    ...createStorePortProvider(
+      PolicyMediaWritePort,
+      MongoPolicyMediaWriteAdapter,
+      (pool) => new PostgresPolicyMediaWriteAdapter(pool),
+    ),
+    ...createStorePortProvider(
+      CategoryIntegrityPort,
+      MongoCategoryIntegrityAdapter,
+      (pool) => new PostgresCategoryIntegrityAdapter(pool),
+    ),
     CATEGORY_INTEGRITY_CALLER_SESSION_PROVIDER,
     CategoryIntegrityService,
     PolicyMediaAssetRegistryService,

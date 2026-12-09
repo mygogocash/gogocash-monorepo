@@ -24,7 +24,10 @@ import {
 
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { MembershipQueryDto } from './dto/membership.dto';
-import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import {
+  MongoTransactionAdapter,
+  mongoSessionOf,
+} from 'src/data-access/transaction.mongo.adapter';
 import { MembershipService } from './membership.service';
 import { MongoMembershipAdapter } from './membership.mongo.adapter';
 import { MembershipTierSchema } from './schemas/membership-tier.schema';
@@ -453,6 +456,7 @@ describe('MembershipService tier delete (#4367)', () => {
   };
   let membershipModel: { countDocuments: jest.Mock };
   let appendRequired: jest.Mock;
+  let recordedSessions: unknown[];
   let service: MembershipService;
 
   /** The service as the module builds it, with RevenueCat read from `env`. */
@@ -463,7 +467,7 @@ describe('MembershipService tier delete (#4367)', () => {
         membershipTierModel as never,
         membershipModel as never,
       ),
-      { appendRequired } as never,
+      { appendRequiredInTx: appendRequired } as never,
       createRevenueCatOptions(env),
       new MongoTransactionAdapter(membershipTierModel.db as never),
     );
@@ -487,7 +491,12 @@ describe('MembershipService tier delete (#4367)', () => {
     membershipModel = {
       countDocuments: jest.fn().mockReturnValue(memberCount),
     };
-    appendRequired = jest.fn().mockResolvedValue(undefined);
+    recordedSessions = [];
+    appendRequired = jest.fn(async (_entry: unknown, tx: unknown) => {
+      if (tx && typeof tx === 'object' && 'kind' in tx) {
+        recordedSessions.push(mongoSessionOf(tx as never));
+      }
+    });
     // RevenueCat maps another tier, so these tests delete an unmapped one.
     service = serviceWith({
       REVENUECAT_GOGOPASS_TIER_ID: gogoPassTierId.toHexString(),
@@ -679,8 +688,9 @@ describe('MembershipService tier delete (#4367)', () => {
         summary: 'Deleted membership tier "Plus"',
         metadata: { name: 'Plus', price: 199, currency: 'THB' },
       },
-      session,
+      expect.objectContaining({ kind: 'transaction-token' }),
     );
+    expect(recordedSessions).toEqual([session]);
     expect(session.endSession).toHaveBeenCalledTimes(1);
   });
 
@@ -868,11 +878,17 @@ describe('MembershipService tier create and edit, with their event (#3960)', () 
   const actor = { id: '65f0c0ffee1234567890abce', label: 'ops' };
   let session: ReturnType<typeof transactionSession>;
   let appendRequired: jest.Mock;
+  let recordedSessions: unknown[];
   let append: jest.Mock;
 
   beforeEach(() => {
     session = transactionSession();
-    appendRequired = jest.fn().mockResolvedValue(undefined);
+    recordedSessions = [];
+    appendRequired = jest.fn(async (_entry: unknown, tx: unknown) => {
+      if (tx && typeof tx === 'object' && 'kind' in tx) {
+        recordedSessions.push(mongoSessionOf(tx as never));
+      }
+    });
     append = jest.fn().mockResolvedValue(undefined);
   });
 
@@ -883,7 +899,7 @@ describe('MembershipService tier create and edit, with their event (#3960)', () 
     };
     return new MembershipService(
       new MongoMembershipAdapter({} as never, tierModel as never, {} as never),
-      { append, appendRequired } as never,
+      { append, appendRequiredInTx: appendRequired } as never,
       createRevenueCatOptions({}),
       new MongoTransactionAdapter(tierModel.db as never),
     );
@@ -939,8 +955,9 @@ describe('MembershipService tier create and edit, with their event (#3960)', () 
             ],
           },
         },
-        session,
+        expect.objectContaining({ kind: 'transaction-token' }),
       );
+      expect(recordedSessions).toEqual([session]);
       expect(append).not.toHaveBeenCalled();
       expect(session.withTransaction).toHaveBeenCalledTimes(1);
       expect(session.endSession).toHaveBeenCalledTimes(1);
@@ -1014,8 +1031,9 @@ describe('MembershipService tier create and edit, with their event (#3960)', () 
           summary: 'price 199 → 249',
           metadata: { changes: [{ field: 'price', from: 199, to: 249 }] },
         },
-        session,
+        expect.objectContaining({ kind: 'transaction-token' }),
       );
+      expect(recordedSessions).toEqual([session]);
       expect(append).not.toHaveBeenCalled();
       expect(session.withTransaction).toHaveBeenCalledTimes(1);
       expect(session.endSession).toHaveBeenCalledTimes(1);

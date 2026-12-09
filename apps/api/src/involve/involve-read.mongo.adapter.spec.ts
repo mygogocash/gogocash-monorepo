@@ -1260,5 +1260,40 @@ describe('MongoInvolveReadAdapter cached-destination and cashback-reader command
         capture.restore();
       }
     });
+
+    it('rejects NoSQL injection payloads before calling the Mongoose models', async () => {
+      const offer = plainRows(null);
+      const shop = plainRows(null);
+      const adapter = adapterOf({
+        offer: offer.model,
+        involveShop: shop.model,
+      });
+
+      await expect(
+        adapter.findLegacyMintOffer({ $gt: 0 } as never, 8001),
+      ).rejects.toThrow(/not valid/);
+      await expect(
+        adapter.findXtraOffer({ $ne: null } as never),
+      ).rejects.toThrow(/not valid/);
+      await expect(
+        adapter.findActiveXtraShop({
+          offerId: '0fb100000000000000000001',
+          shopId: { $gt: 0 } as never,
+          now: new Date(),
+        }),
+      ).rejects.toThrow(/not valid/);
+      await expect(
+        adapter.findActiveXtraShop({
+          offerId: '0fb100000000000000000001',
+          shopId: 11,
+          now: { $gt: '' } as never,
+        }),
+      ).rejects.toThrow(/not valid/);
+      await expect(
+        adapter.findManualOffer({ $gt: 0 } as never),
+      ).rejects.toThrow(/not valid/);
+      expect(offer.calls).toEqual([]);
+      expect(shop.calls).toEqual([]);
+    });
   });
 });

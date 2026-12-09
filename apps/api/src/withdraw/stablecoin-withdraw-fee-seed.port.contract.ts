@@ -39,6 +39,8 @@ export type StablecoinWithdrawFeeSeedContractHarness = {
   stored(): Promise<Row[]>;
   /** Whether `error` is the broken store's refusal. */
   isStoreDownError(error: unknown): boolean;
+  /** Whether the store distinguishes a string `_id` from an ObjectId `_id` (true on MongoDB; false on SQL text PKs). */
+  readonly supportsStringId?: boolean;
 };
 
 const FEE_RATE = new Types.ObjectId('64f000000000000000000001');
@@ -206,19 +208,21 @@ export function describeStablecoinWithdrawFeeSeedPortContract(
         expect(await h.stored()).toEqual(rows);
       });
 
-      it('answers false and stores nothing when the only row has the same hex as a string _id', async () => {
-        const rows = [
-          {
-            ...feeRateRow(FEE_RATE, [region('TH', 'THB')]),
-            _id: FEE_RATE.toHexString(),
-          },
-        ];
-        await h.store(rows);
-        await expect(
-          port.pushUsdRegion(FEE_RATE, 'SG', rule('SG')),
-        ).resolves.toBe(false);
-        expect(await h.stored()).toEqual(rows);
-      });
+      if (h.supportsStringId !== false) {
+        it('answers false and stores nothing when the only row has the same hex as a string _id', async () => {
+          const rows = [
+            {
+              ...feeRateRow(FEE_RATE, [region('TH', 'THB')]),
+              _id: FEE_RATE.toHexString(),
+            },
+          ];
+          await h.store(rows);
+          await expect(
+            port.pushUsdRegion(FEE_RATE, 'SG', rule('SG')),
+          ).resolves.toBe(false);
+          expect(await h.stored()).toEqual(rows);
+        });
+      }
 
       it('appends one rule when two calls for the same row and country run at once', async () => {
         await h.store([feeRateRow(FEE_RATE, [region('TH', 'THB')])]);

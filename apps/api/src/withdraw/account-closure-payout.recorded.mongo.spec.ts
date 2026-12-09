@@ -42,6 +42,7 @@ import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { UserService } from 'src/user/user.service';
 
 import { AccountClosurePayoutController } from './account-closure-payout.controller';
+import { ACCOUNT_CLOSURE_PAYOUT_PORT_PROVIDER } from './account-closure-payout.mongo.adapter';
 import { AccountClosurePayoutService } from './account-closure-payout.service';
 import { Withdraw, WithdrawSchema } from './schemas/withdraw.schema';
 import {
@@ -171,6 +172,7 @@ const userService = {
   ],
   controllers: [AccountClosurePayoutController],
   providers: [
+    ACCOUNT_CLOSURE_PAYOUT_PORT_PROVIDER,
     AccountClosurePayoutService,
     { provide: WithdrawService, useValue: balanceGate.standIn },
     { provide: UserService, useValue: userService },

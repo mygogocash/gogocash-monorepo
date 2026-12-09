@@ -1,0 +1,511 @@
+{
+  "call": {
+    "reject": "64052b010000000000000001"
+  },
+  "output": {
+    "returned": {
+      "kind": "rejected",
+      "withdrawId": "64052b020000000000000001",
+      "companions": 0
+    }
+  },
+  "effects": {
+    "withdraws": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "64052b020000000000000001"
+          },
+          "user_id": {
+            "$oid": "64052b010000000000000001"
+          },
+          "idempotency_key": "account-closure:v1",
+          "method": "bank_transfer",
+          "status": "rejected",
+          "currency": "THB",
+          "amount_net": 1234.56,
+          "amount_total": 1234.56,
+          "withdraw_fee_final": 0,
+          "account_closure_payout": true,
+          "createdAt": {
+            "$date": "2026-11-20T03:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-12-06T05:00:00.000Z"
+          },
+          "coupon_id": {
+            "$oid": "64052b040000000000000001"
+          },
+          "rejection_reason": "You cancelled your account deletion, so this closure payout was cancelled. The money is back in your balance."
+        }
+      }
+    ],
+    "users": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "64052b010000000000000001"
+          },
+          "market": "TH",
+          "withdraw_lock_seq": 1,
+          "deletion_requested_at": null,
+          "deletion_scheduled_for": null,
+          "createdAt": {
+            "$date": "2026-11-20T03:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-12-06T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "activity": [
+      {
+        "op": "inserted",
+        "row": {
+          "occurred_at": {
+            "$date": "2026-12-06T05:00:00.000Z"
+          },
+          "actor_type": "system",
+          "actor_id": "system:account-closure-payout-cancel",
+          "action": "withdraw.fee_coupon.restored",
+          "entity_type": "withdraw",
+          "entity_id": "64052b020000000000000001",
+          "summary": "Restored fee coupon CLOSE20B after a cancelled account deletion",
+          "metadata": {
+            "coupon_id": "64052b040000000000000001",
+            "code": "CLOSE20B",
+            "previous_status": "pending",
+            "next_status": "rejected"
+          }
+        }
+      },
+      {
+        "op": "inserted",
+        "row": {
+          "occurred_at": {
+            "$date": "2026-12-06T05:00:00.000Z"
+          },
+          "actor_type": "system",
+          "actor_id": "system:account-closure-payout-cancel",
+          "action": "withdraw.gogopass_benefit.released",
+          "entity_type": "withdraw",
+          "entity_id": "64052b020000000000000001",
+          "summary": "Released GoGoPass benefit slot 1 after a cancelled account deletion",
+          "metadata": {
+            "redemption_id": "64052b040000000000000003",
+            "membership_id": "64052b040000000000000004",
+            "benefit_key": "free_withdrawal",
+            "period_start": {
+              "$date": "2026-11-01T00:00:00.000Z"
+            },
+            "period_end": {
+              "$date": "2026-12-01T00:00:00.000Z"
+            },
+            "slot": 1,
+            "discount_amount": 15,
+            "previous_status": "pending",
+            "next_status": "rejected"
+          }
+        }
+      },
+      {
+        "op": "inserted",
+        "row": {
+          "occurred_at": {
+            "$date": "2026-12-06T05:00:00.000Z"
+          },
+          "actor_type": "system",
+          "actor_id": "system:account-closure-payout-cancel",
+          "action": "withdraw.status_changed",
+          "entity_type": "withdraw",
+          "entity_id": "64052b020000000000000001",
+          "summary": "Withdraw status pending → rejected: the member cancelled the account deletion",
+          "metadata": {
+            "from": "pending",
+            "to": "rejected",
+            "reason": "account_deletion_cancelled",
+            "account_closure_payout": true,
+            "companion_status_changes": 0,
+            "source": "cancel"
+          }
+        }
+      }
+    ],
+    "gogopass": [
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "64052b040000000000000003"
+          },
+          "user_id": {
+            "$oid": "64052b010000000000000001"
+          },
+          "membership_id": {
+            "$oid": "64052b040000000000000004"
+          },
+          "withdraw_id": {
+            "$oid": "64052b020000000000000001"
+          },
+          "benefit_key": "free_withdrawal",
+          "period_start": {
+            "$date": "2026-11-01T00:00:00.000Z"
+          },
+          "period_end": {
+            "$date": "2026-12-01T00:00:00.000Z"
+          },
+          "slot": 1,
+          "discount_amount": 15,
+          "createdAt": {
+            "$date": "2026-11-20T03:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-20T03:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "couponRedemptions": [
+      {
+        "op": "deleted",
+        "row": {
+          "_id": {
+            "$oid": "64052b040000000000000002"
+          },
+          "withdraw_id": {
+            "$oid": "64052b020000000000000001"
+          },
+          "coupon_id": {
+            "$oid": "64052b040000000000000001"
+          },
+          "user_id": {
+            "$oid": "64052b010000000000000001"
+          },
+          "code_snapshot": "CLOSE20B",
+          "createdAt": {
+            "$date": "2026-11-20T03:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-20T03:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "coupons": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "64052b040000000000000001"
+          },
+          "code": "CLOSE20B",
+          "quantity_total": 10,
+          "quantity_used": 1,
+          "createdAt": {
+            "$date": "2026-11-20T03:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-12-06T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "locks": [],
+    "logs": [],
+    "commands": [
+      {
+        "collection": "withdraws",
+        "command": {
+          "find": "withdraws",
+          "filter": {
+            "user_id": {
+              "$oid": "64052b010000000000000001"
+            },
+            "idempotency_key": "account-closure:v1"
+          },
+          "projection": {
+            "_id": 1,
+            "status": 1,
+            "coupon_id": 1
+          },
+          "limit": 1,
+          "singleBatch": true,
+          "autocommit": false,
+          "startTransaction": true
+        }
+      },
+      {
+        "collection": "users",
+        "command": {
+          "findAndModify": "users",
+          "query": {
+            "_id": {
+              "$oid": "64052b010000000000000001"
+            },
+            "deletion_requested_at": null,
+            "anonymized_at": null
+          },
+          "remove": false,
+          "new": false,
+          "upsert": false,
+          "fields": {
+            "_id": 1
+          },
+          "update": {
+            "$set": {
+              "updatedAt": {
+                "$date": "2026-12-06T05:00:00.000Z"
+              }
+            },
+            "$inc": {
+              "withdraw_lock_seq": 1
+            }
+          },
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "withdraws",
+        "command": {
+          "findAndModify": "withdraws",
+          "query": {
+            "_id": {
+              "$oid": "64052b020000000000000001"
+            },
+            "status": "pending"
+          },
+          "remove": false,
+          "new": true,
+          "upsert": false,
+          "fields": {
+            "return_reason": 0,
+            "return_evidence_file": 0
+          },
+          "update": {
+            "$set": {
+              "status": "rejected",
+              "rejection_reason": "You cancelled your account deletion, so this closure payout was cancelled. The money is back in your balance.",
+              "updatedAt": {
+                "$date": "2026-12-06T05:00:00.000Z"
+              }
+            }
+          },
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "withdraws",
+        "command": {
+          "find": "withdraws",
+          "filter": {
+            "parent_withdraw_id": {
+              "$oid": "64052b020000000000000001"
+            },
+            "mycashback_voided_at": null
+          },
+          "projection": {
+            "_id": 1,
+            "status": 1
+          },
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "withdraws",
+        "command": {
+          "update": "withdraws",
+          "updates": [
+            {
+              "q": {
+                "parent_withdraw_id": {
+                  "$oid": "64052b020000000000000001"
+                },
+                "mycashback_voided_at": null,
+                "status": "pending"
+              },
+              "u": {
+                "$set": {
+                  "status": "rejected",
+                  "updatedAt": {
+                    "$date": "2026-12-06T05:00:00.000Z"
+                  }
+                }
+              },
+              "multi": true
+            }
+          ],
+          "ordered": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "gogopass_benefit_redemptions",
+        "command": {
+          "findAndModify": "gogopass_benefit_redemptions",
+          "query": {
+            "withdraw_id": {
+              "$oid": "64052b020000000000000001"
+            }
+          },
+          "remove": true,
+          "new": false,
+          "upsert": false,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "admin_activity_events",
+        "command": {
+          "insert": "admin_activity_events",
+          "documents": [
+            {
+              "occurred_at": {
+                "$date": "2026-12-06T05:00:00.000Z"
+              },
+              "actor_type": "system",
+              "actor_id": "system:account-closure-payout-cancel",
+              "action": "withdraw.gogopass_benefit.released",
+              "entity_type": "withdraw",
+              "entity_id": "64052b020000000000000001",
+              "summary": "Released GoGoPass benefit slot 1 after a cancelled account deletion",
+              "metadata": {
+                "redemption_id": "64052b040000000000000003",
+                "membership_id": "64052b040000000000000004",
+                "benefit_key": "free_withdrawal",
+                "period_start": {
+                  "$date": "2026-11-01T00:00:00.000Z"
+                },
+                "period_end": {
+                  "$date": "2026-12-01T00:00:00.000Z"
+                },
+                "slot": 1,
+                "discount_amount": 15,
+                "previous_status": "pending",
+                "next_status": "rejected"
+              },
+              "_id": "<new id 1>",
+              "__v": 0
+            }
+          ],
+          "ordered": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "withdraw_fee_coupon_redemptions",
+        "command": {
+          "findAndModify": "withdraw_fee_coupon_redemptions",
+          "query": {
+            "withdraw_id": {
+              "$oid": "64052b020000000000000001"
+            }
+          },
+          "remove": true,
+          "new": false,
+          "upsert": false,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "withdraw_fee_coupons",
+        "command": {
+          "update": "withdraw_fee_coupons",
+          "updates": [
+            {
+              "q": {
+                "_id": {
+                  "$oid": "64052b040000000000000001"
+                },
+                "quantity_used": {
+                  "$gt": 0
+                }
+              },
+              "u": {
+                "$set": {
+                  "updatedAt": {
+                    "$date": "2026-12-06T05:00:00.000Z"
+                  }
+                },
+                "$inc": {
+                  "quantity_used": -1
+                }
+              }
+            }
+          ],
+          "ordered": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "admin_activity_events",
+        "command": {
+          "insert": "admin_activity_events",
+          "documents": [
+            {
+              "occurred_at": {
+                "$date": "2026-12-06T05:00:00.000Z"
+              },
+              "actor_type": "system",
+              "actor_id": "system:account-closure-payout-cancel",
+              "action": "withdraw.fee_coupon.restored",
+              "entity_type": "withdraw",
+              "entity_id": "64052b020000000000000001",
+              "summary": "Restored fee coupon CLOSE20B after a cancelled account deletion",
+              "metadata": {
+                "coupon_id": "64052b040000000000000001",
+                "code": "CLOSE20B",
+                "previous_status": "pending",
+                "next_status": "rejected"
+              },
+              "_id": "<new id 2>",
+              "__v": 0
+            }
+          ],
+          "ordered": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "admin_activity_events",
+        "command": {
+          "insert": "admin_activity_events",
+          "documents": [
+            {
+              "occurred_at": {
+                "$date": "2026-12-06T05:00:00.000Z"
+              },
+              "actor_type": "system",
+              "actor_id": "system:account-closure-payout-cancel",
+              "action": "withdraw.status_changed",
+              "entity_type": "withdraw",
+              "entity_id": "64052b020000000000000001",
+              "summary": "Withdraw status pending → rejected: the member cancelled the account deletion",
+              "metadata": {
+                "from": "pending",
+                "to": "rejected",
+                "reason": "account_deletion_cancelled",
+                "account_closure_payout": true,
+                "companion_status_changes": 0,
+                "source": "cancel"
+              },
+              "_id": "<new id 3>",
+              "__v": 0
+            }
+          ],
+          "ordered": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "$transaction",
+        "command": {
+          "commitTransaction": 1,
+          "autocommit": false
+        }
+      }
+    ]
+  }
+}

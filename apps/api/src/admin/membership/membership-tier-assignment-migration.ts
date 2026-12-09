@@ -1,12 +1,8 @@
 import { randomUUID } from 'node:crypto';
 
-import mongoose, { Model } from 'mongoose';
+import mongoose from 'mongoose';
 
-import {
-  Membership,
-  MembershipDocument,
-  MembershipSchema,
-} from './schemas/membership.schema';
+import { createMongoMembershipTierAssignmentMigrationStore } from './membership-tier-assignment-migration.mongo.adapter';
 
 export const MEMBERSHIP_TIER_ASSIGNMENT_APPLY_CONFIRMATION =
   'APPLY_ISSUE_353_MEMBERSHIP_TIER_ASSIGNMENT_BOUNDARY';
@@ -251,50 +247,21 @@ export function mongoUriLooksProduction(uri: string): boolean {
   });
 }
 
-function defaultRuntime(): MembershipTierAssignmentMigrationRuntime {
+export function createDefaultMembershipTierAssignmentRuntime(
+  createStore: () => MembershipTierAssignmentMigrationStore = createMongoMembershipTierAssignmentMigrationStore,
+): MembershipTierAssignmentMigrationRuntime {
   return {
     connect: (uri) => mongoose.connect(uri),
     disconnect: () => mongoose.disconnect(),
     databaseName: () => mongoose.connection.db?.databaseName ?? '',
     now: () => new Date(),
     randomUUID,
-    createStore: () => {
-      const membershipModel = (mongoose.models[Membership.name] ??
-        mongoose.model(
-          Membership.name,
-          MembershipSchema,
-        )) as Model<MembershipDocument>;
-      return {
-        async inventory() {
-          const [total, missing, valid] = await Promise.all([
-            membershipModel.countDocuments({}),
-            membershipModel.countDocuments(
-              MEMBERSHIP_TIER_ASSIGNMENT_MISSING_FILTER,
-            ),
-            membershipModel.countDocuments({
-              tier_assignment_started_at: { $type: 'date' },
-            }),
-          ]);
-          return {
-            total,
-            missing,
-            valid,
-            malformed: total - missing - valid,
-          };
-        },
-        async backfillMissing(baseline) {
-          const result = await membershipModel.updateMany(
-            MEMBERSHIP_TIER_ASSIGNMENT_MISSING_FILTER,
-            { $set: { tier_assignment_started_at: baseline } },
-          );
-          return {
-            matched: result.matchedCount,
-            modified: result.modifiedCount,
-          };
-        },
-      };
-    },
+    createStore,
   };
+}
+
+function defaultRuntime(): MembershipTierAssignmentMigrationRuntime {
+  return createDefaultMembershipTierAssignmentRuntime();
 }
 
 /**

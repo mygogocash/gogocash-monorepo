@@ -1,5 +1,6 @@
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
 import { CountriesService } from 'src/countries/countries.service';
 import { applyMigrationFile } from 'src/data-access/postgres/apply-migration';
 import { optionalLocalMongoUri } from 'src/test-support/local-mongo-uri';
@@ -14,10 +15,6 @@ import {
   useRecordedApp,
   type RecordedRequest,
 } from 'src/test-support/recorded-response';
-import {
-  prismaOnPool,
-  type SpecPrismaClient,
-} from 'src/test-support/prisma-on-pool';
 
 import { PostgresHomeLayoutAdapter } from './home-layout.postgres.adapter';
 import { HomeLayoutPort } from './home-layout.port';
@@ -107,7 +104,6 @@ const STEPS: Array<[string, RecordedRequest]> = [
 describeBoth('home layout, recorded responses on PostgreSQL (#6410)', () => {
   let server: TestPostgres;
   let pool: ReturnType<TestPostgres['newPool']>;
-  let prisma: SpecPrismaClient;
   let adapter: PostgresHomeLayoutAdapter | undefined;
   let schema: string;
 
@@ -115,9 +111,8 @@ describeBoth('home layout, recorded responses on PostgreSQL (#6410)', () => {
     server = await startTestPostgres();
     schema = await server.createSchema('recorded');
     pool = server.newPool(4);
-    prisma = await prismaOnPool(pool);
     await applyMigrationFile(pool, '0008_market_home_layout.sql', schema);
-    adapter = new PostgresHomeLayoutAdapter(prisma, schema);
+    adapter = new PostgresHomeLayoutAdapter(pool, schema);
   }, 60_000);
 
   const port: HomeLayoutPort = {
@@ -126,7 +121,7 @@ describeBoth('home layout, recorded responses on PostgreSQL (#6410)', () => {
   };
 
   const { replay, connection } = useRecordedApp('home-layout', baseMongoUri!, {
-    modules: [HomeLayoutModule],
+    modules: [AdminGuardAccountsModule, HomeLayoutModule],
     newRowsIn: ['admin_activity_events'],
     guards: [AuthAdminGuard, RolesGuard],
     user: RECORDED_HQ_ADMIN,
@@ -135,7 +130,6 @@ describeBoth('home layout, recorded responses on PostgreSQL (#6410)', () => {
   });
 
   afterAll(async () => {
-    await prisma?.$disconnect().catch(() => undefined);
     await server?.stop();
   });
 

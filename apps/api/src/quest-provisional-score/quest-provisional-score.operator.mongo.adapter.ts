@@ -1,6 +1,15 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectConnection, InjectModel } from '@nestjs/mongoose';
+import {
+  getConnectionToken,
+  getModelToken,
+  InjectConnection,
+  InjectModel,
+} from '@nestjs/mongoose';
 import type { Connection, Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { Quest, type QuestDocument } from 'src/point/schemas/quest.schema';
 import {
   Conversion,
@@ -20,6 +29,7 @@ import {
   type QuestScoreStateRow,
   type QuestScoreWindowConversionRow,
 } from './quest-provisional-score.operator.port';
+import { PostgresQuestProvisionalScoreOperatorAdapter } from './quest-provisional-score.operator.postgres.adapter';
 import {
   QuestConversionScoreEvent,
   type QuestConversionScoreEventDocument,
@@ -305,5 +315,49 @@ export class MongoQuestProvisionalScoreOperatorAdapter extends QuestProvisionalS
 
 export const QUEST_PROVISIONAL_SCORE_OPERATOR_PROVIDER: Provider = {
   provide: QuestProvisionalScoreOperatorPort,
-  useClass: MongoQuestProvisionalScoreOperatorAdapter,
+  useFactory: (
+    pool?: Pool | null,
+    connection?: Connection,
+    projectionModel?: Model<QuestUserScoreProjection>,
+    questModel?: Model<QuestDocument>,
+    conversionModel?: Model<ConversionDocument>,
+    eventModel?: Model<QuestConversionScoreEventDocument>,
+    stateModel?: Model<QuestConversionScoreStateDocument>,
+  ): QuestProvisionalScoreOperatorPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresQuestProvisionalScoreOperatorAdapter(pool);
+    }
+    if (
+      !connection ||
+      !projectionModel ||
+      !questModel ||
+      !conversionModel ||
+      !eventModel ||
+      !stateModel
+    ) {
+      throw new Error(
+        'MongoQuestProvisionalScoreOperatorAdapter requires Mongoose connection and models when DATA_STORE is mongodb',
+      );
+    }
+    return new MongoQuestProvisionalScoreOperatorAdapter(
+      connection,
+      projectionModel,
+      questModel,
+      conversionModel,
+      eventModel,
+      stateModel,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getConnectionToken(), optional: true },
+    { token: getModelToken(QuestUserScoreProjection.name), optional: true },
+    { token: getModelToken(Quest.name), optional: true },
+    { token: getModelToken(Conversion.name), optional: true },
+    { token: getModelToken(QuestConversionScoreEvent.name), optional: true },
+    { token: getModelToken(QuestConversionScoreState.name), optional: true },
+  ],
 };

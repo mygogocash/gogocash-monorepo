@@ -147,7 +147,18 @@ export interface QuestOutboxDrainHarness {
    * The next ingestion insert-if-absent is refused by the store: with its
    * own duplicate-key error (`'duplicate'`) or another refusal (`'other'`).
    */
-  refuseNextIngestionUpsert(kind: 'duplicate' | 'other'): void;
+  refuseNextIngestionUpsert(kind: 'duplicate' | 'other'): void | Promise<void>;
+  /** Optional capabilities/hooks for non-Mongo stores (defaulting to Mongo/Fake). */
+  capabilities?: {
+    /** True when the store treats explicit `available_at: null` differently from absent. */
+    supportsExplicitNullAvailableAt?: boolean;
+    /** True when `(source_type, source_event_id)` distinguishes BSON types like `7` vs `'7'`. */
+    supportsBsonTypedSourceKey?: boolean;
+    /** True when `insertIngestionRetryableIfAbsent` uses native timestamps rather than `mongoose.now`. */
+    usesNativeUpdatedAt?: boolean;
+    /** Custom verifier for the non-duplicate refusal error on `insertIngestionRetryableIfAbsent`. */
+    isOtherRefusalError?: (error: unknown) => boolean;
+  };
 }
 
 function withoutStamps(row: Row): Row {
@@ -175,7 +186,7 @@ function claimed(row: Row, token = TOKEN): Row {
 }
 
 /** One row for every claim predicate, each meeting the others and failing that one. */
-function claimDecoys(): Row[] {
+function claimDecoys(includeExplicitNull = true): Row[] {
   return [
     outboxRow(1, { status: 'completed', completed_at: minutesAgo(50) }),
     outboxRow(2, { status: 'quarantined' }),
@@ -192,8 +203,16 @@ function claimDecoys(): Row[] {
       lease_token: 'leased-without-an-expiry',
       attempts: 1,
     }),
-    outboxRow(7, { available_at: null }),
-    outboxRow(8, { status: 'retryable', available_at: null, attempts: 1 }),
+    ...(includeExplicitNull
+      ? [
+          outboxRow(7, { available_at: null }),
+          outboxRow(8, {
+            status: 'retryable',
+            available_at: null,
+            attempts: 1,
+          }),
+        ]
+      : []),
     outboxRow(9, {
       status: 'completed',
       lease_expires_at: minutesAgo(1),
@@ -225,7 +244,9 @@ export function describeQuestOutboxDrainPortContract(
     describe('claimNext', () => {
       it('claims the oldest due row past a decoy for every predicate, and the next claim the next row', async () => {
         const store = harness();
-        const decoys = claimDecoys();
+        const decoys = claimDecoys(
+          store.capabilities?.supportsExplicitNullAvailableAt !== false,
+        );
         // Creation order, _id order and insertion order disagree: only the
         // sort by createdAt picks the expected row first.
         const second = outboxRow(20, { createdAt: minutesAgo(5) });
@@ -316,7 +337,9 @@ export function describeQuestOutboxDrainPortContract(
 
       it('answers null and changes nothing when no row is due', async () => {
         const store = harness();
-        const decoys = claimDecoys();
+        const decoys = claimDecoys(
+          store.capabilities?.supportsExplicitNullAvailableAt !== false,
+        );
         await store.insertOutbox(decoys);
         await expect(
           store.port().claimNext(TOKEN, NOW, EXPIRES),
@@ -721,6 +744,24 @@ export function describeQuestOutboxDrainPortContract(
           updatedAt: old,
         });
         await store.insertIngestions([target]);
+        if (store.capabilities?.usesNativeUpdatedAt) {
+          await expect(
+            store
+              .port()
+              .insertIngestionRetryableIfAbsent(
+                TYPE,
+                'account:1:created:v1',
+                'boom',
+              ),
+          ).resolves.toBe('applied');
+          const [stored] = await store.storedIngestionsWithStamps();
+          expect(stored.updatedAt).toBeInstanceOf(Date);
+          expect((stored.updatedAt as Date).getTime()).toBeGreaterThan(
+            old.getTime(),
+          );
+          expect(withoutStamps(stored)).toStrictEqual(withoutStamps(target));
+          return;
+        }
         const clock = jest.spyOn(mongoose, 'now').mockReturnValue(COMPLETED_AT);
         try {
           await expect(
@@ -742,7 +783,7 @@ export function describeQuestOutboxDrainPortContract(
 
       it('insertIngestionRetryableIfAbsent answers duplicate when the store refuses the insert as a duplicate key', async () => {
         const store = harness();
-        store.refuseNextIngestionUpsert('duplicate');
+        await store.refuseNextIngestionUpsert('duplicate');
         await expect(
           store
             .port()
@@ -757,16 +798,24 @@ export function describeQuestOutboxDrainPortContract(
 
       it('insertIngestionRetryableIfAbsent rethrows any other refusal', async () => {
         const store = harness();
-        store.refuseNextIngestionUpsert('other');
-        await expect(
-          store
-            .port()
-            .insertIngestionRetryableIfAbsent(
-              TYPE,
-              'account:1:created:v1',
-              'boom',
+        await store.refuseNextIngestionUpsert('other');
+        const call = store
+          .port()
+          .insertIngestionRetryableIfAbsent(
+            TYPE,
+            'account:1:created:v1',
+            'boom',
+          );
+        if (store.capabilities?.isOtherRefusalError) {
+          await expect(
+            call.then(
+              () => 'resolved',
+              (err) => store.capabilities!.isOtherRefusalError!(err),
             ),
-        ).rejects.toMatchObject({ code: 50 });
+          ).resolves.toBe(true);
+        } else {
+          await expect(call).rejects.toMatchObject({ code: 50 });
+        }
         expect(await store.storedIngestions()).toStrictEqual([]);
       });
     });
@@ -793,6 +842,9 @@ export function describeQuestOutboxDrainPortContract(
         'the $store keeps rows whose source_type differs only in BSON type, and refuses an identical pair',
         async ({ row, insert, stored }) => {
           const store = harness();
+          if (store.capabilities?.supportsBsonTypedSourceKey === false) {
+            return;
+          }
           const shared = { source_event_id: 'account:7:created:v1' };
           const numeric = row(71, { ...shared, source_type: 7 });
           const text = row(72, { ...shared, source_type: '7' });

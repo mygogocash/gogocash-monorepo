@@ -117,6 +117,10 @@ interface Harness {
   insert(rows: Partial<FenceFixtures>, tx: TransactionToken): Promise<void>;
   storedFences(): Promise<FenceRow[]>;
   storedFreeze(id: string): Promise<ReturnType<typeof storedFreeze>>;
+  capabilities?: {
+    /** PostgreSQL `quests` stores absent and explicit-null frozen_at identically as SQL NULL. */
+    omitFrozenAtNull?: boolean;
+  };
 }
 
 const wrongIdentities = [
@@ -194,7 +198,9 @@ export function describeQuestConfigFencePortContract(
         {
           _id: new Types.ObjectId(EXPLICIT_NULL),
           config_revision: 4,
-          task_v2_state_frozen_at: null,
+          task_v2_state_frozen_at: store.capabilities?.omitFrozenAtNull
+            ? undefined
+            : null,
         },
         {
           _id: new Types.ObjectId(MISSING_STATUS),

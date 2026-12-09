@@ -44,9 +44,9 @@ describe('MemberMergePort wiring (#6405 Part 5)', () => {
     expect(metadata(MODULE_METADATA.PROVIDERS)).toContain(
       MEMBER_MERGE_PORT_PROVIDER,
     );
-    expect(MEMBER_MERGE_PORT_PROVIDER).toEqual({
+    expect(MEMBER_MERGE_PORT_PROVIDER).toMatchObject({
       provide: MemberMergePort,
-      useClass: MongoMemberMergeAdapter,
+      useFactory: expect.any(Function),
     });
   });
 

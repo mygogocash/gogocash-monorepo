@@ -7,7 +7,6 @@ import {
 } from 'src/test-support/local-postgres';
 import { describeTransactionContract } from '../transaction.contract';
 import type { TransactionToken } from '../transaction.port';
-import { generatePrismaClient } from './generate-prisma-client';
 import {
   PostgresTransactionAdapter,
   isPostgresUniqueViolation,
@@ -16,7 +15,7 @@ import {
 } from './transaction.postgres.adapter';
 
 /**
- * #6408 Part 3a: the shared transaction contract, unchanged, on the Prisma
+ * #6408 Part 3a: the shared transaction contract, unchanged, on the direct-pg
  * adapter and a throwaway PostgreSQL 19. Without the binaries the spec skips.
  */
 const skipReason = postgresTestSkipReason();
@@ -48,7 +47,6 @@ describePostgres('PostgresTransactionAdapter on PostgreSQL (#6408)', () => {
   let reads: Pool;
 
   beforeAll(async () => {
-    generatePrismaClient();
     server = await startTestPostgres();
     schema = await server.createSchema('tx');
     pool = server.newPool(4);

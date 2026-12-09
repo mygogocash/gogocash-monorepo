@@ -20,6 +20,7 @@ import {
 } from 'src/test-support/recorded-service-call';
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 
+import { MongoAffiliateCatalogueAdapter } from './affiliate-catalogue.mongo.adapter';
 import type { AffiliateNetworkProvider } from './affiliate-provider.interface';
 import { AffiliateProviderRegistry } from './affiliate-provider.registry';
 import { MultiLinkRateRefreshService } from './multi-link-rate-refresh.service';
@@ -293,16 +294,24 @@ describeLocalMongo(
       },
     } as unknown as AdminActivityService;
 
+    // #6398 Part 8, PR B: the service reads and saves through the catalogue
+    // adapter, built over the same models. Nest sets its Fee Structure model
+    // as a property; the spec sets it here.
     const refresher = (
       offerModel: Model<Offer> = offers,
       feeRateModel: Model<FeeRate> = feeRates,
-    ) =>
-      new MultiLinkRateRefreshService(
-        offerModel as never,
+    ) => {
+      const catalogue = new MongoAffiliateCatalogueAdapter(
+        offerModel,
+        {} as never,
+      );
+      Object.assign(catalogue, { feeRates: feeRateModel });
+      return new MultiLinkRateRefreshService(
+        catalogue,
         registry(),
         adminActivity,
-        feeRateModel as never,
       );
+    };
 
     // --- store helpers ----------------------------------------------------
 

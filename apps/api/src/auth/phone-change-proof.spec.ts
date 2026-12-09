@@ -167,7 +167,6 @@ function makeHarness(options: { wireProofs?: boolean } = {}) {
     unused,
     unused,
     unused,
-    unused,
     undefined,
     options.wireProofs === false ? undefined : proofs,
   );

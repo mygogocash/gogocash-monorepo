@@ -7,6 +7,7 @@ import { MODULE_METADATA } from '@nestjs/common/constants';
 import { buildReferralFriendJoinedNotifyHook } from 'src/notification/reward-notify.hooks';
 
 import { REFERRAL_FRIEND_JOINED_NOTIFY } from './account-registration.service';
+import { MongoQuestReferralProgrammeAdapter } from './quest-referral-programme.mongo.adapter';
 import { QuestTaskEngineModule } from './quest-task-engine.module';
 
 const KEY = 'referral:base:v1:referrer:referrer-1:referee:referee-9';
@@ -176,9 +177,10 @@ describe('QuestTaskEngineModule friend-joined notification wiring (#3101)', () =
       ) as FriendJoinedFactory[]
     ).find((entry) => entry?.provide === REFERRAL_FRIEND_JOINED_NOTIFY);
 
-  const programme = (stored: Record<string, unknown> | null) => ({
-    findOne: () => ({ lean: async () => stored }),
-  });
+  const programme = (stored: Record<string, unknown> | null) =>
+    new MongoQuestReferralProgrammeAdapter({
+      findOne: () => ({ lean: async () => stored }),
+    } as never);
 
   it.each([
     [

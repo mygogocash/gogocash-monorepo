@@ -1,7 +1,12 @@
 import { BadRequestException } from '@nestjs/common';
 import type { ClientSession, Model, Types } from 'mongoose';
 
-import { NOT_ERASED, assertMemberNotErased } from './erased-member-refusal';
+import { assertMemberNotErased } from './erased-member-refusal';
+import {
+  createMongoMyCashbackLinkSubjectStore,
+  isMyCashbackLinkSubjectStore,
+  type MyCashbackLinkSubjectStore,
+} from './mycashback-link-subject.mongo.adapter';
 import type { User } from './schemas/user.schema';
 
 /**
@@ -17,12 +22,6 @@ import type { User } from './schemas/user.schema';
  */
 export const USER_NOT_LINKABLE_MESSAGE = 'This user cannot be linked.';
 
-/** The member fields {@link assertMyCashbackLinkSubject} reads; select both. */
-const MYCASHBACK_LINK_SUBJECT_PROJECTION = {
-  anonymized_at: 1,
-  deletion_requested_at: 1,
-} as const;
-
 export function assertMyCashbackLinkSubject(member: {
   anonymized_at?: unknown;
   deletion_requested_at?: unknown;
@@ -31,6 +30,18 @@ export function assertMyCashbackLinkSubject(member: {
   if (member.deletion_requested_at) {
     throw new BadRequestException(USER_NOT_LINKABLE_MESSAGE);
   }
+}
+
+function myCashbackLinkSubjectStoreOf(
+  usersOrStore:
+    Pick<Model<User>, 'updateOne' | 'findOne'> | MyCashbackLinkSubjectStore,
+): MyCashbackLinkSubjectStore {
+  if (isMyCashbackLinkSubjectStore(usersOrStore)) {
+    return usersOrStore;
+  }
+  return createMongoMyCashbackLinkSubjectStore(
+    usersOrStore as Pick<Model<User>, 'updateOne' | 'findOne'>,
+  );
 }
 
 /**
@@ -44,7 +55,8 @@ export function assertMyCashbackLinkSubject(member: {
  * link.
  */
 export async function writeAdjudicatedLink(
-  users: Pick<Model<User>, 'updateOne' | 'findOne'>,
+  usersOrStore:
+    Pick<Model<User>, 'updateOne' | 'findOne'> | MyCashbackLinkSubjectStore,
   input: {
     userId: Types.ObjectId;
     accountId: Types.ObjectId;
@@ -52,34 +64,10 @@ export async function writeAdjudicatedLink(
     session?: ClientSession;
   },
 ): Promise<'linked' | 'user_gained_link'> {
-  const write = await users
-    .updateOne(
-      {
-        _id: input.userId,
-        ...NOT_ERASED,
-        deletion_requested_at: null,
-        $or: [
-          { mycashback_linked_ids: null },
-          { mycashback_linked_ids: { $size: 0 } },
-        ],
-      },
-      {
-        $set: {
-          mycashback_linked_ids: [input.accountId],
-          mycashback_linked_at: new Date(),
-          mycashback_linked_by: input.linkedBy,
-        },
-      },
-      input.session ? { session: input.session } : {},
-    )
-    .exec();
+  const store = myCashbackLinkSubjectStoreOf(usersOrStore);
+  const write = await store.claimEmptyLink(input);
   if (write.matchedCount === 1) return 'linked';
-  const current = await users
-    .findOne({ _id: input.userId })
-    .select(MYCASHBACK_LINK_SUBJECT_PROJECTION)
-    .session(input.session ?? null)
-    .lean()
-    .exec();
+  const current = await store.findLinkSubject(input.userId, input.session);
   if (current) assertMyCashbackLinkSubject(current);
   return 'user_gained_link';
 }

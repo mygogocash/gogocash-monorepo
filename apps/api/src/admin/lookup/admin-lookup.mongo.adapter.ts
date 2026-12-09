@@ -1,6 +1,11 @@
-import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { Injectable, type Provider } from '@nestjs/common';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
+
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
 import { mongoFilter, mongoNumberOrTextIn } from 'src/common/mongo-query';
 import { TRACKED_ORDER_PROJECTION } from 'src/offer/missing-order-tracked-order';
@@ -16,6 +21,7 @@ import {
   type AdminCountrySet,
 } from '../scope/admin-geo-scope';
 import { AdminLookupPort, type AdminLookupRow } from './admin-lookup.port';
+import { PostgresAdminLookupAdapter } from './admin-lookup.postgres.adapter';
 
 /** A slow plan fails instead of holding the pool, as in the universal search. */
 const READ_MAX_TIME_MS = 3_000;
@@ -163,7 +169,35 @@ export class MongoAdminLookupAdapter extends AdminLookupPort {
   }
 }
 
-export const ADMIN_LOOKUP_PORT_PROVIDER = {
+export const ADMIN_LOOKUP_PORT_PROVIDER: Provider = {
   provide: AdminLookupPort,
-  useClass: MongoAdminLookupAdapter,
+  useFactory: (
+    pool?: Pool | null,
+    conversionModel?: Model<Conversion>,
+    withdrawModel?: Model<Withdraw>,
+    claimModel?: Model<MissionOrder>,
+  ): AdminLookupPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresAdminLookupAdapter(pool);
+    }
+    if (!conversionModel || !withdrawModel || !claimModel) {
+      throw new Error(
+        'Conversion, Withdraw, and MissionOrder Mongoose models are required when DATA_STORE is not postgres',
+      );
+    }
+    return new MongoAdminLookupAdapter(
+      conversionModel,
+      withdrawModel,
+      claimModel,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Conversion.name), optional: true },
+    { token: getModelToken(Withdraw.name), optional: true },
+    { token: getModelToken(MissionOrder.name), optional: true },
+  ],
 };

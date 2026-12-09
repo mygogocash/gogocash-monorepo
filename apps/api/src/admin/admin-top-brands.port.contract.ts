@@ -236,7 +236,7 @@ function checked(port: AdminTopBrandsPort): AdminTopBrandsPort {
         Promise.resolve(
           (member as (...given: unknown[]) => unknown).apply(target, args),
         ).then((answer) => {
-          if (answer !== null) expectPlainRow(answer);
+          if (answer !== null && answer !== undefined) expectPlainRow(answer);
           return answer;
         });
     },
@@ -254,6 +254,119 @@ export function describeAdminTopBrandsPortContract(
     beforeEach(async () => {
       await harness.reset();
       port = checked(harness.port());
+    });
+
+    describe('offer membership and flag writes (#6402 Part 44b)', () => {
+      it('offer edit enabling Top Brand appends the offer to each device list', async () => {
+        const first = config(1, {
+          brands: [entry(4, '9%')],
+          brandsDesktop: [entry(2, '3%')],
+          brandsMobile: [entry(3, '5%')],
+        });
+        const otherMarket = config(2, { market: 'VN' });
+        await harness.store('configs', first, otherMarket);
+
+        await expect(
+          port.syncOfferTopBrandMembership(offerId(1), true),
+        ).resolves.toBeUndefined();
+
+        const [written, untouched] = await harness.stored('configs');
+        expect(written.brands).toStrictEqual([entry(2), entry(1)]);
+        expect(written.brandsDesktop).toStrictEqual([entry(2), entry(1)]);
+        expect(written.brandsMobile).toStrictEqual([entry(3), entry(1)]);
+        expect(untouched).toStrictEqual(asRow(otherMarket));
+      });
+
+      it.each([
+        ['offer edit clearing Top Brand', 1],
+        ['offer edit switching the offer off', 2],
+        ['offer rejection', 3],
+      ])('%s pulls its offer from all three lists', async (_site, target) => {
+        const first = config(1, {
+          brands: [entry(target), entry(4, '9%')],
+          brandsDesktop: [entry(5, '3%'), entry(target)],
+          brandsMobile: [entry(target), entry(6, '5%')],
+        });
+        const otherMarket = config(2, {
+          market: 'VN',
+          brands: [entry(target)],
+        });
+        await harness.store('configs', first, otherMarket);
+
+        await expect(
+          port.syncOfferTopBrandMembership(offerId(target), false),
+        ).resolves.toBeUndefined();
+
+        const [written, untouched] = await harness.stored('configs');
+        expect(written.brands).toStrictEqual([entry(4, '9%')]);
+        expect(written.brandsDesktop).toStrictEqual([entry(5, '3%')]);
+        expect(written.brandsMobile).toStrictEqual([entry(6, '5%')]);
+        expect(untouched).toStrictEqual(asRow(otherMarket));
+      });
+
+      it.each([
+        ['device lists', [1, 2], true],
+        ['legacy list', [2], false],
+      ] as const)(
+        'saving %s mirrors the selected offer flags',
+        async (_site, ids, firstOfferIsListed) => {
+          await harness.store(
+            'offers',
+            offer(3, { extra_store: true, countries_iso: ['VN'] }),
+            offer(1, { extra_store: false }),
+            offer(2, { extra_store: false }),
+            offer(4),
+          );
+
+          await expect(
+            port.mirrorTopBrandExtraStoreFlags(ids.map(offerId)),
+          ).resolves.toBeUndefined();
+
+          const stored = (await harness.stored('offers')).sort(
+            (a, b) => Number(a.offer_id) - Number(b.offer_id),
+          );
+          expect(stored[0].extra_store).toBe(firstOfferIsListed);
+          expect(stored[1].extra_store).toBe(true);
+          expect(stored[2].extra_store).toBe(false);
+          expect(stored[3]).not.toHaveProperty('extra_store');
+        },
+      );
+
+      it('refuses enabling an offer that would overflow a device list and writes nothing', async () => {
+        const full = config(1, {
+          brandsDesktop: Array.from({ length: 30 }, (_, n) => entry(n + 2)),
+        });
+        await harness.store('configs', full);
+
+        await expect(
+          port.syncOfferTopBrandMembership(offerId(1), true),
+        ).rejects.toThrow(
+          'Top brands is limited to 30 offers. Remove one from Top brands setup before enabling Top Brand.',
+        );
+        expect(await harness.stored('configs')).toStrictEqual([asRow(full)]);
+      });
+
+      it.each([
+        [
+          'membership pull',
+          (p: AdminTopBrandsPort) =>
+            p.syncOfferTopBrandMembership(offerId(1), false),
+        ],
+        [
+          'offer flag mirror',
+          (p: AdminTopBrandsPort) =>
+            p.mirrorTopBrandExtraStoreFlags([offerId(1)]),
+        ],
+      ] as const)(
+        'propagates the store refusal from the %s',
+        async (_site, write) => {
+          await expect(
+            settle(() => write(harness.brokenPort())),
+          ).rejects.toThrow(
+            /^(database unavailable|Namespace .* is a view, not a collection)$/,
+          );
+        },
+      );
     });
 
     const lists = (n: number) => ({

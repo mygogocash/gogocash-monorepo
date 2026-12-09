@@ -33,6 +33,12 @@ export interface AuthProviderAvailabilityContractHarness {
    */
   addLegacyCellFence(): Promise<void>;
   brokenPort(): AuthProviderAvailabilityPort;
+  /**
+   * True on PostgreSQL, where `auth_provider_availability.market` is a nullable
+   * text column so an omitted base market and a SQL `NULL` market read identically
+   * in `stored()`.
+   */
+  readonly nullableBaseMarket?: boolean;
 }
 
 const ACTOR = 'admin-1';
@@ -195,7 +201,7 @@ export function describeAuthProviderAvailabilityPortContract(
         {
           platform: 'ios',
           provider: 'apple',
-          market: undefined,
+          market: h.nullableBaseMarket ? null : undefined,
           enabled: true,
           updated_by: 'hand',
         },
@@ -234,7 +240,7 @@ export function describeAuthProviderAvailabilityPortContract(
         {
           platform: 'web',
           provider: 'google',
-          market: undefined,
+          market: h.nullableBaseMarket ? null : undefined,
           enabled: true,
           updated_by: 'seed',
         },

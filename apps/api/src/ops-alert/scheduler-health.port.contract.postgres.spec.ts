@@ -1,19 +1,13 @@
 import { applyMigrationFile } from 'src/data-access/postgres/apply-migration';
+import { type PgConnection } from 'src/data-access/postgres/pg-sql';
 import { sqlStateOf } from 'src/data-access/postgres/transaction-retry';
 import {
   postgresTestSkipReason,
   startTestPostgres,
   type TestPostgres,
 } from 'src/test-support/local-postgres';
-import {
-  prismaOnPool,
-  type SpecPrismaClient,
-} from 'src/test-support/prisma-on-pool';
 
-import {
-  PostgresSchedulerHealthAdapter,
-  type SchedulerHealthPrisma,
-} from './scheduler-health.postgres.adapter';
+import { PostgresSchedulerHealthAdapter } from './scheduler-health.postgres.adapter';
 import type { FlowHealthStamp, HeartbeatBeat } from './scheduler-health.port';
 import { describeSchedulerHealthPortContract } from './scheduler-health.port.contract';
 import type { ScheduledFlowKey } from './schemas/scheduled-flow-health.schema';
@@ -62,14 +56,9 @@ const DO_NOT_FAKE = [
   'clearTimeout',
 ] as const;
 
-function harness(
-  prisma: SpecPrismaClient,
-  pool: Pool,
-  schema: string,
-  brokenSchema: string,
-) {
+function harness(pool: Pool, schema: string, brokenSchema: string) {
   return {
-    port: () => new PostgresSchedulerHealthAdapter(prisma, schema),
+    port: () => new PostgresSchedulerHealthAdapter(pool, schema),
     reset: async () => {
       await pool.query(`TRUNCATE "${schema}".${HEARTBEATS}`);
       await pool.query(`TRUNCATE "${schema}".${FLOWS}`);
@@ -79,7 +68,7 @@ function harness(
     storeHeartbeat: (row: Record<string, unknown>) =>
       insertHeartbeat(pool, schema, row),
     storeFlow: (row: Record<string, unknown>) => insertFlow(pool, schema, row),
-    brokenPort: () => new PostgresSchedulerHealthAdapter(prisma, brokenSchema),
+    brokenPort: () => new PostgresSchedulerHealthAdapter(pool, brokenSchema),
   };
 }
 
@@ -189,7 +178,6 @@ describePostgres('PostgresSchedulerHealthAdapter on PostgreSQL (#6416)', () => {
   let server: TestPostgres;
   let schema: string;
   let pool: Pool;
-  let prisma: SpecPrismaClient;
   let brokenSchema: string;
 
   beforeAll(async () => {
@@ -197,7 +185,6 @@ describePostgres('PostgresSchedulerHealthAdapter on PostgreSQL (#6416)', () => {
     schema = await server.createSchema('main');
     brokenSchema = await server.createSchema('broken');
     pool = server.newPool();
-    prisma = await prismaOnPool(pool);
     await applyMigrationFile(pool, '0013_scheduler_health.sql', schema);
     // A view every read of which fails (division by zero) and which takes
     // no write (a view like this is not updatable). Each method reads or
@@ -218,16 +205,15 @@ describePostgres('PostgresSchedulerHealthAdapter on PostgreSQL (#6416)', () => {
   });
 
   afterAll(async () => {
-    await prisma?.$disconnect().catch(() => undefined);
     await server?.stop();
   });
 
   describeSchedulerHealthPortContract('PostgreSQL', () =>
-    harness(prisma, pool, schema, brokenSchema),
+    harness(pool, schema, brokenSchema),
   );
 
   it('refuses a schema name that is not lowercase letters, digits and _', () => {
-    const client = {} as SpecPrismaClient;
+    const client = {} as PgConnection;
     expect(
       () => new PostgresSchedulerHealthAdapter(client, 'a"; DROP'),
     ).toThrow(/schema name/);
@@ -260,7 +246,7 @@ describePostgres('PostgresSchedulerHealthAdapter on PostgreSQL (#6416)', () => {
   });
 
   describe('a rewritten row stays in the order it was first stored', () => {
-    const port = () => new PostgresSchedulerHealthAdapter(prisma, schema);
+    const port = () => new PostgresSchedulerHealthAdapter(pool, schema);
 
     beforeEach(async () => {
       await pool.query(`TRUNCATE "${schema}".${HEARTBEATS}`);
@@ -290,7 +276,7 @@ describePostgres('PostgresSchedulerHealthAdapter on PostgreSQL (#6416)', () => {
   });
 
   describe('missing-field and scope-widening', () => {
-    const port = () => new PostgresSchedulerHealthAdapter(prisma, schema);
+    const port = () => new PostgresSchedulerHealthAdapter(pool, schema);
 
     beforeEach(async () => {
       await pool.query(`TRUNCATE "${schema}".${HEARTBEATS}`);
@@ -489,7 +475,7 @@ describePostgres('PostgresSchedulerHealthAdapter on PostgreSQL (#6416)', () => {
   });
 
   describe('the last write wins, at a fixed clock', () => {
-    const port = () => new PostgresSchedulerHealthAdapter(prisma, schema);
+    const port = () => new PostgresSchedulerHealthAdapter(pool, schema);
 
     beforeEach(async () => {
       await pool.query(`TRUNCATE "${schema}".${HEARTBEATS}`);
@@ -693,15 +679,7 @@ describe('PostgresSchedulerHealthAdapter unique-violation mapping', () => {
   };
 
   function rawUniqueViolation(): Error {
-    const driver = new Error('driver');
-    (driver as { cause?: unknown }).cause = {
-      originalCode: '23505',
-      kind: 'postgres',
-    };
-    return Object.assign(new Error('Raw query failed'), {
-      code: 'P2010',
-      meta: { driverAdapterError: driver },
-    });
+    return Object.assign(new Error('unique violation'), { code: '23505' });
   }
 
   it('answers duplicate for a unique violation and throws any other store error', async () => {
@@ -713,9 +691,10 @@ describe('PostgresSchedulerHealthAdapter unique-violation mapping', () => {
       )
       .mockRejectedValueOnce(new Error('postgres down'));
     const port = new PostgresSchedulerHealthAdapter({
-      $executeRaw: execute,
-      $queryRaw: jest.fn(),
-    } as SchedulerHealthPrisma);
+      execute,
+      query: jest.fn(),
+      queryOne: jest.fn(),
+    } as PgConnection);
 
     await expect(port.recordBeat(storedBeat)).resolves.toBe('duplicate');
     await expect(port.recordBeat(storedBeat)).rejects.toThrow('check failed');

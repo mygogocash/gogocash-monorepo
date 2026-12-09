@@ -98,6 +98,8 @@ import {
   ChainRecordRejectedError,
 } from './withdraw-chain';
 import { WithdrawController } from './withdraw.controller';
+import { WITHDRAW_READ_PORT_PROVIDER } from './withdraw-read.mongo.adapter';
+import { WITHDRAW_STORE_PORT_PROVIDER } from './withdraw-store.mongo.adapter';
 import { WithdrawService } from './withdraw.service';
 
 /**
@@ -488,6 +490,8 @@ const unusedServices = [
   controllers: [WithdrawController],
   providers: [
     WithdrawService,
+    WITHDRAW_STORE_PORT_PROVIDER,
+    WITHDRAW_READ_PORT_PROVIDER,
     AdminActivityService,
     // #7389: AdminActivityService writes through this port.
     ADMIN_ACTIVITY_PORT_PROVIDER,

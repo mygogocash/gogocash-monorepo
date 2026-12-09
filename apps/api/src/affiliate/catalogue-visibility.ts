@@ -1,6 +1,8 @@
 import { Logger } from '@nestjs/common';
 import type { ClientSession, Types } from 'mongoose';
 
+import type { TransactionToken } from 'src/data-access/transaction.port';
+
 import type {
   AffiliateCataloguePort,
   CatalogueSweepRow,
@@ -328,7 +330,7 @@ export async function hideProgrammesMissingFromFeed(input: {
   patch: Record<string, unknown>;
   actor: CatalogueActor;
   now: Date;
-  session?: ClientSession;
+  session?: ClientSession | TransactionToken;
 }): Promise<CatalogueVisibilityRow[]> {
   const { catalogue, ...sweep } = input;
   const rows = await catalogue.hideProgrammesMissingFromFeed(sweep);

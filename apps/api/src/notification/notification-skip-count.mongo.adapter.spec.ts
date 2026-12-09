@@ -138,9 +138,14 @@ describe('MongoNotificationSkipCountAdapter queries', () => {
   });
 
   it('the provider binds the port to this adapter', () => {
-    expect(NOTIFICATION_SKIP_COUNT_PORT_PROVIDER).toEqual({
-      provide: NotificationSkipCountPort,
-      useClass: MongoNotificationSkipCountAdapter,
-    });
+    const provider = NOTIFICATION_SKIP_COUNT_PORT_PROVIDER as {
+      provide: unknown;
+      useFactory: (pool: unknown, model: unknown) => unknown;
+    };
+    expect(provider.provide).toBe(NotificationSkipCountPort);
+    expect(provider.useFactory(null, {})).toBeInstanceOf(
+      MongoNotificationSkipCountAdapter,
+    );
+    expect(() => provider.useFactory(null, undefined)).toThrow();
   });
 });

@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import { MODULE_METADATA, PARAMTYPES_METADATA } from '@nestjs/common/constants';
+import type { FactoryProvider, Provider } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { getModelToken } from '@nestjs/mongoose';
 
@@ -16,8 +17,9 @@ import { RolesGuard } from '../roles.guard';
 import { AdminScopeModule } from '../scope/admin-scope.module';
 import { AdminScopeService } from '../scope/admin-scope.service';
 import { PartnerListsController } from './partner-lists.controller';
-import { PARTNER_LISTS_PORT_PROVIDER } from './partner-lists.mongo.adapter';
+import { MongoPartnerListsAdapter } from './partner-lists.mongo.adapter';
 import { PartnerListsModule } from './partner-lists.module';
+import { PartnerListsPort } from './partner-lists.port';
 import { PartnerListsService } from './partner-lists.service';
 
 const importsOf = (mod: unknown): unknown[] =>
@@ -63,16 +65,27 @@ describe('PartnerListsModule wiring (#3112 accept this list)', () => {
         DataAccessModule,
       ]),
     );
-    expect(providersOf(PartnerListsModule)).toEqual(
+    const providers = providersOf(PartnerListsModule) as Provider[];
+    expect(providers).toEqual(
       expect.arrayContaining([
         PartnerListsService,
         AuthAdminGuard,
         RolesGuard,
         // #6402 Part 31: the baselines' port and the accept's transaction.
-        PARTNER_LISTS_PORT_PROVIDER,
+        MongoPartnerListsAdapter,
         TRANSACTION_PORT_PROVIDER,
       ]),
     );
+    expect(
+      providers.find(
+        (entry): entry is FactoryProvider<PartnerListsPort> =>
+          typeof entry === 'object' &&
+          entry !== null &&
+          'provide' in entry &&
+          entry.provide === PartnerListsPort &&
+          'useFactory' in entry,
+      ),
+    ).toBeDefined();
     expect(
       Reflect.getMetadata(PARAMTYPES_METADATA, PartnerListsController),
     ).toEqual([PartnerListsService, AdminScopeService]);

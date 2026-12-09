@@ -1,10 +1,19 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 
-import { CAMPAIGN_INBOX_CURSOR_PORT_PROVIDER } from './campaign-inbox-cursor.mongo.adapter';
-import { CAMPAIGN_INBOX_ITEM_PORT_PROVIDER } from './campaign-inbox-item.mongo.adapter';
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
+
+import { MongoCampaignInboxCursorAdapter } from './campaign-inbox-cursor.mongo.adapter';
+import { CampaignInboxCursorPort } from './campaign-inbox-cursor.port';
+import { PostgresCampaignInboxCursorAdapter } from './campaign-inbox-cursor.postgres.adapter';
+import { MongoCampaignInboxItemAdapter } from './campaign-inbox-item.mongo.adapter';
+import { CampaignInboxItemPort } from './campaign-inbox-item.port';
+import { PostgresCampaignInboxItemAdapter } from './campaign-inbox-item.postgres.adapter';
 import { CampaignInboxMemberDataService } from './campaign-inbox-member-data.service';
-import { NOTIFICATION_CAMPAIGN_PORT_PROVIDER } from './notification-campaign.mongo.adapter';
+import { MongoNotificationCampaignAdapter } from './notification-campaign.mongo.adapter';
+import { NotificationCampaignPort } from './notification-campaign.port';
+import { PostgresNotificationCampaignAdapter } from './notification-campaign.postgres.adapter';
 import {
   CampaignInboxCursor,
   CampaignInboxCursorSchema,
@@ -25,6 +34,7 @@ import {
  */
 @Module({
   imports: [
+    DataAccessModule,
     MongooseModule.forFeature([
       { name: CampaignInboxItem.name, schema: CampaignInboxItemSchema },
       { name: CampaignInboxCursor.name, schema: CampaignInboxCursorSchema },
@@ -35,9 +45,21 @@ import {
     ]),
   ],
   providers: [
-    CAMPAIGN_INBOX_ITEM_PORT_PROVIDER,
-    CAMPAIGN_INBOX_CURSOR_PORT_PROVIDER,
-    NOTIFICATION_CAMPAIGN_PORT_PROVIDER,
+    ...createStorePortProvider(
+      CampaignInboxItemPort,
+      MongoCampaignInboxItemAdapter,
+      (pool) => new PostgresCampaignInboxItemAdapter(pool),
+    ),
+    ...createStorePortProvider(
+      CampaignInboxCursorPort,
+      MongoCampaignInboxCursorAdapter,
+      (pool) => new PostgresCampaignInboxCursorAdapter(pool),
+    ),
+    ...createStorePortProvider(
+      NotificationCampaignPort,
+      MongoNotificationCampaignAdapter,
+      (pool) => new PostgresNotificationCampaignAdapter(pool),
+    ),
     CampaignInboxMemberDataService,
   ],
   exports: [CampaignInboxMemberDataService],

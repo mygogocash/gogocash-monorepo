@@ -1,18 +1,26 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Types, type Model } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { MULTI_LINK_PARTNER_SOURCES } from 'src/affiliate/multi-link-brands';
 import { brandSlugTakenFilter } from 'src/brand/brand-slug';
 import { Brand } from 'src/brand/schemas/brand.schema';
 import { mongoSetUpdate } from 'src/common/mongo-query';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import {
+  mongoSessionOf,
+  POSTGRES_POOL_MISSING_MESSAGE,
+} from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 import { plainRows } from 'src/offer/offer-plain-rows';
 import { Coupon } from 'src/offer/schemas/coupon.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
+
+import { PostgresBrandPagesAdapter } from './brand-pages.postgres.adapter';
 
 import {
   BRAND_PAGE_BRAND_FIELDS,
@@ -469,5 +477,32 @@ export class MongoBrandPagesAdapter extends BrandPagesPort {
 /** The provider every module that builds `BrandPagesService` lists. */
 export const BRAND_PAGES_PORT_PROVIDER: Provider = {
   provide: BrandPagesPort,
-  useClass: MongoBrandPagesAdapter,
+  useFactory: (
+    pool?: Pool | null,
+    offerModel?: Model<Offer>,
+    brandModel?: Model<Brand>,
+    couponModel?: Model<Coupon>,
+    feeRateModel?: Model<FeeRate>,
+  ): BrandPagesPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      return new PostgresBrandPagesAdapter(pool);
+    }
+    if (!offerModel || !brandModel || !couponModel || !feeRateModel) {
+      throw new Error('Models are missing for BrandPagesPort');
+    }
+    return new MongoBrandPagesAdapter(
+      offerModel,
+      brandModel,
+      couponModel,
+      feeRateModel,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+    { token: getModelToken(Brand.name), optional: true },
+    { token: getModelToken(Coupon.name), optional: true },
+    { token: getModelToken(FeeRate.name), optional: true },
+  ],
 };

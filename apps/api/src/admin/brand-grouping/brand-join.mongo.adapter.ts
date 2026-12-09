@@ -1,8 +1,15 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Types, type ClientSession, type Model } from 'mongoose';
+import type { Pool } from 'pg';
 import type { AdminV2BrandMatchPartner } from '@gogocash/contracts';
 
+import {
+  requirePlainString,
+  requireStrictFiniteNumber,
+} from 'src/common/mongo-query';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import { Brand } from 'src/brand/schemas/brand.schema';
 import { BrandRoute } from 'src/brand/schemas/brand-route.schema';
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
@@ -10,6 +17,7 @@ import {
   duplicateIn,
   isMongoDuplicateKey,
   mongoSessionOf,
+  POSTGRES_POOL_MISSING_MESSAGE,
 } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import { plainRows } from 'src/offer/offer-plain-rows';
@@ -25,6 +33,7 @@ import {
   type ProgramRow,
   type ProgramStatus,
 } from './brand-join.port';
+import { PostgresBrandJoinAdapter } from './brand-join.postgres.adapter';
 import { BrandJoin } from './brand-join.schema';
 
 /** The campaign row: identity, holder, countries, and what Undo guards. */
@@ -117,7 +126,10 @@ export class MongoBrandJoinAdapter extends BrandJoinPort {
   // -------------------------------------------------------------------
 
   async joinByRequest(requestId: string): Promise<JoinRow | null> {
-    const row = await this.joinModel.findOne({ request_id: requestId }).lean();
+    const safeRequestId = requirePlainString(requestId, 'request id');
+    const row = await this.joinModel
+      .findOne({ request_id: safeRequestId })
+      .lean();
     return row ? rowOf<JoinRow>(row) : null;
   }
 
@@ -130,9 +142,15 @@ export class MongoBrandJoinAdapter extends BrandJoinPort {
     partner: AdminV2BrandMatchPartner,
     campaignId: number,
   ): Promise<ProgramRow[]> {
-    const source = partner === 'involve' ? { $in: ['involve', null] } : partner;
+    const safePartner = requirePlainString(
+      partner,
+      'partner',
+    ) as AdminV2BrandMatchPartner;
+    const safeCampaignId = requireStrictFiniteNumber(campaignId, 'campaign id');
+    const source =
+      safePartner === 'involve' ? { $in: ['involve', null] } : safePartner;
     const rows = await this.offerModel
-      .find({ source, offer_id: campaignId } as Record<string, unknown>)
+      .find({ source, offer_id: safeCampaignId } as Record<string, unknown>)
       .select(CAMPAIGN_FIELDS)
       .limit(2)
       .lean()
@@ -372,5 +390,32 @@ export class MongoBrandJoinAdapter extends BrandJoinPort {
 
 export const BRAND_JOIN_PORT_PROVIDER: Provider = {
   provide: BrandJoinPort,
-  useClass: MongoBrandJoinAdapter,
+  useFactory: (
+    pool?: Pool | null,
+    offerModel?: Model<Offer>,
+    brandModel?: Model<Brand>,
+    joinModel?: Model<BrandJoin>,
+    routeModel?: Model<BrandRoute>,
+  ): BrandJoinPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      return new PostgresBrandJoinAdapter(pool);
+    }
+    if (!offerModel || !brandModel || !joinModel || !routeModel) {
+      throw new Error('Models are missing for BrandJoinPort');
+    }
+    return new MongoBrandJoinAdapter(
+      offerModel,
+      brandModel,
+      joinModel,
+      routeModel,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+    { token: getModelToken(Brand.name), optional: true },
+    { token: getModelToken(BrandJoin.name), optional: true },
+    { token: getModelToken(BrandRoute.name), optional: true },
+  ],
 };

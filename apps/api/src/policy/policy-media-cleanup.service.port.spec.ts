@@ -9,8 +9,8 @@ import { CategoryIntegrityModule } from './category-integrity.module';
 import {
   MongoPolicyMediaCleanupAdapter,
   POLICY_MEDIA_CLEANUP_CALLER_SESSION_PROVIDER,
-  POLICY_MEDIA_CLEANUP_PORT_PROVIDER,
 } from './policy-media-cleanup.mongo.adapter';
+import { PolicyMediaCleanupPort } from './policy-media-cleanup.port';
 import { PolicyMediaCleanupService } from './policy-media-cleanup.service';
 
 /**
@@ -318,7 +318,9 @@ describe('PolicyMediaCleanupService on its port (#6462 Part 4)', () => {
         CategoryIntegrityModule,
       ) as unknown[]) ?? [];
     expect(providers).toContain(MongoPolicyMediaCleanupAdapter);
-    expect(providers).toContain(POLICY_MEDIA_CLEANUP_PORT_PROVIDER);
+    expect(providers).toContainEqual(
+      expect.objectContaining({ provide: PolicyMediaCleanupPort }),
+    );
     expect(providers).toContain(POLICY_MEDIA_CLEANUP_CALLER_SESSION_PROVIDER);
     expect(providers).toContain(PolicyMediaCleanupService);
   });

@@ -1,6 +1,10 @@
-import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { Injectable, type FactoryProvider } from '@nestjs/common';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { Quest } from 'src/point/schemas/quest.schema';
 import { User } from 'src/user/schemas/user.schema';
 
@@ -10,6 +14,7 @@ import {
   type QuestReferralEarningsQuest,
   type QuestReferralEarningsUsername,
 } from './quest-referral-earnings.port';
+import { PostgresQuestReferralEarningsAdapter } from './quest-referral-earnings.postgres.adapter';
 import { QuestTaskProgress } from './schemas/quest-task-progress.schema';
 
 @Injectable()
@@ -70,7 +75,35 @@ export class MongoQuestReferralEarningsAdapter extends QuestReferralEarningsPort
   }
 }
 
-export const QUEST_REFERRAL_EARNINGS_PORT_PROVIDER: Provider = {
+export const QUEST_REFERRAL_EARNINGS_PORT_PROVIDER: FactoryProvider = {
   provide: QuestReferralEarningsPort,
-  useClass: MongoQuestReferralEarningsAdapter,
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Quest.name), optional: true },
+    { token: getModelToken(User.name), optional: true },
+    { token: getModelToken(QuestTaskProgress.name), optional: true },
+  ],
+  useFactory: (
+    pool?: Pool,
+    questModel?: Model<Quest>,
+    userModel?: Model<User>,
+    progressModel?: Model<QuestTaskProgress>,
+  ): QuestReferralEarningsPort => {
+    if (resolveDataStoreConfig().store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresQuestReferralEarningsAdapter(pool);
+    }
+    if (!questModel || !userModel || !progressModel) {
+      throw new Error(
+        'Quest, User, and QuestTaskProgress Mongoose models are required when DATA_STORE=mongo',
+      );
+    }
+    return new MongoQuestReferralEarningsAdapter(
+      questModel,
+      userModel,
+      progressModel,
+    );
+  },
 };
