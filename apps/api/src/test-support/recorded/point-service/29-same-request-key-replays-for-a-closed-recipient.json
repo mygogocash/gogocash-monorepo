@@ -1,0 +1,66 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/point/admin-create-point",
+    "headers": {
+      "idempotency-key": "grant-req-0001"
+    },
+    "body": {
+      "point_name": "Welcome bonus",
+      "point_amount": 100,
+      "user": "64030b000000000000000022"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "134",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"86-vYwY0YD9wa1ZM+sTiedCVfWXzyk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "point_id": "64030b000000000000000745",
+      "point_name": "Welcome bonus",
+      "point": 100,
+      "user_id": "64030b000000000000000022",
+      "duplicate": true
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "64030b000000000000000022"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "idempotency_key": "<ledger key: request key grant-req-0001>"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      }
+    ],
+    "points": [],
+    "users": [],
+    "admin_activity_events": [],
+    "AnalyticsService.capture": [],
+    "QuestProvisionalScoreService.refreshPointDerivedProjection": [],
+    "errors": []
+  }
+}

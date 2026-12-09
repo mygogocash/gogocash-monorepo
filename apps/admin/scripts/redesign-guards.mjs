@@ -531,7 +531,7 @@ function optionsText(code, args) {
   let resolved = args;
   for (const name of names) {
     const decl = new RegExp(
-      `\\b(?:const|let|var)\\s+${name.replace(/\$/g, "\\$")}\\s*(?::[^=;]+)?=\\s*\\{`,
+      `\\b(?:const|let|var)\\s+${escapeRegExp(name)}\\s*(?::[^=;]+)?=\\s*\\{`,
     ).exec(code);
     if (decl)
       resolved += ` ${balancedFrom(code, decl.index + decl[0].length - 1)}`;
@@ -543,10 +543,14 @@ function optionsText(code, args) {
  * The argument text of every `NAME.format(...)` (or `formatToParts`,
  * `formatRange`) in the file: what a formatter kept under `NAME` prints.
  */
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 function keptFormatCalls(code, name) {
   if (!name) return [];
   const call = new RegExp(
-    `(?<![\\w$.])${name.replace(/\$/g, "\\$")}\\s*\\??\\.\\s*format(?:ToParts|Range|RangeToParts)?\\s*\\(`,
+    `(?<![\\w$.])${escapeRegExp(name)}\\s*\\??\\.\\s*format(?:ToParts|Range|RangeToParts)?\\s*\\(`,
     "g",
   );
   return [...code.matchAll(call)].map((m) =>
@@ -670,7 +674,7 @@ export function scanSource(source, relFile) {
 
   const clientNames = ["(?:[\\w$]+\\.)*QueryClient"];
   for (const m of code.matchAll(/\bQueryClient\s+as\s+([A-Za-z_$][\w$]*)/g)) {
-    clientNames.push(m[1].replace(/\$/g, "\\$"));
+    clientNames.push(escapeRegExp(m[1]));
   }
   const newClient = new RegExp(
     `\\bnew\\s+(${clientNames.join("|")})\\s*\\(`,
@@ -790,7 +794,7 @@ export function scanSource(source, relFile) {
       );
     }
     for (const imported of code.matchAll(KIT_ERROR_LINE_IMPORT)) {
-      const name = (imported[1] ?? imported[2]).replace(/\$/g, "\\$");
+      const name = escapeRegExp(imported[1] ?? imported[2]);
       // `:` is a ternary's else branch: `{error == null ? null : <Line />}`.
       const mounted = new RegExp(
         String.raw`(?:&&|\|\||\?|:)\s*\(?\s*<${name}(?![\w$])`,

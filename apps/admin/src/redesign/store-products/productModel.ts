@@ -8,6 +8,8 @@ import type {
   AdminV2CatalogProductStatus,
 } from "@gogocash/contracts";
 
+import { slugifyWithSeparator } from "@/lib/securityPrimitives";
+
 import type { StatusName } from "../ui/statusTones";
 
 export const PRODUCT_FETCH_LIMIT = 100;
@@ -280,12 +282,7 @@ export function findDuplicateSku(
 }
 
 function slugify(title: string): string {
-  return title
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 160);
+  return slugifyWithSeparator(title, "-").slice(0, 160);
 }
 
 export type ProductSavePayload = {

@@ -32,6 +32,11 @@ export interface AdminLookupContractHarness {
   store(kind: AdminLookupStoreKind, ...rows: Row[]): Promise<void>;
   /** A port whose every read fails, as a database that is down. */
   brokenPort(): AdminLookupPort;
+  /**
+   * False on PostgreSQL where `conversion_id_1` (`0006`) is unique, preventing
+   * multiple `conversions` rows with the same `conversion_id`.
+   */
+  readonly supportsDuplicateConversionId?: boolean;
 }
 
 const MEMBER = 1;
@@ -260,6 +265,7 @@ export function describeAdminLookupPortContract(
       });
 
       it('answers the newest records first by their order time, not by their ids', async () => {
+        if (h.supportsDuplicateConversionId === false) return;
         const same = (n: number, d: number) =>
           conversion(n, {
             conversion_id: 640206900,
@@ -274,6 +280,7 @@ export function describeAdminLookupPortContract(
       });
 
       it('answers at most the limit, the newest ones', async () => {
+        if (h.supportsDuplicateConversionId === false) return;
         const same = (n: number, d: number) =>
           conversion(n, {
             conversion_id: 640206901,
@@ -500,6 +507,26 @@ export function describeAdminLookupPortContract(
       for (const [method, kind, row, read, answer] of READS) {
         for (const [scope, set, kept] of SCOPES) {
           it(`${method} keeps the ${kept.length} market(s) ${kept.join(', ') || '(none)'} for ${scope}`, async () => {
+            if (
+              method === 'findConversionsById' &&
+              h.supportsDuplicateConversionId === false
+            ) {
+              for (const [index, [label, market]] of MARKETS.entries()) {
+                await h.reset();
+                const convId = 640206950 + index;
+                const stored = conversion(20 + index, {
+                  conversion_id: convId,
+                  ...market,
+                });
+                await store('conversions', stored);
+                await expect(
+                  h.port().findConversionsById(String(convId), set, 11),
+                ).resolves.toStrictEqual(
+                  kept.includes(label) ? conversionsOf(stored) : [],
+                );
+              }
+              return;
+            }
             // One row per market, each a day newer than the one before.
             const rows = MARKETS.map(([, market], index) =>
               row(20 + index, market),

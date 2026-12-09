@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/check-my-cashback"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "128",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"80-QkT2hK86l+Xh/bjSiqXy6qusk0k\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T10:08:00.000Z",
+      "path": "/withdraw/check-my-cashback"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640522000000000000000001\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/check-my-cashback -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "fx": [],
+    "outside": []
+  }
+}

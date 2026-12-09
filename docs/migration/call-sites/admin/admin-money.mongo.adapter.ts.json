@@ -1,0 +1,20 @@
+{
+  "file": "admin/admin-money.mongo.adapter.ts",
+  "module": "admin",
+  "calls": 6,
+  "inTransaction": 3,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "FeeRate",
+      "calls": 5,
+      "passingSession": 2
+    },
+    {
+      "model": "BrandTermsVersion",
+      "calls": 1,
+      "passingSession": 1
+    }
+  ]
+}

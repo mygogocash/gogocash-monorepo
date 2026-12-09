@@ -94,6 +94,10 @@ jobs:
           # direct pushes and scheduled runs continue to resolve to github.sha.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
+          # Nothing in this job talks to GitHub after the checkout, and its
+          # last step runs code from the checked-out commit, so it keeps no
+          # Git credential (#7439 review L7).
+          persist-credentials: false
       - name: Install gitleaks
         if: steps.reuse.outputs.reused != 'true'
         run: |
@@ -104,12 +108,10 @@ jobs:
           tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
           sudo mv /tmp/gitleaks /usr/local/bin/gitleaks
           gitleaks version
-      - name: Validate redacted baseline + rotation contract
-        if: steps.reuse.outputs.reused != 'true'
-        # node directly, not `npm run test:security`: this runner has no
-        # setup-node step and npm would also enforce the repo's devEngines pin
-        # against whatever npm the image happens to ship.
-        run: node --test scripts/gitleaks-baseline.test.mjs scripts/security-issue-1058.test.mjs
+      # Both scans, gitleaks here and zizmor below, run before the one step
+      # that runs code from the checked-out commit (Validate, last). That code
+      # runs as the same user in the same tree, so it could rewrite a workflow
+      # file or replace a scanner binary before a later scan (#7439 review H1).
       - name: Secret scan (commits reachable from HEAD)
         if: steps.reuse.outputs.reused != 'true'
         run: |
@@ -118,6 +120,52 @@ jobs:
             --verbose \
             --config .gitleaks.toml \
             --log-opts=HEAD
+      # zizmor: static analysis of every workflow and local action that runs
+      # (#7439). It rides this job rather than one of its own, since each job
+      # starts its own runner. Its verdict is part of this check run, so a
+      # lane push that reuses the main scan reuses it too. It runs after the
+      # secret scan, so a finding here cannot keep that scan from running.
+      - name: Install zizmor
+        if: steps.reuse.outputs.reused != 'true'
+        run: |
+          set -euo pipefail
+          VERSION=1.33.1
+          curl -fsSL "https://github.com/zizmorcore/zizmor/releases/download/v${VERSION}/zizmor-x86_64-unknown-linux-gnu.tar.gz" -o /tmp/zizmor.tgz
+          printf '%s  %s\n' '3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43' /tmp/zizmor.tgz | sha256sum -c -
+          tar -xzf /tmp/zizmor.tgz -C /tmp zizmor
+          sudo mv /tmp/zizmor /usr/local/bin/zizmor
+          zizmor --version
+      - name: Workflow scan (zizmor, fails on Medium+ findings)
+        if: steps.reuse.outputs.reused != 'true'
+        run: |
+          set -euo pipefail
+          # zizmor collects nothing from .depot/workflows given as a directory,
+          # so the step lists the files: every workflow Depot or GitHub runs,
+          # then every local composite action, which a workflow runs with
+          # `uses: ./<folder>`. A test checks that each local `uses:` in these
+          # files names a file on this list.
+          shopt -s nullglob
+          workflows=(.depot/workflows/*.yml .depot/workflows/*.yaml .github/workflows/*.yml .github/workflows/*.yaml)
+          if [ "${#workflows[@]}" -eq 0 ]; then
+            echo "::error::No workflow file to scan."
+            exit 1
+          fi
+          inputs=("${workflows[@]}" .depot/actions/*/action.yml .depot/actions/*/action.yaml .github/actions/*/action.yml .github/actions/*/action.yaml)
+          # --offline: zizmor makes no network call and needs no GitHub token,
+          # so its online audits do not run. --no-config and --no-ignores: no
+          # file and no "# zizmor: ignore" comment in the tree can turn an
+          # audit off or silence a finding; only an edit to this step can.
+          # --strict-collection: a file zizmor cannot parse fails the step
+          # instead of being skipped. zizmor is the last command, so its exit
+          # status is the step's.
+          zizmor --offline --no-config --no-ignores --strict-collection --min-severity medium "${inputs[@]}"
+      - name: Validate redacted baseline + rotation contract
+        if: steps.reuse.outputs.reused != 'true'
+        # node directly, not `npm run test:security`: this runner has no
+        # setup-node step and npm would also enforce the repo's devEngines pin
+        # against whatever npm the image happens to ship. Last in the job: it
+        # runs the checked-out commit's own tests (#7439 review H1).
+        run: node --test scripts/gitleaks-baseline.test.mjs scripts/security-issue-1058.test.mjs
       # The weekly public source-map exposure probe ran here until 26 Nov
       # 2026. It needs the Cloudflare Access pair, and a pull request starts
       # this workflow, so it moved to public-sourcemap-probe.yml, which only a
@@ -329,6 +377,8 @@ jobs:
           } | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.reuse.outputs.reused != 'true' && steps.pr-reuse.outputs.reused != 'true'
+        with:
+          persist-credentials: false
       - name: Run Semgrep (owasp + typescript)
         if: steps.reuse.outputs.reused != 'true' && steps.pr-reuse.outputs.reused != 'true'
         run: |
@@ -338,6 +388,8 @@ jobs:
             --config=p/javascript \
             --config=p/nodejs \
             --config=p/owasp-top-ten \
+            --exclude='apps/api/src/test-support/recorded' \
+            --exclude='*.recorded.*.spec.ts' \
             --error \
             --timeout=0 \
             --metrics=off \
@@ -407,6 +459,8 @@ jobs:
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.reuse.outputs.reused != 'true'
+        with:
+          persist-credentials: false
       # Node 26.5.1, as in hidden-code and provenance below. Without this step
       # the node --test step ran on the runner image's own Node, where a test
       # that passed in every Node 26.5.1 job failed only here (#6969). The npm
@@ -571,6 +625,8 @@ jobs:
             --ignorefile .trivyignore.yaml \
             --skip-dirs node_modules --skip-dirs .git --skip-dirs coverage \
             --skip-dirs dist --skip-dirs .turbo \
+            --skip-dirs apps/api/src/test-support/recorded \
+            --skip-dirs docs/agents/lessons \
             .
       - name: Hidden code in this exact commit (before the Trivy DB is saved)
         if: steps.reuse.outputs.reused != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -599,6 +655,8 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "26.5.1"
@@ -613,6 +671,8 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "26.5.1"

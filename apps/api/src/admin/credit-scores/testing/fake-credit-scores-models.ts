@@ -504,20 +504,28 @@ class FakeWrite {
   }
 }
 
-/** The `$set` of an update: the one operator the port's updates send. */
-function setOf(update: Doc): Doc {
+/** The `$set` (and optional `$setOnInsert`) of an update. */
+function updateOperators(update: Doc): { set: Doc; setOnInsert: Doc } {
   const operators = Object.keys(update);
   if (operators.length === 0) throw new Error('an update sets something');
   if (operators.every((key) => !key.startsWith('$'))) {
     // Mongoose sends an update with no operator as a `$set` of it.
-    return update;
+    return { set: update, setOnInsert: {} };
   }
-  if (operators.length !== 1 || operators[0] !== '$set') {
+  const allowed = new Set(['$set', '$setOnInsert']);
+  if (!operators.every((key) => allowed.has(key))) {
     throw new Error(
-      `the fake updates with $set alone, not ${operators.join(', ')}`,
+      `the fake updates with $set/$setOnInsert alone, not ${operators.join(', ')}`,
     );
   }
-  return update.$set as Doc;
+  return {
+    set: (update.$set as Doc | undefined) ?? {},
+    setOnInsert: (update.$setOnInsert as Doc | undefined) ?? {},
+  };
+}
+
+function setOf(update: Doc): Doc {
+  return updateOperators(update).set;
 }
 
 /** Just enough of a Mongoose model over one collection. */
@@ -594,7 +602,9 @@ class FakeModel {
     let isLean = false;
     const write = new FakeWrite(this.collection, () => {
       const now = new Date();
-      const set = this.stamped(setOf(update), now);
+      const { set: rawSet, setOnInsert: explicitOnInsert } =
+        updateOperators(update);
+      const set = this.stamped(rawSet, now);
       const index = this.collection.docs.findIndex((doc) => matches(doc, cast));
       let before: Doc | null = null;
       let after: Doc | null = null;
@@ -604,8 +614,12 @@ class FakeModel {
         this.collection.docs[index] = after;
       } else if (options.upsert === true) {
         const defaults = this.schema.defaults?.() ?? {};
+        const mergedDefaults = {
+          ...defaults,
+          ...structuredCopy(explicitOnInsert),
+        };
         const onInsert = Object.fromEntries(
-          Object.entries(defaults).filter(([key]) => !(key in set)),
+          Object.entries(mergedDefaults).filter(([key]) => !(key in set)),
         );
         after = {
           _id: new Types.ObjectId(),

@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/withdraw/payout-details",
+    "body": {
+      "account_number": "2222222222",
+      "account_name": "Synthetic Member",
+      "bank_name": "Synthetic Bank"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "142",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8e-3afViUYe475vcX446DSz+Hc5Glc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The user id you provided is not valid.",
+      "timestamp": "2099-11-15T08:34:00.000Z",
+      "path": "/withdraw/payout-details"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /withdraw/payout-details -> 400: The user id you provided is not valid.",
+          "BadRequestException: The user id you provided is not valid."
+        ]
+      }
+    ],
+    "balanceGate": [],
+    "chain": [],
+    "outside": []
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rewards/scheduled/640517000000000000000005/cancel",
+    "headers": {
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "reason": "Synthetic reason the admin typed"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "221",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"dd-odwJkTN8yJPYfpLUMMcuUNocsMs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This reward was already paid, so it cannot be cancelled.",
+      "code": "REWARD_ALREADY_PAID",
+      "timestamp": "2099-11-15T11:52:00.000Z",
+      "path": "/admin/rewards/scheduled/640517000000000000000005/cancel"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "findAndModify scheduled_rewards {\"findAndModify\":\"scheduled_rewards\",\"query\":{\"_id\":{\"$oid\":\"640517000000000000000005\"},\"status\":\"scheduled\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_token\":1,\"lease_expires_at\":1},\"$set\":{\"status\":\"cancelled\",\"cancelled_at\":{\"$date\":\"2099-11-15T11:52:00.000Z\"},\"cancelled_by\":\"recorder@example.invalid\",\"cancelled_by_id\":\"recorder-admin\",\"cancel_reason\":\"Synthetic reason the admin typed\",\"updatedAt\":{\"$date\":\"2099-11-15T11:52:00.000Z\"}}},\"autocommit\":false,\"startTransaction\":true}",
+      "find scheduled_rewards {\"find\":\"scheduled_rewards\",\"filter\":{\"_id\":{\"$oid\":\"640517000000000000000005\"}},\"projection\":{\"status\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "abortTransaction"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/rewards/scheduled/640517000000000000000005/cancel -> 409: This reward was already paid, so it cannot be cancelled.",
+          "ConflictException: This reward was already paid, so it cannot be cancelled."
+        ]
+      }
+    ]
+  }
+}

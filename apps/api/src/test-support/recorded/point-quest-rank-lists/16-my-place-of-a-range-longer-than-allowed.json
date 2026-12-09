@@ -1,0 +1,44 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/point/my-quest-list/2026-09-01/2026-11-30"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "159",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9f-N9LT5dtT6n1OeW8P22RSUHVoEak\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The date range is longer than 62 days",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/point/my-quest-list/2026-09-01/2026-11-30"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "64030d000000000000000201"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "rows": {},
+    "QuestProvisionalScoreReadService": [],
+    "convertToTHB": [],
+    "warnings": [],
+    "errors": [
+      "GET /point/my-quest-list/2026-09-01/2026-11-30 -> 400: The date range is longer than 62 days"
+    ]
+  }
+}

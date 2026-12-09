@@ -11,6 +11,7 @@ import {
   cutMoneyToMinor,
 } from '@gogocash/contracts';
 
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import { buildMissionOrderDedupeKey } from 'src/offer/mission-order.contract';
 import {
   MissionOrder,
@@ -51,6 +52,7 @@ import {
   WithdrawMethod,
   WithdrawMethodSchema,
 } from 'src/withdraw/schemas/withdrawMethod.schema';
+import { MongoAdminActivityAdapter } from '../activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -79,11 +81,13 @@ import {
   type MemberMergeWriteDeps,
   type MemberMergeWriteInput,
 } from './member-merge-write';
+import { MongoMemberMergeWriteAdapter } from './member-merge-write.mongo.adapter';
 import { MemberMerge, MemberMergeSchema } from './schemas/member-merge.schema';
 import {
   MEMBER_MERGE_LATE_SWEEP_SETTLE_MS,
   runMemberMergeLateSweep,
 } from './member-merge-late-sweep';
+import { MongoNotificationMemberReadAdapter } from 'src/notification/notification-member-read.mongo.adapter';
 
 const mongoTestUri = process.env.MONGO_TEST_URI;
 const describeWithMongo = mongoTestUri ? describe : describe.skip;
@@ -172,12 +176,17 @@ describeWithMongo(
         ...overrides,
       };
       return {
-        connection,
-        userModel: models.users,
+        writePort: new MongoMemberMergeWriteAdapter(
+          models.users,
+          models.merges,
+          models.withdraws,
+          models.memberships,
+        ),
+        transactions: new MongoTransactionAdapter(connection),
         memberMergeModel: models.merges,
-        withdrawModel: models.withdraws,
-        membershipModel: models.memberships,
-        adminActivity: new AdminActivityService(models.activity),
+        adminActivity: new AdminActivityService(
+          new MongoAdminActivityAdapter(models.activity),
+        ),
         movers: [...movers, cStandIn],
         moverModels,
       };
@@ -937,7 +946,7 @@ describeWithMongo(
       // The next forwarded sign-in registers the device again, for the kept
       // account; the closed account itself is refused (review L-D1).
       const devicesService = new PushDeviceService(
-        models.users as never,
+        new MongoNotificationMemberReadAdapter(models.users as never),
         new MongoPushDeviceAdapter(models.pushDevices as never),
       );
       await expect(
@@ -1275,7 +1284,9 @@ describeWithMongo(
             conversions: models.conversions,
             walletAdjustments: models.walletAdjustments,
           },
-          adminActivity: new AdminActivityService(models.activity),
+          adminActivity: new AdminActivityService(
+            new MongoAdminActivityAdapter(models.activity),
+          ),
         },
         new Date(NOW.getTime() + MEMBER_MERGE_LATE_SWEEP_SETTLE_MS + 60_000),
       );
@@ -1321,7 +1332,9 @@ describeWithMongo(
             conversions: models.conversions,
             walletAdjustments: models.walletAdjustments,
           },
-          adminActivity: new AdminActivityService(models.activity),
+          adminActivity: new AdminActivityService(
+            new MongoAdminActivityAdapter(models.activity),
+          ),
         },
         new Date(NOW.getTime() + MEMBER_MERGE_LATE_SWEEP_SETTLE_MS + 60_000),
       );
@@ -1453,7 +1466,9 @@ describeWithMongo(
               conversions: overrides.conversions ?? models.conversions,
               walletAdjustments: models.walletAdjustments,
             },
-            adminActivity: new AdminActivityService(models.activity),
+            adminActivity: new AdminActivityService(
+              new MongoAdminActivityAdapter(models.activity),
+            ),
             batchSize: overrides.batchSize,
           },
           now,

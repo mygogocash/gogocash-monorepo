@@ -18,7 +18,10 @@ export function GET(): Response {
     { status: healthy ? "ok" : "error" },
     {
       status: healthy ? 200 : 503,
-      headers: { "cache-control": "no-store" },
+      headers: {
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+      },
     },
   );
 }

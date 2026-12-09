@@ -3,6 +3,8 @@ import { JwtService } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 import { AnalyticsModule } from 'src/analytics/analytics.module';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
 import { InvolveModule } from 'src/involve/involve.module';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { TrackingTapModule } from 'src/tracking-tap/tracking-tap.module';
@@ -10,7 +12,9 @@ import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { GototrackAgentController } from './gototrack-agent.controller';
 import { GototrackAgentService } from './gototrack-agent.service';
 import { GototrackController } from './gototrack.controller';
-import { GOTOTRACK_PORT_PROVIDER } from './gototrack.mongo.adapter';
+import { MongoGototrackAdapter } from './gototrack.mongo.adapter';
+import { GototrackPort } from './gototrack.port';
+import { PostgresGototrackAdapter } from './gototrack.postgres.adapter';
 import { GototrackService } from './gototrack.service';
 import {
   GototrackActivationEvent,
@@ -36,6 +40,7 @@ import {
 @Module({
   imports: [
     AnalyticsModule,
+    DataAccessModule,
     InvolveModule,
     TrackingTapModule,
     MongooseModule.forFeature([
@@ -61,7 +66,11 @@ import {
   ],
   controllers: [GototrackController, GototrackAgentController],
   providers: [
-    GOTOTRACK_PORT_PROVIDER,
+    ...createStorePortProvider(
+      GototrackPort,
+      MongoGototrackAdapter,
+      (pool) => new PostgresGototrackAdapter(pool),
+    ),
     GototrackService,
     GototrackAgentService,
     JwtService,

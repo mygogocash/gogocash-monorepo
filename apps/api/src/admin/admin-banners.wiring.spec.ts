@@ -4,7 +4,13 @@ import {
 } from '@nestjs/common/constants';
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
+import type { Pool } from 'pg';
 
+import {
+  DataAccessModule,
+  POSTGRES_POOL,
+} from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import {
   ALL_BRAND_BANNER_MODEL,
   Banner,
@@ -16,6 +22,7 @@ import {
   MongoAdminBannersAdapter,
 } from './admin-banners.mongo.adapter';
 import { AdminBannersPort } from './admin-banners.port';
+import { PostgresAdminBannersAdapter } from './admin-banners.postgres.adapter';
 import { AdminModule } from './admin.module';
 import { AdminService } from './admin.service';
 import { FakeBannerStore } from './testing/fake-admin-banner-models';
@@ -67,7 +74,7 @@ describe("the admin banners port's wiring (#6402 Part 27)", () => {
       'design:paramtypes',
       AdminService,
     ) as unknown[];
-    expect(params.indexOf(AdminBannersPort)).toBe(12);
+    expect(params.indexOf(AdminBannersPort)).toBe(5);
     expect(params.filter((param) => param === AdminBannersPort)).toHaveLength(
       1,
     );
@@ -122,5 +129,47 @@ describe("the admin banners port's wiring (#6402 Part 27)", () => {
     const { port, store } = await wired();
     await call(port);
     expect(store.calls.map((entry) => entry.model)).toEqual([model]);
+  });
+
+  it('switches AdminBannersPort on DATA_STORE and fails closed without POSTGRES_POOL', async () => {
+    const originalDataStore = process.env.DATA_STORE;
+    const originalPostgresUrl = process.env.POSTGRES_URL;
+    try {
+      expect(Reflect.getMetadata(MODULE_METADATA.IMPORTS, AdminModule)).toEqual(
+        expect.arrayContaining([DataAccessModule]),
+      );
+      const fakePool = {
+        query: jest.fn(),
+        connect: jest.fn(),
+        end: jest.fn(),
+      } as unknown as Pool;
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL =
+        'postgresql://user:pass@localhost:5432/gogocash_test?sslmode=require';
+
+      const pgRef = await Test.createTestingModule({
+        providers: [
+          { provide: POSTGRES_POOL, useValue: fakePool },
+          ADMIN_BANNERS_PORT_PROVIDER,
+        ],
+      }).compile();
+      expect(pgRef.get(AdminBannersPort)).toBeInstanceOf(
+        PostgresAdminBannersAdapter,
+      );
+
+      await expect(
+        Test.createTestingModule({
+          providers: [
+            { provide: POSTGRES_POOL, useValue: null },
+            ADMIN_BANNERS_PORT_PROVIDER,
+          ],
+        }).compile(),
+      ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
+    } finally {
+      if (originalDataStore === undefined) delete process.env.DATA_STORE;
+      else process.env.DATA_STORE = originalDataStore;
+      if (originalPostgresUrl === undefined) delete process.env.POSTGRES_URL;
+      else process.env.POSTGRES_URL = originalPostgresUrl;
+    }
   });
 });

@@ -1,0 +1,73 @@
+{
+  "call": {
+    "fn": "mintForUser",
+    "request": {
+      "source": "optimise",
+      "offer_id": 7201,
+      "merchant_id": 72010,
+      "deeplink": "https://merchant.example/product/1"
+    }
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "deeplink": "https://track.example/optimise/7201"
+    }
+  },
+  "effects": {
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "source": "optimise",
+          "offer_id": 7201,
+          "merchant_id": 72010,
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "source": 1,
+          "offer_id": 1,
+          "merchant_id": 1,
+          "preview_url": 1,
+          "tracking_link": 1,
+          "merchant_domains": 1,
+          "shop_now_url": 1
+        },
+        "sortKeys": null,
+        "maxTimeMS": null
+      }
+    ],
+    "offerChanges": [],
+    "providerCalls": [
+      {
+        "source": "optimise",
+        "userId": "68bf99fed9667685c1637607",
+        "offerId": 7201,
+        "merchantId": 72010,
+        "targetUrl": "https://merchant.example/product/1"
+      }
+    ],
+    "probeCalls": [],
+    "rulesCalls": [],
+    "activityCalls": [],
+    "alertCalls": []
+  }
+}

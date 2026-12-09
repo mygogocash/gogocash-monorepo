@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 
+import { MongoAdminActivityAdapter } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -11,6 +12,9 @@ import {
 } from 'src/test-support/local-mongo-uri';
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+
+import { MongoReferralProgrammeAdapter } from './referral-programme.mongo.adapter';
 import { ReferralProgrammeService } from './referral-programme.service';
 import {
   REFERRAL_PROGRAMME_SINGLETON_KEY,
@@ -82,9 +86,9 @@ suite('The payouts hold and its reason on a real replica set (#3960)', () => {
     await programmeModel.createIndexes();
     await activityModel.createIndexes();
     service = new ReferralProgrammeService(
-      feeRateModel,
-      programmeModel,
-      new AdminActivityService(activityModel),
+      new MongoReferralProgrammeAdapter(feeRateModel, programmeModel),
+      new MongoTransactionAdapter(connection),
+      new AdminActivityService(new MongoAdminActivityAdapter(activityModel)),
     );
   });
 

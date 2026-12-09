@@ -1,0 +1,27 @@
+{
+  "call": {
+    "method": "removePointsFromUser",
+    "args": [
+      "64030b000000000000000001",
+      2.5,
+      9301,
+      null,
+      "remove-key-0002"
+    ]
+  },
+  "output": {
+    "outcome": "threw",
+    "name": "BadRequestException",
+    "message": "points must be a non-negative integer",
+    "status": 400
+  },
+  "effects": {
+    "commands": [],
+    "points": [],
+    "users": [],
+    "admin_activity_events": [],
+    "AnalyticsService.capture": [],
+    "QuestProvisionalScoreService.refreshPointDerivedProjection": [],
+    "errors": []
+  }
+}

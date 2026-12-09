@@ -1,0 +1,88 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/point/quests-live"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "2",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2-l9Fw4VUO7kr8CvBlt4zaMCqXZ0w\"",
+      "x-powered-by": "Express"
+    },
+    "body": []
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "start_date": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "start_date": null
+                },
+                {
+                  "start_date": {
+                    "$lte": {
+                      "$date": "2026-11-15T05:00:00.000Z"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "$or": [
+                {
+                  "end_date": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "end_date": null
+                },
+                {
+                  "end_date": {
+                    "$gte": {
+                      "$date": "2026-11-15T05:00:00.000Z"
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "publication_status": {
+            "$ne": "draft"
+          },
+          "status": {
+            "$ne": "close"
+          }
+        },
+        "limit": null,
+        "sort": [
+          [
+            "start_date",
+            -1
+          ],
+          [
+            "_id",
+            -1
+          ]
+        ],
+        "projection": null
+      }
+    ],
+    "rows": {},
+    "QuestProvisionalScoreReadService": [],
+    "warnings": [],
+    "errors": []
+  }
+}

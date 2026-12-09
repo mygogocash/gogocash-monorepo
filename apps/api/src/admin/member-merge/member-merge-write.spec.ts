@@ -40,6 +40,10 @@ import {
 } from '@gogocash/contracts';
 
 import {
+  MongoTransactionAdapter,
+  mongoSessionOf,
+} from 'src/data-access/transaction.mongo.adapter';
+import {
   ADMIN_GEO_OUT_OF_SCOPE,
   HQ_ACCESS,
   type AdminGeoAccess,
@@ -61,6 +65,7 @@ import {
   type MemberMergeWriteDeps,
   type MemberMergeWriteInput,
 } from './member-merge-write';
+import { MongoMemberMergeWriteAdapter } from './member-merge-write.mongo.adapter';
 import { FIXTURE_NOW, IDS } from './testing/fake-member-merge-store';
 import {
   FakeTxCollection,
@@ -130,16 +135,26 @@ function store() {
     will_renew: true,
     end_date: new Date('2027-01-15T00:00:00.000Z'),
   });
+  // #6405 Part 6b: the real adapter and the real `MongoTransactionAdapter`
+  // over the same stand-ins.
   const deps: MemberMergeWriteDeps = {
-    connection: fakeTxConnection() as never,
-    userModel: fakeTxModel(users) as unknown as Model<never>,
+    writePort: new MongoMemberMergeWriteAdapter(
+      fakeTxModel(users) as never,
+      fakeTxModel(merges) as never,
+      fakeTxModel(withdraws) as never,
+      fakeTxModel(memberships) as never,
+    ),
+    transactions: new MongoTransactionAdapter(fakeTxConnection() as never),
     memberMergeModel: fakeTxModel(merges) as unknown as Model<never>,
-    withdrawModel: fakeTxModel(withdraws) as unknown as Model<never>,
-    membershipModel: fakeTxModel(memberships) as unknown as Model<never>,
     adminActivity: {
       appendRequired: async (input, session) => {
         await fakeTxModel(activity).create([input as Doc], {
           session: session as never,
+        });
+      },
+      appendRequiredInTx: async (input, tx) => {
+        await fakeTxModel(activity).create([input as Doc], {
+          session: (tx ? mongoSessionOf(tx) : undefined) as never,
         });
       },
       appendRead: async (entry) => {

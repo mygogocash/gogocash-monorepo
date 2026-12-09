@@ -226,6 +226,7 @@ export default function MissingOrdersManagement() {
   const canFetch = canFetchForCountrySet(countrySet);
   const [page, setPage] = useState(1);
   const [range, setRange] = useState<DashboardInsightRangeValue>("all");
+  // eslint-disable-next-line react-hooks/purity -- the preset range is counted back from the current time
   const { from: rangeFrom, to: rangeTo } = presetRangeDates(range, new Date());
   const [selectedOffer, setSelectedOffer] = useState<Offer | null>(null);
   const [pickerSearch, setPickerSearch] = useState("");

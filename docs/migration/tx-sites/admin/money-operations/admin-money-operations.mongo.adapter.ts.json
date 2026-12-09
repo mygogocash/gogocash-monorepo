@@ -1,0 +1,46 @@
+{
+  "file": "admin/money-operations/admin-money-operations.mongo.adapter.ts",
+  "wrappers": [
+    {
+      "name": "adjudicateMyCashbackLink",
+      "file": "admin/money-operations/admin-money-operations.mongo.adapter.ts",
+      "reach": "public"
+    },
+    {
+      "name": "runInTransaction",
+      "file": "admin/money-operations/admin-money-operations.mongo.adapter.ts",
+      "reach": "public"
+    }
+  ],
+  "sites": [
+    {
+      "kind": "wrapper",
+      "file": "admin/money-operations/admin-money-operations.mongo.adapter.ts",
+      "enclosing": "MongoAdminMoneyOperationsAdapter.runInTransaction",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "work"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper",
+      "file": "admin/money-operations/admin-money-operations.mongo.adapter.ts",
+      "enclosing": "MongoAdminMoneyOperationsAdapter.adjudicateMyCashbackLink",
+      "via": "runInTransaction",
+      "ordinal": 1,
+      "models": [
+        "userModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "input.afterLink",
+        "writeAdjudicatedLink"
+      ],
+      "unresolved": false
+    }
+  ]
+}

@@ -6,6 +6,10 @@ import {
 } from 'src/admin/scope/admin-geo-scope';
 
 import { BrandService } from './brand.service';
+import { MongoBrandReadAdapter } from './brand-read.mongo.adapter';
+import { MongoBrandWriteAdapter } from './brand-write.mongo.adapter';
+import { MongoBrandRoutesAdapter } from './brand-routes.mongo.adapter';
+import { MongoBrandOpsAdapter } from './brand-ops.mongo.adapter';
 
 const TH_ACCESS: AdminGeoAccess = {
   scope: { kind: 'country', countryCodes: ['TH'] },
@@ -19,15 +23,28 @@ function makeBrandService() {
     {} as never,
     {} as never,
     {} as never,
-    {} as never, // FeeRate (bulk commission fee)
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
     {} as never,
     {} as never, // ProgrammeRulesService (#3130 slice D)
+    undefined, // BrandCategoryResolver
+    // #6464 Part 4: the guards read through the port.
+    new MongoBrandReadAdapter(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    ),
+    // #6464 Part 5: the brand create and media writes, over the same model.
+    new MongoBrandWriteAdapter({} as never),
+    // #6464 Part 8: the route write path, over the same models.
+    new MongoBrandRoutesAdapter({} as never, {} as never, {} as never),
+    new MongoBrandOpsAdapter(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    ),
   );
 }
 

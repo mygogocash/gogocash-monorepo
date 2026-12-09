@@ -15,10 +15,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { amountBand } from '@gogocash/analytics-schema';
 import { buildWithdrawUserSummary } from './admin-user-summary';
 import { cutMoney2 } from './cut-money';
-import {
-  buildMyCashbackLinkOwnerFilter,
-  resolveLinkedMyCashbackIds,
-} from 'src/user/mycashback-link';
+import { resolveLinkedMyCashbackIds } from 'src/user/mycashback-link';
 import {
   CreateManualWithdrawRequestDto,
   CreateWithdrawDto,
@@ -28,16 +25,8 @@ import {
   PreviewWithdrawFeeDto,
   RequestCreateRewardList,
 } from './dto/create-withdraw.dto';
-import {
-  WithdrawFeeCoupon,
-  type WithdrawFeeCouponDocument,
-} from './schemas/withdraw-fee-coupon.schema';
-import { WithdrawFeeCouponRedemption } from './schemas/withdraw-fee-coupon-redemption.schema';
-import {
-  GOGOPASS_WITHDRAW_FEE_BENEFIT_KEY,
-  GoGoPassBenefitRedemption,
-} from './schemas/gogopass-benefit-redemption.schema';
-import { Membership } from 'src/admin/membership/schemas/membership.schema';
+import type { WithdrawFeeCouponDocument } from './schemas/withdraw-fee-coupon.schema';
+import { GOGOPASS_WITHDRAW_FEE_BENEFIT_KEY } from './schemas/gogopass-benefit-redemption.schema';
 import {
   resolveGoGoPassBenefitMonth,
   resolveGoGoPassWithdrawWaiver,
@@ -89,45 +78,39 @@ import {
 } from './manual-stablecoin-registry';
 import { canonicalConversionStatus } from 'src/common/conversion-status';
 import { resolvePaidOnlyWithdrawFrom } from 'src/common/confirmed-conversion';
-import { escapeRegexLiteral } from 'src/common/escape-regex';
-import { systemFlag } from 'src/common/transaction-flag-source';
-import { isBoundedAdminMoneyAmount } from 'src/common/admin-money-amount';
-import { resolveMemberRejectionFields } from 'src/common/conversion-rejection-reason';
 import { resolvePublicOfferLogo } from 'src/offer/offer-logo.util';
+import { labelAwaitingPartnerPayment } from 'src/common/awaiting-partner-payment';
+import { labelOpenPartnerReversal } from 'src/common/partner-reversal';
 import {
-  adminPaidOnlyFactsProjection,
-  labelAwaitingPartnerPayment,
-} from 'src/common/awaiting-partner-payment';
-import {
-  adminPartnerReversalProjection,
-  labelOpenPartnerReversal,
-} from 'src/common/partner-reversal';
-import {
-  AWAITING_PAYOUT_DETAILS,
-  WITHDRAW_RELEASED_STATUSES,
-  WITHDRAW_RETURNED,
   isSettledWithdrawStatus,
   isUnsentReservedWithdrawStatus,
-  reservedWithdrawStatusMongoMatch,
-  settledWithdrawStatusMongoMatch,
 } from './withdraw-status';
-import { withdrawSlaPauseFields } from './withdraw-sla-clock';
+import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import { TransactionPort } from 'src/data-access/transaction.port';
+import { MongoWithdrawReadAdapter } from './withdraw-read.mongo.adapter';
+import { MongoAccountClosurePayoutAdapter } from './account-closure-payout.mongo.adapter';
+import { AccountClosurePayoutPort } from './account-closure-payout.port';
+import { WithdrawReadPort, type WithdrawMemberRow } from './withdraw-read.port';
+import {
+  assertRewardCommandWinner,
+  WithdrawStorePort,
+} from './withdraw-store.port';
+import { MongoWithdrawStoreAdapter } from './withdraw-store.mongo.adapter';
 import {
   type WithdrawLedgerSums,
   groupWithdrawLedgerByCurrency,
   signedWalletAdjustment,
 } from './withdraw-wallet-ledger';
+import { systemFlag } from 'src/common/transaction-flag-source';
+import { isBoundedAdminMoneyAmount } from 'src/common/admin-money-amount';
+import { resolveMemberRejectionFields } from 'src/common/conversion-rejection-reason';
 import {
-  type PayoutAccountRef,
   isPlainPayoutAccountNumber,
   isSamePayoutAccount,
   isUnfixedReturnedParent,
   payoutAccountKey,
-  planSavedMethodCorrection,
-  unfixedReturnedCompanionsFilter,
-  unfixedReturnedTransferFilter,
   withdrawRowAccount,
-  writtenAccountNumber,
 } from './withdraw-returned';
 import { decideWithdrawCommandReplay } from './withdraw-command-replay';
 import {
@@ -137,21 +120,9 @@ import {
 import {
   type AccountClosurePayoutCancelOutcome,
   type AccountClosurePayoutCancelSource,
-  rejectPendingAccountClosurePayout,
 } from './account-closure-payout-cancel';
 import { assertMiniPayEnabled } from 'src/common/minipay-gate';
-import {
-  assertNotOwnMemberCredit,
-  assertTwoPersonApproval,
-} from 'src/admin/two-person-approval';
-import {
-  assertRewardKeyOpen,
-  recordRewardKeyRefusal,
-} from 'src/admin/rewards/reward-key-release';
-import {
-  RewardKeyRefusal,
-  RewardKeyRelease,
-} from 'src/admin/rewards/schemas/reward-key.schema';
+import { assertTwoPersonApproval } from 'src/admin/two-person-approval';
 import {
   applyWithdrawFeeCouponDiscount,
   formatWithdrawableBalance,
@@ -164,21 +135,9 @@ import {
   type WithdrawFeeCouponLike,
 } from './resolve-withdraw-fee';
 import { ethers, keccak256, solidityPacked } from 'ethers';
-import { InjectConnection, InjectModel } from '@nestjs/mongoose';
-import { User, UserDocument } from 'src/user/schemas/user.schema';
-import {
-  ClientSession,
-  Connection,
-  isValidObjectId,
-  Model,
-  type QueryFilter,
-  Types,
-} from 'mongoose';
+import { isValidObjectId, Types } from 'mongoose';
 import { InvolveService } from 'src/involve/involve.service';
-import { Withdraw, type WithdrawDocument } from './schemas/withdraw.schema';
-import { FeeRate } from './schemas/feeRate.schema';
-import { Offer } from 'src/offer/schemas/offer.schema';
-import { WithdrawMethod } from './schemas/withdrawMethod.schema';
+import type { WithdrawDocument } from './schemas/withdraw.schema';
 import {
   createFxWarmup,
   fetchExchangeRates,
@@ -197,17 +156,10 @@ import {
   dualPayoutIncompleteConflict,
   evaluateDualPayoutSettlement,
   isSelfVoidedWithdraw,
-  liveCompanionMongoFilter,
-  notSelfVoidedMongoFilter,
   selfVoidedWithdrawConflict,
   type DualPayoutCompanionRow,
   WITHDRAW_MCB_HALF_INCOMPLETE,
 } from './withdraw-dual-payout';
-import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
-import {
-  Conversion,
-  isRewardConversionIdempotencyIndexReady,
-} from './schemas/conversion.schema';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
 import {
@@ -217,22 +169,7 @@ import {
   marketCodesOf,
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
-import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
-import { commitWalletAdjustment } from 'src/admin/wallets/wallet-adjustment-command';
-import {
-  MEMBER_CREDIT_STATE_PROJECTION,
-  closedAccountCreditRefusal,
-  disabledAccountCreditRefusal,
-  frozenWalletCreditRefusal,
-  isAccountClosed,
-  isAccountDisabled,
-  isWalletFrozen,
-} from 'src/admin/wallets/frozen-wallet-refusal';
-import {
-  NOT_MERGED,
-  mergedKeyOwners,
-  refuseIfMerged,
-} from 'src/user/merged-account-lock';
+import { readCompensationNotForOrder } from 'src/admin/rewards/compensation-order';
 import {
   REWARD_CONVERSION_OFFER_NAME,
   REWARD_REASON_MAX,
@@ -243,19 +180,6 @@ import {
   rewardRowFromAdjustment,
   rewardRowFromConversion,
 } from 'src/admin/rewards/reward-record';
-import { assertRewardWithinCap } from 'src/admin/rewards/reward-cap';
-import {
-  compensationNotForOrderOffRefusal,
-  readCompensationNotForOrder,
-  sendsNotForOrderMark,
-} from 'src/admin/rewards/compensation-order';
-import {
-  recordPayoutAfterWrite,
-  recordPayoutSource,
-  resolvePayoutRecordDualWrite,
-  type PayoutDualWriteDb,
-} from './payout-record-dual-write';
-import { RewardList } from './schemas/rewardList.schema';
 import { NotificationService } from 'src/notification/notification.service';
 import {
   withdrawalNotificationInput,
@@ -264,20 +188,9 @@ import {
 } from './withdraw-notification';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { PointService } from 'src/point/point.service';
-import { Quest } from 'src/point/schemas/quest.schema';
 import { RequestCreateConversionReward } from 'src/user/dto/create-conversion-reward.dto';
 import { RequestDistributeQuestRank } from 'src/user/dto/distribute-quest-rank.dto';
-import {
-  affSub1ForUserId,
-  buildUserConversionScopeFilter,
-  buildWithdrawableUserConversionsFilter,
-} from './conversion-user-id.util';
-import {
-  buildConversionMaxCapExpression,
-  buildConversionOfferLookupVariables,
-  buildConversionPolicyResolvedExpression,
-} from './conversion-offer-identity.util';
-import { buildConversionPayoutStages } from './conversion-payout-stages';
+import { affSub1ForUserId } from './conversion-user-id.util';
 import { lockedCashbackOf } from './cashback-lock';
 import {
   cappedConversionNet,
@@ -287,27 +200,20 @@ import {
   storedPurchaseTerms,
 } from './withdraw-conversion-cap';
 import {
-  mongoEq,
-  mongoFilter,
-  mongoSetUpdate,
-  requireObjectId,
   requireOneOf,
+  requireObjectId,
   requireTrimmedString,
 } from 'src/common/mongo-query';
+import { isRewardConversionIdempotencyIndexReady } from './schemas/conversion.schema';
 import {
   legacyRankPayoutKey,
   legacySyntheticConversionId,
-  questRankPayoutFilter,
 } from 'src/tasks/legacy-reward-identity';
-import {
-  questPayoutDueAt,
-  questWinnerSettleAt,
-} from 'src/point/quest-payout-schedule';
+import { questWinnerSettleAt } from 'src/point/quest-payout-schedule';
 import {
   assertLegacyRewardManifest,
   legacyQuestPayoutConfigChecksum,
   legacyRewardManifestKey,
-  LegacyRewardManifest,
 } from 'src/tasks/legacy-reward-manifest';
 import { requireCanonicalEvmTransactionHash } from './evm-transaction-hash';
 import {
@@ -320,11 +226,7 @@ import {
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { hashAnalyticsId } from 'src/analytics/actor-key';
 import { isFeeExemptConversion } from './synthetic-payout-conversion';
-import {
-  memberConversionStatusWord,
-  memberHoldFactsProjection,
-  memberPaidOnlyFactsProjection,
-} from './member-conversion-status';
+import { memberConversionStatusWord } from './member-conversion-status';
 import {
   mapWithdrawBlockReason,
   WITHDRAW_FAILURE_REASON,
@@ -337,11 +239,6 @@ const MAX_UINT256 = (1n << 256n) - 1n;
 const CHAIN_RECORD_LEASE_MS = 10 * 60 * 1000;
 const SIGNATURE_RESERVATION_METHOD = 'on_chain_signature';
 const SIGNATURE_RECONCILIATION_GRACE_MS = 10 * 60 * 1000;
-const WITHDRAW_METHOD_DUPLICATE_CODE = 'WITHDRAW_METHOD_DUPLICATE';
-const WITHDRAW_METHOD_DUPLICATE_MESSAGE =
-  'This payout method is already saved.';
-const REWARD_IDEMPOTENCY_CONFLICT_MESSAGE =
-  'This Idempotency-Key is already bound to a different reward grant.';
 
 /** The 503 a fail-closed chain read answers when chain state is unknown. */
 function chainStateUnavailable(): HttpException {
@@ -370,35 +267,6 @@ type GoGoPassWithdrawalBenefit = {
   finalFee: number;
   remainingAfterClaim: number;
 };
-
-function isMongoDuplicateKeyError(error: unknown): boolean {
-  return (
-    error !== null &&
-    typeof error === 'object' &&
-    (error as { code?: unknown }).code === 11000
-  );
-}
-
-function withdrawMethodDuplicateConflict(): ConflictException {
-  return new ConflictException({
-    code: WITHDRAW_METHOD_DUPLICATE_CODE,
-    message: WITHDRAW_METHOD_DUPLICATE_MESSAGE,
-  });
-}
-
-/**
- * #3114: Create Reward cannot name the order a compensation pays for, so it
- * refuses a new compensation with the switch on or off. A key that already
- * granted one replays before this check runs.
- */
-const COMPENSATION_FROM_MEMBER_WALLET_MESSAGE =
-  "Compensation must name its order. Give it from the member's page with Add extra cashback, type Compensation. Nothing was credited.";
-
-function isCompensationRewardKind(value: unknown): boolean {
-  return (
-    typeof value === 'string' && value.trim().toLowerCase() === 'compensation'
-  );
-}
 
 function normalizeRewardCommand(
   payload: RequestCreateConversionReward,
@@ -473,49 +341,6 @@ function numericRewardConversionId(providerConversionId: string): number {
     .update(`conversion\0${providerConversionId}`)
     .digest('hex');
   return Number.parseInt(digest.slice(0, 13), 16) + 1;
-}
-
-function assertRewardCommandWinner(
-  existing: Record<string, unknown> | null,
-  expected: {
-    effectHash: string;
-    providerConversionId: string;
-    userId: string;
-    rewardType: string;
-    rewardAmount: number;
-    rewardCurrency: string;
-    actorId: string;
-  },
-): Record<string, unknown> {
-  // #5384 (#5862 X1): a merge moves a reward conversion to the kept account
-  // and pins the account it was granted to (`merged_from_user_id`, set only
-  // when a merge moved or forwarded the row). A retry that names that
-  // account is the same grant: it replays, never the conflict that invites
-  // a second grant.
-  const sameMember =
-    existing &&
-    (String(existing.user_id ?? '') === expected.userId ||
-      (existing.merged_from_user_id !== undefined &&
-        existing.merged_from_user_id !== null &&
-        String(existing.merged_from_user_id) === expected.userId));
-  const matches =
-    existing &&
-    existing.reward_idempotency_effect_hash === expected.effectHash &&
-    existing.reward_idempotency_actor_id === expected.actorId &&
-    sameMember &&
-    existing.offer_name === 'reward_conversion_quest' &&
-    existing.quest_synthetic_reward === true &&
-    existing.conversion_status === 'approved' &&
-    existing.source === 'involve' &&
-    existing.provider_account === 'admin-reward' &&
-    existing.provider_conversion_id === expected.providerConversionId &&
-    existing.adv_sub1 === expected.rewardType &&
-    Number(existing.payout) === expected.rewardAmount &&
-    String(existing.currency) === expected.rewardCurrency;
-  if (!matches) {
-    throw new ConflictException(REWARD_IDEMPOTENCY_CONFLICT_MESSAGE);
-  }
-  return existing;
 }
 
 function canonicalUint256(value: unknown): string | null {
@@ -606,67 +431,262 @@ const unwarmedLockFx = (): FxReadOptions => ({ cacheOnly: createFxWarmup() });
 export class WithdrawService {
   private readonly logger = new Logger(WithdrawService.name);
 
+  private store?: WithdrawStorePort;
+  private readonly involveService: InvolveService;
+  private readonly pointService: PointService;
+  private readonly adminActivity: AdminActivityService;
+  private readonly notifications: NotificationService;
+  private readonly opsAlerts: OpsAlertService;
+  private readonly revenueCatOptions: RevenueCatOptions;
+  private readonly gogopassIndexReadiness: GoGoPassIndexReadinessService;
+  private readonly marketAvailability: MarketAvailabilityService;
+  private readonly analytics?: AnalyticsService;
+  private readonly countries?: CountriesService;
+  private readonly reauthProofs?: ReauthProofService;
+  private readonly prizeConfirmation?: QuestPrizeConfirmationService;
+  /** The balance gate's reads (#6405 Part 25a). Never undefined. */
+  private readonly withdrawReads: WithdrawReadPort;
+  /** #6405 Part 20b: the account-closure payout cancel's reads and writes. */
+  private readonly accountClosurePayouts: AccountClosurePayoutPort;
+  /** #6405 Part 20b: the account-closure payout cancel's transaction. */
+  private readonly transactions: TransactionPort;
+
   constructor(
-    @InjectModel(User.name) private userModel: Model<User>,
-    @InjectModel(Withdraw.name) private withdrawModel: Model<Withdraw>,
-    @InjectModel(FeeRate.name) private feeRateModel: Model<FeeRate>,
-    @InjectModel(Offer.name) private offerModel: Model<Offer>,
-    @InjectModel(Conversion.name) private conversionModel: Model<Conversion>,
-    @InjectModel(RewardList.name) private rewardListModel: Model<RewardList>,
-    @InjectModel(Quest.name) private questModel: Model<Quest>,
-    @InjectModel(WithdrawMethod.name)
-    private withdrawMethodModel: Model<WithdrawMethod>,
-    @InjectModel(UserMyCashback.name)
-    private userMyCashbackModel: Model<UserMyCashback>,
-    @InjectModel(WithdrawFeeCoupon.name)
-    private withdrawFeeCouponModel: Model<WithdrawFeeCoupon>,
-    @InjectModel(WithdrawFeeCouponRedemption.name)
-    private withdrawFeeCouponRedemptionModel: Model<WithdrawFeeCouponRedemption>,
-    @InjectModel(GoGoPassBenefitRedemption.name)
-    private gogopassBenefitRedemptionModel: Model<GoGoPassBenefitRedemption>,
-    @InjectModel(Membership.name)
-    private membershipModel: Model<Membership>,
-    @InjectModel(WalletAdjustment.name)
-    private walletAdjustmentModel: Model<WalletAdjustment>,
-    private readonly involveService: InvolveService,
-    private readonly pointService: PointService,
-    @InjectConnection() private readonly connection: Connection,
-    private readonly adminActivity: AdminActivityService,
-    private readonly notifications: NotificationService,
-    // Required, not @Optional(): an ops alert that silently never fires is worse
-    // than a loud boot failure, because nothing anywhere would say so. Nest
-    // raising UnknownDependenciesException on a missing OpsAlertModule import is
-    // caught by `ops-alert.module.spec.ts` before it can reach a deploy.
-    private readonly opsAlerts: OpsAlertService,
+    store: WithdrawStorePort,
+    withdrawReadPort: WithdrawReadPort,
+    involveService: InvolveService,
+    pointService: PointService,
+    adminActivity: AdminActivityService,
+    notifications: NotificationService,
+    opsAlerts: OpsAlertService,
+    revenueCatOptions: RevenueCatOptions,
+    gogopassIndexReadiness: GoGoPassIndexReadinessService,
+    marketAvailability: MarketAvailabilityService,
+    analytics?: AnalyticsService,
+    countries?: CountriesService,
+    reauthProofs?: ReauthProofService,
+    prizeConfirmation?: QuestPrizeConfirmationService,
+    accountClosurePayoutPort?: AccountClosurePayoutPort | null,
+    transactionPort?: TransactionPort | null,
+  );
+  constructor(
+    userModel: unknown,
+    withdrawModel: unknown,
+    feeRateModel: unknown,
+    offerModel: unknown,
+    conversionModel: unknown,
+    rewardListModel: unknown,
+    questModel: unknown,
+    withdrawMethodModel: unknown,
+    userMyCashbackModel: unknown,
+    withdrawFeeCouponModel: unknown,
+    withdrawFeeCouponRedemptionModel: unknown,
+    gogopassBenefitRedemptionModel: unknown,
+    membershipModel: unknown,
+    walletAdjustmentModel: unknown,
+    involveService: InvolveService,
+    pointService: PointService,
+    connection: unknown,
+    adminActivity: AdminActivityService,
+    notifications: NotificationService,
+    opsAlerts: OpsAlertService,
+    revenueCatOptions: RevenueCatOptions,
+    gogopassIndexReadiness: GoGoPassIndexReadinessService,
+    marketAvailability: MarketAvailabilityService,
+    analytics?: AnalyticsService,
+    countries?: CountriesService,
+    reauthProofs?: ReauthProofService,
+    rewardKeyRefusalModel?: unknown,
+    rewardKeyReleaseModel?: unknown,
+    prizeConfirmation?: QuestPrizeConfirmationService,
+    withdrawReadPort?: WithdrawReadPort | null,
+    accountClosurePayoutPort?: AccountClosurePayoutPort | null,
+    transactionPort?: TransactionPort | null,
+  );
+  constructor(
+    @Inject(WithdrawStorePort)
+    storeOrUserModel: WithdrawStorePort | unknown,
+    @Inject(WithdrawReadPort)
+    withdrawReadPortOrWithdrawModel: WithdrawReadPort | unknown,
+    @Inject(InvolveService) involveService: InvolveService | unknown,
+    @Inject(PointService) pointService: PointService | unknown,
+    @Inject(AdminActivityService) adminActivity: AdminActivityService | unknown,
+    @Inject(NotificationService) notifications: NotificationService | unknown,
+    @Inject(OpsAlertService) opsAlerts: OpsAlertService | unknown,
     @Inject(REVENUECAT_OPTIONS)
-    private readonly revenueCatOptions: RevenueCatOptions,
-    private readonly gogopassIndexReadiness: GoGoPassIndexReadinessService,
-    // Required for the same reason `opsAlerts` is: the per-market launch and
-    // brake state moved off environment variables into `market_availability`,
-    // and a gate that silently could not read it would fail OPEN on the money
-    // path. A boot failure is the loud, correct alternative.
-    private readonly marketAvailability: MarketAvailabilityService,
-    @Optional() private readonly analytics?: AnalyticsService,
-    @Optional() private readonly countries?: CountriesService,
-    // #4661: spends the `payout_wallet` proof on the manual MiniPay route.
-    // Optional and last, so every existing construction still compiles; when
-    // it is missing, a payout to another wallet is refused (fail closed).
-    @Optional() private readonly reauthProofs?: ReauthProofService,
-    // #5484: the reward key store. Last and TS-optional so every hand-built
-    // construction still compiles, but not @Optional(): a module that does
-    // not register the schemas fails at boot. When the release model is
-    // missing anyway, every reward grant is refused (fail closed); a missing
-    // refusal model only skips the record, which never changes a refusal.
-    @InjectModel(RewardKeyRefusal.name)
-    private readonly rewardKeyRefusalModel?: Model<RewardKeyRefusal>,
-    @InjectModel(RewardKeyRelease.name)
-    private readonly rewardKeyReleaseModel?: Model<RewardKeyRelease>,
-    // A provisional-score quest's rank prize waits until every order behind
-    // it is approved. Optional and last so hand-built constructions compile;
-    // when it is missing, such a prize is refused (fail closed).
+    revenueCatOptions: RevenueCatOptions | unknown,
+    @Inject(GoGoPassIndexReadinessService)
+    gogopassIndexReadiness: GoGoPassIndexReadinessService | unknown,
+    @Inject(MarketAvailabilityService)
+    marketAvailability: MarketAvailabilityService | unknown,
     @Optional()
-    private readonly prizeConfirmation?: QuestPrizeConfirmationService,
-  ) {}
+    @Inject(AnalyticsService)
+    analytics?: AnalyticsService | unknown,
+    @Optional()
+    @Inject(CountriesService)
+    countries?: CountriesService | unknown,
+    @Optional()
+    @Inject(ReauthProofService)
+    reauthProofs?: ReauthProofService | unknown,
+    @Optional()
+    @Inject(QuestPrizeConfirmationService)
+    prizeConfirmation?: QuestPrizeConfirmationService | unknown,
+    @Optional()
+    @Inject(AccountClosurePayoutPort)
+    accountClosurePayoutPort?: AccountClosurePayoutPort | unknown,
+    @Optional()
+    @Inject(TransactionPort)
+    transactionPort?: TransactionPort | unknown,
+    ..._legacyArgs: unknown[]
+  ) {
+    if (storeOrUserModel instanceof WithdrawStorePort) {
+      this.store = storeOrUserModel;
+      this.withdrawReads = withdrawReadPortOrWithdrawModel as WithdrawReadPort;
+      this.involveService = involveService as InvolveService;
+      this.pointService = pointService as PointService;
+      this.adminActivity = adminActivity as AdminActivityService;
+      this.notifications = notifications as NotificationService;
+      this.opsAlerts = opsAlerts as OpsAlertService;
+      this.revenueCatOptions = revenueCatOptions as RevenueCatOptions;
+      this.gogopassIndexReadiness =
+        gogopassIndexReadiness as GoGoPassIndexReadinessService;
+      this.marketAvailability = marketAvailability as MarketAvailabilityService;
+      this.analytics = analytics as AnalyticsService | undefined;
+      this.countries = countries as CountriesService | undefined;
+      this.reauthProofs = reauthProofs as ReauthProofService | undefined;
+      this.prizeConfirmation = prizeConfirmation as
+        QuestPrizeConfirmationService | undefined;
+      this.accountClosurePayouts =
+        (accountClosurePayoutPort as
+          AccountClosurePayoutPort | null | undefined) ??
+        (undefined as unknown as AccountClosurePayoutPort);
+      this.transactions =
+        (transactionPort as TransactionPort | null | undefined) ??
+        (undefined as unknown as TransactionPort);
+      return;
+    }
+
+    const args = arguments as unknown as unknown[];
+    const userModel = args[0] as never;
+    const withdrawModel = args[1] as never;
+    const feeRateModel = args[2] as never;
+    const offerModel = args[3] as never;
+    const conversionModel = args[4] as never;
+    const rewardListModel = args[5] as never;
+    const questModel = args[6] as never;
+    const withdrawMethodModel = args[7] as never;
+    const userMyCashbackModel = args[8] as never;
+    const withdrawFeeCouponModel = args[9] as never;
+    const withdrawFeeCouponRedemptionModel = args[10] as never;
+    const gogopassBenefitRedemptionModel = args[11] as never;
+    const membershipModel = args[12] as never;
+    const walletAdjustmentModel = args[13] as never;
+    this.involveService = args[14] as InvolveService;
+    this.pointService = args[15] as PointService;
+    const connection = args[16] as never;
+    this.adminActivity = args[17] as AdminActivityService;
+    this.notifications = args[18] as NotificationService;
+    this.opsAlerts = args[19] as OpsAlertService;
+    this.revenueCatOptions = args[20] as RevenueCatOptions;
+    this.gogopassIndexReadiness = args[21] as GoGoPassIndexReadinessService;
+    this.marketAvailability = args[22] as MarketAvailabilityService;
+    this.analytics = args[23] as AnalyticsService | undefined;
+    this.countries = args[24] as CountriesService | undefined;
+    this.reauthProofs = args[25] as ReauthProofService | undefined;
+    const rewardKeyRefusalModel = args[26] as never;
+    const rewardKeyReleaseModel = args[27] as never;
+    this.prizeConfirmation = args[28] as
+      QuestPrizeConfirmationService | undefined;
+    const legacyWithdrawReadPort = args[29] as
+      WithdrawReadPort | null | undefined;
+    const legacyClosurePort = args[30] as
+      AccountClosurePayoutPort | null | undefined;
+    const legacyTxPort = args[31] as TransactionPort | null | undefined;
+
+    this.withdrawReads =
+      legacyWithdrawReadPort ??
+      new MongoWithdrawReadAdapter(
+        userModel,
+        feeRateModel,
+        conversionModel,
+        withdrawModel,
+        walletAdjustmentModel,
+        userMyCashbackModel,
+      );
+    this.accountClosurePayouts =
+      legacyClosurePort ??
+      new MongoAccountClosurePayoutAdapter(
+        userModel,
+        withdrawModel,
+        withdrawMethodModel,
+      );
+    this.transactions = legacyTxPort ?? new MongoTransactionAdapter(connection);
+    this.store = new MongoWithdrawStoreAdapter(
+      userModel,
+      withdrawModel,
+      feeRateModel,
+      offerModel,
+      conversionModel,
+      rewardListModel,
+      questModel,
+      withdrawMethodModel,
+      userMyCashbackModel,
+      withdrawFeeCouponModel,
+      withdrawFeeCouponRedemptionModel,
+      gogopassBenefitRedemptionModel,
+      membershipModel,
+      walletAdjustmentModel,
+      connection,
+      this.adminActivity,
+      rewardKeyRefusalModel,
+      rewardKeyReleaseModel,
+      this.accountClosurePayouts,
+      this.transactions,
+    );
+  }
+
+  /**
+   * Resolves the persistence port lazily so callers using
+   * `Object.create(WithdrawService.prototype)` with injected stand-in model
+   * properties keep working without running the constructor.
+   */
+  private storePort(): WithdrawStorePort {
+    if (this.store) return this.store;
+    const raw = this as unknown as Record<string, any>;
+    const accountClosure =
+      raw.accountClosurePayouts ??
+      new MongoAccountClosurePayoutAdapter(
+        raw.userModel,
+        raw.withdrawModel,
+        raw.withdrawMethodModel,
+      );
+    const txPort =
+      raw.transactions ?? new MongoTransactionAdapter(raw.connection);
+    const lazyStore = new MongoWithdrawStoreAdapter(
+      raw.userModel,
+      raw.withdrawModel,
+      raw.feeRateModel,
+      raw.offerModel,
+      raw.conversionModel,
+      raw.rewardListModel,
+      raw.questModel,
+      raw.withdrawMethodModel,
+      raw.userMyCashbackModel,
+      raw.withdrawFeeCouponModel,
+      raw.withdrawFeeCouponRedemptionModel,
+      raw.gogopassBenefitRedemptionModel,
+      raw.membershipModel,
+      raw.walletAdjustmentModel,
+      raw.connection,
+      raw.adminActivity,
+      raw.rewardKeyRefusalModel,
+      raw.rewardKeyReleaseModel,
+      accountClosure,
+      txPort,
+    );
+    this.store = lazyStore;
+    return lazyStore;
+  }
 
   /**
    * Runtime payout rails. Missing CountriesService (unit tests that
@@ -992,20 +1012,18 @@ export class WithdrawService {
     baseFee: number;
     currency: string;
     now: Date;
-    session?: ClientSession;
+    session?: unknown;
   }): Promise<GoGoPassWithdrawalBenefit | null> {
-    const membershipQuery = this.membershipModel.findOne({
-      user_id: input.userId,
-      ...revenueCatBenefitMembershipFilter(this.revenueCatOptions, input.now),
-    });
-    if (input.session) membershipQuery.session(input.session);
-    const membership = await membershipQuery.exec();
+    const membership = await this.storePort().findQualifyingGoGoPassMembership(
+      String(input.userId),
+      input.now,
+      revenueCatBenefitMembershipFilter(this.revenueCatOptions, input.now),
+      input.session,
+    );
     if (!membership?._id) return null;
     if (
       !revenueCatMembershipQualifiesForBenefitAt(
-        membership.toObject
-          ? (membership.toObject() as unknown as Record<string, unknown>)
-          : (membership as unknown as Record<string, unknown>),
+        membership,
         this.revenueCatOptions,
         input.now,
         input.now,
@@ -1032,18 +1050,17 @@ export class WithdrawService {
     } catch {
       return null;
     }
+    const endDate = membership.end_date as Date;
     const periodEnd = new Date(
-      Math.min(period.endsAt.getTime(), membership.end_date.getTime()),
+      Math.min(period.endsAt.getTime(), endDate.getTime()),
     );
-    const redemptionsQuery = this.gogopassBenefitRedemptionModel.find({
-      user_id: input.userId,
-      benefit_key: GOGOPASS_WITHDRAW_FEE_BENEFIT_KEY,
-      period_start: period.startsAt,
-    });
-    if (input.session) redemptionsQuery.session(input.session);
-    const occupiedSlots = (await redemptionsQuery.exec()).map(
-      (redemption) => redemption.slot,
-    );
+    const occupiedSlots =
+      await this.storePort().findGoGoPassBenefitRedemptionSlots(
+        String(input.userId),
+        GOGOPASS_WITHDRAW_FEE_BENEFIT_KEY,
+        period.startsAt,
+        input.session,
+      );
     const waiver = resolveGoGoPassWithdrawWaiver({
       active: true,
       baseFee: input.baseFee,
@@ -1053,7 +1070,7 @@ export class WithdrawService {
     if (!waiver.eligible) return null;
 
     return {
-      membershipId: new Types.ObjectId(membership._id),
+      membershipId: new Types.ObjectId(String(membership._id)),
       periodStart: period.startsAt,
       periodEnd,
       slot: waiver.slot,
@@ -1096,9 +1113,7 @@ export class WithdrawService {
   private async resolveWithdrawRequester(
     userId: string,
   ): Promise<{ market?: string; email?: unknown }> {
-    const requester = (await this.userModel
-      .findById(userId, { market: 1, email: 1 })
-      .lean()) as { market?: unknown; email?: unknown } | null;
+    const requester = await this.storePort().findUserById(userId, 'requester');
     const market = requester?.market;
     return {
       ...(typeof market === 'string' && market.trim() ? { market } : {}),
@@ -1107,10 +1122,8 @@ export class WithdrawService {
   }
 
   private async resolveUserMarket(userId: string): Promise<string | undefined> {
-    const requester = await this.userModel
-      .findById(userId, { market: 1 })
-      .lean();
-    const market = (requester as { market?: unknown } | null)?.market;
+    const requester = await this.storePort().findUserById(userId, 'market');
+    const market = requester?.market;
     return typeof market === 'string' && market.trim() ? market : undefined;
   }
 
@@ -1119,17 +1132,16 @@ export class WithdrawService {
     if (!code) {
       throw new HttpException({ message: 'Coupon code not found.' }, 400);
     }
-    const found = await this.withdrawFeeCouponModel.findOne({ code }).exec();
+    const found = await this.storePort().findWithdrawFeeCouponByCode(code);
     if (!found) {
       throw new HttpException({ message: 'Coupon code not found.' }, 400);
     }
     const coupon = this.toCouponLike(found);
-    const userRedemptionCount = await this.withdrawFeeCouponRedemptionModel
-      .countDocuments({
-        coupon_id: found._id,
-        user_id: new Types.ObjectId(userId),
-      })
-      .exec();
+    const userRedemptionCount =
+      await this.storePort().countWithdrawFeeCouponRedemptions(
+        found._id,
+        userId,
+      );
     const applied = applyWithdrawFeeCouponDiscount({
       baseFee: 1,
       currency: coupon.currency,
@@ -1168,7 +1180,7 @@ export class WithdrawService {
       );
     }
     const amount = normalizeWithdrawAmount(dto.amount, currency);
-    const fee = await this.feeRateModel.findOne().exec();
+    const fee = await this.storePort().findFeeRate();
     if (!fee) {
       throw new HttpException(
         {
@@ -1190,17 +1202,16 @@ export class WithdrawService {
     let userRedemptionCount = 0;
     if (dto.coupon_code?.trim()) {
       const code = normalizeWithdrawFeeCouponCode(dto.coupon_code);
-      const found = await this.withdrawFeeCouponModel.findOne({ code }).exec();
+      const found = await this.storePort().findWithdrawFeeCouponByCode(code);
       if (!found) {
         throw new HttpException({ message: 'Coupon code not found.' }, 400);
       }
       coupon = this.toCouponLike(found);
-      userRedemptionCount = await this.withdrawFeeCouponRedemptionModel
-        .countDocuments({
-          coupon_id: found._id,
-          user_id: new Types.ObjectId(userId),
-        })
-        .exec();
+      userRedemptionCount =
+        await this.storePort().countWithdrawFeeCouponRedemptions(
+          found._id,
+          userId,
+        );
     }
 
     const preview = resolveWithdrawFeePreview({
@@ -1263,7 +1274,10 @@ export class WithdrawService {
       );
     }
 
-    const user = await this.userModel.findById(authenticatedUserId);
+    const user = await this.storePort().findUserById(
+      authenticatedUserId,
+      'byId',
+    );
     if (!user) {
       throw new UnauthorizedException({ message: 'User not found' });
     }
@@ -1398,15 +1412,10 @@ export class WithdrawService {
     // state, so it does not wait on the chain.
     // #6458 Part 3: the exchange rates the entitlement reads are read here
     // too, beside the chain read, and handed in (`lockedFx`).
-    const issuedBefore = await this.withdrawModel
-      .findOne(
-        {
-          user_id: new Types.ObjectId(authenticatedUserId),
-          idempotency_key: { $eq: authorizationKey, $type: 'string' },
-        },
-        { _id: 1 },
-      )
-      .lean();
+    const issuedBefore = await this.storePort().findWithdrawByIdempotencyKey(
+      authenticatedUserId,
+      authorizationKey,
+    );
     const [recordedOnChain, lockedFx] = issuedBefore
       ? [undefined, unwarmedLockFx()]
       : await Promise.all([
@@ -1426,13 +1435,12 @@ export class WithdrawService {
             'The linked payout address changed while authorization was being prepared.',
           );
         }
-        const existingCommand = await this.withdrawModel
-          .findOne({
-            user_id: new Types.ObjectId(authenticatedUserId),
-            idempotency_key: authorizationKey,
-          })
-          .session(session)
-          .exec();
+        const existingCommand =
+          await this.storePort().findWithdrawByIdempotencyKey(
+            authenticatedUserId,
+            authorizationKey,
+            session,
+          );
         if (existingCommand) {
           const storedExpiryMs =
             existingCommand.authorization_expires_at instanceof Date
@@ -1472,13 +1480,12 @@ export class WithdrawService {
           );
         }
 
-        const activeAuthorization = await this.withdrawModel
-          .findOne({
-            user_id: new Types.ObjectId(authenticatedUserId),
-            authorization_slot_active: true,
-          })
-          .session(session)
-          .exec();
+        const activeAuthorization =
+          await this.storePort().findActiveWithdrawAuthorization(
+            authenticatedUserId,
+            undefined,
+            session,
+          );
         if (activeAuthorization) {
           throw new ConflictException(
             'A withdrawal authorization is already active for this account.',
@@ -1498,14 +1505,13 @@ export class WithdrawService {
         // seen before the lock is gone: fail closed the same way.
         if (!recordedOnChain) throw chainStateUnavailable();
         if ('failure' in recordedOnChain) throw recordedOnChain.failure;
-        const reservedWithdrawals = await this.withdrawModel
-          .find({
-            user_id: new Types.ObjectId(authenticatedUserId),
-            status: reservedWithdrawStatusMongoMatch(),
-            conversion_id: { $ne: [] },
-          })
-          .select('conversion_id')
-          .lean();
+        const reservedWithdrawals =
+          await this.storePort().findUserReservedWithdrawals(
+            authenticatedUserId,
+            {
+              conversionIdsNonEmpty: true,
+            },
+          );
         const unavailableConversionIds = new Set([
           ...recordedOnChain.ids,
           ...reservedWithdrawals.flatMap((withdrawal) =>
@@ -1564,40 +1570,38 @@ export class WithdrawService {
           serverConversionIds,
           serverAmount,
         );
-        const [record] = await this.withdrawModel.create(
-          [
-            {
-              user_id: new Types.ObjectId(authenticatedUserId),
-              // #1890 — signature-reservation lane. Easy to miss because it
-              // shares no field list with the other intakes.
-              market: this.denormalisedRowMarket(user),
-              status: 'pending',
-              address: normalizedAddress,
-              tx_hash: '',
-              tx_hash_record: '',
-              percent_fee: 0,
-              amount_total: amount,
-              amount_net: amount,
-              method: SIGNATURE_RESERVATION_METHOD,
-              currency: 'USD',
-              conversion_id: numericConversionIds,
-              mycashback_id: [],
-              chain: String(chain.chainId),
-              idempotency_key: authorizationKey,
-              idempotency_effect_hash: authorizationEffectHash,
-              chain_record_state: 'reserved',
-              authorization_expires_at: new Date(Number(expireAt) * 1000),
-              authorization_state: 'issued',
-              authorization_request_hash: authorizationEffectHash,
-              authorization_signature: signature,
-              authorization_amount_atomic: serverAmount.toString(),
-              authorization_conversion_hash: conversionIdsHash,
-              authorization_chain_id: chain.chainId,
-              authorization_contract: chain.contract.toLowerCase(),
-              authorization_slot_active: true,
-            },
-          ],
-          { session },
+        const record = await this.storePort().createWithdrawRecord(
+          {
+            user_id: new Types.ObjectId(authenticatedUserId),
+            // #1890 — signature-reservation lane. Easy to miss because it
+            // shares no field list with the other intakes.
+            market: this.denormalisedRowMarket(user),
+            status: 'pending',
+            address: normalizedAddress,
+            tx_hash: '',
+            tx_hash_record: '',
+            percent_fee: 0,
+            amount_total: amount,
+            amount_net: amount,
+            method: SIGNATURE_RESERVATION_METHOD,
+            currency: 'USD',
+            conversion_id: numericConversionIds,
+            mycashback_id: [],
+            chain: String(chain.chainId),
+            idempotency_key: authorizationKey,
+            idempotency_effect_hash: authorizationEffectHash,
+            chain_record_state: 'reserved',
+            authorization_expires_at: new Date(Number(expireAt) * 1000),
+            authorization_state: 'issued',
+            authorization_request_hash: authorizationEffectHash,
+            authorization_signature: signature,
+            authorization_amount_atomic: serverAmount.toString(),
+            authorization_conversion_hash: conversionIdsHash,
+            authorization_chain_id: chain.chainId,
+            authorization_contract: chain.contract.toLowerCase(),
+            authorization_slot_active: true,
+          },
+          session,
         );
         return { record, signature };
       },
@@ -1616,14 +1620,10 @@ export class WithdrawService {
   async reconcileExpiredSignatureReservations(userId: string): Promise<void> {
     if (!isValidObjectId(userId)) return;
     const cutoff = new Date(Date.now() - SIGNATURE_RECONCILIATION_GRACE_MS);
-    const expired = await this.withdrawModel
-      .find({
-        user_id: new Types.ObjectId(userId),
-        method: SIGNATURE_RESERVATION_METHOD,
-        status: 'pending',
-        authorization_expires_at: { $lte: cutoff },
-      })
-      .lean();
+    const expired = await this.storePort().findExpiredSignatureReservations(
+      userId,
+      cutoff,
+    );
     if (expired.length === 0) return;
 
     const chainIds = [
@@ -1679,35 +1679,31 @@ export class WithdrawService {
         const recordedCount = conversionIds.filter((conversionId) =>
           recorded.has(conversionId),
         ).length;
-        const filter = {
-          _id: record._id,
-          user_id: new Types.ObjectId(userId),
-          method: SIGNATURE_RESERVATION_METHOD,
-          status: 'pending',
-          authorization_slot_active: true,
-          authorization_expires_at: { $lte: cutoff },
-        };
-        // #5305: each hold is the system's own flag (`systemFlag`), so the
-        // admin cannot remove it as their own.
         if (recordedCount === conversionIds.length) {
           unresolvedOutcome = true;
-          await this.withdrawModel.findOneAndUpdate(
-            filter,
+          await this.storePort().casUpdateSignatureReservationOutcome(
             {
-              $set: {
+              withdrawId: record._id,
+              userId,
+              method: SIGNATURE_RESERVATION_METHOD,
+              cutoff,
+              set: {
                 authorization_state: 'executed_unclaimed',
                 chain_record_confirmed_at: new Date(),
                 ...systemFlag('signature_executed_unclaimed'),
               },
             },
-            { session },
+            session,
           );
         } else {
           unresolvedOutcome = true;
-          await this.withdrawModel.findOneAndUpdate(
-            filter,
+          await this.storePort().casUpdateSignatureReservationOutcome(
             {
-              $set: {
+              withdrawId: record._id,
+              userId,
+              method: SIGNATURE_RESERVATION_METHOD,
+              cutoff,
+              set: {
                 authorization_state: 'expired_unverified',
                 ...systemFlag(
                   recordedCount === 0
@@ -1716,7 +1712,7 @@ export class WithdrawService {
                 ),
               },
             },
-            { session },
+            session,
           );
         }
       }
@@ -1796,15 +1792,13 @@ export class WithdrawService {
     }
   }
   async checkWithdraw2(id: string, requireChainState = false) {
-    const user = await this.userModel.findOne({
-      _id: new Types.ObjectId(id),
-    });
+    const user = await this.storePort().findUserById(id, 'full');
     if (!user) {
       throw new UnauthorizedException({
         message: 'Your session has expired. Please sign in again.',
       });
     }
-    const fee = await this.feeRateModel.findOne().exec();
+    const fee = await this.storePort().findFeeRate();
     if (!fee) {
       // Missing fee-rate config is an operational problem, not a client one.
       this.logger.error('Withdrawal blocked: no FeeRate document configured.');
@@ -1869,20 +1863,14 @@ export class WithdrawService {
     //   allConversions = allConversions.concat(nextConversions.data.data);
     //   conversions.data.nextPage = nextConversions.data.nextPage;
     // }
-    const allConversions = await this.conversionModel
-      .find(
-        buildWithdrawableUserConversionsFilter(
-          user._id,
-          resolvePaidOnlyWithdrawFrom(),
-        ),
-      )
-      .lean();
-    const withdrawList = await this.withdrawModel
-      .find({
-        user_id: new Types.ObjectId(user._id),
-        status: reservedWithdrawStatusMongoMatch(),
-      })
-      .lean();
+    const allConversions =
+      await this.storePort().findWithdrawableUserConversions(
+        String(user._id),
+        resolvePaidOnlyWithdrawFrom(),
+      );
+    const withdrawList = await this.storePort().findUserReservedWithdrawals(
+      String(user._id),
+    );
 
     const withdrawnConversionIds = withdrawList.flatMap(
       (withdraw) => withdraw.conversion_id,
@@ -2009,10 +1997,8 @@ export class WithdrawService {
     }
 
     const [user, fee] = await Promise.all([
-      this.userModel.findOne({
-        _id: new Types.ObjectId(id),
-      }),
-      this.feeRateModel.findOne().exec(),
+      this.withdrawReads.findMember(id),
+      this.withdrawReads.findFeeRate(),
     ]);
     if (!user) {
       throw new UnauthorizedException({ message: 'User not found' });
@@ -2045,69 +2031,18 @@ export class WithdrawService {
         // customer display applies — instead of the flat global fee.max_cap.
         // #998: datetime_conversion is required so pre-disclosure rows stay
         // fee-only (no Max cap) via effectiveMaxCap below.
-        this.conversionModel.aggregate<{
-          currency?: string;
-          payout: number;
-          offer_name?: string;
-          max_cap?: number;
-          datetime_conversion?: Date | string | null;
-          createdAt?: Date | string | null;
-          conversion_id?: string | number | null;
-          // #3106 saved purchase-time terms (storedPurchaseTerms).
-          terms_fee_percent?: unknown;
-          terms_max_cap?: unknown;
-          [key: string]: unknown;
-        }>([
-          {
-            $match: buildWithdrawableUserConversionsFilter(
-              user._id,
-              paidOnlyFrom,
-            ),
-          },
-          {
-            $lookup: {
-              from: 'offers',
-              let: buildConversionOfferLookupVariables(),
-              pipeline: [
-                {
-                  $match: {
-                    $expr: {
-                      $and: [
-                        { $eq: [{ $ifNull: ['$source', 'involve'] }, '$$src'] },
-                        { $eq: ['$offer_id', '$$oid'] },
-                      ],
-                    },
-                  },
-                },
-                { $limit: 1 },
-              ],
-              as: 'offer',
-            },
-          },
-          { $unwind: { path: '$offer', preserveNullAndEmptyArrays: true } },
-          {
-            $addFields: {
-              max_cap: buildConversionMaxCapExpression(fee.max_cap),
-              catalog_policy_resolved:
-                buildConversionPolicyResolvedExpression(),
-            },
-          },
-        ]),
-        this.withdrawModel
-          .find({
-            user_id: new Types.ObjectId(user._id),
-            mycashback_id: [],
-            // Every settled spelling MUST stay in the deduction set: once a
-            // withdrawal reaches 'approved'/'paid' (or carries the legacy
-            // 'completed'), dropping it here re-credits the balance and allows a
-            // second withdrawal of the same funds (double-withdraw). The set is
-            // owned by withdraw-status.ts so it cannot drift per call site.
-            status: reservedWithdrawStatusMongoMatch(),
-          })
-          .lean(),
-        this.walletAdjustmentModel
-          .find({ user_id: new Types.ObjectId(user._id) })
-          .lean(),
+        this.withdrawReads.withdrawableConversions(
+          user._id,
+          paidOnlyFrom,
+          fee.max_cap,
+        ),
+        // Every settled spelling MUST stay in the deduction set: once a
+        // withdrawal reaches 'approved'/'paid' (or carries the legacy
+        // 'completed'), dropping it here re-credits the balance and allows a
+        // second withdrawal of the same funds (double-withdraw). The set is
+        // owned by withdraw-status.ts so it cannot drift per call site.
+        this.withdrawReads.reservedWithdrawals(user._id),
+        this.withdrawReads.walletAdjustments(user._id),
       ],
     );
 
@@ -2184,7 +2119,9 @@ export class WithdrawService {
         if (!acc[currency]) {
           acc[currency] = 0;
         }
-        acc[currency] += withdraw.amount_total || 0;
+        // The lean row as stored (#6405 Part 25a): the cast only restates the
+        // type main's schema gave it; the sum is unchanged.
+        acc[currency] += (withdraw.amount_total || 0) as number;
         return acc;
       },
       {} as Record<string, number>,
@@ -2452,20 +2389,17 @@ export class WithdrawService {
    * transaction history to an admin who had asked about somebody else's account.
    *
    * Exact and single-valued: `uniq_user_mycashback_linked_id` allows an account
-   * at most one owner. Returns the hydrated document (`findOne().exec()`, not
-   * `.lean()`) — a bare `User` drops `_id` and the document methods, which is
-   * what broke the two `user = await …` assignments at the call sites.
+   * at most one owner. The port reads the hydrated document (`findOne().exec()`,
+   * not `.lean()`) and answers its `toObject()`, which keeps `_id` and the
+   * schema defaults — a bare `User` dropped `_id`, which is what broke the two
+   * `user = await …` assignments at the call sites (#6405 Part 25a).
    *
    * Do not reintroduce a phone or email fallback. `null` means UNCLAIMED.
    */
   private async findUserByLinkedMyCashbackId(
     mycashbackId: Types.ObjectId | string,
-  ): Promise<UserDocument | null> {
-    const filter = buildMyCashbackLinkOwnerFilter(mycashbackId);
-    if (!filter) {
-      return null;
-    }
-    return this.userModel.findOne(filter).exec();
+  ): Promise<WithdrawMemberRow | null> {
+    return this.withdrawReads.findMyCashbackOwner(mycashbackId);
   }
 
   /**
@@ -2483,7 +2417,7 @@ export class WithdrawService {
     firstName?: string;
     lastName?: string;
   }) {
-    const fee = await this.feeRateModel.findOne().exec();
+    const fee = await this.storePort().findFeeRate();
     if (!fee) {
       this.logger.error('Withdrawal blocked: no FeeRate document configured.');
       throw new HttpException(
@@ -2542,9 +2476,10 @@ export class WithdrawService {
       throw new BadRequestException({ message: 'User not found' });
     }
 
-    let user = await this.userModel.findOne({
-      _id: new Types.ObjectId(id),
-    });
+    // #6405 Part 25a: the owner of a MyCashback account comes back from
+    // WithdrawReadPort as a plain row; every use below reads only its fields.
+    let user: Record<string, unknown> | WithdrawMemberRow | null =
+      await this.storePort().findUserById(id, 'full');
     let myCashbackOnly: {
       _id?: Types.ObjectId;
       email?: string;
@@ -2554,7 +2489,7 @@ export class WithdrawService {
     } | null = null;
 
     if (!user) {
-      myCashbackOnly = await this.userMyCashbackModel.findById(id).lean();
+      myCashbackOnly = await this.storePort().findUserMyCashbackById(id);
       if (myCashbackOnly) {
         // #810 — the owner comes from the persisted link. Resolving it from the
         // MyCashback document's phone/email used to splice a stranger's
@@ -2574,7 +2509,7 @@ export class WithdrawService {
       throw new NotFoundException({ message: 'User not found' });
     }
     assertInScope(marketCodesOf(user), access.countrySet);
-    const fee = await this.feeRateModel.findOne().exec();
+    const fee = await this.storePort().findFeeRate();
     if (!fee) {
       this.logger.error('Withdrawal blocked: no FeeRate document configured.');
       throw new HttpException(
@@ -2608,163 +2543,28 @@ export class WithdrawService {
     // Wallet adjustments ride along: the balance gate applies every one, so the
     // summary reports their net (walletAdjustmentSumThb below).
     const [withdrawList, walletAdjustments] = await Promise.all([
-      this.withdrawModel
-        .find({
-          user_id: user._id, // user._id.toString(),
-        })
-        .sort({ createdAt: -1 })
-        .lean(),
-      this.walletAdjustmentModel
-        .find({ user_id: new Types.ObjectId(user._id) })
-        .lean(),
+      this.storePort().findUserWithdrawList(String(user._id)),
+      this.storePort().findUserWalletAdjustments(String(user._id)),
     ]);
     // Saved payout methods (distinct from withdrawList, which is past withdraw
     // REQUESTS). Support triages a member's bank details from these; a member who
     // saved a method but never withdrew has an empty withdrawList yet real methods
     // here. Same source as GET /withdraw/methods-list, admin-scoped via the guard.
-    const withdrawMethods = await this.withdrawMethodModel
-      .find({ user_id: user._id })
-      .sort({ is_default: -1, createdAt: -1 })
-      .lean();
-    // const allConversions1 = await this.conversionModel
-    //   .find({
-    //     aff_sub1: { $regex: `user_id:${user._id.toString()}` },
-    //   })
-    //   .sort({ createdAt: -1 })
-    //   .lean();
-
-    const allConversions = await this.conversionModel
-      .aggregate([
-        {
-          $match: buildUserConversionScopeFilter(user._id),
-        },
-        {
-          // Source-constrained lookup: offer_id is only unique WITHIN a source
-          // (Involve vs Optimise/Accesstrade can share a numeric offer_id). The
-          // old naive localField/foreignField join matched offers regardless of
-          // source, so once a second network shares an offer_id, $unwind fans
-          // the conversion into multiple rows and the displayed cashback
-          // DOUBLES. Pin offer.source to the CONVERSION's own source ($ifNull ->
-          // 'involve' for legacy rows) and take a single match. For Involve-only
-          // data (every offer carrying source:'involve' after the backfill /
-          // next sync) this is byte-identical to the naive join.
-          $lookup: {
-            from: 'offers',
-            let: buildConversionOfferLookupVariables(),
-            pipeline: [
-              {
-                $match: {
-                  $expr: {
-                    $and: [
-                      { $eq: [{ $ifNull: ['$source', 'involve'] }, '$$src'] },
-                      { $eq: ['$offer_id', '$$oid'] },
-                    ],
-                  },
-                },
-              },
-              { $limit: 1 },
-            ],
-            as: 'offer',
-          },
-        },
-        { $unwind: { path: '$offer', preserveNullAndEmptyArrays: true } },
-        // #2848: the one payoutNew rule, shared with the admin conversion list
-        // and the customer purchase list so the three cannot drift.
-        ...buildConversionPayoutStages({
-          feeSystemPercent: fee.system,
-          feeMaxCap: fee.max_cap,
-          maxCapEnforceFrom,
-        }),
-        {
-          $project: {
-            conversion_id: 1,
-            adv_sub1: 1,
-            adv_sub2: 1,
-            adv_sub3: 1,
-            adv_sub4: 1,
-            adv_sub5: 1,
-            aff_sub1: 1,
-            aff_sub2: 1,
-            aff_sub3: 1,
-            aff_sub4: 1,
-            aff_sub5: 1,
-            affiliate_remarks: 1,
-            // #3131 — the stored type; the member fields are built below.
-            rejection_reason_type: 1,
-            base_payout: 1,
-            bonus_payout: 1,
-            conversion_status: 1,
-            // #1874 leftover: the wallet labels On hold vs Failed from the
-            // pre-quarantine network status. `flag_reason` is never a row
-            // field here; the member route reads it inside `member_hold`.
-            original_conversion_status: '$raw.original_conversion_status',
-            currency: 1,
-            datetime_conversion: 1,
-            merchant_id: 1,
-            offer_id: 1,
-            offer_name: 1,
-            // Admin Brands Management display name — wallet prefers this over
-            // the Involve network title (e.g. "Klook Travel" vs "Klook Travel - CPS").
-            offer_name_display: {
-              $ifNull: [
-                '$offer.offer_name_display',
-                { $ifNull: ['$offer.offer_name', null] },
-              ],
-            },
-            // Wallet history shows each brand's logo (owner, 2026-10-23). The
-            // card-logo fields only; resolved to `offer_logo` below and never
-            // returned raw.
-            offer_media: {
-              logo_desktop: '$offer.logo_desktop',
-              logo_mobile: '$offer.logo_mobile',
-              logo_circle: '$offer.logo_circle',
-              logo: '$offer.logo',
-              banner: '$offer.banner',
-              banner_mobile: '$offer.banner_mobile',
-            },
-            payout: 1,
-            sale_amount: 1,
-            add_point: 1,
-            payoutNew: 1,
-            catalog_policy_resolved: 1,
-            _id: 1,
-            // #3107 follow-up 6: the facts the admin label reads, on the admin
-            // route and only while the cut-over is set. Deleted from every row
-            // below.
-            ...(adminPaidOnlyFrom ? adminPaidOnlyFactsProjection() : {}),
-            // #3107 D3-B follow-up 2: the take-back marker, on the admin
-            // route only, whatever the cut-over says. Deleted below.
-            ...(options.adminRewardRows
-              ? adminPartnerReversalProjection()
-              : {}),
-            // #3095: the facts `isHoldStillUnderReview` reads, on the member
-            // route only. Deleted from every row below, so no hold fact
-            // reaches a response.
-            ...(options.memberStatusWords
-              ? { member_hold: memberHoldFactsProjection() }
-              : {}),
-            // #3107 D3: the facts `isConfirmedConversion` reads, on the member
-            // route and only while the cut-over is set. Deleted from every row below.
-            ...(paidOnlyFrom
-              ? { member_paid_only: memberPaidOnlyFactsProjection() }
-              : {}),
-          },
-        },
-        // {
-        //   $group: {
-        //     _id: {
-        //       merchant_id: '$merchant_id',
-        //       offer_name: '$offer.offer_name',
-        //     },
-        //     count: { $sum: 1 },
-        //     totalPayout: { $sum: '$payoutNew' },
-        //   },
-        // },
-        {
-          $sort: { datetime_conversion: -1 },
-        },
-      ])
-      .exec();
+    const withdrawMethods = await this.storePort().findUserWithdrawMethods(
+      String(user._id),
+      true,
+    );
+    const allConversions =
+      await this.storePort().aggregateUserConversionsForLedger({
+        userId: String(user._id),
+        feeSystemPercent: Number(fee.system ?? 0),
+        feeMaxCap: fee.max_cap,
+        maxCapEnforceFrom,
+        adminRewardRows: options.adminRewardRows,
+        memberStatusWords: options.memberStatusWords,
+        adminPaidOnlyFrom,
+        paidOnlyFrom,
+      });
     // #3131: the server decides why a store turned an order down: a reason
     // type and the shop name, on ended purchases only (null otherwise),
     // from the STORED status, because a cancelled or reversed order with
@@ -2783,8 +2583,8 @@ export class WithdrawService {
       if (options.memberStatusWords) {
         const word = memberConversionStatusWord(
           item,
-          holdFacts,
-          paidOnlyFacts,
+          holdFacts as Record<string, unknown> | undefined,
+          paidOnlyFacts as Record<string, unknown> | undefined,
           paidOnlyFrom,
         );
         if (word !== item.conversion_status) item.conversion_status = word;
@@ -2809,10 +2609,9 @@ export class WithdrawService {
     // line is open is marked `partner_reversal_open: true` for the "Taken
     // back" label; its stored status, buckets and totals stay as they are.
     if (options.adminRewardRows) labelOpenPartnerReversal(allConversions);
-    const groupedByStatus: Record<
-      string,
-      { count: number; totalPayout: number; items: any[] }
-    > = allConversions.reduce(
+    const groupedByStatus = allConversions.reduce<
+      Record<string, { count: number; totalPayout: number; items: any[] }>
+    >(
       (acc, item) => {
         // Canonicalise so a legacy `paid` row lands in the SAME bucket as
         // `approved` instead of minting a separate one every consumer must
@@ -2837,7 +2636,7 @@ export class WithdrawService {
         //     : item.payout >= fee.max_cap
         //       ? fee.max_cap
         //       : item.payout;
-        const payout = item.payoutNew || 0;
+        const payout = Number(item.payoutNew ?? 0);
         acc[status].totalPayout += payout > 0 ? payout : 0;
         acc[status].items.push(item);
         return acc;
@@ -3306,15 +3105,7 @@ export class WithdrawService {
   }
 
   async detailWithdraw(id: string, requesterId?: string) {
-    return await this.withdrawModel
-      .findOne({
-        _id: new Types.ObjectId(id),
-        // When a requester id is supplied (customer route), constrain to their
-        // own withdrawals so the detail can't be enumerated by ObjectId.
-        ...(requesterId ? { user_id: new Types.ObjectId(requesterId) } : {}),
-      })
-      .populate('user_id', 'email mobile')
-      .lean();
+    return this.storePort().findWithdrawDetail(id, requesterId);
   }
 
   /**
@@ -3337,7 +3128,7 @@ export class WithdrawService {
       rate?: number;
     },
     parentWithdrawId: Types.ObjectId,
-    session: ClientSession,
+    session: unknown,
     options: {
       ggcWithdrawFeeThb: number;
       availableGgcThb?: number;
@@ -3389,10 +3180,10 @@ export class WithdrawService {
           'MyCashback was requested but the matching companion could not be booked.',
       });
     }
-    const [created] = await this.withdrawModel.create(
+    const created = await this.storePort().createWithdrawRecord(
       // #1890 — inherit the parent's market so one payout is one bucket.
-      [{ ...built.fields, market: options.market }],
-      { session },
+      { ...built.fields, market: options.market },
+      session,
     );
     if (!created?._id) {
       throw new BadRequestException({
@@ -3403,12 +3194,12 @@ export class WithdrawService {
       });
     }
     const companionAmount = Number(built.fields.amount_net);
-    const stamped = await this.withdrawModel.updateOne(
-      { _id: parentWithdrawId },
-      { $set: { mycashback_companion_amount: companionAmount } },
-      { session },
+    const matched = await this.storePort().stampMyCashbackCompanionAmount(
+      parentWithdrawId,
+      companionAmount,
+      session,
     );
-    if (Number(stamped.matchedCount ?? 0) !== 1) {
+    if (matched !== 1) {
       throw new ConflictException({
         statusCode: 409,
         code: WITHDRAW_MCB_HALF_INCOMPLETE,
@@ -3416,16 +3207,14 @@ export class WithdrawService {
           'MyCashback was requested but the parent withdrawal could not record the matching half.',
       });
     }
-    return { id: created._id, amount: companionAmount };
+    return { id: created._id as Types.ObjectId, amount: companionAmount };
   }
 
   private async loadLiveCompanionRows(
     parentId: Types.ObjectId,
-    session?: ClientSession,
+    session?: unknown,
   ): Promise<DualPayoutCompanionRow[]> {
-    const query = this.withdrawModel.find(liveCompanionMongoFilter(parentId));
-    if (session) query.session(session);
-    return (await query.lean()) as DualPayoutCompanionRow[];
+    return this.storePort().findLiveCompanions(parentId, session);
   }
 
   /**
@@ -3438,7 +3227,7 @@ export class WithdrawService {
     previousStatus: string,
     nextStatus: string,
     expectedCompanionAmount: number | null | undefined,
-    session?: ClientSession,
+    session?: unknown,
   ): Promise<DualPayoutCompanionRow[]> {
     const companions = await this.loadLiveCompanionRows(parentId, session);
     const ready = evaluateDualPayoutSettlement({
@@ -3485,7 +3274,7 @@ export class WithdrawService {
     previousStatus: string,
     nextStatus: string,
     expectedCompanionAmount: number | null | undefined,
-    session: ClientSession,
+    session: unknown,
     companions?: DualPayoutCompanionRow[],
   ): Promise<number> {
     const live =
@@ -3499,16 +3288,11 @@ export class WithdrawService {
     if (before.ok === false) {
       throw dualPayoutIncompleteConflict(before);
     }
-    const updated = await this.withdrawModel.updateMany(
-      {
-        ...liveCompanionMongoFilter(parentId),
-        status: previousStatus,
-      },
-      { $set: { status: nextStatus } },
-      { session },
-    );
-    const matchedCount = Number(
-      updated.matchedCount ?? updated.modifiedCount ?? 0,
+    const matchedCount = await this.storePort().settleLiveCompanions(
+      parentId,
+      previousStatus,
+      nextStatus,
+      session,
     );
     const after = evaluateDualPayoutSettlement({
       expectedCompanionAmount,
@@ -3542,11 +3326,7 @@ export class WithdrawService {
   ): Promise<MyCashbackBalanceSnapshot> {
     let user =
       existingUser ??
-      (isValidObjectId(id)
-        ? await this.userModel.findOne({
-            _id: new Types.ObjectId(id),
-          })
-        : null);
+      (isValidObjectId(id) ? await this.withdrawReads.findMember(id) : null);
 
     let myCashbackDataList = [];
     // True only for "the subject is a MyCashback account that NO user holds".
@@ -3568,7 +3348,7 @@ export class WithdrawService {
     // phone/email heuristic, so a recycled Thai mobile also put a stranger's
     // identity next to that balance.
     if (!user && isValidObjectId(id)) {
-      const mcbById = await this.userMyCashbackModel.findById(id).lean();
+      const mcbById = await this.withdrawReads.findMyCashbackAccount(id);
       if (mcbById) {
         user = await this.findUserByLinkedMyCashbackId(mcbById._id);
         myCashbackAccountUnlinked = !user;
@@ -3609,9 +3389,8 @@ export class WithdrawService {
       // narrow by `user_id`.
       const linkedMyCashbackIds = resolveLinkedMyCashbackIds(user);
       if (linkedMyCashbackIds.length > 0) {
-        myCashbackDataList = await this.userMyCashbackModel
-          .find({ _id: { $in: linkedMyCashbackIds } })
-          .lean();
+        myCashbackDataList =
+          await this.withdrawReads.myCashbackAccounts(linkedMyCashbackIds);
       }
     }
 
@@ -3720,19 +3499,15 @@ export class WithdrawService {
     // deducted again in any other linked user's balance. That under-pays rather
     // than over-pays, is recoverable by hand, and only touches accounts that are
     // contested to begin with.
-    const withdrawListApproved = await this.withdrawModel
-      .find({
-        mycashback_id: {
-          $in: myCashbackObjectIds,
-        },
-        // 'paid' included so settled MyCashback withdrawals stay deducted.
-        status: reservedWithdrawStatusMongoMatch(),
-        // #810 — a companion an operator has voided stops settling. `null`
-        // matches BOTH null and a missing field in Mongo, so every row written
-        // before this field existed still settles and nothing changes for them.
-        mycashback_voided_at: null,
-      })
-      .lean();
+    //
+    // The read takes every reserved status ('paid' included, so settled
+    // MyCashback withdrawals stay deducted) and skips a companion an operator
+    // has voided (#810): `mycashback_voided_at: null` matches both null and a
+    // missing field, so every row written before that field still settles.
+    const withdrawListApproved =
+      await this.withdrawReads.myCashbackReservedWithdrawals(
+        myCashbackObjectIds,
+      );
     const totalWithdrawnUSD = withdrawListApproved.reduce((sum, w) => {
       if (w.currency === 'USD') {
         return sum + (w.amount_net || 0);
@@ -4087,9 +3862,7 @@ export class WithdrawService {
     assertWithdrawalSettlementsEnabled();
     const chainId = Number(createWithdrawDto.chain);
     const chain = resolveWithdrawChainConfig(chainId);
-    const user = await this.userModel.findOne({
-      _id: new Types.ObjectId(id),
-    });
+    const user = await this.storePort().findUserById(id, 'full');
     if (!user) {
       throw new UnauthorizedException({ message: 'User not found' });
     }
@@ -4195,18 +3968,10 @@ export class WithdrawService {
     const isRecordedCommand = (record: WithdrawDocument) =>
       Boolean(record.tx_hash_record) ||
       record.chain_record_state === 'recorded';
-    // For the read before the lock and the one inside it. The `$type` lets
-    // the partial unique index on (user_id, idempotency_key) serve them.
-    const keyedCommand: QueryFilter<Withdraw> = {
-      idempotency_key: { $eq: idempotencyKey, $type: 'string' },
-    };
-    // #5440: a spent key whose command is finished answers before
-    // runSerializedWithdraw refuses a merged account or a frozen wallet, as
-    // its replay after the lock does. A command still recording on chain goes
-    // on to the lock: finishing its record sends a chain transaction signed
-    // with the server's key, which a merged account or a frozen wallet must
-    // not get.
-    const spentCommand = await this.findSpentWithdrawCommand(id, keyedCommand);
+    const spentCommand = await this.findSpentWithdrawCommand(
+      id,
+      idempotencyKey,
+    );
     if (spentCommand) {
       refuseOtherEffect(spentCommand);
       refuseFailedCommand(spentCommand);
@@ -4214,35 +3979,18 @@ export class WithdrawService {
         return completedResponse(spentCommand, true);
       }
     }
-    // #6458 Part 3: the balance below reads only the rates read here. A
-    // signed withdrawal (an active authorization) is promoted without a
-    // balance read, so it reads none unless it asks for its MyCashback half.
-    // If the authorization is gone by the lock, the balance read refuses with
-    // the retryable 503 and the retry reads them.
-    const activeAuthorizationBefore = await this.withdrawModel
-      .findOne(
-        {
-          user_id: new Types.ObjectId(user._id),
-          authorization_slot_active: true,
-          authorization_state: {
-            $in: ['issued', 'expired_unverified', 'executed_unclaimed'],
-          },
-          status: 'pending',
-        },
-        { _id: 1 },
-      )
-      .lean();
+    const activeAuthorizationBefore =
+      await this.storePort().findActiveWithdrawAuthorization(String(user._id), [
+        'issued',
+        'expired_unverified',
+        'executed_unclaimed',
+      ]);
     const lockedFx =
       !activeAuthorizationBefore ||
       shouldAutoIncludeMyCashback(createWithdrawDto.include_mycashback)
         ? await this.warmWithdrawRates(id)
         : unwarmedLockFx();
 
-    // P1-TX + #41: reserve balance in a per-user serialized transaction BEFORE
-    // any on-chain call. Two concurrent on-chain withdraw requests contend on
-    // withdraw_lock_seq; the loser retries and re-evaluates balance against the
-    // now-committed pending record from the winner — closing the TOCTOU where
-    // both pass assertWithinBalance then both call createRecordOnChain.
     let reservation: {
       record: WithdrawDocument;
       autoRecordId: Types.ObjectId | undefined;
@@ -4250,13 +3998,12 @@ export class WithdrawService {
     };
     try {
       reservation = await this.runSerializedWithdraw(id, async (session) => {
-        const existingCommand = await this.withdrawModel
-          .findOne({
-            user_id: new Types.ObjectId(user._id),
-            ...keyedCommand,
-          })
-          .session(session)
-          .exec();
+        const existingCommand =
+          await this.storePort().findWithdrawByIdempotencyKey(
+            String(user._id),
+            idempotencyKey,
+            session,
+          );
         if (existingCommand) {
           refuseOtherEffect(existingCommand);
           return {
@@ -4266,17 +4013,12 @@ export class WithdrawService {
           };
         }
 
-        const activeAuthorization = await this.withdrawModel
-          .findOne({
-            user_id: new Types.ObjectId(user._id),
-            authorization_slot_active: true,
-            authorization_state: {
-              $in: ['issued', 'expired_unverified', 'executed_unclaimed'],
-            },
-            status: 'pending',
-          })
-          .session(session)
-          .exec();
+        const activeAuthorization =
+          await this.storePort().findActiveWithdrawAuthorization(
+            String(user._id),
+            ['issued', 'expired_unverified', 'executed_unclaimed'],
+            session,
+          );
         if (activeAuthorization) {
           if (!transactionHash) {
             throw new ConflictException(
@@ -4323,13 +4065,11 @@ export class WithdrawService {
               'The submitted withdrawal does not match the active signed authorization.',
             );
           }
-          const reusedEvidence = await this.withdrawModel
-            .findOne({
-              _id: { $ne: activeAuthorization._id },
-              tx_hash: { $regex: `^${transactionHash}$`, $options: 'i' },
-            })
-            .session(session)
-            .exec();
+          const reusedEvidence = await this.storePort().findWithdrawByTxHash(
+            transactionHash,
+            activeAuthorization._id,
+            session,
+          );
           if (reusedEvidence) {
             throw new ConflictException(
               'This tx_hash is already recorded on another withdrawal',
@@ -4345,16 +4085,12 @@ export class WithdrawService {
               'The submitted currency does not match the signed USD authorization.',
             );
           }
-          const promoted = await this.withdrawModel.findOneAndUpdate(
+          const promoted = await this.storePort().promoteActiveAuthorization(
             {
-              _id: activeAuthorization._id,
-              user_id: new Types.ObjectId(user._id),
-              authorization_slot_active: true,
-              authorization_state: activeAuthorization.authorization_state,
-              status: 'pending',
-            },
-            {
-              $set: {
+              withdrawId: activeAuthorization._id,
+              userId: String(user._id),
+              expectedState: activeAuthorization.authorization_state,
+              set: {
                 address: submittedAddress,
                 amount_total: amountNet,
                 amount_net: amountNet,
@@ -4372,12 +4108,12 @@ export class WithdrawService {
                   ? { chain_record_confirmed_at: new Date() }
                   : {}),
               },
-              $unset: {
-                chain_record_lease_until: 1,
-                chain_record_lease_owner: 1,
-              },
+              unsetKeys: [
+                'chain_record_lease_until',
+                'chain_record_lease_owner',
+              ],
             },
-            { returnDocument: 'after', session },
+            session,
           );
           if (!promoted) {
             throw new ConflictException(
@@ -4388,10 +4124,10 @@ export class WithdrawService {
           if (
             shouldAutoIncludeMyCashback(createWithdrawDto.include_mycashback)
           ) {
-            const feeRate = await this.feeRateModel.findOne().exec();
+            const feeRate = await this.storePort().findFeeRate();
             const companion = await this.createGatedMyCashbackCompanion(
               id,
-              new Types.ObjectId(user._id),
+              new Types.ObjectId(String(user._id)),
               {
                 ...createWithdrawDto,
                 amount_total: amountNet,
@@ -4446,75 +4182,70 @@ export class WithdrawService {
             'One or more conversions are not available to this account.',
           );
         }
-        const reservedConversions = await this.withdrawModel
-          .findOne({
-            user_id: new Types.ObjectId(user._id),
-            status: reservedWithdrawStatusMongoMatch(),
-            conversion_id: { $in: normalizedConversionIds },
-          })
-          .session(session)
-          .exec();
+        const reservedConversions =
+          await this.storePort().hasReservedWithdrawForConversionIds(
+            String(user._id),
+            normalizedConversionIds,
+            session,
+          );
         if (reservedConversions) {
           throw new ConflictException(
             'One or more conversions are already reserved by another withdrawal.',
           );
         }
         if (transactionHash) {
-          const reusedEvidence = await this.withdrawModel
-            .findOne({
-              tx_hash: { $regex: `^${transactionHash}$`, $options: 'i' },
-            })
-            .session(session)
-            .exec();
+          const reusedEvidence = await this.storePort().findWithdrawByTxHash(
+            transactionHash,
+            undefined,
+            session,
+          );
           if (reusedEvidence) {
             throw new ConflictException(
               'This tx_hash is already recorded on another withdrawal',
             );
           }
         }
-        const [record] = await this.withdrawModel.create(
-          [
-            {
-              user_id: new Types.ObjectId(user._id),
-              // #1890 — legacy on-chain lane.
-              market: this.denormalisedRowMarket(user),
-              // V-2b: always 'pending'. The server no longer self-approves from a
-              // client-supplied tx_hash — an admin confirms on-chain settlement via
-              // approveWithdrawRequest. Balance is already reserved either way:
-              // checkWithdraw counts 'pending' against available, same as 'approved'.
-              status: 'pending',
-              address: createWithdrawDto.address || '',
-              account_name: createWithdrawDto.account_name || '',
-              bank_name: createWithdrawDto.bank_name || '',
-              account_number: createWithdrawDto.account_number || '',
-              tx_hash: transactionHash,
-              tx_hash_record: '',
-              percent_fee: createWithdrawDto.percent_fee || 0,
-              amount_total: amountNet,
-              amount_net: amountNet,
-              method,
-              currency: createWithdrawDto.currency || '',
-              conversion_id: normalizedConversionIds,
-              rate: createWithdrawDto?.rate || 0,
-              mycashback_id: [],
-              mycashback_companion_amount: 0,
-              idempotency_key: idempotencyKey,
-              idempotency_effect_hash: idempotencyEffectHash,
-              // `reserved` proves no external submission owner has claimed the
-              // command yet. Only this state may transition into a broadcast.
-              chain_record_state: 'reserved',
-              chain_record_chain_id: chainId,
-              chain_record_attempts: 0,
-            },
-          ],
-          { session },
+        const record = await this.storePort().createWithdrawRecord(
+          {
+            user_id: new Types.ObjectId(String(user._id)),
+            // #1890 — legacy on-chain lane.
+            market: this.denormalisedRowMarket(user),
+            // V-2b: always 'pending'. The server no longer self-approves from a
+            // client-supplied tx_hash — an admin confirms on-chain settlement via
+            // approveWithdrawRequest. Balance is already reserved either way:
+            // checkWithdraw counts 'pending' against available, same as 'approved'.
+            status: 'pending',
+            address: createWithdrawDto.address || '',
+            account_name: createWithdrawDto.account_name || '',
+            bank_name: createWithdrawDto.bank_name || '',
+            account_number: createWithdrawDto.account_number || '',
+            tx_hash: transactionHash,
+            tx_hash_record: '',
+            percent_fee: createWithdrawDto.percent_fee || 0,
+            amount_total: amountNet,
+            amount_net: amountNet,
+            method,
+            currency: createWithdrawDto.currency || '',
+            conversion_id: normalizedConversionIds,
+            rate: createWithdrawDto?.rate || 0,
+            mycashback_id: [],
+            mycashback_companion_amount: 0,
+            idempotency_key: idempotencyKey,
+            idempotency_effect_hash: idempotencyEffectHash,
+            // `reserved` proves no external submission owner has claimed the
+            // command yet. Only this state may transition into a broadcast.
+            chain_record_state: 'reserved',
+            chain_record_chain_id: chainId,
+            chain_record_attempts: 0,
+          },
+          session,
         );
         let autoRecordId: Types.ObjectId | undefined;
         if (shouldAutoIncludeMyCashback(createWithdrawDto.include_mycashback)) {
-          const feeRate = await this.feeRateModel.findOne().exec();
+          const feeRate = await this.storePort().findFeeRate();
           const companion = await this.createGatedMyCashbackCompanion(
             id,
-            new Types.ObjectId(user._id),
+            new Types.ObjectId(String(user._id)),
             {
               ...createWithdrawDto,
               amount_total: amountNet,
@@ -4571,50 +4302,20 @@ export class WithdrawService {
       record: WithdrawDocument,
       confirmedHash?: string,
     ) =>
-      this.withdrawModel.findOneAndUpdate(
-        {
-          _id: record._id,
-          status: 'pending',
-          idempotency_key: idempotencyKey,
-          chain_record_state: { $ne: 'failed' },
-        },
-        {
-          $set: {
-            ...(confirmedHash ? { tx_hash_record: confirmedHash } : {}),
-            chain_record_state: 'recorded',
-            chain_record_confirmed_at: new Date(),
-          },
-          $unset: {
-            chain_record_lease_until: 1,
-            chain_record_lease_owner: 1,
-          },
-        },
-        { returnDocument: 'after' },
+      this.storePort().markChainRecordConfirmed(
+        record._id,
+        idempotencyKey,
+        confirmedHash,
       );
 
     const throwDefinitiveChainFailure = async (
       record: WithdrawDocument,
     ): Promise<never> => {
       if (String(record.tx_hash ?? '').trim()) {
-        await this.withdrawModel.findOneAndUpdate(
-          {
-            _id: record._id,
-            status: 'pending',
-            tx_hash: String(record.tx_hash),
-            chain_record_state: { $in: ['processing', 'broadcast'] },
-          },
-          {
-            $set: {
-              chain_record_state: 'failed',
-              // #5305: the system's own flag.
-              ...systemFlag('chain_record_failed_after_external_submission'),
-            },
-            $unset: {
-              chain_record_lease_until: 1,
-              chain_record_lease_owner: 1,
-            },
-          },
-          { returnDocument: 'after' },
+        await this.storePort().markChainRecordFailedWithExternalEvidence(
+          record._id,
+          String(record.tx_hash),
+          systemFlag('chain_record_failed_after_external_submission'),
         );
         throw new HttpException(
           {
@@ -4624,96 +4325,16 @@ export class WithdrawService {
           502,
         );
       }
-      const rollbackSession = await this.connection.startSession();
-      let rolledBack = false;
-      // Captured for the member notification below. withTransaction may re-run
-      // this callback on a transient error, so this is assigned (not appended to)
-      // and only read after `rolledBack` proves the rollback durably won.
-      let rejectedRecord: {
-        _id: unknown;
-        user_id: unknown;
-        amount_net?: number;
-        currency?: string;
-        method?: string;
-      } | null = null;
-      try {
-        await rollbackSession.withTransaction(async () => {
-          const primary = await this.withdrawModel.findOneAndUpdate(
-            {
-              _id: record._id,
-              status: 'pending',
-              tx_hash_record: { $in: ['', null] },
-              chain_record_state: { $in: ['processing', 'broadcast'] },
-            },
-            {
-              $set: {
-                status: 'rejected',
-                chain_record_state: 'failed',
-                flag_reason: 'on_chain_record_failed',
-              },
-              $unset: {
-                chain_record_lease_until: 1,
-                chain_record_lease_owner: 1,
-              },
-            },
-            { returnDocument: 'after', session: rollbackSession },
-          );
-          if (!primary) return;
-          await this.withdrawModel.updateMany(
-            { parent_withdraw_id: record._id, status: 'pending' },
-            {
-              $set: {
-                status: 'rejected',
-                flag_reason: 'on_chain_record_failed',
-              },
-            },
-            { session: rollbackSession },
-          );
-          const releasedGoGoPassBenefit =
-            await this.gogopassBenefitRedemptionModel.findOneAndDelete(
-              {
-                benefit_key: GOGOPASS_WITHDRAW_FEE_BENEFIT_KEY,
-                withdraw_id: record._id,
-              },
-              { session: rollbackSession },
-            );
-          if (releasedGoGoPassBenefit) {
-            await this.adminActivity.appendRequired(
-              {
-                actor_type: 'system',
-                actor_id: 'withdraw-chain-rollback',
-                actor_label: 'withdraw-chain-rollback',
-                action: 'withdraw.gogopass_benefit.released',
-                entity_type: 'gogopass_benefit_redemption',
-                entity_id: String(releasedGoGoPassBenefit._id ?? record._id),
-                summary:
-                  'Released GoGoPass benefit after definitive chain-record failure',
-                metadata: {
-                  benefit_key: GOGOPASS_WITHDRAW_FEE_BENEFIT_KEY,
-                  reason: 'on_chain_record_failed',
-                  withdraw_id: String(record._id),
-                },
-              },
-              rollbackSession,
-            );
-          }
-          rolledBack = true;
-          rejectedRecord = primary;
+      const { rolledBack, rejectedRecord } =
+        await this.storePort().rollbackUnconfirmedChainRecord({
+          withdrawId: record._id,
+          benefitKey: GOGOPASS_WITHDRAW_FEE_BENEFIT_KEY,
         });
-      } finally {
-        await rollbackSession.endSession();
-      }
       if (!rolledBack) {
         throw new ConflictException(
           'The withdrawal outcome changed while chain recording failed. It has been left reserved for manual review.',
         );
       }
-      // Only reachable once the rejection is durable. The member is owed this
-      // one more than any other lifecycle mail: they asked for money, the
-      // request died, and the copy is what tells them the balance was NOT taken.
-      // Companion rows (parent_withdraw_id) are rejected in the same
-      // transaction but deliberately do NOT get their own email — one request,
-      // one notification.
       if (rejectedRecord) {
         this.captureWithdrawFailed({
           userId: String(rejectedRecord.user_id),
@@ -4723,7 +4344,7 @@ export class WithdrawService {
         });
         await this.notifyWithdrawTransition(
           'withdrawal.rejected',
-          rejectedRecord,
+          rejectedRecord as unknown as WithdrawalNotificationRecord,
           'the payout could not be recorded on-chain',
         );
       }
@@ -4786,56 +4407,35 @@ export class WithdrawService {
         if (reconciled) return completedResponse(reconciled, true);
       }
 
-      const pending = await this.withdrawModel.findOneAndUpdate(
-        {
-          _id: dt._id,
-          status: 'pending',
-          idempotency_key: idempotencyKey,
-          chain_record_state: { $in: ['processing', 'broadcast'] },
+      const pending = await this.storePort().touchPendingChainRecord({
+        withdrawId: dt._id,
+        idempotencyKey,
+        set: {
+          ...systemFlag(
+            dt.chain_record_broadcast_hash
+              ? 'chain_record_receipt_pending'
+              : 'chain_record_broadcast_unknown',
+          ),
+          chain_record_lease_until: new Date(
+            Date.now() + CHAIN_RECORD_LEASE_MS,
+          ),
         },
-        {
-          $set: {
-            // #5305: the system's own flag.
-            ...systemFlag(
-              dt.chain_record_broadcast_hash
-                ? 'chain_record_receipt_pending'
-                : 'chain_record_broadcast_unknown',
-            ),
-            chain_record_lease_until: new Date(
-              Date.now() + CHAIN_RECORD_LEASE_MS,
-            ),
-          },
-        },
-        { returnDocument: 'after' },
-      );
+      });
       return processingResponse(pending ?? dt);
     }
 
     // Only a never-claimed `reserved` command may acquire a submission owner.
     // A stale `processing` lease is deliberately not reclaimable.
     leaseOwner = randomUUID();
-    const claimed = await this.withdrawModel.findOneAndUpdate(
-      {
-        _id: dt._id,
-        status: 'pending',
-        idempotency_key: idempotencyKey,
-        chain_record_state: 'reserved',
-      },
-      {
-        $set: {
-          chain_record_state: 'processing',
-          chain_record_chain_id: chainId,
-          chain_record_lease_owner: leaseOwner,
-          chain_record_lease_until: new Date(
-            Date.now() + CHAIN_RECORD_LEASE_MS,
-          ),
-        },
-        $inc: { chain_record_attempts: 1 },
-      },
-      { returnDocument: 'after' },
-    );
+    const claimed = await this.storePort().claimChainRecordProcessing({
+      withdrawId: dt._id,
+      idempotencyKey,
+      chainId,
+      leaseOwner,
+      leaseUntil: new Date(Date.now() + CHAIN_RECORD_LEASE_MS),
+    });
     if (!claimed) {
-      const current = await this.withdrawModel.findById(dt._id);
+      const current = await this.storePort().findWithdrawById(String(dt._id));
       if (
         current?.tx_hash_record ||
         current?.chain_record_state === 'recorded'
@@ -4861,29 +4461,17 @@ export class WithdrawService {
         chainId,
         normalizedConversionIds,
         async (broadcastHash) => {
-          const broadcast = await this.withdrawModel.findOneAndUpdate(
-            {
-              _id: workRecord._id,
-              status: 'pending',
-              chain_record_state: 'processing',
-              chain_record_lease_owner: leaseOwner,
-            },
-            {
-              $set: {
-                chain_record_state: 'broadcast',
-                chain_record_chain_id: chainId,
-                chain_record_broadcast_hash: broadcastHash,
-                chain_record_broadcast_at: new Date(),
-              },
-              $unset: {
-                chain_record_lease_until: 1,
-                chain_record_lease_owner: 1,
-              },
-            },
-            { returnDocument: 'after' },
-          );
+          const broadcast = await this.storePort().markChainRecordBroadcast({
+            withdrawId: workRecord._id,
+            leaseOwner: leaseOwner as string,
+            chainId,
+            broadcastHash,
+            broadcastAt: new Date(),
+          });
           if (!broadcast) {
-            const current = await this.withdrawModel.findById(workRecord._id);
+            const current = await this.storePort().findWithdrawById(
+              String(workRecord._id),
+            );
             if (current?.chain_record_state === 'recorded') return;
             if (
               current?.status === 'rejected' ||
@@ -4917,28 +4505,15 @@ export class WithdrawService {
       }
       return throwDefinitiveChainFailure(workRecord);
     }
-    const evidenced = await this.withdrawModel.findOneAndUpdate(
-      {
-        _id: workRecord._id,
-        status: 'pending',
-        tx_hash_record: { $in: ['', null] },
-        chain_record_state: { $in: ['processing', 'broadcast'] },
-      },
-      {
-        $set: {
-          tx_hash_record: hashRecord,
-          chain_record_state: 'recorded',
-          chain_record_confirmed_at: new Date(),
-        },
-        $unset: {
-          chain_record_lease_until: 1,
-          chain_record_lease_owner: 1,
-        },
-      },
-      { returnDocument: 'after' },
-    );
+    const evidenced = await this.storePort().markChainRecordEvidenced({
+      withdrawId: workRecord._id,
+      hashRecord,
+      confirmedAt: new Date(),
+    });
     if (!evidenced) {
-      const current = await this.withdrawModel.findById(workRecord._id);
+      const current = await this.storePort().findWithdrawById(
+        String(workRecord._id),
+      );
       if (
         current?.tx_hash_record ||
         current?.chain_record_state === 'recorded'
@@ -5108,9 +4683,7 @@ export class WithdrawService {
         }),
       )
       .digest('hex');
-    const user = await this.userModel.findOne({
-      _id: new Types.ObjectId(userId),
-    });
+    const user = await this.storePort().findUserById(userId, 'full');
     if (!user) {
       throw new UnauthorizedException({ message: 'User not found' });
     }
@@ -5126,17 +4699,9 @@ export class WithdrawService {
         );
       }
     };
-    // For the read before the lock and the one inside it. The `$type` lets
-    // the partial unique index on (user_id, idempotency_key) serve them.
-    const keyedCommand: QueryFilter<Withdraw> = {
-      idempotency_key: { $eq: idempotencyKey, $type: 'string' },
-    };
-    // #5440: a spent key answers before the reconcile and the proof below
-    // (a retry's proof was spent by its first send), and before
-    // runSerializedWithdraw refuses a merged account or a frozen wallet.
     const spentCommand = await this.findSpentWithdrawCommand(
       userId,
-      keyedCommand,
+      idempotencyKey,
     );
     if (spentCommand) {
       refuseOtherEffect(spentCommand);
@@ -5147,7 +4712,12 @@ export class WithdrawService {
     // unless the member just proved it is them. The proof is spent here,
     // once, before the per-member lock.
     const payoutWallet = await this.checkManualPayoutWallet(
-      user,
+      user as {
+        _id: unknown;
+        id_firebase?: unknown;
+        address?: unknown;
+        sessions_revoked_at?: unknown;
+      },
       canonicalAddress,
       dto.reauth_proof,
     );
@@ -5158,25 +4728,23 @@ export class WithdrawService {
       const command = await this.runSerializedWithdraw(
         userId,
         async (session) => {
-          const existingCommand = await this.withdrawModel
-            .findOne({
-              user_id: new Types.ObjectId(user._id),
-              ...keyedCommand,
-            })
-            .session(session)
-            .exec();
+          const existingCommand =
+            await this.storePort().findWithdrawByIdempotencyKey(
+              String(user._id),
+              idempotencyKey,
+              session,
+            );
           if (existingCommand) {
             refuseOtherEffect(existingCommand);
             return { record: existingCommand, replayed: true };
           }
-          if (!user.email || user.email.trim().length === 0) {
+          const userEmail = typeof user.email === 'string' ? user.email : '';
+          if (!userEmail || userEmail.trim().length === 0) {
             throw new HttpException(
               { message: 'Email required before requesting a withdrawal' },
               400,
             );
           }
-          // USDT/USDC are $1-pegged. This read occurs only after acquiring the
-          // shared user lock, so every withdrawal mode sees prior reservations.
           const balance = await this.checkWithdraw(userId, HQ_ACCESS, lockedFx);
           const availableUsd = Number(balance?.netAmount ?? 0);
           if (
@@ -5190,16 +4758,11 @@ export class WithdrawService {
             throw new WithdrawBlockedError(
               'insufficient_balance',
               amount,
-              // #3106: the text prints the most the gate allows, at six decimals.
               `Requested amount exceeds available balance (${formatWithdrawableBalance(availableUsd, currency)} USD)`,
             );
           }
 
-          // Same fee preview as bank-transfer / preview-fee (#2185 Phase 1a).
-          // Without this the app quotes $1 / min $5 while intake persisted
-          // amount_net === amount and percent_fee: 0 — ops then acknowledged
-          // the gross on-chain and the fee was never charged.
-          const fee = await this.feeRateModel.findOne().exec();
+          const fee = await this.storePort().findFeeRate();
           if (!fee) {
             throw new HttpException(
               {
@@ -5238,7 +4801,7 @@ export class WithdrawService {
           }
 
           const gogopassBenefit = await this.resolveGoGoPassWithdrawalBenefit({
-            userId: new Types.ObjectId(user._id),
+            userId: new Types.ObjectId(String(user._id)),
             baseFee: preview.base_fee,
             currency,
             now: new Date(),
@@ -5256,58 +4819,49 @@ export class WithdrawService {
             };
           }
 
-          const [created] = await this.withdrawModel.create(
-            [
-              {
-                user_id: user._id,
-                // #1890 — MiniPay manual lane.
-                market: this.denormalisedRowMarket(user),
-                status: 'pending',
-                address: canonicalAddress,
-                account_name: user.username || '',
-                bank_name: '',
-                account_number: '',
-                tx_hash: '',
-                tx_hash_record: '',
-                percent_fee: 0,
-                // Gross reserved from balance; net is what ops acknowledge
-                // on-chain after the withdraw fee (markWithdrawPaid binds
-                // acknowledged_amount to amount_net).
-                amount_total: amount,
-                amount_net: preview.you_will_receive,
-                method: 'minipay_manual',
-                currency,
-                chain: payoutChain.chain,
-                conversion_id: [],
-                mycashback_id: [],
-                rate: 0,
-                withdraw_mode: 'manual',
-                idempotency_key: idempotencyKey,
-                idempotency_effect_hash: idempotencyEffectHash,
-                // #4661: what the payout wallet check found, for the paying admin.
-                payout_address_differs_from_signin_wallet: payoutWallet.differs,
-                ...(payoutWallet.stepUpMethod
-                  ? {
-                      payout_wallet_step_up_method: payoutWallet.stepUpMethod,
-                      payout_wallet_cooldown_ends_at:
-                        payoutWallet.cooldownEndsAt,
-                    }
-                  : {}),
-                withdraw_fee_base: preview.base_fee,
-                withdraw_fee_discount: preview.discount,
-                withdraw_fee_final: preview.final_fee,
-                ...(gogopassBenefit
-                  ? {
-                      gogopass_fee_waiver: gogopassBenefit.discount,
-                      gogopass_benefit_period_start:
-                        gogopassBenefit.periodStart,
-                      gogopass_benefit_period_end: gogopassBenefit.periodEnd,
-                      gogopass_benefit_slot: gogopassBenefit.slot,
-                    }
-                  : {}),
-              },
-            ],
-            { session },
+          const created = await this.storePort().createWithdrawRecord(
+            {
+              user_id: user._id,
+              market: this.denormalisedRowMarket(user),
+              status: 'pending',
+              address: canonicalAddress,
+              account_name: user.username || '',
+              bank_name: '',
+              account_number: '',
+              tx_hash: '',
+              tx_hash_record: '',
+              percent_fee: 0,
+              amount_total: amount,
+              amount_net: preview.you_will_receive,
+              method: 'minipay_manual',
+              currency,
+              chain: payoutChain.chain,
+              conversion_id: [],
+              mycashback_id: [],
+              rate: 0,
+              withdraw_mode: 'manual',
+              idempotency_key: idempotencyKey,
+              idempotency_effect_hash: idempotencyEffectHash,
+              payout_address_differs_from_signin_wallet: payoutWallet.differs,
+              ...(payoutWallet.stepUpMethod
+                ? {
+                    payout_wallet_step_up_method: payoutWallet.stepUpMethod,
+                    payout_wallet_cooldown_ends_at: payoutWallet.cooldownEndsAt,
+                  }
+                : {}),
+              withdraw_fee_base: preview.base_fee,
+              withdraw_fee_discount: preview.discount,
+              withdraw_fee_final: preview.final_fee,
+              ...(gogopassBenefit
+                ? {
+                    gogopass_fee_waiver: gogopassBenefit.discount,
+                    gogopass_benefit_period_start: gogopassBenefit.periodStart,
+                    gogopass_benefit_period_end: gogopassBenefit.periodEnd,
+                    gogopass_benefit_slot: gogopassBenefit.slot,
+                  }
+                : {}),
+            },
+            session,
           );
           return { record: created, replayed: false };
         },
@@ -5349,15 +4903,7 @@ export class WithdrawService {
         });
         throw err;
       }
-      // Duplicate-key error from the partial unique index on
-      // (user_id, withdraw_mode: "manual", status: "pending") means another
-      // request for this user slipped through concurrently.
-      if (
-        err &&
-        typeof err === 'object' &&
-        'code' in err &&
-        (err as { code?: number }).code === 11000
-      ) {
+      if (err instanceof DuplicateKeyError) {
         throw new HttpException(
           {
             message:
@@ -5516,7 +5062,7 @@ export class WithdrawService {
     }
     const withdrawObjectId = new Types.ObjectId(withdrawId);
     const canonicalTxHash = requireCanonicalEvmTransactionHash(dto.tx_hash);
-    const before = await this.withdrawModel.findById(withdrawObjectId);
+    const before = await this.storePort().findWithdrawById(withdrawId);
     if (!before) {
       throw new HttpException({ message: 'Withdraw not found' }, 404);
     }
@@ -5591,13 +5137,11 @@ export class WithdrawService {
       updated = await this.runSerializedWithdraw(
         String(before.user_id),
         async (session) => {
-          const reusedEvidence = await this.withdrawModel
-            .findOne({
-              _id: { $ne: withdrawObjectId },
-              tx_hash: { $regex: `^${canonicalTxHash}$`, $options: 'i' },
-            })
-            .session(session)
-            .exec();
+          const reusedEvidence = await this.storePort().findWithdrawByTxHash(
+            canonicalTxHash,
+            withdrawObjectId,
+            session,
+          );
           if (reusedEvidence) {
             throw new ConflictException(
               'This tx_hash is already recorded on another withdrawal',
@@ -5610,28 +5154,22 @@ export class WithdrawService {
             before.mycashback_companion_amount,
             session,
           );
-          const paid = await this.withdrawModel.findOneAndUpdate(
+          const paid = await this.storePort().casMarkWithdrawPaid(
             {
-              _id: withdrawObjectId,
-              user_id: before.user_id,
-              status: 'pending',
-              withdraw_mode: 'manual',
+              withdrawId: withdrawObjectId,
+              userId: before.user_id,
               chain: before.chain,
               currency: before.currency,
-              amount_net: before.amount_net,
+              amountNet: before.amount_net,
               address: before.address,
-              // #4809: still unvoided, as the receipt check can take a while.
-              ...notSelfVoidedMongoFilter(),
-            },
-            {
-              $set: {
+              set: {
                 status: 'paid',
                 tx_hash: canonicalTxHash,
                 paid_by: actor.id,
                 paid_at: new Date(),
               },
             },
-            { returnDocument: 'after', session },
+            session,
           );
           if (!paid) return null;
           await this.assertAndSettleCompanions(
@@ -5642,7 +5180,7 @@ export class WithdrawService {
             session,
             companions,
           );
-          await this.adminActivity.appendRequired(
+          await this.storePort().recordAdminActivityInTx(
             {
               actor_type: 'admin',
               actor_id: actor.id,
@@ -5666,12 +5204,7 @@ export class WithdrawService {
         },
       );
     } catch (err: unknown) {
-      if (
-        err &&
-        typeof err === 'object' &&
-        'code' in err &&
-        (err as { code?: number }).code === 11000
-      ) {
+      if (err instanceof DuplicateKeyError) {
         throw new HttpException(
           { message: 'This tx_hash is already recorded on another withdrawal' },
           409,
@@ -5709,7 +5242,7 @@ export class WithdrawService {
 
     // The CAS did not win. Re-read only to classify the authoritative state;
     // never issue a second mutation from this branch.
-    const existing = await this.withdrawModel.findById(withdrawObjectId);
+    const existing = await this.storePort().findWithdrawById(withdrawId);
     if (!existing) {
       throw new HttpException({ message: 'Withdraw not found' }, 404);
     }
@@ -5761,7 +5294,7 @@ export class WithdrawService {
       throw new HttpException({ message: 'Invalid withdraw id' }, 400);
     }
     const withdrawObjectId = new Types.ObjectId(withdrawId);
-    const before = await this.withdrawModel.findById(withdrawObjectId);
+    const before = await this.storePort().findWithdrawById(withdrawId);
     if (!before) {
       throw new HttpException({ message: 'Withdraw not found' }, 404);
     }
@@ -5825,24 +5358,18 @@ export class WithdrawService {
           before.mycashback_companion_amount,
           session,
         );
-        const primary = await this.withdrawModel.findOneAndUpdate(
+        const primary = await this.storePort().casApproveWithdrawRequest(
           {
-            _id: withdrawObjectId,
-            user_id: before.user_id,
-            status: 'pending',
-            withdraw_mode: { $ne: 'manual' },
-            tx_hash: payoutTxHash,
-            // #4809: still unvoided, as the evidence check can take a while.
-            ...notSelfVoidedMongoFilter(),
-          },
-          {
-            $set: {
+            withdrawId: withdrawObjectId,
+            userId: before.user_id,
+            payoutTxHash,
+            set: {
               status: 'approved',
               approved_by: actor.id,
               approved_at: new Date(),
             },
           },
-          { returnDocument: 'after', session },
+          session,
         );
         if (!primary) return { companionCount: 0, primary: null };
         const companionCount = await this.assertAndSettleCompanions(
@@ -5853,7 +5380,7 @@ export class WithdrawService {
           session,
           companions,
         );
-        await this.adminActivity.appendRequired(
+        await this.storePort().recordAdminActivityInTx(
           {
             actor_type: 'admin',
             actor_id: actor.id,
@@ -5906,7 +5433,7 @@ export class WithdrawService {
       return { success: true, data: updated };
     }
 
-    const existing = await this.withdrawModel.findById(withdrawObjectId);
+    const existing = await this.storePort().findWithdrawById(withdrawId);
     if (!existing) {
       throw new HttpException({ message: 'Withdraw not found' }, 404);
     }
@@ -5947,73 +5474,16 @@ export class WithdrawService {
    */
   private async findSpentWithdrawCommand(
     userId: string,
-    command: QueryFilter<Withdraw>,
+    command: string | { legacyEffectHash: string; since: Date },
   ): Promise<WithdrawDocument | null> {
-    const memberId = new Types.ObjectId(userId);
-    const own = await this.withdrawModel
-      .findOne({ ...command, user_id: memberId })
-      .exec();
-    if (own) return own;
-    const owners = await mergedKeyOwners(this.userModel, memberId);
-    if (!owners || owners.length < 2) return null;
-    return this.withdrawModel
-      .findOne({ ...command, user_id: { $in: owners } })
-      .exec();
+    return this.storePort().findSpentWithdrawCommand(userId, command);
   }
 
-  /**
-   * Runs a withdraw balance-check + insert inside a per-user serialized Mongo
-   * transaction (P1-TX). The $inc on the user doc is a pure serialization point:
-   * two concurrent withdrawals for the same user contend on it, so the loser
-   * hits a WriteConflict, retries the whole callback, and re-evaluates the
-   * balance against the now-committed first withdrawal — closing the TOCTOU
-   * where both reads see the same balance and both insert. Requires a replica
-   * set (confirmed for staging/prod).
-   *
-   * #4336 (#5199 review M2): a merged (closed) account is not locked, so no
-   * withdrawal, reconcile or payout approval runs on it; one that waited out
-   * the merge is refused on its retry (`merged-account-lock.ts`).
-   */
   private async runSerializedWithdraw<T>(
     userId: string,
-    work: (session: ClientSession, lockedUser: User) => Promise<T>,
+    work: (session: unknown, lockedUser: Record<string, unknown>) => Promise<T>,
   ): Promise<T> {
-    const session = await this.connection.startSession();
-    try {
-      let result: T | undefined;
-      await session.withTransaction(async () => {
-        const userObjectId = new Types.ObjectId(userId);
-        const user = await this.userModel.findOneAndUpdate(
-          { _id: userObjectId, wallet_frozen: { $ne: true }, ...NOT_MERGED },
-          { $inc: { withdraw_lock_seq: 1 } },
-          { session },
-        );
-        if (!user) {
-          // The merged check first, through the shared lean read (#5199
-          // round 2 F2): a hydrated read drops a pointer that is not an id,
-          // which would answer "frozen" instead of the merged 409.
-          await refuseIfMerged(this.userModel, userObjectId, session);
-          const existing = await this.userModel.findOne(
-            { _id: userObjectId },
-            { _id: 1, wallet_frozen: 1 },
-            { session },
-          );
-          if (existing) {
-            throw new WithdrawBlockedError(
-              'wallet_frozen',
-              undefined,
-              'Your wallet is frozen. Contact support before withdrawing.',
-              403,
-            );
-          }
-          throw new UnauthorizedException({ message: 'User not found' });
-        }
-        result = await work(session, user);
-      });
-      return result as T;
-    } finally {
-      await session.endSession();
-    }
+    return this.storePort().runSerializedWithdraw(userId, work);
   }
 
   /**
@@ -6027,40 +5497,14 @@ export class WithdrawService {
     userId: string,
     source: AccountClosurePayoutCancelSource = 'cancel',
   ): Promise<AccountClosurePayoutCancelOutcome> {
-    return rejectPendingAccountClosurePayout(
-      {
-        withdrawModel: this.withdrawModel,
-        userModel: this.userModel,
-        connection: this.connection,
-        adminActivity: this.adminActivity,
-        goGoPassBenefitRedemptionModel: this.gogopassBenefitRedemptionModel,
-        withdrawFeeCouponRedemptionModel: this.withdrawFeeCouponRedemptionModel,
-        withdrawFeeCouponModel: this.withdrawFeeCouponModel,
-      },
-      userId,
-      source,
-    );
+    return this.storePort().rejectAccountClosurePayoutOnCancel(userId, source);
   }
 
-  /**
-   * #5862 R-L6: whether the member's deletion is still pending, read in the
-   * closure write's own transaction after it locked the member row. The lock
-   * write and a cancel's write meet on that row, so the cancel either lands
-   * first (read here as not pending) or waits for this write to commit and
-   * then rejects what it filed.
-   */
   private async closureDeletionStillPending(
     userId: string,
-    session: ClientSession,
+    session: unknown,
   ): Promise<boolean> {
-    // Hydrated, so a stored value that is not a date reads as absent: no
-    // deletion pending, and nothing is filed (fails closed).
-    const member = (await this.userModel.findOne(
-      { _id: new Types.ObjectId(userId) },
-      { deletion_requested_at: 1 },
-      { session },
-    )) as { deletion_requested_at?: unknown } | null;
-    return member?.deletion_requested_at instanceof Date;
+    return this.storePort().isClosureDeletionStillPending(userId, session);
   }
 
   async createBankTransfer(
@@ -6073,9 +5517,7 @@ export class WithdrawService {
   ) {
     assertWithdrawalRequestsEnabled();
     // console.log(createWithdrawDto);
-    const user = await this.userModel.findOne({
-      _id: new Types.ObjectId(id),
-    });
+    const user = await this.storePort().findUserById(id, 'full');
     if (!user) {
       throw new UnauthorizedException({ message: 'User not found' });
     }
@@ -6169,24 +5611,14 @@ export class WithdrawService {
     // the one inside it (#5440): a supplied key by itself, and a legacy
     // request by its effect, for 24 hours. The `$type` lets the partial unique
     // index on (user_id, idempotency_key) serve the keyed read.
-    const keyedCommand = (): QueryFilter<Withdraw> =>
+    const commandSelector = ():
+      string | { legacyEffectHash: string; since: Date } =>
       suppliedIdempotencyKey
-        ? {
-            idempotency_key: { $eq: suppliedIdempotencyKey, $type: 'string' },
-          }
+        ? suppliedIdempotencyKey
         : {
-            idempotency_key: /^legacy:/,
-            idempotency_effect_hash: idempotencyEffectHash,
-            // A released command (rejected, or returned by the bank #3113)
-            // holds no money, so a fresh request is not its retry.
-            status: { $nin: [...WITHDRAW_RELEASED_STATUSES] },
-            createdAt: { $gte: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+            legacyEffectHash: idempotencyEffectHash,
+            since: new Date(Date.now() - 24 * 60 * 60 * 1000),
           };
-    // #1351. The supplied-key lookup is unbounded by design (the unique index
-    // makes a second row with this key un-insertable, so the row must still be
-    // found), which means it can surface a command that has ALREADY been paid.
-    // Replaying that as a fresh success is what let a customer submit a
-    // withdrawal and receive nothing.
     const refuseUnreplayable = (existingCommand: WithdrawDocument) => {
       const decision = decideWithdrawCommandReplay({
         storedEffectHash: existingCommand.idempotency_effect_hash,
@@ -6201,11 +5633,9 @@ export class WithdrawService {
         });
       }
     };
-    // #5440: a spent key answers before the reconcile below, and before
-    // runSerializedWithdraw refuses a merged account or a frozen wallet.
     const spentCommand = await this.findSpentWithdrawCommand(
       id,
-      keyedCommand(),
+      commandSelector(),
     );
     if (spentCommand) {
       refuseUnreplayable(spentCommand);
@@ -6217,12 +5647,8 @@ export class WithdrawService {
       };
     }
     await this.reconcileExpiredSignatureReservations(id);
-    // #6458 Part 3: the balance below reads only the rates read here.
     const lockedFx = await this.warmWithdrawRates(id);
 
-    // V-2 + P1-TX: balance gate, coupon eligibility, inventory, and writes all
-    // run inside the per-user serialized transaction so concurrent redeems cannot
-    // bypass usage_per_user / quantity checks with a stale pre-txn count.
     let command: {
       record: WithdrawDocument;
       replayed: boolean;
@@ -6230,13 +5656,12 @@ export class WithdrawService {
     };
     try {
       command = await this.runSerializedWithdraw(id, async (session) => {
-        const existingCommand = await this.withdrawModel
-          .findOne({
-            user_id: new Types.ObjectId(user._id),
-            ...keyedCommand(),
-          })
-          .session(session)
-          .exec();
+        const existingCommand =
+          await this.storePort().findWithdrawByIdempotencyKey(
+            String(user._id),
+            commandSelector(),
+            session,
+          );
         if (existingCommand) {
           refuseUnreplayable(existingCommand);
           return {
@@ -6246,11 +5671,6 @@ export class WithdrawService {
           };
         }
 
-        // #5862 R-L6: a closure payout files only while the deletion is still
-        // pending on the member row this write locked, so a cancel that lands
-        // between the plan and this write files nothing (and one that lands
-        // after it is rejected by the cancel). After the replay, so a retried
-        // closure command still answers its first row.
         if (
           options.accountClosure &&
           !(await this.closureDeletionStillPending(id, session))
@@ -6263,30 +5683,13 @@ export class WithdrawService {
           });
         }
 
-        // #3113: the bank sent a transfer to this account back and the member
-        // has not fixed it yet. Refused before anything is reserved, after the
-        // replay lookup so a retried earlier command still resolves. Compared
-        // by `isSamePayoutAccount` on BOTH sides: the stored snapshot keeps
-        // what the member typed, so '123-4-56789-0' and '1234567890' are one
-        // account, and so are a PromptPay phone's '812345678', '0812345678'
-        // and '+66812345678'. Read inside the serialized transaction, parent
-        // rows only.
         const unfixedReturns = (
-          await this.withdrawModel
-            .find(unfixedReturnedTransferFilter(new Types.ObjectId(user._id)), {
-              account_number: 1,
-              bank_name: 1,
-              parent_withdraw_id: 1,
-              return_fixed_at: 1,
-              status: 1,
-            })
-            .session(session)
-            .exec()
+          await this.storePort().findUnfixedReturnedTransfers(
+            String(user._id),
+            { selectOnlyAccountFields: true },
+            session,
+          )
         ).filter(isUnfixedReturnedParent);
-        // Fails closed: the comparison keys on digits only, so a number with
-        // any other character ('O012345678' for '0012345678') could name the
-        // returned account and still key as another. While a return is
-        // outstanding, such a number is refused rather than guessed at.
         const returnedToAccount =
           unfixedReturns.length > 0 &&
           (!isPlainPayoutAccountNumber(accountNumber) ||
@@ -6305,7 +5708,7 @@ export class WithdrawService {
           });
         }
 
-        const fee = await this.feeRateModel.findOne().exec();
+        const fee = await this.storePort().findFeeRate();
         if (!fee) {
           this.logger.error(
             'Withdrawal blocked: no FeeRate document configured.',
@@ -6329,21 +5732,20 @@ export class WithdrawService {
 
         let couponDoc: WithdrawFeeCouponDocument | null = null;
         let userRedemptionCount = 0;
-        if (couponCodeRaw) {
-          couponDoc = await this.withdrawFeeCouponModel
-            .findOne({ code: couponCode })
-            .session(session)
-            .exec();
+        if (couponCodeRaw && couponCode) {
+          couponDoc = await this.storePort().findWithdrawFeeCouponByCode(
+            couponCode,
+            session,
+          );
           if (!couponDoc) {
             throw new HttpException({ message: 'Coupon code not found.' }, 400);
           }
-          userRedemptionCount = await this.withdrawFeeCouponRedemptionModel
-            .countDocuments({
-              coupon_id: couponDoc._id,
-              user_id: new Types.ObjectId(id),
-            })
-            .session(session)
-            .exec();
+          userRedemptionCount =
+            await this.storePort().countWithdrawFeeCouponRedemptions(
+              couponDoc._id,
+              id,
+              session,
+            );
         }
 
         let preview = resolveWithdrawFeePreview({
@@ -6375,12 +5777,11 @@ export class WithdrawService {
           );
         }
 
-        // A closure payout never spends one of the member's GoGoPass waivers.
         const gogopassBenefit =
           couponDoc || options.accountClosure
             ? null
             : await this.resolveGoGoPassWithdrawalBenefit({
-                userId: new Types.ObjectId(user._id),
+                userId: new Types.ObjectId(String(user._id)),
                 baseFee: preview.base_fee,
                 currency,
                 now: new Date(),
@@ -6398,10 +5799,6 @@ export class WithdrawService {
           };
         }
 
-        // #3113 decision 17 (founder, 30 Oct 2026): no fee on an
-        // account-closure payout. The base fee is kept and fully discounted,
-        // so the row still says what the fee would have been, and
-        // `account_closure_payout` says why it was not charged.
         if (options.accountClosure) {
           preview = {
             ...preview,
@@ -6411,134 +5808,104 @@ export class WithdrawService {
           };
         }
 
-        if (couponDoc && !couponDoc.unlimited_quantity) {
-          const fresh = await this.withdrawFeeCouponModel
-            .findOneAndUpdate(
+        if (couponDoc) {
+          const consumed = await this.storePort().consumeWithdrawFeeCoupon(
+            couponDoc._id,
+            Boolean(couponDoc.unlimited_quantity),
+            session,
+          );
+          if (!consumed) {
+            throw new HttpException(
               {
-                _id: couponDoc._id,
-                disabled: { $ne: true },
-                $expr: {
-                  $lt: ['$quantity_used', { $ifNull: ['$quantity', 0] }],
-                },
+                message: couponDoc.unlimited_quantity
+                  ? 'This coupon is disabled.'
+                  : 'This coupon has no remaining uses.',
               },
-              { $inc: { quantity_used: 1 } },
-              { returnDocument: 'after', session },
-            )
-            .exec();
-          if (!fresh) {
-            throw new HttpException(
-              { message: 'This coupon has no remaining uses.' },
-              400,
-            );
-          }
-        } else if (couponDoc) {
-          const freshUnlimited = await this.withdrawFeeCouponModel
-            .findOneAndUpdate(
-              { _id: couponDoc._id, disabled: { $ne: true } },
-              { $inc: { quantity_used: 1 } },
-              { returnDocument: 'after', session },
-            )
-            .exec();
-          if (!freshUnlimited) {
-            throw new HttpException(
-              { message: 'This coupon is disabled.' },
               400,
             );
           }
         }
 
-        const [record] = await this.withdrawModel.create(
-          [
-            {
-              user_id: new Types.ObjectId(user._id),
-              // #1890 — bank-transfer lane.
-              market: this.denormalisedRowMarket(user),
-              status: 'pending',
-              address: '',
-              account_name: accountName,
-              bank_name: bankName,
-              account_number: accountNumber,
-              tx_hash: '',
-              tx_hash_record: '',
-              percent_fee: 0,
-              // amount_total reserves balance in checkWithdraw(), so it must be
-              // derived from the amount the server just validated. Trusting the
-              // body here lets amount_net=500 + amount_total=0 reserve nothing.
-              amount_total: amountNet,
-              amount_net: amountNet,
-              method: 'bank_transfer',
-              currency,
-              conversion_id: createWithdrawDto.conversion_ids || [],
-              mycashback_id: [],
-              mycashback_companion_amount: 0,
-              idempotency_key: idempotencyKey,
-              idempotency_effect_hash: idempotencyEffectHash,
-              withdraw_fee_base: preview.base_fee,
-              withdraw_fee_discount: preview.discount,
-              withdraw_fee_final: preview.final_fee,
-              ...(options.accountClosure
-                ? { account_closure_payout: true }
-                : {}),
-              ...(gogopassBenefit
-                ? {
-                    gogopass_fee_waiver: gogopassBenefit.discount,
-                    gogopass_benefit_period_start: gogopassBenefit.periodStart,
-                    gogopass_benefit_period_end: gogopassBenefit.periodEnd,
-                    gogopass_benefit_slot: gogopassBenefit.slot,
-                  }
-                : {}),
-              ...(couponDoc
-                ? {
-                    coupon_id: couponDoc._id,
-                    coupon_code: normalizeWithdrawFeeCouponCode(couponDoc.code),
-                  }
-                : {}),
-            },
-          ],
-          { session },
+        const record = await this.storePort().createWithdrawRecord(
+          {
+            user_id: new Types.ObjectId(String(user._id)),
+            market: this.denormalisedRowMarket(user),
+            status: 'pending',
+            address: '',
+            account_name: accountName,
+            bank_name: bankName,
+            account_number: accountNumber,
+            tx_hash: '',
+            tx_hash_record: '',
+            percent_fee: 0,
+            amount_total: amountNet,
+            amount_net: amountNet,
+            method: 'bank_transfer',
+            currency,
+            conversion_id: createWithdrawDto.conversion_ids || [],
+            mycashback_id: [],
+            mycashback_companion_amount: 0,
+            idempotency_key: idempotencyKey,
+            idempotency_effect_hash: idempotencyEffectHash,
+            withdraw_fee_base: preview.base_fee,
+            withdraw_fee_discount: preview.discount,
+            withdraw_fee_final: preview.final_fee,
+            ...(options.accountClosure ? { account_closure_payout: true } : {}),
+            ...(gogopassBenefit
+              ? {
+                  gogopass_fee_waiver: gogopassBenefit.discount,
+                  gogopass_benefit_period_start: gogopassBenefit.periodStart,
+                  gogopass_benefit_period_end: gogopassBenefit.periodEnd,
+                  gogopass_benefit_slot: gogopassBenefit.slot,
+                }
+              : {}),
+            ...(couponDoc
+              ? {
+                  coupon_id: couponDoc._id,
+                  coupon_code: normalizeWithdrawFeeCouponCode(couponDoc.code),
+                }
+              : {}),
+          },
+          session,
         );
 
         if (couponDoc) {
-          await this.withdrawFeeCouponRedemptionModel.create(
-            [
-              {
-                coupon_id: couponDoc._id,
-                user_id: new Types.ObjectId(user._id),
-                withdraw_id: record._id,
-                code_snapshot: normalizeWithdrawFeeCouponCode(couponDoc.code),
-                base_fee: preview.base_fee,
-                discount_amount: preview.discount,
-                final_fee: preview.final_fee,
-              },
-            ],
-            { session },
+          await this.storePort().createWithdrawFeeCouponRedemption(
+            {
+              coupon_id: couponDoc._id,
+              user_id: new Types.ObjectId(String(user._id)),
+              withdraw_id: record._id,
+              code_snapshot: normalizeWithdrawFeeCouponCode(couponDoc.code),
+              base_fee: preview.base_fee,
+              discount_amount: preview.discount,
+              final_fee: preview.final_fee,
+            },
+            session,
           );
         }
         if (gogopassBenefit) {
-          await this.gogopassBenefitRedemptionModel.create(
-            [
-              {
-                user_id: new Types.ObjectId(user._id),
-                membership_id: gogopassBenefit.membershipId,
-                withdraw_id: record._id,
-                benefit_key: GOGOPASS_WITHDRAW_FEE_BENEFIT_KEY,
-                period_start: gogopassBenefit.periodStart,
-                period_end: gogopassBenefit.periodEnd,
-                slot: gogopassBenefit.slot,
-                base_fee: preview.base_fee,
-                discount_amount: gogopassBenefit.discount,
-                final_fee: gogopassBenefit.finalFee,
-                policy_version: 'gogopass-v1',
-              },
-            ],
-            { session },
+          await this.storePort().createGoGoPassBenefitRedemption(
+            {
+              user_id: new Types.ObjectId(String(user._id)),
+              membership_id: gogopassBenefit.membershipId,
+              withdraw_id: record._id,
+              benefit_key: GOGOPASS_WITHDRAW_FEE_BENEFIT_KEY,
+              period_start: gogopassBenefit.periodStart,
+              period_end: gogopassBenefit.periodEnd,
+              slot: gogopassBenefit.slot,
+              base_fee: preview.base_fee,
+              discount_amount: gogopassBenefit.discount,
+              final_fee: gogopassBenefit.finalFee,
+              policy_version: 'gogopass-v1',
+            },
+            session,
           );
         }
         let companionAmount = 0;
         if (shouldAutoIncludeMyCashback(createWithdrawDto.include_mycashback)) {
           const companion = await this.createGatedMyCashbackCompanion(
             id,
-            new Types.ObjectId(user._id),
+            new Types.ObjectId(String(user._id)),
             {
               ...createWithdrawDto,
               amount_total: amountNet,
@@ -6556,12 +5923,12 @@ export class WithdrawService {
           companionAmount = companion.amount;
         }
 
-        // The closure payout's audit row names the member by id only: the
-        // account is about to be erased, and paying does not need the label.
         const actorLabel = options.accountClosure
           ? String(user._id)
-          : user.username || user.email || String(user._id);
-        await this.adminActivity.appendRequired(
+          : (user.username as string | undefined) ||
+            (user.email as string | undefined) ||
+            String(user._id);
+        await this.storePort().recordAdminActivityInTx(
           {
             actor_type: 'customer',
             actor_id: String(user._id),
@@ -6588,7 +5955,7 @@ export class WithdrawService {
           session,
         );
         if (couponDoc) {
-          await this.adminActivity.appendRequired(
+          await this.storePort().recordAdminActivityInTx(
             {
               actor_type: 'customer',
               actor_id: String(user._id),
@@ -6607,7 +5974,7 @@ export class WithdrawService {
           );
         }
         if (gogopassBenefit) {
-          await this.adminActivity.appendRequired(
+          await this.storePort().recordAdminActivityInTx(
             {
               actor_type: 'customer',
               actor_id: String(user._id),
@@ -6667,68 +6034,35 @@ export class WithdrawService {
   }
 
   async findAll(params: GetWithdrawTransactionsDTO, id: string) {
-    const user = await this.userModel.findOne({ _id: new Types.ObjectId(id) });
+    const user = await this.storePort().findUserById(id, 'full');
     if (!user) {
       throw new UnauthorizedException({ message: 'User not found' });
     }
     const page = Math.max(1, Math.trunc(Number(params.page)) || 1);
-    // Capped here as well as in the DTO.
     const limit = Math.min(
       50,
       Math.max(1, Math.trunc(Number(params.limit)) || 10),
     );
     const skip = (page - 1) * limit;
 
-    const query: any = { user_id: new Types.ObjectId(user._id) };
-
-    if (params.search) {
-      // Matched literally: the search box is text, not a regular expression.
-      const search = escapeRegexLiteral(params.search);
-      query.$or = [
-        { address: { $regex: search, $options: 'i' } },
-        { account_name: { $regex: search, $options: 'i' } },
-        { bank_name: { $regex: search, $options: 'i' } },
-        { account_number: { $regex: search, $options: 'i' } },
-      ];
-    }
-
-    const [data, total] = await Promise.all([
-      this.withdrawModel
-        .find(query)
-        .skip(skip)
-        .limit(limit)
-        .sort({ createdAt: -1 })
-        .lean(),
-      this.withdrawModel.countDocuments(query),
-    ]);
-    const totalAmount = data.reduce((acc, item) => acc + item.amount_net, 0);
-    // #1351: `approved` counted only the literal 'approved', so a member whose
-    // withdrawal was settled through mark-paid ('paid') — or a legacy
-    // 'completed' row — saw every counter read 0 while the row itself was
-    // listed. Counting the whole settled set keeps the summary and the list
-    // describing the same withdrawals.
-    const dataall = {
-      pending: await this.withdrawModel.countDocuments({
-        user_id: new Types.ObjectId(user._id),
-        status: 'pending',
-      }),
-      approved: await this.withdrawModel.countDocuments({
-        user_id: new Types.ObjectId(user._id),
-        status: settledWithdrawStatusMongoMatch(),
-      }),
-      // Ended without the money arriving: rejected, or returned by the bank
-      // (#3113, refunded in full like a rejection).
-      rejected: await this.withdrawModel.countDocuments({
-        user_id: new Types.ObjectId(user._id),
-        status: { $in: [...WITHDRAW_RELEASED_STATUSES] },
-      }),
-    };
+    const { data, total, pending, approved, rejected } =
+      await this.storePort().findWithdrawHistoryPage({
+        userId: String(user._id),
+        search: params.search,
+        skip,
+        limit,
+      });
+    const totalAmount = data.reduce(
+      (acc, item) => acc + Number(item.amount_net ?? 0),
+      0,
+    );
+    const dataall = { pending, approved, rejected };
 
     return {
       data: data.sort(
         (a, b) =>
-          new Date((b as any).createdAt).getTime() -
-          new Date((a as any).createdAt).getTime(),
+          new Date(String(b.createdAt ?? 0)).getTime() -
+          new Date(String(a.createdAt ?? 0)).getTime(),
       ),
       pagination: { total, page, limit, totalPages: Math.ceil(total / limit) },
       totalAmount,
@@ -6762,9 +6096,10 @@ export class WithdrawService {
       );
     }
 
-    const user = await this.userModel.findOne({
-      _id: authenticatedUserId,
-    });
+    const user = await this.storePort().findUserById(
+      authenticatedUserId.toString(),
+      'full',
+    );
     if (!user) {
       throw new UnauthorizedException({ message: 'User not found' });
     }
@@ -6774,7 +6109,7 @@ export class WithdrawService {
     // open, and no mover or sweep moves it. Refused as a money write to a
     // merged account is (409 MEMBER_ACCOUNT_MERGED), from a raw read of the
     // pointer (a hydrated row drops a malformed one).
-    await refuseIfMerged(this.userModel, new Types.ObjectId(user._id));
+    await this.storePort().refuseIfMemberMerged(String(user._id));
     // #1906 — refuse to persist a Thai fiat payout method for a market with no
     // fiat rail. Blocking only the withdrawal would still let a VN member save
     // a Thai bank account and believe it is a usable payout destination.
@@ -6783,32 +6118,14 @@ export class WithdrawService {
       'bank',
       await this.payoutRailCountries(),
     );
-    const ownerId = new Types.ObjectId(user._id);
-    const checkDup = await this.withdrawMethodModel.findOne({
-      account_no: mongoEq(accountNo),
-      user_id: ownerId,
+    const dt = await this.storePort().createWithdrawMethod({
+      userId: String(user._id),
+      account_no: accountNo,
+      account_name: createWithdrawMethod.account_name,
+      bank_name: createWithdrawMethod.bank_name,
+      bank_code: createWithdrawMethod.bank_code,
+      is_default: createWithdrawMethod.is_default,
     });
-    if (checkDup) {
-      throw withdrawMethodDuplicateConflict();
-    }
-    let dt: unknown;
-    try {
-      dt = await this.withdrawMethodModel.create({
-        account_no: accountNo,
-        account_name: createWithdrawMethod.account_name,
-        bank_name: createWithdrawMethod.bank_name,
-        bank_code: createWithdrawMethod.bank_code,
-        is_default: createWithdrawMethod.is_default,
-        user_id: ownerId,
-      });
-    } catch (error) {
-      // The pre-check keeps the common response cheap, while the compound
-      // unique index is the authority for concurrent writers.
-      if (isMongoDuplicateKeyError(error)) {
-        throw withdrawMethodDuplicateConflict();
-      }
-      throw error;
-    }
     return {
       message: 'Withdraw method created',
       data: dt,
@@ -6826,28 +6143,29 @@ export class WithdrawService {
    * a return to another account is not this method's.
    */
   private async returnedTransfersFixedBy(
-    ownerFilter: Record<string, unknown>,
+    methodId: string,
     userId: string,
     patch: Partial<CreateWithdrawMethod>,
-  ): Promise<{ fixedIds: Types.ObjectId[]; unfixed: number }> {
-    const none = { fixedIds: [] as Types.ObjectId[], unfixed: 0 };
-    const previous = (await this.withdrawMethodModel.findOne(ownerFilter)) as
-      (Partial<WithdrawMethod> & { needs_update_at?: Date | null }) | null;
+  ): Promise<{ fixedIds: string[]; unfixed: number }> {
+    const none = { fixedIds: [] as string[], unfixed: 0 };
+    const previous = (await this.storePort().findWithdrawMethodByIdAndOwner(
+      methodId,
+      userId,
+    )) as {
+      needs_update_at?: Date | null;
+      account_no?: string;
+      account_name?: string;
+      bank_name?: string;
+    } | null;
     if (!previous?.needs_update_at || !payoutAccountKey(previous.account_no)) {
       return none;
     }
     const rows = (
-      await this.withdrawModel
-        .find(
-          mongoFilter(
-            unfixedReturnedTransferFilter(requireObjectId(userId, 'user id')),
-          ),
-        )
-        .exec()
+      await this.storePort().findUnfixedReturnedTransfers(userId)
     ).filter(
       (row) =>
-        isUnfixedReturnedParent(row) &&
-        isSamePayoutAccount(withdrawRowAccount(row), {
+        isUnfixedReturnedParent(row as never) &&
+        isSamePayoutAccount(withdrawRowAccount(row as never), {
           accountNumber: previous.account_no,
           bankName: previous.bank_name,
         }),
@@ -6857,11 +6175,11 @@ export class WithdrawService {
       account_name: String(patch.account_name ?? previous.account_name ?? ''),
       bank_name: String(patch.bank_name ?? previous.bank_name ?? ''),
     };
-    const fixedIds: Types.ObjectId[] = [];
+    const fixedIds: string[] = [];
     let unfixed = 0;
     for (const row of rows) {
       if (payoutCorrectionSatisfiedBy(row, next)) {
-        fixedIds.push(row._id as Types.ObjectId);
+        fixedIds.push(String(row._id));
       } else {
         unfixed += 1;
       }
@@ -6877,32 +6195,22 @@ export class WithdrawService {
   // (was findById on a raw id — any user could read another's bank details).
   getMethodId(id: string, userId: string) {
     if (!isValidObjectId(id)) return null;
-    return this.withdrawMethodModel.findOne({
-      _id: new Types.ObjectId(id),
-      user_id: new Types.ObjectId(userId),
-    });
+    return this.storePort().findWithdrawMethodByIdAndOwner(id, userId);
   }
 
   async getMethodList(id: string) {
-    const user = await this.userModel.findOne({
-      _id: new Types.ObjectId(id),
-    });
+    const user = await this.storePort().findUserById(id, 'full');
     if (!user) {
       throw new UnauthorizedException({ message: 'User not found' });
     }
-    return this.withdrawMethodModel.find({
-      user_id: new Types.ObjectId(user._id),
-    });
+    return this.storePort().findUserWithdrawMethods(String(user._id), false);
   }
 
   // V-3: scope the delete to the owner so a member cannot delete another user's
   // saved payout method by guessing its _id (atomic findOneAndDelete).
   deleteMethodData(id: string, userId: string) {
     if (!isValidObjectId(id)) return null;
-    return this.withdrawMethodModel.findOneAndDelete({
-      _id: new Types.ObjectId(id),
-      user_id: new Types.ObjectId(userId),
-    });
+    return this.storePort().deleteWithdrawMethodByIdAndOwner(id, userId);
   }
 
   // V-3: scope the update to the owner so a member cannot overwrite another
@@ -6940,33 +6248,21 @@ export class WithdrawService {
       patch.account_name !== undefined ||
       patch.bank_name !== undefined ||
       patch.bank_code !== undefined;
-    const ownerFilter = mongoFilter({
-      _id: requireObjectId(id),
-      user_id: requireObjectId(userId, 'user id'),
-    });
     const returnFix = identifiersChanged
-      ? await this.returnedTransfersFixedBy(ownerFilter, userId, patch)
-      : { fixedIds: [] as Types.ObjectId[], unfixed: 0 };
-    let updated: unknown;
-    try {
-      updated = await this.withdrawMethodModel.findOneAndUpdate(
-        ownerFilter,
-        mongoSetUpdate({
-          ...patch,
-          // The flag clears only when every return it stands for is fixed by
-          // this edit, so the flag and the withdraw block never disagree.
-          ...(identifiersChanged && returnFix.unfixed === 0
-            ? { needs_update_at: null, needs_update_reason: null }
-            : {}),
-        }),
-        { returnDocument: 'after' },
-      );
-    } catch (error) {
-      if (isMongoDuplicateKeyError(error)) {
-        throw withdrawMethodDuplicateConflict();
-      }
-      throw error;
-    }
+      ? await this.returnedTransfersFixedBy(id, userId, patch)
+      : { fixedIds: [] as string[], unfixed: 0 };
+    const updated = await this.storePort().updateWithdrawMethodByIdAndOwner(
+      id,
+      userId,
+      {
+        ...patch,
+        // The flag clears only when every return it stands for is fixed by
+        // this edit, so the flag and the withdraw block never disagree.
+        ...(identifiersChanged && returnFix.unfixed === 0
+          ? { needs_update_at: null, needs_update_reason: null }
+          : {}),
+      },
+    );
     // No match means the method does not exist or is not owned by this caller.
     if (!updated) {
       throw new NotFoundException('Withdraw method not found');
@@ -6977,17 +6273,9 @@ export class WithdrawService {
       // offers the fix. Conditional on the row still being an unfixed return.
       // The MyCashback halves that came back with these parents are fixed in
       // the same write.
-      await this.withdrawModel.updateMany(
-        mongoFilter({
-          user_id: requireObjectId(userId, 'user id'),
-          status: WITHDRAW_RETURNED,
-          return_fixed_at: null,
-          $or: [
-            { _id: { $in: returnFix.fixedIds } },
-            { parent_withdraw_id: { $in: returnFix.fixedIds } },
-          ],
-        }),
-        mongoSetUpdate({ return_fixed_at: new Date() }),
+      await this.storePort().markReturnedTransfersFixed(
+        userId,
+        returnFix.fixedIds,
       );
     }
     // Match createWithdrawMethod's envelope so the client reads the same
@@ -7050,427 +6338,32 @@ export class WithdrawService {
         ? requireObjectId(methodIdRaw, 'method id')
         : undefined;
 
-    let session: ClientSession | undefined;
-    try {
-      session = await this.connection.startSession();
-      let outcome = {
-        updatedIds: [] as string[],
-        returnedFixedIds: [] as string[],
-        methodUpdated: false,
-      };
-      await session.withTransaction(async () => {
-        const held = await this.withdrawModel
-          .find({
-            user_id: ownerId,
-            method: 'bank_transfer',
-            status: AWAITING_PAYOUT_DETAILS,
-          })
-          .session(session)
-          .exec();
-        // #4809: a row whose own MyCashback void stamp is set (#810) never
-        // goes back to pending here, and it names no account for the rest of
-        // this correction. Its amount no longer settles against a MyCashback
-        // balance, so paying it could pay the same money twice.
-        const rows = held.filter((row) => !isSelfVoidedWithdraw(row));
-        const voidedHeld = held.length - rows.length;
-        // #3113: the account this correction is for. A returned transfer is
-        // fixed only when it went to that account (`isSamePayoutAccount`);
-        // a return to any other account keeps its block, and its saved method
-        // keeps its number. The held rows name their account, and so does a
-        // saved method the member picked.
-        const targetAccounts: PayoutAccountRef[] = rows.map((row) =>
-          withdrawRowAccount(row),
-        );
-        if (methodId) {
-          const namedMethod = await this.withdrawMethodModel
-            .findOne(mongoFilter({ _id: methodId, user_id: ownerId }))
-            .session(session)
-            .exec();
-          if (!namedMethod) {
-            throw new NotFoundException('Withdraw method not found');
-          }
-          targetAccounts.push({
-            accountNumber: namedMethod.account_no,
-            bankName: namedMethod.bank_name,
-          });
-        }
-        // Parent rows only: a MyCashback half carries no ask of its own and
-        // is fixed with its parent below.
-        const unfixedReturns = (
-          await this.withdrawModel
-            .find(unfixedReturnedTransferFilter(ownerId))
-            .session(session)
-            .exec()
-        ).filter(isUnfixedReturnedParent);
-        if (rows.length === 0 && !methodId) {
-          // Only returned transfers and no method named: the account is the
-          // one the bank refused, when there is exactly one. With several,
-          // fixing them all would rewrite unrelated accounts to this number.
-          // A held row or a named method always names the account, even when
-          // its stored number has no digit, so it never falls back here.
-          const returnedAccounts: PayoutAccountRef[] = [];
-          for (const row of unfixedReturns) {
-            const account = withdrawRowAccount(row);
-            if (!payoutAccountKey(account.accountNumber)) continue;
-            if (
-              !returnedAccounts.some((known) =>
-                isSamePayoutAccount(known, account),
-              )
-            ) {
-              returnedAccounts.push(account);
-            }
-          }
-          if (returnedAccounts.length > 1) {
-            throw new ConflictException({
-              statusCode: 409,
-              code: 'PAYOUT_CORRECTION_ACCOUNT_AMBIGUOUS',
-              message:
-                'Transfers to more than one of your bank accounts came back. Update each account from your saved payout methods.',
-            });
-          }
-          targetAccounts.push(...returnedAccounts);
-        }
-        const returnedRows = unfixedReturns.filter((row) =>
-          targetAccounts.some((account) =>
-            isSamePayoutAccount(account, withdrawRowAccount(row)),
-          ),
-        );
-        // The createBankTransfer block by another door: a held withdrawal
-        // moved onto an account whose returned transfer is still unfixed
-        // would be paid to the account the bank refused. A return this call
-        // fixes is not counted: it is fixed by changing what it flagged
-        // (assertFlaggedFieldsChanged below), so a flagged number already
-        // has to change, and a name-only fix may keep it.
-        const submittedAccount = { accountNumber, bankName };
-        const returnedElsewhere = unfixedReturns.some(
-          (row) =>
-            !returnedRows.includes(row) &&
-            isSamePayoutAccount(withdrawRowAccount(row), submittedAccount),
-        );
-        if (returnedElsewhere) {
-          throw new ConflictException({
-            statusCode: 409,
-            code: 'PAYOUT_ACCOUNT_RETURNED',
-            message:
-              'Your bank returned the last transfer to this account. Update that account first, or use a different account.',
-          });
-        }
-        if (!rows.length && !returnedRows.length) {
-          // #4809: the only requests waiting were voided by an operator.
-          if (voidedHeld > 0) {
-            throw selfVoidedWithdrawConflict('member');
-          }
-          throw new NotFoundException(
-            'No withdrawal is waiting for updated bank details.',
-          );
-        }
+    const outcome = await this.storePort().correctPayoutDetailsInTx({
+      userId: ownerId.toString(),
+      accountNumber,
+      accountName,
+      bankName,
+      ...(bankCode ? { bankCode } : {}),
+      ...(methodId ? { methodId: methodId.toString() } : {}),
+    });
 
-        // The member must change what was flagged; resubmitting the same
-        // identifiers is not a fix, for a hold or a returned transfer.
-        // Same rule as the payout-method editor (payoutCorrectionSatisfiedBy).
-        const corrected = {
-          account_number: accountNumber,
-          account_name: accountName,
-          bank_name: bankName,
-        };
-        const assertFlaggedFieldsChanged = (row: {
-          payout_correction_fields?: unknown;
-          account_number?: unknown;
-          account_name?: unknown;
-          bank_name?: unknown;
-        }) => {
-          if (!payoutCorrectionSatisfiedBy(row, corrected)) {
-            throw new BadRequestException(
-              'Correct the flagged payout details. The new value must be different.',
-            );
-          }
-        };
-
-        // Accounts whose saved methods take the corrected identifiers, in row
-        // order (held rows, then returns), each with the account numbers its
-        // rows stored, as stored, so the copy written like the snapshot is
-        // the one rewritten.
-        const correctedAccounts: Array<{
-          account: PayoutAccountRef;
-          snapshots: Set<string>;
-        }> = [];
-        const addCorrectedAccount = (account: PayoutAccountRef) => {
-          if (!payoutAccountKey(account.accountNumber)) return;
-          const known = correctedAccounts.find((entry) =>
-            isSamePayoutAccount(entry.account, account),
-          );
-          const snapshot = writtenAccountNumber(account.accountNumber);
-          if (known) known.snapshots.add(snapshot);
-          else
-            correctedAccounts.push({ account, snapshots: new Set([snapshot]) });
-        };
-        const updatedIds: string[] = [];
-        for (const row of rows) {
-          const previousNumber = String(row.account_number ?? '');
-          const previousName = String(row.account_name ?? '');
-          const previousBank = String(row.bank_name ?? '');
-          assertFlaggedFieldsChanged(row);
-
-          const nextRow = await this.withdrawModel
-            .findOneAndUpdate(
-              mongoFilter({
-                _id: row._id,
-                user_id: ownerId,
-                method: 'bank_transfer',
-                status: AWAITING_PAYOUT_DETAILS,
-                amount_net: row.amount_net,
-                amount_total: row.amount_total,
-              }),
-              mongoSetUpdate({
-                account_number: accountNumber,
-                account_name: accountName,
-                bank_name: bankName,
-                status: 'pending',
-                payout_correction_corrected_at: new Date(),
-                payout_correction_previous_account_number: previousNumber,
-                payout_correction_previous_account_name: previousName,
-                payout_correction_previous_bank_name: previousBank,
-                // #3113: the member's fix ends the pause on the 3-day payout
-                // clock. Main rows only: a MyCashback half has no clock.
-                ...(row.parent_withdraw_id
-                  ? {}
-                  : withdrawSlaPauseFields({
-                      previousStatus: row.status,
-                      nextStatus: 'pending',
-                      row,
-                      now: new Date(),
-                    })),
-              }),
-              { returnDocument: 'after', session },
-            )
-            .exec();
-          if (!nextRow) {
-            throw new ConflictException(
-              'The withdrawal changed while you were editing. Refresh and try again.',
-            );
-          }
-          updatedIds.push(String(nextRow._id));
-          addCorrectedAccount({
-            accountNumber: previousNumber,
-            bankName: previousBank,
-          });
-        }
-
-        const returnedFixedIds: string[] = [];
-        for (const row of returnedRows) {
-          assertFlaggedFieldsChanged(row);
-          const fixed = await this.withdrawModel
-            .findOneAndUpdate(
-              mongoFilter({
-                _id: row._id,
-                user_id: ownerId,
-                method: 'bank_transfer',
-                status: WITHDRAW_RETURNED,
-                return_fixed_at: null,
-              }),
-              mongoSetUpdate({ return_fixed_at: new Date() }),
-              { returnDocument: 'after', session },
-            )
-            .exec();
-          if (!fixed) {
-            throw new ConflictException(
-              'The withdrawal changed while you were editing. Refresh and try again.',
-            );
-          }
-          returnedFixedIds.push(String(fixed._id));
-          addCorrectedAccount(withdrawRowAccount(row));
-        }
-        if (returnedRows.length > 0) {
-          // The MyCashback halves came back with these parents and carry no
-          // ask of their own, so they are fixed with them.
-          await this.withdrawModel.updateMany(
-            mongoFilter(
-              unfixedReturnedCompanionsFilter(
-                ownerId,
-                returnedRows.map((row) => row._id),
-              ),
-            ),
-            mongoSetUpdate({ return_fixed_at: new Date() }),
-            { session },
-          );
-        }
-
-        // Clears the returned-transfer flag (#3113) with the correction.
-        const methodPatch: Record<string, string | null> = {
-          account_no: accountNumber,
-          account_name: accountName,
-          bank_name: bankName,
-          needs_update_at: null,
-          needs_update_reason: null,
-        };
-        if (bankCode) methodPatch.bank_code = bankCode;
-
-        let methodUpdated = false;
-        if (methodId) {
-          let updatedMethod: unknown;
-          try {
-            updatedMethod = await this.withdrawMethodModel.findOneAndUpdate(
-              mongoFilter({
-                _id: methodId,
-                user_id: ownerId,
-              }),
-              mongoSetUpdate(methodPatch),
-              { returnDocument: 'after', session },
-            );
-          } catch (error) {
-            if (isMongoDuplicateKeyError(error)) {
-              throw withdrawMethodDuplicateConflict();
-            }
-            throw error;
-          }
-          if (!updatedMethod) {
-            throw new NotFoundException('Withdraw method not found');
-          }
-          methodUpdated = true;
-        } else if (correctedAccounts.length > 0) {
-          // Saved methods are matched the way the admin flagged them when the
-          // transfer came back (`isSamePayoutAccount`). At most ONE method
-          // takes the new number, and none when another method already holds
-          // it, or the unique {user_id, account_no} index refuses the fix
-          // (E11000). A copy whose number already is the corrected account
-          // takes the corrected name, bank and bank code and loses its flag;
-          // a copy still holding a replaced number is left as it is, flag
-          // included.
-          const savedMethods = (await this.withdrawMethodModel
-            .find(mongoFilter({ user_id: ownerId }), {
-              account_no: 1,
-              bank_name: 1,
-            })
-            .session(session)
-            .exec()) as Array<{
-            _id: Types.ObjectId;
-            account_no?: unknown;
-            bank_name?: unknown;
-          }>;
-          const plan = planSavedMethodCorrection(
-            savedMethods,
-            correctedAccounts,
-            { accountNumber, bankName },
-          );
-          const copyPatch: Record<string, string> = {
-            account_name: accountName,
-            bank_name: bankName,
-          };
-          if (bankCode) copyPatch.bank_code = bankCode;
-          const writes: Array<[Types.ObjectId[], Record<string, unknown>]> = [
-            [plan.rewrite, methodPatch],
-            [
-              plan.unflagOnly,
-              {
-                ...copyPatch,
-                needs_update_at: null,
-                needs_update_reason: null,
-              },
-            ],
-          ];
-          let modified = 0;
-          try {
-            for (const [ids, patch] of writes) {
-              if (ids.length === 0) continue;
-              const result = await this.withdrawMethodModel.updateMany(
-                mongoFilter({ _id: { $in: ids }, user_id: ownerId }),
-                mongoSetUpdate(patch),
-                { session },
-              );
-              modified += result.modifiedCount ?? 0;
-            }
-          } catch (error) {
-            if (isMongoDuplicateKeyError(error)) {
-              throw withdrawMethodDuplicateConflict();
-            }
-            throw error;
-          }
-          methodUpdated = modified > 0;
-        }
-
-        outcome = { updatedIds, returnedFixedIds, methodUpdated };
-      });
-
-      return {
-        message: 'Payout details updated',
-        data: {
-          updated: outcome.updatedIds.length,
-          returned_fixed: outcome.returnedFixedIds.length,
-          withdraw_ids: [...outcome.updatedIds, ...outcome.returnedFixedIds],
-          method_updated: outcome.methodUpdated,
-        },
-        status: 'success',
-      };
-    } finally {
-      await session?.endSession();
-    }
-  }
-
-  private async assertLegacyRankPayoutWinner(
-    payoutKey: string,
-    expected: {
-      questId: string;
-      userId: string;
-      rank: number;
-      amount: number;
-      currency: string;
-    },
-  ) {
-    const winner = await this.conversionModel
-      .findOne({ quest_payout_key: payoutKey })
-      .lean();
-    const matches =
-      winner &&
-      String(winner.user_id ?? '') === expected.userId &&
-      winner.aff_sub1 === affSub1ForUserId(expected.userId) &&
-      winner.offer_name === 'reward_conversion_quest' &&
-      String(winner.adv_sub3 ?? '') === expected.questId &&
-      String(winner.adv_sub5 ?? '') === String(expected.rank) &&
-      Number(winner.payout) === expected.amount &&
-      String(winner.currency || 'THB') === expected.currency &&
-      String(winner.source || 'involve') === 'involve' &&
-      String(winner.provider_account || '') === 'legacy-quest' &&
-      String(winner.provider_conversion_id || '') === payoutKey &&
-      winner.quest_synthetic_reward === true;
-    if (!matches) {
-      throw new HttpException(
-        {
-          message: 'Legacy rank payout identity conflicts with existing effect',
-        },
-        409,
-      );
-    }
-    return winner;
+    return {
+      message: 'Payout details updated',
+      data: {
+        updated: outcome.updatedIds.length,
+        returned_fixed: outcome.returnedFixedIds.length,
+        withdraw_ids: [...outcome.updatedIds, ...outcome.returnedFixedIds],
+        method_updated: outcome.methodUpdated,
+      },
+      status: 'success',
+    };
   }
 
   async adminAddRewardConversionForQuest(access: AdminGeoAccess = HQ_ACCESS) {
     assertMintingIsHq(access);
     const now = new Date();
-    /*
-      Due is computed from the quest's OWN end date, not matched in the query.
-
-      `questPayoutDueAt` is end + delay, and `reward_distribution_scheduled_at`
-      is not a reliable stand-in for it: it is null on every quest saved before
-      the field existed, so matching on it in Mongo would silently skip the
-      whole existing catalogue. Reading the candidates and deciding in code is
-      exact and needs no backfill; the candidate set is small by construction
-      (closed, reconciled, unpaid).
-    */
-    const candidates = await this.questModel.find({
-      status: 'close',
-      legacy_payout_reconciliation_status: 'ready',
-      legacy_payout_reconciliation_version: 1,
-      legacy_rank_payout_completed_at: { $exists: false },
-      // Any quest, on its own numbers. Everything that makes this safe is
-      // already per quest: the closed status above, the reconciliation
-      // version, the config checksum checked below, the frozen winner list
-      // keyed by this quest id, and payout keys that carry quest id + rank.
-      ...questRankPayoutFilter(),
-    });
-    const questDate = candidates.find((candidate) => {
-      const dueAt = questPayoutDueAt(candidate as never);
-      return dueAt !== null && dueAt.getTime() <= now.getTime();
-    });
+    const questDate =
+      await this.storePort().findDueLegacyRankQuestCandidate(now);
 
     if (!questDate) {
       // Paying nothing is the normal outcome of a daily run, not a fault.
@@ -7480,15 +6373,11 @@ export class WithdrawService {
       // `false` lets the caller stop looping; every other exit paid a quest.
       return false;
     }
-    const manifestCollection =
-      this.questModel.db.collection<LegacyRewardManifest>(
-        'legacyrewardmanifests',
-      );
-    const manifest = await manifestCollection.findOne({
-      manifest_key: legacyRewardManifestKey(questDate._id, 'rank'),
-    });
+    const manifest = await this.storePort().findLegacyRewardManifest(
+      legacyRewardManifestKey(String(questDate._id), 'rank'),
+    );
     const questConfigChecksum = legacyQuestPayoutConfigChecksum(
-      questDate.toObject?.() ?? questDate,
+      questDate as never,
     );
     if (questDate.legacy_payout_config_checksum !== questConfigChecksum) {
       throw new HttpException(
@@ -7498,16 +6387,22 @@ export class WithdrawService {
     }
     assertLegacyRewardManifest(
       manifest,
-      questDate._id,
+      String(questDate._id),
       'rank',
       Number(questDate.legacy_payout_reconciliation_version),
       questConfigChecksum,
     );
     const userReceivedReward = manifest.recipients;
 
-    const questRewards = [...((questDate as any).rewards ?? [])]
-      .filter((item) => Number(item?.rank) >= 1)
-      .sort((a, b) => Number(a.rank) - Number(b.rank));
+    const questRewards = [
+      ...((questDate as { rewards?: unknown[] }).rewards ?? []),
+    ]
+      .filter((item) => Number((item as { rank?: unknown })?.rank) >= 1)
+      .sort(
+        (a, b) =>
+          Number((a as { rank?: unknown }).rank) -
+          Number((b as { rank?: unknown }).rank),
+      ) as Array<{ rank?: number; reward?: number; currency?: string }>;
     const rewardList =
       questRewards.length > 0 ? { name: 'quest', data: questRewards } : null;
 
@@ -7528,6 +6423,9 @@ export class WithdrawService {
     const rewardsByRank = new Map(
       (rewardList?.data ?? []).map((item) => [Number(item.rank), item]),
     );
+    const startDate = new Date(questDate.start_date as string | Date);
+    const endDate = new Date(questDate.end_date as string | Date);
+    const rangeLabel = `${startDate.toLocaleDateString('en-CA')} - ${endDate.toLocaleDateString('en-CA')}`;
     for (let i = 0; i < userReceivedReward.length; i++) {
       if (userReceivedReward[i].excluded) continue;
       const rank = Number(userReceivedReward[i].rank);
@@ -7545,7 +6443,11 @@ export class WithdrawService {
         );
       }
       const user = userReceivedReward[i];
-      const payoutKey = legacyRankPayoutKey(questDate._id, user.user_id, rank);
+      const payoutKey = legacyRankPayoutKey(
+        String(questDate._id),
+        user.user_id,
+        rank,
+      );
       if (user.payout_key !== payoutKey) {
         throw new HttpException(
           { message: 'Legacy rank recipient manifest identity mismatch' },
@@ -7564,9 +6466,9 @@ export class WithdrawService {
         aff_sub3: '',
         aff_sub4: '',
         aff_sub5: '',
-        adv_sub1: `${questDate.start_date.toLocaleDateString('en-CA')} - ${questDate.end_date.toLocaleDateString('en-CA')}`, // "Reward Quest 2024-01-01 - 2024-01-31"
-        adv_sub2: `Reward Quest ${questDate.start_date.toLocaleDateString('en-CA')} - ${questDate.end_date.toLocaleDateString('en-CA')}`,
-        adv_sub3: questDate?._id.toString() || '', // quest ID
+        adv_sub1: rangeLabel,
+        adv_sub2: `Reward Quest ${rangeLabel}`,
+        adv_sub3: String(questDate._id ?? ''),
         adv_sub4: 0,
         adv_sub5: String(rank),
         conversion_status: 'approved',
@@ -7586,74 +6488,34 @@ export class WithdrawService {
         source: 'involve',
         quest_synthetic_reward: true,
       };
-      const payoutData = Number(user.amount);
 
-      data.payout = payoutData;
-
-      // console.log('data', data);
-      try {
-        const payoutWrite = await this.conversionModel.updateOne(
-          { quest_payout_key: payoutKey },
-          { $setOnInsert: data },
-          { upsert: true },
-        );
-        if (payoutWrite.matchedCount === 1 && !payoutWrite.upsertedCount) {
-          await this.assertLegacyRankPayoutWinner(payoutKey, {
-            questId: questDate._id.toString(),
-            userId: String(user.user_id),
-            rank,
-            amount: Number(user.amount),
-            currency: String(user.currency || 'THB'),
-          });
-        }
-      } catch (error) {
-        if ((error as { code?: number })?.code !== 11000) throw error;
-        await this.assertLegacyRankPayoutWinner(payoutKey, {
-          questId: questDate._id.toString(),
+      await this.storePort().upsertLegacyRankConversion({
+        payoutKey,
+        data,
+        expected: {
+          questId: String(questDate._id),
           userId: String(user.user_id),
           rank,
           amount: Number(user.amount),
           currency: String(user.currency || 'THB'),
-        });
-      }
-      // #3114 S2b: the prize's payout record, after its write; never throws.
-      await recordPayoutAfterWrite(
-        this.connection.db as unknown as PayoutDualWriteDb,
-        { origin: 'conversions', match: { quest_payout_key: payoutKey } },
-      );
+        },
+      });
       list.push(data);
     }
-    const manifestCompletion = await manifestCollection.updateOne(
+    const completed = await this.storePort().completeLegacyRankQuestAndManifest(
       {
-        manifest_key: manifest.manifest_key,
-        manifest_hash: manifest.manifest_hash,
-        quest_config_checksum: questConfigChecksum,
-        status: { $in: ['ready', 'completed'] },
+        manifestKey: manifest.manifest_key,
+        manifestHash: manifest.manifest_hash,
+        questConfigChecksum,
+        questId: questDate._id,
       },
-      { $set: { status: 'completed', completed_at: new Date() } },
     );
-    if (manifestCompletion.matchedCount !== 1) {
+    if (!completed) {
       throw new HttpException(
         { message: 'Legacy rank manifest completion fence was lost' },
         409,
       );
     }
-    await this.questModel.findOneAndUpdate(
-      {
-        _id: questDate._id,
-        legacy_payout_reconciliation_status: 'ready',
-        legacy_payout_reconciliation_version: 1,
-        legacy_payout_config_checksum: questConfigChecksum,
-        legacy_rank_payout_completed_at: { $exists: false },
-      },
-      {
-        $set: {
-          legacy_rank_payout_completed_at: new Date(),
-          reward_status: true,
-        },
-      },
-      { returnDocument: 'after' },
-    );
     // Truthy: this run paid a quest, so the caller may look for another due one.
     return rewardList ?? true;
   }
@@ -7663,15 +6525,7 @@ export class WithdrawService {
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
     assertMintingIsHq(access);
-    const has = await this.rewardListModel.findOne({ name: 'quest' });
-    if (has) {
-      await this.rewardListModel.deleteOne({ name: 'quest' });
-    }
-    const data = await this.rewardListModel.create({
-      name: 'quest',
-      data: payload.list,
-    });
-    return data;
+    return this.storePort().replaceQuestRewardList(payload.list);
   }
 
   /**
@@ -7705,7 +6559,7 @@ export class WithdrawService {
       );
     } catch (error) {
       if (!questRank) {
-        await recordRewardKeyRefusal(this.rewardKeyRefusalModel, {
+        await this.storePort().recordConversionRewardRefusal({
           error,
           key: idempotencyKeyRaw,
           user: payload?.user,
@@ -7741,11 +6595,14 @@ export class WithdrawService {
     assertMintingIsHq(access);
     const idempotencyKey = requireRewardIdempotencyKey(idempotencyKeyRaw);
     const command = normalizeRewardCommand(payload);
-    const userData = await this.userModel.findById(command.recipientId);
+    const userData = await this.storePort().findUserById(
+      command.recipientId,
+      'byId',
+    );
     if (!userData) {
       throw new HttpException({ message: 'User not found' }, 400);
     }
-    const userId = userData._id.toString();
+    const userId = String(userData._id);
     const idempotencyEffectHash = rewardEffectHash(command, userId, actor.id);
     const providerConversionId = rewardProviderConversionId(idempotencyKey);
     const data = {
@@ -7807,232 +6664,17 @@ export class WithdrawService {
         expected,
       );
     }
-    // #3114 S2b: the payout record joins the grant's transaction. The mode is
-    // decided before it starts, so reading the index can never abort a grant.
-    const payoutRecordsDb = this.connection.db as unknown as PayoutDualWriteDb;
-    const payoutRecordMode =
-      await resolvePayoutRecordDualWrite(payoutRecordsDb);
-    let createdConversionId: Types.ObjectId | undefined;
-    const session = await this.connection.startSession();
-    let conversion: Record<string, unknown> | undefined;
-    try {
-      await session.withTransaction(async () => {
-        createdConversionId = undefined;
-        const existing = (await this.conversionModel
-          .findOne({ reward_idempotency_key: idempotencyKey })
-          .session(session)
-          .exec()) as unknown as Record<string, unknown> | null;
-        if (existing) {
-          conversion = assertRewardCommandWinner(existing, expected);
-          return;
-        }
-        // #3483: a key already spent on a reward record (switch on, then
-        // rolled back) must not pay a second time as a conversion.
-        if (!questRank) {
-          const spent = await this.walletAdjustmentModel
-            .findOne({
-              user_id: new Types.ObjectId(userId),
-              idempotency_key: idempotencyKey,
-            })
-            .session(session)
-            .exec();
-          if (spent) {
-            throw new ConflictException({
-              code: 'REWARD_KEY_ALREADY_GRANTED_AS_RECORD',
-              message:
-                'This reward was already given as a reward record. Nothing was credited a second time.',
-            });
-          }
-        }
-
-        // #4179: the mark, after the replay and the spent-key checks. It is
-        // checked as the record path checks it (400 for a mark on another
-        // kind or a bad ticket), so it never becomes a conversion; a
-        // well-formed mark waits for the record switch, since a conversion
-        // keeps no kind, mark or ticket.
-        if (!questRank && sendsNotForOrderMark(payload?.not_for_order)) {
-          const sent = payload as unknown as Record<string, unknown>;
-          readCompensationNotForOrder({
-            reward_kind: sent.reward_kind,
-            not_for_order: sent.not_for_order,
-            reference: sent.reference,
-            order_partner: sent.order_partner,
-            order_shop_offer_id: sent.order_shop_offer_id,
-            order_number: sent.order_number,
-          });
-          throw compensationNotForOrderOffRefusal();
-        }
-        // #3114: after the replay and the spent-key checks, before the write.
-        if (!questRank && isCompensationRewardKind(payload?.reward_kind)) {
-          throw new BadRequestException({
-            code: 'COMPENSATION_FROM_MEMBER_WALLET',
-            message: COMPENSATION_FROM_MEMBER_WALLET_MESSAGE,
-          });
-        }
-        // #3504 S0: at most 10,000.00 THB or 300.00 USD per reward (decision
-        // A), after the replay and spent-key checks so a key that already
-        // paid replays. Quest rank prizes keep today's rules.
-        if (!questRank) {
-          assertRewardWithinCap(command.rewardAmount, command.rewardCurrency);
-        }
-        // #5124: a frozen wallet takes no reward (decision A on #3504). The
-        // member row is locked in this transaction, the per-member
-        // serialization point withdrawals and wallet adjustments use, so a
-        // freeze that lands after the lookup above is still refused. Quest
-        // rank prizes skip only this frozen refusal, until the founder
-        // answers batch question 5.
-        // #4336 (#5199 review M2, round 2 F1): every grant, a quest rank
-        // prize included, locks the member row, so it waits for a merge, and
-        // a merged account is not locked: refused with the 409. A quest rank
-        // prize is not forwarded to the kept account (a founder decision).
-        const memberId = new Types.ObjectId(userId);
-        const member = await this.userModel
-          .findOneAndUpdate(
-            { _id: memberId, ...NOT_MERGED },
-            { $inc: { withdraw_lock_seq: 1 } },
-            {
-              returnDocument: 'after',
-              session,
-              // #5862 R-M1: the email too, for the own-account refusal.
-              projection: { ...MEMBER_CREDIT_STATE_PROJECTION, email: 1 },
-            },
-          )
-          .lean()
-          .exec();
-        if (!member) {
-          await refuseIfMerged(this.userModel, memberId, session);
-          throw new HttpException({ message: 'User not found' }, 400);
-        }
-        // #5484: a key a money approver released never pays, a quest rank
-        // prize included, nor a key recorded as refused for another member.
-        // Read after the member lock, the row the release also locks, so a
-        // release racing this grant conflicts with it; and before the closed
-        // and frozen checks, so the answer says why.
-        await assertRewardKeyOpen(
-          {
-            releases: this.rewardKeyReleaseModel,
-            refusals: this.rewardKeyRefusalModel,
-          },
-          idempotencyKey,
-          memberId,
-          session,
-        );
-        // #5862 R-M1: no reward to the granting admin's own member account,
-        // a quest rank prize included (another admin can pay it), read from
-        // the locked row after the key checks above.
-        assertNotOwnMemberCredit({
-          adminEmail: actor.email,
-          memberEmail: (member as { email?: unknown }).email,
-        });
-        // #3504 S0: a closed account (#5124's rule: anonymized, or a deletion
-        // scheduled) takes no reward either, read from the same locked row and
-        // checked before the frozen wallet. Quest rank prizes keep today's
-        // rules; a merged account was refused by the lock above.
-        if (!questRank && isAccountClosed(member)) {
-          throw closedAccountCreditRefusal();
-        }
-        // #5376 (founder, 3 Nov 2026): nor a disabled account (it cannot
-        // sign in), from the same locked row, after closed (anonymizing also
-        // sets `disabled`) and before frozen.
-        if (!questRank && isAccountDisabled(member)) {
-          throw disabledAccountCreditRefusal();
-        }
-        if (!questRank && isWalletFrozen(member)) {
-          throw frozenWalletCreditRefusal();
-        }
-        [conversion] = (await this.conversionModel.create([data], {
-          session,
-        })) as unknown as Record<string, unknown>[];
-        await this.adminActivity.appendRequired(
-          {
-            actor_type: 'admin',
-            actor_id: actor.id,
-            actor_label: actor.label,
-            action: 'conversion.reward_granted',
-            entity_type: 'conversion',
-            entity_id: String(conversion._id),
-            summary: `Granted ${command.rewardAmount} ${command.rewardCurrency} reward`,
-            metadata: {
-              user_id: userId,
-              reward_type: command.rewardType,
-              amount: command.rewardAmount,
-              currency: command.rewardCurrency,
-              idempotency_effect_hash: idempotencyEffectHash,
-              ...(questRank
-                ? {
-                    quest_id: questRank.questId,
-                    rank: questRank.rank,
-                    reason: questRank.reason,
-                  }
-                : {}),
-            },
-          },
-          session,
-        );
-        createdConversionId = conversion._id as Types.ObjectId;
-        if (payoutRecordMode === 'apply') {
-          await recordPayoutSource(
-            payoutRecordsDb,
-            { origin: 'conversions', match: { _id: createdConversionId } },
-            { mode: 'apply', now: new Date(), session },
-          );
-        }
-      });
-    } catch (error) {
-      createdConversionId = undefined;
-      if (!isMongoDuplicateKeyError(error)) throw error;
-      const winner = (await this.conversionModel
-        .findOne(
-          questRank
-            ? {
-                $or: [
-                  { reward_idempotency_key: idempotencyKey },
-                  { quest_payout_key: questRank.payoutKey },
-                  {
-                    offer_name: 'reward_conversion_quest',
-                    quest_synthetic_reward: true,
-                    conversion_status: 'approved',
-                    adv_sub3: questRank.questId,
-                    adv_sub5: String(questRank.rank),
-                  },
-                ],
-              }
-            : { reward_idempotency_key: idempotencyKey },
-        )
-        .exec()) as unknown as Record<string, unknown> | null;
-      if (
-        questRank &&
-        winner &&
-        String(winner.user_id ?? '') === expected.userId &&
-        Number(winner.payout) === expected.rewardAmount &&
-        String(winner.currency || 'THB') === expected.rewardCurrency
-      ) {
-        conversion = winner;
-      } else if (questRank && winner) {
-        throw new ConflictException({
-          code: 'QUEST_RANK_ALREADY_PAID',
-          message:
-            'This rank already has a prize conversion that does not match.',
-        });
-      } else {
-        conversion = assertRewardCommandWinner(winner, expected);
-      }
-    } finally {
-      await session.endSession();
-    }
-
-    if (!conversion) {
-      throw new ConflictException('Reward grant was not committed');
-    }
-    // #3114 S2b: the dry run logs after the commit, outside the session.
-    if (createdConversionId && payoutRecordMode === 'dry-run') {
-      await recordPayoutAfterWrite(
-        payoutRecordsDb,
-        { origin: 'conversions', match: { _id: createdConversionId } },
-        'dry-run',
-      );
-    }
-    return conversion;
+    return this.storePort().writeConversionRewardAsConversion({
+      idempotencyKey,
+      userId,
+      data,
+      expected,
+      actor,
+      command,
+      idempotencyEffectHash,
+      payload,
+      questRank,
+    });
   }
 
   /**
@@ -8072,97 +6714,20 @@ export class WithdrawService {
       order_number: sent?.order_number,
     });
     const amount = requireRewardAmount(command.rewardAmount);
-
-    const priorConversion = (await this.conversionModel
-      .findOne({ reward_idempotency_key: idempotencyKey })
-      .exec()) as unknown as Record<string, unknown> | null;
-    if (priorConversion) {
-      return assertRewardCommandWinner(priorConversion, expected);
-    }
-
-    const adjustment = await commitWalletAdjustment(
-      {
-        userModel: this.userModel as never,
-        walletAdjustmentModel: this.walletAdjustmentModel as never,
-        connection: this.connection,
-        adminActivity: this.adminActivity,
+    return this.storePort().grantRewardRecord({
+      payload,
+      userId,
+      idempotencyKey,
+      actor,
+      expected,
+      command: {
+        rewardAmount: command.rewardAmount,
+        rewardCurrency: command.rewardCurrency,
       },
-      {
-        userId,
-        effect: {
-          type: 'credit',
-          amount,
-          currency: command.rewardCurrency,
-          reason: fields.reason,
-          reward_kind: fields.reward_kind,
-          ...(fields.reference ? { reference: fields.reference } : {}),
-          ...(notForOrder ? { not_for_order: true as const } : {}),
-        },
-        actor,
-        idempotencyKey,
-        refuseClosedAccount: true,
-        // #5376: and a disabled account, after closed and before frozen.
-        refuseDisabledAccount: true,
-        beforeWrite: async (session) => {
-          const racing = await this.conversionModel
-            .findOne({ reward_idempotency_key: idempotencyKey })
-            .session(session)
-            .exec();
-          if (racing) {
-            throw new ConflictException({
-              code: 'REWARD_KEY_ALREADY_GRANTED_AS_CONVERSION',
-              message:
-                'This reward was already given as a conversion. Nothing was credited a second time.',
-            });
-          }
-          // #5484: a released key never pays, nor a key recorded as refused
-          // for another member. beforeWrite runs after the writer's member
-          // lock, so a racing release meets this grant there.
-          await assertRewardKeyOpen(
-            {
-              releases: this.rewardKeyReleaseModel,
-              refusals: this.rewardKeyRefusalModel,
-            },
-            idempotencyKey,
-            userId,
-            session,
-          );
-          // #3114: the record path refuses a new compensation too, after the
-          // racing check. A replay of a granted key never reaches this.
-          // #4179: unless it is marked not for an order, with its ticket.
-          if (fields.reward_kind === 'compensation' && !notForOrder) {
-            throw new BadRequestException({
-              code: 'COMPENSATION_FROM_MEMBER_WALLET',
-              message: COMPENSATION_FROM_MEMBER_WALLET_MESSAGE,
-            });
-          }
-          // #3504 S0: the cap, after the replay and racing-conversion checks.
-          assertRewardWithinCap(amount, command.rewardCurrency);
-        },
-        activity: (adjustmentId) => ({
-          actor_type: 'admin',
-          actor_id: actor.id,
-          actor_label: actor.label,
-          action: 'conversion.reward_granted',
-          entity_type: 'wallet_adjustment',
-          entity_id: adjustmentId,
-          summary: `Granted ${amount} ${command.rewardCurrency} ${fields.reward_kind}`,
-          metadata: {
-            record: 'wallet_adjustment',
-            adjustment_id: adjustmentId,
-            user_id: userId,
-            reward_kind: fields.reward_kind,
-            reason: fields.reason,
-            reference: fields.reference ?? null,
-            // #4179: the reference above is then the support ticket.
-            ...(notForOrder ? { not_for_order: true } : {}),
-            amount,
-            currency: command.rewardCurrency,
-          },
-        }),
-      },
-    );
-    return { ...adjustment, record: 'wallet_adjustment' };
+      fields,
+      notForOrder,
+      amount,
+    });
   }
 
   async distributeQuestRank(
@@ -8219,7 +6784,7 @@ export class WithdrawService {
       'reason',
     );
 
-    const quest = await this.questModel.findById(questId).lean();
+    const quest = await this.storePort().findQuestById(questId);
     if (!quest) {
       throw new NotFoundException({ message: 'Quest not found' });
     }
@@ -8285,29 +6850,13 @@ export class WithdrawService {
     }
 
     const payoutKey = legacyRankPayoutKey(questId, reviewedUserId, rank);
-    const existingByRank = (await this.conversionModel
-      .findOne({
-        $or: [
-          { quest_payout_key: payoutKey },
-          {
-            offer_name: 'reward_conversion_quest',
-            quest_synthetic_reward: true,
-            conversion_status: 'approved',
-            adv_sub3: questId,
-            adv_sub5: String(rank),
-          },
-          {
-            offer_name: 'reward_conversion_quest',
-            quest_synthetic_reward: true,
-            conversion_status: 'approved',
-            adv_sub3: questId,
-            user_id: Types.ObjectId.isValid(reviewedUserId)
-              ? new Types.ObjectId(reviewedUserId)
-              : reviewedUserId,
-          },
-        ],
-      })
-      .lean()) as unknown as Record<string, unknown> | null;
+    const existingByRank =
+      await this.storePort().findExistingQuestRankPrizeConversion({
+        payoutKey,
+        questId,
+        rank,
+        userId: reviewedUserId,
+      });
     if (existingByRank) {
       if (
         existingByRank.adv_sub5 !== undefined &&

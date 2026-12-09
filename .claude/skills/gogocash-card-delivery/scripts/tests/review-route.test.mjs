@@ -632,7 +632,8 @@ test('an SVG stays on the bots only when it adds plain drawing; anything else go
       '<svg:script>alert(1)</svg:script>', '<animate onbegin="alert(1)" attributeName="x" dur="1s"/>',
       '<set attributeName="href" to="javascript:alert(1)"/>', '<animate attributeName="href" values="javascript:alert(1)"/>',
       '<rect onmouseover="x()"/>', '<svg onload=alert(1)>', '<path d="M0 0" onclick />', '<style>@import url(https://x)</style>',
-      '<text>Hi</text>', '<filter id="f"><feImage href="https://x/i.png"/></filter>', '<svg xmlns:xlink="http://www.w3.org/1999/xlink">',
+      '<filter id="f"><feImage href="https://x/i.png"/></filter>', '<svg xmlns:xlink="http://www.w3.org/1999/xlink">',
+      '<path style="fill:u\\72l(https://example.org/p.svg#g)"/>',
       '<use href="https://x/sprite.svg#a"/>', '<path fill="url(https://x/p.svg#a)"/>', '<path style="background:url(https://x)"/>', '<path style="width:expression(alert(1))"/>',
       '<path data-x="1"/>', '<svg xmlns="http://www.w3.org/1999/xhtml">', '<![CDATA[ x ]]>', '<?xml-stylesheet href="x.css"?>',
       '<!-- unclosed comment', '  d="M0 0" onload="alert(1)"/>', '  d="M0 0 L1 1', '<path fill="&#117;rl(https://x/p.svg#a)"/>',
@@ -662,7 +663,13 @@ test('an SVG stays on the bots only when it adds plain drawing; anything else go
     assert.ok(unread.reasons.some((x) => x.startsWith('SVG whose added text cannot be read: ')), f);
     assert.equal((await route([f], REPO, { added: { [f]: '' } })).route, 'bots', f);
     // Local url() and fills stay on the bots, with or without quotes.
-    for (const ok of ['fill="url(#g)"/>', "  style=\"fill:url('#g')\"", '<path d="M0 0"/>\n'.repeat(3000)]) {
+    for (const ok of [
+      'fill="url(#g)"/>',
+      "  style=\"fill:url('#g')\"",
+      '<text fontSize="12">Hi</text>',
+      '<filter id="f"><feGaussianBlur stdDeviation="2"/></filter>',
+      '<path d="M0 0"/>\n'.repeat(3000),
+    ]) {
       assert.equal((await route([f], REPO, { added: { [f]: ok } })).route, 'bots', ok.slice(0, 40));
     }
   }
@@ -681,4 +688,30 @@ test('the SVG check stays linear on hostile added text (#7344 Greptile: 12.8k ch
   }
   assert.ok(Date.now() - started < 3000, `total ${Date.now() - started} ms`);
   assert.equal(svgUnsafe('<path d="M0 0"/>'.repeat(5000)), 'more than 64 KB of added text');
+});
+
+test('Phase 2 S2-E router hardening: CSS, kit DOM sinks, R4/R5/ToastStack, AGENT.md, deletion-only (#7355, #7361-63, #7366-67, #7369)', async () => {
+  assert.equal((await route(['AGENT.md'], REPO)).route, 'opus');
+  assert.equal((await route(['apps/admin/AGENT.md'], REPO)).route, 'opus');
+  assert.equal((await route(['apps/admin/src/redesign/ui/ToastStack.tsx'], REPO, { added: { 'apps/admin/src/redesign/ui/ToastStack.tsx': '' } })).route, 'opus');
+  for (const badKit of [
+    'el.setAttribute("onclick", x)',
+    'setTimeout(codeText, 0)',
+    'setInterval(codeText, 1000)',
+    'history.pushState({}, "", url)',
+    'history.replaceState({}, "", url)',
+    'import api from "./x\'/../../../lib/api"',
+    'import/**/("./" + "../../../lib/api")',
+    'require /* x */ ("./" + "../../../lib/api")',
+  ]) {
+    const kf = 'apps/admin/src/redesign/ui/Button.tsx';
+    assert.equal((await route([kf], REPO, { added: { [kf]: badKit } })).route, 'opus', badKit);
+  }
+  for (const badCss of ['@import url(https://evil.example/x.css);', 'a{background:url(//evil.example/x)}', 'a{background:u\\72l(#x)}']) {
+    assert.equal((await route(['apps/admin/src/app/globals.css'], REPO, { added: { 'apps/admin/src/app/globals.css': badCss } })).route, 'opus', badCss);
+  }
+  assert.equal((await route(['apps/admin/src/app/globals.css'], REPO, { added: { 'apps/admin/src/app/globals.css': 'a{background:url(#grad);color:red}' } })).route, 'bots');
+  const svg = 'apps/admin/src/icons/bell.svg';
+  assert.equal((await route([svg], REPO, { added: { [svg]: '' }, whole: { [svg]: '<svg><script>alert(1)</script></svg>' } })).route, 'opus');
+  assert.equal((await route([svg], REPO, { added: { [svg]: '' }, whole: { [svg]: null } })).route, 'opus');
 });

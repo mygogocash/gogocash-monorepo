@@ -99,10 +99,15 @@ describeLocalMongo(
     });
 
     afterAll(async () => {
-      await brokenConnection?.dropDatabase().catch(() => undefined);
-      await brokenConnection?.close();
-      await connection?.dropDatabase().catch(() => undefined);
-      await connection?.close();
+      await Promise.all(
+        [brokenConnection, connection].map(async (db) => {
+          try {
+            await db?.dropDatabase();
+          } finally {
+            await db?.close();
+          }
+        }),
+      );
     });
 
     describeAdminTopBrandsPortContract('MongoDB', () => ({

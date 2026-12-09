@@ -1,0 +1,25 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/emails/members?market=ZZ"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "160",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a0-u/CxBhWQvk4RuD24nlpdrVaKPGU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "market must be TH or a registered country",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/emails/members?market=[redacted]"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "exact": []
+  }
+}

@@ -1,8 +1,12 @@
 import { Injectable, Optional, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Types, type Model } from 'mongoose';
 
 import { mongoSetUpdate } from 'src/common/mongo-query';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import type { PgPoolConnection } from 'src/data-access/postgres/pg-sql';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import {
   duplicateIn,
   isMongoDuplicateKey,
@@ -20,6 +24,7 @@ import {
   type ProgrammeEdit,
   type ProgrammeRow,
 } from './admin-offer-save.port';
+import { PostgresAdminOfferSaveAdapter } from './admin-offer-save.postgres.adapter';
 import { writePartnerCurrencyAccept } from './offer-partner-currency-accept';
 
 /** `checkCashbackAnswerForSave`'s field list. */
@@ -317,5 +322,23 @@ export class MongoAdminOfferSaveAdapter extends AdminOfferSavePort {
 
 export const ADMIN_OFFER_SAVE_PORT_PROVIDER: Provider = {
   provide: AdminOfferSavePort,
-  useClass: MongoAdminOfferSaveAdapter,
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+    { token: getModelToken(BrandTermsVersion.name), optional: true },
+  ],
+  useFactory: (
+    pgPool?: PgPoolConnection,
+    offerModel?: Model<Offer>,
+    termsModel?: Model<BrandTermsVersion>,
+  ): AdminOfferSavePort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pgPool) throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      return new PostgresAdminOfferSaveAdapter(pgPool);
+    }
+    return new MongoAdminOfferSaveAdapter(
+      offerModel as Model<Offer>,
+      termsModel,
+    );
+  },
 };

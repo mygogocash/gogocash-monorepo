@@ -1,12 +1,16 @@
-import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { Injectable, type FactoryProvider } from '@nestjs/common';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { mongoSetUpdate } from 'src/common/mongo-query';
 import {
   ADMIN_FLAG_SOURCE,
   systemFlagMongoMatch,
 } from 'src/common/transaction-flag-source';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
@@ -25,6 +29,7 @@ import {
   type TransactionsFilter,
   type WithdrawalPeopleRow,
 } from './transactions.port';
+import { PostgresTransactionsAdapter } from './transactions.postgres.adapter';
 
 /**
  * The reads and writes that take either kind of row. A structural type, so
@@ -268,8 +273,44 @@ export class MongoTransactionsAdapter extends TransactionsPort {
   }
 }
 
-/** The module's provider: `TransactionsPort`, answered by this adapter. */
-export const TRANSACTIONS_PORT_PROVIDER = {
+/** The module's provider: `TransactionsPort`, selected by `DATA_STORE`. */
+export const TRANSACTIONS_PORT_PROVIDER: FactoryProvider<TransactionsPort> = {
   provide: TransactionsPort,
-  useClass: MongoTransactionsAdapter,
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Conversion.name), optional: true },
+    { token: getModelToken(Withdraw.name), optional: true },
+    { token: getModelToken(UserMyCashback.name), optional: true },
+    { token: getModelToken(AdminActivityEvent.name), optional: true },
+  ],
+  useFactory: (
+    pool: Pool | null | undefined,
+    conversionModel: Model<Conversion> | undefined,
+    withdrawModel: Model<Withdraw> | undefined,
+    myCashbackModel: Model<UserMyCashback> | undefined,
+    activityModel: Model<AdminActivityEvent> | undefined,
+  ): TransactionsPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresTransactionsAdapter(pool);
+    }
+    if (
+      !conversionModel ||
+      !withdrawModel ||
+      !myCashbackModel ||
+      !activityModel
+    ) {
+      throw new Error(
+        'Transaction models are missing for MongoDB transactions port.',
+      );
+    }
+    return new MongoTransactionsAdapter(
+      conversionModel,
+      withdrawModel,
+      myCashbackModel,
+      activityModel,
+    );
+  },
 };

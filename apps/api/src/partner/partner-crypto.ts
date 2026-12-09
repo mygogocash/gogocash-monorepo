@@ -124,42 +124,49 @@ export async function verifySecret(
   }
 }
 
-function getKek(): Buffer {
-  const raw = process.env.PARTNER_SIGNING_KEK;
-  if (!raw) {
+function parseKek(raw: string | undefined, envName: string): Buffer {
+  const trimmed = raw?.trim();
+  if (!trimmed) {
     throw new Error(
-      'PARTNER_SIGNING_KEK is not configured — HMAC envelope encryption is unavailable.',
+      `${envName} is not configured — HMAC envelope encryption is unavailable.`,
     );
   }
   // Accept either 32-byte base64/base64url or 64-char hex to make .env edits
   // ergonomic; reject anything that doesn't decode to exactly 32 bytes.
-  const candidate = /^[0-9a-fA-F]+$/.test(raw)
-    ? Buffer.from(raw, 'hex')
-    : fromBase64Url(raw);
+  const candidate = /^[0-9a-fA-F]+$/.test(trimmed)
+    ? Buffer.from(trimmed, 'hex')
+    : fromBase64Url(trimmed);
   if (candidate.length !== AES_KEY_BYTES) {
     throw new Error(
-      `PARTNER_SIGNING_KEK must decode to ${AES_KEY_BYTES} bytes (got ${candidate.length}).`,
+      `${envName} must decode to ${AES_KEY_BYTES} bytes (got ${candidate.length}).`,
     );
   }
   return candidate;
 }
 
+function getKek(): Buffer {
+  return parseKek(process.env.PARTNER_SIGNING_KEK, 'PARTNER_SIGNING_KEK');
+}
+
+function getPreviousKek(): Buffer | null {
+  const raw = process.env.PARTNER_SIGNING_KEK_PREVIOUS;
+  if (!raw || !raw.trim()) {
+    return null;
+  }
+  return parseKek(raw, 'PARTNER_SIGNING_KEK_PREVIOUS');
+}
+
 export function isHmacEnvelopeAvailable(): boolean {
   try {
     getKek();
+    getPreviousKek();
     return true;
   } catch {
     return false;
   }
 }
 
-/**
- * Envelope-encrypt an HMAC secret with AES-256-GCM under the KEK. Format is
- * `<iv>.<ciphertext>.<tag>` with every part base64url — keeps the whole
- * envelope in one string, so a Mongo dump reveals only opaque bytes.
- */
-export function encryptHmacSecret(plaintext: string): string {
-  const kek = getKek();
+function encryptWithKey(plaintext: string, kek: Buffer): string {
   const iv = randomBytes(AES_IV_BYTES);
   const cipher = createCipheriv('aes-256-gcm', kek, iv, {
     authTagLength: AES_TAG_BYTES,
@@ -172,13 +179,11 @@ export function encryptHmacSecret(plaintext: string): string {
   return `${toBase64Url(iv)}.${toBase64Url(ciphertext)}.${toBase64Url(tag)}`;
 }
 
-/**
- * Reverse `encryptHmacSecret`. Throws on tag mismatch (tamper) or malformed
- * envelope — GCM's authentication guarantees a modified ciphertext can never
- * successfully decrypt.
- */
-export function decryptHmacSecret(envelope: string): string {
-  const kek = getKek();
+function parseEnvelope(envelope: string): {
+  iv: Buffer;
+  ciphertext: Buffer;
+  tag: Buffer;
+} {
   const parts = envelope.split('.');
   if (parts.length !== 3) {
     throw new Error('Encrypted HMAC envelope must be <iv>.<ciphertext>.<tag>.');
@@ -197,12 +202,86 @@ export function decryptHmacSecret(envelope: string): string {
       `Encrypted HMAC envelope tag must be ${AES_TAG_BYTES} bytes (got ${tag.length}).`,
     );
   }
-  const decipher = createDecipheriv('aes-256-gcm', kek, iv, {
+  return { iv, ciphertext, tag };
+}
+
+function decryptWithKey(
+  parsed: { iv: Buffer; ciphertext: Buffer; tag: Buffer },
+  kek: Buffer,
+): string {
+  const decipher = createDecipheriv('aes-256-gcm', kek, parsed.iv, {
     authTagLength: AES_TAG_BYTES,
   });
-  decipher.setAuthTag(tag);
+  decipher.setAuthTag(parsed.tag);
   return Buffer.concat([
-    decipher.update(ciphertext),
+    decipher.update(parsed.ciphertext),
     decipher.final(),
   ]).toString('utf8');
+}
+
+/**
+ * Envelope-encrypt an HMAC secret with AES-256-GCM under the KEK. Format is
+ * `<iv>.<ciphertext>.<tag>` with every part base64url — keeps the whole
+ * envelope in one string, so a Mongo dump reveals only opaque bytes.
+ */
+export function encryptHmacSecret(plaintext: string): string {
+  return encryptWithKey(plaintext, getKek());
+}
+
+function decryptWithRotation(envelope: string): {
+  plaintext: string;
+  usedPreviousKek: boolean;
+} {
+  const kek = getKek();
+  const previousKek = getPreviousKek();
+  const parsed = parseEnvelope(envelope);
+  try {
+    return {
+      plaintext: decryptWithKey(parsed, kek),
+      usedPreviousKek: false,
+    };
+  } catch (currentError) {
+    if (!previousKek) {
+      throw currentError;
+    }
+    try {
+      return {
+        plaintext: decryptWithKey(parsed, previousKek),
+        usedPreviousKek: true,
+      };
+    } catch {
+      throw new Error(
+        'Encrypted HMAC envelope could not be authenticated with PARTNER_SIGNING_KEK or PARTNER_SIGNING_KEK_PREVIOUS.',
+      );
+    }
+  }
+}
+
+/**
+ * Reverse `encryptHmacSecret`. Supports dual-key rotation: tries
+ * `PARTNER_SIGNING_KEK` first and falls back to `PARTNER_SIGNING_KEK_PREVIOUS`
+ * if configured. Throws on tag mismatch (tamper), invalid key config, or
+ * malformed envelope.
+ */
+export function decryptHmacSecret(envelope: string): string {
+  return decryptWithRotation(envelope).plaintext;
+}
+
+/**
+ * Re-encrypts an existing HMAC envelope under the current `PARTNER_SIGNING_KEK`
+ * if it was decrypted via `PARTNER_SIGNING_KEK_PREVIOUS`. Returns
+ * `{ changed: false, envelope }` when already encrypted under the current KEK.
+ */
+export function reencryptHmacSecret(envelope: string): {
+  changed: boolean;
+  envelope: string;
+} {
+  const { plaintext, usedPreviousKek } = decryptWithRotation(envelope);
+  if (!usedPreviousKek) {
+    return { changed: false, envelope };
+  }
+  return {
+    changed: true,
+    envelope: encryptWithKey(plaintext, getKek()),
+  };
 }

@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/point/update-quest-social/64035e000000000000000305"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "154",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9a-MYHULczsfGPaPdTXHvds53xn6cE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Social reward not found",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/point/update-quest-social/64035e000000000000000305"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "socialrewards",
+        "filter": {
+          "_id": {
+            "$oid": "64035e000000000000000305"
+          },
+          "user_id": {
+            "$oid": "64035e000000000000000201"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": false
+      }
+    ],
+    "socialrewards": [],
+    "points": [],
+    "AnalyticsService.capture": [],
+    "QuestProvisionalScoreService.refreshPointDerivedProjection": [],
+    "warnings": [],
+    "errors": [
+      "PATCH /point/update-quest-social/64035e000000000000000305 -> 404: Social reward not found"
+    ]
+  }
+}

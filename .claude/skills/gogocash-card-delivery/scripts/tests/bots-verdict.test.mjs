@@ -21,6 +21,7 @@ import {
   preMergeMissing,
   threadsFromCcr,
   threadsFromGraphql,
+  assertResolvedThreadResponse,
 } from '../bots-verdict.mjs';
 
 const HEAD = '73da9a70dd928f92b247e3c63721f0faad9554c5';
@@ -54,7 +55,9 @@ const qoInline = (alt, heading) => ({
   body: `<img src="https://img.shields.io/badge/High-634FD1?style=flat-square" height="20px" alt="${alt}">\n\n1\\. ${heading} <code>🐞 Bug</code>`,
 });
 const open = (c) => ({ resolved: false, url: 'https://github.com/x/pull/1#discussion_r1', ...c });
-const run = (app, name, sha, conclusion = 'success') => ({ app, name, status: 'completed', conclusion, sha });
+const run = (app, name, sha, conclusion = 'success', appId = app === 'coderabbitai' ? 347564 : 867647) => ({
+  app, appId, name, status: 'completed', conclusion, sha,
+});
 const CR_RUN = (sha, c) => run('coderabbitai', 'CodeRabbit', sha, c);
 const GR_RUN = (sha, c) => run('greptile-apps', 'Greptile Review', sha, c);
 const base = (over = {}) => ({ head: HEAD, comments: [crWalk(HEAD), grSummary(HEAD)], reviews: [], threads: [], checkRuns: [CR_RUN(HEAD), GR_RUN(HEAD)], ...over });
@@ -73,10 +76,26 @@ test('both bots on the head and only lows open: PASS with the lows listed', () =
   assert.ok(v.notes.includes('Greptile confidence 5/5'));
 });
 
-test('an open CodeRabbit Major blocks; a resolved one does not', () => {
+test('an open CodeRabbit Major blocks; a resolved one clears only on CodeRabbit "Addressed in commit" (#7354)', () => {
   const major = crInline('Major', 'Functional Correctness', 'The founder-locked check does not block merges as configured.');
   assert.equal(evaluate(base({ threads: [open(major)] })).verdict, 'FAIL');
-  assert.equal(evaluate(base({ threads: [{ ...major, resolved: true }] })).verdict, 'PASS');
+  assert.equal(evaluate(base({ threads: [{ ...major, resolved: true }] })).verdict, 'OPUS');
+  assert.equal(evaluate(base({ threads: [{
+    ...major,
+    body: `${major.body}\n\n✅ Addressed in commit abc1234`,
+    lastEditedBy: 'coderabbitai',
+    lastEditedByType: 'Bot',
+    resolved: true,
+  }] })).verdict, 'PASS');
+  assert.equal(evaluate(base({ threads: [{
+    ...major,
+    body: `${major.body}\n\n✅ Addressed in commit abc1234`,
+    lastEditedBy: 'someone-else',
+    lastEditedByType: 'User',
+    resolved: true,
+  }] })).verdict, 'OPUS');
+  assert.equal(evaluate(base({ threads: [{ ...grInline('P1', false, 'Lost write'), resolved: true }] })).verdict, 'OPUS');
+  assert.equal(evaluate(base({ threads: [{ ...qoInline('Action required', 'Missing guard'), resolved: true }] })).verdict, 'OPUS');
 });
 
 test('Greptile P0 and P1 block, P2 does not', () => {
@@ -132,12 +151,17 @@ test('a resolved security, person-started or unreadable-severity thread gives OP
     assert.equal(v.verdict, 'OPUS', t.body);
     assert.ok(v.reasons.some((r) => reason.test(r) && r.includes('[comment 5]')), t.body);
   }
-  // A resolved bot finding that is neither keeps today's flow: blocking ones after the main
-  // session checked the fix, low ones after the fix agent's push.
-  for (const t of [crInline('Major', 'Functional Correctness', 'Lost update'), crInline('Minor', 'Maintainability', 'Rename'),
-    grInline('P1', false, 'Wrong total'), grInline('P2', false, 'Naming')]) {
+  // Resolved low bot findings pass; resolved blocking bot findings without CodeRabbit "Addressed in commit" give OPUS (#7354).
+  for (const t of [crInline('Minor', 'Maintainability', 'Rename'), grInline('P2', false, 'Naming')]) {
     assert.equal(evaluate(base({ threads: [{ ...t, resolved: true }] })).verdict, 'PASS', t.body);
   }
+  for (const t of [crInline('Major', 'Functional Correctness', 'Lost update'), grInline('P1', false, 'Wrong total')]) {
+    assert.equal(evaluate(base({ threads: [{ ...t, resolved: true }] })).verdict, 'OPUS', t.body);
+  }
+  assert.doesNotThrow(() => assertResolvedThreadResponse(JSON.stringify({ data: { resolveReviewThread: { thread: { isResolved: true } } } }), 'graphql'));
+  assert.throws(() => assertResolvedThreadResponse(JSON.stringify({ data: { resolveReviewThread: { thread: { isResolved: false } } } }), 'graphql'), /not resolved: GitHub did not resolve the thread/);
+  assert.throws(() => assertResolvedThreadResponse(JSON.stringify({ errors: [{ message: 'forbidden' }] }), 'graphql'), /not resolved: GitHub did not resolve the thread/);
+  assert.throws(() => assertResolvedThreadResponse(JSON.stringify({ resolved: false }), 'ccr'), /not resolved: GitHub did not resolve the thread/);
 });
 
 test('a change request from a person stands until they approve or it is dismissed; the bots\' review states are not read (#7344 Qodo)', () => {
@@ -329,19 +353,37 @@ test('a missing or short head never passes', () => {
   assert.equal(evaluate(base({ head: '73da9a70' })).verdict, 'WAIT');
 });
 
-test('GraphQL threads: logins without [bot] still classify, resolved ones are skipped', () => {
+test('GraphQL threads: __typename Bot without [bot] classifies, bare REST logins do not (#7372)', () => {
   const major = crInline('Major', 'Functional Correctness', 'Lost update');
   const page = { data: { repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [
-    { id: 'PRRT_1', isResolved: false, comments: { nodes: [{ databaseId: 11, author: { login: 'coderabbitai' }, body: major.body, url: 'u1' }] } },
-    { id: 'PRRT_2', isResolved: true, comments: { nodes: [{ databaseId: 12, author: { login: 'greptile-apps' }, body: grInline('P1', false, 'x').body, url: 'u2' }] } },
+    { id: 'PRRT_1', isResolved: false, comments: { nodes: [{ databaseId: 11, author: { __typename: 'Bot', login: 'coderabbitai' }, lastEditedBy: null, body: major.body, url: 'u1' }] } },
+    { id: 'PRRT_2', isResolved: true, comments: { nodes: [{ databaseId: 12, author: { __typename: 'Bot', login: 'greptile-apps' }, lastEditedBy: null, body: grInline('P1', false, 'x').body, url: 'u2' }] } },
     { id: 'PRRT_3', isResolved: false, comments: { nodes: [] } },
   ] } } } } };
   const threads = threadsFromGraphql(page);
   assert.equal(threads.length, 2);
   assert.deepEqual(threads.map((t) => t.commentId), [11, 12]);
-  const v = evaluate(base({ comments: [{ ...crWalk(HEAD), user: 'coderabbitai' }, { ...grSummary(HEAD), user: 'greptile-apps' }], threads }));
+  // Without resolved PRRT_2 blocking Greptile thread, open PRRT_1 CodeRabbit Major gives FAIL.
+  const v = evaluate(base({ threads: [threads[0]] }));
   assert.equal(v.verdict, 'FAIL');
   assert.match(v.blocking[0], /^CodeRabbit Major \(Functional Correctness\): Lost update \[comment 11\]/);
+  // Bare REST logins without [bot] are treated as people -> WAIT/OPUS.
+  assert.equal(evaluate(base({ comments: [{ ...crWalk(HEAD), user: 'coderabbitai' }, grSummary(HEAD)] })).verdict, 'WAIT');
+  assert.equal(evaluate(base({ threads: [{ resolved: false, user: 'coderabbitai', body: 'hi', url: 'u3' }] })).verdict, 'OPUS');
+});
+
+test('check-run appId is pinned (#7370) and pre-merge section markers are respected (#7371)', () => {
+  assert.equal(evaluate(base({ checkRuns: [CR_RUN(HEAD), { ...GR_RUN(HEAD), appId: 999999 }] })).verdict, 'WAIT');
+  assert.equal(evaluate(base({ checkRuns: [CR_RUN(HEAD), { ...GR_RUN(HEAD), name: 'Other Check' }] })).verdict, 'WAIT');
+  const walkWithOutsideTable = [
+    '<!-- This is an auto-generated comment: summarize by coderabbit.ai -->',
+    '| Money rule | ❌ Error | Quoted example outside pre-merge section |',
+    '<!-- pre_merge_checks_walkthrough_start -->',
+    PASS_TABLE,
+    '<!-- pre_merge_checks_walkthrough_end -->',
+    `<!-- final_review_risk_coverage:{"sourceCommitId":"${HEAD}","coveredCommitId":"${HEAD}","kind":"reviewed"} -->`,
+  ].join('\n');
+  assert.equal(evaluate(base({ comments: [{ user: CR, body: walkWithOutsideTable }, grSummary(HEAD)] })).verdict, 'PASS');
 });
 
 // #7344 Greptile P2: the verdict is bound to the route of the head it judged.

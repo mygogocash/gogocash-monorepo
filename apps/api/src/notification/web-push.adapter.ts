@@ -7,10 +7,13 @@ import {
   resolveWebPushCredentials,
   type WebPushCredentials,
 } from './push-enabled';
-import type {
-  PushSendResult,
-  PushTarget,
-  PushTransportAdapter,
+import {
+  DEFAULT_PUSH_SEND_TIMEOUT_MS,
+  PushSendTimeoutError,
+  withSendTimeout,
+  type PushSendResult,
+  type PushTarget,
+  type PushTransportAdapter,
 } from './push-transport';
 import {
   WEB_PUSH_ENDPOINT_NOT_ALLOWED,
@@ -87,6 +90,8 @@ export class WebPushAdapter implements PushTransportAdapter {
         },
       });
     },
+    @Optional()
+    private readonly sendTimeoutMs: number = DEFAULT_PUSH_SEND_TIMEOUT_MS,
   ) {}
 
   isConfigured(env: NodeJS.Dict<string> = process.env): boolean {
@@ -167,17 +172,21 @@ export class WebPushAdapter implements PushTransportAdapter {
     }
 
     try {
-      await this.sendOne({
-        subscription: {
-          endpoint: subscription.endpoint,
-          keys: {
-            p256dh: subscription.keys.p256dh,
-            auth: subscription.keys.auth,
+      await withSendTimeout(
+        this.sendOne({
+          subscription: {
+            endpoint: subscription.endpoint,
+            keys: {
+              p256dh: subscription.keys.p256dh,
+              auth: subscription.keys.auth,
+            },
           },
-        },
-        payload: body,
-        credentials,
-      });
+          payload: body,
+          credentials,
+        }),
+        this.sendTimeoutMs,
+        'Web push',
+      );
       return {
         deviceId: target.deviceId,
         transport: this.transport,
@@ -185,9 +194,10 @@ export class WebPushAdapter implements PushTransportAdapter {
       };
     } catch (error) {
       const status = (error as { statusCode?: number })?.statusCode;
-      const { outcome, reason } = classifyStatus(
-        typeof status === 'number' ? status : undefined,
-      );
+      const { outcome, reason } =
+        error instanceof PushSendTimeoutError
+          ? ({ outcome: 'retryable', reason: 'web_push_timeout' } as const)
+          : classifyStatus(typeof status === 'number' ? status : undefined);
       // Only the masked endpoint and the coarse reason are logged. A
       // `WebPushError` carries the full endpoint and the request headers, so the
       // error object itself must never be handed to the logger.

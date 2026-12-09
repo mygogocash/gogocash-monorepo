@@ -9,6 +9,7 @@ import {
 } from "@/components/brand/brandPageDisplay";
 import { apiClient } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { cryptoRandomBase36 } from "@/lib/securityPrimitives";
 import type {
   BrandGroupingInput,
   BrandGroupingPreview,
@@ -43,7 +44,7 @@ type Candidate = {
 function newRequestId(): string {
   const uuid = globalThis.crypto?.randomUUID?.();
   if (uuid) return uuid;
-  return `req-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  return `req-${Date.now().toString(36)}-${cryptoRandomBase36(8)}`;
 }
 
 function candidatesFromRows(

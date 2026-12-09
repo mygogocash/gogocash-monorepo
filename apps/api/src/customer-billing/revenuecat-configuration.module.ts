@@ -1,15 +1,24 @@
 import { Module } from '@nestjs/common';
+
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
+
 import { createRevenueCatOptions } from './revenuecat.options';
 import { REVENUECAT_OPTIONS } from './revenuecat.types';
-import { GOGOPASS_INDEX_READINESS_PORT_PROVIDER } from './gogopass-index-readiness.mongo.adapter';
+import { MongoGoGoPassIndexReadinessAdapter } from './gogopass-index-readiness.mongo.adapter';
+import { GoGoPassIndexReadinessPort } from './gogopass-index-readiness.port';
+import { PostgresGoGoPassIndexReadinessAdapter } from './gogopass-index-readiness.postgres.adapter';
 import { GoGoPassIndexReadinessService } from './gogopass-index-readiness.service';
 
 @Module({
+  imports: [DataAccessModule],
   providers: [
     GoGoPassIndexReadinessService,
-    // #6404 Part 1b: the readiness check's raw index reads, on MongoDB. Not
-    // exported: every importer reaches them through the service.
-    GOGOPASS_INDEX_READINESS_PORT_PROVIDER,
+    ...createStorePortProvider(
+      GoGoPassIndexReadinessPort,
+      MongoGoGoPassIndexReadinessAdapter,
+      (pool) => new PostgresGoGoPassIndexReadinessAdapter(pool),
+    ),
     {
       provide: REVENUECAT_OPTIONS,
       useFactory: createRevenueCatOptions,

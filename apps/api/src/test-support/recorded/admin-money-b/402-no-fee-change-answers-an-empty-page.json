@@ -1,0 +1,71 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/fee-rate-history"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "41",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"29-I/J635fy3TqvXQOssgXFcQG8zD8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [],
+      "total": 0,
+      "page": 1,
+      "limit": 10
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "admin_activity_events",
+        "pipeline": [
+          {
+            "$match": {
+              "action": "fee_rate.updated",
+              "access_kind": {
+                "$ne": "read"
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "admin_activity_events",
+        "filter": {
+          "action": "fee_rate.updated",
+          "access_kind": {
+            "$ne": "read"
+          }
+        },
+        "limit": 10,
+        "sort": [
+          [
+            "occurred_at",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "calls": [],
+    "logs": [],
+    "failures": []
+  }
+}

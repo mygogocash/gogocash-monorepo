@@ -6,8 +6,6 @@ import {
   OnModuleInit,
   Optional,
 } from '@nestjs/common';
-import { InjectConnection, InjectModel } from '@nestjs/mongoose';
-import type { ClientSession, Connection, Model } from 'mongoose';
 import {
   ADMIN_V2_CUSTOM_ROLE_PERMISSIONS,
   ADMIN_V2_RESERVED_ROLE_IDS,
@@ -26,8 +24,12 @@ import {
   type AdminV2RoleUpdateRequest,
 } from '@gogocash/contracts';
 
-import { UserAdmin } from '../user-admin/schemas/user-admin.schema';
-import { AdminRoleRecord } from './admin-role.schema';
+import {
+  TransactionPort,
+  type TransactionToken,
+} from 'src/data-access/transaction.port';
+
+import { AdminRolesPort } from './admin-roles.port';
 import {
   BUILT_IN_ADMIN_ROLES,
   permissionsForAdminRole,
@@ -40,6 +42,14 @@ const CUSTOM_PERMISSION_SET = new Set<string>(ADMIN_V2_CUSTOM_ROLE_PERMISSIONS);
 const RESERVED_ROLE_IDS = new Set<string>(
   ADMIN_V2_RESERVED_ROLE_IDS.map((id) => id.toLowerCase()),
 );
+
+/**
+ * #5862 R-M2: a catalog change and its activity row commit together or not at
+ * all, so a service built without a transaction runner refuses every change
+ * rather than write one whose record could be lost.
+ */
+const NO_TRANSACTION_RUNNER_MESSAGE =
+  'Mongo connection is required to change the admin role catalog';
 
 function slugifyRoleLabel(label: string): string {
   return (
@@ -59,74 +69,47 @@ function uniquePermissions(permissions: readonly string[]): string[] {
 export type AdminRoleChange = Pick<AdminV2Role, 'id' | 'label' | 'permissions'>;
 
 /**
- * #5862 R-M2: writes the change's Platform activity row through `session`,
+ * #5862 R-M2: writes the change's Platform activity row through `tx`,
  * the transaction the change itself is written in, so a lost row aborts the
  * change (`AdminActivityService.appendRequired`).
  */
 export type AdminRoleChangeRecorder = (
   role: AdminRoleChange,
-  session: ClientSession,
+  tx: TransactionToken,
 ) => Promise<void>;
 
 @Injectable()
 export class AdminRoleService implements OnModuleInit {
   constructor(
-    @InjectModel(AdminRoleRecord.name)
-    private readonly roleModel: Model<AdminRoleRecord>,
-    @Optional()
-    @InjectModel(UserAdmin.name)
-    private readonly userAdminModel?: Model<UserAdmin>,
-    @Optional() @InjectConnection() private readonly connection?: Connection,
+    private readonly roles: AdminRolesPort,
+    @Optional() private readonly transactions?: TransactionPort,
   ) {}
 
   /**
-   * #5862 R-M2: one catalog change and its activity row, committed together
-   * or not at all. Refuses without a Mongo connection rather than write a
-   * change whose record could be lost.
+   * The change's activity row, in the change's transaction.
    */
-  private async inTransaction<T>(
-    work: (session: ClientSession) => Promise<T>,
-  ): Promise<T> {
-    if (!this.connection) {
-      throw new Error(
-        'Mongo connection is required to change the admin role catalog',
-      );
-    }
-    const session = await this.connection.startSession();
-    try {
-      let result: T | undefined;
-      await session.withTransaction(async () => {
-        result = await work(session);
-      });
-      return result as T;
-    } finally {
-      await session.endSession();
-    }
+  private recordIn(
+    tx: TransactionToken,
+    role: AdminRoleChange,
+    record: AdminRoleChangeRecorder,
+  ): Promise<void> {
+    return record(role, tx);
   }
 
   async onModuleInit(): Promise<void> {
     for (const role of BUILT_IN_ADMIN_ROLES) {
-      await this.roleModel
-        .updateOne(
-          { roleId: role.id },
-          {
-            $set: {
-              roleId: role.id,
-              label: role.label,
-              description: role.description,
-              system: true,
-              permissions: [...role.permissions],
-            },
-          },
-          { upsert: true },
-        )
-        .exec();
+      await this.roles.upsertBuiltInRole({
+        roleId: role.id,
+        label: role.label,
+        description: role.description,
+        permissions: [...role.permissions],
+      });
     }
   }
 
   async list(): Promise<AdminV2Role[]> {
     const [rows, counts] = await Promise.all([
-      this.roleModel.find().sort({ roleId: 1 }).lean().exec(),
+      this.roles.listRoles(),
       this.holderCountsByUiRole(),
     ]);
     const builtIn = presentBuiltInAdminRoles().map((role) =>
@@ -154,10 +137,7 @@ export class AdminRoleService implements OnModuleInit {
 
   async permissionsForRole(role: string | null | undefined): Promise<string[]> {
     const id = toUiRoleId(role);
-    const custom = await this.roleModel
-      .findOne({ roleId: id, system: false })
-      .lean()
-      .exec();
+    const custom = await this.roles.findCustomRole(id);
     if (custom) return [...(custom.permissions ?? [])];
     return permissionsForAdminRole(role);
   }
@@ -166,12 +146,7 @@ export class AdminRoleService implements OnModuleInit {
   async existsCustomRole(roleId: string): Promise<boolean> {
     const id = roleId.trim();
     if (!id || RESERVED_ROLE_IDS.has(id.toLowerCase())) return false;
-    const row = await this.roleModel
-      .findOne({ roleId: id, system: false })
-      .select({ _id: 1 })
-      .lean()
-      .exec();
-    return Boolean(row);
+    return this.roles.customRoleExists(id);
   }
 
   async create(
@@ -186,12 +161,13 @@ export class AdminRoleService implements OnModuleInit {
       throw new ConflictException(ADMIN_V2_ROLE_NAME_TAKEN_MESSAGE);
     }
     const roleId = await this.allocateRoleId(baseId);
-    await this.inTransaction(async (session) => {
-      await this.roleModel.create(
-        [{ roleId, label, description, system: false, permissions }],
-        { session },
+    if (!this.transactions) throw new Error(NO_TRANSACTION_RUNNER_MESSAGE);
+    await this.transactions.run(async (tx) => {
+      await this.roles.insertCustomRole(
+        { roleId, label, description, permissions },
+        tx,
       );
-      await record({ id: roleId, label, permissions }, session);
+      await this.recordIn(tx, { id: roleId, label, permissions }, record);
     });
     return {
       id: roleId,
@@ -209,7 +185,7 @@ export class AdminRoleService implements OnModuleInit {
     record: AdminRoleChangeRecorder,
   ): Promise<AdminV2Role> {
     const roleId = id.trim();
-    const existing = await this.roleModel.findOne({ roleId }).lean().exec();
+    const existing = await this.roles.findRole(roleId);
     if (!existing) {
       throw new NotFoundException(ADMIN_V2_ROLE_NOT_FOUND_MESSAGE);
     }
@@ -235,15 +211,9 @@ export class AdminRoleService implements OnModuleInit {
       patch.permissions = this.requirePermissions(body.permissions, true);
     }
 
-    const role = await this.inTransaction(async (session) => {
-      const updated = await this.roleModel
-        .findOneAndUpdate(
-          { roleId, system: false },
-          { $set: patch },
-          { returnDocument: 'after', session },
-        )
-        .lean()
-        .exec();
+    if (!this.transactions) throw new Error(NO_TRANSACTION_RUNNER_MESSAGE);
+    const role = await this.transactions.run(async (tx) => {
+      const updated = await this.roles.updateCustomRole(roleId, patch, tx);
       if (!updated) {
         throw new NotFoundException(ADMIN_V2_ROLE_NOT_FOUND_MESSAGE);
       }
@@ -254,7 +224,7 @@ export class AdminRoleService implements OnModuleInit {
         system: false,
         permissions: [...(updated.permissions ?? [])],
       };
-      await record(changed, session);
+      await this.recordIn(tx, changed, record);
       return changed;
     });
     const counts = await this.holderCountsByUiRole();
@@ -266,7 +236,7 @@ export class AdminRoleService implements OnModuleInit {
     record: AdminRoleChangeRecorder,
   ): Promise<AdminV2RoleDeleteResponse> {
     const roleId = id.trim();
-    const existing = await this.roleModel.findOne({ roleId }).lean().exec();
+    const existing = await this.roles.findRole(roleId);
     if (!existing) {
       throw new NotFoundException(ADMIN_V2_ROLE_NOT_FOUND_MESSAGE);
     }
@@ -277,20 +247,20 @@ export class AdminRoleService implements OnModuleInit {
     if (holders > 0) {
       throw new ConflictException(ADMIN_V2_ROLE_IN_USE_MESSAGE);
     }
-    await this.inTransaction(async (session) => {
-      const deleted = await this.roleModel
-        .deleteOne({ roleId, system: false }, { session })
-        .exec();
-      if (deleted.deletedCount !== 1) {
+    if (!this.transactions) throw new Error(NO_TRANSACTION_RUNNER_MESSAGE);
+    await this.transactions.run(async (tx) => {
+      const deleted = await this.roles.deleteCustomRole(roleId, tx);
+      if (!deleted) {
         throw new NotFoundException(ADMIN_V2_ROLE_NOT_FOUND_MESSAGE);
       }
-      await record(
+      await this.recordIn(
+        tx,
         {
           id: roleId,
           label: existing.label,
           permissions: [...(existing.permissions ?? [])],
         },
-        session,
+        record,
       );
     });
     return { ok: true, id: roleId };
@@ -312,10 +282,7 @@ export class AdminRoleService implements OnModuleInit {
 
   private async holderCountsByUiRole(): Promise<Map<string, number>> {
     const counts = new Map<string, number>();
-    if (!this.userAdminModel) return counts;
-    const rows = (await this.userAdminModel.aggregate([
-      { $group: { _id: '$role', count: { $sum: 1 } } },
-    ])) as Array<{ _id?: string | null; count?: number }>;
+    const rows = await this.roles.countHoldersByRole();
     for (const row of rows) {
       const uiId = toUiRoleId(row._id);
       counts.set(uiId, (counts.get(uiId) ?? 0) + Number(row.count ?? 0));
@@ -335,11 +302,7 @@ export class AdminRoleService implements OnModuleInit {
         role.id !== exceptId && role.label.trim().toLowerCase() === wanted,
     );
     if (builtInHit) return true;
-    const rows = await this.roleModel
-      .find()
-      .select({ roleId: 1, label: 1 })
-      .lean()
-      .exec();
+    const rows = await this.roles.listRoleLabels();
     return rows.some(
       (row) =>
         row.roleId !== exceptId &&
@@ -352,7 +315,7 @@ export class AdminRoleService implements OnModuleInit {
   private async allocateRoleId(baseId: string): Promise<string> {
     let id = baseId;
     let n = 2;
-    while (await this.roleModel.exists({ roleId: id })) {
+    while (await this.roles.roleIdTaken(id)) {
       id = `${baseId}_${n++}`;
     }
     return id;

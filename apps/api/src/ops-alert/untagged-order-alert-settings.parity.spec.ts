@@ -12,10 +12,6 @@ import {
   startTestPostgres,
   type TestPostgres,
 } from 'src/test-support/local-postgres';
-import {
-  prismaOnPool,
-  type SpecPrismaClient,
-} from 'src/test-support/prisma-on-pool';
 
 import { MongoUntaggedOrderAlertSettingsAdapter } from './untagged-order-alert-settings.mongo.adapter';
 import { PostgresUntaggedOrderAlertSettingsAdapter } from './untagged-order-alert-settings.postgres.adapter';
@@ -263,7 +259,6 @@ describeBoth(
     let server: TestPostgres;
     let schema: string;
     let pool: ReturnType<TestPostgres['newPool']>;
-    let prisma: SpecPrismaClient;
     let mongoPort: UntaggedOrderAlertSettingsPort;
     let postgresPort: UntaggedOrderAlertSettingsPort;
 
@@ -285,14 +280,13 @@ describeBoth(
       server = await startTestPostgres();
       schema = await server.createSchema('parity');
       pool = server.newPool(4);
-      prisma = await prismaOnPool(pool);
       await applyMigrationFile(
         pool,
         '0015_untagged_order_alert_settings.sql',
         schema,
       );
       postgresPort = new PostgresUntaggedOrderAlertSettingsAdapter(
-        prisma,
+        pool,
         schema,
       );
       jest.useFakeTimers({ now: T1, doNotFake: [...LIVE_TIMERS] });
@@ -300,7 +294,6 @@ describeBoth(
 
     afterAll(async () => {
       jest.useRealTimers();
-      await prisma?.$disconnect().catch(() => undefined);
       await connection?.dropDatabase().catch(() => undefined);
       await connection?.close();
       await server?.stop();

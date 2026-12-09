@@ -1,0 +1,5 @@
+# Record a date against text in a sorted read before it moves
+
+- Lesson: When a recordings PR pins a read that sorts on a time field, store one row with the time as a date and a newer one with the time as text, and one row with the time null beside one with it absent. MongoDB sorts by type before value: in a descending sort a date ranks above any string, and null and absent rank equal and fall through to the next sort key. A port on another store that parses or compares the times picks a different row, and only a recording with both forms shows it.
+- Why: In #6468 Part 10b, PR A, the inbox snapshot's newest-conversion read answered the older conversion stored as a date, not the newer one stored as text (step 108). With a null time and an absent time, it answered the later `createdAt` (step 107). The recordings already on main stored every time as a date, so neither ordering was pinned.
+- Source: #6468 Part 10b, PR A (`apps/api/src/support-inbox/support-inbox-thread.recorded.mongo.spec.ts`, steps 105 to 111)

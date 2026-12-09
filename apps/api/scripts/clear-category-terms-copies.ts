@@ -59,6 +59,7 @@
 import 'dotenv/config';
 import { createHash } from 'node:crypto';
 import { MongoClient, type ClientSession, type ObjectId } from 'mongodb';
+import type { Pool, PoolClient } from 'pg';
 import {
   brandIdOf,
   offerProgrammeActivityMetadata,
@@ -77,6 +78,15 @@ import {
   type CategoryTermsCopyMatch,
 } from '../src/offer/category-terms';
 import { countriesToIso2Tokens, toIso2Server } from '../src/utils/country';
+import {
+  isPostgresScriptStore,
+  openScriptPgPool,
+  pgAsDate,
+  pgAsNumber,
+  pgNewHexId,
+  pgScriptTable,
+  redactPostgresSecrets,
+} from './pg-script-pool';
 import { describeMongoTarget, redactSecrets } from './read-only-audit-cli';
 
 /** Brands with stored text that are not on custom terms. */
@@ -836,15 +846,349 @@ export async function runTermsCopyRestore(input: {
   };
 }
 
+export function createPostgresTermsCopyCleanupEnv(
+  pool: Pool,
+  schema?: string,
+): {
+  collections: TermsCopyCleanupCollections;
+  runInTransaction: TermsCopyTransaction;
+} {
+  const offersTable = pgScriptTable('offers', schema);
+  const categoriesTable = pgScriptTable('categories', schema);
+  const policiesTable = pgScriptTable('policies', schema);
+  const activityTable = pgScriptTable('admin_activity_events', schema);
+  const backupsTable = pgScriptTable(TERMS_COPY_BACKUP_COLLECTION, schema);
+  const backupRegclass = schema
+    ? `${schema}.${TERMS_COPY_BACKUP_COLLECTION}`
+    : TERMS_COPY_BACKUP_COLLECTION;
+
+  const queryWithSession = (session?: ClientSession) =>
+    (session as unknown as { pgClient?: PoolClient } | undefined)?.pgClient ??
+    pool;
+
+  async function assertBackupTableExists(client: Pool | PoolClient) {
+    const { rows } = await client.query<{ reg: string | null }>(
+      `SELECT to_regclass($1)::text AS reg`,
+      [backupRegclass],
+    );
+    if (!rows[0]?.reg) {
+      throw new Error(
+        `Postgres backup table "${TERMS_COPY_BACKUP_COLLECTION}" does not exist in schema "${schema ?? 'public'}"; refusing backup read/write.`,
+      );
+    }
+  }
+
+  const collections: TermsCopyCleanupCollections = {
+    offers: {
+      find() {
+        return {
+          async toArray() {
+            const { rows } = await pool.query<Record<string, unknown>>(
+              `SELECT id, offer_id, source, offer_name, offer_name_display, brand_id,
+                      countries, countries_iso, policy_category_id, custom_terms,
+                      categories, offer_display_tags
+               FROM ${offersTable}
+               WHERE policy_category_id IS DISTINCT FROM $1
+                 AND custom_terms ~ '\\S'`,
+              [CUSTOM_TERMS_CATEGORY_ID],
+            );
+            return rows.map((row) => ({
+              _id: String(row.id),
+              offer_id: pgAsNumber(row.offer_id),
+              source: (row.source as string | null) ?? null,
+              offer_name: (row.offer_name as string | null) ?? null,
+              offer_name_display:
+                (row.offer_name_display as string | null) ?? null,
+              brand_id: row.brand_id ?? null,
+              countries: (row.countries as string | null) ?? null,
+              countries_iso: Array.isArray(row.countries_iso)
+                ? (row.countries_iso as string[])
+                : null,
+              policy_category_id:
+                (row.policy_category_id as string | null) ?? null,
+              custom_terms: String(row.custom_terms ?? ''),
+              categories: (row.categories as string | null) ?? null,
+              offer_display_tags:
+                (row.offer_display_tags as {
+                  brand_category_label?: string | null;
+                } | null) ?? null,
+            }));
+          },
+        };
+      },
+      async updateOne(filter, update, options) {
+        const client = queryWithSession(options?.session);
+        const set = (update.$set as Record<string, unknown> | undefined) ?? {};
+        const id = String(filter._id ?? '');
+        const clauses: string[] = ['id = $1'];
+        const params: unknown[] = [id];
+
+        const pushNullableMatch = (colSql: string, val: unknown) => {
+          if (val === null || val === undefined) {
+            clauses.push(`${colSql} IS NULL`);
+          } else {
+            params.push(val);
+            clauses.push(`${colSql} = $${params.length}`);
+          }
+        };
+
+        if ('policy_category_id' in filter) {
+          pushNullableMatch('policy_category_id', filter.policy_category_id);
+        }
+        if ('custom_terms' in filter) {
+          pushNullableMatch('custom_terms', filter.custom_terms);
+        }
+        if ('categories' in filter) {
+          pushNullableMatch('categories', filter.categories);
+        }
+        if ('offer_display_tags.brand_category_label' in filter) {
+          pushNullableMatch(
+            `offer_display_tags->>'brand_category_label'`,
+            filter['offer_display_tags.brand_category_label'],
+          );
+        }
+
+        const nextTerms = String(set.custom_terms ?? '');
+        params.push(nextTerms);
+        const setIdx = params.length;
+        const result = await client.query(
+          `UPDATE ${offersTable}
+           SET custom_terms = $${setIdx},
+               stored_null_keys = CASE
+                 WHEN stored_null_keys IS NULL THEN NULL
+                 ELSE NULLIF(array_remove(stored_null_keys, 'custom_terms'), ARRAY[]::text[])
+               END,
+               updated_at = NOW()
+           WHERE ${clauses.join(' AND ')}`,
+          params,
+        );
+        return { modifiedCount: result.rowCount ?? 0 };
+      },
+    },
+    categories: {
+      find() {
+        return {
+          async toArray() {
+            const { rows } = await pool.query<Record<string, unknown>>(
+              `SELECT id, name, sort_order, created_at
+               FROM ${categoriesTable}
+               WHERE lifecycle_status = 'active' OR lifecycle_status IS NULL`,
+            );
+            return rows.map((row) => ({
+              _id: String(row.id),
+              name: (row.name as string | null) ?? null,
+              sort_order: pgAsNumber(row.sort_order),
+              createdAt: pgAsDate(row.created_at),
+            }));
+          },
+        };
+      },
+    },
+    policies: {
+      find(filter) {
+        return {
+          async toArray() {
+            const ids = (
+              (filter.category_id as { $in?: unknown[] } | undefined)?.$in ?? []
+            ).map(String);
+            if (ids.length === 0) return [];
+            const { rows } = await pool.query<{
+              category_id: string;
+              terms: CategoryTermsContent;
+            }>(
+              `SELECT category_id, terms
+               FROM ${policiesTable}
+               WHERE category_id = ANY($1::text[])`,
+              [ids],
+            );
+            return rows.map((row) => ({
+              category_id: row.category_id,
+              terms: row.terms,
+            }));
+          },
+        };
+      },
+      async findOne(filter, options) {
+        const client = queryWithSession(options?.session);
+        const categoryId = String(filter.category_id ?? '');
+        const { rows } = await client.query<{
+          category_id: string;
+          terms: CategoryTermsContent;
+        }>(
+          `SELECT category_id, terms
+           FROM ${policiesTable}
+           WHERE category_id = $1
+           LIMIT 1`,
+          [categoryId],
+        );
+        const row = rows[0];
+        return row ? { category_id: row.category_id, terms: row.terms } : null;
+      },
+    },
+    backups: {
+      find(filter) {
+        return {
+          async toArray() {
+            await assertBackupTableExists(pool);
+            const runId = String(filter.run_id ?? '');
+            const { rows } = await pool.query<TermsCopyBackupRow>(
+              `SELECT * FROM ${backupsTable}
+               WHERE run_id = $1 AND restored_at IS NULL`,
+              [runId],
+            );
+            return rows;
+          },
+        };
+      },
+      async insertOne(doc, options) {
+        const client = queryWithSession(options?.session);
+        await assertBackupTableExists(client);
+        await client.query(
+          `INSERT INTO ${backupsTable} (
+             run_id, offer_object_id, offer_id, offer_name, offer_name_display,
+             brand_id, countries, countries_iso, policy_category_id, custom_terms,
+             category_id, via, cleared_at
+           )
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, $12, $13)`,
+          [
+            doc.run_id,
+            String(doc.offer_object_id),
+            doc.offer_id,
+            doc.offer_name,
+            doc.offer_name_display,
+            doc.brand_id ?? null,
+            doc.countries,
+            doc.countries_iso ? JSON.stringify(doc.countries_iso) : null,
+            doc.policy_category_id ? String(doc.policy_category_id) : null,
+            doc.custom_terms,
+            doc.category_id,
+            doc.via,
+            doc.cleared_at,
+          ],
+        );
+      },
+      async updateOne(filter, update, options) {
+        const client = queryWithSession(options?.session);
+        await assertBackupTableExists(client);
+        const set = (update.$set as Record<string, unknown> | undefined) ?? {};
+        const result = await client.query(
+          `UPDATE ${backupsTable}
+           SET restored_at = $2, restore_run_id = $3
+           WHERE _id = $1 AND restored_at IS NULL`,
+          [filter._id, set.restored_at, set.restore_run_id],
+        );
+        return { modifiedCount: result.rowCount ?? 0 };
+      },
+    },
+    activity: {
+      async insertOne(doc, options) {
+        const client = queryWithSession(options?.session);
+        await client.query(
+          `INSERT INTO ${activityTable} (
+             id, occurred_at, actor_type, actor_id, actor_label,
+             action, entity_type, entity_id, summary, metadata
+           )
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb)`,
+          [
+            pgNewHexId(),
+            doc.occurred_at,
+            doc.actor_type,
+            doc.actor_id,
+            doc.actor_label ?? null,
+            doc.action,
+            doc.entity_type,
+            doc.entity_id,
+            doc.summary,
+            doc.metadata ? JSON.stringify(doc.metadata) : null,
+          ],
+        );
+      },
+    },
+  };
+
+  const runInTransaction: TermsCopyTransaction = async (work) => {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await work({ pgClient: client } as unknown as ClientSession);
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  };
+
+  return { collections, runInTransaction };
+}
+
 async function main(): Promise<void> {
+  const args = parseTermsCopyCleanupArgs(process.argv.slice(2));
+  const log = (line: string) =>
+    console.log(`[clear-category-terms-copies] ${line}`);
+
+  if (isPostgresScriptStore(process.env)) {
+    const opened = openScriptPgPool(process.env);
+    try {
+      log(`target: ${opened.target.label}`);
+      if (args.apply && args.confirmTarget !== opened.target.label) {
+        throw new Error(
+          `Apply requires --confirm-target=${opened.target.label}.`,
+        );
+      }
+      log(
+        `mode: ${args.restoreRunId ? `restore ${args.restoreRunId}, ` : ''}${
+          args.apply ? 'apply' : 'dry run (writes nothing)'
+        }`,
+      );
+      const { collections, runInTransaction } =
+        createPostgresTermsCopyCleanupEnv(opened.pool);
+      const now = new Date();
+      const runId = termsCopyRunId(now);
+      if (args.restoreRunId) {
+        await runTermsCopyRestore({
+          collections,
+          restoreRunId: args.restoreRunId,
+          apply: args.apply,
+          runId,
+          now,
+          runInTransaction,
+          log,
+        });
+        return;
+      }
+      const report = await runTermsCopyCleanup({
+        collections,
+        apply: args.apply,
+        expectPlan: args.expectPlan,
+        runId,
+        now,
+        runInTransaction,
+        log,
+      });
+      const cleared = report.clearPicked + report.clearOwnCategory;
+      if (!args.apply && cleared > 0) {
+        log(
+          `to apply: rerun with --apply --confirm-target=${opened.target.label} --expect-plan=${report.planDigest}`,
+        );
+      }
+      if (args.apply && cleared > 0) {
+        log(
+          `run id ${runId}. To undo: rerun with --restore=${runId} (dry run), then add --apply --confirm-target=${opened.target.label}`,
+        );
+      }
+      return;
+    } finally {
+      await opened.pool.end().catch(() => undefined);
+    }
+  }
+
   const uri = process.env.MONGO_URI;
   if (!uri) {
     console.error('MONGO_URI is not set. Aborting.');
     process.exit(1);
   }
-  const args = parseTermsCopyCleanupArgs(process.argv.slice(2));
-  const log = (line: string) =>
-    console.log(`[clear-category-terms-copies] ${line}`);
 
   const described = describeMongoTarget(uri);
   log(
@@ -928,7 +1272,10 @@ if (require.main === module) {
     const message = error instanceof Error ? error.message : String(error);
     console.error(
       '[clear-category-terms-copies] failed:',
-      redactSecrets(message, process.env.MONGO_URI ?? ''),
+      redactPostgresSecrets(
+        redactSecrets(message, process.env.MONGO_URI ?? ''),
+        process.env.POSTGRES_URL,
+      ),
     );
     process.exit(1);
   });

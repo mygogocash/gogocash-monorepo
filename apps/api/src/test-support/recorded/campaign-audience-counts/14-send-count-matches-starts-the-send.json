@@ -1,0 +1,240 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/notification-campaigns/64c305000000000000000001/send",
+    "body": {
+      "expected_recipient_count": 3
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "918",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"396-ucWO5vX1GpT7uvnv+kyT8vRUmnw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "campaign": {
+        "id": "64c305000000000000000001",
+        "name": "Recorded campaign 1",
+        "status": "sending",
+        "copy": {
+          "en": {
+            "title": "Recorded EN title",
+            "body": "Recorded EN body"
+          },
+          "th": {
+            "title": "Recorded TH title",
+            "body": "Recorded TH body"
+          }
+        },
+        "audience": {
+          "markets": [
+            "TH"
+          ],
+          "countries": [
+            "SG"
+          ]
+        },
+        "channels": [
+          "push"
+        ],
+        "path": "/wallet",
+        "scheduled_at": null,
+        "sent_at": null,
+        "recipient_count": 3,
+        "approval_required": true,
+        "approved_by": "recorded-approver",
+        "approved_at": "2026-11-15T04:00:00.000Z",
+        "created_by": "recorded-author",
+        "updated_by": "recorded-author",
+        "sent_by": "recorder-admin",
+        "audience_audit": {
+          "audience_count": 3,
+          "cross_check_count": 3,
+          "counts_match": true,
+          "by_market": [
+            {
+              "value": "TH",
+              "count": 3
+            }
+          ],
+          "by_country": [
+            {
+              "value": "SG",
+              "count": 3
+            }
+          ],
+          "by_membership_tier": [
+            {
+              "value": "(unset)",
+              "count": 2
+            },
+            {
+              "value": "gogopass",
+              "count": 1
+            }
+          ],
+          "audited_at": "2026-11-15T05:00:00.000Z"
+        },
+        "created_at": "2026-11-15T04:00:00.000Z",
+        "updated_at": "2026-11-15T05:00:00.000Z"
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "users",
+        "pipeline": [
+          {
+            "$match": {
+              "market": "TH",
+              "disabled": {
+                "$ne": true
+              },
+              "anonymized_at": null,
+              "country": {
+                "$in": [
+                  "SG"
+                ]
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "aggregate",
+        "collection": "users",
+        "pipeline": [
+          {
+            "$match": {
+              "market": "TH",
+              "disabled": {
+                "$ne": true
+              },
+              "anonymized_at": null,
+              "country": {
+                "$in": [
+                  "SG"
+                ]
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "aggregate",
+        "collection": "users",
+        "pipeline": [
+          {
+            "$match": {
+              "market": "TH",
+              "disabled": {
+                "$ne": true
+              },
+              "anonymized_at": null,
+              "country": {
+                "$in": [
+                  "SG"
+                ]
+              }
+            }
+          },
+          {
+            "$facet": {
+              "by_market": [
+                {
+                  "$group": {
+                    "_id": {
+                      "$ifNull": [
+                        "$market",
+                        "(unset)"
+                      ]
+                    },
+                    "count": {
+                      "$sum": 1
+                    }
+                  }
+                },
+                {
+                  "$sort": {
+                    "_id": 1
+                  }
+                }
+              ],
+              "by_country": [
+                {
+                  "$group": {
+                    "_id": {
+                      "$ifNull": [
+                        "$country",
+                        "(unset)"
+                      ]
+                    },
+                    "count": {
+                      "$sum": 1
+                    }
+                  }
+                },
+                {
+                  "$sort": {
+                    "_id": 1
+                  }
+                }
+              ],
+              "by_tier": [
+                {
+                  "$group": {
+                    "_id": {
+                      "$ifNull": [
+                        "$membership_tier",
+                        "(unset)"
+                      ]
+                    },
+                    "count": {
+                      "$sum": 1
+                    }
+                  }
+                },
+                {
+                  "$sort": {
+                    "_id": 1
+                  }
+                }
+              ],
+              "cross_check": [
+                {
+                  "$count": "count"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "exact": [
+      "{\"aggregate\":\"users\",\"pipeline\":[{\"$match\":{\"market\":\"TH\",\"disabled\":{\"$ne\":true},\"anonymized_at\":null,\"country\":{\"$in\":[\"SG\"]}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "{\"aggregate\":\"users\",\"pipeline\":[{\"$match\":{\"market\":\"TH\",\"disabled\":{\"$ne\":true},\"anonymized_at\":null,\"country\":{\"$in\":[\"SG\"]}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "{\"aggregate\":\"users\",\"pipeline\":[{\"$match\":{\"market\":\"TH\",\"disabled\":{\"$ne\":true},\"anonymized_at\":null,\"country\":{\"$in\":[\"SG\"]}}},{\"$facet\":{\"by_market\":[{\"$group\":{\"_id\":{\"$ifNull\":[\"$market\",\"(unset)\"]},\"count\":{\"$sum\":1}}},{\"$sort\":{\"_id\":1}}],\"by_country\":[{\"$group\":{\"_id\":{\"$ifNull\":[\"$country\",\"(unset)\"]},\"count\":{\"$sum\":1}}},{\"$sort\":{\"_id\":1}}],\"by_tier\":[{\"$group\":{\"_id\":{\"$ifNull\":[\"$membership_tier\",\"(unset)\"]},\"count\":{\"$sum\":1}}},{\"$sort\":{\"_id\":1}}],\"cross_check\":[{\"$count\":\"count\"}]}}],\"cursor\":{}}"
+    ]
+  }
+}

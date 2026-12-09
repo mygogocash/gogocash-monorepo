@@ -34,6 +34,7 @@ import {
 import { FirebaseAuthGuard } from './firebase-auth.guard';
 import { RATE_LIMIT_KEY, RateLimitGuard } from './rate-limit.guard';
 import { ReauthProofService } from './reauth-proof.service';
+import { MongoReauthProofAdapter } from './reauth-proof.mongo.adapter';
 import {
   currentPasswordLoginOf,
   passwordSignInRetired,
@@ -42,6 +43,7 @@ import {
   REAUTH_PROOF_TTL_MS,
   ReauthProofSchema,
 } from './schemas/reauth-proof.schema';
+import { thrownBy } from 'src/test-support/thrown-by';
 
 /**
  * #3664 — changing an email: step 1 proves it is the member (the account's
@@ -250,7 +252,9 @@ function makeHarness(options: { wireProofs?: boolean } = {}) {
   const claimVerifiedEmail = jest.fn();
 
   const proofModel = makeProofModel();
-  const proofs = new ReauthProofService(proofModel as never);
+  const proofs = new ReauthProofService(
+    new MongoReauthProofAdapter(proofModel as never),
+  );
   const config = { get: jest.fn(() => JWT_SECRET) };
   const unused = {} as never;
   const service = new AuthService(
@@ -262,7 +266,6 @@ function makeHarness(options: { wireProofs?: boolean } = {}) {
       claimVerifiedEmail,
     } as never,
     new JwtService({}),
-    unused,
     unused,
     unused,
     unused,
@@ -1415,12 +1418,9 @@ describe('email-change routes: wiring and rate limits (#3664)', () => {
       for (let call = 0; call < max; call += 1) {
         expect(guard.canActivate(context(MEMBER_A.toHexString()))).toBe(true);
       }
-      let limited: unknown;
-      try {
-        guard.canActivate(context(MEMBER_A.toHexString()));
-      } catch (error) {
-        limited = error;
-      }
+      const limited = thrownBy(() =>
+        guard.canActivate(context(MEMBER_A.toHexString())),
+      );
       expect(limited).toBeInstanceOf(HttpException);
       expect((limited as HttpException).getStatus()).toBe(429);
       // Another member behind the same address keeps their own budget.

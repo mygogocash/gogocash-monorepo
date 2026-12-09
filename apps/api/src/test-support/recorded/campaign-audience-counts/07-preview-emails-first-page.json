@@ -1,0 +1,628 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/notification-campaigns/preview",
+    "body": {
+      "audience": {
+        "countries": [
+          "KH"
+        ]
+      },
+      "list_emails": true
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "6498",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1962-7VMdXa67qWtWjGcta2l3pGeg9iY\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "recipient_count": 55,
+      "reachable_count": 0,
+      "email_reachable_count": 53,
+      "inbox_reachable_count": 55,
+      "emails": [
+        {
+          "id": "64c302000000000000000001",
+          "email": "member-64c302000000000000000001@example.com",
+          "market": "TH",
+          "country": "KH",
+          "membership_tier": "gogopass"
+        },
+        {
+          "id": "64c302000000000000000002",
+          "email": "member-64c302000000000000000002@example.com",
+          "market": "TH",
+          "country": "KH"
+        },
+        {
+          "id": "64c302000000000000000003",
+          "email": "member-64c302000000000000000003@example.com",
+          "market": "TH",
+          "country": "KH"
+        },
+        {
+          "id": "64c302000000000000000004",
+          "email": "member-64c302000000000000000004@example.com",
+          "market": "TH",
+          "country": "KH",
+          "membership_tier": "gogopass"
+        },
+        {
+          "id": "64c302000000000000000005",
+          "email": "member-64c302000000000000000005@example.com",
+          "market": "TH",
+          "country": "KH"
+        },
+        {
+          "id": "64c302000000000000000006",
+          "email": "member-64c302000000000000000006@example.com",
+          "market": "TH",
+          "country": "KH"
+        },
+        {
+          "id": "64c302000000000000000007",
+          "email": "member-64c302000000000000000007@example.com",
+          "market": "TH",
+          "country": "KH",
+          "membership_tier": "gogopass"
+        },
+        {
+          "id": "64c302000000000000000008",
+          "email": "member-64c302000000000000000008@example.com",
+          "market": "TH",
+          "country": "KH"
+        },
+        {
+          "id": "64c302000000000000000009",
+          "email": "member-64c302000000000000000009@example.com",
+          "market": "TH",
+          "country": "KH"
+        },
+        {
+          "id": "64c302000000000000000010",
+          "email": "member-64c302000000000000000010@example.com",
+          "market": "TH",
+          "country": "KH",
+          "membership_tier": "gogopass"
+        },
+        {
+          "id": "64c302000000000000000011",
+          "email": "member-64c302000000000000000011@example.com",
+          "market": "TH",
+          "country": "KH"
+        },
+        {
+          "id": "64c302000000000000000012",
+          "email": "member-64c302000000000000000012@example.com",
+          "market": "TH",
+          "country": "KH"
+        },
+        {
+          "id": "64c302000000000000000013",
+          "email": "member-64c302000000000000000013@example.com",
+          "market": "TH",
+          "country": "KH",
+          "membership_tier": "gogopass"
+        },
+        {
+          "id": "64c302000000000000000014",
+          "email": "member-64c302000000000000000014@example.com",
+          "market": "TH",
+          "country": "KH"
+        },
+        {
+          "id": "64c302000000000000000015",
+          "email": "member-64c302000000000000000015@example.com",
+          "market": "TH",
+          "country": "KH"
+        },
+        {
+          "id": "64c302000000000000000016",
+          "email": "member-64c302000000000000000016@example.com",
+          "market": "TH",
+          "country": "KH",
+          "membership_tier": "gogopass"
+        },
+        {
+          "id": "64c302000000000000000017",
+          "email": "member-64c302000000000000000017@example.com",
+          "market": "TH",
+          "country": "KH"
+        },
+        {
+          "id": "64c302000000000000000018",
+          "email": "member-64c302000000000000000018@example.com",
+          "market": "TH",
+          "country": "KH"
+        },
+        {
+          "id": "64c302000000000000000019",
+          "email": "member-64c302000000000000000019@example.com",
+          "market": "TH",
+          "country": "KH",
+          "membership_tier": "gogopass"
+        },
+        {
+          "id": "64c302000000000000000020",
+          "email": "member-64c302000000000000000020@example.com",
+          "market": "TH",
+          "country": "KH"
+        },
+        {
+          "id": "64c302000000000000000021",
+          "email": "member-64c302000000000000000021@example.com",
+          "market": "TH",
+          "country": "KH"
+        },
+        {
+          "id": "64c302000000000000000022",
+          "email": "member-64c302000000000000000022@example.com",
+          "market": "TH",
+          "country": "KH",
+          "membership_tier": "gogopass"
+        },
+        {
+          "id": "64c302000000000000000023",
+          "email": "member-64c302000000000000000023@example.com",
+          "market": "TH",
+          "country": "KH"
+        },
+        {
+          "id": "64c302000000000000000024",
+          "email": "member-64c302000000000000000024@example.com",
+          "market": "TH",
+          "country": "KH"
+        },
+        {
+          "id": "64c302000000000000000025",
+          "email": "member-64c302000000000000000025@example.com",
+          "market": "TH",
+          "country": "KH",
+          "membership_tier": "gogopass"
+        },
+        {
+          "id": "64c302000000000000000026",
+          "email": "member-64c302000000000000000026@example.com",
+          "market": "TH",
+          "country": "KH"
+        },
+        {
+          "id": "64c302000000000000000027",
+          "email": "member-64c302000000000000000027@example.com",
+          "market": "TH",
+          "country": "KH"
+        },
+        {
+          "id": "64c302000000000000000028",
+          "email": "member-64c302000000000000000028@example.com",
+          "market": "TH",
+          "country": "KH",
+          "membership_tier": "gogopass"
+        },
+        {
+          "id": "64c302000000000000000029",
+          "email": "member-64c302000000000000000029@example.com",
+          "market": "TH",
+          "country": "KH"
+        },
+        {
+          "id": "64c302000000000000000030",
+          "email": "member-64c302000000000000000030@example.com",
+          "market": "TH",
+          "country": "KH"
+        },
+        {
+          "id": "64c302000000000000000031",
+          "email": "member-64c302000000000000000031@example.com",
+          "market": "TH",
+          "country": "KH",
+          "membership_tier": "gogopass"
+        },
+        {
+          "id": "64c302000000000000000032",
+          "email": "member-64c302000000000000000032@example.com",
+          "market": "TH",
+          "country": "KH"
+        },
+        {
+          "id": "64c302000000000000000033",
+          "email": "member-64c302000000000000000033@example.com",
+          "market": "TH",
+          "country": "KH"
+        },
+        {
+          "id": "64c302000000000000000034",
+          "email": "member-64c302000000000000000034@example.com",
+          "market": "TH",
+          "country": "KH",
+          "membership_tier": "gogopass"
+        },
+        {
+          "id": "64c302000000000000000035",
+          "email": "member-64c302000000000000000035@example.com",
+          "market": "TH",
+          "country": "KH"
+        },
+        {
+          "id": "64c302000000000000000036",
+          "email": "member-64c302000000000000000036@example.com",
+          "market": "TH",
+          "country": "KH"
+        },
+        {
+          "id": "64c302000000000000000037",
+          "email": "member-64c302000000000000000037@example.com",
+          "market": "TH",
+          "country": "KH",
+          "membership_tier": "gogopass"
+        },
+        {
+          "id": "64c302000000000000000038",
+          "email": "member-64c302000000000000000038@example.com",
+          "market": "TH",
+          "country": "KH"
+        },
+        {
+          "id": "64c302000000000000000039",
+          "email": "member-64c302000000000000000039@example.com",
+          "market": "TH",
+          "country": "KH"
+        },
+        {
+          "id": "64c302000000000000000040",
+          "email": "member-64c302000000000000000040@example.com",
+          "market": "TH",
+          "country": "KH",
+          "membership_tier": "gogopass"
+        },
+        {
+          "id": "64c302000000000000000041",
+          "email": "member-64c302000000000000000041@example.com",
+          "market": "TH",
+          "country": "KH"
+        },
+        {
+          "id": "64c302000000000000000042",
+          "email": "member-64c302000000000000000042@example.com",
+          "market": "TH",
+          "country": "KH"
+        },
+        {
+          "id": "64c302000000000000000043",
+          "email": "member-64c302000000000000000043@example.com",
+          "market": "TH",
+          "country": "KH",
+          "membership_tier": "gogopass"
+        },
+        {
+          "id": "64c302000000000000000044",
+          "email": "member-64c302000000000000000044@example.com",
+          "market": "TH",
+          "country": "KH"
+        },
+        {
+          "id": "64c302000000000000000045",
+          "email": "member-64c302000000000000000045@example.com",
+          "market": "TH",
+          "country": "KH"
+        },
+        {
+          "id": "64c302000000000000000046",
+          "email": "member-64c302000000000000000046@example.com",
+          "market": "TH",
+          "country": "KH",
+          "membership_tier": "gogopass"
+        },
+        {
+          "id": "64c302000000000000000047",
+          "email": "member-64c302000000000000000047@example.com",
+          "market": "TH",
+          "country": "KH"
+        },
+        {
+          "id": "64c302000000000000000048",
+          "email": "member-64c302000000000000000048@example.com",
+          "market": "TH",
+          "country": "KH"
+        },
+        {
+          "id": "64c302000000000000000049",
+          "email": "member-64c302000000000000000049@example.com",
+          "market": "TH",
+          "country": "KH",
+          "membership_tier": "gogopass"
+        },
+        {
+          "id": "64c302000000000000000050",
+          "email": "member-64c302000000000000000050@example.com",
+          "market": "TH",
+          "country": "KH"
+        }
+      ],
+      "emails_next_cursor": "64c302000000000000000050"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "users",
+        "pipeline": [
+          {
+            "$match": {
+              "market": "TH",
+              "disabled": {
+                "$ne": true
+              },
+              "anonymized_at": null,
+              "country": {
+                "$in": [
+                  "KH"
+                ]
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      },
+      {
+        "op": "aggregate",
+        "collection": "users",
+        "pipeline": [
+          {
+            "$match": {
+              "market": "TH",
+              "disabled": {
+                "$ne": true
+              },
+              "anonymized_at": null,
+              "country": {
+                "$in": [
+                  "KH"
+                ]
+              }
+            }
+          },
+          {
+            "$facet": {
+              "push": [
+                {
+                  "$lookup": {
+                    "from": "notificationpreferences",
+                    "let": {
+                      "userId": "$_id"
+                    },
+                    "pipeline": [
+                      {
+                        "$match": {
+                          "$expr": {
+                            "$and": [
+                              {
+                                "$eq": [
+                                  "$user_id",
+                                  "$$userId"
+                                ]
+                              },
+                              {
+                                "$eq": [
+                                  "$push_enabled",
+                                  true
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "$limit": 1
+                      }
+                    ],
+                    "as": "pref"
+                  }
+                },
+                {
+                  "$match": {
+                    "pref.0": {
+                      "$exists": true
+                    }
+                  }
+                },
+                {
+                  "$lookup": {
+                    "from": "pushdevices",
+                    "let": {
+                      "userId": "$_id"
+                    },
+                    "pipeline": [
+                      {
+                        "$match": {
+                          "$expr": {
+                            "$eq": [
+                              "$user_id",
+                              "$$userId"
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "$limit": 1
+                      }
+                    ],
+                    "as": "pushDevice"
+                  }
+                },
+                {
+                  "$match": {
+                    "pushDevice.0": {
+                      "$exists": true
+                    }
+                  }
+                },
+                {
+                  "$count": "count"
+                }
+              ],
+              "email": [
+                {
+                  "$match": {
+                    "email": {
+                      "$type": "string",
+                      "$nin": [
+                        ""
+                      ]
+                    },
+                    "email_verified": true
+                  }
+                },
+                {
+                  "$lookup": {
+                    "from": "notificationpreferences",
+                    "let": {
+                      "userId": "$_id"
+                    },
+                    "pipeline": [
+                      {
+                        "$match": {
+                          "$expr": {
+                            "$and": [
+                              {
+                                "$eq": [
+                                  "$user_id",
+                                  "$$userId"
+                                ]
+                              },
+                              {
+                                "$eq": [
+                                  "$email_enabled",
+                                  true
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "$limit": 1
+                      }
+                    ],
+                    "as": "pref"
+                  }
+                },
+                {
+                  "$match": {
+                    "pref.0": {
+                      "$exists": true
+                    }
+                  }
+                },
+                {
+                  "$count": "count"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "op": "aggregate",
+        "collection": "users",
+        "pipeline": [
+          {
+            "$match": {
+              "market": "TH",
+              "disabled": {
+                "$ne": true
+              },
+              "anonymized_at": null,
+              "country": {
+                "$in": [
+                  "KH"
+                ]
+              },
+              "email": {
+                "$type": "string",
+                "$nin": [
+                  ""
+                ]
+              },
+              "email_verified": true
+            }
+          },
+          {
+            "$lookup": {
+              "from": "notificationpreferences",
+              "let": {
+                "userId": "$_id"
+              },
+              "pipeline": [
+                {
+                  "$match": {
+                    "$expr": {
+                      "$and": [
+                        {
+                          "$eq": [
+                            "$user_id",
+                            "$$userId"
+                          ]
+                        },
+                        {
+                          "$eq": [
+                            "$email_enabled",
+                            true
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "$limit": 1
+                }
+              ],
+              "as": "emailPreference"
+            }
+          },
+          {
+            "$match": {
+              "emailPreference.0": {
+                "$exists": true
+              }
+            }
+          },
+          {
+            "$sort": {
+              "_id": 1
+            }
+          },
+          {
+            "$limit": 51
+          },
+          {
+            "$project": {
+              "email": 1,
+              "market": 1,
+              "country": 1,
+              "membership_tier": 1
+            }
+          }
+        ]
+      }
+    ],
+    "exact": [
+      "{\"aggregate\":\"users\",\"pipeline\":[{\"$match\":{\"market\":\"TH\",\"disabled\":{\"$ne\":true},\"anonymized_at\":null,\"country\":{\"$in\":[\"KH\"]}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "{\"aggregate\":\"users\",\"pipeline\":[{\"$match\":{\"market\":\"TH\",\"disabled\":{\"$ne\":true},\"anonymized_at\":null,\"country\":{\"$in\":[\"KH\"]}}},{\"$facet\":{\"push\":[{\"$lookup\":{\"from\":\"notificationpreferences\",\"let\":{\"userId\":\"$_id\"},\"pipeline\":[{\"$match\":{\"$expr\":{\"$and\":[{\"$eq\":[\"$user_id\",\"$$userId\"]},{\"$eq\":[\"$push_enabled\",true]}]}}},{\"$limit\":1}],\"as\":\"pref\"}},{\"$match\":{\"pref.0\":{\"$exists\":true}}},{\"$lookup\":{\"from\":\"pushdevices\",\"let\":{\"userId\":\"$_id\"},\"pipeline\":[{\"$match\":{\"$expr\":{\"$eq\":[\"$user_id\",\"$$userId\"]}}},{\"$limit\":1}],\"as\":\"pushDevice\"}},{\"$match\":{\"pushDevice.0\":{\"$exists\":true}}},{\"$count\":\"count\"}],\"email\":[{\"$match\":{\"email\":{\"$type\":\"string\",\"$nin\":[\"\"]},\"email_verified\":true}},{\"$lookup\":{\"from\":\"notificationpreferences\",\"let\":{\"userId\":\"$_id\"},\"pipeline\":[{\"$match\":{\"$expr\":{\"$and\":[{\"$eq\":[\"$user_id\",\"$$userId\"]},{\"$eq\":[\"$email_enabled\",true]}]}}},{\"$limit\":1}],\"as\":\"pref\"}},{\"$match\":{\"pref.0\":{\"$exists\":true}}},{\"$count\":\"count\"}]}}],\"cursor\":{}}",
+      "{\"aggregate\":\"users\",\"pipeline\":[{\"$match\":{\"market\":\"TH\",\"disabled\":{\"$ne\":true},\"anonymized_at\":null,\"country\":{\"$in\":[\"KH\"]},\"email\":{\"$type\":\"string\",\"$nin\":[\"\"]},\"email_verified\":true}},{\"$lookup\":{\"from\":\"notificationpreferences\",\"let\":{\"userId\":\"$_id\"},\"pipeline\":[{\"$match\":{\"$expr\":{\"$and\":[{\"$eq\":[\"$user_id\",\"$$userId\"]},{\"$eq\":[\"$email_enabled\",true]}]}}},{\"$limit\":1}],\"as\":\"emailPreference\"}},{\"$match\":{\"emailPreference.0\":{\"$exists\":true}}},{\"$sort\":{\"_id\":1}},{\"$limit\":51},{\"$project\":{\"email\":1,\"market\":1,\"country\":1,\"membership_tier\":1}}],\"cursor\":{}}"
+    ]
+  }
+}

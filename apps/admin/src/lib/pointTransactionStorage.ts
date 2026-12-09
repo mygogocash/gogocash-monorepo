@@ -2,6 +2,7 @@ import {
   resolveAdminPayoutStatus,
   type AdminPayoutStatus,
 } from "@/lib/adminPayoutStatus";
+import { cryptoRandomBase36 } from "@/lib/securityPrimitives";
 
 export type PointTransactionRecord = {
   id: string;
@@ -31,7 +32,7 @@ export function buildPointTransactionRecord(input: {
     input.apiSuccess,
   );
   return {
-    id: `point-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    id: `point-${Date.now()}-${cryptoRandomBase36(6)}`,
     pointName: input.pointName.trim(),
     pointAmount: input.pointAmount,
     pointUser: input.pointUser.trim(),

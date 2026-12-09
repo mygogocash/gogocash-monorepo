@@ -40,12 +40,14 @@ import {
 import { FirebaseAuthGuard } from './firebase-auth.guard';
 import { RATE_LIMIT_KEY, RateLimitGuard } from './rate-limit.guard';
 import { ReauthProofService, hashReauthSubject } from './reauth-proof.service';
+import { MongoReauthProofAdapter } from './reauth-proof.mongo.adapter';
 import {
   ADD_SIGN_IN_PURPOSES,
   REAUTH_PROOF_TTL_MS,
   ReauthProofSchema,
 } from './schemas/reauth-proof.schema';
 import { SiweNonceSchema } from './schemas/siwe-nonce.schema';
+import { MongoSiweNonceAdapter } from './siwe-nonce.mongo.adapter';
 
 type Row = Record<string, unknown>;
 type AddPurpose = (typeof ADD_SIGN_IN_PURPOSES)[number];
@@ -311,14 +313,13 @@ function makeHarness() {
       firebaseLoginHeldByAnotherAccount,
     } as never,
     new JwtService({}),
-    unused,
-    nonceModel as never,
+    new MongoSiweNonceAdapter(nonceModel as never),
     unused,
     unused,
     unused,
     unused,
     userIdentityService as never,
-    new ReauthProofService(proofModel as never),
+    new ReauthProofService(new MongoReauthProofAdapter(proofModel as never)),
   );
   return {
     service,

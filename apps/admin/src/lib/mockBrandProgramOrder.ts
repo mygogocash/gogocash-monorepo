@@ -245,8 +245,9 @@ function countryOrder(brand: string, country: string) {
   }
   const here = new Set(programs.map((p) => p.id));
   const kept = saved.ids.filter((id) => here.has(id));
+  const keptSet = new Set(kept);
   const joined = defaultOrder(
-    programs.filter((p) => !kept.includes(p.id)),
+    programs.filter((p) => !keptSet.has(p.id)),
     null,
   );
   const order = [...kept, ...joined];

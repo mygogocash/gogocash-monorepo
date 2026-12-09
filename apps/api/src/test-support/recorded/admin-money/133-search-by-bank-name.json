@@ -1,0 +1,126 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/withdraw-all?search=vietcom"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1408",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"580-S9afjZDLocIS17xuhK51BKs5gnw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "conversion_id": [],
+          "mycashback_id": [],
+          "mycashback_voided_at": null,
+          "mycashback_void_reason": null,
+          "chain_record_attempts": 0,
+          "flagged": false,
+          "payout_correction_fields": [],
+          "withdraw_mode": "auto",
+          "_id": "6405031a020000000000000b",
+          "user_id": {
+            "address": "",
+            "_id": "6405031a0100000000000002",
+            "email": "bravo@example.invalid",
+            "username": "bravo_vn"
+          },
+          "method": "bank_transfer",
+          "status": "awaiting_payout_details",
+          "amount_total": 100,
+          "amount_net": 99,
+          "percent_fee": 1,
+          "withdraw_fee_final": 1,
+          "currency": "THB",
+          "bank_name": "Vietcombank",
+          "account_number": "000-0-000011",
+          "account_name": "Synthetic Account 11",
+          "market": "VN",
+          "createdAt": "2026-11-01T16:00:00.000Z",
+          "updatedAt": "2026-11-01T16:00:00.000Z"
+        },
+        {
+          "conversion_id": [],
+          "mycashback_id": [],
+          "mycashback_voided_at": null,
+          "mycashback_void_reason": null,
+          "chain_record_attempts": 0,
+          "flagged": false,
+          "payout_correction_fields": [],
+          "withdraw_mode": "auto",
+          "_id": "6405031a0200000000000007",
+          "user_id": {
+            "address": "",
+            "_id": "6405031a0100000000000002",
+            "email": "bravo@example.invalid",
+            "username": "bravo_vn"
+          },
+          "method": "bank_transfer",
+          "status": "rejected",
+          "amount_total": 100,
+          "amount_net": 99,
+          "percent_fee": 1,
+          "withdraw_fee_final": 1,
+          "currency": "THB",
+          "bank_name": "Vietcombank",
+          "account_number": "000-0-000007",
+          "account_name": "Synthetic Account 7",
+          "market": "VN",
+          "createdAt": "2026-11-01T12:00:00.000Z",
+          "updatedAt": "2026-11-01T12:00:00.000Z"
+        }
+      ],
+      "pagination": {
+        "page": 1,
+        "limit": 10,
+        "total": 2,
+        "totalPages": 1
+      }
+    }
+  },
+  "effects": {
+    "wire": [
+      "aggregate withdraws {\"aggregate\":\"withdraws\",\"pipeline\":[{\"$match\":{\"$or\":[{\"method\":{\"$regex\":\"vietcom\",\"$options\":\"i\"}},{\"status\":{\"$regex\":\"vietcom\",\"$options\":\"i\"}},{\"address\":{\"$regex\":\"vietcom\",\"$options\":\"i\"}},{\"bank_name\":{\"$regex\":\"vietcom\",\"$options\":\"i\"}},{\"account_number\":{\"$regex\":\"vietcom\",\"$options\":\"i\"}},{\"account_name\":{\"$regex\":\"vietcom\",\"$options\":\"i\"}}],\"parent_withdraw_id\":null}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "distinct withdraws {\"distinct\":\"withdraws\",\"key\":\"user_id\",\"query\":{\"parent_withdraw_id\":null}}",
+      "find users {\"find\":\"users\",\"filter\":{\"$or\":[{\"email\":{\"$regex\":\"vietcom\",\"$options\":\"i\"}},{\"username\":{\"$regex\":\"vietcom\",\"$options\":\"i\"}}],\"_id\":{\"$in\":[{\"$oid\":\"6405031a0100000000000001\"},{\"$oid\":\"6405031a0100000000000002\"},{\"$oid\":\"6405031a0100000000000004\"},{\"$oid\":\"6405031a0100000000000063\"}]}},\"projection\":{\"_id\":1}}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"6405031a0100000000000002\"}]}},\"projection\":{\"username\":1,\"email\":1,\"address\":1,\"_id\":1}}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"$or\":[{\"method\":{\"$regex\":\"vietcom\",\"$options\":\"i\"}},{\"status\":{\"$regex\":\"vietcom\",\"$options\":\"i\"}},{\"address\":{\"$regex\":\"vietcom\",\"$options\":\"i\"}},{\"bank_name\":{\"$regex\":\"vietcom\",\"$options\":\"i\"}},{\"account_number\":{\"$regex\":\"vietcom\",\"$options\":\"i\"}},{\"account_name\":{\"$regex\":\"vietcom\",\"$options\":\"i\"}}],\"parent_withdraw_id\":null},\"sort\":{\"createdAt\":-1},\"skip\":0,\"limit\":10}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"parent_withdraw_id\":{\"$in\":[{\"$oid\":\"6405031a020000000000000b\"},{\"$oid\":\"6405031a0200000000000007\"}]},\"mycashback_voided_at\":null},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0}}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2026-11-15T07:13:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"withdraw.list_viewed\",\"entity_type\":\"withdraw\",\"summary\":\"Viewed withdrawal queue\",\"metadata\":{\"result_count\":2,\"page\":1,\"limit\":10,\"query_kind\":\"text\",\"query_len\":7,\"subject_ids\":[\"6405031a0100000000000002\"]},\"access_kind\":\"read\",\"expire_at\":{\"$date\":\"2027-11-15T07:13:00.000Z\"},\"_id\":{\"$oid\":\"6af95b7c0305060402000001\"},\"__v\":0}],\"ordered\":true}"
+    ],
+    "ordered": "not kept: a read route starts its reads together",
+    "rows": {},
+    "activity": [
+      {
+        "occurred_at": "2026-11-15T07:13:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "withdraw.list_viewed",
+        "entity_type": "withdraw",
+        "summary": "Viewed withdrawal queue",
+        "metadata": {
+          "result_count": 2,
+          "page": 1,
+          "limit": 10,
+          "query_kind": "text",
+          "query_len": 7,
+          "subject_ids": [
+            "6405031a0100000000000002"
+          ]
+        },
+        "access_kind": "read",
+        "expire_at": "occurred_at + 365 days"
+      }
+    ],
+    "media": [],
+    "outside": [],
+    "fx": [],
+    "logs": [],
+    "failures": []
+  }
+}

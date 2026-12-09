@@ -723,6 +723,45 @@ describe('PosthogPersonDeletionService', () => {
         noGiveUp();
       });
 
+      it('polls deletion_status for multiple uuids concurrently via Promise.all', async () => {
+        port.claimNext.mockResolvedValue(
+          sentRow({ vendor_person_uuids: ['uuid-a', 'uuid-b'] }),
+        );
+        let releaseFirst: ((res: Response) => void) | undefined;
+        let releaseSecond: ((res: Response) => void) | undefined;
+        fetchMock
+          .mockImplementationOnce(
+            () =>
+              new Promise<Response>((resolve) => {
+                releaseFirst = resolve;
+              }),
+          )
+          .mockImplementationOnce(
+            () =>
+              new Promise<Response>((resolve) => {
+                releaseSecond = resolve;
+              }),
+          );
+
+        const pending = service.processDue(NOW);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        releaseFirst!(
+          statusRows(['uuid-a', 'completed']) as unknown as Response,
+        );
+        releaseSecond!(
+          statusRows(['uuid-b', 'pending']) as unknown as Response,
+        );
+        await pending;
+
+        expect(port.markPending).toHaveBeenCalledWith(
+          'row-1',
+          token(),
+          new Date(NOW.getTime() + 6 * HOUR),
+        );
+        expect(port.markDone).not.toHaveBeenCalled();
+      });
+
       it('given one pending row > then pending again in 6 hours', async () => {
         port.claimNext.mockResolvedValue(sentRow());
         fetchMock.mockResolvedValueOnce(statusRows(['uuid-a', 'pending']));

@@ -1172,3 +1172,80 @@ describe('an admin credit to the admin own member account is refused (#5862 R-M1
     expect(h.adjustments).toHaveLength(1);
   });
 });
+
+describe('commitWalletAdjustmentWithOutcome NoSQL input guards (#186, #187)', () => {
+  it.each([
+    ['$-operator object idempotencyKey', { $ne: null }],
+    ['prototype-key object idempotencyKey', { __proto__: { admin: true } }],
+    ['blank idempotencyKey', '   '],
+  ])(
+    'rejects %s before starting a session or querying wallet_adjustments',
+    async (_label, badKey) => {
+      const h = harness();
+
+      await expect(
+        commitWalletAdjustmentWithOutcome(h.deps as never, {
+          userId: h.userId,
+          effect: {
+            type: 'credit',
+            amount: 10,
+            currency: 'THB',
+            reason: 'guard check',
+          },
+          actor: ACTOR,
+          idempotencyKey: badKey as never,
+          activity: () => ({
+            actor_type: 'admin',
+            actor_id: 'admin-1',
+            actor_label: 'Admin',
+            action: 'wallet.adjusted',
+            entity_type: 'user',
+            entity_id: 'adj-1',
+            summary: 'test',
+            metadata: {},
+          }),
+        }),
+      ).rejects.toThrow(/idempotency key/i);
+
+      expect(h.deps.connection.startSession).not.toHaveBeenCalled();
+      expect(h.deps.walletAdjustmentModel.findOne).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['$-operator object userId', { $gt: '' }],
+    ['non-ObjectId string userId', 'not-an-object-id'],
+  ])(
+    'rejects %s before starting a session or querying wallet_adjustments',
+    async (_label, badUserId) => {
+      const h = harness();
+
+      await expect(
+        commitWalletAdjustmentWithOutcome(h.deps as never, {
+          userId: badUserId as never,
+          effect: {
+            type: 'credit',
+            amount: 10,
+            currency: 'THB',
+            reason: 'guard check',
+          },
+          actor: ACTOR,
+          idempotencyKey: 'valid-key',
+          activity: () => ({
+            actor_type: 'admin',
+            actor_id: 'admin-1',
+            actor_label: 'Admin',
+            action: 'wallet.adjusted',
+            entity_type: 'user',
+            entity_id: 'adj-1',
+            summary: 'test',
+            metadata: {},
+          }),
+        }),
+      ).rejects.toThrow(/user id/i);
+
+      expect(h.deps.connection.startSession).not.toHaveBeenCalled();
+      expect(h.deps.walletAdjustmentModel.findOne).not.toHaveBeenCalled();
+    },
+  );
+});

@@ -1,0 +1,99 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/wallets/cashback-request/64051211",
+    "body": {
+      "action": "reject"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "196",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c4-tMU0ESuUGNZFNiD7ZJkwTKdccpw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "conversion_id": 64051211,
+      "conversion_status": "rejected",
+      "offer_name": "Extra cashback",
+      "payout": 12.5,
+      "currency": "THB",
+      "user_id": "640511000000000000000007",
+      "resolved_at": "2099-11-15T08:36:00.000Z"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T08:36:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "wallet.cashback_request_rejected",
+        "entity_type": "conversion",
+        "entity_id": "64051200000000000000006f",
+        "summary": "Rejected a THB 12.5 cashback request",
+        "metadata": {
+          "conversion_id": 64051211,
+          "conversion_status": "rejected",
+          "payout": 12.5,
+          "currency": "THB",
+          "user_id": "640511000000000000000007",
+          "reason": ""
+        }
+      }
+    ],
+    "balance_reads": [],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_id\":64051211,\"offer_name\":\"Extra cashback\",\"conversion_status\":\"pending\"},\"limit\":1,\"singleBatch\":true,\"autocommit\":false,\"startTransaction\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000007\"}},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"conversion_id\":64051211,\"offer_name\":\"Extra cashback\",\"conversion_status\":\"pending\"}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"autocommit\":false}",
+      "findAndModify conversions {\"findAndModify\":\"conversions\",\"query\":{\"conversion_id\":64051211,\"offer_name\":\"Extra cashback\",\"conversion_status\":\"pending\",\"_id\":{\"$oid\":\"64051200000000000000006f\"}},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"conversion_status\":\"rejected\",\"raw.cashback_request_decision\":{\"action\":\"reject\",\"reason\":\"\",\"admin_actor_id\":\"recorder-admin\",\"admin_actor_label\":\"recorder@example.invalid\",\"resolved_at\":{\"$date\":\"2099-11-15T08:36:00.000Z\"}},\"updatedAt\":{\"$date\":\"2099-11-15T08:36:00.000Z\"}}},\"autocommit\":false}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T08:36:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"wallet.cashback_request_rejected\",\"entity_type\":\"conversion\",\"entity_id\":\"64051200000000000000006f\",\"summary\":\"Rejected a THB 12.5 cashback request\",\"metadata\":{\"conversion_id\":64051211,\"conversion_status\":\"rejected\",\"payout\":12.5,\"currency\":\"THB\",\"user_id\":\"640511000000000000000007\",\"reason\":\"\"},\"_id\":{\"$oid\":\"f448d9700305060402000001\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "commitTransaction"
+    ],
+    "payout_records": [],
+    "rows": {
+      "conversions": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64051200000000000000006f"
+            },
+            "conversion_id": 64051211,
+            "conversion_status": "rejected",
+            "currency": "THB",
+            "datetime_conversion": {
+              "$date": "2026-11-01T04:51:00.000Z"
+            },
+            "market": "TH",
+            "offer_name": "Extra cashback",
+            "payout": 12.5,
+            "raw": {
+              "cashback_request_decision": {
+                "action": "reject",
+                "admin_actor_id": "recorder-admin",
+                "admin_actor_label": "recorder@example.invalid",
+                "reason": "",
+                "resolved_at": {
+                  "$date": "2099-11-15T08:36:00.000Z"
+                }
+              }
+            },
+            "source": "manual",
+            "updatedAt": {
+              "$date": "2099-11-15T08:36:00.000Z"
+            },
+            "user_id": {
+              "$oid": "640511000000000000000007"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

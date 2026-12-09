@@ -17,6 +17,7 @@ import { popupTimezoneForAdminMarket } from "@/lib/appOpenPopupUiStatus";
 import { fetcher } from "@/lib/axios/client";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { parseMarketFilter } from "@/lib/marketFilter";
+import { safeMediaSrc } from "@/lib/securityPrimitives";
 import type { BannerData } from "@/types/banner";
 
 import PageHeader from "../PageHeader";
@@ -254,7 +255,9 @@ function TodayPhoneArt({
     );
   }
 
-  const src = today.imageMobile.trim() || today.imageDesktop.trim();
+  const src = safeMediaSrc(
+    today.imageMobile.trim() || today.imageDesktop.trim(),
+  );
   return (
     <div className="bg-ggc-subtle flex h-full w-full flex-col items-center justify-center gap-3 p-6">
       <p className="text-ggc-caption text-ggc-ink-muted m-0 font-medium">

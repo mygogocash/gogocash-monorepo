@@ -51,9 +51,13 @@ export interface PolicyMediaAssetRegistryContractHarness {
   failInside(tx: TransactionToken): Promise<void>;
   /** The caller's session for `tx`, when the harness can open one. */
   sessionOf(tx: TransactionToken): unknown;
+  /** Whether the store supports Mongoose ClientSession caller-session tests. */
+  supportsCallerSessionTests?: boolean;
 }
 
-function storeCode(error: unknown): number | undefined {
+const PG_SQLSTATE_RE = /^[0-9A-Z]{5}$/;
+
+function storeCode(error: unknown): number | string | undefined {
   const seen = new Set<unknown>();
   let current = error;
   while (current && typeof current === 'object' && !seen.has(current)) {
@@ -64,6 +68,13 @@ function storeCode(error: unknown): number | undefined {
     ) {
       return (current as { code: number }).code;
     }
+    if (
+      'code' in current &&
+      typeof (current as { code?: unknown }).code === 'string' &&
+      PG_SQLSTATE_RE.test((current as { code: string }).code)
+    ) {
+      return (current as { code: string }).code;
+    }
     current = (current as { cause?: unknown }).cause;
   }
   return undefined;
@@ -73,7 +84,7 @@ async function expectStoreFailure(run: () => Promise<unknown>): Promise<void> {
   try {
     await run();
   } catch (error) {
-    expect(typeof storeCode(error)).toBe('number');
+    expect(storeCode(error)).toBeDefined();
     expect(error).not.toBeInstanceOf(DuplicateKeyError);
     return;
   }
@@ -404,6 +415,7 @@ export function describePolicyMediaAssetRegistryPortContract(
     });
 
     it('a caller session duplicate is the registry conflict, not DuplicateKeyError', async () => {
+      if (h.supportsCallerSessionTests === false) return;
       await h.seedConflicting();
       const before = await h.row(h.decoyUrl());
       let caught: unknown;

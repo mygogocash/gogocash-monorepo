@@ -61,6 +61,7 @@ reset() { # reset [jq edits for pr.json] ; fresh state for one case
   rm -f "$T/state/"*
   jq -n --arg h "$H" '{headRefOid: $h, headRefName: "feat/x-4365", isDraft: true, state: "OPEN", baseRefName: "main",
     isCrossRepository: false, mergeable: "MERGEABLE", title: "feat(x): thing (#4365)", body: "Part of #4365", mergeCommit: null,
+    comments: [{body: ("<!-- opus-review: PASS head:" + $h + " -->")}], reviews: [],
     closingIssuesReferences: [], commits: [{messageHeadline: "feat(x): thing (#4365)", messageBody: "Part of #4365"}]}' > "$T/state/pr.json"
   jq -n '{number: 4365, labels: [{name: "claimed:test-session"}, {name: "admin"}], comments: [{body: "spec"}], state: "OPEN"}' > "$T/state/issue.json"
   # From Depot Checks (4964980, on .depot/check-run-apps.json) unless a case names another app.
@@ -230,7 +231,8 @@ process.stdout.write(`${process.env.FAKE_BOTS_OUT ?? ''}\n`);
 process.exitCode = Number(process.env.FAKE_BOTS_EXIT ?? 0);
 JS
 bots() { local out=$1 code=$2; shift 2; FAKE_BOTS_OUT=$out FAKE_BOTS_EXIT=$code "$RUNSH" "$BT/closeout.sh" "$@" > "$T/out" 2>&1; echo $?; }
-reset; expect "bots PASS on the head -> merged" 0 "$(bots "{\"verdict\":\"PASS\",\"head\":\"$H\"}" 0 --reviewer bots 5313 4365 "$SH" "$T/note.md")" \
+pass_json="{\"verdict\":\"PASS\",\"head\":\"$H\"}"
+reset; expect "bots PASS on the head -> merged" 0 "$(bots "$pass_json" 0 --reviewer bots 5313 4365 "$SH" "$T/note.md")" \
   "bots-verdict --pr 5313 --repo mygogocash/gogocash-monorepo --repo-dir $T/main --ref origin/main" "bots review: PASS $H" 'pr merge 5313'
 for c in 'WAIT|0|{"verdict":"WAIT","head":"@H@"}' 'OPUS|0|{"verdict":"OPUS","head":"@H@"}' 'FAIL|0|{"verdict":"FAIL","head":"@H@"}' \
   'PASS on another head|0|{"verdict":"PASS","head":"0000000000000000000000000000000000000000"}' 'PASS with exit 2|2|{"verdict":"PASS","head":"@H@"}' \
@@ -241,6 +243,11 @@ done
 reset; edit checks.json '.check_runs[0].conclusion = "failure"'
 expect "bots PASS but the gate failed -> exit 3, bots not asked" 3 "$(bots "{\"verdict\":\"PASS\",\"head\":\"$H\"}" 0 --reviewer bots 5313 4365 "$SH" "$T/note.md")" 'GATE NOT GREEN' '!bots-verdict' '!pr merge'
 reset; expect "--reviewer opus never runs bots-verdict" 0 "$(bots 'garbage' 2 --reviewer opus 5313 4365 "$SH" "$T/note.md")" '!bots-verdict' 'pr merge 5313'
+# #7357: --reviewer opus requires an Opus PASS marker on the exact head.
+reset; edit pr.json '.comments = [] | .reviews = []'
+expect "opus missing marker -> exit 7, never merged" 7 "$(run 5313 4365 "$SH" "$T/note.md")" 'OPUS NOT PASSED' '!pr merge'
+reset; edit pr.json '.comments = [{body: "<!-- opus-review: PASS head:0000000000000000000000000000000000000000 -->"}] | .reviews = []'
+expect "opus marker for another head -> exit 7, never merged" 7 "$(run 5313 4365 "$SH" "$T/note.md")" 'OPUS NOT PASSED' '!pr merge'
 reset; echo fail > "$T/state/merge"
 expect "merge refused after ready -> exit 4, Draft again" 4 "$(run 5313 4365 "$SH" "$T/note.md")" 'NOT MERGED' 'pr ready 5313 --repo mygogocash/gogocash-monorepo --undo'
 [ "$(jq -r .isDraft "$T/state/pr.json")" = true ] && ok "  ...and the stub PR is a Draft" || bad "  ...stub PR left ready"

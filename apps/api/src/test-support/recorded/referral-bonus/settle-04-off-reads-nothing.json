@@ -1,0 +1,247 @@
+{
+  "call": {
+    "mode": "off",
+    "now": "2026-11-15T05:00:00.000Z"
+  },
+  "output": {
+    "scanned": 0,
+    "promoted": 0,
+    "voided": 0,
+    "waiting": 0,
+    "unmatched": 0,
+    "lost": 0,
+    "failed": 0,
+    "repaired": 0,
+    "capped": false,
+    "wouldPromote": 0,
+    "wouldVoid": 0
+  },
+  "effects": {
+    "commands": [],
+    "rows": {
+      "conversions": [
+        {
+          "_id": {
+            "$oid": "000000000000000000003001"
+          },
+          "conversion_id": -9301,
+          "source": "involve",
+          "offer_name": "referral_bonus_conversion",
+          "user_id": {
+            "$oid": "000000000000000000000101"
+          },
+          "aff_sub1": "user_id:000000000000000000000101",
+          "conversion_status": "pending",
+          "payout": 10.5,
+          "currency": "THB",
+          "datetime_conversion": {
+            "$date": "2026-11-01T03:00:00Z"
+          },
+          "referral_bonus_payout_key": "referral:bonus:v1:source:fixture:purchase:9301",
+          "referral_bonus_source_conversion_id": 9301
+        },
+        {
+          "_id": {
+            "$oid": "000000000000000000003002"
+          },
+          "conversion_id": -9302,
+          "source": "involve",
+          "offer_name": "referral_bonus_conversion",
+          "user_id": {
+            "$oid": "000000000000000000000101"
+          },
+          "aff_sub1": "user_id:000000000000000000000101",
+          "conversion_status": "pending",
+          "payout": 10.5,
+          "currency": "THB",
+          "datetime_conversion": {
+            "$date": "2026-11-01T03:00:00Z"
+          },
+          "referral_bonus_payout_key": "referral:bonus:v1:source:fixture:purchase:9302",
+          "referral_bonus_source_conversion_id": 9302
+        },
+        {
+          "_id": {
+            "$oid": "000000000000000000003003"
+          },
+          "conversion_id": -9303,
+          "source": "involve",
+          "offer_name": "referral_bonus_conversion",
+          "user_id": {
+            "$oid": "000000000000000000000101"
+          },
+          "aff_sub1": "user_id:000000000000000000000101",
+          "conversion_status": "pending",
+          "payout": 10.5,
+          "currency": "THB",
+          "datetime_conversion": {
+            "$date": "2026-11-01T03:00:00Z"
+          },
+          "referral_bonus_payout_key": "referral:bonus:v1:source:fixture:purchase:9303",
+          "referral_bonus_source_conversion_id": 9303
+        },
+        {
+          "_id": {
+            "$oid": "000000000000000000003004"
+          },
+          "conversion_id": -9304,
+          "source": "involve",
+          "offer_name": "referral_bonus_conversion",
+          "user_id": {
+            "$oid": "000000000000000000000101"
+          },
+          "aff_sub1": "user_id:000000000000000000000101",
+          "conversion_status": "rejected",
+          "payout": 10.5,
+          "currency": "THB",
+          "datetime_conversion": {
+            "$date": "2026-11-01T03:00:00Z"
+          },
+          "referral_bonus_payout_key": "referral:bonus:v1:source:fixture:purchase:9304",
+          "referral_bonus_source_conversion_id": 9304,
+          "referral_bonus_void_reason": "source_rejected",
+          "referral_bonus_slot_freed_at": null
+        },
+        {
+          "_id": {
+            "$oid": "000000000000000000004455"
+          },
+          "conversion_id": 9301,
+          "source": "involve",
+          "provider_account": "default",
+          "provider_conversion_id": "friend-9301",
+          "offer_name": "Fixture shop",
+          "user_id": {
+            "$oid": "000000000000000000000102"
+          },
+          "aff_sub1": "user_id:000000000000000000000102",
+          "conversion_status": "approved",
+          "partner_status": "paid",
+          "currency": "THB",
+          "payout": 100,
+          "datetime_conversion": {
+            "$date": "2026-11-10T05:00:00Z"
+          },
+          "legacy_point_payout_key": "fixture:purchase:9301",
+          "partner_paid_at": {
+            "$date": "2026-11-05T03:00:00Z"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "000000000000000000004456"
+          },
+          "conversion_id": 9302,
+          "source": "involve",
+          "provider_account": "default",
+          "provider_conversion_id": "friend-9302",
+          "offer_name": "Fixture shop",
+          "user_id": {
+            "$oid": "000000000000000000000102"
+          },
+          "aff_sub1": "user_id:000000000000000000000102",
+          "conversion_status": "rejected",
+          "partner_status": "rejected",
+          "currency": "THB",
+          "payout": 100,
+          "datetime_conversion": {
+            "$date": "2026-11-10T05:00:00Z"
+          },
+          "legacy_point_payout_key": "fixture:purchase:9302"
+        },
+        {
+          "_id": {
+            "$oid": "000000000000000000004457"
+          },
+          "conversion_id": 9303,
+          "source": "involve",
+          "provider_account": "default",
+          "provider_conversion_id": "friend-9303",
+          "offer_name": "Fixture shop",
+          "user_id": {
+            "$oid": "000000000000000000000102"
+          },
+          "aff_sub1": "user_id:000000000000000000000102",
+          "conversion_status": "approved",
+          "partner_status": "approved",
+          "currency": "THB",
+          "payout": 100,
+          "datetime_conversion": {
+            "$date": "2026-11-10T05:00:00Z"
+          },
+          "legacy_point_payout_key": "fixture:purchase:9303"
+        }
+      ],
+      "referralpayouts": [
+        {
+          "_id": {
+            "$oid": "000000000000000000006455"
+          },
+          "referrer_id": {
+            "$oid": "000000000000000000000101"
+          },
+          "referee_id": {
+            "$oid": "000000000000000000000102"
+          },
+          "source_conversion_id": 9301,
+          "source_payout_key": "fixture:purchase:9301",
+          "source_amount": 100,
+          "percent": 15,
+          "bonus_amount": 10.5,
+          "idempotency_key": "referral:bonus:v1:source:fixture:purchase:9301",
+          "createdAt": {
+            "$date": "2026-11-01T03:00:00Z"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "000000000000000000006456"
+          },
+          "referrer_id": {
+            "$oid": "000000000000000000000101"
+          },
+          "referee_id": {
+            "$oid": "000000000000000000000102"
+          },
+          "source_conversion_id": 9302,
+          "source_payout_key": "fixture:purchase:9302",
+          "source_amount": 100,
+          "percent": 15,
+          "bonus_amount": 10.5,
+          "idempotency_key": "referral:bonus:v1:source:fixture:purchase:9302",
+          "createdAt": {
+            "$date": "2026-11-01T03:00:00Z"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "000000000000000000006458"
+          },
+          "referrer_id": {
+            "$oid": "000000000000000000000101"
+          },
+          "referee_id": {
+            "$oid": "000000000000000000000102"
+          },
+          "source_conversion_id": 9304,
+          "source_payout_key": "fixture:purchase:9304",
+          "source_amount": 100,
+          "percent": 15,
+          "bonus_amount": 10.5,
+          "idempotency_key": "referral:bonus:v1:source:fixture:purchase:9304",
+          "createdAt": {
+            "$date": "2026-11-01T03:00:00Z"
+          }
+        }
+      ],
+      "walletadjustments": [],
+      "users": [],
+      "feerates": [],
+      "referralprogrammes": [],
+      "admin_activity_events": [],
+      "payout_records": []
+    },
+    "calls": [],
+    "logs": []
+  }
+}

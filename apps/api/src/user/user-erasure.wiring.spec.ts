@@ -141,7 +141,12 @@ describe('UserService erasure port wiring', () => {
                   useValue: Object.fromEntries(methods),
                 },
               ]
-            : []),
+            : [
+                {
+                  provide: UserErasurePort,
+                  useClass: MongoUserErasureAdapter,
+                },
+              ]),
         ],
       }).compile();
       try {

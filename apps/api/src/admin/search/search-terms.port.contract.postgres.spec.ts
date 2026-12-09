@@ -2,20 +2,20 @@ import { Types } from 'mongoose';
 
 import { applyMigrationFile } from 'src/data-access/postgres/apply-migration';
 import {
+  toPgExecutor,
+  type PgConnection,
+  type PgQueryExecutor,
+} from 'src/data-access/postgres/pg-sql';
+import {
   postgresTestSkipReason,
   startTestPostgres,
   type TestPostgres,
 } from 'src/test-support/local-postgres';
-import {
-  prismaOnPool,
-  type SpecPrismaClient,
-} from 'src/test-support/prisma-on-pool';
 
 import {
   plainDocument,
   PostgresSearchTermsAdapter,
   reviveTermDocument,
-  type SearchTermsPrisma,
 } from './search-terms.postgres.adapter';
 import {
   describeSearchTermsPortContract,
@@ -114,14 +114,9 @@ async function readRows(
   );
 }
 
-function harness(
-  prisma: SpecPrismaClient,
-  pool: Pool,
-  schema: string,
-  brokenSchema: string,
-) {
+function harness(pool: Pool, schema: string, brokenSchema: string) {
   return {
-    port: () => new PostgresSearchTermsAdapter(prisma, schema),
+    port: () => new PostgresSearchTermsAdapter(pool, schema),
     reset: async () => {
       await pool.query(
         `TRUNCATE "${schema}".${FEATURED}, "${schema}".${BLACKLIST}`,
@@ -131,7 +126,7 @@ function harness(
       for (const row of rows) await insertRow(pool, schema, kind, row);
     },
     stored: async (kind: TermsStore) => readRows(pool, schema, kind),
-    brokenPort: () => new PostgresSearchTermsAdapter(prisma, brokenSchema),
+    brokenPort: () => new PostgresSearchTermsAdapter(pool, brokenSchema),
   };
 }
 
@@ -140,7 +135,6 @@ describePostgres('PostgresSearchTermsAdapter on PostgreSQL (#6417)', () => {
   let server: TestPostgres;
   let schema: string;
   let pool: Pool;
-  let prisma: SpecPrismaClient;
   let brokenSchema: string;
 
   beforeAll(async () => {
@@ -148,7 +142,6 @@ describePostgres('PostgresSearchTermsAdapter on PostgreSQL (#6417)', () => {
     schema = await server.createSchema('main');
     brokenSchema = await server.createSchema('broken');
     pool = server.newPool();
-    prisma = await prismaOnPool(pool);
     await applyMigrationFile(pool, '0017_search_terms.sql', schema);
     // A view every read of which fails, and which takes no write.
     for (const table of [FEATURED, BLACKLIST]) {
@@ -163,19 +156,18 @@ describePostgres('PostgresSearchTermsAdapter on PostgreSQL (#6417)', () => {
   });
 
   afterAll(async () => {
-    await prisma?.$disconnect().catch(() => undefined);
     await server?.stop();
   });
 
   describeSearchTermsPortContract('PostgreSQL', () =>
-    harness(prisma, pool, schema, brokenSchema),
+    harness(pool, schema, brokenSchema),
   );
 
   it('refuses a schema name that is not lowercase letters, digits and _', () => {
-    const client = {} as SpecPrismaClient;
-    expect(() => new PostgresSearchTermsAdapter(client, 'a"; DROP')).toThrow(
-      /schema name/,
-    );
+    const connection = {} as PgConnection;
+    expect(
+      () => new PostgresSearchTermsAdapter(connection, 'a"; DROP'),
+    ).toThrow(/schema name/);
   });
 
   it('keeps a primary key only on featured terms, and a case-sensitive unique term on the blacklist', async () => {
@@ -227,20 +219,30 @@ describePostgres('PostgresSearchTermsAdapter on PostgreSQL (#6417)', () => {
     });
 
     it('answers null and leaves nothing when the row is gone before the update', async () => {
+      const base = toPgExecutor(pool);
       let calls = 0;
-      const racing: SearchTermsPrisma = {
-        $queryRaw: (async (query: unknown, ...rest: unknown[]) => {
-          calls += 1;
-          if (calls === 2) {
-            await pool.query(
-              `DELETE FROM "${schema}".${FEATURED} WHERE id = $1`,
-              [id],
-            );
-          }
-          return prisma.$queryRaw(query as never, ...(rest as never[]));
-        }) as SearchTermsPrisma['$queryRaw'],
-        $executeRaw: (query, ...rest) =>
-          prisma.$executeRaw(query as never, ...(rest as never[])),
+      const beforeStatement = async () => {
+        calls += 1;
+        if (calls === 2) {
+          await pool.query(
+            `DELETE FROM "${schema}".${FEATURED} WHERE id = $1`,
+            [id],
+          );
+        }
+      };
+      const racing: PgQueryExecutor = {
+        query: async (stmt) => {
+          await beforeStatement();
+          return base.query(stmt);
+        },
+        queryOne: async (stmt) => {
+          await beforeStatement();
+          return base.queryOne(stmt);
+        },
+        execute: async (stmt) => {
+          await beforeStatement();
+          return base.execute(stmt);
+        },
       };
       const port = new PostgresSearchTermsAdapter(racing, schema);
       await expect(
@@ -259,19 +261,26 @@ describePostgres('PostgresSearchTermsAdapter on PostgreSQL (#6417)', () => {
       );
     });
 
-    function failOnCall(n: number): SearchTermsPrisma {
+    function failOnCall(n: number): PgQueryExecutor {
+      const base = toPgExecutor(pool);
       let calls = 0;
+      const tick = () => {
+        calls += 1;
+        if (calls === n) throw new Error('store down');
+      };
       return {
-        $queryRaw: (async (query: unknown, ...rest: unknown[]) => {
-          calls += 1;
-          if (calls === n) throw new Error('store down');
-          return prisma.$queryRaw(query as never, ...(rest as never[]));
-        }) as SearchTermsPrisma['$queryRaw'],
-        $executeRaw: (async (query: unknown, ...rest: unknown[]) => {
-          calls += 1;
-          if (calls === n) throw new Error('store down');
-          return prisma.$executeRaw(query as never, ...(rest as never[]));
-        }) as SearchTermsPrisma['$executeRaw'],
+        query: async (stmt) => {
+          tick();
+          return base.query(stmt);
+        },
+        queryOne: async (stmt) => {
+          tick();
+          return base.queryOne(stmt);
+        },
+        execute: async (stmt) => {
+          tick();
+          return base.execute(stmt);
+        },
       };
     }
 
@@ -340,7 +349,7 @@ describePostgres('PostgresSearchTermsAdapter on PostgreSQL (#6417)', () => {
   });
 
   describe('the sort columns stay equal to doc', () => {
-    const port = () => new PostgresSearchTermsAdapter(prisma, schema);
+    const port = () => new PostgresSearchTermsAdapter(pool, schema);
 
     beforeEach(async () => {
       await pool.query(

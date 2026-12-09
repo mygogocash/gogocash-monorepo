@@ -1,6 +1,7 @@
-import { Injectable, Optional, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { type FactoryProvider, Injectable, Optional } from '@nestjs/common';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { type Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { AffiliateCataloguePort } from 'src/affiliate/affiliate-catalogue.port';
 import {
@@ -17,6 +18,9 @@ import {
   type CatalogueActor,
   type FeedVerdict,
 } from 'src/affiliate/catalogue-visibility';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { manualFeeFlagPercent } from 'src/offer/program-fee-mode';
 import { Offer } from 'src/offer/schemas/offer.schema';
@@ -33,6 +37,7 @@ import {
   type OptimiseOfferRow,
   type OptimiseSyncUpdate,
 } from './optimise.port';
+import { PostgresOptimiseAdapter } from './optimise.postgres.adapter';
 
 /**
  * `OptimisePort` on MongoDB (#6397 Part 3). The queries are the ones
@@ -188,10 +193,50 @@ export class MongoOptimiseAdapter extends OptimisePort {
   }
 }
 
-/** The optimise port, on MongoDB, for the optimise module's providers. */
-export const OPTIMISE_PORT_PROVIDER: Provider = {
+/**
+ * The optimise port provider for OptimiseModule, selecting MongoDB or
+ * PostgreSQL from `DATA_STORE` (failing closed when `DATA_STORE=postgres`
+ * lacks `POSTGRES_POOL` or when Mongo mode lacks required dependencies).
+ */
+export const OPTIMISE_PORT_PROVIDER: FactoryProvider = {
   provide: OptimisePort,
-  useClass: MongoOptimiseAdapter,
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+    { token: getModelToken(Deeplink.name), optional: true },
+    { token: AffiliateCataloguePort, optional: true },
+    { token: getModelToken(FeeRate.name), optional: true },
+  ],
+  useFactory: (
+    pool: Pool | null | undefined,
+    offerModel: Model<Offer> | undefined,
+    deeplinkModel: Model<Deeplink> | undefined,
+    affiliateCatalogue: AffiliateCataloguePort | undefined,
+    feeRateModel?: Model<FeeRate>,
+  ): OptimisePort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresOptimiseAdapter(pool);
+    }
+    if (!affiliateCatalogue) {
+      throw new Error(
+        `${AffiliateCataloguePort.name} is required for MongoOptimiseAdapter`,
+      );
+    }
+    if (!offerModel || !deeplinkModel) {
+      throw new Error(
+        'Mongo models Offer and Deeplink are required for MongoOptimiseAdapter',
+      );
+    }
+    return new MongoOptimiseAdapter(
+      offerModel,
+      deeplinkModel,
+      affiliateCatalogue,
+      feeRateModel,
+    );
+  },
 };
 
 function plainId(id: unknown): string {

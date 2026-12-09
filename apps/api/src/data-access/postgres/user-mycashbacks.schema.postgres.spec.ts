@@ -17,7 +17,6 @@ import {
   type BuyerIdClass,
 } from '../../../scripts/mycashback-buyer-id-hash';
 import { applyAllMigrations } from './money-core.testing';
-import { uniqueViolationName } from './unique-violation-name';
 
 /**
  * #6414 Part 4d: the legacy MyCashBack accounts on PostgreSQL 19, DDL only.
@@ -58,7 +57,13 @@ const ACCOUNTS = 'user_mycashbacks';
 const ENTRIES = 'user_mycashback_balances';
 type Table = typeof ACCOUNTS | typeof ENTRIES;
 type ColumnType =
-  'text' | 'boolean' | 'timestamptz' | 'exact_decimal' | 'integer';
+  | 'text'
+  | 'text[]'
+  | 'boolean'
+  | 'timestamptz'
+  | 'exact_decimal'
+  | 'integer'
+  | 'jsonb';
 interface Column {
   table: Table;
   column: string;
@@ -166,6 +171,10 @@ const ENTRY_KEY: readonly Column[] = [
 const MARKERS: readonly Column[] = [
   account('balance_stored', 'boolean'),
   account('banned_stored', 'boolean'),
+  account('extra', 'jsonb'),
+  account('created_at_kind', 'text'),
+  account('created_at_raw', 'jsonb'),
+  account('stored_absent_keys', 'text[]'),
   entry('balance_stored', 'boolean'),
 ];
 
@@ -211,13 +220,12 @@ const CHECKS = [
   'user_mycashbacks_id_objectid',
   'user_mycashbacks_publisher_id_objectid',
   'user_mycashbacks_buyer_id_present',
-  'user_mycashbacks_gender_known',
   'user_mycashbacks_banned_stored',
+  'user_mycashbacks_extra_object',
   'user_mycashback_balances_balance_stored',
   'user_mycashback_balances_entry_id_objectid',
   'user_mycashback_balances_array_index_min',
 ].sort();
-const BUYER_ID_KEY = 'uniq_user_mycashback_buyer_id';
 const ENTRIES_FKEY = 'user_mycashback_balances_user_mycashback_id_fkey';
 
 /** The D11 money vectors (docs/migration/money-rule.md), as money-vectors.postgres.spec.ts reads them. */
@@ -604,6 +612,8 @@ describeLive(
           `${ACCOUNTS}.email`,
           `${ACCOUNTS}.publisher_id`,
           `${ACCOUNTS}.gender`,
+          `${ACCOUNTS}.created_at_kind`,
+          `${ACCOUNTS}.stored_absent_keys`,
           `${ENTRIES}.user_mycashback_id`,
           `${ENTRIES}.entry_id`,
           `${ENTRIES}.currency`,
@@ -668,6 +678,8 @@ describeLive(
             `${ACCOUNTS}.email C`,
             `${ACCOUNTS}.publisher_id C`,
             `${ACCOUNTS}.gender C`,
+            `${ACCOUNTS}.created_at_kind C`,
+            `${ACCOUNTS}.stored_absent_keys C`,
             `${ENTRIES}.user_mycashback_id C`,
             `${ENTRIES}.entry_id C`,
             `${ENTRIES}.currency C`,
@@ -689,16 +701,16 @@ describeLive(
         const on = (table: string) => `ON ${schema}.${table} USING btree`;
         expect(result.rows).toEqual([
           {
-            name: BUYER_ID_KEY,
-            def: `CREATE UNIQUE INDEX ${BUYER_ID_KEY} ${on(ACCOUNTS)} (buyer_id) NULLS NOT DISTINCT`,
-          },
-          {
             name: `${ENTRIES}_pkey`,
             def: `CREATE UNIQUE INDEX ${ENTRIES}_pkey ${on(ENTRIES)} (user_mycashback_id, array_index)`,
           },
           {
+            name: `${ACCOUNTS}_buyer_id_idx`,
+            def: `CREATE INDEX ${ACCOUNTS}_buyer_id_idx ${on(ACCOUNTS)} (buyer_id)`,
+          },
+          {
             name: `${ACCOUNTS}_email_idx`,
-            def: `CREATE INDEX ${ACCOUNTS}_email_idx ${on(ACCOUNTS)} (email)`,
+            def: `CREATE INDEX ${ACCOUNTS}_email_idx ON ${schema}.${ACCOUNTS} USING hash (email)`,
           },
           {
             name: `${ACCOUNTS}_id_balance_stored_key`,
@@ -951,20 +963,20 @@ describeLive(
         ]);
       });
 
-      it.each(['X', 'm', 'f', 'Female', ' F'])(
-        'refuses the gender %p: only M, F, O and the empty string, byte for byte',
-        async (gender) => {
-          await storeFull();
-          const error = await outcome(
-            insert(ACCOUNTS, { ...bare(30, 'b30'), gender }),
-          );
-          expect(answerOf(error)).toEqual({
-            code: '23514',
-            constraint: 'user_mycashbacks_gender_known',
-          });
-          expect((await stored()).accounts).toEqual([asStored(ACCOUNTS, FULL)]);
-        },
-      );
+      it('stores legacy gender values and oversized emails (>2704 bytes) losslessly and supports equality lookup via hash index (0063)', async () => {
+        await storeFull();
+        const oversizedEmail = `${'a'.repeat(6680)}@example.test`;
+        await store(ACCOUNTS, {
+          ...bare(30, 'b30'),
+          gender: 'Male',
+          email: oversizedEmail,
+        });
+        const lookup = await pool.query<{ id: string; gender: string | null }>(
+          `SELECT id, gender FROM "${schema}".${ACCOUNTS} WHERE email = ANY($1::text[])`,
+          [[oversizedEmail]],
+        );
+        expect(lookup.rows).toEqual([{ id: hex24(30), gender: 'Male' }]);
+      });
 
       it('stores each gender of the enum and no gender', async () => {
         await storeFull();
@@ -1044,68 +1056,22 @@ describeLive(
       });
     });
 
-    describe('the unique buyer id (user-my-cashback.schema.ts:54-55)', () => {
-      it('refuses a second account with the same buyer id, twice, by its key, and keeps the first; the test pool redacts the refusal, so it never carries the buyer id', async () => {
+    describe('non-unique buyer id on production (0063)', () => {
+      it('stores duplicate plain, hashed, and null buyer ids cleanly as production does', async () => {
         await storeFull();
-        for (const n of [50, 51]) {
-          const error = await outcome(insert(ACCOUNTS, bare(n, PLAIN)));
-          expect({
-            code: codeOf(error),
-            key: uniqueViolationName(error),
-          }).toEqual({ code: '23505', key: BUYER_ID_KEY });
-          const fields = error as {
-            message?: unknown;
-            detail?: unknown;
-          } | null;
-          expect(String(fields?.message)).not.toContain(PLAIN);
-          expect(fields?.detail).toBeUndefined();
-          expect(await buyerIds()).toEqual([[hex24(1), PLAIN]]);
-        }
-      });
-
-      it('refuses a repeated hashed buyer id, and keeps the plain one beside it', async () => {
-        await storeFull();
+        await store(ACCOUNTS, bare(50, PLAIN));
         await store(ACCOUNTS, bare(52, HASHED));
-        const error = await outcome(insert(ACCOUNTS, bare(53, HASHED)));
-        expect({
-          code: codeOf(error),
-          key: uniqueViolationName(error),
-        }).toEqual({ code: '23505', key: BUYER_ID_KEY });
-        expect(await buyerIds()).toEqual([
-          [hex24(1), PLAIN],
-          [hex24(52), HASHED],
-        ]);
-      });
-
-      it('lets exactly one account lack a buyer id, as the MongoDB unique index does: NULLS NOT DISTINCT', async () => {
-        await storeFull();
+        await store(ACCOUNTS, bare(53, HASHED));
         await store(ACCOUNTS, bare(54, null));
-        const error = await outcome(insert(ACCOUNTS, bare(55, null)));
-        expect({
-          code: codeOf(error),
-          key: uniqueViolationName(error),
-        }).toEqual({ code: '23505', key: BUYER_ID_KEY });
+        await store(ACCOUNTS, bare(55, null));
         expect(await buyerIds()).toEqual([
           [hex24(1), PLAIN],
+          [hex24(50), PLAIN],
+          [hex24(52), HASHED],
+          [hex24(53), HASHED],
           [hex24(54), null],
+          [hex24(55), null],
         ]);
-      });
-
-      it('keeps accounts whose buyer ids differ only in letter case, by a digit more or less, or by padding: the key is exact', async () => {
-        await storeFull();
-        const decoys = [
-          'TMN.0812',
-          'tmn.08120',
-          'tmn.081',
-          ' tmn.0812',
-          'tmn.0812 ',
-        ];
-        const kept: Array<[string, unknown]> = [[hex24(1), PLAIN]];
-        for (const [index, buyerId] of decoys.entries()) {
-          await store(ACCOUNTS, bare(60 + index, buyerId));
-          kept.push([hex24(60 + index), buyerId]);
-          expect(await buyerIds()).toEqual(kept);
-        }
       });
     });
 
@@ -1457,6 +1423,22 @@ describeLive(
           accounts: [asStored(ACCOUNTS, { ...FULL, balance_stored: false })],
           entries: [],
         });
+      });
+
+      it('refuses a non-object extra value, by user_mycashbacks_extra_object', async () => {
+        await storeFull();
+        const refused = await outcome(
+          pool.query(
+            `INSERT INTO "${schema}".${ACCOUNTS} (id, buyer_id, balance_stored, banned_stored, extra)
+             VALUES ($1, $2, false, false, $3::jsonb)`,
+            [hex24(99), 'b99', JSON.stringify(['not-an-object'])],
+          ),
+        );
+        expect(answerOf(refused)).toEqual({
+          code: '23514',
+          constraint: 'user_mycashbacks_extra_object',
+        });
+        expect((await stored()).accounts).toEqual([asStored(ACCOUNTS, FULL)]);
       });
     });
   },

@@ -1,0 +1,135 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/withdraw-fee-coupons?search=live"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "532",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"214-ySnjTCRr06jVTxxJ0Uu8vwI9yIw\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "13a008000000000000000001",
+          "name": "Live percent ten",
+          "description": "Synthetic description 1",
+          "discount_mode": "percent",
+          "discount_value": 10,
+          "currency": "THB",
+          "start_at": "2099-11-01T00:00:00.000Z",
+          "end_at": "2099-12-31T00:00:00.000Z",
+          "disabled": false,
+          "quantity": 50,
+          "quantity_used": 3,
+          "unlimited_quantity": false,
+          "usage_per_user": 1,
+          "applies_to": [
+            "bank_transfer"
+          ],
+          "min_withdraw_amount": 100,
+          "createdAt": "2099-11-01T06:00:00.000Z",
+          "updatedAt": "2099-11-01T06:00:00.000Z",
+          "__v": 0,
+          "code": "LIVE10"
+        }
+      ],
+      "total": 1,
+      "page": 1,
+      "limit": 20
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "withdraw_fee_coupons",
+        "pipeline": [
+          {
+            "$match": {
+              "$or": [
+                {
+                  "code": {
+                    "$regex": "live",
+                    "$options": "i"
+                  }
+                },
+                {
+                  "name": {
+                    "$regex": "live",
+                    "$options": "i"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "withdraw_fee_coupons",
+        "filter": {
+          "$or": [
+            {
+              "code": {
+                "$regex": "live",
+                "$options": "i"
+              }
+            },
+            {
+              "name": {
+                "$regex": "live",
+                "$options": "i"
+              }
+            }
+          ]
+        },
+        "limit": 20,
+        "sort": [
+          [
+            "createdAt",
+            -1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "aggregate withdraw_fee_coupons {\"aggregate\":\"withdraw_fee_coupons\",\"pipeline\":[{\"$match\":{\"$or\":[{\"code\":{\"$regex\":\"live\",\"$options\":\"i\"}},{\"name\":{\"$regex\":\"live\",\"$options\":\"i\"}}]}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "find withdraw_fee_coupons {\"find\":\"withdraw_fee_coupons\",\"filter\":{\"$or\":[{\"code\":{\"$regex\":\"live\",\"$options\":\"i\"}},{\"name\":{\"$regex\":\"live\",\"$options\":\"i\"}}]},\"sort\":{\"createdAt\":-1},\"skip\":0,\"limit\":20}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

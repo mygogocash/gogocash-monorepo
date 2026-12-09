@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/methods",
+    "body": {
+      "account_no": "8888888888",
+      "account_name": "Synthetic New Holder",
+      "bank_name": "Synthetic Bank",
+      "bank_code": "000",
+      "is_default": false
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "233",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e9-g+nCGWfTfcDbBQBQ9XXZhyPQ5vk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This account was merged into another account, so nothing was changed. Use the account it was merged into.",
+      "code": "MEMBER_ACCOUNT_MERGED",
+      "timestamp": "2099-11-15T11:49:00.000Z",
+      "path": "/withdraw/methods"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64052b000000000000000005\"}},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64052b000000000000000005\"}},\"projection\":{\"_id\":1,\"merged_into_user_id\":1},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/methods -> 409: This account was merged into another account, so nothing was changed. Use the account it was merged into.",
+          "ConflictException: This account was merged into another account, so nothing was changed. Use the account it was merged into."
+        ]
+      }
+    ],
+    "balanceGate": []
+  }
+}

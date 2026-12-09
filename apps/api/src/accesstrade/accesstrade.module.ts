@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
 import { InvolveModule } from 'src/involve/involve.module';
@@ -18,6 +20,7 @@ import { AccesstradeController } from './accesstrade.controller';
 
 @Module({
   imports: [
+    DataAccessModule,
     InvolveModule,
     // #4969: the Manual fee flag's activity log. @Optional() in
     // AccesstradeService, so accesstrade.module.spec asserts it. The three
@@ -35,6 +38,9 @@ import { AccesstradeController } from './accesstrade.controller';
       // #6398 Part 7a: the catalogue port's adapter injects it with Offer.
       // AccessTrade has no short-list guard, so nothing here reads it.
       { name: PartnerFeedBaseline.name, schema: PartnerFeedBaselineSchema },
+      // #6398 Part 7c: the catalogue port's adapter injects Brand too.
+      // Nothing in AccessTrade reads it.
+      { name: Brand.name, schema: BrandSchema },
     ]),
   ],
   controllers: [AccesstradeController],

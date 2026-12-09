@@ -17,7 +17,8 @@ export function queryReturning<T>(value: T) {
     ) => settle().then(onFulfilled, onRejected),
   };
   const query: Record<string, unknown> = {
-    ...finished,
+    exec: finished.exec,
+    then: finished.then,
     select: () => query,
     sort: () => query,
     lean: () => finished,

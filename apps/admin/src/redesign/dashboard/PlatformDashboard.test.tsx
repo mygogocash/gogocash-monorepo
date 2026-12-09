@@ -12,6 +12,8 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { escapeRegExp } from "@/lib/securityPrimitives";
+
 import {
   ADMIN_V2_OUT_OF_SCOPE_MESSAGE,
   type AdminV2DashboardCurrencyMoney,
@@ -1975,7 +1977,7 @@ describe("PlatformDashboard against the Phase 4 mock (#4378)", () => {
     await waitFor(() =>
       expect(frameLines("Sales through GoGoCash")).toEqual([
         expect.stringMatching(
-          new RegExp(`^${moneyText(usd.gmv, "USD").replace(/[.,]/g, "\\$&")}`),
+          new RegExp(`^${escapeRegExp(moneyText(usd.gmv, "USD"))}`),
         ),
       ]),
     );

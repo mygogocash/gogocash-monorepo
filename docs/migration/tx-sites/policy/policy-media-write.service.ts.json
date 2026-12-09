@@ -27,7 +27,8 @@
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "input.commit"
+        "input.commit",
+        "isMongoTransactionToken"
       ],
       "unresolved": true
     },

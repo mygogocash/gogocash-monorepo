@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/rewards?from=yesterday"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "135",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"87-ZoFesPDnrKrve5lAdavR6yEPJ+c\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "from must be a valid date",
+      "timestamp": "2099-11-15T06:07:00.000Z",
+      "path": "/admin/rewards?from=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/rewards?from=[redacted] -> 400: from must be a valid date",
+          "BadRequestException: from must be a valid date"
+        ]
+      }
+    ]
+  }
+}

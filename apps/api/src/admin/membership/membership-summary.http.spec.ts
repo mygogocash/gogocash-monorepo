@@ -25,6 +25,7 @@ import { RolesGuard } from '../roles.guard';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { AdminRegion } from '../scope/admin-region.schema';
 import { AdminScopeService } from '../scope/admin-scope.service';
+import { ADMIN_SCOPE_PORT_PROVIDER } from '../scope/admin-scope.mongo.adapter';
 import { UserAdmin } from '../user-admin/schemas/user-admin.schema';
 import { MembershipController } from './membership.controller';
 import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
@@ -703,6 +704,7 @@ describe('The membership counts for every kind of admin, through the real scope,
     app = await boot(
       [
         AdminScopeService,
+        ADMIN_SCOPE_PORT_PROVIDER,
         { provide: getModelToken(AdminRegion.name), useValue: regionModel },
         { provide: getModelToken(UserAdmin.name), useValue: userAdminModel },
         { provide: MembershipService, useValue: stores.list },

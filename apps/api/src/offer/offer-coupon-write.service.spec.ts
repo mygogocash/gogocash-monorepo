@@ -6,7 +6,11 @@ import {
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
-import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import {
+  MongoTransactionAdapter,
+  mongoSessionOf,
+} from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 
 import { MongoOfferCouponWriteAdapter } from './offer-coupon-write.mongo.adapter';
 import { OfferService } from './offer.service';
@@ -33,13 +37,13 @@ describe('OfferService coupon saves on the fake stores (#6463 Part 15)', () => {
   const stores = fakeCouponWriteStores();
 
   function serviceWith(appendRequired: jest.Mock): OfferService {
-    const positional = Array.from({ length: 23 }, () => ({}) as never);
+    const positional = Array.from({ length: 6 }, () => ({}) as never);
     const service = new (
       OfferService as unknown as new (...args: never[]) => OfferService
     )(...positional);
     // Property-injected in Nest (offer.service.ts), so set them the same way.
     Object.assign(service, {
-      adminActivity: { append: jest.fn(), appendRequired },
+      adminActivity: { append: jest.fn(), appendRequiredInTx: appendRequired },
       couponWrites: new MongoOfferCouponWriteAdapter(
         stores.couponModel as never,
         stores.offerModel as never,
@@ -205,9 +209,10 @@ describe('OfferService coupon saves on the fake stores (#6463 Part 15)', () => {
     async (_name, save) => {
       const inOpenRun: boolean[] = [];
       const appendRequired = jest.fn(
-        async (_entry: unknown, session: unknown) => {
+        async (_entry: unknown, tx: TransactionToken) => {
           // The fake session holds the run's writes until it commits.
-          inOpenRun.push((session as { pending?: unknown })?.pending != null);
+          const session = mongoSessionOf(tx) as { pending?: unknown };
+          inOpenRun.push(session?.pending != null);
         },
       );
 

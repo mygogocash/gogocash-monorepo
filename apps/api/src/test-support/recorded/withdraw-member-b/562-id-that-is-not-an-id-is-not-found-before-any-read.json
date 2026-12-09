@@ -1,0 +1,42 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/withdraw/methods/not-an-id",
+    "body": {
+      "account_no": "7777777777",
+      "account_name": "Synthetic Holder Twelve",
+      "bank_name": "Synthetic Bank",
+      "bank_code": "000",
+      "is_default": true
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "132",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"84-BlldiUapsH8KVe64A7P0068NSss\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "Withdraw method not found",
+      "timestamp": "2099-11-15T14:22:00.000Z",
+      "path": "/withdraw/methods/not-an-id"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /withdraw/methods/not-an-id -> 404: Withdraw method not found",
+          "NotFoundException: Withdraw method not found"
+        ]
+      }
+    ],
+    "balanceGate": []
+  }
+}

@@ -1,13 +1,13 @@
 import { createHash, randomBytes } from 'node:crypto';
 
 import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
+import { sha256HexDigest } from '../common/sha256-hex';
+
+import { ReauthProofPort } from './reauth-proof.port';
 import {
   REAUTH_PROOF_TTL_MS,
-  ReauthProof,
-  type ReauthProofDocument,
   type ReauthProofMethod,
   type ReauthProofPurpose,
 } from './schemas/reauth-proof.schema';
@@ -16,9 +16,9 @@ export type ReauthProofConsumeResult =
   | { ok: true; method: ReauthProofMethod }
   | { ok: false; reason: 'PROOF_INVALID' | 'PROOF_SUBJECT_MISMATCH' };
 
-/** What the database stores instead of the proof itself. */
+/** What the database stores instead of the 256-bit random proof token itself. */
 export function hashReauthProof(proof: string): string {
-  return createHash('sha256').update(proof.trim()).digest('hex');
+  return sha256HexDigest(proof.trim());
 }
 
 /**
@@ -47,10 +47,8 @@ export function hashReauthSubject(subject: string): string {
  */
 @Injectable()
 export class ReauthProofService {
-  constructor(
-    @InjectModel(ReauthProof.name)
-    private readonly proofModel: Model<ReauthProofDocument>,
-  ) {}
+  // #6399 Part 5: the store is reached only through the port.
+  constructor(private readonly proofStore: ReauthProofPort) {}
 
   async issue(input: {
     userId: string;
@@ -62,15 +60,14 @@ export class ReauthProofService {
     const now = input.now ?? new Date();
     const proof = randomBytes(32).toString('base64url');
     const expiresAt = new Date(now.getTime() + REAUTH_PROOF_TTL_MS);
-    await this.proofModel.create({
-      proof_hash: hashReauthProof(proof),
-      user_id: new Types.ObjectId(input.userId),
+    await this.proofStore.insertIssued({
+      proofHash: hashReauthProof(proof),
+      userId: new Types.ObjectId(input.userId),
       purpose: input.purpose,
       method: input.method,
-      subject_hash: hashReauthSubject(input.subject),
-      status: 'issued',
-      issued_at: now,
-      expires_at: expiresAt,
+      subjectHash: hashReauthSubject(input.subject),
+      issuedAt: now,
+      expiresAt,
     });
     return { proof, expiresAt };
   }
@@ -104,20 +101,13 @@ export class ReauthProofService {
       Number.isFinite(input.issuedAfter.getTime())
         ? input.issuedAfter
         : undefined;
-    const spent = await this.proofModel
-      .findOneAndUpdate(
-        {
-          proof_hash: hashReauthProof(proof),
-          user_id: new Types.ObjectId(input.userId),
-          purpose: input.purpose,
-          status: 'issued',
-          expires_at: { $gt: now },
-          ...(issuedAfter ? { issued_at: { $gte: issuedAfter } } : {}),
-        },
-        { $set: { status: 'consumed', consumed_at: now } },
-        { returnDocument: 'after' },
-      )
-      .exec();
+    const spent = await this.proofStore.spend({
+      proofHash: hashReauthProof(proof),
+      userId: new Types.ObjectId(input.userId),
+      purpose: input.purpose,
+      now,
+      ...(issuedAfter ? { issuedAfter } : {}),
+    });
     if (!spent) return { ok: false, reason: 'PROOF_INVALID' };
     if (spent.subject_hash !== hashReauthSubject(input.subject)) {
       return { ok: false, reason: 'PROOF_SUBJECT_MISMATCH' };

@@ -1,0 +1,5 @@
+# A test of a hide write names the field that makes the programme unavailable
+
+- Lesson: When a switch test pins what a store write sets, assert the field that carries the behaviour (here `partner_availability: 'unavailable'`), not only the audit and actor fields beside it. A recorder that always answers `matchedCount: 1` makes the caller report a hide and send its alert whatever the `$set` holds, so a `toMatchObject` on the actor fields alone passes when the adapter drops the field that actually hides the programme. Check each such assertion with a mutant that removes the field from the write and see the case go red.
+- Why: On #6465 Part 11 the paused-page case in `involve-catalogue-switch.scenarios.ts` asserted the `tracking_liveness_applied_by_*` fields only. CodeRabbit (CR1) showed it still passed when `tryHideLiveOnPausedHop` wrote a `$set` without `partner_availability`. The case now asserts the field and fails on that mutant on both legs.
+- Source: #6465 Part 11, fix round 1 (PR #7781)

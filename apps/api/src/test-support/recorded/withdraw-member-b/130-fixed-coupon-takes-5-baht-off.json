@@ -1,0 +1,55 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/preview-fee",
+    "body": {
+      "amount": 500,
+      "currency": "THB",
+      "method": "bank_transfer",
+      "coupon_code": "FIXED5"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "254",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"fe-ndVLLCeiQk9wWG1VX8q4+uhQ6Vk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "ok": true,
+      "available_balance": 1000,
+      "min_withdraw": 100,
+      "base_fee": 20,
+      "discount": 5,
+      "final_fee": 15,
+      "you_will_receive": 485,
+      "remaining_cashback": 500,
+      "currency": "THB",
+      "coupon": {
+        "code": "FIXED5",
+        "name": "Synthetic coupon FIXED5",
+        "id": "64050e000000000000000001"
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      "aggregate withdraw_fee_coupon_redemptions {\"aggregate\":\"withdraw_fee_coupon_redemptions\",\"pipeline\":[{\"$match\":{\"coupon_id\":{\"$oid\":\"64050e000000000000000001\"},\"user_id\":{\"$oid\":\"64052b000000000000000001\"}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find feerates {\"find\":\"feerates\",\"filter\":{},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64052b000000000000000001\"}},\"projection\":{\"market\":1},\"limit\":1,\"singleBatch\":true}",
+      "find withdraw_fee_coupons {\"find\":\"withdraw_fee_coupons\",\"filter\":{\"code\":\"FIXED5\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [],
+    "balanceGate": [
+      [
+        "checkWithdraw",
+        "64052b000000000000000001",
+        null,
+        null
+      ]
+    ]
+  }
+}

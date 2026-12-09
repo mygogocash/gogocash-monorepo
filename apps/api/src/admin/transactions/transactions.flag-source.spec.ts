@@ -23,6 +23,7 @@ import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.optio
 import { mongoFilterMatches } from 'src/test-support/mongo-filter-match';
 import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 
+import { MongoAdminActivityAdapter } from '../activity/admin-activity.mongo.adapter';
 import {
   AdminActivityService,
   type AppendActivityInput,
@@ -910,7 +911,9 @@ describe('Every new transaction.flag event names the row market (#5305)', () => 
 
   it('a TH-only admin sees the transaction.flag event for a TH row in GET /admin/activity, and not a VN row', async () => {
     const store = activityStore();
-    const activity = new AdminActivityService(store.model as never);
+    const activity = new AdminActivityService(
+      new MongoAdminActivityAdapter(store.model as never),
+    );
     const conversions = storeOver(CONVERSIONS);
     const service = new TransactionsService(
       new MongoTransactionsAdapter(
@@ -951,7 +954,9 @@ describe('Every new transaction.flag event names the row market (#5305)', () => 
   it('a TH-only admin also sees a refusal on a TH row', async () => {
     process.env[SWITCH] = '1';
     const store = activityStore();
-    const activity = new AdminActivityService(store.model as never);
+    const activity = new AdminActivityService(
+      new MongoAdminActivityAdapter(store.model as never),
+    );
     const service = new TransactionsService(
       new MongoTransactionsAdapter(
         storeOver(CONVERSIONS).model as never,

@@ -30,7 +30,10 @@ import {
 } from '@gogocash/contracts';
 
 import { FEATURE_ERROR_CODES } from 'src/common/feature-error-codes';
-import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
+import {
+  mongoSessionOf,
+  mongoTokenFor,
+} from 'src/data-access/transaction.mongo.adapter';
 
 import {
   ADMIN_GEO_OUT_OF_SCOPE,
@@ -156,7 +159,7 @@ describe('BrandJoinService (#5486 slice C)', () => {
     withNormalWrite: jest.Mock;
     withIntegrityMutationWithTx: jest.Mock;
   };
-  let activity: { appendRequired: jest.Mock };
+  let activity: { appendRequiredInTx: jest.Mock };
   let campaignRows: Array<Record<string, unknown>>;
   let members: Array<Record<string, unknown>>;
   let service: BrandJoinService;
@@ -169,7 +172,7 @@ describe('BrandJoinService (#5486 slice C)', () => {
     expect(offerModel.updateOne).not.toHaveBeenCalled();
     expect(brandModel.updateOne).not.toHaveBeenCalled();
     expect(joinModel.create).not.toHaveBeenCalled();
-    expect(activity.appendRequired).not.toHaveBeenCalled();
+    expect(activity.appendRequiredInTx).not.toHaveBeenCalled();
   };
 
   beforeEach(() => {
@@ -201,7 +204,7 @@ describe('BrandJoinService (#5486 slice C)', () => {
       withNormalWrite: jest.fn(({ enforced }) => enforced()),
       withIntegrityMutationWithTx: jest.fn((work) => work(freshToken())),
     };
-    activity = { appendRequired: jest.fn().mockResolvedValue(undefined) };
+    activity = { appendRequiredInTx: jest.fn().mockResolvedValue(undefined) };
     service = new BrandJoinService(
       new MongoBrandJoinAdapter(
         offerModel as never,
@@ -275,7 +278,7 @@ describe('BrandJoinService (#5486 slice C)', () => {
         status: 'joined',
         joined_by: ACTOR,
       });
-      expect(activity.appendRequired).toHaveBeenCalledWith(
+      expect(activity.appendRequiredInTx).toHaveBeenCalledWith(
         expect.objectContaining({
           actor_type: 'admin',
           actor_id: 'admin-1',
@@ -298,6 +301,9 @@ describe('BrandJoinService (#5486 slice C)', () => {
             program_after: { brand_id: String(SHOPEE) },
           }),
         }),
+        expect.objectContaining({ kind: 'transaction-token' }),
+      );
+      expect(mongoSessionOf(activity.appendRequiredInTx.mock.calls[0][1])).toBe(
         SESSION,
       );
       expect(result).toEqual({
@@ -352,7 +358,7 @@ describe('BrandJoinService (#5486 slice C)', () => {
       joinModel.findOne.mockReturnValue(q({ ...docs[0], _id: JOIN }));
       offerModel.updateOne.mockClear();
       joinModel.create.mockClear();
-      activity.appendRequired.mockClear();
+      activity.appendRequiredInTx.mockClear();
 
       // The same picks in another order are the same body.
       const again = await service.join(
@@ -368,7 +374,7 @@ describe('BrandJoinService (#5486 slice C)', () => {
       expect(again.join.undo_id).toBe(String(JOIN));
       expect(offerModel.updateOne).not.toHaveBeenCalled();
       expect(joinModel.create).not.toHaveBeenCalled();
-      expect(activity.appendRequired).not.toHaveBeenCalled();
+      expect(activity.appendRequiredInTx).not.toHaveBeenCalled();
     });
 
     it('given a retry after Undo > then it answers the join as it is now (undone) and joins nothing', async () => {
@@ -422,7 +428,7 @@ describe('BrandJoinService (#5486 slice C)', () => {
       brandModel.findById.mockClear();
       brandModel.updateOne.mockClear();
       joinModel.create.mockClear();
-      activity.appendRequired.mockClear();
+      activity.appendRequiredInTx.mockClear();
 
       const r = await refusal(service.join(DTO, TH_ONLY, ACTOR));
 
@@ -607,7 +613,9 @@ describe('BrandJoinService (#5486 slice C)', () => {
       );
       expect(result.join.countries).toEqual(['TH']);
       expect(offerModel.find).toHaveBeenCalledWith({ brand_id: SHOPEE });
-      expect(activity.appendRequired.mock.calls[0][0].metadata).toMatchObject({
+      expect(
+        activity.appendRequiredInTx.mock.calls[0][0].metadata,
+      ).toMatchObject({
         market: 'TH',
         scope_kind: 'country',
       });
@@ -815,7 +823,7 @@ describe('BrandJoinService (#5486 slice C)', () => {
       expect(r.code).toBe('BRAND_JOIN_CHANGED');
       expect(r.message).toBe(ADMIN_V2_BRAND_JOIN_CHANGED_MESSAGE);
       expect(joinModel.create).not.toHaveBeenCalled();
-      expect(activity.appendRequired).not.toHaveBeenCalled();
+      expect(activity.appendRequiredInTx).not.toHaveBeenCalled();
     });
 
     it('given the brand was deleted or switched off during the join > then nothing is joined', async () => {
@@ -874,7 +882,9 @@ describe('BrandJoinService (#5486 slice C)', () => {
     });
 
     it('given the activity entry cannot be written > then the join fails with it', async () => {
-      activity.appendRequired.mockRejectedValueOnce(new Error('audit down'));
+      activity.appendRequiredInTx.mockRejectedValueOnce(
+        new Error('audit down'),
+      );
       await expect(service.join(DTO, HQ_ACCESS, ACTOR)).rejects.toThrow(
         'audit down',
       );
@@ -882,7 +892,9 @@ describe('BrandJoinService (#5486 slice C)', () => {
 
     it('given category integrity is not active > then a later failure puts the program back', async () => {
       useLegacyWrites();
-      activity.appendRequired.mockRejectedValueOnce(new Error('audit down'));
+      activity.appendRequiredInTx.mockRejectedValueOnce(
+        new Error('audit down'),
+      );
 
       await expect(service.join(DTO, HQ_ACCESS, ACTOR)).rejects.toThrow(
         'audit down',
@@ -912,7 +924,9 @@ describe('BrandJoinService (#5486 slice C)', () => {
         .mockImplementation(() => undefined);
       try {
         useLegacyWrites();
-        activity.appendRequired.mockRejectedValueOnce(new Error('audit down'));
+        activity.appendRequiredInTx.mockRejectedValueOnce(
+          new Error('audit down'),
+        );
         // The join's write matches; the guarded put-back then matches
         // nothing, as another writer approved or switched the program.
         offerModel.updateOne
@@ -1004,7 +1018,7 @@ describe('BrandJoinService (#5486 slice C)', () => {
         },
         { session: SESSION, returnDocument: 'after' },
       );
-      expect(activity.appendRequired).toHaveBeenCalledWith(
+      expect(activity.appendRequiredInTx).toHaveBeenCalledWith(
         expect.objectContaining({
           action: 'brand.join.undone',
           entity_type: 'brand',
@@ -1021,6 +1035,9 @@ describe('BrandJoinService (#5486 slice C)', () => {
             program_after: { brand_id: null },
           }),
         }),
+        expect.objectContaining({ kind: 'transaction-token' }),
+      );
+      expect(mongoSessionOf(activity.appendRequiredInTx.mock.calls[0][1])).toBe(
         SESSION,
       );
       expect(result).toMatchObject({
@@ -1071,7 +1088,7 @@ describe('BrandJoinService (#5486 slice C)', () => {
       expect(result.replayed).toBe(true);
       expect(result.join.status).toBe('undone');
       expect(offerModel.updateOne).not.toHaveBeenCalled();
-      expect(activity.appendRequired).not.toHaveBeenCalled();
+      expect(activity.appendRequiredInTx).not.toHaveBeenCalled();
     });
 
     it('given the program moved to another brand since > then nothing is undone and it says so', async () => {
@@ -1084,7 +1101,7 @@ describe('BrandJoinService (#5486 slice C)', () => {
       expect(r.code).toBe('BRAND_JOIN_UNDO_CHANGED');
       expect(r.message).toBe(ADMIN_V2_BRAND_JOIN_UNDO_MOVED_MESSAGE);
       expect(joinModel.findOneAndUpdate).not.toHaveBeenCalled();
-      expect(activity.appendRequired).not.toHaveBeenCalled();
+      expect(activity.appendRequiredInTx).not.toHaveBeenCalled();
     });
 
     it('given the program went live since > then nothing is undone, so no live program is left with no brand', async () => {
@@ -1136,7 +1153,9 @@ describe('BrandJoinService (#5486 slice C)', () => {
 
     it('given category integrity is not active > then a later failure puts the brand back on the program', async () => {
       useLegacyWrites();
-      activity.appendRequired.mockRejectedValueOnce(new Error('audit down'));
+      activity.appendRequiredInTx.mockRejectedValueOnce(
+        new Error('audit down'),
+      );
       await expect(
         service.undo(String(JOIN), HQ_ACCESS, ACTOR),
       ).rejects.toThrow('audit down');
@@ -1164,7 +1183,9 @@ describe('BrandJoinService (#5486 slice C)', () => {
         .mockImplementation(() => undefined);
       try {
         useLegacyWrites();
-        activity.appendRequired.mockRejectedValueOnce(new Error('audit down'));
+        activity.appendRequiredInTx.mockRejectedValueOnce(
+          new Error('audit down'),
+        );
         offerModel.updateOne
           .mockResolvedValueOnce({ matchedCount: 1 })
           .mockResolvedValueOnce({ matchedCount: 0 });

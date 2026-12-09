@@ -8,6 +8,7 @@ import type {
   SupportChatThread,
 } from './support-chat.port';
 import { SupportChatService } from './support-chat.service';
+import { MongoSupportInboxMemberAdapter } from './support-inbox-member.mongo.adapter';
 
 /**
  * #6468 Part 5: `SupportChatService` against a stub `SupportChatPort`, which
@@ -97,7 +98,7 @@ function setup() {
     }),
   };
   const chat = new SupportChatService(
-    users as never,
+    new MongoSupportInboxMemberAdapter(users as never),
     inbox as never,
     contexts as never,
     port as unknown as SupportChatPort,

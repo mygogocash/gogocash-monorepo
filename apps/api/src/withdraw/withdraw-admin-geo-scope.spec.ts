@@ -6,6 +6,7 @@ import {
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 import { WithdrawService } from './withdraw.service';
+import { withStandInWithdrawReads } from './testing/stand-in-withdraw-reads';
 
 const TH_ACCESS: AdminGeoAccess = {
   scope: { kind: 'country', countryCodes: ['TH'] },
@@ -42,30 +43,32 @@ function makeService(deps: {
   return {
     conversionModel,
     feeRateModel,
-    service: new WithdrawService(
-      (deps.userModel ?? { findOne: jest.fn() }) as never,
-      {} as never,
-      feeRateModel as never,
-      {} as never,
-      conversionModel as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      (deps.userMyCashbackModel ?? { findById: jest.fn() }) as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
+    service: withStandInWithdrawReads(
+      new WithdrawService(
+        (deps.userModel ?? { findOne: jest.fn() }) as never,
+        {} as never,
+        feeRateModel as never,
+        {} as never,
+        conversionModel as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        (deps.userMyCashbackModel ?? { findById: jest.fn() }) as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+      ),
     ),
   };
 }

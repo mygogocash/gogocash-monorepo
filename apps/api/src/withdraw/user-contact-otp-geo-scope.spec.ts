@@ -2,6 +2,7 @@ import { ForbiddenException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { UserContactOtpService } from './user-contact-otp.service';
+import { MongoUserContactOtpAdapter } from './user-contact-otp.mongo.adapter';
 import {
   ADMIN_GEO_OUT_OF_SCOPE,
   type AdminGeoAccess,
@@ -39,11 +40,13 @@ function makeService(market: string | null) {
     findOne: jest.fn(),
   };
   const service = new UserContactOtpService(
-    otpModel as never,
-    userModel as never,
+    new MongoUserContactOtpAdapter(
+      otpModel as never,
+      userModel as never,
+      { find: jest.fn() } as never,
+    ),
     { sendOtp: jest.fn() } as never,
     { dispatch: jest.fn() } as never,
-    { find: jest.fn() } as never,
     { incrementSessionVersion: jest.fn().mockResolvedValue(1) } as never,
   );
   return { service, otpModel, userModel };

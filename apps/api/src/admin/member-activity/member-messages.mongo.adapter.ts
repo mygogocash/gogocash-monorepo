@@ -1,9 +1,13 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { ADMIN_V2_MEMBER_MESSAGE_CHANNELS } from '@gogocash/contracts';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { NotificationDelivery } from 'src/notification/schemas/notification-delivery.schema';
 import {
   MEMBER_MESSAGES_MAX_TIME_MS,
@@ -12,6 +16,7 @@ import {
   type MemberMessagesPageQuery,
   type MemberMessagesQuery,
 } from './member-messages.port';
+import { PostgresMemberMessagesAdapter } from './member-messages.postgres.adapter';
 
 /**
  * The fields the read takes. Never `vars` (the in-app row's amount, merchant
@@ -82,8 +87,28 @@ function filterOf(query: MemberMessagesQuery): Record<string, unknown> {
   };
 }
 
-/** The Messages tab's port, on MongoDB, for the admin module's providers. */
+/** The Messages tab's port, switching between MongoDB and PostgreSQL via `DATA_STORE`. */
 export const MEMBER_MESSAGES_PORT_PROVIDER: Provider = {
   provide: MemberMessagesPort,
-  useClass: MongoMemberMessagesAdapter,
+  useFactory: (
+    pool?: Pool | null,
+    deliveryModel?: Model<NotificationDelivery>,
+  ): MemberMessagesPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresMemberMessagesAdapter(pool);
+    }
+    if (!deliveryModel) {
+      throw new Error(
+        'NotificationDelivery Mongoose model is required when DATA_STORE is not postgres',
+      );
+    }
+    return new MongoMemberMessagesAdapter(deliveryModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(NotificationDelivery.name), optional: true },
+  ],
 };

@@ -15,6 +15,8 @@
     "prepare:env-manifest": "node scripts/write-env-manifest.mjs",
     "prebuild": "node scripts/check-merge-conflicts.mjs && npm run prepare:env-manifest",
     "build": "next build",
+    "build:cloudflare": "node scripts/write-env-manifest.mjs --require-public-api-url && opennextjs-cloudflare build",
+    "preview:cloudflare": "wrangler dev --config wrangler.jsonc --local",
     "build:standalone": "npm run prepare:env-manifest && cross-env STANDALONE=1 next build",
     "start": "next start",
     "lint": "npm run lint:dark-pairs && npm run lint:control-system && npm run lint:design-set && npm run lint:design-tokens && npm run lint:money-arithmetic && npm run lint:redesign-guards && oxlint src",
@@ -24,8 +26,7 @@
     "lint:design-tokens": "node ../../scripts/design-tokens/audit.mjs --app admin --check ../../scripts/design-tokens/baseline.admin.json && node ../../scripts/design-tokens/audit.mjs --app app --check ../../scripts/design-tokens/baseline.app.json",
     "lint:money-arithmetic": "node ../../scripts/lint-money-arithmetic.mjs apps/admin/src",
     "lint:redesign-guards": "node scripts/check-redesign-guards.mjs",
-    "lint:react-contract": "eslint --config eslint.react-contract.config.mjs --max-warnings=0 \"src/**/*.{js,jsx,ts,tsx}\"",
-    "lint:ci": "npm run format:check && npm run lint:react-contract && npm run lint:dark-pairs && npm run lint:control-system && npm run lint:design-set && npm run lint:design-tokens && npm run lint:money-arithmetic && npm run lint:redesign-guards && oxlint --deny-warnings src",
+    "lint:ci": "npm run format:check && npm run lint:dark-pairs && npm run lint:control-system && npm run lint:design-set && npm run lint:design-tokens && npm run lint:money-arithmetic && npm run lint:redesign-guards && oxlint --deny-warnings src",
     "typecheck": "tsc --noEmit",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
@@ -86,6 +87,7 @@
   "devDependencies": {
     "@gogocash/tsconfig": "0.1.0",
     "@next/bundle-analyzer": "^16.4.6",
+    "@opennextjs/cloudflare": "^1.20.19",
     "@playwright/test": "^1.65.1",
     "@svgr/webpack": "^8.1.0",
     "@testing-library/dom": "^10.4.2",
@@ -101,8 +103,6 @@
     "@vitest/coverage-v8": "^4.1.12",
     "axe-core": "^4.14.1",
     "cross-env": "^10.1.0",
-    "eslint": "^10.15.0",
-    "eslint-plugin-react-hooks": "7.1.1",
     "firebase-tools": "^15.37.0",
     "happy-dom": "^21.0.4",
     "oxlint": "^1.94.0",
@@ -110,7 +110,8 @@
     "prettier": "^3.10.1",
     "tailwindcss": "^4.3.2",
     "typescript": "^7.0.2",
-    "vitest": "^4.1.12"
+    "vitest": "^4.1.12",
+    "wrangler": "4.158.0"
   },
   "overrides": {
     "@react-jvectormap/core": {

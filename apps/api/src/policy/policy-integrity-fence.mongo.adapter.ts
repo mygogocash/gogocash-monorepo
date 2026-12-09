@@ -115,11 +115,6 @@ export class MongoPolicyIntegrityFenceAdapter
   }
 }
 
-export const POLICY_INTEGRITY_FENCE_PORT_PROVIDER: Provider = {
-  provide: PolicyIntegrityFencePort,
-  useExisting: MongoPolicyIntegrityFenceAdapter,
-};
-
 export const POLICY_FENCE_CALLER_SESSION_PROVIDER: Provider = {
   provide: PolicyFenceCallerSession,
   useExisting: MongoPolicyIntegrityFenceAdapter,

@@ -1,0 +1,100 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/point/update-quest-social/64035e000000000000000301"
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "165",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a5-ll1+cpcWotoFVCEF7rRjIUPEs/I\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Social reward campaign cap reached",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/point/update-quest-social/64035e000000000000000301"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "socialrewards",
+        "filter": {
+          "_id": {
+            "$oid": "64035e000000000000000301"
+          },
+          "user_id": {
+            "$oid": "64035e000000000000000201"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "$or": [
+            {
+              "reward_model": {
+                "$exists": false
+              }
+            },
+            {
+              "reward_model": "legacy_v1"
+            }
+          ],
+          "_id": {
+            "$oid": "64035e000000000000000101"
+          },
+          "legacy_payout_reconciliation_status": "ready",
+          "legacy_payout_reconciliation_version": 1
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "aggregate",
+        "collection": "socialrewards",
+        "pipeline": [
+          {
+            "$match": {
+              "quest_id": {
+                "$oid": "64035e000000000000000101"
+              },
+              "user_id": {
+                "$oid": "64035e000000000000000201"
+              },
+              "reward_status": true
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "inTransaction": false
+      }
+    ],
+    "socialrewards": [],
+    "points": [],
+    "AnalyticsService.capture": [],
+    "QuestProvisionalScoreService.refreshPointDerivedProjection": [],
+    "warnings": [],
+    "errors": [
+      "PATCH /point/update-quest-social/64035e000000000000000301 -> 409: Social reward campaign cap reached"
+    ]
+  }
+}

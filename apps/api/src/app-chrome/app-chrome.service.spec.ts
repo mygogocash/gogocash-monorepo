@@ -522,6 +522,29 @@ describe('AppChromeService', () => {
     );
   });
 
+  it('seedLaunchFavorites > dispatches market seeds concurrently without waiting sequentially', async () => {
+    const started: string[] = [];
+    let releaseFirst: (() => void) | undefined;
+    const firstBlocked = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    entryModel.updateOne.mockImplementation(
+      async (filter: { market: string }) => {
+        started.push(filter.market);
+        if (started.length === 1) {
+          await firstBlocked;
+        }
+        return {};
+      },
+    );
+
+    const pending = service.seedLaunchFavorites();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(started).toEqual(['VN', 'PH']);
+    releaseFirst?.();
+    await expect(pending).resolves.toBeUndefined();
+  });
+
   it('getView > given a registered ID > then the matrix includes compiled-default chrome for it', async () => {
     countries.list.mockResolvedValue({
       countries: [

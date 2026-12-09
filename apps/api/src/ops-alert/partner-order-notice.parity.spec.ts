@@ -12,10 +12,6 @@ import {
   startTestPostgres,
   type TestPostgres,
 } from 'src/test-support/local-postgres';
-import {
-  prismaOnPool,
-  type SpecPrismaClient,
-} from 'src/test-support/prisma-on-pool';
 
 import { POSTBACK_AWAITS_PULL_NOTICE_REASON } from './partner-order-notice';
 import { MongoPartnerOrderNoticeAdapter } from './partner-order-notice.mongo.adapter';
@@ -199,7 +195,6 @@ describeBoth(
     let server: TestPostgres;
     let schema: string;
     let pool: ReturnType<TestPostgres['newPool']>;
-    let prisma: SpecPrismaClient;
     let mongoPort: PartnerOrderNoticePort;
     let postgresPort: PartnerOrderNoticePort;
 
@@ -222,13 +217,11 @@ describeBoth(
       server = await startTestPostgres();
       schema = await server.createSchema('parity');
       pool = server.newPool(4);
-      prisma = await prismaOnPool(pool);
       await applyMigrationFile(pool, '0012_partner_order_notices.sql', schema);
-      postgresPort = new PostgresPartnerOrderNoticeAdapter(prisma, schema);
+      postgresPort = new PostgresPartnerOrderNoticeAdapter(pool, schema);
     });
 
     afterAll(async () => {
-      await prisma?.$disconnect().catch(() => undefined);
       await connection?.dropDatabase().catch(() => undefined);
       await connection?.close();
       await server?.stop();

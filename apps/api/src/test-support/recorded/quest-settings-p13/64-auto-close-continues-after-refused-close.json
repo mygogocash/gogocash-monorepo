@@ -1,0 +1,51 @@
+{
+  "call": {
+    "service": "autoClose",
+    "method": "sweep",
+    "refused": "6403a1300000000000000064"
+  },
+  "output": {
+    "closed": 1,
+    "refused": 1
+  },
+  "effects": {
+    "wire": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "transaction": "none",
+        "command": "{\"find\":\"quests\",\"filter\":{\"status\":{\"$ne\":\"close\"}},\"projection\":{\"_id\":1,\"status\":1,\"start_date\":1,\"end_date\":1,\"campaign_revision\":1}}"
+      }
+    ],
+    "failedStoreWire": [],
+    "preflightReadRound": [],
+    "quests": [],
+    "activity": [],
+    "partnerRegistry": [],
+    "closeQuest": [
+      [
+        {
+          "quest_id": "6403a1300000000000000064",
+          "expected_campaign_revision": 0,
+          "status": "close"
+        }
+      ],
+      [
+        {
+          "quest_id": "6403a1300000000000000065",
+          "expected_campaign_revision": 4,
+          "status": "close"
+        }
+      ]
+    ],
+    "duplicates": [],
+    "logs": [
+      {
+        "level": "warn",
+        "args": [
+          "Quest auto-close refused for 6403a1300000000000000064: Synthetic stale revision"
+        ]
+      }
+    ]
+  }
+}

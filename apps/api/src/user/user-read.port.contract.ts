@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 
 import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 
+import { describeUserReadIngestCases } from './user-read-ingest.contract-cases';
 import { describeUserReadListCases } from './user-read-0c.contract-cases';
 
 import type {
@@ -50,6 +51,18 @@ export interface UserReadContractHarness {
    * different error, is false.
    */
   isStoreDownError(error: unknown): boolean;
+  /**
+   * True when the backing schema distinguishes omitted keys from explicit BSON
+   * `null`. Defaults to true; PostgreSQL `0005_core_users.sql` treats SQL NULL
+   * as omitted (no null-marker columns on `users`).
+   */
+  supportsExplicitNullKeys?: boolean;
+  /**
+   * True when the backing schema permits non-ObjectId `merged_into_user_id`
+   * values. Defaults to true; PostgreSQL `0005_core_users.sql` enforces
+   * `CHECK (merged_into_user_id ~ '^[0-9a-f]{24}$')`.
+   */
+  supportsNonObjectIdMergePointers?: boolean;
 }
 
 /** The market read's bound, documented on `findMarketById`. */
@@ -204,6 +217,7 @@ export function describeUserReadPortContract(
     });
 
     it('a stored null market stays null', async () => {
+      if (h.supportsExplicitNullKeys === false) return;
       await h.store(member(PRESENT, { market: null }));
 
       const row = await h.port().findMarketById(PRESENT);
@@ -360,15 +374,18 @@ export function describeUserReadPortContract(
       const row = await h.port().findGoGoPassMemberById(PRESENT);
 
       expectPlainRow(row);
-      expect(keysOf(row as UserGoGoPassMemberRow)).toEqual([
-        '_id',
-        'anonymized_at',
-        'market',
-        'username',
-      ]);
+      const expectedKeys =
+        h.supportsExplicitNullKeys === false
+          ? ['_id', 'market', 'username']
+          : ['_id', 'anonymized_at', 'market', 'username'];
+      expect(keysOf(row as UserGoGoPassMemberRow)).toEqual(expectedKeys);
       expect((row as UserGoGoPassMemberRow).username).toBe('member-one');
       expect((row as UserGoGoPassMemberRow).market).toBe('TH');
-      expect((row as UserGoGoPassMemberRow).anonymized_at).toBeNull();
+      if (h.supportsExplicitNullKeys !== false) {
+        expect((row as UserGoGoPassMemberRow).anonymized_at).toBeNull();
+      } else {
+        expect((row as UserGoGoPassMemberRow).anonymized_at).toBeUndefined();
+      }
       expect(row).not.toHaveProperty('email');
       await expect(h.port().findGoGoPassMemberById(ABSENT)).resolves.toBeNull();
     });
@@ -389,14 +406,20 @@ export function describeUserReadPortContract(
       const row = await h.port().findMyCashbackClaimSubjectById(PRESENT);
 
       expectPlainRow(row);
-      expect(keysOf(row as UserMyCashbackClaimSubjectRow)).toEqual([
-        '_id',
-        'anonymized_at',
-        'country',
-        'deletion_requested_at',
-        'disabled',
-        'market',
-      ]);
+      const expectedKeys =
+        h.supportsExplicitNullKeys === false
+          ? ['_id', 'country', 'deletion_requested_at', 'disabled', 'market']
+          : [
+              '_id',
+              'anonymized_at',
+              'country',
+              'deletion_requested_at',
+              'disabled',
+              'market',
+            ];
+      expect(keysOf(row as UserMyCashbackClaimSubjectRow)).toEqual(
+        expectedKeys,
+      );
       expect((row as UserMyCashbackClaimSubjectRow).market).toBe('VN');
       expect((row as UserMyCashbackClaimSubjectRow).disabled).toBe(false);
       expect(row).not.toHaveProperty('email');
@@ -542,5 +565,6 @@ export function describeUserReadPortContract(
     });
 
     describeUserReadListCases(() => h);
+    describeUserReadIngestCases(() => h);
   });
 }

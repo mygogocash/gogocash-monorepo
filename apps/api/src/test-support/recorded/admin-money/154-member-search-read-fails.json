@@ -1,0 +1,74 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/withdraw-all?search=alpha"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "138",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8a-omRP3qXrR75XPu5CB2j4PRHRDAE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T07:34:00.000Z",
+      "path": "/admin/withdraw-all?search=[redacted]"
+    }
+  },
+  "effects": {
+    "wire": [
+      "distinct withdraws {\"distinct\":\"withdraws\",\"key\":\"user_id\",\"query\":{\"parent_withdraw_id\":null}}"
+    ],
+    "ordered": "not kept: a read route starts its reads together",
+    "rows": {},
+    "activity": [],
+    "media": [],
+    "outside": [],
+    "fx": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/withdraw-all?search=[redacted] -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "failures": [
+      {
+        "model": "User",
+        "method": "find",
+        "nth": 1,
+        "call": [
+          {
+            "_id": {
+              "$in": [
+                "6405031a0100000000000001",
+                "6405031a0100000000000002",
+                "6405031a0100000000000004",
+                "6405031a0100000000000063"
+              ]
+            },
+            "$or": [
+              {
+                "email": {
+                  "$regex": "alpha",
+                  "$options": "i"
+                }
+              },
+              {
+                "username": {
+                  "$regex": "alpha",
+                  "$options": "i"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

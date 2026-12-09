@@ -90,6 +90,7 @@ const OFFER_PUBLIC_MAX_PAGE = 1000;
  */
 const OFFER_ADMIN_MAX_LIMIT = 500;
 const OFFER_ADMIN_DEFAULT_LIMIT = 10;
+const OFFER_ADMIN_MAX_PAGE = 10_000;
 
 /** Clamp to [1, max], mapping NaN/0/negative to `fallback`. */
 function clampPositiveInt(raw: unknown, fallback: number, max: number): number {
@@ -431,7 +432,7 @@ export class OfferController {
       'Admin-only launch-market scope. An unsupported value is ignored (the full list is returned) rather than rejected.',
   })
   findAllAdmin(@Req() request: Request) {
-    const page = request.query.page ? Number(request.query.page) : 1;
+    const page = clampPositiveInt(request.query.page, 1, OFFER_ADMIN_MAX_PAGE);
     const limit = clampPositiveInt(
       request.query.limit,
       OFFER_ADMIN_DEFAULT_LIMIT,

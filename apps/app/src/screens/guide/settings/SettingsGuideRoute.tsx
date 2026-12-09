@@ -2,6 +2,7 @@ import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { Linking, Platform } from "react-native";
 
+import { safeHttpUrl } from "@mobile/api/safeHttpUrl";
 import { GuideSheetPresence } from "@mobile/design/guide/GuideSheet";
 import { closurePayoutNotice } from "@mobile/account/accountClosurePayout";
 import { useAccountDataRights } from "@mobile/account/useAccountDataRights";
@@ -135,7 +136,10 @@ export function SettingsGuideRoute() {
         onManage: isGoGoPassEnabled()
           ? () => router.push("/membership" as never)
           : manageLink.kind === "link"
-            ? () => void Linking.openURL(manageLink.url)
+            ? () => {
+                const safeUrl = safeHttpUrl(manageLink.url);
+                if (safeUrl) void Linking.openURL(safeUrl).catch(() => undefined);
+              }
             : null,
       }
     : null;
@@ -199,7 +203,10 @@ export function SettingsGuideRoute() {
       }}
       onBack={() => goBackOr(router, "/profile")}
       onDownload={() => setDownloadOpen(true)}
-      onOpenCommunity={(href) => void Linking.openURL(href)}
+      onOpenCommunity={(href) => {
+        const safeUrl = safeHttpUrl(href);
+        if (safeUrl) void Linking.openURL(safeUrl).catch(() => undefined);
+      }}
       onTerms={() => router.push("/terms-of-service" as never)}
       password={
         changePassword

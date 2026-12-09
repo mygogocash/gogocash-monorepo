@@ -1,4 +1,4 @@
-import { Injectable, type Provider } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
 
@@ -124,9 +124,3 @@ export class MongoQuestOutboxAdapter extends QuestOutboxPort {
     return result.modifiedCount;
   }
 }
-
-/** The QuestOutbox port, on MongoDB, for a module's providers. */
-export const QUEST_OUTBOX_PORT_PROVIDER: Provider = {
-  provide: QuestOutboxPort,
-  useClass: MongoQuestOutboxAdapter,
-};

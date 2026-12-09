@@ -19,6 +19,7 @@ import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { WebMcpBudgetGuard } from 'src/auth/webmcp-budget.guard';
 import { SanitisedExceptionFilter } from 'src/common/sanitised-exception.filter';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from '../activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { AdminActivityEvent } from '../activity/schemas/admin-activity-event.schema';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
@@ -222,6 +223,7 @@ async function makeApp() {
       WebMcpBudgetGuard,
       RateLimitGuard,
       AdminActivityService,
+      ADMIN_ACTIVITY_PORT_PROVIDER,
       { provide: AdminScopeService, useValue: scope },
       {
         provide: getModelToken(AdminActivityEvent.name),

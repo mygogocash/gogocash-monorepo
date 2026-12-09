@@ -6,6 +6,7 @@ import { HQ_ACCESS, type AdminGeoAccess } from '../admin/scope/admin-geo-scope';
 import { SupportChatContextService } from './support-chat-context.service';
 import { MongoSupportChatAdapter } from './support-chat.mongo.adapter';
 import { SupportChatService } from './support-chat.service';
+import { MongoSupportInboxMemberRecordsAdapter } from './support-inbox-member-records.mongo.adapter';
 import { SupportInboxService } from './support-inbox.service';
 import { MongoSupportInboxListAdapter } from './support-inbox-list.mongo.adapter';
 import { MongoSupportInboxSendAdapter } from './support-inbox-send.mongo.adapter';
@@ -13,6 +14,7 @@ import { MongoSupportInboxStoreAdapter } from './support-inbox-store.mongo.adapt
 import { MongoSupportInboxThreadAdapter } from './support-inbox-thread.mongo.adapter';
 import { MongoSupportLineAutoAckAdapter } from './support-line-auto-ack.mongo.adapter';
 import { encodeSupportCursor } from './support-paging';
+import { MongoSupportInboxMemberAdapter } from './support-inbox-member.mongo.adapter';
 
 /**
  * S10 (plan 2026-09-27 §5.3, §5.5, §7, §13): in-app support chat core.
@@ -2802,9 +2804,12 @@ function makeFakes(options: { failIndexes?: boolean } = {}) {
   };
 
   const inbox = new SupportInboxService(
-    userModel as never,
-    conversionModel as never,
-    missingOrderModel as never,
+    new MongoSupportInboxMemberAdapter(userModel as never),
+    new MongoSupportInboxMemberRecordsAdapter(
+      missingOrderModel as never,
+      undefined as never,
+      conversionModel as never,
+    ),
     new MongoSupportLineAutoAckAdapter(
       threadModel as never,
       messageModel as never,
@@ -2828,15 +2833,18 @@ function makeFakes(options: { failIndexes?: boolean } = {}) {
   );
 
   const contexts = new SupportChatContextService(
-    missingOrderModel as never,
-    withdrawModel as never,
+    new MongoSupportInboxMemberRecordsAdapter(
+      missingOrderModel as never,
+      withdrawModel as never,
+      undefined as never,
+    ),
   );
   const chatPort = new MongoSupportChatAdapter(
     threadModel as never,
     messageModel as never,
   );
   const chat = new SupportChatService(
-    userModel as never,
+    new MongoSupportInboxMemberAdapter(userModel as never),
     inbox,
     contexts,
     chatPort,

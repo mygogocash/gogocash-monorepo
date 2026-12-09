@@ -45,6 +45,7 @@ import {
   mapAccesstradeCampaignToOffer,
   mapAccesstradeConversionToConversionPayload,
 } from './accesstrade.mappers';
+import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
 import { AccesstradePort } from './accesstrade.port';
 
 /** #4969: who the Manual fee flag names when this catalogue sync raises it. */
@@ -515,10 +516,28 @@ export class AccesstradeService {
       throw new BadGatewayException({ code: 'ACCESSTRADE_EMPTY_DEEPLINK' });
     }
 
-    const created = await this.port.insertDeeplink(
-      { ...identity, deeplink: affiliateLink, destinationUrl: landingUrl },
-      new Date(),
-    );
+    let created: Awaited<ReturnType<AccesstradePort['insertDeeplink']>>;
+    try {
+      created = await this.port.insertDeeplink(
+        { ...identity, deeplink: affiliateLink, destinationUrl: landingUrl },
+        new Date(),
+      );
+    } catch (error) {
+      if (!(error instanceof DuplicateKeyError)) {
+        throw error;
+      }
+      created = { result: 'duplicate' };
+    }
+
+    if (created.result === 'duplicate') {
+      const winner = await this.port.findDeeplink(identity);
+      if (!winner || winner.destinationUrl !== landingUrl) {
+        throw memberTagUnavailable();
+      }
+      this.appendTapTime(winner.id);
+      return { deeplink: winner.deeplink };
+    }
+
     return { deeplink: created.deeplink };
   }
 

@@ -2,10 +2,12 @@ import { Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { createFakeAdsStore } from 'src/ads/testing/fake-ads-store';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import { displayOnlyLedgerPrefix } from 'src/partner/partner-program.contract';
 import { pointLedgerKeyFilter } from 'src/point/point-ledger-idempotency';
 
 import { QuestOutboxConsumerService } from './quest-outbox-consumer.service';
+import { MongoQuestOutboxDrainAdapter } from './quest-outbox-drain.mongo.adapter';
 
 describe('QuestOutboxConsumerService', () => {
   function service(progressError?: Error) {
@@ -60,15 +62,18 @@ describe('QuestOutboxConsumerService', () => {
     const store = createFakeAdsStore(() => new Date());
     return {
       consumer: new QuestOutboxConsumerService(
-        connection as never,
-        outboxModel as never,
-        ingestionModel as never,
+        new MongoTransactionAdapter(connection as never),
+        new MongoQuestOutboxDrainAdapter(
+          outboxModel as never,
+          ingestionModel as never,
+          store.pointModel as never,
+        ),
         progress as never,
         transactions as never,
         analytics as never,
-        store.pointModel as never,
         notifications as never,
       ),
+      connection,
       session,
       eventFx,
       outboxModel,
@@ -86,7 +91,7 @@ describe('QuestOutboxConsumerService', () => {
     await expect(mocks.consumer.drainOne()).resolves.toBe(true);
     expect(mocks.progress.applyOutboxInSession).toHaveBeenCalledWith(
       expect.objectContaining({ _id: 'outbox-1' }),
-      mocks.session,
+      expect.objectContaining({ kind: 'transaction-token' }),
       mocks.eventFx,
     );
     expect(mocks.outboxModel.updateOne).toHaveBeenCalledWith(
@@ -180,7 +185,9 @@ describe('QuestOutboxConsumerService', () => {
     // attempts 1: the first back-off step, 1 s.
     expect(retryAt).toBeGreaterThanOrEqual(started + 1_000);
     expect(retryAt).toBeLessThanOrEqual(ended + 1_000);
-    expect(mocks.session.endSession).toHaveBeenCalled();
+    // #6403 Part 3c-1: the run opens its session after the fetch, so a
+    // failed fetch starts none.
+    expect(mocks.connection.startSession).not.toHaveBeenCalled();
   });
 
   it('drains regardless of CRON_ENABLED — v2 jobs are governed only by QUEST_TASK_V2_ENABLED', async () => {
