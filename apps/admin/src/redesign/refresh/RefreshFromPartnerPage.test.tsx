@@ -18,6 +18,8 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { resetCountUp } from "../ui/CountUp";
+import { RISE_CLASS, resetRiseOnce } from "../ui/riseOnce";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
@@ -2401,5 +2403,33 @@ describe("RefreshFromPartnerPage: stacked cards below 768px (#5707 S12)", () => 
     await previewOctober(user);
     expect(await screen.findByRole("table", { name: "Changes" })).toBeTruthy();
     expect(screen.queryByRole("list", { name: "Changes" })).toBeNull();
+  });
+});
+
+describe("RefreshFromPartnerPage: with motion-extras on, the preview is drawn still", () => {
+  // The preview answers an action, so its totals must neither count up nor
+  // rise in (SummaryFrames `still`). The other tests run with the piece off,
+  // where dropping `still` changes nothing.
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,motion-extras");
+    resetRiseOnce();
+    resetCountUp();
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("the preview's totals are drawn at once", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await previewOctober(user);
+    await screen.findByRole("heading", {
+      name: /What Involve Asia reports now · October 2026/,
+    });
+    expect(screen.getByText("Will become approved")).toBeTruthy();
+    expect(document.querySelector(`.${RISE_CLASS}`)).toBeNull();
+    expect(
+      document.querySelector("span[aria-hidden='true'] + .sr-only"),
+    ).toBeNull();
   });
 });
