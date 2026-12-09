@@ -165,7 +165,9 @@ export default function SummaryFrames({
   typeMinWidth = 220,
   still = false,
 }: Props) {
-  const rise = useRiseOnce(totals.length + (types?.length ?? 0));
+  const wave = useRiseOnce(totals.length + (types?.length ?? 0));
+  // An action's answer never rises: nothing may delay it.
+  const rise = still ? { rise: false, start: 0 } : wave;
   return (
     <div className="flex flex-col gap-4">
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))] items-stretch gap-4">
