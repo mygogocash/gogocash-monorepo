@@ -297,11 +297,6 @@ export function generalProblems(
 }
 
 /**
- * The campaign save, built on the revisions of the quest the edit started
- * from, so the API refuses it (409) when someone saved in between rather
- * than writing over their change.
- */
-/**
  * The instant a save sends for a date box. A box left as read sends the
  * stored instant exactly: the box shows whole minutes, and a stored start
  * with seconds sent back rounded is a schedule change to the API
@@ -317,6 +312,11 @@ function sentInstant(box: string, stored: string | Date | undefined): string {
   return bangkokDateTimeInputToISOString(box);
 }
 
+/**
+ * The campaign save, built on the revisions of the quest the edit started
+ * from, so the API refuses it (409) when someone saved in between rather
+ * than writing over their change.
+ */
 export function generalCampaignInput(
   base: ResponseQuestDate,
   draft: EditQuestGeneral,

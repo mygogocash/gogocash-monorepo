@@ -149,9 +149,9 @@ export function isAdminDesignMixOn(piece: AdminDesignMixPiece): boolean {
 
 /**
  * True only when the piece is listed by name, not through "all". For a page
- * whose redesign lands in steps (Edit quest: General, Tasks, Rewards), so a
- * build with "all", such as preview, keeps the whole classic page until the
- * last step lands (#7484 review).
+ * whose redesign does not yet cover everything its classic page does (Edit
+ * quest: no future revisions or backup-brand switching), so a build with
+ * "all", such as preview, keeps the classic page (#7484 and #7489 reviews).
  */
 export function isAdminDesignMixNamed(piece: AdminDesignMixPiece): boolean {
   const names = (process.env.NEXT_PUBLIC_ADMIN_DESIGN_MIX ?? "")

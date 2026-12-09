@@ -26,9 +26,11 @@ export default async function EditQuestRoute(props: DefaultAppPageProps) {
   const questId = Array.isArray(rawQuestId)
     ? (rawQuestId[0] ?? "")
     : (rawQuestId ?? "");
-  // Leftover-pages canvas board 4, behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=edit-quest.
-  // Named only, not through "all", until the Rewards step lands: a build with
-  // "all" keeps the classic page, Tasks and Rewards included.
+  // Leftover-pages canvas board 4 (General, Tasks and Rewards), behind
+  // NEXT_PUBLIC_ADMIN_DESIGN_MIX=edit-quest. Named only, not through "all":
+  // the redesign has no future-revision workflow and no backup-brand
+  // switching yet, so a build with "all" (preview) keeps the classic editor,
+  // which has both (#7489 review; product decision pending).
   if (isAdminDesignMixNamed("edit-quest")) {
     return <EditQuestPage questId={questId} />;
   }

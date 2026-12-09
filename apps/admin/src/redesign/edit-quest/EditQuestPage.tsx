@@ -49,6 +49,7 @@ import { describeError } from "../ui/errorCases";
 import { isRefusal } from "../ui/refusal";
 import { nextStageChangeAt } from "../rank-prizes/rankPrizesModel";
 import EditQuestReadAgain from "./EditQuestReadAgain";
+import EditQuestRewardsStep from "./EditQuestRewards";
 import EditQuestTasksStep, { EDIT_QUEST_WRITES } from "./EditQuestTasks";
 import {
   unreadWords,
@@ -188,16 +189,19 @@ const HELD_STEP_WORDS: Record<HeldWrite["step"], string> = {
 };
 
 /**
- * Edit quest, General and Tasks steps (leftover-pages canvas, board 4,
+ * Edit quest: General, Tasks and Rewards (leftover-pages canvas, board 4,
  * approved 3 Dec 2026). Behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=edit-quest on
- * `/quest/<id>/edit`. Rewards follows in its own PR; the piece stays off
- * until all three land. Each step saves on its own, one write at a time.
+ * `/quest/<id>/edit`, by name only: a build with "all" keeps the classic
+ * editor until the product decision on future revisions and backup-brand
+ * switching, which only the classic editor has. Each step saves on its own,
+ * one write at a time.
  *
- * Saves `PATCH /point/admin-quest/:id/campaign` (`@Roles('superadmin')`): the
- * name, card lines, dates, share links and pictures, the same multipart body
- * the classic editor sends. The quest's own capabilities lock the dates and
- * share links once it has started, and the pictures when presentation is
- * frozen.
+ * General saves `PATCH /point/admin-quest/:id/campaign`
+ * (`@Roles('superadmin')`): the name, card lines, dates, share links and
+ * pictures, the same multipart body the classic editor sends. The quest's own
+ * capabilities lock the dates and share links once it has started, and the
+ * pictures when presentation is frozen. Tasks saves `.../tasks` and Rewards
+ * `.../rewards`, each in its own step component.
  */
 
 export default function EditQuestPage({ questId }: { questId: string }) {
@@ -384,7 +388,7 @@ export default function EditQuestPage({ questId }: { questId: string }) {
       record={quest?.name?.trim() || null}
       icon="grid"
       tile="gold"
-      subtitle="The quest's name, card lines, dates, pictures and tasks."
+      subtitle="The quest's name, card lines, dates, pictures, tasks and rewards."
     />
   );
 
@@ -575,6 +579,23 @@ export default function EditQuestPage({ questId }: { questId: string }) {
             !capsMissing
           }
           locks={tasksLocks(capsQ.data?.capabilities)}
+          nowMs={nowMs}
+          capabilities={capsQ.data?.capabilities}
+        />
+        <EditQuestRewardsStep
+          key={`rewards-${quest._id}`}
+          quest={quest}
+          editable={
+            mayWrite &&
+            listFresh &&
+            !capsPending &&
+            capsError === null &&
+            !capsMissing
+          }
+          capabilities={capsQ.data?.capabilities}
+          revisionsEnabled={
+            capsQ.data?.revision_workflow?.workflow_enabled === true
+          }
         />
       </>
     );

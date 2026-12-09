@@ -110,25 +110,37 @@ export function settleWrites(questId: string): void {
 }
 
 /**
- * Saves a Check could not settle: a picture landed, but the page cannot tell
- * whose. The change and the doubt stay until the admin starts again from the
- * latest, across remounts (#7484 review); no read can settle it.
+ * Saves a Check could not settle: General's picture landed, but the page
+ * cannot tell whose; or Rewards found newer, different terms. The change and
+ * the doubt stay until the admin starts again from the latest, across
+ * remounts (#7484 review; #7489 security review); no read can settle it.
+ * Kept per step, so one step's doubt never shows on another.
  */
 const unsure = new Map<string, HeldWrite>();
 
+function unsureKey(questId: string, step: HeldWrite["step"]): string {
+  return `${questId}:${step}`;
+}
+
 export function noteUnsure(questId: string, write: HeldWrite): void {
-  unsure.set(questId, write);
+  unsure.set(unsureKey(questId, write.step), write);
   emit();
 }
 
-export function clearUnsure(questId: string): void {
-  if (unsure.delete(questId)) emit();
+export function clearUnsure(
+  questId: string,
+  step: HeldWrite["step"] = "general",
+): void {
+  if (unsure.delete(unsureKey(questId, step))) emit();
 }
 
-export function useUnsureWrite(questId: string): HeldWrite | null {
+export function useUnsureWrite(
+  questId: string,
+  step: HeldWrite["step"] = "general",
+): HeldWrite | null {
   return useSyncExternalStore(
     subscribe,
-    () => unsure.get(questId) ?? null,
+    () => unsure.get(unsureKey(questId, step)) ?? null,
     () => null,
   );
 }
