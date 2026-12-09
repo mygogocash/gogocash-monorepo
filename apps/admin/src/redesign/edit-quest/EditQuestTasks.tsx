@@ -931,9 +931,14 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
             number={draft.tasks.indexOf(openTask) + 1}
             offers={offers}
             // Cached rows are never offered while a read is out, on a reopen
-            // as well as a new search: only the task's own brand shows until
-            // the fresh list lands (CodeRabbit on #7485).
-            brandOptions={offersQ.isFetching ? [] : (offersQ.data?.data ?? [])}
+            // as well as a new search, nor after that read failed (the
+            // cache keeps the older rows then): only the task's own brand
+            // shows until a fresh list lands (CodeRabbit on #7485).
+            brandOptions={
+              offersQ.isFetching || offersQ.isError
+                ? []
+                : (offersQ.data?.data ?? [])
+            }
             brandsLoading={offersQ.isFetching}
             brandsError={offersQ.isError ? offersQ.error : null}
             brandSearch={brandSearch}

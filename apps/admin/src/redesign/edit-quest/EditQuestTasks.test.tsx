@@ -2772,6 +2772,33 @@ describe("EditQuestTasks: CodeRabbit round on #7485", () => {
     ).toBe("o2");
   });
 
+  it("given the picker reopened and the fresh brand list fails > the cached brands are not offered, only the task's own", async () => {
+    renderPage();
+    const form = await openForm();
+    await userEvent.click(
+      within(form).getByRole("button", { name: "Add task" }),
+    );
+    let editor = within(form).getByRole("region", { name: "Task 6" });
+    await within(editor).findByRole("option", { name: "Lazada TH" });
+    await userEvent.selectOptions(within(editor).getByLabelText("Brand"), "o2");
+    await userEvent.click(within(editor).getByRole("button", { name: "Done" }));
+    // Every try of the next read fails; the cache keeps the older rows.
+    api.offers.mockRejectedValue(httpError(500, "Server error"));
+    await userEvent.click(
+      within(rows(form)[5] as HTMLElement).getByRole("button", {
+        name: /^Edit task 6, /,
+      }),
+    );
+    editor = within(form).getByRole("region", { name: "Task 6" });
+    await within(editor).findByText(/Server error|could not|couldn/i);
+    expect(
+      within(editor).queryByRole("option", { name: "Lazada TH" }),
+    ).toBeNull();
+    expect(
+      (within(editor).getByLabelText("Brand") as HTMLSelectElement).value,
+    ).toBe("o2");
+  });
+
   it("while a new search is out, the last search's brands are not offered", async () => {
     renderPage();
     const form = await openForm();
