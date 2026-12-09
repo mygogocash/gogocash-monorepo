@@ -118,7 +118,32 @@ export function generalFieldsMoved(
 ): boolean {
   return (
     generalTextChanged(generalFromQuest(base), latest) ||
+    storedDatesMoved(base, latest) ||
     picturesMoved(base, latest)
+  );
+}
+
+/** A stored date as an instant, so "…:00Z" and "…:00.000Z" are the same. */
+function instantOf(value: unknown): string {
+  const text =
+    value instanceof Date ? value.toISOString() : String(value ?? "");
+  const ms = Date.parse(text);
+  return Number.isFinite(ms) ? String(ms) : text;
+}
+
+/**
+ * True when a stored start or end instant differs. The boxes show minutes,
+ * so a move within the minute (17:00:00 to 17:00:30) changes no box, yet a
+ * save from the older copy would write the older instant back
+ * (CodeRabbit on #7484).
+ */
+function storedDatesMoved(
+  base: ResponseQuestDate,
+  latest: ResponseQuestDate,
+): boolean {
+  return (
+    instantOf(base.start_date) !== instantOf(latest.start_date) ||
+    instantOf(base.end_date) !== instantOf(latest.end_date)
   );
 }
 
