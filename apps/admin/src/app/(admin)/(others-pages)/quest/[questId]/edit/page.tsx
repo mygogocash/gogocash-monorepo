@@ -6,7 +6,7 @@ import {
   awaitPageDynamicProps,
   type DefaultAppPageProps,
 } from "@/lib/nextAppPageProps";
-import EditQuestPage from "@/redesign/edit-quest/EditQuestPage";
+import EditQuestPage from "@/redesign/edit-quest/EditQuestLazy";
 import QuestPageClient from "../../QuestPageClient";
 
 export const metadata: Metadata = {
