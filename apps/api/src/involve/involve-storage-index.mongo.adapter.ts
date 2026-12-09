@@ -1,8 +1,11 @@
 import { Injectable, type Provider } from '@nestjs/common';
 import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Collection, Model } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
 import {
   GOTOTRACK_ACTIVATION_EVENT_COLLECTION,
@@ -212,11 +215,15 @@ export class MongoInvolveStorageIndexAdapter extends InvolveStorageIndexPort {
 export const INVOLVE_STORAGE_INDEX_PORT_PROVIDER: Provider = {
   provide: InvolveStorageIndexPort,
   useFactory: (
+    pool?: Pool | null,
     offerModel?: Model<Offer>,
     deeplinkModel?: Model<Deeplink>,
   ): InvolveStorageIndexPort => {
     if (resolveDataStoreConfig(process.env).store === 'postgres') {
-      return new PostgresInvolveStorageIndexAdapter();
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresInvolveStorageIndexAdapter(pool);
     }
     if (!offerModel || !deeplinkModel) {
       throw new Error(
@@ -226,6 +233,7 @@ export const INVOLVE_STORAGE_INDEX_PORT_PROVIDER: Provider = {
     return new MongoInvolveStorageIndexAdapter(offerModel, deeplinkModel);
   },
   inject: [
+    { token: POSTGRES_POOL, optional: true },
     { token: getModelToken(Offer.name), optional: true },
     { token: getModelToken(Deeplink.name), optional: true },
   ],

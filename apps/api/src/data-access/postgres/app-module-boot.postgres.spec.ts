@@ -187,6 +187,12 @@ describePostgres(
         expect(app.get(InvolveStorageIndexPort)).toBeInstanceOf(
           PostgresInvolveStorageIndexAdapter,
         );
+        await expect(
+          app.get(InvolveStorageIndexPort).hasDestinationIdentityIndex(),
+        ).resolves.toBe(true);
+        await expect(
+          app.get(InvolveStorageIndexPort).ensureDestinationIdentityIndex(),
+        ).resolves.toBe('ready');
         expect(app.get<Pool | null>(POSTGRES_POOL)).not.toBeNull();
 
         // Prove PolicyIntegrityFenceService talks to PG19 (no marker in fresh DB -> 503),
