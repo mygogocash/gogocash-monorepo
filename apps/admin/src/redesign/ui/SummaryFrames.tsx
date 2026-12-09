@@ -1,5 +1,10 @@
 import type { ReactNode } from "react";
 
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
+
+import CountUp from "./CountUp";
+import { riseProps, useRiseOnce } from "./riseOnce";
+
 /** The `chart-*` tokens: swatches and bar segments only, never text. */
 export type ChartColor =
   "green" | "blue" | "grey" | "mint" | "red" | "gold" | "violet";
@@ -72,6 +77,11 @@ type Props = {
   onToggle?: (key: string) => void;
   /** Small-frame minimum column: 180 on Page 5, 220 (the default) on Page 4. */
   typeMinWidth?: 180 | 220;
+  /**
+   * The frames are the answer to an action (a preview, a dry run, an apply):
+   * drawn at once, never counted, so no motion delays the answer.
+   */
+  still?: boolean;
 };
 
 const FRAME = "rounded-ggc-2xl border bg-ggc-surface min-w-0";
@@ -88,18 +98,24 @@ function NumberLine({
   unit,
   sub,
   large,
+  still,
 }: {
   value: ReactNode;
   unit: string;
   sub?: ReactNode;
   large: boolean;
+  still: boolean;
 }) {
   return (
     <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1 tabular-nums">
       <span
         className={`${large ? "text-ggc-stat-large" : "text-ggc-stat"} text-ggc-ink font-bold`}
       >
-        {value}
+        {!still && isAdminDesignMixOn("motion-extras") ? (
+          <CountUp value={value} />
+        ) : (
+          value
+        )}
       </span>
       <span className="text-ggc-body text-ggc-ink-muted">{unit}</span>
       {sub ? (
@@ -147,12 +163,17 @@ export default function SummaryFrames({
   pressedKey = null,
   onToggle,
   typeMinWidth = 220,
+  still = false,
 }: Props) {
+  const wave = useRiseOnce(totals.length + (types?.length ?? 0));
+  // An action's answer never rises: nothing may delay it.
+  const rise = still ? { rise: false, start: 0 } : wave;
   return (
     <div className="flex flex-col gap-4">
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))] items-stretch gap-4">
-        {totals.map((total) => {
-          const frame = `${FRAME} border-ggc-line text-ggc-ink flex flex-col gap-1.5 px-6 py-5`;
+        {totals.map((total, index) => {
+          const { className: riseClass, style } = riseProps(rise, index);
+          const frame = `${FRAME} border-ggc-line text-ggc-ink flex flex-col gap-1.5 px-6 py-5${riseClass ? ` ${riseClass}` : ""}`;
           const body = (
             <>
               <span className="text-ggc-body text-ggc-ink-muted">
@@ -163,6 +184,7 @@ export default function SummaryFrames({
                 unit={total.unit}
                 sub={total.sub}
                 large
+                still={still}
               />
               {total.foot ? (
                 <span className="text-ggc-caption text-ggc-ink-faint mt-2 tabular-nums">
@@ -185,11 +207,12 @@ export default function SummaryFrames({
               title={total.open.label}
               onClick={total.open.onOpen}
               className={`${frame} ${FRAME_BUTTON}`}
+              style={style}
             >
               {body}
             </button>
           ) : (
-            <div key={total.label} className={frame}>
+            <div key={total.label} className={frame} style={style}>
               {body}
             </div>
           );
@@ -199,7 +222,11 @@ export default function SummaryFrames({
         <div
           className={`grid items-stretch gap-4 ${TYPE_COLUMNS[typeMinWidth]}`}
         >
-          {types.map((type) => {
+          {types.map((type, index) => {
+            const { className: riseClass, style } = riseProps(
+              rise,
+              totals.length + index,
+            );
             const pressed = pressedKey === type.key;
             const look = pressed
               ? "border-ggc-accent bg-ggc-accent-tint ring-1 ring-ggc-accent"
@@ -224,11 +251,12 @@ export default function SummaryFrames({
                     unit={type.unit}
                     sub={type.sub}
                     large={false}
+                    still={still}
                   />
                 </span>
               </>
             );
-            const frame = `${FRAME} ${look} text-ggc-ink flex items-start gap-3 px-5 py-4 text-left`;
+            const frame = `${FRAME} ${look} text-ggc-ink flex items-start gap-3 px-5 py-4 text-left${riseClass ? ` ${riseClass}` : ""}`;
             if (type.open) {
               return (
                 <button
@@ -238,6 +266,7 @@ export default function SummaryFrames({
                   title={type.open.label}
                   onClick={type.open.onOpen}
                   className={`${frame} ${FRAME_BUTTON}`}
+                  style={style}
                 >
                   {body}
                 </button>
@@ -251,11 +280,12 @@ export default function SummaryFrames({
                 title={pressed ? type.pressedTitle : type.title}
                 onClick={() => onToggle(type.key)}
                 className={`${frame} focus-visible:outline-ggc-focus font-ggc focus-visible:outline-2 focus-visible:outline-offset-2`}
+                style={style}
               >
                 {body}
               </button>
             ) : (
-              <div key={type.key} className={frame}>
+              <div key={type.key} className={frame} style={style}>
                 {body}
               </div>
             );

@@ -165,7 +165,8 @@ export default function RefreshPreview({ summary, readAt }: Props) {
 
   return (
     <div className="flex flex-col gap-4">
-      <SummaryFrames totals={totals} />
+      {/* The answer to a preview: drawn at once, never counted. */}
+      <SummaryFrames totals={totals} still />
       {cap ? <Notice tone="rule">{cap}</Notice> : null}
       {rows.length > 0 ? (
         <DataTable
