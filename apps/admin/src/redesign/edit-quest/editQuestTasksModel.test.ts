@@ -8,6 +8,7 @@ import {
   changeTaskType,
   customerWords,
   eligibilityChanged,
+  onlyTaskKeysMoved,
   tasksChanged,
   tasksFromQuest,
   tasksLocks,
@@ -15,6 +16,7 @@ import {
   tasksProblems,
   tasksSaveInput,
   tasksSavedWords,
+  withLatestTaskKeys,
 } from "./editQuestTasksModel";
 
 function quest(over: Partial<ResponseQuestDate> = {}): ResponseQuestDate {
@@ -41,6 +43,38 @@ function quest(over: Partial<ResponseQuestDate> = {}): ResponseQuestDate {
 const NO_OFFERS = new Map();
 
 describe("editQuestTasksModel", () => {
+  it("tells a move of only the task keys from a change to a task (#7485 review)", () => {
+    const base = quest();
+    const rekeyed = quest({
+      config_revision: 5,
+      tasks: [{ ...base.tasks![0], task_key: "k1-r5" }],
+    });
+    expect(onlyTaskKeysMoved(base, rekeyed)).toBe(true);
+    expect(
+      onlyTaskKeysMoved(
+        base,
+        quest({ tasks: [{ ...base.tasks![0], task_key: "k1-r5", points: 9 }] }),
+      ),
+    ).toBe(false);
+    expect(
+      onlyTaskKeysMoved(
+        base,
+        quest({
+          tasks: [...base.tasks!, { ...base.tasks![0], task_key: "k2" }],
+        }),
+      ),
+    ).toBe(false);
+    // The open edit takes the new key; its own changes and row id stay.
+    const draft = tasksFromQuest(base);
+    draft.tasks[0] = { ...draft.tasks[0]!, points: 300 };
+    const carried = withLatestTaskKeys(draft, base, rekeyed);
+    expect(carried.tasks[0]).toMatchObject({
+      clientId: "k1",
+      task_key: "k1-r5",
+      points: 300,
+    });
+  });
+
   it("a re-read draft is unchanged, whatever its row ids", () => {
     const draft = tasksFromQuest(quest());
     draft.tasks = draft.tasks.map((task) => ({ ...task, clientId: "other" }));

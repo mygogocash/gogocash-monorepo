@@ -63,8 +63,10 @@ import {
   hasProblems,
   newTaskDraft,
   storedTaskOffers,
+  onlyTaskKeysMoved,
   tasksChanged,
   tasksFromQuest,
+  withLatestTaskKeys,
   tasksOutcome,
   tasksProblems,
   tasksSaveInput,
@@ -225,11 +227,17 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
   // say) moves only the revisions: the edit carries on from the latest. New
   // dates rotate the task keys, which counts as a move.
   const ownFieldsMoved = tasksChanged(tasksFromQuest(base), quest);
-  if (moved && (!changed || !ownFieldsMoved) && held === null) {
+  // Only the keys moved (a date save, the admin's own included): the open
+  // edit carries on, its tasks on the new keys, since the API refuses a key
+  // the quest no longer has (#7485 review).
+  const keysOnly = ownFieldsMoved && onlyTaskKeysMoved(base, quest);
+  if (moved && (!changed || !ownFieldsMoved || keysOnly) && held === null) {
     setBase(quest);
     if (!changed) replaceDraft(tasksFromQuest(quest));
+    else if (keysOnly) setDraft(withLatestTaskKeys(draft, base, quest));
   }
-  const staleCopy = moved && changed && ownFieldsMoved && held === null;
+  const staleCopy =
+    moved && changed && ownFieldsMoved && !keysOnly && held === null;
 
   const [brandSearch, setBrandSearch] = useState("");
   // Each opened editor starts with the whole brand list: a search typed in

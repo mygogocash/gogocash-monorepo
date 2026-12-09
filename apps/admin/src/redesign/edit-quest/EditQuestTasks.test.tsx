@@ -608,6 +608,27 @@ describe("EditQuestPage: Tasks, Save", () => {
     expect(sentTasks().tasks[1]).toMatchObject({ target_thb_minor: 125_050 });
   });
 
+  // 19.99 * 100 is 1998.9999999999998 and 0.29 * 100 is 28.999999999999996
+  // in floating point: a float-and-floor conversion loses a satang.
+  it.each([
+    ["19.99", 1999],
+    ["0.29", 29],
+  ])(
+    "sends a spend target of %s THB as exactly %i satang, with no float error",
+    async (typedThb, minor) => {
+      api.saveTasks.mockResolvedValue(quest({ config_revision: 8 }));
+      renderPage();
+      const form = await openForm();
+      const editor = await editTask(form, 1);
+      const target = within(editor).getByLabelText("Spend target (THB)");
+      await userEvent.clear(target);
+      await userEvent.type(target, typedThb);
+      await userEvent.click(saveTasks(form));
+      await waitFor(() => expect(api.saveTasks).toHaveBeenCalledTimes(1));
+      expect(sentTasks().tasks[1]).toMatchObject({ target_thb_minor: minor });
+    },
+  );
+
   it("limits the quest to the ticked membership tiers, and asks for one", async () => {
     api.saveTasks.mockResolvedValue(quest({ config_revision: 8 }));
     renderPage();
@@ -2212,5 +2233,92 @@ describe("EditQuestTasks: review round 7", () => {
       await within(form).findByText(/some need fixing before Save tasks/),
     ).toBeTruthy();
     expect(within(form).queryByText(/and Save tasks sends them/)).toBeNull();
+  });
+});
+
+describe("EditQuestPage: Tasks, fresh review round 1", () => {
+  it("given your own General date save that rotates the task keys > the open task edit carries on, on the new keys", async () => {
+    renderPage();
+    const form = await openForm();
+    const editor = await editTask(form, 0);
+    const points = within(editor).getByLabelText("Points");
+    await userEvent.clear(points);
+    await userEvent.type(points, "250");
+    // General moves the start a day: the server gives every task a new key
+    // and changes nothing else about them.
+    const general = screen.getByRole("form", { name: "General" });
+    fireEvent.change(within(general).getByLabelText("Starts"), {
+      target: { value: "2027-01-02T00:00" },
+    });
+    const moved = quest({
+      campaign_revision: 4,
+      config_revision: 8,
+      start_date: "2027-01-01T17:00:00.000Z",
+    });
+    moved.tasks = moved.tasks?.map((task) => ({
+      ...task,
+      task_key: `${task.task_key}-r8`,
+    }));
+    api.saveCampaign.mockResolvedValue(moved);
+    api.list.mockResolvedValue([moved]);
+    await userEvent.click(
+      within(general).getByRole("button", { name: "Save" }),
+    );
+    await within(general).findByText(/is saved\./);
+    await waitFor(() => expect(saveOff(form)).toBe(false));
+    expect(
+      within(form).queryByText(/Someone else saved this quest's tasks/),
+    ).toBeNull();
+    expect(
+      within(form).queryByRole("button", {
+        name: "Start again from the latest",
+      }),
+    ).toBeNull();
+    // The open edit is kept as typed.
+    expect(
+      (
+        within(
+          within(form).getByRole("region", { name: "Task 1" }),
+        ).getByLabelText("Points") as HTMLInputElement
+      ).value,
+    ).toBe("250");
+    api.saveTasks.mockResolvedValue(moved);
+    await userEvent.click(saveTasks(form));
+    await waitFor(() => expect(api.saveTasks).toHaveBeenCalledTimes(1));
+    const body = sentTasks();
+    expect(body.expected_config_revision).toBe(8);
+    // The keys the quest holds now: the API refuses one it no longer has.
+    expect(body.tasks.map((task) => task.task_key)).toEqual([
+      "k1-r8",
+      "k2-r8",
+      "k3-r8",
+    ]);
+    expect(body.tasks[0]).toMatchObject({ points: 250 });
+  });
+
+  it("given someone else's save that rotated the keys and changed a task > still says so, Save off", async () => {
+    const client = appClient();
+    renderPage(client);
+    const form = await openForm();
+    const editor = await editTask(form, 0);
+    const points = within(editor).getByLabelText("Points");
+    await userEvent.clear(points);
+    await userEvent.type(points, "250");
+    const next = quest({ campaign_revision: 4, config_revision: 8 });
+    next.tasks = next.tasks?.map((task, index) => ({
+      ...task,
+      task_key: `${task.task_key}-r8`,
+      ...(index === 1 ? { points: 900 } : {}),
+    }));
+    api.list.mockResolvedValue([next]);
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: questListQueryKey });
+    });
+    expect(
+      await within(form).findByText(/Someone else saved this quest's tasks/, {
+        exact: false,
+      }),
+    ).toBeTruthy();
+    expect(saveOff(form)).toBe(true);
   });
 });
