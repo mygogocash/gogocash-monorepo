@@ -69,7 +69,7 @@ const AUDIT_COLUMNS: readonly DataTableColumn<AuditLine>[] = [
   },
   {
     key: "by",
-    header: "By",
+    header: "Changed by",
     width: "190px",
     cell: (row) => <StatusPill label={row.by} tone="neutral" sub={row.byId} />,
   },

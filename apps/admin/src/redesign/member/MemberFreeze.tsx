@@ -56,7 +56,7 @@ const LOG_COLUMNS: readonly DataTableColumn<FreezeLogLine>[] = [
   },
   {
     key: "by",
-    header: "By",
+    header: "Changed by",
     width: "170px",
     cell: (row) => <StatusPill label={row.by} tone="neutral" />,
   },

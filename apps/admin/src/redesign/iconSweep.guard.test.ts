@@ -87,6 +87,9 @@ const MENU_LINE_FOR_FILE: Readonly<Record<string, string>> = {
   "create-brand/PendingReviewPage.tsx": "Brands",
   "brands/programPage/ProgramPage.tsx": "Brands",
   "brands/brandPage/BrandPage.tsx": "Brands",
+  "edit-quest/EditQuestPage.tsx": "Quest list",
+  // Switched off and out of the menu (#3114 S1): the list it sat under.
+  "add-conversion/AddConversionPage.tsx": "Conversion lists",
 };
 
 /**

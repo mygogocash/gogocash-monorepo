@@ -329,6 +329,9 @@ describe("CampaignsPage (#4239, slice 1)", () => {
     ).toBeInTheDocument();
     const table = await screen.findByRole("table", { name: "Campaigns" });
     expect(within(table).getAllByRole("row")).toHaveLength(1 + 8);
+    expect(
+      within(table).getByRole("columnheader", { name: "Date" }),
+    ).toBeInTheDocument();
 
     expect(within(frame("Drafts")).getByText("4")).toBeInTheDocument();
     expect(within(frame("Scheduled")).getByText("1")).toBeInTheDocument();

@@ -20,6 +20,33 @@ import type { LoginResponse } from "@/types/api";
 export const dynamic = "force-dynamic";
 
 const WEB_SSO_SESSION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
+const NEXTAUTH_SESSION_COOKIE_RE =
+  /^(__Secure-)?next-auth\.session-token(\.\d+)?$/;
+
+function expireSessionCookie(response: NextResponse, name: string): void {
+  response.cookies.set(name, "", {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    secure: name.startsWith("__Secure-") || isSecureNextAuthCookie(),
+    maxAge: 0,
+  });
+}
+
+function clearStaleSessionCookies(
+  req: NextRequest,
+  response: NextResponse,
+  preserveName?: string,
+): void {
+  for (const cookie of req.cookies.getAll()) {
+    if (
+      NEXTAUTH_SESSION_COOKIE_RE.test(cookie.name) &&
+      cookie.name !== preserveName
+    ) {
+      expireSessionCookie(response, cookie.name);
+    }
+  }
+}
 
 function redirectNoStore(
   req: NextRequest,
@@ -33,6 +60,15 @@ function redirectNoStore(
   return response;
 }
 
+function redirectClearingSession(
+  req: NextRequest,
+  pathnameWithSearch: string,
+): NextResponse {
+  const response = redirectNoStore(req, pathnameWithSearch);
+  clearStaleSessionCookies(req, response);
+  return response;
+}
+
 export async function GET(req: NextRequest): Promise<NextResponse> {
   const callbackPath =
     safeAppPathFromCallback(req.nextUrl.searchParams.get("callbackUrl")) ??
@@ -40,13 +76,13 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 
   const accessToken = req.headers.get(ACCESS_JWT_HEADER)?.trim();
   if (!accessToken) {
-    return redirectNoStore(req, "/signin?sso_error=access_failed");
+    return redirectClearingSession(req, "/signin?sso_error=access_failed");
   }
 
   const upstream = resolveUpstreamBaseUrlDetailed();
   const secret = resolveNextAuthSecret();
   if (!upstream.ok || !secret) {
-    return redirectNoStore(req, "/signin?sso_error=access_failed");
+    return redirectClearingSession(req, "/signin?sso_error=access_failed");
   }
 
   let upstreamResponse: Response;
@@ -65,7 +101,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       },
     );
   } catch {
-    return redirectNoStore(req, "/signin?sso_error=access_failed");
+    return redirectClearingSession(req, "/signin?sso_error=access_failed");
   }
 
   if (upstreamResponse.status === 403) {
@@ -82,29 +118,34 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       errorCode = undefined;
     }
     if (errorCode === "ADMIN_ACCESS_NOT_WHITELISTED") {
-      return redirectNoStore(
+      return redirectClearingSession(
         req,
         canRequestAccess
           ? "/request-access"
           : "/signin?sso_error=not_whitelisted",
       );
     }
-    return redirectNoStore(req, "/signin?sso_error=access_failed");
+    return redirectClearingSession(req, "/signin?sso_error=access_failed");
   }
 
   if (!upstreamResponse.ok) {
-    return redirectNoStore(req, "/signin?sso_error=access_failed");
+    return redirectClearingSession(req, "/signin?sso_error=access_failed");
   }
 
   let userData: LoginResponse;
   try {
     userData = (await upstreamResponse.json()) as LoginResponse;
   } catch {
-    return redirectNoStore(req, "/signin?sso_error=access_failed");
+    return redirectClearingSession(req, "/signin?sso_error=access_failed");
   }
 
-  if (!userData?._id || !userData?.token) {
-    return redirectNoStore(req, "/signin?sso_error=access_failed");
+  if (
+    !userData?._id ||
+    !userData?.token ||
+    typeof userData?.email !== "string" ||
+    !userData.email.trim()
+  ) {
+    return redirectClearingSession(req, "/signin?sso_error=access_failed");
   }
 
   const roleClaims = resolveAdminAuthRoleClaims(
@@ -129,8 +170,10 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     maxAge: WEB_SSO_SESSION_MAX_AGE_SECONDS,
   });
 
+  const cookieName = nextAuthSessionCookieName();
   const response = redirectNoStore(req, callbackPath);
-  response.cookies.set(nextAuthSessionCookieName(), encoded, {
+  clearStaleSessionCookies(req, response, cookieName);
+  response.cookies.set(cookieName, encoded, {
     httpOnly: true,
     sameSite: "lax",
     path: "/",
