@@ -21,9 +21,9 @@ import { isAdminDesignMixOn } from "@/config/adminDesignMix";
  */
 
 /** The app's stagger: 60% of its 50ms step. */
-export const RISE_STEP_MS = 30;
+const RISE_STEP_MS = 30;
 /** A wave never runs past this many frames (the app's cap), so it stays short. */
-export const RISE_MAX_ITEMS = 6;
+const RISE_MAX_ITEMS = 6;
 export const RISE_CLASS = "ggc-rise-in";
 
 const played = new Set<string>();
