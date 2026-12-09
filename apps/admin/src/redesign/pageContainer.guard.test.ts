@@ -40,6 +40,7 @@ const KIT = "ui/PageContainer.tsx";
 const PAGE_WIDTHS: Readonly<Record<string, readonly PageWidth[]>> = {
   "account/AccountSettingsPage.tsx": ["reading"],
   "account/ProfilePage.tsx": ["reading"],
+  "add-conversion/AddConversionPage.tsx": ["wide"],
   "admin-guide/AdminGuidePage.tsx": ["wide"],
   "alert-routing/AlertRoutingPage.tsx": ["wide"],
   "bulk-attach/BulkAttachPage.tsx": ["wide"],
@@ -47,6 +48,7 @@ const PAGE_WIDTHS: Readonly<Record<string, readonly PageWidth[]>> = {
   "coupon-insight/CouponInsightPage.tsx": ["wide"],
   "create-brand/CreateBrandPage.tsx": ["reading"],
   "create-quest/CreateQuestPage.tsx": ["reading"],
+  "edit-quest/EditQuestPage.tsx": ["reading"],
   "created-conversions/CreatedConversionsPage.tsx": ["wide"],
   "dashboard/PlatformDashboard.tsx": ["wide"],
   "executive-overview/ExecutiveOverview.tsx": ["wide"],

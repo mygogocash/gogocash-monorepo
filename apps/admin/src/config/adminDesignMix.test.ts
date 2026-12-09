@@ -66,6 +66,7 @@ describe("resolveAdminDesignMix", () => {
       "refresh",
       "linked-records",
       "coupon-insight",
+      "add-conversion",
       "mycashback-users",
       "credit-score",
       "membership",
@@ -102,6 +103,7 @@ describe("resolveAdminDesignMix", () => {
       "quest-home",
       "quest-list",
       "create-quest",
+      "edit-quest",
       "quest-tasks",
       "quest-winners",
       "rank-prizes",
@@ -134,10 +136,10 @@ describe("resolveAdminDesignMix", () => {
     ]);
   });
 
-  it("given the registered pieces > then there are 86, all unique, lowercase kebab-case, and none is a reserved word", () => {
+  it("given the registered pieces > then there are 88, all unique, lowercase kebab-case, and none is a reserved word", () => {
     const pieces: string[] = [...ADMIN_DESIGN_MIX_PIECES];
-    expect(pieces).toHaveLength(86);
-    expect(new Set(pieces).size).toBe(86);
+    expect(pieces).toHaveLength(88);
+    expect(new Set(pieces).size).toBe(88);
     expect(pieces.filter((name) => !/^[a-z]+(-[a-z]+)*$/.test(name))).toEqual(
       [],
     );
