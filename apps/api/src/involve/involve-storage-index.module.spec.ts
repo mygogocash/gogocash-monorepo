@@ -20,6 +20,7 @@ import {
 } from './involve-storage-index.mongo.adapter';
 import { USER_READ_PORT_PROVIDER } from 'src/user/user-read.mongo.adapter';
 import { InvolveStorageIndexPort } from './involve-storage-index.port';
+import { PostgresInvolveStorageIndexAdapter } from './involve-storage-index.postgres.adapter';
 import { InvolveModule } from './involve.module';
 import { InvolveService } from './involve.service';
 import { Deeplink } from './schemas/deeplink.schema';
@@ -37,17 +38,57 @@ import { Brand } from 'src/brand/schemas/brand.schema';
  * database, so the wiring is pinned here.
  */
 describe('InvolveStorageIndexPort wiring (#6465 Part 3)', () => {
+  const savedStore = process.env.DATA_STORE;
+  const savedPgUrl = process.env.POSTGRES_URL;
+  const savedProdEnabled = process.env.POSTGRES_PRODUCTION_ENABLED;
+
+  afterEach(() => {
+    if (savedStore === undefined) delete process.env.DATA_STORE;
+    else process.env.DATA_STORE = savedStore;
+    if (savedPgUrl === undefined) delete process.env.POSTGRES_URL;
+    else process.env.POSTGRES_URL = savedPgUrl;
+    if (savedProdEnabled === undefined) {
+      delete process.env.POSTGRES_PRODUCTION_ENABLED;
+    } else {
+      process.env.POSTGRES_PRODUCTION_ENABLED = savedProdEnabled;
+    }
+  });
+
   const metadata = (key: string): unknown[] =>
     (Reflect.getMetadata(key, InvolveModule) as unknown[] | undefined) ?? [];
 
-  it('lists the Mongo adapter as the port provider in InvolveModule', () => {
+  it('lists the storage-index port factory provider in InvolveModule', () => {
     expect(metadata(MODULE_METADATA.PROVIDERS)).toContain(
       INVOLVE_STORAGE_INDEX_PORT_PROVIDER,
     );
-    expect(INVOLVE_STORAGE_INDEX_PORT_PROVIDER).toEqual({
+    expect(INVOLVE_STORAGE_INDEX_PORT_PROVIDER).toMatchObject({
       provide: InvolveStorageIndexPort,
-      useClass: MongoInvolveStorageIndexAdapter,
     });
+  });
+
+  it('resolves PostgresInvolveStorageIndexAdapter without Mongo models when DATA_STORE=postgres', async () => {
+    process.env.DATA_STORE = 'postgres';
+    process.env.POSTGRES_PRODUCTION_ENABLED = '1';
+    process.env.POSTGRES_URL =
+      'postgres://user:pass@localhost:5432/gogocash?sslmode=verify-full&channel_binding=require';
+
+    const moduleRef = await Test.createTestingModule({
+      providers: [INVOLVE_STORAGE_INDEX_PORT_PROVIDER],
+    }).compile();
+
+    try {
+      const adapter = moduleRef.get(InvolveStorageIndexPort);
+      expect(adapter).toBeInstanceOf(PostgresInvolveStorageIndexAdapter);
+      await expect(
+        adapter.ensureMintReservationRetentionIndex(),
+      ).resolves.toEqual({ failedLegacyDrops: 0 });
+      await expect(adapter.ensureDestinationIdentityIndex()).resolves.toBe(
+        'ready',
+      );
+      await expect(adapter.hasDestinationIdentityIndex()).resolves.toBe(true);
+    } finally {
+      await moduleRef.close();
+    }
   });
 
   it('registers the two models the adapter injects', () => {

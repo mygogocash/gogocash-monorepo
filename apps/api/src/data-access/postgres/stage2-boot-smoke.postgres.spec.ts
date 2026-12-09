@@ -1037,7 +1037,7 @@ describeLive(
         postgresAdapterCount: adapterFiles.length,
         createStorePortProviderBindings: createStoreBindings,
         zeroMongooseFactoryProvidersTested: optionalPortProviders.length,
-        note: 'Stage 2 complete on dual-store wiring (100% of active feature modules behind data-access ports); AppModule still registers MongooseModule.forRoot and /health/ready still checks Mongo until Stage 3/4 removes MongooseModule.forFeature and eager MongoAdapter injections.',
+        note: 'Stage 2 complete on dual-store wiring (100% of active feature modules behind data-access ports); AppModule is now dual-store (DataAccessModule, Postgres /health/ready, and a dormant zero-socket Mongoose connection in Postgres mode) while MongooseModule.forFeature stays until Stage 4 cleanup.',
       };
       console.info(
         '[stage2-boot-smoke] readiness summary:',
@@ -1056,7 +1056,7 @@ describeLive(
       expect(dualStore.length).toBeGreaterThanOrEqual(75);
       expect(adapterFiles.length).toBeGreaterThanOrEqual(260);
       expect(optionalPortProviders.length).toBeGreaterThanOrEqual(130);
-      expect(mongoOnly).toEqual(['app.module.ts']);
+      expect(mongoOnly).toEqual([]);
     });
   },
 );

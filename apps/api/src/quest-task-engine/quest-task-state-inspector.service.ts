@@ -1,7 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { isValidObjectId, Types, type ClientSession } from 'mongoose';
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import {
+  isMongoTransactionToken,
+  mongoSessionOf,
+} from 'src/data-access/transaction.mongo.adapter';
 import { TransactionPort } from 'src/data-access/transaction.port';
 import type {
   QuestTaskCandidateWindow,
@@ -80,7 +83,10 @@ export class QuestTaskStateInspectorService implements QuestTaskStateInspector {
           has_award: hasAward,
         };
         try {
-          return await operation(state, mongoSessionOf(tx));
+          const session = isMongoTransactionToken(tx)
+            ? mongoSessionOf(tx)
+            : (tx as unknown as ClientSession);
+          return await operation(state, session);
         } catch (error) {
           operationError = error;
           throw error;

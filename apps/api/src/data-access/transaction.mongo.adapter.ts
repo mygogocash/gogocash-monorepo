@@ -6,7 +6,11 @@ import type { Pool } from 'pg';
 import { resolveDataStoreConfig } from '../config/data-store.config';
 import { POSTGRES_POOL } from './data-access.module';
 import { DuplicateKeyError } from './duplicate-key.error';
-import { TransactionPort, type TransactionToken } from './transaction.port';
+import {
+  TransactionPort,
+  isTransactionToken,
+  type TransactionToken,
+} from './transaction.port';
 
 /**
  * The session of each live token this adapter made. Module-private: a token
@@ -84,13 +88,23 @@ export function mongoSessionOf(tx: TransactionToken): ClientSession {
 }
 
 /**
+ * True when `tx` is a MongoDB-backed transaction token (from `MongoTransactionAdapter`
+ * or `mongoTokenFor`). False for PostgreSQL or fake transaction tokens.
+ */
+export function isMongoTransactionToken(tx: TransactionToken): boolean {
+  return SESSIONS.has(tx);
+}
+
+/**
  * A token for a transaction the caller already opened on `session` (#6402).
- * The caller commits and aborts; this does not start, commit, abort or end
- * the session. A write through `mongoSessionOf` uses that session, so it
- * commits and aborts with the caller. `duplicateIn` poisons the token the
- * same way as a token from `run`.
+ * When a caller in Postgres mode passes an already-open `TransactionToken`
+ * through a legacy `ClientSession` bridge, it is returned unchanged so
+ * downstream Postgres adapters stay inside the active transaction.
  */
 export function mongoTokenFor(session: ClientSession): TransactionToken {
+  if (isTransactionToken(session)) {
+    return session;
+  }
   const attempt = openTransaction(session);
   if (!attempt) {
     throw new TypeError('not a MongoDB transaction token');

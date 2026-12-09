@@ -79,7 +79,7 @@ describe('PG_EXPIRY_RULES (#6421)', () => {
     expect(RESEND_WEBHOOK_EVENT_TTL_SECONDS).toBe(35 * 24 * 60 * 60);
     expect(INVOLVE_TRACKING_LIVENESS_TTL_SECONDS).toBe(30 * 24 * 60 * 60);
 
-    expect(PG_EXPIRY_RULES).toHaveLength(26);
+    expect(PG_EXPIRY_RULES).toHaveLength(27);
     expect(new Set(PG_EXPIRY_RULES.map((r) => r.key)).size).toBe(
       PG_EXPIRY_RULES.length,
     );
@@ -99,9 +99,7 @@ describe('PG_EXPIRY_RULES (#6421)', () => {
       ['gogosense_activation_events', MANUAL_OFFER_ACTIVATION_TTL_INDEX],
       ['gogosense_screenshot_jobs', 'ttl_gototrack_screenshot_job'],
     ]);
-    expect(PG_EXPIRY_EXCLUSIONS.map((e) => e.collection)).toEqual([
-      'rate_limit_hits',
-    ]);
+    expect(PG_EXPIRY_EXCLUSIONS).toEqual([]);
   });
 
   it('covers every expiry-index row in docs/migration/mongo-feature-inventory.md via PG_EXPIRY_RULES or PG_EXPIRY_EXCLUSIONS', () => {

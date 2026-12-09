@@ -306,18 +306,18 @@ export const PG_EXPIRY_RULES: readonly PgExpiryRule[] = [
       'apps/api/src/withdraw/schemas/user-contact-otp.schema.ts',
     ],
   },
+  {
+    key: 'rate_limit_hits',
+    table: 'rate_limit_hits',
+    column: 'expires_at',
+    retentionSeconds: 0,
+    replacesMongoTtl: 'expiresAt_1',
+    inventoryFiles: ['apps/api/src/auth/mongo-rate-limit.store.ts'],
+  },
 ];
 
 /**
  * MongoDB TTL collections that deliberately have no PostgreSQL table in
  * `migrations/*.sql` and therefore no expiry-sweep rule.
  */
-export const PG_EXPIRY_EXCLUSIONS: readonly PgExpiryExclusion[] = [
-  {
-    key: 'rate_limit_hits',
-    collection: 'rate_limit_hits',
-    inventoryFiles: ['apps/api/src/auth/mongo-rate-limit.store.ts'],
-    reason:
-      'Mongo-only MongoRateLimitHitStore (RateLimitSharedModule); no rate_limit_hits Postgres table exists in migrations/*.sql.',
-  },
-];
+export const PG_EXPIRY_EXCLUSIONS: readonly PgExpiryExclusion[] = [];

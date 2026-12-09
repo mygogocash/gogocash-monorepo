@@ -24,8 +24,8 @@ test("collectStage2ExitMetrics returns structured Stage 2 readiness counts", () 
   assert.equal(typeof report.expirySweep.inventoryExpiryIndexCount, "number");
   assert.equal(typeof report.expirySweep.pgExpiryRuleCount, "number");
   assert.ok(report.expirySweep.inventoryExpiryIndexCount >= 30);
-  assert.ok(report.expirySweep.pgExpiryRuleCount >= 26);
-  assert.equal(report.expirySweep.pgExpiryExclusionCount, 1);
+  assert.ok(report.expirySweep.pgExpiryRuleCount >= 27);
+  assert.equal(report.expirySweep.pgExpiryExclusionCount, 0);
 
   assert.equal(typeof report.lintModelInjection.ok, "boolean");
   assert.equal(typeof report.lintModelInjection.exceptionsCount, "number");

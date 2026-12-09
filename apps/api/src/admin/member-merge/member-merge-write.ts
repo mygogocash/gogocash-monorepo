@@ -7,7 +7,7 @@ import {
   NotImplementedException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import type { Model } from 'mongoose';
+import type { ClientSession, Model } from 'mongoose';
 import { Types } from 'mongoose';
 
 import {
@@ -36,7 +36,10 @@ import {
 } from '@gogocash/contracts';
 
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import {
+  isMongoTransactionToken,
+  mongoSessionOf,
+} from 'src/data-access/transaction.mongo.adapter';
 import type {
   TransactionPort,
   TransactionToken,
@@ -68,6 +71,7 @@ import {
   type MemberMergeMover,
 } from './member-merge-movers';
 import {
+  MEMBER_MERGE_RECORD_MOVERS,
   MemberMergeTrail,
   type MemberMergeLatePass,
   type MemberMergeMoverModels,
@@ -516,10 +520,21 @@ async function mergeInTransaction(
       const trail = new MemberMergeTrail();
       const reported = new Set<string>();
       for (const mover of movers) {
+        let session: ClientSession;
+        if (isMongoTransactionToken(tx)) {
+          session = mongoSessionOf(tx);
+        } else {
+          if (MEMBER_MERGE_RECORD_MOVERS.includes(mover)) {
+            throw new NotImplementedException(
+              ADMIN_V2_MEMBER_MERGE_NOT_READY_MESSAGE,
+            );
+          }
+          session = tx as unknown as ClientSession;
+        }
         const part = await mover.move({
           // The movers still write through the session until #6405 Part 5,
           // PR C gives them a port; this is the run's own session.
-          session: mongoSessionOf(tx),
+          session,
           keptId,
           closedId,
           mergeId: input.mergeId,

@@ -941,6 +941,15 @@ export const postgresTransactionClient = {
 };
 
 /**
+ * True when `tx` is an active token issued by `PostgresTransactionAdapter`.
+ * False for MongoDB tokens or lookalike fakes.
+ */
+export function isPostgresTransactionToken(tx: TransactionToken): boolean {
+  const live = LIVE.get(tx);
+  return live !== undefined && !live.state.closed;
+}
+
+/**
  * The interactive-transaction client inside a token (the counterpart of
  * `mongoSessionOf`). Throws on a token this adapter did not make, on one whose
  * run has ended, and, at once, on a token a duplicate poisoned.

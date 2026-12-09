@@ -14,7 +14,10 @@ import {
   requireTrimmedString,
 } from 'src/common/mongo-query';
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import {
+  isMongoTransactionToken,
+  mongoSessionOf,
+} from 'src/data-access/transaction.mongo.adapter';
 import {
   TransactionPort,
   type TransactionToken,
@@ -625,7 +628,9 @@ export class CategoryIntegrityService {
     const loader =
       typeof rawCategory === 'function'
         ? async (tx: TransactionToken) => {
-            const session = mongoSessionOf(tx);
+            const session = isMongoTransactionToken(tx)
+              ? mongoSessionOf(tx)
+              : (tx as unknown as ClientSession);
             try {
               return await (rawCategory as RawCategoryLoader)(session);
             } catch (error) {
@@ -639,7 +644,12 @@ export class CategoryIntegrityService {
         policyCategoryId,
         loader,
         async (assignment, tx) => {
-          const session = tx === undefined ? undefined : mongoSessionOf(tx);
+          const session =
+            tx === undefined
+              ? undefined
+              : isMongoTransactionToken(tx)
+                ? mongoSessionOf(tx)
+                : (tx as unknown as ClientSession);
           try {
             return await writer(assignment, session);
           } catch (error) {
@@ -890,7 +900,9 @@ export class CategoryIntegrityService {
       return await this.withPolicyContentMutationWithTx(
         categoryIdValue,
         async (tx) => {
-          const session = mongoSessionOf(tx);
+          const session = isMongoTransactionToken(tx)
+            ? mongoSessionOf(tx)
+            : (tx as unknown as ClientSession);
           try {
             return await writer(session);
           } catch (error) {
@@ -982,7 +994,9 @@ export class CategoryIntegrityService {
         result = undefined;
         await this.integrityFence.fenceReady(tx);
         const write = async (assignment: CategoryAssignment) => {
-          const session = mongoSessionOf(tx);
+          const session = isMongoTransactionToken(tx)
+            ? mongoSessionOf(tx)
+            : (tx as unknown as ClientSession);
           try {
             return await writer(assignment, session);
           } catch (error) {

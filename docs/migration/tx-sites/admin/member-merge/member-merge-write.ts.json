@@ -25,6 +25,7 @@
         "MemberMergeWritePort.withdrawalStatusesIn",
         "claim",
         "deps.adminActivity.appendRequiredInTx",
+        "isMongoTransactionToken",
         "lockBoth",
         "mover.move",
         "pointClosedAtKept",

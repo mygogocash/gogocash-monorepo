@@ -5314,6 +5314,16 @@ table quests
   index quests_pkey CREATE UNIQUE INDEX quests_pkey ON <schema>.quests USING btree (id)
   index revision_of_1_revision_number_1 CREATE UNIQUE INDEX revision_of_1_revision_number_1 ON <schema>.quests USING btree (revision_of, revision_number) NULLS NOT DISTINCT WHERE ((revision_of IS NOT NULL) OR (revision_number IS NOT NULL))
   index revision_request_key_1 CREATE UNIQUE INDEX revision_request_key_1 ON <schema>.quests USING btree (revision_request_key) NULLS NOT DISTINCT WHERE (revision_request_key IS NOT NULL)
+table rate_limit_hits
+  column id text COLLATE "C" NOT NULL
+  column hits bigint[] NOT NULL DEFAULT ARRAY[]::bigint[]
+  column expires_at timestamp with time zone NOT NULL
+  constraint rate_limit_hits_expires_at_not_null NOT NULL expires_at
+  constraint rate_limit_hits_hits_not_null NOT NULL hits
+  constraint rate_limit_hits_id_not_null NOT NULL id
+  constraint rate_limit_hits_pkey PRIMARY KEY (id)
+  index rate_limit_hits_expires_at_idx CREATE INDEX rate_limit_hits_expires_at_idx ON <schema>.rate_limit_hits USING btree (expires_at)
+  index rate_limit_hits_pkey CREATE UNIQUE INDEX rate_limit_hits_pkey ON <schema>.rate_limit_hits USING btree (id)
 table reauth_proofs
   column id text COLLATE "C" NOT NULL
   column proof_hash text COLLATE "C" NOT NULL

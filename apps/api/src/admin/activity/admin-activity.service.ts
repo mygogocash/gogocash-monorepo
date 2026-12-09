@@ -10,7 +10,10 @@ import {
   hasOpenMongoTransaction,
   mongoTokenFor,
 } from 'src/data-access/transaction.mongo.adapter';
-import type { TransactionToken } from 'src/data-access/transaction.port';
+import {
+  isTransactionToken,
+  type TransactionToken,
+} from 'src/data-access/transaction.port';
 import { AdminActivityActorType } from './schemas/admin-activity-event.schema';
 import {
   AdminActivityPort,
@@ -207,6 +210,9 @@ export class AdminActivityService {
     // its token; an idle one is the session the insert goes on.
     if (!session) {
       await this.port.insertRequiredChange(row, null);
+    } else if (isTransactionToken(session)) {
+      await this.appendRequiredInTx(input, session);
+      return;
     } else if (hasOpenMongoTransaction(session)) {
       await this.port.insertRequiredChange(row, mongoTokenFor(session));
     } else {

@@ -1,4 +1,10 @@
-import { Module } from '@nestjs/common';
+import {
+  type DynamicModule,
+  Global,
+  Module,
+  type OnApplicationShutdown,
+  Optional,
+} from '@nestjs/common';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { ConfigModule } from '@nestjs/config';
@@ -10,7 +16,9 @@ import { AdminGuardAccountsModule } from './admin/user-admin/admin-guard-account
 import { MemberGuardAccountsModule } from './auth/member-guard-accounts.module';
 import { ReauthProofDataModule } from './auth/reauth-proof-data.module';
 import envConfig from './config/env.config';
-import { MongooseModule } from '@nestjs/mongoose';
+import { getConnectionToken, InjectConnection } from '@nestjs/mongoose';
+import * as mongoose from 'mongoose';
+import { resolveDataStoreConfig } from './config/data-store.config';
 import { UserModule } from './user/user.module';
 import { OfferModule } from './offer/offer.module';
 import { BrandModule } from './brand/brand.module';
@@ -57,7 +65,53 @@ import { FlashSaleModule } from './flash-sale/flash-sale.module';
 import { FloatingWidgetModule } from './floating-widget/floating-widget.module';
 import { isTelegramPollerEnabled } from './common/telegram-poller-gate';
 import { ShutdownModule } from './common/shutdown/shutdown.module';
+import { DataAccessModule } from './data-access/data-access.module';
 import { PostgresExpirySweepModule } from './data-access/postgres/expiry-sweep/postgres-expiry-sweep.module';
+
+/**
+ * Provides the global default Mongoose connection token (`getConnectionToken()`).
+ * In `DATA_STORE=postgres` mode we return a dormant 0-arg connection with
+ * `autoIndex: false` so every `MongooseModule.forFeature(...)` model provider still
+ * resolves for DI without dialing MongoDB, requiring `MONGO_URI`, or emitting
+ * background `MongoServerSelectionError` rejections when MongoDB is unreachable.
+ * In `DATA_STORE=mongo` mode this keeps the non-blocking `createConnection(MONGO_URI)`
+ * behaviour so boot never waits on the initial Mongo handshake.
+ */
+@Global()
+@Module({})
+class AppMongooseConnectionModule implements OnApplicationShutdown {
+  constructor(
+    @Optional()
+    @InjectConnection()
+    private readonly connection?: mongoose.Connection,
+  ) {}
+
+  static forRoot(): DynamicModule {
+    return {
+      module: AppMongooseConnectionModule,
+      providers: [
+        {
+          provide: getConnectionToken(),
+          useFactory: (): mongoose.Connection => {
+            if (resolveDataStoreConfig(process.env).store === 'postgres') {
+              const dormant = mongoose.createConnection();
+              dormant.set('autoIndex', false);
+              return dormant;
+            }
+            return mongoose.createConnection(process.env.MONGO_URI!);
+          },
+        },
+      ],
+      exports: [getConnectionToken()],
+    };
+  }
+
+  async onApplicationShutdown(): Promise<void> {
+    if (this.connection && typeof this.connection.close === 'function') {
+      await this.connection.close();
+    }
+  }
+}
 
 @Module({
   imports: [
@@ -94,11 +148,9 @@ import { PostgresExpirySweepModule } from './data-access/postgres/expiry-sweep/p
     ConfigModule.forRoot({
       load: [envConfig],
     }),
-    MongooseModule.forRoot(process.env.MONGO_URI!, {
-      // Cloud Run must bind PORT before the startup probe times out; do not block
-      // bootstrap on the first Mongo handshake (connect continues in background).
-      lazyConnection: true,
-    }),
+    AppMongooseConnectionModule.forRoot(),
+    // Startup/readiness Postgres pool for AppController & shared modules.
+    DataAccessModule,
     RateLimitSharedModule,
     AuthModule,
     AuthProviderAvailabilityModule,
