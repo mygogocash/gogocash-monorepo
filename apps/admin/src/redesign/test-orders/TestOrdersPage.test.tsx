@@ -128,11 +128,9 @@ function renderPage() {
   );
 }
 
+/** What the admin client rejects with: the response itself (`lib/axios/client.ts`). */
 function httpError(status: number, message: string) {
-  return Object.assign(new Error(message), {
-    isAxiosError: true,
-    response: { status, data: { message }, headers: {} },
-  });
+  return { status, data: { message }, headers: {} };
 }
 
 function deferred<T>() {
@@ -280,6 +278,8 @@ describe("TestOrdersPage: gates and reads", () => {
     expect(await screen.findByText(/Head office only\./)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     expect(screen.queryByText("No test orders yet")).toBeNull();
+    // A refusal is never retried.
+    expect(api.list).toHaveBeenCalledTimes(1);
   });
 
   it("given a server error > Could not load with Try again, which reads again", async () => {
