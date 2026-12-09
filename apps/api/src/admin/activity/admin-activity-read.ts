@@ -138,6 +138,9 @@ export const ADMIN_READ_ACTIONS = [
   // holds the kind and length of the search, the number of results and the
   // members shown (a record's member included), never the search.
   'admin_lookup.viewed',
+  // Google Workspace onboarding access-request review queue (superadmin):
+  // the count shown, never applicant emails, names, or purposes.
+  'admin_access_request.list_viewed',
 ] as const;
 
 export type AdminReadAction = (typeof ADMIN_READ_ACTIONS)[number];

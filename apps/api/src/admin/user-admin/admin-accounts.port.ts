@@ -162,6 +162,7 @@ export abstract class AdminAccountsPort {
    */
   abstract findAdminsByEmailIgnoreCase?(
     email: string,
+    tx?: TransactionToken | null,
   ): Promise<AdminAccountRow[]>;
 
   /** The account of `id`, without its hash, or null. */
@@ -181,7 +182,10 @@ export abstract class AdminAccountsPort {
    * Answers the account as stored, without its hash. A required field
    * missing, or an email another account holds, rejects and stores nothing.
    */
-  abstract createAdmin(fields: object): Promise<AdminAccountRow>;
+  abstract createAdmin(
+    fields: object,
+    tx: TransactionToken | null,
+  ): Promise<AdminAccountRow>;
 
   /**
    * Sets the fields of `patch` the schema knows (it drops the others) on the

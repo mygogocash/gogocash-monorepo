@@ -789,4 +789,12 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     signedOut: true,
     outsideFrame: true,
   },
+  {
+    route: "/request-access",
+    url: "/request-access",
+    heading: "Request admin access",
+    pieces: [],
+    signedOut: true,
+    outsideFrame: true,
+  },
 ];
