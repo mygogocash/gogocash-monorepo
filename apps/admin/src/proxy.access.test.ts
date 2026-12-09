@@ -208,4 +208,129 @@ describe("Cloudflare Access gate in the proxy", () => {
       "/signin",
     );
   });
+
+  it("re-authenticates when the Cloudflare Access email differs from an existing NextAuth session cookie", async () => {
+    onRailway(true);
+    const secret = "test-secret-for-proxy-access-spec-32chars";
+    vi.stubEnv("NEXTAUTH_SECRET", secret);
+    vi.stubEnv("NEXTAUTH_URL", "https://admin.gogocash.co");
+
+    const infoCookie = await encode({
+      token: {
+        sub: "a2",
+        email: "info@gogocash.co",
+        role: "super_admin",
+      },
+      secret,
+    });
+    const accessToken = await new SignJWT({
+      email: "FRONK.KUNANON@GoGoCash.co",
+    })
+      .setProtectedHeader({ alg: "RS256", kid: "k1" })
+      .setIssuer(TEAM)
+      .setAudience(AUD)
+      .setExpirationTime("5m")
+      .sign(signingKey);
+
+    const dashboardRes = await proxy(
+      new NextRequest("https://admin.gogocash.co/dashboard?tab=1", {
+        headers: {
+          [ACCESS_JWT_HEADER]: accessToken,
+          cookie: `__Secure-next-auth.session-token=${infoCookie}`,
+        },
+      }),
+    );
+    expect(dashboardRes.status).toBe(307);
+    expect(dashboardRes.headers.get("location")).toBe(
+      "https://admin.gogocash.co/api/auth/access-sso?callbackUrl=%2Fdashboard%3Ftab%3D1",
+    );
+    expect(dashboardRes.headers.get("cache-control")).toBe("private, no-store");
+
+    const apiRes = await proxy(
+      new NextRequest("https://admin.gogocash.co/api/backend/admin/users", {
+        headers: {
+          [ACCESS_JWT_HEADER]: accessToken,
+          cookie: `__Secure-next-auth.session-token=${infoCookie}`,
+        },
+      }),
+    );
+    expect(apiRes.status).toBe(401);
+    expect(apiRes.headers.get("Content-Security-Policy")).toBe(
+      "frame-ancestors 'none'",
+    );
+
+    const sessionRes = await proxy(
+      new NextRequest("https://admin.gogocash.co/api/auth/session", {
+        headers: {
+          [ACCESS_JWT_HEADER]: accessToken,
+          cookie: `__Secure-next-auth.session-token=${infoCookie}`,
+        },
+      }),
+    );
+    expect(sessionRes.status).toBe(200);
+    expect(sessionRes.headers.get("cache-control")).toBe("private, no-store");
+    expect(await sessionRes.json()).toEqual({});
+
+    const noEmailCookie = await encode({
+      token: { sub: "a3", role: "super_admin" },
+      secret,
+    });
+    const missingEmailRes = await proxy(
+      new NextRequest("https://admin.gogocash.co/dashboard", {
+        headers: {
+          [ACCESS_JWT_HEADER]: accessToken,
+          cookie: `__Secure-next-auth.session-token=${noEmailCookie}`,
+        },
+      }),
+    );
+    expect(missingEmailRes.status).toBe(307);
+    expect(missingEmailRes.headers.get("location")).toBe(
+      "https://admin.gogocash.co/api/auth/access-sso?callbackUrl=%2Fdashboard",
+    );
+
+    const matchingCookie = await encode({
+      token: {
+        sub: "a1",
+        email: "fronk.kunanon@gogocash.co",
+        role: "super_admin",
+      },
+      secret,
+    });
+    for (const path of [
+      "/dashboard",
+      "/api/backend/admin/users",
+      "/api/auth/session",
+    ]) {
+      const okRes = await proxy(
+        new NextRequest(`https://admin.gogocash.co${path}`, {
+          headers: {
+            [ACCESS_JWT_HEADER]: accessToken,
+            cookie: `__Secure-next-auth.session-token=${matchingCookie}`,
+          },
+        }),
+      );
+      expect(okRes.status).toBe(200);
+      expect(okRes.headers.get("x-middleware-next")).toBe("1");
+    }
+
+    const svcToken = await new SignJWT({
+      common_name: "ci-token.access",
+      email: "other@gogocash.co",
+    })
+      .setProtectedHeader({ alg: "RS256", kid: "k1" })
+      .setIssuer(TEAM)
+      .setAudience(AUD)
+      .setExpirationTime("5m")
+      .sign(signingKey);
+    const svcRes = await proxy(
+      new NextRequest("https://admin.gogocash.co/dashboard", {
+        headers: {
+          [ACCESS_JWT_HEADER]: svcToken,
+          cookie: `__Secure-next-auth.session-token=${infoCookie}`,
+        },
+      }),
+    );
+    expect(svcRes.status).toBe(200);
+    expect(svcRes.headers.get("x-middleware-next")).toBe("1");
+  });
 });
