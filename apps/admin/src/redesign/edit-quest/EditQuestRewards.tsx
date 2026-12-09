@@ -551,19 +551,32 @@ export default function EditQuestRewardsStep({
       // The held save, refused because the quest started: the hold stays,
       // and the ask offers to send it again with consent, under the locks
       // the read just gave (#7489 security review).
-      if (!heldHere || !maySendAgain || checking || writing || needsRead)
-        return;
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- the read's answer is only known once its update is on the page
-      setRunningSaid({ capabilities });
+      if (!heldHere || checking || writing || needsRead) return;
       const now = withServerStage(
         rewardsLocks(quest, capabilities, clockNow()),
         true,
       );
+      // The held save changes a saved rank that has locked since: it can
+      // never go as it is, whether the read just made says the quest runs or
+      // only the server's refusal did. Send again goes, so the list says why
+      // and takes focus, as it does for Save; the reading line that held
+      // focus is gone (#7489 review, round 3).
+      const rankLocked =
+        editable &&
+        !now.all &&
+        lockedRankProblem(heldHere.draft, heldHere.base, now.ranks) !== null;
+      if (!maySendAgain && !rankLocked) return;
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- the read's answer is only known once its update is on the page
+      setRunningSaid({ capabilities });
       if (now.all) {
         setFocusOn("stage");
         return;
       }
-      if (lockedRankProblem(heldHere.draft, heldHere.base, now.ranks)) return;
+      if (rankLocked) {
+        setAttempted(true);
+        document.getElementById(`${idBase}-list`)?.focus();
+        return;
+      }
       setResendAsk(true);
       setAsking(true);
       return;

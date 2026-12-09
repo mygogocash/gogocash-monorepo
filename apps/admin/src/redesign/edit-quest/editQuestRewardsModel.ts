@@ -171,7 +171,7 @@ export function draftPrizes(draft: EditQuestRewards): QuestReward[] | null {
 }
 
 /** How the draft pays, or null while the days are not a number. */
-export function draftDistribution(
+function draftDistribution(
   draft: EditQuestRewards,
 ): RewardDistributionDraft | null {
   if (draft.mode !== "after_days") return { mode: draft.mode, delayDays: 0 };

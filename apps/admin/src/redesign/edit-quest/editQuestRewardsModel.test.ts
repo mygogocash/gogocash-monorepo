@@ -149,6 +149,21 @@ describe("editQuestRewardsModel", () => {
     ).toMatch(/Rank 1 differs/);
   });
 
+  it("a locked rank emptied or left as text that is no prize is never the saved prize (#7489 review)", () => {
+    const base = quest();
+    const draft = rewardsFromQuest(base);
+    const withText = (text: string) => ({
+      ...draft,
+      rows: draft.rows.map((row) => (row.rank === 1 ? { ...row, text } : row)),
+    });
+    expect(
+      lockedRankProblem(withText(""), base, new Set([1, 2]))?.message,
+    ).toMatch(/Rank 1 differs/);
+    expect(
+      lockedRankProblem(withText("abc"), base, new Set([1, 2]))?.message,
+    ).toMatch(/Rank 1 differs/);
+  });
+
   it("given days typed with a leading zero > judges the save by the number sent", () => {
     const base = quest();
     const sent = {

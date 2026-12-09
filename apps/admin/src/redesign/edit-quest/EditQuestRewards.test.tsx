@@ -537,6 +537,20 @@ describe("EditQuestPage: Rewards, Save", () => {
     ]);
   });
 
+  it("given a prize typed with one decimal place > sends tenths, never hundredths (#7489 review)", async () => {
+    api.saveRewards.mockResolvedValue(quest({ config_revision: 8 }));
+    renderPage();
+    const form = await openForm();
+    await typeAmount(form, 3, "1500.5");
+    await userEvent.click(saveRewards(form));
+    await waitFor(() => expect(api.saveRewards).toHaveBeenCalledTimes(1));
+    expect(sent().rewards).toEqual([
+      { rank: 1, reward: 5000, currency: "THB" },
+      { rank: 2, reward: 3000, currency: "THB" },
+      { rank: 3, reward: 1500.5, currency: "THB" },
+    ]);
+  });
+
   it("removes a rank, moves the ranks after it up, and adds a new one at the end", async () => {
     api.saveRewards.mockResolvedValue(quest({ config_revision: 8 }));
     renderPage();
@@ -1165,6 +1179,71 @@ describe("EditQuestPage: Rewards, a save with no clear answer", () => {
     await waitFor(() => expect(api.saveRewards).toHaveBeenCalledTimes(2));
     expect(sent(1).acknowledge_live_reward_change).toBe(true);
     expect(sent(1).rewards).toEqual(sent(0).rewards);
+  });
+
+  // A held save that changed a saved rank, sent again after a revisit and
+  // after the start: the server refuses it for want of consent, and the rank
+  // has locked since. Nothing more goes, the ask never opens, and the step
+  // says why where focus lands (#7489 review, round 3).
+  async function resendRefusedOnLockedRank(
+    afterRead: QuestEffectiveTasksResponse,
+  ) {
+    const { view, client } = await saveWithNoAnswer();
+    view.unmount();
+    const form = await remount(client);
+    const again = await within(form).findByRole("button", {
+      name: "Send the rewards again",
+    });
+    // Nothing was tried on this visit, so no problem is drawn yet.
+    expect(within(form).queryByText(/Rank 1 differs/)).toBeNull();
+    api.saveRewards.mockRejectedValueOnce(
+      httpError(
+        409,
+        "This campaign is running.",
+        "QUEST_REWARD_LIVE_CHANGE_UNCONFIRMED",
+      ),
+    );
+    const reads = api.effective.mock.calls.length;
+    api.effective.mockResolvedValue(afterRead);
+    await userEvent.click(again);
+    await waitFor(() => expect(api.saveRewards).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(api.effective.mock.calls.length).toBeGreaterThan(reads),
+    );
+    return form;
+  }
+
+  async function expectLockedRankSaid(form: HTMLElement) {
+    const words = await within(form).findByText(
+      /Rank 1 differs from what is saved/,
+    );
+    expect(words.closest("[role='alert']")).not.toBeNull();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(form).getByRole("heading", { name: "3 ranks" }),
+      ),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(
+      within(form).queryByRole("button", { name: "Send the rewards again" }),
+    ).toBeNull();
+    // Still held: Check stays, and nothing else was sent.
+    expect(
+      within(form).getByRole("button", {
+        name: "Check if the rewards were saved",
+      }),
+    ).toBeTruthy();
+    expect(api.saveRewards).toHaveBeenCalledTimes(2);
+  }
+
+  it("given a held save that changed a saved rank, resent and refused as the quest started, while the read still says before > no ask, the locked rank is named and focused (#7489 review)", async () => {
+    const form = await resendRefusedOnLockedRank(caps());
+    await expectLockedRankSaid(form);
+  });
+
+  it("given a held save that changed a saved rank, resent and refused as the quest started, and the read says it runs > the locked rank is named and focused (#7489 review)", async () => {
+    const form = await resendRefusedOnLockedRank(caps(RUNNING_CAPS));
+    await expectLockedRankSaid(form);
   });
 
   it("Check, and the read is refused > the server's words, no Check again, still held", async () => {
