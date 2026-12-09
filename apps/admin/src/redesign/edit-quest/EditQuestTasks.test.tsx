@@ -2551,6 +2551,72 @@ describe("EditQuestTasks: CodeRabbit round on #7485", () => {
     ).toBeNull();
   });
 
+  it("given a rate-limited save that moves a brand-only quest to task_v2, and the quest starts during the wait > the wait ends without sending", async () => {
+    const legacy = quest({
+      reward_model: "legacy_v1",
+      reward_caps: { max_awards_per_user: null, max_referrals_per_user: null },
+    });
+    legacy.tasks = [
+      ...(legacy.tasks ?? []).filter(
+        (task) => task.task_type === "brand_purchase",
+      ),
+      ...[7, 8].map((n) => ({
+        task_key: `k${n}`,
+        task_type: "brand_purchase" as const,
+        points: 100,
+        sort_order: n,
+        enabled: true,
+        offer: offer(`o${n}`, `Brand ${n}`),
+        wording_en: `Shop ${n}`,
+        wording_th: "",
+      })),
+    ];
+    api.list.mockResolvedValue([legacy]);
+    const client = appClient();
+    renderPage(client);
+    const form = await openForm();
+    const editor = await editTask(form, 1);
+    await userEvent.selectOptions(
+      within(editor).getByLabelText("Task type"),
+      "spend_target",
+    );
+    api.saveTasks.mockRejectedValueOnce(
+      Object.assign(new Error("Too many requests"), {
+        isAxiosError: true,
+        response: {
+          status: 429,
+          data: { message: "Too many requests" },
+          headers: { "retry-after": "1" },
+        },
+      }),
+    );
+    await userEvent.click(saveTasks(form));
+    await waitFor(() => expect(api.saveTasks).toHaveBeenCalledTimes(1));
+    expect(sentTasks(0).reward_model).toBe("task_v2");
+    // The quest starts during the wait.
+    api.effective.mockResolvedValue(running());
+    await act(async () => {
+      await client.invalidateQueries({
+        queryKey: questEffectiveTasksQueryKey("q1"),
+      });
+    });
+    await waitFor(
+      () =>
+        expect(
+          (
+            within(form).getByRole("button", {
+              name: "Add task",
+            }) as HTMLButtonElement
+          ).disabled,
+        ).toBe(false),
+      { timeout: 3000 },
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    });
+    expect(api.saveTasks).toHaveBeenCalledTimes(1);
+  });
+
   it("offers only active tiers; a switched-off tier already picked shows as such", async () => {
     api.tiers.mockResolvedValue([
       { id: "silver", name: "Silver", isActive: true },
@@ -2588,6 +2654,45 @@ describe("EditQuestTasks: CodeRabbit round on #7485", () => {
     );
     editor = within(form).getByRole("region", { name: "Task 6" });
     await waitFor(() => expect(api.offers).toHaveBeenCalledTimes(2));
+  });
+
+  it("given the picker reopened while the fresh brand list is slow > the cached brands are not offered, only the task's own", async () => {
+    renderPage();
+    const form = await openForm();
+    await userEvent.click(
+      within(form).getByRole("button", { name: "Add task" }),
+    );
+    let editor = within(form).getByRole("region", { name: "Task 6" });
+    await within(editor).findByRole("option", { name: "Lazada TH" });
+    await userEvent.selectOptions(within(editor).getByLabelText("Brand"), "o2");
+    await userEvent.click(within(editor).getByRole("button", { name: "Done" }));
+    // Lazada is switched off meanwhile; the next read is slow.
+    const fresh = deferred<{ data: Offer[]; total: number }>();
+    api.offers.mockReturnValue(fresh.promise);
+    await userEvent.click(
+      within(rows(form)[5] as HTMLElement).getByRole("button", {
+        name: /^Edit task 6, /,
+      }),
+    );
+    editor = within(form).getByRole("region", { name: "Task 6" });
+    await waitFor(() => expect(api.offers).toHaveBeenCalledTimes(2));
+    expect(
+      within(editor).queryByRole("option", { name: "Lazada TH" }),
+    ).toBeNull();
+    expect(
+      within(editor).getByRole("option", { name: "Shopee TH" }),
+    ).toBeTruthy();
+    await act(async () => {
+      fresh.resolve({ data: [SHOPEE], total: 1 });
+    });
+    await waitFor(() =>
+      expect(
+        within(editor).queryByRole("option", { name: "Lazada TH" }),
+      ).toBeNull(),
+    );
+    expect(
+      (within(editor).getByLabelText("Brand") as HTMLSelectElement).value,
+    ).toBe("o2");
   });
 
   it("while a new search is out, the last search's brands are not offered", async () => {

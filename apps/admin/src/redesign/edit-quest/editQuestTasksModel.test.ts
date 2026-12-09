@@ -438,6 +438,34 @@ describe("editQuestTasksModel: CodeRabbit round on #7485", () => {
     ).toEqual([]);
   });
 
+  it("before the start, a wording-only save of a stored uncapped referral task needs no cap; an economic one does", () => {
+    const base = five({
+      reward_model: "task_v2",
+      reward_caps: { max_awards_per_user: null, max_referrals_per_user: null },
+    });
+    base.tasks![0] = {
+      task_key: "k1",
+      task_type: "friend_referral",
+      points: 300,
+      sort_order: 0,
+      enabled: true,
+      completion_rule: "account_created",
+      wording_en: "Invite a friend",
+    };
+    const reworded = tasksFromQuest(base);
+    reworded.tasks[0] = { ...reworded.tasks[0]!, wording_en: "Bring a friend" };
+    expect(
+      referralWords(tasksProblems(reworded, offers, { base, started: false })),
+    ).toEqual([]);
+    const repointed = tasksFromQuest(base);
+    repointed.tasks[1] = { ...repointed.tasks[1]!, points: 150 };
+    expect(
+      referralWords(tasksProblems(repointed, offers, { base, started: false })),
+    ).toEqual([
+      "A friend referral task needs a limit on how many friends each member can score. Enter 1 or more, or switch the referral task off.",
+    ]);
+  });
+
   it("once running, an uncapped referral task stored before may stay; a new one may not", () => {
     const base = five({ reward_model: "task_v2" });
     base.tasks![0] = {
