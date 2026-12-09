@@ -1261,6 +1261,45 @@ describe("EditQuestPage: Tasks, a save with no clear answer", () => {
     await waitFor(() => expect(saveTasks(form).disabled).toBe(false));
   });
 
+  it("Check, after someone else's date save that moved only the task keys > not saved, said with focus, and Save sends on the new keys (fresh review round 2)", async () => {
+    const { view, client } = await saveWithNoAnswer();
+    view.unmount();
+    // Someone else moved the dates: every task has a new key, nothing else.
+    const rekeyed = quest({
+      campaign_revision: 4,
+      config_revision: 8,
+      start_date: "2027-01-01T17:00:00.000Z",
+    });
+    rekeyed.tasks = rekeyed.tasks?.map((task) => ({
+      ...task,
+      task_key: `${task.task_key}-r8`,
+    }));
+    api.list.mockResolvedValue([rekeyed]);
+    const form = await remount(client);
+    await userEvent.click(
+      await within(form).findByRole("button", {
+        name: "Check if the tasks were saved",
+      }),
+    );
+    const words = await within(form).findByText(
+      /Your save was not in the quest just read\./,
+    );
+    expect(document.activeElement).toBe(words.closest("[tabindex]"));
+    await waitFor(() => expect(saveTasks(form).disabled).toBe(false));
+    api.saveTasks.mockResolvedValueOnce(quest({ config_revision: 9 }));
+    await userEvent.click(saveTasks(form));
+    await waitFor(() => expect(api.saveTasks).toHaveBeenCalledTimes(2));
+    expect(sentTasks(1).expected_config_revision).toBe(8);
+    expect(sentTasks(1).tasks.map((task) => task.task_key)).toEqual([
+      "k1-r8",
+      "k2-r8",
+      "k3-r8",
+      "k4-r8",
+      "k5-r8",
+    ]);
+    expect(sentTasks(1).tasks[0]?.points).toBe(250);
+  });
+
   it("Check, and the tasks hold the change, new keys and all > says they are saved", async () => {
     const { view, client } = await saveWithNoAnswer();
     view.unmount();
