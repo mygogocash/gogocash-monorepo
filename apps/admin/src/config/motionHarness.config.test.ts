@@ -34,7 +34,7 @@ describe("motion proof config", () => {
     const server = config.webServer as { env?: Record<string, string> };
     expect(server.env?.NEXT_PUBLIC_API_URL).toBe("");
     expect(server.env?.API_URL).toBe("");
-    expect(server.env?.NEXT_PUBLIC_ADMIN_DESIGN_MIX).toBe("all");
+    expect(server.env?.NEXT_PUBLIC_ADMIN_DESIGN_MIX).toBe("all,edit-quest");
     expect(String(config.use?.baseURL)).toContain("3117");
   });
 
