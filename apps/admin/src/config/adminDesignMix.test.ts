@@ -65,6 +65,7 @@ describe("resolveAdminDesignMix", () => {
       "created-conversions",
       "refresh",
       "linked-records",
+      "add-conversion",
       "mycashback-users",
       "credit-score",
       "membership",
