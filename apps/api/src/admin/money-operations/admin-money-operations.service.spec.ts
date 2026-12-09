@@ -15,6 +15,7 @@ import {
 } from 'src/involve/postback-attribution';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { JobService } from 'src/withdraw/cronjob/job.service';
+import { MongoWithdrawCronjobAdapter } from 'src/withdraw/cronjob/withdraw-cronjob.mongo.adapter';
 
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import {
@@ -444,7 +445,7 @@ function build(
     {} as never,
     undefined,
     undefined,
-    jobConversionModel as never,
+    new MongoWithdrawCronjobAdapter(jobConversionModel as never),
   );
   const reconcile = jest.spyOn(jobService, 'reconcileInvolveHistoricalCohorts');
   const syncConversion = jest.spyOn(jobService, 'syncConversion');
@@ -459,14 +460,13 @@ function build(
       previews as never,
       conversionModel as never,
       {} as never,
+      userModel as never,
+      myCashbackModel as never,
+      deeplinkModel as never,
+      emptyCollection as never,
+      withdrawModel as never,
+      connection as never,
     ),
-    conversionModel as never,
-    deeplinkModel as never,
-    emptyCollection as never,
-    userModel as never,
-    myCashbackModel as never,
-    withdrawModel as never,
-    connection as never,
     adminService as never,
     conversionIngest as never,
     jobService,

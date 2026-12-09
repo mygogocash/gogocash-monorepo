@@ -1,0 +1,16 @@
+# Disable automatic Qodo / PR-Agent reviews on PRs to eliminate overlapping
+# bot noise alongside CodeRabbit/Greptile/Opus reviews.
+[github_app]
+handle_pr_actions = []
+pr_commands = []
+feedback_on_draft_pr = false
+
+[ignore]
+glob = [
+  "apps/api/src/test-support/recorded/**",
+  "apps/api/src/**/*.recorded*.spec.ts",
+  "apps/api/src/**/*.port.contract.*.spec.ts",
+  "docs/agents/lessons/**",
+  "docs/migration/**",
+  "packages/contracts/src/generated/**",
+]

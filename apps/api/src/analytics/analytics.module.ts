@@ -1,5 +1,7 @@
 import { Global, Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
 import { PdpaModule } from 'src/pdpa/pdpa.module';
 import {
   Conversion,
@@ -9,13 +11,17 @@ import { AnalyticsService } from './analytics.service';
 import { ErasedMemberRegistry } from './erased-member-registry';
 import { PERSON_PROFILE_SYNC_PORT_PROVIDER } from './person-profile-sync.mongo.adapter';
 import { PersonProfileSyncService } from './person-profile-sync.service';
-import { POSTHOG_PERSON_DELETION_PORT_PROVIDER } from './posthog-person-deletion.mongo.adapter';
+import { MongoPosthogPersonDeletionAdapter } from './posthog-person-deletion.mongo.adapter';
+import { PosthogPersonDeletionPort } from './posthog-person-deletion.port';
+import { PostgresPosthogPersonDeletionAdapter } from './posthog-person-deletion.postgres.adapter';
 import { PosthogPersonDeletionService } from './posthog-person-deletion.service';
 import {
   PosthogPersonDeletion,
   PosthogPersonDeletionSchema,
 } from './schemas/posthog-person-deletion.schema';
-import { ANALYTICS_OUTBOX_PORT_PROVIDER } from './analytics-outbox.mongo.adapter';
+import { MongoAnalyticsOutboxAdapter } from './analytics-outbox.mongo.adapter';
+import { AnalyticsOutboxPort } from './analytics-outbox.port';
+import { PostgresAnalyticsOutboxAdapter } from './analytics-outbox.postgres.adapter';
 import { AnalyticsOutboxService } from './analytics-outbox.service';
 import { AnalyticsOutboxConsumerService } from './analytics-outbox-consumer.service';
 import { TelemetryShutdownService } from './telemetry-shutdown.service';
@@ -27,6 +33,7 @@ import {
 @Global()
 @Module({
   imports: [
+    DataAccessModule,
     PdpaModule,
     MongooseModule.forFeature([
       { name: Conversion.name, schema: ConversionSchema },
@@ -40,9 +47,17 @@ import {
     PersonProfileSyncService,
     PERSON_PROFILE_SYNC_PORT_PROVIDER,
     PosthogPersonDeletionService,
-    POSTHOG_PERSON_DELETION_PORT_PROVIDER,
+    ...createStorePortProvider(
+      PosthogPersonDeletionPort,
+      MongoPosthogPersonDeletionAdapter,
+      (pool) => new PostgresPosthogPersonDeletionAdapter(pool),
+    ),
     AnalyticsOutboxService,
-    ANALYTICS_OUTBOX_PORT_PROVIDER,
+    ...createStorePortProvider(
+      AnalyticsOutboxPort,
+      MongoAnalyticsOutboxAdapter,
+      (pool) => new PostgresAnalyticsOutboxAdapter(pool),
+    ),
     AnalyticsOutboxConsumerService,
     // Runs onApplicationShutdown (the LAST hook in app.close()) so the OTLP
     // exporters outlive every onModuleDestroy flush — see the service comment.

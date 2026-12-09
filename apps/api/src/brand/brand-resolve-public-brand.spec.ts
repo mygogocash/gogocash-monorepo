@@ -7,6 +7,8 @@ import {
 } from 'src/test-support/stored-brand';
 import { MongoBrandReadAdapter } from './brand-read.mongo.adapter';
 import { MongoBrandWriteAdapter } from './brand-write.mongo.adapter';
+import { MongoBrandRoutesAdapter } from './brand-routes.mongo.adapter';
+import { MongoBrandOpsAdapter } from './brand-ops.mongo.adapter';
 
 /*
  * GET /brand/resolve/:slug needs no login. Its `brand` half returned the
@@ -31,13 +33,6 @@ function serviceWith(brand: unknown, offers: unknown[], routes: unknown[]) {
   };
   const unused = {} as never;
   return new BrandService(
-    brandModel as never,
-    offerModel as never,
-    brandRouteModel as never,
-    unused,
-    unused,
-    unused,
-    unused,
     unused,
     unused,
     unused,
@@ -45,7 +40,6 @@ function serviceWith(brand: unknown, offers: unknown[], routes: unknown[]) {
     unused,
     unused,
     unused, // ProgrammeRulesService (#3130 slice D)
-    undefined, // BrandTermsVersion
     undefined, // BrandCategoryResolver
     // #6464 Part 4: the guards read through the port, over the same models.
     new MongoBrandReadAdapter(
@@ -56,6 +50,20 @@ function serviceWith(brand: unknown, offers: unknown[], routes: unknown[]) {
     ),
     // #6464 Part 5: the brand create and media writes, over the same model.
     new MongoBrandWriteAdapter(brandModel as never),
+    // #6464 Part 8: the route write path, over the same models.
+    new MongoBrandRoutesAdapter(
+      brandRouteModel as never,
+      brandModel as never,
+      offerModel as never,
+    ),
+    new MongoBrandOpsAdapter(
+      brandModel as never,
+      offerModel as never,
+      unused,
+      unused,
+      unused,
+      unused,
+    ),
   );
 }
 

@@ -152,7 +152,6 @@ import {
 } from 'src/admin/scope/admin-geo-scope';
 import { requireObjectId } from 'src/common/mongo-query';
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import {
   TransactionPort,
   type TransactionToken,
@@ -2909,18 +2908,14 @@ export class OfferService implements OnApplicationBootstrap {
 
   /**
    * A coupon save's Platform activity event, written in the save's run.
-   * `AdminActivityService.appendRequired` still takes a MongoDB session, so the
-   * run's token hands its session over until that service moves behind the
-   * data-access layer (#6402). This is the one reference to `mongoSessionOf`
-   * in this file, the named exception the lint will list when the offer module
-   * joins it (#6463 Part 18). A failed write is not caught: it ends the run.
+   * A failed write is not caught: it ends the run.
    */
   private appendCouponActivity(
     activity: AdminActivityService,
     entry: Parameters<AdminActivityService['appendRequired']>[0],
     tx: TransactionToken,
   ): Promise<void> {
-    return activity.appendRequired(entry, mongoSessionOf(tx));
+    return activity.appendRequiredInTx(entry, tx);
   }
 
   async getCoupon(

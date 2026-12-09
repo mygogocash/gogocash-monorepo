@@ -11,28 +11,13 @@ import {
 } from '@nestjs/common';
 import { CreatePointDto } from './dto/create-point.dto';
 import { UpdatePointDto } from './dto/update-point.dto';
-import { InjectModel } from '@nestjs/mongoose';
-import { User } from 'src/user/schemas/user.schema';
-import { ClientSession, Model, Types } from 'mongoose';
-import { sumNetLedgerPoints, type NetLedgerRow } from './net-ledger-points';
+import { Types } from 'mongoose';
+import { sumNetLedgerPoints } from './net-ledger-points';
 import { Point } from './schemas/point.schema';
-import { conversionIdForms } from './conversion-id-forms';
-import {
-  PURCHASE_BALANCE_ONLY_ACTION,
-  PURCHASE_CREDIT_ACTIONS,
-} from './purchase-balance-only';
-import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { convertToTHB } from 'src/utils/helper';
 import { GroupedConversion } from './interface/point.interface';
-import { Offer } from 'src/offer/schemas/offer.schema';
-import { Brand } from 'src/brand/schemas/brand.schema';
-import {
-  loadLinkedBrandNames,
-  withCustomerOfferName,
-} from 'src/offer/customer-offer-names';
-import { CASHBACK_ALLOWED_CLAUSE } from 'src/offer/cashback-allowed';
+import { withCustomerOfferName } from 'src/offer/customer-offer-names';
 import { AnalyticsService } from 'src/analytics/analytics.service';
-import { buildApprovedUserConversionsFilter } from 'src/withdraw/conversion-user-id.util';
 import {
   Quest,
   QuestReward,
@@ -46,15 +31,12 @@ import {
   UpdateQuestRewardsDto,
   UpdateQuestTasksDto,
 } from './dto/create-quest.dto';
-import { SocialReward } from './schemas/social-reward.schema';
-import { Deeplink } from 'src/involve/schemas/deeplink.schema';
-import { ReferralPayout } from './schemas/referral-payout.schema';
-import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
-import { approvedConversionStatusMongoMatchUserScoped } from 'src/common/conversion-status';
+import { PointLedgerReadPort } from './point-ledger-read.port';
+import { PointStorePort } from './point-store.port';
 import {
-  notASyntheticPayoutFilter,
-  REFERRAL_BONUS_OFFER_NAME,
-} from 'src/withdraw/synthetic-payout-conversion';
+  mongoPointStoreAdapterFromLegacyArgs,
+  mongoPointStoreAdapterFromLegacyFields,
+} from './point-store.mongo.adapter';
 import {
   summariseReferralFriends,
   type ReferralFriendSummary,
@@ -109,7 +91,6 @@ import {
   ADMIN_POINT_RECIPIENT_MATCH_LIMIT,
   adminPointLedgerKey,
   adminPointRecipientLookup,
-  isPointLedgerDuplicateKeyError,
   normalizeAdminPointGrant,
   requireAdminPointRequestKey,
 } from './admin-point-grant';
@@ -117,7 +98,6 @@ import {
   normalizeClaimEmail,
   normalizeThaiPhone,
 } from 'src/user/mycashback-claim';
-import { buildTaskV2QuestRankPipeline } from './quest-task-v2-leaderboard';
 import {
   legacyQuestPayoutConfigChecksum,
   legacySocialRewardAllowlist,
@@ -126,19 +106,7 @@ import {
   legacyRankPayoutKey,
   legacySocialPayoutKey,
 } from 'src/tasks/legacy-reward-identity';
-import { MembershipTier } from 'src/admin/membership/schemas/membership-tier.schema';
-import {
-  MEMBER_CREDIT_STATE_PROJECTION,
-  closedAccountPointsRefusal,
-  disabledAccountPointsRefusal,
-  frozenWalletPointsRefusal,
-  isAccountClosed,
-  isAccountDisabled,
-  isWalletFrozen,
-} from 'src/admin/wallets/frozen-wallet-refusal';
-import { NOT_MERGED, refuseIfMerged } from 'src/user/merged-account-lock';
 import { QuestEconomicMutationPolicy } from './quest-economic-mutation-policy.service';
-import { activeQuestFilter } from './quest-active-filter';
 import { questConfigWarnings } from './quest-config-warnings';
 import { savedRewardLockViolation } from './quest-reward-lock';
 
@@ -162,12 +130,8 @@ const MIN_QUEST_TASKS_BEFORE_START = 5;
  * that exist — with no way to fix even a typo.
  */
 const MIN_QUEST_TASKS_WHILE_LIVE = 1;
-import {
-  overlappingQuestFilter,
-  questWindowOverlapConflict,
-} from './quest-window-overlap';
+import { questWindowOverlapConflict } from './quest-window-overlap';
 import { normalizeQuestType, questWindowOverlapScope } from './quest-type';
-import { questCoveringRangeFilter } from './quest-range-containment';
 import { assertQuestRangeWindow } from './quest-range-window';
 import {
   QUEST_DIRECT_CREATE_DISABLED,
@@ -182,7 +146,6 @@ import { PUBLIC_QUEST_FIELDS } from './quest-public-fields';
 import { orderLiveQuests } from './quest-live-list';
 import { publicLeaderboardName } from './public-display-name';
 import type { AdminActor } from '../admin/activity/admin-activity.actor';
-import { assertNotOwnMemberCredit } from '../admin/two-person-approval';
 import {
   auditActivityValue,
   diffActivityFields,
@@ -195,25 +158,12 @@ import {
   assertMintingIsHq,
   isEmptyCountryAssignment,
   isHqCountrySet,
-  mergeMarketScope,
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 import {
   assertQuestVisible,
   questVisibleToCountrySet,
 } from './quest-geo-scope';
-
-// #3118: a brand the partner forbids cashback on is neither priced for quest
-// points nor added to a quest, the same as a brand switched off. Keep in step
-// with quest-task-catalog.service.ts and SEED_OFFER_FILTER in
-// quest-task-seed-from-offers.ts, which show the same set. This stays a local
-// filter: the shared ACTIVE_OFFER_FILTER also adds partner_availability, which
-// the mint circuit flips, so pricing would follow circuit state.
-const ACTIVE_OFFER_FILTER = {
-  disabled: { $ne: true },
-  status: { $nin: ['pending_review', 'rejected'] },
-  ...CASHBACK_ALLOWED_CLAUSE,
-};
 
 /**
  * How long the customer reads reuse one computed range board.
@@ -264,11 +214,6 @@ const PUBLIC_QUEST_TASK_OFFER_FIELDS = [
   'status',
   'extra_point',
 ] as const;
-
-const QUEST_TASK_OFFER_SELECT =
-  'offer_id merchant_id offer_name offer_name_display logo logo_circle logo_mobile logo_desktop tracking_link preview_url disabled status extra_point countries_iso countries';
-/** The customer quest read also needs the link to the Brand that names it. */
-const PUBLIC_QUEST_TASK_OFFER_SELECT = `${QUEST_TASK_OFFER_SELECT} brand_id`;
 
 type NormalizedQuestTask = CanonicalQuestTask;
 
@@ -379,38 +324,112 @@ export class PointService {
     { board: Promise<QuestRangeBoard>; expiresAt: number }
   >();
 
+  private readonly pointStore?: PointStorePort;
+  private readonly analytics: AnalyticsService;
+  private readonly questMediaWrite: QuestMediaWriteService;
+  private readonly questEconomicMutationPolicy: QuestEconomicMutationPolicy;
+  // #1300 — forensic record for mid-campaign task economics edits.
+  private readonly adminActivity: AdminActivityService;
+  // #6403 Part 11c-1: the Point ledger reads (balance, net points, the
+  // other-credit check, the referral list and the monthly sums).
+  private readonly ledgerReads: PointLedgerReadPort;
+  private readonly questTaskStateInspector?: QuestTaskStateInspector;
+  private readonly questProvisionalScore?: QuestProvisionalScoreReadService;
+  private readonly questProvisionalScoreEngine?: QuestProvisionalScoreService;
+
   constructor(
-    @InjectModel(User.name) private userModel: Model<User>,
-    @InjectModel(Point.name) private pointModel: Model<Point>,
-    @InjectModel(Conversion.name) private conversionModel: Model<Conversion>,
-    @InjectModel(Offer.name) private offerModel: Model<Offer>,
-    private readonly analytics: AnalyticsService,
-    @InjectModel(Quest.name) private questModel: Model<Quest>,
-    @InjectModel(SocialReward.name)
-    private socialRewardModel: Model<SocialReward>,
-    @InjectModel(Deeplink.name) private deeplinkModel: Model<Deeplink>,
-    @InjectModel(MembershipTier.name)
-    private membershipTierModel: Model<MembershipTier>,
-    private readonly questMediaWrite: QuestMediaWriteService,
-    private readonly questEconomicMutationPolicy: QuestEconomicMutationPolicy,
-    // #1300 — forensic record for mid-campaign task economics edits.
-    private readonly adminActivity: AdminActivityService,
-    @InjectModel(ReferralPayout.name)
-    private referralPayoutModel: Model<ReferralPayout>,
+    store: PointStorePort,
+    analytics: AnalyticsService,
+    questMediaWrite: QuestMediaWriteService,
+    questEconomicMutationPolicy: QuestEconomicMutationPolicy,
+    adminActivity: AdminActivityService,
+    ledgerReads: PointLedgerReadPort,
+    questTaskStateInspector?: QuestTaskStateInspector,
+    questProvisionalScore?: QuestProvisionalScoreReadService,
+    questProvisionalScoreEngine?: QuestProvisionalScoreService,
+  );
+  constructor(
+    userModel: unknown,
+    pointModel?: unknown,
+    conversionModel?: unknown,
+    offerModel?: unknown,
+    analytics?: unknown,
+    questModel?: unknown,
+    socialRewardModel?: unknown,
+    deeplinkModel?: unknown,
+    membershipTierModel?: unknown,
+    questMediaWrite?: unknown,
+    questEconomicMutationPolicy?: unknown,
+    adminActivity?: unknown,
+    ledgerReads?: unknown,
+    questTaskStateInspector?: unknown,
+    questProvisionalScore?: unknown,
+    questProvisionalScoreEngine?: unknown,
+    brandModel?: unknown,
+  );
+  constructor(
+    @Inject(PointStorePort) storeOrUserModel: PointStorePort,
+    analyticsOrPointModel: AnalyticsService,
+    questMediaWriteOrConversionModel: QuestMediaWriteService,
+    questEconomicMutationPolicyOrOfferModel: QuestEconomicMutationPolicy,
+    adminActivityOrAnalytics: AdminActivityService,
+    ledgerReadsOrQuest: PointLedgerReadPort,
     @Optional()
     @Inject(QUEST_TASK_STATE_INSPECTOR)
-    private readonly questTaskStateInspector?: QuestTaskStateInspector,
+    questTaskStateInspectorOrSocial?: QuestTaskStateInspector,
     @Optional()
-    private readonly questProvisionalScore?: QuestProvisionalScoreReadService,
+    questProvisionalScoreOrDeeplink?: QuestProvisionalScoreReadService,
     @Optional()
-    private readonly questProvisionalScoreEngine?: QuestProvisionalScoreService,
-    // #2839 (#2872): names quest shops after their linked Brand. Optional, so a
-    // wiring without it still boots and only strips programme text;
-    // point.module.spec pins the registration.
-    @Optional()
-    @InjectModel(Brand.name)
-    private readonly brandModel?: Model<Brand>,
-  ) {}
+    questProvisionalScoreEngineOrMembershipTier?: QuestProvisionalScoreService,
+    ...legacyArgs: unknown[]
+  ) {
+    if (storeOrUserModel instanceof PointStorePort) {
+      this.pointStore = storeOrUserModel;
+      this.analytics = analyticsOrPointModel;
+      this.questMediaWrite = questMediaWriteOrConversionModel;
+      this.questEconomicMutationPolicy =
+        questEconomicMutationPolicyOrOfferModel;
+      this.adminActivity = adminActivityOrAnalytics;
+      this.ledgerReads = ledgerReadsOrQuest;
+      this.questTaskStateInspector = questTaskStateInspectorOrSocial;
+      this.questProvisionalScore = questProvisionalScoreOrDeeplink;
+      this.questProvisionalScoreEngine =
+        questProvisionalScoreEngineOrMembershipTier;
+    } else {
+      const allArgs: unknown[] = [
+        storeOrUserModel,
+        analyticsOrPointModel,
+        questMediaWriteOrConversionModel,
+        questEconomicMutationPolicyOrOfferModel,
+        adminActivityOrAnalytics,
+        ledgerReadsOrQuest,
+        questTaskStateInspectorOrSocial,
+        questProvisionalScoreOrDeeplink,
+        questProvisionalScoreEngineOrMembershipTier,
+        ...legacyArgs,
+      ];
+      this.pointStore = mongoPointStoreAdapterFromLegacyArgs(allArgs);
+      this.analytics = allArgs[4] as AnalyticsService;
+      this.questMediaWrite = allArgs[9] as QuestMediaWriteService;
+      this.questEconomicMutationPolicy =
+        allArgs[10] as QuestEconomicMutationPolicy;
+      this.adminActivity = allArgs[11] as AdminActivityService;
+      this.ledgerReads = allArgs[12] as PointLedgerReadPort;
+      this.questTaskStateInspector = allArgs[13] as
+        QuestTaskStateInspector | undefined;
+      this.questProvisionalScore = allArgs[14] as
+        QuestProvisionalScoreReadService | undefined;
+      this.questProvisionalScoreEngine = allArgs[15] as
+        QuestProvisionalScoreService | undefined;
+    }
+  }
+
+  private store(): PointStorePort {
+    if (this.pointStore) return this.pointStore;
+    return mongoPointStoreAdapterFromLegacyFields(
+      this as unknown as Record<string, unknown>,
+    );
+  }
 
   private assertLegacyPayoutConfigEditable(
     quest: Record<string, any>,
@@ -519,20 +538,11 @@ export class PointService {
     conversionId: unknown,
     payoutKey: string,
   ): Promise<boolean> {
-    // Native collection on purpose: Mongoose casts $in to the schema's Number
-    // type and would drop the text form, which the audit also matches.
-    const found = await this.pointModel.collection.findOne(
-      {
-        user_id: new Types.ObjectId(userId),
-        type: 'add',
-        action: { $in: [...PURCHASE_CREDIT_ACTIONS] },
-        conversion_id: { $in: conversionIdForms(conversionId) },
-        // `$ne` also matches a row with no idempotency_key: the retired job's row.
-        idempotency_key: { $ne: payoutKey },
-      },
-      { projection: { _id: 1 } },
+    return this.ledgerReads.hasOtherPurchaseCredit(
+      new Types.ObjectId(userId),
+      conversionId,
+      payoutKey,
     );
-    return found !== null;
   }
 
   /**
@@ -541,19 +551,11 @@ export class PointService {
    * ({ user_id, type }) serves the lookup; the action is a fetch filter.
    */
   async netPointsForAction(userId: string, action: string): Promise<number> {
-    const rows = await this.pointModel
-      .find(
-        {
-          user_id: new Types.ObjectId(userId),
-          action,
-          type: { $in: ['add', 'remove'] },
-        },
-        { _id: 0, point: 1, type: 1 },
-        // A display read: bounded, so a slow ledger cannot hold up its caller.
-        { maxTimeMS: 2_000 },
-      )
-      .lean();
-    return sumNetLedgerPoints(rows as NetLedgerRow[]);
+    const rows = await this.ledgerReads.netLedgerRowsForAction(
+      new Types.ObjectId(userId),
+      action,
+    );
+    return sumNetLedgerPoints(rows);
   }
 
   async addPointsToUser(
@@ -595,82 +597,35 @@ export class PointService {
         action: resolvedAction,
         idempotency_key: key,
       };
-      try {
-        // includeResultMetadata so we can tell a fresh upsert insert from an
-        // idempotent replay — points_granted must fire only on insert.
-        const rawResult = (await this.pointModel
-          .findOneAndUpdate(
-            { idempotency_key: key },
-            { $setOnInsert: pointEntry },
-            {
-              upsert: true,
-              returnDocument: 'after',
-              setDefaultsOnInsert: true,
-              includeResultMetadata: true,
-            },
-          )
-          .exec()) as {
-          value: Point | null;
-          upsertedId?: unknown;
-          lastErrorObject?: { upserted?: unknown };
-        };
-        const durable = assertSamePointLedgerEffect(
-          rawResult.value,
-          pointEntry,
-        );
-        const upsertedId =
-          rawResult.upsertedId ?? rawResult.lastErrorObject?.upserted;
-        if (upsertedId != null) {
-          await emitPointsGranted();
-        }
-        await this.refreshQuestProjectionForPoint(durable);
-        return durable;
-      } catch (error) {
-        if ((error as { code?: number })?.code !== 11000) throw error;
-        // Unique-key race: another writer already inserted. Treat as replay —
-        // the winner emits; we must not double-fire analytics.
-        const winner = await this.pointModel
-          .findOne({ idempotency_key: key })
-          .exec();
-        if (winner) {
-          const durable = assertSamePointLedgerEffect(winner, pointEntry);
-          await this.refreshQuestProjectionForPoint(durable);
-          return durable;
-        }
-        throw error;
-      }
-    }
-
-    const pointDup = await this.pointModel
-      .findOne({
-        user_id: new Types.ObjectId(userId),
-        conversion_id,
-        type: 'add',
-        action: resolvedAction,
-      })
-      .exec();
-    // console.log('pointDup', pointDup);
-
-    if (!pointDup) {
-      const pointEntry = new this.pointModel({
-        user_id: new Types.ObjectId(userId),
+      const { value, inserted } = await this.store().upsertIdempotentPoint({
+        userId,
         point: points,
         conversion_id,
         type: 'add',
         action: resolvedAction,
+        idempotency_key: key,
       });
-      const savedPoint = await pointEntry.save();
-      await emitPointsGranted();
-      await this.refreshQuestProjectionForPoint(savedPoint);
-      return savedPoint;
+      const durable = assertSamePointLedgerEffect(value, pointEntry);
+      if (inserted) {
+        await emitPointsGranted();
+      }
+      await this.refreshQuestProjectionForPoint(durable as unknown as Point);
+      return durable as unknown as Point;
     }
 
-    // Idempotent: a grant for this (user, conversion, action) tuple already
-    // exists. Return the existing Point so the Promise<Point> contract holds
-    // (it previously fell through to undefined) and a retried conversion
-    // approval resolves to the same record instead of double-paying.
-    await this.refreshQuestProjectionForPoint(pointDup);
-    return pointDup;
+    const { row, inserted } = await this.store().insertPointIfNoLegacyDuplicate(
+      {
+        userId,
+        point: points,
+        conversion_id,
+        action: resolvedAction,
+      },
+    );
+    if (inserted) {
+      await emitPointsGranted();
+    }
+    await this.refreshQuestProjectionForPoint(row as unknown as Point);
+    return row as unknown as Point;
   }
 
   /**
@@ -726,87 +681,35 @@ export class PointService {
       user_id: new Types.ObjectId(recipientId),
       conversion_id: ADMIN_POINT_GRANT_CONVERSION_ID,
       point: command.points,
-      type: 'add',
+      type: 'add' as const,
       action: command.action,
       idempotency_key: idempotencyKey,
     };
 
-    const session = await this.pointModel.db.startSession();
-    let granted: Record<string, unknown> | undefined;
-    let replayed = false;
-    try {
-      try {
-        await session.withTransaction(async () => {
-          const existing = await this.pointModel
-            .findOne({ idempotency_key: idempotencyKey })
-            .session(session)
-            .exec();
-          if (existing) {
-            granted = this.acceptExistingAdminPointGrant(
-              existing,
-              ledgerEffect,
-              requestKey,
-            );
-            replayed = true;
-            return;
-          }
-
-          // #5124: no points to a frozen wallet (decision A on #3504) or to a
-          // closed account (anonymized, or deletion scheduled); #5325: nor to
-          // a disabled account, which cannot sign in. The member row is
-          // locked in this transaction, the per-member serialization point
-          // withdrawals and wallet adjustments use, so a freeze, closure or
-          // disabling that lands after the recipient lookup is still refused.
-          // A replay of a grant committed before it returned above.
-          await this.assertAdminPointRecipientOpen(recipientId, session, actor);
-
-          const [created] = await this.pointModel.create([ledgerEffect], {
-            session,
-          });
-          granted = created as unknown as Record<string, unknown>;
-          await this.adminActivity.appendRequired(
-            {
-              actor_type: 'admin',
-              actor_id: actor.id,
-              actor_label: actor.label,
-              action: 'point.admin_granted',
-              entity_type: 'point',
-              entity_id: String(granted._id),
-              summary: `Granted ${command.points} points (${command.pointName})`,
-              metadata: {
-                user_id: recipientId,
-                points: command.points,
-                point_name: command.pointName,
-                ledger_action: command.action,
-                idempotency_mode: requestKey ? 'request_key' : 'effect',
-              },
-            },
-            session,
-          );
-        });
-      } catch (error) {
-        if (!isPointLedgerDuplicateKeyError(error)) throw error;
-        // Unique-key race: a concurrent identical grant inserted first. The
-        // winner owns the credit and the audit row; this caller must never
-        // report a fresh one.
-        const winner = await this.pointModel
-          .findOne({ idempotency_key: idempotencyKey })
-          .exec();
-        // `points` has exactly one unique index, so the collided row should
-        // always be readable. If it is not, surface the driver's own error
-        // rather than comparing against a missing row — same fallback as
-        // addPointsToUser.
-        if (!winner) throw error;
-        granted = this.acceptExistingAdminPointGrant(
-          winner,
-          ledgerEffect,
-          requestKey,
-        );
-        replayed = true;
-      }
-    } finally {
-      await session.endSession();
-    }
+    const { granted, replayed } = await this.store().commitAdminPointGrant({
+      recipientId,
+      ledgerEffect,
+      requestKey,
+      actor,
+      activityInput: (pointId) => ({
+        actor_type: 'admin',
+        actor_id: actor.id,
+        actor_label: actor.label,
+        action: 'point.admin_granted',
+        entity_type: 'point',
+        entity_id: pointId,
+        summary: `Granted ${command.points} points (${command.pointName})`,
+        metadata: {
+          user_id: recipientId,
+          points: command.points,
+          point_name: command.pointName,
+          ledger_action: command.action,
+          idempotency_mode: requestKey ? 'request_key' : 'effect',
+        },
+      }),
+      appendMongoActivity: (activityInput, session) =>
+        this.adminActivity.appendRequired(activityInput, session as never),
+    });
 
     if (!granted) {
       throw new ConflictException('The points grant was not committed.');
@@ -848,45 +751,6 @@ export class PointService {
   }
 
   /**
-   * A row already holds this ledger key. Either replay it or refuse.
-   *
-   * `assertSamePointLedgerEffect` first proves the stored row is the SAME
-   * effect, so a key bound to a different amount can never be reported as this
-   * caller's success. Then the mode decides: with a caller-supplied request key
-   * an exact retry is a legitimate replay; without one the key encodes the
-   * effect itself, so a second arrival is a duplicate grant and refusing is
-   * the only honest answer.
-   */
-  private acceptExistingAdminPointGrant(
-    existing: unknown,
-    ledgerEffect: {
-      user_id: Types.ObjectId;
-      conversion_id: number;
-      point: number;
-      type: string;
-      action: string;
-      idempotency_key: string;
-    },
-    requestKey: string | undefined,
-  ): Record<string, unknown> {
-    const durable = assertSamePointLedgerEffect(
-      existing,
-      ledgerEffect,
-    ) as unknown as Record<string, unknown>;
-    if (!requestKey) {
-      throw new ConflictException({
-        message:
-          'Those points were already granted to that member. Granting again ' +
-          'would credit them twice. Send a distinct Idempotency-Key, or ' +
-          'change the point name, if a second grant is intended.',
-        point_id: String(durable?._id),
-        point: durable?.point,
-      });
-    }
-    return durable;
-  }
-
-  /**
    * Resolve the grant recipient to exactly one member id, or refuse.
    *
    * Every query asks for exact stored values so it stays indexable, and every
@@ -898,26 +762,21 @@ export class PointService {
     const lookup = adminPointRecipientLookup(recipient);
 
     if (lookup.kind === 'id') {
-      const byId = await this.userModel
-        .findById(lookup.id)
-        .select('_id')
-        .lean()
-        .exec();
-      if (!byId) {
+      const foundId = await this.store().findUserIdById(lookup.id);
+      if (!foundId) {
         throw new BadRequestException('That member does not exist.');
       }
-      return String((byId as { _id: unknown })._id);
+      return foundId;
     }
 
     const field = lookup.kind === 'email' ? 'email' : 'mobile';
-    const rows = (await this.userModel
-      .find({ [field]: { $in: lookup.storedCandidates } })
-      .select(`_id ${field}`)
-      .limit(ADMIN_POINT_RECIPIENT_MATCH_LIMIT)
-      .lean()
-      .exec()) as unknown as Record<string, unknown>[] | null;
+    const rows = await this.store().findUsersByFieldIn(
+      field,
+      lookup.storedCandidates,
+      ADMIN_POINT_RECIPIENT_MATCH_LIMIT,
+    );
 
-    const exact = (rows ?? []).filter((row) =>
+    const exact = rows.filter((row) =>
       lookup.kind === 'email'
         ? normalizeClaimEmail(row.email) === lookup.normalized
         : normalizeThaiPhone(row.mobile) === lookup.normalized,
@@ -934,51 +793,6 @@ export class PointService {
       });
     }
     return String(exact[0]._id);
-  }
-
-  /**
-   * #5124: lock the grant recipient's member row inside the grant transaction
-   * and refuse a closed account or a frozen wallet. Throws to write nothing.
-   * #4336 (#5199 review M2): a merged account is not locked: refused too.
-   * #5325: a disabled account is refused too, after closed and before frozen.
-   */
-  private async assertAdminPointRecipientOpen(
-    recipientId: string,
-    session: ClientSession,
-    actor: AdminActor,
-  ): Promise<void> {
-    const memberId = new Types.ObjectId(recipientId);
-    const member = await this.userModel
-      .findOneAndUpdate(
-        { _id: memberId, ...NOT_MERGED },
-        { $inc: { withdraw_lock_seq: 1 } },
-        {
-          returnDocument: 'after',
-          session,
-          // #5862 R-M1: the email too, for the own-account refusal below.
-          projection: { ...MEMBER_CREDIT_STATE_PROJECTION, email: 1 },
-        },
-      )
-      .lean()
-      .exec();
-    if (!member) {
-      await refuseIfMerged(this.userModel, memberId, session);
-      throw new BadRequestException('That member does not exist.');
-    }
-    // #5862 R-M1: never points to the granting admin's own member account.
-    assertNotOwnMemberCredit({
-      adminEmail: actor.email,
-      memberEmail: (member as { email?: unknown }).email,
-    });
-    if (isAccountClosed(member)) {
-      throw closedAccountPointsRefusal();
-    }
-    if (isAccountDisabled(member)) {
-      throw disabledAccountPointsRefusal();
-    }
-    if (isWalletFrozen(member)) {
-      throw frozenWalletPointsRefusal();
-    }
   }
 
   private async refreshQuestProjectionForPoint(point: Point): Promise<void> {
@@ -1039,54 +853,31 @@ export class PointService {
       action: resolvedAction,
       idempotency_key: key,
     };
-    try {
-      // includeResultMetadata so we can tell a fresh upsert insert from an
-      // idempotent replay — points_clawed_back must fire only on insert.
-      const rawResult = (await this.pointModel
-        .findOneAndUpdate(
-          { idempotency_key: key },
-          { $setOnInsert: pointEntry },
-          {
-            upsert: true,
-            returnDocument: 'after',
-            setDefaultsOnInsert: true,
-            includeResultMetadata: true,
-          },
-        )
-        .exec()) as {
-        value: Point | null;
-        upsertedId?: unknown;
-        lastErrorObject?: { upserted?: unknown };
-      };
-      const durable = assertSamePointLedgerEffect(rawResult.value, pointEntry);
-      const upsertedId =
-        rawResult.upsertedId ?? rawResult.lastErrorObject?.upserted;
-      if (upsertedId != null) {
-        await this.analytics.capture(
-          'points_clawed_back',
-          {
-            userId,
-            distinctId: userId,
-            platform: 'api',
-          },
-          {
-            points,
-            reason: resolvedAction,
-            source: 'conversion_reversal',
-          },
-        );
-      }
-      return durable;
-    } catch (error) {
-      if ((error as { code?: number })?.code !== 11000) throw error;
-      // Unique-key race: another writer already inserted. Treat as replay —
-      // the winner emits; we must not double-fire analytics.
-      const winner = await this.pointModel
-        .findOne({ idempotency_key: key })
-        .exec();
-      if (winner) return assertSamePointLedgerEffect(winner, pointEntry);
-      throw error;
+    const { value, inserted } = await this.store().upsertIdempotentPoint({
+      userId,
+      point: points,
+      conversion_id,
+      type: 'remove',
+      action: resolvedAction,
+      idempotency_key: key,
+    });
+    const durable = assertSamePointLedgerEffect(value, pointEntry);
+    if (inserted) {
+      await this.analytics.capture(
+        'points_clawed_back',
+        {
+          userId,
+          distinctId: userId,
+          platform: 'api',
+        },
+        {
+          points,
+          reason: resolvedAction,
+          source: 'conversion_reversal',
+        },
+      );
     }
+    return durable as unknown as Point;
   }
 
   create(_createPointDto: CreatePointDto) {
@@ -1099,42 +890,15 @@ export class PointService {
   }
 
   async getPoint(id: string) {
-    const user = await this.userModel.findOne({ _id: new Types.ObjectId(id) });
+    const user = await this.ledgerReads.findMember(new Types.ObjectId(id));
     if (!user) {
       return { point: 0 };
     }
-    const resultAdd = await this.pointModel.aggregate([
-      {
-        $match: {
-          user_id: user._id,
-          type: 'add',
-        },
-      },
-      {
-        $group: {
-          _id: null,
-          totalPoints: { $sum: '$point' },
-        },
-      },
-    ]);
-    const resultRemove = await this.pointModel.aggregate([
-      {
-        $match: {
-          user_id: user._id,
-          type: 'remove',
-        },
-      },
-      {
-        $group: {
-          _id: null,
-          totalPoints: { $sum: '$point' },
-        },
-      },
-    ]);
-    const result = [...resultAdd];
-    const totalPointsAdd = result.length > 0 ? result[0].totalPoints : 0;
-    const totalPointsRemove =
-      resultRemove.length > 0 ? resultRemove[0].totalPoints : 0;
+    const totalPointsAdd = await this.ledgerReads.pointTotal(user._id, 'add');
+    const totalPointsRemove = await this.ledgerReads.pointTotal(
+      user._id,
+      'remove',
+    );
     const totalPoints =
       totalPointsAdd - totalPointsRemove > -1
         ? totalPointsAdd - totalPointsRemove
@@ -1152,7 +916,7 @@ export class PointService {
   }
 
   async getListReferral(id: string) {
-    const user = await this.userModel.findOne({ _id: new Types.ObjectId(id) });
+    const user = await this.ledgerReads.findMember(new Types.ObjectId(id));
     if (!user) {
       return [];
     }
@@ -1169,21 +933,10 @@ export class PointService {
      * member with no consent step anywhere.
      *
      * Named fields only. A wildcard would silently start leaking whatever the
-     * User schema grows next, which is exactly how this got here.
+     * User schema grows next, which is exactly how this got here. The adapter
+     * (`referralCreditRows`) holds the select.
      */
-    const credited = await this.pointModel
-      .find({ user_id: user._id, action: 'referral' })
-      .populate({
-        path: 'user_id',
-        model: 'User',
-        select: '_id username',
-      })
-      .populate({
-        path: 'referral_id',
-        model: 'User',
-        select: '_id username',
-      })
-      .exec();
+    const credited = await this.ledgerReads.referralCreditRows(user._id);
 
     /*
      * Friends who joined, which since #2352 is every referred friend.
@@ -1205,9 +958,9 @@ export class PointService {
         .filter(Boolean),
     );
 
-    const invited = await this.userModel
-      .find({ referred_by: user._id.toHexString() }, '_id username createdAt')
-      .lean();
+    const invited = await this.ledgerReads.invitedFriends(
+      user._id.toHexString(),
+    );
 
     const pending = invited
       .filter((row) => !creditedRefereeIds.has(String(row._id)))
@@ -1305,30 +1058,15 @@ export class PointService {
        * conversions on their account but are not purchases, and without this a
        * friend who never shopped would appear under "Shopped with Us".
        */
-      this.conversionModel.distinct('user_id', {
-        user_id: { $in: friendIds },
-        conversion_status: approvedConversionStatusMongoMatchUserScoped(),
-        ...notASyntheticPayoutFilter,
-      }),
-      this.referralPayoutModel
-        .find(
-          { referrer_id: referrerId, referee_id: { $in: friendIds } },
-          'referee_id bonus_amount idempotency_key voided_at createdAt',
-        )
-        .lean(),
+      this.ledgerReads.approvedPurchaserIds(friendIds),
+      this.ledgerReads.referralPayouts(referrerId, friendIds),
       /*
        * ReferralPayout records the amount but not the currency, so it comes from
        * the money itself: the inviter's most recent referral-bonus conversion.
        * One value for the whole list — a member trades in one market, and when
        * they have no bonus yet every total is zero and the currency is unused.
        */
-      this.conversionModel
-        .findOne(
-          { user_id: referrerId, offer_name: REFERRAL_BONUS_OFFER_NAME },
-          'currency',
-        )
-        .sort({ datetime_conversion: -1 })
-        .lean(),
+      this.ledgerReads.latestReferralBonusCurrency(referrerId),
     ]);
 
     /*
@@ -1336,13 +1074,7 @@ export class PointService {
      * rows are read by key in one query; a payout with no key has no bonus row,
      * so its state comes from the payout alone.
      */
-    const payouts = payoutRows as unknown as {
-      referee_id?: unknown;
-      bonus_amount?: unknown;
-      idempotency_key?: unknown;
-      voided_at?: unknown;
-      createdAt?: unknown;
-    }[];
+    const payouts = payoutRows;
     const payoutKeys = [
       ...new Set(
         payouts
@@ -1353,29 +1085,14 @@ export class PointService {
     const bonusRows =
       payoutKeys.length === 0
         ? []
-        : ((await this.conversionModel
-            .find(
-              {
-                referral_bonus_payout_key: { $in: payoutKeys, $type: 'string' },
-              },
-              'referral_bonus_payout_key conversion_status referral_bonus_settled_at referral_bonus_reversal_open_at referral_bonus_reversal_final_at',
-            )
-            .lean()) as unknown as {
-            referral_bonus_payout_key?: unknown;
-            conversion_status?: unknown;
-            referral_bonus_settled_at?: unknown;
-            referral_bonus_reversal_open_at?: unknown;
-            referral_bonus_reversal_final_at?: unknown;
-          }[]);
+        : await this.ledgerReads.referralBonusRows(payoutKeys);
     const bonusByKey = new Map(
       bonusRows.map((row) => [String(row.referral_bonus_payout_key), row]),
     );
 
     return {
       byFriend: summariseReferralFriends({
-        approvedPurchaserIds: (purchaserIds as unknown[]).map((id) =>
-          String(id),
-        ),
+        approvedPurchaserIds: purchaserIds.map((id) => String(id)),
         payouts: payouts.map((row) => {
           const input = {
             bonus: bonusByKey.get(String(row.idempotency_key ?? '')) ?? null,
@@ -1389,9 +1106,7 @@ export class PointService {
           };
         }),
       }),
-      currency: String(
-        (latestBonus as { currency?: unknown } | null)?.currency ?? '',
-      ),
+      currency: String(latestBonus?.currency ?? ''),
     };
   }
 
@@ -1404,66 +1119,28 @@ export class PointService {
     if (isEmptyCountryAssignment(access.countrySet)) {
       return [];
     }
-    let filter: Record<string, unknown> = {};
-    if (userId) {
-      filter = buildApprovedUserConversionsFilter(userId);
-    } else {
-      // Mirrors buildApprovedUserConversionsFilter: match every stored spelling
-      // of approved so quest rank agrees with the withdrawable balance.
-      filter = {
-        conversion_status: approvedConversionStatusMongoMatch(),
-        user_id: { $exists: true, $ne: null },
-      };
-    }
-    filter = mergeMarketScope(filter, access.countrySet);
-
-    if (startDate && endDate) {
-      filter['datetime_conversion'] = {
-        $gte: new Date(startDate),
-        $lte: new Date(endDate),
-      };
-    }
-    const groupedConversion = await this.conversionModel.aggregate([
-      {
-        $match: filter,
-      },
-      {
-        $group: {
-          _id: '$aff_sub1',
-          // _id: '$currency',
-        },
-      },
-      {
-        $project: {
-          user_id: { $substr: ['$_id', 8, -1] },
-        },
-      },
-      // {
-      //   $sort: { sale_amount: -1 },
-      // },
-    ]);
+    const groupedConversion = await this.store().findQuestRankConversionUsers({
+      startDate,
+      endDate,
+      userId,
+      countrySet: access.countrySet,
+    });
     // console.log('groupedConversion', groupedConversion);
 
     const listsUserConversion = await Promise.all(
       groupedConversion.map(async (item) => {
         const userId = item.user_id;
-        const user = await this.userModel.findOne({
-          _id: new Types.ObjectId(userId),
-        });
-        const conversion = await this.conversionModel
-          .find({
-            ...buildApprovedUserConversionsFilter(userId),
-            datetime_conversion: {
-              $gte: new Date(startDate),
-              $lte: new Date(endDate),
-            },
-          })
-          .lean();
+        const { username, email, conversions } =
+          await this.store().findQuestRankUserConversions(
+            userId,
+            startDate,
+            endDate,
+          );
         return {
           user_id: userId,
-          username: user?.username || '',
-          email: user?.email || '',
-          conversion: conversion || [],
+          username,
+          email,
+          conversion: conversions as any[],
         };
       }),
     );
@@ -1546,10 +1223,7 @@ export class PointService {
     startDate?: string,
     endDate?: string,
   ) {
-    const user = await this.userModel.findOne({
-      _id: new Types.ObjectId(userId),
-    });
-    if (!user) {
+    if (!(await this.store().userExists(userId))) {
       throw new UnauthorizedException('User not found');
     }
     const conversion = await this.getQuestRankList(startDate, endDate, userId);
@@ -1599,205 +1273,22 @@ export class PointService {
       );
     }
 
-    /*
-     * #3100 slice 3: a balance-only purchase credit raises the balance and no
-     * leaderboard month (founder: closed months stay frozen). It keeps the
-     * purchase's conversion_id, so this exclusion is what keeps it off the month
-     * the purchase was made. Load-bearing: do not drop it. No row carried this
-     * action before slice 3, so every existing board and frozen manifest reads
-     * exactly as before.
-     */
-    let filter = {};
-    if (userId) {
-      filter = {
-        user_id: new Types.ObjectId(userId),
-        type: 'add',
-        conversion_id: { $ne: null },
-        action: { $ne: PURCHASE_BALANCE_ONLY_ACTION },
-      };
-    } else {
-      filter = {
-        type: 'add',
-        conversion_id: { $ne: null },
-        action: { $ne: PURCHASE_BALANCE_ONLY_ACTION },
-      };
-    }
     const extraOffer = await this.getQuestExtraPointTasksForRange(
       startDate,
       endDate,
     );
 
-    const extraPointReference = await this.pointModel.aggregate([
-      {
-        $match: {
-          action: 'referral',
-          type: 'add',
-          createdAt: {
-            $gte: new Date(startDate),
-            $lte: new Date(endDate),
-          },
-        },
-      },
-      {
-        $group: {
-          _id: '$user_id',
-          totalExtraPoints: { $sum: '$point' },
-        },
-      },
-      {
-        $lookup: {
-          from: 'users',
-          localField: '_id',
-          foreignField: '_id',
-          as: 'user',
-        },
-      },
-      { $unwind: '$user' }, // แตก array user ออกมา
-    ]);
-    // console.log('extraPointReference', extraPointReference);
-    const extraPointsLogic =
-      extraOffer.length > 0
-        ? {
-            $sum: extraOffer.map((offer) => ({
-              $cond: [
-                { $in: [offer.merchant_id, '$unique_merchants'] }, // ถ้า User เคยซื้อร้านนี้
-                offer.extra_point, // ให้แต้มพิเศษ (ครั้งเดียว)
-                0, // ถ้าไม่เคย ให้ 0
-              ],
-            })),
-          }
-        : 0;
-
-    const pointsList = await this.pointModel.aggregate([
-      {
-        $match: filter,
-      },
-      {
-        $lookup: {
-          from: 'users',
-          localField: 'user_id',
-          foreignField: '_id',
-          as: 'user_id',
-        },
-      },
-      {
-        $unwind: '$user_id',
-      },
-      {
-        $lookup: {
-          from: 'conversions',
-          localField: 'conversion_id',
-          foreignField: 'conversion_id',
-          as: 'conversion_id',
-        },
-      },
-      {
-        $unwind: {
-          path: '$conversion_id',
-          // preserveNullAndEmptyArrays: true,
-        },
-      },
-      {
-        $match: {
-          $or: [
-            {
-              'conversion_id.datetime_conversion': {
-                $gte: new Date(startDate),
-                $lte: new Date(endDate),
-              },
-            },
-            // { conversion_id: { $eq: null } },
-          ],
-        },
-      },
-      {
-        $group: {
-          _id: '$user_id._id',
-          user_id: { $first: '$user_id._id' },
-          username: { $first: '$user_id.username' },
-          email: { $first: '$user_id.email' },
-          point: { $sum: '$point' },
-          // 🟢 พระเอกอยู่ตรงนี้: เก็บ merchant_id ทั้งหมดที่ User เคยซื้อแบบไม่ซ้ำลง Array
-          unique_merchants: { $addToSet: '$conversion_id.merchant_id' },
-          conversion: {
-            $addToSet: {
-              currencyOld: '$conversion_id.currency',
-              currency: 'THB',
-              totalSaleAmount: '$point',
-              items: [],
-              rate: 1,
-              saleAmount: '$point',
-              merchant_id: '$conversion_id.merchant_id',
-            },
-          },
-          // conversion: { $push: '$conversion_id' },
-        },
-      },
-      {
-        $addFields: {
-          // ใช้ logic ที่เราสร้างไว้ข้างบน มาเช็คกับ array $unique_merchants
-          extra_point_received: extraPointsLogic,
-
-          // เอาแต้มพื้นฐาน + แต้มพิเศษ
-          point: { $add: ['$point', extraPointsLogic] },
-        },
-      },
-      // -------------------------------------------------------------------
-      // 🟢 2. เพิ่ม $addFields รอบสองตรงนี้ (เช็คว่าถ้ายอดเกิน 300 ให้บวกอีก 50)
-      // -------------------------------------------------------------------
-      {
-        $addFields: {
-          point: {
-            $cond: {
-              if: { $gte: ['$point', 300] }, // เงื่อนไข: ถ้าแต้มรวมปัจจุบัน มากกว่าหรือเท่ากับ (>=) 300
-              then: { $add: ['$point', 50] }, // ถ้าจริง: เอาแต้มปัจจุบัน + 50
-              else: '$point', // ถ้าไม่จริง: ใช้แต้มเท่าเดิม ไม่ต้องบวก
-            },
-          },
-          // แถม: สร้างฟิลด์ไว้บอกว่ารายการนี้ได้โบนัส 50 ด้วยไหม (เผื่อใช้ตรวจสอบหรือโชว์ในหน้าเว็บ)
-          bonus_over_300_received: {
-            $cond: {
-              if: { $gte: ['$point', 300] },
-              then: 50,
-              else: 0,
-            },
-          },
-        },
-      },
-    ]);
-
-    const addPointSocial = await this.pointModel.aggregate([
-      {
-        $match: {
-          action: { $regex: '^reward_quest_social' }, // ตัวอย่าง: 'reward_quest_social',
-          type: 'add',
-          updatedAt: {
-            $gte: new Date(startDate),
-            $lte: new Date(endDate),
-          },
-        },
-      },
-      {
-        $lookup: {
-          from: 'users',
-          localField: 'user_id',
-          foreignField: '_id',
-          as: 'user_id',
-        },
-      },
-      {
-        $unwind: '$user_id',
-      },
-      {
-        $group: {
-          _id: '$user_id._id',
-          user_id: { $first: '$user_id._id' },
-          username: { $first: '$user_id.username' },
-          email: { $first: '$user_id.email' },
-          totalAddPointSocial: { $sum: '$point' },
-        },
-      },
-    ]);
+    const { extraPointReference, pointsList, addPointSocial } =
+      (await this.store().findLegacyQuestRankParts({
+        startDate,
+        endDate,
+        extraOffer,
+        userId,
+      })) as {
+        extraPointReference: Array<Record<string, any>>;
+        pointsList: Array<Record<string, any>>;
+        addPointSocial: Array<Record<string, any>>;
+      };
     // แปลง pointsList เป็น Map เพื่อให้ค้นหา User ได้ไวขึ้น (O(1))
     const pointsMap = new Map();
     // console.log('point', addPointSocial);
@@ -1952,12 +1443,7 @@ export class PointService {
     if (!Types.ObjectId.isValid(id)) {
       throw new HttpException('Invalid quest id', 400);
     }
-    const quest = await this.questModel
-      .findOne({
-        ...activeQuestFilter(new Date()),
-        _id: new Types.ObjectId(id),
-      })
-      .lean();
+    const quest = await this.store().findLiveQuestById(id, new Date());
     if (!quest) {
       throw new HttpException('Quest not found', 404);
     }
@@ -2020,10 +1506,7 @@ export class PointService {
     if (!Types.ObjectId.isValid(userId)) {
       throw new UnauthorizedException('User not found');
     }
-    const user = await this.userModel.findOne({
-      _id: new Types.ObjectId(userId),
-    });
-    if (!user) {
+    if (!(await this.store().userExists(userId))) {
       throw new UnauthorizedException('User not found');
     }
     const quest = await this.findLiveQuestById(questId);
@@ -2058,10 +1541,7 @@ export class PointService {
     if (!Types.ObjectId.isValid(userId)) {
       throw new UnauthorizedException('User not found');
     }
-    const user = await this.userModel.findOne({
-      _id: new Types.ObjectId(userId),
-    });
-    if (!user) {
+    if (!(await this.store().userExists(userId))) {
       throw new UnauthorizedException('User not found');
     }
 
@@ -2088,10 +1568,7 @@ export class PointService {
     startDate: string,
     endDate: string,
   ) {
-    const user = await this.userModel.findOne({
-      _id: new Types.ObjectId(userId),
-    });
-    if (!user) {
+    if (!(await this.store().userExists(userId))) {
       throw new UnauthorizedException('User not found');
     }
     const conversion = await this.questRangeBoard(startDate, endDate);
@@ -2137,21 +1614,16 @@ export class PointService {
     startDate: string,
     endDate: string,
   ) {
-    return this.questModel
-      .findOne(
-        questCoveringRangeFilter(startDate, endDate, { questType: 'ggq' }),
-      )
-      .sort({ start_date: -1, _id: -1 })
-      .lean();
+    return this.store().findPublishedQuestCoveringRange(startDate, endDate);
   }
 
   private async getTaskV2QuestRankListOfPoint(
     questId: string,
     userId?: string,
   ) {
-    return this.pointModel.aggregate(
-      buildTaskV2QuestRankPipeline(questId, userId) as any[],
-    );
+    return this.store().findTaskV2QuestRankRows(questId, userId) as Promise<
+      any[]
+    >;
   }
 
   private questTaskOfferObjectId(
@@ -2201,21 +1673,14 @@ export class PointService {
 
   private async assertActiveMembershipAudienceTiers(
     audience: QuestAudience,
-    session?: ClientSession,
+    session?: unknown,
   ): Promise<void> {
     if (audience.kind !== 'membership_tiers') return;
-    const tierIds = audience.tier_ids.map(
-      (tierId) => new Types.ObjectId(tierId),
-    );
-    const rows = await this.membershipTierModel
-      .find(
-        { _id: { $in: tierIds }, is_active: true },
-        { _id: 1 },
-        session ? { session } : {},
-      )
-      .lean();
     const activeIds = new Set(
-      rows.map((row) => String((row as { _id: unknown })._id).toLowerCase()),
+      await this.store().findActiveMembershipTierIds(
+        audience.tier_ids,
+        session,
+      ),
     );
     const unavailable = audience.tier_ids.filter(
       (tierId) => !activeIds.has(tierId),
@@ -2275,38 +1740,6 @@ export class PointService {
     });
   }
 
-  private revisionClause(
-    field: 'campaign_revision' | 'config_revision',
-    expected: number,
-    current: unknown,
-  ): Record<string, unknown> {
-    return current === undefined && expected === 0
-      ? {
-          $or: [{ [field]: 0 }, { [field]: { $exists: false } }],
-        }
-      : { [field]: expected };
-  }
-
-  private questMutationFilter(
-    questId: Types.ObjectId,
-    clauses: Array<Record<string, unknown>>,
-  ): Record<string, unknown> {
-    const filter: Record<string, unknown> = { _id: questId };
-    const orClauses: unknown[][] = [];
-    for (const clause of clauses) {
-      if (Array.isArray(clause.$or)) {
-        orClauses.push(clause.$or as unknown[]);
-      } else {
-        Object.assign(filter, clause);
-      }
-    }
-    if (orClauses.length === 1) filter.$or = orClauses[0];
-    if (orClauses.length > 1) {
-      filter.$and = orClauses.map(($or) => ({ $or }));
-    }
-    return filter;
-  }
-
   private taskV2EconomicCommitFence(
     questId: string,
     quest: Partial<Quest> | Record<string, unknown>,
@@ -2326,7 +1759,7 @@ export class PointService {
     return (commit) =>
       this.questTaskStateInspector!.withTaskConfigEditFence(
         questId,
-        async (state: QuestTaskStateInspection, session: ClientSession) => {
+        async (state: QuestTaskStateInspection, session: unknown) => {
           const now = new Date();
           const currentStart = new Date((quest as any).start_date);
           const nextStart = nextStartDate ?? currentStart;
@@ -2347,7 +1780,7 @@ export class PointService {
                 'Quest economics are frozen after start or progress. Create a new revision with a future window.',
             });
           }
-          return commit(state, session);
+          return commit(state, session as never);
         },
         {
           start_at:
@@ -2452,12 +1885,9 @@ export class PointService {
     const offers =
       brandOfferIds.length === 0
         ? []
-        : await this.offerModel
-            .find({
-              _id: { $in: brandOfferIds },
-              ...ACTIVE_OFFER_FILTER,
-            } as any)
-            .lean();
+        : await this.store().findActiveOffersByIds(
+            brandOfferIds.map((id) => id.toHexString()),
+          );
     const offersById = new Map(
       (offers as any[]).map((offer) => [String(offer._id), offer]),
     );
@@ -2772,33 +2202,10 @@ export class PointService {
   }
 
   private async getLatestAvailableQuestLeaderboardRange() {
-    const latestPointConversion = await this.pointModel.aggregate([
-      {
-        $match: {
-          type: 'add',
-          conversion_id: { $ne: null },
-        },
-      },
-      {
-        $lookup: {
-          from: 'conversions',
-          localField: 'conversion_id',
-          foreignField: 'conversion_id',
-          as: 'conversion',
-        },
-      },
-      { $unwind: '$conversion' },
-      {
-        $group: {
-          _id: null,
-          latestConversionDate: { $max: '$conversion.datetime_conversion' },
-        },
-      },
-    ]);
+    const latestConversionDate =
+      await this.store().findLatestPointConversionDate();
 
-    return this.questMonthRangeForDate(
-      latestPointConversion?.[0]?.latestConversionDate,
-    );
+    return this.questMonthRangeForDate(latestConversionDate ?? undefined);
   }
 
   private rewardForRank(
@@ -2816,7 +2223,7 @@ export class PointService {
   private async mirrorActiveQuestExtraPoints(
     quest: Partial<Quest> | any,
     tasks: NormalizedQuestTask[],
-    session?: ClientSession,
+    session?: unknown,
   ) {
     const questStatus =
       quest?.start_date && quest?.end_date
@@ -2849,26 +2256,18 @@ export class PointService {
     const nextActiveIds = new Set(
       nextActiveTasks.map((task) => String(task.offer)),
     );
-    const resetOfferIds = previousActiveOfferIds.filter(
-      (id) => !nextActiveIds.has(id.toHexString()),
-    );
+    const resetOfferIds = previousActiveOfferIds
+      .filter((id) => !nextActiveIds.has(id.toHexString()))
+      .map((id) => id.toHexString());
 
-    await this.offerModel.updateMany(
-      { _id: { $in: resetOfferIds } },
-      { $set: { extra_point: 1 } },
-      session ? { session } : {},
-    );
-
-    if (nextActiveTasks.length === 0) return;
-    await this.offerModel.bulkWrite(
-      nextActiveTasks.map((task) => ({
-        updateOne: {
-          filter: { _id: task.offer },
-          update: { $set: { extra_point: task.extra_point } },
-        },
+    await this.store().mirrorActiveQuestExtraPoints({
+      resetOfferIds,
+      activeOfferPoints: nextActiveTasks.map((task) => ({
+        offerId: String(task.offer),
+        extraPoint: task.extra_point,
       })),
-      session ? { session } : {},
-    );
+      session,
+    });
   }
 
   private async getQuestExtraPointTasksForRange(
@@ -2923,15 +2322,8 @@ export class PointService {
     // step; pricing a hidden brand here would move money for a row nobody saw.
     const hidden = normalizeHiddenBackupOfferIds(
       (quest as any)?.hidden_backup_offer_ids,
-    );
-    const offers = await this.offerModel
-      .find({
-        extra_point: { $gt: 1 },
-        ...ACTIVE_OFFER_FILTER,
-        ...(hidden.length > 0 ? { _id: { $nin: hidden } } : {}),
-      } as any)
-      .select('merchant_id extra_point')
-      .lean();
+    ).map((id) => String(id));
+    const offers = await this.store().findLegacyExtraPointOffers(hidden);
 
     // Overlay, not all-or-nothing: a stored task prices its own merchant and
     // every other qualifying offer keeps paying. The previous rule returned
@@ -2953,7 +2345,7 @@ export class PointService {
     }
 
     const questId = new Types.ObjectId(id);
-    const quest = await this.questModel.findById(questId).lean();
+    const quest = await this.store().findQuestById(id);
     if (!quest) {
       throw new HttpException(
         'This quest no longer exists. Go back to the quest list.',
@@ -3145,7 +2537,7 @@ export class PointService {
         has_progress: boolean;
         has_award: boolean;
       },
-      session?: ClientSession,
+      session?: unknown,
     ) => {
       const now = new Date();
       if (economicChange) {
@@ -3225,72 +2617,23 @@ export class PointService {
         );
       }
 
-      const revisionFilter =
-        (quest as any).config_revision === undefined
-          ? {
-              $or: [
-                { config_revision: 0 },
-                { config_revision: { $exists: false } },
-              ],
-            }
-          : { config_revision: expectedRevision };
-      const filter: Record<string, unknown> = { _id: questId };
-      if ((quest as any).config_revision === undefined) {
-        filter.$and = [revisionFilter];
-      } else {
-        Object.assign(filter, revisionFilter);
-      }
-      if (economicChange) {
-        // The DB fence has to match whichever gate let this through. Before
-        // start it is still "not started yet". Once running, that fence can
-        // never match, so mirror the settlement fence instead: refuse if the
-        // window closed between the policy check and this write.
-        const startDate = new Date((quest as any).start_date);
-        const questStarted =
-          Number.isNaN(startDate.getTime()) ||
-          startDate.getTime() <= now.getTime();
-        if (questStarted) {
-          const openWindowFence = {
-            $or: [
-              { end_date: { $exists: false } },
-              { end_date: null },
-              { end_date: { $gt: now } },
-            ],
-          };
-          if (Array.isArray(filter.$and)) {
-            (filter.$and as unknown[]).push(openWindowFence);
-          } else {
-            filter.$and = [openWindowFence];
-          }
-        } else {
-          filter.start_date = { $gt: now };
-        }
-        if ((quest as any).revision_of) {
-          filter.publication_status = 'draft';
-        }
-        if (rewardModel === 'task_v2') {
-          const noStateFence = {
-            $or: [
-              { task_v2_state_frozen_at: { $exists: false } },
-              { task_v2_state_frozen_at: null },
-            ],
-          };
-          if (Array.isArray(filter.$and)) {
-            (filter.$and as unknown[]).push(noStateFence);
-          } else {
-            filter.$or = noStateFence.$or;
-          }
-        }
-      }
-
-      const updatedQuest = await this.questModel
-        .findOneAndUpdate(
-          filter,
-          { $set: patch, $inc: { config_revision: 1 } },
-          { returnDocument: 'after', ...(session ? { session } : {}) },
-        )
-        .populate({ path: 'tasks.offer', select: QUEST_TASK_OFFER_SELECT })
-        .lean();
+      const startDate = new Date((quest as any).start_date);
+      const questStarted =
+        Number.isNaN(startDate.getTime()) ||
+        startDate.getTime() <= now.getTime();
+      const updatedQuest = await this.store().updateQuestTasks({
+        questId: questId.toHexString(),
+        expectedRevision,
+        currentConfigRevisionUndefined:
+          (quest as any).config_revision === undefined,
+        economicChange,
+        questStarted,
+        requireDraftPublication: Boolean((quest as any).revision_of),
+        requireUnfrozenTaskV2: rewardModel === 'task_v2',
+        now,
+        patch,
+        session,
+      });
       if (!updatedQuest) {
         throw new ConflictException({
           code: economicChange
@@ -3330,7 +2673,7 @@ export class PointService {
           },
         };
         if (session) {
-          await this.adminActivity.appendRequired(auditInput, session);
+          await this.adminActivity.appendRequired(auditInput, session as never);
         } else {
           await this.adminActivity.append(auditInput);
         }
@@ -3376,7 +2719,7 @@ export class PointService {
       );
     }
     const questId = new Types.ObjectId(id);
-    const quest = await this.questModel.findById(questId).lean();
+    const quest = await this.store().findQuestById(id);
     if (!quest) {
       throw new HttpException('Quest not found', 404);
     }
@@ -3448,7 +2791,7 @@ export class PointService {
     }
     const persist = async (
       state?: QuestTaskStateInspection,
-      session?: ClientSession,
+      session?: unknown,
     ) => {
       const now = new Date();
       // Rewards may move while the campaign runs, but only once the caller
@@ -3461,52 +2804,22 @@ export class PointService {
           acknowledged: Boolean(payload.acknowledge_live_reward_change),
         },
       );
-      const clauses = [
-        this.revisionClause(
-          'config_revision',
-          expectedRevision,
-          (quest as any).config_revision,
-        ),
-      ];
-      // The pre-start fence cannot match a running quest, so once started the
-      // write carries the settlement fence instead.
       const rewardStart = new Date((quest as any).start_date);
       const rewardQuestStarted =
         Number.isNaN(rewardStart.getTime()) ||
         rewardStart.getTime() <= now.getTime();
-      clauses.push(
-        rewardQuestStarted
-          ? {
-              $or: [
-                { end_date: { $exists: false } },
-                { end_date: null },
-                { end_date: { $gt: now } },
-              ],
-            }
-          : { start_date: { $gt: now } },
-      );
-      if ((quest as any).revision_of) {
-        clauses.push({ publication_status: 'draft' });
-      }
-      if (rewardModel === 'task_v2') {
-        clauses.push({
-          $or: [
-            { task_v2_state_frozen_at: { $exists: false } },
-            { task_v2_state_frozen_at: null },
-          ],
-        });
-      }
-      const updated = await this.questModel
-        .findOneAndUpdate(
-          this.questMutationFilter(questId, clauses),
-          {
-            $set: { rewards: normalizedRewards, ...rewardDistribution },
-            $inc: { config_revision: 1 },
-          },
-          { returnDocument: 'after', ...(session ? { session } : {}) },
-        )
-        .populate({ path: 'tasks.offer', select: QUEST_TASK_OFFER_SELECT })
-        .lean();
+      const updated = await this.store().updateQuestRewards({
+        questId: questId.toHexString(),
+        expectedRevision,
+        currentConfigRevisionUndefined:
+          (quest as any).config_revision === undefined,
+        rewardQuestStarted,
+        requireDraftPublication: Boolean((quest as any).revision_of),
+        requireUnfrozenTaskV2: rewardModel === 'task_v2',
+        now,
+        patch: { rewards: normalizedRewards, ...rewardDistribution },
+        session,
+      });
       if (!updated) {
         throw new ConflictException({
           code: economicChange
@@ -3553,14 +2866,10 @@ export class PointService {
       throw new HttpException('Invalid quest id', 400);
     }
 
-    const questQuery = this.questModel.findById(new Types.ObjectId(id));
-    if (!isHqCountrySet(access.countrySet)) {
-      questQuery.populate({
-        path: 'tasks.offer',
-        select: 'countries_iso countries',
-      });
-    }
-    const quest = await questQuery.lean();
+    const quest = (await this.store().findQuestByIdForAdminLeaderboard(
+      id,
+      !isHqCountrySet(access.countrySet),
+    )) as any;
     if (!quest) {
       throw new HttpException('Quest not found', 404);
     }
@@ -3706,23 +3015,10 @@ export class PointService {
     const funded = rows.filter((row) => row.reward > 0 && row.user_id);
     if (funded.length === 0) return paid;
 
-    const userObjectIds = funded
-      .map((row) => row.user_id)
-      .filter((id) => Types.ObjectId.isValid(id))
-      .map((id) => new Types.ObjectId(id));
-    const conversions = (await this.conversionModel
-      .find({
-        offer_name: 'reward_conversion_quest',
-        quest_synthetic_reward: true,
-        conversion_status: 'approved',
-        $or: [
-          { adv_sub3: questId },
-          ...(userObjectIds.length > 0
-            ? [{ user_id: { $in: userObjectIds } }]
-            : []),
-        ],
-      })
-      .lean()) as unknown as Array<Record<string, unknown>>;
+    const conversions = await this.store().findQuestRankPayoutConversions(
+      questId,
+      funded.map((row) => row.user_id),
+    );
 
     for (const row of funded) {
       let payoutKey: string | null = null;
@@ -3762,10 +3058,7 @@ export class PointService {
       throw new HttpException('Invalid quest id', 400);
     }
 
-    const quest = await this.questModel
-      .findById(new Types.ObjectId(id))
-      .populate({ path: 'tasks.offer', select: QUEST_TASK_OFFER_SELECT })
-      .lean();
+    const quest = await this.store().findQuestByIdWithOffers(id);
     if (!quest) {
       throw new HttpException('Quest not found', 404);
     }
@@ -3783,32 +3076,7 @@ export class PointService {
 
     if (taskKeys.length === 0) return { data: [] };
 
-    const summaries = await this.deeplinkModel.aggregate([
-      {
-        $match: {
-          $or: taskKeys,
-        },
-      },
-      {
-        $project: {
-          offer_id: 1,
-          merchant_id: 1,
-          deeplink: 1,
-          latest_click: { $max: '$click_date' },
-        },
-      },
-      {
-        $sort: { latest_click: -1 },
-      },
-      {
-        $group: {
-          _id: { offer_id: '$offer_id', merchant_id: '$merchant_id' },
-          generated_count: { $sum: 1 },
-          latest_click: { $max: '$latest_click' },
-          sample_deeplink: { $first: '$deeplink' },
-        },
-      },
-    ]);
+    const summaries = await this.store().aggregateDeeplinkSummaries(taskKeys);
 
     const summaryByKey = new Map(
       summaries.map((row) => [
@@ -3982,28 +3250,20 @@ export class PointService {
     // that does not exist yet and land every sponsor create back on GGQ.
     const storedQuestType = isCreateRequest
       ? null
-      : await this.questModel
-          .findOne({ _id: questId })
-          .select('quest_type')
-          .lean();
+      : await this.store().findStoredQuestType(String(questId));
     const questType = isCreateRequest
       ? normalizeQuestType(
           (createQuestDto as { quest_type?: unknown }).quest_type,
         )
-      : normalizeQuestType(
-          (storedQuestType as { quest_type?: unknown } | null)?.quest_type,
-        );
+      : normalizeQuestType(storedQuestType);
     const overlapScope = questWindowOverlapScope(questType);
     const overlapping = overlapScope
-      ? ((await this.questModel
-          .findOne(
-            overlappingQuestFilter(
-              new Date(createQuestDto.start_date),
-              new Date(createQuestDto.end_date),
-              { excludeQuestId: questId, scope: overlapScope },
-            ),
-          )
-          .lean()) as { name?: unknown } | null)
+      ? await this.store().findOverlappingQuest({
+          startDate: new Date(createQuestDto.start_date),
+          endDate: new Date(createQuestDto.end_date),
+          excludeQuestId: String(questId),
+          questType,
+        })
       : null;
     if (overlapping) {
       throw questWindowOverlapConflict(
@@ -4018,13 +3278,16 @@ export class PointService {
       files,
       isCreateRequest,
     );
-    const existingQuest = await this.questModel.findById(questId);
+    const existingQuest = await this.store().findQuestForCampaignWrite(
+      String(questId),
+    );
     if (!isCreateRequest && !existingQuest) {
       throw new HttpException('Quest not found', 404);
     }
-    const existingQuestRecord = (existingQuest?.toObject?.() ??
-      existingQuest ??
-      {}) as Record<string, unknown>;
+    const existingQuestRecord = (existingQuest ?? {}) as Record<
+      string,
+      unknown
+    >;
     if (
       qaMarker &&
       !isCreateRequest &&
@@ -4033,14 +3296,6 @@ export class PointService {
       throw new BadRequestException(
         'QA marker does not own the existing quest',
       );
-    }
-    for (const revisionField of [
-      'campaign_revision',
-      'config_revision',
-    ] as const) {
-      if (existingQuest?.$isDefault?.(revisionField)) {
-        delete existingQuestRecord[revisionField];
-      }
     }
     const scheduleEconomicChange = Boolean(
       !isCreateRequest &&
@@ -4116,8 +3371,10 @@ export class PointService {
       isCreateRequest
         ? { end_date: createQuestDto.end_date }
         : {
-            ...(existingQuest?.toObject?.() ?? existingQuest ?? {}),
-            end_date: createQuestDto.end_date ?? existingQuest?.end_date,
+            ...existingQuestRecord,
+            end_date:
+              createQuestDto.end_date ??
+              (existingQuestRecord.end_date as Date | string | undefined),
           },
     );
     const rewardDistribution =
@@ -4220,47 +3477,24 @@ export class PointService {
       }
       const persist = async (
         _state?: QuestTaskStateInspection,
-        session?: ClientSession,
+        session?: unknown,
       ) => {
         const now = new Date();
-        const clauses = [
-          this.revisionClause(
-            'campaign_revision',
-            expectedRevision,
-            existingQuestRecord.campaign_revision,
-          ),
-        ];
-        if (campaignEconomicChange) {
-          clauses.push(
-            this.revisionClause(
-              'config_revision',
-              expectedConfigRevision,
-              existingQuestRecord.config_revision,
-            ),
-          );
-        }
-        if (campaignEconomicChange) {
-          clauses.push({ start_date: { $gt: now } });
-          if (existingQuestRecord.revision_of) {
-            clauses.push({ publication_status: 'draft' });
-          }
-        }
-        if (taskV2EconomicChange) {
-          clauses.push({
-            $or: [
-              { task_v2_state_frozen_at: { $exists: false } },
-              { task_v2_state_frozen_at: null },
-            ],
-          });
-        }
-        const increment = campaignEconomicChange
-          ? { campaign_revision: 1, config_revision: 1 }
-          : { campaign_revision: 1 };
-        const saved = await this.questModel.findOneAndUpdate(
-          this.questMutationFilter(questId, clauses),
-          { $set: questPatch, $inc: increment },
-          { returnDocument: 'after', ...(session ? { session } : {}) },
-        );
+        const saved = await this.store().updateQuestCampaign({
+          questId: String(questId),
+          expectedRevision,
+          currentCampaignRevisionUndefined:
+            existingQuestRecord.campaign_revision === undefined,
+          campaignEconomicChange,
+          expectedConfigRevision,
+          currentConfigRevisionUndefined:
+            existingQuestRecord.config_revision === undefined,
+          requireDraftPublication: Boolean(existingQuestRecord.revision_of),
+          taskV2EconomicChange,
+          now,
+          patch: questPatch,
+          session,
+        });
         if (!saved) {
           throw new ConflictException({
             code: taskV2EconomicChange
@@ -4345,26 +3579,12 @@ export class PointService {
 
   async closeQuest(closeQuestDto: CloseQuestDto, actor?: AdminActor) {
     const questId = requireObjectId(closeQuestDto.quest_id, 'quest id');
-    const before = await this.questModel.findById(questId).lean();
+    const before = await this.store().findQuestById(String(questId));
     const expectedCampaignRevision = closeQuestDto.expected_campaign_revision;
-    const updated = await this.questModel
-      .findOneAndUpdate(
-        this.questMutationFilter(questId, [
-          this.revisionClause(
-            'campaign_revision',
-            expectedCampaignRevision,
-            undefined,
-          ),
-          { publication_status: { $ne: 'draft' } },
-          { status: { $ne: 'close' } },
-        ]),
-        {
-          $set: { status: 'close' },
-          $inc: { campaign_revision: 1 },
-        },
-        { returnDocument: 'after' },
-      )
-      .lean();
+    const updated = await this.store().closeQuest(
+      String(questId),
+      expectedCampaignRevision,
+    );
     if (!updated) {
       throw new ConflictException({
         code: QUEST_CONFIG_REVISION_CONFLICT,
@@ -4412,10 +3632,7 @@ export class PointService {
    * catalogue.
    */
   async getLiveQuests() {
-    const quests = await this.questModel
-      .find(activeQuestFilter())
-      .sort({ start_date: -1, _id: -1 })
-      .lean();
+    const quests = await this.store().findLiveQuests();
     return orderLiveQuests(quests as Record<string, any>[]).map((quest) => {
       const { tasks: _tasks, ...withoutTasks } = this.publicQuestRecord(
         quest as any,
@@ -4425,11 +3642,7 @@ export class PointService {
   }
 
   async getQuestOpen() {
-    const quest = await this.questModel
-      .findOne(activeQuestFilter(new Date(), { questType: 'ggq' }))
-      .sort({ start_date: -1, _id: -1 })
-      .populate({ path: 'tasks.offer', select: PUBLIC_QUEST_TASK_OFFER_SELECT })
-      .lean();
+    const quest = await this.store().findOpenGgqQuestWithOffers();
     return quest
       ? this.publicQuestRecord(
           await this.withCustomerTaskOfferNames(quest as any),
@@ -4455,7 +3668,7 @@ export class PointService {
       .map((task) => (task as { offer?: unknown } | null)?.offer)
       .filter(populated);
     if (offers.length === 0) return quest;
-    const brandNames = await loadLinkedBrandNames(this.brandModel, offers);
+    const brandNames = await this.store().loadLinkedBrandNames(offers);
     return {
       ...quest,
       tasks: tasks.map((task) => {
@@ -4490,17 +3703,7 @@ export class PointService {
   }
 
   async getQuestAdmin(access: AdminGeoAccess = HQ_ACCESS) {
-    const filter = {
-      // status: 'open',
-      // start_date: {
-      //   $gte: new Date(startDate),
-      //   $lte: new Date(endDate),
-      // },
-    };
-    const quests = await this.questModel
-      .find(filter)
-      .populate({ path: 'tasks.offer', select: QUEST_TASK_OFFER_SELECT })
-      .lean();
+    const quests = await this.store().findAllQuestsWithOffers();
     const visible = isHqCountrySet(access.countrySet)
       ? quests
       : quests.filter((quest) =>
@@ -4524,21 +3727,14 @@ export class PointService {
   }
 
   async getQuestSocial(userId: string) {
-    const quest = await this.questModel
-      .findOne(activeQuestFilter(new Date(), { questType: 'ggq' }))
-      .sort({ start_date: -1, _id: -1 })
-      .lean();
+    const quest = await this.store().findOpenGgqQuest();
     if (!quest) {
       throw new HttpException(
         'There are no active quests right now. Please check back later.',
         400,
       );
     }
-    const socialRewards = await this.socialRewardModel
-      .find({
-        user_id: new Types.ObjectId(userId),
-      })
-      .lean();
+    const socialRewards = await this.store().findSocialRewardsByUser(userId);
     return {
       quest: this.publicQuestRecord(quest as any),
       socialRewards,
@@ -4548,22 +3744,7 @@ export class PointService {
     if (![type, action].every((value) => /^[^:\s]+$/.test(value?.trim()))) {
       throw new HttpException('Invalid social reward identity', 400);
     }
-    const quest = await this.questModel
-      .findOne({
-        $and: [
-          activeQuestFilter(new Date(), { questType: 'ggq' }),
-          {
-            $or: [
-              { reward_model: { $exists: false } },
-              { reward_model: 'legacy_v1' },
-            ],
-          },
-        ],
-        legacy_payout_reconciliation_status: 'ready',
-        legacy_payout_reconciliation_version: 1,
-      })
-      .sort({ start_date: -1, _id: -1 })
-      .lean();
+    const quest = await this.store().findReconciledOpenGgqQuest();
     if (!quest) {
       throw new HttpException(
         'There are no active quests right now. Please check back later.',
@@ -4586,47 +3767,31 @@ export class PointService {
       );
     }
     const payoutKey = legacySocialPayoutKey(
-      quest._id,
+      quest._id as any,
       userId,
       normalizedType,
       normalizedAction,
     );
-    const socialReward = await this.socialRewardModel.findOneAndUpdate(
-      { legacy_payout_key: payoutKey },
-      {
-        $setOnInsert: {
-          user_id: new Types.ObjectId(userId),
-          quest_id: new Types.ObjectId(quest._id),
-          reward_status: false,
-          type: normalizedType,
-          action: normalizedAction,
-          legacy_payout_key: payoutKey,
-        },
-      },
-      { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true },
-    );
-    return socialReward?.toObject?.() ?? socialReward;
+    return this.store().upsertSocialReward({
+      userId,
+      questId: String(quest._id),
+      type: normalizedType,
+      action: normalizedAction,
+      payoutKey,
+    });
   }
 
   async updateQuestSocial(userId: string, id: string) {
-    const socialReward = await this.socialRewardModel.findOne({
-      _id: new Types.ObjectId(id),
-      user_id: new Types.ObjectId(userId),
-    });
+    const socialReward = (await this.store().findSocialRewardByIdAndUser(
+      id,
+      userId,
+    )) as any;
     if (!socialReward) {
       throw new HttpException('Social reward not found', 404);
     }
-    const quest = await this.questModel
-      .findOne({
-        _id: socialReward.quest_id,
-        legacy_payout_reconciliation_status: 'ready',
-        legacy_payout_reconciliation_version: 1,
-        $or: [
-          { reward_model: { $exists: false } },
-          { reward_model: 'legacy_v1' },
-        ],
-      })
-      .lean();
+    const quest = await this.store().findReconciledQuestById(
+      String(socialReward.quest_id),
+    );
     if (!quest) {
       throw new HttpException('Legacy quest rewards are not reconciled', 409);
     }
@@ -4651,11 +3816,10 @@ export class PointService {
       throw new HttpException('Social reward identity mismatch', 409);
     }
     if (socialReward.reward_status) return socialReward;
-    const completedClaims = await this.socialRewardModel.countDocuments({
-      quest_id: socialReward.quest_id,
-      user_id: new Types.ObjectId(userId),
-      reward_status: true,
-    });
+    const completedClaims = await this.store().countCompletedSocialRewards(
+      String(socialReward.quest_id),
+      userId,
+    );
     if (completedClaims >= allowlist.length) {
       throw new HttpException('Social reward campaign cap reached', 409);
     }
@@ -4677,37 +3841,15 @@ export class PointService {
       `reward_quest_social:${socialReward.type}:${socialReward.action}:${socialReward._id.toString()}`,
       payoutKey,
     );
-    const result = await this.socialRewardModel.findOneAndUpdate(
-      {
-        _id: socialReward._id,
-        user_id: new Types.ObjectId(userId),
-        legacy_payout_key: payoutKey,
-        reward_status: false,
-      },
-      {
-        $set: {
-          reward_status: true,
-        },
-      },
-      { returnDocument: 'after' },
-    );
-    if (!result) {
-      const winner = await this.socialRewardModel.findOne({
-        _id: socialReward._id,
-        user_id: new Types.ObjectId(userId),
-        legacy_payout_key: payoutKey,
-        reward_status: true,
-      });
-      if (winner) return winner;
-      throw new HttpException('Social reward claim changed concurrently', 409);
-    }
-    return result;
+    return this.store().claimSocialRewardIfUnclaimed({
+      id: String(socialReward._id),
+      userId,
+      payoutKey,
+    });
   }
 
   async getQuestAll() {
-    const quest = await this.questModel
-      .find({ publication_status: { $ne: 'draft' } })
-      .lean();
+    const quest = await this.store().findPublishedQuests();
     if (!quest || quest.length === 0) {
       throw new HttpException(
         'There are no active quests right now. Please check back later.',
@@ -4727,22 +3869,11 @@ export class PointService {
     if (isEmptyCountryAssignment(access.countrySet)) {
       return [];
     }
-    const consversion = await this.conversionModel
-      .find(
-        mergeMarketScope(
-          {
-            // datetime_conversion: {
-            //   $gte: new Date(startDate),
-            //   $lte: new Date(endDate),
-            // },
-            offer_name: 'reward_conversion_quest',
-            adv_sub2: `Reward Quest ${startDate} - ${endDate}`,
-          },
-          access.countrySet,
-        ),
-      )
-      .sort({ createdAt: 1 })
-      .lean();
+    const consversion = await this.store().findQuestEndTRoundConversions(
+      startDate,
+      endDate,
+      access.countrySet,
+    );
     if (!consversion || consversion.length === 0) {
       throw new HttpException(
         'There are no active quests right now. Please check back later.',
@@ -4753,9 +3884,7 @@ export class PointService {
   }
 
   async getMyPointSumEveryMonth(userId: string) {
-    const quest = await this.questModel
-      .find({ publication_status: { $ne: 'draft' } })
-      .lean();
+    const quest = await this.ledgerReads.publishedQuests();
     const rangeDate = quest.map((item) => {
       const start = item.start_date.toISOString().split('T')[0];
       const end = item.end_date.toISOString().split('T')[0];
@@ -4763,73 +3892,16 @@ export class PointService {
     });
 
     const data = rangeDate.map(async (item) => {
-      const point = await this.pointModel.aggregate([
-        {
-          $match: {
-            user_id: new Types.ObjectId(userId),
-            type: 'add',
-          },
-        },
-        {
-          $lookup: {
-            from: 'conversion',
-            localField: 'conversion_id',
-            foreignField: 'conversion_id',
-            as: 'conversion',
-          },
-        },
-        {
-          $unwind: {
-            path: '$conversion',
-            preserveNullAndEmptyArrays: true,
-          },
-        },
-        {
-          $match: {
-            $or: [
-              {
-                'conversion.datetime_conversion': {
-                  $gte: new Date(item.start),
-                  $lte: new Date(item.end),
-                },
-              },
-              {
-                conversion: { $eq: null },
-                createdAt: {
-                  $gte: new Date(item.start),
-                  $lte: new Date(item.end),
-                },
-              },
-            ],
-          },
-        },
-        {
-          $group: {
-            _id: null,
-            totalPoints: { $sum: '$point' },
-            list_of_point: {
-              $push: {
-                point: '$point',
-                conversion_id: '$conversion_id',
-                action: '$action',
-                createdAt: '$createdAt',
-              },
-            },
-          },
-        },
-        {
-          $project: {
-            _id: 0,
-            totalPoints: 1,
-            list_of_point: 1,
-          },
-        },
-      ]);
+      const point = await this.ledgerReads.pointsInWindow(
+        new Types.ObjectId(userId),
+        new Date(item.start),
+        new Date(item.end),
+      );
 
       return {
         ...item,
-        sumPoint: point.length > 0 ? point[0].totalPoints : 0,
-        list_of_point: point.length > 0 ? point[0].list_of_point : [],
+        sumPoint: point ? point.totalPoints : 0,
+        list_of_point: point ? point.list_of_point : [],
       };
     });
     const point = await Promise.all(data);
@@ -4911,14 +3983,6 @@ export class PointService {
     access: AdminGeoAccess,
   ): Promise<Set<string> | null> {
     if (isHqCountrySet(access.countrySet)) return null;
-    const objectIds = [
-      ...new Set(userIds.filter((id) => Types.ObjectId.isValid(id))),
-    ].map((id) => new Types.ObjectId(id));
-    if (objectIds.length === 0) return new Set();
-    const users = await this.userModel
-      .find(mergeMarketScope({ _id: { $in: objectIds } }, access.countrySet))
-      .select('_id')
-      .lean();
-    return new Set(users.map((user) => String(user._id)));
+    return this.store().userIdsInMarketScope(userIds, access.countrySet);
   }
 }

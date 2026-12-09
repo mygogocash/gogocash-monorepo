@@ -2,9 +2,7 @@ import { Types } from 'mongoose';
 
 import {
   duplicateHeldElsewhereOf,
-  holdInvolveDuplicates,
   involveDuplicateFilter,
-  rowsSplitFromDuplicate,
   rowsSplitFromDuplicateOf,
 } from './involve-duplicate';
 
@@ -13,15 +11,9 @@ const D = new Types.ObjectId();
 const SHOPEE = new Types.ObjectId();
 const LAZADA = new Types.ObjectId();
 
-/** A query chain resolving to `rows`. */
-function chain(rows: unknown[]) {
-  const query: Record<string, jest.Mock> = {};
-  for (const step of ['select', 'session', 'lean']) {
-    query[step] = jest.fn(() => query);
-  }
-  query.exec = jest.fn().mockResolvedValue(rows);
-  return query;
-}
+// The duplicate read and the hold that took an offer model moved to the
+// brand routes adapter (#6464 Part 10); `brand-routes.port.contract.ts`
+// covers them on the fake store and on MongoDB.
 
 describe("Involve's legacy duplicate row (#5549)", () => {
   it('reads the other Involve rows of the same campaigns, never the rows themselves', () => {
@@ -74,50 +66,6 @@ describe("Involve's legacy duplicate row (#5549)", () => {
     ]) {
       expect(involveDuplicateFilter([row])).toBeNull();
     }
-  });
-
-  it('a row is split when its duplicate is in another brand, not when it is in the target brand or in none', async () => {
-    const offerModel = {
-      find: jest.fn(() => chain([{ offer_id: 7208, brand_id: SHOPEE }])),
-    };
-    const row = { _id: P, source: 'involve', offer_id: 7208 };
-    await expect(
-      rowsSplitFromDuplicate(offerModel as never, [row], LAZADA),
-    ).resolves.toEqual(new Set([String(P)]));
-    await expect(
-      rowsSplitFromDuplicate(offerModel as never, [row], SHOPEE),
-    ).resolves.toEqual(new Set());
-    // A new brand (no id yet) is another brand.
-    await expect(
-      rowsSplitFromDuplicate(offerModel as never, [row], null),
-    ).resolves.toEqual(new Set([String(P)]));
-
-    offerModel.find.mockReturnValue(chain([{ offer_id: 7208 }]));
-    await expect(
-      rowsSplitFromDuplicate(offerModel as never, [row], LAZADA),
-    ).resolves.toEqual(new Set());
-  });
-
-  it('holds the duplicate only while it is in no brand or in this one, in the given session', async () => {
-    const offerModel = {
-      find: jest.fn(() => chain([{ _id: D }])),
-      updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
-    };
-    const row = { _id: P, source: 'involve', offer_id: 7208 };
-
-    await expect(
-      holdInvolveDuplicates(offerModel as never, [row], LAZADA, 's1' as never),
-    ).resolves.toBe(true);
-    expect(offerModel.updateOne).toHaveBeenCalledWith(
-      { _id: D, brand_id: { $in: [null, LAZADA] } },
-      { $set: { updatedAt: expect.any(Date) } },
-      { session: 's1' },
-    );
-
-    offerModel.updateOne.mockResolvedValue({ matchedCount: 0 });
-    await expect(
-      holdInvolveDuplicates(offerModel as never, [row], LAZADA),
-    ).resolves.toBe(false);
   });
 
   it('names the duplicate held by another brand, and none when it is in no brand or in this one', () => {

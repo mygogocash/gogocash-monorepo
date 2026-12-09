@@ -41,8 +41,10 @@ import {
 } from 'src/test-support/payout-new-evaluator';
 import { AdminController } from './admin.controller';
 import { ADMIN_BANNERS_PORT_PROVIDER } from './admin-banners.mongo.adapter';
+import { ADMIN_CONVERSION_PORT_PROVIDER } from './admin-conversion.mongo.adapter';
 import { ADMIN_CURATED_LISTS_PORT_PROVIDER } from './admin-curated-lists.mongo.adapter';
 import { ADMIN_DEEP_LINK_LIST_PORT_PROVIDER } from './admin-deep-link-list.mongo.adapter';
+import { ADMIN_MONEY_PORT_PROVIDER } from './admin-money.mongo.adapter';
 import { ADMIN_MYCASHBACK_USERS_PORT_PROVIDER } from './admin-mycashback-users.mongo.adapter';
 import {
   ADMIN_OFFER_REVIEW_PORT_PROVIDER,
@@ -51,8 +53,10 @@ import {
 import { ADMIN_TOP_BRANDS_PORT_PROVIDER } from './admin-top-brands.mongo.adapter';
 import { ADMIN_OFFER_SAVE_PORT_PROVIDER } from './admin-offer-save.mongo.adapter';
 import { ADMIN_CATEGORY_PORT_PROVIDER } from './admin-category.mongo.adapter';
+import { ADMIN_WITHDRAW_PORT_PROVIDER } from './admin-withdraw.mongo.adapter';
 import { ADMIN_ACCOUNTS_PORT_PROVIDER } from './user-admin/admin-accounts.mongo.adapter';
 import { AdminService } from './admin.service';
+import { FakeTopBrandStore } from './testing/fake-admin-top-brands-models';
 import { ROLE_GRANT_FORBIDDEN_MESSAGE } from './admin-role-grant';
 import { SELF_APPROVAL_FORBIDDEN_MESSAGE } from './two-person-approval';
 import { UserAdmin } from './user-admin/schemas/user-admin.schema';
@@ -316,6 +320,7 @@ describe('AdminService', () => {
   let adminActivity: {
     append: jest.Mock;
     appendRequired: jest.Mock;
+    appendRequiredInTx: jest.Mock;
     list: jest.Mock;
   };
   /** #3130 slice D: the go-live gate; resolves (allowed) unless a test refuses. */
@@ -390,6 +395,13 @@ describe('AdminService', () => {
     adminActivity = {
       append: jest.fn().mockResolvedValue(undefined),
       appendRequired: jest.fn().mockResolvedValue(undefined),
+      // #6402 / #6407: token calls forward to appendRequired with the run's session.
+      appendRequiredInTx: jest.fn((entry, tx) =>
+        adminActivity.appendRequired(
+          entry,
+          tx ? mongoSessionOf(tx) : undefined,
+        ),
+      ),
       list: jest
         .fn()
         .mockResolvedValue({ data: [], total: 0, page: 1, limit: 10 }),
@@ -684,6 +696,9 @@ describe('AdminService', () => {
         // over the session stand-in, so the roster specs keep their
         // stand-ins and expectations.
         ADMIN_ACCOUNTS_PORT_PROVIDER,
+        ADMIN_CONVERSION_PORT_PROVIDER,
+        ADMIN_MONEY_PORT_PROVIDER,
+        ADMIN_WITHDRAW_PORT_PROVIDER,
         TRANSACTION_PORT_PROVIDER,
         { provide: AdminScopeService, useValue: adminScope },
         { provide: getModelToken(UserAdmin.name), useValue: userAdminModel },
@@ -8697,6 +8712,54 @@ describe('AdminService', () => {
           },
         );
       });
+
+      it.each([
+        ['enabling Top Brand', 'extra_store', true],
+        ['clearing Top Brand', 'extra_store', false],
+        ['switching off the programme', 'disabled', true],
+      ] as const)(
+        '%s updates stored Top brands in the existing order',
+        async (_site, field, value) => {
+          const enabling = field === 'extra_store' && value;
+          const state = storedProgram({ ...program, extra_store: !enabling });
+          const store = FakeTopBrandStore.working();
+          const target = { offerId, cashback: '' };
+          const neighbour = {
+            offerId: '6442fb000000000000000002',
+            cashback: '',
+          };
+          const before = enabling ? [neighbour] : [neighbour, target];
+          store.insert('configs', [
+            {
+              _id: new Types.ObjectId(),
+              brands: before,
+              brandsDesktop: before,
+              brandsMobile: before,
+            },
+          ]);
+          topBrandConfigModel.findOne.mockImplementation(() =>
+            store.configModel.findOne(),
+          );
+          const observedOfferValues: unknown[] = [];
+          topBrandConfigModel.updateOne.mockImplementation(
+            (...args: Parameters<typeof store.configModel.updateOne>) => {
+              observedOfferValues.push(state.row[field]);
+              return store.configModel.updateOne(...args);
+            },
+          );
+
+          await expect(
+            service.updateOffer(offerId, { [field]: value }, HQ_ACCESS, ADMIN),
+          ).resolves.toHaveProperty(field, value);
+
+          expect(state.row).toHaveProperty(field, value);
+          const expected = enabling ? [neighbour, target] : [neighbour];
+          expect(store.configs[0].brands).toStrictEqual(expected);
+          expect(store.configs[0].brandsDesktop).toStrictEqual(expected);
+          expect(store.configs[0].brandsMobile).toStrictEqual(expected);
+          expect(observedOfferValues).toStrictEqual([enabling ? false : value]);
+        },
+      );
     });
 
     // Review round 1, finding 1, end to end (the review's probe): the real

@@ -34,10 +34,16 @@ import {
 import { ProgrammeRulesModule } from '../programme-rules/programme-rules.module';
 import { Category, CategorySchema } from '../offer/schemas/category.schema';
 import { CountriesModule } from '../countries/countries.module';
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
 import { BrandCountriesService } from './brand-countries.service';
 import { BRAND_COUNTRIES_PORT_PROVIDER } from './brand-countries.mongo.adapter';
 import { BrandReadModule } from './brand-read.module';
-import { BRAND_WRITE_PORT_PROVIDER } from './brand-write.mongo.adapter';
+import { MongoBrandWriteAdapter } from './brand-write.mongo.adapter';
+import { BrandWritePort } from './brand-write.port';
+import { PostgresBrandWriteAdapter } from './brand-write.postgres.adapter';
+import { BRAND_ROUTES_PORT_PROVIDER } from './brand-routes.mongo.adapter';
+import { BRAND_OPS_PORT_PROVIDER } from './brand-ops.mongo.adapter';
 import { BrandCategoryResolver } from './brand-category-resolver';
 import { BRAND_CATEGORY_LIST_PORT_PROVIDER } from './brand-category-list.mongo.adapter';
 
@@ -49,6 +55,7 @@ import { BRAND_CATEGORY_LIST_PORT_PROVIDER } from './brand-category-list.mongo.a
  */
 @Module({
   imports: [
+    DataAccessModule,
     BrandReadModule,
     CategoryIntegrityModule,
     // #3130 slice D: the go-live gate reads programme rules records.
@@ -82,8 +89,15 @@ import { BRAND_CATEGORY_LIST_PORT_PROVIDER } from './brand-category-list.mongo.a
   controllers: [BrandController],
   providers: [
     BrandService,
-    // #6464 Part 5: the brand create and media writes, on MongoDB.
-    BRAND_WRITE_PORT_PROVIDER,
+    ...createStorePortProvider(
+      BrandWritePort,
+      MongoBrandWriteAdapter,
+      (pool) => new PostgresBrandWriteAdapter(pool),
+    ),
+    // #6464 Part 8: the route write path, on MongoDB.
+    BRAND_ROUTES_PORT_PROVIDER,
+    // Wave 4D-2: remaining store reads and writes owned by BrandService.
+    BRAND_OPS_PORT_PROVIDER,
     // #4365: the brand country list, the shop slug check and the category
     // check, kept out of brand.service.ts.
     BrandCountriesService,

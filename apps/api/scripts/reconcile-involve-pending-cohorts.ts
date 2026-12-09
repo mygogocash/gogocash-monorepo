@@ -45,6 +45,7 @@
 
 import 'dotenv/config';
 import mongoose from 'mongoose';
+import type { Pool } from 'pg';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../src/app.module';
 import {
@@ -61,6 +62,14 @@ import {
   formatCohortAuditReport,
   CohortAuditStats,
 } from '../src/involve/involve-pending-audit.util';
+import {
+  isPostgresScriptStore,
+  openScriptPgPool,
+  pgAsDate,
+  pgAsNumber,
+  pgScriptTable,
+  redactPostgresSecrets,
+} from './pg-script-pool';
 
 function parseCliArgs(): {
   isApply: boolean;
@@ -209,6 +218,114 @@ async function runDryRun(
   }
 }
 
+export async function readInvolveCohortStatsPostgres(
+  pool: Pool,
+  range?: { from: string; to: string },
+  schema?: string,
+): Promise<CohortAuditStats[]> {
+  const conversionsTable = pgScriptTable('conversions', schema);
+  const { rows } = await pool.query<{
+    cohort: string;
+    totalCount: number;
+    pendingCount: number;
+    approvedCount: number;
+    paidCount: number;
+    rejectedCount: number;
+    quarantinedCount: number;
+    pendingPayoutThb: unknown;
+    newestUpdatedAt: unknown;
+  }>(
+    `SELECT to_char(datetime_conversion AT TIME ZONE 'UTC', 'YYYY-MM') AS cohort,
+            COUNT(*)::int AS "totalCount",
+            COUNT(*) FILTER (WHERE conversion_status = 'pending')::int AS "pendingCount",
+            COUNT(*) FILTER (WHERE conversion_status = 'approved')::int AS "approvedCount",
+            COUNT(*) FILTER (WHERE conversion_status = 'paid')::int AS "paidCount",
+            COUNT(*) FILTER (WHERE conversion_status = 'rejected')::int AS "rejectedCount",
+            COUNT(*) FILTER (WHERE conversion_status = 'quarantined')::int AS "quarantinedCount",
+            COALESCE(
+              SUM(TRUNC(payout::numeric, 2))
+              FILTER (WHERE conversion_status = 'pending' AND payout IS NOT NULL),
+              0
+            )::double precision AS "pendingPayoutThb",
+            MAX(updated_at) FILTER (WHERE conversion_status = 'pending') AS "newestUpdatedAt"
+     FROM ${conversionsTable}
+     WHERE (source = 'involve' OR source IS NULL)
+       AND datetime_conversion IS NOT NULL
+       AND conversion_id > 0
+     GROUP BY 1
+     ORDER BY 1 ASC`,
+  );
+
+  let statsList: CohortAuditStats[] = rows.map((row) => ({
+    cohort: row.cohort,
+    totalCount: Number(row.totalCount ?? 0),
+    pendingCount: Number(row.pendingCount ?? 0),
+    approvedCount: Number(row.approvedCount ?? 0),
+    paidCount: Number(row.paidCount ?? 0),
+    rejectedCount: Number(row.rejectedCount ?? 0),
+    quarantinedCount: Number(row.quarantinedCount ?? 0),
+    pendingPayoutThb: pgAsNumber(row.pendingPayoutThb) ?? 0,
+    newestUpdatedAt: pgAsDate(row.newestUpdatedAt),
+  }));
+
+  if (range) {
+    const allowed = new Set(involveCohortsBetween(range.from, range.to));
+    statsList = statsList.filter((row) => allowed.has(row.cohort));
+  }
+  return statsList;
+}
+
+export async function runInvolvePendingCohortsDryRunPostgres(
+  pool: Pool,
+  range?: { from: string; to: string },
+  now: Date = new Date(),
+  schema?: string,
+) {
+  const statsList = await readInvolveCohortStatsPostgres(pool, range, schema);
+  return compileAuditSummary(statsList, now);
+}
+
+async function runDryRunPostgres(
+  pool: Pool,
+  asJson: boolean,
+  range?: { from: string; to: string },
+): Promise<void> {
+  console.log(
+    '[reconcile-involve-pending-cohorts] Running in Postgres DRY-RUN mode (read-only)...',
+  );
+  if (range) {
+    console.log(
+      `[reconcile-involve-pending-cohorts] Scoped preview: ${range.from}..${range.to}.`,
+    );
+  }
+  const summary = await runInvolvePendingCohortsDryRunPostgres(pool, range);
+  if (asJson) {
+    console.log(
+      JSON.stringify(
+        {
+          ...summary,
+          scope: range
+            ? { from: range.from, to: range.to }
+            : { all_cohorts: true },
+        },
+        null,
+        2,
+      ),
+    );
+    return;
+  }
+  console.log(formatCohortAuditReport(summary));
+  if (range) {
+    console.log(
+      `\nScoped dry-run ${range.from}..${range.to}. To apply (founder-authorized):\n  --apply --confirm --from=${range.from} --to=${range.to}`,
+    );
+  } else {
+    console.log(
+      '\nTo apply the nightly rule (4 months + every older Pending month):\n  --apply --confirm --include-all-pending',
+    );
+  }
+}
+
 async function runApply(options: {
   months: number;
   range?: { from: string; to: string };
@@ -261,14 +378,6 @@ async function runApply(options: {
 }
 
 async function main(): Promise<void> {
-  const mongoUri = process.env.MONGO_URI || process.env.DATABASE_URL;
-  if (!mongoUri) {
-    console.error(
-      '[reconcile-involve-pending-cohorts] ERROR: MONGO_URI or DATABASE_URL is required.',
-    );
-    process.exit(1);
-  }
-
   const {
     isApply,
     isConfirmed,
@@ -280,6 +389,50 @@ async function main(): Promise<void> {
     byStatus,
   } = parseCliArgs();
   const range = assertCohortRange(fromCohort, toCohort);
+
+  if (isPostgresScriptStore(process.env)) {
+    const opened = openScriptPgPool(process.env);
+    if (isApply) {
+      if (!isConfirmed) {
+        await opened.pool.end().catch(() => undefined);
+        console.error(
+          '[reconcile-involve-pending-cohorts] REFUSED: --apply requires explicit --confirm flag.',
+        );
+        process.exit(1);
+      }
+      if (range && includeAllPending) {
+        await opened.pool.end().catch(() => undefined);
+        console.error(
+          '[reconcile-involve-pending-cohorts] REFUSED: use either --from/--to or --include-all-pending, not both.',
+        );
+        process.exit(1);
+      }
+      if (byStatus && !includeAllPending) {
+        await opened.pool.end().catch(() => undefined);
+        console.error(
+          '[reconcile-involve-pending-cohorts] REFUSED: --by-status adds to --include-all-pending; pass both.',
+        );
+        process.exit(1);
+      }
+      await opened.pool.end().catch(() => undefined);
+      await runApply({ months, range, includeAllPending, byStatus });
+      return;
+    }
+    try {
+      await runDryRunPostgres(opened.pool, asJson, range);
+      return;
+    } finally {
+      await opened.pool.end().catch(() => undefined);
+    }
+  }
+
+  const mongoUri = process.env.MONGO_URI || process.env.DATABASE_URL;
+  if (!mongoUri) {
+    console.error(
+      '[reconcile-involve-pending-cohorts] ERROR: MONGO_URI or DATABASE_URL is required.',
+    );
+    process.exit(1);
+  }
 
   if (isApply) {
     if (!isConfirmed) {
@@ -306,7 +459,15 @@ async function main(): Promise<void> {
   }
 }
 
-void main().catch((error) => {
-  console.error('[reconcile-involve-pending-cohorts] FATAL:', error);
-  process.exit(1);
-});
+if (require.main === module) {
+  void main().catch((error) => {
+    console.error(
+      '[reconcile-involve-pending-cohorts] FATAL:',
+      redactPostgresSecrets(
+        error instanceof Error ? error.message : String(error),
+        process.env.POSTGRES_URL,
+      ),
+    );
+    process.exit(1);
+  });
+}

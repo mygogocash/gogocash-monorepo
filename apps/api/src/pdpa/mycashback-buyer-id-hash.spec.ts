@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -559,7 +559,7 @@ describe('mycashback-buyer-id-hash: the key', () => {
   // time from the digits named, in a random order, so it repeats no shorter block
   // and is no key anyone published: only the threshold can decide.
   const keyOfDigits = (digits: string): string => {
-    const pick = () => digits[randomBytes(1)[0] % digits.length];
+    const pick = () => digits[randomInt(digits.length)];
     return `${digits}${Array.from({ length: 64 - digits.length }, pick).join('')}`;
   };
   it('given 7 different digits > then it is refused; given 8 > then it is accepted', () => {

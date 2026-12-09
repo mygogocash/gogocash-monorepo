@@ -1,9 +1,29 @@
-import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import type { HydratedDocument, Model } from 'mongoose';
+import {
+  BadRequestException,
+  Injectable,
+  type FactoryProvider,
+} from '@nestjs/common';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
+import { type HydratedDocument, type Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
+import {
+  mongoEq,
+  mongoFilter,
+  mongoIn,
+  mongoUpdate,
+  requirePlainString,
+  requireValidDate,
+} from 'src/common/mongo-query';
+
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
-import { isMongoDuplicateKey } from 'src/data-access/transaction.mongo.adapter';
+import {
+  isMongoDuplicateKey,
+  POSTGRES_POOL_MISSING_MESSAGE,
+} from 'src/data-access/transaction.mongo.adapter';
+import { UNDELIVERABLE_MARK_UNSET } from 'src/email/email-undeliverable';
 
 import { User } from './schemas/user.schema';
 import {
@@ -12,6 +32,18 @@ import {
   type UserAccountReadRow,
   type UserAccountWriteOptions,
 } from './user-account.port';
+import { PostgresUserAccountAdapter } from './user-account.postgres.adapter';
+
+function rejectQueryObjectId(id: unknown): unknown {
+  if (
+    typeof id === 'object' &&
+    id !== null &&
+    !(id instanceof Types.ObjectId)
+  ) {
+    throw new BadRequestException('The user id you provided is not valid.');
+  }
+  return id;
+}
 
 /**
  * `UserAccountPort` on MongoDB, collection `users` (#6399 Part 7a).
@@ -36,7 +68,7 @@ export class MongoUserAccountAdapter extends UserAccountPort {
   }
 
   async findById(id: unknown): Promise<Record<string, unknown> | null> {
-    const doc = await this.users.findById(id);
+    const doc = await this.users.findById(rejectQueryObjectId(id));
     return this.plain(doc);
   }
 
@@ -49,7 +81,7 @@ export class MongoUserAccountAdapter extends UserAccountPort {
     fields: string,
   ): Promise<Record<string, unknown> | null> {
     return this.users
-      .findById(id)
+      .findById(rejectQueryObjectId(id))
       .select(fields)
       .lean<Record<string, unknown> | null>()
       .exec();
@@ -60,7 +92,7 @@ export class MongoUserAccountAdapter extends UserAccountPort {
     projection: UserAccountProjection,
   ): Promise<Record<string, unknown> | null> {
     return this.users
-      .findById(id, projection)
+      .findById(rejectQueryObjectId(id), projection)
       .lean<Record<string, unknown> | null>()
       .exec();
   }
@@ -123,7 +155,9 @@ export class MongoUserAccountAdapter extends UserAccountPort {
     id: unknown,
     projection: UserAccountProjection,
   ): Promise<Record<string, unknown> | null> {
-    return this.users.findById(id, projection, { lean: true });
+    return this.users.findById(rejectQueryObjectId(id), projection, {
+      lean: true,
+    });
   }
 
   async updateOne(
@@ -140,6 +174,38 @@ export class MongoUserAccountAdapter extends UserAccountPort {
     update: Record<string, unknown>,
   ): Promise<void> {
     await this.users.updateMany(filter, update);
+  }
+
+  async clearMemberAddressUndeliverable(input: {
+    addresses: readonly string[];
+    fingerprint: string;
+    clearedAt: Date;
+  }): Promise<number> {
+    if (!Array.isArray(input.addresses)) {
+      throw new BadRequestException(
+        'The addresses you provided are not valid.',
+      );
+    }
+    const addresses = input.addresses.map((address) =>
+      requirePlainString(address, 'email address'),
+    );
+    const fingerprint = requirePlainString(
+      input.fingerprint,
+      'undeliverable fingerprint',
+    );
+    const clearedAt = requireValidDate(input.clearedAt, 'cleared date');
+    if (addresses.length === 0) return 0;
+    const result = await this.users.updateMany(
+      mongoFilter({
+        email: mongoIn(addresses),
+        email_undeliverable_fingerprint: mongoEq(fingerprint),
+      }),
+      mongoUpdate({
+        $set: { email_undeliverable_cleared_at: clearedAt },
+        $unset: { ...UNDELIVERABLE_MARK_UNSET },
+      }),
+    );
+    return result.modifiedCount;
   }
 
   private plainRead(row: HydratedDocument<User>): Record<string, unknown> {
@@ -162,9 +228,10 @@ export class MongoUserAccountAdapter extends UserAccountPort {
     update: Record<string, unknown>,
     options: UserAccountWriteOptions,
   ): Promise<Record<string, unknown> | null> {
+    const safeId = rejectQueryObjectId(id);
     return this.write(() => {
       const query = this.users.findByIdAndUpdate(
-        id,
+        safeId,
         update,
         this.writeOptions(options),
       );
@@ -227,8 +294,26 @@ export class MongoUserAccountAdapter extends UserAccountPort {
   }
 }
 
-/** The account port, on MongoDB, for UserModule's providers. */
-export const USER_ACCOUNT_PORT_PROVIDER: Provider = {
+/** The account port for UserModule's providers. */
+export const USER_ACCOUNT_PORT_PROVIDER: FactoryProvider<UserAccountPort> = {
   provide: UserAccountPort,
-  useClass: MongoUserAccountAdapter,
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(User.name), optional: true },
+  ],
+  useFactory: (
+    pool: Pool | null | undefined,
+    users: Model<User> | undefined,
+  ): UserAccountPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresUserAccountAdapter(pool);
+    }
+    if (!users) {
+      throw new Error('User model is missing for MongoDB user-account port.');
+    }
+    return new MongoUserAccountAdapter(users);
+  },
 };

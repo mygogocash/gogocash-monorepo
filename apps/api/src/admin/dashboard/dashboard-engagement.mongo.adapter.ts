@@ -1,7 +1,11 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { FavoriteOffer } from 'src/offer/schemas/favorite-offer.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
@@ -19,6 +23,7 @@ import {
 } from './dashboard-engagement.port';
 import { numericMongoField } from './dashboard-money.mongo.adapter';
 import { BANGKOK_TIMEZONE } from './dashboard-range';
+import { PostgresDashboardEngagementAdapter } from './dashboard-engagement.postgres.adapter';
 
 /*
  * The MongoDB side of `DashboardEngagementPort` (#6402 Part 11b). Every
@@ -616,5 +621,45 @@ export class MongoDashboardEngagementAdapter extends DashboardEngagementPort {
 /** The provider for `DashboardEngagementPort`, listed by `AdminModule`. */
 export const DASHBOARD_ENGAGEMENT_PORT_PROVIDER: Provider = {
   provide: DashboardEngagementPort,
-  useClass: MongoDashboardEngagementAdapter,
+  useFactory: (
+    pool?: Pool | null,
+    questModel?: Model<Quest>,
+    deeplinkModel?: Model<Deeplink>,
+    offerModel?: Model<Offer>,
+    favoriteOfferModel?: Model<FavoriteOffer>,
+    pointModel?: Model<Point>,
+  ): DashboardEngagementPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresDashboardEngagementAdapter(pool);
+    }
+    if (
+      !questModel ||
+      !deeplinkModel ||
+      !offerModel ||
+      !favoriteOfferModel ||
+      !pointModel
+    ) {
+      throw new Error(
+        'Quest, Deeplink, Offer, FavoriteOffer, and Point Mongoose models are required when DATA_STORE is not postgres',
+      );
+    }
+    return new MongoDashboardEngagementAdapter(
+      questModel,
+      deeplinkModel,
+      offerModel,
+      favoriteOfferModel,
+      pointModel,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Quest.name), optional: true },
+    { token: getModelToken(Deeplink.name), optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+    { token: getModelToken(FavoriteOffer.name), optional: true },
+    { token: getModelToken(Point.name), optional: true },
+  ],
 };

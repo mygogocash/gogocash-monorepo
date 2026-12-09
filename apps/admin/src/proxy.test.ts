@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { encode } from "next-auth/jwt";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 import { PUBLIC_BACKEND_PATHS } from "./lib/backendProxy";
@@ -155,10 +156,17 @@ describe("isPublicPath — static-asset extension rule", () => {
 });
 
 describe("the no-session 401 on API paths (#3632)", () => {
-  // next.config sets no CSP on /api/backend/*, so the edge's own 401 there has
-  // to forbid framing itself. Other API paths get theirs from next.config.
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  // next.config sets no CSP on /api/backend/* (case-insensitively), so the
+  // edge's own 401 there has to forbid framing itself. Other API paths get
+  // theirs from next.config.
   it.each([
     ["/api/backend/x", "frame-ancestors 'none'"],
+    ["/api/Backend/x", "frame-ancestors 'none'"],
+    ["/API/backend/x", "frame-ancestors 'none'"],
     ["/api/mock/x", null],
   ])(
     "given %s without a session > then the 401's Content-Security-Policy is %s",
@@ -179,6 +187,30 @@ describe("the no-session 401 on API paths (#3632)", () => {
       ),
     );
 
+    expect(response.headers.get("x-middleware-next")).toBe("1");
+    expect(response.headers.get("Content-Security-Policy")).toBeNull();
+  });
+
+  it("given a signed-in request to a stored file on /api/backend/* > then NextResponse.next() sets no CSP, so the proxy's sandbox is preserved", async () => {
+    const secret = "test-nextauth-secret-for-proxy-spec";
+    vi.stubEnv("NEXTAUTH_SECRET", secret);
+    const sessionToken = await encode({
+      token: { sub: "admin-1", role: "super_admin" },
+      secret,
+    });
+
+    const response = await proxy(
+      new NextRequest(
+        "https://admin.gogocash.co/api/backend/uploads/file.pdf",
+        {
+          headers: {
+            cookie: `next-auth.session-token=${sessionToken}; __Secure-next-auth.session-token=${sessionToken}`,
+          },
+        },
+      ),
+    );
+
+    expect(response.status).toBe(200);
     expect(response.headers.get("x-middleware-next")).toBe("1");
     expect(response.headers.get("Content-Security-Policy")).toBeNull();
   });

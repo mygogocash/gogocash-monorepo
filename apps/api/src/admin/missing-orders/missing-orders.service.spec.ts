@@ -3,7 +3,10 @@ import { Mongoose, Types } from 'mongoose';
 
 import { MissionOrderSchema } from 'src/offer/schemas/missing-order.schema';
 
-import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import {
+  MongoTransactionAdapter,
+  mongoSessionOf,
+} from 'src/data-access/transaction.mongo.adapter';
 
 import { MongoMissingOrdersAdapter } from './missing-orders.mongo.adapter';
 import { MissingOrdersService } from './missing-orders.service';
@@ -72,8 +75,14 @@ function makeSession() {
   };
 }
 
-function makeActivity() {
-  return { appendRequired: jest.fn().mockResolvedValue(undefined) };
+function makeActivity(recordedSessions: unknown[] = []) {
+  return {
+    appendRequiredInTx: jest.fn(async (_entry: unknown, tx: unknown) => {
+      if (tx && typeof tx === 'object' && 'kind' in tx) {
+        recordedSessions.push(mongoSessionOf(tx as never));
+      }
+    }),
+  };
 }
 
 /** The claimant's user row, read for the market the audit row is scoped to. */
@@ -699,15 +708,15 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
   // #3503: each hand-off to a partner leaves a permanent admin activity row,
   // written in the same transaction as the status change.
   it('submit > given a New claim > then records who sent it to which partner in admin activity, without member PII', async () => {
-    const { activity, service, session } = submitFixture();
+    const { activity, service } = submitFixture();
 
     await service.submit(CLAIM_ID.toHexString(), {
       adminId: 'admin-7',
       adminName: 'Ploy',
     });
 
-    expect(activity.appendRequired).toHaveBeenCalledTimes(1);
-    expect(activity.appendRequired).toHaveBeenCalledWith(
+    expect(activity.appendRequiredInTx).toHaveBeenCalledTimes(1);
+    expect(activity.appendRequiredInTx).toHaveBeenCalledWith(
       {
         actor_type: 'admin',
         actor_id: 'admin-7',
@@ -723,16 +732,21 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
           subject_ids: [USER_ID.toHexString()],
         },
       },
-      session,
+      expect.objectContaining({ kind: 'transaction-token' }),
     );
-    expect(JSON.stringify(activity.appendRequired.mock.calls)).not.toMatch(
+    expect(activity.appendRequiredInTx.mock.calls[0]?.[1]).toEqual(
+      expect.objectContaining({ kind: 'transaction-token' }),
+    );
+    expect(JSON.stringify(activity.appendRequiredInTx.mock.calls)).not.toMatch(
       /Claim Seeker|seeker@example\.com|\+66812345678|receipt\.jpg/,
     );
   });
 
   it('submit > given the activity row cannot be written > then the submit fails inside the transaction and the session still ends', async () => {
     const { activity, model, service, session } = submitFixture();
-    activity.appendRequired.mockRejectedValueOnce(new Error('audit offline'));
+    activity.appendRequiredInTx.mockRejectedValueOnce(
+      new Error('audit offline'),
+    );
 
     await expect(
       service.submit(CLAIM_ID.toHexString(), {
@@ -782,7 +796,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
     expect(model.findOneAndUpdate.mock.calls[0]?.[1]).toMatchObject({
       $set: { partner_submitted_by_name: 'admin-7' },
     });
-    expect(activity.appendRequired.mock.calls[0]?.[0]).toMatchObject({
+    expect(activity.appendRequiredInTx.mock.calls[0]?.[0]).toMatchObject({
       actor_label: 'admin-7',
     });
   });
@@ -796,7 +810,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
         adminName: 'Ploy',
       }),
     ).rejects.toMatchObject({ status: 409 });
-    expect(activity.appendRequired).not.toHaveBeenCalled();
+    expect(activity.appendRequiredInTx).not.toHaveBeenCalled();
   });
 
   it('findOne > given a partner tracer > then attaches the partner tracking for the claim', async () => {
@@ -1222,7 +1236,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
         'This order is already tracked as conversion 676970821 (approved). Do not send it to the partner again.',
       );
       expect(model.findOneAndUpdate).not.toHaveBeenCalled();
-      expect(activity.appendRequired).not.toHaveBeenCalled();
+      expect(activity.appendRequiredInTx).not.toHaveBeenCalled();
     });
 
     it('submit > given only another member has the order as a conversion > then submits as before', async () => {
@@ -1333,7 +1347,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
       'Called seeker@example.com about the receipt',
     );
 
-    expect(activity.appendRequired).toHaveBeenCalledWith(
+    expect(activity.appendRequiredInTx).toHaveBeenCalledWith(
       {
         actor_type: 'admin',
         actor_id: 'admin-1',
@@ -1347,9 +1361,12 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
           subject_ids: [USER_ID.toHexString()],
         },
       },
-      model.session,
+      expect.objectContaining({ kind: 'transaction-token' }),
     );
-    expect(JSON.stringify(activity.appendRequired.mock.calls)).not.toMatch(
+    expect(activity.appendRequiredInTx.mock.calls[0]?.[1]).toEqual(
+      expect.objectContaining({ kind: 'transaction-token' }),
+    );
+    expect(JSON.stringify(activity.appendRequiredInTx.mock.calls)).not.toMatch(
       /seeker@example\.com|receipt/,
     );
   });

@@ -58,13 +58,12 @@ describe('Search-catalogue read port wiring (#6463)', () => {
     ['brandRead', BrandReadPort],
   ];
 
-  it('lists the Mongo adapter as the search-catalogue read port provider in OfferModule', () => {
+  it('lists the search-catalogue read port provider in OfferModule', () => {
     expect(metadata(MODULE_METADATA.PROVIDERS)).toContain(
       OFFER_SEARCH_CATALOGUE_READ_PORT_PROVIDER,
     );
-    expect(OFFER_SEARCH_CATALOGUE_READ_PORT_PROVIDER).toEqual({
+    expect(OFFER_SEARCH_CATALOGUE_READ_PORT_PROVIDER).toMatchObject({
       provide: OfferSearchCatalogueReadPort,
-      useClass: MongoOfferSearchCatalogueReadAdapter,
     });
   });
 

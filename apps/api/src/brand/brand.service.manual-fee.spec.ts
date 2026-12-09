@@ -3,6 +3,9 @@ import { Types } from 'mongoose';
 import { BrandService } from './brand.service';
 import { MongoBrandReadAdapter } from './brand-read.mongo.adapter';
 import { MongoBrandWriteAdapter } from './brand-write.mongo.adapter';
+import { MongoBrandRoutesAdapter } from './brand-routes.mongo.adapter';
+import { MongoBrandOpsAdapter } from './brand-ops.mongo.adapter';
+import { openTransactionSession } from './testing/open-transaction-session';
 
 /**
  * #4969 (BE-26 fee) on the brand writes that bring a partner's rate. Founder
@@ -73,28 +76,28 @@ function setup() {
   };
   const categoryIntegrity = {
     withNormalWrite: jest.fn(({ enforced }) => enforced()),
-    withIntegrityMutation: jest.fn((writer) => writer({ id: 'session' })),
+    withIntegrityMutation: jest.fn((writer) =>
+      writer(openTransactionSession({ id: 'session' })),
+    ),
   };
   const brandTermsVersionModel = { create: jest.fn().mockResolvedValue([]) };
+  // #6464 Part 8: one BrandRoute stand-in, for the service and the routes port.
+  const brandRouteModel = {
+    find: jest.fn().mockReturnValue(makeLeanQuery([])),
+    findOneAndUpdate: jest.fn(),
+  };
+  const productImportModel = { findOneAndUpdate: jest.fn() };
+  const brandGroupingModel = {
+    find: jest.fn().mockReturnValue(makeLeanQuery([])),
+  };
   const service = new BrandService(
-    brandModel as never,
-    offerModel as never,
-    {
-      find: jest.fn().mockReturnValue(makeLeanQuery([])),
-      findOneAndUpdate: jest.fn(),
-    } as never,
-    { findOneAndUpdate: jest.fn() } as never,
-    {} as never,
-    feeRateModel as never,
     { createProductInSession: jest.fn() } as never,
     categoryIntegrity as never,
     { touchAttachInSession: jest.fn() } as never,
     { execute: jest.fn() } as never,
     adminActivity as never,
     affiliateProviders as never,
-    { find: jest.fn().mockReturnValue(makeLeanQuery([])) } as never,
     { assertGoLiveAllowed: jest.fn().mockResolvedValue(undefined) } as never,
-    brandTermsVersionModel as never,
     undefined, // BrandCategoryResolver
     // #6464 Part 4: the guards read through the port, over the same models.
     new MongoBrandReadAdapter(
@@ -105,6 +108,21 @@ function setup() {
     ),
     // #6464 Part 5: the brand create and media writes, over the same model.
     new MongoBrandWriteAdapter(brandModel as never),
+    // #6464 Part 8: the route write path, over the same models.
+    new MongoBrandRoutesAdapter(
+      brandRouteModel as never,
+      brandModel as never,
+      offerModel as never,
+    ),
+    new MongoBrandOpsAdapter(
+      brandModel as never,
+      offerModel as never,
+      productImportModel as never,
+      {} as never,
+      feeRateModel as never,
+      brandGroupingModel as never,
+      brandTermsVersionModel as never,
+    ),
   );
   return {
     service,

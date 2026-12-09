@@ -1,5 +1,8 @@
 import { Model, Types, isValidObjectId } from 'mongoose';
 import { normalizeReferralCode } from 'src/common/referral-code';
+
+import { MongoReferralAdapter } from './referral.mongo.adapter';
+import type { ReferralPort } from './referral.port';
 import {
   REFERRAL_LINK_OPEN_RETENTION_DAYS,
   type ReferralLinkOpen,
@@ -99,6 +102,12 @@ export type ReferralLinkOpenInput = {
 export async function recordReferralLinkOpen(
   linkOpenModel: Pick<Model<ReferralLinkOpen>, 'create'>,
   input: ReferralLinkOpenInput,
+  /**
+   * #6467 Part 6: the open is written through this port. Without one, it
+   * goes through the MongoDB adapter over `linkOpenModel`, which sends the
+   * same command.
+   */
+  referrals?: Pick<ReferralPort, 'recordLinkOpen'> | null,
 ): Promise<void> {
   const raw = typeof input.value === 'string' ? input.value.trim() : '';
   if (!raw) return;
@@ -112,8 +121,9 @@ export async function recordReferralLinkOpen(
   if (!code) return;
 
   const now = input.now ?? new Date();
+  const port = referrals ?? MongoReferralAdapter.over({ linkOpenModel });
   try {
-    await linkOpenModel.create({
+    await port.recordLinkOpen({
       referral_code: code,
       link_shape: input.linkShape,
       resolved: input.resolved,

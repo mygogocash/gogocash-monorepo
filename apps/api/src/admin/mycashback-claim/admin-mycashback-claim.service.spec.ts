@@ -15,7 +15,10 @@ import {
 } from 'src/email/testing/fake-resend';
 import { EmailDeliveryError } from 'src/email/email-delivery-error';
 import { heldSends, otpRowStore } from 'src/test-support/otp-row-store';
-import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import {
+  MongoTransactionAdapter,
+  mongoSessionOf,
+} from 'src/data-access/transaction.mongo.adapter';
 import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
 import { MongoAdminMyCashbackClaimAdapter } from './admin-mycashback-claim.mongo.adapter';
 import { AdminMyCashbackClaimService } from './admin-mycashback-claim.service';
@@ -54,9 +57,10 @@ describe('AdminMyCashbackClaimService', () => {
     sendOtp: jest.fn(),
     sendMyCashbackLinkOtp: jest.fn(),
   };
+  const recordedSessions: unknown[] = [];
   const adminActivity = {
     append: jest.fn(),
-    appendRequired: jest.fn(),
+    appendRequiredInTx: jest.fn(),
   };
   const withTransaction = jest.fn(async (work: () => Promise<void>) => work());
   const endSession = jest.fn().mockResolvedValue(undefined);
@@ -80,6 +84,14 @@ describe('AdminMyCashbackClaimService', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     connection.startSession.mockResolvedValue(mongoSession);
+    recordedSessions.length = 0;
+    adminActivity.appendRequiredInTx.mockImplementation(
+      async (_entry: unknown, tx: unknown) => {
+        if (tx && typeof tx === 'object' && 'kind' in tx) {
+          recordedSessions.push(mongoSessionOf(tx as never));
+        }
+      },
+    );
     withTransaction.mockImplementation(async (work: () => Promise<void>) =>
       work(),
     );
@@ -601,7 +613,6 @@ describe('AdminMyCashbackClaimService', () => {
     userModel.updateOne.mockReturnValue({
       exec: jest.fn().mockResolvedValue({ matchedCount: 1 }),
     });
-    adminActivity.appendRequired.mockResolvedValue(undefined);
 
     const result = await service.verifyClaim(
       actor,
@@ -619,15 +630,16 @@ describe('AdminMyCashbackClaimService', () => {
     expect(withTransaction).toHaveBeenCalledTimes(1);
     expect(endSession).toHaveBeenCalledTimes(1);
     expect(adminActivity.append).not.toHaveBeenCalled();
-    expect(adminActivity.appendRequired).toHaveBeenCalledWith(
+    expect(adminActivity.appendRequiredInTx).toHaveBeenCalledWith(
       expect.objectContaining({
         action: 'admin_user.mycashback_linked',
         actor_id: actor.id,
       }),
-      mongoSession,
+      expect.objectContaining({ kind: 'transaction-token' }),
     );
+    expect(recordedSessions).toEqual([mongoSession]);
     expect(
-      JSON.stringify(adminActivity.appendRequired.mock.calls),
+      JSON.stringify(adminActivity.appendRequiredInTx.mock.calls),
     ).not.toContain('123456');
   });
 
@@ -663,7 +675,7 @@ describe('AdminMyCashbackClaimService', () => {
     userModel.updateOne.mockReturnValue({
       exec: jest.fn().mockResolvedValue({ matchedCount: 1 }),
     });
-    adminActivity.appendRequired.mockRejectedValue(new Error('audit down'));
+    adminActivity.appendRequiredInTx.mockRejectedValue(new Error('audit down'));
 
     await expect(
       service.verifyClaim(
@@ -710,7 +722,7 @@ describe('AdminMyCashbackClaimService', () => {
         }),
       }),
     });
-    adminActivity.appendRequired.mockResolvedValue(undefined);
+    adminActivity.appendRequiredInTx.mockResolvedValue(undefined);
 
     const result = await service.verifyClaim(
       actor,
@@ -759,7 +771,7 @@ describe('AdminMyCashbackClaimService', () => {
         }),
       }),
     });
-    adminActivity.appendRequired.mockResolvedValue(undefined);
+    adminActivity.appendRequiredInTx.mockResolvedValue(undefined);
 
     const result = await service.verifyClaim(
       actor,

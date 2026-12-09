@@ -11,6 +11,7 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 
 import { resetSessionVersionCacheForTests } from 'src/auth/firebase-auth.guard';
+import { MemberGuardAccountsModule } from 'src/auth/member-guard-accounts.module';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 import { InvolveCampaign } from 'src/involve-xtra/schemas/involve-campaign.schema';
 import { InvolveShop } from 'src/involve-xtra/schemas/involve-shop.schema';
@@ -87,7 +88,11 @@ describe('POST /golink/preview sign-in gate (HTTP, GOLINK_PREVIEW_REQUIRE_SIGNIN
   beforeAll(async () => {
     process.env.JWT_SECRET = TEST_JWT_SECRET;
     const moduleRef = await Test.createTestingModule({
-      imports: [FakeLegalDocumentModule, GolinkModule],
+      imports: [
+        FakeLegalDocumentModule,
+        MemberGuardAccountsModule,
+        GolinkModule,
+      ],
     })
       .overrideProvider(getModelToken(Offer.name))
       .useValue({})

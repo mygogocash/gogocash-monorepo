@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { performAdminSignOut } from "./adminSignOut";
+import {
+  performAdminSignOut,
+  performHostAwareAdminSignOut,
+} from "./adminSignOut";
 
 function dependencies(directApi: boolean) {
   return {
@@ -91,5 +94,57 @@ describe("performAdminSignOut", () => {
     expect(deps.clearMockSession).not.toHaveBeenCalled();
     expect(deps.nextAuthSignOut).not.toHaveBeenCalled();
     expect(deps.redirectToSignIn).not.toHaveBeenCalled();
+  });
+});
+
+describe("performHostAwareAdminSignOut", () => {
+  function hostInput(hostname: string, directApi = false) {
+    return {
+      hostname,
+      directApi,
+      revokeDirectSession: vi.fn(async () => {}),
+      revokeBffSession: vi.fn(async () => {}),
+      nextAuthSignOut: vi.fn(async () => {}),
+      clearMockSession: vi.fn(),
+      navigate: vi.fn(),
+    };
+  }
+
+  it("navigates through Cloudflare Access logout on Access hostnames", async () => {
+    const input = hostInput("admin-preview.gogocash.co");
+
+    await performHostAwareAdminSignOut(input);
+
+    expect(input.revokeBffSession).toHaveBeenCalledTimes(1);
+    expect(input.nextAuthSignOut).toHaveBeenCalledWith({ redirect: false });
+    expect(input.navigate).toHaveBeenCalledWith("/cdn-cgi/access/logout");
+  });
+
+  it("uses NextAuth callbackUrl=/signin on non-Access hostnames", async () => {
+    const input = hostInput("localhost");
+
+    await performHostAwareAdminSignOut(input);
+
+    expect(input.revokeBffSession).toHaveBeenCalledTimes(1);
+    expect(input.nextAuthSignOut).toHaveBeenCalledWith({
+      callbackUrl: "/signin",
+    });
+    expect(input.navigate).not.toHaveBeenCalled();
+  });
+
+  it("does not navigate if revocation or NextAuth sign-out rejects", async () => {
+    const rejectedRevoke = hostInput("admin.gogocash.co");
+    rejectedRevoke.revokeBffSession.mockRejectedValue(new Error("offline"));
+    await expect(performHostAwareAdminSignOut(rejectedRevoke)).rejects.toThrow(
+      "offline",
+    );
+    expect(rejectedRevoke.navigate).not.toHaveBeenCalled();
+
+    const rejectedNextAuth = hostInput("admin.gogocash.co");
+    rejectedNextAuth.nextAuthSignOut.mockRejectedValue(new Error("signout"));
+    await expect(
+      performHostAwareAdminSignOut(rejectedNextAuth),
+    ).rejects.toThrow("signout");
+    expect(rejectedNextAuth.navigate).not.toHaveBeenCalled();
   });
 });

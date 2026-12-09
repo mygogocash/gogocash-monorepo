@@ -32,6 +32,7 @@ import {
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 
 import { DAILY_POINTS_PORT_PROVIDER } from './daily-points.mongo.adapter';
+import { REFERRAL_PROGRAMME_PORT_PROVIDER } from './referral-programme.mongo.adapter';
 import { PointService } from './point.service';
 import { ReferralProgrammeService } from './referral-programme.service';
 import { Point, PointSchema } from './schemas/point.schema';
@@ -226,6 +227,7 @@ function treeModule(name: TreeName, sent: string[]): DynamicModule {
     providers: [
       TasksService,
       ReferralProgrammeService,
+      REFERRAL_PROGRAMME_PORT_PROVIDER,
       LEASE_PORT_PROVIDER,
       DAILY_POINTS_PORT_PROVIDER,
       {

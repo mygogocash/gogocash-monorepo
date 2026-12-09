@@ -430,5 +430,24 @@ describe('MongoBrandGroupingAdapter: the calls it sends (#6402 Part 37)', () => 
       );
       expect(store.calls).toEqual([]);
     });
+
+    it('rejects NoSQL injection payloads in findGroupingByRequest and listGroupings before querying', async () => {
+      const store = FakeBrandGroupingStore.working();
+      const port = adapterOn(store);
+
+      await expect(
+        port.findGroupingByRequest({ $ne: null } as never),
+      ).rejects.toThrow(/not valid/);
+      await expect(
+        port.listGroupings(
+          { by: 'market', market: { $ne: null } } as never,
+          10,
+        ),
+      ).rejects.toThrow(/not valid/);
+      await expect(
+        port.listGroupings({ by: 'market', market: 'TH' }, { $gt: 0 } as never),
+      ).rejects.toThrow(/not valid/);
+      expect(store.calls).toEqual([]);
+    });
   });
 });

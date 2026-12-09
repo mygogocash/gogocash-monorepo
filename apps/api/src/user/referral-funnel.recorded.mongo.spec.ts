@@ -18,6 +18,7 @@ import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { __resetAnalyticsActorSecretCacheForTests } from 'src/analytics/actor-key';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { MongoMemberGuardAccountsAdapter } from 'src/auth/member-guard-accounts.mongo.adapter';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { WebMcpBudgetGuard } from 'src/auth/webmcp-budget.guard';
 import { SanitisedExceptionFilter } from 'src/common/sanitised-exception.filter';
@@ -33,6 +34,7 @@ import {
   localMongoDatabaseUri,
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
+import { createFailingView } from 'src/test-support/mongo-port-contract';
 import type { EffectSource } from 'src/test-support/recorded-response';
 import {
   changedRowsIn,
@@ -312,7 +314,7 @@ describeMongo('referral funnel recordings (#6467 Part 1)', () => {
       builder.overrideGuard(guard).useValue({ canActivate: () => false });
     }
     const missingBearerGuard = new FirebaseAuthGuard(
-      served.model<User>(User.name),
+      new MongoMemberGuardAccountsAdapter(served.model<User>(User.name)),
       new JwtService(),
     );
     builder.overrideGuard(FirebaseAuthGuard).useValue({
@@ -678,6 +680,274 @@ describeMongo('referral funnel recordings (#6467 Part 1)', () => {
         expect(mockFirebaseDeleteUser).not.toHaveBeenCalled();
         return erased;
       },
+    );
+  });
+
+  /*
+   * #6467 Part 11a, PR A: the sign-in conversion's member read and its
+   * `signup_completed` count, when the stored join time is unusual and when
+   * a store fails. Steps 26 and 27 each get their own UserService, built by
+   * Nest over a view in place of one store and served under that model's own
+   * token, so a service that builds its stores from the models it is given
+   * (its constructor's referral port fallback) reaches the view too.
+   */
+  const READ_ONLY_FUNNEL_DAYS = 'referral_read_only_funnel_days';
+  const FAILING_USERS = 'referral_failing_users';
+  const signInModules: { close(): Promise<void> }[] = [];
+  let readOnlyFunnelUsers: UserService;
+  let failingMemberUsers: UserService;
+
+  async function signInServiceOver(stores: {
+    users?: mongoose.Model<User>;
+    funnelDays?: mongoose.Model<ReferralFunnelDay>;
+  }): Promise<UserService> {
+    const storeFor = (name: string) =>
+      (name === User.name && stores.users) ||
+      (name === ReferralFunnelDay.name && stores.funnelDays) ||
+      served.model(name);
+    const module = await Test.createTestingModule({
+      providers: [
+        UserService,
+        ...[
+          User,
+          ReferralVisit,
+          ReferralFunnelDay,
+          ReferralLinkOpen,
+          ReferralShare,
+          QuestTaskActivity,
+          WithdrawMethod,
+          UserMyCashback,
+        ].map(({ name }) => ({
+          provide: getModelToken(name),
+          useValue: storeFor(name),
+        })),
+        { provide: MyCashbackClaimService, useValue: {} },
+        { provide: AdminActivityService, useValue: {} },
+        {
+          provide: PdpaConsentService,
+          useValue: {
+            getGrantedPurposes: consent,
+            detachUserOnAccountDeletion: detach,
+          },
+        },
+        {
+          provide: GoGoPassAccountLifecycleService,
+          useValue: { prepareAnonymization: async () => undefined },
+        },
+        {
+          provide: SpendDataErasureService,
+          useValue: { purgeForUser: async () => undefined },
+        },
+        {
+          provide: StoredMediaService,
+          useValue: { isStoredInFolder: () => false },
+        },
+      ],
+    }).compile();
+    signInModules.push(module);
+    return module.get(UserService);
+  }
+
+  beforeAll(async () => {
+    // Reads through this view answer the real rows; every write is refused.
+    await served.db!.createCollection(READ_ONLY_FUNNEL_DAYS, {
+      viewOn: 'referralfunneldays',
+      pipeline: [],
+    });
+    await createFailingView(served, 'users', FAILING_USERS);
+    readOnlyFunnelUsers = await signInServiceOver({
+      funnelDays: served.model(
+        'ReferralReadOnlyFunnelDay',
+        ReferralFunnelDaySchema,
+        READ_ONLY_FUNNEL_DAYS,
+      ),
+    });
+    failingMemberUsers = await signInServiceOver({
+      users: served.model('ReferralFailingUser', UserSchema, FAILING_USERS),
+    });
+  });
+
+  afterAll(async () => {
+    for (const module of signInModules.splice(0)) await module.close();
+  });
+
+  /* A member row as stored: `createdAt` as given, or absent when undefined. */
+  async function memberJoinedAs(
+    _id: Types.ObjectId,
+    createdAt: string | undefined,
+  ) {
+    await observed.collection('users').insertOne({
+      _id,
+      id_firebase: `fixture-member-${_id.toHexString().slice(-2)}`,
+      username: 'fixture-member',
+      ...(createdAt === undefined ? {} : { createdAt }),
+      updatedAt: JOINED,
+    });
+  }
+
+  /*
+   * The answer, with each command the service sent to `collections` and what
+   * the server said to it. The conversion swallows every store failure, so
+   * the server's own reply is the only witness of one.
+   */
+  async function answeredByServer(
+    collections: readonly string[],
+    call: () => Promise<unknown>,
+  ) {
+    const client = served.getClient();
+    const database = served.db!.databaseName;
+    const masked = (text: unknown) =>
+      String(text).replaceAll(database, '<database>');
+    const watched = new Map<number, { sent: unknown[] }>();
+    const server: Record<string, unknown>[] = [];
+    const onStarted = (event: mongoose.mongo.CommandStartedEvent) => {
+      const collection: unknown = event.command[event.commandName];
+      if (typeof collection !== 'string' || !collections.includes(collection))
+        return;
+      let sent: unknown[] = [];
+      try {
+        sent = withOrderedSort(event.commandName, event.command);
+      } catch (error) {
+        commandSummaryErrors.push(error);
+      }
+      watched.set(event.requestId, { sent });
+    };
+    const onSucceeded = (event: mongoose.mongo.CommandSucceededEvent) => {
+      const seen = watched.get(event.requestId);
+      if (!seen) return;
+      const reply = event.reply as {
+        n?: unknown;
+        nModified?: unknown;
+        writeErrors?: { code?: unknown; errmsg?: unknown }[];
+      };
+      server.push({
+        ...seen,
+        ok: true,
+        n: reply.n ?? null,
+        nModified: reply.nModified ?? null,
+        writeErrors: (reply.writeErrors ?? []).map((writeError) => ({
+          code: writeError.code ?? null,
+          errmsg: masked(writeError.errmsg),
+        })),
+      });
+    };
+    const onFailed = (event: mongoose.mongo.CommandFailedEvent) => {
+      const seen = watched.get(event.requestId);
+      if (!seen) return;
+      const failure = event.failure as Error & {
+        code?: unknown;
+        codeName?: unknown;
+      };
+      server.push({
+        ...seen,
+        ok: false,
+        code: failure.code ?? null,
+        codeName: failure.codeName ?? null,
+        message: masked(failure.message),
+      });
+    };
+    client.on('commandStarted', onStarted);
+    client.on('commandSucceeded', onSucceeded);
+    client.on('commandFailed', onFailed);
+    try {
+      let outcome: Record<string, unknown>;
+      try {
+        outcome = { answer: await call() };
+      } catch (error) {
+        // The conversion promises never to throw. Keep a thrown error in the
+        // answer, so a replay fails on what was recorded, not on a crash.
+        if (!(error instanceof Error)) throw error;
+        outcome = {
+          thrown: { name: error.name, message: masked(error.message) },
+        };
+      }
+      return { ...outcome, server };
+    } finally {
+      client.off('commandStarted', onStarted);
+      client.off('commandSucceeded', onSucceeded);
+      client.off('commandFailed', onFailed);
+    }
+  }
+
+  /*
+   * The member's visits as stored after the call (id, conversion time,
+   * steps), in canonical Extended JSON so the recording keeps BSON types.
+   */
+  async function convertedVisitsOf(memberId: Types.ObjectId) {
+    const rows = await observed
+      .collection('referralvisits')
+      .find(
+        { converted_user_id: memberId },
+        { projection: { _id: 1, converted_at: 1, steps_reached: 1 } },
+      )
+      .sort({ _id: 1 })
+      .toArray();
+    return mongoose.mongo.BSON.EJSON.serialize(rows, { relaxed: false });
+  }
+
+  function signInOver(
+    name: string,
+    store: Record<string, string>,
+    service: UserService,
+    watched: readonly string[],
+  ) {
+    const args = {
+      consentId: INSTALL,
+      userId: MEMBER.toHexString(),
+      userAgent: IOS,
+    };
+    return replay(
+      name,
+      { method: 'convertReferralVisitOnSignIn', args, ...store },
+      async () => ({
+        ...(await answeredByServer(watched, () =>
+          service.convertReferralVisitOnSignIn(args),
+        )),
+        converted: await convertedVisitsOf(MEMBER),
+      }),
+    );
+  }
+
+  it('24-member-without-account-creation-time-converts-nothing', async () => {
+    // Seeded raw, so the row holds no `createdAt` at all.
+    await memberJoinedAs(MEMBER, undefined);
+    await visit(10);
+    await signIn('24-member-without-account-creation-time-converts-nothing');
+  });
+
+  it('25-account-creation-time-stored-as-text-is-parsed', async () => {
+    await memberJoinedAs(MEMBER, JOINED.toISOString());
+    await visit(10);
+    // First seen after the stored join time: the parsed text must refuse it.
+    await visit(11, {
+      referral_code: OTHER_CODE,
+      first_seen_at: NOW,
+      last_seen_at: NOW,
+    });
+    await signIn('25-account-creation-time-stored-as-text-is-parsed');
+  });
+
+  it('26-refused-signup-count-keeps-the-visits-converted', async () => {
+    await member(MEMBER);
+    await visit(10);
+    await visit(11, { view_id: viewId(OTHER_INSTALL) });
+    await signInOver(
+      '26-refused-signup-count-keeps-the-visits-converted',
+      { funnelStore: READ_ONLY_FUNNEL_DAYS },
+      readOnlyFunnelUsers,
+      [READ_ONLY_FUNNEL_DAYS],
+    );
+  });
+
+  it('27-failed-member-read-converts-nothing', async () => {
+    // Read through the healthy collection, this member converts visit 10.
+    await member(MEMBER);
+    await visit(10);
+    await signInOver(
+      '27-failed-member-read-converts-nothing',
+      { userStore: FAILING_USERS },
+      failingMemberUsers,
+      [FAILING_USERS],
     );
   });
 });

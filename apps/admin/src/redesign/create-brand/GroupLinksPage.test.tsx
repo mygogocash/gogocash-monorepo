@@ -1153,11 +1153,11 @@ describe("GroupLinksPage Recent groupings below 768px (#5707 S12)", () => {
     expect(within(cards[1]).getByRole("heading").textContent).toBe(names[1]);
     // The grouping column says only what the name says: no More details.
     expectCardParts(cards[0], {
-      facts: ["When", "By"],
+      facts: ["Date", "Applied by"],
       folded: [],
       action: "Undo",
     });
-    expectCardParts(cards[1], { facts: ["When", "By"], folded: [] });
+    expectCardParts(cards[1], { facts: ["Date", "Applied by"], folded: [] });
     expect(within(cards[0]).getByText("ops@gogocash.co")).toBeInTheDocument();
     expect(
       within(cards[0]).getByRole("button", { name: "Undo" }),

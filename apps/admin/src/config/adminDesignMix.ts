@@ -47,6 +47,7 @@ export const ADMIN_DESIGN_MIX_PIECES = [
   "created-conversions",
   "refresh",
   "linked-records",
+  "add-conversion",
   "mycashback-users",
   "credit-score",
   "membership",
@@ -83,6 +84,7 @@ export const ADMIN_DESIGN_MIX_PIECES = [
   "quest-home",
   "quest-list",
   "create-quest",
+  "edit-quest",
   "quest-tasks",
   "quest-winners",
   "rank-prizes",
@@ -107,6 +109,10 @@ export const ADMIN_DESIGN_MIX_PIECES = [
   "auth",
   "errors",
   "account",
+  // Not a page: the customer app's motion the admin did not have yet (the owner's
+  // review, 6 Dec 2026): totals that count up, summary frames that rise in
+  // once, a done tick, a Live pulse, and page changes on the kit's timing.
+  "motion-extras",
 ] as const;
 
 export type AdminDesignMixPiece = (typeof ADMIN_DESIGN_MIX_PIECES)[number];
@@ -131,4 +137,17 @@ export function isAdminDesignMixOn(piece: AdminDesignMixPiece): boolean {
   return resolveAdminDesignMix(process.env.NEXT_PUBLIC_ADMIN_DESIGN_MIX).has(
     piece,
   );
+}
+
+/**
+ * True only when the piece is listed by name, not through "all". For a page
+ * whose redesign lands in steps (Edit quest: General, Tasks, Rewards), so a
+ * build with "all", such as preview, keeps the whole classic page until the
+ * last step lands (#7484 review).
+ */
+export function isAdminDesignMixNamed(piece: AdminDesignMixPiece): boolean {
+  const names = (process.env.NEXT_PUBLIC_ADMIN_DESIGN_MIX ?? "")
+    .split(",")
+    .map((name) => name.trim().toLowerCase());
+  return !names.includes("none") && names.includes(piece);
 }

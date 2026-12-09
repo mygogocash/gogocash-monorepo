@@ -47,6 +47,8 @@ export interface OptimiseContractHarness {
   broken(fault: OptimiseStoreFault): OptimisePort;
   absentFeePort(): OptimisePort;
   absentBaselinePort(): OptimisePort;
+  /** False when the backing store enforces 24-hex ObjectIds on `offers.brand_id` (`0033_offers.sql`). */
+  readonly supportsNonHexBrandId?: boolean;
 }
 
 const NOW = new Date('2026-11-17T05:00:00.000Z');
@@ -155,7 +157,10 @@ async function offer(
   return row;
 }
 
-async function seedHideWorld(h: OptimiseContractHarness): Promise<void> {
+async function seedHideWorld(
+  h: OptimiseContractHarness,
+  brandLive: string,
+): Promise<void> {
   await h.seedOffer({
     _id: INVOLVE,
     source: 'involve',
@@ -165,7 +170,7 @@ async function seedHideWorld(h: OptimiseContractHarness): Promise<void> {
     disabled: false,
     partner_availability: 'available',
     cashback_allowed: true,
-    brand_id: 'brand-live',
+    brand_id: brandLive,
   });
   await h.seedOffer({
     _id: LIVE,
@@ -176,7 +181,7 @@ async function seedHideWorld(h: OptimiseContractHarness): Promise<void> {
     disabled: false,
     partner_availability: 'available',
     cashback_allowed: true,
-    brand_id: 'brand-live',
+    brand_id: brandLive,
   });
   await h.seedOffer({
     _id: DRAFT,
@@ -248,6 +253,11 @@ export function describeOptimisePortContract(
       h = harness();
       await h.reset();
     });
+
+    const brandLiveValue = (): string =>
+      h.supportsNonHexBrandId === false
+        ? 'eeeeeeeeeeeeeeeeeeeeeee1'
+        : 'brand-live';
 
     afterAll(() => {
       if (feeEnv === undefined) delete process.env.PROGRAM_MANUAL_FEE_ENABLED;
@@ -566,7 +576,7 @@ export function describeOptimisePortContract(
     });
 
     it('hides a live missing row and a draft, keeps an old reason, and leaves the in-feed row and the involve twin', async () => {
-      await seedHideWorld(h);
+      await seedHideWorld(h, brandLiveValue());
       const infeedBefore = await shot(() => h.offers(), INFEED);
       const involveBefore = await shot(() => h.offers(), INVOLVE);
 
@@ -589,7 +599,7 @@ export function describeOptimisePortContract(
         _id: LIVE,
         offer_id: 2002,
         source: 'optimise',
-        brand_id: 'brand-live',
+        brand_id: brandLiveValue(),
         name: 'Live Shop',
         live: true,
       });
@@ -644,7 +654,7 @@ export function describeOptimisePortContract(
     });
 
     it('throws on the first hide write and leaves every row', async () => {
-      await seedHideWorld(h);
+      await seedHideWorld(h, brandLiveValue());
       const before = await Promise.all(
         [LIVE, DRAFT, OLD, INFEED, INVOLVE].map((id) =>
           shot(() => h.offers(), id),
@@ -664,7 +674,7 @@ export function describeOptimisePortContract(
     });
 
     it('throws on the second hide write after the live row is marked', async () => {
-      await seedHideWorld(h);
+      await seedHideWorld(h, brandLiveValue());
       const draftBefore = await shot(() => h.offers(), DRAFT);
       const oldBefore = await shot(() => h.offers(), OLD);
       const infeedBefore = await shot(() => h.offers(), INFEED);
@@ -684,7 +694,7 @@ export function describeOptimisePortContract(
     });
 
     it('throws on the third hide write after both new hides and before the stamp', async () => {
-      await seedHideWorld(h);
+      await seedHideWorld(h, brandLiveValue());
       const oldBefore = await shot(() => h.offers(), OLD);
       const infeedBefore = await shot(() => h.offers(), INFEED);
       const involveBefore = await shot(() => h.offers(), INVOLVE);

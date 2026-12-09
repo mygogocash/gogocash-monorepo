@@ -9,10 +9,7 @@ import {
 } from '@nestjs/common/constants';
 
 import { PointModule } from './point.module';
-import {
-  MongoQuestMediaWriteAdapter,
-  QUEST_MEDIA_WRITE_PORT_PROVIDER,
-} from './quest-media-write.mongo.adapter';
+import { QUEST_MEDIA_WRITE_PORT_PROVIDER } from './quest-media-write.mongo.adapter';
 import { QuestMediaWritePort } from './quest-media-write.port';
 import { QuestMediaWriteService } from './quest-media-write.service';
 
@@ -29,9 +26,9 @@ describe('QuestMediaWritePort final wiring', () => {
         unknown[] | undefined) ?? [];
     expect(providers).toContain(QUEST_MEDIA_WRITE_PORT_PROVIDER);
     expect(providers).toContain(QuestMediaWriteService);
-    expect(QUEST_MEDIA_WRITE_PORT_PROVIDER).toEqual({
+    expect(QUEST_MEDIA_WRITE_PORT_PROVIDER).toMatchObject({
       provide: QuestMediaWritePort,
-      useClass: MongoQuestMediaWriteAdapter,
+      useFactory: expect.any(Function),
     });
   });
 

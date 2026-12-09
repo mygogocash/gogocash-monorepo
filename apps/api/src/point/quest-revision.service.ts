@@ -5,12 +5,9 @@ import {
   Injectable,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
 import { createHash } from 'node:crypto';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
-import { mongoEq } from 'src/common/mongo-query';
-import { Offer } from 'src/offer/schemas/offer.schema';
 import { assertGoGoPassQuestCompatible } from 'src/customer-billing/gogopass-quest-compatibility';
 import { isQuestTaskV2Enabled } from 'src/quest-task-engine/quest-task-v2-enabled';
 
@@ -48,21 +45,12 @@ import {
   questRevisionWorkflowReadiness,
 } from './quest-revision-readiness';
 import { QuestRevisionPreflightService } from './quest-revision-preflight.service';
-import { Quest } from './schemas/quest.schema';
-import {
-  normalizeQuestType,
-  questWindowOverlapScope,
-  type QuestType,
-} from './quest-type';
+import { QuestRevisionPort } from './quest-revision.port';
+import { normalizeQuestType, type QuestType } from './quest-type';
 
 const LEGACY_POINTS_THRESHOLD_DECISION = 'legacy_points_threshold_semantics';
 export const SOURCE_OFFER_REMEDIATION_WARNING =
   'SOURCE_OFFER_REMEDIATION_REQUIRED';
-
-const ACTIVE_APPROVED_OFFER_FILTER = {
-  disabled: { $ne: true },
-  status: { $nin: ['pending_review', 'rejected'] },
-} as const;
 
 type QuestRecord = Record<string, any>;
 
@@ -107,8 +95,7 @@ function positiveProviderId(value: unknown): number | null {
 @Injectable()
 export class QuestRevisionService {
   constructor(
-    @InjectModel(Quest.name) private readonly questModel: Model<Quest>,
-    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
+    private readonly revisions: QuestRevisionPort,
     private readonly catalog: QuestTaskCatalogService,
     private readonly revisionPreflight: QuestRevisionPreflightService,
   ) {}
@@ -135,9 +122,7 @@ export class QuestRevisionService {
       reason: input.reason.trim(),
     });
     const draftId = deterministicRevisionId(normalizedSourceId, requestKey);
-    const replay = (await this.questModel
-      .findById(draftId)
-      .lean()) as QuestRecord | null;
+    const replay = await this.revisions.questById(draftId);
     if (replay) {
       if (replay.revision_payload_hash !== payloadHash) {
         throw new ConflictException(
@@ -147,9 +132,9 @@ export class QuestRevisionService {
       return this.revisionResponse(replay);
     }
 
-    const source = (await this.questModel
-      .findById(new Types.ObjectId(normalizedSourceId))
-      .lean()) as QuestRecord | null;
+    const source = await this.revisions.questById(
+      new Types.ObjectId(normalizedSourceId),
+    );
     if (!source) throw new HttpException('Quest not found', 404);
     if (source.publication_status === 'draft') {
       throw new BadRequestException(
@@ -170,12 +155,10 @@ export class QuestRevisionService {
       effectiveQuestRewardModel(source.reward_model) === 'legacy_v1'
         ? [LEGACY_POINTS_THRESHOLD_DECISION]
         : [];
-    const sourceStillMatches = await this.questModel.exists(
-      this.sourceRevisionFilter(
-        new Types.ObjectId(normalizedSourceId),
-        input.expected_campaign_revision,
-        input.expected_config_revision,
-      ),
+    const sourceStillMatches = await this.revisions.sourceAtRevisions(
+      new Types.ObjectId(normalizedSourceId),
+      input.expected_campaign_revision,
+      input.expected_config_revision,
     );
     if (!sourceStillMatches) {
       throw new ConflictException({
@@ -244,26 +227,13 @@ export class QuestRevisionService {
         source,
       );
       const draft = { ...draftBase, revision_number: revisionNumber };
-      let created: QuestRecord | null;
-      try {
-        created = (await this.questModel
-          .findOneAndUpdate(
-            { _id: draftId, revision_request_key: requestKey },
-            { $setOnInsert: draft },
-            {
-              upsert: true,
-              returnDocument: 'after',
-              setDefaultsOnInsert: true,
-            },
-          )
-          .lean()) as QuestRecord | null;
-      } catch (error) {
-        if ((error as { code?: number }).code !== 11000) throw error;
-        const [idOwner, requestOwner] = await Promise.all([
-          this.questModel.findById(draftId).lean(),
-          this.questModel.findOne({ revision_request_key: requestKey }).lean(),
-        ]);
-        const owner = (idOwner ?? requestOwner) as QuestRecord | null;
+      const inserted = await this.revisions.insertRevisionDraft(draft);
+      if (inserted.outcome === 'duplicate') {
+        const { idOwner, requestOwner } = await this.revisions.revisionOwners(
+          draftId,
+          requestKey,
+        );
+        const owner = idOwner ?? requestOwner;
         if (owner) {
           if (
             String(owner._id) === draftId.toHexString() &&
@@ -279,6 +249,7 @@ export class QuestRevisionService {
         // direct child and retry without deleting the audit-preserved draft.
         continue;
       }
+      const created = inserted.outcome === 'upserted' ? inserted.row : null;
       if (!created || created.revision_payload_hash !== payloadHash) {
         throw new ConflictException(
           'Quest revision creation lost its idempotency fence',
@@ -326,9 +297,7 @@ export class QuestRevisionService {
       expected_campaign_revision: input.expected_campaign_revision,
       expected_config_revision: input.expected_config_revision,
     });
-    const draft = (await this.questModel
-      .findById(questId)
-      .lean()) as QuestRecord | null;
+    const draft = await this.revisions.questById(questId);
     if (!draft) throw new HttpException('Quest revision not found', 404);
     if (draft.publication_status === 'published') {
       if (
@@ -354,46 +323,29 @@ export class QuestRevisionService {
     this.assertPublishPreflight(publishPreflight.blockers);
 
     const now = new Date();
-    let published: QuestRecord | null;
-    try {
-      published = (await this.questModel
-        .findOneAndUpdate(
-          {
-            _id: mongoEq(questId),
-            publication_status: 'draft',
-            campaign_revision: mongoEq(input.expected_campaign_revision),
-            config_revision: mongoEq(input.expected_config_revision),
-            revision_source_campaign_revision: mongoEq(
-              draft.revision_source_campaign_revision,
-            ),
-            revision_source_config_revision: mongoEq(
-              draft.revision_source_config_revision,
-            ),
-            start_date: { $gt: now },
-          },
-          {
-            $set: {
-              publication_status: 'published',
-              published_at: now,
-              published_by: actorId,
-              publish_request_key: input.request_key.trim(),
-              publish_payload_hash: payloadHash,
-              status: 'scheduled',
-            },
-          },
-          { returnDocument: 'after' },
-        )
-        .lean()) as QuestRecord | null;
-    } catch (error) {
-      if ((error as { code?: number }).code !== 11000) throw error;
+    const published = await this.revisions.publishDraft(
+      questId,
+      {
+        campaignRevision: input.expected_campaign_revision,
+        configRevision: input.expected_config_revision,
+        sourceCampaignRevision: draft.revision_source_campaign_revision,
+        sourceConfigRevision: draft.revision_source_config_revision,
+        startsAfter: now,
+      },
+      {
+        publishedAt: now,
+        publishedBy: actorId,
+        requestKey: input.request_key.trim(),
+        payloadHash,
+      },
+    );
+    if (published === 'duplicate') {
       throw new ConflictException(
         'request_key was already used to publish another quest revision',
       );
     }
-    if (!published) {
-      const replay = (await this.questModel
-        .findById(questId)
-        .lean()) as QuestRecord | null;
+    if (published === 'stale') {
+      const replay = await this.revisions.questById(questId);
       if (
         replay?.publication_status === 'published' &&
         replay.publish_request_key === input.request_key.trim() &&
@@ -467,15 +419,11 @@ export class QuestRevisionService {
     excludedId: Types.ObjectId,
     questType: QuestType = 'ggq',
   ) {
-    const scope = questWindowOverlapScope(questType);
-    if (!scope) return;
-    const overlap = await this.questModel.exists({
-      ...scope,
-      _id: { $ne: excludedId },
-      publication_status: { $ne: 'draft' },
-      start_date: { $lte: end },
-      end_date: { $gte: start },
-    });
+    const overlap = await this.revisions.publishedQuestOverlapping(
+      questType,
+      { start, end },
+      excludedId,
+    );
     if (overlap) {
       throw new ConflictException(
         'Quest revision window overlaps another published quest.',
@@ -483,39 +431,11 @@ export class QuestRevisionService {
     }
   }
 
-  private revisionValueClause(
-    field: string,
-    expected: number,
-  ): Record<string, any> {
-    return expected === 0
-      ? { $or: [{ [field]: 0 }, { [field]: { $exists: false } }] }
-      : { [field]: expected };
-  }
-
-  private sourceRevisionFilter(
-    sourceId: Types.ObjectId,
-    expectedCampaignRevision: number,
-    expectedConfigRevision: number,
-  ): Record<string, any> {
-    return {
-      _id: sourceId,
-      publication_status: { $ne: 'draft' },
-      $and: [
-        this.revisionValueClause('campaign_revision', expectedCampaignRevision),
-        this.revisionValueClause('config_revision', expectedConfigRevision),
-      ],
-    };
-  }
-
   private async nextRevisionNumber(
     sourceId: Types.ObjectId,
     source: QuestRecord,
   ): Promise<number> {
-    const latestChild = (await this.questModel
-      .findOne({ revision_of: sourceId })
-      .sort({ revision_number: -1, _id: -1 })
-      .select('revision_number')
-      .lean()) as QuestRecord | null;
+    const latestChild = await this.revisions.latestRevisionOf(sourceId);
     return (
       Math.max(
         Number(source.revision_number ?? 0),
@@ -552,13 +472,9 @@ export class QuestRevisionService {
       const offers =
         brandOfferIds.length === 0
           ? []
-          : ((await this.offerModel
-              .find({
-                _id: { $in: brandOfferIds },
-                ...ACTIVE_APPROVED_OFFER_FILTER,
-              })
-              .select('_id offer_id merchant_id')
-              .lean()) as QuestRecord[]);
+          : ((await this.revisions.activeApprovedOfferIdentities(
+              brandOfferIds,
+            )) as QuestRecord[]);
       const offerById = new Map(
         offers.map((offer) => [String(offer._id), offer]),
       );
@@ -611,13 +527,9 @@ export class QuestRevisionService {
         ? [new Types.ObjectId(task.offer!.id)]
         : [],
     );
-    const offers = (await this.offerModel
-      .find({
-        _id: { $in: offerIds },
-        ...ACTIVE_APPROVED_OFFER_FILTER,
-      })
-      .select('_id offer_id merchant_id')
-      .lean()) as QuestRecord[];
+    const offers = (await this.revisions.activeApprovedOfferIdentities(
+      offerIds,
+    )) as QuestRecord[];
     const offerById = new Map(
       offers.map((offer) => [String(offer._id), offer]),
     );

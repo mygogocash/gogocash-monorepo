@@ -23,7 +23,10 @@ import {
   GOGOPASS_LAUNCH_PRODUCT_IDS,
 } from 'src/customer-billing/revenuecat.options';
 import { REVENUECAT_OPTIONS } from 'src/customer-billing/revenuecat.types';
-import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import {
+  MongoTransactionAdapter,
+  mongoSessionOf,
+} from 'src/data-access/transaction.mongo.adapter';
 import { TransactionPort } from 'src/data-access/transaction.port';
 import { User } from 'src/user/schemas/user.schema';
 import { AdminActivityService } from '../activity/admin-activity.service';
@@ -124,7 +127,8 @@ const signedIn = {
 describe('PUT /admin/membership/tiers/:id: the tier RevenueCat maps stays On (#5535)', () => {
   let app: INestApplication;
   let tiers: ReturnType<typeof tierCollection>;
-  let activity: { append: jest.Mock; appendRequired: jest.Mock };
+  let activity: { append: jest.Mock; appendRequiredInTx: jest.Mock };
+  let recordedSessions: unknown[];
   let logSpies: jest.SpyInstance[] = [];
 
   async function boot(
@@ -134,9 +138,14 @@ describe('PUT /admin/membership/tiers/:id: the tier RevenueCat maps stays On (#5
     },
   ) {
     tiers = tierCollection(rows);
+    recordedSessions = [];
     activity = {
       append: jest.fn().mockResolvedValue(undefined),
-      appendRequired: jest.fn().mockResolvedValue(undefined),
+      appendRequiredInTx: jest.fn(async (_entry: unknown, tx: unknown) => {
+        if (tx && typeof tx === 'object' && 'kind' in tx) {
+          recordedSessions.push(mongoSessionOf(tx as never));
+        }
+      }),
     };
     const providers: Provider[] = [
       Reflector,
@@ -224,7 +233,7 @@ describe('PUT /admin/membership/tiers/:id: the tier RevenueCat maps stays On (#5
       });
       expect(tiers.model.findByIdAndUpdate).not.toHaveBeenCalled();
       expect(activity.append).not.toHaveBeenCalled();
-      expect(activity.appendRequired).not.toHaveBeenCalled();
+      expect(activity.appendRequiredInTx).not.toHaveBeenCalled();
     },
   );
 
@@ -289,14 +298,15 @@ describe('PUT /admin/membership/tiers/:id: the tier RevenueCat maps stays On (#5
     expect(stored(MAPPED)?.is_active).toBe(true);
     expect(tiers.model.findByIdAndUpdate).toHaveBeenCalledTimes(1);
     // #3960: in the save's own transaction.
-    expect(activity.appendRequired).toHaveBeenCalledTimes(1);
-    expect(activity.appendRequired).toHaveBeenCalledWith(
+    expect(activity.appendRequiredInTx).toHaveBeenCalledTimes(1);
+    expect(activity.appendRequiredInTx).toHaveBeenCalledWith(
       expect.objectContaining({
         action: 'membership_tier.updated',
         entity_id: OTHER.toHexString(),
       }),
-      tiers.session,
+      expect.objectContaining({ kind: 'transaction-token' }),
     );
+    expect(recordedSessions).toEqual([tiers.session]);
     expect(activity.append).not.toHaveBeenCalled();
   });
 
@@ -350,6 +360,6 @@ describe('PUT /admin/membership/tiers/:id: the tier RevenueCat maps stays On (#5
     expect(res.status).toBe(404);
     expect(tiers.model.findByIdAndUpdate).not.toHaveBeenCalled();
     expect(activity.append).not.toHaveBeenCalled();
-    expect(activity.appendRequired).not.toHaveBeenCalled();
+    expect(activity.appendRequiredInTx).not.toHaveBeenCalled();
   });
 });

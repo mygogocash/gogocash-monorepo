@@ -1,3 +1,5 @@
+import { BadRequestException } from '@nestjs/common';
+
 import { fakeCatalogueModels } from '../testing/fake-catalogue-models';
 import { MongoBrandMatchAdapter } from './brand-match.mongo.adapter';
 import { brandNameKey, brandNameReadPatterns } from './brand-match.rule';
@@ -141,4 +143,37 @@ describe('MongoBrandMatchAdapter call shapes (#6402 Part 41)', () => {
       await expect(pending).rejects.toBe(broken);
     },
   );
+
+  describe('NoSQL injection guards (#165)', () => {
+    it('rejects $-operator and prototype payloads before issuing Mongo queries', async () => {
+      const { models, adapter } = adapterOn();
+      const operatorPayload = { $ne: null } as unknown as string;
+      const protoPayload = JSON.parse(
+        '{"__proto__":{"polluted":true}}',
+      ) as string;
+
+      await expect(
+        adapter.findCampaignRows(operatorPayload, 7208),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        adapter.findCampaignRows(protoPayload, 7208),
+      ).rejects.toThrow(BadRequestException);
+      await expect(adapter.findCampaignRows('   ', 7208)).rejects.toThrow(
+        BadRequestException,
+      );
+      await expect(
+        adapter.findCampaignRows('involve', { $gt: 0 } as unknown as number),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        adapter.findBrandsByName({ $regex: '.*' } as unknown as string),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        adapter.findProgrammesOfBrands({ $in: ['a'] } as unknown as string[]),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        adapter.findProgrammesOfBrands([{ $ne: null }]),
+      ).rejects.toThrow(BadRequestException);
+      expect(models.calls).toEqual([]);
+    });
+  });
 });

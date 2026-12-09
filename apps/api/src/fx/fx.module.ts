@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
+import { DataAccessModule } from 'src/data-access/data-access.module';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { BotFxOutageService } from './bot-fx-outage.service';
 import { FX_PORT_PROVIDER } from './fx.mongo.adapter';
@@ -28,6 +29,7 @@ import {
  */
 @Module({
   imports: [
+    DataAccessModule,
     OpsAlertModule,
     MongooseModule.forFeature([
       { name: FxRateSnapshot.name, schema: FxRateSnapshotSchema },

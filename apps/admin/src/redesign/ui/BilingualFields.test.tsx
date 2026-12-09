@@ -25,6 +25,7 @@ type HarnessProps = {
   languages?: BilingualBox[];
   placeholders?: string[];
   maxCharacters?: number;
+  countAs?: "reader" | "server";
   multiline?: boolean;
   onChange?: (next: BilingualValue) => void;
   onProblems?: (hasProblems: boolean) => void;
@@ -35,6 +36,7 @@ function Harness({
   languages = EN_TH,
   placeholders,
   maxCharacters,
+  countAs,
   multiline,
   onChange = () => {},
   onProblems,
@@ -48,6 +50,7 @@ function Harness({
       value={value}
       placeholders={placeholders}
       maxCharacters={maxCharacters}
+      countAs={countAs}
       multiline={multiline}
       onProblemsChange={onProblems}
       onChange={(next) => {
@@ -88,6 +91,44 @@ describe("redesign BilingualFields", () => {
     fireEvent.change(box("Thai"), { target: { value: "ผู้ใช้" } });
     expect(box("Thai")).toHaveAccessibleDescription(/3 of 20 characters/);
     expect(box("English")).toHaveAccessibleDescription(/5 of 20 characters/);
+  });
+
+  it("given countAs server > then the counter counts as the API's @MaxLength does, each Thai mark one, and over the limit is a problem", () => {
+    const onProblems = vi.fn();
+    render(
+      <Harness
+        initial={{ en: "Hi \u263A\uFE0F", th: "สวัสดี" }}
+        maxCharacters={5}
+        countAs="server"
+        onProblems={onProblems}
+      />,
+    );
+    // A reader sees 4 Thai characters; the API counts 6 and refuses it.
+    expect(box("Thai")).toHaveAccessibleDescription(
+      /6 of 5 characters, 1 too many/,
+    );
+    expect(box("Thai")).toHaveAttribute("aria-invalid", "true");
+    // A symbol with its presentation mark is one, as the API counts it.
+    expect(box("English")).toHaveAccessibleDescription(/4 of 5 characters/);
+    expect(onProblems).toHaveBeenLastCalledWith(true);
+    fireEvent.change(box("Thai"), { target: { value: "สวัสด" } });
+    expect(box("Thai")).toHaveAccessibleDescription(/5 of 5 characters/);
+    expect(onProblems).toHaveBeenLastCalledWith(false);
+  });
+
+  it("given ids by language > then each box carries its own, so a page can focus it", () => {
+    render(
+      <BilingualFields
+        label="Card line"
+        languages={EN_TH}
+        value={{ en: "Hi", th: "สวัสดี" }}
+        ids={{ th: "card-th" }}
+        onChange={() => {}}
+      />,
+    );
+    expect(box("Thai").id).toBe("card-th");
+    expect(box("English").id).not.toBe("");
+    expect(box("English").id).not.toBe("card-th");
   });
 
   it("given Vietnamese typed composed or pasted decomposed (NFD) > then both count the same", () => {

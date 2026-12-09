@@ -4097,6 +4097,28 @@ describe("parts that wait on the server (#4273's later slices)", () => {
     open.mockRestore();
   });
 
+  it("on the mock, an unsafe photo link is refused without opening a window", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    api.getInboxPhotoLink.mockResolvedValue({
+      url: "javascript:alert(1)",
+      expiresAt: new Date(now + 300_000).toISOString(),
+    });
+    try {
+      renderPage();
+      const user = await openChat("nattaya.s");
+      const pane = chat("nattaya.s");
+      await user.click(
+        within(pane).getByRole("button", { name: "Open photo" }),
+      );
+      expect(await within(pane).findByRole("alert")).toHaveTextContent(
+        "Could not open the photo. Invalid photo link.",
+      );
+      expect(open).not.toHaveBeenCalled();
+    } finally {
+      open.mockRestore();
+    }
+  });
+
   it("on the mock, a photo link that fails says why (r5 L1)", async () => {
     const open = vi.spyOn(window, "open").mockReturnValue(null);
     api.getInboxPhotoLink.mockRejectedValue(

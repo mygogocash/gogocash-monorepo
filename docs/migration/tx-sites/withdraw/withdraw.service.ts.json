@@ -1,213 +1,125 @@
 {
   "file": "withdraw/withdraw.service.ts",
-  "wrappers": [
-    {
-      "name": "runSerializedWithdraw",
-      "file": "withdraw/withdraw.service.ts",
-      "reach": "private"
-    }
-  ],
+  "wrappers": [],
   "sites": [
     {
       "kind": "wrapper-caller",
       "file": "withdraw/withdraw.service.ts",
       "enclosing": "WithdrawService.getSign",
-      "via": "runSerializedWithdraw",
+      "via": "(session work) this.runSerializedWithdraw",
       "ordinal": 1,
-      "models": [
-        "withdrawModel"
-      ],
+      "models": [],
       "collections": [],
-      "sessionPassedTo": [],
-      "unresolved": false
+      "sessionPassedTo": [
+        "this.storePort().createWithdrawRecord",
+        "this.storePort().findActiveWithdrawAuthorization",
+        "this.storePort().findWithdrawByIdempotencyKey"
+      ],
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
       "file": "withdraw/withdraw.service.ts",
       "enclosing": "WithdrawService.reconcileExpiredSignatureReservations",
-      "via": "runSerializedWithdraw",
+      "via": "(session work) this.runSerializedWithdraw",
       "ordinal": 1,
-      "models": [
-        "withdrawModel"
-      ],
+      "models": [],
       "collections": [],
-      "sessionPassedTo": [],
-      "unresolved": false
+      "sessionPassedTo": [
+        "this.storePort().casUpdateSignatureReservationOutcome"
+      ],
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
       "file": "withdraw/withdraw.service.ts",
       "enclosing": "WithdrawService.create",
-      "via": "runSerializedWithdraw",
+      "via": "(session work) this.runSerializedWithdraw",
       "ordinal": 1,
-      "models": [
-        "feeRateModel",
-        "withdrawModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.createGatedMyCashbackCompanion"
+        "this.createGatedMyCashbackCompanion",
+        "this.storePort().createWithdrawRecord",
+        "this.storePort().findActiveWithdrawAuthorization",
+        "this.storePort().findWithdrawByIdempotencyKey",
+        "this.storePort().findWithdrawByTxHash",
+        "this.storePort().hasReservedWithdrawForConversionIds",
+        "this.storePort().promoteActiveAuthorization"
       ],
-      "unresolved": false
-    },
-    {
-      "kind": "opening",
-      "file": "withdraw/withdraw.service.ts",
-      "enclosing": "WithdrawService.throwDefinitiveChainFailure",
-      "via": "withTransaction",
-      "ordinal": 1,
-      "models": [
-        "gogopassBenefitRedemptionModel",
-        "withdrawModel"
-      ],
-      "collections": [],
-      "sessionPassedTo": [],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
       "file": "withdraw/withdraw.service.ts",
       "enclosing": "WithdrawService.createManualWithdrawRequest",
-      "via": "runSerializedWithdraw",
+      "via": "(session work) this.runSerializedWithdraw",
       "ordinal": 1,
-      "models": [
-        "feeRateModel",
-        "gogopassBenefitRedemptionModel",
-        "membershipModel",
-        "withdrawModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.resolveGoGoPassWithdrawalBenefit"
+        "this.resolveGoGoPassWithdrawalBenefit",
+        "this.storePort().createWithdrawRecord",
+        "this.storePort().findWithdrawByIdempotencyKey"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
       "file": "withdraw/withdraw.service.ts",
       "enclosing": "WithdrawService.markWithdrawPaid",
-      "via": "runSerializedWithdraw",
+      "via": "(session work) this.runSerializedWithdraw",
       "ordinal": 1,
-      "models": [
-        "withdrawModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.adminActivity.appendRequired",
         "this.assertAndSettleCompanions",
-        "this.assertDualPayoutReady"
+        "this.assertDualPayoutReady",
+        "this.storePort().casMarkWithdrawPaid",
+        "this.storePort().findWithdrawByTxHash",
+        "this.storePort().recordAdminActivityInTx"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
       "file": "withdraw/withdraw.service.ts",
       "enclosing": "WithdrawService.approveWithdrawRequest",
-      "via": "runSerializedWithdraw",
+      "via": "(session work) this.runSerializedWithdraw",
       "ordinal": 1,
-      "models": [
-        "withdrawModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.adminActivity.appendRequired",
         "this.assertAndSettleCompanions",
-        "this.assertDualPayoutReady"
+        "this.assertDualPayoutReady",
+        "this.storePort().casApproveWithdrawRequest",
+        "this.storePort().recordAdminActivityInTx"
       ],
-      "unresolved": false
-    },
-    {
-      "kind": "wrapper",
-      "file": "withdraw/withdraw.service.ts",
-      "enclosing": "WithdrawService.runSerializedWithdraw",
-      "via": "withTransaction",
-      "ordinal": 1,
-      "models": [
-        "userModel"
-      ],
-      "collections": [],
-      "sessionPassedTo": [
-        "refuseIfMerged",
-        "work"
-      ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
       "file": "withdraw/withdraw.service.ts",
       "enclosing": "WithdrawService.createBankTransfer",
-      "via": "runSerializedWithdraw",
+      "via": "(session work) this.runSerializedWithdraw",
       "ordinal": 1,
-      "models": [
-        "feeRateModel",
-        "gogopassBenefitRedemptionModel",
-        "membershipModel",
-        "userModel",
-        "withdrawFeeCouponModel",
-        "withdrawFeeCouponRedemptionModel",
-        "withdrawModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.adminActivity.appendRequired",
         "this.closureDeletionStillPending",
         "this.createGatedMyCashbackCompanion",
-        "this.resolveGoGoPassWithdrawalBenefit"
+        "this.resolveGoGoPassWithdrawalBenefit",
+        "this.storePort().consumeWithdrawFeeCoupon",
+        "this.storePort().countWithdrawFeeCouponRedemptions",
+        "this.storePort().createGoGoPassBenefitRedemption",
+        "this.storePort().createWithdrawFeeCouponRedemption",
+        "this.storePort().createWithdrawRecord",
+        "this.storePort().findUnfixedReturnedTransfers",
+        "this.storePort().findWithdrawByIdempotencyKey",
+        "this.storePort().findWithdrawFeeCouponByCode",
+        "this.storePort().recordAdminActivityInTx"
       ],
-      "unresolved": false
-    },
-    {
-      "kind": "opening",
-      "file": "withdraw/withdraw.service.ts",
-      "enclosing": "WithdrawService.correctPayoutDetails",
-      "via": "withTransaction",
-      "ordinal": 1,
-      "models": [
-        "withdrawMethodModel",
-        "withdrawModel"
-      ],
-      "collections": [],
-      "sessionPassedTo": [],
-      "unresolved": false
-    },
-    {
-      "kind": "opening",
-      "file": "withdraw/withdraw.service.ts",
-      "enclosing": "WithdrawService.writeConversionReward",
-      "via": "withTransaction",
-      "ordinal": 1,
-      "models": [
-        "conversionModel",
-        "rewardKeyRefusalModel",
-        "rewardKeyReleaseModel",
-        "userModel",
-        "walletAdjustmentModel"
-      ],
-      "collections": [],
-      "sessionPassedTo": [
-        "assertRewardKeyOpen",
-        "recordPayoutSource",
-        "refuseIfMerged",
-        "this.adminActivity.appendRequired"
-      ],
-      "unresolved": false
-    },
-    {
-      "kind": "wrapper-caller",
-      "file": "withdraw/withdraw.service.ts",
-      "enclosing": "WithdrawService.grantRewardRecord",
-      "via": "commitWalletAdjustment",
-      "ordinal": 1,
-      "models": [
-        "conversionModel",
-        "rewardKeyRefusalModel",
-        "rewardKeyReleaseModel"
-      ],
-      "collections": [],
-      "sessionPassedTo": [
-        "assertRewardKeyOpen"
-      ],
-      "unresolved": false
+      "unresolved": true
     }
   ]
 }

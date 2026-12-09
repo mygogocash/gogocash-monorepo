@@ -117,6 +117,7 @@ const columns = {
     background_prompts_enabled_present: presence,
     extra,
     ...common,
+    stored_absent_keys: array,
   },
   [DETECTIONS]: {
     id: requiredKey,
@@ -354,6 +355,7 @@ const NOT_PATHS: Record<Table, string[]> = {
     'user_id_kind',
     ...settingsFlags.map((flag) => `${flag}_present`),
     'extra',
+    'stored_absent_keys',
   ],
   [DETECTIONS]: ['null_fields'],
   [ACTIVATIONS]: [

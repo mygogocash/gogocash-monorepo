@@ -3,7 +3,11 @@ import { join } from 'node:path';
 
 import { MODULE_METADATA } from '@nestjs/common/constants';
 import { getModelToken } from '@nestjs/mongoose';
+import { Test } from '@nestjs/testing';
+import type { Pool } from 'pg';
 
+import { POSTGRES_POOL } from '../data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from '../data-access/transaction.mongo.adapter';
 import { AdminActivityModule } from '../admin/activity/admin-activity.module';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
@@ -14,8 +18,13 @@ import { EmailService } from '../email/email.service';
 import { BrandedEmailRenderer } from '../email/branded-email.renderer';
 
 import { AdminProblemReportsController } from './admin-problem-reports.controller';
-import { PROBLEM_REPORT_PORT_PROVIDER } from './problem-report.mongo.adapter';
+import {
+  MongoProblemReportAdapter,
+  PROBLEM_REPORT_PORT_PROVIDER,
+} from './problem-report.mongo.adapter';
 import { ProblemReportModule } from './problem-report.module';
+import { ProblemReportPort } from './problem-report.port';
+import { PostgresProblemReportAdapter } from './problem-report.postgres.adapter';
 import { ProblemReportService } from './problem-report.service';
 import { ProblemReportRecord } from './schemas/problem-report-record.schema';
 import { ProblemReportSettings } from './schemas/problem-report-settings.schema';
@@ -91,5 +100,80 @@ describe('ProblemReportModule (#5710 E7)', () => {
       "import { ProblemReportModule } from './problem-report/problem-report.module';",
     );
     expect(appModule).toMatch(/imports: \[[\s\S]*\n\s+ProblemReportModule,/);
+  });
+
+  describe('PROBLEM_REPORT_PORT_PROVIDER DI routing', () => {
+    const savedStore = process.env.DATA_STORE;
+    const savedPgUrl = process.env.POSTGRES_URL;
+
+    afterEach(() => {
+      if (savedStore === undefined) delete process.env.DATA_STORE;
+      else process.env.DATA_STORE = savedStore;
+      if (savedPgUrl === undefined) delete process.env.POSTGRES_URL;
+      else process.env.POSTGRES_URL = savedPgUrl;
+    });
+
+    it('resolves ProblemReportPort to MongoProblemReportAdapter by default', async () => {
+      delete process.env.DATA_STORE;
+      const moduleRef = await Test.createTestingModule({
+        providers: [
+          PROBLEM_REPORT_PORT_PROVIDER,
+          { provide: getModelToken(ProblemReportSettings.name), useValue: {} },
+          { provide: getModelToken(ProblemReportRecord.name), useValue: {} },
+        ],
+      }).compile();
+      try {
+        expect(moduleRef.get(ProblemReportPort)).toBeInstanceOf(
+          MongoProblemReportAdapter,
+        );
+      } finally {
+        await moduleRef.close();
+      }
+    });
+
+    it('resolves ProblemReportPort to PostgresProblemReportAdapter when DATA_STORE=postgres', async () => {
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL = [
+        'postgresql://test_user',
+        ':test_password',
+        '@db.example.test:5432/gogocash?sslmode=verify-full',
+      ].join('');
+      const moduleRef = await Test.createTestingModule({
+        providers: [
+          PROBLEM_REPORT_PORT_PROVIDER,
+          {
+            provide: POSTGRES_POOL,
+            useValue: {
+              query: jest.fn(),
+              connect: jest.fn(),
+            } as unknown as Pool,
+          },
+        ],
+      }).compile();
+      try {
+        expect(moduleRef.get(ProblemReportPort)).toBeInstanceOf(
+          PostgresProblemReportAdapter,
+        );
+      } finally {
+        await moduleRef.close();
+      }
+    });
+
+    it('fails closed when DATA_STORE=postgres and POSTGRES_POOL is missing', async () => {
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL = [
+        'postgresql://test_user',
+        ':test_password',
+        '@db.example.test:5432/gogocash?sslmode=verify-full',
+      ].join('');
+      await expect(
+        Test.createTestingModule({
+          providers: [
+            PROBLEM_REPORT_PORT_PROVIDER,
+            { provide: POSTGRES_POOL, useValue: null },
+          ],
+        }).compile(),
+      ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
+    });
   });
 });

@@ -24,6 +24,8 @@ export interface ClosedBetaInviteContractHarness {
   storeMembers(...rows: Row[]): Promise<void>;
   /** A port whose read fails, as a database that is down. */
   brokenPort(): ClosedBetaInvitePort;
+  /** False when `users.id` enforces 24-hex ObjectIds (`0005_core_users.sql`). */
+  readonly supportsLegacyTextId?: boolean;
 }
 
 /** A fixed 24-hex id: `64028c`, then the member number. */
@@ -115,6 +117,7 @@ export function describeClosedBetaInvitePortContract(
     });
 
     it('answers a member id stored as text as that text', async () => {
+      if (h.supportsLegacyTextId === false) return;
       await h.storeMembers({
         ...member(1, 'legacy.member@example.invalid'),
         _id: 'synthetic-legacy-id',

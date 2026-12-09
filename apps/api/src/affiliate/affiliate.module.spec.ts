@@ -17,7 +17,12 @@ import { MultiLinkRateRefreshService } from './multi-link-rate-refresh.service';
 import { CatalogueAutoReturnService } from './catalogue-auto-return.service';
 import { BackupPartnerResolver } from './backup-partner';
 import { ProgrammeAutoLiveService } from './programme-auto-live.service';
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
+
 import { MongoAffiliateCatalogueAdapter } from './affiliate-catalogue.mongo.adapter';
+import { AffiliateCataloguePort } from './affiliate-catalogue.port';
+import { PostgresAffiliateCatalogueAdapter } from './affiliate-catalogue.postgres.adapter';
 import { AffiliateTrackingService } from './affiliate-tracking.service';
 import { PartnerFeedBaseline } from './schemas/partner-feed-baseline.schema';
 import { CatalogueDailyRunCron } from './catalogue-daily-run.cron';
@@ -28,6 +33,7 @@ import { Offer } from 'src/offer/schemas/offer.schema';
 import { Brand } from 'src/brand/schemas/brand.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
+import { MemberGuardAccountsModule } from 'src/auth/member-guard-accounts.module';
 
 /** The Mongo connection the app's `MongooseModule.forRoot` makes global. */
 @Global()
@@ -156,6 +162,7 @@ describe('AffiliateModule', () => {
         FakeConnectionModule,
         FakeGlobalServicesModule,
         AdminGuardAccountsModule,
+        MemberGuardAccountsModule,
         AffiliateModule,
       ],
     });
@@ -189,6 +196,7 @@ describe('AffiliateModule', () => {
         FakeConnectionModule,
         FakeGlobalServicesModule,
         AdminGuardAccountsModule,
+        MemberGuardAccountsModule,
         AffiliateModule,
       ],
     });
@@ -202,11 +210,17 @@ describe('AffiliateModule', () => {
     const feeRateStub = stubs.get(getModelToken(FeeRate.name));
     expect(feeRateStub).toBeDefined();
 
+    // #6398 Part 8: the rate refresh's Fee Structure model is the catalogue
+    // port adapter's now.
     const refresh = moduleRef.get(MultiLinkRateRefreshService) as unknown as {
       adminActivity?: unknown;
-      feeRateModel?: unknown;
+      catalogue?: { feeRates?: unknown; offerModel?: unknown };
     };
-    expect(refresh.feeRateModel).toBe(feeRateStub);
+    expect(refresh.catalogue).toBeInstanceOf(MongoAffiliateCatalogueAdapter);
+    expect(refresh.catalogue?.feeRates).toBe(feeRateStub);
+    expect(refresh.catalogue?.offerModel).toBe(
+      stubs.get(getModelToken(Offer.name)),
+    );
     expect(refresh.adminActivity?.constructor?.name).toBe(
       'AdminActivityService',
     );
@@ -237,6 +251,7 @@ describe('AffiliateModule', () => {
         FakeConnectionModule,
         FakeGlobalServicesModule,
         AdminGuardAccountsModule,
+        MemberGuardAccountsModule,
         AffiliateModule,
       ],
     });
@@ -283,6 +298,7 @@ describe('AffiliateModule', () => {
         FakeConnectionModule,
         FakeGlobalServicesModule,
         AdminGuardAccountsModule,
+        MemberGuardAccountsModule,
         AffiliateModule,
       ],
     });
@@ -321,6 +337,7 @@ describe('AffiliateModule', () => {
         FakeConnectionModule,
         FakeGlobalServicesModule,
         AdminGuardAccountsModule,
+        MemberGuardAccountsModule,
         AffiliateModule,
       ],
     });
@@ -348,5 +365,57 @@ describe('AffiliateModule', () => {
       stubs.get(getModelToken(Offer.name)),
     );
     expect(backup.catalogue?.brands).toBe(stubs.get(getModelToken(Brand.name)));
+  });
+
+  it('imports DataAccessModule and switches AffiliateCataloguePort between Mongo and Postgres', () => {
+    const imports =
+      (Reflect.getMetadata(
+        MODULE_METADATA.IMPORTS,
+        AffiliateModule,
+      ) as unknown[]) ?? [];
+    expect(imports).toContain(DataAccessModule);
+
+    const providers =
+      (Reflect.getMetadata(
+        MODULE_METADATA.PROVIDERS,
+        AffiliateModule,
+      ) as unknown[]) ?? [];
+    const portProvider = providers.find(
+      (
+        entry,
+      ): entry is {
+        provide: unknown;
+        useFactory: (...args: unknown[]) => unknown;
+      } =>
+        typeof entry === 'object' &&
+        entry !== null &&
+        'provide' in entry &&
+        entry.provide === AffiliateCataloguePort &&
+        'useFactory' in entry,
+    );
+    expect(portProvider).toBeDefined();
+
+    const mongoStub = {} as MongoAffiliateCatalogueAdapter;
+    const prevStore = process.env.DATA_STORE;
+    const prevUrl = process.env.POSTGRES_URL;
+    try {
+      delete process.env.DATA_STORE;
+      expect(portProvider?.useFactory(null, mongoStub)).toBe(mongoStub);
+
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL =
+        'postgresql://test_user:test_password@db.example.test:5432/gogocash?sslmode=verify-full';
+      expect(
+        portProvider?.useFactory({ query: jest.fn() }, mongoStub),
+      ).toBeInstanceOf(PostgresAffiliateCatalogueAdapter);
+      expect(() => portProvider?.useFactory(null, mongoStub)).toThrow(
+        POSTGRES_POOL_MISSING_MESSAGE,
+      );
+    } finally {
+      if (prevStore === undefined) delete process.env.DATA_STORE;
+      else process.env.DATA_STORE = prevStore;
+      if (prevUrl === undefined) delete process.env.POSTGRES_URL;
+      else process.env.POSTGRES_URL = prevUrl;
+    }
   });
 });

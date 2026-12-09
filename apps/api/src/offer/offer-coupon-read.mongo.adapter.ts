@@ -1,12 +1,16 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { type Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
 import {
   countrySetInClause,
   type AdminCountrySet,
 } from 'src/admin/scope/admin-geo-scope';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
 import { idsNamedBy, joined } from './offer-populate-join';
 import { plainRows } from './offer-plain-rows';
@@ -21,6 +25,7 @@ import {
   type CouponWithOfferRow,
   type PublicCouponRow,
 } from './offer-coupon-read.port';
+import { PostgresOfferCouponReadAdapter } from './offer-coupon-read.postgres.adapter';
 import { Coupon } from './schemas/coupon.schema';
 import { Offer } from './schemas/offer.schema';
 
@@ -201,8 +206,25 @@ function couponListFilter(query: CouponListQuery): Row {
   return filter;
 }
 
-/** The coupon-read port, on MongoDB, for OfferModule's providers. */
+/** The coupon-read port provider for OfferModule's providers. */
 export const OFFER_COUPON_READ_PORT_PROVIDER: Provider = {
   provide: OfferCouponReadPort,
-  useClass: MongoOfferCouponReadAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    couponModel: Model<Coupon>,
+    offerModel: Model<Offer>,
+  ): OfferCouponReadPort => {
+    if (resolveDataStoreConfig(process.env).store !== 'postgres') {
+      return new MongoOfferCouponReadAdapter(couponModel, offerModel);
+    }
+    if (!pool) {
+      throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+    }
+    return new PostgresOfferCouponReadAdapter(pool);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    getModelToken(Coupon.name),
+    getModelToken(Offer.name),
+  ],
 };

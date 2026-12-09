@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 
+import { DataAccessModule } from 'src/data-access/data-access.module';
+
 import { DailyCheckinMemberDataService } from './daily-checkin-member-data.service';
 import { DAILY_CHECKIN_PORT_PROVIDER } from './daily-checkin.mongo.adapter';
 import {
@@ -21,6 +23,7 @@ import {
  */
 @Module({
   imports: [
+    DataAccessModule,
     MongooseModule.forFeature([
       { name: DailyCheckin.name, schema: DailyCheckinSchema },
       { name: DailyCheckinFence.name, schema: DailyCheckinFenceSchema },

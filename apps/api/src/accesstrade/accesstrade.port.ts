@@ -53,6 +53,10 @@ export type AccesstradeDeeplinkInsert = AccesstradeDeeplinkIdentity & {
   destinationUrl: string;
 };
 
+/** Result of inserting a tracking link for a member/offer/destination identity. */
+export type AccesstradeDeeplinkInsertResult =
+  { result: 'stored'; deeplink: string } | { result: 'duplicate' };
+
 export abstract class AccesstradePort {
   /**
    * Fee Structure's system percent while the manual-fee switch is on, or
@@ -156,14 +160,15 @@ export abstract class AccesstradePort {
 
   /**
    * Insert one accesstrade tracking link, tapped once at `tappedAt`, and
-   * return its deeplink. Throws when the write fails, when `userId` is not an
-   * object id, and with the store's own duplicate-key error when a row for
-   * the same identity exists; then nothing new is stored.
+   * return `{ result: 'stored', deeplink }`. Returns `{ result: 'duplicate' }`
+   * when a row for the same identity already exists (`affiliate_destination_identity_unique_v1`),
+   * leaving the existing row unchanged. Throws when the write fails or `userId`
+   * is not an object id.
    */
   abstract insertDeeplink(
     doc: AccesstradeDeeplinkInsert,
     tappedAt: Date,
-  ): Promise<{ deeplink: string }>;
+  ): Promise<AccesstradeDeeplinkInsertResult>;
 
   /**
    * Append one tap time on this link only. Throws when the write fails. The

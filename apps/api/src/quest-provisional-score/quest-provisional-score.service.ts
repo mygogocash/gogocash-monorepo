@@ -543,7 +543,7 @@ export class QuestProvisionalScoreService {
 
   async applyPreparedInSession(
     prepared: Extract<PreparedScoreJob, { outcome: 'apply' }>,
-    session: ClientSession,
+    session: ClientSession | TransactionToken,
   ): Promise<QuestScoreApplyResult> {
     const tx = tokenForCallerSession(session);
     const [quest, conversion, previous] = (await Promise.all([
@@ -873,7 +873,7 @@ export class QuestProvisionalScoreService {
     userId: Types.ObjectId,
     projectionVersion: number,
     observedAt: Date,
-    session: ClientSession,
+    session: ClientSession | TransactionToken,
   ): Promise<QuestUserScoreProjection> {
     return this.rebuildInToken(
       quest,
@@ -1131,12 +1131,22 @@ export function resolveQuestScoreConversionAt(
   return asValidDate(currentValue) ?? asValidDate(previousValue);
 }
 
-function tokenForCallerSession(session: ClientSession): TransactionToken {
+function tokenForCallerSession(
+  sessionOrTx: ClientSession | TransactionToken,
+): TransactionToken {
+  if (
+    sessionOrTx &&
+    typeof sessionOrTx === 'object' &&
+    'kind' in sessionOrTx &&
+    sessionOrTx.kind === 'transaction-token'
+  ) {
+    return sessionOrTx;
+  }
   try {
-    return mongoTokenFor(session);
+    return mongoTokenFor(sessionOrTx as ClientSession);
   } catch (error) {
     if (error instanceof TypeError) {
-      return session as unknown as TransactionToken;
+      return sessionOrTx as unknown as TransactionToken;
     }
     throw error;
   }

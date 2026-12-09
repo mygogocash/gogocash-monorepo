@@ -14,6 +14,7 @@ import {
   type AdminV2MemberMergeResponse,
 } from '@gogocash/contracts';
 
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import {
   MERGED_ACCOUNT_REFUSED_MESSAGE,
   NOT_MERGED,
@@ -47,6 +48,7 @@ import {
   type MemberMergeWriteDeps,
   type MemberMergeWriteInput,
 } from './member-merge-write';
+import { MongoMemberMergeWriteAdapter } from './member-merge-write.mongo.adapter';
 import {
   MEMBER_MERGE_ID_INDEX,
   MemberMerge,
@@ -97,11 +99,14 @@ describeWithMongo(
         },
       ];
       return {
-        connection,
-        userModel: models.users,
+        writePort: new MongoMemberMergeWriteAdapter(
+          models.users,
+          models.merges,
+          models.withdraws,
+          models.memberships,
+        ),
+        transactions: new MongoTransactionAdapter(connection),
         memberMergeModel: models.merges,
-        withdrawModel: models.withdraws,
-        membershipModel: models.memberships,
         adminActivity: new AdminActivityService(
           new MongoAdminActivityAdapter(models.activity),
         ),

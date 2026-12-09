@@ -1,8 +1,12 @@
 import { Global, Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 
-import { REAUTH_PROOF_PORT_PROVIDER } from './reauth-proof.mongo.adapter';
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
+
+import { MongoReauthProofAdapter } from './reauth-proof.mongo.adapter';
 import { ReauthProofPort } from './reauth-proof.port';
+import { PostgresReauthProofAdapter } from './reauth-proof.postgres.adapter';
 import { ReauthProof, ReauthProofSchema } from './schemas/reauth-proof.schema';
 
 /**
@@ -16,11 +20,18 @@ import { ReauthProof, ReauthProofSchema } from './schemas/reauth-proof.schema';
 @Global()
 @Module({
   imports: [
+    DataAccessModule,
     MongooseModule.forFeature([
       { name: ReauthProof.name, schema: ReauthProofSchema },
     ]),
   ],
-  providers: [REAUTH_PROOF_PORT_PROVIDER],
+  providers: [
+    ...createStorePortProvider(
+      ReauthProofPort,
+      MongoReauthProofAdapter,
+      (pool) => new PostgresReauthProofAdapter(pool),
+    ),
+  ],
   exports: [ReauthProofPort],
 })
 export class ReauthProofDataModule {}

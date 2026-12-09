@@ -1,11 +1,15 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import {
   duplicateIn,
   isMongoDuplicateKey,
   mongoSessionOf,
+  POSTGRES_POOL_MISSING_MESSAGE,
 } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import { User } from 'src/user/schemas/user.schema';
@@ -17,6 +21,7 @@ import {
   type MemberMergeMembershipRow,
   type MemberMergeUserRow,
 } from './member-merge-facts';
+import { PostgresMemberMergeWriteAdapter } from './member-merge-write.postgres.adapter';
 import {
   MemberMergeBusyError,
   MemberMergeWritePort,
@@ -29,9 +34,8 @@ import type { MemberMergeWithdrawalStatusRow } from './member-merge.port';
 import { MemberMerge } from './schemas/member-merge.schema';
 
 /**
- * The `users` fields the write reads from the rows it locks. A copy of
- * `member-merge-write.ts`'s `LOCKED_USER_PROJECTION`, which leaves the write
- * when Part 6 moves it onto this port.
+ * The `users` fields the write reads from the rows it locks. The only copy
+ * since #6405 Part 6b moved the write onto this port.
  */
 const LOCKED_USER_PROJECTION = {
   _id: 1,
@@ -59,8 +63,8 @@ function isWriteConflict(error: unknown): boolean {
  * update and options in the same key order, in the same chain order,
  * `.lean()` where main read lean, and the session of the run's token
  * (`mongoSessionOf`) exactly where main passed its session. The member ids
- * the port takes become ObjectIds where main held ObjectIds. The write moves
- * onto it in Part 6.
+ * the port takes become ObjectIds where main held ObjectIds. The write runs
+ * on it since Part 6b.
  *
  * Main's two `catch` blocks move here: a WriteConflict on the claim or a
  * lock becomes `MemberMergeBusyError` (main's 503s), which is not a
@@ -281,5 +285,36 @@ export class MongoMemberMergeWriteAdapter extends MemberMergeWritePort {
 
 export const MEMBER_MERGE_WRITE_PORT_PROVIDER: Provider = {
   provide: MemberMergeWritePort,
-  useClass: MongoMemberMergeWriteAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    userModel: Model<User> | undefined,
+    memberMergeModel: Model<MemberMerge> | undefined,
+    withdrawModel: Model<Withdraw> | undefined,
+    membershipModel: Model<Membership> | undefined,
+  ): MemberMergeWritePort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresMemberMergeWriteAdapter(pool);
+    }
+    if (!userModel || !memberMergeModel || !withdrawModel || !membershipModel) {
+      throw new Error(
+        'User, MemberMerge, Withdraw, and Membership Mongoose models are required when DATA_STORE is mongo',
+      );
+    }
+    return new MongoMemberMergeWriteAdapter(
+      userModel,
+      memberMergeModel,
+      withdrawModel,
+      membershipModel,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(User.name), optional: true },
+    { token: getModelToken(MemberMerge.name), optional: true },
+    { token: getModelToken(Withdraw.name), optional: true },
+    { token: getModelToken(Membership.name), optional: true },
+  ],
 };

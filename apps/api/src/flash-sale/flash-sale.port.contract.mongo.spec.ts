@@ -351,7 +351,7 @@ describeLocalMongo('MongoFlashSaleAdapter on a real MongoDB (#6396)', () => {
       jest
         .spyOn(campaigns, 'create')
         .mockRejectedValue(new Error('insert failed'));
-      const append = jest.spyOn(activity, 'appendRequired');
+      const append = jest.spyOn(activity, 'appendRequiredInTx');
       await expect(
         service.create(dto('Create fails'), ACTOR, HQ_ACCESS, NOW),
       ).rejects.toThrow('insert failed');
@@ -363,11 +363,11 @@ describeLocalMongo('MongoFlashSaleAdapter on a real MongoDB (#6396)', () => {
     });
 
     it('a failed activity write on create rolls the campaign and the lock bump back', async () => {
-      const real = activity.appendRequired.bind(activity);
+      const real = activity.appendRequiredInTx.bind(activity);
       jest
-        .spyOn(activity, 'appendRequired')
-        .mockImplementation(async (row, session) => {
-          await real(row, session);
+        .spyOn(activity, 'appendRequiredInTx')
+        .mockImplementation(async (row, tx) => {
+          await real(row, tx);
           throw new Error('activity failed');
         });
       await expect(
@@ -391,7 +391,7 @@ describeLocalMongo('MongoFlashSaleAdapter on a real MongoDB (#6396)', () => {
         };
         return query as never;
       });
-      const append = jest.spyOn(activity, 'appendRequired');
+      const append = jest.spyOn(activity, 'appendRequiredInTx');
       await expect(
         service.update(created.id, dto('Changed'), ACTOR, HQ_ACCESS, NOW),
       ).rejects.toThrow('replace failed');
@@ -404,11 +404,11 @@ describeLocalMongo('MongoFlashSaleAdapter on a real MongoDB (#6396)', () => {
     it('a failed activity write on update rolls the title back', async () => {
       const created = await service.create(dto('Keep'), ACTOR, HQ_ACCESS, NOW);
       const before = await activityCount();
-      const real = activity.appendRequired.bind(activity);
+      const real = activity.appendRequiredInTx.bind(activity);
       jest
-        .spyOn(activity, 'appendRequired')
-        .mockImplementation(async (row, session) => {
-          await real(row, session);
+        .spyOn(activity, 'appendRequiredInTx')
+        .mockImplementation(async (row, tx) => {
+          await real(row, tx);
           throw new Error('activity failed');
         });
       await expect(
@@ -429,7 +429,7 @@ describeLocalMongo('MongoFlashSaleAdapter on a real MongoDB (#6396)', () => {
         };
         return query as never;
       });
-      const append = jest.spyOn(activity, 'appendRequired');
+      const append = jest.spyOn(activity, 'appendRequiredInTx');
       await expect(
         service.remove(created.id, ACTOR, HQ_ACCESS),
       ).rejects.toThrow('delete failed');
@@ -441,11 +441,11 @@ describeLocalMongo('MongoFlashSaleAdapter on a real MongoDB (#6396)', () => {
     it('a failed activity write on delete rolls the delete back', async () => {
       const created = await service.create(dto('Keep'), ACTOR, HQ_ACCESS, NOW);
       const before = await activityCount();
-      const real = activity.appendRequired.bind(activity);
+      const real = activity.appendRequiredInTx.bind(activity);
       jest
-        .spyOn(activity, 'appendRequired')
-        .mockImplementation(async (row, session) => {
-          await real(row, session);
+        .spyOn(activity, 'appendRequiredInTx')
+        .mockImplementation(async (row, tx) => {
+          await real(row, tx);
           throw new Error('activity failed');
         });
       await expect(

@@ -1,14 +1,20 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { InjectModel, getModelToken } from '@nestjs/mongoose';
 import {
   type ClientSession,
   type Model,
   type QueryFilter,
   Types,
 } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { SearchBoostRule } from 'src/admin/search/schemas/boost-rule.schema';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import {
+  POSTGRES_POOL_MISSING_MESSAGE,
+  mongoSessionOf,
+} from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { TrackingTap } from 'src/tracking-tap/schemas/tracking-tap.schema';
@@ -20,6 +26,7 @@ import {
   type OfferHistoryKey,
   type StoredOfferRow,
 } from './offer-delete.port';
+import { PostgresOfferDeleteAdapter } from './offer-delete.postgres.adapter';
 import { FavoriteOffer } from './schemas/favorite-offer.schema';
 import { MissionOrder } from './schemas/missing-order.schema';
 import { Offer } from './schemas/offer.schema';
@@ -240,8 +247,60 @@ function historyOf(offerId: string, programme: OfferHistoryKey) {
   return offerHistoryFilters(new Types.ObjectId(offerId), programme);
 }
 
-/** The programme delete port, on MongoDB, for OfferModule's providers. */
+/** The programme delete port provider for OfferModule's providers. */
 export const OFFER_DELETE_PORT_PROVIDER: Provider = {
   provide: OfferDeletePort,
-  useClass: MongoOfferDeleteAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    offerModel?: Model<Offer>,
+    favoriteOfferModel?: Model<FavoriteOffer>,
+    topBrandConfigModel?: Model<TopBrandConfig>,
+    searchBoostModel?: Model<SearchBoostRule>,
+    conversionModel?: Model<Conversion>,
+    trackingTapModel?: Model<TrackingTap>,
+    deeplinkModel?: Model<Deeplink>,
+    missionOrderModel?: Model<MissionOrder>,
+  ): OfferDeletePort => {
+    if (resolveDataStoreConfig(process.env).store !== 'postgres') {
+      if (
+        !offerModel ||
+        !favoriteOfferModel ||
+        !topBrandConfigModel ||
+        !searchBoostModel ||
+        !conversionModel ||
+        !trackingTapModel ||
+        !deeplinkModel ||
+        !missionOrderModel
+      ) {
+        throw new Error(
+          'OfferDeletePort Mongoose models are required when DATA_STORE is mongo.',
+        );
+      }
+      return new MongoOfferDeleteAdapter(
+        offerModel,
+        favoriteOfferModel,
+        topBrandConfigModel,
+        searchBoostModel,
+        conversionModel,
+        trackingTapModel,
+        deeplinkModel,
+        missionOrderModel,
+      );
+    }
+    if (!pool) {
+      throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+    }
+    return new PostgresOfferDeleteAdapter(pool);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+    { token: getModelToken(FavoriteOffer.name), optional: true },
+    { token: getModelToken(TopBrandConfig.name), optional: true },
+    { token: getModelToken(SearchBoostRule.name), optional: true },
+    { token: getModelToken(Conversion.name), optional: true },
+    { token: getModelToken(TrackingTap.name), optional: true },
+    { token: getModelToken(Deeplink.name), optional: true },
+    { token: getModelToken(MissionOrder.name), optional: true },
+  ],
 };

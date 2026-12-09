@@ -17,6 +17,8 @@ import request from 'supertest';
 
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
+import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
+import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import envConfig from 'src/config/env.config';
 import { EmailService } from 'src/email/email.service';
@@ -37,6 +39,7 @@ import { InvolveModule } from './involve.module';
 import { InvolveService } from './involve.service';
 import { InvolveTrackingLivenessService } from './involve-tracking-liveness.service';
 import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
+import { MemberGuardAccountsModule } from 'src/auth/member-guard-accounts.module';
 
 /**
  * #6465 Part 1. What the admin catalogue, duplicate-check, and conversion
@@ -922,6 +925,7 @@ describeLocalMongo(
       // service reads its mailbox from it. `.env` is never read.
       modules: [
         AdminGuardAccountsModule,
+        MemberGuardAccountsModule,
         ConfigModule.forRoot({
           load: [envConfig],
           ignoreEnvFile: true,
@@ -941,6 +945,10 @@ describeLocalMongo(
           unknown,
         ],
         [EmailService as unknown as Type, recordedEmail] as [Type, unknown],
+        [
+          AdminScopeService as unknown as Type,
+          { resolveFromRequest: async () => HQ_ACCESS },
+        ] as [Type, unknown],
       ],
       mongo: { monitorCommands: true },
       bootstrapWork: [

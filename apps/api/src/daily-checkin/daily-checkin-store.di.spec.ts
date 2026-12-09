@@ -28,8 +28,12 @@ import {
   DAILY_CHECKIN_STORE_PORT_PROVIDER,
   POINT_STORE_PORT_PROVIDER,
 } from './daily-checkin-store.providers';
-import { MongoDailyCheckinMemberAdapter } from './daily-checkin-member.mongo.adapter';
+import {
+  DAILY_CHECKIN_MEMBER_PORT_PROVIDER,
+  MongoDailyCheckinMemberAdapter,
+} from './daily-checkin-member.mongo.adapter';
 import { DailyCheckinMemberPort } from './daily-checkin-member.port';
+import { PostgresDailyCheckinMemberAdapter } from './daily-checkin-member.postgres.adapter';
 import { DailyCheckinModule } from './daily-checkin.module';
 import { MongoDailyCheckinAdapter } from './daily-checkin.mongo.adapter';
 import { DailyCheckinPort } from './daily-checkin.port';
@@ -74,6 +78,7 @@ const POSTGRES_URL = `postgres://${USER}:${PASSWORD}@${HOST}:5432/checkin_di?ssl
 const ROW_PROVIDERS = [
   ['the check-in rows port', DAILY_CHECKIN_STORE_PORT_PROVIDER],
   ['the Point port', POINT_STORE_PORT_PROVIDER],
+  ['the member existence port', DAILY_CHECKIN_MEMBER_PORT_PROVIDER],
 ] as const;
 
 /** Each row port: its provider, its token, and the Postgres adapter it gives. */
@@ -190,9 +195,7 @@ function expectSame(name: string, actual: unknown, expected: unknown): void {
 
 /**
  * The member port resolved through the module: the MongoDB adapter on the
- * `User` model (never another registered model), and the very instance the
- * service reads its member gate through (#6403 Part 8r). The port stays on
- * MongoDB whatever `DATA_STORE` says.
+ * `User` model when Mongo is selected, and the Postgres adapter on Postgres.
  */
 function expectMemberPortWiredToUsers(mod: {
   get: (token: never) => unknown;
@@ -204,6 +207,20 @@ function expectMemberPortWiredToUsers(mod: {
     field(members, 'userModel'),
     mod.get(getModelToken(User.name) as never),
   );
+  expectSame(
+    "the service's member port",
+    field(mod.get(DailyCheckinService as never), 'members'),
+    members,
+  );
+}
+
+function expectMemberPortWiredToPostgres(
+  mod: { get: (token: never) => unknown },
+  pool: unknown,
+): void {
+  const members = mod.get(DailyCheckinMemberPort as never);
+  expect(members).toBeInstanceOf(PostgresDailyCheckinMemberAdapter);
+  expectSame('member pool', field(members, 'pool'), pool);
   expectSame(
     "the service's member port",
     field(mod.get(DailyCheckinService as never), 'members'),
@@ -243,6 +260,7 @@ function bootProvider(
     { provide: getModelToken(DailyCheckin.name), useValue: {} },
     { provide: getModelToken(DailyCheckinFence.name), useValue: {} },
     { provide: getModelToken(Point.name), useValue: {} },
+    { provide: getModelToken(User.name), useValue: {} },
   ];
   if (pool !== 'no pool provider') {
     providers.push({ provide: POSTGRES_POOL, useValue: pool });
@@ -328,10 +346,9 @@ describe('the claim module row ports with DATA_STORE=postgres', () => {
       expect(checkins).toBeInstanceOf(DailyCheckinPostgresAdapter);
       expect(points).toBeInstanceOf(PointPostgresAdapter);
       expect(transactions).toBeInstanceOf(PostgresTransactionAdapter);
-      expectSame('the check-in rows client', field(checkins, 'prisma'), client);
       expectSame('the Point client', field(points, 'prisma'), client);
       expectSame('the transaction pool', field(transactions, 'pool'), pool);
-      expectMemberPortWiredToUsers(mod);
+      expectMemberPortWiredToPostgres(mod, pool);
       expect(opened.length).toBeGreaterThan(0);
       expectSame(
         'every client opened on that pool',
@@ -367,22 +384,19 @@ describe('DATA_STORE=postgres fails the boot, never falling back to MongoDB', ()
     },
   );
 
-  it.each(ROW_PROVIDERS)(
-    '%s refuses a client that does not load, and the message names no address',
-    async (_name, provider) => {
-      useStore('postgres');
-      jest
-        .spyOn(postgresTransactionClient, 'open')
-        .mockRejectedValue(
-          new Error(`postgres://${USER}:${PASSWORD}@${HOST}:5432/checkin_di`),
-        );
-      const text = await bootFailure(() =>
-        bootProvider(provider, { standIn: 'pool' }),
+  it('the Point port refuses a client that does not load, and the message names no address', async () => {
+    useStore('postgres');
+    jest
+      .spyOn(postgresTransactionClient, 'open')
+      .mockRejectedValue(
+        new Error(`postgres://${USER}:${PASSWORD}@${HOST}:5432/checkin_di`),
       );
-      expect(text).toContain(POSTGRES_CLIENT_MISSING_MESSAGE);
-      expectNoAddress(text);
-    },
-  );
+    const text = await bootFailure(() =>
+      bootProvider(POINT_STORE_PORT_PROVIDER, { standIn: 'pool' }),
+    );
+    expect(text).toContain(POSTGRES_CLIENT_MISSING_MESSAGE);
+    expectNoAddress(text);
+  });
 
   // The transaction port is stood in, so only the row ports can refuse: a
   // row port that fell back to MongoDB would let this boot succeed.
@@ -459,7 +473,9 @@ describe('DATA_STORE=postgres fails the boot, never falling back to MongoDB', ()
           try {
             const port = moduleRef.get(token);
             expect(port).toBeInstanceOf(adapter);
-            expectSame('the client', field(port, 'prisma'), client);
+            if (port instanceof PointPostgresAdapter) {
+              expectSame('the client', field(port, 'prisma'), client);
+            }
           } finally {
             await moduleRef.close();
           }

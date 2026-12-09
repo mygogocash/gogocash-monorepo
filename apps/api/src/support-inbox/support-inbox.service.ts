@@ -169,13 +169,13 @@ function isStaffUnread(row: ThreadRow, inboundAt: Date | null): boolean {
   return inboundAt instanceof Date && inboundAt.getTime() > readAt.getTime();
 }
 
-/** MongoDB's MaxTimeMSExpired: a read ran past its `maxTimeMS`. */
+/** MongoDB's MaxTimeMSExpired (code 50) or PostgreSQL's statement_timeout (57014). */
 function isMaxTimeExpired(error: unknown): boolean {
   const { code, codeName } = (error ?? {}) as {
     code?: unknown;
     codeName?: unknown;
   };
-  return code === 50 || codeName === 'MaxTimeMSExpired';
+  return code === 50 || codeName === 'MaxTimeMSExpired' || code === '57014';
 }
 
 /** 503 with the contract words; the search itself is never echoed. */
@@ -1088,14 +1088,15 @@ export class SupportInboxService {
    */
   async getThread(threadId: string, access: AdminGeoAccess = HQ_ACCESS) {
     const thread = await this.requireThreadInScope(threadId, access);
-    const messages = await this.threadPort.listDeliveredMessages(
-      String(thread._id),
-    );
-    const [serialized] = await this.serializeThreads([chatAsThreadRow(thread)]);
+    const [messages, [serialized], snapshot] = await Promise.all([
+      this.threadPort.listDeliveredMessages(String(thread._id)),
+      this.serializeThreads([chatAsThreadRow(thread)]),
+      this.snapshotForThread(thread),
+    ]);
     return {
       thread: serialized,
       messages: messages.map((row) => this.serializeMessage(row)),
-      snapshot: await this.snapshotForThread(thread),
+      snapshot,
     };
   }
 
@@ -1114,24 +1115,27 @@ export class SupportInboxService {
     // A bad cursor is a 400 after the chat read and before the page read.
     const cursor = query.before ? decodeSupportCursor(query.before) : null;
     // One more than the page, so an older page shows.
-    const rows = await this.threadPort.listMessagePage({
-      threadId: String(thread._id),
-      before: cursor
-        ? { at: cursor.at, id: cursor.id.toHexString() }
-        : undefined,
-      limit: limit + 1,
-    });
+    const [rows, [serialized], snapshot] = await Promise.all([
+      this.threadPort.listMessagePage({
+        threadId: String(thread._id),
+        before: cursor
+          ? { at: cursor.at, id: cursor.id.toHexString() }
+          : undefined,
+        limit: limit + 1,
+      }),
+      this.serializeThreads([chatAsThreadRow(thread)]),
+      this.snapshotForThread(thread),
+    ]);
     const page = rows.slice(0, limit).reverse();
     const oldest = page[0];
     const next_before =
       rows.length > limit && oldest?.createdAt instanceof Date
         ? encodeSupportCursor(oldest.createdAt, oldest._id)
         : null;
-    const [serialized] = await this.serializeThreads([chatAsThreadRow(thread)]);
     return {
       thread: serialized,
       messages: page.map((row) => this.serializeMessage(row)),
-      snapshot: await this.snapshotForThread(thread),
+      snapshot,
       next_before,
     };
   }

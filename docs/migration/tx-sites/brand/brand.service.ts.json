@@ -55,16 +55,13 @@
       "enclosing": "BrandService.attachIntegration > enforced",
       "via": "withIntegrityMutation",
       "ordinal": 1,
-      "models": [
-        "brandModel",
-        "offerModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "this.adminActivity.appendRequired",
         "this.attachIntegrationInSession"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
@@ -72,15 +69,13 @@
       "enclosing": "BrandService.persistIntegrationSyncOutcome > enforced",
       "via": "withIntegrityMutation",
       "ordinal": 1,
-      "models": [
-        "offerModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "persist",
         "this.adminActivity.appendRequired"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
@@ -88,16 +83,13 @@
       "enclosing": "BrandService.upsertRoute > enforced",
       "via": "withIntegrityMutation",
       "ordinal": 1,
-      "models": [
-        "brandModel",
-        "brandRouteModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "this.adminActivity.appendRequired",
         "this.upsertRouteInSession"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
@@ -105,16 +97,13 @@
       "enclosing": "BrandService.reviewProductImport > enforced",
       "via": "withIntegrityMutation",
       "ordinal": 1,
-      "models": [
-        "catalogProductModel",
-        "productImportModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "this.adminActivity.appendRequired",
         "this.reviewProductImportInSession"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
@@ -122,16 +111,14 @@
       "enclosing": "BrandService.update > enforced",
       "via": "withIntegrityMutation",
       "ordinal": 1,
-      "models": [
-        "brandModel",
-        "offerModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "this.assertSlugAvailability",
-        "this.mediaRegistry.touchAttachInSession"
+        "this.mediaRegistry.touchAttachInSession",
+        "this.opsTx"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
@@ -139,15 +126,13 @@
       "enclosing": "BrandService.softDelete > enforced",
       "via": "withIntegrityMutation",
       "ordinal": 1,
-      "models": [
-        "brandModel",
-        "offerModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "guard"
+        "guard",
+        "this.opsTx"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
@@ -155,15 +140,12 @@
       "enclosing": "BrandService.switchBrand > enforced",
       "via": "withIntegrityMutation",
       "ordinal": 1,
-      "models": [
-        "brandModel",
-        "offerModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "switchOff"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
@@ -171,15 +153,12 @@
       "enclosing": "BrandService.switchBrand > enforced",
       "via": "withIntegrityMutation",
       "ordinal": 2,
-      "models": [
-        "brandModel",
-        "offerModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
         "switchOn"
       ],
-      "unresolved": false
+      "unresolved": true
     }
   ]
 }

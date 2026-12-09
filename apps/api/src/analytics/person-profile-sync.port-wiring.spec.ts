@@ -1,8 +1,15 @@
+import { MODULE_METADATA } from '@nestjs/common/constants';
 import { Logger } from '@nestjs/common';
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import { Types } from 'mongoose';
+import type { Pool } from 'pg';
 
+import {
+  DataAccessModule,
+  POSTGRES_POOL,
+} from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 
 import { AnalyticsModule } from './analytics.module';
@@ -15,6 +22,7 @@ import {
   PersonProfileSyncPort,
   type AggregatedProfileRow,
 } from './person-profile-sync.port';
+import { PostgresPersonProfileSyncAdapter } from './person-profile-sync.postgres.adapter';
 import { PersonProfileSyncService } from './person-profile-sync.service';
 
 jest.mock('./create-posthog-client', () => ({
@@ -123,17 +131,73 @@ describe('PersonProfileSyncService on a stub port (#6466 Part 12)', () => {
 });
 
 describe('person-profile sync wiring (#6466 Part 12)', () => {
-  it('lists the port provider in AnalyticsModule, beside the service', () => {
+  it('lists DataAccessModule and the port provider in AnalyticsModule, beside the service', () => {
+    const imports =
+      (Reflect.getMetadata(
+        MODULE_METADATA.IMPORTS,
+        AnalyticsModule,
+      ) as unknown[]) ?? [];
     const providers = Reflect.getMetadata(
       'providers',
       AnalyticsModule,
     ) as unknown[];
+    expect(imports).toContain(DataAccessModule);
     expect(providers).toContain(PersonProfileSyncService);
     expect(providers).toContain(PERSON_PROFILE_SYNC_PORT_PROVIDER);
-    expect(PERSON_PROFILE_SYNC_PORT_PROVIDER).toEqual({
-      provide: PersonProfileSyncPort,
-      useClass: MongoPersonProfileSyncAdapter,
-    });
+    expect(PERSON_PROFILE_SYNC_PORT_PROVIDER).toEqual(
+      expect.objectContaining({
+        provide: PersonProfileSyncPort,
+        useFactory: expect.any(Function),
+      }),
+    );
+  });
+
+  it('switches PersonProfileSyncPort between Mongo and Postgres via DATA_STORE and fails closed without POSTGRES_POOL', async () => {
+    const previousStore = process.env.DATA_STORE;
+    const previousUrl = process.env.POSTGRES_URL;
+    try {
+      delete process.env.DATA_STORE;
+      delete process.env.POSTGRES_URL;
+      const mongoRef = await Test.createTestingModule({
+        providers: [
+          PERSON_PROFILE_SYNC_PORT_PROVIDER,
+          { provide: getModelToken(Conversion.name), useValue: {} },
+        ],
+      }).compile();
+      expect(mongoRef.get(PersonProfileSyncPort)).toBeInstanceOf(
+        MongoPersonProfileSyncAdapter,
+      );
+
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL = [
+        'postgresql://test_user',
+        ':test_password',
+        '@localhost:5432/test_db?sslmode=require',
+      ].join('');
+      const pgRef = await Test.createTestingModule({
+        providers: [
+          PERSON_PROFILE_SYNC_PORT_PROVIDER,
+          {
+            provide: POSTGRES_POOL,
+            useValue: { query: jest.fn() } as unknown as Pool,
+          },
+        ],
+      }).compile();
+      expect(pgRef.get(PersonProfileSyncPort)).toBeInstanceOf(
+        PostgresPersonProfileSyncAdapter,
+      );
+
+      await expect(
+        Test.createTestingModule({
+          providers: [PERSON_PROFILE_SYNC_PORT_PROVIDER],
+        }).compile(),
+      ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
+    } finally {
+      if (previousStore === undefined) delete process.env.DATA_STORE;
+      else process.env.DATA_STORE = previousStore;
+      if (previousUrl === undefined) delete process.env.POSTGRES_URL;
+      else process.env.POSTGRES_URL = previousUrl;
+    }
   });
 
   it('gives the service the MongoDB adapter, which reads the Conversion model and no other', async () => {

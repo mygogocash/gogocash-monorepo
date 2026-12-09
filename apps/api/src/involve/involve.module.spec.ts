@@ -28,14 +28,23 @@ import { FlaggedProgrammeHoldService } from './flagged-programme-hold.service';
 import { RejectionReasonNoteMap } from './schemas/rejection-reason-note-map.schema';
 import { UnmappedRejectionNote } from './schemas/unmapped-rejection-note.schema';
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
+import { Test } from '@nestjs/testing';
+import {
+  DataAccessModule,
+  POSTGRES_POOL,
+} from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { MintLedgerRetentionCron } from './mint-ledger-retention.cron';
 import { MintLedgerRetentionService } from './mint-ledger-retention.service';
-import { INVOLVE_MINT_QUOTA_PORT_PROVIDER } from './involve-mint-quota.mongo.adapter';
+import { MongoInvolveMintQuotaAdapter } from './involve-mint-quota.mongo.adapter';
 import { InvolveMintQuotaPort } from './involve-mint-quota.port';
-import { MINT_LEDGER_RETENTION_PORT_PROVIDER } from './mint-ledger-retention.mongo.adapter';
+import { PostgresInvolveMintQuotaAdapter } from './involve-mint-quota.postgres.adapter';
+import { MongoMintLedgerRetentionAdapter } from './mint-ledger-retention.mongo.adapter';
 import { MintLedgerRetentionPort } from './mint-ledger-retention.port';
-import { REJECTION_REASON_PORT_PROVIDER } from './rejection-reason.mongo.adapter';
+import { PostgresMintLedgerRetentionAdapter } from './mint-ledger-retention.postgres.adapter';
+import { MongoRejectionReasonAdapter } from './rejection-reason.mongo.adapter';
 import { RejectionReasonPort } from './rejection-reason.port';
+import { PostgresRejectionReasonAdapter } from './rejection-reason.postgres.adapter';
 
 /**
  * Boot guard for the models `ConversionIngestService` injects NON-optionally.
@@ -138,16 +147,21 @@ describe('InvolveModule wiring', () => {
     expect(importedModules()).toContain(ProgrammeRulesModule);
   });
 
-  it('registers InvolveMintQuotaService and its port so a dropped provider cannot silently skip #2258', () => {
+  it('imports DataAccessModule and registers InvolveMintQuotaService and its port so a dropped provider cannot silently skip #2258', () => {
+    expect(importedModules()).toContain(DataAccessModule);
     const providers =
       (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, InvolveModule) as
         unknown[] | undefined) ?? [];
     expect(providers).toContain(InvolveMintQuotaService);
-    expect(providers).toContain(INVOLVE_MINT_QUOTA_PORT_PROVIDER);
-    expect(INVOLVE_MINT_QUOTA_PORT_PROVIDER).toEqual({
-      provide: InvolveMintQuotaPort,
-      useClass: expect.any(Function),
-    });
+    expect(providers).toContain(MongoInvolveMintQuotaAdapter);
+    expect(
+      providers.some(
+        (p) =>
+          typeof p === 'object' &&
+          p !== null &&
+          (p as { provide?: unknown }).provide === InvolveMintQuotaPort,
+      ),
+    ).toBe(true);
     expect(registeredModelTokens()).toContain(getModelToken(Deeplink.name));
   });
 
@@ -159,15 +173,19 @@ describe('InvolveModule wiring', () => {
         unknown[] | undefined) ?? [];
     expect(providers).toEqual(
       expect.arrayContaining([
-        MINT_LEDGER_RETENTION_PORT_PROVIDER,
+        MongoMintLedgerRetentionAdapter,
         MintLedgerRetentionService,
         MintLedgerRetentionCron,
       ]),
     );
-    expect(MINT_LEDGER_RETENTION_PORT_PROVIDER).toEqual({
-      provide: MintLedgerRetentionPort,
-      useClass: expect.any(Function),
-    });
+    expect(
+      providers.some(
+        (p) =>
+          typeof p === 'object' &&
+          p !== null &&
+          (p as { provide?: unknown }).provide === MintLedgerRetentionPort,
+      ),
+    ).toBe(true);
     expect(registeredModelTokens()).toEqual(
       expect.arrayContaining([
         getModelToken(Conversion.name),
@@ -187,11 +205,15 @@ describe('InvolveModule wiring', () => {
     const exported =
       (Reflect.getMetadata(MODULE_METADATA.EXPORTS, InvolveModule) as
         unknown[] | undefined) ?? [];
-    expect(providers).toContain(REJECTION_REASON_PORT_PROVIDER);
-    expect(REJECTION_REASON_PORT_PROVIDER).toEqual({
-      provide: RejectionReasonPort,
-      useClass: expect.any(Function),
-    });
+    expect(providers).toContain(MongoRejectionReasonAdapter);
+    expect(
+      providers.some(
+        (p) =>
+          typeof p === 'object' &&
+          p !== null &&
+          (p as { provide?: unknown }).provide === RejectionReasonPort,
+      ),
+    ).toBe(true);
     expect(providers).toContain(RejectionReasonService);
     expect(exported).toContain(RejectionReasonService);
     expect(registeredModelTokens()).toEqual(
@@ -247,5 +269,185 @@ describe('InvolveModule wiring', () => {
       (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, InvolveModule) as
         unknown[] | undefined) ?? [];
     expect(providers).toContain(FlaggedProgrammeHoldService);
+  });
+
+  describe('DATA_STORE switch for InvolveMintQuotaPort and MintLedgerRetentionPort', () => {
+    const originalDataStore = process.env.DATA_STORE;
+    const originalPostgresUrl = process.env.POSTGRES_URL;
+
+    afterEach(() => {
+      if (originalDataStore === undefined) delete process.env.DATA_STORE;
+      else process.env.DATA_STORE = originalDataStore;
+      if (originalPostgresUrl === undefined) delete process.env.POSTGRES_URL;
+      else process.env.POSTGRES_URL = originalPostgresUrl;
+    });
+
+    const quotaProvider = () =>
+      (
+        (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, InvolveModule) as
+          unknown[] | undefined) ?? []
+      ).find(
+        (p) =>
+          typeof p === 'object' &&
+          p !== null &&
+          (p as { provide?: unknown }).provide === InvolveMintQuotaPort,
+      ) as never;
+
+    const retentionProvider = () =>
+      (
+        (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, InvolveModule) as
+          unknown[] | undefined) ?? []
+      ).find(
+        (p) =>
+          typeof p === 'object' &&
+          p !== null &&
+          (p as { provide?: unknown }).provide === MintLedgerRetentionPort,
+      ) as never;
+
+    const rejectionProvider = () =>
+      (
+        (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, InvolveModule) as
+          unknown[] | undefined) ?? []
+      ).find(
+        (p) =>
+          typeof p === 'object' &&
+          p !== null &&
+          (p as { provide?: unknown }).provide === RejectionReasonPort,
+      ) as never;
+
+    it('resolves to Mongo adapters when DATA_STORE is unset', async () => {
+      delete process.env.DATA_STORE;
+      const moduleRef = await Test.createTestingModule({
+        providers: [
+          MongoInvolveMintQuotaAdapter,
+          quotaProvider(),
+          MongoMintLedgerRetentionAdapter,
+          retentionProvider(),
+          MongoRejectionReasonAdapter,
+          rejectionProvider(),
+          { provide: getModelToken(Deeplink.name), useValue: {} },
+          { provide: getModelToken(Conversion.name), useValue: {} },
+          { provide: getModelToken(User.name), useValue: {} },
+          { provide: getModelToken(Offer.name), useValue: {} },
+          {
+            provide: getModelToken('AffiliateMintReservation'),
+            useValue: {},
+          },
+          {
+            provide: getModelToken(UnmappedRejectionNote.name),
+            useValue: {},
+          },
+          {
+            provide: getModelToken(RejectionReasonNoteMap.name),
+            useValue: {},
+          },
+        ],
+      }).compile();
+
+      expect(moduleRef.get(InvolveMintQuotaPort)).toBeInstanceOf(
+        MongoInvolveMintQuotaAdapter,
+      );
+      expect(moduleRef.get(MintLedgerRetentionPort)).toBeInstanceOf(
+        MongoMintLedgerRetentionAdapter,
+      );
+      expect(moduleRef.get(RejectionReasonPort)).toBeInstanceOf(
+        MongoRejectionReasonAdapter,
+      );
+    });
+
+    it('resolves to Postgres adapters when DATA_STORE=postgres', async () => {
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL =
+        'postgresql://user:pass@localhost:5432/gogocash?sslmode=require';
+      const fakePool = { query: jest.fn() };
+      const moduleRef = await Test.createTestingModule({
+        providers: [
+          MongoInvolveMintQuotaAdapter,
+          quotaProvider(),
+          MongoMintLedgerRetentionAdapter,
+          retentionProvider(),
+          MongoRejectionReasonAdapter,
+          rejectionProvider(),
+          { provide: POSTGRES_POOL, useValue: fakePool },
+          { provide: getModelToken(Deeplink.name), useValue: {} },
+          { provide: getModelToken(Conversion.name), useValue: {} },
+          { provide: getModelToken(User.name), useValue: {} },
+          { provide: getModelToken(Offer.name), useValue: {} },
+          {
+            provide: getModelToken('AffiliateMintReservation'),
+            useValue: {},
+          },
+          {
+            provide: getModelToken(UnmappedRejectionNote.name),
+            useValue: {},
+          },
+          {
+            provide: getModelToken(RejectionReasonNoteMap.name),
+            useValue: {},
+          },
+        ],
+      }).compile();
+
+      expect(moduleRef.get(InvolveMintQuotaPort)).toBeInstanceOf(
+        PostgresInvolveMintQuotaAdapter,
+      );
+      expect(moduleRef.get(MintLedgerRetentionPort)).toBeInstanceOf(
+        PostgresMintLedgerRetentionAdapter,
+      );
+      expect(moduleRef.get(RejectionReasonPort)).toBeInstanceOf(
+        PostgresRejectionReasonAdapter,
+      );
+    });
+
+    it('fails closed when DATA_STORE=postgres and POSTGRES_POOL is null', async () => {
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL =
+        'postgresql://user:pass@localhost:5432/gogocash?sslmode=require';
+      await expect(
+        Test.createTestingModule({
+          providers: [
+            MongoInvolveMintQuotaAdapter,
+            quotaProvider(),
+            { provide: POSTGRES_POOL, useValue: null },
+            { provide: getModelToken(Deeplink.name), useValue: {} },
+          ],
+        }).compile(),
+      ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
+
+      await expect(
+        Test.createTestingModule({
+          providers: [
+            MongoMintLedgerRetentionAdapter,
+            retentionProvider(),
+            { provide: POSTGRES_POOL, useValue: null },
+            { provide: getModelToken(Conversion.name), useValue: {} },
+            { provide: getModelToken(User.name), useValue: {} },
+            { provide: getModelToken(Offer.name), useValue: {} },
+            {
+              provide: getModelToken('AffiliateMintReservation'),
+              useValue: {},
+            },
+          ],
+        }).compile(),
+      ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
+
+      await expect(
+        Test.createTestingModule({
+          providers: [
+            MongoRejectionReasonAdapter,
+            rejectionProvider(),
+            { provide: POSTGRES_POOL, useValue: null },
+            {
+              provide: getModelToken(UnmappedRejectionNote.name),
+              useValue: {},
+            },
+            {
+              provide: getModelToken(RejectionReasonNoteMap.name),
+              useValue: {},
+            },
+          ],
+        }).compile(),
+      ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
+    });
   });
 });

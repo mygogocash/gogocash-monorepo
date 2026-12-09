@@ -1,8 +1,12 @@
-import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { Injectable, type Provider } from '@nestjs/common';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { buildMyCashbackLinkOwnerFilter } from 'src/user/mycashback-link';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { User } from 'src/user/schemas/user.schema';
@@ -26,6 +30,7 @@ import {
   type WithdrawLeanRow,
   type WithdrawMemberRow,
 } from './withdraw-read.port';
+import { PostgresWithdrawReadAdapter } from './withdraw-read.postgres.adapter';
 
 /**
  * #6405 Part 24: `WithdrawReadPort` on MongoDB. Each method sends the read
@@ -179,3 +184,50 @@ export class MongoWithdrawReadAdapter extends WithdrawReadPort {
       .lean()) as unknown as WithdrawLeanRow[];
   }
 }
+
+export const WITHDRAW_READ_PORT_PROVIDER: Provider = {
+  provide: WithdrawReadPort,
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(User.name), optional: true },
+    { token: getModelToken(FeeRate.name), optional: true },
+    { token: getModelToken(Conversion.name), optional: true },
+    { token: getModelToken(Withdraw.name), optional: true },
+    { token: getModelToken(WalletAdjustment.name), optional: true },
+    { token: getModelToken(UserMyCashback.name), optional: true },
+  ],
+  useFactory: (
+    pool?: Pool,
+    userModel?: Model<User>,
+    feeRateModel?: Model<FeeRate>,
+    conversionModel?: Model<Conversion>,
+    withdrawModel?: Model<Withdraw>,
+    walletAdjustmentModel?: Model<WalletAdjustment>,
+    userMyCashbackModel?: Model<UserMyCashback>,
+  ): WithdrawReadPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      return new PostgresWithdrawReadAdapter(pool);
+    }
+    if (
+      !userModel ||
+      !feeRateModel ||
+      !conversionModel ||
+      !withdrawModel ||
+      !walletAdjustmentModel ||
+      !userMyCashbackModel
+    ) {
+      throw new Error(
+        'User, FeeRate, Conversion, Withdraw, WalletAdjustment, and UserMyCashback models are required when DATA_STORE is mongo',
+      );
+    }
+    return new MongoWithdrawReadAdapter(
+      userModel,
+      feeRateModel,
+      conversionModel,
+      withdrawModel,
+      walletAdjustmentModel,
+      userMyCashbackModel,
+    );
+  },
+};

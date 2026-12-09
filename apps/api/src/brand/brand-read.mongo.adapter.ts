@@ -1,6 +1,7 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model, QueryFilter, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { countrySetInClause } from 'src/admin/scope/admin-geo-scope';
 import {
@@ -8,7 +9,12 @@ import {
   mongoEq,
   mongoFilter,
 } from 'src/common/mongo-query';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import {
+  mongoSessionOf,
+  POSTGRES_POOL_MISSING_MESSAGE,
+} from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 
 import { ACTIVE_OFFER_FILTER } from '../offer/active-offer-filter';
@@ -38,6 +44,7 @@ import {
   type PublishedShopsQuery,
 } from './brand-read.port';
 import { brandSlugTakenFilter, shopSlugTakenFilter } from './brand-slug';
+import { PostgresBrandReadAdapter } from './brand-read.postgres.adapter';
 import { BrandRoute } from './schemas/brand-route.schema';
 import { Brand } from './schemas/brand.schema';
 
@@ -449,8 +456,42 @@ export class MongoBrandReadAdapter extends BrandReadPort {
   }
 }
 
-/** The brand read port, on MongoDB, for a module's providers. */
+/**
+ * The brand read port, switching on `DATA_STORE` (`mongo` default,
+ * `postgres` fail-closed when `POSTGRES_POOL` is missing).
+ */
 export const BRAND_READ_PORT_PROVIDER: Provider = {
   provide: BrandReadPort,
-  useClass: MongoBrandReadAdapter,
+  useFactory: (
+    pool?: Pool | null,
+    brandModel?: Model<Brand>,
+    offerModel?: Model<OfferDocument>,
+    feeRateModel?: Model<FeeRate>,
+    brandRouteModel?: Model<BrandRoute>,
+  ): BrandReadPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresBrandReadAdapter(pool);
+    }
+    if (!brandModel || !offerModel || !feeRateModel || !brandRouteModel) {
+      throw new Error(
+        'BrandReadPort requires Brand, Offer, FeeRate, and BrandRoute models on MongoDB.',
+      );
+    }
+    return new MongoBrandReadAdapter(
+      brandModel,
+      offerModel,
+      feeRateModel,
+      brandRouteModel,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Brand.name), optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+    { token: getModelToken(FeeRate.name), optional: true },
+    { token: getModelToken(BrandRoute.name), optional: true },
+  ],
 };

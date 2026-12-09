@@ -53,6 +53,11 @@ export interface CategoryOrderContractHarness {
    * every other.
    */
   refusePosition(position: number): Promise<void>;
+  /**
+   * Set true on PostgreSQL where `0024_categories.sql` omits Mongoose's `__v`
+   * key; MongoDB and Fake keep `false` and verify `__v`.
+   */
+  omitVersion?: boolean;
 }
 
 type Row = Record<string, unknown>;
@@ -155,6 +160,13 @@ export function describeCategoryOrderPortContract(
   describe(`CategoryOrderPort contract: ${name}`, () => {
     let harness: CategoryOrderContractHarness;
     let port: CategoryOrderPort;
+
+    const asStoredView = (row: Row): Row => {
+      const base = asStored(row);
+      if (!harness.omitVersion) return base;
+      const { __v: _ignored, ...rest } = base;
+      return rest;
+    };
 
     beforeAll(() => {
       harness = makeHarness();
@@ -314,23 +326,23 @@ export function describeCategoryOrderPortContract(
         expect(ids).toEqual([categoryId(4), categoryId(2), categoryId(3)]);
         const stored = await harness.stored();
         expect(stored).toStrictEqual([
-          asStored(twin),
+          asStoredView(twin),
           {
-            ...asStored(targets[0]),
+            ...asStoredView(targets[0]),
             sort_order: 1,
             updatedAt: expect.any(Date),
           },
           {
-            ...asStored(targets[1]),
+            ...asStoredView(targets[1]),
             sort_order: 2,
             updatedAt: expect.any(Date),
           },
           {
-            ...asStored(targets[2]),
+            ...asStoredView(targets[2]),
             sort_order: 0,
             updatedAt: expect.any(Date),
           },
-          asStored(after),
+          asStoredView(after),
         ]);
         for (const index of [1, 2, 3]) {
           expectWrittenWithin(stored[index].updatedAt, window);
@@ -348,8 +360,8 @@ export function describeCategoryOrderPortContract(
 
         const stored = await harness.stored();
         expect(stored).toStrictEqual([
-          asStored(twin),
-          { ...asStored(target), updatedAt: expect.any(Date) },
+          asStoredView(twin),
+          { ...asStoredView(target), updatedAt: expect.any(Date) },
         ]);
         expectWrittenWithin(stored[1].updatedAt, window);
       });
@@ -368,8 +380,12 @@ export function describeCategoryOrderPortContract(
           await port.setPositions([categoryId(2)]);
 
           expect(await harness.stored()).toStrictEqual([
-            asStored(twin),
-            { ...asStored(target), sort_order: 0, updatedAt: expect.any(Date) },
+            asStoredView(twin),
+            {
+              ...asStoredView(target),
+              sort_order: 0,
+              updatedAt: expect.any(Date),
+            },
           ]);
         },
       );
@@ -392,9 +408,9 @@ export function describeCategoryOrderPortContract(
         await port.setPositions([NO_SUCH_ID, categoryId(2)]);
 
         expect(await harness.stored()).toStrictEqual([
-          asStored(category(1)),
+          asStoredView(category(1)),
           {
-            ...asStored(category(2)),
+            ...asStoredView(category(2)),
             sort_order: 1,
             updatedAt: expect.any(Date),
           },
@@ -407,8 +423,8 @@ export function describeCategoryOrderPortContract(
         await port.setPositions([NO_SUCH_ID]);
 
         expect(await harness.stored()).toStrictEqual([
-          asStored(category(1)),
-          asStored(category(2)),
+          asStoredView(category(1)),
+          asStoredView(category(2)),
         ]);
       });
 
@@ -419,7 +435,9 @@ export function describeCategoryOrderPortContract(
         await expect(
           harness.brokenPort().setPositions([]),
         ).resolves.toBeUndefined();
-        expect(await harness.stored()).toStrictEqual([asStored(category(1))]);
+        expect(await harness.stored()).toStrictEqual([
+          asStoredView(category(1)),
+        ]);
       });
 
       it('rejects when the store is down', async () => {
@@ -448,13 +466,13 @@ export function describeCategoryOrderPortContract(
         expect(stored[0]).toStrictEqual(
           firstWritten
             ? {
-                ...asStored(rows[0]),
+                ...asStoredView(rows[0]),
                 sort_order: 0,
                 updatedAt: expect.any(Date),
               }
-            : asStored(rows[0]),
+            : asStoredView(rows[0]),
         );
-        expect(stored.slice(1)).toStrictEqual(rows.slice(1).map(asStored));
+        expect(stored.slice(1)).toStrictEqual(rows.slice(1).map(asStoredView));
       });
     });
   });

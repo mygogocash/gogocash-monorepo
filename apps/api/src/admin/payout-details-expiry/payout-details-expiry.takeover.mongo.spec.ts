@@ -41,6 +41,7 @@ import {
   AdminActivityEventSchema,
 } from '../activity/schemas/admin-activity-event.schema';
 import { PayoutDetailsExpiryCron } from './payout-details-expiry.cron';
+import { MongoPayoutDetailsExpiryAdapter } from './payout-details-expiry.mongo.adapter';
 import { PayoutDetailsExpiryService } from './payout-details-expiry.service';
 
 /**
@@ -271,13 +272,15 @@ suite('payout details expiry under the write fence (#6358 Part 2 B)', () => {
     notifications = { dispatch: jest.fn() };
     opsAlerts = { dispatch: jest.fn() };
     const service = new PayoutDetailsExpiryService(
-      withdrawModel,
-      goGoPassModel as AnyModel,
-      couponRedemptionModel as AnyModel,
-      couponModel as AnyModel,
-      userModel,
-      connection,
-      new AdminActivityService(new MongoAdminActivityAdapter(activityModel)),
+      new MongoPayoutDetailsExpiryAdapter(
+        withdrawModel,
+        goGoPassModel as AnyModel,
+        couponRedemptionModel as AnyModel,
+        couponModel as AnyModel,
+        userModel,
+        connection,
+        new AdminActivityService(new MongoAdminActivityAdapter(activityModel)),
+      ),
       notifications as unknown as NotificationService,
       opsAlerts as unknown as OpsAlertService,
     );

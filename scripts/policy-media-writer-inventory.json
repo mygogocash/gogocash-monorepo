@@ -63,7 +63,7 @@
       "path": "apps/api/src/policy/policy-aggregate.service.ts",
       "domains": ["Category"],
       "classification": "durable-command-registry-fenced",
-      "evidence": ["registerCommandOwnedInSession", "touchAttachInSession"]
+      "evidence": ["registerCommandOwned(", "touchAttach("]
     },
     {
       "id": "category-aggregate-media-write",

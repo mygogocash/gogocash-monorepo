@@ -3,6 +3,8 @@ import { JwtModule } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { OptionalFirebaseAuthGuard } from 'src/auth/optional-firebase-auth.guard';
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
 import { EmailModule } from 'src/email/email.module';
 import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
 import { MediaModule } from 'src/media/media.module';
@@ -52,9 +54,13 @@ import { PdpaExportRetentionService } from './pdpa-export-retention.service';
 import { PdpaExportService } from './pdpa-export.service';
 import { PdpaGatherService } from './pdpa-gather.service';
 import { PDPA_GATHER_PORT_PROVIDER } from './pdpa-gather.mongo.adapter';
-import { PDPA_CONSENT_PORT_PROVIDER } from './pdpa-consent.mongo.adapter';
+import { MongoPdpaConsentAdapter } from './pdpa-consent.mongo.adapter';
+import { PdpaConsentPort } from './pdpa-consent.port';
+import { PostgresPdpaConsentAdapter } from './pdpa-consent.postgres.adapter';
 import { PdpaConsentService } from './pdpa-consent.service';
-import { PDPA_EXPORT_PORT_PROVIDER } from './pdpa-export.mongo.adapter';
+import { MongoPdpaExportAdapter } from './pdpa-export.mongo.adapter';
+import { PdpaExportPort } from './pdpa-export.port';
+import { PostgresPdpaExportAdapter } from './pdpa-export.postgres.adapter';
 import {
   DataExportClaim,
   DataExportClaimSchema,
@@ -100,6 +106,7 @@ import { MemberSignInModule } from 'src/member-sign-in/member-sign-in.module';
 
 @Module({
   imports: [
+    DataAccessModule,
     EmailModule,
     MediaModule,
     SupportInboxModule,
@@ -164,12 +171,20 @@ import { MemberSignInModule } from 'src/member-sign-in/member-sign-in.module';
   providers: [
     PDPA_GATHER_PORT_PROVIDER,
     PdpaGatherService,
-    PDPA_EXPORT_PORT_PROVIDER,
+    ...createStorePortProvider(
+      PdpaExportPort,
+      MongoPdpaExportAdapter,
+      (pool) => new PostgresPdpaExportAdapter(pool),
+    ),
     PdpaExportService,
     PdpaExportRetentionService,
     PdpaExportRetentionCron,
     ConsentDecisionCacheService,
-    PDPA_CONSENT_PORT_PROVIDER,
+    ...createStorePortProvider(
+      PdpaConsentPort,
+      MongoPdpaConsentAdapter,
+      (pool) => new PostgresPdpaConsentAdapter(pool),
+    ),
     PdpaConsentService,
     FirebaseAuthGuard,
     OptionalFirebaseAuthGuard,

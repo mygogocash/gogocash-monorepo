@@ -13,6 +13,7 @@ import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accou
 import { UserAdmin } from 'src/admin/user-admin/schemas/user-admin.schema';
 import { RewardedAdPermit } from 'src/ads/schemas/rewarded-ad-permit.schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
+import { MemberGuardAccountsModule } from 'src/auth/member-guard-accounts.module';
 import { AuthProviderAvailabilityModule } from 'src/auth-provider-availability/auth-provider-availability.module';
 import { AuthProviderAvailabilityEntry } from 'src/auth-provider-availability/schemas/auth-provider-availability.schema';
 import { Brand } from 'src/brand/schemas/brand.schema';
@@ -134,6 +135,8 @@ export function compileTransactionModules(
       FakeLegalModule,
       // #6402 Part 15: the admin auth guard's port, global as AppModule has it.
       AdminGuardAccountsModule,
+      // #6399 Part 10: the member guard's port, global as AppModule has it.
+      MemberGuardAccountsModule,
       ...modules,
     ],
   });

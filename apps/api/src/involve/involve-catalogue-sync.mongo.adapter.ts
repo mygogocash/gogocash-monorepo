@@ -1,11 +1,20 @@
-import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { Injectable, type FactoryProvider } from '@nestjs/common';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
+import type { Pool } from 'pg';
 
+import {
+  requirePlainString,
+  requireStrictFiniteNumber,
+  sanitizeMongoRecord,
+} from 'src/common/mongo-query';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import {
   duplicateIn,
   isMongoDuplicateKey,
   mongoSessionOf,
+  POSTGRES_POOL_MISSING_MESSAGE,
 } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
@@ -20,6 +29,7 @@ import {
   type ImportedOfferInsert,
   type ProjectedProgrammeRow,
 } from './involve-catalogue-sync.port';
+import { PostgresInvolveCatalogueSyncAdapter } from './involve-catalogue-sync.postgres.adapter';
 
 /**
  * A store failure of a write, as the port promises it: a duplicate key inside
@@ -60,11 +70,12 @@ export class MongoInvolveCatalogueSyncAdapter extends InvolveCatalogueSyncPort {
   async findImportedOffer(
     offerId: number,
   ): Promise<CatalogueProgrammeRow | null> {
+    const safeOfferId = requireStrictFiniteNumber(offerId, 'offer id');
     return this.offerModel
       .findOne(
         {
           source: { $in: ['involve', null] },
-          $or: [{ offer_id: offerId }, { provider_offer_id: offerId }],
+          $or: [{ offer_id: safeOfferId }, { provider_offer_id: safeOfferId }],
         },
         {
           _id: 1,
@@ -83,10 +94,12 @@ export class MongoInvolveCatalogueSyncAdapter extends InvolveCatalogueSyncPort {
     fields: Readonly<Record<string, unknown>>,
     tx: TransactionToken | null,
   ): Promise<ImportedOfferInsert> {
+    const safeOfferId = requireStrictFiniteNumber(offerId, 'offer id');
+    const safeFields = sanitizeMongoRecord(fields, 'offer fields');
     try {
       const result = await this.offerModel.updateOne(
-        { source: { $in: ['involve', null] }, offer_id: offerId },
-        { $setOnInsert: { ...fields } },
+        { source: { $in: ['involve', null] }, offer_id: safeOfferId },
+        { $setOnInsert: safeFields },
         { upsert: true, ...(tx ? { session: mongoSessionOf(tx) } : {}) },
       );
       return (result?.upsertedCount ?? 0) > 0 ? 'inserted' : 'exists';
@@ -122,10 +135,15 @@ export class MongoInvolveCatalogueSyncAdapter extends InvolveCatalogueSyncPort {
     set: Readonly<Record<string, unknown>>,
     tx: TransactionToken | null,
   ): Promise<void> {
+    const safeRowId =
+      typeof rowId === 'object' && rowId !== null && '_bsontype' in rowId
+        ? rowId
+        : requirePlainString(rowId, 'offer id');
+    const safeSet = sanitizeMongoRecord(set, 'relink fields');
     try {
       await this.offerModel.updateOne(
-        { _id: rowId },
-        { $set: { ...set } },
+        { _id: safeRowId },
+        { $set: safeSet },
         tx ? { session: mongoSessionOf(tx) } : undefined,
       );
     } catch (error) {
@@ -138,10 +156,11 @@ export class MongoInvolveCatalogueSyncAdapter extends InvolveCatalogueSyncPort {
     select: string,
     tx?: TransactionToken,
   ): Promise<ProjectedProgrammeRow | null> {
+    const safeOfferId = requireStrictFiniteNumber(offerId, 'offer id');
     const query = this.offerModel
       .findOne({
         source: { $in: ['involve', null] },
-        $or: [{ offer_id: offerId }, { provider_offer_id: offerId }],
+        $or: [{ offer_id: safeOfferId }, { provider_offer_id: safeOfferId }],
       })
       .select(select);
     if (tx) query.session(mongoSessionOf(tx));
@@ -156,14 +175,24 @@ export class MongoInvolveCatalogueSyncAdapter extends InvolveCatalogueSyncPort {
     set: Readonly<Record<string, unknown>>,
     tx: TransactionToken | null,
   ): Promise<void> {
+    const safeOfferId = requireStrictFiniteNumber(offerId, 'offer id');
+    const safeSet = sanitizeMongoRecord(set, 'claimed fields');
     const claimedFilter: Record<string, unknown> = {
       source: { $in: ['involve', null] },
-      $or: [{ offer_id: offerId }, { provider_offer_id: offerId }],
+      $or: [{ offer_id: safeOfferId }, { provider_offer_id: safeOfferId }],
     };
+    const safeRowId =
+      rowId == null
+        ? null
+        : typeof rowId === 'object' && rowId !== null && '_bsontype' in rowId
+          ? rowId
+          : requirePlainString(rowId, 'offer id');
     try {
       await this.offerModel.updateOne(
-        rowId == null ? claimedFilter : { ...claimedFilter, _id: rowId },
-        { $set: { ...set } },
+        safeRowId == null
+          ? claimedFilter
+          : { ...claimedFilter, _id: safeRowId },
+        { $set: safeSet },
         tx ? { session: mongoSessionOf(tx) } : {},
       );
     } catch (error) {
@@ -176,8 +205,9 @@ export class MongoInvolveCatalogueSyncAdapter extends InvolveCatalogueSyncPort {
     select: string,
     tx?: TransactionToken,
   ): Promise<ProjectedProgrammeRow | null> {
+    const safeOfferId = requireStrictFiniteNumber(offerId, 'offer id');
     const query = this.offerModel
-      .findOne({ source: { $in: ['involve', null] }, offer_id: offerId })
+      .findOne({ source: { $in: ['involve', null] }, offer_id: safeOfferId })
       .select(select);
     if (tx) query.session(mongoSessionOf(tx));
     return (await query
@@ -191,9 +221,10 @@ export class MongoInvolveCatalogueSyncAdapter extends InvolveCatalogueSyncPort {
     insert: boolean,
     tx: TransactionToken | null,
   ): Promise<{ insertedId: string | null }> {
+    const safeOfferId = requireStrictFiniteNumber(offerId, 'offer id');
     try {
       const written = await this.offerModel.updateOne(
-        { source: { $in: ['involve', null] }, offer_id: offerId },
+        { source: { $in: ['involve', null] }, offer_id: safeOfferId },
         update,
         {
           upsert: insert,
@@ -221,8 +252,30 @@ export class MongoInvolveCatalogueSyncAdapter extends InvolveCatalogueSyncPort {
   }
 }
 
-/** The catalogue-sync port, on MongoDB, for `InvolveModule`'s providers. */
-export const INVOLVE_CATALOGUE_SYNC_PORT_PROVIDER: Provider = {
+/** The catalogue-sync port, selecting MongoDB or PostgreSQL from `DATA_STORE`. */
+export const INVOLVE_CATALOGUE_SYNC_PORT_PROVIDER: FactoryProvider = {
   provide: InvolveCatalogueSyncPort,
-  useClass: MongoInvolveCatalogueSyncAdapter,
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+    { token: getModelToken(FeeRate.name), optional: true },
+  ],
+  useFactory: (
+    pool: Pool | null | undefined,
+    offerModel: Model<Offer> | undefined,
+    feeRateModel: Model<FeeRate> | undefined,
+  ): InvolveCatalogueSyncPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresInvolveCatalogueSyncAdapter(pool);
+    }
+    if (!offerModel || !feeRateModel) {
+      throw new Error(
+        'Mongo models Offer and FeeRate are required for MongoInvolveCatalogueSyncAdapter',
+      );
+    }
+    return new MongoInvolveCatalogueSyncAdapter(offerModel, feeRateModel);
+  },
 };

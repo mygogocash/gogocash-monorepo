@@ -1,0 +1,4 @@
+# Restrict build context to only the copied backup scripts: keeps .env* and keys out.
+**
+!scripts/backup/postgres-r2-backup.sh
+!scripts/backup/postgres-restore-drill.mjs

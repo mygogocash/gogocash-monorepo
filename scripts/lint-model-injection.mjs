@@ -220,18 +220,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6398 Part 8. Explore and commission-xtra sync read and write only through
   // InvolveXtraPort; Offer and FeeRate are injected only inside the adapter.
   'involve-xtra',
-  // #6398 Part 7a: the catalogue visibility and cap-currency helpers only
-  // (other affiliate files stay out until Part 7b).
-  'affiliate/catalogue-visibility.ts',
-  'affiliate/cap-currency-guard.ts',
-  // #6398 Part 7b, PR B: the mint target read and the catalogue auto-return
-  // go through AffiliateCataloguePort.
-  'affiliate/affiliate-tracking.service.ts',
-  'affiliate/catalogue-auto-return.service.ts',
-  // #6398 Part 7c, PR B: the backup partner and the programme auto-live go
-  // through the same port. Its adapter injects Brand beside Offer.
-  'affiliate/backup-partner.ts',
-  'affiliate/programme-auto-live.service.ts',
+  // #6398 Parts 7a to 8: every affiliate call is in an adapter file behind
+  // AffiliateCataloguePort, so one folder entry covers the folder (#8092).
+  'affiliate',
   // #6397 Part 5, the last Part of the catalogue modules for sponsor. Every
   // sponsor service reads through a port, and the models are injected only
   // inside the sponsor adapters, so no named exception is needed.
@@ -265,6 +256,9 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6403 Part 13b-1: the publish preflight reads quests and offers only
   // through QuestRevisionPort. quest-revision.service.ts moves in Part 13b-2.
   'point/quest-revision-preflight.service.ts',
+  // #6403 Part 13b-2: the revision service reads quests and offers and
+  // writes its drafts and publications only through QuestRevisionPort.
+  'point/quest-revision.service.ts',
   // #6403 Part 9a: one file. Quest-task awards read and write only through
   // QuestTaskAwardsPort. The rest of quest-task-engine/ has not moved, and
   // quest-referral-earnings.service.ts stays founder-locked.
@@ -469,6 +463,10 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // progress, name and awaiting-phone reads go through
   // QuestReferralEarningsPort.
   'quest-task-engine/quest-referral-earnings.service.ts',
+  // #6403 Part 9d, PR B: the module wiring. The programme reads of the four
+  // referral provider factories (the friend-joined hold, the window, the
+  // bonus switch and the V2 start line) go through QuestReferralProgrammePort.
+  'quest-task-engine/quest-task-engine.module.ts',
   // #6403 Part 6: the provisional-score engine. Quest, Conversion, Point and
   // Offer are owned by other modules and injected only inside the engine
   // adapter. The read service, the worker and the prize confirmation stay
@@ -516,6 +514,10 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // another module, is injected only inside the adapter (#6402 question 2,
   // option A). No named exception.
   'brand/brand-category-resolver.ts',
+  // Wave 4D-2: one file. BrandService reads and writes through BrandReadPort,
+  // BrandWritePort, BrandRoutesPort, BrandCategoryListPort and BrandOpsPort;
+  // all Mongoose models stay inside the adapters.
+  'brand/brand.service.ts',
   // #6402 Part 15: one file. The admin auth guard reads the stored identity
   // of the admin a token names only through AdminGuardAccountsPort, which a
   // global module (AdminGuardAccountsModule) provides once for the 30
@@ -535,6 +537,26 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // rate-limit store) waits for its own Parts. No named exception.
   'auth/otp.service.ts',
   'auth/reauth-proof.service.ts',
+  // #6399 Part 10: the member auth guard and the Telegram bot. The guard's
+  // four User reads go through MemberGuardAccountsPort and the bot's login
+  // read through TelegramMemberPort; User (owned by the user module) is
+  // injected only inside their two adapters. `auth.service.ts` waits for
+  // Part 11. No named exception.
+  'auth/firebase-auth.guard.ts',
+  'telegram-bot',
+  // #6399 Part 11: the sign-in service. AuthService reaches its three
+  // single-use stores only through SiweNoncePort, TelegramAuthReplayPort and
+  // MobileAuthHandoffPort; SiweNonce, TelegramAuthReplay and
+  // MobileAuthHandoff are injected only inside their three adapters, and the
+  // duplicate-key read moved into the replay adapter. The unused Point
+  // injection is gone. The rate-limit store waits for its own Part. No named
+  // exception.
+  'auth/auth.service.ts',
+  // #6464 Stage 1: every catalog service (including CommerceService, moved
+  // behind CommerceOrdersPort, CommerceCartPort, CatalogProductsPort and
+  // UserReadPort) now reads and writes through ports; all models live in
+  // catalog/*.mongo.adapter.ts only (#8092).
+  'catalog',
   // #6400 Part 24a: the notification folder. Its last member reads (User,
   // owned by the user module) moved into its own adapter,
   // NotificationMemberReadPort (#6402 question 2, option A). Every model is
@@ -579,19 +601,13 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // to 14. Models are injected only in the three adapters. No named
   // exception.
   'analytics',
-  // #6400 Part 24b: three files. The outbox consumer's audience page and
-  // email rows, the member feed's locale read and the admin email member
-  // list read User through CampaignMemberReadPort, and the ops routing
-  // roster reads UserAdmin through AdminEmailRosterPort, both in the
-  // module's own adapters (#6402 question 2, option A). No named exception.
-  // Part 24c moved notification-campaign.service.ts's five User reads (the
-  // three audience counts, the reach counts and the deliverable email page)
-  // to the same adapter, but the service still injects NotificationCampaignDoc
-  // for the audience audit's raw database handle, so neither it nor the
-  // folder can be listed until the audit moves.
-  'notification-campaign/campaign-outbox-consumer.service.ts',
-  'notification-campaign/campaign-updates.service.ts',
-  'notification-campaign/admin-emails.service.ts',
+  // #6400: the whole notification-campaign module. `NotificationCampaignService`
+  // now reads and audits campaigns through `NotificationCampaignPort` (the
+  // audience audit's raw database handle moved behind `auditAudience`), and
+  // `CampaignOutboxConsumerService`, `CampaignUpdatesService`,
+  // `NotificationCampaignService` and `AdminEmailsService` all go through
+  // their ports. No named exception.
+  'notification-campaign',
   // #6467 Part 4: one file. The nightly funnel catch-up reads the converted
   // friends and their rows only through ReferralPort; ReferralVisit is
   // injected only inside the adapter. The funnel writes it hands on stay in
@@ -606,6 +622,29 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // models only through MemberMergePort. The merge write, the record movers
   // and the late sweep stay out until their own Parts. No named exception.
   'admin/member-merge/member-merge-preview.service.ts',
+  // #6405 Part 6b: one file. The merge write reaches the user, merge record,
+  // withdrawal and membership rows only through MemberMergeWritePort, in
+  // TransactionPort's run. Two named exceptions below hand the run's session
+  // to the callers that still take one.
+  'admin/member-merge/member-merge-write.ts',
+  // Wave 4D-2: one file. The member-merge late-sweep cron runs only through
+  // MemberMergeLateSweepPort; the four Mongoose models stay inside its adapter.
+  'admin/member-merge/member-merge-late-sweep.cron.ts',
+  // Wave 4D-2: the admin money-operations folder uses only
+  // AdminMoneyOperationsPort; all Mongoose models and Connection stay inside
+  // MongoAdminMoneyOperationsAdapter.
+  'admin/money-operations',
+  // #6405 Part 15b: one file. The release of a refused reward key reads and
+  // writes its six models only through RewardKeyReleasePort, in
+  // TransactionPort's run. One named exception below hands the run's session
+  // to the activity event, which still takes one.
+  'admin/rewards/reward-key-release.service.ts',
+  // Wave 4D-4a: the three remaining admin/rewards services read and write
+  // only through RewardListPort, ScheduledRewardPayoutPort, and
+  // ScheduledRewardCancelPort.
+  'admin/rewards/reward-list.service.ts',
+  'admin/rewards/scheduled-reward-payout.service.ts',
+  'admin/rewards/scheduled-reward-cancel.service.ts',
   // #6404 Part 7: the retained GoGoSpend erasure. The five Spend models are
   // injected only inside its adapter. No named exception.
   'user/spend-data-erasure.service.ts',
@@ -618,6 +657,74 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'withdraw/mongo-payout-shadow-histogram.store.ts',
   'withdraw/payout-shadow-histogram.module.ts',
   'withdraw/stablecoin-withdraw-fee.seed.ts',
+  // #6405 Part 20a, PR B: one file. The account-closure payout plan's
+  // member, closure-key and saved-method reads go through
+  // AccountClosurePayoutPort. Since Part 20b the daily sweep's read does
+  // too, and the service injects no model. No named exception.
+  'withdraw/account-closure-payout.service.ts',
+  // #6405 Part 20b, PR B: one file. The cancel of a closure payout reads and
+  // writes the members and the withdrawals only through
+  // AccountClosurePayoutPort, in TransactionPort's run. Two named exceptions
+  // below hand the run's session to the callers that still take one.
+  'withdraw/account-closure-payout-cancel.ts',
+  // #6405 Part 18: two files. The withdraw cronjob reads Conversion and
+  // MissionOrder only through WithdrawCronjobPort, and the partner re-read
+  // health reads and writes its rows only through PartnerRereadHealthPort
+  // (each model is injected only inside its adapter). The archive upload
+  // waits for its own PR. No named exception.
+  // #6405 Part 14 + Wave 4D-4b: all withdraw/cronjob services read and write
+  // only through WithdrawCronjobPort, PartnerRereadHealthPort, and
+  // PartnerArchiveReadPort. No named exception.
+  'withdraw/cronjob',
+  // #6399 Part 12: one file. The member MyCashback claim reads the accounts,
+  // links them and stores its email codes only through MyCashbackClaimPort;
+  // MyCashbackClaimOtp, User and UserMyCashback are injected only inside its
+  // adapter. The member check already reads through UserReadPort. No named
+  // exception.
+  'user/mycashback-claim.service.ts',
+  // #6405 Part 15c: one file. The Rewards history, its summary and its
+  // Given by list read the WalletAdjustment and User models only through
+  // RewardsReadPort. The reward key store (Part 15b) stays out until its own
+  // PR. No named exception.
+  'admin/rewards/rewards.service.ts',
+  // #6405 Part 19b: all reads, lease ops, write fences and backoff live behind
+  // QuestProvisionalScoreReconciliationPort with zero exceptions.
+  'withdraw/quest-provisional-score-reconciliation.service.ts',
+  // Wave 4D-4b: withdraw & point core services behind ports with zero
+  // Mongoose / session / duplicate-key exceptions.
+  'withdraw/withdraw.service.ts',
+  'point/point.service.ts',
+  'point/referral-programme.service.ts',
+  // #6467 Part 6: the funnel writes. The visit steps, the member steps, the
+  // day tally, the link opens and the typed codes are written only through
+  // ReferralPort; their models are injected only inside the adapter. The
+  // share create and the conversion and erasure writes stay until #6467
+  // Part 7. No named exception.
+  'user/referral-visit.ts',
+  'user/referral-member-step.ts',
+  'user/referral-link-open.ts',
+  'user/referral-code-entry.ts',
+  // Wave 4D-4c: UserService and ReferralReconcileService moved all remaining
+  // Mongoose model/connection injections behind UserServiceAuxPort and
+  // ReferralReconcilePort.
+  'user/user.service.ts',
+  'user/referral-reconcile.service.ts',
+  // #6405: the withdraw member-contact OTP service and admin member-erasure
+  // service. The OTP, User and UserIdentity models are injected only inside
+  // their Mongo adapters; erasure runs inside TransactionPort.run with one
+  // mongoSessionOf(tx) exception below for AdminActivityService.appendRequired.
+  'withdraw/user-contact-otp.service.ts',
+  'withdraw/admin-member-erasure.service.ts',
+  // #6462 Part 13: `PolicyAggregateService` moved `journalAndPut` and
+  // `commitAggregate` onto `withIntegrityMutationWithTx` and
+  // `PolicyMediaAssetRegistryService.registerCommandOwned` / `touchAttach`,
+  // dropping its unused `@InjectModel`s and `@InjectConnection`. The other
+  // policy services still hold `mongoSessionOf` / `postgresDuplicateIn` bridges.
+  'policy/policy-aggregate.service.ts',
+  // #6405: Stage 1 admin referrals, payout-details expiry, and wallets service.
+  'admin/referrals',
+  'admin/payout-details-expiry',
+  'admin/wallets/wallets.service.ts',
 ]);
 
 /**
@@ -626,12 +733,6 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
  * parenthesis, such as '@InjectModel(Point.name)', ticket: '#N', why }.
  */
 export const EXCEPTIONS = Object.freeze([
-  {
-    file: 'floating-widget/floating-widget.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: 'The replace writes its audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the transaction of the set write. The admin activity module moves behind the layer in #6402.',
-  },
   {
     file: 'support-inbox/support-inbox.service.ts',
     call: '11000',
@@ -650,346 +751,39 @@ export const EXCEPTIONS = Object.freeze([
     ticket: '#6423',
     why: 'The same store reads a concurrent manifest insert back as already written, then compares the stored manifest with its own. It moves with the kept scripts in #6423.',
   },
-  {
-    file: 'legal-documents/legal-document.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: 'The draft and publish writes append their audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the same transaction. The admin activity module moves behind the layer in #6402.',
-  },
-  {
-    file: 'legal-documents/legal-document.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: 'The draft and publish writes append their audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the same transaction. The admin activity module moves behind the layer in #6402.',
-  },
-  {
-    file: 'legal-documents/legal-document.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: 'The draft and publish writes append their audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the same transaction. The admin activity module moves behind the layer in #6402.',
-  },
-  {
-    file: 'legal-documents/legal-document.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: 'The draft and publish writes append their audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the same transaction. The admin activity module moves behind the layer in #6402.',
-  },
-  {
-    file: 'legal-documents/legal-document.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: 'The draft and publish writes append their audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the same transaction. The admin activity module moves behind the layer in #6402.',
-  },
-  {
-    file: 'legal-documents/legal-document.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: 'The draft and publish writes append their audit row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the same transaction. The admin activity module moves behind the layer in #6402.',
-  },
-  // #6466 Part 4. The Parts named are those of the #6466 Plan (comment 6936836884).
+  // #6466 Part 11 / Wave 4D-4c: ConversionIngestService moved behind ConversionIngestPort + TransactionPort; only the session bridge for legacy cashback lock & reversal helpers remains until those modules port.
   {
     file: 'involve/conversion-ingest.service.ts',
-    call: '@InjectModel(Conversion.name)',
-    ticket: '#6466',
-    why: 'The ingest still writes conversions itself under a session in the fence and transaction cluster (the transaction it opens and the session forms of the cashback lock and the take-back line), which moves in Part 11. The helper-wrapped writes and the legacy whole-row upsert, without a session, are behind ConversionIngestPort (Part 9), and so are the Keep and its note change (Part 10).',
-  },
-  {
-    file: 'involve/conversion-ingest.service.ts',
-    call: '@InjectModel(Offer.name)',
-    ticket: '#6466',
-    why: "The ingest's own catalogue reads (Part 4) and the forms without a session of the founder-locked withdraw/ helpers it handed the Offer model to (Part 9: the take-back line, the purchase-terms stamp and the upsize stamp) are behind ConversionIngestPort. It still hands the model to applyPartnerReversal in its session form, which moves in Part 11.",
-  },
-  {
-    file: 'involve/conversion-ingest.service.ts',
-    call: '@InjectModel(User.name)',
-    ticket: '#6466',
-    why: 'The member reads are behind UserReadPort (#6399, Part 8). The service still hands the model to applyPartnerReversal in its session form, which moves in Part 11 (the form without a session is behind ConversionIngestPort, Part 9), and builds the Mongo UserReadPort adapter over it when a construction by position passes no port.',
-  },
-  {
-    file: 'involve/conversion-ingest.service.ts',
-    call: '@InjectModel(GototrackActivationEvent.name)',
-    ticket: '#6466',
-    why: 'The activation reads are behind ConversionIngestPort (Part 7). The service keeps the optional model only as the switch that turns them on (the guards of findOwnedManualOfferActivation and applyActivationLinkage), and the Plan names no Part that removes it.',
-  },
-  {
-    file: 'involve/conversion-ingest.service.ts',
-    call: '@InjectModel(FeeRate.name)',
-    ticket: '#6466',
-    why: 'The service only hands the Fee Structure to the session forms of the cashback lock and applyPartnerReversal, which move in Part 11; their forms without a session and the purchase-terms stamp are behind ConversionIngestPort (Part 9).',
-  },
-  {
-    file: 'involve/conversion-ingest.service.ts',
-    call: '@InjectModel(WalletAdjustment.name)',
-    ticket: '#6466',
-    why: 'The compensation read is behind ConversionIngestPort (Part 7). The service keeps the optional model as the switch that turns it on (the guard of findOrderCompensation) and hands it to applyPartnerReversal in its session form, which moves in Part 11; the form without a session is behind the port (Part 9).',
-  },
-  {
-    file: 'involve/conversion-ingest.service.ts',
-    call: '@InjectModel(BrandTermsVersion.name)',
-    ticket: '#6466',
-    why: 'The service no longer reads or hands on the brand-terms history: the purchase-terms stamp reads it behind ConversionIngestPort (Part 9). The parameter keeps its place because two constructions by position pass the next one (flaggedProgrammes) after it: the recorded kit (involve/testing/conversion-ingest-recording.ts) and involve/conversion-ingest.cap-currency-hold.mongo.spec.ts.',
-  },
-  // #6465 Part 11, which lists the whole involve folder. The founder-locked
-  // flagged-programme hold is #6398's; this Part does not edit it.
-  {
-    file: 'involve/flagged-programme-hold.service.ts',
-    call: '@InjectModel(Offer.name)',
-    ticket: '#6398',
-    why: 'The flagged-programme hold reads the programme a conversion names on the Offer model itself (the cap-currency hold reads through AffiliateCataloguePort since #6398 Part 7a). The file is founder-locked and moves behind the layer in #6398.',
-  },
-  {
-    file: 'involve/flagged-programme-hold.service.ts',
-    call: '@InjectModel(BrandTermsVersion.name)',
-    ticket: '#6398',
-    why: 'The hold reads the brand terms history for the purchase-terms stamp, so it compares a purchase with the cap that will pay it. The file is founder-locked and moves behind the layer in #6398.',
-  },
-  {
-    file: 'involve/involve.service.ts',
     call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: "The catalogue sync's one session bridge (sessionOf): inside a run, the cap-currency guard (settleCapCurrency) and the hide sweep (hideProgrammesMissingFromFeed), both #6398's, and the cashback answer's activity row (AdminActivityService.appendRequired) still take a MongoDB session, so their writes commit in the run. It goes when #6398 gives the two helpers a token and #6402 moves the admin activity module behind the layer.",
+    ticket: '#6403',
+    why: 'lockCashback, lockCashbackUnderFence and judgePartnerReversal still bridge a TransactionToken to a MongoDB session for conversion-cashback-lock and applyPartnerReversal.',
   },
+  // #6405 Part 6b: the merge write keeps one sessionOf for the record movers
+  // that still take a MongoDB session.
   {
-    file: 'involve/testing/involve-catalogue-switch.scenarios.ts',
+    file: 'admin/member-merge/member-merge-write.ts',
     call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: "The catalogue switch scenarios keep each run's session, so they can check that the session bridge of involve.service.ts hands the run's own session to the sweep, the held-currency clear and the activity row. It goes with that bridge (#6398, #6402).",
-  },
-  // #6396 Part 6. One exception excuses one call, and create, update and
-  // delete each pass the session to appendRequired.
-  {
-    file: 'flash-sale/flash-sale-admin.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6396',
-    why: 'Creating a campaign writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the campaign write. The admin activity module moves behind the layer in #6402 Part 3.',
-  },
-  {
-    file: 'flash-sale/flash-sale-admin.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6396',
-    why: 'Updating a campaign writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the campaign write. The admin activity module moves behind the layer in #6402 Part 3.',
-  },
-  {
-    file: 'flash-sale/flash-sale-admin.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6396',
-    why: 'Deleting a campaign writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the campaign write. The admin activity module moves behind the layer in #6402 Part 3.',
-  },
-  // #6402 Part 22b
-  {
-    file: 'admin/subscriptions/subscriptions.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: "A plan save writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the plan save's transaction (appendPlanActivity). The admin activity module moves behind the layer in #6402 Part 3.",
-  },
-  // #6402 Part 21b
-  {
-    file: 'admin/membership/membership.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: "A tier create, edit or delete writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the tier write's transaction (appendTierActivity). The admin activity module moves behind the layer in #6402 Part 3.",
-  },
-  // #6402 Part 33
-  {
-    file: 'admin/missing-orders/missing-orders.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: "A claim's hand-off or note writes its activity row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the transaction of the claim write (appendActivity). The admin activity module moves behind the layer in #6402 Part 3.",
-  },
-  // #6405 Part Q1a
-  {
-    file: 'admin/withdraw-fee-coupons/withdraw-fee-coupons.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: "A coupon create or edit writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the coupon write's transaction (appendActivity). The admin activity module moves behind the layer in #6402 Part 3.",
-  },
-  // #6405 Part Q1b
-  {
-    file: 'admin/mycashback-claim/admin-mycashback-claim.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: "A verify writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the link's transaction. The admin activity module moves behind the layer in #6402 Part 3.",
-  },
-  // #6402 Part 39: the admin/brand-grouping folder is listed; each service
-  // keeps its one sessionOf for the callers that still take a session.
-  {
-    file: 'admin/brand-grouping/brand-grouping.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: "A grouping's Apply and Undo write their activity row with AdminActivityService.appendRequired and touch the media registry with touchAttachInSession, which both still take a MongoDB session, so they commit in the unit's transaction (sessionOf). The admin activity module moves behind the layer in #6402 Part 3.",
-  },
-  {
-    file: 'admin/brand-grouping/brand-join.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: "A join and its Undo write their activity row with AdminActivityService.appendRequired, which still takes a MongoDB session, so the row commits in the unit's transaction (sessionOf). The admin activity module moves behind the layer in #6402 Part 3.",
-  },
-  // #6402 Part 30
-  {
-    file: 'admin/shop-links/shop-links-xtra-import.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: "An Xtra import's apply writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the transaction of the import's writes (appendImportActivity). The admin activity module moves behind the layer in #6402 Part 3.",
-  },
-  // #6402 Part 31
-  {
-    file: 'admin/partner-lists/partner-lists.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: "Accepting a list writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the accept's transaction (appendAcceptActivity). The admin activity module moves behind the layer in #6402 Part 3.",
-  },
-  // #6402 Part 32
-  {
-    file: 'admin/stuck-reservations/stuck-reservation-admin.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: "An adoption or a clear writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the transaction of the reservation write (appendActivity). The admin activity module moves behind the layer in #6402 Part 3.",
-  },
-  // #6402 Part 14
-  {
-    file: 'admin/user-admin/user-admin-service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: "Changing one's own password writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the transaction of the password write. The admin activity module moves behind the layer in #6402 Part 3.",
-  },
-  // #6402 Part 18
-  {
-    file: 'admin/roles/admin-role.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: "Creating, editing or deleting a custom role writes its activity event through the controller's recorder, AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the transaction of the catalog change (recordIn). The admin activity module moves behind the layer in #6402 Part 3.",
-  },
-  // #6402 Part 44: the root admin service. One exception per reference, each
-  // naming the ticket that moves it: #6405 for the money half, #6402 for the
-  // offer calls and the leftovers that the offer Parts did not remove.
-  {
-    file: 'admin/admin.service.ts',
-    call: '@InjectModel(Withdraw.name)',
     ticket: '#6405',
-    why: 'The withdrawal approval (updateRequestWithdraw) and the withdrawal list, search and summary (getWithdrawAll, getWithdrawSummary, buildWithdrawSearchClauses) read and write Withdraw. The money half of this service stays here until #6405 moves it behind the layer.',
-  },
-  {
-    file: 'admin/admin.service.ts',
-    call: '@InjectModel(WithdrawFeeCoupon.name)',
-    ticket: '#6405',
-    why: "The withdrawal approval hands the model to releaseWithdrawReservation, which gives a rejected or returned withdrawal's fee coupon back. The money half of this service stays here until #6405 moves it behind the layer.",
-  },
-  {
-    file: 'admin/admin.service.ts',
-    call: '@InjectModel(WithdrawFeeCouponRedemption.name)',
-    ticket: '#6405',
-    why: "The withdrawal approval hands the model to releaseWithdrawReservation, which releases the coupon's redemption row. The money half of this service stays here until #6405 moves it behind the layer.",
-  },
-  {
-    file: 'admin/admin.service.ts',
-    call: '@InjectModel(GoGoPassBenefitRedemption.name)',
-    ticket: '#6405',
-    why: 'The withdrawal approval hands the model to releaseWithdrawReservation, which gives the GoGoPass benefit slot back. The money half of this service stays here until #6405 moves it behind the layer.',
-  },
-  {
-    file: 'admin/admin.service.ts',
-    call: '@InjectModel(User.name)',
-    ticket: '#6405',
-    why: 'The withdrawal approval (payout user and merge refusal), the withdrawal search, the Involve conversion list and the manual conversion (addManualConversion) read User. The money half of this service stays here until #6405 moves it behind the layer.',
-  },
-  {
-    file: 'admin/admin.service.ts',
-    call: '@InjectModel(FeeRate.name)',
-    ticket: '#6405',
-    why: 'The fee rate and referral bonus reads and writes (getFeeRate, getReferralBonusPercent, updateFeeRate) and the conversion list and export read FeeRate. The money half of this service stays here until #6405 moves it behind the layer.',
-  },
-  {
-    file: 'admin/admin.service.ts',
-    call: '@InjectModel(Offer.name)',
-    ticket: '#6405',
-    why: 'The manual conversion (addManualConversion) reads Offer, which is the money half. saveTopBrands also hands the model to mirrorTopBrandExtraStoreFlags, an offer call that #6402 has not yet moved behind AdminTopBrandsPort (see the next-steps note of #6402 Part 44), so #6405 removes this reference only after that call has moved.',
-  },
-  {
-    file: 'admin/admin.service.ts',
-    call: '@InjectModel(Brand.name)',
-    ticket: '#6402',
-    why: 'No method reads brandModel any more: the offer Parts moved its last read. The parameter keeps its place because the constructor takes the next ports by position (AdminCategoryPort follows it). A later #6402 Part removes it with the constructor change.',
-  },
-  {
-    file: 'admin/admin.service.ts',
-    call: '@InjectModel(Conversion.name)',
-    ticket: '#6405',
-    why: 'The conversion list, summary, export, quarantine release, created-conversion reads and the manual conversion (addManualConversion) read and write Conversion. The money half of this service stays here until #6405 moves it behind the layer.',
-  },
-  {
-    file: 'admin/admin.service.ts',
-    call: '@InjectModel(TopBrandConfig.name)',
-    ticket: '#6402',
-    why: 'writeOfferUpdate and rejectOffer hand the model to syncOfferTopBrandMembership, which pulls a disabled or rejected offer out of the curated Top brands. Offer Parts 42 and 43 left this call. A later #6402 Part moves it onto AdminTopBrandsPort.',
-  },
-  {
-    file: 'admin/admin.service.ts',
-    call: '@InjectConnection()',
-    ticket: '#6405',
-    why: 'The withdrawal approval (updateRequestWithdraw) and the fee rate save (updateFeeRate) open their own transactions with connection.startSession. #6405 moves both onto TransactionPort.run with the rest of the money half.',
-  },
-  {
-    file: 'admin/admin.service.ts',
-    call: '@InjectModel(WithdrawMethod.name)',
-    ticket: '#6405',
-    why: 'The withdrawal approval flags a saved payout method when a transfer to it comes back (updateRequestWithdraw). The money half of this service stays here until #6405 moves it behind the layer.',
-  },
-  {
-    file: 'admin/admin.service.ts',
-    call: '@InjectModel(BrandTermsVersion.name)',
-    ticket: '#6405',
-    why: "The fee rate save (updateFeeRate) appends a brand_terms_versions row in the save's transaction when the fee or the global cap changes. The money half of this service stays here until #6405 moves it behind the layer.",
-  },
-  {
-    file: 'admin/admin.service.ts',
-    call: '@InjectModel(InvolveShop.name)',
-    ticket: '#6402',
-    why: "No method reads involveShopModel any more: the offer Parts moved the save warning's shop read. The parameter is optional and last of the models, and a spec that builds the service by position passes the next argument after it. A later #6402 Part removes it with the constructor change.",
-  },
-  {
-    file: 'admin/admin.service.ts',
-    call: 'created.save({session})',
-    ticket: '#6405',
-    why: 'updateFeeRate creates a fee rate row with created.save({ session }) inside its transaction. #6405 moves the fee rate save behind the layer with the rest of the money half.',
-  },
-  {
-    file: 'admin/admin.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: "appendActivityInRun hands a run's token to AdminActivityService.appendRequired, which keeps accepting a MongoDB session (its callers do not change), so the activity row commits in the transaction of the withdrawal approval and of the offer saves. The bridge goes when no caller passes a session.",
+    why: "The record movers (MemberMergeMoveContext.session) still take a MongoDB session, so the moved rows commit in the merge's transaction. They move behind the layer in #6405 Part 5, PR C.",
   },
   {
     file: 'quest-task-engine/account-registration.service.ts',
-    call: '@InjectConnection()',
+    call: 'isMongoDuplicateKey(error)',
     ticket: '#6403',
-    why: 'Registration still opens its own session. TransactionPort.run would wrap a duplicate key as DuplicateKeyError and change the compensating path, which still reads error.code 11000, and the recordings.',
+    why: 'AccountRegistrationPort.createUser is contract-pinned to throw { code: 11000 } for the compensating path outside a transaction; the service checks DuplicateKeyError || isMongoDuplicateKey(error).',
   },
-  {
-    file: 'quest-task-engine/account-registration.service.ts',
-    call: '@InjectModel(User.name)',
-    ticket: '#6403',
-    why: 'The referral helpers in this service still take the User model and a ClientSession. User moves behind the layer in #6399. The registration reads and writes go through AccountRegistrationPort.',
-  },
-  {
-    file: 'quest-task-engine/account-registration.service.ts',
-    call: '11000',
-    ticket: '#6403',
-    why: 'The compensating path keeps a committed account on 11000 and rethrows every other store error. Wrapping 11000 as DuplicateKeyError would change that branch and the recordings.',
-  },
-  // #6403 Part 9b, remainder: the lifecycle service. Its reads and writes
-  // go through ConversionLifecyclePort; the session and the duplicate reads
-  // below stay until the hooks and the revision fence take a token.
+  // #6403 Part 9b / Wave 4D-4c: QuestConversionLifecycleService moved to TransactionPort.run; the session bridge and duplicate check remain until hooks drop ClientSession.
   {
     file: 'quest-task-engine/conversion-lifecycle.service.ts',
-    call: '@InjectConnection()',
+    call: 'mongoSessionOf(tx)',
     ticket: '#6403',
-    why: "ingest still opens its own session: the callers' beforeWriteInTransaction and afterApplyInTransaction hooks and QuestRevisionFenceService.freezeMatchingInSession take that MongoDB session. TransactionPort.run would also wrap a duplicate key as DuplicateKeyError and change the retry paths below, which the PR A recordings (#7291) pin. The port's methods take the session's token (mongoTokenFor).",
+    why: "beforeWriteInTransaction and afterApplyInTransaction hooks (e.g. AdminActivityService.appendRequired) still accept a MongoDB ClientSession until #6402 completes.",
   },
   {
     file: 'quest-task-engine/conversion-lifecycle.service.ts',
-    call: '11000',
+    call: 'isMongoDuplicateKey(error)',
     ticket: '#6403',
-    why: 'The local isDuplicateKeyError reads code 11000 for the four retry paths below; a DuplicateKeyError has no code and would never match them.',
+    why: 'The local isDuplicateKeyError checks DuplicateKeyError || isMongoDuplicateKey(error) for the legacy and hook duplicate retry paths.',
   },
   {
     file: 'quest-task-engine/conversion-lifecycle.service.ts',
@@ -1015,31 +809,11 @@ export const EXCEPTIONS = Object.freeze([
     ticket: '#6403',
     why: 'An aborted ingest whose duplicate is the merchant-order claim reads the claim owner: another identity parks the notice as a conflict, the same identity retries once.',
   },
-  // #6402 Part 17
-  {
-    file: 'admin/admin-invite.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: "A password reset writes its activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the reset's transaction (appendResetActivity). The admin activity module moves behind the layer in #6402 Part 3.",
-  },
   {
     file: 'quest-task-engine/quest-task-state-inspector.service.ts',
     call: 'mongoSessionOf(tx)',
     ticket: '#6403',
-    why: 'The revision fence and the PointModule config mutation callback still accept the same native session. The callback must commit or roll back with the inspection, as in the PR A recordings.',
-  },
-  {
-    file: 'quest-task-engine/quest-outbox-consumer.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6403',
-    why: 'QuestTaskProgressService.applyOutboxInSession still writes the award through the native session. The award and the completion must commit or roll back together, as in the quest-outbox-consumer-p3 recordings.',
-  },
-  // #6403 Part 5
-  {
-    file: 'quest-provisional-score/quest-provisional-score.worker.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6403',
-    why: "The drain applies the prepared score with QuestProvisionalScoreService.applyPreparedInSession, which still takes a MongoDB session (#6968's recorded step 51 writes through that session inside the transaction), so the score rows commit in the transaction of the job's completion. A later part of #6403 has the score service take the run's token.",
+    why: 'touchSourceConfigFenceInSession takes tx directly; the PointModule config mutation callback (operation) still accepts a native ClientSession and must commit or roll back with the inspection, as in the PR A recordings.',
   },
   // #6403 Part 7: keep the operator context and the unported calls in place
   // while the evidence reads move.
@@ -1054,13 +828,6 @@ export const EXCEPTIONS = Object.freeze([
     call: 'getConnectionToken()',
     ticket: '#6403',
     why: 'The operator CLI still opens and ends its own MongoDB sessions through the exported context.',
-  },
-  // #6463 Part 18
-  {
-    file: 'offer/offer.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6402',
-    why: "The coupon create, edit and archive write their Platform activity event with AdminActivityService.appendRequired, which still takes a MongoDB session, so the event commits in the coupon write's run. The admin activity module moves behind the layer in #6402.",
   },
 ]);
 

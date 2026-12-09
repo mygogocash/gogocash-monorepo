@@ -49,7 +49,8 @@ function write(root, rel, body) {
 const JS = '_expo/static/js/web';
 
 /** A Metro module definition whose dependency map carries these async-import lists. */
-const metroModule = (id, paths) => `__d(function(g,r,i,a,m,e,d){},${id},{"0":1,"paths":${JSON.stringify(paths)}});\n`;
+const metroModule = (id, paths) =>
+  `__d(function(g,r,i,a,m,e,d){},${id},{"0":1,"paths":${JSON.stringify(paths).replace(/</g, '\\u003c')}});\n`;
 const url = (name) => `/${JS}/${name}`;
 
 /**

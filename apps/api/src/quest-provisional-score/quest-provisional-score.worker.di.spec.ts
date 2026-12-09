@@ -109,4 +109,49 @@ describe('QuestProvisionalScoreWorker wiring (#6403 Part 5)', () => {
       }).compile(),
     ).rejects.toThrow(message);
   });
+
+  it('passes a non-Mongo TransactionToken straight to applyPreparedInSession without mongoSessionOf (#6403)', async () => {
+    const prevMode = process.env.QUEST_PROVISIONAL_SCORE_MODE;
+    const prevConsumer = process.env.QUEST_PROVISIONAL_SCORE_CONSUMER_ENABLED;
+    process.env.QUEST_PROVISIONAL_SCORE_MODE = 'live';
+    process.env.QUEST_PROVISIONAL_SCORE_CONSUMER_ENABLED = 'true';
+    try {
+      const pgToken = { kind: 'transaction-token' as const };
+      const prepared = { outcome: 'apply' as const, quest_id: 'q1' };
+      const jobs = {
+        claimNextJob: jest.fn().mockResolvedValue({ _id: 'job-1' }),
+        findOwnedJob: jest.fn().mockResolvedValue({ _id: 'job-1' }),
+        completeJobInTransaction: jest.fn().mockResolvedValue(true),
+      };
+      const scoreService = {
+        prepare: jest.fn().mockResolvedValue(prepared),
+        applyPreparedInSession: jest.fn().mockResolvedValue({}),
+      };
+      const worker = new QuestProvisionalScoreWorker(
+        jobs as never,
+        {
+          run: async (fn: (tx: typeof pgToken) => Promise<unknown>) =>
+            fn(pgToken),
+        } as unknown as TransactionPort,
+        scoreService as never,
+        {} as never,
+      );
+      await expect(worker.drainOne(new Date(0))).resolves.toBe(true);
+      expect(scoreService.applyPreparedInSession).toHaveBeenCalledWith(
+        prepared,
+        pgToken,
+      );
+    } finally {
+      if (prevMode === undefined) {
+        delete process.env.QUEST_PROVISIONAL_SCORE_MODE;
+      } else {
+        process.env.QUEST_PROVISIONAL_SCORE_MODE = prevMode;
+      }
+      if (prevConsumer === undefined) {
+        delete process.env.QUEST_PROVISIONAL_SCORE_CONSUMER_ENABLED;
+      } else {
+        process.env.QUEST_PROVISIONAL_SCORE_CONSUMER_ENABLED = prevConsumer;
+      }
+    }
+  });
 });

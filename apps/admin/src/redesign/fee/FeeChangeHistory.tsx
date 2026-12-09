@@ -19,13 +19,13 @@ export const FEE_HISTORY_QUERY_KEY = ["admin", "fee-rate-history"] as const;
 const COLUMNS: DataTableColumn<FeeRateHistoryEntry>[] = [
   {
     key: "when",
-    header: "When",
+    header: "Date",
     width: "140px",
     cell: (entry) => <DateTimeCell value={entry.occurred_at} />,
   },
   {
     key: "who",
-    header: "Who",
+    header: "Changed by",
     width: "160px",
     cell: (entry) => (
       <TextCell sub={roleLabel(entry.actor.role) ?? undefined}>

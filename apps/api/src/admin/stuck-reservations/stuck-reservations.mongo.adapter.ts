@@ -1,9 +1,15 @@
-import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { Injectable, type FactoryProvider } from '@nestjs/common';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Collection, Model } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { currentWriteFence } from 'src/common/scheduler-lock/scheduler-fence';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import {
+  mongoSessionOf,
+  POSTGRES_POOL_MISSING_MESSAGE,
+} from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import {
   AFFILIATE_MINT_RESERVATION_COLLECTION,
@@ -18,6 +24,7 @@ import {
   type StuckReservationAdoption,
   type StuckReservationRecord,
 } from './stuck-reservations.port';
+import { PostgresStuckReservationsAdapter } from './stuck-reservations.postgres.adapter';
 
 /**
  * `StuckReservationsPort` on MongoDB (#6402 Part 32). The reservations have
@@ -216,7 +223,28 @@ export class MongoStuckReservationsAdapter extends StuckReservationsPort {
   }
 }
 
-export const STUCK_RESERVATIONS_PORT_PROVIDER: Provider = {
-  provide: StuckReservationsPort,
-  useClass: MongoStuckReservationsAdapter,
-};
+export const STUCK_RESERVATIONS_PORT_PROVIDER: FactoryProvider<StuckReservationsPort> =
+  {
+    provide: StuckReservationsPort,
+    inject: [
+      { token: POSTGRES_POOL, optional: true },
+      { token: getModelToken(Deeplink.name), optional: true },
+    ],
+    useFactory: (
+      pool: Pool | null | undefined,
+      deeplinkModel: Model<Deeplink> | undefined,
+    ): StuckReservationsPort => {
+      if (resolveDataStoreConfig(process.env).store === 'postgres') {
+        if (!pool) {
+          throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+        }
+        return new PostgresStuckReservationsAdapter(pool);
+      }
+      if (!deeplinkModel) {
+        throw new Error(
+          'Deeplink model is missing for MongoDB stuck-reservations port.',
+        );
+      }
+      return new MongoStuckReservationsAdapter(deeplinkModel);
+    },
+  };

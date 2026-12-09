@@ -96,6 +96,8 @@
  * (the API reads the members); two fixture photos.
  */
 
+import { escapeHtml } from "@/lib/securityPrimitives";
+
 import {
   ADMIN_V2_CATALOG_PRODUCT_CHANGED_CODE,
   ADMIN_V2_CATALOG_PRODUCT_CHANGED_MESSAGE,
@@ -197,6 +199,7 @@ import {
   type UserLocale,
 } from "@gogocash/contracts";
 import { mockAdminUsers } from "@/app/api/mock/data";
+import { slugifyWithSeparator, trimEdgeChar } from "@/lib/securityPrimitives";
 import type {
   CustomerInboxMessage,
   CustomerInboxThread,
@@ -314,13 +317,12 @@ function copy<T>(value: T): T {
 
 /** The API's `normalizeSlugSegment(value, 120)`. */
 function normalizeSlug(value: string): string {
-  return value
+  const collapsed = value
     .trim()
     .toLowerCase()
     .slice(0, ADMIN_V2_SHOP_SLUG_MAX_LENGTH)
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+/, "")
-    .replace(/-+$/, "");
+    .replace(/[^a-z0-9]+/g, "-");
+  return trimEdgeChar(collapsed, "-");
 }
 
 /** `@Type(() => Number) @IsInt() @Min(1) @Max(max)` as the ValidationPipe reports it: Max, Min, IsInt. */
@@ -1332,12 +1334,7 @@ function rolesList(empty: boolean): AdminV2RolesResponse {
 
 /** The id `createRole` derives from a label, before any `_2` suffix (roleStore's slugify). */
 function roleIdFor(label: string): string {
-  const slug = label
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "");
-  return slug || "role";
+  return slugifyWithSeparator(label, "_") || "role";
 }
 
 function labelTaken(label: string, exceptId?: string): boolean {
@@ -1778,14 +1775,6 @@ const PRACTICE_SIGN_OFF: Record<UserLocale, string> = {
   th: "ทีมงาน GoGoCash",
   vi: "Đội ngũ GoGoCash",
 };
-
-function escapeHtml(text: string): string {
-  return text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-}
 
 /**
  * The query value the API reads: absent is the default, one known value is

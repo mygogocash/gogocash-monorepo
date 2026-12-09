@@ -14,15 +14,19 @@ import {
  * hold. Without them every admin shares one rate-limit bucket.
  */
 describe("adminForwarderHeaders", () => {
-  const original = process.env.ADMIN_FORWARDER_SECRET;
+  const originalSecret = process.env.ADMIN_FORWARDER_SECRET;
+  const originalAdminRuntime = process.env.ADMIN_RUNTIME;
 
   beforeEach(() => {
+    delete process.env.ADMIN_RUNTIME;
     process.env.ADMIN_FORWARDER_SECRET = "forwarder-secret";
   });
 
   afterEach(() => {
-    if (original === undefined) delete process.env.ADMIN_FORWARDER_SECRET;
-    else process.env.ADMIN_FORWARDER_SECRET = original;
+    if (originalSecret === undefined) delete process.env.ADMIN_FORWARDER_SECRET;
+    else process.env.ADMIN_FORWARDER_SECRET = originalSecret;
+    if (originalAdminRuntime === undefined) delete process.env.ADMIN_RUNTIME;
+    else process.env.ADMIN_RUNTIME = originalAdminRuntime;
     // @ts-expect-error test cleanup of a simulated browser global
     delete globalThis.window;
   });
@@ -75,11 +79,36 @@ describe("adminForwarderHeaders", () => {
     globalThis.window = {};
     expect(adminForwarderHeaders({ "x-real-ip": "203.0.113.7" })).toEqual({});
   });
+
+  it("given Cloudflare Workers runtime > then forwards CF-Connecting-IP and ignores X-Real-IP and X-Forwarded-For", () => {
+    process.env.ADMIN_RUNTIME = "cloudflare-workers";
+    expect(
+      adminForwarderHeaders(
+        new Headers({
+          "CF-Connecting-IP": " 198.51.100.42 ",
+          "X-Real-IP": "203.0.113.7",
+          "X-Forwarded-For": "2.2.2.2, 3.3.3.3",
+        }),
+      ),
+    ).toEqual({
+      "x-admin-forwarder": "forwarder-secret",
+      "x-admin-client-ip": "198.51.100.42",
+    });
+    expect(
+      adminForwarderHeaders({
+        "x-real-ip": "203.0.113.7",
+        "x-forwarded-for": "2.2.2.2",
+      }),
+    ).toEqual({
+      "x-admin-forwarder": "forwarder-secret",
+    });
+  });
 });
 
 describe("adminForwarderMisconfigured", () => {
   const KEYS = [
     "ADMIN_FORWARDER_SECRET",
+    "ADMIN_RUNTIME",
     "RAILWAY_ENVIRONMENT",
     "RAILWAY_ENVIRONMENT_NAME",
     "RAILWAY_PROJECT_ID",
@@ -123,6 +152,21 @@ describe("adminForwarderMisconfigured", () => {
 
   it("given off Railway with no secret > then is not misconfigured, even in NODE_ENV production", () => {
     vi.stubEnv("NODE_ENV", "production");
+
+    expect(adminForwarderMisconfigured()).toBe(false);
+  });
+
+  it("given Cloudflare Workers and no or blank secret > then is misconfigured", () => {
+    process.env.ADMIN_RUNTIME = "cloudflare-workers";
+    expect(adminForwarderMisconfigured()).toBe(true);
+
+    process.env.ADMIN_FORWARDER_SECRET = "   ";
+    expect(adminForwarderMisconfigured()).toBe(true);
+  });
+
+  it("given Cloudflare Workers and the secret > then is not misconfigured", () => {
+    process.env.ADMIN_RUNTIME = "cloudflare-workers";
+    process.env.ADMIN_FORWARDER_SECRET = "forwarder-secret";
 
     expect(adminForwarderMisconfigured()).toBe(false);
   });

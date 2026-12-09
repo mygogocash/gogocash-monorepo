@@ -1,4 +1,7 @@
 import { CommerceService } from './commerce.service';
+import { MongoCommerceCartAdapter } from './commerce-cart.mongo.adapter';
+import { MongoCommerceOrdersAdapter } from './commerce-orders.mongo.adapter';
+import { MongoCatalogProductsAdapter } from './catalog-products.mongo.adapter';
 
 /*
  * `GET /commerce/orders` is a signed-in member reading their own orders. The
@@ -49,11 +52,13 @@ function makeService(rows: unknown[]) {
   const orderModel = { find };
   const service = new CommerceService(
     {} as never,
-    {} as never,
-    orderModel as never,
-    {} as never,
-    {} as never,
-    {} as never,
+    new MongoCommerceCartAdapter({} as never),
+    new MongoCatalogProductsAdapter({} as never),
+    new MongoCommerceOrdersAdapter(
+      orderModel as never,
+      {} as never,
+      {} as never,
+    ),
   );
   return { service, find };
 }

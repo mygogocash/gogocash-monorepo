@@ -24,7 +24,6 @@ import {
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 import { CountriesService } from 'src/countries/countries.service';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import { TransactionPort } from 'src/data-access/transaction.port';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
 import { R2ObjectStorageService } from 'src/media/r2-object-storage.service';
@@ -191,7 +190,7 @@ export class FloatingWidgetService {
       });
       const saved = await this.sets.replaceWidgets(code, merged, tx);
 
-      await this.activity.appendRequired(
+      await this.activity.appendRequiredInTx(
         {
           actor_type: 'admin',
           actor_id: actor.id,
@@ -214,10 +213,7 @@ export class FloatingWidgetService {
             motions: stored.map((widget) => widget.motion),
           },
         },
-        // AdminActivityService still takes a MongoDB session: the token
-        // carries it, so the row commits with the set, until that service
-        // moves behind the layer (#6402).
-        mongoSessionOf(tx),
+        tx,
       );
       return saved;
     });

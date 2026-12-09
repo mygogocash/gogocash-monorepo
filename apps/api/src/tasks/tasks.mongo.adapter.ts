@@ -1,6 +1,11 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model, QueryFilter } from 'mongoose';
+import type { Pool } from 'pg';
+
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
 import {
   anomalousApprovedConversionStatusMongoMatch,
@@ -35,6 +40,7 @@ import {
 } from './legacy-purchase-writer';
 import { legacyQuestRewardFilter } from './legacy-reward-identity';
 import type { LegacyRewardManifest } from './legacy-reward-manifest';
+import { PostgresTasksAdapter } from './tasks.postgres.adapter';
 import {
   TasksPort,
   type ConversionRef,
@@ -353,8 +359,58 @@ export class MongoTasksAdapter extends TasksPort {
   }
 }
 
-/** The tasks port, on MongoDB, for the tasks module. */
+/**
+ * The tasks port, routed by `resolveDataStoreConfig()` for the tasks module.
+ * In `postgres` mode `POSTGRES_POOL` is required (fails closed if missing);
+ * in `mongo` mode all seven Mongoose models must be available.
+ */
 export const TASKS_PORT_PROVIDER: Provider = {
   provide: TasksPort,
-  useClass: MongoTasksAdapter,
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Conversion.name), optional: true },
+    { token: getModelToken(QuestConversionTransition.name), optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+    { token: getModelToken(Quest.name), optional: true },
+    { token: getModelToken(User.name), optional: true },
+    { token: getModelToken(FeeRate.name), optional: true },
+    { token: getModelToken(ReferralPayout.name), optional: true },
+  ],
+  useFactory: (
+    pool?: Pool,
+    conversionModel?: Model<Conversion>,
+    questConversionTransitionModel?: Model<QuestConversionTransition>,
+    offerModel?: Model<Offer>,
+    questModel?: Model<Quest>,
+    userModel?: Model<User>,
+    feeRateModel?: Model<FeeRate>,
+    referralPayoutModel?: Model<ReferralPayout>,
+  ): TasksPort => {
+    if (resolveDataStoreConfig().store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresTasksAdapter(pool);
+    }
+    if (
+      !conversionModel ||
+      !questConversionTransitionModel ||
+      !offerModel ||
+      !questModel ||
+      !userModel ||
+      !feeRateModel ||
+      !referralPayoutModel
+    ) {
+      throw new Error('Mongoose models must be provided for MongoTasksAdapter');
+    }
+    return new MongoTasksAdapter(
+      conversionModel,
+      questConversionTransitionModel,
+      offerModel,
+      questModel,
+      userModel,
+      feeRateModel,
+      referralPayoutModel,
+    );
+  },
 };

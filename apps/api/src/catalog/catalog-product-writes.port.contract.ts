@@ -42,6 +42,13 @@ export interface CatalogProductWritesContractHarness {
     outcome: 'commit' | 'abort',
     work: (session: ClientSession) => Promise<T>,
   ): Promise<T>;
+  /**
+   * Whether `updateAtVersion` allows a negative `price_amount` (Mongo skips
+   * schema validators on `findOneAndUpdate`; Postgres enforces
+   * `catalog_products_price_amount_min CHECK (price_amount >= 0)`). Defaults
+   * to `true`.
+   */
+  allowsNegativePriceUpdate?: boolean;
 }
 
 const id = (n: number) =>
@@ -488,6 +495,7 @@ export function describeCatalogProductWritesPortContract(
       });
 
       it("does not run the schema's validators on the update", async () => {
+        if (h.allowsNegativePriceUpdate === false) return;
         await h.storeProducts(product(2));
 
         await expect(

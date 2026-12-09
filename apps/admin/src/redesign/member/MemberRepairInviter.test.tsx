@@ -535,5 +535,9 @@ describe("MemberRepairInviter: the history chip never says 0 for a count it does
     renderInviter();
     const block = sectionOf("Repair history");
     expect(await within(block).findByText("1 repair")).toBeTruthy();
+    const table = await screen.findByRole("table", { name: "Repair history" });
+    expect(
+      within(table).getByRole("columnheader", { name: "Changed by" }),
+    ).toBeTruthy();
   });
 });

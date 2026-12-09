@@ -50,6 +50,7 @@ import {
 } from '../summary/admin-v2-summary';
 import {
   CreditScoresPort,
+  DEFAULT_CREDIT_SCORE_TIERS,
   NO_CREDIT_TIER,
   type CreditScoreListQuery,
 } from './credit-scores.port';
@@ -327,80 +328,7 @@ export class CreditScoresService {
     // superadmin PUT remains the explicit creation path; until then every
     // reader gets the same non-persisted domain default.
     return this.toPublicConfig({
-      tiers: [
-        // #1426 — `benefit_keys` is what the customer app consumes; `benefits`
-        // stays admin-facing prose. Keys are CUMULATIVE up the ladder so a tier
-        // lists everything it grants, not only what it adds. The key vocabulary
-        // is chosen to match copy the app already ships translated — see
-        // RATING_BENEFIT_COPY in apps/app/src/rating/ratingBenefits.ts.
-        {
-          name: 'Bronze',
-          min_score: 0,
-          max_score: 200,
-          color: '#CD7F32',
-          benefits: ['Basic cashback'],
-          benefit_keys: [
-            'cashback_every_purchase',
-            'standard_payout',
-            'all_quests',
-          ],
-        },
-        {
-          name: 'Silver',
-          min_score: 201,
-          max_score: 500,
-          color: '#C0C0C0',
-          benefits: ['Basic cashback', 'Priority support'],
-          benefit_keys: [
-            'cashback_every_purchase',
-            'standard_payout',
-            'all_quests',
-            'priority_support',
-            'exclusive_quests',
-          ],
-        },
-        {
-          name: 'Gold',
-          min_score: 501,
-          max_score: 800,
-          color: '#FFD700',
-          benefits: [
-            'Enhanced cashback',
-            'Priority support',
-            'Exclusive offers',
-          ],
-          benefit_keys: [
-            'cashback_every_purchase',
-            'standard_payout',
-            'all_quests',
-            'priority_support',
-            'exclusive_quests',
-            'exclusive_offers',
-          ],
-        },
-        {
-          name: 'Platinum',
-          min_score: 801,
-          max_score: 1000,
-          color: '#E5E4E2',
-          benefits: [
-            'Maximum cashback',
-            'VIP support',
-            'Exclusive offers',
-            'Early access',
-          ],
-          benefit_keys: [
-            'cashback_every_purchase',
-            'standard_payout',
-            'all_quests',
-            'priority_support',
-            'exclusive_quests',
-            'exclusive_offers',
-            'vip_support',
-            'early_access',
-          ],
-        },
-      ],
+      tiers: DEFAULT_CREDIT_SCORE_TIERS,
       weights: {
         conversion_count: 0.25,
         total_spend: 0.25,
@@ -774,6 +702,11 @@ export class CreditScoresService {
     assertMemberNotErased(user);
 
     const config = await this.getConfig();
+    if (newScore > config.max_score) {
+      throw new BadRequestException(
+        `newScore (${newScore}) must not exceed max_score (${config.max_score})`,
+      );
+    }
     const previousScore = user.credit_score ?? 0;
     const previousTier = user.credit_tier ?? 'none';
     const newTier = this.determineTier(newScore, config.tiers);

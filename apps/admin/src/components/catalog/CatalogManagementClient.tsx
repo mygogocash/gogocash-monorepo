@@ -10,6 +10,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { catalogApi } from "@/lib/api/catalogApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { slugifyWithSeparator } from "@/lib/securityPrimitives";
 import { usePermissions } from "@/hooks/usePermissions";
 import type {
   CatalogBanner,
@@ -157,10 +158,7 @@ export default function CatalogManagementClient({ section }: Props) {
         throw new Error("Create a shop profile before adding products.");
       return catalogApi.createProduct({
         title: draftProductTitle,
-        slug: draftProductTitle
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, "-")
-          .replace(/^-+|-+$/g, ""),
+        slug: slugifyWithSeparator(draftProductTitle, "-"),
         brand_id: firstShop._id,
         shop_slug: firstShop.shop_slug,
         default_sku: "default",
@@ -182,10 +180,7 @@ export default function CatalogManagementClient({ section }: Props) {
     mutationFn: () => {
       if (!draftShopBrandId)
         throw new Error("Select a brand to create a shop.");
-      const slug = draftShopSlug
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-+|-+$/g, "");
+      const slug = slugifyWithSeparator(draftShopSlug, "-");
       return catalogApi.updateShop(draftShopBrandId, {
         shop_slug: slug,
         shop_status: "published",

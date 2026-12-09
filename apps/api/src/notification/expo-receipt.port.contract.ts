@@ -29,6 +29,13 @@ export type ExpoReceiptSeed = {
   createdAt?: Date;
 };
 
+export interface ExpoReceiptContractCapabilities {
+  /** PG `0047` declares `available_at timestamptz NOT NULL`. */
+  supportsNullAvailableAt?: boolean;
+  /** PG `0047` enforces `expo_push_receipts_status_check` enum constraint. */
+  supportsUnknownStatus?: boolean;
+}
+
 export interface ExpoReceiptContractHarness {
   port(): ExpoReceiptPort;
   reset(): Promise<void>;
@@ -40,6 +47,7 @@ export interface ExpoReceiptContractHarness {
   refusedReceiptId: string;
   /** A port whose database fails every read and refuses every write. */
   brokenPort(): ExpoReceiptPort;
+  capabilities?: ExpoReceiptContractCapabilities;
 }
 
 const NOW = new Date(Date.UTC(2026, 10, 16, 12, 0, 0));
@@ -153,6 +161,19 @@ export function describeExpoReceiptPortContract(
           },
         ],
       ])('refuses a row that is %s', async (_label, fields) => {
+        if (
+          'available_at' in fields &&
+          fields.available_at === null &&
+          h.capabilities?.supportsNullAvailableAt === false
+        ) {
+          return;
+        }
+        if (
+          fields.status === 'weird' &&
+          h.capabilities?.supportsUnknownStatus === false
+        ) {
+          return;
+        }
         const [id] = await h.seed([row(fields)]);
         await expect(h.port().claimNext(claimAt(NOW))).resolves.toBeNull();
         expect((await storedBy(id)).status).toBe(fields.status);

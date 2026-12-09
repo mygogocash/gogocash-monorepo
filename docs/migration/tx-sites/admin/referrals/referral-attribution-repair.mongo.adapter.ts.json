@@ -1,0 +1,25 @@
+{
+  "file": "admin/referrals/referral-attribution-repair.mongo.adapter.ts",
+  "wrappers": [
+    {
+      "name": "transaction",
+      "file": "admin/referrals/referral-attribution-repair.mongo.adapter.ts",
+      "reach": "function"
+    }
+  ],
+  "sites": [
+    {
+      "kind": "wrapper",
+      "file": "admin/referrals/referral-attribution-repair.mongo.adapter.ts",
+      "enclosing": "MongoReferralAttributionRepairAdapter.store > transaction",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "fn"
+      ],
+      "unresolved": true
+    }
+  ]
+}
