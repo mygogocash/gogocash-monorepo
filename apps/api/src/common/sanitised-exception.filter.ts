@@ -392,6 +392,12 @@ export class SanitisedExceptionFilter implements ExceptionFilter {
               (body as { current_stock?: unknown }).current_stock,
             )
           : undefined;
+      const canRequestAccess =
+        code === 'ADMIN_ACCESS_NOT_WHITELISTED' &&
+        typeof (body as { canRequestAccess?: unknown }).canRequestAccess ===
+          'boolean'
+          ? (body as { canRequestAccess: boolean }).canRequestAccess
+          : undefined;
       return {
         code,
         ...(referenceCounts ? { reference_counts: referenceCounts } : {}),
@@ -402,6 +408,7 @@ export class SanitisedExceptionFilter implements ExceptionFilter {
         ...(remediation ? { remediation } : {}),
         ...(trackedStatus ? { tracked_status: trackedStatus } : {}),
         ...(currentStock ? { current_stock: currentStock } : {}),
+        ...(canRequestAccess !== undefined ? { canRequestAccess } : {}),
       };
     })();
 

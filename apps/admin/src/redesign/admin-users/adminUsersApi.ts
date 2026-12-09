@@ -11,6 +11,29 @@ import type {
   RolesResponse,
 } from "@/types/api";
 
+export type AdminAccessRequestStatus = "pending" | "approved" | "rejected";
+
+export type AdminAccessRequestItem = {
+  id: string;
+  email: string;
+  displayName: string | null;
+  purpose: string;
+  requestedRole: string;
+  requestedMarkets: string[];
+  status: AdminAccessRequestStatus;
+  reviewNote: string | null;
+  reviewedAt: string | null;
+  reviewedByLabel: string | null;
+  grantedRole: string | null;
+  grantedScopeKind: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type AdminAccessRequestsListResponse = {
+  items: AdminAccessRequestItem[];
+};
+
 export function listAdminUsers(
   query: AdminUsersQuery = {},
 ): Promise<AdminUsersResponse> {
@@ -49,4 +72,25 @@ export function listAdminRegions(): Promise<AdminRegionRecord[]> {
 
 export function listAdminRoles(): Promise<RolesResponse> {
   return apiClient.getRoles();
+}
+
+export function listAdminAccessRequests(
+  status: AdminAccessRequestStatus | "all" = "pending",
+  limit = 50,
+): Promise<AdminAccessRequestsListResponse> {
+  return apiClient.getAdminAccessRequests(status, limit);
+}
+
+export function approveAdminAccessRequest(
+  id: string,
+  payload: { role: string; scope?: AdminGeoScope; note?: string },
+) {
+  return apiClient.approveAdminAccessRequest(id, payload);
+}
+
+export function rejectAdminAccessRequest(
+  id: string,
+  payload: { note?: string },
+) {
+  return apiClient.rejectAdminAccessRequest(id, payload);
 }
