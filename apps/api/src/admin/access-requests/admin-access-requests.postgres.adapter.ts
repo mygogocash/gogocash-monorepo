@@ -9,6 +9,8 @@ import {
   type PgPoolExecutor,
   type PgRawSql,
 } from 'src/data-access/postgres/pg-sql';
+import { postgresExecutorOf } from 'src/data-access/postgres/transaction.postgres.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 
 import {
   AdminAccessRequestsPort,
@@ -107,13 +109,31 @@ export class PostgresAdminAccessRequestsAdapter extends AdminAccessRequestsPort 
     return row ? toRow(row) : null;
   }
 
+  async findByIdForUpdate(
+    id: string,
+    tx?: TransactionToken | null,
+  ): Promise<AdminAccessRequestRow | null> {
+    const normalizedId = String(id).trim();
+    if (!normalizedId) return null;
+    const exec = tx ? postgresExecutorOf(tx) : this.db;
+    const row = await exec.queryOne<AccessRequestSqlRow>(
+      pgSql`SELECT *
+            FROM ${this.table}
+            WHERE id = ${normalizedId}
+            FOR UPDATE`,
+    );
+    return row ? toRow(row) : null;
+  }
+
   async upsertPending(
     input: CreatePendingAccessRequestInput,
+    tx?: TransactionToken | null,
   ): Promise<AdminAccessRequestRow> {
     const id = new Types.ObjectId().toHexString();
     const email = input.email.trim().toLowerCase();
     const nowIso = new Date().toISOString();
-    const row = await this.db.queryOne<AccessRequestSqlRow>(
+    const exec = tx ? postgresExecutorOf(tx) : this.db;
+    const row = await exec.queryOne<AccessRequestSqlRow>(
       pgSql`INSERT INTO ${this.table} (
               id, email, display_name, purpose, requested_role,
               requested_markets, status, created_at, updated_at
@@ -161,9 +181,11 @@ export class PostgresAdminAccessRequestsAdapter extends AdminAccessRequestsPort 
 
   async markApproved(
     input: ApproveAccessRequestInput,
+    tx?: TransactionToken | null,
   ): Promise<AdminAccessRequestRow | null> {
     const nowIso = new Date().toISOString();
-    const row = await this.db.queryOne<AccessRequestSqlRow>(
+    const exec = tx ? postgresExecutorOf(tx) : this.db;
+    const row = await exec.queryOne<AccessRequestSqlRow>(
       pgSql`UPDATE ${this.table}
             SET status = 'approved',
                 reviewed_by_id = ${input.reviewedById},
@@ -183,9 +205,11 @@ export class PostgresAdminAccessRequestsAdapter extends AdminAccessRequestsPort 
 
   async markRejected(
     input: RejectAccessRequestInput,
+    tx?: TransactionToken | null,
   ): Promise<AdminAccessRequestRow | null> {
     const nowIso = new Date().toISOString();
-    const row = await this.db.queryOne<AccessRequestSqlRow>(
+    const exec = tx ? postgresExecutorOf(tx) : this.db;
+    const row = await exec.queryOne<AccessRequestSqlRow>(
       pgSql`UPDATE ${this.table}
             SET status = 'rejected',
                 reviewed_by_id = ${input.reviewedById},

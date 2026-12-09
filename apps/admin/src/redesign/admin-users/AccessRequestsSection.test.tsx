@@ -19,9 +19,16 @@ vi.mock("./adminUsersApi", () => ({
   rejectAdminAccessRequest: apiMock.rejectAdminAccessRequest,
 }));
 
-vi.mock("next-auth/react", () => ({
-  useSession: () => ({ data: { user: { id: "me" } }, status: "authenticated" }),
-}));
+vi.mock("next-auth/react", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("next-auth/react")>();
+  return {
+    ...actual,
+    useSession: () => ({
+      data: { user: { id: "me" } },
+      status: "authenticated",
+    }),
+  };
+});
 
 describe("AccessRequestsSection", () => {
   afterEach(() => {
@@ -83,6 +90,7 @@ describe("AccessRequestsSection", () => {
         note: undefined,
       }),
     );
+    expect(document.activeElement).not.toBe(document.body);
     expect(onToast).toHaveBeenCalledWith(
       expect.objectContaining({
         title: "Approved new.teammate@gogocash.co",
@@ -90,7 +98,7 @@ describe("AccessRequestsSection", () => {
     );
   });
 
-  it("rejects a pending request with an optional note", async () => {
+  it("rejects a pending request with an optional note and keeps focus on a visible control", async () => {
     const user = userEvent.setup();
     const onToast = vi.fn();
     apiMock.listAdminAccessRequests.mockResolvedValue({
@@ -139,8 +147,96 @@ describe("AccessRequestsSection", () => {
         note: "Use PostHog instead.",
       }),
     );
+    expect(document.activeElement).not.toBe(document.body);
     expect(onToast).toHaveBeenCalledWith(
       expect.objectContaining({ title: "Rejected other@gogocash.co" }),
+    );
+  });
+
+  it("keeps filters visible when empty, includes PH/LA scopes, refetches on remount, and locks unknown outcomes until checked", async () => {
+    const user = userEvent.setup();
+    const queryClient = makeTestQueryClient();
+    apiMock.listAdminAccessRequests.mockResolvedValueOnce({ items: [] });
+
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <AccessRequestsSection
+          usersQueryKey={["admin", "admin-users"]}
+          onToast={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() =>
+      expect(screen.getByText("No pending requests.")).toBeInTheDocument(),
+    );
+    expect(
+      screen.getByRole("button", { name: "Approved" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Rejected" }),
+    ).toBeInTheDocument();
+
+    view.unmount();
+
+    const pendingItem = {
+      id: "req-3",
+      email: "ph.ops@gogocash.co",
+      displayName: "Ana",
+      purpose: "Manage Philippines offers.",
+      requestedRole: "editor",
+      requestedMarkets: ["PH"],
+      status: "pending",
+      reviewNote: null,
+      reviewedAt: null,
+      reviewedByLabel: null,
+      grantedRole: null,
+      grantedScopeKind: null,
+      createdAt: "2026-12-09T07:00:00.000Z",
+      updatedAt: "2026-12-09T07:00:00.000Z",
+    };
+    apiMock.listAdminAccessRequests.mockResolvedValue({ items: [pendingItem] });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AccessRequestsSection
+          usersQueryKey={["admin", "admin-users"]}
+          onToast={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() =>
+      expect(screen.getByText(/ph\.ops@gogocash\.co/)).toBeInTheDocument(),
+    );
+
+    await user.click(screen.getByRole("button", { name: "Approve" }));
+    const scopeSelect = screen.getByLabelText("Countries") as HTMLSelectElement;
+    expect(Array.from(scopeSelect.options).map((o) => o.value)).toEqual([
+      "hq",
+      "country:TH",
+      "country:VN",
+      "country:PH",
+      "country:LA",
+    ]);
+
+    apiMock.approveAdminAccessRequest.mockRejectedValueOnce(
+      new Error("network timeout"),
+    );
+    await user.click(screen.getByRole("button", { name: "Grant access" }));
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Grant access" }),
+      ).toBeDisabled(),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Check if it was saved" }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Grant access" }),
+      ).toBeEnabled(),
     );
   });
 });

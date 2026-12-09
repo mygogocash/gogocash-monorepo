@@ -1,3 +1,5 @@
+import type { TransactionToken } from 'src/data-access/transaction.port';
+
 import type { AdminGeoScope } from '../scope/admin-geo-scope';
 
 export type AdminAccessRequestStatus = 'pending' | 'approved' | 'rejected';
@@ -53,8 +55,14 @@ export abstract class AdminAccessRequestsPort {
 
   abstract findById(id: string): Promise<AdminAccessRequestRow | null>;
 
+  abstract findByIdForUpdate(
+    id: string,
+    tx?: TransactionToken | null,
+  ): Promise<AdminAccessRequestRow | null>;
+
   abstract upsertPending(
     input: CreatePendingAccessRequestInput,
+    tx?: TransactionToken | null,
   ): Promise<AdminAccessRequestRow>;
 
   abstract listByStatus(
@@ -64,9 +72,11 @@ export abstract class AdminAccessRequestsPort {
 
   abstract markApproved(
     input: ApproveAccessRequestInput,
+    tx?: TransactionToken | null,
   ): Promise<AdminAccessRequestRow | null>;
 
   abstract markRejected(
     input: RejectAccessRequestInput,
+    tx?: TransactionToken | null,
   ): Promise<AdminAccessRequestRow | null>;
 }

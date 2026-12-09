@@ -1,5 +1,7 @@
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 
+import type { TransactionToken } from 'src/data-access/transaction.port';
+
 import {
   AdminAccessRequestsPort,
   type AdminAccessRequestRow,
@@ -29,8 +31,16 @@ export class UnsupportedMongoAdminAccessRequestsAdapter extends AdminAccessReque
     unavailable();
   }
 
+  async findByIdForUpdate(
+    _id: string,
+    _tx?: TransactionToken | null,
+  ): Promise<AdminAccessRequestRow | null> {
+    unavailable();
+  }
+
   async upsertPending(
     _input: CreatePendingAccessRequestInput,
+    _tx?: TransactionToken | null,
   ): Promise<AdminAccessRequestRow> {
     unavailable();
   }
@@ -44,12 +54,14 @@ export class UnsupportedMongoAdminAccessRequestsAdapter extends AdminAccessReque
 
   async markApproved(
     _input: ApproveAccessRequestInput,
+    _tx?: TransactionToken | null,
   ): Promise<AdminAccessRequestRow | null> {
     unavailable();
   }
 
   async markRejected(
     _input: RejectAccessRequestInput,
+    _tx?: TransactionToken | null,
   ): Promise<AdminAccessRequestRow | null> {
     unavailable();
   }

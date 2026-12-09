@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Optional,
   Param,
   Post,
   Query,
@@ -21,6 +22,8 @@ import { AdminForwarderGuard } from '../../auth/admin-forwarder.guard';
 import { RateLimit } from '../../auth/rate-limit.decorator';
 import { RateLimitGuard } from '../../auth/rate-limit.guard';
 import { requireAdminActor } from '../activity/admin-activity.actor';
+import { recordAdminRead } from '../activity/admin-activity-read';
+import { AdminActivityService } from '../activity/admin-activity.service';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { Roles } from '../roles.decorator';
 import { RolesGuard } from '../roles.guard';
@@ -63,7 +66,8 @@ export class AdminAccessRequestsController {
 
   constructor(
     private readonly service: AdminAccessRequestsService,
-    private readonly adminScope?: AdminScopeService,
+    private readonly adminActivity: AdminActivityService,
+    @Optional() private readonly adminScope?: AdminScopeService,
   ) {}
 
   @UseGuards(AdminForwarderGuard, RateLimitGuard)
@@ -106,7 +110,17 @@ export class AdminAccessRequestsController {
   ) {
     requireAdminActor(req);
     await requireGlobalSettingWrite(this.adminScope, req);
-    return this.service.list(query.status ?? 'pending', query.limit ?? 50);
+    const result = await this.service.list(
+      query.status ?? 'pending',
+      query.limit ?? 50,
+    );
+    await recordAdminRead(this.adminActivity, req, {
+      action: 'admin_access_request.list_viewed',
+      entity_type: 'admin_access_request',
+      summary: 'Viewed admin access requests',
+      result: result.items,
+    });
+    return result;
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard, RateLimitGuard)

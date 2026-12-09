@@ -1219,11 +1219,11 @@ export default function AdminUsersPage() {
         onRetry={() => void usersQuery.refetch()}
       />
 
+      {body}
+
       {isSuperadminApiRole(apiRole) && isHqCountrySet(countrySet) ? (
         <AccessRequestsSection usersQueryKey={USERS_KEY} onToast={setToast} />
       ) : null}
-
-      {body}
 
       <DetailPanelDock>
         <AccessPanel

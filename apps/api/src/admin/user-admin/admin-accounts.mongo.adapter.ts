@@ -139,7 +139,10 @@ export class MongoAdminAccountsAdapter extends AdminAccountsPort {
     return admin ? (plain(admin) as AdminAccountRow) : null;
   }
 
-  async findAdminsByEmailIgnoreCase(email: string): Promise<AdminAccountRow[]> {
+  async findAdminsByEmailIgnoreCase(
+    email: string,
+    _tx?: TransactionToken | null,
+  ): Promise<AdminAccountRow[]> {
     const normalized = String(email).trim().toLowerCase();
     if (!normalized) return [];
     // Reuse `listAdmins()` rather than adding a new `$regex` driver query to a
@@ -183,7 +186,10 @@ export class MongoAdminAccountsAdapter extends AdminAccountsPort {
 
   // `register` and `create`. The created document holds the hash it was
   // given; the answer leaves it out, as both callers did.
-  async createAdmin(fields: object): Promise<AdminAccountRow> {
+  async createAdmin(
+    fields: object,
+    _tx?: TransactionToken | null,
+  ): Promise<AdminAccountRow> {
     const created = await this.userAdmin.create(fields as Partial<UserAdmin>);
     const { password: _password, ...row } = plain(created);
     return row as AdminAccountRow;

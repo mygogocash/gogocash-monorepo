@@ -70,14 +70,24 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 
   if (upstreamResponse.status === 403) {
     let errorCode: unknown;
+    let canRequestAccess = false;
     try {
-      const parsed = (await upstreamResponse.json()) as { code?: unknown };
+      const parsed = (await upstreamResponse.json()) as {
+        code?: unknown;
+        canRequestAccess?: unknown;
+      };
       errorCode = parsed?.code;
+      canRequestAccess = parsed?.canRequestAccess === true;
     } catch {
       errorCode = undefined;
     }
     if (errorCode === "ADMIN_ACCESS_NOT_WHITELISTED") {
-      return redirectNoStore(req, "/request-access");
+      return redirectNoStore(
+        req,
+        canRequestAccess
+          ? "/request-access"
+          : "/signin?sso_error=not_whitelisted",
+      );
     }
     return redirectNoStore(req, "/signin?sso_error=access_failed");
   }

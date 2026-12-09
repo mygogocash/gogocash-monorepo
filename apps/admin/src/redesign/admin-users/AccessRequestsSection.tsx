@@ -1,14 +1,20 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
-import type { AdminGeoScope } from "@/lib/rbac/geoScope";
+import {
+  LAUNCH_COUNTRY_CODES,
+  LAUNCH_COUNTRY_LABEL,
+  type AdminGeoScope,
+  type LaunchCountryCode,
+} from "@/lib/rbac/geoScope";
 
 import Button from "../ui/Button";
 import DateTimeCell from "../ui/DateTimeCell";
 import Dialog from "../ui/Dialog";
 import ErrorLine from "../ui/ErrorLine";
+import { describeError } from "../ui/errorCases";
 import FormField, { type FormFieldOption } from "../ui/FormField";
 import StatusPill from "../ui/StatusPill";
 import type { ToastMessage } from "../ui/Toast";
@@ -32,10 +38,10 @@ const ROLE_OPTIONS: readonly FormFieldOption[] = [
 
 const SCOPE_OPTIONS: readonly FormFieldOption[] = [
   { value: "hq", label: "Head office (all countries)" },
-  { value: "country:TH", label: "Thailand only" },
-  { value: "country:MY", label: "Malaysia only" },
-  { value: "country:SG", label: "Singapore only" },
-  { value: "country:VN", label: "Vietnam only" },
+  ...LAUNCH_COUNTRY_CODES.map((code) => ({
+    value: `country:${code}`,
+    label: `${LAUNCH_COUNTRY_LABEL[code as LaunchCountryCode] ?? code} only`,
+  })),
 ];
 
 function scopeFromOption(pick: string): AdminGeoScope {
@@ -55,6 +61,7 @@ export default function AccessRequestsSection({
   onToast,
 }: Props) {
   const queryClient = useQueryClient();
+  const activeFilterRef = useRef<HTMLButtonElement | null>(null);
   const [statusFilter, setStatusFilter] =
     useState<AdminAccessRequestStatus>("pending");
   const [approveTarget, setApproveTarget] =
@@ -62,15 +69,57 @@ export default function AccessRequestsSection({
   const [approveRole, setApproveRole] = useState("viewer");
   const [approveScope, setApproveScope] = useState("hq");
   const [approveNote, setApproveNote] = useState("");
+  const [approveNeedsReconcile, setApproveNeedsReconcile] = useState(false);
   const [rejectTarget, setRejectTarget] =
     useState<AdminAccessRequestItem | null>(null);
   const [rejectNote, setRejectNote] = useState("");
+  const [rejectNeedsReconcile, setRejectNeedsReconcile] = useState(false);
 
   const listQuery = useQuery({
     queryKey: [...ACCESS_REQUESTS_KEY, statusFilter],
     queryFn: () => listAdminAccessRequests(statusFilter),
     refetchOnWindowFocus: false,
+    refetchOnMount: "always",
+    staleTime: 0,
   });
+
+  function restoreSectionFocus() {
+    activeFilterRef.current?.focus();
+  }
+
+  function needsReconcile(error: unknown): boolean {
+    const kind = describeError(error, { op: "write" }).kind;
+    return kind === "noAnswer" || kind === "conflict" || kind === "server";
+  }
+
+  async function reconcileDecision(kind: "approve" | "reject") {
+    const targetId = kind === "approve" ? approveTarget?.id : rejectTarget?.id;
+    const res = await listQuery.refetch();
+    if (res.isError) return;
+    const stillPending = (res.data?.items ?? []).some(
+      (item) => item.id === targetId && item.status === "pending",
+    );
+    if (!stillPending) {
+      if (kind === "approve") {
+        approveMutation.reset();
+        setApproveTarget(null);
+        setApproveNeedsReconcile(false);
+      } else {
+        rejectMutation.reset();
+        setRejectTarget(null);
+        setRejectNeedsReconcile(false);
+      }
+      restoreSectionFocus();
+      return;
+    }
+    if (kind === "approve") {
+      approveMutation.reset();
+      setApproveNeedsReconcile(false);
+    } else {
+      rejectMutation.reset();
+      setRejectNeedsReconcile(false);
+    }
+  }
 
   const approveMutation = useMutation({
     mutationFn: async () => {
@@ -81,14 +130,21 @@ export default function AccessRequestsSection({
         note: approveNote.trim() || undefined,
       });
     },
+    onError: (error) => {
+      if (needsReconcile(error)) {
+        setApproveNeedsReconcile(true);
+      }
+    },
     onSuccess: async () => {
       const targetEmail = approveTarget?.email ?? "Admin";
       setApproveTarget(null);
       setApproveNote("");
+      setApproveNeedsReconcile(false);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ACCESS_REQUESTS_KEY }),
         queryClient.invalidateQueries({ queryKey: usersQueryKey }),
       ]);
+      restoreSectionFocus();
       onToast({
         title: `Approved ${targetEmail}`,
         text: "Added to the admin whitelist. They can now sign in with Google or Passkey.",
@@ -103,11 +159,18 @@ export default function AccessRequestsSection({
         note: rejectNote.trim() || undefined,
       });
     },
+    onError: (error) => {
+      if (needsReconcile(error)) {
+        setRejectNeedsReconcile(true);
+      }
+    },
     onSuccess: async () => {
       const targetEmail = rejectTarget?.email ?? "Request";
       setRejectTarget(null);
       setRejectNote("");
+      setRejectNeedsReconcile(false);
       await queryClient.invalidateQueries({ queryKey: ACCESS_REQUESTS_KEY });
+      restoreSectionFocus();
       onToast({
         title: `Rejected ${targetEmail}`,
         text: "Request marked as rejected.",
@@ -116,10 +179,6 @@ export default function AccessRequestsSection({
   });
 
   const items = listQuery.data?.items ?? [];
-
-  if (statusFilter === "pending" && !listQuery.isError && items.length === 0) {
-    return null;
-  }
 
   return (
     <section
@@ -139,6 +198,7 @@ export default function AccessRequestsSection({
           {(["pending", "approved", "rejected"] as const).map((status) => (
             <Button
               key={status}
+              ref={statusFilter === status ? activeFilterRef : undefined}
               type="button"
               size="sm"
               variant={statusFilter === status ? "primary" : "secondary"}
@@ -204,6 +264,7 @@ export default function AccessRequestsSection({
                     variant="primary"
                     onClick={() => {
                       approveMutation.reset();
+                      setApproveNeedsReconcile(false);
                       setApproveTarget(item);
                       setApproveRole(item.requestedRole || "viewer");
                       setApproveScope("hq");
@@ -218,6 +279,7 @@ export default function AccessRequestsSection({
                     variant="secondary"
                     onClick={() => {
                       rejectMutation.reset();
+                      setRejectNeedsReconcile(false);
                       setRejectTarget(item);
                       setRejectNote("");
                     }}
@@ -240,8 +302,13 @@ export default function AccessRequestsSection({
           title={`Approve ${approveTarget.email}`}
           subtitle="Assign their role and country scope to add them to the admin whitelist."
           busy={approveMutation.isPending}
+          closeFocus={() => activeFilterRef.current}
+          returnFocus={() => activeFilterRef.current}
           onClose={() => {
-            if (!approveMutation.isPending) setApproveTarget(null);
+            if (!approveMutation.isPending) {
+              setApproveNeedsReconcile(false);
+              setApproveTarget(null);
+            }
           }}
           footer={
             <div className="flex justify-end gap-2">
@@ -249,14 +316,17 @@ export default function AccessRequestsSection({
                 type="button"
                 variant="secondary"
                 disabled={approveMutation.isPending}
-                onClick={() => setApproveTarget(null)}
+                onClick={() => {
+                  setApproveNeedsReconcile(false);
+                  setApproveTarget(null);
+                }}
               >
                 Cancel
               </Button>
               <Button
                 type="button"
                 variant="primary"
-                disabled={approveMutation.isPending}
+                disabled={approveMutation.isPending || approveNeedsReconcile}
                 onClick={() => approveMutation.mutate()}
               >
                 {approveMutation.isPending ? "Approving…" : "Grant access"}
@@ -269,6 +339,8 @@ export default function AccessRequestsSection({
               error={approveMutation.isError ? approveMutation.error : null}
               op="write"
               about="Approval could not be saved."
+              onCheck={() => void reconcileDecision("approve")}
+              onReload={() => void reconcileDecision("approve")}
             />
             <FormField
               as="select"
@@ -303,8 +375,13 @@ export default function AccessRequestsSection({
           title={`Reject ${rejectTarget.email}`}
           subtitle="They will see your note if they check their request status."
           busy={rejectMutation.isPending}
+          closeFocus={() => activeFilterRef.current}
+          returnFocus={() => activeFilterRef.current}
           onClose={() => {
-            if (!rejectMutation.isPending) setRejectTarget(null);
+            if (!rejectMutation.isPending) {
+              setRejectNeedsReconcile(false);
+              setRejectTarget(null);
+            }
           }}
           footer={
             <div className="flex justify-end gap-2">
@@ -312,14 +389,17 @@ export default function AccessRequestsSection({
                 type="button"
                 variant="secondary"
                 disabled={rejectMutation.isPending}
-                onClick={() => setRejectTarget(null)}
+                onClick={() => {
+                  setRejectNeedsReconcile(false);
+                  setRejectTarget(null);
+                }}
               >
                 Cancel
               </Button>
               <Button
                 type="button"
                 variant="danger"
-                disabled={rejectMutation.isPending}
+                disabled={rejectMutation.isPending || rejectNeedsReconcile}
                 onClick={() => rejectMutation.mutate()}
               >
                 {rejectMutation.isPending ? "Rejecting…" : "Reject request"}
@@ -332,6 +412,8 @@ export default function AccessRequestsSection({
               error={rejectMutation.isError ? rejectMutation.error : null}
               op="write"
               about="Rejection could not be saved."
+              onCheck={() => void reconcileDecision("reject")}
+              onReload={() => void reconcileDecision("reject")}
             />
             <FormField
               as="textarea"

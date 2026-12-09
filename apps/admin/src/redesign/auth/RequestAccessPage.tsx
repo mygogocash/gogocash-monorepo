@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import {
   ACCESS_SSO_ROUTE_PATH,
@@ -50,23 +50,36 @@ export default function RequestAccessPage() {
   const [requestedRole, setRequestedRole] = useState("viewer");
   const [purpose, setPurpose] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [uncertainOutcome, setUncertainOutcome] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const [submittedNotice, setSubmittedNotice] = useState("");
+  const [reloadTick, setReloadTick] = useState(0);
+  const outcomeRef = useRef<HTMLDivElement | null>(null);
+  const [outcomeTick, setOutcomeTick] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     async function load() {
-      setLoading(true);
-      setLoadError("");
       try {
         const res = await fetch("/api/auth/access-request", {
           cache: "no-store",
         });
-        const body = (await res.json()) as Partial<MineResponse> & {
-          message?: string;
-        };
+        let body: (Partial<MineResponse> & { message?: string }) | null = null;
+        try {
+          body = (await res.json()) as Partial<MineResponse> & {
+            message?: string;
+          };
+        } catch {
+          body = null;
+        }
         if (cancelled) return;
-        if (!res.ok || typeof body.email !== "string") {
+        if (res.status === 503) {
+          setLoadError(
+            "Access requests are unavailable right now. Ask an HQ Super Admin to add your email.",
+          );
+          return;
+        }
+        if (!res.ok || typeof body?.email !== "string") {
           setLoadError(
             body?.message ||
               "Could not read your Google Access session. Sign in through Access first.",
@@ -78,7 +91,10 @@ export default function RequestAccessPage() {
           whitelisted: Boolean(body.whitelisted),
           request: body.request ?? null,
         };
+        setLoadError("");
         setState(parsed);
+        setUncertainOutcome(false);
+        setSubmitError("");
         if (parsed.request) {
           setDisplayName(parsed.request.displayName ?? "");
           setRequestedRole(parsed.request.requestedRole || "viewer");
@@ -96,14 +112,31 @@ export default function RequestAccessPage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [reloadTick]);
+
+  function handleCheckStatus() {
+    setLoading(true);
+    setLoadError("");
+    setReloadTick((n) => n + 1);
+  }
+
+  useEffect(() => {
+    if (outcomeTick > 0) {
+      outcomeRef.current?.focus();
+    }
+  }, [outcomeTick]);
+
+  function markOutcomeFocus() {
+    setOutcomeTick((n) => n + 1);
+  }
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (submitting) return;
+    if (submitting || uncertainOutcome) return;
     const trimmedPurpose = purpose.trim();
     if (trimmedPurpose.length < 10) {
       setSubmitError("Describe your purpose in at least 10 characters.");
+      markOutcomeFocus();
       return;
     }
 
@@ -120,13 +153,35 @@ export default function RequestAccessPage() {
           purpose: trimmedPurpose,
         }),
       });
-      const body = (await res.json()) as Partial<AccessRequestSummary> & {
-        message?: string;
-      };
-      if (!res.ok || !body.id) {
+      let body: (Partial<AccessRequestSummary> & { message?: string }) | null =
+        null;
+      try {
+        body = (await res.json()) as Partial<AccessRequestSummary> & {
+          message?: string;
+        };
+      } catch {
+        setUncertainOutcome(true);
+        setSubmitError(
+          "Your request may have been saved, but the server sent an unreadable reply. Check your request status before trying again.",
+        );
+        markOutcomeFocus();
+        return;
+      }
+
+      if (res.status >= 500) {
+        setUncertainOutcome(true);
+        setSubmitError(
+          "Your request may have been saved, but the server could not confirm it. Check your request status before trying again.",
+        );
+        markOutcomeFocus();
+        return;
+      }
+
+      if (!res.ok || !body?.id) {
         setSubmitError(
           body?.message || "Request was not saved. Check your entry and retry.",
         );
+        markOutcomeFocus();
         return;
       }
       setState((prev) =>
@@ -141,10 +196,13 @@ export default function RequestAccessPage() {
       setSubmittedNotice(
         "Request submitted for Super Admin review. Check back here after approval.",
       );
+      markOutcomeFocus();
     } catch {
+      setUncertainOutcome(true);
       setSubmitError(
-        "Request could not be sent. Check your connection and try again.",
+        "Your request may have been saved, but we could not confirm it. Check your request status before trying again.",
       );
+      markOutcomeFocus();
     } finally {
       setSubmitting(false);
     }
@@ -230,11 +288,32 @@ export default function RequestAccessPage() {
               </AuthAlert>
             ) : null}
 
-            {submittedNotice ? (
-              <Notice tone="confirmation">{submittedNotice}</Notice>
-            ) : null}
+            {submittedNotice || submitError ? (
+              <div
+                ref={outcomeRef}
+                tabIndex={-1}
+                className="focus:outline-none"
+              >
+                {submittedNotice ? (
+                  <Notice tone="confirmation">{submittedNotice}</Notice>
+                ) : null}
 
-            {submitError ? <AuthAlert>{submitError}</AuthAlert> : null}
+                {submitError ? (
+                  <div className="flex flex-col gap-2">
+                    <AuthAlert>{submitError}</AuthAlert>
+                    {uncertainOutcome ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        onClick={handleCheckStatus}
+                      >
+                        Check status
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
 
             <form
               onSubmit={(e) => void handleSubmit(e)}
@@ -270,7 +349,7 @@ export default function RequestAccessPage() {
                 type="submit"
                 variant="primary"
                 className="w-full"
-                disabled={submitting}
+                disabled={submitting || uncertainOutcome}
               >
                 {submitting
                   ? "Submitting…"

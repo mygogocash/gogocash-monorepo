@@ -98,12 +98,13 @@ describe("GET /api/auth/access-sso", () => {
     );
   });
 
-  it("redirects non-whitelisted accounts to /request-access", async () => {
+  it("redirects non-whitelisted accounts to /request-access when canRequestAccess is true and /signin?sso_error=not_whitelisted otherwise", async () => {
     setupEnv();
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       new Response(
         JSON.stringify({
           code: "ADMIN_ACCESS_NOT_WHITELISTED",
+          canRequestAccess: true,
           message: "Not whitelisted",
         }),
         { status: 403, headers: { "Content-Type": "application/json" } },
@@ -120,6 +121,22 @@ describe("GET /api/auth/access-sso", () => {
       "https://admin-preview.gogocash.co/request-access",
     );
     expect(res.cookies.get("__Secure-next-auth.session-token")).toBeUndefined();
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          code: "ADMIN_ACCESS_NOT_WHITELISTED",
+          canRequestAccess: false,
+          message: "Not whitelisted",
+        }),
+        { status: 403, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    const mongoRes = await GET(req);
+    expect(mongoRes.status).toBe(307);
+    expect(mongoRes.headers.get("location")).toBe(
+      "https://admin-preview.gogocash.co/signin?sso_error=not_whitelisted",
+    );
   });
 
   it("redirects missing Access header or upstream failures to /signin?sso_error=access_failed", async () => {

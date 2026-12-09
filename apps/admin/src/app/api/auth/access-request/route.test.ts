@@ -103,4 +103,28 @@ describe("/api/auth/access-request", () => {
       }),
     );
   });
+
+  it("POST rejects cross-site requests without forwarding upstream", async () => {
+    setupEnv();
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+    const res = await POST(
+      new NextRequest(
+        "https://admin-preview.gogocash.co/api/auth/access-request",
+        {
+          method: "POST",
+          headers: {
+            "content-type": "text/plain",
+            origin: "https://evil.gogocash.co",
+            "sec-fetch-site": "same-site",
+            [ACCESS_JWT_HEADER]: "human-access-jwt",
+          },
+          body: JSON.stringify({
+            purpose: "Cross-site spoofed purpose.",
+          }),
+        },
+      ),
+    );
+    expect(res.status).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });

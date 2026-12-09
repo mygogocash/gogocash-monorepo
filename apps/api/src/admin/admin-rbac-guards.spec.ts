@@ -3608,4 +3608,27 @@ describe('AdminAccessRequestsController RBAC wiring', () => {
       expect(() => rolesGuard.canActivate(ctx)).toThrow(ForbiddenException);
     }
   });
+
+  it('pins configured @RateLimit budgets for all five handlers', () => {
+    expect(Reflect.getMetadata(RATE_LIMIT_KEY, accessProto.mine)).toEqual({
+      windowMs: 60_000,
+      max: 30,
+    });
+    expect(Reflect.getMetadata(RATE_LIMIT_KEY, accessProto.submit)).toEqual({
+      windowMs: 60_000,
+      max: 10,
+    });
+    expect(Reflect.getMetadata(RATE_LIMIT_KEY, accessProto.list)).toEqual({
+      windowMs: 60_000,
+      max: 60,
+    });
+    expect(Reflect.getMetadata(RATE_LIMIT_KEY, accessProto.approve)).toEqual({
+      windowMs: 60_000,
+      max: 20,
+    });
+    expect(Reflect.getMetadata(RATE_LIMIT_KEY, accessProto.reject)).toEqual({
+      windowMs: 60_000,
+      max: 20,
+    });
+  });
 });

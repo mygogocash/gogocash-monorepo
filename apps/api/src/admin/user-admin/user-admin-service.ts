@@ -12,6 +12,7 @@ import {
   RegisterAdminDto,
 } from '../dto/create-admin.dto';
 import { TransactionPort } from 'src/data-access/transaction.port';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
 import { UserAdmin } from './schemas/user-admin.schema';
 import { UpdateAdminDto } from '../dto/update-admin.dto';
 import * as bcrypt from 'bcrypt';
@@ -124,6 +125,7 @@ export class UserAdminService {
     if (matches.length > 1) {
       throw new ForbiddenException({
         code: 'ADMIN_ACCESS_NOT_WHITELISTED',
+        canRequestAccess: false,
         message:
           'Multiple admin accounts match this Google email. Ask a Super Admin to resolve the duplicate.',
       });
@@ -132,6 +134,8 @@ export class UserAdminService {
     if (!user || user._id == null) {
       throw new ForbiddenException({
         code: 'ADMIN_ACCESS_NOT_WHITELISTED',
+        canRequestAccess:
+          resolveDataStoreConfig(process.env).store === 'postgres',
         message: 'This Google account is not whitelisted for GoGoCash Admin.',
       });
     }

@@ -4,6 +4,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 
+import type {
+  TransactionPort,
+  TransactionToken,
+} from 'src/data-access/transaction.port';
+
 import type { AdminActivityService } from '../activity/admin-activity.service';
 import type { AdminActor } from '../activity/admin-activity.actor';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
@@ -52,6 +57,7 @@ describe('AdminAccessRequestsService', () => {
     const requests = {
       findLatestByEmail: jest.fn(),
       findById: jest.fn(),
+      findByIdForUpdate: jest.fn(),
       upsertPending: jest.fn(),
       listByStatus: jest.fn(),
       markApproved: jest.fn(),
@@ -66,20 +72,31 @@ describe('AdminAccessRequestsService', () => {
 
     const adminActivity = {
       append: jest.fn().mockResolvedValue(undefined),
+      appendRequiredInTx: jest.fn().mockResolvedValue(undefined),
     } as unknown as jest.Mocked<AdminActivityService>;
 
     const adminScope = {
       listRegions: jest.fn().mockResolvedValue([]),
     } as unknown as AdminScopeService;
 
+    const txToken = {
+      kind: 'transaction-token',
+    } as unknown as TransactionToken;
+    const txPort = {
+      run: jest.fn(async <T>(fn: (tx: TransactionToken) => Promise<T>) =>
+        fn(txToken),
+      ),
+    } as unknown as jest.Mocked<TransactionPort>;
+
     const service = new AdminAccessRequestsService(
       requests,
       accounts,
       adminActivity,
       adminScope,
+      txPort,
     );
 
-    return { service, requests, accounts, adminActivity };
+    return { service, requests, accounts, adminActivity, txPort, txToken };
   }
 
   it('returns whitelisted=true and hides requests if user_admins already contains the email', async () => {
@@ -119,8 +136,8 @@ describe('AdminAccessRequestsService', () => {
     expect(requests.upsertPending).not.toHaveBeenCalled();
   });
 
-  it('upserts a pending request and records admin_activity on submit', async () => {
-    const { service, requests, adminActivity } = setup();
+  it('upserts a pending request and records required admin_activity in tx on submit', async () => {
+    const { service, requests, adminActivity, txToken } = setup();
     const saved = makeRow();
     requests.upsertPending.mockResolvedValue(saved);
 
@@ -131,24 +148,28 @@ describe('AdminAccessRequestsService', () => {
       requestedMarkets: ['th', 'MY', 'th'],
     });
 
-    expect(requests.upsertPending).toHaveBeenCalledWith({
-      email: 'new.teammate@gogocash.co',
-      displayName: 'New Teammate',
-      purpose: 'Manage Thailand offer campaigns and review conversions.',
-      requestedRole: 'editor',
-      requestedMarkets: ['TH', 'MY'],
-    });
-    expect(adminActivity.append).toHaveBeenCalledWith(
+    expect(requests.upsertPending).toHaveBeenCalledWith(
+      {
+        email: 'new.teammate@gogocash.co',
+        displayName: 'New Teammate',
+        purpose: 'Manage Thailand offer campaigns and review conversions.',
+        requestedRole: 'editor',
+        requestedMarkets: ['TH', 'MY'],
+      },
+      txToken,
+    );
+    expect(adminActivity.appendRequiredInTx).toHaveBeenCalledWith(
       expect.objectContaining({
         action: 'admin_access_request.submitted',
         entity_id: saved.id,
       }),
+      txToken,
     );
     expect(out.status).toBe('pending');
   });
 
-  it('approve requires HQ scope, creates user_admin with hashed random password, marks approved, and logs activity', async () => {
-    const { service, requests, accounts, adminActivity } = setup();
+  it('approve requires HQ scope, locks row in tx, creates user_admin, marks approved, and logs required activity in tx', async () => {
+    const { service, requests, accounts, adminActivity, txToken } = setup();
     const pending = makeRow();
     const approved = makeRow({
       status: 'approved',
@@ -159,7 +180,7 @@ describe('AdminAccessRequestsService', () => {
       grantedScopeKind: 'country',
       grantedScopeCountryCodes: ['TH'],
     });
-    requests.findById.mockResolvedValue(pending);
+    requests.findByIdForUpdate.mockResolvedValue(pending);
     accounts.createAdmin.mockResolvedValue({
       _id: '507f1f77bcf86cd799439123',
       email: pending.email,
@@ -192,6 +213,10 @@ describe('AdminAccessRequestsService', () => {
       HQ_ACCESS,
     );
 
+    expect(requests.findByIdForUpdate).toHaveBeenCalledWith(
+      pending.id,
+      txToken,
+    );
     expect(accounts.createAdmin).toHaveBeenCalledWith(
       expect.objectContaining({
         email: 'new.teammate@gogocash.co',
@@ -199,6 +224,7 @@ describe('AdminAccessRequestsService', () => {
         role: 'editor',
         scope: { kind: 'country', countryCodes: ['TH'] },
       }),
+      txToken,
     );
     const createdPassword = accounts.createAdmin.mock.calls[0][0] as {
       password?: string;
@@ -210,27 +236,94 @@ describe('AdminAccessRequestsService', () => {
         grantedRole: 'editor',
         reviewNote: 'Approved for TH ops',
       }),
+      txToken,
     );
-    expect(adminActivity.append).toHaveBeenCalledWith(
+    expect(adminActivity.appendRequiredInTx).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'admin_access_request.approved' }),
+      txToken,
     );
     expect(res.status).toBe('approved');
   });
 
-  it('reject throws 404 when missing, 409 when already reviewed, and marks rejected with note', async () => {
-    const { service, requests, adminActivity } = setup();
-    requests.findById.mockResolvedValueOnce(null);
+  it('approve fails with 409 ADMIN_ACCESS_ALREADY_WHITELISTED if an account exists and never records an unapplied grant', async () => {
+    const { service, requests, accounts, adminActivity } = setup();
+    requests.findByIdForUpdate.mockResolvedValue(makeRow());
+    accounts.findAdminsByEmailIgnoreCase!.mockResolvedValue([
+      { _id: '507f1f77bcf86cd799439123', email: 'new.teammate@gogocash.co' },
+    ]);
+
+    let caught: unknown;
+    try {
+      await service.approve(
+        '507f1f77bcf86cd799439099',
+        { role: 'editor' },
+        HQ_ACTOR,
+        HQ_ACCESS,
+      );
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(ConflictException);
+    expect((caught as ConflictException).getResponse()).toMatchObject({
+      code: 'ADMIN_ACCESS_ALREADY_WHITELISTED',
+    });
+    expect(accounts.createAdmin).not.toHaveBeenCalled();
+    expect(requests.markApproved).not.toHaveBeenCalled();
+    expect(adminActivity.appendRequiredInTx).not.toHaveBeenCalled();
+  });
+
+  it('approve stops on locked contention and propagates required audit errors', async () => {
+    const { service, requests, accounts, adminActivity } = setup();
+    requests.findByIdForUpdate.mockResolvedValueOnce(
+      makeRow({ status: 'rejected' }),
+    );
+    await expect(
+      service.approve(
+        '507f1f77bcf86cd799439099',
+        { role: 'editor' },
+        HQ_ACTOR,
+        HQ_ACCESS,
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(accounts.createAdmin).not.toHaveBeenCalled();
+
+    requests.findByIdForUpdate.mockResolvedValueOnce(makeRow());
+    accounts.createAdmin.mockResolvedValueOnce({
+      _id: '507f1f77bcf86cd799439123',
+      email: 'new.teammate@gogocash.co',
+    });
+    requests.markApproved.mockResolvedValueOnce(
+      makeRow({ status: 'approved' }),
+    );
+    adminActivity.appendRequiredInTx.mockRejectedValueOnce(
+      new Error('audit tx write failed'),
+    );
+    await expect(
+      service.approve(
+        '507f1f77bcf86cd799439099',
+        { role: 'editor' },
+        HQ_ACTOR,
+        HQ_ACCESS,
+      ),
+    ).rejects.toThrow('audit tx write failed');
+  });
+
+  it('reject throws 404 when missing, 409 when already reviewed, propagates audit failure, and marks rejected in tx', async () => {
+    const { service, requests, adminActivity, txToken } = setup();
+    requests.findByIdForUpdate.mockResolvedValueOnce(null);
     await expect(
       service.reject('missing-id', {}, HQ_ACTOR, HQ_ACCESS),
     ).rejects.toBeInstanceOf(NotFoundException);
 
-    requests.findById.mockResolvedValueOnce(makeRow({ status: 'approved' }));
+    requests.findByIdForUpdate.mockResolvedValueOnce(
+      makeRow({ status: 'approved' }),
+    );
     await expect(
       service.reject('reviewed-id', {}, HQ_ACTOR, HQ_ACCESS),
     ).rejects.toBeInstanceOf(ConflictException);
 
     const pending = makeRow();
-    requests.findById.mockResolvedValueOnce(pending);
+    requests.findByIdForUpdate.mockResolvedValueOnce(pending);
     requests.markRejected.mockResolvedValueOnce(
       makeRow({
         status: 'rejected',
@@ -243,10 +336,30 @@ describe('AdminAccessRequestsService', () => {
       HQ_ACTOR,
       HQ_ACCESS,
     );
+    expect(requests.findByIdForUpdate).toHaveBeenLastCalledWith(
+      pending.id,
+      txToken,
+    );
+    expect(requests.markRejected).toHaveBeenCalledWith(
+      expect.objectContaining({ id: pending.id }),
+      txToken,
+    );
     expect(out.status).toBe('rejected');
     expect(out.reviewNote).toBe('Use shared support account instead.');
-    expect(adminActivity.append).toHaveBeenCalledWith(
+    expect(adminActivity.appendRequiredInTx).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'admin_access_request.rejected' }),
+      txToken,
     );
+
+    requests.findByIdForUpdate.mockResolvedValueOnce(pending);
+    requests.markRejected.mockResolvedValueOnce(
+      makeRow({ status: 'rejected' }),
+    );
+    adminActivity.appendRequiredInTx.mockRejectedValueOnce(
+      new Error('reject audit failed'),
+    );
+    await expect(
+      service.reject(pending.id, {}, HQ_ACTOR, HQ_ACCESS),
+    ).rejects.toThrow('reject audit failed');
   });
 });

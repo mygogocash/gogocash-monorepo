@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { adminForwarderHeaders } from "@/lib/adminForwarder";
-import { resolveUpstreamBaseUrlDetailed } from "@/lib/backendProxy";
+import {
+  rejectCrossSiteMutation,
+  resolveUpstreamBaseUrlDetailed,
+} from "@/lib/backendProxy";
 import { ACCESS_JWT_HEADER } from "@/lib/cloudflareAccess";
 
 export const dynamic = "force-dynamic";
@@ -72,11 +75,14 @@ async function forwardAccessRequest(
   return jsonNoStore(body, upstreamRes.status);
 }
 
-export async function GET(req: NextRequest): Promise<NextResponse> {
+export async function GET(req: NextRequest): Promise<Response> {
   return forwardAccessRequest(req, "/admin/access-requests/mine");
 }
 
-export async function POST(req: NextRequest): Promise<NextResponse> {
+export async function POST(req: NextRequest): Promise<Response> {
+  const crossSite = rejectCrossSiteMutation(req.method, req.headers);
+  if (crossSite) return crossSite;
+
   let payload: Record<string, unknown>;
   try {
     const parsed = (await req.json()) as unknown;
