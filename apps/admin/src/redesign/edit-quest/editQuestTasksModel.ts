@@ -41,6 +41,24 @@ export const TASK_TYPES: readonly QuestTaskType[] = [
 ];
 
 /**
+ * The types a task can be switched to. The task save refuses
+ * `partner_action` ("Quest task_type is invalid", `PointService`), so it is
+ * never offered as a new choice; a task already stored as one keeps its type
+ * shown (CodeRabbit on #7485).
+ */
+export function taskTypeChoices(
+  current: QuestTaskType | undefined,
+): readonly QuestTaskType[] {
+  return TASK_TYPES.filter(
+    (type) => type !== "partner_action" || type === current,
+  );
+}
+
+/** The API's enabled-task minimums (`MIN_QUEST_TASKS_BEFORE_START`, `..._WHILE_LIVE`). */
+export const MIN_TASKS_BEFORE_START = 5;
+export const MIN_TASKS_WHILE_RUNNING = 1;
+
+/**
  * The Tasks step of Edit quest: what `PATCH /point/admin-quest/:id/tasks`
  * saves. Caps are typed text so a blank reads as "no cap".
  */
@@ -269,7 +287,10 @@ export function tasksOutcome(
 ): "notSaved" | "saved" | "other" {
   if (
     !questMoved(sent.base, latest) ||
-    !tasksChanged(tasksFromQuest(sent.base), latest)
+    !tasksChanged(tasksFromQuest(sent.base), latest) ||
+    // Another save (General's dates) gave the tasks new keys and left them
+    // as they were: this save is not in them (CodeRabbit on #7485).
+    onlyTaskKeysMoved(sent.base, latest)
   ) {
     return "notSaved";
   }
@@ -289,7 +310,8 @@ function readCap(text: string): number | null | "bad" {
     : "bad";
 }
 
-export type TasksField = "audience" | "maxAwards" | "maxReferrals";
+export type TasksField =
+  "audience" | "maxAwards" | "maxReferrals" | "taskCount";
 
 export type TasksProblems = {
   fields: { field: TasksField; message: string }[];
@@ -299,9 +321,91 @@ export type TasksProblems = {
 
 const CAP_WORDS = `Leave it blank for no cap, or enter a whole number from 1 to ${CAP_MAX_WORDS}.`;
 
+/**
+ * What the task save checks beyond the fields: the quest it is built on, and
+ * whether it has started (the server's word: the audience and caps lock
+ * then, `TasksLocks.eligibility`).
+ */
+export type TasksSaveContext = { base: ResponseQuestDate; started: boolean };
+
+function enabledTasks(draft: EditQuestTasks): TaskDraft[] {
+  return draft.tasks.filter((task) => task.enabled !== false);
+}
+
+/** Enabled referral terms as the API compares them: key, points and rule. */
+function referralTerms(tasks: readonly TaskDraft[]): Set<string> {
+  return new Set(
+    tasks
+      .filter(
+        (task) =>
+          task.enabled !== false && task.task_type === "friend_referral",
+      )
+      .map((task) =>
+        JSON.stringify([
+          String(task.task_key ?? ""),
+          Number(task.points),
+          String(task.completion_rule ?? ""),
+        ]),
+      ),
+  );
+}
+
+/**
+ * The API's `addsOrChangesReferralTerms`: the referral cap moves, or an
+ * enabled referral task is new or repriced (a new task has no key yet).
+ */
+function addsOrChangesReferralTerms(
+  base: ResponseQuestDate,
+  draft: EditQuestTasks,
+): boolean {
+  const stored = tasksFromQuest(base);
+  if (readCap(stored.maxReferrals) !== readCap(draft.maxReferrals)) {
+    return true;
+  }
+  const before = referralTerms(stored.tasks);
+  return [...referralTerms(draft.tasks)].some((term) => !before.has(term));
+}
+
+/** The reward model the task save would send for this draft. */
+export function draftRewardModel(
+  base: ResponseQuestDate,
+  draft: EditQuestTasks,
+): "legacy_v1" | "task_v2" {
+  const maxAwards = readCap(draft.maxAwards);
+  const maxReferrals = readCap(draft.maxReferrals);
+  return resolveQuestRewardModel({
+    questType: base.quest_type === "sponsor" ? "sponsor" : "ggq",
+    // Any task other than a brand purchase needs task_v2.
+    hasAdvancedTasks: draft.tasks.some(
+      (task) => (task.task_type ?? "brand_purchase") !== "brand_purchase",
+    ),
+    hasNarrowAudience: draft.audience === "membership_tiers",
+    hasRewardCaps:
+      (maxAwards !== null && maxAwards !== "bad") ||
+      (maxReferrals !== null && maxReferrals !== "bad"),
+    isInitialCreate: false,
+    campaignRewardModel: base.reward_model,
+  });
+}
+
+/**
+ * True when the save would move a running quest from `legacy_v1` to
+ * `task_v2`. The API counts the reward model as a campaign term, which locks
+ * at the start, and refuses it (CodeRabbit on #7485).
+ */
+export function upgradesRunningQuest(
+  context: TasksSaveContext,
+  draft: EditQuestTasks,
+): boolean {
+  const stored =
+    context.base.reward_model === "task_v2" ? "task_v2" : "legacy_v1";
+  return context.started && draftRewardModel(context.base, draft) !== stored;
+}
+
 export function tasksProblems(
   draft: EditQuestTasks,
   offers: ReadonlyMap<string, OfferLike>,
+  context?: TasksSaveContext,
 ): TasksProblems {
   const fields: TasksProblems["fields"] = [];
   if (draft.audience === "membership_tiers" && draft.tierIds.length === 0) {
@@ -315,6 +419,40 @@ export function tasksProblems(
   }
   if (readCap(draft.maxReferrals) === "bad") {
     fields.push({ field: "maxReferrals", message: CAP_WORDS });
+  } else if (
+    context &&
+    enabledTasks(draft).some((task) => task.task_type === "friend_referral") &&
+    readCap(draft.maxReferrals) === null &&
+    // Once the quest runs, the API judges only a referral term this save
+    // adds or reprices: an older uncapped referral task can stay.
+    (!context.started || addsOrChangesReferralTerms(context.base, draft))
+  ) {
+    fields.push({
+      field: "maxReferrals",
+      message: context.started
+        ? "A new or changed friend referral task needs a limit on friends per member, and the limit cannot change once the quest has started. Switch the referral task off or undo its change."
+        : "A friend referral task needs a limit on how many friends each member can score. Enter 1 or more, or switch the referral task off.",
+    });
+  }
+  if (context) {
+    const enabled = enabledTasks(draft).length;
+    if (upgradesRunningQuest(context, draft)) {
+      fields.push({
+        field: "taskCount",
+        message:
+          "This quest started with brand tasks only, so it cannot take a spend, referral or partner task, an audience or a cap now. Switch those tasks back to brand tasks or remove them.",
+      });
+    } else if (context.started && enabled < MIN_TASKS_WHILE_RUNNING) {
+      fields.push({
+        field: "taskCount",
+        message: "A running quest must keep at least one task switched on.",
+      });
+    } else if (!context.started && enabled < MIN_TASKS_BEFORE_START) {
+      fields.push({
+        field: "taskCount",
+        message: `A quest needs at least ${MIN_TASKS_BEFORE_START} tasks switched on before it starts. This list has ${enabled}; switched-off tasks do not count.`,
+      });
+    }
   }
   return { fields, tasks: questTaskErrors(draft.tasks, offers) };
 }
@@ -344,20 +482,7 @@ export function tasksSaveInput(
     max_referrals_per_user: maxReferrals === "bad" ? null : maxReferrals,
   };
   return {
-    reward_model: resolveQuestRewardModel({
-      questType: base.quest_type === "sponsor" ? "sponsor" : "ggq",
-      // Any task other than a brand purchase needs task_v2: the server
-      // refuses a partner action on a legacy_v1 quest as well.
-      hasAdvancedTasks: draft.tasks.some(
-        (task) => (task.task_type ?? "brand_purchase") !== "brand_purchase",
-      ),
-      hasNarrowAudience: audience.kind !== "all",
-      hasRewardCaps:
-        reward_caps.max_awards_per_user !== null ||
-        reward_caps.max_referrals_per_user !== null,
-      isInitialCreate: false,
-      campaignRewardModel: base.reward_model,
-    }),
+    reward_model: draftRewardModel(base, draft),
     expected_config_revision: base.config_revision ?? 0,
     timezone: "Asia/Bangkok",
     audience,

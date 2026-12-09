@@ -957,7 +957,7 @@ function SponsorsEventsTable({ rows }: { rows: SponsorAttributionEventRow[] }) {
     },
     {
       key: "when",
-      header: "When",
+      header: "Date",
       width: "160px",
       cell: (row) => (
         <TextCell>

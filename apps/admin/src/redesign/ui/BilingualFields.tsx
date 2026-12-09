@@ -202,7 +202,11 @@ type Refusal = { id: number; text: string };
 /**
  * The BilingualFields card: one text in two or three languages, side by side
  * (one under another on narrow screens). Each box counts characters as a
- * reader sees them, Thai and Vietnamese marks included, and keeps the locked
+ * reader sees them, Thai and Vietnamese marks included, unless
+ * `countAs="server"`: pass that with an API `@MaxLength` limit, so the counter
+ * counts as the API does (`serverLength`) and a box shown within the limit is
+ * never refused. `ids` gives each box the page's own id, so the page can focus
+ * the box a problem names (Edit quest's card lines). It keeps the locked
  * words such as {percent}: typing cannot remove the last copy of one or change
  * it (clearing the whole box is allowed), the locked
  * words show as chips under the box, and a paste that loses one turns the box

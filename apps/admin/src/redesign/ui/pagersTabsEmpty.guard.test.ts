@@ -85,9 +85,6 @@ const PLACEHOLDER_NO_EMPTY_WORDS = [
   "flash-sale/FlashSaleEditor.tsx",
   "landing-rails/LandingRailsEditor.tsx",
   "top-brands/TopBrandsAddPanel.tsx",
-  // Edit quest's brand picker: a select whose options stay while the next
-  // search loads ("Searching…"); it draws no empty words.
-  "edit-quest/EditQuestTasks.tsx",
   // The inbox's counts, not a list.
   "customer-inbox/useInboxData.ts",
   // One list with no filter: every page of it reads the same total.

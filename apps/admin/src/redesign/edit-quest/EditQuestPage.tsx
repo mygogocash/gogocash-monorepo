@@ -85,6 +85,7 @@ import {
   generalProblems,
   kindWords,
   questMoved,
+  refusedCopyPassed,
   savedWords,
   withStoredSchedule,
   type EditQuestGeneral,
@@ -219,9 +220,12 @@ export default function EditQuestPage({ questId }: { questId: string }) {
   // A save whose read left the quest out keeps its confirmed copy drawn,
   // with Read again and every write off, until a read lists it (#7485
   // review). A quest missing with no such save is the empty state.
+  // The confirmed copy also wins while the list row is older than it: the
+  // save's answer is newer than a read that has not caught up (CodeRabbit
+  // on #7485). Writes stay off until the list has it (`useNeedsRead`).
   const unreadSaved = useUnreadSaved(questId);
   const quest =
-    listQ.data?.find((row) => row._id === questId) ?? unreadSaved ?? null;
+    unreadSaved ?? listQ.data?.find((row) => row._id === questId) ?? null;
   // A save with no clear answer stays held while the list leaves its quest
   // out: the page says so and reads again, rather than the empty state that
   // reads as a removed quest (#7489 review).
@@ -292,7 +296,10 @@ export default function EditQuestPage({ questId }: { questId: string }) {
   // revisions never match a capabilities note: wait for a list read that
   // has the quest rather than reading the capabilities in a loop (#7485
   // review).
-  const listed = listQ.data?.some((row) => row._id === questId) ?? false;
+  // The same while the list row is older than the saved copy drawn.
+  const listed =
+    unreadSaved === null &&
+    (listQ.data?.some((row) => row._id === questId) ?? false);
   // The list is read again once for each answer that is ahead of it.
   const listAskedFor = useRef(0);
   const capsAskedFor = useRef({ at: 0, times: 0 });
@@ -504,7 +511,9 @@ export default function EditQuestPage({ questId }: { questId: string }) {
                 ? "The quest and what it allows were read at different moments, so nothing can be saved yet. Read the quest again."
                 : listQ.isFetching || capsQ.isFetching
                   ? "Reading the quest and its settings again…"
-                  : "The quest and its settings were read again."}
+                  : listQ.isError || capsQ.isError
+                    ? "The quest or its settings could not be read again."
+                    : "The quest and its settings were read again."}
             </p>
             {outOfStep ? (
               <Button
@@ -789,7 +798,7 @@ function GeneralEditor({
   const onRefusedCopy =
     save.variables !== undefined &&
     isRevisionConflict(save.error) &&
-    !questMoved(save.variables.base, quest);
+    !refusedCopyPassed(save.variables, quest);
 
   const writing = useIsMutating({ mutationKey: EDIT_QUEST_WRITES }) > 0;
   // A rate limit or going offline resends on its own: keep the fields as
@@ -992,11 +1001,11 @@ function GeneralEditor({
     // The list must have moved past the copy the save was refused on, or a
     // Save would be refused the same way: the conflict stays (#7485 review).
     const row = rows.find((item) => item._id === quest._id);
-    const refusedOn = save.variables?.base;
+    const refusedOn = save.variables;
     if (
       refusedOn &&
       isRevisionConflict(save.error) &&
-      (!row || !questMoved(refusedOn, row))
+      (!row || !refusedCopyPassed(refusedOn, row))
     ) {
       setChecked(
         "The quest just read is still the copy the save was refused on, so the change is not saved yet. Reload again in a moment.",

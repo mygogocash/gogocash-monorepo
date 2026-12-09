@@ -16,6 +16,8 @@ import {
   tasksProblems,
   tasksSaveInput,
   tasksSavedWords,
+  taskTypeChoices,
+  upgradesRunningQuest,
   withLatestTaskKeys,
 } from "./editQuestTasksModel";
 
@@ -340,5 +342,158 @@ describe("editQuestTasksModel", () => {
     expect(
       changeTaskType({ ...task!, points: 75 }, "spend_target").points,
     ).toBe(75);
+  });
+});
+
+describe("editQuestTasksModel: CodeRabbit round on #7485", () => {
+  /** Five enabled brand tasks, k1 to k5: enough for a quest not yet started. */
+  function five(over: Partial<ResponseQuestDate> = {}): ResponseQuestDate {
+    return quest({
+      tasks: [1, 2, 3, 4, 5].map((n) => ({
+        task_key: `k${n}`,
+        task_type: "brand_purchase" as const,
+        points: 100,
+        sort_order: n - 1,
+        enabled: true,
+        offer: `o${n}`,
+        wording_en: `Shop ${n}`,
+      })),
+      ...over,
+    });
+  }
+  const offers = new Map(
+    [1, 2, 3, 4, 5, 6].map((n) => [
+      `o${n}`,
+      { _id: `o${n}`, offer_name: `B${n}` },
+    ]),
+  );
+  const listWords = (problems: ReturnType<typeof tasksProblems>) =>
+    problems.fields
+      .filter((f) => f.field === "taskCount")
+      .map((f) => f.message);
+  const referralWords = (problems: ReturnType<typeof tasksProblems>) =>
+    problems.fields
+      .filter((f) => f.field === "maxReferrals")
+      .map((f) => f.message);
+
+  it("never offers a partner action as a new type; a stored one keeps its own", () => {
+    expect(taskTypeChoices("brand_purchase")).not.toContain("partner_action");
+    expect(taskTypeChoices(undefined)).not.toContain("partner_action");
+    expect(taskTypeChoices("partner_action")).toContain("partner_action");
+    expect(taskTypeChoices("brand_purchase")).toEqual([
+      "brand_purchase",
+      "spend_target",
+      "friend_referral",
+    ]);
+  });
+
+  it("before the start, needs five switched-on tasks; switched-off ones do not count", () => {
+    const base = five();
+    const draft = tasksFromQuest(base);
+    expect(
+      listWords(tasksProblems(draft, offers, { base, started: false })),
+    ).toEqual([]);
+    draft.tasks[4] = { ...draft.tasks[4]!, enabled: false };
+    expect(
+      listWords(tasksProblems(draft, offers, { base, started: false })),
+    ).toEqual([
+      "A quest needs at least 5 tasks switched on before it starts. This list has 4; switched-off tasks do not count.",
+    ]);
+    // Without the save's context (the old caller), nothing is judged.
+    expect(listWords(tasksProblems(draft, offers))).toEqual([]);
+  });
+
+  it("once running, needs only one switched-on task", () => {
+    const base = five({ reward_model: "task_v2" });
+    const draft = tasksFromQuest(base);
+    draft.tasks = draft.tasks.slice(0, 1);
+    expect(
+      listWords(tasksProblems(draft, offers, { base, started: true })),
+    ).toEqual([]);
+    draft.tasks[0] = { ...draft.tasks[0]!, enabled: false };
+    expect(
+      listWords(tasksProblems(draft, offers, { base, started: true })),
+    ).toEqual(["A running quest must keep at least one task switched on."]);
+  });
+
+  it("a referral task needs a referral cap before the start", () => {
+    const base = five({ reward_model: "task_v2" });
+    const draft = tasksFromQuest(base);
+    draft.tasks[0] = changeTaskType(draft.tasks[0]!, "friend_referral");
+    draft.maxReferrals = "";
+    expect(
+      referralWords(tasksProblems(draft, offers, { base, started: false })),
+    ).toEqual([
+      "A friend referral task needs a limit on how many friends each member can score. Enter 1 or more, or switch the referral task off.",
+    ]);
+    draft.maxReferrals = "3";
+    expect(
+      referralWords(tasksProblems(draft, offers, { base, started: false })),
+    ).toEqual([]);
+    // Switched off, it needs no cap.
+    draft.maxReferrals = "";
+    draft.tasks[0] = { ...draft.tasks[0]!, enabled: false };
+    expect(
+      referralWords(tasksProblems(draft, offers, { base, started: false })),
+    ).toEqual([]);
+  });
+
+  it("once running, an uncapped referral task stored before may stay; a new one may not", () => {
+    const base = five({ reward_model: "task_v2" });
+    base.tasks![0] = {
+      task_key: "k1",
+      task_type: "friend_referral",
+      points: 300,
+      sort_order: 0,
+      enabled: true,
+      completion_rule: "account_created",
+      wording_en: "Invite a friend",
+    };
+    const kept = tasksFromQuest(base);
+    expect(
+      referralWords(tasksProblems(kept, offers, { base, started: true })),
+    ).toEqual([]);
+    const repriced = tasksFromQuest(base);
+    repriced.tasks[0] = { ...repriced.tasks[0]!, points: 400 };
+    expect(
+      referralWords(tasksProblems(repriced, offers, { base, started: true })),
+    ).toEqual([
+      "A new or changed friend referral task needs a limit on friends per member, and the limit cannot change once the quest has started. Switch the referral task off or undo its change.",
+    ]);
+  });
+
+  it("a running brand-only quest cannot take a task that needs task_v2", () => {
+    const base = five({ reward_model: "legacy_v1" });
+    const draft = tasksFromQuest(base);
+    expect(upgradesRunningQuest({ base, started: true }, draft)).toBe(false);
+    draft.tasks[1] = changeTaskType(draft.tasks[1]!, "spend_target");
+    expect(upgradesRunningQuest({ base, started: true }, draft)).toBe(true);
+    // Before the start the save may still move it to task_v2.
+    expect(upgradesRunningQuest({ base, started: false }, draft)).toBe(false);
+    expect(
+      listWords(tasksProblems(draft, offers, { base, started: true })),
+    ).toEqual([
+      "This quest started with brand tasks only, so it cannot take a spend, referral or partner task, an audience or a cap now. Switch those tasks back to brand tasks or remove them.",
+    ]);
+    // A task_v2 quest takes it.
+    const v2 = five({ reward_model: "task_v2" });
+    const onV2 = tasksFromQuest(v2);
+    onV2.tasks[1] = changeTaskType(onV2.tasks[1]!, "spend_target");
+    expect(upgradesRunningQuest({ base: v2, started: true }, onV2)).toBe(false);
+  });
+
+  it("an unclear save is not in a read that moved only the task keys", () => {
+    const base = five();
+    const draft = tasksFromQuest(base);
+    draft.tasks[0] = { ...draft.tasks[0]!, points: 250 };
+    const payload = tasksSaveInput(base, draft, offers);
+    const rekeyed = five({
+      config_revision: 5,
+      tasks: base.tasks!.map((task) => ({
+        ...task,
+        task_key: `${task.task_key}-r5`,
+      })),
+    });
+    expect(tasksOutcome({ base, payload }, rekeyed)).toBe("notSaved");
   });
 });
