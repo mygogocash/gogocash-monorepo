@@ -51,21 +51,49 @@ function ChunkFailed() {
 }
 
 /**
+ * What a failed chunk load throws, and nothing else. Webpack and Turbopack
+ * both name the error `ChunkLoadError` (webpack: "Loading chunk 12 failed." or
+ * "Loading css chunk 12 failed."; Turbopack: "Failed to load chunk … from
+ * module …"). A bare `import()` that fails says so in each browser's words:
+ * Chromium "Failed to fetch dynamically imported module", Firefox "error
+ * loading dynamically imported module", Safari "Importing a module script
+ * failed.".
+ */
+const CHUNK_LOAD_MESSAGE =
+  /Loading (CSS )?chunk .* failed|Failed to load chunk|Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed/i;
+
+export function isChunkLoadError(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const { name, message } = error as { name?: unknown; message?: unknown };
+  return (
+    name === "ChunkLoadError" ||
+    (typeof message === "string" && CHUNK_LOAD_MESSAGE.test(message))
+  );
+}
+
+/**
  * A chunk that fails to load (a deploy replaced it, or the network dropped)
- * says so, with a reload, instead of leaving a blank page.
+ * says so, with a reload, instead of leaving a blank page. Any other crash is
+ * thrown on, so the route's own error handling sees it as the crash it is
+ * instead of a misleading "could not load" line.
  */
 export class ChunkFailure extends Component<
   { children: ReactNode },
-  { failed: boolean }
+  { caught: boolean; error: unknown }
 > {
-  state = { failed: false };
+  state = { caught: false, error: undefined as unknown };
 
-  static getDerivedStateFromError(): { failed: boolean } {
-    return { failed: true };
+  static getDerivedStateFromError(error: unknown): {
+    caught: boolean;
+    error: unknown;
+  } {
+    return { caught: true, error };
   }
 
   render() {
-    return this.state.failed ? <ChunkFailed /> : this.props.children;
+    if (!this.state.caught) return this.props.children;
+    if (isChunkLoadError(this.state.error)) return <ChunkFailed />;
+    throw this.state.error;
   }
 }
 
