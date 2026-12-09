@@ -181,18 +181,18 @@ export function describeUserReadListCases(
   it('admin lookup drops anonymized members and keeps the member market scope', async () => {
     const h = harness();
     await h.store(
-      member(ADA, { email: 'ada.prefix@example.com', market: 'TH' }),
+      member(ADA, { email: 'ada.prefix@1.example.com', market: 'TH' }),
     );
     await h.store(
       member(ANON, {
-        email: 'ada.prefix@example.com',
+        email: 'ada.prefix@2.example.com',
         market: 'TH',
         anonymized_at: new Date('2026-01-02T00:00:00.000Z'),
       }),
     );
-    await h.store(member(NULL_MARKET, { email: 'ada.prefix@example.com' }));
+    await h.store(member(NULL_MARKET, { email: 'ada.prefix@3.example.com' }));
     await h.store(
-      member(VN_USER, { email: 'ada.prefix@example.com', market: 'VN' }),
+      member(VN_USER, { email: 'ada.prefix@4.example.com', market: 'VN' }),
     );
 
     const query = {
@@ -298,7 +298,7 @@ export function describeUserReadListCases(
     );
     await h.store(
       member(ANON, {
-        email: 'Exact.Mail@Example.com',
+        email: 'Exact.Mail+anon@Example.com',
         market: 'TH',
         anonymized_at: new Date('2026-01-02T00:00:00.000Z'),
         username: 'gone',
@@ -316,14 +316,21 @@ export function describeUserReadListCases(
     );
     await h.store(
       member(NULL_MARKET, {
-        email: 'Exact.Mail@Example.com',
+        email: 'Exact.Mail+null@Example.com',
         username: 'null-market',
         disabled: false,
       }),
     );
 
     const mail = await port().findMembersForExactLookup(
-      { kind: 'email', values: ['Exact.Mail@Example.com'] },
+      {
+        kind: 'email',
+        values: [
+          'Exact.Mail@Example.com',
+          'Exact.Mail+anon@Example.com',
+          'Exact.Mail+null@Example.com',
+        ],
+      },
       TH,
     );
     expect(idsOf(mail)).toEqual([EXACT_MAIL]);
@@ -357,7 +364,7 @@ export function describeUserReadListCases(
     const h = harness();
     await h.store(
       member(ADA, {
-        email: 'ada.prefix@example.com',
+        email: 'ada.prefix+th@example.com',
         username: 'ada',
         mobile: '0800000001',
         verified_phone_e164: '+66800000001',
@@ -366,21 +373,27 @@ export function describeUserReadListCases(
     );
     await h.store(
       member(NULL_MARKET, {
-        email: 'ada.prefix@example.com',
+        email: 'ada.prefix+null@example.com',
         username: 'null-market',
         mobile: '0800000002',
       }),
     );
     await h.store(
       member(VN_USER, {
-        email: 'ada.prefix@example.com',
+        email: 'ada.prefix+vn@example.com',
         username: 'vn',
         market: 'VN',
       }),
     );
 
+    const universalEmails = [
+      'ada.prefix+th@example.com',
+      'ada.prefix+null@example.com',
+      'ada.prefix+vn@example.com',
+    ];
+
     const thailand = await port().listMembersForUniversalSearch(
-      [{ kind: 'email', values: ['ada.prefix@example.com'] }],
+      [{ kind: 'email', values: universalEmails }],
       5,
       TH,
     );
@@ -395,14 +408,14 @@ export function describeUserReadListCases(
     expect(thailand[0]).not.toHaveProperty('disabled');
 
     const vietnam = await port().listMembersForUniversalSearch(
-      [{ kind: 'email', values: ['ada.prefix@example.com'] }],
+      [{ kind: 'email', values: universalEmails }],
       5,
       VN,
     );
     expect(idsOf(vietnam)).toEqual([VN_USER]);
 
     const capped = await port().listMembersForUniversalSearch(
-      [{ kind: 'email', values: ['ada.prefix@example.com'] }],
+      [{ kind: 'email', values: universalEmails }],
       1,
       HQ,
     );
@@ -428,9 +441,9 @@ export function describeUserReadListCases(
     await h.store(member(WILD, { email: 'axb@example.com', market: 'TH' }));
     await h.store(member(NAME, { username: 'Mi.xed', market: 'TH' }));
     await h.store(member(NAME_CASE, { username: 'mi.xed', market: 'VN' }));
-    await h.store(member(NULL_MARKET, { email: 'xxa.bxx@example.com' }));
+    await h.store(member(NULL_MARKET, { email: 'xxa.bxx+null@example.com' }));
     await h.store(
-      member(VN_USER, { email: 'xxa.bxx@example.com', market: 'VN' }),
+      member(VN_USER, { email: 'xxa.bxx+vn@example.com', market: 'VN' }),
     );
 
     const dotted = await port().listMemberIdsBySearchAndMarket(
@@ -458,9 +471,9 @@ export function describeUserReadListCases(
     const h = harness();
     await h.store(member(DOT, { email: 'xxa.bxx@example.com', market: 'TH' }));
     await h.store(member(WILD, { email: 'axb@example.com', market: 'TH' }));
-    await h.store(member(NULL_MARKET, { email: 'xxa.bxx@example.com' }));
+    await h.store(member(NULL_MARKET, { email: 'xxa.bxx+null@example.com' }));
     await h.store(
-      member(VN_USER, { email: 'xxa.bxx@example.com', market: 'VN' }),
+      member(VN_USER, { email: 'xxa.bxx+vn@example.com', market: 'VN' }),
     );
     const holders = [DOT, WILD, NULL_MARKET, VN_USER];
 

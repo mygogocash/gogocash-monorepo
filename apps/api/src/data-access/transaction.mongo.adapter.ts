@@ -7,10 +7,10 @@ import { resolveDataStoreConfig } from '../config/data-store.config';
 import { POSTGRES_POOL } from './data-access.module';
 import { DuplicateKeyError } from './duplicate-key.error';
 import {
-  PostgresTransactionAdapter,
-  postgresTransactionClient,
-} from './postgres/transaction.postgres.adapter';
-import { TransactionPort, type TransactionToken } from './transaction.port';
+  TransactionPort,
+  isTransactionToken,
+  type TransactionToken,
+} from './transaction.port';
 
 /**
  * The session of each live token this adapter made. Module-private: a token
@@ -88,13 +88,23 @@ export function mongoSessionOf(tx: TransactionToken): ClientSession {
 }
 
 /**
+ * True when `tx` is a MongoDB-backed transaction token (from `MongoTransactionAdapter`
+ * or `mongoTokenFor`). False for PostgreSQL or fake transaction tokens.
+ */
+export function isMongoTransactionToken(tx: TransactionToken): boolean {
+  return SESSIONS.has(tx);
+}
+
+/**
  * A token for a transaction the caller already opened on `session` (#6402).
- * The caller commits and aborts; this does not start, commit, abort or end
- * the session. A write through `mongoSessionOf` uses that session, so it
- * commits and aborts with the caller. `duplicateIn` poisons the token the
- * same way as a token from `run`.
+ * When a caller in Postgres mode passes an already-open `TransactionToken`
+ * through a legacy `ClientSession` bridge, it is returned unchanged so
+ * downstream Postgres adapters stay inside the active transaction.
  */
 export function mongoTokenFor(session: ClientSession): TransactionToken {
+  if (isTransactionToken(session)) {
+    return session;
+  }
   const attempt = openTransaction(session);
   if (!attempt) {
     throw new TypeError('not a MongoDB transaction token');
@@ -102,6 +112,15 @@ export function mongoTokenFor(session: ClientSession): TransactionToken {
   const tx = new MongoTransactionToken(session);
   ATTEMPTS.set(tx, attempt);
   return tx;
+}
+
+/**
+ * Whether `session` has an open transaction, the one case `mongoTokenFor`
+ * takes (#6402 Part 3). A caller that may hold an idle session asks this
+ * first and keeps the idle session away from `mongoTokenFor`.
+ */
+export function hasOpenMongoTransaction(session: ClientSession): boolean {
+  return openTransaction(session) !== undefined;
 }
 
 /** A MongoDB duplicate-key code: 11000, or 11001 from older servers. */
@@ -223,6 +242,39 @@ export const POSTGRES_POOL_MISSING_MESSAGE = 'the Postgres pool is missing';
 export const POSTGRES_CLIENT_MISSING_MESSAGE =
   'the Postgres client did not load';
 
+export function createStoreTransactionPortProvider(provide: unknown): Provider {
+  return {
+    provide: provide as never,
+    useFactory: async (
+      pool: Pool | null | undefined,
+      connection: Connection | undefined,
+    ): Promise<TransactionPort> => {
+      if (resolveDataStoreConfig(process.env).store !== 'postgres') {
+        if (!connection) {
+          throw new Error(
+            'MongoDB connection is required when DATA_STORE is mongo',
+          );
+        }
+        return new MongoTransactionAdapter(connection);
+      }
+      if (!pool) throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      // Lazy require keeps `pg` unloaded on a Mongo boot (#6696 review, L1).
+      const { PostgresTransactionAdapter, postgresTransactionClient } =
+        require('./postgres/transaction.postgres.adapter') as typeof import('./postgres/transaction.postgres.adapter');
+      try {
+        await postgresTransactionClient.open(pool);
+      } catch {
+        throw new Error(POSTGRES_CLIENT_MISSING_MESSAGE);
+      }
+      return new PostgresTransactionAdapter(pool);
+    },
+    inject: [
+      { token: POSTGRES_POOL, optional: true },
+      { token: getConnectionToken(), optional: true },
+    ],
+  };
+}
+
 /**
  * The transaction port for a module's providers.
  *
@@ -232,22 +284,5 @@ export const POSTGRES_CLIENT_MISSING_MESSAGE =
  * does not load, fails the boot. The message names no host, user or URL.
  * There is no fallback to Mongo.
  */
-export const TRANSACTION_PORT_PROVIDER: Provider = {
-  provide: TransactionPort,
-  useFactory: async (
-    pool: Pool | null | undefined,
-    connection: Connection,
-  ): Promise<TransactionPort> => {
-    if (resolveDataStoreConfig(process.env).store !== 'postgres') {
-      return new MongoTransactionAdapter(connection);
-    }
-    if (!pool) throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
-    try {
-      await postgresTransactionClient.open(pool);
-    } catch {
-      throw new Error(POSTGRES_CLIENT_MISSING_MESSAGE);
-    }
-    return new PostgresTransactionAdapter(pool);
-  },
-  inject: [{ token: POSTGRES_POOL, optional: true }, getConnectionToken()],
-};
+export const TRANSACTION_PORT_PROVIDER: Provider =
+  createStoreTransactionPortProvider(TransactionPort);

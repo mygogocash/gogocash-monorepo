@@ -1,8 +1,14 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
+import type { Pool } from 'pg';
 
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import {
+  mongoSessionOf,
+  POSTGRES_POOL_MISSING_MESSAGE,
+} from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 
 import {
@@ -19,6 +25,7 @@ import {
   type NewInvitedAdmin,
   type NewResetToken,
 } from './admin-invite.port';
+import { PostgresAdminInviteAdapter } from './admin-invite.postgres.adapter';
 import { AdminInviteState } from './schemas/admin-invite-state.schema';
 import { AdminToken } from './schemas/admin-token.schema';
 import { UserAdmin } from './user-admin/schemas/user-admin.schema';
@@ -312,5 +319,29 @@ export class MongoAdminInviteAdapter extends AdminInvitePort {
 /** The invite port, as `AdminModule` provides it (#6402 Part 17). */
 export const ADMIN_INVITE_PORT_PROVIDER: Provider = {
   provide: AdminInvitePort,
-  useClass: MongoAdminInviteAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    userAdmin: Model<UserAdmin> | undefined,
+    token: Model<AdminToken> | undefined,
+    inviteState: Model<AdminInviteState> | undefined,
+  ): AdminInvitePort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresAdminInviteAdapter(pool);
+    }
+    if (!userAdmin || !token || !inviteState) {
+      throw new Error(
+        'UserAdmin, AdminToken, and AdminInviteState Mongoose models are required when DATA_STORE is mongo',
+      );
+    }
+    return new MongoAdminInviteAdapter(userAdmin, token, inviteState);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(UserAdmin.name), optional: true },
+    { token: getModelToken(AdminToken.name), optional: true },
+    { token: getModelToken(AdminInviteState.name), optional: true },
+  ],
 };

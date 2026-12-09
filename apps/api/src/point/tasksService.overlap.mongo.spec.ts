@@ -74,6 +74,7 @@ import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
 
 import { DAILY_POINTS_PORT_PROVIDER } from './daily-points.mongo.adapter';
+import { REFERRAL_PROGRAMME_PORT_PROVIDER } from './referral-programme.mongo.adapter';
 import { PointController } from './point.controller';
 import { PointService } from './point.service';
 import { QuestMediaQaService } from './quest-media-qa.service';
@@ -346,6 +347,7 @@ function commonProviders(state: TreeState) {
     providers: [
       TasksService,
       ReferralProgrammeService,
+      REFERRAL_PROGRAMME_PORT_PROVIDER,
       LEASE_PORT_PROVIDER,
       DAILY_POINTS_PORT_PROVIDER,
       {

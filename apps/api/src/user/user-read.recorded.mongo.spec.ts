@@ -22,6 +22,7 @@ import {
 } from 'src/test-support/local-mongo-uri';
 import { queryReturning } from 'src/test-support/query-returning';
 
+import { MongoMyCashbackClaimAdapter } from './mycashback-claim.mongo.adapter';
 import { MyCashbackClaimService } from './mycashback-claim.service';
 import { User, UserSchema } from './schemas/user.schema';
 import { MongoUserReadAdapter } from './user-read.mongo.adapter';
@@ -298,8 +299,8 @@ describeLocalMongo(
         new MongoProductAccessAdapter(
           accessModel as never,
           grantModel as never,
+          {} as never,
         ),
-        {} as never,
       );
       const chrome = new AppChromeService(
         new MongoAppChromeAdapter(entryModel as never),
@@ -315,10 +316,7 @@ describeLocalMongo(
 
     function claims() {
       const service = new MyCashbackClaimService(
-        {} as never,
-        new MongoUserReadAdapter(userModel as never),
-        userModel,
-        {
+        new MongoMyCashbackClaimAdapter({} as never, userModel, {
           find: () => ({
             select: () => ({
               limit: () => ({
@@ -326,7 +324,8 @@ describeLocalMongo(
               }),
             }),
           }),
-        } as never,
+        } as never),
+        new MongoUserReadAdapter(userModel as never),
         { sendOtp: async () => undefined } as never,
       );
       return service;

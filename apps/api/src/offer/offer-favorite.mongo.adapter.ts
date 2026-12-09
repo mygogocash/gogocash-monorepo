@@ -1,6 +1,11 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { InjectModel, getModelToken } from '@nestjs/mongoose';
 import { type Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
+
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
 import {
   FAVORITE_OFFER_CARD_FIELDS,
@@ -9,6 +14,7 @@ import {
   type FavoritePage,
   type FavoriteWithOfferRow,
 } from './offer-favorite.port';
+import { PostgresOfferFavoriteAdapter } from './offer-favorite.postgres.adapter';
 import { plainRows } from './offer-plain-rows';
 import { FavoriteOffer } from './schemas/favorite-offer.schema';
 import { Offer } from './schemas/offer.schema';
@@ -141,8 +147,30 @@ function offerIdsNamedBy(favorites: readonly Row[]): unknown[] {
   return ids.every((id) => id === null) ? [] : ids;
 }
 
-/** The favorites port, on MongoDB, for OfferModule's providers. */
+/** The favorites port provider for OfferModule's providers. */
 export const OFFER_FAVORITE_PORT_PROVIDER: Provider = {
   provide: OfferFavoritePort,
-  useClass: MongoOfferFavoriteAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    favoriteOfferModel?: Model<FavoriteOffer>,
+    offerModel?: Model<Offer>,
+  ): OfferFavoritePort => {
+    if (resolveDataStoreConfig(process.env).store !== 'postgres') {
+      if (!favoriteOfferModel || !offerModel) {
+        throw new Error(
+          'FavoriteOffer and Offer models are required when DATA_STORE is mongo.',
+        );
+      }
+      return new MongoOfferFavoriteAdapter(favoriteOfferModel, offerModel);
+    }
+    if (!pool) {
+      throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+    }
+    return new PostgresOfferFavoriteAdapter(pool);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(FavoriteOffer.name), optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+  ],
 };

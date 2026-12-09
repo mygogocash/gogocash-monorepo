@@ -25,6 +25,7 @@ import {
   type NotificationDispatchInput,
 } from './notification.service';
 import type { PushDispatchSummary } from './push-dispatcher.service';
+import { MongoNotificationMemberReadAdapter } from './notification-member-read.mongo.adapter';
 
 /**
  * #5813: every skip decision `NotificationService` makes raises one counter
@@ -130,7 +131,7 @@ function build(args: Args = {}) {
   const pushText = jest.fn().mockResolvedValue(true);
   const counter = args.counter ?? { record: jest.fn() };
   const service = new NotificationService(
-    userModel as never,
+    new MongoNotificationMemberReadAdapter(userModel as never),
     asPreferencePort(preferences),
     asDeliveryPort(deliveries),
     emailService as never,
@@ -431,13 +432,13 @@ describe('NotificationService counts every skip decision (#5813)', () => {
   it('works with no counter wired at all, as every module that provides it without the counter does', async () => {
     const h = build({ preference: null });
     const unwired = new NotificationService(
-      {
+      new MongoNotificationMemberReadAdapter({
         findById: jest.fn().mockReturnValue({
           select: jest.fn(() => ({
             lean: jest.fn().mockResolvedValue(member()),
           })),
         }),
-      } as never,
+      } as never),
       asPreferencePort(fakePreferencePort(null)),
       asDeliveryPort(h.deliveries),
       h.emailService as never,

@@ -16,6 +16,7 @@ import {
 } from "@gogocash/contracts";
 
 import { appOpenPopupPlatformsLabel } from "@/lib/appOpenPopupUiStatus";
+import { cryptoRandomBase36 } from "@/lib/securityPrimitives";
 
 import { EMPTY_VALUE, formatDateTimeLine } from "../format";
 import type { StatusTone } from "../ui/statusTones";
@@ -101,7 +102,7 @@ export type PopupRow = {
 };
 
 function makePopupKey(): string {
-  return `popup-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+  return `popup-${Date.now()}-${cryptoRandomBase36(7)}`;
 }
 
 export function defaultPopupDraft(): PopupDraft {

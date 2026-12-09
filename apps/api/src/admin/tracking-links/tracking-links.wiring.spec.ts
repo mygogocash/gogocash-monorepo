@@ -11,6 +11,8 @@ import {
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { User } from 'src/user/schemas/user.schema';
@@ -22,6 +24,7 @@ import {
   TRACKING_LINKS_PORT_PROVIDER,
 } from './tracking-links.mongo.adapter';
 import { TrackingLinksPort } from './tracking-links.port';
+import { PostgresTrackingLinksAdapter } from './tracking-links.postgres.adapter';
 import { TrackingLinksService } from './tracking-links.service';
 
 /**
@@ -163,5 +166,43 @@ describe("the tracking-links port's wiring (#6402 Part 31)", () => {
     ].map((match) => match[1]);
     expect(entries).toContain('admin/tracking-links');
     expect(lint).not.toMatch(/file: 'admin\/tracking-links\//);
+  });
+
+  describe('DATA_STORE=postgres switching', () => {
+    const prevStore = process.env.DATA_STORE;
+    const prevUrl = process.env.POSTGRES_URL;
+
+    afterEach(() => {
+      if (prevStore === undefined) delete process.env.DATA_STORE;
+      else process.env.DATA_STORE = prevStore;
+      if (prevUrl === undefined) delete process.env.POSTGRES_URL;
+      else process.env.POSTGRES_URL = prevUrl;
+    });
+
+    it('resolves PostgresTrackingLinksAdapter when DATA_STORE=postgres and pool is present', async () => {
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL =
+        'postgres://postgres:postgres@127.0.0.1:5432/gogocash?sslmode=require';
+      const moduleRef = await Test.createTestingModule({
+        providers: [
+          TRACKING_LINKS_PORT_PROVIDER,
+          { provide: POSTGRES_POOL, useValue: { query: jest.fn() } },
+        ],
+      }).compile();
+      expect(moduleRef.get(TrackingLinksPort)).toBeInstanceOf(
+        PostgresTrackingLinksAdapter,
+      );
+    });
+
+    it('fails closed when DATA_STORE=postgres and POSTGRES_POOL is missing', async () => {
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL =
+        'postgres://postgres:postgres@127.0.0.1:5432/gogocash?sslmode=require';
+      await expect(
+        Test.createTestingModule({
+          providers: [TRACKING_LINKS_PORT_PROVIDER],
+        }).compile(),
+      ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
+    });
   });
 });

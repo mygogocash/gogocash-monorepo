@@ -1,6 +1,7 @@
 import type { AdminV2MemberName } from "@gogocash/contracts";
 
 import client from "@/lib/axios/client";
+import { cryptoRandomBase36 } from "@/lib/securityPrimitives";
 
 /**
  * Admin money operations (#2889): held conversions, contested MyCashback
@@ -448,7 +449,7 @@ export function newIdempotencyKey(): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
     return crypto.randomUUID();
   }
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 14)}-${Math.random().toString(36).slice(2, 14)}`;
+  return `${Date.now().toString(36)}-${cryptoRandomBase36(12)}-${cryptoRandomBase36(12)}`;
 }
 
 export async function listHeldConversions(): Promise<HeldConversionList> {

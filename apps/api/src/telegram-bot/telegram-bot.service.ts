@@ -3,13 +3,13 @@ import { InjectBot } from 'nestjs-telegraf';
 import { Telegraf, Markup } from 'telegraf';
 import { JwtService } from '@nestjs/jwt';
 import * as crypto from 'crypto';
-import { InjectModel } from '@nestjs/mongoose';
-import { User } from 'src/user/schemas/user.schema';
-import { Model } from 'mongoose';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import type { Cache } from 'cache-manager';
+import { TelegramMemberPort } from './telegram-member.port';
 
 export type LoginType = 'email' | 'mobile' | 'password' | null;
+// cache-manager@7.2.9 takes TTL in milliseconds.
+export const LOGIN_SESSION_TTL_MS = 60 * 60 * 1000;
 interface LoginSession {
   telegramUserId: number;
   username?: string;
@@ -28,7 +28,7 @@ export class TelegramBotService {
 
   constructor(
     @InjectBot() private readonly bot: Telegraf,
-    @InjectModel(User.name) private userModel: Model<User>,
+    private readonly members: TelegramMemberPort,
     private readonly jwtService: JwtService,
     @Inject(CACHE_MANAGER) private cacheManager: Cache,
   ) {}
@@ -45,17 +45,25 @@ export class TelegramBotService {
    */
   storeLoginSession(telegramUserId: number, data: LoginSession): void {
     // this.loginSessions.set(telegramUserId, data);
-    this.cacheManager.set(
-      `telegram_login_session_${telegramUserId}`,
-      data,
-      60 * 60, //1hr expiration time in seconds
-    );
-    setTimeout(
-      () => {
-        this.cacheManager.del(`telegram_login_session_${telegramUserId}`);
-      },
-      60 * 60 * 1000, //1hr expiration time in seconds
-    );
+    // No caller awaits this method, so each cache call handles its own
+    // rejection: an unhandled rejection would end the process.
+    this.cacheManager
+      .set(
+        `telegram_login_session_${telegramUserId}`,
+        data,
+        LOGIN_SESSION_TTL_MS,
+      )
+      .catch((error: unknown) => this.logSessionCacheError('store', error));
+  }
+
+  // The warning names the error's class, never its message: a store error can
+  // repeat the key, and the key carries the member's Telegram user ID.
+  private logSessionCacheError(
+    action: 'store' | 'delete',
+    error: unknown,
+  ): void {
+    const kind = error instanceof Error ? error.name : typeof error;
+    this.logger.warn(`Telegram login session ${action} failed (${kind})`);
   }
 
   /**
@@ -87,10 +95,14 @@ export class TelegramBotService {
       `telegram_login_session_${telegramUserId}`,
     );
     if (session) {
-      await this.cacheManager.set(`telegram_login_session_${telegramUserId}`, {
-        ...session,
-        ...updates,
-      });
+      await this.cacheManager.set(
+        `telegram_login_session_${telegramUserId}`,
+        {
+          ...session,
+          ...updates,
+        },
+        LOGIN_SESSION_TTL_MS,
+      );
     }
   }
 
@@ -98,7 +110,9 @@ export class TelegramBotService {
    * Delete login session
    */
   deleteLoginSession(telegramUserId: number): void {
-    this.cacheManager.del(`telegram_login_session_${telegramUserId}`);
+    this.cacheManager
+      .del(`telegram_login_session_${telegramUserId}`)
+      .catch((error: unknown) => this.logSessionCacheError('delete', error));
   }
 
   /**
@@ -415,7 +429,7 @@ export class TelegramBotService {
   async loginUser(identifier: string, isEmail: boolean): Promise<any> {
     try {
       const query = isEmail ? { email: identifier } : { mobile: identifier };
-      const user = await this.userModel.findOne(query);
+      const user = await this.members.findMemberForLogin(query);
 
       if (!user) {
         throw new Error('User not found. Please register first.');

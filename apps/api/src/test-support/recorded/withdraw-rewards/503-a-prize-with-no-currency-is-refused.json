@@ -1,0 +1,45 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/create-reward-list",
+    "body": {
+      "list": [
+        {
+          "rank": 1,
+          "reward": 1000
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "177",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b1-nzdRaOar/ntvIunYQJTajti55oo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "list.0.currency should not be empty, list.0.currency must be a string",
+      "timestamp": "2099-11-15T13:23:00.000Z",
+      "path": "/withdraw/create-reward-list"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/create-reward-list -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "board": [],
+    "outside": []
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "call": {
+    "fn": "refreshAll",
+    "now": "2026-12-06T01:11:00.000Z",
+    "store": "failing view"
+  },
+  "output": {
+    "ok": false,
+    "name": "MongoServerError",
+    "message": "Failed to optimize pipeline :: caused by :: can't $divide by zero"
+  },
+  "effects": {
+    "logs": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers_failing",
+        "filter": {
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          },
+          "source": {
+            "$in": [
+              "involve",
+              "optimise",
+              "accesstrade"
+            ]
+          },
+          "brand_id": {
+            "$ne": null
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "sortKeys": null,
+        "maxTimeMS": null
+      }
+    ],
+    "offerChanges": [],
+    "providerCalls": [],
+    "activityCalls": [],
+    "waits": []
+  }
+}

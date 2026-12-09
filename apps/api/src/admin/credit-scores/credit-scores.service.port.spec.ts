@@ -1,7 +1,12 @@
 import { ERASED_MEMBER_MESSAGE } from 'src/user/erased-member-refusal';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
-import type { CreditScoresPort } from './credit-scores.port';
+import { MongoCreditScoresAdapter } from './credit-scores.mongo.adapter';
+import {
+  DEFAULT_CREDIT_SCORE_TIERS,
+  type CreditScoresPort,
+} from './credit-scores.port';
 import { CreditScoresService } from './credit-scores.service';
+import { creditScoresModels } from './testing/fake-credit-scores-models';
 
 /**
  * #6402 Parts 23a and 23b: `CreditScoresService` on a stub port. The service
@@ -82,7 +87,7 @@ function stubPort(): Stub {
  * write passes one that records its rows.
  */
 function serviceOn(
-  port: Stub,
+  port: CreditScoresPort,
   adminActivity: unknown = untouchable('AdminActivityService'),
 ): CreditScoresService {
   return new CreditScoresService(
@@ -448,6 +453,38 @@ describe('CreditScoresService on its port: the writes (#6402 Part 23b)', () => {
       expect(port.saveConfig).not.toHaveBeenCalled();
       expect(activity.append).not.toHaveBeenCalled();
     });
+
+    it('initializes default four tiers with benefit_keys on a first weights-only save when no config is stored (#5285)', async () => {
+      const models = creditScoresModels();
+      const adapter = new MongoCreditScoresAdapter(
+        models.users as never,
+        models.configs as never,
+        models.audits as never,
+        models.conversions as never,
+        models.memberships as never,
+      );
+      const service = serviceOn(adapter, recordingActivity());
+
+      const updated = await service.updateConfig(
+        { weights: { conversion_count: 0.4, total_spend: 0.1 } },
+        ACTOR,
+      );
+      const fetched = await service.getConfig();
+
+      const expectedWeights = {
+        conversion_count: 0.4,
+        total_spend: 0.1,
+        referral_count: 0.25,
+        account_age_days: 0.25,
+      };
+      expect(updated).toStrictEqual({
+        tiers: DEFAULT_CREDIT_SCORE_TIERS,
+        weights: expectedWeights,
+        max_score: 1000,
+      });
+      expect(fetched).toStrictEqual(updated);
+      expect(models.configs.collection.docs).toHaveLength(1);
+    });
   });
 
   describe('override', () => {
@@ -541,6 +578,22 @@ describe('CreditScoresService on its port: the writes (#6402 Part 23b)', () => {
         serviceOn(port, activity).override(HEX, 650, 'reason', ACTOR),
       ).rejects.toMatchObject({ status: 409, message: ERASED_MEMBER_MESSAGE });
       expect(port.setOverrideScore).toHaveBeenCalledTimes(1);
+      expect(port.addScoreChange).not.toHaveBeenCalled();
+      expect(activity.append).not.toHaveBeenCalled();
+    });
+
+    it('refuses newScore above config.max_score with 400 and writes neither user nor audit nor activity (#5285)', async () => {
+      const port = stubPort();
+      port.findConfig.mockResolvedValue(BANDS as never);
+      const activity = recordingActivity();
+
+      await expect(
+        serviceOn(port, activity).override(HEX, 1001, 'reason', ACTOR),
+      ).rejects.toMatchObject({
+        status: 400,
+        message: 'newScore (1001) must not exceed max_score (1000)',
+      });
+      expect(port.setOverrideScore).not.toHaveBeenCalled();
       expect(port.addScoreChange).not.toHaveBeenCalled();
       expect(activity.append).not.toHaveBeenCalled();
     });

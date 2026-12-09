@@ -1,0 +1,51 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/distribute-quest-rank",
+    "headers": {
+      "idempotency-key": "k-706",
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "quest_id": "64056b00000000000000000b",
+      "rank": 1,
+      "expected_amount": 500,
+      "expected_currency": "THB",
+      "user": "64056a000000000000000001",
+      "reason": "Synthetic rank prize, paid by hand"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "166",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a6-LJrivM9aTWc5H/V+pf72MupUrcc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This round is still running, so ranks can still change.",
+      "timestamp": "2099-11-15T16:46:00.000Z",
+      "path": "/withdraw/distribute-quest-rank"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find quests {\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"64056b00000000000000000b\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/distribute-quest-rank -> 409: This round is still running, so ranks can still change.",
+          "ConflictException: This round is still running, so ranks can still change."
+        ]
+      }
+    ],
+    "board": [],
+    "outside": []
+  }
+}

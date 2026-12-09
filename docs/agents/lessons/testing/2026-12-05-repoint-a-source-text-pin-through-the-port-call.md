@@ -1,0 +1,5 @@
+# Re-point a source-text pin through the port call, not just to the adapter file
+
+- Lesson: When a move sends pinned code into a port adapter, make the parity test read it in two steps: first pin that the service method still calls the port method (`this.brandRead.listBrandPage(`), then read that method's body in the adapter and pin the same text there. A pin that reads the adapter file alone keeps passing after the service stops calling it. If the moved code turns an inline literal into a named constant (`.select(BRAND_LIST_VARIANT_SELECT)`), read the constant's name from the method body, then its value from the file, so a rename of either one still fails.
+- Why: #6464 Part 6 moved `BrandService.list`'s `{ disabled: false }` filter and its variant `.select(...)` into `MongoBrandReadAdapter`, and `mockApiCore.canonicalBrands.test.ts` failed "CI / admin · tests" because it sliced the service for both. In the fix, mutants that drop the filter, rename a selected field, or make the service call another port method each fail the matching test.
+- Source: #7785 (fix round 1); see also `2026-12-01-a-move-must-grep-admin-parity-tests-for-the-old-text.md`.

@@ -1,4 +1,46 @@
 import client from "@/lib/axios/client";
+import {
+  GENERIC_ERROR_MESSAGE,
+  getApiErrorMessage,
+} from "@/lib/getApiErrorMessage";
+
+export const ADMIN_EMAIL_SAVE_DISABLED_CODE = "ADMIN_EMAIL_SAVE_DISABLED";
+export const ADMIN_EMAIL_SAVE_DISABLED_MESSAGE =
+  "Adding or changing a member email from admin is disabled (#6335). You can clear an email or edit other profile fields.";
+
+/**
+ * Surface the real API refusal for member contact operations, mapping
+ * `ADMIN_EMAIL_SAVE_DISABLED` to its actionable explanation even if a
+ * response body omits `message`.
+ */
+export function withdrawUserContactErrorMessage(
+  error: unknown,
+  fallback: string,
+): string {
+  const rawBody =
+    error && typeof error === "object"
+      ? "response" in error &&
+        error.response &&
+        typeof error.response === "object" &&
+        "data" in error.response
+        ? error.response.data
+        : "data" in error
+          ? error.data
+          : undefined
+      : undefined;
+  const code =
+    rawBody && typeof rawBody === "object" && "code" in rawBody
+      ? rawBody.code
+      : undefined;
+  const msg = getApiErrorMessage(error, fallback);
+  if (
+    code === ADMIN_EMAIL_SAVE_DISABLED_CODE &&
+    (msg === fallback || msg === GENERIC_ERROR_MESSAGE)
+  ) {
+    return ADMIN_EMAIL_SAVE_DISABLED_MESSAGE;
+  }
+  return msg;
+}
 
 export type SendWithdrawUserContactOtpResponse = {
   demoCode?: string;

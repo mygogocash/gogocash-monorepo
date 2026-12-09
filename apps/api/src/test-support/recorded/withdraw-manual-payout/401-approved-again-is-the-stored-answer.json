@@ -1,0 +1,68 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/withdraw/64053b00000000000000001f/approve"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "991",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"3df-0oF8zxZOR05jUonlYVSf8Y8Efow\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "success": true,
+      "data": {
+        "mycashback_voided_at": null,
+        "mycashback_void_reason": null,
+        "chain_record_attempts": 0,
+        "flagged": false,
+        "payout_correction_fields": [],
+        "_id": "64053b00000000000000001f",
+        "user_id": "64053a000000000000000002",
+        "market": "TH",
+        "status": "approved",
+        "address": "0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+        "account_name": "Synthetic Member 2",
+        "bank_name": "",
+        "account_number": "",
+        "tx_hash": "0xdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd1f",
+        "tx_hash_record": "",
+        "percent_fee": 0,
+        "amount_total": 10,
+        "amount_net": 9.5,
+        "method": "minipay",
+        "currency": "USDT",
+        "chain": "42220",
+        "conversion_id": [],
+        "mycashback_id": [],
+        "rate": 0,
+        "withdraw_mode": "auto",
+        "withdraw_fee_base": 0.5,
+        "withdraw_fee_discount": 0,
+        "withdraw_fee_final": 0.5,
+        "createdAt": "2099-11-10T05:00:00.000Z",
+        "updatedAt": "2099-11-10T05:00:00.000Z",
+        "__v": 0,
+        "authorization_chain_id": 42220,
+        "authorization_contract": "0xc0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+        "approved_by": "another-admin",
+        "approved_at": "2099-11-11T05:00:00.000Z"
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64053a000000000000000002\"}},\"projection\":{\"market\":1,\"email\":1},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"64053b00000000000000001f\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"parent_withdraw_id\":{\"$oid\":\"64053b00000000000000001f\"},\"mycashback_voided_at\":null},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0}}"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [],
+    "balanceGate": [],
+    "receipts": [],
+    "outside": []
+  }
+}

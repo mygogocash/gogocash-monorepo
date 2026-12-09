@@ -1,0 +1,50 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/withdraw/methods-list"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "572",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"23c-eOJ+OlTq0myYgr+DZrXDLBdSK3Y\"",
+      "x-powered-by": "Express"
+    },
+    "body": [
+      {
+        "_id": "64050c000000000000000001",
+        "user_id": "64052b000000000000000001",
+        "account_no": "1111111111",
+        "account_name": "Synthetic Holder 1",
+        "bank_name": "Synthetic Bank",
+        "bank_code": "000",
+        "is_default": true,
+        "createdAt": "2099-02-01T05:00:00.000Z",
+        "updatedAt": "2099-02-01T05:00:00.000Z",
+        "__v": 0
+      },
+      {
+        "_id": "64050c000000000000000002",
+        "user_id": "64052b000000000000000001",
+        "account_no": "2222222222",
+        "account_name": "Synthetic Holder 1",
+        "bank_name": "Synthetic Bank",
+        "bank_code": "000",
+        "is_default": false,
+        "createdAt": "2099-02-01T05:00:00.000Z",
+        "updatedAt": "2099-02-01T05:00:00.000Z",
+        "__v": 0
+      }
+    ]
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64052b000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "find withdrawmethods {\"find\":\"withdrawmethods\",\"filter\":{\"user_id\":{\"$oid\":\"64052b000000000000000001\"}}}"
+    ],
+    "rows": {},
+    "logs": [],
+    "balanceGate": []
+  }
+}

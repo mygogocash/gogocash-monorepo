@@ -10,12 +10,15 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { CountriesModule } from 'src/countries/countries.module';
 import { DataAccessModule } from 'src/data-access/data-access.module';
+import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
 import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import { MediaModule } from 'src/media/media.module';
 
 import { FloatingWidgetAdminController } from './floating-widget-admin.controller';
 import { FloatingWidgetController } from './floating-widget.controller';
-import { FLOATING_WIDGET_PORT_PROVIDER } from './floating-widget.mongo.adapter';
+import { MongoFloatingWidgetAdapter } from './floating-widget.mongo.adapter';
+import { FloatingWidgetPort } from './floating-widget.port';
+import { PostgresFloatingWidgetAdapter } from './floating-widget.postgres.adapter';
 import { FloatingWidgetService } from './floating-widget.service';
 import {
   FloatingWidgetSet,
@@ -47,7 +50,11 @@ import {
   controllers: [FloatingWidgetController, FloatingWidgetAdminController],
   providers: [
     FloatingWidgetService,
-    FLOATING_WIDGET_PORT_PROVIDER,
+    ...createStorePortProvider(
+      FloatingWidgetPort,
+      MongoFloatingWidgetAdapter,
+      (pool) => new PostgresFloatingWidgetAdapter(pool),
+    ),
     TRANSACTION_PORT_PROVIDER,
     AuthAdminGuard,
     RolesGuard,

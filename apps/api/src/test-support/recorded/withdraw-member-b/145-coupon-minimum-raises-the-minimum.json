@@ -1,0 +1,53 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/preview-fee",
+    "body": {
+      "amount": 400,
+      "currency": "THB",
+      "method": "bank_transfer",
+      "coupon_code": "MIN500"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "140",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8c-KIgWECnk/jVv0wLZX2Mvc8sVZaU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Amount is below the minimum withdrawal.",
+      "timestamp": "2099-11-15T07:25:00.000Z",
+      "path": "/withdraw/preview-fee"
+    }
+  },
+  "effects": {
+    "commands": [
+      "aggregate withdraw_fee_coupon_redemptions {\"aggregate\":\"withdraw_fee_coupon_redemptions\",\"pipeline\":[{\"$match\":{\"coupon_id\":{\"$oid\":\"64050e00000000000000000e\"},\"user_id\":{\"$oid\":\"64052b000000000000000001\"}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find feerates {\"find\":\"feerates\",\"filter\":{},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64052b000000000000000001\"}},\"projection\":{\"market\":1},\"limit\":1,\"singleBatch\":true}",
+      "find withdraw_fee_coupons {\"find\":\"withdraw_fee_coupons\",\"filter\":{\"code\":\"MIN500\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/preview-fee -> 400: Amount is below the minimum withdrawal.",
+          "HttpException: Amount is below the minimum withdrawal."
+        ]
+      }
+    ],
+    "balanceGate": [
+      [
+        "checkWithdraw",
+        "64052b000000000000000001",
+        null,
+        null
+      ]
+    ]
+  }
+}

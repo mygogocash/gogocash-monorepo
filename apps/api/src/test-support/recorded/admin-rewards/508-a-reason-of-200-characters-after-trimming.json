@@ -1,0 +1,114 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rewards/key-release",
+    "headers": {
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "key": "refused-key-1",
+      "reason": " rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr "
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "164",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a4-lZh6vvwhWAcRyadzqPMqOZvCSeU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "key": "refused-key-1",
+      "user": "640514000000000000000004",
+      "refusal": "wallet_frozen",
+      "release_id": "f4491de00305060402000001",
+      "released_at": "2099-11-15T13:28:00.000Z"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T13:28:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "reward.key_released",
+        "entity_type": "reward_key",
+        "entity_id": "f4491de00305060402000001",
+        "summary": "Released reward key refused-key-1 (refused: wallet_frozen)",
+        "metadata": {
+          "release_id": "f4491de00305060402000001",
+          "idempotency_key": "refused-key-1",
+          "user_id": "640514000000000000000004",
+          "refusal": "wallet_frozen",
+          "asked_by_id": "other-admin",
+          "asked_by": "Other Admin",
+          "reason": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr"
+        }
+      }
+    ],
+    "commands": [
+      "find reward_key_refusals {\"find\":\"reward_key_refusals\",\"filter\":{\"idempotency_key\":\"refused-key-1\"},\"limit\":1,\"singleBatch\":true}",
+      "find reward_key_releases {\"find\":\"reward_key_releases\",\"filter\":{\"idempotency_key\":\"refused-key-1\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"640514000000000000000004\"}},\"remove\":false,\"new\":false,\"upsert\":false,\"fields\":{\"_id\":1},\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T13:28:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}},\"autocommit\":false,\"startTransaction\":true}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"reward_idempotency_key\":\"refused-key-1\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find walletadjustments {\"find\":\"walletadjustments\",\"filter\":{\"idempotency_key\":\"refused-key-1\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find scheduled_rewards {\"find\":\"scheduled_rewards\",\"filter\":{\"idempotency_key\":\"refused-key-1\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find reward_key_releases {\"find\":\"reward_key_releases\",\"filter\":{\"idempotency_key\":\"refused-key-1\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "insert reward_key_releases {\"insert\":\"reward_key_releases\",\"documents\":[{\"idempotency_key\":\"refused-key-1\",\"user_id\":{\"$oid\":\"640514000000000000000004\"},\"refusal_code\":\"wallet_frozen\",\"asked_by_id\":\"other-admin\",\"asked_by\":\"Other Admin\",\"released_by_id\":\"recorder-admin\",\"released_by\":\"recorder@example.invalid\",\"reason\":\"rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\",\"released_at\":{\"$date\":\"2099-11-15T13:28:00.000Z\"},\"_id\":{\"$oid\":\"f4491de00305060402000001\"},\"createdAt\":{\"$date\":\"2099-11-15T13:28:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T13:28:00.000Z\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T13:28:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"reward.key_released\",\"entity_type\":\"reward_key\",\"entity_id\":\"f4491de00305060402000001\",\"summary\":\"Released reward key refused-key-1 (refused: wallet_frozen)\",\"metadata\":{\"release_id\":\"f4491de00305060402000001\",\"idempotency_key\":\"refused-key-1\",\"user_id\":\"640514000000000000000004\",\"refusal\":\"wallet_frozen\",\"asked_by_id\":\"other-admin\",\"asked_by\":\"Other Admin\",\"reason\":\"rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\"},\"_id\":{\"$oid\":\"f4491de00305060402000003\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "commitTransaction"
+    ],
+    "rows": {
+      "users": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640514000000000000000004"
+            },
+            "id_firebase": "recorded-member-4",
+            "market": "TH",
+            "updatedAt": {
+              "$date": "2099-11-15T13:28:00.000Z"
+            },
+            "username": "frozen.member",
+            "wallet_frozen": true,
+            "withdraw_lock_seq": 1
+          }
+        }
+      ],
+      "reward_key_releases": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f4491de00305060402000001"
+            },
+            "asked_by": "Other Admin",
+            "asked_by_id": "other-admin",
+            "createdAt": {
+              "$date": "2099-11-15T13:28:00.000Z"
+            },
+            "idempotency_key": "refused-key-1",
+            "reason": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+            "refusal_code": "wallet_frozen",
+            "released_at": {
+              "$date": "2099-11-15T13:28:00.000Z"
+            },
+            "released_by": "recorder@example.invalid",
+            "released_by_id": "recorder-admin",
+            "updatedAt": {
+              "$date": "2099-11-15T13:28:00.000Z"
+            },
+            "user_id": {
+              "$oid": "640514000000000000000004"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

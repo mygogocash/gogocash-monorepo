@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/coupons/lookup",
+    "body": {
+      "code": "FIXED5"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "125",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7d-lJ4QqTxDCqrrDXD7XSNUy4x8UbQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T08:37:00.000Z",
+      "path": "/withdraw/coupons/lookup"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find withdraw_fee_coupons {\"find\":\"withdraw_fee_coupons\",\"filter\":{\"code\":\"FIXED5\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/coupons/lookup -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "balanceGate": []
+  }
+}

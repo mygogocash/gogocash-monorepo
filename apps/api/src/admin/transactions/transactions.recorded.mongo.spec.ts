@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import mongoose, { type Connection } from 'mongoose';
 
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -103,6 +104,7 @@ import { TransactionsService } from './transactions.service';
     TransactionsService,
     TRANSACTIONS_PORT_PROVIDER,
     AdminActivityService,
+    ADMIN_ACTIVITY_PORT_PROVIDER,
     RolesGuard,
   ],
 })

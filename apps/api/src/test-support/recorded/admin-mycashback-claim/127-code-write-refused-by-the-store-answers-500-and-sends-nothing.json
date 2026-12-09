@@ -1,0 +1,85 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/mycashback-claim/request",
+    "body": {
+      "userId": "640501000000000000000001",
+      "channel": "email",
+      "target": "claim-one@example.invalid"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "132",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"84-6aHJ5LziYDgvxDbi/C4Pxz8Awe0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T07:07:00.000Z",
+      "path": "/admin/mycashback-claim/request"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "transaction": "none",
+        "command": "{\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "transaction": "none",
+        "command": "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640501000000000000000001\"}},\"projection\":{\"market\":1,\"country\":1,\"disabled\":1,\"anonymized_at\":1,\"deletion_requested_at\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "usermycashbacks",
+        "transaction": "none",
+        "command": "{\"find\":\"usermycashbacks\",\"filter\":{\"email\":{\"$in\":[\"claim-one@example.invalid\"]}},\"projection\":{\"phoneNumber\":1,\"email\":1,\"banned\":1},\"limit\":21,\"collation\":{\"locale\":\"en\",\"strength\":2}}"
+      },
+      {
+        "op": "delete",
+        "collection": "mycashbackclaimotps",
+        "transaction": "none",
+        "command": "{\"delete\":\"mycashbackclaimotps\",\"deletes\":[{\"q\":{\"channel\":\"email\",\"target\":\"claim-one@example.invalid\",\"verified\":{\"$ne\":true},\"expiresAt\":{\"$lte\":{\"$date\":\"2026-11-15T07:07:00.000Z\"}}},\"limit\":0}],\"ordered\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "mycashbackclaimotps",
+        "transaction": "none",
+        "command": "{\"find\":\"mycashbackclaimotps\",\"filter\":{\"channel\":\"email\",\"target\":\"claim-one@example.invalid\",\"userId\":{\"$ne\":{\"$oid\":\"640501000000000000000001\"}},\"verified\":{\"$ne\":true},\"otpHash\":{\"$ne\":\"consumed\"},\"expiresAt\":{\"$gt\":{\"$date\":\"2026-11-15T07:07:00.000Z\"}}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "mycashbackclaimotps",
+        "transaction": "none",
+        "command": "{\"findAndModify\":\"mycashbackclaimotps\",\"query\":{\"userId\":{\"$oid\":\"640501000000000000000001\"},\"channel\":\"email\",\"target\":\"claim-one@example.invalid\"},\"remove\":false,\"new\":true,\"upsert\":true,\"update\":{\"$setOnInsert\":{\"createdAt\":{\"$date\":\"2026-11-15T07:07:00.000Z\"},\"__v\":0,\"linkedMyCashbackIds\":[],\"conflictedMyCashbackIds\":[],\"verifiedAt\":null},\"$set\":{\"otpHash\":\"<bcrypt of the synthetic code 123456>\",\"deliveryEmail\":\"claim-one@example.invalid\",\"expiresAt\":{\"$date\":\"2026-11-15T07:17:00.000Z\"},\"attempts\":0,\"verified\":false,\"updatedAt\":{\"$date\":\"2026-11-15T07:07:00.000Z\"}}}}"
+      }
+    ],
+    "rows": {},
+    "activity": [],
+    "emails": [],
+    "codeHashes": [
+      [
+        "123456",
+        10
+      ]
+    ],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/mycashback-claim/request -> 500: Plan executor error during findAndModify :: caused by :: Document failed validation",
+          "MongoServerError: Plan executor error during findAndModify :: caused by :: Document failed validation"
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

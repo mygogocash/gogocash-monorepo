@@ -15,6 +15,7 @@
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "oxlint --deny-warnings .",
+    "lint:ci": "oxlint --deny-warnings .",
     "analytics:posthog:plan": "node posthog/bin/plan.ts",
     "analytics:posthog:apply": "node posthog/bin/apply.ts"
   },

@@ -12,6 +12,7 @@ import { RolesGuard } from 'src/admin/roles.guard';
 import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
 import { ShopOrdersWatchAdminController } from 'src/admin/shop-orders-watch/shop-orders-watch-admin.controller';
 import { UntaggedOrdersAdminController } from 'src/admin/untagged-orders/untagged-orders-admin.controller';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
 import { USER_ADMIN_COLLECTION } from 'src/admin/user-admin/schemas/user-admin.schema';
 import envConfig from 'src/config/env.config';
 import { EmailService } from 'src/email/email.service';
@@ -30,10 +31,6 @@ import {
   startTestPostgres,
   type TestPostgres,
 } from 'src/test-support/local-postgres';
-import {
-  prismaOnPool,
-  type SpecPrismaClient,
-} from 'src/test-support/prisma-on-pool';
 import {
   RECORDED_HQ_ADMIN,
   callLog,
@@ -325,7 +322,6 @@ describeBoth(
   () => {
     let pg: TestPostgres;
     let pool: ReturnType<TestPostgres['newPool']>;
-    let prisma: SpecPrismaClient;
     let adapter: PostgresShopOrdersWatchRunsAdapter | undefined;
     let schema: string;
     const replayed = new Set<string>();
@@ -334,13 +330,11 @@ describeBoth(
       pg = await startTestPostgres();
       schema = await pg.createSchema('recorded');
       pool = pg.newPool(4);
-      prisma = await prismaOnPool(pool);
       await applyMigrationFile(pool, '0014_shop_orders_watch_runs.sql', schema);
-      adapter = new PostgresShopOrdersWatchRunsAdapter(prisma, schema);
+      adapter = new PostgresShopOrdersWatchRunsAdapter(pool, schema);
     }, 60_000);
 
     afterAll(async () => {
-      await prisma?.$disconnect().catch(() => undefined);
       await pg?.stop();
     });
 
@@ -355,7 +349,7 @@ describeBoth(
       'shop-orders-watch-runs-postgres',
       baseMongoUri!,
       {
-        modules: [OpsAlertRecordedModule],
+        modules: [AdminGuardAccountsModule, OpsAlertRecordedModule],
         guards: [AuthAdminGuard, RolesGuard],
         user: RECORDED_HQ_ADMIN,
         providers: [

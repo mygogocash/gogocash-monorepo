@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rewards/scheduled/640517000000000000000001/cancel",
+    "headers": {
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "reason": "Synthetic reason the admin typed"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "219",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"db-dKkAioWV9irRKd6Fy7UtnG/jf8I\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You don't have permission for this action. Ask an administrator if you need access.",
+      "timestamp": "2099-11-15T12:00:00.000Z",
+      "path": "/admin/rewards/scheduled/640517000000000000000001/cancel"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/rewards/scheduled/640517000000000000000001/cancel -> 403: You don't have permission for this action. Ask an administrator if you need access.",
+          "ForbiddenException: You don't have permission for this action. Ask an administrator if you need access."
+        ]
+      }
+    ]
+  }
+}

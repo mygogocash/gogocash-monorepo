@@ -1,0 +1,27 @@
+{
+  // Safe placeholder Cloudflare Worker config for #6428 callback hold.
+  // No routes, no account_id, no secrets: cannot reach a Cloudflare account.
+  "name": "gogocash-callback-hold",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-09-09",
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": {
+    "FREEZE_HOLD_ACTIVE": "0",
+    "ORIGIN_URL": "https://api-origin.example.invalid"
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "HOLD_STORE_DO",
+        "class_name": "HoldStoreDurableObject"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["HoldStoreDurableObject"]
+    }
+  ]
+}

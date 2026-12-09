@@ -1,6 +1,4 @@
 import { Injectable, Optional } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 
 import { AffiliateCataloguePort } from 'src/affiliate/affiliate-catalogue.port';
 import {
@@ -8,9 +6,11 @@ import {
   type CapCurrencyMismatch,
 } from 'src/affiliate/cap-currency-guard';
 import { programmeForbidsCashbackFor } from 'src/offer/cashback-allowed';
-import { Offer, type OfferSource } from 'src/offer/schemas/offer.schema';
+import { OfferCashbackAllowedPort } from 'src/offer/offer-cashback-allowed.port';
+import type { OfferSource } from 'src/offer/schemas/offer.schema';
 import { resolveBrandTermsHistoryFrom } from 'src/withdraw/brand-terms-versions';
-import { BrandTermsVersion } from 'src/withdraw/schemas/brand-terms-version.schema';
+
+import { FlaggedProgrammeHoldPort } from './flagged-programme-hold.port';
 
 /**
  * #3118 item 5: the read behind the flagged-programme hold
@@ -23,42 +23,46 @@ import { BrandTermsVersion } from 'src/withdraw/schemas/brand-terms-version.sche
 @Injectable()
 export class FlaggedProgrammeHoldService {
   constructor(
-    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
+    private readonly offerCashbackAllowed: OfferCashbackAllowedPort,
     // #6398 Part 7a: the cap-currency hold reads the programme's catalogue
     // rows through the catalogue port. Required: InvolveModule provides it,
     // and flagged-programme-hold.catalogue-port.di.spec checks the service
     // cannot boot without it.
     private readonly affiliateCatalogue: AffiliateCataloguePort,
-    // #5438 slice 2: the brand terms history the purchase-terms stamp reads,
-    // so the hold compares a purchase with the cap that will pay it.
-    // InvolveModule registers the model; without it the live caps are read.
+    // #3106 / #5438 slice 2: terms-history read goes through
+    // FlaggedProgrammeHoldPort when wired, so a purchase made before an admin
+    // edit sees the Max cap that was in force at purchase time.
     @Optional()
-    @InjectModel(BrandTermsVersion.name)
-    private readonly termsVersionModel?: Model<BrandTermsVersion>,
+    private readonly termsHistory?: FlaggedProgrammeHoldPort,
   ) {}
 
   /** Whether the programme a conversion names is marked No on its network. */
   forbidsCashback(source: OfferSource, offerId: unknown): Promise<boolean> {
-    return programmeForbidsCashbackFor(this.offerModel, source, offerId);
+    return programmeForbidsCashbackFor(
+      this.offerCashbackAllowed as never,
+      source,
+      offerId,
+    );
   }
 
   /**
-   * #5438 slice 2: the read behind the cap-currency hold
-   * (`holdCapCurrencyOrder`): whether a new purchase is in another cap
-   * currency from a capped program it joins. Without this reader no new
-   * purchase is held; a row already held keeps its hold.
+   * #5438 slice 2: whether a partner purchase falls in a different cap
+   * currency from the caps that pay it (Live caps, or the Max cap an admin
+   * save replaced after purchase time), or null.
    */
   capCurrencyMismatch(
     source: OfferSource,
     purchase: Record<string, unknown>,
   ): Promise<CapCurrencyMismatch | null> {
+    const termsHistory = this.termsHistory;
     return capCurrencyMismatchFor(
       this.affiliateCatalogue,
       source,
       purchase,
-      this.termsVersionModel
+      termsHistory
         ? {
-            reader: this.termsVersionModel as never,
+            loadOfferTermsReplacedAfter: (args) =>
+              termsHistory.loadOfferTermsReplacedAfter(args),
             from: resolveBrandTermsHistoryFrom(),
           }
         : undefined,

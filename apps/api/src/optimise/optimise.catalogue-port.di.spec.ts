@@ -1,6 +1,8 @@
 import {
   MODULE_METADATA,
   OPTIONAL_DEPS_METADATA,
+  OPTIONAL_PROPERTY_DEPS_METADATA,
+  PROPERTY_DEPS_METADATA,
   SELF_DECLARED_DEPS_METADATA,
 } from '@nestjs/common/constants';
 import { getModelToken } from '@nestjs/mongoose';
@@ -13,6 +15,7 @@ import {
 import { AffiliateCataloguePort } from 'src/affiliate/affiliate-catalogue.port';
 import { planCapCurrencyWrite } from 'src/affiliate/cap-currency-guard';
 import { PartnerFeedBaseline } from 'src/affiliate/schemas/partner-feed-baseline.schema';
+import { Brand } from 'src/brand/schemas/brand.schema';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
@@ -135,6 +138,41 @@ describe("the Optimise adapter's catalogue port wiring (#6398 Part 7a)", () => {
     ]);
   });
 
+  it('#6398 Part 7c > registers Brand, which the adapter takes as a required property', () => {
+    expect(registeredModelTokens()).toContain(getModelToken(Brand.name));
+    expect(
+      Reflect.getMetadata(
+        PROPERTY_DEPS_METADATA,
+        MongoAffiliateCatalogueAdapter,
+      ),
+    ).toContainEqual({ key: 'brands', type: getModelToken(Brand.name) });
+    expect(
+      Reflect.getMetadata(
+        OPTIONAL_PROPERTY_DEPS_METADATA,
+        MongoAffiliateCatalogueAdapter,
+      ) ?? [],
+    ).not.toContain('brands');
+  });
+
+  it('#6398 Part 8 > registers FeeRate, which the adapter takes as an optional property beside the required Brand', () => {
+    expect(registeredModelTokens()).toContain(getModelToken(FeeRate.name));
+    expect(
+      Reflect.getMetadata(
+        PROPERTY_DEPS_METADATA,
+        MongoAffiliateCatalogueAdapter,
+      ),
+    ).toEqual([
+      { key: 'brands', type: getModelToken(Brand.name) },
+      { key: 'feeRates', type: getModelToken(FeeRate.name) },
+    ]);
+    expect(
+      Reflect.getMetadata(
+        OPTIONAL_PROPERTY_DEPS_METADATA,
+        MongoAffiliateCatalogueAdapter,
+      ),
+    ).toEqual(['feeRates']);
+  });
+
   it('reads the baseline from the PartnerFeedBaseline model and settles on the Offer model, through the injected adapter', async () => {
     const calls: string[] = [];
     const { offers, baselines } = standIns(calls);
@@ -144,6 +182,7 @@ describe("the Optimise adapter's catalogue port wiring (#6398 Part 7a)", () => {
         AFFILIATE_CATALOGUE_PORT_PROVIDER,
         { provide: getModelToken(Offer.name), useValue: offers },
         { provide: getModelToken(Deeplink.name), useValue: {} },
+        { provide: getModelToken(Brand.name), useValue: {} },
         {
           provide: getModelToken(PartnerFeedBaseline.name),
           useValue: baselines,

@@ -1,4 +1,4 @@
-import { Injectable, type Provider } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { isValidObjectId, Model, Types } from 'mongoose';
 
@@ -97,9 +97,3 @@ export class MongoGoGoPassBillingLedgerAdapter extends GoGoPassBillingLedgerPort
     }
   }
 }
-
-/** The ledger writer's port, on MongoDB, for `CustomerBillingModule`. */
-export const GOGOPASS_BILLING_LEDGER_PORT_PROVIDER: Provider = {
-  provide: GoGoPassBillingLedgerPort,
-  useClass: MongoGoGoPassBillingLedgerAdapter,
-};

@@ -1,4 +1,8 @@
 import { applyMigrationFile } from 'src/data-access/postgres/apply-migration';
+import {
+  type PgPoolConnection,
+  type PgPoolExecutor,
+} from 'src/data-access/postgres/pg-sql';
 import { sqlStateOf } from 'src/data-access/postgres/transaction-retry';
 import type { EmailCountQuery } from 'src/notification/notification-delivery.port';
 import {
@@ -7,15 +11,10 @@ import {
   startTestPostgres,
   type TestPostgres,
 } from 'src/test-support/local-postgres';
-import {
-  prismaOnPool,
-  type SpecPrismaClient,
-} from 'src/test-support/prisma-on-pool';
 
 import {
   eventIndexIsPlainDescending,
   PostgresOpsAlertDeliveryAdapter,
-  type OpsAlertSql,
 } from './ops-alert-delivery.postgres.adapter';
 import { describeOpsAlertDeliveryPortContract } from './ops-alert-delivery.port.contract';
 
@@ -127,7 +126,6 @@ async function insertOutside(
 }
 
 function harness(
-  prisma: SpecPrismaClient,
   pool: Pool,
   schema: string,
   variants: {
@@ -155,13 +153,13 @@ function harness(
         ...seed,
       }),
       read: (query: EmailCountQuery, options: { maxTimeMS: number }) =>
-        new PostgresOpsAlertDeliveryAdapter(
-          prisma,
-          schema,
-        ).outcomeCountsByAlert(query, options),
+        new PostgresOpsAlertDeliveryAdapter(pool, schema).outcomeCountsByAlert(
+          query,
+          options,
+        ),
       readBroken: (query: EmailCountQuery, options: { maxTimeMS: number }) =>
         new PostgresOpsAlertDeliveryAdapter(
-          prisma,
+          pool,
           variants.broken,
         ).outcomeCountsByAlert(query, options),
       reset: async () => {
@@ -173,32 +171,32 @@ function harness(
     }),
     countIndex: () => ({
       indexed: () =>
-        new PostgresOpsAlertDeliveryAdapter(prisma, schema).countIndexReady(),
+        new PostgresOpsAlertDeliveryAdapter(pool, schema).countIndexReady(),
       unindexed: () =>
         new PostgresOpsAlertDeliveryAdapter(
-          prisma,
+          pool,
           variants.unindexed,
         ).countIndexReady(),
       narrowed: () =>
         new PostgresOpsAlertDeliveryAdapter(
-          prisma,
+          pool,
           variants.narrowed,
         ).countIndexReady(),
       missing: () =>
         new PostgresOpsAlertDeliveryAdapter(
-          prisma,
+          pool,
           variants.missing,
         ).countIndexReady(),
       broken: () =>
         new PostgresOpsAlertDeliveryAdapter(
-          prisma,
+          pool,
           variants.broken,
         ).countIndexReady(),
     }),
   };
 }
 
-function scripted(answers: unknown[]): OpsAlertSql {
+function scripted(answers: unknown[]): PgPoolExecutor {
   let calls = 0;
   const next = () => {
     const value = answers[Math.min(calls, answers.length - 1)];
@@ -206,66 +204,79 @@ function scripted(answers: unknown[]): OpsAlertSql {
     if (value instanceof Error) return Promise.reject(value);
     return Promise.resolve(value);
   };
-  return {
-    $queryRaw: () => next(),
-    $executeRaw: () => next() as Promise<number>,
-    $transaction: (fn) => fn(scripted(answers.slice(calls)) as never),
-  } as unknown as OpsAlertSql;
+  const self: PgPoolExecutor = {
+    query: () => next() as Promise<never[]>,
+    queryOne: () => next() as Promise<null>,
+    execute: () => next() as Promise<number>,
+    runWithStatementTimeout: (_timeout, fn) => fn(self),
+    runInPoolTransaction: (fn) => fn(self),
+  };
+  return self;
 }
 
 describe('PostgresOpsAlertDeliveryAdapter stubs (no server)', () => {
   it('refuses a schema name that is not lowercase letters, digits and _', () => {
-    const client = {} as SpecPrismaClient;
+    const client = {} as PgPoolConnection;
     expect(
       () => new PostgresOpsAlertDeliveryAdapter(client, 'a"; DROP'),
     ).toThrow(/schema name/);
   });
 
   it('countIndexReady throws when the existence read fails, and does not answer false', async () => {
-    const prisma = scripted([new Error('catalog down')]);
+    const db = scripted([new Error('catalog down')]);
     await expect(
-      new PostgresOpsAlertDeliveryAdapter(prisma, 'main').countIndexReady(),
+      new PostgresOpsAlertDeliveryAdapter(db, 'main').countIndexReady(),
     ).rejects.toThrow('catalog down');
   });
 
   it('countIndexReady answers false when the relation is absent and does not read again', async () => {
     let calls = 0;
-    const prisma = {
-      $queryRaw: () => {
+    const db: PgPoolExecutor = {
+      query: () => {
         calls += 1;
         return Promise.resolve([]);
       },
-    } as unknown as OpsAlertSql;
+      queryOne: () => Promise.resolve(null),
+      execute: () => Promise.resolve(0),
+      runWithStatementTimeout: (_timeout, fn) => fn(db),
+      runInPoolTransaction: (fn) => fn(db),
+    };
     await expect(
-      new PostgresOpsAlertDeliveryAdapter(prisma, 'main').countIndexReady(),
+      new PostgresOpsAlertDeliveryAdapter(db, 'main').countIndexReady(),
     ).resolves.toBe(false);
     expect(calls).toBe(1);
   });
 
   it('countIndexReady throws when a later read fails after the relation is found', async () => {
     let calls = 0;
-    const prisma = {
-      $queryRaw: () => {
+    const db: PgPoolExecutor = {
+      query: () => {
         calls += 1;
-        if (calls === 1) return Promise.resolve([{ relkind: 'r' }]);
+        if (calls === 1) return Promise.resolve([{ relkind: 'r' }] as never[]);
         return Promise.reject(new Error('index catalog down'));
       },
-    } as unknown as OpsAlertSql;
+      queryOne: () => Promise.resolve(null),
+      execute: () => Promise.resolve(0),
+      runWithStatementTimeout: (_timeout, fn) => fn(db),
+      runInPoolTransaction: (fn) => fn(db),
+    };
     await expect(
-      new PostgresOpsAlertDeliveryAdapter(prisma, 'main').countIndexReady(),
+      new PostgresOpsAlertDeliveryAdapter(db, 'main').countIndexReady(),
     ).rejects.toThrow('index catalog down');
     expect(calls).toBe(2);
   });
 
   it('outcomeCountsByAlert throws when the timeout statement fails, and does not answer empty', async () => {
-    const prisma = {
-      $executeRaw: () => Promise.reject(new Error('timeout refused')),
-      $queryRaw: () => Promise.resolve([]),
-      $transaction: async (fn: (tx: OpsAlertSql) => Promise<unknown>) =>
-        fn(prisma),
-    } as unknown as OpsAlertSql;
+    const db: PgPoolExecutor = {
+      query: () => Promise.resolve([]),
+      queryOne: () => Promise.resolve(null),
+      execute: () => Promise.resolve(0),
+      runWithStatementTimeout: () =>
+        Promise.reject(new Error('timeout refused')),
+      runInPoolTransaction: () => Promise.reject(new Error('timeout refused')),
+    };
     await expect(
-      new PostgresOpsAlertDeliveryAdapter(prisma, 'main').outcomeCountsByAlert(
+      new PostgresOpsAlertDeliveryAdapter(db, 'main').outcomeCountsByAlert(
         {
           keys: ['ops.withdrawal.sla_due'],
           channels: ['email'],
@@ -279,17 +290,23 @@ describe('PostgresOpsAlertDeliveryAdapter stubs (no server)', () => {
 
   it('outcomeCountsByAlert throws when the grouped read fails after the timeout is set', async () => {
     let reads = 0;
-    const prisma = {
-      $executeRaw: () => Promise.resolve(1),
-      $queryRaw: () => {
+    const tx = {
+      query: () => {
         reads += 1;
         return Promise.reject(new Error('group read down'));
       },
-      $transaction: async (fn: (tx: OpsAlertSql) => Promise<unknown>) =>
-        fn(prisma),
-    } as unknown as OpsAlertSql;
+      queryOne: () => Promise.resolve(null),
+      execute: () => Promise.resolve(0),
+    };
+    const db: PgPoolExecutor = {
+      query: () => Promise.resolve([]),
+      queryOne: () => Promise.resolve(null),
+      execute: () => Promise.resolve(0),
+      runWithStatementTimeout: (_timeout, fn) => fn(tx),
+      runInPoolTransaction: (fn) => fn(tx),
+    };
     await expect(
-      new PostgresOpsAlertDeliveryAdapter(prisma, 'main').outcomeCountsByAlert(
+      new PostgresOpsAlertDeliveryAdapter(db, 'main').outcomeCountsByAlert(
         {
           keys: ['ops.withdrawal.sla_due'],
           channels: ['email'],
@@ -332,7 +349,6 @@ describePostgres(
     let server: TestPostgres;
     let schema: string;
     let pool: Pool;
-    let prisma: SpecPrismaClient;
     let variants: {
       unindexed: string;
       narrowed: string;
@@ -352,7 +368,6 @@ describePostgres(
         broken: await server.createSchema('broken'),
       };
       pool = server.newPool();
-      prisma = await prismaOnPool(pool);
       await applyMigrationFile(pool, MIGRATION, schema);
       for (const name of [
         variants.unindexed,
@@ -385,15 +400,14 @@ describePostgres(
     });
 
     afterAll(async () => {
-      await prisma?.$disconnect().catch(() => undefined);
       await server?.stop();
     });
 
     describeOpsAlertDeliveryPortContract('PostgreSQL', () =>
-      harness(prisma, pool, schema, variants),
+      harness(pool, schema, variants),
     );
 
-    const port = () => new PostgresOpsAlertDeliveryAdapter(prisma, schema);
+    const port = () => new PostgresOpsAlertDeliveryAdapter(pool, schema);
     const query = (over: Partial<EmailCountQuery> = {}): EmailCountQuery => ({
       keys: ['ops.withdrawal.sla_due', 'ops.withdrawal.paid'],
       channels: ['email', 'push'],
@@ -561,7 +575,7 @@ describePostgres(
       it('countIndexReady is false for the same columns ascending', async () => {
         await expect(
           new PostgresOpsAlertDeliveryAdapter(
-            prisma,
+            pool,
             variants.ascending,
           ).countIndexReady(),
         ).resolves.toBe(false);
@@ -597,7 +611,6 @@ describePostgres(
 
     describeZones(`with the database TimeZone ${ZONE}`, () => {
       let zonePool: Pool;
-      let zonePrisma: SpecPrismaClient;
       let database: string;
 
       beforeAll(async () => {
@@ -607,18 +620,16 @@ describePostgres(
         database = (current.rows[0] as { name: string }).name;
         await pool.query(`ALTER DATABASE ${database} SET TimeZone = '${ZONE}'`);
         zonePool = server.newPool();
-        zonePrisma = await prismaOnPool(server.newPool(2));
       });
 
       afterAll(async () => {
-        await zonePrisma?.$disconnect().catch(() => undefined);
         await server
           .newPool(1)
           .query(`ALTER DATABASE ${database} RESET TimeZone`);
       });
 
       describeOpsAlertDeliveryPortContract(`PostgreSQL, ${ZONE}`, () =>
-        harness(zonePrisma, zonePool, schema, variants),
+        harness(zonePool, schema, variants),
       );
     });
   },

@@ -10,6 +10,8 @@ import {
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+
 import {
   MongoOfferCreateAdapter,
   OFFER_CREATE_PORT_PROVIDER,
@@ -45,13 +47,17 @@ describe('Admin offer create wiring (#6463 Part 16)', () => {
       .sort((a, b) => a.index - b.index)
       .map((dep) => dep.param);
 
-  it('lists the Mongo adapter as the admin offer create port provider in OfferModule', () => {
+  it('lists the offer create factory provider in OfferModule', () => {
     expect(metadata(MODULE_METADATA.PROVIDERS)).toContain(
       OFFER_CREATE_PORT_PROVIDER,
     );
     expect(OFFER_CREATE_PORT_PROVIDER).toEqual({
       provide: OfferCreatePort,
-      useClass: MongoOfferCreateAdapter,
+      useFactory: expect.any(Function),
+      inject: [
+        { token: POSTGRES_POOL, optional: true },
+        { token: getModelToken(Offer.name), optional: true },
+      ],
     });
   });
 
@@ -83,7 +89,7 @@ describe('Admin offer create wiring (#6463 Part 16)', () => {
   it('keeps the constructor as it was: the port is not a constructor parameter', () => {
     const params = (Reflect.getMetadata('design:paramtypes', OfferService) ??
       []) as unknown[];
-    expect(params).toHaveLength(25);
+    expect(params).toHaveLength(7);
     expect(params).not.toContain(OfferCreatePort);
   });
 

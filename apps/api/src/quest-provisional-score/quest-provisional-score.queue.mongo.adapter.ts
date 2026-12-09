@@ -1,7 +1,14 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Types, type Model } from 'mongoose';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import type { Pool } from 'pg';
+
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import {
+  mongoSessionOf,
+  POSTGRES_POOL_MISSING_MESSAGE,
+} from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import { Quest, type QuestDocument } from 'src/point/schemas/quest.schema';
 import {
@@ -10,6 +17,7 @@ import {
 } from 'src/withdraw/schemas/conversion.schema';
 
 import { TRACKED_PENDING_POLICY } from './quest-provisional-score.policy';
+import { PostgresQuestProvisionalScoreQueueAdapter } from './quest-provisional-score.queue.postgres.adapter';
 import {
   QuestProvisionalScoreQueuePort,
   type ActiveScoreState,
@@ -448,5 +456,45 @@ export class MongoQuestProvisionalScoreQueueAdapter extends QuestProvisionalScor
 
 export const QUEST_PROVISIONAL_SCORE_QUEUE_PROVIDER: Provider = {
   provide: QuestProvisionalScoreQueuePort,
-  useClass: MongoQuestProvisionalScoreQueueAdapter,
+  useFactory: (
+    pool?: Pool | null,
+    conversionModel?: Model<ConversionDocument>,
+    questModel?: Model<QuestDocument>,
+    jobModel?: Model<QuestProvisionalScoreJobDocument>,
+    leaseModel?: Model<QuestProvisionalScoreLeaseDocument>,
+    stateModel?: Model<QuestConversionScoreStateDocument>,
+  ): QuestProvisionalScoreQueuePort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresQuestProvisionalScoreQueueAdapter(pool);
+    }
+    if (
+      !conversionModel ||
+      !questModel ||
+      !jobModel ||
+      !leaseModel ||
+      !stateModel
+    ) {
+      throw new Error(
+        'QuestProvisionalScoreQueuePort requires Conversion, Quest, Job, Lease, and State models on MongoDB.',
+      );
+    }
+    return new MongoQuestProvisionalScoreQueueAdapter(
+      conversionModel,
+      questModel,
+      jobModel,
+      leaseModel,
+      stateModel,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Conversion.name), optional: true },
+    { token: getModelToken(Quest.name), optional: true },
+    { token: getModelToken(QuestProvisionalScoreJob.name), optional: true },
+    { token: getModelToken(QuestProvisionalScoreLease.name), optional: true },
+    { token: getModelToken(QuestConversionScoreState.name), optional: true },
+  ],
 };

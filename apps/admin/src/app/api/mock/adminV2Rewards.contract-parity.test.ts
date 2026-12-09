@@ -12,6 +12,8 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { cryptoRandomBase36 } from "@/lib/securityPrimitives";
+
 import {
   ADMIN_V2_REWARD_ACTIVITY_ACTIONS,
   ADMIN_V2_REWARD_CAP_MINOR,
@@ -132,7 +134,7 @@ const get = (path: string, query: Record<string, string> = {}) =>
 
 function row(overrides: Record<string, unknown> = {}) {
   return {
-    key: `parity-${Math.random().toString(36).slice(2)}`,
+    key: `parity-${cryptoRandomBase36(10)}`,
     user: SOMCHAI,
     reward_kind: "giveaway",
     reason: "November campaign",

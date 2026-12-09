@@ -1,5 +1,10 @@
-import { sqltag as sql } from '@prisma/client/runtime/client';
-
+import {
+  pgSql,
+  toPgExecutor,
+  type PgConnection,
+  type PgQueryExecutor,
+  type PgRawSql,
+} from 'src/data-access/postgres/pg-sql';
 import { sqlStateOf } from 'src/data-access/postgres/transaction-retry';
 import { uniqueViolationName } from 'src/data-access/postgres/unique-violation-name';
 
@@ -8,18 +13,15 @@ import {
   type AlertLedgerClaim,
   type AlertLedgerClaimResult,
 } from './alert-ledger.port';
-import {
-  opsAlertDeliveriesTable,
-  type OpsAlertSql,
-} from './ops-alert-delivery.postgres.adapter';
+import { opsAlertDeliveriesTable } from './ops-alert-delivery.postgres.adapter';
 
 /** The partial unique index a second claim of one non-empty key hits. */
 const IDEMPOTENCY_INDEX = 'uniq_ops_alert_delivery_idempotency_key';
 
 /**
- * `AlertLedgerPort` on PostgreSQL through Prisma's raw client (#6416 Part
- * 1a). The same writes as `MongoAlertLedgerAdapter`, on the table
- * `ops_alert_deliveries`. Today only tests build it: no module provides it.
+ * `AlertLedgerPort` on PostgreSQL through direct `pg` (`pg-sql.ts`, #6416 Part
+ * 1a, #6529 3A). The same writes as `MongoAlertLedgerAdapter`, on the table
+ * `ops_alert_deliveries`.
  *
  * `claim` inserts one `claimed` row. SQLSTATE 23505 on
  * `uniq_ops_alert_delivery_idempotency_key` is `'duplicate'` and writes
@@ -37,13 +39,12 @@ const IDEMPOTENCY_INDEX = 'uniq_ops_alert_delivery_idempotency_key';
  * which a test can pin, never `now()`.
  */
 export class PostgresAlertLedgerAdapter extends AlertLedgerPort {
-  private readonly table: ReturnType<typeof opsAlertDeliveriesTable>['table'];
+  private readonly db: PgQueryExecutor;
+  private readonly table: PgRawSql;
 
-  constructor(
-    private readonly prisma: OpsAlertSql,
-    schema?: string,
-  ) {
+  constructor(connection: PgConnection, schema?: string) {
     super();
+    this.db = toPgExecutor(connection);
     this.table = opsAlertDeliveriesTable(schema).table;
   }
 
@@ -53,7 +54,7 @@ export class PostgresAlertLedgerAdapter extends AlertLedgerPort {
     }
     const now = new Date().toISOString();
     try {
-      await this.prisma.$executeRaw(sql`
+      await this.db.execute(pgSql`
         INSERT INTO ${this.table} (
           event_key, recipient, channel, idempotency_key, status,
           batch_size, created_at, updated_at
@@ -77,7 +78,7 @@ export class PostgresAlertLedgerAdapter extends AlertLedgerPort {
 
   async markFailed(idempotencyKey: string, kind: string): Promise<void> {
     const now = new Date().toISOString();
-    await this.prisma.$executeRaw(sql`
+    await this.db.execute(pgSql`
       UPDATE ${this.table}
       SET status = 'failed',
           provider_error_kind = ${kind},
@@ -93,7 +94,7 @@ export class PostgresAlertLedgerAdapter extends AlertLedgerPort {
     sentAt: Date,
   ): Promise<void> {
     const now = new Date().toISOString();
-    await this.prisma.$executeRaw(sql`
+    await this.db.execute(pgSql`
       UPDATE ${this.table}
       SET status = 'sent',
           provider_message_id = ${providerMessageId},

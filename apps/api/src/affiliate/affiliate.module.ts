@@ -24,11 +24,20 @@ import { BackupPartnerResolver } from './backup-partner';
 import { MultiLinkRateRefreshCron } from './multi-link-rate-refresh.cron';
 import { MultiLinkRateRefreshService } from './multi-link-rate-refresh.service';
 import { ProgrammeRulesModule } from 'src/programme-rules/programme-rules.module';
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { CatalogueAutoReturnService } from './catalogue-auto-return.service';
 import { CatalogueDailyRunCron } from './catalogue-daily-run.cron';
 import { ProgrammeAutoLiveService } from './programme-auto-live.service';
+import { MongoAffiliateCatalogueAdapter } from './affiliate-catalogue.mongo.adapter';
+import { AffiliateCataloguePort } from './affiliate-catalogue.port';
+import { PostgresAffiliateCatalogueAdapter } from './affiliate-catalogue.postgres.adapter';
+import {
+  PartnerFeedBaseline,
+  PartnerFeedBaselineSchema,
+} from './schemas/partner-feed-baseline.schema';
 
 /**
  * The affiliate provider seam.
@@ -45,6 +54,7 @@ import { ProgrammeAutoLiveService } from './programme-auto-live.service';
   imports: [
     // forwardRef: SponsorModule → AffiliateModule → InvolveModule → SponsorModule
     // when Involve optionally imports SponsorAttributionService (#2464).
+    DataAccessModule,
     forwardRef(() => InvolveModule),
     OptimiseModule,
     AccesstradeModule,
@@ -69,6 +79,8 @@ import { ProgrammeAutoLiveService } from './programme-auto-live.service';
       // by the multi-link rate refresh. The Impact provider reads it through
       // ImpactModule's adapter since #6398 Part 3.
       { name: FeeRate.name, schema: FeeRateSchema },
+      // #6398 Part 7b: the catalogue port's adapter injects it beside Offer.
+      { name: PartnerFeedBaseline.name, schema: PartnerFeedBaselineSchema },
     ]),
   ],
   controllers: [AffiliateController],
@@ -93,6 +105,12 @@ import { ProgrammeAutoLiveService } from './programme-auto-live.service';
       ],
     },
     AffiliateProviderRegistry,
+    // #6398 Part 7b: the mint target read and the catalogue auto-return.
+    ...createStorePortProvider(
+      AffiliateCataloguePort,
+      MongoAffiliateCatalogueAdapter,
+      (pool) => new PostgresAffiliateCatalogueAdapter(pool),
+    ),
     AffiliateTrackingService,
     BackupPartnerResolver,
     MultiLinkRateRefreshService,

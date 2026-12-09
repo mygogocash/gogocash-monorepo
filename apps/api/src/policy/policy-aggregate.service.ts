@@ -8,16 +8,14 @@ import {
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Cron } from '@nestjs/schedule';
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { createHash, randomUUID } from 'node:crypto';
-import { ClientSession, Connection, Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import { requireTrimmedString } from 'src/common/mongo-query';
 import { readMulterUploadBuffer } from 'src/common/multer-upload-buffer';
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
-import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
 import {
@@ -29,7 +27,6 @@ import {
   canonicalMediaContentType,
   canonicalMediaOriginalName,
 } from 'src/media/stored-media.util';
-import { Category } from 'src/offer/schemas/category.schema';
 
 import { AggregatePolicyCommandDto } from './dto/aggregate-policy.dto';
 import {
@@ -42,15 +39,6 @@ import {
   type PolicyTransactionCapability,
 } from './policy-transaction-capability';
 import { buildPolicyUpdate, parseAggregatePolicyJson } from './policy-write';
-import {
-  PolicyCategorySource,
-  PolicyCategorySourceDocument,
-} from './schemas/policy-category-source.schema';
-import {
-  PolicyLifecycleCommand,
-  PolicyLifecycleCommandDocument,
-} from './schemas/policy-lifecycle-command.schema';
-import { Policy, PolicyDocument } from './schemas/policy.schema';
 import { CategoryIntegrityService } from './category-integrity.service';
 import { PolicyMediaAssetRegistryService } from './policy-media-asset-registry.service';
 import { PolicyMediaCleanupService } from './policy-media-cleanup.service';
@@ -194,14 +182,6 @@ function attemptOf(row: {
   };
 }
 
-function fenceFilter(fence: AttemptFence) {
-  return {
-    request_key: fence.request_key,
-    payload_hash: fence.payload_hash,
-    attempt_token: fence.attempt_token,
-  };
-}
-
 function asCommandRow(value: unknown): CommandRow {
   return value as CommandRow;
 }
@@ -213,15 +193,6 @@ export class PolicyAggregateService {
     { checkedAt: number; value: PolicyTransactionCapability } | undefined;
 
   constructor(
-    @InjectConnection() private readonly connection: Connection,
-    @InjectModel(Category.name)
-    private readonly categoryModel: Model<Category>,
-    @InjectModel(Policy.name)
-    private readonly policyModel: Model<PolicyDocument>,
-    @InjectModel(PolicyLifecycleCommand.name)
-    private readonly commandModel: Model<PolicyLifecycleCommandDocument>,
-    @InjectModel(PolicyCategorySource.name)
-    private readonly sourceModel: Model<PolicyCategorySourceDocument>,
     private readonly media: StoredMediaService,
     private readonly categoryIntegrity: CategoryIntegrityService,
     private readonly mediaRegistry: PolicyMediaAssetRegistryService,
@@ -231,10 +202,7 @@ export class PolicyAggregateService {
     @Inject(POLICY_CATEGORY_ID_FACTORY)
     private readonly idFactory: () => Types.ObjectId = () =>
       new Types.ObjectId(),
-    // Last, with `?` and no `@Optional()` (#6462 Part 12): a spec that builds
-    // the service by position may stop before it, and Nest still refuses to
-    // boot a module that does not provide it.
-    private readonly store?: PolicyAggregatePort,
+    private readonly store: PolicyAggregatePort,
   ) {}
 
   async execute(
@@ -743,39 +711,33 @@ export class PolicyAggregateService {
         'Prepared policy media does not match the command owner',
       );
     }
-    const session = await this.connection.startSession();
-    let planned: unknown;
+    let planned: Awaited<ReturnType<PolicyAggregatePort['planUpload']>>;
     try {
-      await session.withTransaction(async () => {
-        planned = undefined;
-        await this.categoryIntegrity.fenceReady(session);
-        const updated = await this.commandModel
-          .findOneAndUpdate(
+      planned = await this.categoryIntegrity.withIntegrityMutationWithTx(
+        async (tx) => {
+          const updated = await this.store.planUpload(
+            fence,
             {
-              ...fenceFilter(fence),
-              status: 'processing',
-              'planned_asset.object_key': { $exists: false },
-              upload_state: { $exists: false },
+              asset: preparedAsset,
+              lease_expires_at: new Date(Date.now() + COMMAND_LEASE_MS),
             },
-            {
-              $set: {
-                planned_asset: preparedAsset,
-                upload_state: 'planned',
-                lease_expires_at: new Date(Date.now() + COMMAND_LEASE_MS),
-              },
-            },
-            { returnDocument: 'after', session },
-          )
-          .lean();
-        if (!updated) return;
-        await this.mediaRegistry.registerCommandOwnedInSession(
-          preparedAsset,
-          session,
-        );
-        planned = updated;
-      });
-    } finally {
-      await session.endSession();
+            tx,
+          );
+          if (!updated) return undefined;
+          await this.mediaRegistry.registerCommandOwned(preparedAsset, tx);
+          return updated;
+        },
+      );
+    } catch (error) {
+      if (error instanceof DuplicateKeyError) {
+        throw new ConflictException({
+          statusCode: 409,
+          message:
+            'The media URL is already registered with another identity or lifecycle state.',
+          code: 'POLICY_MEDIA_ASSET_REGISTRY_CONFLICT',
+        });
+      }
+      throw error;
     }
     if (!planned) {
       throw new ConflictException('Policy save lease was lost before upload');
@@ -785,25 +747,14 @@ export class PolicyAggregateService {
       { ...prepared, asset: preparedAsset },
       COMMAND_UPLOAD_TIMEOUT_MS,
     );
-    const confirmed = await this.categoryIntegrity.withIntegrityMutation(
-      (session) =>
-        this.commandModel
-          .findOneAndUpdate(
-            {
-              ...fenceFilter(fence),
-              status: 'processing',
-              upload_state: 'planned',
-              'planned_asset.object_key': preparedAsset.object_key,
-            },
-            {
-              $set: {
-                upload_state: 'confirmed',
-                lease_expires_at: new Date(Date.now() + COMMAND_LEASE_MS),
-              },
-            },
-            { returnDocument: 'after', session },
-          )
-          .lean(),
+    const confirmed = await this.categoryIntegrity.withIntegrityMutationWithTx(
+      (tx) =>
+        this.store.confirmUpload(
+          fence,
+          { object_key: preparedAsset.object_key },
+          new Date(Date.now() + COMMAND_LEASE_MS),
+          tx,
+        ),
     );
     if (!confirmed) {
       throw new ConflictException(
@@ -827,16 +778,11 @@ export class PolicyAggregateService {
     const { dto, fence, name, nameNormalized, policyDto, uploadedAsset } =
       input;
     const postCommitCleanup: CleanupRow[] = [];
-    let response: AggregateResponse | undefined;
-    const session = await this.connection.startSession();
-    try {
-      await session.withTransaction(async () => {
-        // Mongoose may retry this callback on transient transaction errors.
-        // Keep post-commit work scoped to the final successful attempt.
+    const response = await this.categoryIntegrity.withIntegrityMutationWithTx(
+      async (tx) => {
+        // The transaction wrapper may retry this callback on transient transaction
+        // errors. Keep post-commit work scoped to the final successful attempt.
         postCommitCleanup.length = 0;
-        response = undefined;
-        await this.categoryIntegrity.fenceReady(session);
-        const tx = this.commitToken(session);
         const upload = uploadedAsset
           ? { object_key: uploadedAsset.object_key }
           : null;
@@ -845,10 +791,7 @@ export class PolicyAggregateService {
           throw new ConflictException('Policy save attempt is no longer owned');
         }
         if (uploadedAsset) {
-          await this.mediaRegistry.touchAttachInSession(
-            uploadedAsset.url,
-            session,
-          );
+          await this.mediaRegistry.touchAttach(uploadedAsset.url, tx);
         }
 
         const currentCategory = dto.category_id
@@ -941,12 +884,12 @@ export class PolicyAggregateService {
               reason: 'replaced-after-commit',
               assets: [previousAsset],
             },
-            session,
+            tx,
           );
           postCommitCleanup.push(...(rows as CleanupRow[]));
         }
 
-        response = {
+        const nextResponse: AggregateResponse = {
           request_key: dto.request_key,
           category: serializable(savedCategory),
           policy: serializable(savedPolicy),
@@ -954,7 +897,7 @@ export class PolicyAggregateService {
         const committed = await this.store.commitCommand(
           fence,
           upload,
-          response,
+          nextResponse,
           tx,
         );
         if (!committed) {
@@ -962,10 +905,9 @@ export class PolicyAggregateService {
             'Policy save attempt was lost before commit',
           );
         }
-      });
-    } finally {
-      await session.endSession();
-    }
+        return nextResponse;
+      },
+    );
     if (!response) {
       throw new Error(
         'Policy aggregate transaction completed without a response',
@@ -1024,18 +966,6 @@ export class PolicyAggregateService {
       },
       tx,
     );
-  }
-
-  /**
-   * The one bridge to the port: `commitAggregate` still opens its own
-   * session, so the port calls inside it (its reads and writes, the
-   * duplicate-name and source-identity checks) get a token for the
-   * transaction attempt it opened. The token dies when that attempt ends.
-   * #6462 Part 13 moves `commitAggregate` onto the transaction port and
-   * deletes this.
-   */
-  private commitToken(session: ClientSession): TransactionToken {
-    return mongoTokenFor(session);
   }
 
   private async completeCompensation(row: CommandRow): Promise<boolean> {

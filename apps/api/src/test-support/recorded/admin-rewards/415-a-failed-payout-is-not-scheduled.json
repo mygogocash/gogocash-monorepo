@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rewards/scheduled/640517000000000000000006/cancel",
+    "headers": {
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "reason": "Synthetic reason the admin typed"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "237",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ed-/agSpkrkEF0B6h4ukG2PSt2I2ZU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This reward is no longer waiting to be paid, so it cannot be cancelled.",
+      "code": "REWARD_NOT_SCHEDULED",
+      "timestamp": "2099-11-15T11:55:00.000Z",
+      "path": "/admin/rewards/scheduled/640517000000000000000006/cancel"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "findAndModify scheduled_rewards {\"findAndModify\":\"scheduled_rewards\",\"query\":{\"_id\":{\"$oid\":\"640517000000000000000006\"},\"status\":\"scheduled\"},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$unset\":{\"lease_token\":1,\"lease_expires_at\":1},\"$set\":{\"status\":\"cancelled\",\"cancelled_at\":{\"$date\":\"2099-11-15T11:55:00.000Z\"},\"cancelled_by\":\"recorder@example.invalid\",\"cancelled_by_id\":\"recorder-admin\",\"cancel_reason\":\"Synthetic reason the admin typed\",\"updatedAt\":{\"$date\":\"2099-11-15T11:55:00.000Z\"}}},\"autocommit\":false,\"startTransaction\":true}",
+      "find scheduled_rewards {\"find\":\"scheduled_rewards\",\"filter\":{\"_id\":{\"$oid\":\"640517000000000000000006\"}},\"projection\":{\"status\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "abortTransaction"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/rewards/scheduled/640517000000000000000006/cancel -> 409: This reward is no longer waiting to be paid, so it cannot be cancelled.",
+          "ConflictException: This reward is no longer waiting to be paid, so it cannot be cancelled."
+        ]
+      }
+    ]
+  }
+}

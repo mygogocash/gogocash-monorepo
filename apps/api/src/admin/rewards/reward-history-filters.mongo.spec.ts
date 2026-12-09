@@ -6,6 +6,7 @@ import {
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
 import type { AdminGeoAccess } from '../scope/admin-geo-scope';
+import { MongoRewardsReadAdapter } from './rewards-read.mongo.adapter';
 import { RewardsService } from './rewards.service';
 
 /*
@@ -189,8 +190,10 @@ describeLocalMongo('Rewards history filters (local Mongo, #4178)', () => {
       }),
     });
     service = new RewardsService(
-      onCollection('walletadjustments') as never,
-      { findById: jest.fn() } as never,
+      new MongoRewardsReadAdapter(
+        onCollection('walletadjustments') as never,
+        { findById: jest.fn() } as never,
+      ),
       {
         actorLabelsFor: jest.fn(async () => new Map<string, string>()),
       } as never,

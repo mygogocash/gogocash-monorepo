@@ -1416,7 +1416,7 @@ describeLocalMongo(
       );
       await pull(
         '68c-later-pull-prices-a-held-order-whose-member-has-a-link-now-and-leaves-the-guards-flag',
-        'a link was issued since, so this pull holds nothing: the pricing write clears only the pending flag, and the stored hold flag and reason stand (as in 39)',
+        'a link was issued since, so this pull clears both the pending flag and the unmatched_attribution hold (#6772, as in 39)',
         sgdHeld,
         { stage: stages(storedWithNoRate(sgdHeld), mintAdded(USER2)) },
       );

@@ -6,6 +6,7 @@ import { JwtModule, JwtService } from '@nestjs/jwt';
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { MEMBER_GUARD_ACCOUNTS_PORT_PROVIDER } from 'src/auth/member-guard-accounts.mongo.adapter';
 import { User } from 'src/user/schemas/user.schema';
 
 import { QuestTaskProgressController } from './quest-task-progress.controller';
@@ -40,6 +41,7 @@ describe('QuestTaskProgressController', () => {
       providers: [
         FirebaseAuthGuard,
         { provide: getModelToken(User.name), useValue: { findOne: jest.fn() } },
+        MEMBER_GUARD_ACCOUNTS_PORT_PROVIDER,
       ],
     }).compile();
 

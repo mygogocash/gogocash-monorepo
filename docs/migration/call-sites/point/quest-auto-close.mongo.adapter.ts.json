@@ -1,0 +1,15 @@
+{
+  "file": "point/quest-auto-close.mongo.adapter.ts",
+  "module": "point",
+  "calls": 1,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": true,
+  "models": [
+    {
+      "model": "Quest",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

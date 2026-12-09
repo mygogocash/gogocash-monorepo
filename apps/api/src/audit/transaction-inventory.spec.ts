@@ -474,9 +474,9 @@ describe('transaction inventory', () => {
     expect(
       inventory.sites.some(
         (s) =>
-          s.file === 'point/referral-programme.service.ts' &&
+          s.file === 'catalog/commerce-orders.mongo.adapter.ts' &&
           s.via === 'withTransaction' &&
-          s.enclosing === 'ReferralProgrammeService.writeWithAudit',
+          s.enclosing === 'MongoCommerceOrdersAdapter.commitOrderStatusUpdate',
       ),
     ).toBe(true);
   });
@@ -515,12 +515,15 @@ describe('transaction inventory', () => {
       inventory.wrappers.some(
         (w) =>
           w.name === 'runSerializedWithdraw' &&
-          w.file === 'withdraw/withdraw.service.ts',
+          w.file === 'withdraw/withdraw-store.mongo.adapter.ts',
       ),
     ).toBe(true);
     expect(
       inventory.sites.filter(
-        (s) => s.kind === 'wrapper-caller' && s.via === 'runSerializedWithdraw',
+        (s) =>
+          s.kind === 'wrapper-caller' &&
+          (s.via === 'runSerializedWithdraw' ||
+            s.via.endsWith('.runSerializedWithdraw')),
       ).length,
     ).toBeGreaterThan(0);
   });
@@ -572,13 +575,25 @@ describe('transaction inventory', () => {
     ).toBe(true);
   });
 
-  // `create` is a wrapper on the role service and a method on every model.
-  // Only the calls that pass work taking a session may count.
-  it('does not take a model call for a call to a wrapper of the same name', () => {
-    const viaCreate = inventory.sites.filter(
-      (s) => s.kind === 'wrapper-caller' && s.via === 'create',
-    );
-    expect(viaCreate.map((s) => s.file)).toEqual(['admin/admin.controller.ts']);
+  // The admin role service opens its run with `TransactionPort.run` in each
+  // change (#6402 Part 18), and the controller hands each one work taking `tx`
+  // (`appendRequiredInTx`, #6402/#6407), so no `(session work)` callers remain.
+  it('lists no controller role catalog changes as calls that hand on session work', () => {
+    expect(
+      inventory.sites
+        .filter(
+          (s) =>
+            s.kind === 'wrapper-caller' &&
+            s.file === 'admin/admin.controller.ts' &&
+            s.via.startsWith('(session work) roles.'),
+        )
+        .map((s) => `${s.enclosing} ${s.via}`),
+    ).toEqual([]);
+    expect(
+      inventory.wrappers.filter(
+        (w) => w.file === 'admin/roles/admin-role.service.ts',
+      ),
+    ).toEqual([]);
   });
 
   // The caller's work arrives as a hook on an input object
@@ -596,15 +611,16 @@ describe('transaction inventory', () => {
       .filter(
         (s) =>
           s.kind === 'wrapper-caller' &&
-          s.via.startsWith('commitWalletAdjustment'),
+          (s.via.startsWith('commitWalletAdjustment') ||
+            s.via === 'commitAdjustment'),
       )
       .map((s) => s.enclosing);
     expect(callers).toEqual(
       expect.arrayContaining([
-        'RewardListService.payRow',
-        'ScheduledRewardPayoutService.settle',
+        'MongoRewardListAdapter.payRow',
+        'MongoScheduledRewardPayoutAdapter.payClaimed',
         'WalletsService.adjust',
-        'WithdrawService.grantRewardRecord',
+        'MongoWithdrawStoreAdapter.grantRewardRecord',
       ]),
     );
   });
@@ -633,6 +649,7 @@ describe('transaction inventory', () => {
         .map((s) => s.enclosing),
     ).toEqual([
       'AdminService.updateOfferWithIntegrity',
+      'AdminService.updateCategoryWithIntegrity',
       'OfferService.createAdminOffer > enforced',
     ]);
   });
@@ -652,7 +669,8 @@ describe('transaction inventory', () => {
   it('counts a store transaction property once as a wrapper, not as another opening site', () => {
     const inFile = inventory.sites.filter(
       (s) =>
-        s.file === 'admin/referrals/referral-attribution-repair.service.ts',
+        s.file ===
+        'admin/referrals/referral-attribution-repair.mongo.adapter.ts',
     );
     expect(inFile.map((s) => s.kind)).toEqual(['wrapper']);
   });
@@ -967,6 +985,44 @@ describe('transaction inventory', () => {
          }`,
       );
       expect(scanCallers()).toEqual([]);
+    });
+
+    // `create` is a wrapper on the service and a method on every model. Only
+    // the calls that pass work taking a session may count. This is the shape
+    // of the admin role service before #6402 Part 18.
+    it('does not take a model call for a call to a wrapper of the same name', () => {
+      write(
+        'roles/role.service.ts',
+        `export class RoleService {
+           private async inTransaction(work) {
+             const session = await this.connection.startSession();
+             return session.withTransaction(() => work(session));
+           }
+           async create(input, record) {
+             await this.inTransaction(async (session) => {
+               await this.roleModel.create([input], { session });
+               await record(input, session);
+             });
+           }
+         }`,
+      );
+      write(
+        'roles/role.controller.ts',
+        `export class RoleController {
+           createRole(body) {
+             const { roles } = this.catalog();
+             return roles.create(body, (role, session) => this.activity.append(role, session));
+           }
+           seedRole(body) { return this.roleModel.create(body); }
+         }`,
+      );
+      expect(
+        scanTransactionSites(dir)
+          .sites.filter(
+            (s) => s.kind === 'wrapper-caller' && s.via === 'create',
+          )
+          .map((s) => `${s.file} ${s.enclosing}`),
+      ).toEqual(['roles/role.controller.ts RoleController.createRole']);
     });
   });
 
@@ -1380,7 +1436,7 @@ describe('transaction inventory', () => {
     const adjust = inventory.sites.find(
       (s) => s.enclosing === 'WalletsService.adjust',
     );
-    expect(adjust?.unresolved).toBe(false);
+    expect(adjust?.unresolved).toBe(true);
     expect(adjust?.sessionPassedTo).toContain(
       'this.withdrawService.checkWithdraw (no session)',
     );
@@ -1396,7 +1452,12 @@ describe('transaction inventory', () => {
         enclosing,
         unresolved: false,
       });
-      expect(site?.models).toContain('questModel');
+      expect(site?.sessionPassedTo).toEqual(
+        expect.arrayContaining([
+          'persist',
+          'this.adminActivity.appendRequired',
+        ]),
+      );
     }
   });
 

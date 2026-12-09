@@ -1,7 +1,6 @@
 import type { PushNotificationPayload, UserLocale } from '@gogocash/contracts';
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import type { Types } from 'mongoose';
 
 import { NotificationPreferenceService } from '../notification/notification-preference.service';
 import { PushDispatcherService } from '../notification/push-dispatcher.service';
@@ -9,12 +8,12 @@ import {
   isPushEnabled,
   isPushRolloutAllowed,
 } from '../notification/push-enabled';
-import { User } from '../user/schemas/user.schema';
 
 import {
   supportCopyLocale,
   type SupportCopyLocale,
 } from './support-copy-locale';
+import { SupportInboxMemberPort } from './support-inbox-member.port';
 import { SupportWakePushPort } from './support-wake-push.port';
 
 /**
@@ -85,10 +84,8 @@ export class SupportWakePushService {
 
   constructor(
     private readonly wakePushPort: SupportWakePushPort,
-    // The member read for the rollout check stays on the model. #6399 owns
-    // moving `User`.
-    @InjectModel(User.name)
-    private readonly users: Model<User>,
+    // #6468 Part 10a: the member read for the rollout check goes through it.
+    private readonly members: SupportInboxMemberPort,
     private readonly preferences: NotificationPreferenceService,
     private readonly dispatcher: PushDispatcherService,
   ) {}
@@ -139,10 +136,7 @@ export class SupportWakePushService {
     // Absence of a stored opt-in is absence of consent.
     if (preference.push.enabled !== true) return 'skipped_opted_out';
 
-    const user = (await this.users
-      .findById(new Types.ObjectId(userId))
-      .select({ market: 1 })
-      .lean()) as { market?: unknown } | null;
+    const user = await this.members.findMemberMarket(userId);
     if (!user || !isPushRolloutAllowed({ userId, market: user.market })) {
       return 'skipped_rollout';
     }

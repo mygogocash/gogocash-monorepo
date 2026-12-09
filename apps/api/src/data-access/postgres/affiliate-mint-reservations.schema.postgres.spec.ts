@@ -154,6 +154,7 @@ const CATALOG: CatalogColumn[] = [
   time('created_at'),
   time('updated_at'),
   time('ops_alerted_at'),
+  jsonb('extra'),
 ];
 
 const TIME_COLUMNS = new Set(

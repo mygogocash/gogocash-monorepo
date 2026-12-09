@@ -1,0 +1,58 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/add-conversion"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "122",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7a-kt+AyGw5a1aN6Y/iyyfpdm2H7YE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T18:24:00.000Z",
+      "path": "/admin/add-conversion"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T18:24:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "conversion.create_refused",
+          "entity_type": "conversion",
+          "summary": "Add conversion refused: adding a conversion by hand is switched off. Nothing was created.",
+          "metadata": {
+            "refusal": "ADD_CONVERSION_FROZEN",
+            "route": "POST /admin/add-conversion"
+          },
+          "__v": 0
+        },
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "calls": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/add-conversion -> 500: Document failed validation",
+          "MongoServerError: Document failed validation"
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

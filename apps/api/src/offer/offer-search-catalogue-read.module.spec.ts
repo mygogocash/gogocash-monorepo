@@ -13,7 +13,7 @@ import { Test } from '@nestjs/testing';
 import { FeaturedSearchTerm } from 'src/admin/search/schemas/featured-term.schema';
 import { SearchBlacklist } from 'src/admin/search/schemas/blacklist.schema';
 import { SearchBoostRule } from 'src/admin/search/schemas/boost-rule.schema';
-import { Brand } from 'src/brand/schemas/brand.schema';
+import { BrandReadPort } from 'src/brand/brand-read.port';
 
 import {
   MongoOfferSearchCatalogueReadAdapter,
@@ -28,7 +28,7 @@ import { OfferService } from './offer.service';
  * reads through. CI boots no Nest app against a database, so the wiring is
  * pinned here: a dropped provider would leave the service's port undefined.
  *
- * The adapter takes four models. The three search collections hold rows of
+ * The adapter takes three models and the Brand read port. The three search collections hold rows of
  * nearly the same shape (a term and a flag), so a pair swapped, or one named
  * twice, hands the adapter the wrong collection and still compiles and boots.
  * The constructor's tokens are compared as written, and the resolve test
@@ -51,20 +51,19 @@ describe('Search-catalogue read port wiring (#6463)', () => {
       .map((dep) => dep.param);
 
   /** Each field of the adapter and the model token it is given. */
-  const FIELDS: Array<[string, string]> = [
+  const FIELDS: Array<[string, string | typeof BrandReadPort]> = [
     ['searchBlacklistModel', getModelToken(SearchBlacklist.name)],
     ['searchBoostModel', getModelToken(SearchBoostRule.name)],
     ['featuredSearchModel', getModelToken(FeaturedSearchTerm.name)],
-    ['brandModel', getModelToken(Brand.name)],
+    ['brandRead', BrandReadPort],
   ];
 
-  it('lists the Mongo adapter as the search-catalogue read port provider in OfferModule', () => {
+  it('lists the search-catalogue read port provider in OfferModule', () => {
     expect(metadata(MODULE_METADATA.PROVIDERS)).toContain(
       OFFER_SEARCH_CATALOGUE_READ_PORT_PROVIDER,
     );
-    expect(OFFER_SEARCH_CATALOGUE_READ_PORT_PROVIDER).toEqual({
+    expect(OFFER_SEARCH_CATALOGUE_READ_PORT_PROVIDER).toMatchObject({
       provide: OfferSearchCatalogueReadPort,
-      useClass: MongoOfferSearchCatalogueReadAdapter,
     });
   });
 
@@ -76,11 +75,11 @@ describe('Search-catalogue read port wiring (#6463)', () => {
         ) ?? [],
     );
     for (const [, token] of FIELDS) {
-      expect(tokens).toContain(token);
+      if (token !== BrandReadPort) expect(tokens).toContain(token);
     }
   });
 
-  it('injects the four models in this order, each once', () => {
+  it('injects the three model tokens and the Brand read port in order', () => {
     expect(injectedTokensOf(MongoOfferSearchCatalogueReadAdapter)).toEqual(
       FIELDS.map(([, token]) => token),
     );

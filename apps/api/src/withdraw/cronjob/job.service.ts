@@ -1,6 +1,4 @@
 import { HttpException, Injectable, Logger, Optional } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 import { InvolveService } from 'src/involve/involve.service';
 import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
 import { OptimiseService } from 'src/optimise/optimise.service';
@@ -11,10 +9,6 @@ import {
 } from 'src/impact/impact.service';
 import { isImpactEnabled } from 'src/impact/impact.provider';
 import { AnalyticsService } from 'src/analytics/analytics.service';
-import {
-  Conversion,
-  ConversionDocument,
-} from 'src/withdraw/schemas/conversion.schema';
 import { parseUserIdFromAffSub1 } from 'src/withdraw/conversion-user-id.util';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { WriteFenceLostError } from 'src/common/scheduler-lock/scheduler-fence';
@@ -24,18 +18,12 @@ import {
   isInvolveRereadUntilPaidEnabled,
 } from 'src/withdraw/involve-reconciliation-enabled';
 import {
-  MissionOrder,
-  type MissionOrderDocument,
-} from 'src/offer/schemas/missing-order.schema';
-import {
   CONFIRMED_CONVERSION_STATUSES,
   CONFIRMED_REREAD_DAYS,
   INVOLVE_FINAL_STATUS_LOOKBACK_MONTHS,
   INVOLVE_RECONCILIATION_BOUNDS,
-  OPEN_CLAIM_STATUSES,
   REJECTED_CONVERSION_STATUSES,
   REJECTED_REREAD_DAYS,
-  awaitingPartnerPaymentMongoMatch,
   decideInvolveReRead,
   finalStatusWindowOpen,
   hasOpenTakeBackDate,
@@ -43,13 +31,13 @@ import {
   involveCohortsBetween,
   isAwaitingPartnerPayment,
   isInvolveCohort,
-  openNotPendingConversionMongoMatch,
   pickOlderPendingCohorts,
   recentInvolveCohorts,
   rereadWindowStart,
   selectStatusBasedReconciliationCohorts,
   type InvolveReReadDecision,
 } from './involve-reconciliation-cohorts';
+import { WithdrawCronjobPort } from './withdraw-cronjob.port';
 
 /**
  * The admin "Refresh from partner" screen (#2889) imports the month range
@@ -252,9 +240,6 @@ export type InvolveCohortPreview = {
 /** #4157: the most conversion IDs the floor-skip email lists; the rest are counted. */
 const FLOOR_ALERT_MAX_IDS = 20;
 
-/** Involve rows only; legacy Involve rows have no `source`. */
-const INVOLVE_SOURCE_MATCH = { $in: ['involve', null] };
-
 /** Our stored row for one Involve `conversion_id`, as the re-read needs it. */
 type StoredInvolveRow = {
   status: unknown;
@@ -352,20 +337,14 @@ export class JobService {
     @Optional() private readonly accesstradeService?: AccesstradeService,
     /**
      * #3098 — finds the months that still have Pending rows and reads our
-     * stored status before a re-read passes a partner row on. Every module
-     * that provides JobService registers this model; @Optional() only keeps
-     * the many test constructions that do not need it working.
+     * stored status before a re-read passes a partner row on. #3110: also
+     * finds the purchase months of open missing-order claims (none where the
+     * module does not register them). #6405 Part 18: the Conversion and
+     * MissionOrder reads live behind this port. Every module that provides
+     * JobService provides it; @Optional() only keeps the many test
+     * constructions that do not need it working.
      */
-    @Optional()
-    @InjectModel(Conversion.name)
-    private readonly conversionModel?: Model<ConversionDocument>,
-    /**
-     * #3110: finds the purchase months of open missing-order claims. Only
-     * the status-based re-read reads it; without it that lookup is skipped.
-     */
-    @Optional()
-    @InjectModel(MissionOrder.name)
-    private readonly missionOrderModel?: Model<MissionOrderDocument>,
+    @Optional() private readonly cronjobPort?: WithdrawCronjobPort,
     /**
      * #4157: the ops email for a partner row the never-stored floor skipped
      * while it names a member. Required in Nest: every module that provides
@@ -560,141 +539,27 @@ export class JobService {
    * so they cannot keep a month open.
    */
   async listInvolvePendingCohorts(): Promise<string[]> {
-    if (!this.conversionModel) {
+    if (!this.cronjobPort) {
       this.logger.warn(
         'listInvolvePendingCohorts: Conversion model unavailable; older Pending months skipped',
       );
       return [];
     }
-    const rows = await this.conversionModel
-      .aggregate<{ _id: unknown }>([
-        {
-          $match: {
-            conversion_status: 'pending',
-            source: INVOLVE_SOURCE_MATCH,
-            conversion_id: { $gt: 0 },
-            datetime_conversion: { $type: 'date' },
-          },
-        },
-        {
-          $group: {
-            _id: {
-              $dateToString: { format: '%Y-%m', date: '$datetime_conversion' },
-            },
-          },
-        },
-        { $sort: { _id: 1 } },
-      ])
-      .exec();
-    return rows
-      .map((row) => String(row._id ?? '').trim())
-      .filter(isInvolveCohort);
+    return (await this.cronjobPort.pendingInvolveCohorts()).filter(
+      isInvolveCohort,
+    );
   }
 
   /**
-   * #3110: distinct `YYYY-MM` months holding an Involve row in one of
-   * `statuses` whose last write is at or after `changedSince`, oldest first.
-   * Same guards as the Pending lookup (Involve rows only, real partner ids,
-   * a real purchase date).
+   * The months one cohort lookup on the port finds, oldest first, keeping
+   * only real `YYYY-MM` months. Without the port, none (#3110: the claim
+   * lookup without its model was skipped the same way).
    */
-  private async listInvolveRecentFinalCohorts(
-    statuses: readonly string[],
-    changedSince: Date,
+  private async portCohorts(
+    read: (port: WithdrawCronjobPort) => Promise<string[]>,
   ): Promise<string[]> {
-    if (!this.conversionModel) return [];
-    const rows = await this.conversionModel
-      .aggregate<{ _id: unknown }>([
-        {
-          $match: {
-            conversion_status: { $in: [...statuses] },
-            source: INVOLVE_SOURCE_MATCH,
-            conversion_id: { $gt: 0 },
-            datetime_conversion: { $type: 'date' },
-            updatedAt: { $gte: changedSince },
-          },
-        },
-        {
-          $group: {
-            _id: {
-              $dateToString: { format: '%Y-%m', date: '$datetime_conversion' },
-            },
-          },
-        },
-        { $sort: { _id: 1 } },
-      ])
-      .exec();
-    return rows
-      .map((row) => String(row._id ?? '').trim())
-      .filter(isInvolveCohort);
-  }
-
-  /**
-   * #3107: distinct `YYYY-MM` purchase months (UTC) of the Involve rows `match`
-   * finds, oldest first. `match` is one of the fresh filters from
-   * involve-reconciliation-cohorts.ts.
-   */
-  private async listInvolveCohortsMatching(
-    match: Record<string, unknown>,
-  ): Promise<string[]> {
-    if (!this.conversionModel) return [];
-    const rows = await this.conversionModel
-      .aggregate<{ _id: unknown }>([
-        { $match: match as never },
-        {
-          $group: {
-            _id: {
-              $dateToString: { format: '%Y-%m', date: '$datetime_conversion' },
-            },
-          },
-        },
-        { $sort: { _id: 1 } },
-      ])
-      .exec();
-    return rows
-      .map((row) => String(row._id ?? '').trim())
-      .filter(isInvolveCohort);
-  }
-
-  /**
-   * #3110: purchase months (UTC) of missing-order claims still waiting for
-   * the partner, oldest first, so a late partner record for an old purchase
-   * is read in and the claim can be decided (#3115). A claim filed before
-   * `purchase_date` existed carries only the text `purchaseDate`. A partner
-   * row we have never stored is still imported only from 2026-01 on (#4157).
-   */
-  private async listOpenClaimCohorts(): Promise<string[]> {
-    if (!this.missionOrderModel) return [];
-    const rows = await this.missionOrderModel
-      .aggregate<{ _id: unknown }>([
-        { $match: { status: { $in: [...OPEN_CLAIM_STATUSES] } } },
-        {
-          $project: {
-            purchase: {
-              $ifNull: [
-                '$purchase_date',
-                {
-                  $dateFromString: {
-                    dateString: '$purchaseDate',
-                    onError: null,
-                    onNull: null,
-                  },
-                },
-              ],
-            },
-          },
-        },
-        { $match: { purchase: { $type: 'date' } } },
-        {
-          $group: {
-            _id: { $dateToString: { format: '%Y-%m', date: '$purchase' } },
-          },
-        },
-        { $sort: { _id: 1 } },
-      ])
-      .exec();
-    return rows
-      .map((row) => String(row._id ?? '').trim())
-      .filter(isInvolveCohort);
+    if (!this.cronjobPort) return [];
+    return (await read(this.cronjobPort)).filter(isInvolveCohort);
   }
 
   /**
@@ -730,14 +595,12 @@ export class JobService {
     // are paid. Skipped entirely with the brake on, so that run is today's.
     const openCohorts = untilPaid
       ? await lookup('open', () =>
-          this.listInvolveCohortsMatching(openNotPendingConversionMongoMatch()),
+          this.portCohorts((port) => port.openNotPendingInvolveCohorts()),
         )
       : [];
     const awaitingPaymentCohorts = untilPaid
       ? await lookup('awaiting_payment', () =>
-          this.listInvolveCohortsMatching(
-            awaitingPartnerPaymentMongoMatch(now),
-          ),
+          this.portCohorts((port) => port.awaitingPaymentInvolveCohorts(now)),
         )
       : [];
     if (untilPaid) {
@@ -762,19 +625,23 @@ export class JobService {
       };
     }
     const confirmedRecentCohorts = await lookup('confirmed', () =>
-      this.listInvolveRecentFinalCohorts(
-        CONFIRMED_CONVERSION_STATUSES,
-        rereadWindowStart(now, CONFIRMED_REREAD_DAYS),
+      this.portCohorts((port) =>
+        port.recentFinalInvolveCohorts(
+          CONFIRMED_CONVERSION_STATUSES,
+          rereadWindowStart(now, CONFIRMED_REREAD_DAYS),
+        ),
       ),
     );
     const rejectedRecentCohorts = await lookup('rejected', () =>
-      this.listInvolveRecentFinalCohorts(
-        REJECTED_CONVERSION_STATUSES,
-        rereadWindowStart(now, REJECTED_REREAD_DAYS),
+      this.portCohorts((port) =>
+        port.recentFinalInvolveCohorts(
+          REJECTED_CONVERSION_STATUSES,
+          rereadWindowStart(now, REJECTED_REREAD_DAYS),
+        ),
       ),
     );
     const openClaimCohorts = await lookup('open_claim', () =>
-      this.listOpenClaimCohorts(),
+      this.portCohorts((port) => port.openClaimCohorts()),
     );
     this.logger.log(
       `involve_reconciliation_status_months pending=${pendingCohorts.length}` +
@@ -1277,7 +1144,7 @@ export class JobService {
     awaitingPaymentAt?: Date,
   ): Promise<Map<string, StoredInvolveRow>> {
     const statuses = new Map<string, StoredInvolveRow>();
-    if (!this.conversionModel) {
+    if (!this.cronjobPort) {
       if (!cohortInLookback) {
         throw new Error('INVOLVE_RECONCILIATION_CONVERSION_MODEL_UNAVAILABLE');
       }
@@ -1291,27 +1158,7 @@ export class JobService {
       ),
     ];
     if (ids.length === 0) return statuses;
-    const stored = await this.conversionModel
-      .find(
-        { conversion_id: { $in: ids }, source: INVOLVE_SOURCE_MATCH },
-        {
-          conversion_id: 1,
-          conversion_status: 1,
-          updatedAt: 1,
-          source: 1,
-          datetime_conversion: 1,
-          partner_approved_at: 1,
-          partner_paid_at: 1,
-          partner_status: 1,
-          // #3107: payouts GoGoCash minted are never waiting for Involve.
-          offer_name: 1,
-          quest_synthetic_reward: 1,
-          // #3107 D3-B: an old take-back leaves the until-paid re-read.
-          partner_reversal_open_at: 1,
-        },
-      )
-      .lean<Array<Record<string, unknown>>>()
-      .exec();
+    const stored = await this.cronjobPort.storedInvolveRows(ids);
     for (const row of stored) {
       statuses.set(storedRowKey(row.conversion_id), {
         status: row.conversion_status,
@@ -1334,7 +1181,7 @@ export class JobService {
     storedRow: StoredInvolveRow | undefined,
     cohort: string,
   ): string | undefined {
-    return storedRow || !this.conversionModel ? undefined : cohort;
+    return storedRow || !this.cronjobPort ? undefined : cohort;
   }
 
   async syncConversionByConversionId(conversionId?: string) {

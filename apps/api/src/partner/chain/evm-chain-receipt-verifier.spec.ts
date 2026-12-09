@@ -1,4 +1,4 @@
-import { getModelToken } from '@nestjs/mongoose';
+import { Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Interface, type TransactionReceipt } from 'ethers';
 
@@ -9,7 +9,8 @@ import {
   type CeloRpcProvider,
   type CeloRpcProviderFactory,
 } from './evm-chain-receipt-verifier';
-import { PartnerChainClaim } from '../schemas/partner-chain-claim.schema';
+import { PartnerPort } from '../partner.port';
+import { partnerPortFromModels } from '../testing/partner-port-test-adapter';
 
 const CELO_CHAIN_ID = 42_220;
 const ALLOWLISTED_TOKEN = '0xceb0000000000000000000000000000000000001';
@@ -108,7 +109,10 @@ async function makeVerifier(
   const moduleRef: TestingModule = await Test.createTestingModule({
     providers: [
       EvmChainReceiptVerifier,
-      { provide: getModelToken(PartnerChainClaim.name), useValue: model },
+      {
+        provide: PartnerPort,
+        useValue: partnerPortFromModels({ chainClaims: model }),
+      },
       {
         provide: CELO_RPC_PROVIDER_FACTORY,
         useValue: makeProviderFactory(provider),
@@ -234,6 +238,47 @@ describe('EvmChainReceiptVerifier', () => {
         expect(second.reason).toBe('WASH_TRANSFER');
       }
       expect(model.rows).toHaveLength(1);
+    });
+  });
+
+  describe('verify > given the claim store fails > then RPC_UNAVAILABLE (fail-closed, #6398 Part 9b)', () => {
+    it('answers a store failure that is not a duplicate as persistence failed and logs it, never as accepted or duplicate', async () => {
+      const model = new InMemoryClaimModel();
+      model.create.mockRejectedValueOnce(new Error('claim store down'));
+      const logged = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      const provider: CeloRpcProvider = {
+        getBlockNumber: jest.fn().mockResolvedValue(101),
+        getTransactionReceipt: jest.fn().mockResolvedValue(
+          makeReceipt({
+            logs: [
+              makeTransferLog({
+                index: 0,
+                token: ALLOWLISTED_TOKEN,
+                from: PARTNER_HOT_WALLET,
+                to: USER_WALLET,
+                value: 1_000_000n,
+              }),
+            ],
+          }),
+        ),
+      };
+      try {
+        const verifier = await makeVerifier(model, provider);
+        const result = await verifier.verify(baseInput());
+        expect(result).toEqual({
+          ok: false,
+          reason: 'RPC_UNAVAILABLE',
+          detail: 'Chain claim persistence failed.',
+        });
+        expect(model.rows).toHaveLength(0);
+        expect(logged).toHaveBeenCalledWith(
+          'partner_chain_claims write failed for partner=minipay tx=0xdeadbeef log_index=0: claim store down',
+        );
+      } finally {
+        logged.mockRestore();
+      }
     });
   });
 

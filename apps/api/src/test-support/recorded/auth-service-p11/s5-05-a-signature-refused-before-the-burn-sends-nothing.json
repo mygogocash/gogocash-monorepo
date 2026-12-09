@@ -1,0 +1,54 @@
+{
+  "call": {
+    "site": "S5",
+    "member": "M_MINIPAY",
+    "before": "a sign-in nonce for the wallet",
+    "calls": [
+      "signed by another wallet",
+      "for another site",
+      "stale"
+    ]
+  },
+  "output": {
+    "otherSigner": {
+      "refused": {
+        "class": "UnauthorizedException",
+        "status": 401,
+        "response": {
+          "message": "Signature does not match address",
+          "error": "Unauthorized",
+          "statusCode": 401
+        }
+      }
+    },
+    "otherSite": {
+      "refused": {
+        "class": "UnauthorizedException",
+        "status": 401,
+        "response": {
+          "message": "We couldn't verify your wallet sign-in. Please reconnect your wallet and try again.",
+          "error": "Unauthorized",
+          "statusCode": 401
+        }
+      }
+    },
+    "stale": {
+      "refused": {
+        "class": "UnauthorizedException",
+        "status": 401,
+        "response": {
+          "message": "We couldn't verify your wallet sign-in. Please reconnect your wallet and try again.",
+          "error": "Unauthorized",
+          "statusCode": 401
+        }
+      }
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [],
+      "rows": [],
+      "logs": []
+    }
+  }
+}

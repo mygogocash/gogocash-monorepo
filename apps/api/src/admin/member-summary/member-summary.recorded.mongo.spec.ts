@@ -4,6 +4,7 @@ import mongoose, { Types, type Connection } from 'mongoose';
 
 import { ADMIN_AGENT_HEADER } from '@gogocash/contracts';
 
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -296,6 +297,7 @@ type Step = {
     // #6402 Part 6: the summary's money reads go through their port.
     MEMBER_SUMMARY_PORT_PROVIDER,
     AdminActivityService,
+    ADMIN_ACTIVITY_PORT_PROVIDER,
     RolesGuard,
   ],
 })
@@ -529,10 +531,9 @@ describeLocalMongo(
         slug: 'id-of-24-characters-with-a-non-hex-one-is-refused-and-nothing-is-read',
         request: get(`${typed(1).slice(0, 23)}g`),
       },
-      // Main's behaviour as it is today, pinned and not endorsed: the id goes as
-      // typed into the text arm of the `$in`, and a row keyed by a text id holds
-      // it in lower case, so capitals find 6 conversions and 3 withdrawals where
-      // step 01 finds 7 and 4. Part 6 keeps this answer unchanged.
+      // #6829: the adapter canonicalizes the id to lower case before querying
+      // conversions/withdraws, so capitals find the exact same 7 conversions
+      // and 4 withdrawals as step 01.
       {
         n: '21',
         slug: 'id-in-upper-case-is-answered-in-lower-case-and-finds-fewer-conversions-and-withdrawals-than-the-same-id-in-lower-case',

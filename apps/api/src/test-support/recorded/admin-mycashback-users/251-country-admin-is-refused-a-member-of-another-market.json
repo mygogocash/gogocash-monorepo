@@ -21,7 +21,8 @@
   "effects": {
     "wire": [
       "find usermycashbacks {\"find\":\"usermycashbacks\",\"filter\":{\"_id\":{\"$oid\":\"68650100000000000000000a\"}},\"projection\":{\"withdrawalPassword\":0},\"limit\":1,\"singleBatch\":true}",
-      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"68650100000000000000000a\"}},\"limit\":1,\"singleBatch\":true}"
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"68650100000000000000000a\"}},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"68650100000000000000000a\"}},\"projection\":{\"market\":1},\"limit\":1,\"singleBatch\":true}"
     ],
     "commands": [
       {
@@ -50,6 +51,21 @@
         "limit": 1,
         "sort": null,
         "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "68650100000000000000000a"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "market": 1
+        },
         "session": "no transaction"
       }
     ],

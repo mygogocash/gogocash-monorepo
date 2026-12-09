@@ -11,6 +11,7 @@ import { RolesGuard } from 'src/admin/roles.guard';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 
 import { AdminScopeService } from '../scope/admin-scope.service';
+import { ADMIN_SCOPE_PORT_PROVIDER } from '../scope/admin-scope.mongo.adapter';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { AdminRegion } from '../scope/admin-region.schema';
@@ -244,6 +245,7 @@ describe('GET /admin/credit-scores/summary with the real AdminScopeService (#436
       providers: [
         Reflector,
         AdminScopeService,
+        ADMIN_SCOPE_PORT_PROVIDER,
         { provide: CreditScoresService, useValue: service },
         { provide: AdminActivityService, useValue: { appendRead: jest.fn() } },
         {

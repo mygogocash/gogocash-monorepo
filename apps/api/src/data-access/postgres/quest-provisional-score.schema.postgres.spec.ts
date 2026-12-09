@@ -55,17 +55,28 @@ const SCHEMAS: Record<TableName, Schema> = {
 
 /** Columns that are not a Mongoose path. They tell a stored null from a missing field. */
 const MARKERS: Record<TableName, readonly string[]> = {
-  quest_conversion_score_events: [],
-  quest_conversion_score_states: [],
+  quest_conversion_score_events: ['version'],
+  quest_conversion_score_states: [
+    'extra',
+    'score_active_kind',
+    'score_active_raw',
+    'source_payload_hash_kind',
+    'source_payload_hash_raw',
+    'stored_absent_keys',
+    'stored_null_keys',
+    'version',
+  ],
   quest_provisional_score_jobs: [
     'available_at_stored',
     'lease_expires_at_stored',
+    'version',
   ],
   quest_provisional_score_leases: [
     'expires_at_stored',
     'last_completed_at_stored',
+    'version',
   ],
-  quest_user_score_projections: [],
+  quest_user_score_projections: ['version'],
 };
 
 const RENAMES: Record<string, string> = {

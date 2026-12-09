@@ -1,0 +1,36 @@
+{
+  "call": {
+    "sweepRead": true
+  },
+  "output": {
+    "returned": []
+  },
+  "effects": {
+    "withdraws": [],
+    "users": [],
+    "activity": [],
+    "gogopass": [],
+    "couponRedemptions": [],
+    "coupons": [],
+    "locks": [],
+    "logs": [],
+    "commands": [
+      {
+        "collection": "withdraws",
+        "command": {
+          "distinct": "withdraws",
+          "key": "user_id",
+          "query": {
+            "idempotency_key": "account-closure:v1",
+            "status": {
+              "$in": [
+                "pending",
+                "awaiting_payout_details"
+              ]
+            }
+          }
+        }
+      }
+    ]
+  }
+}

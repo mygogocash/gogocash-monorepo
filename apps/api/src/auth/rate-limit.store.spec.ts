@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import { ExecutionContext, HttpException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import type { Pool } from 'pg';
 
 import { RateLimitGuard, RATE_LIMIT_KEY } from './rate-limit.guard';
 import { RateLimitSharedModule } from './rate-limit-shared.module';
@@ -8,9 +9,11 @@ import {
   MongoRateLimitHitStore,
   RATE_LIMIT_HITS_COLLECTION,
 } from './mongo-rate-limit.store';
+import { PostgresRateLimitHitStore } from './postgres-rate-limit.store';
 import {
   MemoryRateLimitHitStore,
   RateLimitHitStore,
+  rateLimitStoreFor,
   setSharedRateLimitStore,
 } from './rate-limit.store';
 
@@ -284,9 +287,21 @@ describe('MongoRateLimitHitStore', () => {
 
 describe('RateLimitSharedModule', () => {
   const originalEnv = process.env.NODE_ENV;
+  const originalDataStore = process.env.DATA_STORE;
+  const originalPostgresUrl = process.env.POSTGRES_URL;
+  const originalProdEnabled = process.env.POSTGRES_PRODUCTION_ENABLED;
 
   afterEach(() => {
     process.env.NODE_ENV = originalEnv;
+    if (originalDataStore === undefined) delete process.env.DATA_STORE;
+    else process.env.DATA_STORE = originalDataStore;
+    if (originalPostgresUrl === undefined) delete process.env.POSTGRES_URL;
+    else process.env.POSTGRES_URL = originalPostgresUrl;
+    if (originalProdEnabled === undefined) {
+      delete process.env.POSTGRES_PRODUCTION_ENABLED;
+    } else {
+      process.env.POSTGRES_PRODUCTION_ENABLED = originalProdEnabled;
+    }
     setSharedRateLimitStore(undefined);
   });
 
@@ -319,6 +334,7 @@ describe('RateLimitSharedModule', () => {
 
   it('installs the process store outside test', async () => {
     process.env.NODE_ENV = 'production';
+    delete process.env.DATA_STORE;
     const inner = new MemoryRateLimitHitStore();
     const ensureIndexes = jest.fn().mockResolvedValue(undefined);
     const module = new RateLimitSharedModule({
@@ -344,5 +360,46 @@ describe('RateLimitSharedModule', () => {
     ).toThrow(HttpException);
 
     module.onModuleDestroy();
+  });
+
+  it('installs PostgresRateLimitHitStore without calling Mongo when DATA_STORE=postgres', async () => {
+    process.env.NODE_ENV = 'production';
+    process.env.DATA_STORE = 'postgres';
+    process.env.POSTGRES_PRODUCTION_ENABLED = '1';
+    process.env.POSTGRES_URL =
+      'postgres://user:pass@localhost:5432/gogocash?sslmode=verify-full&channel_binding=require';
+    const ensureIndexes = jest.fn();
+    const pgPool = { connect: jest.fn() } as unknown as Pool;
+    const module = new RateLimitSharedModule(
+      { ensureIndexes } as unknown as MongoRateLimitHitStore,
+      pgPool,
+    );
+
+    await module.onModuleInit();
+
+    expect(ensureIndexes).not.toHaveBeenCalled();
+    expect(rateLimitStoreFor(new Reflector())).toBeInstanceOf(
+      PostgresRateLimitHitStore,
+    );
+
+    module.onModuleDestroy();
+  });
+
+  it('fails closed when DATA_STORE=postgres and POSTGRES_POOL is missing', async () => {
+    process.env.NODE_ENV = 'production';
+    process.env.DATA_STORE = 'postgres';
+    process.env.POSTGRES_PRODUCTION_ENABLED = '1';
+    process.env.POSTGRES_URL =
+      'postgres://user:pass@localhost:5432/gogocash?sslmode=verify-full&channel_binding=require';
+    const ensureIndexes = jest.fn();
+    const module = new RateLimitSharedModule(
+      { ensureIndexes } as unknown as MongoRateLimitHitStore,
+      null,
+    );
+
+    await expect(module.onModuleInit()).rejects.toThrow(
+      'PostgresRateLimitHitStore requires POSTGRES_POOL when DATA_STORE=postgres',
+    );
+    expect(ensureIndexes).not.toHaveBeenCalled();
   });
 });

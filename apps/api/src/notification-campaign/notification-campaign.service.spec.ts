@@ -10,6 +10,7 @@ import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
 import { matchesMongoFilter } from 'src/test-support/matches-mongo-filter';
 
 import { campaignApprovalHash } from './campaign-inbox-rules';
+import { MongoCampaignMemberReadAdapter } from './campaign-member-read.mongo.adapter';
 import { buildCampaignAudienceFilter } from './notification-campaign-audience';
 import { NOTIFICATION_CAMPAIGNS_ENABLED_ENV } from './notification-campaign-enabled';
 import { NotificationCampaignService } from './notification-campaign.service';
@@ -40,7 +41,14 @@ function harness(
     /** The recipient port's index setup fails. */
     recipientIndexError?: Error;
     inboxIndexError?: Error;
-    auditDb?: unknown;
+    auditReport?: {
+      audience_count: number;
+      cross_check_count: number;
+      counts_match: boolean;
+      by_market: Array<{ value: string; count: number }>;
+      by_country: Array<{ value: string; count: number }>;
+      by_membership_tier: Array<{ value: string; count: number }>;
+    } | null;
   } = {},
 ) {
   const countCalls: Record<string, unknown>[] = [];
@@ -57,10 +65,6 @@ function harness(
     ...(options.campaign ?? {}),
   };
   let dueLeaseClaimed = false;
-
-  // The model is only the audit's raw database handle now (#6400 Part 23):
-  // every write goes through the campaign port.
-  const campaignModel = options.auditDb ? { db: { db: options.auditDb } } : {};
 
   // The six compare-and-set writes of the admin's state changes (#6400 Part
   // 22). Like the stored campaign, each answers the row after the write, or
@@ -228,6 +232,7 @@ function harness(
     findInMarket: jest.fn(() =>
       Promise.resolve(options.campaign === null ? null : { ...stored }),
     ),
+    auditAudience: jest.fn(() => Promise.resolve(options.auditReport ?? null)),
   };
 
   // The campaign outbox port (#6400 Part 16). What the adapter sends for each
@@ -283,10 +288,11 @@ function harness(
   };
 
   const service = new NotificationCampaignService(
-    campaignModel as never,
     outbox as never,
     recipients as never,
-    userModel as never,
+    // The member reads run in the module's adapter (#6400 Part 24c): the
+    // real adapter over the same User stand-in.
+    new MongoCampaignMemberReadAdapter(userModel as never),
     countries as never,
     campaigns as never,
     updates as never,
@@ -295,7 +301,6 @@ function harness(
   return {
     service,
     updates,
-    campaignModel,
     campaigns,
     outbox,
     recipients,
@@ -848,6 +853,20 @@ describe('send', () => {
     expect(h.enqueued[0]).toMatchObject({ batchNumber: 1 });
   });
 
+  it("counts the campaign's stored audience in the send's market before the claim (#6400 Part 24c)", async () => {
+    process.env[NOTIFICATION_CAMPAIGNS_ENABLED_ENV] = '1';
+    const audience = { countries: ['la'], membership_tiers: ['gogopass'] };
+    const h = harness({
+      userCount: 3,
+      campaign: approvedBySecondAdmin({ audience }),
+    });
+
+    await h.service.send(String(CAMPAIGN_ID), dto, undefined, 'TH');
+
+    expect(h.countCalls).toEqual([buildCampaignAudienceFilter('TH', audience)]);
+    expect(h.enqueued).toHaveLength(1);
+  });
+
   it('loses the second click to the atomic transition rather than fanning out twice', async () => {
     process.env[NOTIFICATION_CAMPAIGNS_ENABLED_ENV] = '1';
     const h = harness({
@@ -978,6 +997,25 @@ describe('scheduled send', () => {
     });
 
     await expect(h.service.processDueSchedules(now)).resolves.toBe(1);
+    expect(h.enqueued).toHaveLength(1);
+  });
+
+  it("recounts a due schedule's stored audience in its own market (#6400 Part 24c)", async () => {
+    const audience = { countries: ['la'], membership_tiers: ['gogopass'] };
+    const h = harness({
+      userCount: 3,
+      campaign: approvedBySecondAdmin({
+        market: 'VN',
+        audience,
+        status: 'scheduled',
+        scheduled_at: now,
+        scheduled_recipient_count: 3,
+      }),
+    });
+
+    await expect(h.service.processDueSchedules(now)).resolves.toBe(1);
+
+    expect(h.countCalls).toEqual([buildCampaignAudienceFilter('VN', audience)]);
     expect(h.enqueued).toHaveLength(1);
   });
 
@@ -1584,30 +1622,13 @@ describe('send — inbox guards', () => {
   });
 
   it('sends an approved claim, pins the copy it validated, records the sender and the audience audit', async () => {
-    const auditDb = {
-      collection: (name: string) =>
-        name === 'notification_campaigns'
-          ? {
-              findOne: () =>
-                Promise.resolve({
-                  market: 'TH',
-                  audience: { markets: ['TH'] },
-                }),
-            }
-          : {
-              countDocuments: () => Promise.resolve(3),
-              aggregate: () => ({
-                toArray: () =>
-                  Promise.resolve([
-                    {
-                      by_market: [{ _id: 'TH', count: 3 }],
-                      by_country: [{ _id: 'TH', count: 3 }],
-                      by_tier: [],
-                      cross_check: [{ count: 3 }],
-                    },
-                  ]),
-              }),
-            },
+    const auditReport = {
+      audience_count: 3,
+      cross_check_count: 3,
+      counts_match: true,
+      by_market: [{ value: 'TH', count: 3 }],
+      by_country: [{ value: 'TH', count: 3 }],
+      by_membership_tier: [],
     };
     const approvedClaim = {
       ...SERVICE_UPDATE,
@@ -1617,7 +1638,7 @@ describe('send — inbox guards', () => {
     };
     const h = harness({
       userCount: 3,
-      auditDb,
+      auditReport,
       campaign: {
         ...approvedClaim,
         approved_by: 'approver-1',

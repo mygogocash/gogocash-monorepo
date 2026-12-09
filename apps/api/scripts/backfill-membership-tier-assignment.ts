@@ -7,11 +7,19 @@
 import 'dotenv/config';
 
 import {
+  createDefaultMembershipTierAssignmentRuntime,
   executeMembershipTierAssignmentMigration,
   redactMongoCredentials,
 } from '../src/admin/membership/membership-tier-assignment-migration';
+import { createMongoMembershipTierAssignmentMigrationStore } from '../src/admin/membership/membership-tier-assignment-migration.mongo.adapter';
 
-executeMembershipTierAssignmentMigration(process.argv.slice(2))
+executeMembershipTierAssignmentMigration(
+  process.argv.slice(2),
+  process.env,
+  createDefaultMembershipTierAssignmentRuntime(
+    createMongoMembershipTierAssignmentMigrationStore,
+  ),
+)
   .then((result) => console.log(JSON.stringify(result, null, 2)))
   .catch((error) => {
     const message = redactMongoCredentials(

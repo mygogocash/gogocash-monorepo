@@ -1,3 +1,4 @@
+import { type PgConnection } from 'src/data-access/postgres/pg-sql';
 import { applyMigrationFile } from 'src/data-access/postgres/apply-migration';
 import { sqlStateOf } from 'src/data-access/postgres/transaction-retry';
 import {
@@ -6,10 +7,6 @@ import {
   startTestPostgres,
   type TestPostgres,
 } from 'src/test-support/local-postgres';
-import {
-  prismaOnPool,
-  type SpecPrismaClient,
-} from 'src/test-support/prisma-on-pool';
 
 import { PostgresUntaggedOrderAlertSettingsAdapter } from './untagged-order-alert-settings.postgres.adapter';
 import type { UntaggedOrderAlertSettingsWrite } from './untagged-order-alert-settings.port';
@@ -140,21 +137,16 @@ async function stored(
   });
 }
 
-function harness(
-  prisma: SpecPrismaClient,
-  pool: Pool,
-  schema: string,
-  brokenSchema: string,
-) {
+function harness(pool: Pool, schema: string, brokenSchema: string) {
   return {
-    port: () => new PostgresUntaggedOrderAlertSettingsAdapter(prisma, schema),
+    port: () => new PostgresUntaggedOrderAlertSettingsAdapter(pool, schema),
     reset: async () => {
       await pool.query(`TRUNCATE ${table(schema)}`);
     },
     stored: () => stored(pool, schema),
     store: (row: Record<string, unknown>) => plant(pool, schema, row),
     brokenPort: () =>
-      new PostgresUntaggedOrderAlertSettingsAdapter(prisma, brokenSchema),
+      new PostgresUntaggedOrderAlertSettingsAdapter(pool, brokenSchema),
   };
 }
 
@@ -171,7 +163,6 @@ describePostgres(
     let server: TestPostgres;
     let schema: string;
     let pool: Pool;
-    let prisma: SpecPrismaClient;
     let brokenSchema: string;
 
     beforeAll(async () => {
@@ -179,7 +170,6 @@ describePostgres(
       schema = await server.createSchema('main');
       brokenSchema = await server.createSchema('broken');
       pool = server.newPool();
-      prisma = await prismaOnPool(pool);
       await applyMigrationFile(
         pool,
         '0015_untagged_order_alert_settings.sql',
@@ -194,12 +184,11 @@ describePostgres(
     });
 
     afterAll(async () => {
-      await prisma?.$disconnect().catch(() => undefined);
       await server?.stop();
     });
 
     it('refuses a schema name that is not lowercase letters, digits and _', () => {
-      const client = {} as SpecPrismaClient;
+      const client = {} as PgConnection;
       expect(
         () => new PostgresUntaggedOrderAlertSettingsAdapter(client, 'a"; DROP'),
       ).toThrow(/schema name/);
@@ -278,12 +267,12 @@ describePostgres(
     });
 
     describeUntaggedOrderAlertSettingsPortContract('PostgreSQL', () =>
-      harness(prisma, pool, schema, brokenSchema),
+      harness(pool, schema, brokenSchema),
     );
 
     describe('the singleton, a patch, and the last write', () => {
       const port = () =>
-        new PostgresUntaggedOrderAlertSettingsAdapter(prisma, schema);
+        new PostgresUntaggedOrderAlertSettingsAdapter(pool, schema);
 
       beforeEach(async () => {
         await pool.query(`TRUNCATE ${table(schema)}`);
@@ -350,7 +339,7 @@ describePostgres(
         const times = [T1, T1, T0];
         let step = 0;
         const clocked = new PostgresUntaggedOrderAlertSettingsAdapter(
-          prisma,
+          pool,
           schema,
           () => times[step++] ?? T0,
         );
@@ -392,7 +381,7 @@ describePostgres(
 
     describe('missing-field and scope-widening', () => {
       const port = () =>
-        new PostgresUntaggedOrderAlertSettingsAdapter(prisma, schema);
+        new PostgresUntaggedOrderAlertSettingsAdapter(pool, schema);
 
       beforeEach(async () => {
         await pool.query(`TRUNCATE ${table(schema)}`);
@@ -604,7 +593,6 @@ describePostgres(
 
     describeZones(`with the database TimeZone ${ZONE}`, () => {
       let zonePool: Pool;
-      let zonePrisma: SpecPrismaClient;
       let database: string;
 
       beforeAll(async () => {
@@ -614,11 +602,9 @@ describePostgres(
         database = (current.rows[0] as { name: string }).name;
         await pool.query(`ALTER DATABASE ${database} SET TimeZone = '${ZONE}'`);
         zonePool = server.newPool();
-        zonePrisma = await prismaOnPool(server.newPool(2));
       });
 
       afterAll(async () => {
-        await zonePrisma?.$disconnect().catch(() => undefined);
         await server
           .newPool(1)
           .query(`ALTER DATABASE ${database} RESET TimeZone`);
@@ -626,7 +612,7 @@ describePostgres(
 
       describeUntaggedOrderAlertSettingsPortContract(
         `PostgreSQL, ${ZONE}`,
-        () => harness(zonePrisma, zonePool, schema, brokenSchema),
+        () => harness(zonePool, schema, brokenSchema),
       );
     });
   },

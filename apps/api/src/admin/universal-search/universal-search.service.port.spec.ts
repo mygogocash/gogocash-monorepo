@@ -323,10 +323,10 @@ describe('admin universal search wiring (#6402 Part 8)', () => {
     ).toEqual([]);
   });
 
-  it('the provider binds the port to the MongoDB adapter', () => {
-    expect(UNIVERSAL_SEARCH_PORT_PROVIDER).toStrictEqual({
+  it('the provider binds the port via a switching FactoryProvider', () => {
+    expect(UNIVERSAL_SEARCH_PORT_PROVIDER).toMatchObject({
       provide: UniversalSearchPort,
-      useClass: MongoUniversalSearchAdapter,
+      useFactory: expect.any(Function),
     });
   });
 

@@ -1,0 +1,179 @@
+{
+  "call": {
+    "fn": "returnRelistedInvolve",
+    "feed": [
+      {
+        "offer_id": 7301
+      }
+    ]
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "enabled": true,
+      "candidates": 1,
+      "returned": [],
+      "wouldReturn": [],
+      "kept": [
+        {
+          "offerId": "65e700000000000000000301",
+          "why": "write_failed"
+        }
+      ],
+      "returnedUnreviewed": []
+    }
+  },
+  "effects": {
+    "logs": [
+      {
+        "level": "warn",
+        "message": "Catalogue auto-return could not show 65e700000000000000000301: write refused before sending"
+      },
+      {
+        "level": "error",
+        "message": "Catalogue auto-return (involve, on): candidates=1 returned=0 returned_unreviewed=0 would_return=0 kept=1 (write_failed=1)"
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "offer_id": {
+                    "$in": [
+                      7301
+                    ]
+                  }
+                },
+                {
+                  "provider_offer_id": {
+                    "$in": [
+                      7301
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "partner_hidden_reason": {
+                "$in": [
+                  "partner_dropped",
+                  "link_paused",
+                  "mint_failures"
+                ]
+              }
+            },
+            {
+              "$or": [
+                {
+                  "consecutive_mint_failures": {
+                    "$lt": 10
+                  }
+                },
+                {
+                  "consecutive_mint_failures": null
+                },
+                {
+                  "mint_circuit_last_failure_at": {
+                    "$lte": {
+                      "$date": "2026-12-04T21:41:00.000Z"
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "source": {
+            "$in": [
+              "involve",
+              null
+            ]
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "cashback_allowed": {
+            "$ne": false
+          },
+          "partner_availability": "unavailable",
+          "tracking_link": {
+            "$type": "string"
+          }
+        },
+        "limit": 200,
+        "sort": {},
+        "projection": {
+          "_id": 1,
+          "source": 1,
+          "offer_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "tracking_link": 1,
+          "cashback_allowed": 1,
+          "commission_store": 1,
+          "product_type": 1,
+          "partner_hidden_reason": 1,
+          "partner_hidden_was_live": 1,
+          "consecutive_mint_failures": 1,
+          "mint_circuit_last_failure_at": 1
+        },
+        "sortKeys": [
+          [
+            "tracking_hop_probed_at",
+            1
+          ],
+          [
+            "_id",
+            1
+          ]
+        ],
+        "maxTimeMS": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65e700000000000000000301"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "partner_availability": 1,
+          "tracking_liveness_applied_by_id": 1,
+          "tracking_liveness_applied_at": 1
+        },
+        "sortKeys": null,
+        "maxTimeMS": null
+      }
+    ],
+    "offerChanges": [],
+    "providerCalls": [],
+    "probeCalls": [
+      {
+        "network": "involve",
+        "url": "https://invl.me/aff_m?offer_id=7301"
+      }
+    ],
+    "rulesCalls": [
+      {
+        "gate": "auto-return",
+        "offerId": "65e700000000000000000301",
+        "wasLive": true
+      }
+    ],
+    "activityCalls": [],
+    "alertCalls": []
+  }
+}

@@ -1,5 +1,6 @@
-import { Types } from 'mongoose';
+import mongoose, { Types } from 'mongoose';
 import { buildReferralAttributionRepairedOutboxDoc } from '../quest-task-engine/referral-phone-verified-recovery';
+import { ReferralClaimSchema } from './schemas/referral-claim.schema';
 import {
   attributionRestsOnInviterWord,
   creditReferralClaimNow,
@@ -711,19 +712,78 @@ describe('creditReferralClaimNow', () => {
   });
 
   /* The credit is the thing that matters; a failed record must not undo it. */
-  it('given the record fails > then the credit still stands', async () => {
+  it('given the record fails > then the credit still stands and logs via deps.warn', async () => {
     const updateOne = jest.fn().mockResolvedValue({ modifiedCount: 1 });
     const create = jest.fn().mockRejectedValue(new Error('mongo down'));
+    const warn = jest.fn();
 
     await expect(
       creditReferralClaimNow(
         {
           claimModel: { create },
           userModel: { findById: nobodyAbove(), updateOne },
+          warn,
         },
         input,
       ),
     ).resolves.toEqual({ credited: true });
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0][0]).toContain(
+      'referral_claim_audit_write_failed',
+    );
+    expect(warn.mock.calls[0][0]).toContain(FRIEND.toHexString());
+    expect(warn.mock.calls[0][0]).toContain(INVITER);
+  });
+
+  it('given empty namedBy on friend_named credit > then named_by is omitted so ReferralClaimSchema accepts it (#8086)', async () => {
+    const { deps: d, create } = deps(1);
+    const ClaimDoc =
+      mongoose.models.ReferralClaimSpecProbe ??
+      mongoose.model('ReferralClaimSpecProbe', ReferralClaimSchema);
+
+    await expect(
+      creditReferralClaimNow(d, {
+        evidence: 'friend_named',
+        friendId: FRIEND,
+        inviterId: INVITER,
+        masked: '',
+        namedBy: '',
+        now: NOW,
+      }),
+    ).resolves.toEqual({ credited: true });
+
+    const [createdDoc] = create.mock.calls[0];
+    expect(createdDoc).toEqual(
+      expect.not.objectContaining({ named_by: expect.anything() }),
+    );
+    expect(createdDoc).toEqual(
+      expect.objectContaining({
+        evidence: 'friend_named',
+        masked: '',
+        status: 'approved',
+      }),
+    );
+
+    // Real Mongoose schema rejects named_by: '' and accepts omitted named_by.
+    expect(
+      new ClaimDoc({ ...createdDoc, named_by: '' }).validateSync(),
+    ).toBeDefined();
+    expect(new ClaimDoc(createdDoc).validateSync()).toBeUndefined();
+  });
+
+  it('given non-empty namedBy > then named_by is preserved on the audit row', async () => {
+    const { deps: d, create } = deps(1);
+
+    await creditReferralClaimNow(d, {
+      ...input,
+      evidence: 'route',
+      namedBy: 'email',
+    });
+
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ named_by: 'email' }),
+    );
   });
 
   /* Never the typed address — the mask is the only form that is stored. */

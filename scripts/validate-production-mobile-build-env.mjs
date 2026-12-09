@@ -2,7 +2,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { createHash } from "node:crypto";
+import { sha256Hex } from "./lib/sha256-hex.mjs";
 import { fileURLToPath } from "node:url";
 
 import { APPROVED_PRODUCTION_PUBLIC_VALUE_SHA256 } from "./mobile-production-public-identities.mjs";
@@ -91,7 +91,7 @@ function validHttpsUrl(value) {
 }
 
 function sha256(value) {
-  return createHash("sha256").update(value).digest("hex");
+  return sha256Hex(value);
 }
 
 function validSha256Fingerprint(value) {
@@ -116,13 +116,19 @@ function fail(errors) {
   );
 }
 
+const XML_ENTITIES = {
+  "&amp;": "&",
+  "&lt;": "<",
+  "&gt;": ">",
+  "&quot;": '"',
+  "&apos;": "'",
+};
+
 function decodeXmlText(value) {
-  return value
-    .replaceAll("&amp;", "&")
-    .replaceAll("&lt;", "<")
-    .replaceAll("&gt;", ">")
-    .replaceAll("&quot;", '"')
-    .replaceAll("&apos;", "'");
+  return value.replace(
+    /&(amp|lt|gt|quot|apos);/g,
+    (entity) => XML_ENTITIES[entity] ?? entity,
+  );
 }
 
 function readPlistString(plist, key) {

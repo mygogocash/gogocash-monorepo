@@ -1,0 +1,341 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/point/admin-quest/6403b4000000000000000001/tasks",
+    "body": {
+      "reward_model": "task_v2",
+      "expected_config_revision": 3,
+      "timezone": "Asia/Bangkok",
+      "audience": {
+        "kind": "all"
+      },
+      "reward_caps": {
+        "max_awards_per_user": null,
+        "max_referrals_per_user": null
+      },
+      "tasks": [
+        {
+          "task_type": "brand_purchase",
+          "task_key": "task_seed_brand_01",
+          "offer": "6403b40000000000000000a1",
+          "points": 75,
+          "enabled": true,
+          "wording_en": "Order from Shop 1"
+        },
+        {
+          "task_type": "brand_purchase",
+          "task_key": "task_seed_brand_02",
+          "offer": "6403b40000000000000000a2",
+          "points": 60,
+          "enabled": true,
+          "wording_en": "Order from Shop 2"
+        },
+        {
+          "task_type": "brand_purchase",
+          "task_key": "task_seed_brand_03",
+          "offer": "6403b40000000000000000a3",
+          "points": 70,
+          "enabled": true,
+          "wording_en": "Order from Shop 3"
+        },
+        {
+          "task_type": "brand_purchase",
+          "task_key": "task_seed_brand_04",
+          "offer": "6403b40000000000000000a4",
+          "points": 80,
+          "enabled": true,
+          "wording_en": "Order from Shop 4"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "150",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"96-RqFd9MJXdrf3VnpUqI3+hQaioQQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/point/admin-quest/6403b4000000000000000001/tasks"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "6403b4000000000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "transaction": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "6403b40000000000000000a1"
+              }
+            ]
+          },
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "cashback_allowed": {
+            "$ne": false
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "transaction": null
+      },
+      {
+        "op": "findAndModify",
+        "collection": "quests",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "end_date": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "end_date": null
+                },
+                {
+                  "end_date": {
+                    "$gt": {
+                      "$date": "2026-11-15T05:00:00.000Z"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "$or": [
+                {
+                  "task_v2_state_frozen_at": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "task_v2_state_frozen_at": null
+                }
+              ]
+            }
+          ],
+          "_id": {
+            "$oid": "6403b4000000000000000001"
+          },
+          "config_revision": 3
+        },
+        "update": {
+          "$inc": {
+            "config_revision": 1
+          },
+          "$set": {
+            "reward_model": "task_v2",
+            "timezone": "Asia/Bangkok",
+            "audience": {
+              "kind": "all",
+              "tier_ids": []
+            },
+            "reward_caps": {
+              "max_awards_per_user": null,
+              "max_referrals_per_user": null
+            },
+            "tasks": [
+              {
+                "task_key": "task_00000000000040008000000000000001",
+                "task_type": "brand_purchase",
+                "offer": {
+                  "$oid": "6403b40000000000000000a1"
+                },
+                "offer_id": 7101,
+                "merchant_id": 8101,
+                "source_offer_remediation_required": false,
+                "extra_point": 75,
+                "points": 75,
+                "sort_order": 0,
+                "enabled": true,
+                "wording": "Order from Shop 1",
+                "wording_en": "Order from Shop 1",
+                "wording_th": "",
+                "notes": ""
+              },
+              {
+                "task_key": "task_seed_brand_02",
+                "task_type": "brand_purchase",
+                "offer": {
+                  "$oid": "6403b40000000000000000a2"
+                },
+                "offer_id": 7102,
+                "merchant_id": 8102,
+                "source_offer_remediation_required": false,
+                "extra_point": 60,
+                "points": 60,
+                "sort_order": 1,
+                "enabled": true,
+                "wording": "Order from Shop 2",
+                "wording_en": "Order from Shop 2",
+                "wording_th": "",
+                "notes": ""
+              },
+              {
+                "task_key": "task_seed_brand_03",
+                "task_type": "brand_purchase",
+                "offer": {
+                  "$oid": "6403b40000000000000000a3"
+                },
+                "offer_id": 7103,
+                "merchant_id": 8103,
+                "source_offer_remediation_required": false,
+                "extra_point": 70,
+                "points": 70,
+                "sort_order": 2,
+                "enabled": true,
+                "wording": "Order from Shop 3",
+                "wording_en": "Order from Shop 3",
+                "wording_th": "",
+                "notes": ""
+              },
+              {
+                "task_key": "task_seed_brand_04",
+                "task_type": "brand_purchase",
+                "offer": {
+                  "$oid": "6403b40000000000000000a4"
+                },
+                "offer_id": 7104,
+                "merchant_id": 8104,
+                "source_offer_remediation_required": false,
+                "extra_point": 80,
+                "points": 80,
+                "sort_order": 3,
+                "enabled": true,
+                "wording": "Order from Shop 4",
+                "wording_en": "Order from Shop 4",
+                "wording_th": "",
+                "notes": ""
+              }
+            ],
+            "hidden_backup_offer_ids": [],
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "fields": null,
+        "sort": null,
+        "transaction": 1
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "6403b40000000000000000a1"
+              },
+              {
+                "$oid": "6403b40000000000000000a2"
+              },
+              {
+                "$oid": "6403b40000000000000000a3"
+              },
+              {
+                "$oid": "6403b40000000000000000a4"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_id": 1,
+          "merchant_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "logo": 1,
+          "logo_circle": 1,
+          "logo_mobile": 1,
+          "logo_desktop": 1,
+          "tracking_link": 1,
+          "preview_url": 1,
+          "disabled": 1,
+          "status": 1,
+          "extra_point": 1,
+          "countries_iso": 1,
+          "countries": 1
+        },
+        "transaction": 1
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@gogocash.co",
+          "action": "quest.tasks.updated_mid_campaign",
+          "entity_type": "quest",
+          "entity_id": "6403b4000000000000000001",
+          "summary": "Quest tasks edited while the campaign was running (4 task(s)).",
+          "metadata": {
+            "config_revision": 4,
+            "task_count": 4,
+            "touches_non_task_economics": false
+          },
+          "__v": 0
+        },
+        "transaction": 1
+      }
+    ],
+    "transactions": [
+      {
+        "op": "abortTransaction",
+        "transaction": 1
+      }
+    ],
+    "quests": [],
+    "offers": [],
+    "admin_activity_events": [],
+    "QuestTaskStateInspector.withTaskConfigEditFence": [
+      [
+        "6403b4000000000000000001",
+        null
+      ]
+    ],
+    "QuestMediaWriteService.execute": [],
+    "AnalyticsService.capture": [],
+    "errors": [
+      "PATCH /point/admin-quest/6403b4000000000000000001/tasks -> 500: Document failed validation"
+    ]
+  }
+}

@@ -5,6 +5,7 @@ import tailwind from "@tailwindcss/postcss";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { ADMIN_TEXT_ROLES } from "./adminDesignSet";
+import { escapeRegExp } from "./securityPrimitives";
 
 /**
  * Declaring a `--text-*` token is not the same as having a working class. A
@@ -47,9 +48,7 @@ describe("admin text roles, as compiled CSS", () => {
   }, 60_000);
 
   const ruleFor = (className: string) =>
-    new RegExp(`\\.${className.replace(/-/g, "\\-")}\\s*\\{([^}]*)\\}`).exec(
-      css,
-    );
+    new RegExp(`\\.${escapeRegExp(className)}\\s*\\{([^}]*)\\}`).exec(css);
 
   it.each(roles.map((r) => [r.className, r.px, r.lineHeight] as const))(
     "given %s > then it really paints %ipx",

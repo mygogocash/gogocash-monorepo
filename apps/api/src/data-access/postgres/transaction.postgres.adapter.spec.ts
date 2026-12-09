@@ -1,4 +1,3 @@
-import { raw, sqltag } from '@prisma/client/runtime/client';
 import type { ClientSession, Connection } from 'mongoose';
 import pg from 'pg';
 import type { Pool } from 'pg';
@@ -15,7 +14,7 @@ import {
   MongoTransactionAdapter,
   mongoSessionOf,
 } from '../transaction.mongo.adapter';
-import { generatePrismaClient } from './generate-prisma-client';
+import { pgRaw, pgSql } from './pg-sql';
 import { sqlStateOf } from './transaction-retry';
 import {
   LOCK_TIMEOUT,
@@ -93,7 +92,6 @@ describePostgres('PostgresTransactionAdapter (#6408)', () => {
   let reads: Pool;
 
   beforeAll(async () => {
-    generatePrismaClient();
     server = await startTestPostgres();
     schema = await server.createSchema('txad');
     reads = server.newPool(2);
@@ -1238,7 +1236,7 @@ describePostgres('PostgresTransactionAdapter (#6408)', () => {
         stoppedBy: 'reset',
         send: (c) =>
           c.$queryRaw(
-            sqltag`SELECT set_config('lock_timeout', '1307ms', ${false})`,
+            pgSql`SELECT set_config('lock_timeout', '1307ms', ${false})`,
           ),
       },
       {
@@ -1266,7 +1264,7 @@ describePostgres('PostgresTransactionAdapter (#6408)', () => {
       {
         id: 'S11',
         stoppedBy: 'guard',
-        send: (c) => c.$executeRaw`${raw('SET lock_timeout = 1311')}`,
+        send: (c) => c.$executeRaw`${pgRaw('SET lock_timeout = 1311')}`,
       },
       {
         id: 'S12',
@@ -1640,7 +1638,7 @@ describePostgres('PostgresTransactionAdapter (#6408)', () => {
       await expect(
         port.run(async (tx) => {
           await insert(tx, 'raw-commit-before');
-          await postgresClientOf(tx).$executeRaw`${raw('COMMIT')}`;
+          await postgresClientOf(tx).$executeRaw`${pgRaw('COMMIT')}`;
           await insert(tx, 'raw-commit-after');
           throw new Error('planned');
         }),
@@ -1664,7 +1662,7 @@ describePostgres('PostgresTransactionAdapter (#6408)', () => {
         await c.$queryRawUnsafe("SELECT N'a\\' || '; COMMIT' AS a");
         await c.$queryRawUnsafe('SELECT /* a /* nested */ ; COMMIT */ 1 AS a');
         await c.$queryRaw`SELECT ${'commit'}::text AS a`;
-        await c.$queryRaw`SELECT ${raw("'x; COMMIT'")}::text AS a`;
+        await c.$queryRaw`SELECT ${pgRaw("'x; COMMIT'")}::text AS a`;
         await c.$executeRawUnsafe('SELECT 1 AS begin; SELECT 2 AS "end"');
         await c.$executeRawUnsafe('DO $$ BEGIN PERFORM 1; END $$');
         await c.$queryRawUnsafe(
@@ -1709,10 +1707,8 @@ describePostgres('PostgresTransactionAdapter (#6408)', () => {
      * are read, and a connection fn checks out itself.
      */
     describe('what fn leaves running, schedules, or sends beside the transaction', () => {
-      const SKIPPED =
-        /not committed: RESET ALL did not run, because a statement the transaction function left running failed/;
-      const ROLLED_BACK =
-        /not committed \(the server answered COMMIT with ROLLBACK\)/;
+      const ABORTED = /25P02|current transaction is aborted/i;
+      const ENDED = /the Postgres transaction has ended/;
       const ENDED_BY_COMMIT =
         /ended inside the transaction function \(the server reported COMMIT\)/;
       const messageOf = (error: unknown) =>
@@ -1744,19 +1740,20 @@ describePostgres('PostgresTransactionAdapter (#6408)', () => {
           shape: string;
           leave: (c: PostgresTransactionClient, key: string) => Promise<string>;
           outcome: RegExp | string;
-          left: string;
+          left: RegExp | string;
           afterFn: string[];
           committed: [number, number];
         }> = [
           {
-            // Prisma batches it with RESET ALL, stops at its failure and
-            // resolves RESET ALL unsent. COMMIT is never sent.
+            // In direct pg, the unawaited INSERT runs before RESET ALL; its
+            // 23505 aborts the transaction so RESET ALL fails with 25P02 and
+            // COMMIT is never sent.
             shape: 'a failing literal INSERT',
             leave: (c, key) =>
               stateOf(c.$executeRawUnsafe(`${into()} ('${key}-before', 0)`)),
-            outcome: SKIPPED,
+            outcome: ABORTED,
             left: '23505',
-            afterFn: ['INSERT', 'ROLLBACK'],
+            afterFn: ['RESET ALL', 'ROLLBACK'],
             committed: [0, 0],
           },
           {
@@ -1765,29 +1762,36 @@ describePostgres('PostgresTransactionAdapter (#6408)', () => {
               stateOf(
                 c.$executeRawUnsafe(`${into()} ($1, 0)`, `${key}-before`),
               ),
-            outcome: SKIPPED,
+            outcome: ABORTED,
             left: '23505',
-            afterFn: ['INSERT', 'ROLLBACK'],
+            afterFn: ['RESET ALL', 'ROLLBACK'],
             committed: [0, 0],
           },
           {
-            // Prisma starts a query when it is first awaited: built before fn
-            // returns and started after, this one lands after RESET ALL, and
-            // only the COMMIT reply shows the failure.
-            shape: 'a failing INSERT built before fn returns and started after',
-            leave: (c, key) => {
-              const late = c.$executeRawUnsafe(
-                `${into()} ($1, 0)`,
-                `${key}-before`,
-              );
-              return new Promise<string>((resolve) => {
-                setImmediate(() => resolve(stateOf(late)));
-              });
-            },
-            outcome: ROLLED_BACK,
-            left: '23505',
-            afterFn: ['RESET ALL', 'INSERT', 'COMMIT'],
-            committed: [0, 0],
+            // A call scheduled to start after fn returns is immediately refused
+            // by the closed client guard before hitting the wire.
+            shape: 'a failing INSERT scheduled to start after fn returns',
+            leave: (c, key) =>
+              new Promise<string>((resolve) => {
+                setImmediate(() => {
+                  try {
+                    resolve(
+                      stateOf(
+                        c.$executeRawUnsafe(
+                          `${into()} ($1, 0)`,
+                          `${key}-before`,
+                        ),
+                      ),
+                    );
+                  } catch (error) {
+                    resolve(messageOf(error));
+                  }
+                });
+              }),
+            outcome: 'applied',
+            left: ENDED.source,
+            afterFn: ['RESET ALL', 'COMMIT'],
+            committed: [1, 0],
           },
           {
             shape: 'a succeeding INSERT',
@@ -1795,7 +1799,7 @@ describePostgres('PostgresTransactionAdapter (#6408)', () => {
               stateOf(c.$executeRawUnsafe(`${into()} ($1, 0)`, `${key}-other`)),
             outcome: 'applied',
             left: 'ok',
-            afterFn: ['INSERT', 'RESET ALL', 'COMMIT'],
+            afterFn: ['RESET ALL', 'COMMIT'],
             committed: [1, 1],
           },
         ];
@@ -1814,11 +1818,12 @@ describePostgres('PostgresTransactionAdapter (#6408)', () => {
               return 'applied';
             })
             .then((value) => value, messageOf);
+          const leftValue = await left;
           expect({
             shape: expected.shape,
             outcome,
             runs,
-            left: await left,
+            left: leftValue,
             afterFn: sent.slice(sent.indexOf('<fn returns>') + 1),
             committed: [
               await count(`${key}-before`),
@@ -1831,7 +1836,10 @@ describePostgres('PostgresTransactionAdapter (#6408)', () => {
                 ? expected.outcome
                 : expect.stringMatching(expected.outcome),
             runs: 1,
-            left: expected.left,
+            left:
+              expected.left === ENDED.source
+                ? expect.stringMatching(ENDED)
+                : expected.left,
             afterFn: expected.afterFn,
             committed: expected.committed,
           });

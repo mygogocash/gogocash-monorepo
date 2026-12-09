@@ -1,17 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import {
-  CampaignInboxCursor,
-  type CampaignInboxCursorDocument,
-} from '../notification-campaign/schemas/campaign-inbox-cursor.schema';
-import {
-  CampaignInboxItem,
-  type CampaignInboxItemDocument,
-} from '../notification-campaign/schemas/campaign-inbox-item.schema';
-import { MissionOrder } from '../offer/schemas/missing-order.schema';
-
+  SupportCampaignInboxPurgePort,
+  type SupportCampaignInboxTarget,
+} from './support-campaign-inbox-purge.port';
+import { SupportInboxMemberRecordsPort } from './support-inbox-member-records.port';
 import {
   SupportRetentionPort,
   type SupportRetentionDueThread,
@@ -55,12 +49,6 @@ const DEFAULT_PAGE_SIZE = 200;
  */
 const DEFAULT_MAX_CAMPAIGN_ROWS_PER_RUN = 50_000;
 const DEFAULT_CAMPAIGN_PAGE_SIZE = 1_000;
-/**
- * A claim in these states is an open dispute: the member's threads are kept
- * past `retain_until` until it settles. `investigating` is the legacy name of
- * `under_review` still found on migrated rows.
- */
-const OPEN_DISPUTE_STATUSES = ['pending', 'under_review', 'investigating'];
 
 /** Counts only — never ids, members or text. */
 export type SupportRetentionReport = {
@@ -101,8 +89,6 @@ export type SupportRetentionSweepOptions = {
   campaignPageSize?: number;
 };
 
-type IdRow = { _id: Types.ObjectId };
-
 /**
  * Support retention sweep (plan §14, D-13, T5). Built and shipped OFF.
  *
@@ -132,9 +118,11 @@ type IdRow = { _id: Types.ObjectId };
  * what no cursor marks (all unread), so removing it changes nothing a member
  * sees.
  *
- * The thread and message reads and deletes go through `SupportRetentionPort`;
- * the missing-order read and the "GoGoCash updates" purge still use their
- * models until #6403 and #6400 move them.
+ * The thread and message reads and deletes go through `SupportRetentionPort`,
+ * the open-dispute read through `SupportInboxMemberRecordsPort` (#6468
+ * Part 10b), and the "GoGoCash updates" purge through
+ * `SupportCampaignInboxPurgePort` (#6468 Part 10c), which also holds what
+ * "expired" means for an item and a cursor.
  *
  * S15 (images) must delete each thread's `support_attachments` objects from
  * storage before its messages.
@@ -143,12 +131,11 @@ type IdRow = { _id: Types.ObjectId };
 export class SupportRetentionService {
   constructor(
     private readonly retention: SupportRetentionPort,
-    @InjectModel(MissionOrder.name)
-    private readonly missingOrders: Model<MissionOrder>,
-    @InjectModel(CampaignInboxItem.name)
-    private readonly campaignItems: Model<CampaignInboxItemDocument>,
-    @InjectModel(CampaignInboxCursor.name)
-    private readonly campaignCursors: Model<CampaignInboxCursorDocument>,
+    // #6468 Part 10b: the open-dispute read. Not optional, so the type
+    // checker refuses a hand-built service without it.
+    private readonly records: SupportInboxMemberRecordsPort,
+    // #6468 Part 10c: the "GoGoCash updates" purge. Not optional either.
+    private readonly campaignInbox: SupportCampaignInboxPurgePort,
   ) {}
 
   async sweep(
@@ -259,17 +246,7 @@ export class SupportRetentionService {
       ).values(),
     ];
     if (members.length === 0) return new Set();
-    // A plain filter: `investigating` is not in the schema enum, but legacy
-    // rows carry it.
-    const filter: Record<string, unknown> = {
-      user_id: { $in: members },
-      status: { $in: OPEN_DISPUTE_STATUSES },
-    };
-    const open = (await this.missingOrders
-      .find(filter)
-      .select({ user_id: 1 })
-      .lean()) as Array<{ user_id: Types.ObjectId }>;
-    return new Set(open.map((row) => String(row.user_id)));
+    return new Set(await this.records.listMembersWithOpenDisputes(members));
   }
 
   private async sweepCampaignInbox(
@@ -283,52 +260,34 @@ export class SupportRetentionService {
       cap: options.maxCampaignRows ?? DEFAULT_MAX_CAMPAIGN_ROWS_PER_RUN,
       pageSize: options.campaignPageSize ?? DEFAULT_CAMPAIGN_PAGE_SIZE,
     };
-    // `_id` is minted in the same upsert that stamps `created_at`, so its
-    // embedded time bounds the scan with the default `_id` index; the
-    // `created_at` clause keeps the rule exact.
-    const items = await this.purgeInPages(
-      this.campaignItems as unknown as Model<unknown>,
-      { created_at: { $lt: cutoff } },
-      {
-        $lt: Types.ObjectId.createFromTime(Math.floor(cutoff.getTime() / 1000)),
-      },
-      limits,
-    );
-    // Paged on `_id` too: one pass over the collection per run, in order.
-    const cursors = await this.purgeInPages(
-      this.campaignCursors as unknown as Model<unknown>,
-      { read_through_at: { $lt: cutoff }, updatedAt: { $lt: cutoff } },
-      {},
-      limits,
-    );
+    // Items first, then cursors, each paged on `_id`: one pass over the
+    // collection per run, in order. The port holds each target's rule.
+    const items = await this.purgeInPages('items', cutoff, limits);
+    const cursors = await this.purgeInPages('cursors', cutoff, limits);
     report.campaign_inbox_items_deleted = items.deleted;
     report.campaign_inbox_cursors_deleted = cursors.deleted;
     if (items.capped || cursors.capped) report.truncated = true;
   }
 
   /**
-   * Deletes rows matching `rule` (and the `_id` bound) in `_id` order, one
-   * page of ids per statement, and stops at `cap`. Each delete repeats the
-   * rule, so a row that changed after its page was read (a cursor the member
-   * just moved) is kept. A dry run counts up to `cap + 1` (all of them when
-   * `cap` is Infinity) and deletes nothing.
+   * Deletes the expired rows of `target` in `_id` order, one page of ids per
+   * statement, and stops at `cap`. Each delete tests the rule again, so a row
+   * that changed after its page was read (a cursor the member just moved) is
+   * kept. A dry run counts up to `cap + 1` (all of them when `cap` is
+   * Infinity) and deletes nothing.
    */
   private async purgeInPages(
-    model: Model<unknown>,
-    rule: Record<string, unknown>,
-    idBound: Record<string, unknown>,
+    target: SupportCampaignInboxTarget,
+    cutoff: Date,
     limits: { dryRun: boolean; cap: number; pageSize: number },
   ): Promise<{ deleted: number; capped: boolean }> {
-    const filterAfter = (after: Types.ObjectId | null) => {
-      const id = after ? { ...idBound, $gt: after } : idBound;
-      return Object.keys(id).length > 0 ? { ...rule, _id: id } : { ...rule };
-    };
     if (limits.dryRun) {
       // An uncapped dry run (the Gate 2 CLI) counts everything: `$limit`
       // must be a positive integer, so Infinity is never sent.
-      const matching = await model.countDocuments(
-        filterAfter(null),
-        Number.isFinite(limits.cap) ? { limit: limits.cap + 1 } : undefined,
+      const matching = await this.campaignInbox.countExpired(
+        target,
+        cutoff,
+        Number.isFinite(limits.cap) ? limits.cap + 1 : null,
       );
       return {
         deleted: Math.min(matching, limits.cap),
@@ -339,28 +298,22 @@ export class SupportRetentionService {
     let after: Types.ObjectId | null = null;
     while (deleted < limits.cap) {
       const want = Math.min(limits.pageSize, limits.cap - deleted);
-      const page = (await model
-        .find(filterAfter(after))
-        .sort({ _id: 1 })
-        .limit(want)
-        .select({ _id: 1 })
-        .lean()) as unknown as IdRow[];
-      if (page.length === 0) return { deleted, capped: false };
-      const removed = await model.deleteMany({
-        ...rule,
-        _id: { $in: page.map((row) => row._id) },
+      const page = await this.campaignInbox.listExpiredIds(target, {
+        cutoff,
+        after,
+        limit: want,
       });
-      deleted += removed.deletedCount ?? 0;
-      after = page[page.length - 1]._id;
+      if (page.length === 0) return { deleted, capped: false };
+      deleted += await this.campaignInbox.deleteExpired(target, cutoff, page);
+      after = page[page.length - 1];
       if (page.length < want) return { deleted, capped: false };
     }
-    const more = (await model
-      .find(filterAfter(after))
-      .sort({ _id: 1 })
-      .limit(1)
-      .select({ _id: 1 })
-      .lean()) as unknown as IdRow[];
-    return { deleted, capped: more.length > 0 };
+    const capped = await this.campaignInbox.hasExpiredAfter(
+      target,
+      cutoff,
+      after,
+    );
+    return { deleted, capped };
   }
 }
 

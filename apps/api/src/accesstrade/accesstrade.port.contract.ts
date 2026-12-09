@@ -46,6 +46,8 @@ export interface AccesstradeContractHarness {
   links(): Promise<Record<string, unknown>[]>;
   broken(fault: AccesstradeStoreFault): AccesstradePort;
   absentFeePort(): AccesstradePort;
+  /** False when the backing store enforces 24-hex ObjectIds on `offers.brand_id` (`0033_offers.sql`). */
+  readonly supportsNonHexBrandId?: boolean;
 }
 
 const NOW = new Date('2026-11-17T05:00:00.000Z');
@@ -150,7 +152,10 @@ async function offer(
   return row;
 }
 
-async function seedHideWorld(h: AccesstradeContractHarness): Promise<void> {
+async function seedHideWorld(
+  h: AccesstradeContractHarness,
+  brandLive: string,
+): Promise<void> {
   const base = {
     status: 'approved',
     disabled: false,
@@ -163,7 +168,7 @@ async function seedHideWorld(h: AccesstradeContractHarness): Promise<void> {
     source: 'involve',
     offer_id: 2002,
     offer_name: 'Involve Twin',
-    brand_id: 'brand-live',
+    brand_id: brandLive,
   });
   await h.seedOffer({
     ...base,
@@ -171,7 +176,7 @@ async function seedHideWorld(h: AccesstradeContractHarness): Promise<void> {
     source: 'optimise',
     offer_id: 2002,
     offer_name: 'Optimise Twin',
-    brand_id: 'brand-live',
+    brand_id: brandLive,
   });
   await h.seedOffer({
     ...base,
@@ -179,7 +184,7 @@ async function seedHideWorld(h: AccesstradeContractHarness): Promise<void> {
     source: 'accesstrade',
     offer_id: 2002,
     offer_name: 'Live Shop',
-    brand_id: 'brand-live',
+    brand_id: brandLive,
   });
   await h.seedOffer({
     _id: DRAFT,
@@ -266,6 +271,20 @@ export function describeAccesstradePortContract(
       h = harness();
       await h.reset();
     });
+
+    const brandValue = (
+      legacy: 'brand-live' | 'brand-1' | 'brand-2',
+    ): string => {
+      if (h.supportsNonHexBrandId !== false) return legacy;
+      switch (legacy) {
+        case 'brand-live':
+          return 'eeeeeeeeeeeeeeeeeeeeeee1';
+        case 'brand-1':
+          return 'eeeeeeeeeeeeeeeeeeeeeee2';
+        case 'brand-2':
+          return 'eeeeeeeeeeeeeeeeeeeeeee3';
+      }
+    };
 
     afterAll(() => {
       if (feeEnv === undefined) delete process.env.PROGRAM_MANUAL_FEE_ENABLED;
@@ -464,7 +483,7 @@ export function describeAccesstradePortContract(
         source: 'accesstrade',
         offer_id: 1001,
         fee_mode: 'manual',
-        brand_id: 'brand-1',
+        brand_id: brandValue('brand-1'),
         offer_name: 'not selected',
       });
       await h.seedOffer({
@@ -472,7 +491,7 @@ export function describeAccesstradePortContract(
         source: 'accesstrade',
         offer_id: 1002,
         fee_mode: 'partner',
-        brand_id: 'brand-2',
+        brand_id: brandValue('brand-2'),
       });
 
       const manual = await h
@@ -487,7 +506,7 @@ export function describeAccesstradePortContract(
       ]);
       expect(manual).toEqual({
         _id: HIDDEN,
-        brand_id: 'brand-1',
+        brand_id: brandValue('brand-1'),
         source: 'accesstrade',
         offer_id: 1001,
         fee_mode: 'manual',
@@ -541,7 +560,7 @@ export function describeAccesstradePortContract(
     });
 
     it('lists the live missing campaigns as candidates, not the in-feed, opted-out, hidden or other-network rows', async () => {
-      await seedHideWorld(h);
+      await seedHideWorld(h, brandValue('brand-live'));
 
       const rows = await h.port().readEndedCandidates([3001], 200);
 
@@ -572,7 +591,7 @@ export function describeAccesstradePortContract(
     });
 
     it('hides a live and a draft campaign by id, keeps an old reason, and leaves the in-feed, opted-out and other-network rows', async () => {
-      await seedHideWorld(h);
+      await seedHideWorld(h, brandValue('brand-live'));
       const untouched = [INFEED, INVOLVE, OPTIMISE, OPTED_OUT];
       const before = await shots(h, untouched);
 
@@ -614,7 +633,7 @@ export function describeAccesstradePortContract(
     });
 
     it('hides nothing for an id list that names no live row, and an opted-out row never', async () => {
-      await seedHideWorld(h);
+      await seedHideWorld(h, brandValue('brand-live'));
       const before = await shots(h, HIDE_ROWS);
       await expect(
         h
@@ -630,7 +649,7 @@ export function describeAccesstradePortContract(
     });
 
     it('throws on the first hide write and leaves every row', async () => {
-      await seedHideWorld(h);
+      await seedHideWorld(h, brandValue('brand-live'));
       const before = await shots(h, HIDE_ROWS);
       await expect(
         h
@@ -641,7 +660,7 @@ export function describeAccesstradePortContract(
     });
 
     it('throws on the second hide write after the live row is marked', async () => {
-      await seedHideWorld(h);
+      await seedHideWorld(h, brandValue('brand-live'));
       const others = [DRAFT, OLD, INFEED, INVOLVE, OPTIMISE, OPTED_OUT];
       const before = await shots(h, others);
       await expect(
@@ -656,7 +675,7 @@ export function describeAccesstradePortContract(
     });
 
     it('throws on the third hide write after both new hides and before the stamp', async () => {
-      await seedHideWorld(h);
+      await seedHideWorld(h, brandValue('brand-live'));
       const others = [OLD, INFEED, INVOLVE, OPTIMISE, OPTED_OUT];
       const before = await shots(h, others);
       await expect(
@@ -824,6 +843,7 @@ export function describeAccesstradePortContract(
       );
 
       expect(created).toEqual({
+        result: 'stored',
         deeplink: `https://clk.example/new?uid=${USER}`,
       });
       const mine = (await h.links()).filter(
@@ -850,7 +870,7 @@ export function describeAccesstradePortContract(
       expect(await shot(() => h.links(), OTHER_LINK)).toEqual(otherBefore);
     });
 
-    it('stores one row and raises the store duplicate-key error when one identity is inserted twice (needs the unique index affiliate_destination_identity_unique_v1)', async () => {
+    it('stores one row and returns duplicate when one identity is inserted twice (needs the unique index affiliate_destination_identity_unique_v1)', async () => {
       const first = await h.port().insertDeeplink(
         {
           ...IDENTITY,
@@ -859,19 +879,21 @@ export function describeAccesstradePortContract(
         },
         TAPPED,
       );
-      expect(first).toEqual({ deeplink: 'https://clk.example/first' });
+      expect(first).toEqual({
+        result: 'stored',
+        deeplink: 'https://clk.example/first',
+      });
       const stored = await h.links();
 
-      await expect(
-        h.port().insertDeeplink(
-          {
-            ...IDENTITY,
-            deeplink: 'https://clk.example/second',
-            destinationUrl: PAGE,
-          },
-          new Date(TAPPED.getTime() + 1000),
-        ),
-      ).rejects.toThrow();
+      const second = await h.port().insertDeeplink(
+        {
+          ...IDENTITY,
+          deeplink: 'https://clk.example/second',
+          destinationUrl: PAGE,
+        },
+        new Date(TAPPED.getTime() + 1000),
+      );
+      expect(second).toEqual({ result: 'duplicate' });
 
       expect(await h.links()).toEqual(stored);
       expect(stored).toHaveLength(1);
@@ -879,9 +901,9 @@ export function describeAccesstradePortContract(
       expect(stored[0].click_date).toEqual([TAPPED]);
     });
 
-    it('ends 20 inserts at once for one identity with one row, one answer and 19 duplicate-key errors (needs the unique index affiliate_destination_identity_unique_v1)', async () => {
+    it('ends 20 inserts at once for one identity with one stored answer and 19 duplicate answers (needs the unique index affiliate_destination_identity_unique_v1)', async () => {
       const port = h.port();
-      const results = await Promise.allSettled(
+      const results = await Promise.all(
         Array.from({ length: 20 }, (_, n) =>
           port.insertDeeplink(
             {
@@ -893,8 +915,8 @@ export function describeAccesstradePortContract(
           ),
         ),
       );
-      expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
-      expect(results.filter((r) => r.status === 'rejected')).toHaveLength(19);
+      expect(results.filter((r) => r.result === 'stored')).toHaveLength(1);
+      expect(results.filter((r) => r.result === 'duplicate')).toHaveLength(19);
       const rows = await h.links();
       expect(rows).toHaveLength(1);
       expect(rows[0].click_date).toHaveLength(1);

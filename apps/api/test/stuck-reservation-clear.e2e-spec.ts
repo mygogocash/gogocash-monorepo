@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import type { ClientSession, Model } from 'mongoose';
+import type { Model } from 'mongoose';
 import { createHash } from 'node:crypto';
 
 import { AFFILIATE_MINT_RESERVATION_COLLECTION } from '../src/involve/schemas/affiliate-mint-reservation.schema';
@@ -11,8 +11,15 @@ import {
   AdminActivityEvent,
   AdminActivityEventSchema,
 } from '../src/admin/activity/schemas/admin-activity-event.schema';
+import { MongoAdminActivityAdapter } from '../src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../src/admin/activity/admin-activity.service';
 import { StuckReservationAdminService } from '../src/admin/stuck-reservations/stuck-reservation-admin.service';
+import { MongoStuckReservationsAdapter } from '../src/admin/stuck-reservations/stuck-reservations.mongo.adapter';
+import {
+  MongoTransactionAdapter,
+  mongoSessionOf,
+} from '../src/data-access/transaction.mongo.adapter';
+import type { TransactionToken } from '../src/data-access/transaction.port';
 
 /**
  * Drives the REAL `StuckReservationAdminService` — real session, real
@@ -68,8 +75,14 @@ suite('stuck reservation clear — real Mongo', () => {
     );
     // Real AdminActivityService, not a stub: the happy-path assertion below
     // needs a genuine audit row written through the genuine append path.
-    adminActivity = new AdminActivityService(activityModel);
-    service = new StuckReservationAdminService(deeplinkModel, adminActivity);
+    adminActivity = new AdminActivityService(
+      new MongoAdminActivityAdapter(activityModel),
+    );
+    service = new StuckReservationAdminService(
+      new MongoStuckReservationsAdapter(deeplinkModel),
+      adminActivity,
+      new MongoTransactionAdapter(connection),
+    );
   });
 
   afterAll(async () => {
@@ -248,16 +261,17 @@ suite('stuck reservation clear — real Mongo', () => {
       append: async () => {
         throw new Error('append() must not be used for a money-path clear');
       },
-      appendRequired: async (_input: unknown, session: ClientSession) => {
+      appendRequiredInTx: async (_input: unknown, tx: TransactionToken) => {
         await failingAuditCollection.insertOne(
           { _id: 'dup' as never },
-          { session },
+          { session: mongoSessionOf(tx) },
         );
       },
     };
     const failingService = new StuckReservationAdminService(
-      deeplinkModel,
+      new MongoStuckReservationsAdapter(deeplinkModel),
       failingAdminActivity as never,
+      new MongoTransactionAdapter(connection),
     );
 
     await expect(failingService.clear([id], ACTOR)).rejects.toThrow();
@@ -320,14 +334,18 @@ suite('stuck reservation clear — real Mongo', () => {
       `stuck_adopt_e2e_failing_audit_${RUN}`,
     );
     await failingAuditCollection.insertOne({ _id: 'dup' as never });
-    const failingService = new StuckReservationAdminService(deeplinkModel, {
-      appendRequired: async (_input: unknown, session: ClientSession) => {
-        await failingAuditCollection.insertOne(
-          { _id: 'dup' as never },
-          { session },
-        );
-      },
-    } as never);
+    const failingService = new StuckReservationAdminService(
+      new MongoStuckReservationsAdapter(deeplinkModel),
+      {
+        appendRequiredInTx: async (_input: unknown, tx: TransactionToken) => {
+          await failingAuditCollection.insertOne(
+            { _id: 'dup' as never },
+            { session: mongoSessionOf(tx) },
+          );
+        },
+      } as never,
+      new MongoTransactionAdapter(connection),
+    );
 
     await expect(failingService.autoClear()).rejects.toThrow();
 

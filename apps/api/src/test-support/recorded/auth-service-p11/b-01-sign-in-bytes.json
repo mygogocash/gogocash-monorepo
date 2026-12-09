@@ -1,0 +1,49 @@
+{
+  "call": {
+    "method": "POST",
+    "path": "/auth/log-in"
+  },
+  "output": {
+    "status": 201,
+    "contentType": "application/json; charset=utf-8",
+    "sha256": "cc2736e9cec1043c8dd6b316eafdc3621d06bd7e3863dd62932f68dce07e9c8e",
+    "byteLength": 1312
+  },
+  "effects": {
+    "mongo": {
+      "commands": [],
+      "rows": [
+        {
+          "collection": "users",
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "639911000000000000000060"
+            },
+            "address": "",
+            "country": "TH",
+            "createdAt": {
+              "$date": {
+                "$numberLong": "1906520400000"
+              }
+            },
+            "id_firebase": "fixture-login",
+            "id_twitter": "",
+            "market": "TH",
+            "provider": "google.com",
+            "session_version": {
+              "$numberInt": "4"
+            },
+            "updatedAt": {
+              "$date": {
+                "$numberLong": "1907643600000"
+              }
+            },
+            "username": "Fixture member"
+          }
+        }
+      ],
+      "logs": []
+    }
+  }
+}

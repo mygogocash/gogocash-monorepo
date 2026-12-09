@@ -1,0 +1,19 @@
+{
+  "name": "gogocash-admin-preview",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS",
+  },
+  "vars": {
+    "ADMIN_RUNTIME": "cloudflare-workers",
+    "API_URL": "https://api-preview.gogocash.co",
+    "NEXT_PUBLIC_API_URL": "https://api-preview.gogocash.co",
+    "NEXT_PUBLIC_APP_URL": "https://preview.gogocash.co",
+    "CF_ACCESS_TEAM_DOMAIN": "https://gogocash.cloudflareaccess.com",
+  },
+}

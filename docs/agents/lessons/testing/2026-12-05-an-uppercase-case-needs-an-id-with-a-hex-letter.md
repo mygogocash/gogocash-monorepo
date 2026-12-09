@@ -1,0 +1,5 @@
+# An "id in capitals" case needs an id with a hexadecimal letter, and a lease case needs a live lease
+
+- Lesson: a recorded step that sends an id in capitals proves nothing when the id is digits only, because `toUpperCase()` returns the same text and the case passes even if the route refuses capitals. Seed or plant an id with at least one `a` to `f` (here member 10, payout 10, and a made-up admin id that ends in `a`), and assert in the spec that the capitals differ from the stored id. In the same way, a case that claims to hold a worker lease must check that `lease_expires_at` is later than the step's own clock (`STEP_CLOCK` plus the step number in minutes), or a rule that refuses only active leases would not be caught.
+- Why: #6405 Part 14, PR A (#7637). CodeRabbit found that steps 47, 51, 214 and 402 sent digit-only ids in capitals, and that step 401 ran at 11:41Z on a lease that expired at 05:30Z. With the capitals regex made case-sensitive in `rewards.service.ts`, steps 47, 51, 214 and 402 still passed; the new steps 100, 101, 294 and 430 fail.
+- Source: #6405 Part 14, PR A, fix round 1

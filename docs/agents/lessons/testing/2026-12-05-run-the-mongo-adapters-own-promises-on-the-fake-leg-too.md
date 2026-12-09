@@ -1,0 +1,5 @@
+# Run the MongoDB adapter's own promises on the fake leg too
+
+- Lesson: When a behaviour belongs to the MongoDB adapter and not to the port (for example "the five deletes start together, so one refused delete still lets the other four finish"), keep it out of the shared contract, but do not leave it on the MongoDB leg alone. The fake leg runs the same MongoDB adapter over in-memory models, so export a second describe (`describeMongo<M>Adapter`) beside the contract and run it on both legs. Give the in-memory model a failing stand-in that rejects with the error object itself, and wait for the healthy collections with a bounded poll, because `Promise.all` rejects before the other calls settle.
+- Why: On #6404 Part 7 PR B the "await the deletes one by one" mutant passes the shared contract on both stores (it still rejects, and a second call still erases everything). Only the adapter-only describe kills it, and running that describe on the in-memory leg kills it in CI, where the replica-set leg is skipped.
+- Source: #6404 Part 7, PR B (`apps/api/src/user/spend-data-erasure.port.contract.ts`, `describeMongoSpendDataErasureAdapter`)
