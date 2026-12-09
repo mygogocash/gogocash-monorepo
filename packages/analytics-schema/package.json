@@ -20,7 +20,7 @@
     "analytics:posthog:apply": "node posthog/bin/apply.ts"
   },
   "devDependencies": {
-    "oxlint": "^1.94.0",
+    "oxlint": "^1.96.0",
     "typescript": "^7.0.2",
     "vitest": "^4.1.12"
   }

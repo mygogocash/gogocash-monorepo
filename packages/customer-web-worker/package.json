@@ -17,8 +17,8 @@
     "bundle:check": "npm run build && node dist/deploy-readiness.js --bundle-only"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
-    "oxlint": "^1.94.0",
+    "@types/node": "^26.6.11",
+    "oxlint": "^1.96.0",
     "typescript": "^7.0.2"
   }
 }
