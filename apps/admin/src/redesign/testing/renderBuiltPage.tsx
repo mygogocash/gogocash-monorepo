@@ -87,9 +87,12 @@ async function installStaticMockApi(): Promise<void> {
  * Waits until the page has finished drawing: no read or write in flight and
  * the DOM unchanged for three ticks in a row (lazy parts and late answers
  * included). A page that never goes quiet (a live clock) is checked as it
- * stands after about three seconds.
+ * stands after about three seconds. `ready` must also hold: a page loaded
+ * through `next/dynamic` draws nothing and reads nothing while its chunk
+ * loads, which looks quiet, so the sweep also waits for the page's own h1
+ * (#7483).
  */
-async function settle(): Promise<void> {
+async function settle(ready: () => boolean = () => true): Promise<void> {
   const client = getQueryClient();
   let last = "";
   let quietTicks = 0;
@@ -98,7 +101,8 @@ async function settle(): Promise<void> {
       await new Promise((resolve) => setTimeout(resolve, 10));
     });
     const html = document.body.innerHTML;
-    const idle = client.isFetching() === 0 && client.isMutating() === 0;
+    const idle =
+      client.isFetching() === 0 && client.isMutating() === 0 && ready();
     quietTicks = idle && html === last ? quietTicks + 1 : 0;
     last = html;
   }
@@ -156,5 +160,12 @@ export async function renderBuiltPage(page: BuiltPage): Promise<void> {
       </>,
     );
   });
-  await settle();
+  const heading = page.heading;
+  await settle(
+    () =>
+      heading === null ||
+      Array.from(document.querySelectorAll("h1")).some((h1) =>
+        (h1.textContent ?? "").includes(heading),
+      ),
+  );
 }
