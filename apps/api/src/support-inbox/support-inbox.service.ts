@@ -25,8 +25,7 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 import { createHash, randomUUID } from 'node:crypto';
 
 import {
@@ -43,12 +42,8 @@ import {
 import { sharedSecretMatches } from '../common/shared-secret-token';
 import {
   MergedAccountUnresolvedError,
-  rawMergeLinkLoader,
   resolveMergedUserId,
 } from '../user/merged-account';
-import { MissionOrder } from '../offer/schemas/missing-order.schema';
-import { User } from '../user/schemas/user.schema';
-import { Conversion } from '../withdraw/schemas/conversion.schema';
 
 import {
   type SupportChannel,
@@ -73,6 +68,8 @@ import {
   type SupportInboxLatestMessage,
   type SupportInboxThreadFilter,
 } from './support-inbox-list.port';
+import { SupportInboxMemberRecordsPort } from './support-inbox-member-records.port';
+import { SupportInboxMemberPort } from './support-inbox-member.port';
 import { SupportInboxNotesService } from './support-inbox-notes.service';
 import {
   SupportInboxSendPort,
@@ -172,13 +169,13 @@ function isStaffUnread(row: ThreadRow, inboundAt: Date | null): boolean {
   return inboundAt instanceof Date && inboundAt.getTime() > readAt.getTime();
 }
 
-/** MongoDB's MaxTimeMSExpired: a read ran past its `maxTimeMS`. */
+/** MongoDB's MaxTimeMSExpired (code 50) or PostgreSQL's statement_timeout (57014). */
 function isMaxTimeExpired(error: unknown): boolean {
   const { code, codeName } = (error ?? {}) as {
     code?: unknown;
     codeName?: unknown;
   };
-  return code === 50 || codeName === 'MaxTimeMSExpired';
+  return code === 50 || codeName === 'MaxTimeMSExpired' || code === '57014';
 }
 
 /** 503 with the contract words; the search itself is never echoed. */
@@ -573,12 +570,14 @@ export class SupportInboxService {
   private readonly logger = new Logger(SupportInboxService.name);
 
   constructor(
-    @InjectModel(User.name)
-    private readonly users: Model<User>,
-    @InjectModel(Conversion.name)
-    private readonly conversions: Model<Conversion>,
-    @InjectModel(MissionOrder.name)
-    private readonly missingOrders: Model<MissionOrder>,
+    // #6468 Part 10a: the member reads (the late Messenger reply's merge
+    // links and scope read, the snapshot's country, the LINE auto-link) go
+    // through it. Not optional, so the type checker refuses a hand-built
+    // service without it.
+    private readonly members: SupportInboxMemberPort,
+    // #6468 Part 10b: the snapshot's newest-conversion read and open-claim
+    // count go through it. Not optional, for the same reason.
+    private readonly records: SupportInboxMemberRecordsPort,
     // #6468 Part 6: the LINE auto-ack's thread read, slot claim and release,
     // member-language read, ack message and thread bump go through it. Not
     // optional, so the type checker refuses a hand-built service without it.
@@ -1089,14 +1088,15 @@ export class SupportInboxService {
    */
   async getThread(threadId: string, access: AdminGeoAccess = HQ_ACCESS) {
     const thread = await this.requireThreadInScope(threadId, access);
-    const messages = await this.threadPort.listDeliveredMessages(
-      String(thread._id),
-    );
-    const [serialized] = await this.serializeThreads([chatAsThreadRow(thread)]);
+    const [messages, [serialized], snapshot] = await Promise.all([
+      this.threadPort.listDeliveredMessages(String(thread._id)),
+      this.serializeThreads([chatAsThreadRow(thread)]),
+      this.snapshotForThread(thread),
+    ]);
     return {
       thread: serialized,
       messages: messages.map((row) => this.serializeMessage(row)),
-      snapshot: await this.snapshotForThread(thread),
+      snapshot,
     };
   }
 
@@ -1115,24 +1115,27 @@ export class SupportInboxService {
     // A bad cursor is a 400 after the chat read and before the page read.
     const cursor = query.before ? decodeSupportCursor(query.before) : null;
     // One more than the page, so an older page shows.
-    const rows = await this.threadPort.listMessagePage({
-      threadId: String(thread._id),
-      before: cursor
-        ? { at: cursor.at, id: cursor.id.toHexString() }
-        : undefined,
-      limit: limit + 1,
-    });
+    const [rows, [serialized], snapshot] = await Promise.all([
+      this.threadPort.listMessagePage({
+        threadId: String(thread._id),
+        before: cursor
+          ? { at: cursor.at, id: cursor.id.toHexString() }
+          : undefined,
+        limit: limit + 1,
+      }),
+      this.serializeThreads([chatAsThreadRow(thread)]),
+      this.snapshotForThread(thread),
+    ]);
     const page = rows.slice(0, limit).reverse();
     const oldest = page[0];
     const next_before =
       rows.length > limit && oldest?.createdAt instanceof Date
         ? encodeSupportCursor(oldest.createdAt, oldest._id)
         : null;
-    const [serialized] = await this.serializeThreads([chatAsThreadRow(thread)]);
     return {
       thread: serialized,
       messages: page.map((row) => this.serializeMessage(row)),
-      snapshot: await this.snapshotForThread(thread),
+      snapshot,
       next_before,
     };
   }
@@ -1346,9 +1349,8 @@ export class SupportInboxService {
     if (!EXACT_OBJECT_ID_HEX.test(asked)) return null;
     let kept: Types.ObjectId;
     try {
-      kept = await resolveMergedUserId(
-        new Types.ObjectId(asked),
-        rawMergeLinkLoader(this.users),
+      kept = await resolveMergedUserId(new Types.ObjectId(asked), (id) =>
+        this.members.readMergeLink(id),
       );
     } catch (error) {
       if (!(error instanceof MergedAccountUnresolvedError)) throw error;
@@ -1358,14 +1360,10 @@ export class SupportInboxService {
       return null;
     }
     const memberId = kept.toHexString();
-    const member = await this.users
-      .findOne({
-        _id: kept,
-        anonymized_at: null,
-        ...(marketScopeFilter(access.countrySet) ?? {}),
-      })
-      .select({ _id: 1 })
-      .lean();
+    const member = await this.members.isLiveMemberInMarkets({
+      memberId: kept,
+      countrySet: access.countrySet,
+    });
     if (!member) return null;
     if (isSupportChatEnabled()) {
       return { via: 'in_app', memberId, deliveryKind: 'in_app' };
@@ -2230,23 +2228,16 @@ export class SupportInboxService {
         openMissingOrders: 0,
       };
     }
-    const [user, lastConversion, openMissingOrders] = await Promise.all([
-      this.users.findById(userId).select({ country: 1 }).lean(),
-      this.conversions
-        .findOne({ user_id: userId })
-        .sort({ datetime_conversion: -1, createdAt: -1 })
-        .select({ conversion_status: 1, datetime_conversion: 1 })
-        .lean(),
-      this.missingOrders.countDocuments({
-        user_id: userId,
-        status: { $in: ['pending', 'under_review'] },
-      }),
+    const [country, lastConversion, openMissingOrders] = await Promise.all([
+      this.members.findMemberCountry(linkText(thread.link)),
+      this.records.findLatestConversion(userId),
+      this.records.countOpenClaims(userId),
     ]);
     return {
       linked: true,
       country:
-        typeof user?.country === 'string' && user.country.trim()
-          ? user.country.trim().toUpperCase()
+        typeof country === 'string' && country.trim()
+          ? country.trim().toUpperCase()
           : null,
       lastConversion: lastConversion
         ? {
@@ -2266,12 +2257,11 @@ export class SupportInboxService {
   private async tryAutoLink(stored: SupportInboundStored): Promise<void> {
     if (stored.chat.linked) return;
     if (stored.chat.channel !== 'line_oa') return;
-    const user = await this.users
-      .findOne({ id_line: stored.chat.channelUserId })
-      .select({ _id: 1 })
-      .lean();
-    if (!user) return;
-    await stored.linkByLineId(String(user._id));
+    const memberId = await this.members.findMemberIdByLineId(
+      stored.chat.channelUserId,
+    );
+    if (!memberId) return;
+    await stored.linkByLineId(memberId);
   }
 
   private async storeInbound(input: {

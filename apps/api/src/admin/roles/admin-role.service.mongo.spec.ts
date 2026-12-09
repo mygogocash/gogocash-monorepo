@@ -1,15 +1,14 @@
 import { ADMIN_V2_CUSTOM_ROLE_PERMISSIONS } from '@gogocash/contracts';
-import mongoose, {
-  type ClientSession,
-  type Connection,
-  type Model,
-} from 'mongoose';
+import mongoose, { type Connection, type Model } from 'mongoose';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import {
   localMongoDatabaseUri,
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
 
+import { MongoAdminActivityAdapter } from '../activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -25,6 +24,7 @@ import {
   type AdminRoleChange,
   type AdminRoleChangeRecorder,
 } from './admin-role.service';
+import { MongoAdminRolesAdapter } from './admin-roles.mongo.adapter';
 
 /**
  * #5862 R-M2 on a REAL MongoDB replica set: a custom role change and its
@@ -56,8 +56,8 @@ describeLocalMongo(
     /** Writes the activity row in the change's transaction, as the controller does. */
     const recordAs =
       (action: string): AdminRoleChangeRecorder =>
-      (role: AdminRoleChange, session: ClientSession) =>
-        activity.appendRequired(
+      (role: AdminRoleChange, tx: TransactionToken) =>
+        activity.appendRequiredInTx(
           {
             actor_type: 'admin',
             actor_id: 'hq-admin',
@@ -67,7 +67,7 @@ describeLocalMongo(
             entity_id: role.id,
             summary: `${action} ${role.label}`,
           },
-          session,
+          tx,
         );
     /** Writes the row, then loses the transaction, as a failed write would. */
     const recordThenFail =
@@ -107,11 +107,12 @@ describeLocalMongo(
       await roleModel.createCollection();
       await activityModel.createCollection();
       await userAdminModel.createCollection();
-      activity = new AdminActivityService(activityModel as never);
+      activity = new AdminActivityService(
+        new MongoAdminActivityAdapter(activityModel as never),
+      );
       service = new AdminRoleService(
-        roleModel as never,
-        userAdminModel as never,
-        connection,
+        new MongoAdminRolesAdapter(roleModel as never, userAdminModel as never),
+        new MongoTransactionAdapter(connection),
       );
     });
 

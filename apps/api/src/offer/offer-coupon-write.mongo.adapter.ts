@@ -1,9 +1,15 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { type Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { mongoSetUpdate } from 'src/common/mongo-query';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import {
+  POSTGRES_POOL_MISSING_MESSAGE,
+  mongoSessionOf,
+} from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 
 import {
@@ -14,6 +20,7 @@ import {
   type OfferCountriesRow,
   type StoredCouponRow,
 } from './offer-coupon-write.port';
+import { PostgresOfferCouponWriteAdapter } from './offer-coupon-write.postgres.adapter';
 import { Coupon } from './schemas/coupon.schema';
 import { Offer } from './schemas/offer.schema';
 
@@ -128,8 +135,30 @@ function storedFields(fields: CouponWriteFields): Record<string, unknown> {
   return { ...fields, offer_id: new Types.ObjectId(fields.offer_id) };
 }
 
-/** The coupon-write port, on MongoDB, for OfferModule's providers. */
+/** The coupon-write port for OfferModule's providers. */
 export const OFFER_COUPON_WRITE_PORT_PROVIDER: Provider = {
   provide: OfferCouponWritePort,
-  useClass: MongoOfferCouponWriteAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    couponModel?: Model<Coupon>,
+    offerModel?: Model<Offer>,
+  ): OfferCouponWritePort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresOfferCouponWriteAdapter(pool);
+    }
+    if (!couponModel || !offerModel) {
+      throw new Error(
+        'OfferCouponWritePort requires Coupon and Offer models on MongoDB.',
+      );
+    }
+    return new MongoOfferCouponWriteAdapter(couponModel, offerModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Coupon.name), optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+  ],
 };

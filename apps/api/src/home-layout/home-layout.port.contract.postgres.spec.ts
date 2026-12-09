@@ -1,3 +1,4 @@
+import { type PgConnection } from 'src/data-access/postgres/pg-sql';
 import { applyMigrationFile } from 'src/data-access/postgres/apply-migration';
 import { sqlStateOf } from 'src/data-access/postgres/transaction-retry';
 import {
@@ -6,10 +7,6 @@ import {
   startTestPostgres,
   type TestPostgres,
 } from 'src/test-support/local-postgres';
-import {
-  prismaOnPool,
-  type SpecPrismaClient,
-} from 'src/test-support/prisma-on-pool';
 
 import { PostgresHomeLayoutAdapter } from './home-layout.postgres.adapter';
 import type { HomeLayoutRecord } from './home-layout.port';
@@ -48,14 +45,9 @@ const describeZones =
 
 type Pool = ReturnType<TestPostgres['newPool']>;
 
-function harness(
-  prisma: SpecPrismaClient,
-  pool: Pool,
-  schema: string,
-  brokenSchema: string,
-) {
+function harness(pool: Pool, schema: string, brokenSchema: string) {
   return {
-    port: () => new PostgresHomeLayoutAdapter(prisma, schema),
+    port: () => new PostgresHomeLayoutAdapter(pool, schema),
     reset: async () => {
       await pool.query(`TRUNCATE "${schema}".${TABLE}`);
     },
@@ -66,7 +58,7 @@ function harness(
       );
       return result.rows as Array<Record<string, unknown>>;
     },
-    brokenPort: () => new PostgresHomeLayoutAdapter(prisma, brokenSchema),
+    brokenPort: () => new PostgresHomeLayoutAdapter(pool, brokenSchema),
   };
 }
 
@@ -75,7 +67,6 @@ describePostgres('PostgresHomeLayoutAdapter on PostgreSQL (#6410)', () => {
   let server: TestPostgres;
   let schema: string;
   let pool: Pool;
-  let prisma: SpecPrismaClient;
   let brokenSchema: string;
 
   beforeAll(async () => {
@@ -83,7 +74,6 @@ describePostgres('PostgresHomeLayoutAdapter on PostgreSQL (#6410)', () => {
     schema = await server.createSchema('main');
     brokenSchema = await server.createSchema('broken');
     pool = server.newPool();
-    prisma = await prismaOnPool(pool);
     await applyMigrationFile(pool, '0008_market_home_layout.sql', schema);
     // A view every read of which fails (division by zero) and which takes no
     // write (a view like this is not updatable).
@@ -95,16 +85,15 @@ describePostgres('PostgresHomeLayoutAdapter on PostgreSQL (#6410)', () => {
   });
 
   afterAll(async () => {
-    await prisma?.$disconnect().catch(() => undefined);
     await server?.stop();
   });
 
   describeHomeLayoutPortContract('PostgreSQL', () =>
-    harness(prisma, pool, schema, brokenSchema),
+    harness(pool, schema, brokenSchema),
   );
 
   it('refuses a schema name that is not lowercase letters, digits and _', () => {
-    const client = {} as SpecPrismaClient;
+    const client = {} as PgConnection;
     expect(() => new PostgresHomeLayoutAdapter(client, 'a"; DROP')).toThrow(
       /schema name/,
     );
@@ -128,7 +117,7 @@ describePostgres('PostgresHomeLayoutAdapter on PostgreSQL (#6410)', () => {
   });
 
   describe('missing-field and scope-widening', () => {
-    const port = () => new PostgresHomeLayoutAdapter(prisma, schema);
+    const port = () => new PostgresHomeLayoutAdapter(pool, schema);
 
     beforeEach(async () => {
       await pool.query(`TRUNCATE "${schema}".${TABLE}`);
@@ -192,7 +181,6 @@ describePostgres('PostgresHomeLayoutAdapter on PostgreSQL (#6410)', () => {
 
   describeZones(`with the database TimeZone ${ZONE}`, () => {
     let zonePool: Pool;
-    let zonePrisma: SpecPrismaClient;
     let database: string;
     const previousTz = process.env.TZ;
 
@@ -204,11 +192,9 @@ describePostgres('PostgresHomeLayoutAdapter on PostgreSQL (#6410)', () => {
       await pool.query(`ALTER DATABASE ${database} SET TimeZone = '${ZONE}'`);
       process.env.TZ = ZONE;
       zonePool = server.newPool();
-      zonePrisma = await prismaOnPool(server.newPool(2));
     });
 
     afterAll(async () => {
-      await zonePrisma?.$disconnect().catch(() => undefined);
       if (previousTz === undefined) delete process.env.TZ;
       else process.env.TZ = previousTz;
       await server
@@ -217,7 +203,7 @@ describePostgres('PostgresHomeLayoutAdapter on PostgreSQL (#6410)', () => {
     });
 
     describeHomeLayoutPortContract(`PostgreSQL, ${ZONE}`, () =>
-      harness(zonePrisma, zonePool, schema, brokenSchema),
+      harness(zonePool, schema, brokenSchema),
     );
   });
 });

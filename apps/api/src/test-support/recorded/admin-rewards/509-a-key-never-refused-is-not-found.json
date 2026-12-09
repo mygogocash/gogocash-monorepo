@@ -1,0 +1,45 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rewards/key-release",
+    "headers": {
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "key": "never-refused",
+      "reason": "Member asked us to drop it"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "338",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"152-HTQ0IUAM/aJMo+URavRBfEpzSTs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "The server has no refused send of this reward, so it cannot be dropped. Send the reward again first: it either pays once or is refused, and a refused reward can then be dropped. Nothing was changed.",
+      "code": "REWARD_KEY_NEVER_REFUSED",
+      "timestamp": "2099-11-15T13:29:00.000Z",
+      "path": "/admin/rewards/key-release"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find reward_key_refusals {\"find\":\"reward_key_refusals\",\"filter\":{\"idempotency_key\":\"never-refused\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/rewards/key-release -> 404: The server has no refused send of this reward, so it cannot be dropped. Send the reward again first: it either pays once or is refused, and a refused reward can then be dropped. Nothing was changed.",
+          "NotFoundException: The server has no refused send of this reward, so it cannot be dropped. Send the reward again first: it either pays once or is refused, and a refused reward can then be dropped. Nothing was changed."
+        ]
+      }
+    ]
+  }
+}

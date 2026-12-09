@@ -32,7 +32,16 @@ import { UserAdmin, UserAdminSchema } from '../schemas/user-admin.schema';
  *   for the one after (`returnDocument: 'after'`), as Mongoose does;
  * - rows keep their stored order;
  * - a write made with the session of a running transaction is undone when
- *   the transaction fails; a write without it is not.
+ *   the transaction fails; a write without it is not;
+ * - #6402 Part 19 (the roster): a dotted path reads into the stored object,
+ *   an array field matches when one of its values does (`$in`, `$nin` and
+ *   equality), `$and`, `$nin` and a case-insensitive `$regex` work as on
+ *   MongoDB, `find` pages with `skip` and `limit`, `countDocuments`,
+ *   `findOneAndUpdate` and `findOneAndDelete` answer as Mongoose does, and a
+ *   read with the running transaction's session sees its writes while a
+ *   read without it sees the rows as they were when the transaction began;
+ *   the connection's `admin_security_locks` collection takes the roster
+ *   lock's upsert and `$inc`, undone with the transaction too.
  * A filter or update operator, or a write option, that the adapter never
  * sends (`upsert` among them) is refused with an error, so a mutant that
  * sends one fails here for that reason; the real-MongoDB spec is the judge of
@@ -101,25 +110,61 @@ function castId(value: unknown): Types.ObjectId {
   throw new mongoose.Error.CastError('ObjectId', value, '_id');
 }
 
+/** The value at a dotted path, and whether the row holds it. */
+function lookup(row: Row, key: string): { has: boolean; value: unknown } {
+  let current: unknown = row;
+  for (const part of key.split('.')) {
+    if (!isOperatorObject(current)) return { has: false, value: undefined };
+    if (!Object.prototype.hasOwnProperty.call(current, part)) {
+      return { has: false, value: undefined };
+    }
+    current = current[part];
+  }
+  return { has: true, value: current };
+}
+
+/** Equality as MongoDB reads it on an array field: one of its values matches. */
+function holds(has: boolean, value: unknown, wanted: unknown): boolean {
+  if (Array.isArray(value) && !Array.isArray(wanted)) {
+    return value.some((item) => fieldEquals(true, item, wanted));
+  }
+  return fieldEquals(has, value, wanted);
+}
+
 function matches(row: Row, filter: Row): boolean {
   return Object.entries(filter).every(([key, wanted]) => {
     if (key === '$or') {
       return (wanted as Row[]).some((branch) => matches(row, branch));
     }
+    if (key === '$and') {
+      return (wanted as Row[]).every((branch) => matches(row, branch));
+    }
     if (key.startsWith('$')) {
       throw new Error(`the in-memory admin accounts store has no ${key}`);
     }
-    const has = Object.prototype.hasOwnProperty.call(row, key);
-    const value = row[key];
-    if (!isOperatorObject(wanted)) return fieldEquals(has, value, wanted);
-    const [operator, ...rest] = Object.keys(wanted);
+    const { has, value } = lookup(row, key);
+    if (!isOperatorObject(wanted)) return holds(has, value, wanted);
+    const operators = Object.keys(wanted);
+    if (operators.length === 2 && '$regex' in wanted && '$options' in wanted) {
+      if (wanted.$options !== 'i') {
+        throw new Error(
+          'the in-memory admin accounts store takes only $options i',
+        );
+      }
+      const pattern = new RegExp(String(wanted.$regex), 'i');
+      return typeof value === 'string' && pattern.test(value);
+    }
+    const [operator, ...rest] = operators;
     if (rest.length > 0) {
       throw new Error('the in-memory admin accounts store takes one operator');
     }
     if (operator === '$exists') return has === Boolean(wanted.$exists);
     if (operator === '$eq') return fieldEquals(has, value, wanted.$eq);
     if (operator === '$in') {
-      return (wanted.$in as unknown[]).some((v) => fieldEquals(has, value, v));
+      return (wanted.$in as unknown[]).some((v) => holds(has, value, v));
+    }
+    if (operator === '$nin') {
+      return !(wanted.$nin as unknown[]).some((v) => holds(has, value, v));
     }
     throw new Error(`the in-memory admin accounts store has no ${operator}`);
   });
@@ -148,9 +193,15 @@ type FakeSession = {
   open: boolean;
 };
 
-type QueryState = { projection?: string; lean: boolean };
+type QueryState = {
+  projection?: string;
+  lean: boolean;
+  session?: FakeSession;
+  skip?: number;
+  limit?: number;
+};
 
-/** A chainable query: `select`, `lean`, then `exec` runs it. */
+/** A chainable query: `select`, `lean`, `session`, `skip`, `limit`, then `exec` runs it. */
 class FakeQuery {
   private readonly state: QueryState = { lean: false };
   constructor(private readonly run: (state: QueryState) => Promise<unknown>) {}
@@ -162,14 +213,43 @@ class FakeQuery {
     this.state.lean = true;
     return this;
   }
+  session(session: FakeSession): this {
+    this.state.session = session;
+    return this;
+  }
+  skip(skip: number): this {
+    this.state.skip = skip;
+    return this;
+  }
+  limit(limit: number): this {
+    this.state.limit = limit;
+    return this;
+  }
   exec(): Promise<unknown> {
     return this.run(this.state);
   }
 }
 
+const ROSTER_LOCK_COLLECTION = 'admin_security_locks';
+
 export function fakeAdminAccountsStore() {
   let rows: Row[] = [];
+  let locks: Row[] = [];
+  /** The rows as they were when the running transaction began. */
+  let before: Row[] | null = null;
   const calls: Array<{ method: string; args: unknown[] }> = [];
+
+  /** The rows a read sees: its transaction's own, or those from before it. */
+  const visible = (session?: FakeSession): Row[] =>
+    before && !(session?.fake === 'admin-accounts-session' && session.open)
+      ? before
+      : rows;
+  /** A lean read's answer: the stored row as it is, less what it leaves out. */
+  const leanRow = (row: Row, projection?: string): Row => {
+    const copy = clone(row) as Row;
+    if (projection === '-password') delete copy.password;
+    return copy;
+  };
 
   /** A hydrated read's answer: a real document of the stored row. */
   const hydrate = (row: Row, projection?: string) => {
@@ -246,25 +326,45 @@ export function fakeAdminAccountsStore() {
     },
     findById(id: unknown) {
       calls.push({ method: 'findById', args: [id] });
-      return new FakeQuery(async ({ projection }) => {
+      return new FakeQuery(async ({ projection, lean, session }) => {
         const wanted = castId(id);
-        const row = rows.find((candidate) => same(candidate._id, wanted));
-        return row ? hydrate(row, projection) : null;
+        const row = visible(session).find((candidate) =>
+          same(candidate._id, wanted),
+        );
+        if (!row) return null;
+        return lean ? leanRow(row, projection) : hydrate(row, projection);
       });
+    },
+    countDocuments(filter: Row) {
+      calls.push({ method: 'countDocuments', args: [filter] });
+      return new FakeQuery(
+        async ({ session }) =>
+          visible(session).filter((row) => matches(row, filter)).length,
+      );
     },
     find(filter: Row = {}, projection?: Record<string, 1>) {
       calls.push({ method: 'find', args: [filter, projection] });
-      return new FakeQuery(async ({ lean, projection: selected }) => {
-        const found = rows.filter((candidate) => matches(candidate, filter));
-        if (!lean) return found.map((row) => hydrate(row, selected));
-        return found.map((row) => {
-          const out: Row = { _id: row._id };
-          for (const field of Object.keys(projection ?? {})) {
-            if (field in row) out[field] = clone(row[field]);
+      return new FakeQuery(
+        async ({ lean, projection: selected, skip, limit }) => {
+          const found = rows
+            .filter((candidate) => matches(candidate, filter))
+            .slice(
+              skip ?? 0,
+              limit === undefined ? undefined : (skip ?? 0) + limit,
+            );
+          if (!lean) return found.map((row) => hydrate(row, selected));
+          if (selected !== undefined) {
+            return found.map((row) => leanRow(row, selected));
           }
-          return out;
-        });
-      });
+          return found.map((row) => {
+            const out: Row = { _id: row._id };
+            for (const field of Object.keys(projection ?? {})) {
+              if (field in row) out[field] = clone(row[field]);
+            }
+            return out;
+          });
+        },
+      );
     },
     async create(fields: Row) {
       calls.push({ method: 'create', args: [fields] });
@@ -306,6 +406,39 @@ export function fakeAdminAccountsStore() {
         return { acknowledged: true, deletedCount: index >= 0 ? 1 : 0 };
       });
     },
+    findOneAndUpdate(filter: Row, update: Row, options: Row) {
+      calls.push({
+        method: 'findOneAndUpdate',
+        args: [filter, update, options],
+      });
+      return new FakeQuery(async ({ projection }) => {
+        refuseOptions(options, ['returnDocument', 'session']);
+        const cast = castFilter(filter);
+        const index = rows.findIndex((row) => matches(row, cast));
+        if (index < 0) return null;
+        const previous = rows[index];
+        const next = applyUpdate(previous, update);
+        replaceAt(index, next, options);
+        return hydrate(
+          options?.returnDocument === 'after' ? next : previous,
+          projection,
+        );
+      });
+    },
+    findOneAndDelete(filter: Row, options: Row) {
+      calls.push({ method: 'findOneAndDelete', args: [filter, options] });
+      return new FakeQuery(async ({ projection }) => {
+        refuseOptions(options, ['session']);
+        const cast = castFilter(filter);
+        const index = rows.findIndex((row) => matches(row, cast));
+        if (index < 0) return null;
+        const [deleted] = rows.splice(index, 1);
+        write(options, () => {
+          rows.splice(Math.min(index, rows.length), 0, deleted);
+        });
+        return hydrate(deleted, projection);
+      });
+    },
     updateOne(filter: Row, update: Row, options?: Row) {
       calls.push({ method: 'updateOne', args: [filter, update, options] });
       return new FakeQuery(async () => {
@@ -334,6 +467,7 @@ export function fakeAdminAccountsStore() {
         async withTransaction(work) {
           session.open = true;
           session.undo = [];
+          before = rows.map((row) => clone(row) as Row);
           try {
             await work();
           } catch (error) {
@@ -342,11 +476,49 @@ export function fakeAdminAccountsStore() {
           } finally {
             session.open = false;
             session.undo = [];
+            before = null;
           }
         },
         async endSession() {},
       };
       return session;
+    },
+    /** The roster lock's collection: one upsert with `$inc`, by `_id`. */
+    collection(name: string) {
+      if (name !== ROSTER_LOCK_COLLECTION) {
+        throw new Error(`the in-memory admin accounts store has no ${name}`);
+      }
+      return {
+        async findOneAndUpdate(filter: Row, update: Row, options: Row) {
+          calls.push({
+            method: 'lock.findOneAndUpdate',
+            args: [filter, update, options],
+          });
+          refuseOptions(options, ['upsert', 'session']);
+          const keys = Object.keys(filter);
+          const ops = Object.keys(update);
+          if (keys.join() !== '_id' || ops.join() !== '$inc') {
+            throw new Error('the in-memory roster lock takes an $inc by _id');
+          }
+          const index = locks.findIndex((lock) => lock._id === filter._id);
+          const previous = index >= 0 ? locks[index] : null;
+          if (!previous && options.upsert !== true) return null;
+          const next = { ...(previous ?? { _id: filter._id }) } as Row;
+          for (const [field, by] of Object.entries(update.$inc as Row)) {
+            next[field] =
+              ((next[field] as number | undefined) ?? 0) + (by as number);
+          }
+          if (previous) locks[index] = next;
+          else locks.push(next);
+          write(options, () => {
+            const at = locks.indexOf(next);
+            if (at < 0) return;
+            if (previous) locks[at] = previous;
+            else locks.splice(at, 1);
+          });
+          return previous ? { ...previous } : null;
+        },
+      };
     },
   };
 
@@ -356,6 +528,7 @@ export function fakeAdminAccountsStore() {
     calls,
     clear(): void {
       rows = [];
+      locks = [];
       calls.length = 0;
     },
     insert(stored: Row[]): void {
@@ -375,6 +548,9 @@ export function fakeAdminAccountsStore() {
     stored(): Row[] {
       return rows.map((row) => clone(row) as Row);
     },
+    storedLocks(): Row[] {
+      return locks.map((lock) => ({ ...lock }));
+    },
   };
 }
 
@@ -391,7 +567,20 @@ export function brokenAdminAccountsModel() {
     findByIdAndUpdate: down,
     deleteOne: down,
     updateOne: down,
+    countDocuments: down,
+    findOneAndUpdate: down,
+    findOneAndDelete: down,
     create: () =>
       Promise.reject(new Error(BROKEN_ADMIN_ACCOUNTS_STORE_MESSAGE)),
+  };
+}
+
+/** A connection whose roster lock collection fails every write (#6402 Part 19). */
+export function brokenAdminAccountsConnection() {
+  return {
+    collection: () => ({
+      findOneAndUpdate: () =>
+        Promise.reject(new Error(BROKEN_ADMIN_ACCOUNTS_STORE_MESSAGE)),
+    }),
   };
 }

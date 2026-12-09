@@ -8,6 +8,7 @@ import { MongoConversionIngestAdapter } from 'src/involve/conversion-ingest.mong
 import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { QuestConversionLifecycleService } from 'src/quest-task-engine/conversion-lifecycle.service';
+import { MongoConversionLifecycleAdapter } from 'src/quest-task-engine/conversion-lifecycle.mongo.adapter';
 import {
   QuestConversionQuarantine,
   QuestConversionQuarantineSchema,
@@ -30,6 +31,7 @@ import {
   ConversionSchema,
 } from 'src/withdraw/schemas/conversion.schema';
 
+import { MongoAdminActivityAdapter } from '../activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -37,6 +39,7 @@ import {
 } from '../activity/schemas/admin-activity-event.schema';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
 import { AdminMoneyOperationsService } from './admin-money-operations.service';
+import { MongoAdminMoneyOperationsAdapter } from './admin-money-operations.mongo.adapter';
 import {
   AdminMoneyOperation,
   AdminMoneyOperationPreview,
@@ -203,16 +206,19 @@ describeLocalMongo(
       }
       const lifecycle = new QuestConversionLifecycleService(
         connection,
-        conversionModel as never,
-        connection.model(
-          QuestConversionTransition.name,
-          QuestConversionTransitionSchema,
-        ) as never,
-        connection.model(
-          QuestConversionQuarantine.name,
-          QuestConversionQuarantineSchema,
-        ) as never,
-        connection.model(QuestOutbox.name, QuestOutboxSchema) as never,
+        new MongoConversionLifecycleAdapter(
+          conversionModel as never,
+          connection.model(
+            QuestConversionTransition.name,
+            QuestConversionTransitionSchema,
+          ) as never,
+          connection.model(
+            QuestConversionQuarantine.name,
+            QuestConversionQuarantineSchema,
+          ) as never,
+          connection.model(QuestOutbox.name, QuestOutboxSchema) as never,
+          connection,
+        ),
         // Production today: no task-v2 fence, so the legacy writer runs.
         { durableJournalRequired: async () => false } as never,
         {} as never,
@@ -236,15 +242,18 @@ describeLocalMongo(
         .insertOne({ offer_id: 10, source: 'involve', merchant_id: 77 });
       const unused = {};
       service = new AdminMoneyOperationsService(
-        operationModel as never,
-        previewModel as never,
-        conversionModel as never,
-        deeplinkModel as never,
-        offerModel as never,
-        userModel as never,
-        unused as never,
-        unused as never,
-        connection,
+        new MongoAdminMoneyOperationsAdapter(
+          operationModel as never,
+          previewModel as never,
+          conversionModel as never,
+          unused as never,
+          userModel as never,
+          unused as never,
+          deeplinkModel as never,
+          offerModel as never,
+          unused as never,
+          connection,
+        ),
         // The real reviewed release (#1874) behind the admin service's call.
         {
           releaseQuarantinedConversion: (
@@ -257,8 +266,9 @@ describeLocalMongo(
         } as never,
         ingest,
         unused as never,
-        new AdminActivityService(activityModel as never),
-        unused as never,
+        new AdminActivityService(
+          new MongoAdminActivityAdapter(activityModel as never),
+        ),
       );
     });
 

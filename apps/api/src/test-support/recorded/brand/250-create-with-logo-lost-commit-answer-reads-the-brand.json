@@ -1,0 +1,695 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/brand",
+    "headers": {
+      "content-type": "multipart/form-data; boundary=SyntheticBrandMedia6464"
+    },
+    "body": "--SyntheticBrandMedia6464\r\nContent-Disposition: form-data; name=\"brand_name\"\r\n\r\nMedia Lost Answer\r\n--SyntheticBrandMedia6464\r\nContent-Disposition: form-data; name=\"logo\"; filename=\"logo.png\"\r\nContent-Type: image/png\r\n\r\nsynthetic image bytes of logo.png\r\n--SyntheticBrandMedia6464--\r\n"
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "1253",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"4e5-4jJZX5qpOdhGYL4SKUMhiLwsmho\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "_id": "6af93c500604060401000001",
+      "brand_name": "Media Lost Answer",
+      "brand_slug": "media-lost-answer",
+      "is_global": false,
+      "logo": "https://media.example.invalid/brands/brand-create/6af93c500604060401000001/00000000-0000-4000-8000-000000000001/logo/00000000-0000-4000-8000-000000000002/logo.png",
+      "logo_asset": {
+        "provider": "r2",
+        "ownership": "command-owned",
+        "owner_key": "brand-create:6af93c500604060401000001:00000000-0000-4000-8000-000000000001:logo",
+        "owner_attempt_token": "00000000-0000-4000-8000-000000000002",
+        "url": "https://media.example.invalid/brands/brand-create/6af93c500604060401000001/00000000-0000-4000-8000-000000000001/logo/00000000-0000-4000-8000-000000000002/logo.png",
+        "bucket": "synthetic-bucket",
+        "object_key": "brands/brand-create/6af93c500604060401000001/00000000-0000-4000-8000-000000000001/logo/00000000-0000-4000-8000-000000000002/logo.png",
+        "sha256": "825db070db60e7d3f9dc04997360f453049fb6cf9caabb62fbe85981df84339b",
+        "original_name": "logo.png",
+        "content_type": "image/png",
+        "uploaded_at": "2026-11-15T05:00:00.000Z",
+        "size_bytes": 33
+      },
+      "categories": [],
+      "shop_status": "draft",
+      "shop_visible": false,
+      "fulfillment_owner": "gogocash",
+      "disabled": false,
+      "route_mode": "legacy",
+      "createdAt": "2026-11-15T05:00:00.000Z",
+      "updatedAt": "2026-11-15T05:00:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "brands": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500604060401000001"
+          },
+          "brand_name": "Media Lost Answer",
+          "brand_slug": "media-lost-answer",
+          "is_global": false,
+          "logo": "https://media.example.invalid/brands/brand-create/6af93c500604060401000001/00000000-0000-4000-8000-000000000001/logo/00000000-0000-4000-8000-000000000002/logo.png",
+          "logo_asset": {
+            "provider": "r2",
+            "ownership": "command-owned",
+            "owner_key": "brand-create:6af93c500604060401000001:00000000-0000-4000-8000-000000000001:logo",
+            "owner_attempt_token": "00000000-0000-4000-8000-000000000002",
+            "url": "https://media.example.invalid/brands/brand-create/6af93c500604060401000001/00000000-0000-4000-8000-000000000001/logo/00000000-0000-4000-8000-000000000002/logo.png",
+            "bucket": "synthetic-bucket",
+            "object_key": "brands/brand-create/6af93c500604060401000001/00000000-0000-4000-8000-000000000001/logo/00000000-0000-4000-8000-000000000002/logo.png",
+            "sha256": "825db070db60e7d3f9dc04997360f453049fb6cf9caabb62fbe85981df84339b",
+            "original_name": "logo.png",
+            "content_type": "image/png",
+            "uploaded_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "size_bytes": 33
+          },
+          "categories": [],
+          "shop_status": "draft",
+          "shop_visible": false,
+          "fulfillment_owner": "gogocash",
+          "disabled": false,
+          "route_mode": "legacy",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "offers": [],
+    "brand_routes": [],
+    "affiliate_product_imports": [],
+    "admin_activity_events": [
+      {
+        "op": "inserted",
+        "row": {
+          "_id": {
+            "$oid": "6af93c500604060401000005"
+          },
+          "occurred_at": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "brand.created",
+          "entity_type": "brand",
+          "entity_id": "6af93c500604060401000001",
+          "summary": "Created brand",
+          "metadata": {
+            "scope_kind": "hq",
+            "brand_name": "Media Lost Answer"
+          }
+        }
+      }
+    ],
+    "mediaWrite": {
+      "commands": [
+        {
+          "op": "find",
+          "collection": "policy_media_write_commands",
+          "filter": {
+            "request_key": "brand-create:6af93c500604060401000001:00000000-0000-4000-8000-000000000001"
+          },
+          "limit": 1,
+          "sort": null,
+          "projection": null,
+          "inTransaction": false
+        },
+        {
+          "op": "findAndModify",
+          "collection": "policy_integrity_states",
+          "filter": {
+            "key": "category-integrity",
+            "status": "ready",
+            "migration_version": 2
+          },
+          "update": {
+            "$set": {
+              "updatedAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              }
+            },
+            "$inc": {
+              "write_epoch": 1
+            }
+          },
+          "upsert": false,
+          "new": true,
+          "inTransaction": true
+        },
+        {
+          "op": "insert",
+          "collection": "policy_media_write_commands",
+          "document": {
+            "request_key": "brand-create:6af93c500604060401000001:00000000-0000-4000-8000-000000000001",
+            "payload_hash": "590de72d48eee0614df8786e5732defb3d74940b2a1c02a3a933adf1082cc7ed",
+            "owner_type": "brand",
+            "owner_id": {
+              "$oid": "6af93c500604060401000001"
+            },
+            "operation": "brand-create",
+            "status": "uploading",
+            "attempt_token": "00000000-0000-4000-8000-000000000002",
+            "lease_expires_at": {
+              "$date": "2026-11-15T05:02:00.000Z"
+            },
+            "attempts": 1,
+            "planned_assets": [
+              {
+                "role": "logo",
+                "folder": "brands",
+                "asset": {
+                  "provider": "r2",
+                  "ownership": "command-owned",
+                  "owner_key": "brand-create:6af93c500604060401000001:00000000-0000-4000-8000-000000000001:logo",
+                  "owner_attempt_token": "00000000-0000-4000-8000-000000000002",
+                  "url": "https://media.example.invalid/brands/brand-create/6af93c500604060401000001/00000000-0000-4000-8000-000000000001/logo/00000000-0000-4000-8000-000000000002/logo.png",
+                  "bucket": "synthetic-bucket",
+                  "object_key": "brands/brand-create/6af93c500604060401000001/00000000-0000-4000-8000-000000000001/logo/00000000-0000-4000-8000-000000000002/logo.png",
+                  "sha256": "825db070db60e7d3f9dc04997360f453049fb6cf9caabb62fbe85981df84339b",
+                  "original_name": "logo.png",
+                  "content_type": "image/png",
+                  "uploaded_at": {
+                    "$date": "2026-11-15T05:00:00.000Z"
+                  },
+                  "size_bytes": 33
+                },
+                "upload_state": "planned"
+              }
+            ],
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          },
+          "inTransaction": true
+        },
+        {
+          "op": "findAndModify",
+          "collection": "policy_media_asset_registry",
+          "filter": {
+            "url_hash": "3ded85f64fb1a1c494bfe98de2a4e6cdfc4c8d43dce903d4e57d7ec53a91069d",
+            "url": "https://media.example.invalid/brands/brand-create/6af93c500604060401000001/00000000-0000-4000-8000-000000000001/logo/00000000-0000-4000-8000-000000000002/logo.png",
+            "provider": "r2",
+            "ownership": "command-owned",
+            "owner_key": "brand-create:6af93c500604060401000001:00000000-0000-4000-8000-000000000001:logo",
+            "owner_attempt_token": "00000000-0000-4000-8000-000000000002",
+            "bucket": "synthetic-bucket",
+            "object_key": "brands/brand-create/6af93c500604060401000001/00000000-0000-4000-8000-000000000001/logo/00000000-0000-4000-8000-000000000002/logo.png",
+            "content_sha256": "825db070db60e7d3f9dc04997360f453049fb6cf9caabb62fbe85981df84339b",
+            "original_name": "logo.png",
+            "content_type": "image/png",
+            "state": "active"
+          },
+          "update": {
+            "$set": {
+              "updatedAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              }
+            },
+            "$inc": {
+              "revision": 1
+            },
+            "$setOnInsert": {
+              "_id": {
+                "$oid": "6af93c500604060401000003"
+              },
+              "url_hash": "3ded85f64fb1a1c494bfe98de2a4e6cdfc4c8d43dce903d4e57d7ec53a91069d",
+              "url": "https://media.example.invalid/brands/brand-create/6af93c500604060401000001/00000000-0000-4000-8000-000000000001/logo/00000000-0000-4000-8000-000000000002/logo.png",
+              "provider": "r2",
+              "ownership": "command-owned",
+              "owner_key": "brand-create:6af93c500604060401000001:00000000-0000-4000-8000-000000000001:logo",
+              "owner_attempt_token": "00000000-0000-4000-8000-000000000002",
+              "bucket": "synthetic-bucket",
+              "object_key": "brands/brand-create/6af93c500604060401000001/00000000-0000-4000-8000-000000000001/logo/00000000-0000-4000-8000-000000000002/logo.png",
+              "content_sha256": "825db070db60e7d3f9dc04997360f453049fb6cf9caabb62fbe85981df84339b",
+              "original_name": "logo.png",
+              "content_type": "image/png",
+              "state": "active",
+              "createdAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              },
+              "__v": 0
+            }
+          },
+          "upsert": true,
+          "new": true,
+          "inTransaction": true
+        },
+        {
+          "op": "commitTransaction",
+          "collection": "transaction"
+        },
+        {
+          "op": "findAndModify",
+          "collection": "policy_integrity_states",
+          "filter": {
+            "key": "category-integrity",
+            "status": "ready",
+            "migration_version": 2
+          },
+          "update": {
+            "$set": {
+              "updatedAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              }
+            },
+            "$inc": {
+              "write_epoch": 1
+            }
+          },
+          "upsert": false,
+          "new": true,
+          "inTransaction": true
+        },
+        {
+          "op": "findAndModify",
+          "collection": "policy_media_write_commands",
+          "filter": {
+            "request_key": "brand-create:6af93c500604060401000001:00000000-0000-4000-8000-000000000001",
+            "payload_hash": "590de72d48eee0614df8786e5732defb3d74940b2a1c02a3a933adf1082cc7ed",
+            "attempt_token": "00000000-0000-4000-8000-000000000002",
+            "status": "uploading",
+            "planned_assets": {
+              "$elemMatch": {
+                "role": "logo",
+                "upload_state": "planned",
+                "asset.object_key": "brands/brand-create/6af93c500604060401000001/00000000-0000-4000-8000-000000000001/logo/00000000-0000-4000-8000-000000000002/logo.png"
+              }
+            }
+          },
+          "update": {
+            "$set": {
+              "planned_assets.$[planned].upload_state": "confirmed",
+              "lease_expires_at": {
+                "$date": "2026-11-15T05:02:00.000Z"
+              },
+              "updatedAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              }
+            }
+          },
+          "upsert": false,
+          "new": true,
+          "inTransaction": true
+        },
+        {
+          "op": "commitTransaction",
+          "collection": "transaction"
+        },
+        {
+          "op": "findAndModify",
+          "collection": "policy_integrity_states",
+          "filter": {
+            "key": "category-integrity",
+            "status": "ready",
+            "migration_version": 2
+          },
+          "update": {
+            "$set": {
+              "updatedAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              }
+            },
+            "$inc": {
+              "write_epoch": 1
+            }
+          },
+          "upsert": false,
+          "new": true,
+          "inTransaction": true
+        },
+        {
+          "op": "findAndModify",
+          "collection": "policy_media_write_commands",
+          "filter": {
+            "request_key": "brand-create:6af93c500604060401000001:00000000-0000-4000-8000-000000000001",
+            "payload_hash": "590de72d48eee0614df8786e5732defb3d74940b2a1c02a3a933adf1082cc7ed",
+            "attempt_token": "00000000-0000-4000-8000-000000000002",
+            "status": "uploading",
+            "planned_assets": {
+              "$not": {
+                "$elemMatch": {
+                  "upload_state": {
+                    "$ne": "confirmed"
+                  }
+                }
+              }
+            }
+          },
+          "update": {
+            "$set": {
+              "status": "committing",
+              "lease_expires_at": {
+                "$date": "2026-11-15T05:02:00.000Z"
+              },
+              "updatedAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              }
+            }
+          },
+          "upsert": false,
+          "new": true,
+          "inTransaction": true
+        },
+        {
+          "op": "commitTransaction",
+          "collection": "transaction"
+        },
+        {
+          "op": "findAndModify",
+          "collection": "policy_integrity_states",
+          "filter": {
+            "key": "category-integrity",
+            "status": "ready",
+            "migration_version": 2
+          },
+          "update": {
+            "$set": {
+              "updatedAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              }
+            },
+            "$inc": {
+              "write_epoch": 1
+            }
+          },
+          "upsert": false,
+          "new": true,
+          "inTransaction": true
+        },
+        {
+          "op": "find",
+          "collection": "policy_media_write_commands",
+          "filter": {
+            "request_key": "brand-create:6af93c500604060401000001:00000000-0000-4000-8000-000000000001",
+            "payload_hash": "590de72d48eee0614df8786e5732defb3d74940b2a1c02a3a933adf1082cc7ed",
+            "attempt_token": "00000000-0000-4000-8000-000000000002",
+            "status": "committing"
+          },
+          "limit": 1,
+          "sort": null,
+          "projection": null,
+          "inTransaction": true
+        },
+        {
+          "op": "findAndModify",
+          "collection": "policy_media_asset_registry",
+          "filter": {
+            "url_hash": "3ded85f64fb1a1c494bfe98de2a4e6cdfc4c8d43dce903d4e57d7ec53a91069d",
+            "url": "https://media.example.invalid/brands/brand-create/6af93c500604060401000001/00000000-0000-4000-8000-000000000001/logo/00000000-0000-4000-8000-000000000002/logo.png",
+            "state": "active"
+          },
+          "update": {
+            "$set": {
+              "updatedAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              }
+            },
+            "$inc": {
+              "revision": 1
+            }
+          },
+          "upsert": false,
+          "new": true,
+          "inTransaction": true
+        },
+        {
+          "op": "find",
+          "collection": "brands",
+          "filter": {
+            "$or": [
+              {
+                "brand_slug": "media-lost-answer"
+              },
+              {
+                "former_slugs": "media-lost-answer"
+              }
+            ]
+          },
+          "limit": 1,
+          "sort": null,
+          "projection": null,
+          "inTransaction": true
+        },
+        {
+          "op": "insert",
+          "collection": "brands",
+          "document": {
+            "brand_name": "Media Lost Answer",
+            "brand_slug": "media-lost-answer",
+            "is_global": false,
+            "logo": "https://media.example.invalid/brands/brand-create/6af93c500604060401000001/00000000-0000-4000-8000-000000000001/logo/00000000-0000-4000-8000-000000000002/logo.png",
+            "logo_asset": {
+              "provider": "r2",
+              "ownership": "command-owned",
+              "owner_key": "brand-create:6af93c500604060401000001:00000000-0000-4000-8000-000000000001:logo",
+              "owner_attempt_token": "00000000-0000-4000-8000-000000000002",
+              "url": "https://media.example.invalid/brands/brand-create/6af93c500604060401000001/00000000-0000-4000-8000-000000000001/logo/00000000-0000-4000-8000-000000000002/logo.png",
+              "bucket": "synthetic-bucket",
+              "object_key": "brands/brand-create/6af93c500604060401000001/00000000-0000-4000-8000-000000000001/logo/00000000-0000-4000-8000-000000000002/logo.png",
+              "sha256": "825db070db60e7d3f9dc04997360f453049fb6cf9caabb62fbe85981df84339b",
+              "original_name": "logo.png",
+              "content_type": "image/png",
+              "uploaded_at": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              },
+              "size_bytes": 33
+            },
+            "categories": [],
+            "shop_status": "draft",
+            "shop_visible": false,
+            "fulfillment_owner": "gogocash",
+            "disabled": false,
+            "route_mode": "legacy",
+            "createdAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "__v": 0
+          },
+          "inTransaction": true
+        },
+        {
+          "op": "findAndModify",
+          "collection": "policy_media_write_commands",
+          "filter": {
+            "request_key": "brand-create:6af93c500604060401000001:00000000-0000-4000-8000-000000000001",
+            "payload_hash": "590de72d48eee0614df8786e5732defb3d74940b2a1c02a3a933adf1082cc7ed",
+            "attempt_token": "00000000-0000-4000-8000-000000000002",
+            "status": "committing"
+          },
+          "update": {
+            "$unset": {
+              "lease_expires_at": 1,
+              "last_error": 1
+            },
+            "$set": {
+              "status": "committed",
+              "response": {
+                "owner_id": "6af93c500604060401000001"
+              },
+              "updatedAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              }
+            }
+          },
+          "upsert": false,
+          "new": true,
+          "inTransaction": true
+        },
+        {
+          "op": "commitTransaction",
+          "collection": "transaction"
+        },
+        {
+          "op": "find",
+          "collection": "policy_media_write_commands",
+          "filter": {
+            "request_key": "brand-create:6af93c500604060401000001:00000000-0000-4000-8000-000000000001",
+            "payload_hash": "590de72d48eee0614df8786e5732defb3d74940b2a1c02a3a933adf1082cc7ed",
+            "attempt_token": "00000000-0000-4000-8000-000000000002"
+          },
+          "limit": 1,
+          "sort": null,
+          "projection": null,
+          "inTransaction": false
+        },
+        {
+          "op": "find",
+          "collection": "brands",
+          "filter": {
+            "_id": {
+              "$oid": "6af93c500604060401000001"
+            }
+          },
+          "limit": 1,
+          "sort": null,
+          "projection": null,
+          "inTransaction": false
+        },
+        {
+          "op": "insert",
+          "collection": "admin_activity_events",
+          "document": {
+            "occurred_at": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            },
+            "actor_type": "admin",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "action": "brand.created",
+            "entity_type": "brand",
+            "entity_id": "6af93c500604060401000001",
+            "summary": "Created brand",
+            "metadata": {
+              "scope_kind": "hq",
+              "brand_name": "Media Lost Answer"
+            },
+            "__v": 0
+          },
+          "inTransaction": false
+        }
+      ],
+      "media": [
+        [
+          "prepareCommandOwned",
+          {
+            "field": "logo",
+            "name": "logo.png",
+            "type": "image/png",
+            "size": 33
+          },
+          "brands",
+          "brand-create:6af93c500604060401000001:00000000-0000-4000-8000-000000000001:logo",
+          "00000000-0000-4000-8000-000000000002",
+          null
+        ],
+        [
+          "putCommandOwned",
+          "brands/brand-create/6af93c500604060401000001/00000000-0000-4000-8000-000000000001/logo/00000000-0000-4000-8000-000000000002/logo.png"
+        ]
+      ],
+      "rows": {
+        "policy_media_write_commands": [
+          {
+            "op": "inserted",
+            "row": {
+              "_id": {
+                "$oid": "6af93c500604060401000002"
+              },
+              "request_key": "brand-create:6af93c500604060401000001:00000000-0000-4000-8000-000000000001",
+              "payload_hash": "590de72d48eee0614df8786e5732defb3d74940b2a1c02a3a933adf1082cc7ed",
+              "owner_type": "brand",
+              "owner_id": {
+                "$oid": "6af93c500604060401000001"
+              },
+              "operation": "brand-create",
+              "status": "committed",
+              "attempt_token": "00000000-0000-4000-8000-000000000002",
+              "attempts": 1,
+              "planned_assets": [
+                {
+                  "role": "logo",
+                  "folder": "brands",
+                  "asset": {
+                    "provider": "r2",
+                    "ownership": "command-owned",
+                    "owner_key": "brand-create:6af93c500604060401000001:00000000-0000-4000-8000-000000000001:logo",
+                    "owner_attempt_token": "00000000-0000-4000-8000-000000000002",
+                    "url": "https://media.example.invalid/brands/brand-create/6af93c500604060401000001/00000000-0000-4000-8000-000000000001/logo/00000000-0000-4000-8000-000000000002/logo.png",
+                    "bucket": "synthetic-bucket",
+                    "object_key": "brands/brand-create/6af93c500604060401000001/00000000-0000-4000-8000-000000000001/logo/00000000-0000-4000-8000-000000000002/logo.png",
+                    "sha256": "825db070db60e7d3f9dc04997360f453049fb6cf9caabb62fbe85981df84339b",
+                    "original_name": "logo.png",
+                    "content_type": "image/png",
+                    "uploaded_at": {
+                      "$date": "2026-11-15T05:00:00.000Z"
+                    },
+                    "size_bytes": 33
+                  },
+                  "upload_state": "confirmed"
+                }
+              ],
+              "createdAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              },
+              "updatedAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              },
+              "response": {
+                "owner_id": "6af93c500604060401000001"
+              }
+            }
+          }
+        ],
+        "policy_media_asset_registry": [
+          {
+            "op": "inserted",
+            "row": {
+              "_id": {
+                "$oid": "6af93c500604060401000003"
+              },
+              "object_key": "brands/brand-create/6af93c500604060401000001/00000000-0000-4000-8000-000000000001/logo/00000000-0000-4000-8000-000000000002/logo.png",
+              "state": "active",
+              "url_hash": "3ded85f64fb1a1c494bfe98de2a4e6cdfc4c8d43dce903d4e57d7ec53a91069d",
+              "content_sha256": "825db070db60e7d3f9dc04997360f453049fb6cf9caabb62fbe85981df84339b",
+              "owner_attempt_token": "00000000-0000-4000-8000-000000000002",
+              "url": "https://media.example.invalid/brands/brand-create/6af93c500604060401000001/00000000-0000-4000-8000-000000000001/logo/00000000-0000-4000-8000-000000000002/logo.png",
+              "provider": "r2",
+              "content_type": "image/png",
+              "bucket": "synthetic-bucket",
+              "original_name": "logo.png",
+              "owner_key": "brand-create:6af93c500604060401000001:00000000-0000-4000-8000-000000000001:logo",
+              "ownership": "command-owned",
+              "createdAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              },
+              "revision": 2,
+              "updatedAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              }
+            }
+          }
+        ],
+        "policy_media_cleanup": [],
+        "policy_integrity_states": [
+          {
+            "op": "updated",
+            "row": {
+              "_id": {
+                "$oid": "00000000000000000000038d"
+              },
+              "key": "category-integrity",
+              "status": "ready",
+              "migration_version": 2,
+              "write_epoch": 4,
+              "updatedAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

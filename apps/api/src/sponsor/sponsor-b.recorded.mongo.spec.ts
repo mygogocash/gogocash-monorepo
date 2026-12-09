@@ -14,6 +14,8 @@ import {
   recordedServiceCalls,
   summarizeMongoCommand,
 } from 'src/test-support/recorded-service-call';
+import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
+import type { AdminScopeService } from 'src/admin/scope/admin-scope.service';
 import type { EffectSource } from 'src/test-support/recorded-response';
 
 jest.mock('node:crypto', () => {
@@ -195,7 +197,9 @@ describeLocalMongo(
     }
 
     const admin = (service: SponsorService = openService()) =>
-      new SponsorAdminController(service);
+      new SponsorAdminController(service, {
+        resolveFromRequest: async () => HQ_ACCESS,
+      } as unknown as AdminScopeService);
     const board = (service: SponsorService = openService()) =>
       new SponsorMissionsController(service);
 

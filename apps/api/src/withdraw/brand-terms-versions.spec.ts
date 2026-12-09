@@ -342,8 +342,11 @@ describe('brand terms versions (#3106)', () => {
     expect(read('admin', 'admin.module.ts')).toContain(registration);
     expect(read('involve', 'involve.module.ts')).toContain(registration);
     expect(read('brand', 'brand.module.ts')).toContain(registration);
-    expect(read('brand', 'brand.service.ts')).toContain(
+    expect(read('brand', 'brand-ops.mongo.adapter.ts')).toContain(
       '@InjectModel(BrandTermsVersion.name)',
+    );
+    expect(read('brand', 'brand.service.ts')).toContain(
+      'this.ops().createBrandTermsVersion(record)',
     );
     // #6466 Part 9: the ingest's purchase-terms stamp runs in its adapter,
     // which injects the history model itself and hands it to the stamp.

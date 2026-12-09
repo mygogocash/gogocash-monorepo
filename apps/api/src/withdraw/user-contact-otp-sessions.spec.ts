@@ -1,7 +1,8 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { NotFoundException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { UserContactOtpService } from './user-contact-otp.service';
+import { MongoUserContactOtpAdapter } from './user-contact-otp.mongo.adapter';
 
 /** The `find().select().lean().exec()` chain the identity read uses. */
 const identityQuery = (rows: unknown[]) => ({
@@ -79,11 +80,13 @@ describe('admin contact save ends every session on an email change (#4430 item 2
     };
     userService = { incrementSessionVersion: jest.fn().mockResolvedValue(7) };
     service = new UserContactOtpService(
-      otpModel as never,
-      userModel as never,
+      new MongoUserContactOtpAdapter(
+        otpModel as never,
+        userModel as never,
+        { find: jest.fn().mockReturnValue(identityQuery([])) } as never,
+      ),
       { sendOtp: jest.fn() } as never,
       notifications as never,
-      { find: jest.fn().mockReturnValue(identityQuery([])) } as never,
       userService as never,
     );
   });
@@ -94,28 +97,36 @@ describe('admin contact save ends every session on an email change (#4430 item 2
     else process.env.USER_IDENTITIES_READ_PRIMARY = savedReadPrimary;
   });
 
-  it('given an email change > then every session ends once, before the write', async () => {
+  it('given the email is cleared > then every session ends once, before the write, with a stamp at or after the save started', async () => {
     stored(LINE_MEMBER);
+    const startedAt = Date.now();
 
-    await service.updateWithdrawUser({ userId, emails: ['new@example.com'] });
+    await service.updateWithdrawUser({ userId, emails: [] });
 
     expect(userService.incrementSessionVersion).toHaveBeenCalledTimes(1);
-    expect(userService.incrementSessionVersion).toHaveBeenCalledWith(
-      new Types.ObjectId(userId),
-      expect.any(Date),
-    );
+    const [calledId, endedAt] =
+      userService.incrementSessionVersion.mock.calls[0];
+    expect(calledId).toEqual(new Types.ObjectId(userId));
+    expect(endedAt).toBeInstanceOf(Date);
+    expect((endedAt as Date).getTime()).toBeGreaterThanOrEqual(startedAt);
+    expect((endedAt as Date).getTime()).toBeLessThanOrEqual(Date.now());
     expect(userModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
     expect(
       userService.incrementSessionVersion.mock.invocationCallOrder[0],
     ).toBeLessThan(userModel.findOneAndUpdate.mock.invocationCallOrder[0]);
   });
 
-  it('given the email is cleared > then every session ends too', async () => {
+  it('given an email add or change > then ADMIN_EMAIL_SAVE_DISABLED refuses before ending any session', async () => {
     stored(LINE_MEMBER);
 
-    await service.updateWithdrawUser({ userId, emails: [] });
-
-    expect(userService.incrementSessionVersion).toHaveBeenCalledTimes(1);
+    await expect(
+      service.updateWithdrawUser({ userId, emails: ['new@example.com'] }),
+    ).rejects.toMatchObject({
+      status: 400,
+      response: { code: 'ADMIN_EMAIL_SAVE_DISABLED' },
+    });
+    expect(userService.incrementSessionVersion).not.toHaveBeenCalled();
+    expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
   });
 
   it.each<[string, Record<string, unknown>, Record<string, unknown>]>([
@@ -125,11 +136,6 @@ describe('admin contact save ends every session on an email change (#4430 item 2
       'a mobile clear',
       { ...LINE_MEMBER, mobile: '0811111111' },
       { mobiles: [] },
-    ],
-    [
-      'an email added to a member with none',
-      { id_firebase: 'line_U1', verified_phone_e164: '+66811111111' },
-      { emails: ['new@example.com'] },
     ],
   ])('PIN: given %s > then no session ends', async (_name, fields, dto) => {
     stored(fields);
@@ -147,20 +153,8 @@ describe('admin contact save ends every session on an email change (#4430 item 2
     });
 
     await expect(
-      service.updateWithdrawUser({ userId, emails: ['new@example.com'] }),
+      service.updateWithdrawUser({ userId, emails: [] }),
     ).rejects.toMatchObject({ status: 422 });
-    expect(userService.incrementSessionVersion).not.toHaveBeenCalled();
-  });
-
-  it('PIN: given no verified proof for the new email > then no session ends', async () => {
-    stored(LINE_MEMBER);
-    otpModel.findOne.mockReturnValue({
-      exec: jest.fn().mockResolvedValue(null),
-    });
-
-    await expect(
-      service.updateWithdrawUser({ userId, emails: ['new@example.com'] }),
-    ).rejects.toBeInstanceOf(BadRequestException);
     expect(userService.incrementSessionVersion).not.toHaveBeenCalled();
   });
 
@@ -169,7 +163,7 @@ describe('admin contact save ends every session on an email change (#4430 item 2
     userService.incrementSessionVersion.mockResolvedValue(null);
 
     await expect(
-      service.updateWithdrawUser({ userId, emails: ['new@example.com'] }),
+      service.updateWithdrawUser({ userId, emails: [] }),
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
     expect(otpModel.deleteOne).not.toHaveBeenCalled();
@@ -183,7 +177,7 @@ describe('admin contact save ends every session on an email change (#4430 item 2
     );
 
     await expect(
-      service.updateWithdrawUser({ userId, emails: ['new@example.com'] }),
+      service.updateWithdrawUser({ userId, emails: [] }),
     ).rejects.toThrow('database unavailable');
     expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
     expect(otpModel.deleteOne).not.toHaveBeenCalled();

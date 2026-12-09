@@ -1,0 +1,151 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/withdraw-fee-coupons/summary?search=live"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "286",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"11e-uUt4eEySPYyElpBLdT9/9Xsf7yo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "summary": {
+        "counts": {
+          "live": 1,
+          "ended": 0,
+          "used_this_month": 2
+        },
+        "totals": {
+          "waived_this_month": {
+            "amount": 29.99,
+            "currency": "THB"
+          }
+        },
+        "items": {
+          "13a008000000000000000001": {
+            "counts": {
+              "used_this_month": 2
+            },
+            "totals": {
+              "waived": {
+                "amount": 34.99,
+                "currency": "THB"
+              }
+            }
+          }
+        },
+        "asOf": "2099-11-15T08:26:00.000Z"
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "withdraw_fee_coupons",
+        "filter": {
+          "$or": [
+            {
+              "code": {
+                "$regex": "live",
+                "$options": "i"
+              }
+            },
+            {
+              "name": {
+                "$regex": "live",
+                "$options": "i"
+              }
+            }
+          ]
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "disabled": 1,
+          "start_at": 1,
+          "end_at": 1,
+          "quantity": 1,
+          "quantity_used": 1,
+          "unlimited_quantity": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "withdraw_fee_coupon_redemptions",
+        "filter": {
+          "coupon_id": {
+            "$in": [
+              {
+                "$oid": "13a008000000000000000001"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "coupon_id": 1,
+          "withdraw_id": 1,
+          "discount_amount": 1,
+          "createdAt": 1
+        },
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "withdraws",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "13a00a000000000000000001"
+              },
+              {
+                "$oid": "13a00a000000000000000002"
+              },
+              {
+                "$oid": "13a00a000000000000000003"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "currency": 1
+        },
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "find withdraw_fee_coupon_redemptions {\"find\":\"withdraw_fee_coupon_redemptions\",\"filter\":{\"coupon_id\":{\"$in\":[{\"$oid\":\"13a008000000000000000001\"}]}},\"projection\":{\"coupon_id\":1,\"withdraw_id\":1,\"discount_amount\":1,\"createdAt\":1},\"maxTimeMS\":5000}",
+      "find withdraw_fee_coupons {\"find\":\"withdraw_fee_coupons\",\"filter\":{\"$or\":[{\"code\":{\"$regex\":\"live\",\"$options\":\"i\"}},{\"name\":{\"$regex\":\"live\",\"$options\":\"i\"}}]},\"projection\":{\"disabled\":1,\"start_at\":1,\"end_at\":1,\"quantity\":1,\"quantity_used\":1,\"unlimited_quantity\":1},\"maxTimeMS\":5000}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"13a00a000000000000000001\"},{\"$oid\":\"13a00a000000000000000002\"},{\"$oid\":\"13a00a000000000000000003\"}]}},\"projection\":{\"currency\":1},\"maxTimeMS\":5000}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

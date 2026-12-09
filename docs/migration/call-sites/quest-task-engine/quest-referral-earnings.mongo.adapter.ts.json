@@ -1,0 +1,25 @@
+{
+  "file": "quest-task-engine/quest-referral-earnings.mongo.adapter.ts",
+  "module": "quest-task-engine",
+  "calls": 4,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": true,
+  "models": [
+    {
+      "model": "User",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "Quest",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "QuestTaskProgress",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

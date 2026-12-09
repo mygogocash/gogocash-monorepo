@@ -76,3 +76,16 @@ proof is a test that runs the script as a user with only the `read` role.
 ## When this tool ends
 
 It is a one-off for the Stage 1 re-plan (#6529). It is retired in the pull request that closes #6529 and is not ported to Postgres. The script inventory lists it as kept because this page names it; that listing ends with the tool.
+
+## Signature Reservation Census (`#6485`)
+
+Before switching MongoDB to read-only during cutover, run `scripts/ops/signature-reservation-census.mjs` with a `read`-role connection string in `MONGO_URI` to report any open on-chain payout signature authorizations (`withdraws` where `method = "on_chain_signature"`):
+
+```bash
+read -rs MONGO_URI && export MONGO_URI
+node scripts/ops/signature-reservation-census.mjs --confirm-target=<hosts>/<database>
+unset MONGO_URI
+```
+
+- **What it prints:** A Markdown table and JSON summary containing `everUsed`, `totalReservations`, `openCount` (`status = "pending"` and `authorization_state` in `["issued", "expired_unverified", "executed_unclaimed"]`), `oldestOpenAgeMinutes`, `newestReservationCreatedAt` (UTC date rounded to the day), and grouped counts + `amount_total` sums by `(status, authorization_state, chain)`.
+- **Flags & safety:** Supports `--dry-run` (opens zero DB connections) and `--max-time-ms=<n>` (default `20000`). Uses only `aggregate` and `countDocuments` via one `readOnlyDb` wrapper with `maxTimeMS` and `readPreference=secondaryPreferred`; prints zero member/withdrawal IDs, `0x` addresses, per-member amounts, or connection strings.

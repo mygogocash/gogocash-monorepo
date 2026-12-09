@@ -1,0 +1,229 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/point/referral-list"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "826",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"33a-UfMylleZnqfauqrPiY2pFEyZaLQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": [
+      {
+        "_id": "64030b000000000000000713",
+        "user_id": {
+          "_id": "64030b000000000000000002",
+          "username": "member.two"
+        },
+        "type": "add",
+        "point": 50,
+        "conversion_id": 0,
+        "action": "referral",
+        "createdAt": "2026-11-03T03:00:00.000Z",
+        "updatedAt": "2026-11-03T03:00:00.000Z",
+        "referral_id": {
+          "_id": "64030b000000000000000012",
+          "username": "friend.b"
+        },
+        "has_shopped": false,
+        "bonus_conversion_count": 0,
+        "bonus_earned": 0,
+        "bonus_taken_back_count": 0,
+        "bonus_pending": 0,
+        "bonus_pending_count": 0,
+        "bonus_currency": "SGD"
+      },
+      {
+        "_id": "joined:64030b000000000000000014",
+        "createdAt": "2026-10-01T03:00:00.000Z",
+        "point": 0,
+        "referral_id": {
+          "_id": "64030b000000000000000014",
+          "username": "stranger"
+        },
+        "type": "joined",
+        "action": "referral",
+        "has_shopped": false,
+        "bonus_conversion_count": 0,
+        "bonus_earned": 0,
+        "bonus_taken_back_count": 0,
+        "bonus_pending": 0,
+        "bonus_pending_count": 0,
+        "bonus_currency": "SGD"
+      }
+    ]
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "64030b000000000000000002"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "user_id": {
+            "$oid": "64030b000000000000000002"
+          },
+          "action": "referral"
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "64030b000000000000000002"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "username": 1
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "64030b000000000000000012"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "username": 1
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "referred_by": "64030b000000000000000002"
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "username": 1,
+          "createdAt": 1
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "distinct",
+        "collection": "conversions",
+        "key": "user_id",
+        "query": {
+          "user_id": {
+            "$in": [
+              {
+                "$oid": "64030b000000000000000014"
+              }
+            ]
+          },
+          "conversion_status": {
+            "$in": [
+              {
+                "$regex": "^\\s*approved\\s*$",
+                "$options": "i"
+              },
+              {
+                "$regex": "^\\s*paid\\s*$",
+                "$options": "i"
+              }
+            ]
+          },
+          "quest_synthetic_reward": {
+            "$ne": true
+          },
+          "offer_name": {
+            "$nin": [
+              "reward_conversion_quest",
+              "referral_bonus_conversion"
+            ]
+          }
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "user_id": {
+            "$oid": "64030b000000000000000002"
+          },
+          "offer_name": "referral_bonus_conversion"
+        },
+        "limit": 1,
+        "sort": {},
+        "projection": {
+          "currency": 1
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "referralpayouts",
+        "filter": {
+          "referrer_id": {
+            "$oid": "64030b000000000000000002"
+          },
+          "referee_id": {
+            "$in": [
+              {
+                "$oid": "64030b000000000000000014"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "referee_id": 1,
+          "bonus_amount": 1,
+          "idempotency_key": 1,
+          "voided_at": 1,
+          "createdAt": 1
+        },
+        "inTransaction": false
+      }
+    ],
+    "points": [],
+    "users": [],
+    "admin_activity_events": [],
+    "AnalyticsService.capture": [],
+    "QuestProvisionalScoreService.refreshPointDerivedProjection": [],
+    "errors": []
+  }
+}

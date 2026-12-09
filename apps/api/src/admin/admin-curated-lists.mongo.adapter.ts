@@ -1,7 +1,11 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
+import type { Pool } from 'pg';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import type { NormalizedLandingRail } from 'src/offer/landing-rail.contract';
 import { plainRows } from 'src/offer/offer-plain-rows';
 import { LandingRailConfig } from 'src/offer/schemas/landing-rail-config.schema';
@@ -15,6 +19,7 @@ import {
   type RailScope,
   type RailWriteResult,
 } from './admin-curated-lists.port';
+import { PostgresAdminCuratedListsAdapter } from './admin-curated-lists.postgres.adapter';
 
 /** A document is read as its plain object; a row that is one already stays. */
 function asObject(row: unknown): unknown {
@@ -140,5 +145,27 @@ export class MongoAdminCuratedListsAdapter extends AdminCuratedListsPort {
 
 export const ADMIN_CURATED_LISTS_PORT_PROVIDER: Provider = {
   provide: AdminCuratedListsPort,
-  useClass: MongoAdminCuratedListsAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    railModel: Model<LandingRailConfig> | undefined,
+    offerModel: Model<Offer> | undefined,
+  ): AdminCuratedListsPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresAdminCuratedListsAdapter(pool);
+    }
+    if (!railModel || !offerModel) {
+      throw new Error(
+        'LandingRailConfig and Offer Mongoose models are required when DATA_STORE is mongo',
+      );
+    }
+    return new MongoAdminCuratedListsAdapter(railModel, offerModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(LandingRailConfig.name), optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+  ],
 };

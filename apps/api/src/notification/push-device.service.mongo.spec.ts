@@ -9,6 +9,7 @@ import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { MongoPushDeviceAdapter } from './push-device.mongo.adapter';
 import { PushDeviceService } from './push-device.service';
 import { PushDevice, PushDeviceSchema } from './schemas/push-device.schema';
+import { MongoNotificationMemberReadAdapter } from './notification-member-read.mongo.adapter';
 
 /**
  * #6400 Part 5: `PushDeviceService` over the real adapter on a REAL MongoDB
@@ -42,7 +43,7 @@ describeLocalMongo('PushDeviceService on a real MongoDB (#6400)', () => {
     await devices.createIndexes();
     await users.collection.insertMany([{ _id: a }, { _id: b }] as never);
     service = new PushDeviceService(
-      users as never,
+      new MongoNotificationMemberReadAdapter(users as never),
       new MongoPushDeviceAdapter(devices as never),
     );
   });

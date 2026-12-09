@@ -1,5 +1,7 @@
 import { Global, Module } from '@nestjs/common';
 
+import { DataAccessModule } from 'src/data-access/data-access.module';
+
 import { ADMIN_GUARD_ACCOUNTS_PORT_PROVIDER } from './admin-guard-accounts.mongo.adapter';
 import { AdminGuardAccountsPort } from './admin-guard-accounts.port';
 
@@ -12,11 +14,10 @@ import { AdminGuardAccountsPort } from './admin-guard-accounts.port';
  * change to any of the thirty. `AppModule` imports it once.
  *
  * It exports only `AdminGuardAccountsPort`, whose one read is the guard's.
- * The adapter takes the default connection, so this module needs no model
- * and imports nothing.
  */
 @Global()
 @Module({
+  imports: [DataAccessModule],
   providers: [ADMIN_GUARD_ACCOUNTS_PORT_PROVIDER],
   exports: [AdminGuardAccountsPort],
 })

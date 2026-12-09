@@ -1,8 +1,8 @@
 {"module":"accesstrade","calls":7,"inTransaction":0}
 
-{"module":"admin","calls":131,"inTransaction":31}
+{"module":"admin","calls":119,"inTransaction":25}
 
-{"module":"admin/activity","calls":10,"inTransaction":1}
+{"module":"admin/activity","calls":9,"inTransaction":1}
 
 {"module":"admin/affiliate-catalog","calls":1,"inTransaction":0}
 
@@ -38,7 +38,7 @@
 
 {"module":"admin/missing-orders","calls":26,"inTransaction":2}
 
-{"module":"admin/money-operations","calls":23,"inTransaction":0}
+{"module":"admin/money-operations","calls":21,"inTransaction":0}
 
 {"module":"admin/mycashback-claim","calls":9,"inTransaction":2}
 
@@ -46,13 +46,13 @@
 
 {"module":"admin/partner-lists","calls":3,"inTransaction":2}
 
-{"module":"admin/payout-details-expiry","calls":16,"inTransaction":3}
+{"module":"admin/payout-details-expiry","calls":15,"inTransaction":3}
 
-{"module":"admin/referrals","calls":51,"inTransaction":12}
+{"module":"admin/referrals","calls":45,"inTransaction":12}
 
-{"module":"admin/rewards","calls":41,"inTransaction":22}
+{"module":"admin/rewards","calls":45,"inTransaction":25}
 
-{"module":"admin/roles","calls":12,"inTransaction":3}
+{"module":"admin/roles","calls":11,"inTransaction":3}
 
 {"module":"admin/scope","calls":3,"inTransaction":0}
 
@@ -72,15 +72,15 @@
 
 {"module":"admin/universal-search","calls":8,"inTransaction":0}
 
-{"module":"admin/user-admin","calls":11,"inTransaction":1}
+{"module":"admin/user-admin","calls":17,"inTransaction":5}
 
-{"module":"admin/wallets","calls":24,"inTransaction":14}
+{"module":"admin/wallets","calls":20,"inTransaction":14}
 
 {"module":"admin/withdraw-fee-coupons","calls":7,"inTransaction":2}
 
 {"module":"admin/withdrawal-detail","calls":2,"inTransaction":0}
 
-{"module":"ads","calls":20,"inTransaction":1}
+{"module":"ads","calls":17,"inTransaction":2}
 
 {"module":"affiliate","calls":28,"inTransaction":4}
 
@@ -90,13 +90,13 @@
 
 {"module":"app-open-popup","calls":7,"inTransaction":0}
 
-{"module":"auth","calls":23,"inTransaction":1}
+{"module":"auth","calls":22,"inTransaction":1}
 
 {"module":"auth-provider-availability","calls":2,"inTransaction":1}
 
-{"module":"brand","calls":100,"inTransaction":22}
+{"module":"brand","calls":99,"inTransaction":24}
 
-{"module":"catalog","calls":60,"inTransaction":2}
+{"module":"catalog","calls":45,"inTransaction":2}
 
 {"module":"common/scheduler-lock","calls":7,"inTransaction":1}
 
@@ -110,9 +110,7 @@
 
 {"module":"data-access","calls":8,"inTransaction":1}
 
-{"module":"email","calls":3,"inTransaction":0}
-
-{"module":"email/resend-webhook","calls":5,"inTransaction":0}
+{"module":"email/resend-webhook","calls":7,"inTransaction":0}
 
 {"module":"flash-sale","calls":14,"inTransaction":6}
 
@@ -128,7 +126,7 @@
 
 {"module":"impact","calls":4,"inTransaction":0}
 
-{"module":"involve","calls":108,"inTransaction":3}
+{"module":"involve","calls":103,"inTransaction":6}
 
 {"module":"involve-xtra","calls":11,"inTransaction":0}
 
@@ -142,23 +140,21 @@
 
 {"module":"notification","calls":40,"inTransaction":0}
 
-{"module":"notification-campaign","calls":47,"inTransaction":0}
+{"module":"notification-campaign","calls":45,"inTransaction":0}
 
-{"module":"offer","calls":98,"inTransaction":9}
+{"module":"offer","calls":95,"inTransaction":9}
 
 {"module":"ops-alert","calls":41,"inTransaction":0}
 
 {"module":"optimise","calls":5,"inTransaction":0}
 
-{"module":"partner","calls":18,"inTransaction":0}
-
-{"module":"partner/chain","calls":1,"inTransaction":0}
+{"module":"partner","calls":19,"inTransaction":0}
 
 {"module":"pdpa","calls":31,"inTransaction":0}
 
 {"module":"play-integrity","calls":7,"inTransaction":0}
 
-{"module":"point","calls":188,"inTransaction":14}
+{"module":"point","calls":177,"inTransaction":14}
 
 {"module":"policy","calls":112,"inTransaction":88}
 
@@ -168,9 +164,9 @@
 
 {"module":"programme-rules","calls":6,"inTransaction":0}
 
-{"module":"quest-provisional-score","calls":58,"inTransaction":21}
+{"module":"quest-provisional-score","calls":56,"inTransaction":22}
 
-{"module":"quest-task-engine","calls":96,"inTransaction":52}
+{"module":"quest-task-engine","calls":90,"inTransaction":50}
 
 {"module":"saved","calls":9,"inTransaction":0}
 
@@ -182,14 +178,14 @@
 
 {"module":"support-inbox","calls":105,"inTransaction":0}
 
-{"module":"tasks","calls":18,"inTransaction":0}
+{"module":"tasks","calls":15,"inTransaction":0}
 
 {"module":"telegram-bot","calls":1,"inTransaction":0}
 
-{"module":"tracking-tap","calls":11,"inTransaction":0}
+{"module":"tracking-tap","calls":10,"inTransaction":0}
 
-{"module":"user","calls":116,"inTransaction":6}
+{"module":"user","calls":112,"inTransaction":6}
 
-{"module":"withdraw","calls":199,"inTransaction":66}
+{"module":"withdraw","calls":201,"inTransaction":68}
 
 {"module":"withdraw/cronjob","calls":7,"inTransaction":0}

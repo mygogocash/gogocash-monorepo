@@ -1,0 +1,5 @@
+# Pin a straddling array and its sort order when a stand-in reads arrays in a range
+
+- Lesson: When a stand-in lets stored arrays through a `$gte`/`$lt` read, add one contract case that seeds a single array whose elements meet the start and the end separately (one element before the start, one after the end), and one ordering case that seeds several matching arrays beside dates, with two arrays that share a least element. MongoDB sorts an array field ascending by its least element (descending by its greatest), so the stand-in must sort by that key, not by BSON type rank.
+- Why: In #6403 Part 7b-1, PR B, a quarantined array must never be dropped, yet an adapter that kept only arrays with an element inside the window and a stand-in that wanted one element to meet both bounds each passed every contract case. The stand-in also sorted an in-window array before every date ([85, 84, 86] where MongoDB gives [84, 85, 86]) and threw on two matching arrays. One-array probes on both legs killed all of these.
+- Source: #6403 Part 7b-1, PR B, fix round 2 (binding FP-M1, L3, N2; first-pass FP-M2)

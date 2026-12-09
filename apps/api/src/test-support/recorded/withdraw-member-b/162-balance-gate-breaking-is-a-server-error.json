@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/preview-fee",
+    "body": {
+      "amount": 500,
+      "currency": "THB",
+      "method": "bank_transfer"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "122",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7a-glF03qQO+iDkbrfE4yf+nBuXsZM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T07:42:00.000Z",
+      "path": "/withdraw/preview-fee"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find feerates {\"find\":\"feerates\",\"filter\":{},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/preview-fee -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "balanceGate": [
+      [
+        "checkWithdraw",
+        "64052b000000000000000001",
+        null,
+        null
+      ]
+    ]
+  }
+}

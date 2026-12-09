@@ -231,6 +231,37 @@ describe('MongoMissingOrderClaimAdapter on the fake stores (CI)', () => {
       ]);
     });
 
+    it.each([
+      ['not a number', Number.NaN],
+      ['positive infinity', Number.POSITIVE_INFINITY],
+      ['negative infinity', Number.NEGATIVE_INFINITY],
+    ])(
+      'sends no tap read for a provider id of %s (#6398 Part 9a)',
+      async (_name, providerOfferId) => {
+        await adapter().findClaimTapSnapshot({
+          userId: member,
+          partner: 'involve',
+          providerOfferId,
+          purchaseDate: new Date('2026-11-05T00:00:00.000Z'),
+        });
+
+        expect(stores.calls).toEqual([]);
+      },
+    );
+
+    it('rejects a member id that is not an id and sends no tap read first (#6398 Part 9a)', async () => {
+      await expect(
+        adapter().findClaimTapSnapshot({
+          userId: 'not-an-object-id',
+          partner: 'involve',
+          providerOfferId: 501,
+          purchaseDate: new Date('2026-11-05T00:00:00.000Z'),
+        }),
+      ).rejects.toThrow();
+
+      expect(stores.calls).toEqual([]);
+    });
+
     it('stores a claim with one constructor and one save, the ids built as ids and nothing read before it', async () => {
       await adapter().createMissingOrderClaim({
         user_id: member,

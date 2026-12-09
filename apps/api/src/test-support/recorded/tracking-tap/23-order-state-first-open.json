@@ -35,6 +35,9 @@
           },
           "retention_version": {
             "$exists": false
+          },
+          "retention_hold": {
+            "$ne": true
           }
         },
         "update": {

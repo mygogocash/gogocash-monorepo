@@ -12,7 +12,6 @@ import {
 } from '../../test-support/local-postgres';
 import { describeTransactionContract } from '../transaction.contract';
 import type { TransactionToken } from '../transaction.port';
-import { generatePrismaClient } from './generate-prisma-client';
 import { createPostgresPool } from './postgres-pool';
 import {
   PostgresTransactionAdapter,
@@ -141,29 +140,19 @@ function trustCertificate(ca: Buffer): () => void {
   };
 }
 
-interface ConflictCause {
-  kind?: unknown;
-  originalCode?: unknown;
-  originalMessage?: unknown;
-}
-
 /**
  * The error the retry reader sees for a real 40001 or 40P01 on this pool:
- * Prisma's `P2010`, with the SQLSTATE on `meta.driverAdapterError.cause`.
+ * the redacted direct-`pg` error with `code`, `severity`, and redacted message.
  */
 function expectProductionConflict(error: unknown, sqlstate: string): void {
   const known = error as {
-    name?: unknown;
     code?: unknown;
-    meta?: { driverAdapterError?: { cause?: ConflictCause } };
+    severity?: unknown;
+    message?: unknown;
   };
-  expect(known.name).toBe('PrismaClientKnownRequestError');
-  expect(known.code).toBe('P2010');
-  expect(known.meta?.driverAdapterError?.cause).toEqual({
-    kind: 'TransactionWriteConflict',
-    originalCode: sqlstate,
-    originalMessage: redactedMessage(sqlstate),
-  });
+  expect(known.code).toBe(sqlstate);
+  expect(known.severity).toBe('ERROR');
+  expect(known.message).toBe(redactedMessage(sqlstate));
 }
 
 describeLive(
@@ -180,7 +169,6 @@ describeLive(
     let commitFailures = 0;
 
     beforeAll(async () => {
-      generatePrismaClient();
       server = await startLocalServer(postgresTestBin());
       const parsed = new URL(server.url);
       const certificatePath = parsed.searchParams.get('sslrootcert');

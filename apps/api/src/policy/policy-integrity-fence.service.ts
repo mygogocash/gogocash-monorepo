@@ -2,6 +2,7 @@ import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import type { ClientSession } from 'mongoose';
 
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
+import { isPostgresTransactionToken } from 'src/data-access/postgres/transaction.postgres.adapter';
 import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import {
   TransactionPort,
@@ -329,7 +330,10 @@ export class PolicyIntegrityFenceService {
     try {
       return await this.withIntegrityMutationWithTx(async (tx) => {
         try {
-          return await writer(mongoSessionOf(tx));
+          const scope = isPostgresTransactionToken(tx)
+            ? (tx as unknown as ClientSession)
+            : mongoSessionOf(tx);
+          return await writer(scope);
         } catch (error) {
           writerError = error;
           throw error;

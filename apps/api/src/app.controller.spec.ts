@@ -2,6 +2,8 @@ import { Logger, ServiceUnavailableException } from '@nestjs/common';
 import { getConnectionToken } from '@nestjs/mongoose';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Connection } from 'mongoose';
+import type { Pool } from 'pg';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import { API_ROBOTS_TXT, AppController } from './app.controller';
 import { AppService } from './app.service';
 
@@ -14,12 +16,14 @@ function createConnectionStub(ping?: () => PingResult): Connection {
 
 async function createController(
   connection: Connection,
+  pgPool: Pool | null = null,
 ): Promise<AppController> {
   const app: TestingModule = await Test.createTestingModule({
     controllers: [AppController],
     providers: [
       AppService,
       { provide: getConnectionToken(), useValue: connection },
+      { provide: POSTGRES_POOL, useValue: pgPool },
     ],
   }).compile();
 
@@ -194,6 +198,61 @@ describe('AppController', () => {
       const appController = await createController(createConnectionStub());
 
       await expect(appController.getReadiness()).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+    });
+  });
+
+  describe('health/ready in postgres mode', () => {
+    const KEYS = [
+      'DATA_STORE',
+      'POSTGRES_URL',
+      'POSTGRES_PRODUCTION_ENABLED',
+    ] as const;
+    const ORIGINAL = Object.fromEntries(
+      KEYS.map((key) => [key, process.env[key]]),
+    );
+
+    beforeEach(() => {
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_PRODUCTION_ENABLED = '1';
+      process.env.POSTGRES_URL =
+        'postgres://user:pass@localhost:5432/gogocash?sslmode=verify-full&channel_binding=require';
+    });
+
+    afterEach(() => {
+      for (const key of KEYS) {
+        if (ORIGINAL[key] === undefined) delete process.env[key];
+        else process.env[key] = ORIGINAL[key];
+      }
+    });
+
+    it('pings POSTGRES_POOL without touching MongoDB and reports ok', async () => {
+      const mongoPing = jest.fn();
+      const query = jest.fn().mockResolvedValue({ rows: [{ '?column?': 1 }] });
+      const appController = await createController(
+        createConnectionStub(mongoPing),
+        { query } as unknown as Pool,
+      );
+
+      await expect(appController.getReadiness()).resolves.toEqual({
+        status: 'ok',
+        postgres: 'up',
+      });
+      expect(query).toHaveBeenCalledWith('SELECT 1');
+      expect(mongoPing).not.toHaveBeenCalled();
+    });
+
+    it('returns 503 postgres:down when the pool query rejects or pool is null', async () => {
+      const failing = await createController(createConnectionStub(), {
+        query: jest.fn().mockRejectedValue(new Error('pg unreachable')),
+      } as unknown as Pool);
+      await expect(failing.getReadiness()).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+
+      const missing = await createController(createConnectionStub(), null);
+      await expect(missing.getReadiness()).rejects.toBeInstanceOf(
         ServiceUnavailableException,
       );
     });

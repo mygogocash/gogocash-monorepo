@@ -32,7 +32,9 @@ import { FirebaseAuthGuard } from './firebase-auth.guard';
 import { RATE_LIMIT_KEY, RateLimitGuard } from './rate-limit.guard';
 import { setSharedRateLimitStore } from './rate-limit.store';
 import { ReauthProofService } from './reauth-proof.service';
+import { MongoReauthProofAdapter } from './reauth-proof.mongo.adapter';
 import { REAUTH_PROOF_TTL_MS } from './schemas/reauth-proof.schema';
+import { thrownBy } from 'src/test-support/thrown-by';
 
 /**
  * #3665 — changing a phone number needs a fresh code to the CURRENT number
@@ -152,12 +154,13 @@ function makeHarness(options: { wireProofs?: boolean } = {}) {
     },
   );
   const proofModel = makeProofModel();
-  const proofs = new ReauthProofService(proofModel as never);
+  const proofs = new ReauthProofService(
+    new MongoReauthProofAdapter(proofModel as never),
+  );
   const unused = {} as never;
   const service = new AuthService(
     unused,
     { findOne, claimVerifiedPhone } as never,
-    unused,
     unused,
     unused,
     unused,
@@ -663,11 +666,10 @@ describe('route wiring and rate limits (#3665)', () => {
       expect(() => guard.canActivate(context(MEMBER_A.toHexString()))).toThrow(
         HttpException,
       );
-      try {
-        guard.canActivate(context(MEMBER_A.toHexString()));
-      } catch (error) {
-        expect((error as HttpException).getStatus()).toBe(429);
-      }
+      const limited = thrownBy(() =>
+        guard.canActivate(context(MEMBER_A.toHexString())),
+      );
+      expect((limited as HttpException).getStatus()).toBe(429);
       // Another member behind the same address keeps their own budget.
       expect(guard.canActivate(context(MEMBER_B.toHexString()))).toBe(true);
     },

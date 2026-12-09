@@ -3,20 +3,26 @@ type: Policy
 title: Neon Postgres (decided, not live)
 description: The database will move to Neon Postgres in Singapore. Nothing has moved yet. The project's state and the rules for touching it.
 tags: [audience:internal, platform, money-path]
-timestamp: 2026-11-17T00:00:00Z
+timestamp: 2026-12-07T00:00:00Z
 ---
 
 # Neon Postgres (decided, not live)
 
-**Nothing has moved.** Production still runs on Railway MongoDB `rs0`, and
-`main` holds no Postgres code. See [mongo-ops](./mongo-ops.md) and
-[backups](./backups.md) for the database that is live today.
+**Nothing has moved in production.** Production still runs on Railway MongoDB
+`rs0`, while Stage 1 sits at `78.1%` (`44` files / `543` calls left) and `78`
+SQL tables (`0001`–`0042`) are in the repo (not yet applied to Neon). See
+[mongo-ops](./mongo-ops.md) and [backups](./backups.md) for the database that
+is live today.
 
 On 14 Nov 2026 the founder decided that the database moves to Neon Postgres in
 Singapore, in one rehearsed switch behind a data-access layer, with the API
-unchanged. The plan of record is the Plan on #2137. Stage 0 (measure and
-decide) is epic #6338. How a module moves behind that layer, and the files to
-copy: [data-access-pattern](../practice/data-access-pattern.md).
+unchanged (`#2137`). On **7 Dec 2026**, the founder approved the fast-track
+execution plan **`1A 2A 3A 4A`** in
+[fast-track-plan.md](../../docs/migration/fast-track-plan.md) (running Neon PG
+19 alongside Customer Web → Cloudflare Workers `#6394`, switching Postgres
+adapters to direct `pg` + shared core-table repos, and fast-tracking the
+remaining 44 Stage 1 files). How a module moves behind that layer:
+[data-access-pattern](../practice/data-access-pattern.md).
 
 ## State of the Neon project (set up 14 Nov 2026)
 
@@ -107,6 +113,7 @@ run.
 
 ## Pointers
 
+- [fast-track-plan.md](../../docs/migration/fast-track-plan.md): approved 7 Dec 2026 execution plan (`1A 2A 3A 4A`) for Phases 0–4 + Track B (`#6394`) + Track C (`#6446`).
 - The Plan on #2137: the route, the stages, the gates, the costs and the later
   calls.
 - Epic #6338: the Stage 0 tickets and who builds each.

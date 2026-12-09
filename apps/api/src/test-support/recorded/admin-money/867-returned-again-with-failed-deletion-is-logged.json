@@ -1,0 +1,114 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-request-withdraw",
+    "headers": {
+      "content-type": "multipart/form-data; boundary=SyntheticBoundary31a"
+    },
+    "body": "--SyntheticBoundary31a\r\nContent-Disposition: form-data; name=\"id\"\r\n\r\n6405031a0200000000000028\r\n--SyntheticBoundary31a\r\nContent-Disposition: form-data; name=\"status\"\r\n\r\nreturned\r\n--SyntheticBoundary31a\r\nContent-Disposition: form-data; name=\"return_reason\"\r\n\r\nSynthetic bank return\r\n--SyntheticBoundary31a\r\nContent-Disposition: form-data; name=\"file\"; filename=\"evidence-40.png\"\r\nContent-Type: image/png\r\n\r\nsynthetic image bytes of evidence-40.png\r\n--SyntheticBoundary31a--\r\n"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "642",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"282-K7rCJu/IywcQ5TKrVfexXEGGKMs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "conversion_id": [],
+      "mycashback_id": [],
+      "mycashback_voided_at": null,
+      "mycashback_void_reason": null,
+      "chain_record_attempts": 0,
+      "flagged": false,
+      "payout_correction_fields": [],
+      "withdraw_mode": "auto",
+      "_id": "6405031a0200000000000028",
+      "user_id": "6405031a0100000000000001",
+      "method": "bank_transfer",
+      "status": "returned",
+      "amount_total": 100,
+      "amount_net": 99,
+      "percent_fee": 1,
+      "withdraw_fee_final": 1,
+      "currency": "THB",
+      "bank_name": "Kasikornbank",
+      "account_number": "000-0-000040",
+      "account_name": "Synthetic Account 40",
+      "market": "TH",
+      "createdAt": "2026-11-02T21:00:00.000Z",
+      "updatedAt": "2026-11-02T21:00:00.000Z",
+      "slip_file": "withdraw-slips/synthetic-existing-40.png"
+    }
+  },
+  "effects": {
+    "wire": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"6405031a0100000000000001\"}},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"6405031a0200000000000028\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true,\"autocommit\":false,\"startTransaction\":true}"
+    ],
+    "ordered": [
+      {
+        "op": "find",
+        "collection": "withdraws",
+        "filter": {
+          "_id": {
+            "$oid": "6405031a0200000000000028"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "return_reason": 0,
+          "return_evidence_file": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "6405031a0100000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "rows": {},
+    "activity": [],
+    "media": [
+      [
+        "upload",
+        {
+          "originalname": "evidence-40.png",
+          "mimetype": "image/png",
+          "size": 40,
+          "bytes": "synthetic image bytes of evidence-40.png",
+          "folder": "withdraw-slips"
+        }
+      ],
+      [
+        "deleteStored",
+        "withdraw-slips/synthetic-uploaded-evidence-40.png"
+      ]
+    ],
+    "outside": [],
+    "fx": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.warn",
+        "args": [
+          "Unused returned-transfer evidence could not be deleted."
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

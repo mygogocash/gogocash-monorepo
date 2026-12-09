@@ -1,7 +1,14 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Types, type ClientSession, type Model } from 'mongoose';
+import type { Pool } from 'pg';
 
+import {
+  requirePlainString,
+  requireStrictFiniteNumber,
+} from 'src/common/mongo-query';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import { Brand } from 'src/brand/schemas/brand.schema';
 import { BrandRoute } from 'src/brand/schemas/brand-route.schema';
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
@@ -9,6 +16,7 @@ import {
   duplicateIn,
   isMongoDuplicateKey,
   mongoSessionOf,
+  POSTGRES_POOL_MISSING_MESSAGE,
 } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import { plainRows } from 'src/offer/offer-plain-rows';
@@ -34,6 +42,7 @@ import {
   type OfferRow,
   type RouteRow,
 } from './brand-grouping.port';
+import { PostgresBrandGroupingAdapter } from './brand-grouping.postgres.adapter';
 import {
   BrandGrouping,
   type BrandGroupingBrandSnapshot,
@@ -41,10 +50,9 @@ import {
 } from './brand-grouping.schema';
 import {
   duplicateHeldElsewhereOf,
-  holdInvolveDuplicates,
   type InvolveDuplicateRead,
   involveDuplicateFilter,
-  rowsSplitFromDuplicate,
+  rowsSplitFromDuplicateOf,
 } from './involve-duplicate';
 
 // #5549: `offer_id` tells Involve's duplicate rows of one campaign apart.
@@ -70,9 +78,9 @@ const optionsOf = (
   tx ? { session: mongoSessionOf(tx) } : undefined;
 
 /**
- * The duplicate helpers (`involve-duplicate.ts`) build their filter from the
- * rows they are given, and they were given rows with ObjectId ids: they still
- * are, so the call they make is the one they made.
+ * The duplicate filter (`involveDuplicateFilter`) is built from the rows it is
+ * given, and the service gave the helpers rows with ObjectId ids: it still
+ * gets them, so the call sent is the one the helpers sent.
  */
 const withObjectIds = (rows: readonly InvolveOfferRow[]) =>
   rows.map((row) => ({ ...row, _id: oid(row._id) }));
@@ -144,10 +152,12 @@ function refusedCreate(error: unknown, tx: TransactionToken | null): never {
  *   service read only 11000 before the move; the other two forms come from
  *   old servers and bulk writes, and no write here sends them.
  *
- * The involve duplicate helpers (`involve-duplicate.ts`) are called with this
- * adapter's own offer model, as the service called them, except
- * `duplicateHeldElsewhere`: its read is this adapter's own offer-model call
- * and `involve-duplicate.ts` keeps the decision (`duplicateHeldElsewhereOf`).
+ * The Involve duplicate reads and holds (`offersSplitFromDuplicate`,
+ * `duplicateHeldElsewhere`, `holdDuplicates`) are this adapter's own
+ * offer-model calls, sent as the helpers of `involve-duplicate.ts` sent them
+ * (#6402 Part 39); that file keeps the filter and the decisions
+ * (`involveDuplicateFilter`, `rowsSplitFromDuplicateOf`,
+ * `duplicateHeldElsewhereOf`).
  * The brand a copy holds is read whole and put back with the raw driver
  * (`collection.insertOne`), as Undo did, so the row comes back exactly as it
  * was.
@@ -170,8 +180,9 @@ export class MongoBrandGroupingAdapter extends BrandGroupingPort {
   // -------------------------------------------------------------------
 
   async findGroupingByRequest(requestId: string): Promise<GroupingRow | null> {
+    const safeRequestId = requirePlainString(requestId, 'request id');
     const row = await this.groupingModel
-      .findOne({ request_id: requestId })
+      .findOne({ request_id: safeRequestId })
       .lean();
     return row ? rowOf<GroupingRow>(row) : null;
   }
@@ -185,15 +196,19 @@ export class MongoBrandGroupingAdapter extends BrandGroupingPort {
     scope: GroupingScope,
     limit: number,
   ): Promise<GroupingRow[]> {
+    const safeLimit = requireStrictFiniteNumber(limit, 'limit');
     const filter: Record<string, unknown> = {};
-    if (scope.by === 'market') filter.country = scope.market;
-    else if (scope.by === 'markets') {
-      filter.country = { $in: [...scope.markets] };
+    if (scope.by === 'market') {
+      filter.country = requirePlainString(scope.market, 'market');
+    } else if (scope.by === 'markets') {
+      filter.country = {
+        $in: scope.markets.map((m) => requirePlainString(m, 'market')),
+      };
     }
     const rows = await this.groupingModel
       .find(filter)
       .sort({ applied_at: -1 })
-      .limit(limit)
+      .limit(safeLimit)
       .lean();
     return rowsOf<GroupingRow>(rows);
   }
@@ -266,11 +281,15 @@ export class MongoBrandGroupingAdapter extends BrandGroupingPort {
     rows: readonly InvolveOfferRow[],
     brandId: string | null,
   ): Promise<ReadonlySet<string>> {
-    return rowsSplitFromDuplicate(
-      this.offerModel,
-      withObjectIds(rows),
-      brandId,
-    );
+    const offerRows = withObjectIds(rows);
+    const filter = involveDuplicateFilter(offerRows);
+    if (!filter) return new Set();
+    const duplicates = (await this.offerModel
+      .find(filter as never)
+      .select('offer_id brand_id')
+      .lean()
+      .exec()) as unknown as InvolveDuplicateRead[];
+    return rowsSplitFromDuplicateOf(offerRows, duplicates, brandId);
   }
 
   // -------------------------------------------------------------------
@@ -444,12 +463,30 @@ export class MongoBrandGroupingAdapter extends BrandGroupingPort {
     brandId: string,
     tx: TransactionToken | null,
   ): Promise<boolean> {
-    return holdInvolveDuplicates(
-      this.offerModel,
-      withObjectIds(rows),
-      oid(brandId),
-      tx ? mongoSessionOf(tx) : undefined,
-    );
+    const offerRows = withObjectIds(rows);
+    const holder = oid(brandId);
+    // Read before the early return: a token no unit made is refused even when
+    // no row is an Involve row, as the adapter refused it before Part 39.
+    const session = sessionOrNull(tx);
+    const filter = involveDuplicateFilter(offerRows);
+    if (!filter) return true;
+    const duplicates = (await this.offerModel
+      .find(filter as never)
+      .select('_id')
+      .session(session)
+      .lean()
+      .exec()) as unknown as Array<{ _id: Types.ObjectId }>;
+    // Written, not only read: a racing grouping, Attach or join of the
+    // duplicate then conflicts with this write unit. Only `updatedAt` changes.
+    for (const duplicate of duplicates) {
+      const res = await this.offerModel.updateOne(
+        { _id: duplicate._id, brand_id: { $in: [null, holder] } },
+        { $set: { updatedAt: new Date() } },
+        session ? { session } : undefined,
+      );
+      if (res.matchedCount !== 1) return false;
+    }
+    return true;
   }
 
   async touchLiveBrand(
@@ -633,5 +670,32 @@ export class MongoBrandGroupingAdapter extends BrandGroupingPort {
 
 export const BRAND_GROUPING_PORT_PROVIDER: Provider = {
   provide: BrandGroupingPort,
-  useClass: MongoBrandGroupingAdapter,
+  useFactory: (
+    pool?: Pool | null,
+    offerModel?: Model<Offer>,
+    brandModel?: Model<Brand>,
+    groupingModel?: Model<BrandGrouping>,
+    routeModel?: Model<BrandRoute>,
+  ): BrandGroupingPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      return new PostgresBrandGroupingAdapter(pool);
+    }
+    if (!offerModel || !brandModel || !groupingModel || !routeModel) {
+      throw new Error('Models are missing for BrandGroupingPort');
+    }
+    return new MongoBrandGroupingAdapter(
+      offerModel,
+      brandModel,
+      groupingModel,
+      routeModel,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+    { token: getModelToken(Brand.name), optional: true },
+    { token: getModelToken(BrandGrouping.name), optional: true },
+    { token: getModelToken(BrandRoute.name), optional: true },
+  ],
 };

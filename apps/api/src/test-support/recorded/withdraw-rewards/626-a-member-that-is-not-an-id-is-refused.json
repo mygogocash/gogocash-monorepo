@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/create-conversion-reward",
+    "headers": {
+      "idempotency-key": "k-626",
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "reward_type": "Synthetic giveaway",
+      "reward_amount": 125.5,
+      "reward_currency": "THB",
+      "user": "not-an-id"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "139",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8b-g+ClPpu4I9zzal/NYGcWZ29WWgU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "user must be a mongodb id",
+      "timestamp": "2099-11-15T15:26:00.000Z",
+      "path": "/withdraw/create-conversion-reward"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/create-conversion-reward -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "board": [],
+    "outside": []
+  }
+}

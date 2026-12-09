@@ -1,0 +1,45 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/wallets/cashback-request/64051212",
+    "body": {
+      "action": "approve"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "134",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"86-iVFyqSiO9HpVEVZMxN5VMlRYQLM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "User not found",
+      "timestamp": "2099-11-15T08:37:00.000Z",
+      "path": "/admin/wallets/cashback-request/64051212"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_id\":64051212,\"offer_name\":\"Extra cashback\",\"conversion_status\":\"pending\"},\"limit\":1,\"singleBatch\":true,\"autocommit\":false,\"startTransaction\":true}",
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"conversion_id\":64051212,\"offer_name\":\"Extra cashback\",\"conversion_status\":\"pending\"}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"autocommit\":false}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_id\":64051212,\"offer_name\":\"Extra cashback\",\"conversion_status\":\"pending\",\"_id\":{\"$oid\":\"640512000000000000000070\"}},\"projection\":{\"user_id\":1,\"aff_sub1\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "abortTransaction"
+    ],
+    "payout_records": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/wallets/cashback-request/64051212 -> 404: User not found",
+          "NotFoundException: User not found"
+        ]
+      }
+    ]
+  }
+}

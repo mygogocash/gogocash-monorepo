@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 
+import { MongoAdminActivityAdapter } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -42,23 +43,6 @@ function offerServiceOver(
   activity: AdminActivityService,
 ) {
   const service = new OfferService(
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    couponModel as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
     {} as never,
     {} as never,
     {} as never,
@@ -112,7 +96,7 @@ suite('Brand coupon saves on a real replica set (#3960)', () => {
     await activityModel.createCollection();
     service = offerServiceOver(
       couponModel,
-      new AdminActivityService(activityModel),
+      new AdminActivityService(new MongoAdminActivityAdapter(activityModel)),
     );
   });
 

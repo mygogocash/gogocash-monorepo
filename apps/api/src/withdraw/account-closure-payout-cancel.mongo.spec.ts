@@ -1,5 +1,7 @@
 import mongoose, { type Connection, type Model, Types } from 'mongoose';
 
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import { MongoAdminActivityAdapter } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -11,6 +13,7 @@ import {
 } from 'src/test-support/local-mongo-uri';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 
+import { MongoAccountClosurePayoutAdapter } from './account-closure-payout.mongo.adapter';
 import { ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY } from './account-closure-payout';
 import {
   ACCOUNT_CLOSURE_PAYOUT_CANCELLED_REASON,
@@ -59,6 +62,13 @@ describeLocalMongo(
     let activityModel: AnyModel;
     let userModel: AnyModel;
     let deps: Parameters<typeof rejectPendingAccountClosurePayout>[0];
+    /** #6405 Part 20b: the sweep's read goes through the port's adapter. */
+    const sweepStore = () =>
+      new MongoAccountClosurePayoutAdapter(
+        userModel as never,
+        withdrawModel as never,
+        {} as never,
+      );
 
     beforeAll(async () => {
       connection = await mongoose
@@ -102,10 +112,17 @@ describeLocalMongo(
         await connection.createCollection(model.collection.collectionName);
       }
       deps = {
-        withdrawModel: withdrawModel as never,
-        userModel: userModel as never,
-        connection,
-        adminActivity: new AdminActivityService(activityModel as never),
+        // #6405 Part 20b: the cancel reads and writes through the port's
+        // adapter, in one TransactionPort run.
+        store: new MongoAccountClosurePayoutAdapter(
+          userModel as never,
+          withdrawModel as never,
+          {} as never,
+        ),
+        transactions: new MongoTransactionAdapter(connection),
+        adminActivity: new AdminActivityService(
+          new MongoAdminActivityAdapter(activityModel as never),
+        ),
         goGoPassBenefitRedemptionModel: gogopass as never,
         withdrawFeeCouponRedemptionModel: couponRedemptions as never,
         withdrawFeeCouponModel: coupons as never,
@@ -230,10 +247,7 @@ describeLocalMongo(
       // and its MyCashback half are still pending.
       const { member, payout } = await file('pending', true);
 
-      const found = await findClosurePayoutsOfCancelledDeletions({
-        withdrawModel,
-        userModel,
-      });
+      const found = await findClosurePayoutsOfCancelledDeletions(sweepStore());
       expect(found).toEqual([member]);
       for (const userId of found) {
         await expect(
@@ -267,7 +281,7 @@ describeLocalMongo(
       expect(locked.withdraw_lock_seq).toBe(1);
 
       await expect(
-        findClosurePayoutsOfCancelledDeletions({ withdrawModel, userModel }),
+        findClosurePayoutsOfCancelledDeletions(sweepStore()),
       ).resolves.toEqual([]);
       expect(await activityModel.countDocuments({})).toBe(1);
     });
@@ -285,7 +299,7 @@ describeLocalMongo(
       await file('rejected');
 
       await expect(
-        findClosurePayoutsOfCancelledDeletions({ withdrawModel, userModel }),
+        findClosurePayoutsOfCancelledDeletions(sweepStore()),
       ).resolves.toEqual([]);
       // Called anyway (the member asked again after the sweep read): the
       // member lock refuses, and nothing is written.

@@ -5,6 +5,8 @@ import mongoose, { type Connection, type Model } from 'mongoose';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { AdminRoleModule } from 'src/admin/roles/admin-role.module';
 import { RolesGuard } from 'src/admin/roles.guard';
+import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
+import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
 import { AFFILIATE_PROVIDERS } from 'src/affiliate/affiliate-provider.interface';
 import { AffiliateProviderRegistry } from 'src/affiliate/affiliate-provider.registry';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
@@ -103,6 +105,10 @@ function partner(source: string) {
       },
     },
     RolesGuard,
+    {
+      provide: AdminScopeService,
+      useValue: { resolveFromRequest: async () => HQ_ACCESS },
+    },
   ],
 })
 class AffiliateCatalogRecordedModule {}

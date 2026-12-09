@@ -1,6 +1,5 @@
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import {
   STABLECOIN_MINIMUM_WITHDRAW_USD,
@@ -8,7 +7,7 @@ import {
   usdLaneCountryCodes,
 } from '@gogocash/contracts';
 
-import { FeeRate, type FeeRateDocument } from './schemas/feeRate.schema';
+import { StablecoinWithdrawFeeSeedPort } from './stablecoin-withdraw-fee-seed.port';
 
 const STABLECOIN_FEE_SEED_ACTOR = 'seed:stablecoin-withdraw-fee';
 
@@ -23,10 +22,7 @@ type RegionRow = {
 export class StablecoinWithdrawFeeSeed implements OnApplicationBootstrap {
   private readonly logger = new Logger(StablecoinWithdrawFeeSeed.name);
 
-  constructor(
-    @InjectModel(FeeRate.name)
-    private readonly feeRateModel: Model<FeeRateDocument>,
-  ) {}
+  constructor(private readonly port: StablecoinWithdrawFeeSeedPort) {}
 
   onApplicationBootstrap(): void {
     void this.seedUsdLaneRules();
@@ -39,7 +35,7 @@ export class StablecoinWithdrawFeeSeed implements OnApplicationBootstrap {
    */
   async seedUsdLaneRules(): Promise<void> {
     try {
-      const doc = await this.feeRateModel.findOne().lean().exec();
+      const doc = await this.port.firstFeeRate();
       if (!doc || !('_id' in doc) || !doc._id) {
         this.logger.warn('stablecoin_withdraw_fee_seed_skipped: no FeeRate');
         return;
@@ -52,22 +48,12 @@ export class StablecoinWithdrawFeeSeed implements OnApplicationBootstrap {
       let inserted = 0;
       for (const iso2 of usdLaneCountryCodes()) {
         if (hasUsdRegion(existing, iso2)) continue;
-        const result = await this.feeRateModel.updateOne(
-          {
-            _id: feeRateId,
-            withdraw_regions: {
-              $not: {
-                $elemMatch: { countryCode: iso2, currency: 'USD' },
-              },
-            },
-          },
-          {
-            $push: {
-              withdraw_regions: usdLaneRule(iso2),
-            },
-          },
+        const pushed = await this.port.pushUsdRegion(
+          feeRateId,
+          iso2,
+          usdLaneRule(iso2),
         );
-        if (result.modifiedCount > 0) {
+        if (pushed) {
           existing.push({
             countryCode: iso2,
             currency: 'USD',

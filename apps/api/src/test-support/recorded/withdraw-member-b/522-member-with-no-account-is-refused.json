@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/withdraw/methods-list"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "116",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"74-xpur3Hpjp1SSiHwB9N8Sgz70k48\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "User not found",
+      "timestamp": "2099-11-15T13:42:00.000Z",
+      "path": "/withdraw/methods-list"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64052b000000000000000063\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /withdraw/methods-list -> 401: User not found",
+          "UnauthorizedException: User not found"
+        ]
+      }
+    ],
+    "balanceGate": []
+  }
+}

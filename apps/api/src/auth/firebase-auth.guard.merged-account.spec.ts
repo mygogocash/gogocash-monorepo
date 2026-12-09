@@ -5,6 +5,7 @@ import {
   FirebaseAuthGuard,
   resetSessionVersionCacheForTests,
 } from './firebase-auth.guard';
+import { MongoMemberGuardAccountsAdapter } from './member-guard-accounts.mongo.adapter';
 import { verifyFirebaseIdTokenWithProject } from './firebase-admin.provider';
 
 jest.mock('./firebase-admin.provider', () => ({
@@ -108,7 +109,7 @@ describe('FirebaseAuthGuard and a merged account (#4336 slice C)', () => {
       }),
     };
     return new FirebaseAuthGuard(
-      makeUserModel(rows) as never,
+      new MongoMemberGuardAccountsAdapter(makeUserModel(rows) as never),
       jwtService as never,
     );
   }
@@ -508,7 +509,7 @@ describe('FirebaseAuthGuard and a merged account (#4336 slice C)', () => {
         })),
       };
       return new FirebaseAuthGuard(
-        makeUserModel(rows) as never,
+        new MongoMemberGuardAccountsAdapter(makeUserModel(rows) as never),
         jwtService as never,
       );
     }

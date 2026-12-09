@@ -10,6 +10,7 @@ import { Types } from 'mongoose';
 
 import { WriteFenceLostError } from 'src/common/scheduler-lock/scheduler-fence';
 import { UserModule } from 'src/user/user.module';
+import { MongoAccountClosurePayoutAdapter } from './account-closure-payout.mongo.adapter';
 import { AccountClosurePayoutService } from './account-closure-payout.service';
 import { WithdrawModule } from './withdraw.module';
 import { BALANCE_READ_FX } from './withdraw.service';
@@ -99,9 +100,11 @@ function arrange(
     setAccountClosurePayoutSweep: jest.fn(),
   };
   const service = new AccountClosurePayoutService(
-    userModel as never,
-    withdrawModel as never,
-    withdrawMethodModel as never,
+    new MongoAccountClosurePayoutAdapter(
+      userModel as never,
+      withdrawModel as never,
+      withdrawMethodModel as never,
+    ),
     withdrawService as never,
     marketAvailability as never,
     userService as never,

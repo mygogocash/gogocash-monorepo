@@ -427,4 +427,32 @@ describe('MongoShopLinksAdapter calls (#6402 Part 30)', () => {
     ).resolves.toEqual({ inserted: 0, matched: 0 });
     expect(bulkWrite).not.toHaveBeenCalled();
   });
+
+  it('rejects NoSQL injection objects in findProgramme, findProgrammes, and updateShopLink', async () => {
+    const findById = jest.fn();
+    const find = jest.fn();
+    const findOneAndUpdate = jest.fn();
+    const adapter = new MongoShopLinksAdapter(
+      { findOneAndUpdate } as never,
+      standIn().model as never,
+      { findById, find } as never,
+      standIn().model as never,
+    );
+
+    await expect(adapter.findProgramme({ $ne: null } as never)).rejects.toThrow(
+      /not valid/,
+    );
+    await expect(
+      adapter.findProgrammes([{ $ne: null } as never]),
+    ).rejects.toThrow(/not valid/);
+    await expect(
+      adapter.updateShopLink({ $ne: null }, { updated_by: 'ops' }),
+    ).rejects.toThrow(/not valid/);
+    await expect(
+      adapter.updateShopLink(SHOP, { $set: { hacked: true } } as never),
+    ).rejects.toThrow(/not valid/);
+    expect(findById).not.toHaveBeenCalled();
+    expect(find).not.toHaveBeenCalled();
+    expect(findOneAndUpdate).not.toHaveBeenCalled();
+  });
 });

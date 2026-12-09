@@ -5,8 +5,7 @@ import {
   Optional,
   UnauthorizedException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { isValidObjectId, Model, Types } from 'mongoose';
+import { isValidObjectId, Types } from 'mongoose';
 import {
   evaluatePayoutIdentifier,
   isPayoutRailAllowedForMarket,
@@ -16,7 +15,6 @@ import {
 import { WriteFenceLostError } from 'src/common/scheduler-lock/scheduler-fence';
 import { CountriesService } from 'src/countries/countries.service';
 import { MarketAvailabilityService } from 'src/market-availability/market-availability.service';
-import { User } from 'src/user/schemas/user.schema';
 import { UserService } from 'src/user/user.service';
 import type { FxReadOptions } from 'src/utils/helper';
 import {
@@ -35,11 +33,13 @@ import {
   type AccountClosurePayoutCancelOutcome,
   findClosurePayoutsOfCancelledDeletions,
 } from './account-closure-payout-cancel';
+import {
+  type AccountClosureMember,
+  AccountClosurePayoutPort,
+} from './account-closure-payout.port';
 import { CreateWithdrawDto } from './dto/create-withdraw.dto';
 import { isPayoutValidationEnforced } from './dto/payout.validators';
 import { resolveBaseWithdrawFee } from './resolve-withdraw-fee';
-import { Withdraw } from './schemas/withdraw.schema';
-import { WithdrawMethod } from './schemas/withdrawMethod.schema';
 import {
   WithdrawalsBrakeError,
   isWithdrawalRequestsEnabledForMarket,
@@ -54,13 +54,6 @@ export type AccountClosurePayoutSweepCounts = {
   /** Kept as they are: asked to delete again, already released, or sent. */
   kept: number;
   failed: number;
-};
-
-type ClosureMember = {
-  market?: unknown;
-  wallet_frozen?: unknown;
-  anonymized_at?: unknown;
-  deletion_requested_at?: unknown;
 };
 
 /**
@@ -94,12 +87,13 @@ function closureUserRef(userId: string): string {
 export class AccountClosurePayoutService implements OnModuleInit {
   private readonly logger = new Logger(AccountClosurePayoutService.name);
 
+  /**
+   * #6405 Part 20a: the plan's member, closure-key and method reads go
+   * through `store` (AccountClosurePayoutPort). Part 20b: so does the daily
+   * sweep's read (`findClosurePayoutsOfCancelledDeletions`).
+   */
   constructor(
-    @InjectModel(User.name) private readonly userModel: Model<User>,
-    @InjectModel(Withdraw.name)
-    private readonly withdrawModel: Model<Withdraw>,
-    @InjectModel(WithdrawMethod.name)
-    private readonly withdrawMethodModel: Model<WithdrawMethod>,
+    private readonly store: AccountClosurePayoutPort,
     private readonly withdrawService: WithdrawService,
     private readonly marketAvailability: MarketAvailabilityService,
     private readonly userService: UserService,
@@ -151,10 +145,7 @@ export class AccountClosurePayoutService implements OnModuleInit {
       );
       return { found: 0, rejected: 0, kept: 0, failed: 0 };
     }
-    const memberIds = await findClosurePayoutsOfCancelledDeletions({
-      withdrawModel: this.withdrawModel,
-      userModel: this.userModel,
-    });
+    const memberIds = await findClosurePayoutsOfCancelledDeletions(this.store);
     const counts: AccountClosurePayoutSweepCounts = {
       found: memberIds.length,
       rejected: 0,
@@ -349,15 +340,8 @@ export class AccountClosurePayoutService implements OnModuleInit {
     };
   }
 
-  private async loadMember(userId: string): Promise<ClosureMember> {
-    const member = (await this.userModel
-      .findById(new Types.ObjectId(userId), {
-        market: 1,
-        wallet_frozen: 1,
-        anonymized_at: 1,
-        deletion_requested_at: 1,
-      })
-      .lean()) as ClosureMember | null;
+  private async loadMember(userId: string): Promise<AccountClosureMember> {
+    const member = await this.store.closureMember(new Types.ObjectId(userId));
     if (!member) {
       throw new UnauthorizedException({ message: 'User not found' });
     }
@@ -366,7 +350,7 @@ export class AccountClosurePayoutService implements OnModuleInit {
 
   private async planFor(
     userId: string,
-    member: ClosureMember,
+    member: AccountClosureMember,
     fx?: FxReadOptions,
   ): Promise<AccountClosurePayoutPlan> {
     if (member.anonymized_at) return this.notPayable('anonymized');
@@ -400,20 +384,15 @@ export class AccountClosurePayoutService implements OnModuleInit {
       return this.notPayable('below_minimum', amount, minWithdraw);
     }
     const ownerId = new Types.ObjectId(userId);
-    const existing = await this.withdrawModel
-      .findOne(
-        {
-          user_id: ownerId,
-          idempotency_key: ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
-        },
-        { _id: 1 },
-      )
-      .lean();
+    const existing = await this.store.filedClosurePayout(
+      ownerId,
+      ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
+    );
     if (existing) {
       return this.notPayable('already_filed', amount, minWithdraw);
     }
     const method = pickClosurePayoutMethod(
-      await this.withdrawMethodModel.find({ user_id: ownerId }).lean(),
+      await this.store.savedMethods(ownerId),
     );
     if (!method) {
       return this.notPayable('no_bank_method', amount, minWithdraw);

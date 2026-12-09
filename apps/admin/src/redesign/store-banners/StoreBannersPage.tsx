@@ -5,6 +5,7 @@ import { useCallback, useMemo, useState } from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { safeMediaSrc } from "@/lib/securityPrimitives";
 import type { CatalogBanner } from "@/types/catalog";
 
 import PageHeader from "../PageHeader";
@@ -121,13 +122,18 @@ export default function StoreBannersPage() {
         key: "picture",
         header: "Picture",
         width: "72px",
-        cell: (row) => (
-          <img
-            src={row.image_url}
-            alt=""
-            className="border-ggc-line bg-ggc-subtle rounded-ggc-lg size-12 border object-cover"
-          />
-        ),
+        cell: (row) => {
+          const safeSrc = safeMediaSrc(row.image_url);
+          return safeSrc ? (
+            <img
+              src={safeSrc}
+              alt=""
+              className="border-ggc-line bg-ggc-subtle rounded-ggc-lg size-12 border object-cover"
+            />
+          ) : (
+            <span className="border-ggc-line bg-ggc-subtle rounded-ggc-lg block size-12 border" />
+          );
+        },
       },
       {
         key: "title",

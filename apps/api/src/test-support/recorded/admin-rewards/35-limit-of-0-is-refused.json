@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/rewards?limit=0"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "153",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"99-XWpDFNNVUyn7ZLP5wQaiFnyTGNQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "limit must be an integer between 1 and 100",
+      "timestamp": "2099-11-15T05:35:00.000Z",
+      "path": "/admin/rewards?limit=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/rewards?limit=[redacted] -> 400: limit must be an integer between 1 and 100",
+          "BadRequestException: limit must be an integer between 1 and 100"
+        ]
+      }
+    ]
+  }
+}

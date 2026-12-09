@@ -1,8 +1,14 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model, QueryFilter, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import {
+  mongoSessionOf,
+  POSTGRES_POOL_MISSING_MESSAGE,
+} from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 
 import { Offer, type OfferDocument } from '../offer/schemas/offer.schema';
@@ -14,6 +20,7 @@ import {
   type ProgramMarketsRow,
   type StoredCountriesRow,
 } from './brand-countries.port';
+import { PostgresBrandCountriesAdapter } from './brand-countries.postgres.adapter';
 import { shopSlugTakenFilter } from './brand-slug';
 import { Brand, type BrandDocument } from './schemas/brand.schema';
 
@@ -135,8 +142,33 @@ export class MongoBrandCountriesAdapter extends BrandCountriesPort {
   }
 }
 
-/** The brand countries port, on MongoDB, for a module's providers. */
+/**
+ * The brand countries port, switching on `DATA_STORE` (`mongo` default,
+ * `postgres` fail-closed when `POSTGRES_POOL` is missing).
+ */
 export const BRAND_COUNTRIES_PORT_PROVIDER: Provider = {
   provide: BrandCountriesPort,
-  useClass: MongoBrandCountriesAdapter,
+  useFactory: (
+    pool?: Pool | null,
+    brandModel?: Model<BrandDocument>,
+    offerModel?: Model<OfferDocument>,
+  ): BrandCountriesPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresBrandCountriesAdapter(pool);
+    }
+    if (!brandModel || !offerModel) {
+      throw new Error(
+        'BrandCountriesPort requires Brand and Offer models on MongoDB.',
+      );
+    }
+    return new MongoBrandCountriesAdapter(brandModel, offerModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Brand.name), optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+  ],
 };

@@ -17,8 +17,11 @@ const controllerSource = readFileSync(
   resolve(here, "../../../../../api/src/admin/admin.controller.ts"),
   "utf8",
 );
-const adminServiceSource = readFileSync(
-  resolve(here, "../../../../../api/src/admin/admin.service.ts"),
+const adminConversionAdapterSource = readFileSync(
+  resolve(
+    here,
+    "../../../../../api/src/admin/admin-conversion.mongo.adapter.ts",
+  ),
   "utf8",
 );
 const statusLibSource = readFileSync(
@@ -157,7 +160,7 @@ describe("conversion status control honesty", () => {
   });
 
   it("the conversion list projects the refusal stamp the Release control keys on", () => {
-    expect(adminServiceSource).toContain(
+    expect(adminConversionAdapterSource).toContain(
       "release_refused_reason: '$raw.release_refused_reason'",
     );
   });

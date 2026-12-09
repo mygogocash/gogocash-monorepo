@@ -26,10 +26,10 @@ export type RelinkCatalogRow = {
   product_type?: unknown;
 };
 
-type OfferWriter = {
-  updateOne: (
-    filter: Record<string, unknown>,
-    update: Record<string, unknown>,
+export type OfferRelinkWriter = {
+  applyRelinkPatch: (
+    id: Types.ObjectId,
+    setFields: Record<string, unknown>,
     options?: { session?: ClientSession },
   ) => Promise<unknown>;
 };
@@ -45,7 +45,7 @@ type OfferWriter = {
  * revives also clears the saved hide reason (#4108).
  */
 export async function relinkMissingInvolveTrackingIdentities(
-  offerModel: OfferWriter,
+  offerWriter: OfferRelinkWriter,
   rows: readonly RelinkCatalogRow[],
   feed: readonly InvolveTrackingFeedRow[],
   now: Date,
@@ -86,11 +86,7 @@ export async function relinkMissingInvolveTrackingIdentities(
       set.partner_availability === 'available'
         ? { ...set, ...PARTNER_HIDDEN_CLEARED }
         : set;
-    await offerModel.updateOne(
-      { _id: row._id },
-      { $set: setFields },
-      writeOptions,
-    );
+    await offerWriter.applyRelinkPatch(row._id, setFields, writeOptions);
     claimedFeedOfferIds.add(patch.provider_offer_id);
   }
   return claimedFeedOfferIds;

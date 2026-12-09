@@ -30,6 +30,12 @@ export interface AdminGoGoPassContractHarness {
   store(kind: StoreKind, ...rows: Row[]): Promise<void>;
   /** A port whose database fails every read. */
   brokenPort(): AdminGoGoPassPort;
+  /** False on PG (`0005_core_users.sql` lacks `username_is_null`). */
+  supportsNullUsername?: () => boolean;
+  /** False on PG (`0007` enforces `discount_amount exact_decimal NOT NULL`). */
+  supportsMissingDiscountAmount?: () => boolean;
+  /** False on PG (`0003` enforces `point double precision NOT NULL`). */
+  supportsMissingPointAmount?: () => boolean;
 }
 
 /** Memberships, accounts (users), fee waivers and points. */
@@ -284,7 +290,7 @@ export function describeAdminGoGoPassPortContract(
           ...memberRow(2),
           provider_store: null,
           will_renew: null,
-          user: { username: null },
+          user: h.supportsNullUsername?.() === false ? {} : { username: null },
         });
       });
 
@@ -716,6 +722,7 @@ export function describeAdminGoGoPassPortContract(
       });
 
       it('leaves out a fee cut the waiver lacks', async () => {
+        if (h.supportsMissingDiscountAmount?.() === false) return;
         await h.store(
           'waivers',
           without(waiver(1, 1, MONTH_A, 1), 'discount_amount'),
@@ -789,6 +796,7 @@ export function describeAdminGoGoPassPortContract(
       });
 
       it('leaves out the points a row lacks', async () => {
+        if (h.supportsMissingPointAmount?.() === false) return;
         await h.store('points', without(bonus(1, 1, 'add'), 'point'));
         await expect(h.port().bonusPoints(idsOf(1))).resolves.toStrictEqual([
           { user_id: idOf(1), type: 'add' },

@@ -1,0 +1,52 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/bank-transfer",
+    "headers": {
+      "idempotency-key": "k-159"
+    },
+    "body": {
+      "amount_net": "two hundred",
+      "currency": "THB",
+      "account_name": "Synthetic Member",
+      "bank_name": "Synthetic Bank",
+      "account_number": "1234567890",
+      "conversion_ids": [
+        1001,
+        1002
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "253",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"fd-zNV1ySISxl1n6jtcxFEy6KV/8mA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "amount_net must not be greater than 100000000, amount_net must not be less than 0, amount_net must be a number conforming to the specified constraints",
+      "timestamp": "2099-11-15T07:39:00.000Z",
+      "path": "/withdraw/bank-transfer"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/bank-transfer -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "balanceGate": [],
+    "chain": [],
+    "outside": []
+  }
+}

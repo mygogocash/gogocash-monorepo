@@ -5,7 +5,11 @@ import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 
 import { Brand } from 'src/brand/schemas/brand.schema';
-import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import {
+  MongoTransactionAdapter,
+  POSTGRES_POOL_MISSING_MESSAGE,
+} from 'src/data-access/transaction.mongo.adapter';
 import { Coupon } from 'src/offer/schemas/coupon.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
@@ -15,6 +19,7 @@ import {
   MongoBrandPagesAdapter,
 } from './brand-pages.mongo.adapter';
 import { BrandPagesPort } from './brand-pages.port';
+import { PostgresBrandPagesAdapter } from './brand-pages.postgres.adapter';
 import { ADAPTER_CASES } from './testing/brand-pages-adapter-calls';
 import { FakeBrandPagesStore } from './testing/fake-brand-pages-models';
 
@@ -47,11 +52,49 @@ describe('BrandPagesPort wiring (#6402 Part 40a)', () => {
     port = moduleRef.get(BrandPagesPort);
   });
 
-  it('provides the MongoDB adapter for the port', () => {
+  it('provides the MongoDB adapter for the port by default', () => {
     expect(port).toBeInstanceOf(MongoBrandPagesAdapter);
-    expect(BRAND_PAGES_PORT_PROVIDER).toEqual({
+    expect(BRAND_PAGES_PORT_PROVIDER).toMatchObject({
       provide: BrandPagesPort,
-      useClass: MongoBrandPagesAdapter,
+      useFactory: expect.any(Function),
+    });
+  });
+
+  describe('DATA_STORE=postgres switching', () => {
+    const prevStore = process.env.DATA_STORE;
+    const prevUrl = process.env.POSTGRES_URL;
+
+    afterEach(() => {
+      if (prevStore === undefined) delete process.env.DATA_STORE;
+      else process.env.DATA_STORE = prevStore;
+      if (prevUrl === undefined) delete process.env.POSTGRES_URL;
+      else process.env.POSTGRES_URL = prevUrl;
+    });
+
+    it('provides PostgresBrandPagesAdapter when DATA_STORE=postgres and pool is present', async () => {
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL =
+        'postgres://postgres:postgres@127.0.0.1:5432/gogocash?sslmode=require';
+      const pgRef = await Test.createTestingModule({
+        providers: [
+          BRAND_PAGES_PORT_PROVIDER,
+          { provide: POSTGRES_POOL, useValue: { query: jest.fn() } },
+        ],
+      }).compile();
+      expect(pgRef.get(BrandPagesPort)).toBeInstanceOf(
+        PostgresBrandPagesAdapter,
+      );
+    });
+
+    it('fails closed when DATA_STORE=postgres and POSTGRES_POOL is missing', async () => {
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL =
+        'postgres://postgres:postgres@127.0.0.1:5432/gogocash?sslmode=require';
+      await expect(
+        Test.createTestingModule({
+          providers: [BRAND_PAGES_PORT_PROVIDER],
+        }).compile(),
+      ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
     });
   });
 

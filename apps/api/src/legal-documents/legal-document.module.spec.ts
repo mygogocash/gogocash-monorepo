@@ -36,9 +36,11 @@ describe('LegalDocumentModule wiring (#6396 Parts 7 and 8)', () => {
     [];
 
   it('provides the legal documents port and the transaction port', () => {
-    expect(metadata(MODULE_METADATA.PROVIDERS)).toEqual(
+    const providers = metadata(MODULE_METADATA.PROVIDERS);
+    expect(providers).toEqual(
       expect.arrayContaining([
-        LEGAL_DOCUMENTS_PORT_PROVIDER,
+        MongoLegalDocumentsAdapter,
+        expect.objectContaining({ provide: LegalDocumentsPort }),
         TRANSACTION_PORT_PROVIDER,
         LegalDocumentService,
       ]),

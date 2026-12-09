@@ -1,9 +1,5 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 
-import { UserAdmin } from '../user-admin/schemas/user-admin.schema';
-import { AdminRegion } from './admin-region.schema';
 import {
   HQ_ACCESS,
   SEA_ADMIN_REGION,
@@ -13,6 +9,7 @@ import {
   presentAdminGeo,
   resolveAccessFromUser,
 } from './admin-geo-scope';
+import { AdminScopePort } from './admin-scope.port';
 
 type AdminRequestUser = {
   sub?: string;
@@ -33,12 +30,8 @@ function delay(ms: number): Promise<void> {
 export class AdminScopeService implements OnModuleInit {
   private readonly logger = new Logger(AdminScopeService.name);
 
-  constructor(
-    @InjectModel(AdminRegion.name)
-    private readonly regionModel: Model<AdminRegion>,
-    @InjectModel(UserAdmin.name)
-    private readonly userAdminModel: Model<UserAdmin>,
-  ) {}
+  // The regions and the stored admin, behind the scope port (#6402 Part 18b).
+  constructor(private readonly store: AdminScopePort) {}
 
   // Retry the seed instead of dying on the first failure (#2453). A Mongo blip
   // during a deploy window used to fail the whole boot: three preview deploys
@@ -64,23 +57,11 @@ export class AdminScopeService implements OnModuleInit {
   }
 
   private async seedDefaultRegion(): Promise<void> {
-    await this.regionModel
-      .updateOne(
-        { slug: SEA_ADMIN_REGION.slug },
-        {
-          $setOnInsert: {
-            slug: SEA_ADMIN_REGION.slug,
-            label: SEA_ADMIN_REGION.label,
-            countryCodes: [...SEA_ADMIN_REGION.countryCodes],
-          },
-        },
-        { upsert: true },
-      )
-      .exec();
+    await this.store.seedRegion(SEA_ADMIN_REGION);
   }
 
   async listRegions(): Promise<AdminRegionRecord[]> {
-    const rows = await this.regionModel.find().sort({ slug: 1 }).lean().exec();
+    const rows = await this.store.listRegions();
     if (rows.length === 0) return [SEA_ADMIN_REGION];
     return rows.map((row) => ({
       slug: row.slug,
@@ -105,7 +86,7 @@ export class AdminScopeService implements OnModuleInit {
     }
     const id = user?.sub;
     if (!id) return HQ_ACCESS;
-    const stored = await this.userAdminModel.findById(id).lean().exec();
+    const stored = await this.store.findStoredAdmin(id);
     return this.resolveFromUser(stored);
   }
 

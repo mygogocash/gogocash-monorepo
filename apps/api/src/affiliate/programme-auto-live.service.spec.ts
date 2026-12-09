@@ -1,13 +1,33 @@
 import { ConflictException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { MongoAdminActivityAdapter } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
+import { MongoBrandOpsAdapter } from 'src/brand/brand-ops.mongo.adapter';
+import { MongoBrandRoutesAdapter } from 'src/brand/brand-routes.mongo.adapter';
 import { BrandService } from 'src/brand/brand.service';
 
+import { MongoAffiliateCatalogueAdapter } from './affiliate-catalogue.mongo.adapter';
 import {
   ProgrammeAutoLiveService,
   programmeAutoLiveMode,
 } from './programme-auto-live.service';
+
+/**
+ * #6398 Part 7c: the catalogue adapter over these stand-in models. Nest sets
+ * the Brand model as a property; this spec builds the adapter itself.
+ */
+function catalogueOver(
+  offers: unknown,
+  brands: unknown,
+): MongoAffiliateCatalogueAdapter {
+  const adapter = new MongoAffiliateCatalogueAdapter(
+    offers as never,
+    {} as never,
+  );
+  Object.assign(adapter, { brands });
+  return adapter;
+}
 
 /**
  * #3884 slice 2, dry-run: which waiting Involve programmes the step would take
@@ -121,8 +141,7 @@ function setup(scenario: Scenario = {}) {
     appendRequired: jest.fn(),
   };
   const service = new ProgrammeAutoLiveService(
-    offerModel as never,
-    brandModel as never,
+    catalogueOver(offerModel, brandModel),
     programmeRules as never,
     adminActivity as never,
   );
@@ -679,7 +698,9 @@ describe('person_decided on the audit rows a person writes (#3884 slice 2, revie
 
   it('keeps a row a person took down through the real integration PATCH, read through the real audit trail', async () => {
     const activity = activityCollection();
-    const adminActivity = new AdminActivityService(activity as never);
+    const adminActivity = new AdminActivityService(
+      new MongoAdminActivityAdapter(activity as never),
+    );
     const id = new Types.ObjectId();
     const live = {
       _id: id,
@@ -701,13 +722,31 @@ describe('person_decided on the audit rows a person writes (#3884 slice 2, revie
       const q = { select: () => q, lean: () => Promise.resolve(value) };
       return q;
     };
-    // The real BrandService.updateIntegration (brand.service.ts:2386-2485) on a stub instance.
+    const offerModel = {
+      findOne: jest.fn(() => lean(live)),
+      findOneAndUpdate: jest.fn(async () => takenDown),
+    };
+    // The real BrandService.updateIntegration on a stub instance. Its go-live
+    // read goes through the routes port (#6464 Part 11), and its brand read
+    // and save too (#6464 Part 13), here the real Mongo adapter over the
+    // same brand and offer model stubs the PATCH used before the move.
+    const brandModel = { findById: jest.fn(() => lean(brand)) };
     const brands = Object.assign(Object.create(BrandService.prototype), {
-      brandModel: { findById: jest.fn(() => lean(brand)) },
-      offerModel: {
-        findOne: jest.fn(() => lean(live)),
-        findOneAndUpdate: jest.fn(async () => takenDown),
-      },
+      brandModel,
+      offerModel,
+      brandRoutes: new MongoBrandRoutesAdapter(
+        {} as never,
+        brandModel as never,
+        offerModel as never,
+      ),
+      brandOps: new MongoBrandOpsAdapter(
+        brandModel as never,
+        offerModel as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+      ),
       adminActivity,
       programmeRules: { assertGoLiveAllowed: jest.fn() },
     }) as BrandService;
@@ -717,11 +756,19 @@ describe('person_decided on the audit rows a person writes (#3884 slice 2, revie
       { approved: false, enabled: false } as never,
       { id: 'admin-1', label: 'Admin One' },
     );
+    // The go-live state was read for this brand's own program, by both keys.
+    expect(offerModel.findOne).toHaveBeenCalledWith({
+      _id: id,
+      brand_id: BRAND_ID,
+    });
+    expect(offerModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
     expect(activity.create).toHaveBeenCalledTimes(1);
 
     const service = new ProgrammeAutoLiveService(
-      { find: jest.fn(() => queryOf([takenDown])) } as never,
-      { find: jest.fn(() => queryOf([brand])) } as never,
+      catalogueOver(
+        { find: jest.fn(() => queryOf([takenDown])) },
+        { find: jest.fn(() => queryOf([brand])) },
+      ),
       {
         assertAutoLiveAllowed: jest.fn(() => settle({ viaPartnerTerms: true })),
       } as never,

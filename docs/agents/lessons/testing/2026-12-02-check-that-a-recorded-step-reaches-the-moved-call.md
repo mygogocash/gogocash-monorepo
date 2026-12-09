@@ -1,0 +1,5 @@
+# Check that a recorded step reaches the moved call
+
+- Lesson: Before a move PR cites PR A's recordings as proof, find the step that runs the moved query. Search the recording files and the recorded spec for the field or route that leads to the call (for example `rtk proxy grep -l -i categor apps/api/src/test-support/recorded/brand/*.json`), and read each step's request body. If no step reaches the call, say so in the PR body. The replay then proves only that the module still wires up. The proof of the query is the shared contract on both legs, plus the unit spec that still asserts what the model was sent. Never add or re-record a step during the move.
+- Why: In #6464 Part 2 the brand category read runs only when a create or save sends `categories`, and no step in #7171 or #7176 does (`144-create-found` sends only `brand_name`). The 159 recorded tests passed before and after the move, but they would also pass if the call were dropped. Only the wiring spec catches a module that loses the port provider.
+- Source: #6464 Part 2 PR B (`brand-category-resolver.ts` to `BrandCategoryListPort`)

@@ -15,32 +15,30 @@ import { Category, CategorySchema } from '../src/offer/schemas/category.schema';
 import { Offer, OfferSchema } from '../src/offer/schemas/offer.schema';
 import {
   CATEGORY_INTEGRITY_CALLER_SESSION_PROVIDER,
-  CATEGORY_INTEGRITY_PORT_PROVIDER,
   MongoCategoryIntegrityAdapter,
 } from '../src/policy/category-integrity.mongo.adapter';
+import { CategoryIntegrityPort } from '../src/policy/category-integrity.port';
 import { CategoryIntegrityService } from '../src/policy/category-integrity.service';
-import {
-  MongoPolicyAggregateAdapter,
-  POLICY_AGGREGATE_PORT_PROVIDER,
-} from '../src/policy/policy-aggregate.mongo.adapter';
+import { MongoPolicyAggregateAdapter } from '../src/policy/policy-aggregate.mongo.adapter';
+import { PolicyAggregatePort } from '../src/policy/policy-aggregate.port';
 import { PolicyAggregateService } from '../src/policy/policy-aggregate.service';
 import { TRANSACTION_PORT_PROVIDER } from '../src/data-access/transaction.mongo.adapter';
 import {
   MongoPolicyIntegrityFenceAdapter,
   POLICY_FENCE_CALLER_SESSION_PROVIDER,
-  POLICY_INTEGRITY_FENCE_PORT_PROVIDER,
 } from '../src/policy/policy-integrity-fence.mongo.adapter';
+import { PolicyIntegrityFencePort } from '../src/policy/policy-integrity-fence.port';
 import { PolicyIntegrityFenceService } from '../src/policy/policy-integrity-fence.service';
 import {
   MongoPolicyMediaAssetRegistryAdapter,
-  POLICY_MEDIA_ASSET_REGISTRY_PORT_PROVIDER,
   POLICY_MEDIA_REGISTRY_CALLER_SESSION_PROVIDER,
 } from '../src/policy/policy-media-asset-registry.mongo.adapter';
+import { PolicyMediaAssetRegistryPort } from '../src/policy/policy-media-asset-registry.port';
 import {
   MongoPolicyMediaCleanupAdapter,
   POLICY_MEDIA_CLEANUP_CALLER_SESSION_PROVIDER,
-  POLICY_MEDIA_CLEANUP_PORT_PROVIDER,
 } from '../src/policy/policy-media-cleanup.mongo.adapter';
+import { PolicyMediaCleanupPort } from '../src/policy/policy-media-cleanup.port';
 import { PolicyMediaAssetRegistryService } from '../src/policy/policy-media-asset-registry.service';
 import { PolicyMediaCleanupService } from '../src/policy/policy-media-cleanup.service';
 import { PolicyQaFailureInjectionHook } from '../src/policy/policy-qa-failure-injection.hook';
@@ -174,20 +172,35 @@ suite('PolicyAggregateService — real Mongo rs0 transaction', () => {
       providers: [
         PolicyAggregateService,
         MongoPolicyAggregateAdapter,
-        POLICY_AGGREGATE_PORT_PROVIDER,
+        {
+          provide: PolicyAggregatePort,
+          useExisting: MongoPolicyAggregateAdapter,
+        },
         MongoPolicyIntegrityFenceAdapter,
-        POLICY_INTEGRITY_FENCE_PORT_PROVIDER,
+        {
+          provide: PolicyIntegrityFencePort,
+          useExisting: MongoPolicyIntegrityFenceAdapter,
+        },
         POLICY_FENCE_CALLER_SESSION_PROVIDER,
         TRANSACTION_PORT_PROVIDER,
         PolicyIntegrityFenceService,
         MongoPolicyMediaAssetRegistryAdapter,
-        POLICY_MEDIA_ASSET_REGISTRY_PORT_PROVIDER,
+        {
+          provide: PolicyMediaAssetRegistryPort,
+          useExisting: MongoPolicyMediaAssetRegistryAdapter,
+        },
         POLICY_MEDIA_REGISTRY_CALLER_SESSION_PROVIDER,
         MongoPolicyMediaCleanupAdapter,
-        POLICY_MEDIA_CLEANUP_PORT_PROVIDER,
+        {
+          provide: PolicyMediaCleanupPort,
+          useExisting: MongoPolicyMediaCleanupAdapter,
+        },
         POLICY_MEDIA_CLEANUP_CALLER_SESSION_PROVIDER,
         MongoCategoryIntegrityAdapter,
-        CATEGORY_INTEGRITY_PORT_PROVIDER,
+        {
+          provide: CategoryIntegrityPort,
+          useExisting: MongoCategoryIntegrityAdapter,
+        },
         CATEGORY_INTEGRITY_CALLER_SESSION_PROVIDER,
         CategoryIntegrityService,
         PolicyMediaAssetRegistryService,

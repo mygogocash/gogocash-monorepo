@@ -1,0 +1,700 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/wallets/640511000000000000000001"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "14664",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"3948-0BDtMea4d4hQMoPkpxlNq8KB2xs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "wallet": {
+        "userId": "640511000000000000000001",
+        "userName": "Synthetic One",
+        "email": "member.one@example.invalid",
+        "ggcBalance": 0,
+        "cashbackBalance": 350.25,
+        "pointsBalance": 0,
+        "status": "active",
+        "lastActivity": "2026-11-01T19:41:00.000Z"
+      },
+      "recentTransactions": [
+        {
+          "_id": "640513000000000000000015",
+          "user_id": "640511000000000000000001",
+          "amount_total": 21,
+          "currency": "THB",
+          "status": "pending",
+          "market": "TH",
+          "createdAt": "2026-11-01T03:21:00.000Z",
+          "updatedAt": "2026-11-01T03:21:00.000Z"
+        },
+        {
+          "_id": "640513000000000000000014",
+          "user_id": "640511000000000000000001",
+          "amount_total": 20,
+          "currency": "THB",
+          "status": "paid",
+          "market": "TH",
+          "createdAt": "2026-11-01T03:20:00.000Z",
+          "updatedAt": "2026-11-01T03:20:00.000Z"
+        },
+        {
+          "_id": "640513000000000000000013",
+          "user_id": "640511000000000000000001",
+          "amount_total": 19,
+          "currency": "THB",
+          "status": "pending",
+          "market": "TH",
+          "createdAt": "2026-11-01T03:19:00.000Z",
+          "updatedAt": "2026-11-01T03:19:00.000Z"
+        },
+        {
+          "_id": "640513000000000000000012",
+          "user_id": "640511000000000000000001",
+          "amount_total": 18,
+          "currency": "THB",
+          "status": "paid",
+          "market": "TH",
+          "createdAt": "2026-11-01T03:18:00.000Z",
+          "updatedAt": "2026-11-01T03:18:00.000Z"
+        },
+        {
+          "_id": "640513000000000000000011",
+          "user_id": "640511000000000000000001",
+          "amount_total": 17,
+          "currency": "THB",
+          "status": "pending",
+          "market": "TH",
+          "createdAt": "2026-11-01T03:17:00.000Z",
+          "updatedAt": "2026-11-01T03:17:00.000Z"
+        },
+        {
+          "_id": "640513000000000000000010",
+          "user_id": "640511000000000000000001",
+          "amount_total": 16,
+          "currency": "THB",
+          "status": "paid",
+          "market": "TH",
+          "createdAt": "2026-11-01T03:16:00.000Z",
+          "updatedAt": "2026-11-01T03:16:00.000Z"
+        },
+        {
+          "_id": "64051300000000000000000f",
+          "user_id": "640511000000000000000001",
+          "amount_total": 15,
+          "currency": "THB",
+          "status": "pending",
+          "market": "TH",
+          "createdAt": "2026-11-01T03:15:00.000Z",
+          "updatedAt": "2026-11-01T03:15:00.000Z"
+        },
+        {
+          "_id": "64051300000000000000000e",
+          "user_id": "640511000000000000000001",
+          "amount_total": 14,
+          "currency": "THB",
+          "status": "paid",
+          "market": "TH",
+          "createdAt": "2026-11-01T03:14:00.000Z",
+          "updatedAt": "2026-11-01T03:14:00.000Z"
+        },
+        {
+          "_id": "64051300000000000000000d",
+          "user_id": "640511000000000000000001",
+          "amount_total": 13,
+          "currency": "THB",
+          "status": "pending",
+          "market": "TH",
+          "createdAt": "2026-11-01T03:13:00.000Z",
+          "updatedAt": "2026-11-01T03:13:00.000Z"
+        },
+        {
+          "_id": "64051300000000000000000c",
+          "user_id": "640511000000000000000001",
+          "amount_total": 12,
+          "currency": "THB",
+          "status": "paid",
+          "market": "TH",
+          "createdAt": "2026-11-01T03:12:00.000Z",
+          "updatedAt": "2026-11-01T03:12:00.000Z"
+        },
+        {
+          "_id": "64051300000000000000000b",
+          "user_id": "640511000000000000000001",
+          "amount_total": 11,
+          "currency": "THB",
+          "status": "pending",
+          "market": "TH",
+          "createdAt": "2026-11-01T03:11:00.000Z",
+          "updatedAt": "2026-11-01T03:11:00.000Z"
+        },
+        {
+          "_id": "64051300000000000000000a",
+          "user_id": "640511000000000000000001",
+          "amount_total": 10,
+          "currency": "THB",
+          "status": "paid",
+          "market": "TH",
+          "createdAt": "2026-11-01T03:10:00.000Z",
+          "updatedAt": "2026-11-01T03:10:00.000Z"
+        },
+        {
+          "_id": "640513000000000000000009",
+          "user_id": "640511000000000000000001",
+          "amount_total": 9,
+          "currency": "THB",
+          "status": "pending",
+          "market": "TH",
+          "createdAt": "2026-11-01T03:09:00.000Z",
+          "updatedAt": "2026-11-01T03:09:00.000Z"
+        },
+        {
+          "_id": "640513000000000000000008",
+          "user_id": "640511000000000000000001",
+          "amount_total": 8,
+          "currency": "THB",
+          "status": "paid",
+          "market": "TH",
+          "createdAt": "2026-11-01T03:08:00.000Z",
+          "updatedAt": "2026-11-01T03:08:00.000Z"
+        },
+        {
+          "_id": "640513000000000000000007",
+          "user_id": "640511000000000000000001",
+          "amount_total": 7,
+          "currency": "THB",
+          "status": "pending",
+          "market": "TH",
+          "createdAt": "2026-11-01T03:07:00.000Z",
+          "updatedAt": "2026-11-01T03:07:00.000Z"
+        },
+        {
+          "_id": "640513000000000000000006",
+          "user_id": "640511000000000000000001",
+          "amount_total": 6,
+          "currency": "THB",
+          "status": "paid",
+          "market": "TH",
+          "createdAt": "2026-11-01T03:06:00.000Z",
+          "updatedAt": "2026-11-01T03:06:00.000Z"
+        },
+        {
+          "_id": "640513000000000000000005",
+          "user_id": "640511000000000000000001",
+          "amount_total": 5,
+          "currency": "THB",
+          "status": "pending",
+          "market": "TH",
+          "createdAt": "2026-11-01T03:05:00.000Z",
+          "updatedAt": "2026-11-01T03:05:00.000Z"
+        },
+        {
+          "_id": "640513000000000000000004",
+          "user_id": "640511000000000000000001",
+          "amount_total": 4,
+          "currency": "THB",
+          "status": "paid",
+          "market": "TH",
+          "createdAt": "2026-11-01T03:04:00.000Z",
+          "updatedAt": "2026-11-01T03:04:00.000Z"
+        },
+        {
+          "_id": "640513000000000000000003",
+          "user_id": "640511000000000000000001",
+          "amount_total": 3,
+          "currency": "THB",
+          "status": "pending",
+          "market": "TH",
+          "createdAt": "2026-11-01T03:03:00.000Z",
+          "updatedAt": "2026-11-01T03:03:00.000Z"
+        },
+        {
+          "_id": "640513000000000000000002",
+          "user_id": "640511000000000000000001",
+          "amount_total": 2,
+          "currency": "THB",
+          "status": "paid",
+          "market": "TH",
+          "createdAt": "2026-11-01T03:02:00.000Z",
+          "updatedAt": "2026-11-01T03:02:00.000Z"
+        }
+      ],
+      "user": {
+        "_id": "640511000000000000000001",
+        "email": "member.one@example.invalid",
+        "username": "Synthetic One",
+        "country": "TH",
+        "wallet_frozen": false,
+        "createdAt": "2026-11-01T03:01:00.000Z"
+      },
+      "conversions": [
+        {
+          "_id": "64051200000000000000007a",
+          "conversion_id": 64051222,
+          "offer_name": "Extra cashback",
+          "source": "manual",
+          "conversion_status": "rejected",
+          "payout": 12.5,
+          "currency": "THB",
+          "datetime_conversion": "2026-11-01T05:02:00.000Z",
+          "market": "TH",
+          "user_id": "640511000000000000000001"
+        },
+        {
+          "_id": "640512000000000000000076",
+          "conversion_id": 64051218,
+          "offer_name": "Extra cashback",
+          "source": "manual",
+          "conversion_status": "pending",
+          "payout": 0.30000000000000004,
+          "datetime_conversion": "2026-11-01T04:58:00.000Z",
+          "market": "TH",
+          "user_id": "640511000000000000000001"
+        },
+        {
+          "_id": "640512000000000000000071",
+          "conversion_id": 64051213,
+          "offer_name": "Extra cashback",
+          "source": "manual",
+          "conversion_status": "pending",
+          "payout": 12.5,
+          "currency": "THB",
+          "datetime_conversion": "2026-11-01T04:53:00.000Z",
+          "market": "TH",
+          "user_id": "640511000000000000000001",
+          "aff_sub1": "user_id:640511000000000000000009"
+        },
+        {
+          "_id": "640512000000000000000069",
+          "conversion_id": 64051205,
+          "offer_name": "Extra cashback",
+          "source": "manual",
+          "conversion_status": "pending",
+          "payout": 12.5,
+          "currency": "THB",
+          "datetime_conversion": "2026-11-01T04:45:00.000Z",
+          "market": "TH",
+          "user_id": "640511000000000000000001"
+        },
+        {
+          "_id": "640512000000000000000068",
+          "conversion_id": 64051204,
+          "offer_name": "Synthetic Shop 104",
+          "source": "manual",
+          "conversion_status": "pending",
+          "payout": 12.5,
+          "currency": "THB",
+          "datetime_conversion": "2026-11-01T04:44:00.000Z",
+          "market": "TH",
+          "user_id": "640511000000000000000001"
+        },
+        {
+          "_id": "640512000000000000000067",
+          "conversion_id": 64051203,
+          "offer_name": "Extra cashback",
+          "source": "manual",
+          "conversion_status": "approved",
+          "payout": 12.5,
+          "currency": "THB",
+          "datetime_conversion": "2026-11-01T04:43:00.000Z",
+          "market": "TH",
+          "user_id": "640511000000000000000001"
+        },
+        {
+          "_id": "640512000000000000000066",
+          "conversion_id": 64051202,
+          "offer_name": "Extra cashback",
+          "source": "manual",
+          "conversion_status": "pending",
+          "payout": 7,
+          "currency": "USD",
+          "datetime_conversion": "2026-11-01T04:42:00.000Z",
+          "market": "TH",
+          "user_id": "640511000000000000000001"
+        },
+        {
+          "_id": "640512000000000000000065",
+          "conversion_id": 64051201,
+          "offer_name": "Extra cashback",
+          "source": "manual",
+          "conversion_status": "pending",
+          "payout": 12.5,
+          "currency": "THB",
+          "datetime_conversion": "2026-11-01T04:41:00.000Z",
+          "market": "TH",
+          "user_id": "640511000000000000000001"
+        },
+        {
+          "_id": "640512000000000000000020",
+          "conversion_id": 64051132,
+          "user_id": "640511000000000000000001",
+          "source": "involve",
+          "offer_name": "Synthetic Shop 32",
+          "payout": 32.25,
+          "currency": "THB",
+          "conversion_status": "rejected",
+          "datetime_conversion": "2026-11-01T03:32:00.000Z",
+          "market": "TH",
+          "adv_sub2": "shop-label|ORD-3004"
+        },
+        {
+          "_id": "64051200000000000000001f",
+          "conversion_id": 64051131,
+          "user_id": "640511000000000000000001",
+          "source": "involve",
+          "offer_name": "Synthetic Shop 31",
+          "payout": 31.25,
+          "currency": "THB",
+          "conversion_status": "pending",
+          "datetime_conversion": "2026-11-01T03:31:00.000Z",
+          "market": "TH",
+          "adv_sub1": "ORD-3003"
+        },
+        {
+          "_id": "640512000000000000000015",
+          "conversion_id": 64051121,
+          "user_id": "640511000000000000000001",
+          "source": "involve",
+          "offer_name": "Synthetic Shop 21",
+          "payout": 21.25,
+          "currency": "THB",
+          "conversion_status": "approved",
+          "datetime_conversion": "2026-11-01T03:21:00.000Z",
+          "market": "TH"
+        },
+        {
+          "_id": "640512000000000000000014",
+          "conversion_id": 64051120,
+          "user_id": "640511000000000000000001",
+          "source": "involve",
+          "offer_name": "Synthetic Shop 20",
+          "payout": 20.25,
+          "currency": "THB",
+          "conversion_status": "approved",
+          "datetime_conversion": "2026-11-01T03:20:00.000Z",
+          "market": "TH"
+        },
+        {
+          "_id": "640512000000000000000013",
+          "conversion_id": 64051119,
+          "user_id": "640511000000000000000001",
+          "source": "involve",
+          "offer_name": "Synthetic Shop 19",
+          "payout": 19.25,
+          "currency": "THB",
+          "conversion_status": "approved",
+          "datetime_conversion": "2026-11-01T03:19:00.000Z",
+          "market": "TH"
+        },
+        {
+          "_id": "640512000000000000000012",
+          "conversion_id": 64051118,
+          "user_id": "640511000000000000000001",
+          "source": "involve",
+          "offer_name": "Synthetic Shop 18",
+          "payout": 18.25,
+          "currency": "THB",
+          "conversion_status": "approved",
+          "datetime_conversion": "2026-11-01T03:18:00.000Z",
+          "market": "TH"
+        },
+        {
+          "_id": "640512000000000000000011",
+          "conversion_id": 64051117,
+          "user_id": "640511000000000000000001",
+          "source": "involve",
+          "offer_name": "Synthetic Shop 17",
+          "payout": 17.25,
+          "currency": "THB",
+          "conversion_status": "approved",
+          "datetime_conversion": "2026-11-01T03:17:00.000Z",
+          "market": "TH"
+        },
+        {
+          "_id": "640512000000000000000010",
+          "conversion_id": 64051116,
+          "user_id": "640511000000000000000001",
+          "source": "involve",
+          "offer_name": "Synthetic Shop 16",
+          "payout": 16.25,
+          "currency": "THB",
+          "conversion_status": "approved",
+          "datetime_conversion": "2026-11-01T03:16:00.000Z",
+          "market": "TH"
+        },
+        {
+          "_id": "64051200000000000000000f",
+          "conversion_id": 64051115,
+          "user_id": "640511000000000000000001",
+          "source": "involve",
+          "offer_name": "Synthetic Shop 15",
+          "payout": 15.25,
+          "currency": "THB",
+          "conversion_status": "approved",
+          "datetime_conversion": "2026-11-01T03:15:00.000Z",
+          "market": "TH"
+        },
+        {
+          "_id": "64051200000000000000000e",
+          "conversion_id": 64051114,
+          "user_id": "640511000000000000000001",
+          "source": "involve",
+          "offer_name": "Synthetic Shop 14",
+          "payout": 14.25,
+          "currency": "THB",
+          "conversion_status": "approved",
+          "datetime_conversion": "2026-11-01T03:14:00.000Z",
+          "market": "TH"
+        },
+        {
+          "_id": "64051200000000000000000d",
+          "conversion_id": 64051113,
+          "user_id": "640511000000000000000001",
+          "source": "involve",
+          "offer_name": "Synthetic Shop 13",
+          "payout": 13.25,
+          "currency": "THB",
+          "conversion_status": "approved",
+          "datetime_conversion": "2026-11-01T03:13:00.000Z",
+          "market": "TH"
+        },
+        {
+          "_id": "64051200000000000000000c",
+          "conversion_id": 64051112,
+          "user_id": "640511000000000000000001",
+          "source": "involve",
+          "offer_name": "Synthetic Shop 12",
+          "payout": 12.25,
+          "currency": "THB",
+          "conversion_status": "approved",
+          "datetime_conversion": "2026-11-01T03:12:00.000Z",
+          "market": "TH"
+        }
+      ],
+      "withdrawals": [
+        {
+          "_id": "640513000000000000000015",
+          "user_id": "640511000000000000000001",
+          "amount_total": 21,
+          "currency": "THB",
+          "status": "pending",
+          "market": "TH",
+          "createdAt": "2026-11-01T03:21:00.000Z",
+          "updatedAt": "2026-11-01T03:21:00.000Z"
+        },
+        {
+          "_id": "640513000000000000000014",
+          "user_id": "640511000000000000000001",
+          "amount_total": 20,
+          "currency": "THB",
+          "status": "paid",
+          "market": "TH",
+          "createdAt": "2026-11-01T03:20:00.000Z",
+          "updatedAt": "2026-11-01T03:20:00.000Z"
+        },
+        {
+          "_id": "640513000000000000000013",
+          "user_id": "640511000000000000000001",
+          "amount_total": 19,
+          "currency": "THB",
+          "status": "pending",
+          "market": "TH",
+          "createdAt": "2026-11-01T03:19:00.000Z",
+          "updatedAt": "2026-11-01T03:19:00.000Z"
+        },
+        {
+          "_id": "640513000000000000000012",
+          "user_id": "640511000000000000000001",
+          "amount_total": 18,
+          "currency": "THB",
+          "status": "paid",
+          "market": "TH",
+          "createdAt": "2026-11-01T03:18:00.000Z",
+          "updatedAt": "2026-11-01T03:18:00.000Z"
+        },
+        {
+          "_id": "640513000000000000000011",
+          "user_id": "640511000000000000000001",
+          "amount_total": 17,
+          "currency": "THB",
+          "status": "pending",
+          "market": "TH",
+          "createdAt": "2026-11-01T03:17:00.000Z",
+          "updatedAt": "2026-11-01T03:17:00.000Z"
+        },
+        {
+          "_id": "640513000000000000000010",
+          "user_id": "640511000000000000000001",
+          "amount_total": 16,
+          "currency": "THB",
+          "status": "paid",
+          "market": "TH",
+          "createdAt": "2026-11-01T03:16:00.000Z",
+          "updatedAt": "2026-11-01T03:16:00.000Z"
+        },
+        {
+          "_id": "64051300000000000000000f",
+          "user_id": "640511000000000000000001",
+          "amount_total": 15,
+          "currency": "THB",
+          "status": "pending",
+          "market": "TH",
+          "createdAt": "2026-11-01T03:15:00.000Z",
+          "updatedAt": "2026-11-01T03:15:00.000Z"
+        },
+        {
+          "_id": "64051300000000000000000e",
+          "user_id": "640511000000000000000001",
+          "amount_total": 14,
+          "currency": "THB",
+          "status": "paid",
+          "market": "TH",
+          "createdAt": "2026-11-01T03:14:00.000Z",
+          "updatedAt": "2026-11-01T03:14:00.000Z"
+        },
+        {
+          "_id": "64051300000000000000000d",
+          "user_id": "640511000000000000000001",
+          "amount_total": 13,
+          "currency": "THB",
+          "status": "pending",
+          "market": "TH",
+          "createdAt": "2026-11-01T03:13:00.000Z",
+          "updatedAt": "2026-11-01T03:13:00.000Z"
+        },
+        {
+          "_id": "64051300000000000000000c",
+          "user_id": "640511000000000000000001",
+          "amount_total": 12,
+          "currency": "THB",
+          "status": "paid",
+          "market": "TH",
+          "createdAt": "2026-11-01T03:12:00.000Z",
+          "updatedAt": "2026-11-01T03:12:00.000Z"
+        },
+        {
+          "_id": "64051300000000000000000b",
+          "user_id": "640511000000000000000001",
+          "amount_total": 11,
+          "currency": "THB",
+          "status": "pending",
+          "market": "TH",
+          "createdAt": "2026-11-01T03:11:00.000Z",
+          "updatedAt": "2026-11-01T03:11:00.000Z"
+        },
+        {
+          "_id": "64051300000000000000000a",
+          "user_id": "640511000000000000000001",
+          "amount_total": 10,
+          "currency": "THB",
+          "status": "paid",
+          "market": "TH",
+          "createdAt": "2026-11-01T03:10:00.000Z",
+          "updatedAt": "2026-11-01T03:10:00.000Z"
+        },
+        {
+          "_id": "640513000000000000000009",
+          "user_id": "640511000000000000000001",
+          "amount_total": 9,
+          "currency": "THB",
+          "status": "pending",
+          "market": "TH",
+          "createdAt": "2026-11-01T03:09:00.000Z",
+          "updatedAt": "2026-11-01T03:09:00.000Z"
+        },
+        {
+          "_id": "640513000000000000000008",
+          "user_id": "640511000000000000000001",
+          "amount_total": 8,
+          "currency": "THB",
+          "status": "paid",
+          "market": "TH",
+          "createdAt": "2026-11-01T03:08:00.000Z",
+          "updatedAt": "2026-11-01T03:08:00.000Z"
+        },
+        {
+          "_id": "640513000000000000000007",
+          "user_id": "640511000000000000000001",
+          "amount_total": 7,
+          "currency": "THB",
+          "status": "pending",
+          "market": "TH",
+          "createdAt": "2026-11-01T03:07:00.000Z",
+          "updatedAt": "2026-11-01T03:07:00.000Z"
+        },
+        {
+          "_id": "640513000000000000000006",
+          "user_id": "640511000000000000000001",
+          "amount_total": 6,
+          "currency": "THB",
+          "status": "paid",
+          "market": "TH",
+          "createdAt": "2026-11-01T03:06:00.000Z",
+          "updatedAt": "2026-11-01T03:06:00.000Z"
+        },
+        {
+          "_id": "640513000000000000000005",
+          "user_id": "640511000000000000000001",
+          "amount_total": 5,
+          "currency": "THB",
+          "status": "pending",
+          "market": "TH",
+          "createdAt": "2026-11-01T03:05:00.000Z",
+          "updatedAt": "2026-11-01T03:05:00.000Z"
+        },
+        {
+          "_id": "640513000000000000000004",
+          "user_id": "640511000000000000000001",
+          "amount_total": 4,
+          "currency": "THB",
+          "status": "paid",
+          "market": "TH",
+          "createdAt": "2026-11-01T03:04:00.000Z",
+          "updatedAt": "2026-11-01T03:04:00.000Z"
+        },
+        {
+          "_id": "640513000000000000000003",
+          "user_id": "640511000000000000000001",
+          "amount_total": 3,
+          "currency": "THB",
+          "status": "pending",
+          "market": "TH",
+          "createdAt": "2026-11-01T03:03:00.000Z",
+          "updatedAt": "2026-11-01T03:03:00.000Z"
+        },
+        {
+          "_id": "640513000000000000000002",
+          "user_id": "640511000000000000000001",
+          "amount_total": 2,
+          "currency": "THB",
+          "status": "paid",
+          "market": "TH",
+          "createdAt": "2026-11-01T03:02:00.000Z",
+          "updatedAt": "2026-11-01T03:02:00.000Z"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [
+      [
+        "checkWithdraw",
+        "640511000000000000000001"
+      ]
+    ],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"user_id\":{\"$oid\":\"640511000000000000000001\"}},\"sort\":{\"datetime_conversion\":-1},\"limit\":20}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"640511000000000000000001\"}},\"sort\":{\"createdAt\":-1},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":20}"
+    ],
+    "payout_records": [],
+    "rows": {},
+    "logs": []
+  }
+}

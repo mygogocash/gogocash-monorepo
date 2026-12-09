@@ -1,0 +1,54 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/methods",
+    "body": {
+      "account_no": "88888888AB",
+      "account_name": "Synthetic New Holder",
+      "bank_name": "Synthetic Bank",
+      "bank_code": "000",
+      "is_default": false
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "148",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"94-knU880W64l6mcKPLYbqFhgHOFgM\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "account_no must match /^[0-9]+$/ regular expression",
+      "timestamp": "2099-11-15T11:45:00.000Z",
+      "path": "/withdraw/methods"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.log",
+        "args": [
+          {
+            "count": 1,
+            "dto": "CreateWithdrawMethod",
+            "event": "withdraw_payout_identifier_rejected",
+            "field": "account_number",
+            "reason": "not_digits"
+          }
+        ]
+      },
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/methods -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ],
+    "balanceGate": []
+  }
+}

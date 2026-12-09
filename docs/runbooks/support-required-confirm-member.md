@@ -8,6 +8,7 @@ runbook requires it before `ADD_SIGN_IN_STEP_UP_ENABLED` or
 `PHONE_ADD_STEP_UP_ENABLED` goes on (`knowledge/delivery/kill-switches.md`).
 
 **Status: not ready. Do not use any step of this runbook yet, for any member.**
+Admin email add/change is switched off (`ADMIN_EMAIL_SAVE_DISABLED`, #6335 Option A) until code changes 1 and 4 below ship.
 It waits on every code change in "Before the switch goes on". Engineering
 changes this line to **Status: ready** only when every code change below is in
 production. Until then, keep

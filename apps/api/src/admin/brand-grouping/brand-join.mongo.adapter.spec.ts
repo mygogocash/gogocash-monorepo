@@ -346,5 +346,21 @@ describe('MongoBrandJoinAdapter: the calls it sends (#6402 Part 38)', () => {
         expect(store.calls).toEqual([]);
       },
     );
+
+    it('rejects NoSQL injection payloads in joinByRequest and campaignRows before querying', async () => {
+      const store = FakeBrandJoinStore.working();
+      const port = adapterOn(store);
+
+      await expect(port.joinByRequest({ $ne: null } as never)).rejects.toThrow(
+        /not valid/,
+      );
+      await expect(
+        port.campaignRows({ $ne: null } as never, 1001),
+      ).rejects.toThrow(/not valid/);
+      await expect(
+        port.campaignRows('involve', { $gt: 0 } as never),
+      ).rejects.toThrow(/not valid/);
+      expect(store.calls).toEqual([]);
+    });
   });
 });

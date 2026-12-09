@@ -3,6 +3,7 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  Optional,
   Param,
   Patch,
   Post,
@@ -24,6 +25,12 @@ import { Roles } from 'src/admin/roles.decorator';
 import { RequirePermission } from 'src/admin/permissions.decorator';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { requireAdminActor } from 'src/admin/activity/admin-activity.actor';
+import {
+  ADMIN_GEO_OUT_OF_SCOPE,
+  assertCanMutateThbList,
+} from 'src/admin/scope/admin-geo-scope';
+import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
+import { requireAdminAccess } from 'src/admin/scope/require-admin-access';
 import { roleHasAccess } from 'src/admin/user-admin/schemas/user-admin.schema';
 
 import { SponsorMissionLiveDto } from './dto/sponsor-mission-live.dto';
@@ -58,7 +65,21 @@ import {
 @ApiSecurity('access-token')
 @ApiBearerAuth()
 export class SponsorAdminController {
-  constructor(private readonly sponsors: SponsorService) {}
+  constructor(
+    private readonly sponsors: SponsorService,
+    @Optional() private readonly adminScope?: AdminScopeService,
+  ) {}
+
+  private async assertSponsorWriteScope(req?: Request): Promise<void> {
+    const access = await requireAdminAccess(this.adminScope, req);
+    if (!access) {
+      throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
+    }
+    assertCanMutateThbList(
+      access,
+      'Sponsor management is limited to Thailand.',
+    );
+  }
 
   @Get('accounts')
   @Roles('support')
@@ -71,7 +92,11 @@ export class SponsorAdminController {
   @Roles('approver')
   @RequirePermission('sponsor:manage')
   @ApiOperation({ summary: 'Create a sponsor account.' })
-  createAccount(@Body() body: CreateSponsorAccountInput) {
+  async createAccount(
+    @Body() body: CreateSponsorAccountInput,
+    @Req() req?: Request,
+  ) {
+    await this.assertSponsorWriteScope(req);
     return this.sponsors.createAccount(body);
   }
 
@@ -79,10 +104,12 @@ export class SponsorAdminController {
   @Roles('approver')
   @RequirePermission('sponsor:manage')
   @ApiOperation({ summary: 'Update a sponsor account (incl. status).' })
-  updateAccount(
+  async updateAccount(
     @Param('id') id: string,
     @Body() body: UpdateSponsorAccountInput,
+    @Req() req?: Request,
   ) {
+    await this.assertSponsorWriteScope(req);
     return this.sponsors.updateAccount(id, body);
   }
 
@@ -95,7 +122,11 @@ export class SponsorAdminController {
   @Post('campaigns')
   @Roles('approver')
   @RequirePermission('sponsor:manage')
-  createCampaign(@Body() body: CreateSponsorCampaignInput) {
+  async createCampaign(
+    @Body() body: CreateSponsorCampaignInput,
+    @Req() req?: Request,
+  ) {
+    await this.assertSponsorWriteScope(req);
     return this.sponsors.createCampaign(body);
   }
 
@@ -106,7 +137,8 @@ export class SponsorAdminController {
     summary:
       'Approve campaign draft → pending_payment (margin worksheet required).',
   })
-  approveCampaign(@Param('id') id: string) {
+  async approveCampaign(@Param('id') id: string, @Req() req?: Request) {
+    await this.assertSponsorWriteScope(req);
     return this.sponsors.approveCampaign(id);
   }
 
@@ -114,10 +146,12 @@ export class SponsorAdminController {
   @Roles('approver')
   @RequirePermission('sponsor:manage')
   @ApiOperation({ summary: 'Mark slot paid (PromptPay ref optional).' })
-  markSlotPaid(
+  async markSlotPaid(
     @Param('id') id: string,
     @Body() body?: { promptpay_ref?: string },
+    @Req() req?: Request,
   ) {
+    await this.assertSponsorWriteScope(req);
     return this.sponsors.markSlotPaid(id, body);
   }
 
@@ -130,7 +164,11 @@ export class SponsorAdminController {
   @Post('missions')
   @Roles('approver')
   @RequirePermission('sponsor:manage')
-  createMission(@Body() body: CreateSponsoredMissionInput) {
+  async createMission(
+    @Body() body: CreateSponsoredMissionInput,
+    @Req() req?: Request,
+  ) {
+    await this.assertSponsorWriteScope(req);
     return this.sponsors.createMission(body);
   }
 
@@ -138,7 +176,8 @@ export class SponsorAdminController {
   @Roles('approver')
   @RequirePermission('sponsor:manage')
   @ApiOperation({ summary: 'Mission draft → approved.' })
-  approveMission(@Param('id') id: string) {
+  async approveMission(@Param('id') id: string, @Req() req?: Request) {
+    await this.assertSponsorWriteScope(req);
     return this.sponsors.transitionMission(id, 'approved');
   }
 
@@ -149,11 +188,12 @@ export class SponsorAdminController {
     summary:
       'Mission → live. Unpaid slot blocked unless exception (superadmin).',
   })
-  goLive(
+  async goLive(
     @Param('id') id: string,
     @Body() body: SponsorMissionLiveDto,
     @Req() req: Request,
   ) {
+    await this.assertSponsorWriteScope(req);
     const exception = body?.exception === true;
     if (exception) {
       const actor = requireAdminActor(req);
@@ -173,21 +213,24 @@ export class SponsorAdminController {
   @Post('missions/:id/pause')
   @Roles('approver')
   @RequirePermission('sponsor:manage')
-  pauseMission(@Param('id') id: string) {
+  async pauseMission(@Param('id') id: string, @Req() req?: Request) {
+    await this.assertSponsorWriteScope(req);
     return this.sponsors.transitionMission(id, 'paused');
   }
 
   @Post('links')
   @Roles('approver')
   @RequirePermission('sponsor:manage')
-  createLink(@Body() body: CreateSponsorLinkInput) {
+  async createLink(@Body() body: CreateSponsorLinkInput, @Req() req?: Request) {
+    await this.assertSponsorWriteScope(req);
     return this.sponsors.createLink(body);
   }
 
   @Post('links/:id/revoke')
   @Roles('approver')
   @RequirePermission('sponsor:manage')
-  revokeLink(@Param('id') id: string) {
+  async revokeLink(@Param('id') id: string, @Req() req?: Request) {
+    await this.assertSponsorWriteScope(req);
     return this.sponsors.revokeLink(id);
   }
 
@@ -211,7 +254,11 @@ export class SponsorAdminController {
   @Roles('approver')
   @RequirePermission('sponsor:manage')
   @ApiOperation({ summary: 'Create a slot invoice draft.' })
-  createInvoice(@Body() body: CreateSlotInvoiceInput) {
+  async createInvoice(
+    @Body() body: CreateSlotInvoiceInput,
+    @Req() req?: Request,
+  ) {
+    await this.assertSponsorWriteScope(req);
     return this.sponsors.createSlotInvoice(body);
   }
 
@@ -222,7 +269,8 @@ export class SponsorAdminController {
     summary:
       'Mark invoice paid. Slot any payable status; CPA only after issued (Wut sign-off).',
   })
-  markInvoicePaid(@Param('id') id: string) {
+  async markInvoicePaid(@Param('id') id: string, @Req() req?: Request) {
+    await this.assertSponsorWriteScope(req);
     return this.sponsors.markInvoicePaid(id);
   }
 
@@ -264,7 +312,11 @@ export class SponsorAdminController {
   @Roles('approver')
   @RequirePermission('sponsor:manage')
   @ApiOperation({ summary: 'Create a CPA invoice draft (#2466).' })
-  createCpaInvoice(@Body() body: CreateCpaInvoiceInput) {
+  async createCpaInvoice(
+    @Body() body: CreateCpaInvoiceInput,
+    @Req() req?: Request,
+  ) {
+    await this.assertSponsorWriteScope(req);
     return this.sponsors.createCpaInvoice(body);
   }
 
@@ -274,7 +326,8 @@ export class SponsorAdminController {
   @ApiOperation({
     summary: 'Kong submits CPA draft → pending_signoff with month-close CSVs.',
   })
-  submitInvoiceForSignoff(@Param('id') id: string) {
+  async submitInvoiceForSignoff(@Param('id') id: string, @Req() req?: Request) {
+    await this.assertSponsorWriteScope(req);
     return this.sponsors.submitInvoiceForSignoff(id);
   }
 
@@ -284,7 +337,8 @@ export class SponsorAdminController {
   @ApiOperation({
     summary: 'Wut sign-off: pending_signoff → issued (superadmin).',
   })
-  signOffInvoice(@Param('id') id: string, @Req() req: Request) {
+  async signOffInvoice(@Param('id') id: string, @Req() req: Request) {
+    await this.assertSponsorWriteScope(req);
     const actor = requireAdminActor(req);
     return this.sponsors.signOffInvoice(id, actor);
   }

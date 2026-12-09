@@ -272,10 +272,8 @@ async function serviceOn(stub: Stub, world: 'legacy' | 'enforced') {
   };
   const adminActivity = {
     append: async (entry: { action: string }) => say(`audit ${entry.action}`),
-    appendRequired: async (entry: { action: string }, session: unknown) =>
-      say(
-        `audit in the run ${entry.action} ${session === SESSION ? 'session' : '?'}`,
-      ),
+    appendRequiredInTx: async (entry: { action: string }, tx: unknown) =>
+      say(`audit in the run ${entry.action} ${tx === TX ? 'session' : '?'}`),
   };
   const offerReview = {
     feeStructure: async () => {

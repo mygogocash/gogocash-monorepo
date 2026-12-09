@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/point/admin-create-point",
+    "headers": {
+      "idempotency-key": "not a key!"
+    },
+    "body": {
+      "point_name": "Welcome bonus",
+      "point_amount": 100,
+      "user": "64030b000000000000000001"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "158",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9e-NKi+idcbHnggE+rP5CGJ39bIfjg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The Idempotency-Key header you provided is not valid.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/point/admin-create-point"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "points": [],
+    "users": [],
+    "admin_activity_events": [],
+    "AnalyticsService.capture": [],
+    "QuestProvisionalScoreService.refreshPointDerivedProjection": [],
+    "errors": [
+      "POST /point/admin-create-point -> 400: The Idempotency-Key header you provided is not valid."
+    ]
+  }
+}

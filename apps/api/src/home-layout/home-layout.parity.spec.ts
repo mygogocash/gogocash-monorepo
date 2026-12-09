@@ -12,10 +12,6 @@ import {
   startTestPostgres,
   type TestPostgres,
 } from 'src/test-support/local-postgres';
-import {
-  prismaOnPool,
-  type SpecPrismaClient,
-} from 'src/test-support/prisma-on-pool';
 
 import { MongoHomeLayoutAdapter } from './home-layout.mongo.adapter';
 import { PostgresHomeLayoutAdapter } from './home-layout.postgres.adapter';
@@ -239,7 +235,6 @@ describeBoth('HomeLayoutPort parity: MongoDB and PostgreSQL (#6410)', () => {
   let server: TestPostgres;
   let schema: string;
   let pool: ReturnType<TestPostgres['newPool']>;
-  let prisma: SpecPrismaClient;
   let mongoPort: HomeLayoutPort;
   let postgresPort: HomeLayoutPort;
 
@@ -261,13 +256,11 @@ describeBoth('HomeLayoutPort parity: MongoDB and PostgreSQL (#6410)', () => {
     server = await startTestPostgres();
     schema = await server.createSchema('parity');
     pool = server.newPool(4);
-    prisma = await prismaOnPool(pool);
     await applyMigrationFile(pool, '0008_market_home_layout.sql', schema);
-    postgresPort = new PostgresHomeLayoutAdapter(prisma, schema);
+    postgresPort = new PostgresHomeLayoutAdapter(pool, schema);
   });
 
   afterAll(async () => {
-    await prisma?.$disconnect().catch(() => undefined);
     await connection?.dropDatabase().catch(() => undefined);
     await connection?.close();
     await server?.stop();

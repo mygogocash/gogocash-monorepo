@@ -1,0 +1,45 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/check"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "178",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b2-Mjbvl20MjGolicqDN0qrRoFXhiE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Withdrawals are temporarily unavailable. Please try again later or contact support.",
+      "timestamp": "2099-11-15T06:45:00.000Z",
+      "path": "/withdraw/check"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find feerates {\"find\":\"feerates\",\"filter\":{},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640522000000000000000001\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "Withdrawal blocked: no FeeRate document configured."
+        ]
+      },
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/check -> 400: Withdrawals are temporarily unavailable. Please try again later or contact support.",
+          "HttpException: Withdrawals are temporarily unavailable. Please try again later or contact support."
+        ]
+      }
+    ],
+    "fx": [],
+    "outside": []
+  }
+}

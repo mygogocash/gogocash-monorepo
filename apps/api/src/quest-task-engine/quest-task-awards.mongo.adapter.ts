@@ -1,9 +1,16 @@
 import { Injectable, Optional, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { ClientSession, Model } from 'mongoose';
+import type { Pool } from 'pg';
 
+import { MongoAdDoubleLedgerAdapter } from 'src/ads/ad-double-ledger.mongo.adapter';
 import { reverseQuestTaskAdDouble } from 'src/ads/ad-double-reversal';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import {
+  mongoSessionOf,
+  POSTGRES_POOL_MISSING_MESSAGE,
+} from 'src/data-access/transaction.mongo.adapter';
 import { Brand } from 'src/brand/schemas/brand.schema';
 import { Membership } from 'src/admin/membership/schemas/membership.schema';
 import { loadLinkedBrandNames } from 'src/offer/customer-offer-names';
@@ -15,6 +22,7 @@ import { ReferralClaim } from 'src/user/schemas/referral-claim.schema';
 import { User } from 'src/user/schemas/user.schema';
 
 import { QuestTaskAwardsPort, type AwardTx } from './quest-task-awards.port';
+import { PostgresQuestTaskAwardsAdapter } from './quest-task-awards.postgres.adapter';
 import { QuestContribution } from './schemas/quest-contribution.schema';
 import { QuestConversionState } from './schemas/quest-conversion-state.schema';
 import { QuestEventIngestion } from './schemas/quest-event-ingestion.schema';
@@ -285,9 +293,9 @@ export class MongoQuestTaskAwardsAdapter extends QuestTaskAwardsPort {
 
   async reverseAdDouble(awardIdentity: string, tx: AwardTx) {
     await reverseQuestTaskAdDouble({
-      pointModel: this.pointModel,
+      ledger: new MongoAdDoubleLedgerAdapter(this.pointModel as never),
       awardIdentity,
-      session: sessionOf(tx) as never,
+      tx,
     });
   }
 
@@ -309,5 +317,59 @@ export class MongoQuestTaskAwardsAdapter extends QuestTaskAwardsPort {
 
 export const QUEST_TASK_AWARDS_PORT_PROVIDER: Provider = {
   provide: QuestTaskAwardsPort,
-  useClass: MongoQuestTaskAwardsAdapter,
+  useFactory: (
+    pool?: Pool | null,
+    quests?: Model<Quest>,
+    users?: Model<User>,
+    memberships?: Model<Membership>,
+    points?: Model<Point>,
+    ingestions?: Model<QuestEventIngestion>,
+    progress?: Model<QuestTaskProgress>,
+    contributions?: Model<QuestContribution>,
+    conversions?: Model<QuestConversionState>,
+    claims?: Model<ReferralClaim>,
+    brands?: Model<Brand>,
+  ): QuestTaskAwardsPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      return new PostgresQuestTaskAwardsAdapter(pool);
+    }
+    if (
+      !quests ||
+      !users ||
+      !memberships ||
+      !points ||
+      !ingestions ||
+      !progress ||
+      !contributions ||
+      !conversions
+    ) {
+      throw new Error('Mongoose models are missing for QuestTaskAwardsPort');
+    }
+    return new MongoQuestTaskAwardsAdapter(
+      quests,
+      users,
+      memberships,
+      points,
+      ingestions,
+      progress,
+      contributions,
+      conversions,
+      claims,
+      brands,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Quest.name), optional: true },
+    { token: getModelToken(User.name), optional: true },
+    { token: getModelToken(Membership.name), optional: true },
+    { token: getModelToken(Point.name), optional: true },
+    { token: getModelToken(QuestEventIngestion.name), optional: true },
+    { token: getModelToken(QuestTaskProgress.name), optional: true },
+    { token: getModelToken(QuestContribution.name), optional: true },
+    { token: getModelToken(QuestConversionState.name), optional: true },
+    { token: getModelToken(ReferralClaim.name), optional: true },
+    { token: getModelToken(Brand.name), optional: true },
+  ],
 };

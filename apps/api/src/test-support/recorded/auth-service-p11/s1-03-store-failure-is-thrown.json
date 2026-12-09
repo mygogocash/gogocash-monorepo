@@ -1,0 +1,56 @@
+{
+  "call": {
+    "site": "S1",
+    "member": "M_MINIPAY",
+    "purpose": "payout_wallet",
+    "through": "siwenonces_view"
+  },
+  "output": {
+    "refused": {
+      "class": "MongoServerError",
+      "code": 166,
+      "message": "Namespace <db>.siwenonces_view is a view, not a collection"
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "insert",
+          "body": {
+            "insert": "siwenonces_view",
+            "documents": [
+              {
+                "nonce": "<nonce>",
+                "address": "0x5d5c99edf529335160ff180fa141dd4967fc00d2",
+                "user_id": {
+                  "$oid": "639911000000000000000001"
+                },
+                "purpose": "payout_wallet",
+                "_id": {
+                  "$oid": "<new-id-1>"
+                },
+                "createdAt": {
+                  "$date": {
+                    "$numberLong": "1907643600000"
+                  }
+                },
+                "updatedAt": {
+                  "$date": {
+                    "$numberLong": "1907643600000"
+                  }
+                },
+                "__v": {
+                  "$numberInt": "0"
+                }
+              }
+            ],
+            "ordered": true
+          }
+        }
+      ],
+      "rows": [],
+      "logs": []
+    }
+  }
+}

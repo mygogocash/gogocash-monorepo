@@ -102,7 +102,12 @@ class ProbeController {
    */
   @Post('echo')
   async echo(@Body() body: { wait?: number }) {
-    await new Promise((resolve) => setTimeout(resolve, body.wait ?? 0));
+    const rawWait = body?.wait;
+    const ms =
+      typeof rawWait === 'number' && Number.isFinite(rawWait)
+        ? Math.min(Math.max(rawWait, 0), 500)
+        : 0;
+    await new Promise((resolve) => setTimeout(resolve, ms));
     return { id: currentRequestId() ?? null };
   }
 

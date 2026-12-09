@@ -1201,14 +1201,18 @@ describe('API route inventory', () => {
       //   POINT_GRANT_SCHEDULE_DISABLED while ADMIN_POINT_GRANT_SCHEDULE_ENABLED
       //   is not `1`). Not MCP-allowlisted. Stubs: 501 while on, nothing is
       //   stored or given until a later slice.
-      total: 724,
+      // +1 path / +1 total / +1 internal 2026-12-09:
+      //   POST /admin/session/access/exchange on AdminSessionController
+      //   (AdminForwarderGuard + RateLimitGuard). Exchanges a verified human
+      //   Cloudflare Access JWT for a whitelisted web admin session.
+      total: 725,
       controllers: 127,
-      paths: 629,
+      paths: 630,
       public: 97,
       authenticated: 136,
       role_gated: 478,
       partner_scoped: 1,
-      internal: 12,
+      internal: 13,
     });
 
     const keys = inventory.routes.map(
@@ -1276,6 +1280,15 @@ describe('API route inventory', () => {
     ).toMatchObject({
       classification: 'role-gated',
       roles: ['viewer'],
+    });
+  });
+
+  it('classifies POST /admin/session/access/exchange as internal behind forwarder + rate limit', () => {
+    expect(
+      findRoute(inventory, 'POST', '/admin/session/access/exchange'),
+    ).toMatchObject({
+      classification: 'internal',
+      guards: ['AdminForwarderGuard', 'RateLimitGuard'],
     });
   });
 

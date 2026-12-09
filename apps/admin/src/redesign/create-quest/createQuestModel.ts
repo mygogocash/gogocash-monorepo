@@ -8,6 +8,7 @@ import { MIN_REWARD_TIERS, MIN_TASKS } from "@/components/quest/questStepState";
 import type { RewardDistributionDraft } from "@/components/quest/questRewardEditor";
 import { DEFAULT_REWARD_DELAY_DAYS } from "@/components/quest/questWinnerGate";
 import type { TaskDraft } from "@/components/quest/questTaskEditor";
+import { cryptoRandomBase36 } from "@/lib/securityPrimitives";
 
 export type CreateQuestStepId = "about" | "tasks" | "prizes" | "launch";
 
@@ -188,7 +189,7 @@ export function stepStateFor(
 
 export function emptyBrandTask(index: number): TaskDraft {
   return {
-    clientId: `task-${index}-${Math.random().toString(36).slice(2, 8)}`,
+    clientId: `task-${index}-${cryptoRandomBase36(6)}`,
     task_type: "brand_purchase",
     points: 100,
     sort_order: index,

@@ -7,10 +7,15 @@ import { actorKeyForUserId } from 'src/analytics/actor-key';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { PosthogPersonDeletionService } from 'src/analytics/posthog-person-deletion.service';
 import { UserService } from './user.service';
+import { USER_ACCOUNT_PORT_PROVIDER } from './user-account.mongo.adapter';
+import { MongoUserErasureAdapter } from './user-erasure.mongo.adapter';
+import { UserErasurePort } from './user-erasure.port';
+import { USER_SERVICE_AUX_PORT_PROVIDER } from './user-service-aux.mongo.adapter';
 import { UserModule } from './user.module';
 import { User, UserSchema } from './schemas/user.schema';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
 import { ReferralVisit } from './schemas/referral-visit.schema';
+import { ReferralPort } from './referral.port';
 import { MongoUserIdentityAdapter } from './user-identity.mongo.adapter';
 import { UserIdentityService } from './user-identity.service';
 import { QuestTaskActivity } from 'src/point/schemas/quest-task-activity.schema';
@@ -202,6 +207,9 @@ describe('UserService account deletion', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         UserService,
+        USER_ACCOUNT_PORT_PROVIDER,
+        { provide: UserErasurePort, useClass: MongoUserErasureAdapter },
+        USER_SERVICE_AUX_PORT_PROVIDER,
         {
           provide: getModelToken(User.name),
           useValue: {
@@ -1280,6 +1288,34 @@ describe('UserService account deletion', () => {
         deleteManyReferralVisits.mock.calls[0][0].converted_user_id,
       ).toBeInstanceOf(Types.ObjectId);
       expect(deleteManyReferralVisits.mock.invocationCallOrder[0]).toBeLessThan(
+        updateOne.mock.invocationCallOrder[0],
+      );
+      expect(purged).toBe(1);
+    });
+
+    it('given an injected ReferralPort > then the purge goes through it, never the visit model (#6467 Part 7)', async () => {
+      const deleteVisitsConvertedBy = jest.fn().mockResolvedValue(3);
+      service = await compileService([
+        {
+          provide: getModelToken(ReferralVisit.name),
+          useValue: { deleteMany: deleteManyReferralVisits },
+        },
+        { provide: ReferralPort, useValue: { deleteVisitsConvertedBy } },
+      ]);
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'firebase-uid-visits-port',
+      };
+      find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+
+      const purged = await service.purgeDueAccountDeletions(
+        new Date('2026-08-11T00:00:00Z'),
+      );
+
+      expect(deleteVisitsConvertedBy).toHaveBeenCalledTimes(1);
+      expect(deleteVisitsConvertedBy).toHaveBeenCalledWith(dueUser._id);
+      expect(deleteManyReferralVisits).not.toHaveBeenCalled();
+      expect(deleteVisitsConvertedBy.mock.invocationCallOrder[0]).toBeLessThan(
         updateOne.mock.invocationCallOrder[0],
       );
       expect(purged).toBe(1);

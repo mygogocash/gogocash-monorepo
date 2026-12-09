@@ -1,0 +1,137 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/create-conversion-reward",
+    "headers": {
+      "idempotency-key": "k-640",
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "reward_type": "Synthetic giveaway",
+      "reward_amount": 125.5,
+      "reward_currency": "THB",
+      "user": "64056a000000000000000001",
+      "reward_kind": "giveaway",
+      "reason": "Synthetic campaign giveaway",
+      "reference": "synthetic-campaign-1"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "520",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"208-4ZFNaqVJ1yjNGzO2JSqF+613g/A\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "user_id": "64056a000000000000000001",
+      "type": "credit",
+      "amount": 125.5,
+      "currency": "THB",
+      "reason": "Synthetic campaign giveaway",
+      "reward_kind": "giveaway",
+      "reference": "synthetic-campaign-1",
+      "admin_id": "recorder-admin",
+      "admin_name": "recorder@example.invalid",
+      "idempotency_key": "k-640",
+      "idempotency_effect_hash": "903d5aa3498711e6eb4f3d1cb300a2c62aaad77d09f8040c3adc82a3e89779ee",
+      "_id": "f4493cd00305060402000001",
+      "createdAt": "2099-11-15T15:40:00.000Z",
+      "updatedAt": "2099-11-15T15:40:00.000Z",
+      "__v": 0,
+      "record": "wallet_adjustment"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"reward_idempotency_key\":\"k-640\"},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64056a000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"64056a000000000000000001\"},\"merged_into_user_id\":null},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T15:40:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}},\"autocommit\":false,\"startTransaction\":true}",
+      "find walletadjustments {\"find\":\"walletadjustments\",\"filter\":{\"user_id\":{\"$oid\":\"64056a000000000000000001\"},\"idempotency_key\":\"k-640\"},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"reward_idempotency_key\":\"k-640\"},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find reward_key_releases {\"find\":\"reward_key_releases\",\"filter\":{\"idempotency_key\":\"k-640\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find reward_key_refusals {\"find\":\"reward_key_refusals\",\"filter\":{\"idempotency_key\":\"k-640\"},\"projection\":{\"user_id\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "insert walletadjustments {\"insert\":\"walletadjustments\",\"documents\":[{\"user_id\":{\"$oid\":\"64056a000000000000000001\"},\"type\":\"credit\",\"amount\":125.5,\"currency\":\"THB\",\"reason\":\"Synthetic campaign giveaway\",\"reward_kind\":\"giveaway\",\"reference\":\"synthetic-campaign-1\",\"admin_id\":\"recorder-admin\",\"admin_name\":\"recorder@example.invalid\",\"idempotency_key\":\"k-640\",\"idempotency_effect_hash\":\"903d5aa3498711e6eb4f3d1cb300a2c62aaad77d09f8040c3adc82a3e89779ee\",\"_id\":{\"$oid\":\"f4493cd00305060402000001\"},\"createdAt\":{\"$date\":\"2099-11-15T15:40:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T15:40:00.000Z\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T15:40:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"conversion.reward_granted\",\"entity_type\":\"wallet_adjustment\",\"entity_id\":\"f4493cd00305060402000001\",\"summary\":\"Granted 125.5 THB giveaway\",\"metadata\":{\"record\":\"wallet_adjustment\",\"adjustment_id\":\"f4493cd00305060402000001\",\"user_id\":\"64056a000000000000000001\",\"reward_kind\":\"giveaway\",\"reason\":\"Synthetic campaign giveaway\",\"reference\":\"synthetic-campaign-1\",\"amount\":125.5,\"currency\":\"THB\"},\"_id\":{\"$oid\":\"f4493cd00305060402000002\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "commitTransaction"
+    ],
+    "rows": {
+      "users": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64056a000000000000000001"
+            },
+            "createdAt": {
+              "$date": "2099-01-01T05:00:00.000Z"
+            },
+            "email": "member.1@example.invalid",
+            "id_firebase": "synthetic-firebase-uid-1",
+            "market": "TH",
+            "updatedAt": {
+              "$date": "2099-11-15T15:40:00.000Z"
+            },
+            "username": "Synthetic Member 1",
+            "withdraw_lock_seq": 1
+          }
+        }
+      ],
+      "walletadjustments": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f4493cd00305060402000001"
+            },
+            "admin_id": "recorder-admin",
+            "admin_name": "recorder@example.invalid",
+            "amount": 125.5,
+            "createdAt": {
+              "$date": "2099-11-15T15:40:00.000Z"
+            },
+            "currency": "THB",
+            "idempotency_effect_hash": "903d5aa3498711e6eb4f3d1cb300a2c62aaad77d09f8040c3adc82a3e89779ee",
+            "idempotency_key": "k-640",
+            "reason": "Synthetic campaign giveaway",
+            "reference": "synthetic-campaign-1",
+            "reward_kind": "giveaway",
+            "type": "credit",
+            "updatedAt": {
+              "$date": "2099-11-15T15:40:00.000Z"
+            },
+            "user_id": {
+              "$oid": "64056a000000000000000001"
+            }
+          }
+        }
+      ]
+    },
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T15:40:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "conversion.reward_granted",
+        "entity_type": "wallet_adjustment",
+        "entity_id": "f4493cd00305060402000001",
+        "summary": "Granted 125.5 THB giveaway",
+        "metadata": {
+          "record": "wallet_adjustment",
+          "adjustment_id": "f4493cd00305060402000001",
+          "user_id": "64056a000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic campaign giveaway",
+          "reference": "synthetic-campaign-1",
+          "amount": 125.5,
+          "currency": "THB"
+        }
+      }
+    ],
+    "logs": [],
+    "board": [],
+    "outside": []
+  }
+}

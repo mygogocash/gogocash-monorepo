@@ -47,6 +47,7 @@ import {
 } from '../scope/admin-geo-scope';
 import { UserAdmin } from '../user-admin/schemas/user-admin.schema';
 import { MemberMergePreviewService } from './member-merge-preview.service';
+import { MEMBER_MERGE_PORT_PROVIDER } from './member-merge.mongo.adapter';
 import {
   FIXTURE_NOW,
   IDS,
@@ -72,6 +73,7 @@ async function makeService(store: MemberMergeStore) {
   const moduleRef = await Test.createTestingModule({
     providers: [
       MemberMergePreviewService,
+      MEMBER_MERGE_PORT_PROVIDER,
       { provide: getModelToken(User.name), useValue: store.users },
       { provide: getModelToken(Withdraw.name), useValue: store.withdraws },
       {

@@ -1,8 +1,12 @@
-import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { Injectable, type Provider } from '@nestjs/common';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { escapeRegexLiteral } from 'src/common/escape-regex';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import {
   mongoFilter,
   mongoIn,
@@ -33,6 +37,7 @@ import {
   type UniversalSearchClaimMatch,
   type UniversalSearchRow,
 } from './universal-search.port';
+import { PostgresUniversalSearchAdapter } from './universal-search.postgres.adapter';
 
 /** Every read is bounded: a slow plan fails instead of holding the pool. */
 const READ_MAX_TIME_MS = 3_000;
@@ -391,7 +396,47 @@ export class MongoUniversalSearchAdapter extends UniversalSearchPort {
   }
 }
 
-export const UNIVERSAL_SEARCH_PORT_PROVIDER = {
+export const UNIVERSAL_SEARCH_PORT_PROVIDER: Provider = {
   provide: UniversalSearchPort,
-  useClass: MongoUniversalSearchAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    conversionModel: Model<Conversion> | undefined,
+    claimModel: Model<MissionOrder> | undefined,
+    tapModel: Model<TrackingTap> | undefined,
+    withdrawModel: Model<Withdraw> | undefined,
+    walletAdjustmentModel: Model<WalletAdjustment> | undefined,
+  ): UniversalSearchPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresUniversalSearchAdapter(pool);
+    }
+    if (
+      !conversionModel ||
+      !claimModel ||
+      !tapModel ||
+      !withdrawModel ||
+      !walletAdjustmentModel
+    ) {
+      throw new Error(
+        'UniversalSearch Mongoose models are required when DATA_STORE is mongo',
+      );
+    }
+    return new MongoUniversalSearchAdapter(
+      conversionModel,
+      claimModel,
+      tapModel,
+      withdrawModel,
+      walletAdjustmentModel,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Conversion.name), optional: true },
+    { token: getModelToken(MissionOrder.name), optional: true },
+    { token: getModelToken(TrackingTap.name), optional: true },
+    { token: getModelToken(Withdraw.name), optional: true },
+    { token: getModelToken(WalletAdjustment.name), optional: true },
+  ],
 };

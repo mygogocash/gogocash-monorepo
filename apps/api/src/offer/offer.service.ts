@@ -16,9 +16,7 @@ import { capCurrencyGuardMode } from 'src/affiliate/cap-currency-guard';
 import { withHeldPartnerCurrencyShown } from 'src/admin/offer-partner-currency-accept';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import type { Cache } from 'cache-manager';
-import { InjectModel } from '@nestjs/mongoose';
-import { Conversion } from 'src/withdraw/schemas/conversion.schema';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 import { createHash, randomUUID } from 'node:crypto';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
@@ -27,10 +25,7 @@ import {
   diffActivityFields,
   summarizeActivityChanges,
 } from 'src/admin/activity/admin-activity-changes';
-import {
-  Deeplink,
-  XTRA_CLICK_SOURCE,
-} from 'src/involve/schemas/deeplink.schema';
+import { XTRA_CLICK_SOURCE } from 'src/involve/schemas/deeplink.schema';
 import { isShopeeThLinkRow } from 'src/involve/involve-shopee-shop';
 import { publicCompetitorRateLabels } from 'src/offer/competitor-rates';
 import { Offer } from 'src/offer/schemas/offer.schema';
@@ -39,14 +34,12 @@ import { projectIntegrationWithBrandPresentation } from 'src/brand/brand-present
 import { toPublicMediaAsset } from 'src/media/public-media-asset';
 import { type PublicCategory, toPublicCategory } from './public-category';
 import { assertMaxCapNotNegative } from './negative-max-cap';
-import { User } from 'src/user/schemas/user.schema';
 import { UserReadPort } from 'src/user/user-read.port';
 import {
   hasMergePointer,
   mergedAccountRefusal,
 } from 'src/user/merged-account-lock';
 import { GetMyOfferDto, SaveMissingOrderDto } from './dto/create-offer.dto';
-import { Category } from './schemas/category.schema';
 import { CategoryIntegrityService } from 'src/policy/category-integrity.service';
 import { PolicyMediaAssetRegistryService } from 'src/policy/policy-media-asset-registry.service';
 import { PolicyMediaCleanupService } from 'src/policy/policy-media-cleanup.service';
@@ -55,8 +48,6 @@ import {
   policyMediaWritePayloadHash,
   type PolicyMediaWriteAssets,
 } from 'src/policy/policy-media-write.service';
-import { FavoriteOffer } from './schemas/favorite-offer.schema';
-import { ALL_BRAND_BANNER_MODEL, Banner } from './schemas/banner.schema';
 import { parsePublicCountryQuery } from 'src/utils/strict-cms-market';
 import { CountriesService } from 'src/countries/countries.service';
 import {
@@ -71,14 +62,11 @@ import type {
   MissingOrderBrandOption,
   MissingOrderTrackedStatus,
 } from '@gogocash/contracts';
-import { SPECIFIC_PAGE_BANNER_MODEL } from './schemas/specific-page-banner.schema';
 import { requireSpecificPageBannerTarget } from './specific-page-banner.contract';
 import {
   assertSafeTrackingLink,
   safeTrackingUrlOrNull,
 } from './safe-tracking-link';
-import { TopBrandConfig } from './schemas/top-brand-config.schema';
-import { LandingRailConfig } from './schemas/landing-rail-config.schema';
 import { OfferBrowseReadPort } from './offer-browse-read.port';
 import type {
   OfferBrowseQuery,
@@ -103,11 +91,9 @@ import {
 } from './offer-public-cms-read.port';
 import { OfferSearchCatalogueReadPort } from './offer-search-catalogue-read.port';
 import { OfferStoragePort } from './offer-storage.port';
-import { Coupon } from './schemas/coupon.schema';
 import { UpdateCouponDto } from './dto/update-offer.dto';
 import {
   MISSION_ORDER_STATUSES,
-  MissionOrder,
   type MissionOrderStatus,
 } from './schemas/missing-order.schema';
 
@@ -135,11 +121,8 @@ import { isAutoBrandCardTagsEnabled } from './auto-brand-card-tags.enabled';
 import { parseOfferDisplayTagsField } from './offer-display-tags.util';
 import { parseProductTypeRowsField } from './product-type.util';
 import { resolvePublicOfferLogo } from './offer-logo.util';
-import { Quest, QuestTask } from 'src/point/schemas/quest.schema';
+import { QuestTask } from 'src/point/schemas/quest.schema';
 import { effectiveQuestRewardModel } from 'src/point/quest-task.contract';
-import { FeaturedSearchTerm } from 'src/admin/search/schemas/featured-term.schema';
-import { SearchBoostRule } from 'src/admin/search/schemas/boost-rule.schema';
-import { SearchBlacklist } from 'src/admin/search/schemas/blacklist.schema';
 import { compareCategoriesByDisplayOrder } from './category-display-order';
 import { ownTermsCategoryName, pickedTermsCategoryId } from './category-terms';
 import {
@@ -165,7 +148,6 @@ import {
 } from 'src/admin/scope/admin-geo-scope';
 import { requireObjectId } from 'src/common/mongo-query';
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import {
   TransactionPort,
   type TransactionToken,
@@ -828,50 +810,13 @@ function withMemberTaggedXtraClickLink<
 export class OfferService implements OnApplicationBootstrap {
   private readonly logger = new Logger(OfferService.name);
 
-  // No model injected below has a use left in this file (#6463 Part 18): every
-  // read and write goes through a port. They stay, unused, for the positional
-  // constructions until the Part's next PR removes them and lists the module.
   constructor(
-    @InjectModel(Offer.name) private offerModel: Model<Offer>,
-    @InjectModel(Brand.name) private readonly brandModel: Model<Brand>,
-    @InjectModel(Deeplink.name) private readonly deeplinkModel: Model<Deeplink>,
-    @InjectModel(User.name) private readonly userModel: Model<User>,
-    @InjectModel(Category.name) private categoryModel: Model<Category>,
-    @InjectModel(Coupon.name) private couponModel: Model<Coupon>,
-    @InjectModel(FavoriteOffer.name)
-    private favoriteOfferModel: Model<FavoriteOffer>,
-    @InjectModel(Banner.name)
-    private bannerModel: Model<Banner>,
-    @InjectModel(ALL_BRAND_BANNER_MODEL)
-    private allBrandBannerModel: Model<Banner>,
-    @InjectModel(TopBrandConfig.name)
-    private topBrandConfigModel: Model<TopBrandConfig>,
-    @InjectModel(LandingRailConfig.name)
-    private landingRailConfigModel: Model<LandingRailConfig>,
-    @InjectModel(MissionOrder.name)
-    private missionOrderModel: Model<MissionOrder>,
-    @InjectModel(Quest.name) private questModel: Model<Quest>,
-    @InjectModel(FeaturedSearchTerm.name)
-    private featuredSearchModel: Model<FeaturedSearchTerm>,
-    @InjectModel(SearchBoostRule.name)
-    private searchBoostModel: Model<SearchBoostRule>,
-    @InjectModel(SearchBlacklist.name)
-    private searchBlacklistModel: Model<SearchBlacklist>,
     private readonly storedMediaService: StoredMediaService,
     private readonly categoryIntegrity: CategoryIntegrityService,
     private readonly policyMediaWrite: PolicyMediaWriteService,
     private readonly policyMediaRegistry: PolicyMediaAssetRegistryService,
     private readonly policyMediaCleanup: PolicyMediaCleanupService,
-    // Unused, as above: the Top Brands fill reads its conversion counts through
-    // `publicCms` (#6463 Part 8) and the missing-order guard its conversions
-    // through `missingOrders` (Part 18). It sits after the services so the
-    // positional constructions stay aligned.
-    @InjectModel(Conversion.name)
-    private conversionModel: Model<Conversion>,
     @Inject(CACHE_MANAGER) private cacheManager: Cache,
-    @Optional()
-    @InjectModel(SPECIFIC_PAGE_BANNER_MODEL)
-    private specificPageBannerModel?: Model<Banner>,
     @Optional() private readonly analytics?: AnalyticsService,
   ) {}
 
@@ -880,9 +825,10 @@ export class OfferService implements OnApplicationBootstrap {
    * the half of mintability no Mongo filter can express.
    *
    * Property-injected rather than added to the constructor because this
-   * constructor's arity is load-bearing: `policy-category-integrity.e2e-spec.ts`
-   * builds the service positionally, and appending a parameter would have to sit
-   * after two @Optional() ones, where TypeScript forbids a required parameter.
+   * constructor's arity is load-bearing (seven parameters since #6463 Part 18):
+   * `policy-category-integrity.e2e-spec.ts` and several specs build the service
+   * positionally, and appending a parameter would have to sit after the
+   * @Optional() `analytics`, where TypeScript forbids a required parameter.
    *
    * Not @Optional(): OfferModule imports AffiliateModule, which exports this, so
    * a resolution failure is a wiring bug that should fail boot loudly rather than
@@ -944,7 +890,9 @@ export class OfferService implements OnApplicationBootstrap {
 
   /**
    * The extra-store, extra-point, claim-brand and category-count reads
-   * (#6463 Part 9). Property-injected like `categoryRead`.
+   * (#6463 Part 9), the shown names of a member's linked offers (Part 11), and
+   * the current GGQ quest and a member's links page (Part 18).
+   * Property-injected like `categoryRead`.
    */
   @Inject(OfferCatalogueReadPort)
   private readonly catalogueRead!: OfferCatalogueReadPort;
@@ -1015,9 +963,8 @@ export class OfferService implements OnApplicationBootstrap {
 
   /**
    * The linked brands' names for the customer-facing coupon names (#6463
-   * Part 13) and the claim form's brand options (#6463 Part 18). `Brand` is
-   * owned by #6464 and read in the offer module's own adapter (#6402
-   * question 2, option A).
+   * Part 13) and the claim form's brand options (#6463 Part 18). The lookup
+   * delegates to BrandReadPort (#6464 Part 21).
    */
   @Inject(BrandNameLookupPort)
   private readonly brandNames!: BrandNameLookupPort;
@@ -2957,18 +2904,14 @@ export class OfferService implements OnApplicationBootstrap {
 
   /**
    * A coupon save's Platform activity event, written in the save's run.
-   * `AdminActivityService.appendRequired` still takes a MongoDB session, so the
-   * run's token hands its session over until that service moves behind the
-   * data-access layer (#6402). This is the one reference to `mongoSessionOf`
-   * in this file, the named exception the lint will list when the offer module
-   * joins it (#6463 Part 18). A failed write is not caught: it ends the run.
+   * A failed write is not caught: it ends the run.
    */
   private appendCouponActivity(
     activity: AdminActivityService,
     entry: Parameters<AdminActivityService['appendRequired']>[0],
     tx: TransactionToken,
   ): Promise<void> {
-    return activity.appendRequired(entry, mongoSessionOf(tx));
+    return activity.appendRequiredInTx(entry, tx);
   }
 
   async getCoupon(

@@ -61,6 +61,20 @@ export interface PosthogPersonDeletionContractHarness {
   stored(): Promise<Array<Record<string, unknown>>>;
   /** A port whose database fails every read and refuses every write. */
   brokenPort(): PosthogPersonDeletionPort;
+  /**
+   * Whether the store accepts legacy/non-conformant shapes (unknown `status`
+   * or `verification` labels, missing `available_at`/`requested_at`, string
+   * `vendor_requests_sent`, omitted `error_count`). PostgreSQL enforces CHECK
+   * and NOT NULL constraints in `0051_platform_ops_and_misc_tables.sql`;
+   * defaults to `true`.
+   */
+  supportsNonConformantRows?: boolean;
+  /**
+   * Whether `verification: null` is distinguishable from an absent
+   * `verification` field. PostgreSQL represents both as SQL `NULL`;
+   * defaults to `true`.
+   */
+  supportsNullVerificationDistinction?: boolean;
 }
 
 const NOW = new Date(Date.UTC(2026, 10, 16, 12, 0, 0));
@@ -522,7 +536,14 @@ export function describePosthogPersonDeletionPortContract(
           'suppressed with no lease expiry',
           { status: 'suppressed', lease_token: 'old' },
         ],
-      ])('refuses a row that is %s', async (_label, fields) => {
+      ])('refuses a row that is %s', async (label, fields) => {
+        if (
+          h.supportsNonConformantRows === false &&
+          (label === 'an unknown status' ||
+            label === 'pending with no available_at')
+        ) {
+          return;
+        }
         const [id] = await h.seed([row(fields)]);
         await expect(h.port().claimNext(claimAt(NOW))).resolves.toBeNull();
         expect((await storedBy(id)).status).toBe(fields.status);
@@ -1205,7 +1226,11 @@ export function describePosthogPersonDeletionPortContract(
 
       it('markRetry: a row stored with no error count counts 1 after its first error, and the row is never dropped however many errors', async () => {
         const { id } = await claimed();
-        expect(await storedBy(id)).not.toHaveProperty('error_count');
+        if (h.supportsNonConformantRows === false) {
+          expect((await storedBy(id)).error_count).toBe(0);
+        } else {
+          expect(await storedBy(id)).not.toHaveProperty('error_count');
+        }
         let at = NOW;
         for (let n = 1; n <= 12; n += 1) {
           const token = `t${n}`;
@@ -1434,6 +1459,7 @@ export function describePosthogPersonDeletionPortContract(
       });
 
       it('puts one row of every kind in exactly one bucket', async () => {
+        const includeNonConformant = h.supportsNonConformantRows !== false;
         await h.seed([
           row({ status: 'pending', requested_at: at(1) }),
           row({ status: 'leased', lease_token: 't', requested_at: at(1) }),
@@ -1455,7 +1481,9 @@ export function describePosthogPersonDeletionPortContract(
           row({ status: 'suppressed', requested_at: at(1) }),
           row({ status: 'completed', requested_at: at(1) }),
           row({ status: 'failed', requested_at: at(1) }),
-          row({ status: 'archived', requested_at: at(1) }),
+          ...(includeNonConformant
+            ? [row({ status: 'archived', requested_at: at(1) })]
+            : []),
         ]);
         const answer = await h.port().summarize(NOW);
         expect(answer).toEqual(
@@ -1472,7 +1500,7 @@ export function describePosthogPersonDeletionPortContract(
               unchecked: 2,
             },
             failed: 1,
-            other: 1,
+            other: includeNonConformant ? 1 : 0,
           }),
         );
         const w = answer.waiting;
@@ -1485,7 +1513,7 @@ export function describePosthogPersonDeletionPortContract(
             c.unchecked +
             answer.failed +
             answer.other,
-        ).toBe(9);
+        ).toBe(includeNonConformant ? 9 : 8);
       });
 
       it('counts a leased row as waiting', async () => {
@@ -1498,6 +1526,7 @@ export function describePosthogPersonDeletionPortContract(
       });
 
       it('counts a closed row with a label it does not know as unchecked', async () => {
+        if (h.supportsNonConformantRows === false) return;
         await h.seed([
           row({
             status: 'suppressed',
@@ -1621,16 +1650,26 @@ export function describePosthogPersonDeletionPortContract(
         ],
         ['vendor_requests_sent is missing', {}],
         ['vendor_job_id is empty', { vendor_job_id: '' }],
-      ])('does not count a waiting row as asked when %s', async (_n, over) => {
-        await h.seed([
-          row({ status: 'pending', requested_at: at(1), ...over }),
-        ]);
-        const answer = await h.port().summarize(NOW);
-        expect(answer.waiting.asked).toBe(0);
-        expect(answer.waiting.notAsked).toBe(1);
-      });
+      ])(
+        'does not count a waiting row as asked when %s',
+        async (label, over) => {
+          if (
+            h.supportsNonConformantRows === false &&
+            label === 'vendor_requests_sent is a string'
+          ) {
+            return;
+          }
+          await h.seed([
+            row({ status: 'pending', requested_at: at(1), ...over }),
+          ]);
+          const answer = await h.port().summarize(NOW);
+          expect(answer.waiting.asked).toBe(0);
+          expect(answer.waiting.notAsked).toBe(1);
+        },
+      );
 
       it('counts a waiting row with no usable requested_at as without a date, and leaves it out of the oldest date and the 14-day count', async () => {
+        if (h.supportsNonConformantRows === false) return;
         await h.seed([
           row({ status: 'pending', requested_at: undefined as never }),
           row({
@@ -1807,12 +1846,26 @@ export function describePosthogPersonDeletionPortContract(
               verification: 'person_absent_events_unverified',
             }),
           ],
-          [
-            'suppressedUnknown',
-            row({ status: 'suppressed', verification: 'a_label_from_later' }),
-          ],
-          ['suppressedNull', row({ status: 'suppressed', verification: null })],
-          ['failedNull', row({ status: 'failed', verification: null })],
+          ...(h.supportsNonConformantRows !== false
+            ? ([
+                [
+                  'suppressedUnknown',
+                  row({
+                    status: 'suppressed',
+                    verification: 'a_label_from_later',
+                  }),
+                ],
+              ] as Array<[string, PosthogPersonDeletionSeed]>)
+            : []),
+          ...(h.supportsNullVerificationDistinction !== false
+            ? ([
+                [
+                  'suppressedNull',
+                  row({ status: 'suppressed', verification: null }),
+                ],
+                ['failedNull', row({ status: 'failed', verification: null })],
+              ] as Array<[string, PosthogPersonDeletionSeed]>)
+            : []),
           ['pending', row({ status: 'pending' })],
           [
             'leasedLive',
@@ -1831,7 +1884,11 @@ export function describePosthogPersonDeletionPortContract(
             }),
           ],
           ['leasedNoExpiry', row({ status: 'leased', lease_token: 'old' })],
-          ['otherStatus', row({ status: 'archived' })],
+          ...(h.supportsNonConformantRows !== false
+            ? ([['otherStatus', row({ status: 'archived' })]] as Array<
+                [string, PosthogPersonDeletionSeed]
+              >)
+            : []),
         ];
         const stored = await h.seed(rows.map(([, r]) => r));
         rows.forEach(([key], i) => {
@@ -1865,17 +1922,23 @@ export function describePosthogPersonDeletionPortContract(
       it('pins what it does with a verification that is null, an unknown label, and a failed row that has one: nothing', async () => {
         const ids = await seedMatrix();
         await h.port().rearmUnchecked(REARM_AT);
-        for (const key of [
-          'suppressedNull',
-          'suppressedUnknown',
-          'failedNull',
+        const keys = [
           'failedVerified',
-        ]) {
+          ...(h.supportsNullVerificationDistinction !== false
+            ? ['suppressedNull', 'failedNull']
+            : []),
+          ...(h.supportsNonConformantRows !== false
+            ? ['suppressedUnknown']
+            : []),
+        ];
+        for (const key of keys) {
           const stored = await storedBy(ids[key]);
           expect(stored.status).not.toBe('pending');
           expect(stored.available_at).not.toEqual(REARM_AT);
         }
-        expect((await storedBy(ids.suppressedNull)).verification).toBeNull();
+        if (h.supportsNullVerificationDistinction !== false) {
+          expect((await storedBy(ids.suppressedNull)).verification).toBeNull();
+        }
       });
 
       it('never touches a leased row, whatever its lease says, or a pending row', async () => {
@@ -2004,6 +2067,12 @@ export function describePosthogPersonDeletionPortContract(
       });
 
       it('differs from summarize: its unchecked also counts an unknown label and a null verification, which are never re-armed', async () => {
+        if (
+          h.supportsNonConformantRows === false ||
+          h.supportsNullVerificationDistinction === false
+        ) {
+          return;
+        }
         await seedMatrix();
         const summary = await h.port().summarize(NOW);
         const dry = await h.port().countRearmable();

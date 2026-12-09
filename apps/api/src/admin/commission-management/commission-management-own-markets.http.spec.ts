@@ -14,6 +14,7 @@ import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.optio
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { SEA_ADMIN_REGION } from '../scope/admin-geo-scope';
 import { AdminScopeService } from '../scope/admin-scope.service';
+import { MongoAdminScopeAdapter } from '../scope/admin-scope.mongo.adapter';
 import { CommissionManagementController } from './commission-management.controller';
 import { MongoCommissionManagementAdapter } from './commission-management.mongo.adapter';
 import { CommissionManagementService } from './commission-management.service';
@@ -260,8 +261,7 @@ describe("Commission page writes: the admin's own markets (#5465)", () => {
     findById: () => ({ lean: () => ({ exec: async () => null }) }),
   };
   const scope = new AdminScopeService(
-    regionModel as never,
-    userAdminModel as never,
+    new MongoAdminScopeAdapter(regionModel as never, userAdminModel as never),
   );
 
   beforeAll(async () => {

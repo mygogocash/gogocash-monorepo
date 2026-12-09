@@ -12,10 +12,6 @@ import {
   startTestPostgres,
   type TestPostgres,
 } from 'src/test-support/local-postgres';
-import {
-  prismaOnPool,
-  type SpecPrismaClient,
-} from 'src/test-support/prisma-on-pool';
 
 import { MongoTrackingTestOrdersAdapter } from './tracking-test-orders.mongo.adapter';
 import { PostgresTrackingTestOrdersAdapter } from './tracking-test-orders.postgres.adapter';
@@ -177,7 +173,6 @@ describeBoth(
     let server: TestPostgres;
     let schema: string;
     let pool: Pool;
-    let prisma: SpecPrismaClient;
     let mongoPort: TrackingTestOrdersPort;
     let postgresPort: TrackingTestOrdersPort;
 
@@ -198,13 +193,11 @@ describeBoth(
       server = await startTestPostgres();
       schema = await server.createSchema('parity');
       pool = server.newPool(4);
-      prisma = await prismaOnPool(pool);
       await applyMigrationFile(pool, '0010_tracking_test_orders.sql', schema);
-      postgresPort = new PostgresTrackingTestOrdersAdapter(prisma, schema);
+      postgresPort = new PostgresTrackingTestOrdersAdapter(pool, schema);
     });
 
     afterAll(async () => {
-      await prisma?.$disconnect().catch(() => undefined);
       await connection?.dropDatabase().catch(() => undefined);
       await connection?.close();
       await server?.stop();
