@@ -47,6 +47,10 @@ export const ADMIN_DESIGN_MIX_PIECES = [
   "created-conversions",
   "refresh",
   "linked-records",
+  // Conversions pages drawn on the leftover-pages review canvas (approved
+  // 3 Dec 2026), so the Conversions section can switch on whole.
+  "shop-orders-watch",
+  "test-orders",
   "add-conversion",
   "mycashback-users",
   "credit-score",

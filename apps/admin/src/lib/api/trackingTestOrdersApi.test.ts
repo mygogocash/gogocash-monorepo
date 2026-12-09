@@ -8,6 +8,7 @@ import client from "@/lib/axios/client";
 import {
   TRACKING_TEST_ORDERS_LIMIT,
   listTrackingTestOrders,
+  readTrackingTestOrders,
   recordTrackingTestOrder,
   updateTrackingTestOrderResult,
 } from "./trackingTestOrdersApi";
@@ -33,6 +34,15 @@ describe("trackingTestOrdersApi (#3133 B4)", () => {
     vi.mocked(client.get).mockReset();
     vi.mocked(client.post).mockReset();
     vi.mocked(client.patch).mockReset();
+  });
+
+  it("says how many rows the server sent, read or not", async () => {
+    vi.mocked(client.get).mockResolvedValue({
+      data: { items: [ROW, { id: "x" }, null] },
+    });
+    const read = await readTrackingTestOrders();
+    expect(read.rows).toHaveLength(1);
+    expect(read.sent).toBe(3);
   });
 
   it("lists the log with the limit and drops rows it cannot read", async () => {
