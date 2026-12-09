@@ -1,5 +1,7 @@
-# A kit hook never reads the router
+# A kit hook that decides once per mount reads the path in a layout effect
 
 - Lesson: A hook in `apps/admin/src/redesign/ui/` that needs the current path only to decide something once per mount reads `window.location.pathname` in a layout effect, never during render and never through `usePathname()` from `next/navigation`. On a client navigation Next renders the new page while the URL still shows the last one, and moves the URL in an insertion effect, which runs before every layout effect of that commit; a read during render gets the last page's path. That read does not follow later navigation; a kit part that must react to path changes takes the path as a prop from a router-aware parent instead. Many page tests mock `next/navigation` with only `useRouter` or `useSearchParams`, so a kit part that calls `usePathname()` breaks every page that draws it (155 tests in one run). Run the whole admin suite, not only `src/redesign/ui`, after changing a kit part that pages share.
+- Scope: this is about the path for a once-per-mount decision. Kit hooks that follow the router by design are fine: `useAddressView` (`redesign/ui/useAddressView.ts`) reads `useSearchParams()`, and every page test that draws it mocks that export.
+- Caveat: `window.location.pathname` keeps the `basePath` (`apps/admin/next.config.ts`) that `usePathname()` strips. Use it as a key (one page versus another), never compare it to a route literal such as `"/roles"`; for that, take the path from a router-aware parent.
 - Why: `useRiseOnce` (motion-extras item B) first read `usePathname()`; the kit's own tests passed and 155 page tests failed with "No usePathname export is defined on the next/navigation mock".
-- Source: #7978 (render-time read caught in review, fixed in 0c80ae748)
+- Source: #7978 (render-time read caught in review, fixed in 0c80ae748); scope and basePath caveat from review on #7980.

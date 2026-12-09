@@ -65,7 +65,10 @@ describe("the Live pulse (the owner's review, item D)", () => {
     expect(rule).toContain(`animation: ${LIVE_PULSE} `);
     // 8 x the 200 ms small duration: the app's 1,600 ms ring, on a kit token.
     expect(rule).toContain("calc(var(--duration-ggc-small) * 8)");
-    expect(rule).toContain("infinite");
+    // Three rings, 4.8 s, then still: never motion on its own past 5 s
+    // (WCAG 2.2.2), and the last ring stays gone.
+    expect(rule).toContain(" 3 forwards");
+    expect(rule).not.toContain("infinite");
     const reduced = css.indexOf(`.${LIVE_PULSE} {`, at + 1);
     const media = css.lastIndexOf(
       "@media (prefers-reduced-motion: reduce)",
