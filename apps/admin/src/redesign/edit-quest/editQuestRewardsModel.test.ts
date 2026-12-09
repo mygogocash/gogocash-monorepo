@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ResponseQuestDate } from "@/types/quest";
 
 import {
+  canAddRank,
   draftPoolWords,
   draftPrizes,
   lockedRankProblem,
@@ -36,6 +37,30 @@ function quest(over: Partial<ResponseQuestDate> = {}): ResponseQuestDate {
 }
 
 describe("editQuestRewardsModel", () => {
+  it("offers Add rank up to rank 99, and not once rank 100 is on the list (#7489 review)", () => {
+    const ladder = (last: number) =>
+      rewardsFromQuest(
+        quest({
+          rewards: Array.from({ length: last }, (_, index) => ({
+            rank: index + 1,
+            reward: 1,
+            currency: "THB",
+          })),
+        }),
+      );
+    expect(canAddRank(ladder(99))).toBe(true);
+    expect(canAddRank(ladder(100))).toBe(false);
+    // A gap below 100 does not matter: rank 100 alone is the last.
+    expect(
+      canAddRank(
+        rewardsFromQuest(
+          quest({ rewards: [{ rank: 100, reward: 1, currency: "THB" }] }),
+        ),
+      ),
+    ).toBe(false);
+    expect(canAddRank(rewardsFromQuest(quest({ rewards: [] })))).toBe(true);
+  });
+
   it("reads the prizes in rank order, currency as the server stores it", () => {
     const draft = rewardsFromQuest(quest());
     expect(draft.rows).toEqual([
