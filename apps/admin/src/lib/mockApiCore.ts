@@ -1641,6 +1641,129 @@ function buildMockWithdrawSummary(
 }
 
 /**
+ * Three unclaimed orders, in the shape of GET
+ * /admin/money-operations/unclaimed (#3108 slice 3): one a member claimed,
+ * one nobody claimed, one two members claimed. Dates count back from today.
+ */
+function buildMockUnclaimedConversions(searchParams: URLSearchParams) {
+  const day = 24 * 60 * 60 * 1000;
+  const at = (daysAgo: number) =>
+    new Date(Date.now() - daysAgo * day).toISOString();
+  // Claim ids and order numbers are the missing-orders mock's own seeded
+  // claims, so a claim link opens a claim that mock can return.
+  const claim = (
+    id: string,
+    user: string,
+    order: string,
+    programme = "Shopee TH",
+  ) => ({
+    claim_id: id,
+    user_id: user,
+    order_number: order,
+    status: "pending" as const,
+    programme,
+    provider_offer_id: 5030,
+    filed_at: at(2),
+  });
+  const base = {
+    source: "involve",
+    offer_id: 5030,
+    offer_name: "Shopee TH",
+    market: "TH",
+    currency: "THB",
+    partner_status: "approved",
+    awaiting_fx: false,
+  };
+  const rows = [
+    {
+      ...base,
+      conversion_id: "90501",
+      payout: "42.10",
+      sale_amount: "1290.00",
+      ordered_at: at(9),
+      held_since: at(8),
+      order_numbers: ["250927ABCD1234"],
+      claims: [
+        claim(
+          "665f0c0ffee00000000000c1",
+          "64b7f0c2a1e4d5f6a7b8c9d0",
+          "250927ABCD1234",
+        ),
+      ],
+      claimant_ids: ["64b7f0c2a1e4d5f6a7b8c9d0"],
+      attach_block: null,
+    },
+    {
+      ...base,
+      conversion_id: "90512",
+      payout: "18.75",
+      sale_amount: "620.00",
+      partner_status: "pending",
+      ordered_at: at(6),
+      held_since: at(5),
+      order_numbers: ["240918EFGH02"],
+      claims: [],
+      claimant_ids: [],
+      attach_block: null,
+    },
+    {
+      ...base,
+      conversion_id: "90527",
+      payout: "7.30",
+      sale_amount: "240.00",
+      ordered_at: at(3),
+      held_since: at(2),
+      order_numbers: ["LZ-88812", "AG-1"],
+      claims: [
+        claim(
+          "665f0c0ffee00000000000c2",
+          "64b7f0c2a1e4d5f6a7b8c9d1",
+          "LZ-88812",
+          "Lazada TH",
+        ),
+        claim(
+          "665f0c0ffee00000000000c3",
+          "64b7f0c2a1e4d5f6a7b8c9d2",
+          "AG-1",
+          "Agoda",
+        ),
+      ],
+      claimant_ids: ["64b7f0c2a1e4d5f6a7b8c9d1", "64b7f0c2a1e4d5f6a7b8c9d2"],
+      attach_block: "claims_conflict",
+    },
+  ];
+  // As UnclaimedListQueryDto: page from 1, limit 1 to 100 (default 50); the
+  // payout sum covers only the rows on this page, per currency.
+  const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1);
+  const limit = Math.min(
+    100,
+    Math.max(1, parseInt(searchParams.get("limit") || "50", 10) || 50),
+  );
+  const pageRows = rows.slice((page - 1) * limit, page * limit);
+  const satang: Record<string, number> = {};
+  for (const row of pageRows) {
+    const [whole, part = ""] = row.payout.split(".");
+    satang[row.currency] =
+      (satang[row.currency] ?? 0) +
+      Number(whole) * 100 +
+      Number(part.padEnd(2, "0").slice(0, 2));
+  }
+  const payout_by_currency: Record<string, string> = {};
+  for (const [currency, minor] of Object.entries(satang)) {
+    payout_by_currency[currency] =
+      `${Math.floor(minor / 100)}.${String(minor % 100).padStart(2, "0")}`;
+  }
+  return {
+    rows: pageRows,
+    page,
+    limit,
+    total: rows.length,
+    claims_complete: true,
+    payout_by_currency,
+  };
+}
+
+/**
  * Four held conversions, the dashboard board's "4 conversions · held since …"
  * row (Dashboard.dc.html), in the shape of GET
  * /admin/money-operations/held-conversions. Dates count back from today.
@@ -1830,6 +1953,10 @@ function handleMockGET(
 
   if (joined === "admin/money-operations/held-conversions") {
     return ok(buildMockHeldConversions());
+  }
+
+  if (joined === "admin/money-operations/unclaimed") {
+    return ok(buildMockUnclaimedConversions(searchParams));
   }
 
   if (joined === "admin/regions") {

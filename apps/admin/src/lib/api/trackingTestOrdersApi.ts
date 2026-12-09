@@ -98,15 +98,28 @@ export function toTrackingTestOrder(value: unknown): TrackingTestOrder | null {
 }
 
 /** The log, newest test purchase first (the API's order). */
-export async function listTrackingTestOrders(): Promise<TrackingTestOrder[]> {
+export type TrackingTestOrdersRead = {
+  /** The rows this client could read. */
+  rows: TrackingTestOrder[];
+  /** How many rows the server sent, read or not: what counts and caps use. */
+  sent: number;
+};
+
+/** The newest test orders, with how many the server sent. */
+export async function readTrackingTestOrders(): Promise<TrackingTestOrdersRead> {
   const { data } = await client.get<unknown>("/admin/tracking-test-orders", {
     params: { limit: TRACKING_TEST_ORDERS_LIMIT },
   });
   const items = isRecord(data) && Array.isArray(data.items) ? data.items : [];
-  return items.flatMap((item) => {
+  const rows = items.flatMap((item) => {
     const row = toTrackingTestOrder(item);
     return row ? [row] : [];
   });
+  return { rows, sent: items.length };
+}
+
+export async function listTrackingTestOrders(): Promise<TrackingTestOrder[]> {
+  return (await readTrackingTestOrders()).rows;
 }
 
 export async function recordTrackingTestOrder(

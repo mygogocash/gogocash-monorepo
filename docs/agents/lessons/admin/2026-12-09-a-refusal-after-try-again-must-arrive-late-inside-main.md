@@ -1,0 +1,5 @@
+# Test a Try again that comes back refused with a late answer inside `<main>`
+
+- Lesson: When a page wraps its body in `KeepFocus`, pressing Try again removes the button while the read runs, and `KeepFocus` parks focus on the page's `<main>` panel. A refusal that arrives later found focus on `<main>`, not `<body>`, so `useRefusalFocus` used to leave it there. The hook now also moves focus that sits on the `<main>` holding the refusal line. Test this path by rendering the page inside `<main tabIndex={-1}>`, answering the Try again read with a deferred promise that rejects after the click, and asserting focus lands on the refusal line. A mock that refuses at once lets the test pass through `KeepFocus` alone, so mutants that drop `retried()` or pass `useRefusalFocus(false)` survive. Mock the refusal in the shape the admin client rejects with, `{ status, data, headers }`, not an AxiosError.
+- Why: #7479 round 2 found both mutants alive behind an immediate refusal; the rewritten test was red against the page until the hook was fixed.
+- Source: #7479

@@ -105,6 +105,21 @@ export function savedPrizeKey(prize: QuestReward): string {
   return `${Number(prize.reward)} ${prizeCurrency(prize.currency)}`;
 }
 
+const MAX_PRIZE_MINOR = MAX_PRIZE * 100;
+
+/**
+ * Plain decimal digits ("6000.9999") as whole minor units, cut toward zero
+ * at 2 places on the text itself (600099). Null when the whole part has more
+ * digits than any prize allowed, so no integer here is ever inexact.
+ */
+function typedPrizeMinor(clean: string): number | null {
+  const [rawWhole = "", fraction = ""] = clean.split(".");
+  const whole = rawWhole.replace(/^0+(?=\d)/, "");
+  if (whole.length > String(MAX_PRIZE).length) return null;
+  const cents = fraction.slice(0, 2).padEnd(2, "0");
+  return Number.parseInt(whole, 10) * 100 + Number.parseInt(cents, 10);
+}
+
 /** A typed prize, cut to 2 decimals; commas and spaces are ignored. */
 export function parsePrize(
   text: string,
@@ -116,11 +131,15 @@ export function parsePrize(
   if (!/^\d+(?:\.\d+)?$/.test(clean)) {
     return { error: "The prize must be a number, 0 or more." };
   }
-  const amount = cutMoney2(Number(clean));
-  if (amount > MAX_PRIZE) {
+  // The cut is made on the typed digits, never on a float: the text becomes
+  // whole minor units (satang), and only that integer becomes the amount
+  // (Money Rule; #7489 review). Hundreds of digits are over the limit, never
+  // a zero prize.
+  const minor = typedPrizeMinor(clean);
+  if (minor === null || minor > MAX_PRIZE_MINOR) {
     return { error: `The prize can be at most 1,000,000.00 ${unit}.` };
   }
-  return { amount };
+  return { amount: minor / 100 };
 }
 
 /**

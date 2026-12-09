@@ -73,6 +73,36 @@ describe("useRefusalFocus: where focus goes when a refusal takes Try again away 
     expect(document.activeElement).toBe(screen.getByRole("alert"));
   });
 
+  it("a Try again whose focus was parked on the main panel moves on to the refusal's words", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<Read refused={false} />, {
+      container: document.body.appendChild(
+        Object.assign(document.createElement("main"), { tabIndex: -1 }),
+      ),
+    });
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    // The read runs and the button goes: focus waits on the main panel, as
+    // KeepFocus leaves it.
+    const main = document.querySelector("main") as HTMLElement;
+    main.focus();
+    rerender(<Read refused />);
+    expect(document.activeElement).toBe(screen.getByRole("alert"));
+    main.remove();
+  });
+
+  it("leaves focus on a main panel that does not hold the refusal", async () => {
+    const user = userEvent.setup();
+    const other = document.body.appendChild(
+      Object.assign(document.createElement("main"), { tabIndex: -1 }),
+    );
+    const { rerender } = render(<Read refused={false} />);
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    other.focus();
+    rerender(<Read refused />);
+    expect(document.activeElement).toBe(other);
+    other.remove();
+  });
+
   it("a refusal on the first read takes no focus: nothing was pressed", () => {
     render(<Read refused />);
     expect(document.activeElement).toBe(document.body);

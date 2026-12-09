@@ -18,6 +18,7 @@ import {
   saveQuestTasks,
 } from "@/lib/query/questQueries";
 import type {
+  QuestMutationCapabilities,
   QuestTaskConfigSavePayload,
   QuestTaskType,
   ResponseQuestDate,
@@ -69,6 +70,8 @@ import {
   withLatestTaskKeys,
   tasksOutcome,
   tasksProblems,
+  questStage,
+  type TasksSaveContext,
   tasksSaveInput,
   tasksSavedWords,
   withStoredEligibility,
@@ -86,6 +89,16 @@ type Props = {
   quest: ResponseQuestDate;
   editable: boolean;
   locks: TasksLocks;
+  /**
+   * The page's clock, moved on as the quest starts and ends: the save is
+   * judged on the quest's stage by its dates at that time.
+   */
+  nowMs?: number;
+  /**
+   * The quest's capabilities as read, which say the stage on the server's
+   * clock when they can (#7489 review round 5).
+   */
+  capabilities?: QuestMutationCapabilities | null;
 };
 
 /**
@@ -122,13 +135,28 @@ function brandsErrorWords(error: unknown): string {
   return `${[found.title, found.detail].filter(Boolean).join(" ")} Type to search again.`;
 }
 
+/** The ids of the tiers switched on, or null before the tiers are read. */
+function activeTierIdsOf(
+  tiers: readonly { id: string; isActive: boolean }[] | null,
+): ReadonlySet<string> | null {
+  return tiers
+    ? new Set(tiers.filter((tier) => tier.isActive).map((tier) => tier.id))
+    : null;
+}
+
 /**
  * Edit quest, Tasks step (board 4, step 2). Saves
  * `PATCH /point/admin-quest/:id/tasks` (`@Roles('superadmin')`) with the
  * whole task list, the audience and the per-user caps, on the config
  * revision the edit started from.
  */
-export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
+export default function EditQuestTasksStep({
+  quest,
+  editable,
+  locks,
+  nowMs,
+  capabilities,
+}: Props) {
   const queryClient = useQueryClient();
   const idBase = useId();
   // A save with no clear answer is held outside the page (rule 9), as in
@@ -317,10 +345,21 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
     setPicked((current) => new Map(current).set(offerId, offer));
   }
 
-  const problems = tasksProblems(draft, offers, {
-    base,
-    started: locks.eligibility,
+  // The tiers switched on, once read: a ticked one switched off since is
+  // refused on a save that changes what the quest pays (#7485 review round 3).
+  const activeTierIds = activeTierIdsOf(tiersQ.isSuccess ? tiersQ.data : null);
+  /**
+   * What the save is judged on: the quest's stage by its dates and, where
+   * they can tell, its capabilities (`questStage`; #7485 review round 3,
+   * #7489 review round 5).
+   */
+  const saveContext = (on: ResponseQuestDate): TasksSaveContext => ({
+    base: on,
+    ...questStage(on, nowMs, capabilities),
+    capsLocked: locks.eligibility,
+    activeTierIds,
   });
+  const problems = tasksProblems(draft, offers, saveContext(base));
   const fieldProblem = (field: TasksField) =>
     attempted
       ? (problems.fields.find((p) => p.field === field)?.message ?? null)
@@ -604,7 +643,9 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
       const needsWork = hasProblems(
         tasksProblems(write.draft, offers, {
           base: write.base,
-          started: locks.eligibility,
+          ...questStage(write.base, nowMs, capabilities),
+          capsLocked: locks.eligibility,
+          activeTierIds: activeTierIdsOf(tiersQ.isSuccess ? tiersQ.data : null),
         }),
       );
       if (needsWork) setAttempted(true);

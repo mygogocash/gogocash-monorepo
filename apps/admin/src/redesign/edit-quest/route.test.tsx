@@ -61,7 +61,7 @@ describe("/quest/<id>/edit: the design-mix switch", () => {
     expect(screen.queryByTestId("edit-quest-redesign")).toBeNull();
   });
 
-  it('given "all" > still the classic page, until every step has landed', async () => {
+  it('given "all" > still the classic page, which keeps revisions and backup brands (#7489 review)', async () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "all");
     const ui = await EditQuestRoute({
       params: Promise.resolve({ questId: "q42" }),

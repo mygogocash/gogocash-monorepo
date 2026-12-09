@@ -3,7 +3,9 @@ import { Metadata } from "next";
 import { mockCoupons } from "@/app/api/mock/data";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import CouponHistoryTable from "@/components/coupon/CouponHistoryTable";
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
 import type { DefaultAppPageProps } from "@/lib/nextAppPageProps";
+import CouponInsightRedesignPage from "@/redesign/coupon-insight/CouponInsightLazy";
 
 export const metadata: Metadata = {
   title: "Coupon insight | GoGoCash Admin",
@@ -21,6 +23,9 @@ export default async function CouponInsightPage(props: DefaultAppPageProps) {
     ? (rawCouponId[0] ?? "")
     : (rawCouponId ?? "");
 
+  if (isAdminDesignMixOn("coupon-insight")) {
+    return <CouponInsightRedesignPage couponId={couponId} />;
+  }
   return (
     <div className="min-w-0">
       <PageBreadcrumb

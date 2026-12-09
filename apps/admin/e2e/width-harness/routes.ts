@@ -215,6 +215,29 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     panel: { name: /^Review claim for order /, folder: "missing" },
   },
   {
+    route: "/conversion/unclaimed",
+    url: "/conversion/unclaimed",
+    heading: "Unclaimed orders",
+    pieces: ["unclaimed"],
+    stacked: "Unclaimed orders",
+    panel: { name: /^Attach unclaimed order /, folder: "unclaimed" },
+  },
+  {
+    route: "/conversion/shop-orders-watch",
+    url: "/conversion/shop-orders-watch",
+    heading: "Shop orders watch",
+    pieces: ["shop-orders-watch"],
+    stacked: "Runs",
+  },
+  {
+    route: "/conversion/test-orders",
+    url: "/conversion/test-orders",
+    heading: "Test orders",
+    pieces: ["test-orders"],
+    stacked: "Test orders",
+    panel: { name: /^Set result of the test order at /, folder: "test-orders" },
+  },
+  {
     route: "/conversion/add",
     url: "/conversion/add",
     heading: "Add conversion",
@@ -445,6 +468,13 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     heading: "Coupons",
     pieces: ["coupons"],
     panel: { name: /^View /, folder: "coupons" },
+  },
+  {
+    route: "/coupon/[couponId]/insight",
+    url: "/coupon/cp1/insight",
+    heading: "Coupon insight",
+    pieces: ["coupon-insight"],
+    stacked: "Confirmed redemptions",
   },
   {
     route: "/coupon/withdraw-fee",
