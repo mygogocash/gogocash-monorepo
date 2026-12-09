@@ -431,7 +431,7 @@ export default function TransactionsPage() {
   const columns: readonly DataTableColumn<AdminV2TransactionRow>[] = [
     {
       key: "when",
-      header: "When",
+      header: "Date",
       width: "96px",
       cell: (row) => <DateTimeCell value={row.date} />,
     },
@@ -451,7 +451,7 @@ export default function TransactionsPage() {
     },
     {
       key: "what",
-      header: "What",
+      header: "Transaction",
       width: "minmax(0, 1.3fr)",
       cell: (row) => (
         <TextCell

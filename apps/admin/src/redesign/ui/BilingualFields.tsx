@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type ChangeEvent } from "react";
 
 import { FrameIcon } from "../frame/frameIcons";
 import FormField from "./FormField";
+import { serverLength } from "./serverLength";
 
 /** The languages the boards draw: Thai, English and, on some pages, Vietnamese. */
 export type BilingualLanguage = "th" | "en" | "vi";
@@ -32,11 +33,22 @@ export type BilingualFieldsProps = {
    */
   placeholders?: readonly string[];
   /**
-   * The most characters one box may hold, counted as a reader sees them. Not
-   * the API's `@MaxLength` unit, which counts each Thai mark separately: read
-   * the card before passing an API limit here.
+   * The most characters one box may hold. Counted as a reader sees them
+   * unless `countAs="server"`: pass that with an API `@MaxLength` limit,
+   * which counts each Thai mark separately.
    */
   maxCharacters?: number;
+  /**
+   * How `maxCharacters` counts: `"reader"` (default) counts what a reader
+   * sees; `"server"` counts as the API's `@MaxLength` does
+   * (`serverLength`), so a box shown within the limit is never refused.
+   */
+  countAs?: "reader" | "server";
+  /**
+   * The `id` of each box, by language, so a page can focus the box a problem
+   * names. A language left out gets the kit's own id.
+   */
+  ids?: Partial<Record<BilingualLanguage, string>>;
   /** Textareas instead of one-line boxes. */
   multiline?: boolean;
   /** Textarea rows. Default 3. */
@@ -110,8 +122,10 @@ function checkBox(
   text: string,
   placeholders: readonly string[],
   maxCharacters: number | undefined,
+  countAs: "reader" | "server",
 ): BoxCheck {
-  const count = countCharacters(text);
+  const count =
+    countAs === "server" ? serverLength(text) : countCharacters(text);
   const over =
     maxCharacters !== undefined && count > maxCharacters
       ? count - maxCharacters
@@ -188,7 +202,11 @@ type Refusal = { id: number; text: string };
 /**
  * The BilingualFields card: one text in two or three languages, side by side
  * (one under another on narrow screens). Each box counts characters as a
- * reader sees them, Thai and Vietnamese marks included, and keeps the locked
+ * reader sees them, Thai and Vietnamese marks included, unless
+ * `countAs="server"`: pass that with an API `@MaxLength` limit, so the counter
+ * counts as the API does (`serverLength`) and a box shown within the limit is
+ * never refused. `ids` gives each box the page's own id, so the page can focus
+ * the box a problem names (Edit quest's card lines). It keeps the locked
  * words such as {percent}: typing cannot remove the last copy of one or change
  * it (clearing the whole box is allowed), the locked
  * words show as chips under the box, and a paste that loses one turns the box
@@ -202,6 +220,8 @@ export default function BilingualFields({
   hint,
   placeholders = [],
   maxCharacters,
+  countAs = "reader",
+  ids,
   multiline = false,
   rows = 3,
   disabled = false,
@@ -217,7 +237,11 @@ export default function BilingualFields({
 
   const boxes = languages.map((box) => {
     const text = value[box.code] ?? "";
-    return { box, text, check: checkBox(text, placeholders, maxCharacters) };
+    return {
+      box,
+      text,
+      check: checkBox(text, placeholders, maxCharacters, countAs),
+    };
   });
   const hasProblems = boxes.some(
     ({ box, check }) =>
@@ -305,6 +329,7 @@ export default function BilingualFields({
             return multiline ? (
               <FormField
                 key={box.code}
+                id={ids?.[box.code]}
                 as="textarea"
                 rows={rows}
                 label={LANGUAGE_NAMES[box.code]}
@@ -327,6 +352,7 @@ export default function BilingualFields({
             ) : (
               <FormField
                 key={box.code}
+                id={ids?.[box.code]}
                 label={LANGUAGE_NAMES[box.code]}
                 optional={box.optional}
                 lang={box.code}

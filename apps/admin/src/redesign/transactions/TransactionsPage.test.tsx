@@ -465,9 +465,9 @@ describe("1A Transactions", () => {
       .getAllByRole("columnheader")
       .map((cell) => cell.textContent?.trim());
     expect(headers.slice(0, 5)).toEqual([
-      "When",
+      "Date",
       "Member",
-      "What",
+      "Transaction",
       "Amount",
       "Status",
     ]);
@@ -530,7 +530,7 @@ describe("1A Transactions", () => {
     const list = await table();
     const rows = within(list).getAllByRole("row");
 
-    const when = cellUnder(list, rows[1], "When");
+    const when = cellUnder(list, rows[1], "Date");
     expect(when.textContent).toContain("14/10/2026");
     expect(when.textContent).toContain("20:41");
 
@@ -540,13 +540,13 @@ describe("1A Transactions", () => {
       within(member).getByRole("button", { name: `Copy user ID ${MEMBER_A}` }),
     ).toBeTruthy();
 
-    const what = cellUnder(list, rows[1], "What");
+    const what = cellUnder(list, rows[1], "Transaction");
     expect(within(what).getByText("Shopee TH")).toBeTruthy();
     expect(within(what).getByText("Cashback conversion")).toBeTruthy();
     expect(within(what).getByText(CONVERSION._id)).toBeTruthy();
 
     expect(
-      within(cellUnder(list, rows[3], "What")).getByText("Withdrawal"),
+      within(cellUnder(list, rows[3], "Transaction")).getByText("Withdrawal"),
     ).toBeTruthy();
     // A row with no member shows one dash, never a copy button.
     const none = cellUnder(list, rows[4], "Member");
@@ -2686,9 +2686,9 @@ describe("Transactions: stacked cards below 768px (#5707 S12)", () => {
     // No h2 sits between the page's h1 and the list, so the cards are h2.
     expect(first.level).toBe(2);
     expect(first.status?.textContent).toMatch(/\S/);
-    expect(first.facts).toEqual(["When", "Member", "Amount"]);
-    // What is in the heading, and also under More details.
-    expect(first.more).toEqual(["What"]);
+    expect(first.facts).toEqual(["Date", "Member", "Amount"]);
+    // Transaction is in the heading, and also under More details.
+    expect(first.more).toEqual(["Transaction"]);
     expect(first.action(`View transaction ${CONVERSION._id}`)).toBeTruthy();
   });
 
