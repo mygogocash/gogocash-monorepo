@@ -3,6 +3,7 @@
 import { QueryClientContext } from "@tanstack/react-query";
 import {
   useContext,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -20,10 +21,29 @@ import {
 
 const REDUCED = "(prefers-reduced-motion: reduce)";
 
+// Pages whose figures have shown in this tab. A page counts its totals on the
+// first visit only; coming back to it draws them at once.
+const countedPages = new Set<string>();
+
+/** Tests only: forget which pages have counted. */
+export function resetCountUp() {
+  countedPages.clear();
+}
+
+function pagePath(): string {
+  return typeof window === "undefined" ? "" : window.location.pathname;
+}
+
+// Whether this frame's page had already shown its figures in this tab when the
+// frame first appeared. Read in a layout effect: the router moves the URL
+// before layout effects run, but after render.
+type Page = { seen?: boolean };
+
 /**
  * A summary frame's number, counting to its value (the owner's review, 6 Dec 2026,
  * item A, `motion-extras` piece). It counts from 0 once, when the figure
- * first shows, over 0.6 to 0.9 s. A later change is drawn at once: some saves
+ * first shows on a page's first visit in this tab, over 0.6 to 0.9 s. A
+ * return visit draws it at once. A later change is drawn at once: some saves
  * (Fee structure) write without a Query mutation, and no motion may delay the
  * answer to a save or a money action.
  * It never counts:
@@ -39,13 +59,24 @@ export default function CountUp({ value }: { value: ReactNode }) {
   // again. React's development double run of an effect replays the same
   // figure, which still counts; a different figure after it is drawn at once.
   const once = useRef<Once | null>(null);
+  // Fixed when the frame appears, so a figure that loads later through "—"
+  // still counts on a first visit.
+  const page = useRef<Page>({});
+  useLayoutEffect(() => {
+    page.current.seen ??= countedPages.has(pagePath());
+  }, []);
+  // After every layout effect of this commit, so frames that appear together
+  // all count.
+  useEffect(() => {
+    countedPages.add(pagePath());
+  }, []);
   const text =
     typeof value === "number" || typeof value === "string"
       ? String(value)
       : null;
   const figure = text === null ? null : parseFigure(text);
   if (text === null || figure === null) return <>{value}</>;
-  return <CountingFigure text={text} figure={figure} once={once} />;
+  return <CountingFigure text={text} figure={figure} once={once} page={page} />;
 }
 
 // `replay`: the figure part whose count was just cut short in this same task.
@@ -57,10 +88,12 @@ function CountingFigure({
   text,
   figure,
   once,
+  page,
 }: {
   text: string;
   figure: Figure;
   once: RefObject<Once | null>;
+  page: RefObject<Page>;
 }) {
   const client = useContext(QueryClientContext);
   // This part's own token: Strict Mode's replay keeps it, a remount does not.
@@ -76,8 +109,12 @@ function CountingFigure({
   useLayoutEffect(() => {
     once.current ??= { text, landed: false, replay: null };
     const mine = once.current;
+    // A child's layout effect runs before its parent's: fix the page here too.
+    const seen = (page.current.seen ??= countedPages.has(pagePath()));
     const first =
-      mine.text === text && (!mine.landed || mine.replay === self.current);
+      !seen &&
+      mine.text === text &&
+      (!mine.landed || mine.replay === self.current);
     mine.replay = null;
     const like = { minor, decimals, commas };
     const unit = 10 ** decimals;
@@ -146,7 +183,7 @@ function CountingFigure({
       media?.removeEventListener?.("change", onMotion);
       unsubscribe?.();
     };
-  }, [client, once, text, minor, decimals, commas]);
+  }, [client, once, page, text, minor, decimals, commas]);
 
   if (shown === null || shown.text !== text) return <>{text}</>;
   return (
