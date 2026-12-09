@@ -15,6 +15,7 @@
     "prepare:env-manifest": "node scripts/write-env-manifest.mjs",
     "prebuild": "node scripts/check-merge-conflicts.mjs && npm run prepare:env-manifest",
     "build": "next build",
+    "build:cloudflare": "npm run prepare:env-manifest && opennextjs-cloudflare build",
     "build:standalone": "npm run prepare:env-manifest && cross-env STANDALONE=1 next build",
     "start": "next start",
     "lint": "npm run lint:dark-pairs && npm run lint:control-system && npm run lint:design-set && npm run lint:design-tokens && npm run lint:money-arithmetic && npm run lint:redesign-guards && oxlint src",
@@ -85,6 +86,7 @@
   "devDependencies": {
     "@gogocash/tsconfig": "0.1.0",
     "@next/bundle-analyzer": "^16.4.6",
+    "@opennextjs/cloudflare": "^1.20.19",
     "@playwright/test": "^1.65.1",
     "@svgr/webpack": "^8.1.0",
     "@testing-library/dom": "^10.4.2",

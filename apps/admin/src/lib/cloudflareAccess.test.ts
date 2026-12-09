@@ -100,11 +100,14 @@ describe("resolveAccessGateConfig", () => {
     expect(resolveAccessGateConfig({})).toEqual({ mode: "off" });
   });
 
-  it("fails closed on Railway when the Access settings are missing", () => {
+  it("fails closed on Railway and Cloudflare Workers when the Access settings are missing", () => {
     expect(resolveAccessGateConfig(RAILWAY).mode).toBe("misconfigured");
     expect(resolveAccessGateConfig({ RAILWAY_PROJECT_ID: "p" }).mode).toBe(
       "misconfigured",
     );
+    expect(
+      resolveAccessGateConfig({ ADMIN_RUNTIME: "cloudflare-workers" }).mode,
+    ).toBe("misconfigured");
   });
 
   it("enforces with a normalised team origin and every listed AUD", () => {

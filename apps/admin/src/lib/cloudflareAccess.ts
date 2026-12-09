@@ -1,7 +1,10 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { NextResponse, type NextRequest } from "next/server";
 
-import { isRailwayRuntime } from "@/lib/adminUpstreamSafety";
+import {
+  isCloudflareWorkerRuntime,
+  isRailwayRuntime,
+} from "@/lib/adminUpstreamSafety";
 
 /**
  * Cloudflare Access gate at the admin origin.
@@ -76,13 +79,21 @@ export function resolveAccessGateConfig(
   const rawAud = env.CF_ACCESS_AUD?.trim() ?? "";
 
   if (!rawTeam && !rawAud) {
-    return isRailwayRuntime(env as NodeJS.ProcessEnv)
-      ? {
-          mode: "misconfigured",
-          reason:
-            "CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD are required on Railway",
-        }
-      : { mode: "off" };
+    if (isRailwayRuntime(env as NodeJS.ProcessEnv)) {
+      return {
+        mode: "misconfigured",
+        reason:
+          "CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD are required on Railway",
+      };
+    }
+    if (isCloudflareWorkerRuntime(env as NodeJS.ProcessEnv)) {
+      return {
+        mode: "misconfigured",
+        reason:
+          "CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD are required on Cloudflare Workers",
+      };
+    }
+    return { mode: "off" };
   }
 
   const teamDomain = parseTeamDomain(rawTeam);
