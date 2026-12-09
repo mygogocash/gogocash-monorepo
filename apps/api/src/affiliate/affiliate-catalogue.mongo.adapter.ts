@@ -1,6 +1,7 @@
 import { Injectable, Optional, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { ClientSession, Model, QueryFilter, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
 import type { AdminV2MaxCapCurrency } from '@gogocash/contracts';
 import { Brand, type BrandMainLink } from 'src/brand/schemas/brand.schema';
@@ -8,7 +9,12 @@ import {
   requirePlainString,
   requireStrictFiniteNumber,
 } from 'src/common/mongo-query';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import {
+  POSTGRES_POOL_MISSING_MESSAGE,
+  mongoSessionOf,
+} from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import {
   BRAND_MINT_CIRCUIT_COOLDOWN_MS,
@@ -728,11 +734,48 @@ export class MongoAffiliateCatalogueAdapter extends AffiliateCataloguePort {
 }
 
 /**
- * The catalogue port on MongoDB. InvolveModule, OptimiseModule,
- * AccesstradeModule and AffiliateModule each list it; each registers the
- * Offer, PartnerFeedBaseline, Brand and FeeRate models it injects.
+ * The catalogue port, switching between MongoDB and Postgres on `DATA_STORE`.
+ * InvolveModule, OptimiseModule, AccesstradeModule and AffiliateModule list it.
  */
 export const AFFILIATE_CATALOGUE_PORT_PROVIDER: Provider = {
   provide: AffiliateCataloguePort,
-  useClass: MongoAffiliateCatalogueAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    offerModel: Model<Offer> | undefined,
+    feedBaselines: Model<PartnerFeedBaseline> | undefined,
+    brands: Model<Brand> | undefined,
+    feeRates: Model<FeeRate> | undefined,
+  ): AffiliateCataloguePort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      const { PostgresAffiliateCatalogueAdapter } =
+        require('./affiliate-catalogue.postgres.adapter') as typeof import('./affiliate-catalogue.postgres.adapter');
+      return new PostgresAffiliateCatalogueAdapter(pool);
+    }
+    if (!offerModel || !feedBaselines || !brands) {
+      throw new Error(
+        'Offer, PartnerFeedBaseline, and Brand models are required when DATA_STORE is mongo',
+      );
+    }
+    const adapter = new MongoAffiliateCatalogueAdapter(
+      offerModel,
+      feedBaselines,
+    );
+    const mutable = adapter as unknown as {
+      brands: Model<Brand>;
+      feeRates?: Model<FeeRate>;
+    };
+    mutable.brands = brands;
+    mutable.feeRates = feeRates;
+    return adapter;
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+    { token: getModelToken(PartnerFeedBaseline.name), optional: true },
+    { token: getModelToken(Brand.name), optional: true },
+    { token: getModelToken(FeeRate.name), optional: true },
+  ],
 };

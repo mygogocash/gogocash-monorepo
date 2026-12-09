@@ -1079,8 +1079,14 @@ function asDuplicate(error: unknown): unknown {
  * token poisoning, and retries on `40001`/`40P01` up to `MAX_ATTEMPTS`.
  */
 export class PostgresTransactionAdapter extends TransactionPort {
-  constructor(private readonly pool: Pool) {
+  private readonly transactionTimeoutMs: number;
+
+  constructor(
+    private readonly pool: Pool,
+    options?: { timeoutMs?: number },
+  ) {
     super();
+    this.transactionTimeoutMs = options?.timeoutMs ?? TRANSACTION_TIMEOUT_MS;
   }
 
   async run<T>(fn: (tx: TransactionToken) => Promise<T>): Promise<T> {
@@ -1206,7 +1212,7 @@ export class PostgresTransactionAdapter extends TransactionPort {
           state.closed = true;
           store.watching = false;
           const timeoutError = new Error(
-            `Transaction timeout: exceeded ${TRANSACTION_TIMEOUT_MS} ms`,
+            `Transaction timeout: exceeded ${this.transactionTimeoutMs} ms`,
           );
           void (async () => {
             let err: Error | boolean = true;
@@ -1223,7 +1229,7 @@ export class PostgresTransactionAdapter extends TransactionPort {
             }
             rejectLoss(timeoutError);
           })();
-        }, TRANSACTION_TIMEOUT_MS);
+        }, this.transactionTimeoutMs);
         txTimer.unref();
 
         await client.query('BEGIN');

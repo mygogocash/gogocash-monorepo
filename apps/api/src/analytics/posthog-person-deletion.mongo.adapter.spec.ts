@@ -675,9 +675,9 @@ describe('MongoPosthogPersonDeletionAdapter queries', () => {
   });
 
   it('is provided under the port', () => {
-    expect(POSTHOG_PERSON_DELETION_PORT_PROVIDER).toEqual({
+    expect(POSTHOG_PERSON_DELETION_PORT_PROVIDER).toMatchObject({
       provide: PosthogPersonDeletionPort,
-      useClass: MongoPosthogPersonDeletionAdapter,
+      inject: expect.any(Array),
     });
   });
 });

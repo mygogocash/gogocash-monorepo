@@ -100,9 +100,9 @@ describe("InvolveService's catalogue port wiring (#6398 Part 7a)", () => {
     ) as unknown[];
     expect(providers).toContain(InvolveService);
     expect(providers).toContain(AFFILIATE_CATALOGUE_PORT_PROVIDER);
-    expect(AFFILIATE_CATALOGUE_PORT_PROVIDER).toEqual({
+    expect(AFFILIATE_CATALOGUE_PORT_PROVIDER).toMatchObject({
       provide: AffiliateCataloguePort,
-      useClass: MongoAffiliateCatalogueAdapter,
+      inject: expect.any(Array),
     });
     expect(registeredModelTokens()).toEqual(
       expect.arrayContaining([

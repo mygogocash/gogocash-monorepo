@@ -1,26 +1,42 @@
 import { readFileSync } from 'node:fs';
 import tls from 'node:tls';
 
+import { ModulesContainer } from '@nestjs/core';
 import { getConnectionToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import type { ClientSession, Connection } from 'mongoose';
 import type { Pool } from 'pg';
 
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
+import { AffiliateCataloguePort } from 'src/affiliate/affiliate-catalogue.port';
+import { PostgresAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.postgres.adapter';
+import { PosthogPersonDeletionPort } from 'src/analytics/posthog-person-deletion.port';
+import { PostgresPosthogPersonDeletionAdapter } from 'src/analytics/posthog-person-deletion.postgres.adapter';
 import { AppController } from 'src/app.controller';
 import { AppModule } from 'src/app.module';
 import { PostgresRateLimitHitStore } from 'src/auth/postgres-rate-limit.store';
 import { rateLimitStoreFor } from 'src/auth/rate-limit.store';
+import { BrandWritePort } from 'src/brand/brand-write.port';
+import { PostgresBrandWriteAdapter } from 'src/brand/brand-write.postgres.adapter';
+import { DailyCheckinPort } from 'src/daily-checkin/daily-checkin.port';
+import { DailyCheckinPostgresAdapter } from 'src/daily-checkin/daily-checkin.postgres.adapter';
 import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { LeasePort } from 'src/data-access/lease.port';
 import { applyAllMigrations } from 'src/data-access/postgres/money-core.testing';
+import { PostgresLeaseAdapter } from 'src/data-access/postgres/lease.postgres.adapter';
 import { createPostgresPool } from 'src/data-access/postgres/postgres-pool';
+import { PostgresTransactionAdapter } from 'src/data-access/postgres/transaction.postgres.adapter';
 import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
 import { TransactionPort } from 'src/data-access/transaction.port';
+import { InvolveXtraPort } from 'src/involve-xtra/involve-xtra.port';
+import { PostgresInvolveXtraAdapter } from 'src/involve-xtra/involve-xtra.postgres.adapter';
 import { InvolveStorageIndexPort } from 'src/involve/involve-storage-index.port';
 import { PostgresInvolveStorageIndexAdapter } from 'src/involve/involve-storage-index.postgres.adapter';
 import { OfferStoragePort } from 'src/offer/offer-storage.port';
 import { PostgresOfferStorageAdapter } from 'src/offer/offer-storage.postgres.adapter';
 import { PolicyIntegrityFenceService } from 'src/policy/policy-integrity-fence.service';
+import { QUEST_CONFIG_TRANSACTION_PORT } from 'src/quest-task-engine/quest-config-fence.port';
+import { QUEST_OUTBOX_DRAIN_TRANSACTION_PORT } from 'src/quest-task-engine/quest-outbox-drain.port';
 import {
   postgresTestBin,
   postgresTestSkipReason,
@@ -262,6 +278,59 @@ describePostgres(
           "SELECT COUNT(*)::text AS cnt FROM public.admin_activity_events WHERE action = 'policy.boot_smoke_commit'",
         );
         expect(Number(afterCommit.rows[0].cnt)).toBe(1);
+
+        // Guard against any port/abstract provider resolving to a Mongo adapter when DATA_STORE=postgres.
+        const ALLOWED_MONGO_CALLER_SESSION_TOKENS = new Set([
+          'PolicyFenceCallerSession',
+          'PolicyMediaRegistryCallerSession',
+          'PolicyMediaCleanupCallerSession',
+          'CategoryIntegrityCallerSession',
+        ]);
+        const container = app.get(ModulesContainer);
+        const mongoBoundPorts: string[] = [];
+        for (const [moduleName, mod] of container.entries()) {
+          for (const [token, wrapper] of mod.providers.entries()) {
+            const inst = wrapper?.instance as
+              { constructor?: { name?: string } } | undefined;
+            const ctorName = inst?.constructor?.name;
+            const tokenName =
+              typeof token === 'function' ? token.name : String(token);
+            if (
+              ctorName &&
+              token !== inst.constructor &&
+              /^Mongo.+Adapter$/.test(ctorName) &&
+              !ALLOWED_MONGO_CALLER_SESSION_TOKENS.has(tokenName)
+            ) {
+              mongoBoundPorts.push(`${moduleName}:${tokenName}->${ctorName}`);
+            }
+          }
+        }
+        expect(mongoBoundPorts).toEqual([]);
+
+        expect(app.get(LeasePort, { strict: false })).toBeInstanceOf(
+          PostgresLeaseAdapter,
+        );
+        expect(
+          app.get(AffiliateCataloguePort, { strict: false }),
+        ).toBeInstanceOf(PostgresAffiliateCatalogueAdapter);
+        expect(app.get(BrandWritePort, { strict: false })).toBeInstanceOf(
+          PostgresBrandWriteAdapter,
+        );
+        expect(app.get(DailyCheckinPort, { strict: false })).toBeInstanceOf(
+          DailyCheckinPostgresAdapter,
+        );
+        expect(app.get(InvolveXtraPort, { strict: false })).toBeInstanceOf(
+          PostgresInvolveXtraAdapter,
+        );
+        expect(
+          app.get(PosthogPersonDeletionPort, { strict: false }),
+        ).toBeInstanceOf(PostgresPosthogPersonDeletionAdapter);
+        expect(
+          app.get(QUEST_CONFIG_TRANSACTION_PORT, { strict: false }),
+        ).toBeInstanceOf(PostgresTransactionAdapter);
+        expect(
+          app.get(QUEST_OUTBOX_DRAIN_TRANSACTION_PORT, { strict: false }),
+        ).toBeInstanceOf(PostgresTransactionAdapter);
       } finally {
         await app.close();
       }

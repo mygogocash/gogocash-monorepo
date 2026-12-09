@@ -242,6 +242,39 @@ export const POSTGRES_POOL_MISSING_MESSAGE = 'the Postgres pool is missing';
 export const POSTGRES_CLIENT_MISSING_MESSAGE =
   'the Postgres client did not load';
 
+export function createStoreTransactionPortProvider(provide: unknown): Provider {
+  return {
+    provide: provide as never,
+    useFactory: async (
+      pool: Pool | null | undefined,
+      connection: Connection | undefined,
+    ): Promise<TransactionPort> => {
+      if (resolveDataStoreConfig(process.env).store !== 'postgres') {
+        if (!connection) {
+          throw new Error(
+            'MongoDB connection is required when DATA_STORE is mongo',
+          );
+        }
+        return new MongoTransactionAdapter(connection);
+      }
+      if (!pool) throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      // Lazy require keeps `pg` unloaded on a Mongo boot (#6696 review, L1).
+      const { PostgresTransactionAdapter, postgresTransactionClient } =
+        require('./postgres/transaction.postgres.adapter') as typeof import('./postgres/transaction.postgres.adapter');
+      try {
+        await postgresTransactionClient.open(pool);
+      } catch {
+        throw new Error(POSTGRES_CLIENT_MISSING_MESSAGE);
+      }
+      return new PostgresTransactionAdapter(pool);
+    },
+    inject: [
+      { token: POSTGRES_POOL, optional: true },
+      { token: getConnectionToken(), optional: true },
+    ],
+  };
+}
+
 /**
  * The transaction port for a module's providers.
  *
@@ -251,25 +284,5 @@ export const POSTGRES_CLIENT_MISSING_MESSAGE =
  * does not load, fails the boot. The message names no host, user or URL.
  * There is no fallback to Mongo.
  */
-export const TRANSACTION_PORT_PROVIDER: Provider = {
-  provide: TransactionPort,
-  useFactory: async (
-    pool: Pool | null | undefined,
-    connection: Connection,
-  ): Promise<TransactionPort> => {
-    if (resolveDataStoreConfig(process.env).store !== 'postgres') {
-      return new MongoTransactionAdapter(connection);
-    }
-    if (!pool) throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
-    // Lazy require keeps `pg` unloaded on a Mongo boot (#6696 review, L1).
-    const { PostgresTransactionAdapter, postgresTransactionClient } =
-      require('./postgres/transaction.postgres.adapter') as typeof import('./postgres/transaction.postgres.adapter');
-    try {
-      await postgresTransactionClient.open(pool);
-    } catch {
-      throw new Error(POSTGRES_CLIENT_MISSING_MESSAGE);
-    }
-    return new PostgresTransactionAdapter(pool);
-  },
-  inject: [{ token: POSTGRES_POOL, optional: true }, getConnectionToken()],
-};
+export const TRANSACTION_PORT_PROVIDER: Provider =
+  createStoreTransactionPortProvider(TransactionPort);
