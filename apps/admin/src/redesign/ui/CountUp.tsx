@@ -16,7 +16,7 @@ import {
   minorAt,
   parseFigure,
   type Figure,
-} from "./countUp";
+} from "./countUpModel";
 
 const REDUCED = "(prefers-reduced-motion: reduce)";
 

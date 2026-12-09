@@ -8,7 +8,7 @@ import {
   glide,
   minorAt,
   parseFigure,
-} from "./countUp";
+} from "./countUpModel";
 
 describe("countUp model", () => {
   it("reads plain figures in their smallest unit, and nothing else", () => {
@@ -35,6 +35,14 @@ describe("countUp model", () => {
     for (const text of ["—", "Not loaded", "1,29", "32 claims", "", "1.2.3"]) {
       expect(parseFigure(text), text).toBeNull();
     }
+  });
+
+  it("never counts a figure too long to step exactly: it is drawn as it is", () => {
+    // 2^53 + 1 in satang cannot be held exactly, so a step could land wrong.
+    expect(parseFigure("90,071,992,547,409.93")).toBeNull();
+    expect(parseFigure("9007199254740993")).toBeNull();
+    // The largest exact one still counts.
+    expect(parseFigure("9007199254740991")?.minor).toBe(9007199254740991);
   });
 
   it("writes a step the way the page's text was written", () => {
