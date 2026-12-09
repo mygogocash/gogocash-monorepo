@@ -76,15 +76,20 @@ export default function TestOrderPanel({
   const change = partnerRecordChange(base, recordId);
   const unchanged = choice === base.result && change.kind === "keep";
   const moved = rowMoved(base, row);
-  if (moved && unchanged) {
-    // Nothing typed yet: follow the order as it is now.
+  // The order now says what the admin typed: usually their own save, read
+  // back before the panel closes (#7481 review). Nothing is left to save.
+  const matchesDraft =
+    choice === row.result && partnerRecordChange(row, recordId).kind === "keep";
+  if (moved && (unchanged || matchesDraft)) {
+    // Nothing typed yet, or the typing is already saved: follow the order as
+    // it is now.
     setBase(row);
     setChoice(row.result);
     setRecordId(row.conversionId ?? "");
   }
   // Something typed, and the order changed under it: saving waits until the
   // admin starts again from the latest.
-  const stale = moved && !unchanged;
+  const stale = moved && !unchanged && !matchesDraft;
   const recordField = `${idBase}-record`;
 
   function startFromLatest() {
@@ -95,7 +100,8 @@ export default function TestOrderPanel({
   }
 
   function save() {
-    if (locked || unchanged || stale) return;
+    // The button is off while locked; the page also refuses a second send.
+    if (unchanged || stale) return;
     if (change.kind === "invalid") {
       setProblem("The partner record id is 1 to 16 digits.");
       document.getElementById(recordField)?.focus();

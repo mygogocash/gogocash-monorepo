@@ -109,4 +109,15 @@ describe("testOrdersModel", () => {
     expect(loggedWords(26)).toBe("26 logged");
     expect(loggedWords(100)).toBe("100 most recent");
   });
+
+  it("never counts a row it could not read as logged", () => {
+    expect(countScope(2, 3)).toBe(
+      "In 2 of 3 logged test orders: 1 could not be read.",
+    );
+    expect(countScope(98, 100)).toBe(
+      "In the 100 most recent test orders, less 2 could not be read.",
+    );
+    expect(loggedWords(2, 3)).toBe("3 logged, 1 could not be read");
+    expect(loggedWords(98, 100)).toBe("100 most recent, 2 could not be read");
+  });
 });

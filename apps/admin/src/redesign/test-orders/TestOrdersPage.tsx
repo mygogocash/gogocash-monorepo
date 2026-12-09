@@ -11,7 +11,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import {
-  listTrackingTestOrders,
+  readTrackingTestOrders,
   recordTrackingTestOrder,
   updateTrackingTestOrderResult,
   type RecordTrackingTestOrderInput,
@@ -39,6 +39,7 @@ import TestOrderPanel, { type ResultSave } from "./TestOrderPanel";
 import {
   noteWriteFailure,
   settleWrites,
+  unsettledWriteKind,
   useUnsettledWrites,
 } from "./testOrdersUnsettled";
 import {
@@ -59,8 +60,15 @@ const UNSETTLED_WORDS =
   "A save got no clear answer, so it may have been saved. Writes stay off until the log is read again: check the log first.";
 const NOT_READ_WORDS =
   "The log could not be read (you may be offline), so writes stay off. Read it again once you are back online.";
-const READ_WORDS =
-  "The log was read again. Look for your order in it before saving it again: if it is there, it was saved. The log shows the newest 100.";
+/** What to look for once the log is read again, by the write that had no clear answer. */
+const READ_WORDS = {
+  record:
+    "The log was read again. Look for your order in it before saving it again: if it is there, it was saved. The log shows the newest 100.",
+  result:
+    "The log was read again. Check the order's result in it before saving again: if it shows your result, it was saved.",
+  either:
+    "The log was read again. Check it for your change before saving again: if it is there, it was saved. The log shows the newest 100.",
+} as const;
 
 const WRITE_KEY = ["conversion", "test-orders", "write"] as const;
 
@@ -126,7 +134,7 @@ export default function TestOrdersPage() {
 
   const query = useQuery({
     queryKey: TEST_ORDERS_QUERY_KEY,
-    queryFn: () => listTrackingTestOrders(),
+    queryFn: () => readTrackingTestOrders(),
     enabled: isHq,
     // Another admin sets results too: read again on every visit.
     refetchOnMount: "always",
@@ -140,7 +148,10 @@ export default function TestOrdersPage() {
   const reread = () =>
     queryClient.invalidateQueries({ queryKey: TEST_ORDERS_QUERY_KEY });
   /** Check first: read the log again, and only then unlock and clear the line. */
-  async function checkLog(clear: () => void) {
+  async function checkLog(
+    clear: () => void,
+    words: keyof typeof READ_WORDS = unsettledWriteKind(),
+  ) {
     setCheckWords(null);
     // A read already on its way began before the unclear write, so it cannot
     // settle it: stop it, so the read below is a fresh one (#7481 review).
@@ -167,7 +178,7 @@ export default function TestOrdersPage() {
     }
     settleWrites();
     clear();
-    setCheckWords(READ_WORDS);
+    setCheckWords(READ_WORDS[words]);
   }
 
   const record = useMutation({
@@ -182,7 +193,7 @@ export default function TestOrdersPage() {
       setDone(null);
       setCheckWords(null);
     },
-    onError: noteWriteFailure,
+    onError: (error) => noteWriteFailure(error, "record"),
     onSuccess: (row) =>
       setDone({
         key: Date.now(),
@@ -191,6 +202,11 @@ export default function TestOrdersPage() {
       }),
   });
 
+  /**
+   * Set as a result save is sent, before any render: two clicks in one frame
+   * reach the handler before the button turns off (#7481 review).
+   */
+  const sendingResult = useRef(false);
   const setResult = useMutation({
     mutationKey: WRITE_KEY,
     mutationFn: async (input: ResultSave) => {
@@ -207,7 +223,10 @@ export default function TestOrdersPage() {
       setDone(null);
       return { opening: panelOpenings.count };
     },
-    onError: noteWriteFailure,
+    onError: (error) => noteWriteFailure(error, "result"),
+    onSettled: () => {
+      sendingResult.current = false;
+    },
     onSuccess: (row, _input, context) => {
       const current = openIdRef.current;
       // The panel that sent the save is still the one on screen.
@@ -236,7 +255,7 @@ export default function TestOrdersPage() {
     }
   }
 
-  const rows = query.data ?? null;
+  const rows = query.data?.rows ?? null;
   const openRow = rows?.find((row) => row.id === address.openId) ?? null;
   const missingOpen =
     query.isSuccess && address.openId !== null && openRow === null
@@ -294,7 +313,8 @@ export default function TestOrdersPage() {
   } else {
     body = (
       <TestOrdersLog
-        rows={query.data}
+        rows={query.data.rows}
+        sent={query.data.sent}
         canWrite={canWrite}
         openId={address.openId}
         onOpen={openRecord}
@@ -306,13 +326,22 @@ export default function TestOrdersPage() {
     <PageContainer width="wide">
       {header}
       {!canWrite ? <Notice tone="rule">{EDITOR_RULE}</Notice> : null}
-      {done ? (
-        <Notice key={done.key} ref={doneRef} tabIndex={-1} tone="confirmation">
-          {done.text}
-        </Notice>
-      ) : null}
-      {/* Recovery lines are announced: each sits in a status region that is
-          mounted before its words arrive (#7481 review). */}
+      {/* The done line and the recovery lines are announced: each sits in a
+          status region that is mounted before its words arrive (#7481
+          review). */}
+      <div role="status">
+        {done ? (
+          <Notice
+            key={done.key}
+            ref={doneRef}
+            tabIndex={-1}
+            tone="confirmation"
+            live={false}
+          >
+            {done.text}
+          </Notice>
+        ) : null}
+      </div>
       <div role="status">
         {checkWords && canWrite ? (
           <Notice ref={checkRef} tabIndex={-1} tone="rule" live={false}>
@@ -343,14 +372,16 @@ export default function TestOrdersPage() {
           </Button>
         ) : null}
       </div>
-      {rows ? <ResultTotals rows={rows} /> : null}
+      {rows && query.data ? (
+        <ResultTotals rows={rows} sent={query.data.sent} />
+      ) : null}
       {canWrite ? (
         <RecordTestOrderForm
           onRecord={recordOrder}
           locked={locked}
           saving={record.isPending}
           error={record.error}
-          onCheck={() => void checkLog(record.reset)}
+          onCheck={() => void checkLog(record.reset, "record")}
         />
       ) : null}
       {body}
@@ -362,7 +393,10 @@ export default function TestOrdersPage() {
             canSet={canWrite}
             onClose={closeRecord}
             onSave={(input) => {
-              if (!locked) setResult.mutate(input);
+              // The panel's button is off while writes are locked.
+              if (sendingResult.current) return;
+              sendingResult.current = true;
+              setResult.mutate(input);
             }}
             locked={locked}
             saving={
@@ -371,7 +405,7 @@ export default function TestOrdersPage() {
             error={
               setResult.variables?.id === openRow.id ? setResult.error : null
             }
-            onCheck={() => void checkLog(setResult.reset)}
+            onCheck={() => void checkLog(setResult.reset, "result")}
           />
         ) : null}
       </DetailPanelDock>
@@ -379,9 +413,15 @@ export default function TestOrdersPage() {
   );
 }
 
-function ResultTotals({ rows }: { rows: readonly TrackingTestOrder[] }) {
+function ResultTotals({
+  rows,
+  sent,
+}: {
+  rows: readonly TrackingTestOrder[];
+  sent: number;
+}) {
   const counts = resultCounts(rows);
-  const scope = countScope(rows.length);
+  const scope = countScope(rows.length, sent);
   const totals: SummaryTotal[] = [
     {
       label: "Waiting",
@@ -410,12 +450,23 @@ function ResultTotals({ rows }: { rows: readonly TrackingTestOrder[] }) {
 
 type LogProps = {
   rows: readonly TrackingTestOrder[];
+  /** How many rows the server sent, read or not. */
+  sent: number;
   canWrite: boolean;
   openId: string | null;
   onOpen: (id: string) => void;
 };
 
-function TestOrdersLog({ rows, canWrite, openId, onOpen }: LogProps) {
+function TestOrdersLog({ rows, sent, canWrite, openId, onOpen }: LogProps) {
+  if (rows.length === 0 && sent > 0) {
+    return (
+      <StateBlock
+        variant="empty"
+        title="No test orders could be read"
+        text={`The server sent ${loggedWords(0, sent)}. Tell the team that owns the test-order log.`}
+      />
+    );
+  }
   if (rows.length === 0) {
     return (
       <StateBlock
@@ -537,7 +588,7 @@ function TestOrdersLog({ rows, canWrite, openId, onOpen }: LogProps) {
         >
           Test orders{" "}
           <span className="text-ggc-ink-muted font-medium">
-            · {loggedWords(rows.length)}
+            · {loggedWords(rows.length, sent)}
           </span>
         </h2>
         <p className="text-ggc-caption text-ggc-ink-muted m-0">

@@ -10,6 +10,9 @@ import { describeError } from "../ui/errorCases";
  * not turn writes back on.
  */
 let unsettled = false;
+/** Which write had no clear answer, so the recovery words name what to check. */
+export type UnsettledWrite = "record" | "result" | "either";
+let unsettledWrite: UnsettledWrite = "either";
 const listeners = new Set<() => void>();
 
 function emit(next: boolean): void {
@@ -25,12 +28,24 @@ function isUnclearOutcome(error: unknown): boolean {
 }
 
 /** Called with a write's failure: an unclear one keeps writes off. */
-export function noteWriteFailure(error: unknown): void {
-  if (isUnclearOutcome(error)) emit(true);
+export function noteWriteFailure(
+  error: unknown,
+  write: "record" | "result",
+): void {
+  if (!isUnclearOutcome(error)) return;
+  // Two unclear writes of different kinds: check for either.
+  unsettledWrite = unsettled && unsettledWrite !== write ? "either" : write;
+  emit(true);
+}
+
+/** The write that had no clear answer, or "either" when there were two kinds. */
+export function unsettledWriteKind(): UnsettledWrite {
+  return unsettledWrite;
 }
 
 /** Called after the log was read again successfully. */
 export function settleWrites(): void {
+  unsettledWrite = "either";
   emit(false);
 }
 

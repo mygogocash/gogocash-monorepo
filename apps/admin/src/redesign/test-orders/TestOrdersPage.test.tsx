@@ -32,6 +32,13 @@ vi.mock("@/lib/api/trackingTestOrdersApi", async (importOriginal) => ({
   listTrackingTestOrders: api.list,
   recordTrackingTestOrder: api.record,
   updateTrackingTestOrderResult: api.update,
+  // Tests hand `api.list` the rows; the page reads them with the sent count.
+  readTrackingTestOrders: async () => {
+    const answer: unknown = await api.list();
+    return Array.isArray(answer)
+      ? { rows: answer, sent: answer.length }
+      : answer;
+  },
 }));
 
 vi.mock("@/hooks/usePermissions", () => ({
@@ -43,7 +50,7 @@ vi.mock(
   async () => (await import("../testing/addressHistory")).addressNavigationMock,
 );
 
-import { address, startAt } from "../testing/addressHistory";
+import { address, lagAddress, startAt } from "../testing/addressHistory";
 import TestOrdersPage from "./TestOrdersPage";
 import { settleWrites } from "./testOrdersUnsettled";
 
@@ -873,5 +880,289 @@ describe("TestOrdersPage: Set result", () => {
     expect(await within(panel).findByText(/Head office only\./)).toBeTruthy();
     expect(openParam()).toBe("t1");
     expect(screen.queryByText(/result saved as/)).toBeNull();
+  });
+});
+
+describe("TestOrdersPage: round 2 review guards", () => {
+  async function openPanel(shop: string) {
+    const row = await logRow(shop);
+    await userEvent.click(
+      within(row).getByRole("button", { name: /^Set result/ }),
+    );
+    return screen.findByRole("dialog", { name: new RegExp(shop) });
+  }
+
+  function recordSave() {
+    return within(
+      screen.getByRole("form", { name: "Record a test order" }),
+    ).getByRole("button", { name: "Save test order" }) as HTMLButtonElement;
+  }
+
+  function resultSave(panel: HTMLElement) {
+    return within(panel).getByRole("button", {
+      name: /^(Save result|Saving…)$/,
+    }) as HTMLButtonElement;
+  }
+
+  async function fillRequired() {
+    const form = await screen.findByRole("form", {
+      name: "Record a test order",
+    });
+    await userEvent.type(
+      within(form).getByLabelText("App version"),
+      "1.0.13 (50)",
+    );
+    await userEvent.type(within(form).getByLabelText("Shop"), "Big C");
+    return form;
+  }
+
+  it("given its own save read back before the panel closes > no changed-under-you alert", async () => {
+    const saved = order({ result: "tracked" });
+    api.update.mockResolvedValue(saved);
+    renderPage();
+    const panel = await openPanel("Lazada TH");
+    await userEvent.selectOptions(
+      within(panel).getByLabelText("Result"),
+      "tracked",
+    );
+    // The re-read brings the admin's own result, while Next still applies
+    // the close in a transition: the panel renders once with the new row.
+    // Watch every render for the alert, however briefly it shows.
+    let alerted = false;
+    const watch = new MutationObserver(() => {
+      if (
+        /This order changed while you were editing/.test(
+          document.body.textContent ?? "",
+        )
+      ) {
+        alerted = true;
+      }
+    });
+    watch.observe(document.body, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+    api.list.mockResolvedValue([saved, SHOPEE, AGODA]);
+    lagAddress();
+    try {
+      await userEvent.click(resultSave(panel));
+      await screen.findByText(/^Lazada TH: result saved as Tracked\./);
+      await waitFor(() => expect(openParam()).toBeNull());
+    } finally {
+      watch.disconnect();
+    }
+    expect(alerted).toBe(false);
+  });
+
+  it("given a result save with no clear answer > every write stays off until the log is read again", async () => {
+    api.update.mockRejectedValue(httpError(502, "Bad gateway"));
+    renderPage();
+    const panel = await openPanel("Lazada TH");
+    await userEvent.selectOptions(
+      within(panel).getByLabelText("Result"),
+      "tracked",
+    );
+    await userEvent.click(resultSave(panel));
+    expect(await within(panel).findByRole("alert")).toBeTruthy();
+    expect(resultSave(panel).disabled).toBe(true);
+    await userEvent.click(resultSave(panel));
+    expect(api.update).toHaveBeenCalledTimes(1);
+    expect(recordSave().disabled).toBe(true);
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Read the log again" }),
+    );
+    // The words name the result, not a new order.
+    expect(
+      await screen.findByText(/Check the order's result in it/),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Look for your order in it/)).toBeNull();
+    await waitFor(() => expect(recordSave().disabled).toBe(false));
+  });
+
+  it("given an unclear record save > Save result stays off and sends nothing", async () => {
+    api.record.mockRejectedValue(httpError(502, "Bad gateway"));
+    renderPage();
+    const form = await fillRequired();
+    await userEvent.click(recordSave());
+    expect(await within(form).findByRole("alert")).toBeTruthy();
+    const panel = await openPanel("Lazada TH");
+    await userEvent.selectOptions(
+      within(panel).getByLabelText("Result"),
+      "tracked",
+    );
+    expect(resultSave(panel).disabled).toBe(true);
+    await userEvent.click(resultSave(panel));
+    expect(api.update).not.toHaveBeenCalled();
+  });
+
+  it("saves a result once on a double click", async () => {
+    const late = deferred<TrackingTestOrder>();
+    api.update.mockReturnValue(late.promise);
+    renderPage();
+    const panel = await openPanel("Lazada TH");
+    await userEvent.selectOptions(
+      within(panel).getByLabelText("Result"),
+      "tracked",
+    );
+    await userEvent.dblClick(resultSave(panel));
+    expect(api.update).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      late.resolve(order({ result: "tracked" }));
+    });
+  });
+
+  it("after one result save answers > the next one sends", async () => {
+    api.update
+      .mockResolvedValueOnce(order({ result: "tracked" }))
+      .mockResolvedValueOnce(
+        order({ id: "t3", shopName: "Agoda", result: "tracked" }),
+      );
+    renderPage();
+    const first = await openPanel("Lazada TH");
+    await userEvent.selectOptions(
+      within(first).getByLabelText("Result"),
+      "tracked",
+    );
+    await userEvent.click(resultSave(first));
+    await screen.findByText(/^Lazada TH: result saved as Tracked\./);
+    await waitFor(() => expect(openParam()).toBeNull());
+    const second = await openPanel("Agoda");
+    await userEvent.selectOptions(
+      within(second).getByLabelText("Result"),
+      "tracked",
+    );
+    await userEvent.click(resultSave(second));
+    await waitFor(() => expect(api.update).toHaveBeenCalledTimes(2));
+  });
+
+  it("saves a result once on two clicks in the same frame", async () => {
+    const late = deferred<TrackingTestOrder>();
+    api.update.mockReturnValue(late.promise);
+    renderPage();
+    const panel = await openPanel("Lazada TH");
+    await userEvent.selectOptions(
+      within(panel).getByLabelText("Result"),
+      "tracked",
+    );
+    const button = resultSave(panel);
+    // Both clicks land before React renders the button off.
+    act(() => {
+      button.click();
+      button.click();
+    });
+    await waitFor(() => expect(api.update).toHaveBeenCalledTimes(1));
+    expect(api.update).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      late.resolve(order({ result: "tracked" }));
+    });
+  });
+
+  it("while a record save runs > Save result waits and sends nothing", async () => {
+    const late = deferred<TrackingTestOrder>();
+    api.record.mockReturnValue(late.promise);
+    renderPage();
+    await fillRequired();
+    // The result is picked first: the field itself is off while a write runs.
+    const panel = await openPanel("Lazada TH");
+    await userEvent.selectOptions(
+      within(panel).getByLabelText("Result"),
+      "tracked",
+    );
+    expect(resultSave(panel).disabled).toBe(false);
+    await userEvent.click(recordSave());
+    expect(resultSave(panel).disabled).toBe(true);
+    await userEvent.click(resultSave(panel));
+    expect(api.update).not.toHaveBeenCalled();
+    await act(async () => {
+      late.resolve(order({ id: "new1", shopName: "Big C" }));
+    });
+    await screen.findByText(/^Test order at Big C saved/);
+    const open = screen.getByRole("dialog", { name: /Lazada TH/ });
+    await waitFor(() => expect(resultSave(open).disabled).toBe(false));
+  });
+
+  it.each(["admin", "super_admin"])(
+    "given the %s role > the form and Save result are there",
+    async (role) => {
+      api.permissions.apiRole = role;
+      renderPage();
+      expect(
+        await screen.findByRole("form", { name: "Record a test order" }),
+      ).toBeTruthy();
+      const panel = await openPanel("Lazada TH");
+      expect(resultSave(panel)).toBeTruthy();
+    },
+  );
+
+  it("given a panel open when a record save answers > focus stays in the panel", async () => {
+    const late = deferred<TrackingTestOrder>();
+    api.record.mockReturnValue(late.promise);
+    renderPage();
+    await fillRequired();
+    await userEvent.click(recordSave());
+    const panel = await openPanel("Shopee TH");
+    await waitFor(() =>
+      expect(panel.contains(document.activeElement)).toBe(true),
+    );
+    await act(async () => {
+      late.resolve(order({ id: "new1", shopName: "Big C" }));
+    });
+    await screen.findByText(/^Test order at Big C saved/);
+    expect(panel.contains(document.activeElement)).toBe(true);
+  });
+
+  it("given a save sent while the browser is offline > writes stay off", async () => {
+    const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    api.record.mockRejectedValue(new Error("Network Error"));
+    try {
+      renderPage();
+      const form = await fillRequired();
+      await userEvent.click(recordSave());
+      expect(await within(form).findByText("You are offline.")).toBeTruthy();
+      expect(recordSave().disabled).toBe(true);
+      expect(
+        screen.getByRole("button", { name: "Read the log again" }),
+      ).toBeTruthy();
+    } finally {
+      online.mockRestore();
+    }
+  });
+
+  it("given a good re-read from the form's check > the error line is cleared", async () => {
+    api.record.mockRejectedValue(httpError(502, "Bad gateway"));
+    renderPage();
+    const form = await fillRequired();
+    await userEvent.click(recordSave());
+    expect(await within(form).findByRole("alert")).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Read the log again" }),
+    );
+    await screen.findByText(/Look for your order in it/);
+    await waitFor(() => expect(within(form).queryByRole("alert")).toBeNull());
+  });
+
+  it("announces the saved line from a region already on the page", async () => {
+    api.record.mockResolvedValue(order({ id: "new1", shopName: "Big C" }));
+    renderPage();
+    await fillRequired();
+    const before = screen.getAllByRole("status");
+    await userEvent.click(recordSave());
+    const words = await screen.findByText(/^Test order at Big C saved/);
+    expect(before).toContain(words.closest("[role='status']"));
+  });
+
+  it("given a row the page cannot read > the counts say so, never 'all'", async () => {
+    api.list.mockResolvedValue({ rows: [LAZADA, SHOPEE], sent: 3 });
+    renderPage();
+    expect(
+      (
+        await screen.findAllByText(
+          "In 2 of 3 logged test orders: 1 could not be read.",
+        )
+      ).length,
+    ).toBe(3);
+    expect(screen.queryByText(/^In all/)).toBeNull();
   });
 });

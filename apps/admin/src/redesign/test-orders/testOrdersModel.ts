@@ -75,19 +75,36 @@ export function resultCounts(
   return counts;
 }
 
-/** What the counts count: every logged order, or only the newest the API sent. */
-export function countScope(total: number): string {
-  if (total >= TRACKING_TEST_ORDERS_LIMIT) {
-    return `In the ${TRACKING_TEST_ORDERS_LIMIT} most recent test orders.`;
+/**
+ * What the counts count: every logged order, or only the newest the API sent.
+ * `shown` is the rows this page could read, `sent` how many the server sent:
+ * a row it could not read is not counted, and the words say so (#7481 review).
+ */
+export function countScope(shown: number, sent: number = shown): string {
+  const unread = Math.max(0, sent - shown);
+  if (sent >= TRACKING_TEST_ORDERS_LIMIT) {
+    return unread > 0
+      ? `In the ${TRACKING_TEST_ORDERS_LIMIT} most recent test orders, less ${unreadWords(unread)}.`
+      : `In the ${TRACKING_TEST_ORDERS_LIMIT} most recent test orders.`;
   }
-  return `In all ${total} logged test ${total === 1 ? "order" : "orders"}.`;
+  if (unread > 0) {
+    return `In ${shown} of ${sent} logged test orders: ${unreadWords(unread)}.`;
+  }
+  return `In all ${sent} logged test ${sent === 1 ? "order" : "orders"}.`;
+}
+
+function unreadWords(unread: number): string {
+  return unread === 1 ? "1 could not be read" : `${unread} could not be read`;
 }
 
 /** The list's caption: "26 logged", or "100 most recent" at the API's cap. */
-export function loggedWords(total: number): string {
-  return total >= TRACKING_TEST_ORDERS_LIMIT
-    ? `${TRACKING_TEST_ORDERS_LIMIT} most recent`
-    : `${total} logged`;
+export function loggedWords(shown: number, sent: number = shown): string {
+  const base =
+    sent >= TRACKING_TEST_ORDERS_LIMIT
+      ? `${TRACKING_TEST_ORDERS_LIMIT} most recent`
+      : `${sent} logged`;
+  const unread = Math.max(0, sent - shown);
+  return unread > 0 ? `${base}, ${unread} could not be read` : base;
 }
 
 export type TestOrderDraft = {
