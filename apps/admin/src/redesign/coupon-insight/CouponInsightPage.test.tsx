@@ -855,7 +855,7 @@ describe("CouponInsightPage: Record a confirmed redemption", () => {
     ).toBeTruthy();
     expect(api.record).toHaveBeenCalledTimes(1);
   });
-  it("given a confirmed save whose re-read fails > still says it was recorded, and Try again opens the form with it", async () => {
+  it("given a confirmed save whose re-read of this page fails > the form stays with its words, and the error shows above the list", async () => {
     api.record.mockResolvedValue({ recorded: true });
     renderPage();
     const f = await form();
@@ -864,24 +864,212 @@ describe("CouponInsightPage: Record a confirmed redemption", () => {
     await userEvent.click(
       within(f).getByRole("button", { name: "Record redemption" }),
     );
-    // The list's error replaces the form; the receipt stays on screen.
+    // The last answer stays drawn, and the form with it.
+    const told = await within(f).findByText("Redemption ref-ok recorded.");
+    await waitFor(() =>
+      expect(document.activeElement).toBe(told.closest("[tabindex]")),
+    );
+    expect(screen.getByRole("form")).toBe(f);
+    expect(screen.getByText("lazada-order-1")).toBeTruthy();
+    const box = within(f).getByLabelText("Reference ID") as HTMLInputElement;
+    expect(box.disabled).toBe(false);
+    expect(box.value).toBe("");
+    // Try again reads the list; focus goes to its heading, never to body.
+    api.get.mockResolvedValue(answer());
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull(),
+    );
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("heading", {
+          level: 2,
+          name: /^Confirmed redemptions/,
+        }),
+      ),
+    );
+    expect(within(f).getByText("Redemption ref-ok recorded.")).toBeTruthy();
+    expect(api.record).toHaveBeenCalledTimes(1);
+  });
+
+  /** On page 2, a save goes back to page 1, whose read fails: nothing to draw. */
+  async function savedThenPage1Fails(client = appClient()) {
+    startAt(`${PATH}?page=2`);
+    let page1Fails = true;
+    api.get.mockImplementation((_id: string, { page }: { page: number }) =>
+      page === 1 && page1Fails
+        ? Promise.reject(httpError(500, "Boom"))
+        : Promise.resolve(answer()),
+    );
+    api.record.mockResolvedValue({ recorded: true });
+    renderPage(client);
+    const f = await form();
+    await userEvent.type(within(f).getByLabelText("Reference ID"), "ref-ok");
+    await userEvent.click(
+      within(f).getByRole("button", { name: "Record redemption" }),
+    );
     const told = await screen.findByText(
       "Redemption ref-ok recorded. The list could not be read again to show it.",
     );
     expect(screen.queryByRole("form")).toBeNull();
-    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    return {
+      told,
+      client,
+      fixPage1: () => {
+        page1Fails = false;
+      },
+    };
+  }
+
+  it("given a confirmed save whose re-read has nothing to draw > still says it was recorded, and Try again opens the form with it", async () => {
+    const { told, fixPage1 } = await savedThenPage1Fails();
     await waitFor(() =>
       expect(document.activeElement).toBe(told.closest("[tabindex]")),
     );
-    api.get.mockResolvedValue(answer());
+    fixPage1();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     const back = await form();
     expect(within(back).getByText("Redemption ref-ok recorded.")).toBeTruthy();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("heading", {
+          level: 2,
+          name: /^Confirmed redemptions/,
+        }),
+      ),
+    );
     const box = within(back).getByLabelText("Reference ID") as HTMLInputElement;
     expect(box.disabled).toBe(false);
     expect(box.value).toBe("");
     expect(screen.queryByText(/got no clear answer/)).toBeNull();
     expect(api.record).toHaveBeenCalledTimes(1);
+  });
+
+  it("given a receipt drawn again by a later read > it never takes focus from where the admin is", async () => {
+    const { told, client, fixPage1 } = await savedThenPage1Fails();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(told.closest("[tabindex]")),
+    );
+    // The admin moves on, outside the page body (as to the menu).
+    const elsewhere = document.createElement("button");
+    elsewhere.textContent = "Elsewhere";
+    document.body.append(elsewhere);
+    try {
+      elsewhere.focus();
+      fixPage1();
+      // A read the admin did not ask for (focus or reconnect) answers.
+      await act(async () => {
+        await client.refetchQueries({ queryKey: ["coupon-insights", "cp1"] });
+      });
+      const back = await form();
+      expect(
+        within(back).getByText("Redemption ref-ok recorded."),
+      ).toBeTruthy();
+      expect(document.activeElement).toBe(elsewhere);
+    } finally {
+      elsewhere.remove();
+    }
+  });
+
+  it("given a save, then a page whose read fails > the save's words are gone and focus stays off them", async () => {
+    api.record.mockResolvedValue({ recorded: true });
+    renderPage();
+    const f = await form();
+    await userEvent.type(within(f).getByLabelText("Reference ID"), "ref-pg");
+    await userEvent.click(
+      within(f).getByRole("button", { name: "Record redemption" }),
+    );
+    await within(f).findByText("Redemption ref-pg recorded.");
+    api.get.mockImplementation((_id: string, { page }: { page: number }) =>
+      page === 2
+        ? Promise.reject(httpError(500, "Boom"))
+        : Promise.resolve(answer()),
+    );
+    await userEvent.click(
+      within(screen.getByRole("navigation", { name: /pages$/ })).getByRole(
+        "button",
+        { name: /Next/ },
+      ),
+    );
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    expect(screen.queryByText(/ref-pg recorded/)).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(
+      document.activeElement?.closest('[role="status"]')?.textContent ?? "",
+    ).not.toMatch(/recorded/);
+    expect(retry).toBeTruthy();
+  });
+
+  it("given a save, then a new Show size > the save's words are gone", async () => {
+    api.record.mockResolvedValue({ recorded: true });
+    renderPage();
+    const f = await form();
+    await userEvent.type(within(f).getByLabelText("Reference ID"), "ref-size");
+    await userEvent.click(
+      within(f).getByRole("button", { name: "Record redemption" }),
+    );
+    await within(f).findByText("Redemption ref-size recorded.");
+    await userEvent.selectOptions(screen.getByLabelText(/Show/), "10");
+    await waitFor(() =>
+      expect(api.get).toHaveBeenLastCalledWith("cp1", { limit: 10, page: 1 }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText(/ref-size recorded/)).toBeNull(),
+    );
+  });
+
+  it("given a held redemption, a failed Read the list again > the form and its notice stay, and focus lands on what it means", async () => {
+    api.record.mockRejectedValue(httpError(502, "Bad gateway"));
+    renderPage();
+    const f = await form();
+    await userEvent.type(within(f).getByLabelText("Reference ID"), "ref-hold");
+    await userEvent.click(
+      within(f).getByRole("button", { name: "Record redemption" }),
+    );
+    await within(f).findByText(/ref-hold got no clear answer/);
+    api.get.mockRejectedValue(httpError(503, "Down"));
+    await userEvent.click(
+      within(f).getByRole("button", { name: "Read the list again" }),
+    );
+    const words = await within(f).findByText(
+      "The list could not be read again, so it is still not known whether ref-hold was recorded.",
+    );
+    expect(screen.getByRole("form")).toBe(f);
+    expect(within(f).getByText(/ref-hold got no clear answer/)).toBeTruthy();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(words);
+    expect(
+      (within(f).getByLabelText("Reference ID") as HTMLInputElement).disabled,
+    ).toBe(true);
+    expect(api.record).toHaveBeenCalledTimes(1);
+  });
+
+  it("given a second save > the first save's words go as soon as it is sent", async () => {
+    api.record.mockResolvedValueOnce({ recorded: true });
+    renderPage();
+    const f = await form();
+    await userEvent.type(within(f).getByLabelText("Reference ID"), "first-1");
+    await userEvent.click(
+      within(f).getByRole("button", { name: "Record redemption" }),
+    );
+    await within(f).findByText("Redemption first-1 recorded.");
+    const second = deferred<{ recorded: boolean }>();
+    api.record.mockReturnValueOnce(second.promise);
+    await userEvent.type(within(f).getByLabelText("Reference ID"), "second-2");
+    await userEvent.click(
+      within(f).getByRole("button", { name: "Record redemption" }),
+    );
+    await waitFor(() => expect(api.record).toHaveBeenCalledTimes(2));
+    // Still running: the first save's words no longer stand for this one.
+    expect(within(f).queryByText("Redemption first-1 recorded.")).toBeNull();
+    await act(async () => {
+      second.resolve({ recorded: false });
+    });
+    expect(
+      await within(f).findByText(
+        "Redemption second-2 was already recorded; nothing was added.",
+      ),
+    ).toBeTruthy();
   });
 
   it("given a refusal > nothing is held, here or after a revisit", async () => {

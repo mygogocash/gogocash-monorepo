@@ -89,10 +89,22 @@ export default function CouponInsightPage({ couponId }: { couponId: string }) {
   const address = useAddressView();
   const { replace } = address;
   // What the last save confirmed. It lives here, not in the form: when the
-  // re-read after a confirmed save fails, the list's error replaces the form,
-  // and the admin must still be told the redemption was recorded (#7483
-  // review). Leaving the page drops it.
+  // re-read after a confirmed save fails with nothing to draw, the list's
+  // error replaces the form, and the admin must still be told the redemption
+  // was recorded (#7483 review). Leaving the page, or paging, drops it.
   const [receipt, setReceipt] = useState<Receipt | null>(null);
+  // The receipt takes focus when it is new. Drawn again after a failed read
+  // or a remount, it takes focus only if nothing has it (the part that had
+  // it is gone), never from what the admin is on (#7483 review round 2).
+  const focusedReceipt = useRef<number | null>(null);
+  const claimReceiptFocus = (key: number) => {
+    if (focusedReceipt.current === key && !focusIsLost()) return false;
+    focusedReceipt.current = key;
+    return true;
+  };
+  // After Try again reads the list, focus goes to its heading: the button
+  // that was focused is gone.
+  const focusListOnRead = useRef(false);
   const pageSize = readInsightPageSize(address.params);
   const page = address.page;
 
@@ -110,6 +122,26 @@ export default function CouponInsightPage({ couponId }: { couponId: string }) {
     // A new page keeps the table and its pager drawn, so focus stays on Next.
     placeholderData: keepPreviousData,
   });
+
+  useEffect(() => {
+    if (!focusListOnRead.current || !query.isSuccess) return;
+    focusListOnRead.current = false;
+    document.getElementById(LIST_HEADING)?.focus();
+  }, [query.isSuccess, query.dataUpdatedAt]);
+
+  async function readAgain() {
+    focusListOnRead.current = true;
+    const read = await query.refetch();
+    // Failed again: the error and its Try again stay where focus is.
+    if (!read.isSuccess) focusListOnRead.current = false;
+  }
+
+  // Paging is a new read of another page: an earlier save's words no longer
+  // describe what is on screen (#7483 review round 2).
+  function goToPage(next: number) {
+    setReceipt(null);
+    replace(insightPagePatch(next));
+  }
 
   const header = (
     <PageHeader
@@ -138,7 +170,7 @@ export default function CouponInsightPage({ couponId }: { couponId: string }) {
         />
       </>
     );
-  } else if (query.isError) {
+  } else if (query.isError && query.data === undefined) {
     const failed = isRefusal(query.error) ? (
       <RefusalLine
         error={query.error}
@@ -149,23 +181,41 @@ export default function CouponInsightPage({ couponId }: { couponId: string }) {
         variant="error"
         what="this coupon's insight"
         reason={getApiErrorMessage(query.error, "The server did not answer.")}
-        onRetry={() => void query.refetch()}
+        onRetry={() => void readAgain()}
       />
     );
-    body = receipt ? (
+    body = (
       <>
-        <ReceiptNotice receipt={receipt}>
-          {receipt.text} The list could not be read again to show it.
-        </ReceiptNotice>
-        {failed}
+        {receipt ? (
+          <ReceiptNotice receipt={receipt} claimFocus={claimReceiptFocus}>
+            {receipt.text} The list could not be read again to show it.
+          </ReceiptNotice>
+        ) : null}
+        <CatchFocus>{failed}</CatchFocus>
       </>
-    ) : (
-      failed
     );
   } else {
     // The last page's rows are on screen while this one loads: never say
     // "No confirmed redemptions" from them.
     const shownRows = query.data.redemptions.data.length;
+    // A read again of this page that failed keeps the last answer drawn, and
+    // the form with it, so focus and a held redemption's notice stay put; the
+    // failure shows above the list (#7483 review round 2).
+    const readError = query.isError ? (
+      isRefusal(query.error) ? (
+        <RefusalLine
+          error={query.error}
+          about="Could not read this coupon's insight again."
+        />
+      ) : (
+        <StateBlock
+          variant="error"
+          what="this coupon's insight"
+          reason={getApiErrorMessage(query.error, "The server did not answer.")}
+          onRetry={() => void readAgain()}
+        />
+      )
+    ) : null;
     body = (
       <InsightBody
         data={query.data}
@@ -173,12 +223,20 @@ export default function CouponInsightPage({ couponId }: { couponId: string }) {
         canRecord={canRecord}
         receipt={receipt}
         onReceipt={setReceipt}
+        claimReceiptFocus={claimReceiptFocus}
+        readError={readError}
         pending={query.isPlaceholderData}
         placeholderEmpty={query.isPlaceholderData && shownRows === 0}
         page={page}
         pageSize={pageSize}
-        onPage={(next) => replace(insightPagePatch(next))}
-        onPageSize={(size) => replace(insightSizePatch(size))}
+        onPage={goToPage}
+        onPageSize={(size) => {
+          setReceipt(null);
+          replace(insightSizePatch(size));
+        }}
+        // The new use is newest: the list goes back to page 1, and the
+        // save's words stay.
+        onRecorded={() => replace(insightPagePatch(1))}
       />
     );
   }
@@ -194,18 +252,51 @@ export default function CouponInsightPage({ couponId }: { couponId: string }) {
 /** A save's confirmation, keyed so each new one is announced and focused. */
 type Receipt = { key: number; text: string };
 
-/** The confirmation, focused when it appears, so focus never drops to body. */
+const LIST_HEADING = "coupon-redemptions";
+
+/** Focus is on nothing: the part that had it was removed. */
+function focusIsLost(): boolean {
+  const active = document.activeElement;
+  return active === null || active === document.body;
+}
+
+/**
+ * The list's error replaces the part that had focus (Next, Try again, the
+ * form): focus lands on the error's own button, never on body. It takes
+ * focus only when nothing has it.
+ */
+function CatchFocus({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!focusIsLost()) return;
+    const box = ref.current;
+    (box?.querySelector<HTMLElement>("button") ?? box)?.focus();
+  }, []);
+  return (
+    <div ref={ref} tabIndex={-1} className="outline-none">
+      {children}
+    </div>
+  );
+}
+
+/**
+ * The confirmation, focused when it first appears, so focus never drops to
+ * body; drawn again later, it leaves focus where it is.
+ */
 function ReceiptNotice({
   receipt,
+  claimFocus,
   children,
 }: {
   receipt: Receipt;
+  claimFocus: (key: number) => boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    ref.current?.focus();
-  }, [receipt.key]);
+    // Re-running for the same key claims nothing, so focus stays put.
+    if (claimFocus(receipt.key)) ref.current?.focus();
+  }, [claimFocus, receipt.key]);
   return (
     <Notice key={receipt.key} ref={ref} tabIndex={-1} tone="confirmation">
       {children}
@@ -219,6 +310,9 @@ type BodyProps = {
   canRecord: boolean;
   receipt: Receipt | null;
   onReceipt: (receipt: Receipt | null) => void;
+  claimReceiptFocus: (key: number) => boolean;
+  /** A read again of this page failed: said above the list, which stays. */
+  readError: ReactNode;
   /** The table still shows the last page while this one loads. */
   pending: boolean;
   /** That last page had no rows: draw loading, never "No confirmed redemptions". */
@@ -227,6 +321,7 @@ type BodyProps = {
   pageSize: number;
   onPage: (page: number) => void;
   onPageSize: (size: number) => void;
+  onRecorded: () => void;
 };
 
 function InsightBody({
@@ -235,12 +330,15 @@ function InsightBody({
   canRecord,
   receipt,
   onReceipt,
+  claimReceiptFocus,
+  readError,
   pending,
   placeholderEmpty,
   page,
   pageSize,
   onPage,
   onPageSize,
+  onRecorded,
 }: BodyProps) {
   const { coupon, metrics, redemptions } = data;
   const totals: SummaryTotal[] = [
@@ -328,6 +426,7 @@ function InsightBody({
         )}
       </section>
 
+      {readError}
       <SummaryFrames totals={totals} />
       <Notice tone="rule">{NO_MONEY}</Notice>
 
@@ -338,7 +437,8 @@ function InsightBody({
       >
         <div className="flex flex-col gap-1">
           <h2
-            id="coupon-redemptions"
+            id={LIST_HEADING}
+            tabIndex={-1}
             className="text-ggc-card-title text-ggc-ink m-0 font-bold"
           >
             Confirmed redemptions{" "}
@@ -393,7 +493,8 @@ function InsightBody({
           couponId={couponId}
           receipt={receipt}
           onReceipt={onReceipt}
-          onRecorded={() => onPage(1)}
+          claimReceiptFocus={claimReceiptFocus}
+          onRecorded={onRecorded}
         />
       ) : null}
     </>
@@ -404,11 +505,13 @@ function RecordRedemption({
   couponId,
   receipt,
   onReceipt,
+  claimReceiptFocus,
   onRecorded,
 }: {
   couponId: string;
   receipt: Receipt | null;
   onReceipt: (receipt: Receipt | null) => void;
+  claimReceiptFocus: (key: number) => boolean;
   onRecorded: () => void;
 }) {
   const idBase = useId();
@@ -496,8 +599,12 @@ function RecordRedemption({
         { throwOnError: true },
       );
     } catch {
-      // The list's own error line says the read failed; the hold stays.
+      // The hold stays. The list's error shows above it, and these words,
+      // focused, say what the failed read means for this redemption.
       setChecking(false);
+      setCheckWords(
+        `The list could not be read again, so it is still not known whether ${sent.referenceId} was recorded.`,
+      );
       return;
     }
     setChecking(false);
@@ -584,7 +691,9 @@ function RecordRedemption({
         </p>
       </div>
       {receipt ? (
-        <ReceiptNotice receipt={receipt}>{receipt.text}</ReceiptNotice>
+        <ReceiptNotice receipt={receipt} claimFocus={claimReceiptFocus}>
+          {receipt.text}
+        </ReceiptNotice>
       ) : null}
       <div className="flex flex-wrap items-start gap-4">
         <FormField
