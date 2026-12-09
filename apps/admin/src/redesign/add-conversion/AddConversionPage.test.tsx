@@ -15,7 +15,7 @@ afterEach(() => {
 
 describe("AddConversionPage", () => {
   it("says adding by hand is off and links to Give rewards, with no form", () => {
-    render(<AddConversionPage />);
+    const { container } = render(<AddConversionPage />);
     expect(
       screen.getByRole("heading", { level: 1, name: "Add conversion" }),
     ).toBeTruthy();
@@ -33,7 +33,14 @@ describe("AddConversionPage", () => {
     expect(
       screen.getByRole("link", { name: "Give rewards" }).getAttribute("href"),
     ).toBe("/reward");
-    expect(screen.queryByRole("form")).toBeNull();
+    // No form at all, named or not, and Give rewards is the only control.
+    expect(container.querySelector("form")).toBeNull();
     expect(screen.queryByRole("textbox")).toBeNull();
+    const controls = container.querySelectorAll(
+      "a[href], button, input, select, textarea, [tabindex]:not([tabindex='-1'])",
+    );
+    expect(Array.from(controls, (el) => el.textContent?.trim())).toEqual([
+      "Give rewards",
+    ]);
   });
 });
