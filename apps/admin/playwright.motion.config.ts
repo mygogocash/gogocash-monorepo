@@ -7,6 +7,7 @@ import { WIDTH_AUTH_FILE } from "./e2e/width-harness/global-setup";
 import { MOTION_PROJECTS } from "./e2e/width-harness/motion";
 import { WIDTH_HARNESS_VIEWPORTS } from "./e2e/width-harness/model";
 import widthConfig from "./playwright.width.config";
+import { HARNESS_DESIGN_MIX } from "./e2e/width-harness/routes";
 
 /**
  * Local motion proof (#5709 M6): `npm run test:motion`.
@@ -66,7 +67,7 @@ export default defineConfig<WidthHarnessOptions>({
           env: {
             NEXT_PUBLIC_API_URL: "",
             API_URL: "",
-            NEXT_PUBLIC_ADMIN_DESIGN_MIX: "all",
+            NEXT_PUBLIC_ADMIN_DESIGN_MIX: HARNESS_DESIGN_MIX,
             NEXTAUTH_URL: BASE_URL,
             NEXTAUTH_SECRET:
               process.env.NEXTAUTH_SECRET ?? randomBytes(32).toString("hex"),
