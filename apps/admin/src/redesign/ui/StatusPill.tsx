@@ -45,7 +45,7 @@ type Props = (
  * (the owner's review, 6 Dec 2026, item D) their pill carries a dot with a soft pulse,
  * the customer app's current-step ring, so a live row stands out in a list.
  */
-export const LIVE_NOW: ReadonlySet<StatusName> = new Set<StatusName>([
+const LIVE_NOW: ReadonlySet<StatusName> = new Set<StatusName>([
   "Live",
   "Running",
   "Showing",
