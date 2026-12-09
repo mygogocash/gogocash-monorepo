@@ -495,6 +495,12 @@ describe("UnclaimedPage: the panel and the attach", () => {
       await screen.findByText("Not attached: The order already has a member."),
     ).toBeInTheDocument();
     expect(screen.queryByText(/We could not confirm the result/)).toBeNull();
+    // Still open, the panel is no longer locked on the old request: it drops
+    // the request to send again and previews afresh (#7459 review round 2).
+    expect(screen.queryByText("The attach to send again")).toBeNull();
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "Reason" })).toBeEnabled(),
+    );
     // Closed and reopened, the form is no longer locked on the old request.
     await user.click(
       screen.getByRole("button", { name: "Close unclaimed order" }),

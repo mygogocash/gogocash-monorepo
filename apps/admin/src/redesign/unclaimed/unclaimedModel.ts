@@ -368,15 +368,24 @@ export function lockedByAnother(error: unknown): boolean {
 }
 
 /**
- * A 409 PREVIEW_REQUIRED: the server found no run for this request id, then
- * refused it because its preview has expired (requirePreview). It answers
- * only this send: a first send of the same id that passed the preview may
- * not have registered its run yet, and can still run (CodeRabbit review
- * 6257549642).
+ * A 409 for an expired preview: the server found no run for this request id,
+ * then refused it because its preview has expired (requirePreview). The API
+ * throws it as PREVIEW_REQUIRED, but the SanitisedExceptionFilter drops any
+ * code not in FEATURE_ERROR_CODES, so the real reply is a 409 with no code and
+ * the service's words (recorded fixture
+ * admin-money-operations/116-preview-at-the-end-of-its-15-minutes-is-refused).
+ * The code is still read in case the API lets it through one day. If the
+ * words change, this reads as a plain refusal.
  */
 export function previewRequired(error: unknown): boolean {
   const reply = replyOf(error);
-  return reply?.status === 409 && replyCode(reply) === "PREVIEW_REQUIRED";
+  if (reply?.status !== 409) return false;
+  const code = replyCode(reply);
+  if (code === "PREVIEW_REQUIRED") return true;
+  return (
+    code === undefined &&
+    /^Preview this change again\b/.test(getApiErrorMessage(error, ""))
+  );
 }
 
 /** The status of a failed request, or null when none came back. */

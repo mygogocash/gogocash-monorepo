@@ -260,13 +260,47 @@ describe("unclaimedModel: outcomes", () => {
     expect(hasServerAnswer(own)).toBe(false);
   });
 
-  it("knows a 409 PREVIEW_REQUIRED and nothing else", () => {
+  it("knows the real expired-preview 409 (no code: the API filter drops it) and nothing else", () => {
+    // Fixture 116's body, exactly as the server sends it.
+    const real = {
+      response: {
+        status: 409,
+        data: {
+          statusCode: 409,
+          message:
+            "Preview this change again before confirming it. Previews last 15 minutes and belong to the admin who made them.",
+          timestamp: "2099-11-15T07:11:00.000Z",
+          path: "/admin/money-operations/held-conversions/decide",
+        },
+      },
+    };
+    expect(previewRequired(real)).toBe(true);
+    // Still known if the API one day lets the code through.
     expect(
-      previewRequired({ status: 409, data: { code: "PREVIEW_REQUIRED" } }),
+      previewRequired({
+        status: 409,
+        data: { code: "PREVIEW_REQUIRED", message: "Preview again." },
+      }),
     ).toBe(true);
-    expect(previewRequired({ status: 409, data: { code: "OTHER" } })).toBe(
-      false,
-    );
+    // Another code with the same words, or the words on another status.
+    expect(
+      previewRequired({
+        status: 409,
+        data: { code: "OTHER", message: real.response.data.message },
+      }),
+    ).toBe(false);
+    expect(
+      previewRequired({
+        response: { status: 400, data: real.response.data },
+      }),
+    ).toBe(false);
+    expect(
+      previewRequired({
+        status: 409,
+        data: { message: "This record changed after you previewed it." },
+      }),
+    ).toBe(false);
+    expect(previewRequired(new Error("Network Error"))).toBe(false);
   });
 
   it("knows a 409 OPERATION_FAILED_EARLIER and nothing else", () => {

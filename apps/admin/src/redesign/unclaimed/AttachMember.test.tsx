@@ -36,6 +36,21 @@ import { ATTACH_UNKNOWN, ATTACH_UNKNOWN_CLOSED } from "./unclaimedModel";
 
 const REASON = "Member claim matches the order number";
 
+/**
+ * The body the API really sends for an expired preview, copied exactly from
+ * apps/api/src/test-support/recorded/admin-money-operations/
+ * 116-preview-at-the-end-of-its-15-minutes-is-refused.json: the
+ * SanitisedExceptionFilter drops PREVIEW_REQUIRED (not in
+ * FEATURE_ERROR_CODES), so no `code` reaches the admin.
+ */
+const PREVIEW_EXPIRED_REPLY = {
+  statusCode: 409,
+  message:
+    "Preview this change again before confirming it. Previews last 15 minutes and belong to the admin who made them.",
+  timestamp: "2099-11-15T07:11:00.000Z",
+  path: "/admin/money-operations/held-conversions/decide",
+};
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
@@ -575,19 +590,13 @@ describe("AttachMember: the attach", () => {
     expect(screen.getByText("The attach to send again")).toBeInTheDocument();
   });
 
-  it("on a resend, PREVIEW_REQUIRED keeps the request and the may-have-been-attached warning", async () => {
+  it("on a resend, an expired preview (the real 409, no code) keeps the page's warning but drops the request and allows a new preview", async () => {
     h.previewClaimAttach.mockResolvedValue(attachablePreview());
     h.claimAttach
       .mockRejectedValueOnce(new Error("Network Error"))
       .mockRejectedValueOnce({
-        status: 409,
-        data: {
-          code: "PREVIEW_REQUIRED",
-          message:
-            "Preview this change again before confirming it. Previews last 15 minutes and belong to the admin who made them.",
-        },
-      })
-      .mockResolvedValueOnce({ operation_status: "completed", replayed: true });
+        response: { status: 409, data: PREVIEW_EXPIRED_REPLY },
+      });
     const user = userEvent.setup();
     const calls = setup();
     await previewAndConfirm(user);
@@ -597,22 +606,45 @@ describe("AttachMember: the attach", () => {
     await user.click(attachButton());
     expect(
       await screen.findByText(
-        /its preview has expired.*may have been attached/,
+        /^Preview this change again.*may have been attached/,
       ),
     ).toBeInTheDocument();
-    expect(calls.onProblem).not.toHaveBeenCalled();
+    const [first, second] = h.claimAttach.mock.calls.map(([body]) => body);
+    expect(second.idempotency_key).toBe(first.idempotency_key);
     expect(calls.onUnknown).toHaveBeenLastCalledWith(
-      expect.stringMatching(/may have been attached/),
+      expect.stringMatching(
+        /^Preview this change again.*may have been attached/,
+      ),
       true,
-      h.claimAttach.mock.calls[0][0],
+      null,
     );
-    expect(screen.getByRole("button", { name: "Preview" })).toBeDisabled();
-    // The first send ran after all: the next resend reads its answer.
-    await user.click(tick());
+    // Never "Not attached": the first send may have landed.
+    expect(calls.onProblem).not.toHaveBeenCalled();
+    expect(calls.onAttached).not.toHaveBeenCalled();
+    // The request is dropped: the form unlocks for a new preview.
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Preview" })).toBeEnabled(),
+    );
+    expect(screen.queryByText("The attach to send again")).toBeNull();
+  });
+
+  it("on a first send, an expired preview is an answer in the server's words", async () => {
+    h.previewClaimAttach.mockResolvedValue(attachablePreview());
+    h.claimAttach.mockRejectedValueOnce({
+      response: { status: 409, data: PREVIEW_EXPIRED_REPLY },
+    });
+    const user = userEvent.setup();
+    const calls = setup();
+    await previewAndConfirm(user);
     await user.click(attachButton());
-    await waitFor(() => expect(calls.onAttached).toHaveBeenCalled());
-    const keys = h.claimAttach.mock.calls.map(([body]) => body.idempotency_key);
-    expect(new Set(keys).size).toBe(1);
+    expect(
+      await screen.findByText(PREVIEW_EXPIRED_REPLY.message),
+    ).toBeInTheDocument();
+    expect(calls.onProblem).toHaveBeenCalledWith(
+      PREVIEW_EXPIRED_REPLY.message,
+      true,
+    );
+    expect(calls.onUnknown).not.toHaveBeenCalled();
   });
 
   it("on a resend, an edge 429 or 408 keeps the saved request id", async () => {

@@ -65,7 +65,7 @@ type Attachable = Extract<ClaimAttachSummary, { attachable: true }>;
 
 /** Leads the warning when a resend found its preview expired and no run. */
 const RESEND_PREVIEW_EXPIRED =
-  "The server has no finished run for this request, and its preview has expired, so this send could not run it. The first send may still be running.";
+  "This request cannot be sent again, and the member may have been attached by the first send. Check the order before you preview it again.";
 
 /** Not under the list's key, so re-reading the list never re-previews. */
 function previewKey(body: ClaimAttachBody) {
@@ -231,24 +231,25 @@ export default function AttachMember({
         );
         return;
       }
-      // A resend answered by a check made before this request id's run is
-      // registered (an expired preview, another admin's lock) answers only
-      // the resend: the first send may still run, so the request is kept.
+      // A resend answered by another admin's lock answers only the resend:
+      // the first send may still run, so the request is kept.
       const resend = unanswered?.idempotency_key === body.idempotency_key;
-      if (resend && previewRequired(error)) {
-        noAnswer(body, RESEND_PREVIEW_EXPIRED);
-        return;
-      }
       if (resend && lockedByAnother(error)) {
         noAnswer(body, getApiErrorMessage(error, ""));
         return;
       }
       setUnanswered(null);
-      if (failedEarlier(error)) {
+      // An expired preview on a resend: this id can never run now, but the
+      // first send may have landed. The order's lock, the state hash and the
+      // ingest fences refuse a second attach, so a new preview is safe.
+      const expiredResend = resend && previewRequired(error);
+      if (expiredResend || failedEarlier(error)) {
         // The server stopped this request without a recorded outcome, or
         // recorded a failure: resending it only repeats that. The page keeps
         // its warning (with no request to resend) and a new preview may start.
-        const words = getApiErrorMessage(error, ATTACH_UNKNOWN_CLOSED);
+        const words = expiredResend
+          ? `${getApiErrorMessage(error, "")} ${RESEND_PREVIEW_EXPIRED}`.trim()
+          : getApiErrorMessage(error, ATTACH_UNKNOWN_CLOSED);
         setProblem(words);
         onUnknown(words, open.current, null);
         await onListChanged();

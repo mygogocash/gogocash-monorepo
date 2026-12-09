@@ -154,9 +154,9 @@ export default function UnclaimedPage() {
       ? outcome
       : null;
   // A line with a request is drawn by the locked form, which keeps it until an
-  // answer. A line without one (OPERATION_FAILED_EARLIER) has nothing to lock
-  // the form, and a remounted or re-previewed form would drop it, so the page
-  // always draws it.
+  // answer. A line without one (OPERATION_FAILED_EARLIER, or an expired
+  // preview on a resend) has nothing to lock the form, and a remounted or
+  // re-previewed form would drop it, so the page always draws it.
   const unsettledShown = unsettled.filter(
     (line) => !(line.body !== null && line.inPanel && formId === line.id),
   );
