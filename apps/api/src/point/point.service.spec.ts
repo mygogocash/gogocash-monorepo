@@ -3353,6 +3353,39 @@ describe('PointService', () => {
       });
     });
 
+    // Review round 1: a missed covering quest, or the gap between two GGQs,
+    // has no quest start to read, so the range start decides instead. A 2027
+    // range must never fall back to every brand's own extra_point.
+    describe('given no quest covers the range', () => {
+      const forRange = (start: string, end: string) =>
+        (
+          service as unknown as {
+            getQuestExtraPointTasksForRange: (
+              start: string,
+              end: string,
+            ) => Promise<unknown[]>;
+          }
+        ).getQuestExtraPointTasksForRange(start, end);
+
+      beforeEach(() => {
+        questModel.findOne.mockReturnValue(makeQuery(null));
+        offerModel.find.mockReturnValue(
+          makeQuery([{ merchant_id: 2, extra_point: 150 }]),
+        );
+      });
+
+      it('given a range starting 1 Jan 2027 > then no brand is priced and no brand number is read', async () => {
+        await expect(forRange('2027-01-01', '2027-01-31')).resolves.toEqual([]);
+        expect(offerModel.find).not.toHaveBeenCalled();
+      });
+
+      it('given a range starting 31 Dec 2026 > then brands with their own extra points still pay as before', async () => {
+        await expect(forRange('2026-12-31', '2027-01-31')).resolves.toEqual([
+          { merchant_id: 2, extra_point: 150 },
+        ]);
+      });
+    });
+
     it('given a legacy quest with partial task coverage > then the task prices its merchant and uncovered offer merchants still pay', async () => {
       questModel.findOne.mockReturnValue(
         makeQuery({

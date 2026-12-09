@@ -123,7 +123,10 @@ import { parseProductTypeRowsField } from './product-type.util';
 import { resolvePublicOfferLogo } from './offer-logo.util';
 import { QuestTask } from 'src/point/schemas/quest.schema';
 import { effectiveQuestRewardModel } from 'src/point/quest-task.contract';
-import { questPaysTaskBrandsOnly } from 'src/quest-provisional-score/quest-merchant-bonus-overlay';
+import {
+  questPaysTaskBrandsOnly,
+  taskBrandsOnlyAt,
+} from 'src/quest-provisional-score/quest-merchant-bonus-overlay';
 import { compareCategoriesByDisplayOrder } from './category-display-order';
 import { ownTermsCategoryName, pickedTermsCategoryId } from './category-terms';
 import {
@@ -3112,7 +3115,8 @@ export class OfferService implements OnApplicationBootstrap {
 
   async getOfferExtraPoint() {
     // The current GoGoQuest, through the catalogue port (#6463 Part 18).
-    const quest = await this.catalogueRead.findCurrentGgqQuest(new Date());
+    const now = new Date();
+    const quest = await this.catalogueRead.findCurrentGgqQuest(now);
     const tasks = ((quest as any)?.tasks ?? [])
       .filter(
         (task: Partial<QuestTask>) =>
@@ -3181,8 +3185,10 @@ export class OfferService implements OnApplicationBootstrap {
     }
 
     // From the January 2027 GGQ a brand's own extra_point never pays, so a
-    // quest with no task brands shows none.
-    if (questPaysTaskBrandsOnly(quest as any)) {
+    // quest with no task brands shows none. With no current quest (the gap
+    // between GGQs) the clock decides, so December's leftover numbers are
+    // never listed in 2027.
+    if (quest ? questPaysTaskBrandsOnly(quest as any) : taskBrandsOnlyAt(now)) {
       return [];
     }
 

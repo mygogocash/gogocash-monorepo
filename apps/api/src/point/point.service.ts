@@ -101,6 +101,7 @@ import { normalizeHiddenBackupOfferIds } from './quest-hidden-backup-brands';
 import {
   mergeMerchantPriceCatalogue,
   questPaysTaskBrandsOnly,
+  rangeStartPaysTaskBrandsOnly,
 } from '../quest-provisional-score/quest-merchant-bonus-overlay';
 import { assertSamePointLedgerEffect } from './point-ledger-idempotency';
 import {
@@ -2907,7 +2908,13 @@ export class PointService {
     // Folded to one entry per merchant at its highest price: the rank
     // aggregation sums every entry, so two tasks naming offers of the same
     // merchant must still pay that merchant once.
-    if (questPaysTaskBrandsOnly(quest as any)) {
+    // With no covering quest (a missed lookup, or the gap between GGQs) the
+    // range start decides, so a 2027 range never falls back to brand numbers.
+    if (
+      quest
+        ? questPaysTaskBrandsOnly(quest as any)
+        : rangeStartPaysTaskBrandsOnly(startDate)
+    ) {
       return mergeMerchantPriceCatalogue(questTasks, []);
     }
 

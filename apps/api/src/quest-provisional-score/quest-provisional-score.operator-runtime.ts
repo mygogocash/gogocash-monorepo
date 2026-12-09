@@ -53,6 +53,7 @@ import { QuestProvisionalScoreCoordinator } from './quest-provisional-score.coor
 import { QUEST_PROVISIONAL_SCORE_ENGINE_PROVIDER } from './quest-provisional-score.engine.mongo.adapter';
 import { QUEST_PROVISIONAL_SCORE_QUEUE_PROVIDER } from './quest-provisional-score.queue.mongo.adapter';
 import { canonicalQuestScoreProjectionEvidence } from './quest-provisional-score.evidence';
+import { questPaysTaskBrandsOnly } from './quest-merchant-bonus-overlay';
 import { QUEST_PROVISIONAL_SCORE_OPERATOR_PROVIDER } from './quest-provisional-score.operator.mongo.adapter';
 import {
   QuestProvisionalScoreOperatorPort,
@@ -503,7 +504,11 @@ export function questScoreOperationalEvidenceHash(
   quest: QuestScoreQuestSnapshot,
   offers: QuestScoreFallbackOfferEvidenceRow[],
 ): string {
-  const fallbackOffers = offers
+  // A quest that pays its own task brands only (start on or after
+  // TASK_BRANDS_ONLY_FROM) never reads a brand's extra_point, so a change to
+  // one is not drift in its economics. Earlier quests bind the same offers as
+  // before, so their evidence hash is unchanged.
+  const fallbackOffers = (questPaysTaskBrandsOnly(quest) ? [] : offers)
     .filter(
       (offer) =>
         Number(offer.extra_point) > 1 &&

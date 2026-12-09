@@ -1,5 +1,6 @@
 import { isActiveQuestRecord } from './quest-active-filter';
 import { normalizeQuestType } from './quest-type';
+import { questPaysTaskBrandsOnly } from '../quest-provisional-score/quest-merchant-bonus-overlay';
 
 export const QUEST_LIVE_WITHOUT_TASKS = 'QUEST_LIVE_WITHOUT_TASKS';
 export const QUEST_LIVE_WITHOUT_REWARDS = 'QUEST_LIVE_WITHOUT_REWARDS';
@@ -50,8 +51,11 @@ export function questConfigWarnings(
   if (tasks.filter((task) => task?.enabled !== false).length === 0) {
     warnings.push({
       code: QUEST_LIVE_WITHOUT_TASKS,
-      message:
-        'This quest is live with no tasks. Customers are seeing an automatic brand list instead of yours. Add tasks now.',
+      // From the January 2027 GGQ there is no automatic brand list: a quest
+      // with no tasks shows no brands and pays no extra points.
+      message: questPaysTaskBrandsOnly(quest)
+        ? 'This quest is live with no tasks. Customers see no brands to shop for this quest, and no extra points pay. Add tasks now.'
+        : 'This quest is live with no tasks. Customers are seeing an automatic brand list instead of yours. Add tasks now.',
     });
   }
 

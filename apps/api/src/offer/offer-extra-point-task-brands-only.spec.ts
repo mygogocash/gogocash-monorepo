@@ -9,7 +9,7 @@ import { OfferService } from './offer.service';
  *
  * A quest that started earlier keeps the brand list it ran with.
  */
-function serviceOver(quest: Record<string, unknown>) {
+function serviceOver(quest: Record<string, unknown> | null) {
   const findLegacyExtraPointOffers = jest
     .fn()
     .mockResolvedValue([
@@ -52,5 +52,31 @@ describe('OfferService.getOfferExtraPoint and the task-brands-only rule', () => 
     >;
     expect(findLegacyExtraPointOffers).toHaveBeenCalledTimes(1);
     expect(rows.map((row) => row.extra_point)).toEqual([150]);
+  });
+
+  // Review round 1: between two GGQs, or when no quest is found, there is no
+  // quest start to read, so the clock decides. From 1 Jan 2027 Bangkok no
+  // brand's own extra_point is listed even then.
+  describe('given no current quest', () => {
+    afterEach(() => jest.useRealTimers());
+
+    it('given it is January 2027 > then no brand is listed and no brand number is read', async () => {
+      jest.useFakeTimers({ now: new Date('2027-01-05T05:00:00.000Z') });
+      const { service, findLegacyExtraPointOffers } = serviceOver(null);
+
+      await expect(service.getOfferExtraPoint()).resolves.toEqual([]);
+      expect(findLegacyExtraPointOffers).not.toHaveBeenCalled();
+    });
+
+    it('given it is still December 2026 > then brands with their own extra points are still listed', async () => {
+      jest.useFakeTimers({ now: new Date('2026-12-31T16:59:59.999Z') });
+      const { service, findLegacyExtraPointOffers } = serviceOver(null);
+
+      const rows = (await service.getOfferExtraPoint()) as Array<
+        Record<string, unknown>
+      >;
+      expect(findLegacyExtraPointOffers).toHaveBeenCalledTimes(1);
+      expect(rows.map((row) => row.extra_point)).toEqual([150]);
+    });
   });
 });

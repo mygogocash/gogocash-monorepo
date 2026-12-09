@@ -61,7 +61,7 @@ async function main() {
 
     const quests = (await QuestModel.find(
       {},
-      { _id: 1, title: 1, reward_model: 1, tasks: 1 },
+      { _id: 1, title: 1, reward_model: 1, tasks: 1, start_date: 1 },
     ).lean()) as unknown as DivergenceQuestInput[];
 
     const offers = (await OfferModel.find(AUDIT_OFFER_FILTER as any)

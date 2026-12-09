@@ -41,10 +41,38 @@ import {
   SEED_OFFER_FILTER,
   planQuestTaskSeed,
 } from '../src/point/quest-task-seed-from-offers';
+import { questPaysTaskBrandsOnly } from '../src/quest-provisional-score/quest-merchant-bonus-overlay';
 
 /** Mirrors the catalogue's own ordering so seeded sort_order matches what customers see. */
 const CATALOG_ORDER = { extra_point: -1, offer_name: 1, _id: 1 } as const;
 const LEGACY_CATALOG_TASK_LIMIT = 100;
+
+/**
+ * From the January 2027 GGQ (product rule, 6 Dec 2026) each month has its own
+ * task brands and there is no default set. Seeding copies every brand with its
+ * own extra_point into an empty task list, which is exactly a default set, so
+ * a quest starting on or after TASK_BRANDS_ONLY_FROM is never seeded.
+ */
+export function withoutTaskBrandsOnlyQuests(
+  quests: readonly Record<string, unknown>[],
+): {
+  seedable: Record<string, unknown>[];
+  skipped: Array<{ quest_id: string; reason: string }>;
+} {
+  const seedable: Record<string, unknown>[] = [];
+  const skipped: Array<{ quest_id: string; reason: string }> = [];
+  for (const quest of quests) {
+    if (questPaysTaskBrandsOnly(quest)) {
+      skipped.push({
+        quest_id: String(quest._id ?? ''),
+        reason: 'task_brands_only',
+      });
+    } else {
+      seedable.push(quest);
+    }
+  }
+  return { seedable, skipped };
+}
 
 async function applySeed(
   questModel: Model<QuestDocument>,
@@ -101,6 +129,7 @@ async function main() {
         reward_model: 1,
         tasks: 1,
         config_revision: 1,
+        start_date: 1,
         end_date: 1,
       },
     ).lean()) as unknown as Record<string, unknown>[];
@@ -114,7 +143,9 @@ async function main() {
       .limit(LEGACY_CATALOG_TASK_LIMIT)
       .lean()) as unknown as Record<string, unknown>[];
 
-    const plan = planQuestTaskSeed(quests, offers);
+    const { seedable, skipped: taskBrandsOnly } =
+      withoutTaskBrandsOnlyQuests(quests);
+    const plan = planQuestTaskSeed(seedable, offers);
     const outcomes: Record<string, string> = {};
     if (apply) {
       for (const seed of plan.seeds) {
@@ -127,8 +158,8 @@ async function main() {
         {
           mode: apply ? 'apply' : 'dry-run',
           qualifying_offers: offers.length,
-          scanned: plan.scanned,
-          skipped: plan.skipped,
+          scanned: quests.length,
+          skipped: [...taskBrandsOnly, ...plan.skipped],
           rejected_offers: plan.rejected_offers,
           seeds: plan.seeds.map((seed) => ({
             quest_id: seed.quest_id,
@@ -152,7 +183,9 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });
+}
