@@ -16,6 +16,7 @@
     "prebuild": "node scripts/check-merge-conflicts.mjs && npm run prepare:env-manifest",
     "build": "next build",
     "build:cloudflare": "npm run prepare:env-manifest && opennextjs-cloudflare build",
+    "preview:cloudflare": "wrangler dev --config wrangler.jsonc --local",
     "build:standalone": "npm run prepare:env-manifest && cross-env STANDALONE=1 next build",
     "start": "next start",
     "lint": "npm run lint:dark-pairs && npm run lint:control-system && npm run lint:design-set && npm run lint:design-tokens && npm run lint:money-arithmetic && npm run lint:redesign-guards && oxlint src",
@@ -109,7 +110,8 @@
     "prettier": "^3.10.1",
     "tailwindcss": "^4.3.2",
     "typescript": "^7.0.2",
-    "vitest": "^4.1.12"
+    "vitest": "^4.1.12",
+    "wrangler": "4.158.0"
   },
   "overrides": {
     "@react-jvectormap/core": {

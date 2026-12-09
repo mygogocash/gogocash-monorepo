@@ -232,11 +232,13 @@ test("npm policy > dependency install scripts are explicitly reviewed", () => {
     "@swc/core@1.16.21": true,
     "bcrypt@6.0.0": true,
     "core-js": false,
+    esbuild: false,
     "fsevents@2.3.2 || 2.3.3": true,
     protobufjs: false,
     "re2@1.26.1": true,
     "tesseract.js": false,
     "unrs-resolver@1.12.2": true,
+    workerd: false,
   });
 });
 
@@ -1459,6 +1461,20 @@ const OVERRIDE_EXPLAINED = [
     wants: "8.21.0",
     reason:
       "ethers 6.17.0 (apps/api, the MiniPay sign-in and the withdrawal chain calls) pins ws to exactly 8.21.0, below the 8.23.0 fix for CVE-2026-140009 (unbounded automatic pong replies). The ws@>=8 <8.23.0 override moves it to the hoisted 8.23.0, same major. The API reaches chains over HTTP JSON-RPC and opens no WebSocketProvider, so ws loads but never connects. Deleting the override lets the exact pin pull 8.21.0 back and trivy-fs fails again.",
+  },
+  {
+    requiredBy: "node_modules/miniflare",
+    dependency: "ws",
+    wants: "8.21.0",
+    reason:
+      "miniflare 5.20261104.0-beta (dev-only from wrangler@4.158.0 for local OpenNext preview in apps/admin, never deployed to Cloudflare Workers) pins ws to exactly 8.21.0, below the 8.23.0 fix for CVE-2026-140009. The root ws@>=8 <8.23.0 override moves it to the hoisted 8.23.0 copy, same major.",
+  },
+  {
+    requiredBy: "node_modules/miniflare",
+    dependency: "undici",
+    wants: "7.30.1",
+    reason:
+      "miniflare 5.20261104.0-beta (dev-only from wrangler@4.158.0 for local OpenNext preview in apps/admin, never bundled into deployed Workers) pins undici to exactly 7.30.1. The root undici@^6.29.1 override moves it to the hoisted 6.29.1 copy; local wrangler dev --local runs cleanly against it.",
   },
 ];
 

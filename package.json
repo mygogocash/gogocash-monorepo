@@ -24,11 +24,13 @@
     "@swc/core@1.16.21": true,
     "bcrypt@6.0.0": true,
     "core-js": false,
+    "esbuild": false,
     "fsevents@2.3.2 || 2.3.3": true,
     "protobufjs": false,
     "re2@1.26.1": true,
     "tesseract.js": false,
-    "unrs-resolver@1.12.2": true
+    "unrs-resolver@1.12.2": true,
+    "workerd": false
   },
   "scripts": {
     "eas-build-pre-install": "node scripts/eas-build-pre-install.mjs",
