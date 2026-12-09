@@ -306,23 +306,95 @@ test(
   },
 );
 
-test("Dockerfile.postgres and railway.postgres.json keep R2 checksum pin, PG19 client, co-located drill script, and non-root user", () => {
+function parseActiveDockerfileInstructions(source) {
+  const instructions = [];
+  let current = "";
+  for (const rawLine of source.split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (!current && (!trimmed || trimmed.startsWith("#"))) {
+      continue;
+    }
+    if (trimmed.startsWith("#") && current) {
+      continue;
+    }
+    if (trimmed.endsWith("\\")) {
+      current += `${trimmed.slice(0, -1).trim()} `;
+      continue;
+    }
+    current += trimmed;
+    if (current.trim()) {
+      instructions.push(current.trim().replace(/\s+/g, " "));
+    }
+    current = "";
+  }
+  if (current.trim()) {
+    instructions.push(current.trim().replace(/\s+/g, " "));
+  }
+  return instructions;
+}
+
+test("Dockerfile.postgres and railway.postgres.json keep R2 checksum pin, PG19 client, co-located drill script, non-root user, and restricted context", () => {
   const dockerfile = readFileSync("scripts/backup/Dockerfile.postgres", "utf8");
-  assert.match(dockerfile, /AWSCLI_VERSION=2\.22\.35/);
-  assert.match(dockerfile, /postgresql-client-19/);
-  assert.match(
-    dockerfile,
-    /ENV POSTGRES_TEST_BIN=\/usr\/lib\/postgresql\/19\/bin/,
+  const instructions = parseActiveDockerfileInstructions(dockerfile);
+  assert.ok(
+    instructions.some((line) => line === "ARG AWSCLI_VERSION=2.22.35"),
+    "active ARG AWSCLI_VERSION=2.22.35 must be present",
   );
-  assert.match(
-    dockerfile,
-    /COPY scripts\/backup\/postgres-r2-backup\.sh \/usr\/local\/bin\/postgres-r2-backup/,
+  assert.ok(
+    instructions.some(
+      (line) =>
+        line.startsWith("RUN ") && line.includes("postgresql-client-19"),
+    ),
+    "active RUN installing postgresql-client-19 must be present",
   );
-  assert.match(
-    dockerfile,
-    /COPY scripts\/backup\/postgres-restore-drill\.mjs \/usr\/local\/bin\/postgres-restore-drill\.mjs/,
+  assert.ok(
+    instructions.some(
+      (line) => line === "ENV POSTGRES_TEST_BIN=/usr/lib/postgresql/19/bin",
+    ),
+    "active ENV POSTGRES_TEST_BIN=/usr/lib/postgresql/19/bin must be present",
   );
-  assert.match(dockerfile, /USER pgbackup/);
+  assert.ok(
+    instructions.some(
+      (line) =>
+        line ===
+        "COPY scripts/backup/postgres-r2-backup.sh /usr/local/bin/postgres-r2-backup",
+    ),
+    "active COPY for postgres-r2-backup.sh must be present",
+  );
+  assert.ok(
+    instructions.some(
+      (line) =>
+        line ===
+        "COPY scripts/backup/postgres-restore-drill.mjs /usr/local/bin/postgres-restore-drill.mjs",
+    ),
+    "active COPY for postgres-restore-drill.mjs must be present",
+  );
+  const userInstructions = instructions.filter((line) =>
+    line.startsWith("USER "),
+  );
+  assert.equal(
+    userInstructions.at(-1),
+    "USER pgbackup",
+    "final active USER instruction must drop privileges to pgbackup",
+  );
+  assert.equal(
+    instructions.at(-1),
+    'CMD ["/usr/local/bin/postgres-r2-backup", "--dump"]',
+    "final instruction must invoke postgres-r2-backup --dump",
+  );
+
+  const dockerignore = readFileSync(
+    "scripts/backup/Dockerfile.postgres.dockerignore",
+    "utf8",
+  )
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith("#"));
+  assert.equal(dockerignore[0], "**");
+  assert.ok(dockerignore.includes("!scripts/backup/postgres-r2-backup.sh"));
+  assert.ok(
+    dockerignore.includes("!scripts/backup/postgres-restore-drill.mjs"),
+  );
 
   const railwayCfg = JSON.parse(
     readFileSync("scripts/backup/railway.postgres.json", "utf8"),
