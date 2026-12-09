@@ -333,6 +333,39 @@ function parseActiveDockerfileInstructions(source) {
   return instructions;
 }
 
+function hasDynamicPg19RepoInstall(instructions) {
+  return instructions.some((line) => {
+    if (
+      !line.startsWith("RUN ") ||
+      !line.includes("postgresql-client-19") ||
+      line.includes("bookworm-pgdg")
+    ) {
+      return false;
+    }
+    const pgdgIndex = line.indexOf("${VERSION_CODENAME}-pgdg");
+    if (pgdgIndex === -1) return false;
+    const sourceMatch =
+      /(?:^|[;&|]\s*)(?:\.|source)\s+\/etc\/os-release\b/.exec(line);
+    return sourceMatch !== null && sourceMatch.index < pgdgIndex;
+  });
+}
+
+test("hasDynamicPg19RepoInstall requires actually sourcing /etc/os-release before VERSION_CODENAME-pgdg", () => {
+  const valid =
+    'RUN set -eux; . /etc/os-release; echo "${VERSION_CODENAME}-pgdg"; apt-get install -y postgresql-client-19';
+  assert.equal(hasDynamicPg19RepoInstall([valid]), true);
+
+  const catInsteadOfSource = valid.replace(
+    ". /etc/os-release",
+    "cat /etc/os-release",
+  );
+  assert.equal(hasDynamicPg19RepoInstall([catInsteadOfSource]), false);
+
+  const sourceAfterPgdg =
+    'RUN set -eux; echo "${VERSION_CODENAME}-pgdg"; . /etc/os-release; apt-get install -y postgresql-client-19';
+  assert.equal(hasDynamicPg19RepoInstall([sourceAfterPgdg]), false);
+});
+
 test("Dockerfile.postgres and railway.postgres.json keep R2 checksum pin, PG19 client, co-located drill script, non-root user, and restricted context", () => {
   const dockerfile = readFileSync("scripts/backup/Dockerfile.postgres", "utf8");
   const instructions = parseActiveDockerfileInstructions(dockerfile);
@@ -341,15 +374,8 @@ test("Dockerfile.postgres and railway.postgres.json keep R2 checksum pin, PG19 c
     "active ARG AWSCLI_VERSION=2.22.35 must be present",
   );
   assert.ok(
-    instructions.some(
-      (line) =>
-        line.startsWith("RUN ") &&
-        line.includes("postgresql-client-19") &&
-        line.includes("/etc/os-release") &&
-        line.includes("${VERSION_CODENAME}-pgdg") &&
-        !line.includes("bookworm-pgdg"),
-    ),
-    "active RUN installing postgresql-client-19 must derive VERSION_CODENAME from /etc/os-release instead of hardcoding bookworm-pgdg",
+    hasDynamicPg19RepoInstall(instructions),
+    "active RUN installing postgresql-client-19 must source /etc/os-release before VERSION_CODENAME-pgdg instead of hardcoding bookworm-pgdg",
   );
   assert.ok(
     instructions.some(
