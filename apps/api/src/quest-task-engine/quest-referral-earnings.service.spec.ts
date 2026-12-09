@@ -1,6 +1,7 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
+import { MongoQuestReferralEarningsAdapter } from './quest-referral-earnings.mongo.adapter';
 import { QuestReferralEarningsService } from './quest-referral-earnings.service';
 
 const QUEST_START = new Date('2026-10-01T00:00:00.000Z');
@@ -54,9 +55,11 @@ function harness(
       : options.startLine,
   );
   const service = new QuestReferralEarningsService(
-    questModel as never,
-    userModel as never,
-    { find: progressFind } as never,
+    new MongoQuestReferralEarningsAdapter(
+      questModel as never,
+      userModel as never,
+      { find: progressFind } as never,
+    ),
     startLine,
   );
   return { service, questId, progressFind, userModel, startLine };

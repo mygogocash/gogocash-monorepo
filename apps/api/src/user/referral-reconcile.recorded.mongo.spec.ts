@@ -466,4 +466,19 @@ describeMongo('nightly referral reconcile recordings (#6467 Part 3)', () => {
       for (const collection of collections) await validate(collection, {});
     }
   });
+
+  it('08-loop-through-a-merged-account-is-refused', async () => {
+    // The inviter's `referred_by` names a closed account that was merged into
+    // the friend. Only the hop's merge pointer turns that chain from clear
+    // into one that reaches the friend.
+    const closed = id(7);
+    await member(INVITER, {
+      referral_code: CODE,
+      referred_by: String(closed),
+    });
+    await member(closed, { merged_into_user_id: FRIEND });
+    await member(FRIEND);
+    await visit(21);
+    await recordCron('08-loop-through-a-merged-account-is-refused', 'true');
+  });
 });

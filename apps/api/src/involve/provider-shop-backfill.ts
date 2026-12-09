@@ -80,11 +80,21 @@ type ProviderShopBackfillRow = {
   adv_sub5?: unknown;
 };
 
-type ProviderShopWrite = {
+export type ProviderShopWrite = {
   updateOne: {
     filter: Record<string, unknown>;
     update: { $set: ProviderShopFields };
   };
+};
+
+export type ProviderShopBackfillStore = {
+  streamCandidates(
+    filter: Record<string, unknown>,
+    projection: Record<string, 1>,
+  ): AsyncIterable<ProviderShopBackfillRow>;
+  applyBatch(
+    operations: ProviderShopWrite[],
+  ): Promise<{ modifiedCount?: number }>;
 };
 
 export type ProviderShopBackfillConversionModel = {
@@ -115,7 +125,7 @@ export type ProviderShopBackfillReport = {
 };
 
 export async function runProviderShopBackfill(
-  deps: { conversionModel: ProviderShopBackfillConversionModel },
+  deps: { store: ProviderShopBackfillStore },
   options: ProviderShopBackfillOptions,
 ): Promise<ProviderShopBackfillReport> {
   const report: ProviderShopBackfillReport = {
@@ -134,11 +144,7 @@ export async function runProviderShopBackfill(
     const operations = batch;
     batch = [];
     try {
-      // `timestamps: false` keeps updatedAt where it was (see the header).
-      const result = await deps.conversionModel.bulkWrite(operations, {
-        ordered: false,
-        timestamps: false,
-      });
+      const result = await deps.store.applyBatch(operations);
       const modified = result?.modifiedCount ?? 0;
       report.filled += modified;
       report.skipped_changed += operations.length - modified;
@@ -147,18 +153,15 @@ export async function runProviderShopBackfill(
     }
   };
 
-  const cursor = deps.conversionModel
-    .find(
-      {
-        ...INVOLVE_SHOPEE_TH_FILTER,
-        // `null` matches a missing field too.
-        provider_shop_id: null,
-        adv_sub5: { $type: 'string', $ne: '' },
-      },
-      { _id: 1, source: 1, offer_id: 1, merchant_id: 1, adv_sub5: 1 },
-    )
-    .lean()
-    .cursor();
+  const cursor = deps.store.streamCandidates(
+    {
+      ...INVOLVE_SHOPEE_TH_FILTER,
+      // `null` matches a missing field too.
+      provider_shop_id: null,
+      adv_sub5: { $type: 'string', $ne: '' },
+    },
+    { _id: 1, source: 1, offer_id: 1, merchant_id: 1, adv_sub5: 1 },
+  );
 
   for await (const row of cursor) {
     report.scanned += 1;

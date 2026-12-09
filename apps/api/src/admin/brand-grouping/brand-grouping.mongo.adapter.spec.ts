@@ -111,6 +111,67 @@ describe('MongoBrandGroupingAdapter: the calls it sends (#6402 Part 37)', () => 
     });
   });
 
+  describe('offersSplitFromDuplicate and holdDuplicates with no Involve campaign among the rows (#6402 Part 39)', () => {
+    const NO_CAMPAIGN: Array<[string, Array<Record<string, unknown>>]> = [
+      ['no rows', []],
+      [
+        'a row of another source',
+        [{ _id: 'a'.repeat(24), source: 'accesstrade', offer_id: 8001 }],
+      ],
+      [
+        'an Involve row with no campaign id',
+        [{ _id: 'c'.repeat(24), source: 'involve' }],
+      ],
+    ];
+
+    it.each(NO_CAMPAIGN)(
+      'offersSplitFromDuplicate sends no call for %s',
+      async (_name, rows) => {
+        const store = FakeBrandGroupingStore.working();
+        const port = adapterOn(store);
+        store.clear();
+
+        await expect(
+          port.offersSplitFromDuplicate(rows as never, 'b'.repeat(24)),
+        ).resolves.toEqual(new Set());
+
+        expect(store.calls).toEqual([]);
+      },
+    );
+
+    it.each(NO_CAMPAIGN)(
+      'holdDuplicates sends no call for %s',
+      async (_name, rows) => {
+        const store = FakeBrandGroupingStore.working();
+        const port = adapterOn(store);
+        store.clear();
+
+        await expect(
+          port.holdDuplicates(rows as never, 'b'.repeat(24), null),
+        ).resolves.toBe(true);
+
+        expect(store.calls).toEqual([]);
+      },
+    );
+
+    it.each(NO_CAMPAIGN)(
+      'holdDuplicates refuses a token no unit made for %s, sending no call',
+      async (_name, rows) => {
+        const store = FakeBrandGroupingStore.working();
+        const port = adapterOn(store);
+        store.clear();
+
+        await expect(
+          port.holdDuplicates(rows as never, 'b'.repeat(24), {
+            kind: 'transaction-token',
+          } as never),
+        ).rejects.toThrow('not a MongoDB transaction token');
+
+        expect(store.calls).toEqual([]);
+      },
+    );
+  });
+
   describe('a duplicate key', () => {
     const NEW_BRAND = {
       _id: '6437b2000000000000000002',
@@ -367,6 +428,25 @@ describe('MongoBrandGroupingAdapter: the calls it sends (#6402 Part 37)', () => 
       expect(outcomes.map((o) => o.status)).toEqual(
         started.map(() => 'rejected'),
       );
+      expect(store.calls).toEqual([]);
+    });
+
+    it('rejects NoSQL injection payloads in findGroupingByRequest and listGroupings before querying', async () => {
+      const store = FakeBrandGroupingStore.working();
+      const port = adapterOn(store);
+
+      await expect(
+        port.findGroupingByRequest({ $ne: null } as never),
+      ).rejects.toThrow(/not valid/);
+      await expect(
+        port.listGroupings(
+          { by: 'market', market: { $ne: null } } as never,
+          10,
+        ),
+      ).rejects.toThrow(/not valid/);
+      await expect(
+        port.listGroupings({ by: 'market', market: 'TH' }, { $gt: 0 } as never),
+      ).rejects.toThrow(/not valid/);
       expect(store.calls).toEqual([]);
     });
   });

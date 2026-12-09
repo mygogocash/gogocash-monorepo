@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { COMMON_CURRENCIES } from "@/data/feeRegionPresets";
 import apiClient from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { cryptoRandomBase36 } from "@/lib/securityPrimitives";
 import type { ResponseFee } from "@/types/api";
 
 import Button, { IconButton } from "../ui/Button";
@@ -148,7 +149,7 @@ function newRowKey(): string {
   ) {
     return crypto.randomUUID();
   }
-  return `r-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
+  return `r-${Date.now()}-${cryptoRandomBase36(9)}`;
 }
 
 function currencyOptions(...current: string[]): FormFieldOption[] {

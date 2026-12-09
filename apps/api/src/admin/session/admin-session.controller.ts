@@ -13,6 +13,7 @@ import {
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 
+import { AdminForwarderGuard } from '../../auth/admin-forwarder.guard';
 import { RateLimit } from '../../auth/rate-limit.decorator';
 import { RateLimitGuard } from '../../auth/rate-limit.guard';
 import {
@@ -26,7 +27,12 @@ import {
   isAdminMcpSessionEnabled,
   isAdminMcpWritesEnabled,
 } from './admin-mcp-session';
-import { type AccessJwtVerifier, verifyAccessJwtFromEnv } from './access-jwt';
+import { AdminAccessExchangeDto } from './admin-web-access';
+import {
+  type AccessJwtVerifier,
+  verifyAccessJwtFromEnv,
+  verifyWebAccessJwtFromEnv,
+} from './access-jwt';
 import {
   ADMIN_ACCESS_TTL,
   ADMIN_WEB_SESSION_CHANNEL,
@@ -63,6 +69,7 @@ export class AdminSessionController {
    * as `Object` under SWC metadata and breaks admin-session boot.
    */
   verifyAccessJwt: AccessJwtVerifier = verifyAccessJwtFromEnv;
+  verifyWebAccessJwt: AccessJwtVerifier = verifyWebAccessJwtFromEnv;
 
   constructor(
     private readonly sessions: AdminSessionService,
@@ -198,6 +205,32 @@ export class AdminSessionController {
       expires_in: ADMIN_ACCESS_TTL,
       writes_enabled: isAdminMcpWritesEnabled(),
     };
+  }
+
+  /**
+   * Exchange a human Cloudflare Access JWT (Google Workspace or Passkey) for
+   * a whitelisted web admin session. Forwarder-secret gated and never creates
+   * unwhitelisted accounts.
+   */
+  @UseGuards(AdminForwarderGuard, RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 30 })
+  @ApiOperation({
+    summary:
+      'Exchange a verified human Cloudflare Access JWT for a whitelisted web admin session.',
+  })
+  @Post('access/exchange')
+  async accessExchange(
+    @Body(
+      new ValidationPipe({
+        transform: true,
+        whitelist: true,
+        forbidNonWhitelisted: true,
+      }),
+    )
+    body: AdminAccessExchangeDto,
+  ) {
+    const identity = await this.verifyWebAccessJwt(body.accessToken);
+    return this.userAdmins.loginByAccessEmail(identity.email);
   }
 
   @UseGuards(RateLimitGuard, AuthAdminGuard, RolesGuard)

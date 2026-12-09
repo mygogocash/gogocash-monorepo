@@ -53,6 +53,7 @@ const JSON_COLUMNS = new Set([
   'created_at_raw',
   'evidence_refs_raw',
   'partner_record_conversion_ids_raw',
+  'extra',
 ]);
 
 const INSTANT = 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"';
@@ -130,6 +131,8 @@ function bare(id: string): Row {
     created_at_kind: null,
     created_at_raw: null,
     updated_at: null,
+    offer_name: null,
+    extra: null,
   };
 }
 
@@ -368,6 +371,8 @@ describeLive('mission_orders on PostgreSQL (#6412 Part 5i)', () => {
       created_at_kind: 'date',
       created_at_raw: null,
       updated_at: '2024-10-11T12:13:14.016Z',
+      offer_name: 'top-offer-name-sentinel',
+      extra: { extraKey: 'extra-sentinel' },
     };
     await insert(written);
     await insert({ id: idAt(3), order_amount: '10.10' });
@@ -1159,6 +1164,7 @@ describeLive('mission_orders on PostgreSQL (#6412 Part 5i)', () => {
         texts('evidence_refs'),
         text('evidence_refs_kind'),
         json('evidence_refs_raw'),
+        json('extra'),
         { name: 'id', type: 'text', not_null: true, collation: 'C' },
         text('legacy_collection'),
         text('legacy_id'),
@@ -1169,6 +1175,7 @@ describeLive('mission_orders on PostgreSQL (#6412 Part 5i)', () => {
         text('offer_id'),
         text('offer_id_kind'),
         json('offer_id_raw'),
+        text('offer_name'),
         json('offer_snapshot'),
         text('order_amount'),
         text('order_id'),

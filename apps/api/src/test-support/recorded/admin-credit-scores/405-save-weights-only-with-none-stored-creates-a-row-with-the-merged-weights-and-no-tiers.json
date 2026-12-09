@@ -11,13 +11,81 @@
   "response": {
     "status": 200,
     "headers": {
-      "content-length": "130",
+      "content-length": "1107",
       "content-type": "application/json; charset=utf-8",
-      "etag": "W/\"82-FURbG5aJ+86LFMV86RqwvX0cA+E\"",
+      "etag": "W/\"453-KRG4V6VF+xRme/S5dK/knx9uugQ\"",
       "x-powered-by": "Express"
     },
     "body": {
-      "tiers": [],
+      "tiers": [
+        {
+          "name": "Bronze",
+          "min_score": 0,
+          "max_score": 200,
+          "color": "#CD7F32",
+          "benefits": ["Basic cashback"],
+          "benefit_keys": [
+            "cashback_every_purchase",
+            "standard_payout",
+            "all_quests"
+          ]
+        },
+        {
+          "name": "Silver",
+          "min_score": 201,
+          "max_score": 500,
+          "color": "#C0C0C0",
+          "benefits": ["Basic cashback", "Priority support"],
+          "benefit_keys": [
+            "cashback_every_purchase",
+            "standard_payout",
+            "all_quests",
+            "priority_support",
+            "exclusive_quests"
+          ]
+        },
+        {
+          "name": "Gold",
+          "min_score": 501,
+          "max_score": 800,
+          "color": "#FFD700",
+          "benefits": [
+            "Enhanced cashback",
+            "Priority support",
+            "Exclusive offers"
+          ],
+          "benefit_keys": [
+            "cashback_every_purchase",
+            "standard_payout",
+            "all_quests",
+            "priority_support",
+            "exclusive_quests",
+            "exclusive_offers"
+          ]
+        },
+        {
+          "name": "Platinum",
+          "min_score": 801,
+          "max_score": 1000,
+          "color": "#E5E4E2",
+          "benefits": [
+            "Maximum cashback",
+            "VIP support",
+            "Exclusive offers",
+            "Early access"
+          ],
+          "benefit_keys": [
+            "cashback_every_purchase",
+            "standard_payout",
+            "all_quests",
+            "priority_support",
+            "exclusive_quests",
+            "exclusive_offers",
+            "vip_support",
+            "early_access"
+          ]
+        }
+      ],
       "weights": {
         "conversion_count": 0.25,
         "total_spend": 0.25,
@@ -38,9 +106,7 @@
         "entity_type": "credit_score_config",
         "summary": "Updated credit score configuration",
         "metadata": {
-          "changed_fields": [
-            "weights"
-          ]
+          "changed_fields": ["weights"]
         }
       }
     ],
@@ -64,7 +130,75 @@
               "$date": "2026-11-15T11:45:00.000Z"
             },
             "__v": 0,
-            "tiers": [],
+            "tiers": [
+              {
+                "name": "Bronze",
+                "min_score": 0,
+                "max_score": 200,
+                "color": "#CD7F32",
+                "benefits": ["Basic cashback"],
+                "benefit_keys": [
+                  "cashback_every_purchase",
+                  "standard_payout",
+                  "all_quests"
+                ]
+              },
+              {
+                "name": "Silver",
+                "min_score": 201,
+                "max_score": 500,
+                "color": "#C0C0C0",
+                "benefits": ["Basic cashback", "Priority support"],
+                "benefit_keys": [
+                  "cashback_every_purchase",
+                  "standard_payout",
+                  "all_quests",
+                  "priority_support",
+                  "exclusive_quests"
+                ]
+              },
+              {
+                "name": "Gold",
+                "min_score": 501,
+                "max_score": 800,
+                "color": "#FFD700",
+                "benefits": [
+                  "Enhanced cashback",
+                  "Priority support",
+                  "Exclusive offers"
+                ],
+                "benefit_keys": [
+                  "cashback_every_purchase",
+                  "standard_payout",
+                  "all_quests",
+                  "priority_support",
+                  "exclusive_quests",
+                  "exclusive_offers"
+                ]
+              },
+              {
+                "name": "Platinum",
+                "min_score": 801,
+                "max_score": 1000,
+                "color": "#E5E4E2",
+                "benefits": [
+                  "Maximum cashback",
+                  "VIP support",
+                  "Exclusive offers",
+                  "Early access"
+                ],
+                "benefit_keys": [
+                  "cashback_every_purchase",
+                  "standard_payout",
+                  "all_quests",
+                  "priority_support",
+                  "exclusive_quests",
+                  "exclusive_offers",
+                  "vip_support",
+                  "early_access"
+                ]
+              }
+            ],
             "max_score": 1000
           },
           "$set": {
@@ -99,9 +233,7 @@
           "entity_type": "credit_score_config",
           "summary": "Updated credit score configuration",
           "metadata": {
-            "changed_fields": [
-              "weights"
-            ]
+            "changed_fields": ["weights"]
           },
           "__v": 0
         },
@@ -117,7 +249,75 @@
               "$date": "2026-11-15T11:45:00.000Z"
             },
             "max_score": 1000,
-            "tiers": [],
+            "tiers": [
+              {
+                "name": "Bronze",
+                "min_score": 0,
+                "max_score": 200,
+                "color": "#CD7F32",
+                "benefits": ["Basic cashback"],
+                "benefit_keys": [
+                  "cashback_every_purchase",
+                  "standard_payout",
+                  "all_quests"
+                ]
+              },
+              {
+                "name": "Silver",
+                "min_score": 201,
+                "max_score": 500,
+                "color": "#C0C0C0",
+                "benefits": ["Basic cashback", "Priority support"],
+                "benefit_keys": [
+                  "cashback_every_purchase",
+                  "standard_payout",
+                  "all_quests",
+                  "priority_support",
+                  "exclusive_quests"
+                ]
+              },
+              {
+                "name": "Gold",
+                "min_score": 501,
+                "max_score": 800,
+                "color": "#FFD700",
+                "benefits": [
+                  "Enhanced cashback",
+                  "Priority support",
+                  "Exclusive offers"
+                ],
+                "benefit_keys": [
+                  "cashback_every_purchase",
+                  "standard_payout",
+                  "all_quests",
+                  "priority_support",
+                  "exclusive_quests",
+                  "exclusive_offers"
+                ]
+              },
+              {
+                "name": "Platinum",
+                "min_score": 801,
+                "max_score": 1000,
+                "color": "#E5E4E2",
+                "benefits": [
+                  "Maximum cashback",
+                  "VIP support",
+                  "Exclusive offers",
+                  "Early access"
+                ],
+                "benefit_keys": [
+                  "cashback_every_purchase",
+                  "standard_payout",
+                  "all_quests",
+                  "priority_support",
+                  "exclusive_quests",
+                  "exclusive_offers",
+                  "vip_support",
+                  "early_access"
+                ]
+              }
+            ],
             "updatedAt": {
               "$date": "2026-11-15T11:45:00.000Z"
             },

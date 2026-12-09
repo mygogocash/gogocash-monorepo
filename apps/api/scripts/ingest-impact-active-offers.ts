@@ -37,6 +37,7 @@ import 'dotenv/config';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import mongoose, { Model } from 'mongoose';
+import type { Pool } from 'pg';
 
 import {
   IMPACT_FALLBACK_CURRENCY,
@@ -50,6 +51,14 @@ import {
 import { DEFAULT_SYSTEM_FEE_PERCENT } from '../src/offer/member-rate-rule';
 import { Offer, OfferSchema } from '../src/offer/schemas/offer.schema';
 import { FeeRate, FeeRateSchema } from '../src/withdraw/schemas/feeRate.schema';
+import {
+  isPostgresScriptStore,
+  openScriptPgPool,
+  pgAsNumber,
+  pgNewHexId,
+  pgScriptTable,
+  redactPostgresSecrets,
+} from './pg-script-pool';
 
 function readExport(csvPath: string): string {
   try {
@@ -78,6 +87,127 @@ async function applySeeds(
     }
   }
   return { inserted, existing };
+}
+
+export async function applyImpactSeedsPostgres(
+  pool: Pool,
+  csvText: string,
+  now: Date = new Date(),
+  schema?: string,
+): Promise<{
+  feePercent: number;
+  storedSystemFee: number | null;
+  inserted: number;
+  existing: number;
+}> {
+  const feeRatesTable = pgScriptTable('fee_rates', schema);
+  const offersTable = pgScriptTable('offers', schema);
+
+  const { rows: feeRows } = await pool.query<{ system: unknown }>(
+    `SELECT system FROM ${feeRatesTable} ORDER BY row_id ASC LIMIT 1`,
+  );
+  const feeDoc = feeRows[0] ?? null;
+  const storedSystemFee = feeDoc ? pgAsNumber(feeDoc.system) : null;
+  const { feePercent, offers } = impactSeedsAtStoredFee(
+    csvText,
+    storedSystemFee !== null ? { system: storedSystemFee } : null,
+  );
+
+  let inserted = 0;
+  let existing = 0;
+  for (const offer of offers) {
+    const { update } = impactSeedUpsert(offer, now);
+    const onInsert = update.$setOnInsert;
+    const onUpdate = update.$set;
+    const id = pgNewHexId();
+    const { rows } = await pool.query<{ inserted: boolean }>(
+      `INSERT INTO ${offersTable} AS target (
+         id, offer_id, offer_id_kind, merchant_id, offer_name,
+         source, source_kind, provider_external_id,
+         sync_mode, partner_last_synced_at, partner_last_sync_state,
+         partner_last_sync_error, affiliate_network_id,
+         status, disabled, partner_availability, cashback_allowed,
+         tracking_link, preview_url, merchant_domains, categories,
+         allows_deep_linking, currency, partner_display_name,
+         commissions, commission_store, commission_store_kind,
+         stored_null_keys, created_at, updated_at
+       )
+       VALUES (
+         $1, $2, 'number', $3, $4,
+         'impact', 'string', $5,
+         $6, $7, $8,
+         $9, $10,
+         $11, $12, $13, $14,
+         $15, $16, $17::text[], $18,
+         $19, $20, $21,
+         $22::jsonb, $23, $24,
+         ARRAY['cashback_allowed', 'partner_last_sync_error']::text[], $25, $25
+       )
+       ON CONFLICT (source, offer_id) DO UPDATE SET
+         sync_mode = EXCLUDED.sync_mode,
+         partner_last_synced_at = EXCLUDED.partner_last_synced_at,
+         partner_last_sync_state = EXCLUDED.partner_last_sync_state,
+         partner_last_sync_error = EXCLUDED.partner_last_sync_error,
+         affiliate_network_id = EXCLUDED.affiliate_network_id,
+         stored_null_keys = NULLIF(
+           ARRAY(
+             SELECT DISTINCT k
+             FROM unnest(
+               ARRAY(
+                 SELECT k
+                 FROM unnest(COALESCE(target.stored_null_keys, '{}'::text[])) AS k
+                 WHERE k NOT IN (
+                   'sync_mode',
+                   'partner_last_synced_at',
+                   'partner_last_sync_state',
+                   'affiliate_network_id',
+                   'updatedAt',
+                   'updated_at',
+                   'partner_last_sync_error'
+                 )
+               )
+               || ARRAY['partner_last_sync_error']::text[]
+             ) AS k
+           ),
+           '{}'::text[]
+         ),
+         updated_at = EXCLUDED.updated_at
+       RETURNING (xmax = 0) AS inserted`,
+      [
+        id,
+        onInsert.offer_id,
+        onInsert.merchant_id,
+        onInsert.offer_name,
+        onInsert.provider_external_id,
+        onUpdate.sync_mode,
+        onUpdate.partner_last_synced_at,
+        onUpdate.partner_last_sync_state,
+        onUpdate.partner_last_sync_error,
+        onUpdate.affiliate_network_id,
+        onInsert.status,
+        onInsert.disabled,
+        onInsert.partner_availability,
+        onInsert.cashback_allowed,
+        onInsert.tracking_link,
+        onInsert.preview_url ?? null,
+        onInsert.merchant_domains ?? null,
+        onInsert.categories ?? null,
+        onInsert.allows_deep_linking ?? null,
+        onInsert.currency ?? null,
+        onInsert.partner_display_name ?? null,
+        onInsert.commissions ? JSON.stringify(onInsert.commissions) : null,
+        onInsert.commission_store ?? null,
+        onInsert.commission_store != null ? 'number' : null,
+        now,
+      ],
+    );
+    if (rows[0]?.inserted) {
+      inserted += 1;
+    } else {
+      existing += 1;
+    }
+  }
+  return { feePercent, storedSystemFee, inserted, existing };
 }
 
 async function main(): Promise<void> {
@@ -126,8 +256,6 @@ async function main(): Promise<void> {
               ? `no currency column in this file: every row to be written uses the ${IMPACT_FALLBACK_CURRENCY} fallback`
               : `a row with a blank currency cell uses the ${IMPACT_FALLBACK_CURRENCY} fallback`,
           fallbackRowCount: fallbackRows.length,
-          // With no currency column every written row falls back, so listing
-          // them all would only bury the one line above.
           ...(plan.currencyColumn === null ? {} : { fallbackRows }),
         },
         memberRate: {
@@ -155,7 +283,7 @@ async function main(): Promise<void> {
 
   if (!opts.apply) {
     console.error(
-      '[ingest-impact-active] dry-run — no Mongo writes. Re-run with --apply --confirm after review.',
+      '[ingest-impact-active] dry-run — no DB writes. Re-run with --apply --confirm after review.',
     );
     return;
   }
@@ -163,6 +291,22 @@ async function main(): Promise<void> {
   if (!opts.confirm) {
     console.error('Refusing --apply without --confirm');
     process.exit(1);
+  }
+
+  if (isPostgresScriptStore(process.env)) {
+    const opened = openScriptPgPool(process.env);
+    try {
+      const result = await applyImpactSeedsPostgres(opened.pool, csvText);
+      console.error(
+        `[ingest-impact-active] member rate fee ${result.feePercent}% (Fee Structure system: ${String(result.storedSystemFee)}) target=${opened.target.label}`,
+      );
+      console.error(
+        `[ingest-impact-active] apply inserted=${result.inserted} existing=${result.existing}`,
+      );
+      return;
+    } finally {
+      await opened.pool.end().catch(() => undefined);
+    }
   }
 
   const mongoUri = process.env.MONGO_URI;
@@ -198,7 +342,14 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((error) => {
-  console.error(error instanceof Error ? error.message : error);
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch((error) => {
+    console.error(
+      redactPostgresSecrets(
+        error instanceof Error ? error.message : String(error),
+        process.env.POSTGRES_URL,
+      ),
+    );
+    process.exit(1);
+  });
+}

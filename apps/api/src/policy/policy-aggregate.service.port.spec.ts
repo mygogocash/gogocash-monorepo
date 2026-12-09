@@ -184,11 +184,6 @@ function harness(options: Options = {}) {
   };
   const service = new PolicyAggregateService(
     {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
     categoryIntegrity as never,
     {} as never,
     mediaCleanup as never,

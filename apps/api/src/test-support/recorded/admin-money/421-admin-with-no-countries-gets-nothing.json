@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/conversion-all"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "71",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"47-wzO1/Q8QAopjleAmYevDn15sm+Q\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [],
+      "pagination": {
+        "page": 1,
+        "limit": 10,
+        "total": 0,
+        "totalPages": 0
+      }
+    }
+  },
+  "effects": {
+    "wire": [],
+    "ordered": "not kept: a read route starts its reads together",
+    "rows": {},
+    "activity": [],
+    "media": [],
+    "outside": [],
+    "fx": [],
+    "logs": [],
+    "failures": []
+  }
+}

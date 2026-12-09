@@ -1,0 +1,667 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/point/admin-get-quest"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "11217",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"2bd1-nAhECT5AoPa67SLzBICA0vUVoL4\"",
+      "x-powered-by": "Express"
+    },
+    "body": [
+      {
+        "_id": "64030c000000000000000100",
+        "name": "Tied GGQ",
+        "quest_type": null,
+        "status": "open",
+        "publication_status": "published",
+        "reward_model": "legacy_v1",
+        "start_date": "2026-10-31T17:00:00.000Z",
+        "end_date": "2026-11-30T16:59:59.999Z",
+        "rewards": [
+          {
+            "rank": 2,
+            "reward": 500,
+            "currency": "thb"
+          },
+          {
+            "rank": 1,
+            "reward": 1000,
+            "currency": "THB"
+          }
+        ],
+        "tasks": [],
+        "createdAt": "2026-10-20T03:00:00.000Z",
+        "updatedAt": "2026-10-20T03:00:00.000Z",
+        "config_revision": 0,
+        "timezone": "Asia/Bangkok",
+        "audience": {
+          "kind": "all"
+        },
+        "reward_caps": {
+          "max_awards_per_user": null,
+          "max_referrals_per_user": null
+        },
+        "banner_asset_provenance": {},
+        "config_warnings": [
+          {
+            "code": "QUEST_LIVE_WITHOUT_TASKS",
+            "message": "This quest is live with no tasks. Customers are seeing an automatic brand list instead of yours. Add tasks now."
+          },
+          {
+            "code": "QUEST_LIVE_WITHOUT_PROVISIONAL_SCORING",
+            "message": "This quest is live without tracked-pending scoring. Customers see an empty leaderboard because pending shops do not count yet. Turn on tracked-pending scoring for this month."
+          }
+        ]
+      },
+      {
+        "_id": "64030c000000000000000101",
+        "name": "November GGQ",
+        "quest_type": "ggq",
+        "status": "open",
+        "publication_status": "published",
+        "reward_model": "legacy_v1",
+        "start_date": "2026-10-31T17:00:00.000Z",
+        "end_date": "2026-11-30T16:59:59.999Z",
+        "rewards": [
+          {
+            "rank": 2,
+            "reward": 500,
+            "currency": "thb"
+          },
+          {
+            "rank": 1,
+            "reward": 1000,
+            "currency": "THB"
+          }
+        ],
+        "tasks": [
+          {
+            "task_key": "t-shop-1",
+            "task_type": "brand_purchase",
+            "offer": {
+              "_id": "64030c000000000000000301",
+              "offer_id": 1301,
+              "merchant_id": 301,
+              "offer_name": "Programme 1 - CPS",
+              "offer_name_display": "Recorded shop 1",
+              "tracking_link": "https://track.gogocash.test/o/1",
+              "logo": "https://cdn.gogocash.test/logo/1.png",
+              "extra_point": 25,
+              "status": "active",
+              "disabled": false,
+              "countries_iso": [
+                "TH"
+              ],
+              "countries": "TH"
+            },
+            "offer_id": 1301,
+            "merchant_id": 301,
+            "points": 20,
+            "sort_order": 2,
+            "enabled": true,
+            "wording_en": "Shop at Recorded shop 1"
+          },
+          {
+            "task_key": "t-shop-2",
+            "task_type": "brand_purchase",
+            "offer": {
+              "_id": "64030c000000000000000302",
+              "offer_id": 1302,
+              "merchant_id": 302,
+              "offer_name": "Programme 2 - CPS",
+              "offer_name_display": "Recorded shop 2",
+              "tracking_link": "https://track.gogocash.test/o/2",
+              "logo": "https://cdn.gogocash.test/logo/2.png",
+              "extra_point": 30,
+              "status": "active",
+              "disabled": false,
+              "countries_iso": [
+                "TH"
+              ],
+              "countries": "TH"
+            },
+            "offer_id": 1302,
+            "merchant_id": 302,
+            "points": 30,
+            "sort_order": 1,
+            "enabled": false,
+            "wording_en": "Shop at Recorded shop 2"
+          },
+          {
+            "task_key": "t-shop-5",
+            "task_type": "brand_purchase",
+            "offer": {
+              "_id": "64030c000000000000000305",
+              "offer_id": 1305,
+              "merchant_id": 305,
+              "offer_name": "Programme 5 - CPS",
+              "offer_name_display": "Recorded shop 5",
+              "tracking_link": "https://track.gogocash.test/o/5",
+              "logo": "https://cdn.gogocash.test/logo/5.png",
+              "extra_point": 1,
+              "status": "active",
+              "disabled": false,
+              "countries_iso": [
+                "TH"
+              ],
+              "countries": "TH"
+            },
+            "offer_id": 1305,
+            "merchant_id": 305,
+            "points": 1,
+            "sort_order": 3,
+            "enabled": true,
+            "wording_en": "Shop at Recorded shop 5"
+          },
+          {
+            "task_key": "t-friend",
+            "task_type": "friend_referral",
+            "points": 50,
+            "sort_order": 4,
+            "enabled": true,
+            "completion_rule": "account_created"
+          }
+        ],
+        "createdAt": "2026-10-20T03:00:00.000Z",
+        "updatedAt": "2026-10-20T03:00:00.000Z",
+        "hidden_backup_offer_ids": [
+          "64030c000000000000000304",
+          "not-an-offer-id"
+        ],
+        "config_revision": 0,
+        "timezone": "Asia/Bangkok",
+        "audience": {
+          "kind": "all"
+        },
+        "reward_caps": {
+          "max_awards_per_user": null,
+          "max_referrals_per_user": null
+        },
+        "banner_asset_provenance": {},
+        "config_warnings": [
+          {
+            "code": "QUEST_LIVE_WITHOUT_PROVISIONAL_SCORING",
+            "message": "This quest is live without tracked-pending scoring. Customers see an empty leaderboard because pending shops do not count yet. Turn on tracked-pending scoring for this month."
+          }
+        ]
+      },
+      {
+        "_id": "64030c000000000000000102",
+        "name": "Long GGQ",
+        "quest_type": "ggq",
+        "status": "open",
+        "publication_status": "published",
+        "reward_model": "legacy_v1",
+        "start_date": "2026-10-20T00:00:00.000Z",
+        "end_date": "2026-12-10T00:00:00.000Z",
+        "rewards": [
+          {
+            "rank": 2,
+            "reward": 500,
+            "currency": "thb"
+          },
+          {
+            "rank": 1,
+            "reward": 1000,
+            "currency": "THB"
+          }
+        ],
+        "tasks": [],
+        "createdAt": "2026-10-20T03:00:00.000Z",
+        "updatedAt": "2026-10-20T03:00:00.000Z",
+        "config_revision": 0,
+        "timezone": "Asia/Bangkok",
+        "audience": {
+          "kind": "all"
+        },
+        "reward_caps": {
+          "max_awards_per_user": null,
+          "max_referrals_per_user": null
+        },
+        "banner_asset_provenance": {},
+        "config_warnings": [
+          {
+            "code": "QUEST_LIVE_WITHOUT_TASKS",
+            "message": "This quest is live with no tasks. Customers are seeing an automatic brand list instead of yours. Add tasks now."
+          },
+          {
+            "code": "QUEST_LIVE_WITHOUT_PROVISIONAL_SCORING",
+            "message": "This quest is live without tracked-pending scoring. Customers see an empty leaderboard because pending shops do not count yet. Turn on tracked-pending scoring for this month."
+          }
+        ]
+      },
+      {
+        "_id": "64030c000000000000000103",
+        "name": "Sponsor quest",
+        "quest_type": "sponsor",
+        "status": "open",
+        "publication_status": "published",
+        "reward_model": "legacy_v1",
+        "start_date": "2026-10-31T16:00:00.000Z",
+        "end_date": "2026-11-30T16:59:59.999Z",
+        "rewards": [
+          {
+            "rank": 2,
+            "reward": 500,
+            "currency": "thb"
+          },
+          {
+            "rank": 1,
+            "reward": 1000,
+            "currency": "THB"
+          }
+        ],
+        "tasks": [
+          {
+            "task_key": "t-shop-3",
+            "task_type": "brand_purchase",
+            "offer": {
+              "_id": "64030c000000000000000303",
+              "offer_id": 1303,
+              "merchant_id": 303,
+              "offer_name": "Programme 3 - CPS",
+              "offer_name_display": "Recorded shop 3",
+              "tracking_link": "https://track.gogocash.test/o/3",
+              "logo": "https://cdn.gogocash.test/logo/3.png",
+              "extra_point": 15,
+              "status": "active",
+              "disabled": false,
+              "countries_iso": [
+                "VN"
+              ],
+              "countries": "VN"
+            },
+            "offer_id": 1303,
+            "merchant_id": 303,
+            "points": 20,
+            "sort_order": 1,
+            "enabled": true,
+            "wording_en": "Shop at Recorded shop 3"
+          }
+        ],
+        "createdAt": "2026-11-02T03:00:00.000Z",
+        "updatedAt": "2026-10-20T03:00:00.000Z",
+        "config_revision": 0,
+        "timezone": "Asia/Bangkok",
+        "audience": {
+          "kind": "all"
+        },
+        "reward_caps": {
+          "max_awards_per_user": null,
+          "max_referrals_per_user": null
+        },
+        "banner_asset_provenance": {},
+        "config_warnings": []
+      },
+      {
+        "_id": "64030c000000000000000104",
+        "name": "Open-ended",
+        "status": "open",
+        "reward_model": "legacy_v1",
+        "rewards": [
+          {
+            "rank": 2,
+            "reward": 500,
+            "currency": "thb"
+          },
+          {
+            "rank": 1,
+            "reward": 1000,
+            "currency": "THB"
+          }
+        ],
+        "tasks": [],
+        "createdAt": "2026-10-20T03:00:00.000Z",
+        "updatedAt": "2026-10-20T03:00:00.000Z",
+        "config_revision": 0,
+        "timezone": "Asia/Bangkok",
+        "audience": {
+          "kind": "all"
+        },
+        "reward_caps": {
+          "max_awards_per_user": null,
+          "max_referrals_per_user": null
+        },
+        "banner_asset_provenance": {},
+        "config_warnings": [
+          {
+            "code": "QUEST_LIVE_WITHOUT_TASKS",
+            "message": "This quest is live with no tasks. Customers are seeing an automatic brand list instead of yours. Add tasks now."
+          },
+          {
+            "code": "QUEST_LIVE_WITHOUT_PROVISIONAL_SCORING",
+            "message": "This quest is live without tracked-pending scoring. Customers see an empty leaderboard because pending shops do not count yet. Turn on tracked-pending scoring for this month."
+          }
+        ]
+      },
+      {
+        "_id": "64030c000000000000000105",
+        "name": "Draft GGQ",
+        "quest_type": "ggq",
+        "status": "open",
+        "publication_status": "draft",
+        "reward_model": "legacy_v1",
+        "start_date": "2026-10-31T18:00:00.000Z",
+        "end_date": "2026-11-30T16:59:59.999Z",
+        "rewards": [
+          {
+            "rank": 2,
+            "reward": 500,
+            "currency": "thb"
+          },
+          {
+            "rank": 1,
+            "reward": 1000,
+            "currency": "THB"
+          }
+        ],
+        "tasks": [],
+        "createdAt": "2026-10-20T03:00:00.000Z",
+        "updatedAt": "2026-10-20T03:00:00.000Z",
+        "config_revision": 0,
+        "timezone": "Asia/Bangkok",
+        "audience": {
+          "kind": "all"
+        },
+        "reward_caps": {
+          "max_awards_per_user": null,
+          "max_referrals_per_user": null
+        },
+        "banner_asset_provenance": {},
+        "config_warnings": []
+      },
+      {
+        "_id": "64030c000000000000000106",
+        "name": "Closed GGQ",
+        "quest_type": "ggq",
+        "status": "close",
+        "publication_status": "published",
+        "reward_model": "legacy_v1",
+        "start_date": "2026-10-31T17:00:00.000Z",
+        "end_date": "2026-11-30T16:59:59.999Z",
+        "rewards": [
+          {
+            "rank": 2,
+            "reward": 500,
+            "currency": "thb"
+          },
+          {
+            "rank": 1,
+            "reward": 1000,
+            "currency": "THB"
+          }
+        ],
+        "tasks": [],
+        "createdAt": "2026-10-20T03:00:00.000Z",
+        "updatedAt": "2026-10-20T03:00:00.000Z",
+        "config_revision": 0,
+        "timezone": "Asia/Bangkok",
+        "audience": {
+          "kind": "all"
+        },
+        "reward_caps": {
+          "max_awards_per_user": null,
+          "max_referrals_per_user": null
+        },
+        "banner_asset_provenance": {},
+        "config_warnings": []
+      },
+      {
+        "_id": "64030c000000000000000107",
+        "name": "Future GGQ",
+        "quest_type": "ggq",
+        "status": "scheduled",
+        "publication_status": "published",
+        "reward_model": "legacy_v1",
+        "start_date": "2026-11-16T00:00:00.000Z",
+        "end_date": "2026-11-30T16:59:59.999Z",
+        "rewards": [
+          {
+            "rank": 2,
+            "reward": 500,
+            "currency": "thb"
+          },
+          {
+            "rank": 1,
+            "reward": 1000,
+            "currency": "THB"
+          }
+        ],
+        "tasks": [],
+        "createdAt": "2026-10-20T03:00:00.000Z",
+        "updatedAt": "2026-10-20T03:00:00.000Z",
+        "config_revision": 0,
+        "timezone": "Asia/Bangkok",
+        "audience": {
+          "kind": "all"
+        },
+        "reward_caps": {
+          "max_awards_per_user": null,
+          "max_referrals_per_user": null
+        },
+        "banner_asset_provenance": {},
+        "config_warnings": []
+      },
+      {
+        "_id": "64030c000000000000000108",
+        "name": "Ended GGQ",
+        "quest_type": "ggq",
+        "status": "close",
+        "publication_status": "published",
+        "reward_model": "legacy_v1",
+        "start_date": "2026-10-01T00:00:00.000Z",
+        "end_date": "2026-11-14T00:00:00.000Z",
+        "rewards": [
+          {
+            "rank": 2,
+            "reward": 500,
+            "currency": "thb"
+          },
+          {
+            "rank": 1,
+            "reward": 1000,
+            "currency": "THB"
+          }
+        ],
+        "tasks": [],
+        "createdAt": "2026-10-20T03:00:00.000Z",
+        "updatedAt": "2026-10-20T03:00:00.000Z",
+        "config_revision": 0,
+        "timezone": "Asia/Bangkok",
+        "audience": {
+          "kind": "all"
+        },
+        "reward_caps": {
+          "max_awards_per_user": null,
+          "max_referrals_per_user": null
+        },
+        "banner_asset_provenance": {},
+        "config_warnings": []
+      },
+      {
+        "_id": "64030c000000000000000110",
+        "name": "Task quest",
+        "quest_type": "sponsor",
+        "status": "open",
+        "publication_status": "published",
+        "reward_model": "task_v2",
+        "start_date": "2026-10-31T17:00:00.000Z",
+        "end_date": "2026-11-30T16:59:59.999Z",
+        "rewards": [
+          {
+            "rank": 1,
+            "reward": 1000,
+            "currency": "THB"
+          },
+          {
+            "rank": 2,
+            "reward": 500,
+            "currency": "THB"
+          }
+        ],
+        "tasks": [
+          {
+            "task_key": "t1",
+            "task_type": "brand_purchase",
+            "offer": {
+              "_id": "64030c000000000000000301",
+              "offer_id": 1301,
+              "merchant_id": 301,
+              "offer_name": "Programme 1 - CPS",
+              "offer_name_display": "Recorded shop 1",
+              "tracking_link": "https://track.gogocash.test/o/1",
+              "logo": "https://cdn.gogocash.test/logo/1.png",
+              "extra_point": 25,
+              "status": "active",
+              "disabled": false,
+              "countries_iso": [
+                "TH"
+              ],
+              "countries": "TH"
+            },
+            "offer_id": 1301,
+            "merchant_id": 301,
+            "points": 20,
+            "sort_order": 2,
+            "enabled": true,
+            "wording_en": "Shop at Recorded shop 1"
+          },
+          {
+            "task_key": "t3",
+            "task_type": "brand_purchase",
+            "offer": {
+              "_id": "64030c000000000000000303",
+              "offer_id": 1303,
+              "merchant_id": 303,
+              "offer_name": "Programme 3 - CPS",
+              "offer_name_display": "Recorded shop 3",
+              "tracking_link": "https://track.gogocash.test/o/3",
+              "logo": "https://cdn.gogocash.test/logo/3.png",
+              "extra_point": 15,
+              "status": "active",
+              "disabled": false,
+              "countries_iso": [
+                "VN"
+              ],
+              "countries": "VN"
+            },
+            "offer_id": 1303,
+            "merchant_id": 303,
+            "points": 15,
+            "sort_order": 1,
+            "enabled": true,
+            "wording_en": "Shop at Recorded shop 3"
+          },
+          {
+            "task_key": "t2",
+            "task_type": "brand_purchase",
+            "offer": {
+              "_id": "64030c000000000000000302",
+              "offer_id": 1302,
+              "merchant_id": 302,
+              "offer_name": "Programme 2 - CPS",
+              "offer_name_display": "Recorded shop 2",
+              "tracking_link": "https://track.gogocash.test/o/2",
+              "logo": "https://cdn.gogocash.test/logo/2.png",
+              "extra_point": 30,
+              "status": "active",
+              "disabled": false,
+              "countries_iso": [
+                "TH"
+              ],
+              "countries": "TH"
+            },
+            "offer_id": 1302,
+            "merchant_id": 302,
+            "points": 30,
+            "sort_order": 3,
+            "enabled": false,
+            "wording_en": "Shop at Recorded shop 2"
+          },
+          {
+            "task_key": "t4",
+            "task_type": "friend_referral",
+            "points": 50,
+            "sort_order": 4,
+            "enabled": true,
+            "completion_rule": "account_created"
+          }
+        ],
+        "createdAt": "2026-10-20T03:00:00.000Z",
+        "updatedAt": "2026-10-20T03:00:00.000Z",
+        "config_revision": 0,
+        "timezone": "Asia/Bangkok",
+        "audience": {
+          "kind": "all"
+        },
+        "reward_caps": {
+          "max_awards_per_user": null,
+          "max_referrals_per_user": null
+        },
+        "banner_asset_provenance": {},
+        "config_warnings": []
+      }
+    ]
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "64030c000000000000000301"
+              },
+              {
+                "$oid": "64030c000000000000000302"
+              },
+              {
+                "$oid": "64030c000000000000000305"
+              },
+              {
+                "$oid": "64030c000000000000000303"
+              }
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_id": 1,
+          "merchant_id": 1,
+          "offer_name": 1,
+          "offer_name_display": 1,
+          "logo": 1,
+          "logo_circle": 1,
+          "logo_mobile": 1,
+          "logo_desktop": 1,
+          "tracking_link": 1,
+          "preview_url": 1,
+          "disabled": 1,
+          "status": 1,
+          "extra_point": 1,
+          "countries_iso": 1,
+          "countries": 1
+        }
+      }
+    ],
+    "rows": {},
+    "QuestProvisionalScoreReadService": [],
+    "warnings": [],
+    "errors": []
+  }
+}

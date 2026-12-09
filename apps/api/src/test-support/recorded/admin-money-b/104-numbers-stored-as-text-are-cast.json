@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/get-fee-rate"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "316",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"13c-cOlNs+5CYMsg0dFnDHnwkOtEk2c\"",
+      "x-powered-by": "Express"
+    },
+    "body": [
+      {
+        "global_max_cap_mode": "percent",
+        "global_max_cap_percent": 0,
+        "global_max_cap_amount": 0,
+        "global_max_cap_currency": "THB",
+        "withdraw_processing_days_max": 5,
+        "referral_bonus_percent": 10,
+        "_id": "640531b00100000000000003",
+        "system": 35,
+        "store": 65,
+        "fee_withdraw_thb": 20.5,
+        "withdraw_processing_days_min": 4,
+        "withdraw_regions": []
+      }
+    ]
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "calls": [],
+    "logs": [],
+    "failures": []
+  }
+}

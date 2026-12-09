@@ -1,0 +1,92 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/signature",
+    "body": {
+      "userid": "64054a00000000000000000d",
+      "userAddress": "0xadadadadadadadadadadadadadadadadadadadad",
+      "totalCashbackAmount": "12.5",
+      "conversionIdHashes": [
+        "1001",
+        "1002"
+      ],
+      "expireAt": "4098410040",
+      "chain": 42220
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "165",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a5-eLKioQvEm6sheRazP6LZ2+CMxNs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "The requested conversions no longer match your available cashback.",
+      "timestamp": "2099-11-15T07:09:00.000Z",
+      "path": "/withdraw/signature"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64054a00000000000000000d\"}},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64054a00000000000000000d\"},\"idempotency_key\":{\"$eq\":\"signature:aa70281cabbd77aff5965bd6bcdc271eb98dbe7c0d6832875c1d008ba01adff8\",\"$type\":\"string\"}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64054a00000000000000000d\"},\"method\":\"on_chain_signature\",\"status\":\"pending\",\"authorization_expires_at\":{\"$lte\":{\"$date\":\"2099-11-15T06:59:00.000Z\"}}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0}}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"64054a00000000000000000d\"},\"wallet_frozen\":{\"$ne\":true},\"merged_into_user_id\":null},\"remove\":false,\"new\":false,\"upsert\":false,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T07:09:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}},\"autocommit\":false,\"startTransaction\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64054a00000000000000000d\"},\"idempotency_key\":\"signature:aa70281cabbd77aff5965bd6bcdc271eb98dbe7c0d6832875c1d008ba01adff8\"},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64054a00000000000000000d\"},\"authorization_slot_active\":true},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64054a00000000000000000d\"},\"status\":{\"$in\":[\"pending\",\"awaiting_payout_details\",\"approved\",\"paid\",\"completed\"]},\"conversion_id\":{\"$ne\":[]}},\"projection\":{\"conversion_id\":1}}",
+      "abortTransaction"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/signature -> 409: The requested conversions no longer match your available cashback.",
+          "ConflictException: The requested conversions no longer match your available cashback."
+        ]
+      }
+    ],
+    "balanceGate": [
+      [
+        "checkWithdraw",
+        "64054a00000000000000000d",
+        {
+          "scope": {
+            "kind": "hq"
+          },
+          "countrySet": "all"
+        },
+        [
+          "warmInto"
+        ]
+      ],
+      [
+        "checkWithdraw",
+        "64054a00000000000000000d",
+        {
+          "scope": {
+            "kind": "hq"
+          },
+          "countrySet": "all"
+        },
+        [
+          "cacheOnly"
+        ]
+      ]
+    ],
+    "chain": [
+      [
+        "getConversionIdsWithdrawedByUserId",
+        "64054a00000000000000000d",
+        42220,
+        true
+      ]
+    ],
+    "outside": []
+  }
+}

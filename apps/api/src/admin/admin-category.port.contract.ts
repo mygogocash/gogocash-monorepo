@@ -73,6 +73,8 @@ export interface AdminCategoryContractHarness {
   isStoreFailure(error: unknown): boolean;
   /** Whether `error` is the refusal of an id that cannot be a category id. */
   isRefusedId(error: unknown): boolean;
+  /** True when the store does not persist Mongoose `__v` (`categories` on PG). */
+  readonly omitVersion?: boolean;
 }
 
 type Row = Record<string, unknown>;
@@ -315,6 +317,15 @@ export function describeAdminCategoryPortContract(
 
     const storedCategory = async (n: number) =>
       (await h.stored()).find((row) => isId(row, n));
+    const expectedTyped = (value: unknown): unknown => {
+      if (!h.omitVersion) return typed(value);
+      if (Array.isArray(value)) return value.map((item) => expectedTyped(item));
+      if (value && typeof value === 'object') {
+        const { __v: _omit, ...rest } = value as Record<string, unknown>;
+        return typed(rest);
+      }
+      return typed(value);
+    };
 
     // =======================================================================
     // The reads by id: the audit's before, the committed owner (as stored)
@@ -325,7 +336,7 @@ export function describeAdminCategoryPortContract(
         const target = category(21);
         await h.store(twinOf(21), target, category(22));
         expect(typed(await read(port, categoryKey(21)))).toStrictEqual(
-          typed(target),
+          expectedTyped(target),
         );
       });
 
@@ -343,7 +354,7 @@ export function describeAdminCategoryPortContract(
         expect(answer.banner).toBe(8);
         expect(answer.revision).toBe('1');
         expect('lifecycle_status' in answer).toBe(false);
-        expect(typed(answer)).toStrictEqual(typed(target));
+        expect(typed(answer)).toStrictEqual(expectedTyped(target));
       });
 
       it('answers no document: a plain object', async () => {
@@ -362,7 +373,7 @@ export function describeAdminCategoryPortContract(
         await h.store(twinOf(29), target, category(30));
         expect(
           typed(await read(port, categoryKey(29).toUpperCase())),
-        ).toStrictEqual(typed(target));
+        ).toStrictEqual(expectedTyped(target));
       });
     });
 
@@ -381,7 +392,7 @@ export function describeAdminCategoryPortContract(
         const target = category(41);
         await h.store(twinOf(41), target, category(42));
         expect(typed(await port.categoryToEdit(categoryKey(41)))).toStrictEqual(
-          typed(h.asRead(target)),
+          expectedTyped(h.asRead(target)),
         );
       });
 
@@ -395,7 +406,7 @@ export function describeAdminCategoryPortContract(
         expect(answer.revision).toBe(1);
         expect(answer.lifecycle_status).toBe('active');
         expect(answer.synthetic_unschemed).toBe('kept 43');
-        expect(typed(answer)).toStrictEqual(typed(h.asRead(target)));
+        expect(typed(answer)).toStrictEqual(expectedTyped(h.asRead(target)));
       });
 
       it('fills the default revision of a legacy row that stores none, and leaves out an image and a banner it does not store', async () => {
@@ -424,7 +435,7 @@ export function describeAdminCategoryPortContract(
         await expect(port.categoryToEdit(categoryKey(40))).resolves.toBeNull();
         expect(
           typed(await port.categoryToEdit(categoryKey(47).toUpperCase())),
-        ).toStrictEqual(typed(h.asRead(target)));
+        ).toStrictEqual(expectedTyped(h.asRead(target)));
       });
 
       it('rejects an id that cannot be a category id, and does not throw at once', async () => {
@@ -452,7 +463,7 @@ export function describeAdminCategoryPortContract(
         const answer = await port.saveLegacyCategory(categoryKey(61), edit);
         const written = await storedCategory(61);
         expect(typed(stamped(written))).toStrictEqual(
-          typed(unstamped({ ...category(61), ...edit })),
+          expectedTyped(unstamped({ ...category(61), ...edit })),
         );
         expect(answer).toStrictEqual({
           outcome: 'saved',
@@ -460,9 +471,15 @@ export function describeAdminCategoryPortContract(
         });
         const saved = (answer as { category: CategoryRow }).category;
         expectPlainRow(saved);
-        expect(typed(saved)).toStrictEqual(typed(h.asRead(written as Row)));
-        expect(typed(await storedCategory(60))).toStrictEqual(typed(twin));
-        expect(typed(await storedCategory(62))).toStrictEqual(typed(above));
+        expect(typed(saved)).toStrictEqual(
+          expectedTyped(h.asRead(written as Row)),
+        );
+        expect(typed(await storedCategory(60))).toStrictEqual(
+          expectedTyped(twin),
+        );
+        expect(typed(await storedCategory(62))).toStrictEqual(
+          expectedTyped(above),
+        );
       });
 
       it('with no name, keeps the stored name and sets the image and the banner', async () => {
@@ -473,7 +490,7 @@ export function describeAdminCategoryPortContract(
         });
         const written = await storedCategory(63);
         expect(typed(stamped(written))).toStrictEqual(
-          typed(
+          expectedTyped(
             unstamped({
               ...category(63),
               image: `${MEDIA}/new-63.png`,
@@ -584,7 +601,7 @@ export function describeAdminCategoryPortContract(
         const answer = await run((tx) =>
           port.activeCategoryInRun(categoryKey(81), tx),
         );
-        expect(typed(answer)).toStrictEqual(typed(target));
+        expect(typed(answer)).toStrictEqual(expectedTyped(target));
         expectPlainRow(answer);
       });
 
@@ -625,7 +642,7 @@ export function describeAdminCategoryPortContract(
               port.activeCategoryInRun(categoryKey(89).toUpperCase(), tx),
             ),
           ),
-        ).toStrictEqual(typed(target));
+        ).toStrictEqual(expectedTyped(target));
       });
 
       it("answers the category as the run sees it: the run's own save, which a read outside the run does not see", async () => {
@@ -662,7 +679,7 @@ export function describeAdminCategoryPortContract(
         );
         const written = await storedCategory(101);
         expect(typed(stamped(written))).toStrictEqual(
-          typed(
+          expectedTyped(
             unstamped({
               ...category(101, { banner: 7 }),
               ...imageSet(101),
@@ -671,10 +688,14 @@ export function describeAdminCategoryPortContract(
           ),
         );
         expectPlainRow(answer);
-        expect(typed(answer)).toStrictEqual(typed(written));
+        expect(typed(answer)).toStrictEqual(expectedTyped(written));
         expect((answer as Row).banner).toBe(7);
-        expect(typed(await storedCategory(100))).toStrictEqual(typed(twin));
-        expect(typed(await storedCategory(102))).toStrictEqual(typed(above));
+        expect(typed(await storedCategory(100))).toStrictEqual(
+          expectedTyped(twin),
+        );
+        expect(typed(await storedCategory(102))).toStrictEqual(
+          expectedTyped(above),
+        );
       });
 
       it('sets a name and a normalized name with the images', async () => {
@@ -749,7 +770,7 @@ export function describeAdminCategoryPortContract(
         );
         expect(atOne).toBeNull();
         expect(typed(await storedCategory(95))).toStrictEqual(
-          typed(category(95)),
+          expectedTyped(category(95)),
         );
         const saved = await run((tx) =>
           port.saveCategoryAtRevision(
@@ -762,7 +783,7 @@ export function describeAdminCategoryPortContract(
         expect((saved as Row).revision).toBe(1);
         expect((await storedCategory(97))?.image).toBe(`${MEDIA}/fresh-97.png`);
         expect(typed(await storedCategory(96))).toStrictEqual(
-          typed(unrevisedTwin),
+          expectedTyped(unrevisedTwin),
         );
       });
 

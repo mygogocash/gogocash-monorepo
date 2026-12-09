@@ -9,6 +9,7 @@ import type { AdminGeoAccess } from '../admin/scope/admin-geo-scope';
 import { captureEveryLog } from '../test-support/capture-every-log';
 import { queryReturning } from '../test-support/query-returning';
 
+import { MongoSupportInboxMemberRecordsAdapter } from './support-inbox-member-records.mongo.adapter';
 import type {
   SupportInboxMemberThread,
   SupportInboxThreadMessage,
@@ -17,6 +18,7 @@ import type {
 import { SupportInboxService } from './support-inbox.service';
 import { encodeSupportCursor } from './support-paging';
 import { MongoSupportInboxStoreAdapter } from './support-inbox-store.mongo.adapter';
+import { MongoSupportInboxMemberAdapter } from './support-inbox-member.mongo.adapter';
 
 /**
  * #6468 Part 8: `SupportInboxService`'s thread views and chat writes on a STUB
@@ -196,9 +198,12 @@ function world(given: World = {}) {
     newestMessagePerThread: async () => [],
   };
   const service = new SupportInboxService(
-    users as never,
-    conversions as never,
-    missingOrders as never,
+    new MongoSupportInboxMemberAdapter(users as never),
+    new MongoSupportInboxMemberRecordsAdapter(
+      missingOrders as never,
+      undefined as never,
+      conversions as never,
+    ),
     refusing('lineAck') as never,
     list as never,
     port as never,

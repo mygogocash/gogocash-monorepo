@@ -1,9 +1,19 @@
-import { Controller, Get, Post, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Optional,
+  Post,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
+import type { Request } from 'express';
 
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RolesGuard } from '../roles.guard';
 import { Roles } from '../roles.decorator';
+import { AdminScopeService } from '../scope/admin-scope.service';
+import { requireGlobalSettingWrite } from '../scope/global-setting-write';
 import { AffiliateCatalogAdminService } from './affiliate-catalog-admin.service';
 
 /**
@@ -16,7 +26,10 @@ import { AffiliateCatalogAdminService } from './affiliate-catalog-admin.service'
 @ApiTags('admin')
 @Controller('admin/affiliate')
 export class AffiliateCatalogAdminController {
-  constructor(private readonly catalogs: AffiliateCatalogAdminService) {}
+  constructor(
+    private readonly catalogs: AffiliateCatalogAdminService,
+    @Optional() private readonly adminScope?: AdminScopeService,
+  ) {}
 
   @UseGuards(AuthAdminGuard, RolesGuard)
   @Roles('viewer')
@@ -32,7 +45,8 @@ export class AffiliateCatalogAdminController {
   @ApiBearerAuth()
   @ApiSecurity('access-token')
   @Post('sync-offers')
-  syncNow() {
+  async syncNow(@Req() req?: Request) {
+    await requireGlobalSettingWrite(this.adminScope, req);
     return this.catalogs.syncNow();
   }
 }

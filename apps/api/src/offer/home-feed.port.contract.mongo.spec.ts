@@ -1,4 +1,5 @@
 import mongoose, { type Connection, type Model } from 'mongoose';
+import { MongoBrandReadAdapter } from 'src/brand/brand-read.mongo.adapter';
 
 import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
 import {
@@ -106,7 +107,13 @@ describeLocalMongo('MongoHomeFeedAdapter on a real MongoDB (#6463)', () => {
   });
 
   describeHomeFeedPortContract('MongoDB', () => ({
-    port: () => new MongoHomeFeedAdapter(offers, brands, coupons, deals),
+    port: () =>
+      new MongoHomeFeedAdapter(
+        offers,
+        MongoBrandReadAdapter.forPublicReads(brands),
+        coupons,
+        deals,
+      ),
     reset: async () => {
       await offers.deleteMany({});
       await brands.deleteMany({});
@@ -135,7 +142,7 @@ describeLocalMongo('MongoHomeFeedAdapter on a real MongoDB (#6463)', () => {
     brokenPort: () =>
       new MongoHomeFeedAdapter(
         brokenOffers,
-        brokenBrands,
+        MongoBrandReadAdapter.forPublicReads(brokenBrands),
         brokenCoupons,
         brokenDeals,
       ),

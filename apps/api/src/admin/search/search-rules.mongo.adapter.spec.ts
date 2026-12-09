@@ -442,4 +442,24 @@ describe('MongoSearchRulesAdapter: the calls it sends (#6402 Part 25b)', () => {
       await expect(call(m.adapter)).rejects.toBe(failure);
     });
   });
+
+  it('rejects NoSQL injection payloads in offerMarkets, offerNames, and updateRule before querying', async () => {
+    const m = models();
+
+    await expect(
+      m.adapter.offerMarkets({ $ne: null } as never),
+    ).rejects.toThrow(/not valid/);
+    await expect(
+      m.adapter.offersWithNamesAndMarkets([{ $ne: null } as never]),
+    ).rejects.toThrow(/not valid/);
+    await expect(
+      m.adapter.offerNames([{ $ne: null } as never]),
+    ).rejects.toThrow(/not valid/);
+    await expect(
+      m.adapter.updateRule(ID, { $where: '1==1' } as never),
+    ).rejects.toThrow(/not valid/);
+    expect(m.offers.findById).not.toHaveBeenCalled();
+    expect(m.offers.find).not.toHaveBeenCalled();
+    expect(m.rules.findByIdAndUpdate).not.toHaveBeenCalled();
+  });
 });

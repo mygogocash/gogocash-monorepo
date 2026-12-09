@@ -1,0 +1,152 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/withdraw-fee-coupons?page=2&limit=3"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1518",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"5ee-kPq61GOFZqGTbQa2Ao+PzDOv8cE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "data": [
+        {
+          "_id": "13a008000000000000000005",
+          "name": "Scheduled fifteen",
+          "description": "Synthetic description 5",
+          "discount_mode": "percent",
+          "discount_value": 15,
+          "currency": "THB",
+          "start_at": "2099-12-01T00:00:00.000Z",
+          "end_at": "2099-12-31T00:00:00.000Z",
+          "disabled": false,
+          "quantity": 50,
+          "quantity_used": 0,
+          "unlimited_quantity": false,
+          "usage_per_user": 1,
+          "applies_to": [
+            "bank_transfer"
+          ],
+          "min_withdraw_amount": 100,
+          "createdAt": "2099-11-01T10:00:00.000Z",
+          "updatedAt": "2099-11-01T10:00:00.000Z",
+          "__v": 0,
+          "code": "SOON15"
+        },
+        {
+          "_id": "13a008000000000000000004",
+          "name": "Ended five percent",
+          "description": "Synthetic description 4",
+          "discount_mode": "percent",
+          "discount_value": 5,
+          "currency": "THB",
+          "start_at": "2099-10-01T00:00:00.000Z",
+          "end_at": "2099-11-10T00:00:00.000Z",
+          "disabled": false,
+          "quantity": 50,
+          "quantity_used": 0,
+          "unlimited_quantity": false,
+          "usage_per_user": 1,
+          "applies_to": [
+            "bank_transfer"
+          ],
+          "min_withdraw_amount": 100,
+          "createdAt": "2099-11-01T09:00:00.000Z",
+          "updatedAt": "2099-11-01T09:00:00.000Z",
+          "__v": 0,
+          "code": "ENDED5"
+        },
+        {
+          "_id": "13a008000000000000000003",
+          "name": "Fixed twenty five",
+          "description": "Synthetic description 3",
+          "discount_mode": "fixed",
+          "discount_value": 25,
+          "currency": "THB",
+          "start_at": "2099-11-01T00:00:00.000Z",
+          "end_at": "2099-12-31T00:00:00.000Z",
+          "disabled": false,
+          "quantity": 10,
+          "quantity_used": 10,
+          "unlimited_quantity": false,
+          "usage_per_user": 1,
+          "applies_to": [
+            "bank_transfer"
+          ],
+          "min_withdraw_amount": 100,
+          "createdAt": "2099-11-01T08:00:00.000Z",
+          "updatedAt": "2099-11-01T08:00:00.000Z",
+          "__v": 0,
+          "code": "FIXED25"
+        }
+      ],
+      "total": 8,
+      "page": 2,
+      "limit": 3
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "aggregate",
+        "collection": "withdraw_fee_coupons",
+        "pipeline": [
+          {
+            "$match": {}
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "withdraw_fee_coupons",
+        "filter": {},
+        "limit": 3,
+        "sort": [
+          [
+            "createdAt",
+            -1
+          ]
+        ],
+        "projection": null,
+        "skip": 3,
+        "session": "no transaction"
+      }
+    ],
+    "wire": [
+      "aggregate withdraw_fee_coupons {\"aggregate\":\"withdraw_fee_coupons\",\"pipeline\":[{\"$match\":{}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "find withdraw_fee_coupons {\"find\":\"withdraw_fee_coupons\",\"filter\":{},\"sort\":{\"createdAt\":-1},\"skip\":3,\"limit\":3}"
+    ],
+    "rows": {},
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

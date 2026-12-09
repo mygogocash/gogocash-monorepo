@@ -1,4 +1,4 @@
-import { Injectable, type Provider } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
@@ -116,9 +116,3 @@ function plainCopy(value: unknown): unknown {
   }
   return value;
 }
-
-/** The go port, on MongoDB, for the sponsor module's providers. */
-export const SPONSOR_GO_PORT_PROVIDER: Provider = {
-  provide: SponsorGoPort,
-  useClass: MongoSponsorGoAdapter,
-};

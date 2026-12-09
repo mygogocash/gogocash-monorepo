@@ -7,6 +7,7 @@ import {
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
 import { AdminScopeService } from '../scope/admin-scope.service';
+import { MongoAdminScopeAdapter } from '../scope/admin-scope.mongo.adapter';
 import { SubscriptionPlanSchema } from './schemas/subscription-plan.schema';
 import { SubscriptionsController } from './subscriptions.controller';
 
@@ -268,7 +269,9 @@ describe('SubscriptionsController plan saves by a region with no countries (#564
         }),
       })),
     };
-    return new AdminScopeService(regionModel as never, {} as never);
+    return new AdminScopeService(
+      new MongoAdminScopeAdapter(regionModel as never, {} as never),
+    );
   }
 
   function controllerFor() {
@@ -370,7 +373,9 @@ describe('SubscriptionsController plan saves through the real scope service (#52
     };
     const controller = new SubscriptionsController(
       service as never,
-      new AdminScopeService(regionModel as never, {} as never),
+      new AdminScopeService(
+        new MongoAdminScopeAdapter(regionModel as never, {} as never),
+      ),
     );
     return { service, controller };
   }

@@ -10,13 +10,18 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
 import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
 import { CountriesModule } from 'src/countries/countries.module';
 import { DataAccessModule } from 'src/data-access/data-access.module';
-import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
+import { DirectPgTransactionAdapter } from 'src/data-access/postgres/pg-sql';
+import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import { TransactionPort } from 'src/data-access/transaction.port';
 import { Coupon, CouponSchema } from 'src/offer/schemas/coupon.schema';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 
 import { FlashSaleAdminController } from './flash-sale-admin.controller';
 import { FlashSaleAdminService } from './flash-sale-admin.service';
-import { FLASH_SALE_PORT_PROVIDER } from './flash-sale.mongo.adapter';
+import { MongoFlashSaleAdapter } from './flash-sale.mongo.adapter';
+import { FlashSalePort } from './flash-sale.port';
+import { PostgresFlashSaleAdapter } from './flash-sale.postgres.adapter';
 import { FlashSaleController } from './flash-sale.controller';
 import { FlashSaleService } from './flash-sale.service';
 import {
@@ -65,8 +70,16 @@ import {
   providers: [
     FlashSaleService,
     FlashSaleAdminService,
-    FLASH_SALE_PORT_PROVIDER,
-    TRANSACTION_PORT_PROVIDER,
+    ...createStorePortProvider(
+      FlashSalePort,
+      MongoFlashSaleAdapter,
+      (pool) => new PostgresFlashSaleAdapter(pool),
+    ),
+    ...createStorePortProvider(
+      TransactionPort,
+      MongoTransactionAdapter,
+      (pool) => new DirectPgTransactionAdapter(pool),
+    ),
     AuthAdminGuard,
     RolesGuard,
   ],

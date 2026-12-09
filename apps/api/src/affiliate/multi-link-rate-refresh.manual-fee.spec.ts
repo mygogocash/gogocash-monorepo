@@ -1,3 +1,4 @@
+import { MongoAffiliateCatalogueAdapter } from './affiliate-catalogue.mongo.adapter';
 import { MultiLinkRateRefreshService } from './multi-link-rate-refresh.service';
 
 /**
@@ -78,11 +79,17 @@ function setup(
       lean: jest.fn().mockResolvedValue({ system: 30 }),
     })),
   };
-  const service = new MultiLinkRateRefreshService(
+  // #6398 Part 8: the real catalogue adapter over the stand-in models; Nest
+  // sets its Fee Structure model as a property, so the spec sets it here.
+  const catalogue = new MongoAffiliateCatalogueAdapter(
     offerModel as never,
+    {} as never,
+  );
+  Object.assign(catalogue, { feeRates: feeRateModel });
+  const service = new MultiLinkRateRefreshService(
+    catalogue,
     registry as never,
     adminActivity as never,
-    feeRateModel as never,
   );
   return { service, offerModel, adminActivity, feeRateModel };
 }

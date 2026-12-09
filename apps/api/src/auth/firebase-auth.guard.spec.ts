@@ -1,5 +1,6 @@
 import { ExecutionContext, UnauthorizedException } from '@nestjs/common';
 import { FirebaseAuthGuard } from './firebase-auth.guard';
+import { MongoMemberGuardAccountsAdapter } from './member-guard-accounts.mongo.adapter';
 import {
   verifyFirebaseIdToken,
   verifyFirebaseIdTokenWithProject,
@@ -110,7 +111,10 @@ describe('FirebaseAuthGuard (Firebase ID token path)', () => {
         throw new Error('not a backend JWT');
       }),
     } as never;
-    guard = new FirebaseAuthGuard(userModel, jwtService);
+    guard = new FirebaseAuthGuard(
+      new MongoMemberGuardAccountsAdapter(userModel),
+      jwtService,
+    );
   });
 
   it('given an UNVERIFIED-email token carrying the victim email > then rejects instead of resolving the victim account', async () => {

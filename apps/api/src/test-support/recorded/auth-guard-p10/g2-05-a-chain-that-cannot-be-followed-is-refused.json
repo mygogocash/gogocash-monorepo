@@ -1,0 +1,328 @@
+{
+  "call": {
+    "site": "G2",
+    "members": [
+      "F_CLOSED_TO_MISSING",
+      "F_CLOSED_MALFORMED",
+      "F_CYCLE_A"
+    ]
+  },
+  "output": {
+    "missing": {
+      "refused": {
+        "class": "UnauthorizedException",
+        "status": 401,
+        "response": {
+          "message": "Your session has expired. Please sign in again.",
+          "error": "Unauthorized",
+          "statusCode": 401
+        }
+      }
+    },
+    "malformed": {
+      "refused": {
+        "class": "UnauthorizedException",
+        "status": 401,
+        "response": {
+          "message": "Your session has expired. Please sign in again.",
+          "error": "Unauthorized",
+          "statusCode": 401
+        }
+      }
+    },
+    "cycle": {
+      "refused": {
+        "class": "UnauthorizedException",
+        "status": 401,
+        "response": {
+          "message": "Your session has expired. Please sign in again.",
+          "error": "Unauthorized",
+          "statusCode": 401
+        }
+      }
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "find",
+          "body": {
+            "find": "users",
+            "filter": {
+              "$or": [
+                {
+                  "id_firebase": "fixture-uid-closed-to-missing"
+                },
+                {
+                  "id_google": "fixture-uid-closed-to-missing"
+                }
+              ]
+            },
+            "projection": {
+              "_id": {
+                "$numberInt": "1"
+              },
+              "id_firebase": {
+                "$numberInt": "1"
+              },
+              "id_google": {
+                "$numberInt": "1"
+              },
+              "id_facebook": {
+                "$numberInt": "1"
+              },
+              "id_password": {
+                "$numberInt": "1"
+              },
+              "retired_password_uids": {
+                "$numberInt": "1"
+              },
+              "disabled": {
+                "$numberInt": "1"
+              },
+              "sessions_revoked_at": {
+                "$numberInt": "1"
+              },
+              "verified_phone_e164": {
+                "$numberInt": "1"
+              },
+              "provider": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        },
+        {
+          "command": "find",
+          "body": {
+            "find": "users",
+            "filter": {
+              "_id": {
+                "$oid": "639910000000000000000050"
+              }
+            },
+            "projection": {
+              "_id": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              },
+              "disabled": {
+                "$numberInt": "1"
+              },
+              "anonymized_at": {
+                "$numberInt": "1"
+              },
+              "sessions_revoked_at": {
+                "$numberInt": "1"
+              },
+              "verified_phone_e164": {
+                "$numberInt": "1"
+              },
+              "id_firebase": {
+                "$numberInt": "1"
+              },
+              "id_password": {
+                "$numberInt": "1"
+              },
+              "id_google": {
+                "$numberInt": "1"
+              },
+              "id_facebook": {
+                "$numberInt": "1"
+              },
+              "provider": {
+                "$numberInt": "1"
+              },
+              "retired_password_uids": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        },
+        {
+          "command": "find",
+          "body": {
+            "find": "users",
+            "filter": {
+              "$or": [
+                {
+                  "id_firebase": "fixture-uid-closed-malformed"
+                },
+                {
+                  "id_google": "fixture-uid-closed-malformed"
+                }
+              ]
+            },
+            "projection": {
+              "_id": {
+                "$numberInt": "1"
+              },
+              "id_firebase": {
+                "$numberInt": "1"
+              },
+              "id_google": {
+                "$numberInt": "1"
+              },
+              "id_facebook": {
+                "$numberInt": "1"
+              },
+              "id_password": {
+                "$numberInt": "1"
+              },
+              "retired_password_uids": {
+                "$numberInt": "1"
+              },
+              "disabled": {
+                "$numberInt": "1"
+              },
+              "sessions_revoked_at": {
+                "$numberInt": "1"
+              },
+              "verified_phone_e164": {
+                "$numberInt": "1"
+              },
+              "provider": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        },
+        {
+          "command": "find",
+          "body": {
+            "find": "users",
+            "filter": {
+              "$or": [
+                {
+                  "id_firebase": "fixture-uid-cycle-a"
+                },
+                {
+                  "id_google": "fixture-uid-cycle-a"
+                }
+              ]
+            },
+            "projection": {
+              "_id": {
+                "$numberInt": "1"
+              },
+              "id_firebase": {
+                "$numberInt": "1"
+              },
+              "id_google": {
+                "$numberInt": "1"
+              },
+              "id_facebook": {
+                "$numberInt": "1"
+              },
+              "id_password": {
+                "$numberInt": "1"
+              },
+              "retired_password_uids": {
+                "$numberInt": "1"
+              },
+              "disabled": {
+                "$numberInt": "1"
+              },
+              "sessions_revoked_at": {
+                "$numberInt": "1"
+              },
+              "verified_phone_e164": {
+                "$numberInt": "1"
+              },
+              "provider": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        },
+        {
+          "command": "find",
+          "body": {
+            "find": "users",
+            "filter": {
+              "_id": {
+                "$oid": "639910000000000000000054"
+              }
+            },
+            "projection": {
+              "_id": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              },
+              "disabled": {
+                "$numberInt": "1"
+              },
+              "anonymized_at": {
+                "$numberInt": "1"
+              },
+              "sessions_revoked_at": {
+                "$numberInt": "1"
+              },
+              "verified_phone_e164": {
+                "$numberInt": "1"
+              },
+              "id_firebase": {
+                "$numberInt": "1"
+              },
+              "id_password": {
+                "$numberInt": "1"
+              },
+              "id_google": {
+                "$numberInt": "1"
+              },
+              "id_facebook": {
+                "$numberInt": "1"
+              },
+              "provider": {
+                "$numberInt": "1"
+              },
+              "retired_password_uids": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        }
+      ],
+      "rows": [],
+      "logs": [
+        "warn: Firebase token verification failed: Merged account link unresolved (missing) at user 63991000000000000000004f",
+        "warn: Firebase token verification failed: Merged account link unresolved (malformed) at user 639910000000000000000051",
+        "warn: Firebase token verification failed: Merged account link unresolved (cycle) at user 639910000000000000000054"
+      ]
+    }
+  }
+}

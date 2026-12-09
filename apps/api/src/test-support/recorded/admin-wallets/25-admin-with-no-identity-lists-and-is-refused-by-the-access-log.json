@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/wallets"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "158",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9e-wV41WNwyxn4Uz5oIxxpATuo3jcQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Your admin session is missing an identity. Please sign in again.",
+      "timestamp": "2099-11-15T05:25:00.000Z",
+      "path": "/admin/wallets"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [],
+    "commands": [
+      "aggregate users {\"aggregate\":\"users\",\"pipeline\":[{\"$match\":{}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}",
+      "find users {\"find\":\"users\",\"filter\":{},\"sort\":{\"createdAt\":-1},\"projection\":{\"email\":1,\"username\":1,\"country\":1,\"wallet_frozen\":1,\"createdAt\":1},\"skip\":0,\"limit\":20}"
+    ],
+    "payout_records": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/wallets -> 401: Your admin session is missing an identity. Please sign in again.",
+          "UnauthorizedException: Your admin session is missing an identity. Please sign in again."
+        ]
+      }
+    ]
+  }
+}

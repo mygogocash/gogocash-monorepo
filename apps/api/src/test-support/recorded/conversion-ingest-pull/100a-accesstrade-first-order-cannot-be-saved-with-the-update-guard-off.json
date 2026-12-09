@@ -1,7 +1,7 @@
 {
   "call": {
     "method": "upsertFromAuthoritativePull",
-    "note": "legacy writer, guard unset: the first save of a provider-identity order fails (#6501)",
+    "note": "legacy writer, guard unset: first save of a provider-identity order succeeds (#6501)",
     "source": "accesstrade",
     "kind": "legacy",
     "env": {
@@ -19,18 +19,112 @@
     }
   },
   "output": {
-    "ok": false,
-    "name": "MongoServerError",
-    "message": "(driver message left out)",
-    "code": 54
+    "ok": true,
+    "value": {
+      "conversion_id": 8468497338076569,
+      "provider_conversion_id": "AT-synthetic-1",
+      "offer_id": 5101,
+      "offer_name": "Synthetic AccessTrade Shop",
+      "merchant_id": 5101,
+      "aff_sub1": "user_id:0fa100000000000000000001",
+      "conversion_status": "pending",
+      "datetime_conversion": "2026-11-15T05:00:00.000Z",
+      "currency": "THB",
+      "sale_amount": 980.25,
+      "payout": 24.5,
+      "raw": {
+        "conversionId": "AT-synthetic-1",
+        "campaignId": 5101,
+        "campaignName": "Synthetic AccessTrade Shop",
+        "uid": "0fa100000000000000000001",
+        "conversionTime": "2026-11-15T05:00:00.000Z",
+        "status": "pending",
+        "totalAmount": 980.25,
+        "reward": 24.5,
+        "source": "accesstrade_pull",
+        "attribution_receipt_source": "accesstrade"
+      },
+      "source": "accesstrade",
+      "user_id": "fixed:0fa100000000000000000001",
+      "market": "TH",
+      "order_number_keys": []
+    }
   },
   "effects": {
     "logs": [],
     "collaboratorCalls": {
       "analytics": [],
       "notifications": [],
-      "provisionalScore": [],
-      "sponsorAttribution": [],
+      "provisionalScore": [
+        [
+          {
+            "conversion_id": 8468497338076569,
+            "provider_conversion_id": "AT-synthetic-1",
+            "offer_id": 5101,
+            "offer_name": "Synthetic AccessTrade Shop",
+            "merchant_id": 5101,
+            "aff_sub1": "user_id:0fa100000000000000000001",
+            "conversion_status": "pending",
+            "datetime_conversion": "2026-11-15T05:00:00.000Z",
+            "currency": "THB",
+            "sale_amount": 980.25,
+            "payout": 24.5,
+            "raw": {
+              "conversionId": "AT-synthetic-1",
+              "campaignId": 5101,
+              "campaignName": "Synthetic AccessTrade Shop",
+              "uid": "0fa100000000000000000001",
+              "conversionTime": "2026-11-15T05:00:00.000Z",
+              "status": "pending",
+              "totalAmount": 980.25,
+              "reward": 24.5,
+              "source": "accesstrade_pull",
+              "attribution_receipt_source": "accesstrade"
+            },
+            "source": "accesstrade",
+            "user_id": "0fa100000000000000000001",
+            "market": "TH",
+            "order_number_keys": []
+          },
+          null,
+          {
+            "authoritative": true
+          }
+        ]
+      ],
+      "sponsorAttribution": [
+        [
+          {
+            "conversion_id": 8468497338076569,
+            "provider_conversion_id": "AT-synthetic-1",
+            "offer_id": 5101,
+            "offer_name": "Synthetic AccessTrade Shop",
+            "merchant_id": 5101,
+            "aff_sub1": "user_id:0fa100000000000000000001",
+            "conversion_status": "pending",
+            "datetime_conversion": "2026-11-15T05:00:00.000Z",
+            "currency": "THB",
+            "sale_amount": 980.25,
+            "payout": 24.5,
+            "raw": {
+              "conversionId": "AT-synthetic-1",
+              "campaignId": 5101,
+              "campaignName": "Synthetic AccessTrade Shop",
+              "uid": "0fa100000000000000000001",
+              "conversionTime": "2026-11-15T05:00:00.000Z",
+              "status": "pending",
+              "totalAmount": 980.25,
+              "reward": 24.5,
+              "source": "accesstrade_pull",
+              "attribution_receipt_source": "accesstrade"
+            },
+            "source": "accesstrade",
+            "user_id": "0fa100000000000000000001",
+            "market": "TH",
+            "order_number_keys": []
+          }
+        ]
+      ],
       "trackingTaps": [
         [
           null,
@@ -273,15 +367,6 @@
         "filter": {
           "$and": [
             {
-              "source": "accesstrade"
-            },
-            {
-              "provider_account": "default"
-            },
-            {
-              "provider_conversion_id": "AT-synthetic-1"
-            },
-            {
               "offer_id": 5101
             },
             {
@@ -352,10 +437,185 @@
         },
         "upsert": true,
         "new": true
+      },
+      {
+        "op": "find",
+        "collection": "conversions",
+        "filter": {
+          "source": "accesstrade",
+          "provider_account": "default",
+          "provider_conversion_id": "AT-synthetic-1"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1,
+          "createdAt": 1,
+          "offer_name": 1,
+          "quest_synthetic_reward": 1,
+          "catalog_currency": 1,
+          "catalog_policy_version": 1,
+          "original_currency": 1,
+          "currency": 1,
+          "offer_id": 1,
+          "source": 1,
+          "catalog_offer_id": 1,
+          "catalog_offer_source": 1,
+          "attribution_source": 1,
+          "catalog_max_cap": 1,
+          "datetime_conversion": 1,
+          "upsize_window_matched": 1,
+          "upsize_max_cap_snapshot": 1,
+          "terms_fee_percent": 1,
+          "terms_max_cap": 1,
+          "terms_member_rate": 1,
+          "terms_snapshot_at": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {},
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "offer_id": {
+            "$in": [
+              5101
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_id": 1,
+          "source": 1,
+          "max_cap": 1,
+          "upsize_max_cap": 1,
+          "upsize_start_date": 1,
+          "upsize_end_date": 1,
+          "upsize_start_time": 1,
+          "upsize_end_time": 1
+        }
+      },
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "offer_id": 5101
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "offer_id": 1,
+          "source": 1,
+          "commission_store": 1
+        }
+      },
+      {
+        "op": "update",
+        "collection": "conversions",
+        "filter": {
+          "_id": {
+            "$oid": "generated-id-1"
+          },
+          "terms_fee_percent": {
+            "$exists": false
+          }
+        },
+        "update": {
+          "$set": {
+            "terms_fee_percent": 30,
+            "terms_snapshot_at": {
+              "$date": "2026-11-17T06:40:00.000Z"
+            },
+            "terms_max_cap": 100000,
+            "terms_member_rate": 2,
+            "updatedAt": {
+              "$date": "2026-11-17T06:40:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "update",
+        "collection": "conversions",
+        "filter": {
+          "conversion_id": 8468497338076569,
+          "source": "accesstrade",
+          "conversion_status": {
+            "$ne": "quarantined"
+          },
+          "partner_status": {
+            "$ne": "pending"
+          }
+        },
+        "update": {
+          "$set": {
+            "partner_status": "pending",
+            "updatedAt": {
+              "$date": "2026-11-17T06:40:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
       }
     ],
     "rows": {
-      "conversions": [],
+      "conversions": [
+        {
+          "__v": 0,
+          "_id": "generated-id-1",
+          "aff_sub1": "user_id:0fa100000000000000000001",
+          "base_payout": 0,
+          "bonus_payout": 0,
+          "conversion_id": 8468497338076569,
+          "conversion_status": "pending",
+          "createdAt": "2026-11-17T06:40:00.000Z",
+          "currency": "THB",
+          "datetime_conversion": "2026-11-15T05:00:00.000Z",
+          "flagged": false,
+          "lifecycle_transition_version": 0,
+          "market": "TH",
+          "merchant_id": 5101,
+          "offer_id": 5101,
+          "offer_name": "Synthetic AccessTrade Shop",
+          "order_number_keys": [],
+          "partner_status": "pending",
+          "payout": 24.5,
+          "provider_account": "default",
+          "provider_conversion_id": "AT-synthetic-1",
+          "quest_synthetic_reward": false,
+          "raw": {
+            "attribution_receipt_source": "accesstrade",
+            "campaignId": 5101,
+            "campaignName": "Synthetic AccessTrade Shop",
+            "conversionId": "AT-synthetic-1",
+            "conversionTime": "2026-11-15T05:00:00.000Z",
+            "reward": 24.5,
+            "source": "accesstrade_pull",
+            "status": "pending",
+            "totalAmount": 980.25,
+            "uid": "0fa100000000000000000001"
+          },
+          "sale_amount": 980.25,
+          "source": "accesstrade",
+          "terms_fee_percent": 30,
+          "terms_max_cap": 100000,
+          "terms_member_rate": 2,
+          "terms_snapshot_at": "2026-11-17T06:40:00.000Z",
+          "updatedAt": "2026-11-17T06:40:00.000Z",
+          "user_id": "fixed:0fa100000000000000000001"
+        }
+      ],
       "walletadjustments": [],
       "transitions": [],
       "quarantines": [],

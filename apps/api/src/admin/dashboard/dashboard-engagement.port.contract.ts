@@ -33,6 +33,11 @@ export interface DashboardEngagementContractHarness {
   store(kind: DashboardEngagementStoreKind, ...rows: Row[]): Promise<void>;
   /** A port whose database fails every read. */
   brokenPort(): DashboardEngagementPort;
+  /**
+   * False on PostgreSQL where `0003` `points.user_id` is `NOT NULL` and does
+   * not accept `null` or missing values.
+   */
+  readonly supportsNullOrMissingPointsUserId?: boolean;
 }
 
 /** The collections the port reads. */
@@ -1009,20 +1014,27 @@ export function describeDashboardEngagementPortContract(
       });
 
       it('counts each earner once: a null member is one, a point with no member none, and a store id and its text two', async () => {
+        const supportsNullOrMissing =
+          harness.supportsNullOrMissingPointsUserId !== false;
         await harness.store(
           'points',
           point(1, { user_id: memberId(1) }),
           point(2, { user_id: memberId(1) }),
           point(3, { user_id: memberId(2) }),
-          point(4, { user_id: null }),
-          point(5, { user_id: undefined }),
+          ...(supportsNullOrMissing
+            ? [point(4, { user_id: null }), point(5, { user_id: undefined })]
+            : []),
           point(6, { user_id: hexOf(9, 2) }),
           // Removed: not an earner.
           point(7, { type: 'remove', user_id: memberId(3) }),
         );
         const answer = await rewards();
         expect(answer.summary).toEqual([
-          { events: 6, pointsIssued: 6, uniqueEarners: 4 },
+          {
+            events: supportsNullOrMissing ? 6 : 4,
+            pointsIssued: supportsNullOrMissing ? 6 : 4,
+            uniqueEarners: supportsNullOrMissing ? 4 : 3,
+          },
         ]);
       });
 

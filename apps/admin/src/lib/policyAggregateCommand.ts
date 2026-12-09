@@ -1,4 +1,5 @@
 import type { CategoryIconKey } from "@/components/policy/CategoryIcon";
+import { cryptoRandomHex } from "@/lib/securityPrimitives";
 
 type PolicyAggregateInput = {
   categoryId?: string;
@@ -62,5 +63,5 @@ export function buildPolicyAggregateFormData(
 
 export function newPolicyRequestKey(): string {
   const uuid = globalThis.crypto?.randomUUID?.();
-  return `policy-save-${uuid ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`}`;
+  return `policy-save-${uuid ?? `${Date.now()}-${cryptoRandomHex(8)}`}`;
 }

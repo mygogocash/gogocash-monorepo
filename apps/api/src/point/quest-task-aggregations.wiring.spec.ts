@@ -1,4 +1,4 @@
-import type { Provider } from '@nestjs/common';
+import type { FactoryProvider, Provider } from '@nestjs/common';
 import {
   MODULE_METADATA,
   OPTIONAL_DEPS_METADATA,
@@ -8,16 +8,24 @@ import {
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 
+import {
+  DataAccessModule,
+  POSTGRES_POOL,
+} from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 
 import { PointModule } from './point.module';
 import { MongoQuestBrandPopularityAdapter } from './quest-brand-popularity.mongo.adapter';
 import { QuestBrandPopularityPort } from './quest-brand-popularity.port';
+import { QuestBrandPopularityPostgresAdapter } from './quest-brand-popularity.postgres.adapter';
 import { QuestEconomicMutationPolicy } from './quest-economic-mutation-policy.service';
 import { QuestRevisionPreflightService } from './quest-revision-preflight.service';
 import { MongoQuestTaskActivityAdapter } from './quest-task-activity.mongo.adapter';
 import { QuestTaskActivityPort } from './quest-task-activity.port';
+import { QuestTaskActivityPostgresAdapter } from './quest-task-activity.postgres.adapter';
+import { QUEST_TASK_CATALOG_PORT_PROVIDER } from './quest-task-catalog.mongo.adapter';
 import { QuestTaskCatalogService } from './quest-task-catalog.service';
 import { QuestTaskInsightsService } from './quest-task-insights.service';
 import { QuestTaskActivity } from './schemas/quest-task-activity.schema';
@@ -60,18 +68,69 @@ const injectedTokens = (target: object): unknown[] =>
   ).map((entry) => entry.param);
 
 describe('quest task aggregation ports wiring (#6403 Part 2a)', () => {
-  it('PointModule provides the brand ranking port with the MongoDB adapter', () => {
-    expect(providerOf(QuestBrandPopularityPort)).toEqual({
-      provide: QuestBrandPopularityPort,
-      useClass: MongoQuestBrandPopularityAdapter,
-    });
+  const prevDataStore = process.env.DATA_STORE;
+  const prevPostgresUrl = process.env.POSTGRES_URL;
+
+  afterEach(() => {
+    if (prevDataStore === undefined) delete process.env.DATA_STORE;
+    else process.env.DATA_STORE = prevDataStore;
+    if (prevPostgresUrl === undefined) delete process.env.POSTGRES_URL;
+    else process.env.POSTGRES_URL = prevPostgresUrl;
   });
 
-  it('PointModule provides the task activity port with the MongoDB adapter', () => {
-    expect(providerOf(QuestTaskActivityPort)).toEqual({
-      provide: QuestTaskActivityPort,
-      useClass: MongoQuestTaskActivityAdapter,
-    });
+  it('PointModule imports DataAccessModule and provides the store-switched brand ranking port', () => {
+    const imports = Reflect.getMetadata(
+      MODULE_METADATA.IMPORTS,
+      PointModule,
+    ) as unknown[];
+    expect(imports).toContain(DataAccessModule);
+    expect(pointProviders()).toContain(MongoQuestBrandPopularityAdapter);
+    const factory = providerOf(QuestBrandPopularityPort) as FactoryProvider;
+    expect(factory).toBeDefined();
+    expect(factory.inject).toEqual([
+      { token: POSTGRES_POOL, optional: true },
+      MongoQuestBrandPopularityAdapter,
+    ]);
+
+    delete process.env.DATA_STORE;
+    const mongoAdapter = Object.create(
+      MongoQuestBrandPopularityAdapter.prototype,
+    );
+    expect(factory.useFactory(undefined, mongoAdapter)).toBe(mongoAdapter);
+
+    process.env.DATA_STORE = 'postgres';
+    process.env.POSTGRES_URL =
+      'postgresql://postgres:postgres@127.0.0.1:5432/postgres?sslmode=require';
+    expect(() => factory.useFactory(undefined, mongoAdapter)).toThrow(
+      POSTGRES_POOL_MISSING_MESSAGE,
+    );
+    expect(
+      factory.useFactory({ query: jest.fn() }, mongoAdapter),
+    ).toBeInstanceOf(QuestBrandPopularityPostgresAdapter);
+  });
+
+  it('PointModule provides the store-switched task activity port', () => {
+    expect(pointProviders()).toContain(MongoQuestTaskActivityAdapter);
+    const factory = providerOf(QuestTaskActivityPort) as FactoryProvider;
+    expect(factory).toBeDefined();
+    expect(factory.inject).toEqual([
+      { token: POSTGRES_POOL, optional: true },
+      MongoQuestTaskActivityAdapter,
+    ]);
+
+    delete process.env.DATA_STORE;
+    const mongoAdapter = Object.create(MongoQuestTaskActivityAdapter.prototype);
+    expect(factory.useFactory(undefined, mongoAdapter)).toBe(mongoAdapter);
+
+    process.env.DATA_STORE = 'postgres';
+    process.env.POSTGRES_URL =
+      'postgresql://postgres:postgres@127.0.0.1:5432/postgres?sslmode=require';
+    expect(() => factory.useFactory(undefined, mongoAdapter)).toThrow(
+      POSTGRES_POOL_MISSING_MESSAGE,
+    );
+    expect(
+      factory.useFactory({ query: jest.fn() }, mongoAdapter),
+    ).toBeInstanceOf(QuestTaskActivityPostgresAdapter);
   });
 
   it('PointModule registers the two models the adapters read', () => {
@@ -129,11 +188,13 @@ describe('quest task aggregation ports wiring (#6403 Part 2a)', () => {
     const module = await Test.createTestingModule({
       providers: [
         QuestTaskCatalogService,
+        QUEST_TASK_CATALOG_PORT_PROVIDER,
         QuestEconomicMutationPolicy,
         { provide: QuestRevisionPreflightService, useValue: {} },
         { provide: getModelToken(Quest.name), useValue: {} },
         { provide: getModelToken(Offer.name), useValue: {} },
         { provide: getModelToken(Conversion.name), useValue: conversionModel },
+        MongoQuestBrandPopularityAdapter,
         providerOf(QuestBrandPopularityPort)!,
       ],
     }).compile();

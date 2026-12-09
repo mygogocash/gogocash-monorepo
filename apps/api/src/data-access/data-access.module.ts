@@ -1,7 +1,7 @@
 import { Inject, Module, type OnApplicationShutdown } from '@nestjs/common';
 import type { Pool } from 'pg';
 
-import { createPostgresPool } from './postgres/postgres-pool';
+import { resolveDataStoreConfig } from '../config/data-store.config';
 
 /**
  * The process's one Postgres pool. Null while the store is Mongo, which
@@ -27,7 +27,15 @@ export const POSTGRES_POOL = Symbol('POSTGRES_POOL');
   providers: [
     {
       provide: POSTGRES_POOL,
-      useFactory: (): Pool | null => createPostgresPool(process.env),
+      useFactory: (): Pool | null => {
+        if (resolveDataStoreConfig(process.env).store !== 'postgres') {
+          return null;
+        }
+        // Lazy require keeps `pg` unloaded on a Mongo boot (#6696 review, L1).
+        const { createPostgresPool } =
+          require('./postgres/postgres-pool') as typeof import('./postgres/postgres-pool');
+        return createPostgresPool(process.env);
+      },
     },
   ],
   exports: [POSTGRES_POOL],

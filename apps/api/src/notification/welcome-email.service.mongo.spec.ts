@@ -20,6 +20,7 @@ import {
   NotificationPreferenceSchema,
 } from './schemas/notification-preference.schema';
 import { WelcomeEmailService } from './welcome-email.service';
+import { MongoNotificationMemberReadAdapter } from './notification-member-read.mongo.adapter';
 
 /**
  * #5726 slice 5.6 on a REAL MongoDB: the one thing a stand-in ledger cannot
@@ -88,7 +89,7 @@ describeLocalMongo(
 
       sendEmail = jest.fn().mockResolvedValue({ providerMessageId: 'msg-1' });
       const notifications = new NotificationService(
-        userModel,
+        new MongoNotificationMemberReadAdapter(userModel as never),
         new MongoNotificationPreferenceAdapter(preferenceModel),
         new MongoNotificationDeliveryAdapter(deliveryModel),
         { sendEmail } as never,

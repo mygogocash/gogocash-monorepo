@@ -1,4 +1,4 @@
-import { Injectable, type Provider } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types, type Model } from 'mongoose';
 
@@ -107,9 +107,3 @@ export class MongoUserIdentityAdapter extends UserIdentityPort {
     return result.deletedCount ?? 0;
   }
 }
-
-/** The identity port, on MongoDB, for UserModule's providers. */
-export const USER_IDENTITY_PORT_PROVIDER: Provider = {
-  provide: UserIdentityPort,
-  useClass: MongoUserIdentityAdapter,
-};

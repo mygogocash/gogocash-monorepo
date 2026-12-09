@@ -1,0 +1,5 @@
+# Name a digest that a recorded step returns without a credential word
+
+- Lesson: When a recorded step returns a SHA-256 digest of a session value it minted (an access or refresh token), put the digests under a neutral name such as `minted_sha256: [access, refresh]`. A field name that holds `token`, `secret` or `key` next to a 64-hex value matches gitleaks' `generic-api-key` rule, and the pre-commit hook blocks the commit. The step's return shape belongs to the spec, so renaming the field is the whole fix: no `.gitleaks.toml` entry and no marker wrapper. Use the marker from [the 18 Nov lesson](2026-11-18-a-recorded-hash-under-a-key-field-trips-gitleaks-so-record-a-verified-marker.md) only when the field name comes from the stored row or the driver command.
+- Why: #6399 Part 11 PR A. Five recordings with `access_token_sha256`, `refresh_token_sha256` and `token_sha256` blocked the first commit. After the rename they were recorded again and the scan found nothing.
+- Source: #6399 Part 11 PR A

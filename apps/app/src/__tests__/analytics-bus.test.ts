@@ -19,6 +19,7 @@ import {
   resetAnalyticsSessionId,
   setAnalyticsLocale,
   setAnalyticsLoginState,
+  startShoppingJourney,
   touchAnalyticsSession,
   trackClientEvent,
   unregisterAnalyticsAdapter,
@@ -37,7 +38,10 @@ describe("Analytics Event Bus (bus.ts)", () => {
     unregisterAnalyticsAdapter("GA");
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => new Response(JSON.stringify({ recorded: true }), { status: 200 })),
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ recorded: true }), { status: 200 }),
+      ),
     );
   });
 
@@ -271,5 +275,29 @@ describe("Analytics Event Bus (bus.ts)", () => {
       const after = getGlobalSuperProperties().session_id;
       expect(after).not.toBe(before);
     });
+  });
+
+  it("mints session_id and journey_id using CSPRNG entropy without calling Math.random (#204, #205)", () => {
+    const mathRandomSpy = vi.spyOn(Math, "random").mockImplementation(() => {
+      throw new Error("Math.random must not be called for analytics IDs");
+    });
+    try {
+      resetAnalyticsSessionId();
+      const firstSession = getGlobalSuperProperties().session_id;
+      resetAnalyticsSessionId();
+      const secondSession = getGlobalSuperProperties().session_id;
+      const firstJourney = startShoppingJourney();
+      const secondJourney = startShoppingJourney();
+
+      expect(firstSession).toMatch(/^s_[a-z0-9]+_[0-9a-f]{32}$/);
+      expect(secondSession).toMatch(/^s_[a-z0-9]+_[0-9a-f]{32}$/);
+      expect(secondSession).not.toBe(firstSession);
+      expect(firstJourney).toMatch(/^j_[a-z0-9]+_[0-9a-f]{32}$/);
+      expect(secondJourney).toMatch(/^j_[a-z0-9]+_[0-9a-f]{32}$/);
+      expect(secondJourney).not.toBe(firstJourney);
+      expect(mathRandomSpy).not.toHaveBeenCalled();
+    } finally {
+      mathRandomSpy.mockRestore();
+    }
   });
 });

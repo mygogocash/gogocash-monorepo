@@ -92,7 +92,7 @@ function build(
     {} as never,
     port as unknown as SubscriptionPlansPort,
     {} as never,
-    { appendRequired } as never,
+    { appendRequiredInTx: appendRequired } as never,
     new MongoTransactionAdapter({ startSession } as never),
   );
   return { service, port, seen, appendRequired, startSession, session };
@@ -145,7 +145,7 @@ describe('SubscriptionsService plan saves on the plans port (#6402 Part 22)', ()
           actor_id: actor.id,
           actor_label: actor.label,
         }),
-        session,
+        seen[0].tx,
       );
       expect(port.create.mock.invocationCallOrder[0]).toBeLessThan(
         appendRequired.mock.invocationCallOrder[0],
@@ -214,7 +214,7 @@ describe('SubscriptionsService plan saves on the plans port (#6402 Part 22)', ()
             changes: [{ field: 'name', from: 'Plus', to: 'Renamed' }],
           },
         }),
-        session,
+        seen[0].tx,
       );
     });
 
@@ -305,6 +305,7 @@ describe('SubscriptionsService plan saves on the plans port (#6402 Part 22)', ()
         'findById',
         'deleteById',
       ]);
+      expect(seen[0].session).toBe(session);
       expect(seen[1].tx).toBe(seen[0].tx);
       expect(port.deleteById).toHaveBeenCalledWith(PLAN_HEX, seen[0].tx);
       expect(appendRequired).toHaveBeenCalledWith(
@@ -312,7 +313,7 @@ describe('SubscriptionsService plan saves on the plans port (#6402 Part 22)', ()
           action: 'subscription_plan.deleted',
           entity_id: PLAN_HEX,
         }),
-        session,
+        seen[0].tx,
       );
       expect(port.deleteById.mock.invocationCallOrder[0]).toBeLessThan(
         appendRequired.mock.invocationCallOrder[0],

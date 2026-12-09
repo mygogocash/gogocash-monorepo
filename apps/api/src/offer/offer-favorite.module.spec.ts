@@ -44,13 +44,12 @@ describe('Offer favorites and member read wiring (#6463 Part 11)', () => {
   const metadata = (key: string): unknown[] =>
     (Reflect.getMetadata(key, OfferModule) as unknown[] | undefined) ?? [];
 
-  it('lists the Mongo adapter as the favorites port provider in OfferModule', () => {
+  it('lists the favorites port provider in OfferModule', () => {
     expect(metadata(MODULE_METADATA.PROVIDERS)).toContain(
       OFFER_FAVORITE_PORT_PROVIDER,
     );
-    expect(OFFER_FAVORITE_PORT_PROVIDER).toEqual({
+    expect(OFFER_FAVORITE_PORT_PROVIDER).toMatchObject({
       provide: OfferFavoritePort,
-      useClass: MongoOfferFavoriteAdapter,
     });
   });
 

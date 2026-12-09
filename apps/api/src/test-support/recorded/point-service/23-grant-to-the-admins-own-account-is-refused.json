@@ -1,0 +1,97 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/point/admin-create-point",
+    "body": {
+      "point_name": "Welcome bonus",
+      "point_amount": 100,
+      "user": "64030b000000000000000025"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "249",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"f9-jDj9R4Lr2bXpGV8OWUBUaDReq4A\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You cannot give money or points to your own member account. Ask another admin to do it. Nothing was credited.",
+      "code": "ADMIN_SELF_CREDIT_REFUSED",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/point/admin-create-point"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "64030b000000000000000025"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "_id": 1
+        },
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "idempotency_key": "<ledger key: effect of 100 to OWN_ACCOUNT as admin_grant:Welcome bonus>"
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": true
+      },
+      {
+        "op": "findAndModify",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "64030b000000000000000025"
+          },
+          "merged_into_user_id": null
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T05:00:00.000Z"
+            }
+          },
+          "$inc": {
+            "withdraw_lock_seq": 1
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "fields": {
+          "_id": 1,
+          "wallet_frozen": 1,
+          "anonymized_at": 1,
+          "deletion_scheduled_for": 1,
+          "disabled": 1,
+          "email": 1
+        },
+        "sort": null,
+        "inTransaction": true
+      }
+    ],
+    "points": [],
+    "users": [],
+    "admin_activity_events": [],
+    "AnalyticsService.capture": [],
+    "QuestProvisionalScoreService.refreshPointDerivedProjection": [],
+    "errors": [
+      "POST /point/admin-create-point -> 403: You cannot give money or points to your own member account. Ask another admin to do it. Nothing was credited."
+    ]
+  }
+}

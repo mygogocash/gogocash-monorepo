@@ -1,6 +1,11 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Collection, Model } from 'mongoose';
+import type { Pool } from 'pg';
+
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
 import {
   GOTOTRACK_ACTIVATION_EVENT_COLLECTION,
@@ -18,6 +23,7 @@ import {
   type DestinationIdentityIndexOutcome,
   type MintReservationRetentionReady,
 } from './involve-storage-index.port';
+import { PostgresInvolveStorageIndexAdapter } from './involve-storage-index.postgres.adapter';
 import {
   AFFILIATE_MINT_RESERVATION_COLLECTION,
   AFFILIATE_MINT_RESERVATION_LEGACY_TTL_INDEX,
@@ -205,8 +211,30 @@ export class MongoInvolveStorageIndexAdapter extends InvolveStorageIndexPort {
   }
 }
 
-/** The storage-index port, on MongoDB, for `InvolveModule`'s providers. */
+/** The storage-index port, routed by `DATA_STORE`, for `InvolveModule`'s providers. */
 export const INVOLVE_STORAGE_INDEX_PORT_PROVIDER: Provider = {
   provide: InvolveStorageIndexPort,
-  useClass: MongoInvolveStorageIndexAdapter,
+  useFactory: (
+    pool?: Pool | null,
+    offerModel?: Model<Offer>,
+    deeplinkModel?: Model<Deeplink>,
+  ): InvolveStorageIndexPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresInvolveStorageIndexAdapter(pool);
+    }
+    if (!offerModel || !deeplinkModel) {
+      throw new Error(
+        'MongoInvolveStorageIndexAdapter requires Offer and Deeplink models when DATA_STORE is mongo.',
+      );
+    }
+    return new MongoInvolveStorageIndexAdapter(offerModel, deeplinkModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+    { token: getModelToken(Deeplink.name), optional: true },
+  ],
 };

@@ -7,14 +7,20 @@ import { AdminRoleModule } from 'src/admin/roles/admin-role.module';
 import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
 import { CountriesModule } from 'src/countries/countries.module';
 import { DataAccessModule } from 'src/data-access/data-access.module';
-import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
+import { DirectPgTransactionAdapter } from 'src/data-access/postgres/pg-sql';
+import {
+  MongoTransactionAdapter,
+  POSTGRES_POOL_MISSING_MESSAGE,
+} from 'src/data-access/transaction.mongo.adapter';
+import { TransactionPort } from 'src/data-access/transaction.port';
 
 import { FlashSaleAdminController } from './flash-sale-admin.controller';
 import { FlashSaleAdminService } from './flash-sale-admin.service';
 import { FlashSaleController } from './flash-sale.controller';
 import { FlashSaleModule } from './flash-sale.module';
-import { FLASH_SALE_PORT_PROVIDER } from './flash-sale.mongo.adapter';
+import { MongoFlashSaleAdapter } from './flash-sale.mongo.adapter';
 import { FlashSalePort } from './flash-sale.port';
+import { PostgresFlashSaleAdapter } from './flash-sale.postgres.adapter';
 import { FlashSaleService } from './flash-sale.service';
 import {
   FLASH_SALE_CAMPAIGN_COLLECTION,
@@ -39,19 +45,61 @@ describe('FlashSaleModule', () => {
   it('provides both services and the guards the admin controller declares', () => {
     // A controller that references a guard the module cannot construct fails
     // at BOOT, not in any unit test, hence the explicit assertion.
-    expect(metadata(MODULE_METADATA.PROVIDERS)).toEqual(
+    const providers = metadata(MODULE_METADATA.PROVIDERS);
+    expect(providers).toEqual(
       expect.arrayContaining([
         FlashSaleService,
         FlashSaleAdminService,
-        FLASH_SALE_PORT_PROVIDER,
-        TRANSACTION_PORT_PROVIDER,
+        MongoFlashSaleAdapter,
+        MongoTransactionAdapter,
         AuthAdminGuard,
         RolesGuard,
       ]),
     );
-    expect(
-      'provide' in FLASH_SALE_PORT_PROVIDER && FLASH_SALE_PORT_PROVIDER.provide,
-    ).toBe(FlashSalePort);
+    const findFactoryProvider = (token: unknown) =>
+      providers.find(
+        (
+          entry,
+        ): entry is {
+          provide: unknown;
+          useFactory: (...args: unknown[]) => unknown;
+        } =>
+          typeof entry === 'object' &&
+          entry !== null &&
+          'provide' in entry &&
+          entry.provide === token &&
+          'useFactory' in entry,
+      );
+    const portProvider = findFactoryProvider(FlashSalePort);
+    const txProvider = findFactoryProvider(TransactionPort);
+    expect(portProvider).toBeDefined();
+    expect(txProvider).toBeDefined();
+    const mongoStub = {} as MongoFlashSaleAdapter;
+    const mongoTxStub = {} as MongoTransactionAdapter;
+    const prevStore = process.env.DATA_STORE;
+    const prevUrl = process.env.POSTGRES_URL;
+    try {
+      delete process.env.DATA_STORE;
+      expect(portProvider?.useFactory(null, mongoStub)).toBe(mongoStub);
+      expect(txProvider?.useFactory(null, mongoTxStub)).toBe(mongoTxStub);
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL =
+        'postgresql://test_user:test_password@db.example.test:5432/gogocash?sslmode=verify-full';
+      expect(
+        portProvider?.useFactory({ query: jest.fn() }, mongoStub),
+      ).toBeInstanceOf(PostgresFlashSaleAdapter);
+      expect(
+        txProvider?.useFactory({ connect: jest.fn() }, mongoTxStub),
+      ).toBeInstanceOf(DirectPgTransactionAdapter);
+      expect(() => txProvider?.useFactory(null, mongoTxStub)).toThrow(
+        POSTGRES_POOL_MISSING_MESSAGE,
+      );
+    } finally {
+      if (prevStore === undefined) delete process.env.DATA_STORE;
+      else process.env.DATA_STORE = prevStore;
+      if (prevUrl === undefined) delete process.env.POSTGRES_URL;
+      else process.env.POSTGRES_URL = prevUrl;
+    }
   });
 
   it('imports what the admin path needs: audit, market registry, geo scope, custom roles', () => {

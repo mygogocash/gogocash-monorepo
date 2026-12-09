@@ -32,6 +32,7 @@
  * one `message` string, the allowlisted `code` when there is one, `timestamp`
  * and `path`.
  */
+import { cryptoRandomHex } from "@/lib/securityPrimitives";
 import {
   ADMIN_V2_PROBLEM_REPORT_DAILY_LIMIT_CODE,
   ADMIN_V2_PROBLEM_REPORT_MAX_CHARACTERS,
@@ -116,9 +117,7 @@ function apiError(
 }
 
 function randomHex24(): string {
-  return Array.from({ length: 24 }, () =>
-    Math.floor(Math.random() * 16).toString(16),
-  ).join("");
+  return Array.from({ length: 24 }, () => cryptoRandomHex(1)).join("");
 }
 
 function sendReport(body: unknown, path: string): MockApiResult {

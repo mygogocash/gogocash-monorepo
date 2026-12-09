@@ -94,3 +94,36 @@ export interface PushTransportAdapter {
     payload: PushNotificationPayload,
   ): Promise<readonly PushSendResult[]>;
 }
+
+/**
+ * Bound outbound push HTTP calls well below the 30s outbox lease (#6640), so
+ * a stalled upstream never outlives the lease and triggers duplicate delivery.
+ */
+export const DEFAULT_PUSH_SEND_TIMEOUT_MS = 15_000;
+
+export class PushSendTimeoutError extends Error {
+  constructor(label: string, timeoutMs: number) {
+    super(`${label} timed out after ${timeoutMs}ms`);
+    this.name = 'PushSendTimeoutError';
+  }
+}
+
+export async function withSendTimeout<T>(
+  work: Promise<T>,
+  timeoutMs: number,
+  label: string,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(new PushSendTimeoutError(label, timeoutMs));
+        }, timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}

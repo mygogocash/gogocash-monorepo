@@ -1,0 +1,618 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-request-withdraw",
+    "headers": {
+      "content-type": "multipart/form-data; boundary=SyntheticBoundary31a"
+    },
+    "body": "--SyntheticBoundary31a\r\nContent-Disposition: form-data; name=\"id\"\r\n\r\n6405031a0200000000000019\r\n--SyntheticBoundary31a\r\nContent-Disposition: form-data; name=\"status\"\r\n\r\nreturned\r\n--SyntheticBoundary31a\r\nContent-Disposition: form-data; name=\"return_reason\"\r\n\r\nSynthetic bank return\r\n--SyntheticBoundary31a\r\nContent-Disposition: form-data; name=\"file\"; filename=\"evidence-25.png\"\r\nContent-Type: image/png\r\n\r\nsynthetic image bytes of evidence-25.png\r\n--SyntheticBoundary31a--\r\n"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "936",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"3a8-mgksOFKhpU+2AZJZ3UVVbAhlG4Y\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "conversion_id": [],
+      "mycashback_id": [],
+      "mycashback_voided_at": null,
+      "mycashback_void_reason": null,
+      "chain_record_attempts": 0,
+      "flagged": false,
+      "withdraw_mode": "auto",
+      "_id": "6405031a0200000000000019",
+      "user_id": "6405031a0100000000000001",
+      "method": "bank_transfer",
+      "status": "returned",
+      "amount_total": 100,
+      "amount_net": 99,
+      "percent_fee": 1,
+      "withdraw_fee_final": 1,
+      "currency": "THB",
+      "bank_name": "Kasikornbank",
+      "account_number": "123-456-7890",
+      "account_name": "Synthetic Account 25",
+      "market": "TH",
+      "createdAt": "2026-11-02T06:00:00.000Z",
+      "updatedAt": "2026-11-15T19:20:00.000Z",
+      "slip_file": "withdraw-slips/synthetic-existing-25.png",
+      "coupon_id": "6405031a0600000000000001",
+      "coupon_code": "SYNTH10",
+      "mycashback_companion_amount": 20,
+      "payout_correction_fields": [
+        "account_number"
+      ],
+      "payout_correction_requested_at": "2026-11-15T19:20:00.000Z",
+      "payout_correction_requested_by": "recorder-admin",
+      "returned_at": "2026-11-15T19:20:00.000Z",
+      "returned_by": "recorder-admin"
+    }
+  },
+  "effects": {
+    "wire": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"6405031a0100000000000001\"}},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find withdrawmethods {\"find\":\"withdrawmethods\",\"filter\":{\"user_id\":{\"$oid\":\"6405031a0100000000000001\"}},\"projection\":{\"account_no\":1,\"bank_name\":1},\"autocommit\":false}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"6405031a0200000000000019\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true,\"autocommit\":false,\"startTransaction\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"parent_withdraw_id\":{\"$oid\":\"6405031a0200000000000019\"},\"mycashback_voided_at\":null},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"autocommit\":false}",
+      "findAndModify gogopass_benefit_redemptions {\"findAndModify\":\"gogopass_benefit_redemptions\",\"query\":{\"withdraw_id\":{\"$oid\":\"6405031a0200000000000019\"}},\"remove\":true,\"new\":false,\"upsert\":false,\"autocommit\":false}",
+      "findAndModify withdraw_fee_coupon_redemptions {\"findAndModify\":\"withdraw_fee_coupon_redemptions\",\"query\":{\"withdraw_id\":{\"$oid\":\"6405031a0200000000000019\"}},\"remove\":true,\"new\":false,\"upsert\":false,\"autocommit\":false}",
+      "findAndModify withdraws {\"findAndModify\":\"withdraws\",\"query\":{\"_id\":{\"$oid\":\"6405031a0200000000000019\"},\"status\":\"approved\"},\"remove\":false,\"new\":true,\"upsert\":false,\"fields\":{\"return_reason\":0,\"return_evidence_file\":0},\"update\":{\"$set\":{\"status\":\"returned\",\"returned_at\":{\"$date\":\"2026-11-15T19:20:00.000Z\"},\"returned_by\":\"recorder-admin\",\"return_reason\":\"Synthetic bank return\",\"return_evidence_file\":\"withdraw-slips/synthetic-uploaded-evidence-25.png\",\"payout_correction_fields\":[\"account_number\"],\"payout_correction_requested_at\":{\"$date\":\"2026-11-15T19:20:00.000Z\"},\"payout_correction_requested_by\":\"recorder-admin\",\"updatedAt\":{\"$date\":\"2026-11-15T19:20:00.000Z\"}}},\"autocommit\":false}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2026-11-15T19:20:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"withdraw.fee_coupon.restored\",\"entity_type\":\"withdraw\",\"entity_id\":\"6405031a0200000000000019\",\"summary\":\"Restored fee coupon SYNTH10 after a returned transfer\",\"metadata\":{\"coupon_id\":\"6405031a0600000000000001\",\"code\":\"SYNTH10\",\"previous_status\":\"approved\",\"next_status\":\"returned\"},\"_id\":{\"$oid\":\"6afa05e00305060402000001\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2026-11-15T19:20:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"withdraw.status_changed\",\"entity_type\":\"withdraw\",\"entity_id\":\"6405031a0200000000000019\",\"summary\":\"Withdraw status approved <U+2192> returned\",\"metadata\":{\"from\":\"approved\",\"to\":\"returned\",\"coupon_code\":\"SYNTH10\",\"amount_net\":99,\"companion_status_changes\":1,\"return_reason\":\"Synthetic bank return\",\"return_evidence_file\":\"withdraw-slips/synthetic-uploaded-evidence-25.png\",\"payout_correction_fields\":[\"account_number\"],\"payout_methods_flagged\":2},\"_id\":{\"$oid\":\"6afa05e00305060402000002\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "update users {\"update\":\"users\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"6405031a0100000000000001\"}},\"u\":{\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-15T19:20:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}}}],\"ordered\":true,\"autocommit\":false}",
+      "update withdraw_fee_coupons {\"update\":\"withdraw_fee_coupons\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"6405031a0600000000000001\"},\"quantity_used\":{\"$gt\":0}},\"u\":{\"$set\":{\"updatedAt\":{\"$date\":\"2026-11-15T19:20:00.000Z\"}},\"$inc\":{\"quantity_used\":-1}}}],\"ordered\":true,\"autocommit\":false}",
+      "update withdrawmethods {\"update\":\"withdrawmethods\",\"updates\":[{\"q\":{\"_id\":{\"$in\":[{\"$oid\":\"6405031a0900000000000001\"},{\"$oid\":\"6405031a0900000000000002\"}]},\"user_id\":{\"$oid\":\"6405031a0100000000000001\"}},\"u\":{\"$set\":{\"needs_update_at\":{\"$date\":\"2026-11-15T19:20:00.000Z\"},\"needs_update_reason\":\"transfer_returned\",\"updatedAt\":{\"$date\":\"2026-11-15T19:20:00.000Z\"}}},\"multi\":true}],\"ordered\":true,\"autocommit\":false}",
+      "update withdraws {\"update\":\"withdraws\",\"updates\":[{\"q\":{\"parent_withdraw_id\":{\"$oid\":\"6405031a0200000000000019\"},\"mycashback_voided_at\":null,\"status\":\"approved\"},\"u\":{\"$set\":{\"status\":\"returned\",\"updatedAt\":{\"$date\":\"2026-11-15T19:20:00.000Z\"}}},\"multi\":true}],\"ordered\":true,\"autocommit\":false}"
+    ],
+    "ordered": [
+      {
+        "op": "find",
+        "collection": "withdraws",
+        "filter": {
+          "_id": {
+            "$oid": "6405031a0200000000000019"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "return_reason": 0,
+          "return_evidence_file": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "6405031a0100000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "update",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "6405031a0100000000000001"
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T19:20:00.000Z"
+            }
+          },
+          "$inc": {
+            "withdraw_lock_seq": 1
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "withdraws",
+        "filter": {
+          "parent_withdraw_id": {
+            "$oid": "6405031a0200000000000019"
+          },
+          "mycashback_voided_at": null
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "return_reason": 0,
+          "return_evidence_file": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "withdraws",
+        "filter": {
+          "_id": {
+            "$oid": "6405031a0200000000000019"
+          },
+          "status": "approved"
+        },
+        "update": {
+          "$set": {
+            "status": "returned",
+            "returned_at": {
+              "$date": "2026-11-15T19:20:00.000Z"
+            },
+            "returned_by": "recorder-admin",
+            "return_reason": "Synthetic bank return",
+            "return_evidence_file": "withdraw-slips/synthetic-uploaded-evidence-25.png",
+            "payout_correction_fields": [
+              "account_number"
+            ],
+            "payout_correction_requested_at": {
+              "$date": "2026-11-15T19:20:00.000Z"
+            },
+            "payout_correction_requested_by": "recorder-admin",
+            "updatedAt": {
+              "$date": "2026-11-15T19:20:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "update",
+        "collection": "withdraws",
+        "filter": {
+          "parent_withdraw_id": {
+            "$oid": "6405031a0200000000000019"
+          },
+          "mycashback_voided_at": null,
+          "status": "approved"
+        },
+        "update": {
+          "$set": {
+            "status": "returned",
+            "updatedAt": {
+              "$date": "2026-11-15T19:20:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "gogopass_benefit_redemptions",
+        "filter": {
+          "withdraw_id": {
+            "$oid": "6405031a0200000000000019"
+          }
+        },
+        "upsert": false,
+        "new": false,
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "withdraw_fee_coupon_redemptions",
+        "filter": {
+          "withdraw_id": {
+            "$oid": "6405031a0200000000000019"
+          }
+        },
+        "upsert": false,
+        "new": false,
+        "session": "in the transaction"
+      },
+      {
+        "op": "update",
+        "collection": "withdraw_fee_coupons",
+        "filter": {
+          "_id": {
+            "$oid": "6405031a0600000000000001"
+          },
+          "quantity_used": {
+            "$gt": 0
+          }
+        },
+        "update": {
+          "$set": {
+            "updatedAt": {
+              "$date": "2026-11-15T19:20:00.000Z"
+            }
+          },
+          "$inc": {
+            "quantity_used": -1
+          }
+        },
+        "upsert": false,
+        "multi": false,
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T19:20:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "withdraw.fee_coupon.restored",
+          "entity_type": "withdraw",
+          "entity_id": "6405031a0200000000000019",
+          "summary": "Restored fee coupon SYNTH10 after a returned transfer",
+          "metadata": {
+            "coupon_id": "6405031a0600000000000001",
+            "code": "SYNTH10",
+            "previous_status": "approved",
+            "next_status": "returned"
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "withdrawmethods",
+        "filter": {
+          "user_id": {
+            "$oid": "6405031a0100000000000001"
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "account_no": 1,
+          "bank_name": 1
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "update",
+        "collection": "withdrawmethods",
+        "filter": {
+          "_id": {
+            "$in": [
+              {
+                "$oid": "6405031a0900000000000001"
+              },
+              {
+                "$oid": "6405031a0900000000000002"
+              }
+            ]
+          },
+          "user_id": {
+            "$oid": "6405031a0100000000000001"
+          }
+        },
+        "update": {
+          "$set": {
+            "needs_update_at": {
+              "$date": "2026-11-15T19:20:00.000Z"
+            },
+            "needs_update_reason": "transfer_returned",
+            "updatedAt": {
+              "$date": "2026-11-15T19:20:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T19:20:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "withdraw.status_changed",
+          "entity_type": "withdraw",
+          "entity_id": "6405031a0200000000000019",
+          "summary": "Withdraw status approved <U+2192> returned",
+          "metadata": {
+            "from": "approved",
+            "to": "returned",
+            "coupon_code": "SYNTH10",
+            "amount_net": 99,
+            "companion_status_changes": 1,
+            "return_reason": "Synthetic bank return",
+            "return_evidence_file": "withdraw-slips/synthetic-uploaded-evidence-25.png",
+            "payout_correction_fields": [
+              "account_number"
+            ],
+            "payout_methods_flagged": 2
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "rows": {
+      "users": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6405031a0100000000000001"
+            },
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "email": "member1@example.invalid",
+            "id_firebase": "synthetic-firebase-1",
+            "market": "TH",
+            "updatedAt": {
+              "$date": "2026-11-15T19:20:00.000Z"
+            },
+            "username": "synthetic_member_1",
+            "withdraw_lock_seq": 1
+          }
+        }
+      ],
+      "withdraws": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6405031a0200000000000019"
+            },
+            "account_name": "Synthetic Account 25",
+            "account_number": "123-456-7890",
+            "amount_net": 99,
+            "amount_total": 100,
+            "bank_name": "Kasikornbank",
+            "coupon_code": "SYNTH10",
+            "coupon_id": {
+              "$oid": "6405031a0600000000000001"
+            },
+            "createdAt": {
+              "$date": "2026-11-02T06:00:00.000Z"
+            },
+            "currency": "THB",
+            "market": "TH",
+            "method": "bank_transfer",
+            "mycashback_companion_amount": 20,
+            "payout_correction_fields": [
+              "account_number"
+            ],
+            "payout_correction_requested_at": {
+              "$date": "2026-11-15T19:20:00.000Z"
+            },
+            "payout_correction_requested_by": "recorder-admin",
+            "percent_fee": 1,
+            "return_evidence_file": "withdraw-slips/synthetic-uploaded-evidence-25.png",
+            "return_reason": "Synthetic bank return",
+            "returned_at": {
+              "$date": "2026-11-15T19:20:00.000Z"
+            },
+            "returned_by": "recorder-admin",
+            "slip_file": "withdraw-slips/synthetic-existing-25.png",
+            "status": "returned",
+            "updatedAt": {
+              "$date": "2026-11-15T19:20:00.000Z"
+            },
+            "user_id": {
+              "$oid": "6405031a0100000000000001"
+            },
+            "withdraw_fee_final": 1
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6405031a020000000000001a"
+            },
+            "amount_net": 20,
+            "amount_total": 20,
+            "createdAt": {
+              "$date": "2026-11-02T07:00:00.000Z"
+            },
+            "currency": "THB",
+            "market": "TH",
+            "method": "mycashback",
+            "parent_withdraw_id": {
+              "$oid": "6405031a0200000000000019"
+            },
+            "percent_fee": 0,
+            "status": "returned",
+            "updatedAt": {
+              "$date": "2026-11-15T19:20:00.000Z"
+            },
+            "user_id": {
+              "$oid": "6405031a0100000000000001"
+            },
+            "withdraw_fee_final": 0
+          }
+        }
+      ],
+      "withdraw_fee_coupons": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6405031a0600000000000001"
+            },
+            "code": "SYNTH10",
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "quantity": 10,
+            "quantity_used": 2,
+            "updatedAt": {
+              "$date": "2026-11-15T19:20:00.000Z"
+            }
+          }
+        }
+      ],
+      "withdraw_fee_coupon_redemptions": [
+        {
+          "op": "deleted",
+          "row": {
+            "_id": {
+              "$oid": "6405031a0700000000000019"
+            },
+            "code_snapshot": "SYNTH10",
+            "coupon_id": {
+              "$oid": "6405031a0600000000000001"
+            },
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "updatedAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "user_id": {
+              "$oid": "6405031a0100000000000001"
+            },
+            "withdraw_id": {
+              "$oid": "6405031a0200000000000019"
+            }
+          }
+        }
+      ],
+      "withdrawmethods": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6405031a0900000000000001"
+            },
+            "account_no": "1234567890",
+            "bank_name": "Kasikornbank",
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "needs_update_at": {
+              "$date": "2026-11-15T19:20:00.000Z"
+            },
+            "needs_update_reason": "transfer_returned",
+            "updatedAt": {
+              "$date": "2026-11-15T19:20:00.000Z"
+            },
+            "user_id": {
+              "$oid": "6405031a0100000000000001"
+            }
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6405031a0900000000000002"
+            },
+            "account_no": "123 456 7890",
+            "bank_name": "Kasikornbank",
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "needs_update_at": {
+              "$date": "2026-11-15T19:20:00.000Z"
+            },
+            "needs_update_reason": "transfer_returned",
+            "updatedAt": {
+              "$date": "2026-11-15T19:20:00.000Z"
+            },
+            "user_id": {
+              "$oid": "6405031a0100000000000001"
+            }
+          }
+        }
+      ]
+    },
+    "activity": [
+      {
+        "occurred_at": "2026-11-15T19:20:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "withdraw.fee_coupon.restored",
+        "entity_type": "withdraw",
+        "entity_id": "6405031a0200000000000019",
+        "summary": "Restored fee coupon SYNTH10 after a returned transfer",
+        "metadata": {
+          "coupon_id": "6405031a0600000000000001",
+          "code": "SYNTH10",
+          "previous_status": "approved",
+          "next_status": "returned"
+        }
+      },
+      {
+        "occurred_at": "2026-11-15T19:20:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "withdraw.status_changed",
+        "entity_type": "withdraw",
+        "entity_id": "6405031a0200000000000019",
+        "summary": "Withdraw status approved → returned",
+        "metadata": {
+          "from": "approved",
+          "to": "returned",
+          "coupon_code": "SYNTH10",
+          "amount_net": 99,
+          "companion_status_changes": 1,
+          "return_reason": "Synthetic bank return",
+          "return_evidence_file": "withdraw-slips/synthetic-uploaded-evidence-25.png",
+          "payout_correction_fields": [
+            "account_number"
+          ],
+          "payout_methods_flagged": 2
+        }
+      }
+    ],
+    "media": [
+      [
+        "upload",
+        {
+          "originalname": "evidence-25.png",
+          "mimetype": "image/png",
+          "size": 40,
+          "bytes": "synthetic image bytes of evidence-25.png",
+          "folder": "withdraw-slips"
+        }
+      ]
+    ],
+    "outside": [
+      [
+        "notifications.dispatch",
+        {
+          "userId": "6405031a0100000000000001",
+          "event": "withdrawal.returned",
+          "occurrenceId": "6405031a0200000000000019",
+          "vars": {
+            "amount": "119.00",
+            "currency": "THB",
+            "method": "bank_transfer",
+            "reference": "6405031a0200000000000019"
+          }
+        }
+      ]
+    ],
+    "fx": [],
+    "logs": [],
+    "failures": []
+  }
+}

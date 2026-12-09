@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
 
 import { MongoPushDeviceAdapter } from './push-device.mongo.adapter';
@@ -55,7 +56,7 @@ function buildHarness(args: {
         ? hydrated({ ...leasedRow, attempts: leasedRow.attempts })
         : null,
     ),
-    updateOne: jest.fn().mockResolvedValue({}),
+    updateOne: jest.fn().mockResolvedValue({ matchedCount: 1 }),
     deleteMany: jest.fn().mockResolvedValue({}),
   };
 
@@ -364,5 +365,29 @@ describe('PushOutboxConsumerService.drainOne', () => {
     // dead". Only a prune verdict deletes a device.
     expect(h.deviceModel.findById).toHaveBeenCalledTimes(1);
     expect(setOf(h.outboxModel.updateOne).status).toBe('quarantined');
+  });
+
+  it('logs a warning when the lease is lost before settling or scheduling retry (#6640)', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+    try {
+      const hSent = buildHarness({ result: outcome('sent') });
+      hSent.outboxModel.updateOne.mockResolvedValueOnce({ matchedCount: 0 });
+      await hSent.service.drainOne(NOW);
+
+      const hRetry = buildHarness({
+        result: outcome('retryable', 'expo_timeout'),
+      });
+      hRetry.outboxModel.updateOne.mockResolvedValueOnce({ matchedCount: 0 });
+      await hRetry.service.drainOne(NOW);
+
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('Push outbox lease lost before markCompleted'),
+      );
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('Push outbox lease lost before markRetryable'),
+      );
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

@@ -3,6 +3,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import mongoose, { type Connection } from 'mongoose';
 import request from 'supertest';
 
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -50,6 +51,7 @@ import {
 } from '../brand-grouping/testing/recording-kit';
 import { rejectAtExec, withEnv } from '../gogopass/testing/recorded-reads';
 import { AdminMoneyOperationsController } from './admin-money-operations.controller';
+import { ADMIN_MONEY_OPERATIONS_PORT_PROVIDER } from './admin-money-operations.mongo.adapter';
 import {
   AdminMoneyOperationsService,
   partnerRereadLockKey,
@@ -158,6 +160,8 @@ const reads = partnerRereadStandIn(() => conversionRows());
   providers: [
     AdminMoneyOperationsService,
     AdminActivityService,
+    ADMIN_ACTIVITY_PORT_PROVIDER,
+    ADMIN_MONEY_OPERATIONS_PORT_PROVIDER,
     RolesGuard,
     captured.provider,
     { provide: AdminService, useValue: {} },

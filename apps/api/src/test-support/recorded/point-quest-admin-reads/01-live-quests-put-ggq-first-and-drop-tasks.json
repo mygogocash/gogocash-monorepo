@@ -1,0 +1,231 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/point/quests-live"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "1529",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"5f9-SlkWA8wLAzO4kilgilAAt6e0vkc\"",
+      "x-powered-by": "Express"
+    },
+    "body": [
+      {
+        "_id": "64030c000000000000000100",
+        "quest_type": null,
+        "reward_model": "legacy_v1",
+        "start_date": "2026-10-31T17:00:00.000Z",
+        "end_date": "2026-11-30T16:59:59.999Z",
+        "status": "open",
+        "rewards": [
+          {
+            "rank": 2,
+            "reward": 500,
+            "currency": "thb"
+          },
+          {
+            "rank": 1,
+            "reward": 1000,
+            "currency": "THB"
+          }
+        ]
+      },
+      {
+        "_id": "64030c000000000000000101",
+        "quest_type": "ggq",
+        "reward_model": "legacy_v1",
+        "start_date": "2026-10-31T17:00:00.000Z",
+        "end_date": "2026-11-30T16:59:59.999Z",
+        "status": "open",
+        "rewards": [
+          {
+            "rank": 2,
+            "reward": 500,
+            "currency": "thb"
+          },
+          {
+            "rank": 1,
+            "reward": 1000,
+            "currency": "THB"
+          }
+        ]
+      },
+      {
+        "_id": "64030c000000000000000102",
+        "quest_type": "ggq",
+        "reward_model": "legacy_v1",
+        "start_date": "2026-10-20T00:00:00.000Z",
+        "end_date": "2026-12-10T00:00:00.000Z",
+        "status": "open",
+        "rewards": [
+          {
+            "rank": 2,
+            "reward": 500,
+            "currency": "thb"
+          },
+          {
+            "rank": 1,
+            "reward": 1000,
+            "currency": "THB"
+          }
+        ]
+      },
+      {
+        "_id": "64030c000000000000000104",
+        "reward_model": "legacy_v1",
+        "status": "open",
+        "rewards": [
+          {
+            "rank": 2,
+            "reward": 500,
+            "currency": "thb"
+          },
+          {
+            "rank": 1,
+            "reward": 1000,
+            "currency": "THB"
+          }
+        ]
+      },
+      {
+        "_id": "64030c000000000000000110",
+        "quest_type": "sponsor",
+        "reward_model": "task_v2",
+        "start_date": "2026-10-31T17:00:00.000Z",
+        "end_date": "2026-11-30T16:59:59.999Z",
+        "status": "open",
+        "rewards": [
+          {
+            "rank": 1,
+            "reward": 1000,
+            "currency": "THB"
+          },
+          {
+            "rank": 2,
+            "reward": 500,
+            "currency": "THB"
+          }
+        ]
+      },
+      {
+        "_id": "64030c000000000000000103",
+        "quest_type": "sponsor",
+        "reward_model": "legacy_v1",
+        "start_date": "2026-10-31T16:00:00.000Z",
+        "end_date": "2026-11-30T16:59:59.999Z",
+        "status": "open",
+        "rewards": [
+          {
+            "rank": 2,
+            "reward": 500,
+            "currency": "thb"
+          },
+          {
+            "rank": 1,
+            "reward": 1000,
+            "currency": "THB"
+          }
+        ]
+      }
+    ]
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "$and": [
+            {
+              "$or": [
+                {
+                  "start_date": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "start_date": null
+                },
+                {
+                  "start_date": {
+                    "$lte": {
+                      "$date": "2026-11-15T05:00:00.000Z"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "$or": [
+                {
+                  "end_date": {
+                    "$exists": false
+                  }
+                },
+                {
+                  "end_date": null
+                },
+                {
+                  "end_date": {
+                    "$gte": {
+                      "$date": "2026-11-15T05:00:00.000Z"
+                    }
+                  }
+                }
+              ]
+            }
+          ],
+          "publication_status": {
+            "$ne": "draft"
+          },
+          "status": {
+            "$ne": "close"
+          }
+        },
+        "limit": null,
+        "sort": [
+          [
+            "start_date",
+            -1
+          ],
+          [
+            "_id",
+            -1
+          ]
+        ],
+        "projection": null
+      }
+    ],
+    "rows": {},
+    "QuestProvisionalScoreReadService": [
+      [
+        "publicMetadata",
+        "64030c000000000000000100"
+      ],
+      [
+        "publicMetadata",
+        "64030c000000000000000101"
+      ],
+      [
+        "publicMetadata",
+        "64030c000000000000000102"
+      ],
+      [
+        "publicMetadata",
+        "64030c000000000000000104"
+      ],
+      [
+        "publicMetadata",
+        "64030c000000000000000110"
+      ],
+      [
+        "publicMetadata",
+        "64030c000000000000000103"
+      ]
+    ],
+    "warnings": [],
+    "errors": []
+  }
+}

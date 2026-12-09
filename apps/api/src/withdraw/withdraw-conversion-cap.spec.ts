@@ -466,9 +466,9 @@ describe('Max cap time in aggregations (SEC-9)', () => {
   // #2848: the wallet, the customer purchase list and the admin conversion
   // list all take payoutNew from that one builder.
   it.each([
-    'withdraw/withdraw.service.ts',
+    'withdraw/withdraw-store.mongo.adapter.ts',
     'involve/involve-read.mongo.adapter.ts',
-    'admin/admin.service.ts',
+    'admin/admin-conversion.mongo.adapter.ts',
   ])(
     '%s builds payoutNew from the shared stages, never an epoch fallback',
     (file) => {

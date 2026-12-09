@@ -1,7 +1,13 @@
-import { raw, sqltag as sql } from '@prisma/client/runtime/client';
 import { Types } from 'mongoose';
 
-import type { PostgresTransactionClient } from 'src/data-access/postgres/transaction.postgres.adapter';
+import {
+  pgRaw,
+  pgSql,
+  toPgExecutor,
+  type PgConnection,
+  type PgQueryExecutor,
+  type PgRawSql,
+} from 'src/data-access/postgres/pg-sql';
 
 import type {
   TrackingTestOrderPlatform,
@@ -23,12 +29,10 @@ const PLATFORMS = new Set<string>(['android', 'ios']);
 const RESULTS = new Set<string>(['waiting', 'tracked', 'not_tracked']);
 
 /**
- * Instants come back as text. `timestamptz AT TIME ZONE 'UTC'` is a
- * zone-less timestamp; node-pg (under Prisma) would parse that into a Date
- * in the process zone, so the instant would move outside UTC. `to_char`
- * returns the UTC wall time with a Z, and `new Date` reads that as UTC.
+ * Instants come back as UTC wall text with a `Z` via `to_char` and are parsed
+ * with `new Date`, preserving the exact instant across any process/DB TimeZone.
  */
-const SELECT_LIST = raw(
+const SELECT_LIST = pgRaw(
   `id,
    to_char(tested_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS tested_at,
    platform, app_version, device, shop_name, offer_id, order_number, result,
@@ -39,14 +43,8 @@ const SELECT_LIST = raw(
    to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS updated_at`,
 );
 
-/** The Prisma client members the adapter uses. */
-export type TrackingTestOrdersPrisma = Pick<
-  PostgresTransactionClient,
-  '$queryRaw'
->;
-
 /** A row as the raw read returns it. Absent optionals are null. Times are UTC text. */
-interface RawOrder {
+type RawOrder = {
   id: string;
   tested_at: string;
   platform: string;
@@ -65,24 +63,21 @@ interface RawOrder {
   result_updated_by_label: string | null;
   created_at: string | null;
   updated_at: string | null;
-}
+};
 
 /**
- * `TrackingTestOrdersPort` on PostgreSQL through Prisma's raw client (#6417
+ * `TrackingTestOrdersPort` on PostgreSQL via direct `pg` (`pg-sql`, #6417
  * Part 4a), from `data-access/postgres/migrations/0010_tracking_test_orders.sql`.
- * It does the same as `MongoTrackingTestOrdersAdapter`: one statement for
- * each call, every value a bound parameter. Today only tests build it: no
- * module provides it.
+ * Matches `MongoTrackingTestOrdersAdapter`: one statement for each call, every
+ * value a bound parameter, wired when `DATA_STORE=postgres`.
  *
  * `schema` is the schema to read and write when it is not the connection's
  * default. It is written into each statement as a quoted identifier, after it
  * matches `SCHEMA_NAME` (the one place an identifier is built into SQL here).
  *
- * `@prisma/adapter-pg` 7.10.1 sends a bound `Date` as wall time with no
- * offset, so each instant is bound as ISO text and cast `::timestamptz`.
- * Reads use `to_char(... AT TIME ZONE 'UTC', ...)` so the text is already
- * UTC. A null optional is left out of the row, as MongoDB omits a field it
- * did not store.
+ * Each instant is bound as ISO text and cast `::timestamptz`. Reads use
+ * `to_char(... AT TIME ZONE 'UTC', ...)` so the text is already UTC. A null
+ * optional is left out of the row, as MongoDB omits a field it did not store.
  *
  * `list` orders by `tested_at` descending, then `id` descending, and stops
  * at `limit`. No secondary index serves it: the collection has none. `record`
@@ -91,28 +86,27 @@ interface RawOrder {
  * predicate, so an equal or earlier `result_updated_at` still wins.
  */
 export class PostgresTrackingTestOrdersAdapter extends TrackingTestOrdersPort {
-  private readonly table: ReturnType<typeof raw>;
+  private readonly db: PgQueryExecutor;
+  private readonly table: PgRawSql;
 
-  constructor(
-    private readonly prisma: TrackingTestOrdersPrisma,
-    schema?: string,
-  ) {
+  constructor(connection: PgConnection, schema?: string) {
     super();
     if (schema !== undefined && !SCHEMA_NAME.test(schema)) {
       throw new Error('a schema name is lowercase letters, digits and _');
     }
-    this.table = raw(
+    this.db = toPgExecutor(connection);
+    this.table = pgRaw(
       schema ? `"${schema}".tracking_test_orders` : 'tracking_test_orders',
     );
   }
 
   /** Newest `tested_at` first, then the id descending, at most `limit` rows. */
   async list(limit: number): Promise<StoredTrackingTestOrder[]> {
-    const rows = await this.prisma.$queryRaw<RawOrder[]>(
-      sql`SELECT ${SELECT_LIST}
-          FROM ${this.table}
-          ORDER BY tested_at DESC, id DESC
-          LIMIT ${limit}`,
+    const rows = await this.db.query<RawOrder>(
+      pgSql`SELECT ${SELECT_LIST}
+            FROM ${this.table}
+            ORDER BY tested_at DESC, id DESC
+            LIMIT ${limit}`,
     );
     return rows.map(toStored);
   }
@@ -121,36 +115,35 @@ export class PostgresTrackingTestOrdersAdapter extends TrackingTestOrdersPort {
   async record(doc: Record<string, unknown>): Promise<StoredTrackingTestOrder> {
     const input = recordInput(doc);
     const at = new Date().toISOString();
-    const rows = await this.prisma.$queryRaw<RawOrder[]>(
-      sql`INSERT INTO ${this.table} (
-            id, tested_at, platform, app_version, device, shop_name, offer_id,
-            order_number, result, conversion_id, note, recorded_by_id,
-            recorded_by_label, result_updated_at, result_updated_by_id,
-            result_updated_by_label, created_at, updated_at
-          ) VALUES (
-            ${new Types.ObjectId().toHexString()},
-            ${input.testedAt.toISOString()}::timestamptz,
-            ${input.platform},
-            ${input.appVersion},
-            ${input.device},
-            ${input.shopName},
-            ${input.offerId},
-            ${input.orderNumber},
-            ${input.result},
-            ${input.conversionId},
-            ${input.note},
-            ${input.recordedById},
-            ${input.recordedByLabel},
-            ${input.resultUpdatedAt === null ? null : input.resultUpdatedAt.toISOString()}::timestamptz,
-            ${input.resultUpdatedById},
-            ${input.resultUpdatedByLabel},
-            ${at}::timestamptz,
-            ${at}::timestamptz
-          )
-          RETURNING ${SELECT_LIST}`,
+    const row = await this.db.queryOne<RawOrder>(
+      pgSql`INSERT INTO ${this.table} (
+              id, tested_at, platform, app_version, device, shop_name, offer_id,
+              order_number, result, conversion_id, note, recorded_by_id,
+              recorded_by_label, result_updated_at, result_updated_by_id,
+              result_updated_by_label, created_at, updated_at
+            ) VALUES (
+              ${new Types.ObjectId().toHexString()},
+              ${input.testedAt.toISOString()}::timestamptz,
+              ${input.platform},
+              ${input.appVersion},
+              ${input.device},
+              ${input.shopName},
+              ${input.offerId},
+              ${input.orderNumber},
+              ${input.result},
+              ${input.conversionId},
+              ${input.note},
+              ${input.recordedById},
+              ${input.recordedByLabel},
+              ${input.resultUpdatedAt === null ? null : input.resultUpdatedAt.toISOString()}::timestamptz,
+              ${input.resultUpdatedById},
+              ${input.resultUpdatedByLabel},
+              ${at}::timestamptz,
+              ${at}::timestamptz
+            )
+            RETURNING ${SELECT_LIST}`,
     );
-    const row = rows[0];
-    if (row === undefined) throw new Error('the insert returned no row');
+    if (row === null) throw new Error('the insert returned no row');
     return toStored(row);
   }
 
@@ -166,27 +159,26 @@ export class PostgresTrackingTestOrdersAdapter extends TrackingTestOrdersPort {
     const key = orderId(id);
     const input = updateInput(change);
     const at = new Date().toISOString();
-    const rows = await this.prisma.$queryRaw<RawOrder[]>(
-      sql`UPDATE ${this.table}
-          SET result = ${change.result},
-              result_updated_at = ${change.updatedAt.toISOString()}::timestamptz,
-              result_updated_by_id = ${change.updatedById},
-              result_updated_by_label = ${change.updatedByLabel},
-              conversion_id = CASE
-                WHEN ${input.conversion} = 'set' THEN ${input.conversionValue}
-                WHEN ${input.conversion} = 'clear' THEN NULL
-                ELSE conversion_id
-              END,
-              note = CASE
-                WHEN ${input.setNote} THEN ${input.note}
-                ELSE note
-              END,
-              updated_at = ${at}::timestamptz
-          WHERE id = ${key}
-          RETURNING ${SELECT_LIST}`,
+    const row = await this.db.queryOne<RawOrder>(
+      pgSql`UPDATE ${this.table}
+            SET result = ${change.result},
+                result_updated_at = ${change.updatedAt.toISOString()}::timestamptz,
+                result_updated_by_id = ${change.updatedById},
+                result_updated_by_label = ${change.updatedByLabel},
+                conversion_id = CASE
+                  WHEN ${input.conversion} = 'set' THEN ${input.conversionValue}
+                  WHEN ${input.conversion} = 'clear' THEN NULL
+                  ELSE conversion_id
+                END,
+                note = CASE
+                  WHEN ${input.setNote} THEN ${input.note}
+                  ELSE note
+                END,
+                updated_at = ${at}::timestamptz
+            WHERE id = ${key}
+            RETURNING ${SELECT_LIST}`,
     );
-    const row = rows[0];
-    return row === undefined ? null : toStored(row);
+    return row === null ? null : toStored(row);
   }
 }
 

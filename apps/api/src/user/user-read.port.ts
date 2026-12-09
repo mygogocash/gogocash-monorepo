@@ -150,6 +150,34 @@ export type UniversalSearchMemberRow = {
 export type MemberTextSearch =
   { kind: 'none' } | { kind: 'emailOrUsername'; text: string };
 
+/**
+ * The fields conversion ingest reads to decide whether a member is a live
+ * account an order can be credited to (#6466 Part 8, `isLiveMember`). Values
+ * are as stored: a merge pointer that is not an id stays what it is.
+ */
+export type UserLivenessRow = {
+  _id: Types.ObjectId;
+  disabled?: unknown;
+  anonymized_at?: unknown;
+  deletion_scheduled_for?: unknown;
+  deletion_requested_at?: unknown;
+  merged_into_user_id?: unknown;
+};
+
+/** One step of a merge chain: the account and its pointer, as stored. */
+export type UserMergeLinkRow = {
+  _id: Types.ObjectId;
+  merged_into_user_id?: unknown;
+};
+
+/** The member a claim attach judges: market, disabled, deletion asked. */
+export type UserClaimAttachMemberRow = {
+  _id: Types.ObjectId;
+  market?: unknown;
+  disabled?: unknown;
+  deletion_requested_at?: unknown;
+};
+
 /** A member who owns a linked MyCashback account. Nothing else is read. */
 export type UserLinkedMyCashbackRow = {
   _id: Types.ObjectId;
@@ -350,4 +378,51 @@ export abstract class UserReadPort {
   abstract findMembersByLinkedMyCashbackIds(
     accountIds: readonly string[],
   ): Promise<UserLinkedMyCashbackRow[]>;
+
+  /*
+   * The member reads of conversion ingest (#6466 Part 8). Each sends the
+   * read the service sent before the move: `findById(id, <projection>)`,
+   * lean, with no time limit and no session. The id is handed to the store
+   * as the caller holds it, so an ObjectId stays an ObjectId on the wire.
+   */
+
+  /**
+   * The liveness fields of one member, lean: `_id`, `disabled`,
+   * `anonymized_at`, `deletion_scheduled_for`, `deletion_requested_at` and
+   * `merged_into_user_id`, as stored. Null when no document. A store
+   * failure throws, so a down database is never "not a live member".
+   */
+  abstract findLivenessById(
+    id: Types.ObjectId,
+  ): Promise<UserLivenessRow | null>;
+
+  /**
+   * One merge-chain step, lean: `_id` and `merged_into_user_id`, the
+   * pointer RAW as stored (a hydrated read would drop a pointer it cannot
+   * cast and fail open). Null when no document. A store failure throws.
+   */
+  abstract findMergeLinkById(
+    id: Types.ObjectId,
+  ): Promise<UserMergeLinkRow | null>;
+
+  /**
+   * The market of a conversion's owner, lean, `{ market: 1 }`, with no time
+   * limit (unlike `findMarketById`). Null when no document; a row with no
+   * `market` is `_id` only. The id is sent as given, so Mongoose casts a
+   * hex string to an ObjectId, and an id that is not an ObjectId throws
+   * (#6464 Part K6, the commerce order owner's market). A store failure
+   * throws.
+   */
+  abstract findConversionOwnerMarketById(
+    id: Types.ObjectId | string,
+  ): Promise<UserMarketRow | null>;
+
+  /**
+   * The member a claim attach judges, lean: `_id`, `market`, `disabled`
+   * and `deletion_requested_at`. Null when no document. An id that is not
+   * an ObjectId throws, and so does a store failure.
+   */
+  abstract findClaimAttachMemberById(
+    id: string,
+  ): Promise<UserClaimAttachMemberRow | null>;
 }

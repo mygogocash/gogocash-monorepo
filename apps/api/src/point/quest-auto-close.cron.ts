@@ -1,18 +1,15 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 
 import { PointService } from './point.service';
-import { Quest } from './schemas/quest.schema';
 import {
-  AutoCloseQuestCandidate,
   isQuestAutoCloseEnabled,
   questAutoCloseExpectedRevision,
   shouldAutoCloseQuest,
 } from './quest-auto-close';
+import { QuestAutoClosePort } from './quest-auto-close.port';
 
 export type QuestAutoCloseResult = { closed: number; refused: number };
 
@@ -36,7 +33,7 @@ export class QuestAutoCloseCron {
   private readonly logger = new Logger(QuestAutoCloseCron.name);
 
   constructor(
-    @InjectModel(Quest.name) private readonly questModel: Model<Quest>,
+    private readonly autoClose: QuestAutoClosePort,
     private readonly pointService: PointService,
   ) {}
 
@@ -62,18 +59,7 @@ export class QuestAutoCloseCron {
   }
 
   async sweep(now: Date): Promise<QuestAutoCloseResult> {
-    const candidates = (await this.questModel
-      .find(
-        { status: { $ne: 'close' } },
-        {
-          _id: 1,
-          status: 1,
-          start_date: 1,
-          end_date: 1,
-          campaign_revision: 1,
-        },
-      )
-      .lean()) as unknown as Array<AutoCloseQuestCandidate & { _id: unknown }>;
+    const candidates = await this.autoClose.questsNotClosed();
 
     let closed = 0;
     let refused = 0;

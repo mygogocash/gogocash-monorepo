@@ -1,8 +1,12 @@
-import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { Injectable, type FactoryProvider } from '@nestjs/common';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Collection, Model } from 'mongoose';
 import { Types } from 'mongoose';
+import type { Pool } from 'pg';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import {
   AFFILIATE_MINT_RESERVATION_COLLECTION,
   type AffiliateMintReservation,
@@ -19,6 +23,7 @@ import {
   type StuckMintReservation,
   type UntaggedOrderDayBucket,
 } from './alert-sweeps.port';
+import { PostgresAlertSweepsAdapter } from './alert-sweeps.postgres.adapter';
 import { UNTAGGED_ORDER_MATCH } from './untagged-orders';
 
 type StoredRow = Record<string, unknown>;
@@ -184,8 +189,36 @@ export class MongoAlertSweepsAdapter extends AlertSweepsPort {
   }
 }
 
-/** The sweeps port, on MongoDB, for the ops-alert module. */
-export const ALERT_SWEEPS_PORT_PROVIDER: Provider = {
+/** The sweeps port provider, selecting MongoDB or PostgreSQL from `DATA_STORE`. */
+export const ALERT_SWEEPS_PORT_PROVIDER: FactoryProvider = {
   provide: AlertSweepsPort,
-  useClass: MongoAlertSweepsAdapter,
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+    { token: getModelToken(Deeplink.name), optional: true },
+    { token: getModelToken(Conversion.name), optional: true },
+  ],
+  useFactory: (
+    pool: Pool | null | undefined,
+    offerModel: Model<Offer> | undefined,
+    deeplinkModel: Model<Deeplink> | undefined,
+    conversionModel: Model<Conversion> | undefined,
+  ): AlertSweepsPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresAlertSweepsAdapter(pool);
+    }
+    if (!offerModel || !deeplinkModel || !conversionModel) {
+      throw new Error(
+        'Mongo models Offer, Deeplink and Conversion are required for MongoAlertSweepsAdapter',
+      );
+    }
+    return new MongoAlertSweepsAdapter(
+      offerModel,
+      deeplinkModel,
+      conversionModel,
+    );
+  },
 };

@@ -17,8 +17,8 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { sha256Hex } from "./lib/sha256-hex.mjs";
 
 export const EXPECTED_PRODUCTION_FIREBASE_PROJECT_ID = "gogocash-7518f";
 export const FORBIDDEN_STAGING_FIREBASE_PROJECT_ID = "gogocash-staging";
@@ -26,7 +26,7 @@ export const ANDROID_PACKAGE = "co.gogocash.app";
 export const IOS_BUNDLE_ID = "co.gogocash.app";
 
 function sha256(value) {
-  return createHash("sha256").update(value).digest("hex");
+  return sha256Hex(value);
 }
 
 function normalizeSha1Fingerprint(value) {
@@ -37,13 +37,19 @@ function validSha1Fingerprint(value) {
   return /^[A-F0-9]{40}$/.test(normalizeSha1Fingerprint(value));
 }
 
+const XML_ENTITIES = {
+  "&amp;": "&",
+  "&lt;": "<",
+  "&gt;": ">",
+  "&quot;": '"',
+  "&apos;": "'",
+};
+
 function decodeXmlText(value) {
-  return value
-    .replaceAll("&amp;", "&")
-    .replaceAll("&lt;", "<")
-    .replaceAll("&gt;", ">")
-    .replaceAll("&quot;", '"')
-    .replaceAll("&apos;", "'");
+  return value.replace(
+    /&(amp|lt|gt|quot|apos);/g,
+    (entity) => XML_ENTITIES[entity] ?? entity,
+  );
 }
 
 function readPlistString(plist, key) {
@@ -416,13 +422,9 @@ Never prints API keys. Rejects ${FORBIDDEN_STAGING_FIREBASE_PROJECT_ID}.`);
     `IOS_FIREBASE_API_FINGERPRINT_SHA256=${result.ios.apiKeyFingerprintSha256}`,
   );
   if (result.android.webOAuthClientId) {
-    console.log(
-      `ANDROID_WEB_OAUTH_CLIENT_ID=${result.android.webOAuthClientId}`,
-    );
+    console.log("ANDROID_WEB_OAUTH_CLIENT_ID=present");
   }
-  console.log(
-    `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID=${result.ios.iosOAuthClientId}`,
-  );
+  console.log("EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID=present");
   console.log("");
   console.log(
     buildEasUploadCommands({
@@ -431,7 +433,7 @@ Never prints API keys. Rejects ${FORBIDDEN_STAGING_FIREBASE_PROJECT_ID}.`);
       androidFingerprint: result.android.apiKeyFingerprintSha256,
       androidAppSigningSha1: args.androidAppSigningSha1,
       iosFingerprint: result.ios.apiKeyFingerprintSha256,
-      iosOAuthClientId: result.ios.iosOAuthClientId,
+      iosOAuthClientId: "<from GoogleService-Info.plist CLIENT_ID>",
     }),
   );
 }

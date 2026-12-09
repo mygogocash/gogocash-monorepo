@@ -1,0 +1,128 @@
+{
+  "call": "reverseQuestTaskAdDouble:1:task_scan:session:duplicate",
+  "output": {
+    "ok": false,
+    "name": "MongoServerError",
+    "code": 11000,
+    "codeName": null,
+    "message": "E11000 duplicate key error collection: <database>.points index: uniq_point_idempotency_key dup key: { idempotency_key: \"ad_double:v1:quest:6600000000000000000000c1:task:task_scan:user:6500000000000000000000a1:compensation\" }"
+  },
+  "effects": {
+    "commands": [
+      {
+        "command": "find",
+        "body": {
+          "find": "points",
+          "filter": {
+            "idempotency_key": {
+              "$eq": "ad_double:v1:quest:6600000000000000000000c1:task:task_scan:user:6500000000000000000000a1",
+              "$type": "string"
+            }
+          },
+          "limit": {
+            "$numberInt": "1"
+          },
+          "singleBatch": true,
+          "autocommit": false,
+          "startTransaction": true
+        }
+      },
+      {
+        "command": "abortTransaction",
+        "body": {
+          "abortTransaction": {
+            "$numberInt": "1"
+          },
+          "autocommit": false
+        }
+      }
+    ],
+    "rows": {
+      "points": [
+        {
+          "_id": {
+            "$oid": "670000000000000000000001"
+          },
+          "action": "quest_task_v2",
+          "conversion_id": {
+            "$numberInt": "0"
+          },
+          "createdAt": {
+            "$date": {
+              "$numberLong": "1796176800000"
+            }
+          },
+          "idempotency_key": "quest:6600000000000000000000c1:task:task_scan:user:6500000000000000000000a1:epoch:0",
+          "point": {
+            "$numberInt": "20"
+          },
+          "type": "add",
+          "updatedAt": {
+            "$date": {
+              "$numberLong": "1796176800000"
+            }
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "670000000000000000000002"
+          },
+          "action": "quest_task_v2",
+          "conversion_id": {
+            "$numberInt": "0"
+          },
+          "createdAt": {
+            "$date": {
+              "$numberLong": "1796182200000"
+            }
+          },
+          "idempotency_key": "quest:6600000000000000000000c1:task:task_scan:user:6500000000000000000000a1:epoch:0:compensation",
+          "point": {
+            "$numberInt": "20"
+          },
+          "type": "remove",
+          "updatedAt": {
+            "$date": {
+              "$numberLong": "1796182200000"
+            }
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        },
+        {
+          "_id": {
+            "$oid": "670000000000000000000003"
+          },
+          "action": "quest_task_ad_double",
+          "conversion_id": {
+            "$numberInt": "0"
+          },
+          "createdAt": {
+            "$date": {
+              "$numberLong": "1796184000000"
+            }
+          },
+          "idempotency_key": "ad_double:v1:quest:6600000000000000000000c1:task:task_scan:user:6500000000000000000000a1",
+          "point": {
+            "$numberInt": "20"
+          },
+          "type": "add",
+          "updatedAt": {
+            "$date": {
+              "$numberLong": "1796184000000"
+            }
+          },
+          "user_id": {
+            "$oid": "6500000000000000000000a1"
+          }
+        }
+      ],
+      "rewarded_ad_permits": []
+    },
+    "warnings": []
+  }
+}

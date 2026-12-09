@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 import * as helper from 'src/utils/helper';
 import { WithdrawService } from './withdraw.service';
 import { WITHDRAW_RESERVED_STATUSES } from './withdraw-status';
+import { withStandInWithdrawReads } from './testing/stand-in-withdraw-reads';
 
 jest.mock('src/utils/helper', () => ({
   ...jest.requireActual('src/utils/helper'),
@@ -44,7 +45,7 @@ function buildService({
         lean: jest.fn().mockResolvedValue([]),
       })),
   };
-  return service;
+  return withStandInWithdrawReads(service);
 }
 
 describe('WithdrawService.checkWithdrawMyCashback', () => {

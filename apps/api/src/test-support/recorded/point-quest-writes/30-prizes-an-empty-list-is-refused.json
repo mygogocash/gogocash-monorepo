@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/point/admin-quest/6403b4000000000000000001/rewards",
+    "body": {
+      "expected_config_revision": 3,
+      "rewards": []
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "191",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"bf-eaZtaXyhQgeA3pbUOiT5eoNR0v0\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "A quest needs at least one prize. Add a prize before saving.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/point/admin-quest/6403b4000000000000000001/rewards"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "transactions": [],
+    "quests": [],
+    "offers": [],
+    "admin_activity_events": [],
+    "QuestTaskStateInspector.withTaskConfigEditFence": [],
+    "QuestMediaWriteService.execute": [],
+    "AnalyticsService.capture": [],
+    "errors": [
+      "PATCH /point/admin-quest/6403b4000000000000000001/rewards -> 400: A quest needs at least one prize. Add a prize before saving."
+    ]
+  }
+}

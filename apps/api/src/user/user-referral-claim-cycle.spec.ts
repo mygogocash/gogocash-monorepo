@@ -6,6 +6,10 @@ import { Test } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 import { UserService } from './user.service';
+import { USER_ACCOUNT_PORT_PROVIDER } from './user-account.mongo.adapter';
+import { MongoUserErasureAdapter } from './user-erasure.mongo.adapter';
+import { UserErasurePort } from './user-erasure.port';
+import { USER_SERVICE_AUX_PORT_PROVIDER } from './user-service-aux.mongo.adapter';
 import { User } from './schemas/user.schema';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
 import { ReferralVisit } from './schemas/referral-visit.schema';
@@ -159,6 +163,9 @@ describe('UserService reporting a missing friend: referral loops (#2608)', () =>
     const moduleRef = await Test.createTestingModule({
       providers: [
         UserService,
+        USER_ACCOUNT_PORT_PROVIDER,
+        { provide: UserErasurePort, useClass: MongoUserErasureAdapter },
+        USER_SERVICE_AUX_PORT_PROVIDER,
         { provide: getModelToken(User.name), useValue: userModel },
         { provide: getModelToken(UserMyCashback.name), useValue: {} },
         { provide: getModelToken(QuestTaskActivity.name), useValue: {} },

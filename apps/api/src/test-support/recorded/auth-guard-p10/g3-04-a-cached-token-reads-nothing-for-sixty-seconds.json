@@ -1,0 +1,97 @@
+{
+  "call": {
+    "site": "G3",
+    "member": "F_MAIN",
+    "before": "the same token at NOW, then the row was disabled",
+    "calls": [
+      "NOW + 60000 ms",
+      "NOW + 60001 ms"
+    ]
+  },
+  "output": {
+    "atTtl": {
+      "allowed": true,
+      "user": {
+        "sub": "639910000000000000000020",
+        "userId": "639910000000000000000020",
+        "firebaseId": "fixture-uid-main"
+      }
+    },
+    "pastTtl": {
+      "refused": {
+        "class": "UnauthorizedException",
+        "status": 401,
+        "response": {
+          "message": "Your session has expired. Please sign in again.",
+          "error": "Unauthorized",
+          "statusCode": 401
+        }
+      }
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "find",
+          "body": {
+            "find": "users",
+            "filter": {
+              "$or": [
+                {
+                  "id_firebase": "fixture-uid-main"
+                },
+                {
+                  "id_google": "fixture-uid-main"
+                }
+              ]
+            },
+            "projection": {
+              "_id": {
+                "$numberInt": "1"
+              },
+              "id_firebase": {
+                "$numberInt": "1"
+              },
+              "id_google": {
+                "$numberInt": "1"
+              },
+              "id_facebook": {
+                "$numberInt": "1"
+              },
+              "id_password": {
+                "$numberInt": "1"
+              },
+              "retired_password_uids": {
+                "$numberInt": "1"
+              },
+              "disabled": {
+                "$numberInt": "1"
+              },
+              "sessions_revoked_at": {
+                "$numberInt": "1"
+              },
+              "verified_phone_e164": {
+                "$numberInt": "1"
+              },
+              "provider": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        }
+      ],
+      "rows": [],
+      "logs": [
+        "warn: Firebase token verification failed: Account is disabled"
+      ]
+    }
+  }
+}

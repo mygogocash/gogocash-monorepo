@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/wallets/640511000000000000000001/adjust",
+    "headers": {
+      "idempotency-key": "step-key-0001"
+    },
+    "body": {
+      "type": "credit",
+      "amount": 20,
+      "currency": "THB",
+      "reason": "Synthetic reason the admin typed",
+      "reward_kind": "giveaway",
+      "not_for_order": true,
+      "reference": "TICKET-4179"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "199",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c7-LV6yVw9eQW4TBffqT35ISysYRCE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Only a compensation can be marked not for an order. Nothing was credited.",
+      "timestamp": "2099-11-15T07:31:00.000Z",
+      "path": "/admin/wallets/640511000000000000000001/adjust"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [],
+    "commands": [],
+    "payout_records": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/wallets/640511000000000000000001/adjust -> 400: Only a compensation can be marked not for an order. Nothing was credited.",
+          "BadRequestException: Only a compensation can be marked not for an order. Nothing was credited."
+        ]
+      }
+    ]
+  }
+}

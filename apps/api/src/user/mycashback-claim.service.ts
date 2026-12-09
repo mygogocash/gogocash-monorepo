@@ -7,9 +7,8 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
 import { randomInt } from 'crypto';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 import { verifyFirebaseIdToken } from 'src/auth/firebase-admin.provider';
 import { EmailService } from 'src/email/email.service';
 import {
@@ -17,7 +16,6 @@ import {
   emailUnconfirmedError,
 } from 'src/email/email-delivery-error';
 import {
-  ClaimCandidate,
   ClaimChannel,
   decideClaimableAccounts,
   MAX_ACCOUNTS_PER_CLAIM,
@@ -26,11 +24,10 @@ import {
   storedPhoneVariants,
 } from './mycashback-claim';
 import {
-  MyCashbackClaimOtp,
-  MyCashbackClaimOtpDocument,
-} from './schemas/mycashback-claim-otp.schema';
-import { User } from './schemas/user.schema';
-import { UserMyCashback } from './schemas/user-my-cashback.schema';
+  MyCashbackClaimPort,
+  SPENT_EMAIL_CLAIM_CODE_HASH,
+  type MyCashbackClaimAccount,
+} from './mycashback-claim.port';
 import { UserReadPort } from './user-read.port';
 import { hashOtp, verifyOtpHash } from 'src/common/otp-hash';
 import { MYCASHBACK_LINKING_CLOSED_MESSAGE } from './mycashback-linking-closed.guard';
@@ -39,7 +36,6 @@ import { MYCASHBACK_LINKING_CLOSED_MESSAGE } from './mycashback-linking-closed.g
 const OTP_TTL_MINUTES = 10;
 const OTP_TTL_MS = OTP_TTL_MINUTES * 60_000;
 const MAX_ATTEMPTS = 5;
-const CONSUMED_OTP_HASH = 'consumed';
 
 export type ClaimResult = {
   linked: string[];
@@ -53,12 +49,8 @@ export class MyCashbackClaimService {
   private readonly logger = new Logger(MyCashbackClaimService.name);
 
   constructor(
-    @InjectModel(MyCashbackClaimOtp.name)
-    private readonly otpModel: Model<MyCashbackClaimOtpDocument>,
+    private readonly claims: MyCashbackClaimPort,
     private readonly users: UserReadPort,
-    @InjectModel(User.name) private readonly userModel: Model<User>,
-    @InjectModel(UserMyCashback.name)
-    private readonly myCashbackModel: Model<UserMyCashback>,
     private readonly emailService: EmailService,
   ) {}
 
@@ -66,11 +58,12 @@ export class MyCashbackClaimService {
     throw new ForbiddenException(MYCASHBACK_LINKING_CLOSED_MESSAGE);
   }
 
-  private async requireUser(userId: string): Promise<Types.ObjectId> {
+  /** The member's id as 24 lower-case hex digits, once the member exists. */
+  private async requireUser(userId: string): Promise<string> {
     if (!Types.ObjectId.isValid(userId)) {
       throw new BadRequestException('Invalid user');
     }
-    const id = new Types.ObjectId(userId);
+    const id = new Types.ObjectId(userId).toHexString();
     const exists = await this.users.existsById(userId);
     if (!exists) {
       throw new NotFoundException('User not found');
@@ -91,17 +84,15 @@ export class MyCashbackClaimService {
     channel: ClaimChannel,
     provenContact: string,
   ): Promise<string[]> {
-    let docs: ClaimCandidate[] = [];
+    let docs: MyCashbackClaimAccount[] = [];
 
     if (channel === 'phone') {
       const variants = storedPhoneVariants(provenContact);
       if (variants.length === 0) return [];
-      docs = (await this.myCashbackModel
-        .find({ phoneNumber: { $in: variants } })
-        .select({ phoneNumber: 1 })
-        .limit(MAX_ACCOUNTS_PER_CLAIM + 1)
-        .lean()
-        .exec()) as unknown as ClaimCandidate[];
+      docs = await this.claims.findAccountsByPhone(
+        variants,
+        MAX_ACCOUNTS_PER_CLAIM + 1,
+      );
     } else {
       const email = normalizeClaimEmail(provenContact);
       if (!email) return [];
@@ -111,16 +102,14 @@ export class MyCashbackClaimService {
       // query shape the legacy money path used.
       const raw = String(provenContact).trim();
       const values = [...new Set([email, raw])];
-      docs = (await this.myCashbackModel
-        .find({ email: { $in: values } })
-        .select({ email: 1 })
-        .limit(MAX_ACCOUNTS_PER_CLAIM + 1)
-        .lean()
-        .exec()) as unknown as ClaimCandidate[];
+      docs = await this.claims.findAccountsByEmail(
+        values,
+        MAX_ACCOUNTS_PER_CLAIM + 1,
+      );
     }
 
     const candidates = docs.map((doc) => ({
-      id: String((doc as unknown as { _id: unknown })._id),
+      id: doc.id,
       phoneNumber: doc.phoneNumber,
       email: doc.email,
     }));
@@ -157,7 +146,7 @@ export class MyCashbackClaimService {
    * idempotent rather than an error.
    */
   private async linkAccounts(
-    userId: Types.ObjectId,
+    userId: string,
     accountIds: string[],
   ): Promise<ClaimResult> {
     const linked: string[] = [];
@@ -165,37 +154,23 @@ export class MyCashbackClaimService {
     const alreadyLinked: string[] = [];
 
     for (const accountId of accountIds) {
-      const objectId = new Types.ObjectId(accountId);
-      const holder = await this.userModel
-        .findOne({ mycashback_linked_ids: objectId })
-        .select({ _id: 1 })
-        .lean()
-        .exec();
+      const holder = await this.claims.findLinkHolder(accountId);
       if (holder) {
-        if (String((holder as { _id: unknown })._id) === String(userId)) {
+        if (holder === userId) {
           alreadyLinked.push(accountId);
         } else {
           conflicted.push(accountId);
         }
         continue;
       }
-      try {
-        await this.userModel
-          .updateOne(
-            { _id: userId },
-            { $addToSet: { mycashback_linked_ids: objectId } },
-          )
-          .exec();
-        linked.push(accountId);
-      } catch (error) {
-        // The pre-check above is advisory only — two concurrent claims on the
-        // same account both pass it, and the index is what actually decides.
-        if ((error as { code?: number })?.code === 11000) {
-          conflicted.push(accountId);
-          continue;
-        }
-        throw error;
+      // The pre-check above is advisory only — two concurrent claims on the
+      // same account both pass it, and the index is what actually decides:
+      // the port answers `held` on its duplicate key and rejects otherwise.
+      if ((await this.claims.linkToMember(userId, accountId)) === 'held') {
+        conflicted.push(accountId);
+        continue;
       }
+      linked.push(accountId);
     }
 
     return { linked, conflicted, alreadyLinked };
@@ -229,20 +204,10 @@ export class MyCashbackClaimService {
 
     const otp = randomInt(100000, 1_000_000).toString();
     const otpHash = await hashOtp(otp);
-    await this.otpModel
-      .findOneAndUpdate(
-        { userId: id, channel: 'email', target: normalized },
-        {
-          $set: {
-            otpHash,
-            expiresAt: new Date(Date.now() + OTP_TTL_MS),
-            attempts: 0,
-            verified: false,
-          },
-        },
-        { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true },
-      )
-      .exec();
+    await this.claims.storeEmailCode(id, normalized, {
+      otpHash,
+      expiresAt: new Date(Date.now() + OTP_TTL_MS),
+    });
 
     try {
       await this.emailService.sendOtp(normalized, otp, OTP_TTL_MINUTES);
@@ -260,14 +225,7 @@ export class MyCashbackClaimService {
       }
       // #5722 (#5765 review L3): only the code this request wrote. A double
       // submit's newer code, in the member's inbox, stays valid.
-      await this.otpModel
-        .deleteOne({
-          userId: id,
-          channel: 'email',
-          target: normalized,
-          otpHash,
-        })
-        .exec();
+      await this.claims.giveUpEmailCode(id, normalized, otpHash);
       throw error;
     }
     return genericResponse;
@@ -281,13 +239,11 @@ export class MyCashbackClaimService {
       throw new BadRequestException('Enter a valid email address');
     }
 
-    const doc = await this.otpModel
-      .findOne({ userId: id, channel: 'email', target: normalized })
-      .exec();
+    const doc = await this.claims.findEmailCode(id, normalized);
     if (
       !doc ||
       doc.verified ||
-      doc.otpHash === CONSUMED_OTP_HASH ||
+      doc.otpHash === SPENT_EMAIL_CLAIM_CODE_HASH ||
       doc.expiresAt.getTime() < Date.now()
     ) {
       throw new BadRequestException('No active code. Request a new one.');
@@ -299,8 +255,7 @@ export class MyCashbackClaimService {
       );
     }
     if (!(await verifyOtpHash(String(code ?? '').trim(), doc.otpHash))) {
-      doc.attempts += 1;
-      await doc.save();
+      await this.claims.countWrongAttempt(doc);
       throw new BadRequestException('Invalid code');
     }
 
@@ -310,14 +265,11 @@ export class MyCashbackClaimService {
     const candidates = await this.resolveCandidates('email', normalized);
     const result = await this.linkAccounts(id, candidates);
 
-    doc.verified = true;
-    doc.otpHash = CONSUMED_OTP_HASH;
-    doc.verifiedAt = new Date();
-    doc.linkedMyCashbackIds = result.linked.map((v) => new Types.ObjectId(v));
-    doc.conflictedMyCashbackIds = result.conflicted.map(
-      (v) => new Types.ObjectId(v),
-    );
-    await doc.save();
+    await this.claims.spendCode(doc, {
+      verifiedAt: new Date(),
+      linked: result.linked,
+      conflicted: result.conflicted,
+    });
 
     return { success: true, ...result };
   }

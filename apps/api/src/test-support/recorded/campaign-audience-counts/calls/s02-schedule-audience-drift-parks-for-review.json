@@ -1,0 +1,51 @@
+{
+  "call": {
+    "method": "processDueSchedules",
+    "campaign": "64c305000000000000000012"
+  },
+  "output": 1,
+  "effects": {
+    "commands": [
+      {
+        "op": "aggregate",
+        "collection": "users",
+        "pipeline": [
+          {
+            "$match": {
+              "market": "MY",
+              "disabled": {
+                "$ne": true
+              },
+              "anonymized_at": null,
+              "country": {
+                "$in": [
+                  "MY"
+                ]
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": 1,
+              "n": {
+                "$sum": 1
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "exact": [
+      "{\"aggregate\":\"users\",\"pipeline\":[{\"$match\":{\"market\":\"MY\",\"disabled\":{\"$ne\":true},\"anonymized_at\":null,\"country\":{\"$in\":[\"MY\"]}}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{}}"
+    ],
+    "campaign": {
+      "row": {
+        "status": "review_required",
+        "schedule_attempts": 1,
+        "schedule_actual_recipient_count": 3,
+        "schedule_review_reason": "audience_drift"
+      },
+      "batches": 0
+    }
+  }
+}

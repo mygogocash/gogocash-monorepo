@@ -51,6 +51,15 @@ export interface TransactionToken {
   readonly kind: 'transaction-token';
 }
 
+/** True when `value` is an opaque transaction token from any `TransactionPort`. */
+export function isTransactionToken(value: unknown): value is TransactionToken {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    (value as { kind?: unknown }).kind === 'transaction-token'
+  );
+}
+
 export abstract class TransactionPort {
   abstract run<T>(fn: (tx: TransactionToken) => Promise<T>): Promise<T>;
 }

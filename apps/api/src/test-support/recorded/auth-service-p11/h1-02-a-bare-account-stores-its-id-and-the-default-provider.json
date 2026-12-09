@@ -1,0 +1,93 @@
+{
+  "call": {
+    "site": "H1",
+    "member": "M_HANDOFF_BARE (a blank provider)",
+    "tag": "h102",
+    "userId": "  639911000000000000000011  "
+  },
+  "output": {
+    "answer": {
+      "code": "<code>",
+      "state": "07785fb54154bc34880ef37f81e7a07d",
+      "codeIsHex64": true
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "insert",
+          "body": {
+            "insert": "mobileauthhandoffs",
+            "documents": [
+              {
+                "code_hash": "<code-hash>",
+                "state_hash": "5a571e682aa8a91e7bf4e5286214f4858fd6877d30604b6a441753ddd2a31ee8",
+                "code_challenge": "SXVFjeflxrHobgEf_DgjL3QqwBiE-saxEZRLq0MqW6E",
+                "user_id": "639911000000000000000011",
+                "session": {
+                  "_id": "639911000000000000000011",
+                  "provider": "firebase",
+                  "region": "TH",
+                  "market": "TH"
+                },
+                "_id": {
+                  "$oid": "<new-id-1>"
+                },
+                "createdAt": {
+                  "$date": {
+                    "$numberLong": "1907643600000"
+                  }
+                },
+                "updatedAt": {
+                  "$date": {
+                    "$numberLong": "1907643600000"
+                  }
+                },
+                "__v": {
+                  "$numberInt": "0"
+                }
+              }
+            ],
+            "ordered": true
+          }
+        }
+      ],
+      "rows": [
+        {
+          "collection": "mobileauthhandoffs",
+          "op": "inserted",
+          "row": {
+            "__v": {
+              "$numberInt": "0"
+            },
+            "_id": {
+              "$oid": "<new-id-1>"
+            },
+            "code_challenge": "SXVFjeflxrHobgEf_DgjL3QqwBiE-saxEZRLq0MqW6E",
+            "code_hash": "<code-hash>",
+            "createdAt": {
+              "$date": {
+                "$numberLong": "1907643600000"
+              }
+            },
+            "session": {
+              "_id": "639911000000000000000011",
+              "provider": "firebase",
+              "region": "TH",
+              "market": "TH"
+            },
+            "state_hash": "5a571e682aa8a91e7bf4e5286214f4858fd6877d30604b6a441753ddd2a31ee8",
+            "updatedAt": {
+              "$date": {
+                "$numberLong": "1907643600000"
+              }
+            },
+            "user_id": "639911000000000000000011"
+          }
+        }
+      ],
+      "logs": []
+    }
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/wallets/cashback-request/64051207",
+    "body": {
+      "action": "approve"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "239",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ef-6NFDVyT+OzskhICdH+MQVNbRjb8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This member's wallet is frozen. Unfreeze it before giving a reward. Nothing was credited.",
+      "code": "MEMBER_WALLET_FROZEN",
+      "timestamp": "2099-11-15T08:28:00.000Z",
+      "path": "/admin/wallets/cashback-request/64051207"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_id\":64051207,\"offer_name\":\"Extra cashback\",\"conversion_status\":\"pending\"},\"limit\":1,\"singleBatch\":true,\"autocommit\":false,\"startTransaction\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000002\"}},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"conversion_id\":64051207,\"offer_name\":\"Extra cashback\",\"conversion_status\":\"pending\"}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"autocommit\":false}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_id\":64051207,\"offer_name\":\"Extra cashback\",\"conversion_status\":\"pending\",\"_id\":{\"$oid\":\"64051200000000000000006b\"}},\"projection\":{\"user_id\":1,\"aff_sub1\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"640511000000000000000002\"},\"merged_into_user_id\":null},\"remove\":false,\"new\":true,\"upsert\":false,\"fields\":{\"_id\":1,\"wallet_frozen\":1,\"anonymized_at\":1,\"deletion_scheduled_for\":1,\"disabled\":1,\"email\":1},\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T08:28:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}},\"autocommit\":false}",
+      "abortTransaction"
+    ],
+    "payout_records": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/wallets/cashback-request/64051207 -> 403: This member's wallet is frozen. Unfreeze it before giving a reward. Nothing was credited.",
+          "ForbiddenException: This member's wallet is frozen. Unfreeze it before giving a reward. Nothing was credited."
+        ]
+      }
+    ]
+  }
+}

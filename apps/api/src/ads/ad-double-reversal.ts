@@ -1,11 +1,13 @@
-import type { ClientSession, Model, Types } from 'mongoose';
+import type { Types } from 'mongoose';
 
-import {
-  assertSamePointLedgerEffect,
-  pointLedgerKeyFilter,
-} from 'src/point/point-ledger-idempotency';
-import type { Point } from 'src/point/schemas/point.schema';
+import type { TransactionToken } from 'src/data-access/transaction.port';
+import { assertSamePointLedgerEffect } from 'src/point/point-ledger-idempotency';
 
+import type {
+  AdDoubleLedgerPort,
+  AdDoubleReversalRow,
+  AdLedgerRow,
+} from './ad-double-ledger.port';
 import { AD_REWARD_CONVERSION_ID } from './rewarded-ads-enabled';
 import {
   DOUBLE_REWARD_ACTIONS,
@@ -28,25 +30,14 @@ import {
  * The reversal row sits under `ad_double:v1:`, outside every prize-rank range,
  * so reversing a double never moves a member on a leaderboard.
  *
- * Every lookup and upsert names its key through pointLedgerKeyFilter, so the
- * partial unique index on points.idempotency_key serves it.
+ * The ledger is read and written through `AdDoubleLedgerPort` (#6403
+ * Part 14a); its MongoDB adapter names every key through
+ * pointLedgerKeyFilter, so the partial unique index on
+ * points.idempotency_key serves each lookup and the upsert.
  */
 
 /** A points ledger row as the award read sees it. */
-type AwardRow = {
-  user_id?: unknown;
-  point?: unknown;
-  type?: unknown;
-  action?: unknown;
-  idempotency_key?: unknown;
-  createdAt?: unknown;
-};
-
-/** The reads and writes a double reversal makes. The Point model satisfies it. */
-type AdDoubleReversalPointModel = Pick<
-  Model<Point>,
-  'find' | 'findOne' | 'updateOne'
->;
+type AwardRow = AdLedgerRow;
 
 export function adDoubleReversalLedgerKey(doubleLedgerKey: string): string {
   return `${doubleLedgerKey}:compensation`;
@@ -60,7 +51,7 @@ export function adDoubleReversalLedgerKey(doubleLedgerKey: string): string {
  * one place.
  */
 export async function currentQuestTaskAward(input: {
-  pointModel: Pick<Model<Point>, 'find'>;
+  ledger: Pick<AdDoubleLedgerPort, 'awardRows'>;
   member: Types.ObjectId;
   identity: string;
 }): Promise<{
@@ -68,19 +59,8 @@ export async function currentQuestTaskAward(input: {
   ledgerKey: string;
   reversed: boolean;
 } | null> {
-  const { pointModel, member, identity } = input;
-  const prefix = `${identity}:epoch:`;
-  const rows = (await pointModel
-    .find({
-      idempotency_key: {
-        $gte: prefix,
-        $lt: `${prefix}￿`,
-        $type: 'string',
-      },
-      user_id: member,
-    })
-    .lean()
-    .exec()) as AwardRow[];
+  const { ledger, member, identity } = input;
+  const rows = await ledger.awardRows(member, `${identity}:epoch:`);
   const memberHex = member.toHexString();
   let award: { row: AwardRow; epoch: number } | null = null;
   for (const row of rows) {
@@ -115,18 +95,15 @@ export async function currentQuestTaskAward(input: {
  * so a caller logs each reversal once.
  */
 export async function reverseQuestTaskAdDouble(input: {
-  pointModel: AdDoubleReversalPointModel;
+  ledger: Pick<AdDoubleLedgerPort, 'entryByKey' | 'insertReversal'>;
   awardIdentity: string;
-  session?: ClientSession;
+  /** The caller's transaction, when the reversal must commit with it. */
+  tx?: TransactionToken | null;
 }): Promise<{ reversed: boolean; points: number; created: boolean }> {
-  const { pointModel, awardIdentity, session } = input;
-  const sessionOption = session ? { session } : undefined;
+  const { ledger, awardIdentity } = input;
+  const tx = input.tx ?? null;
   const doubleKey = doubleRewardLedgerKey(awardIdentity);
-  const double = await pointModel.findOne(
-    pointLedgerKeyFilter(doubleKey),
-    null,
-    sessionOption,
-  );
+  const double = await ledger.entryByKey(doubleKey, tx);
   if (
     !double ||
     double.type !== 'add' ||
@@ -140,7 +117,7 @@ export async function reverseQuestTaskAdDouble(input: {
   }
 
   const reversalKey = adDoubleReversalLedgerKey(doubleKey);
-  const expected = {
+  const expected: AdDoubleReversalRow = {
     user_id: double.user_id,
     conversion_id: AD_REWARD_CONVERSION_ID,
     point: points,
@@ -148,25 +125,11 @@ export async function reverseQuestTaskAdDouble(input: {
     action: DOUBLE_REWARD_ACTIONS.quest_task,
     idempotency_key: reversalKey,
   };
-  let created = false;
-  try {
-    const write = await pointModel.updateOne(
-      pointLedgerKeyFilter(reversalKey),
-      { $setOnInsert: expected },
-      { upsert: true, ...(session ? { session } : {}) },
-    );
-    created = write.upsertedCount > 0 || write.upsertedId != null;
-  } catch (error) {
-    // Without a session, a concurrent writer's duplicate key is read back below.
-    // Inside a transaction a write error aborts it, so the error is rethrown
-    // for the caller's transaction retry.
-    if (session || (error as { code?: number }).code !== 11000) throw error;
-  }
-  const winner = await pointModel.findOne(
-    pointLedgerKeyFilter(reversalKey),
-    null,
-    sessionOption,
-  );
+  // Outside a transaction, a concurrent writer's row is `'exists'` and is
+  // read back below. Inside one, the store's duplicate is thrown (the port's
+  // rule), for the caller's transaction retry.
+  const created = (await ledger.insertReversal(expected, tx)) === 'created';
+  const winner = await ledger.entryByKey(reversalKey, tx);
   if (!winner) throw new Error('Ad double reversal produced no ledger row.');
   assertSamePointLedgerEffect(winner, expected);
   return { reversed: true, points, created };
@@ -179,18 +142,21 @@ export async function reverseQuestTaskAdDouble(input: {
  * re-earned, live epoch earned.
  */
 export async function reverseQuestTaskAdDoubleIfAwardReversed(input: {
-  pointModel: AdDoubleReversalPointModel;
+  ledger: Pick<
+    AdDoubleLedgerPort,
+    'awardRows' | 'entryByKey' | 'insertReversal'
+  >;
   member: Types.ObjectId;
   identity: string;
 }): Promise<{ reversed: boolean; points: number; created: boolean }> {
   const award = await currentQuestTaskAward({
-    pointModel: input.pointModel,
+    ledger: input.ledger,
     member: input.member,
     identity: input.identity,
   });
   if (!award?.reversed) return { reversed: false, points: 0, created: false };
   return reverseQuestTaskAdDouble({
-    pointModel: input.pointModel,
+    ledger: input.ledger,
     awardIdentity: input.identity,
   });
 }

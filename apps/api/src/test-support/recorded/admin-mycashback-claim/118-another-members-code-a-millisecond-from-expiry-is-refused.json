@@ -1,0 +1,74 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/mycashback-claim/request",
+    "body": {
+      "userId": "640501000000000000000001",
+      "channel": "email",
+      "target": "claim-one@example.invalid"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "166",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a6-c+Z3ug716y6IAqNzNUpTB9moxOE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "A verification is already in progress for this contact.",
+      "timestamp": "2026-11-15T06:58:00.000Z",
+      "path": "/admin/mycashback-claim/request"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "transaction": "none",
+        "command": "{\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "transaction": "none",
+        "command": "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640501000000000000000001\"}},\"projection\":{\"market\":1,\"country\":1,\"disabled\":1,\"anonymized_at\":1,\"deletion_requested_at\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "usermycashbacks",
+        "transaction": "none",
+        "command": "{\"find\":\"usermycashbacks\",\"filter\":{\"email\":{\"$in\":[\"claim-one@example.invalid\"]}},\"projection\":{\"phoneNumber\":1,\"email\":1,\"banned\":1},\"limit\":21,\"collation\":{\"locale\":\"en\",\"strength\":2}}"
+      },
+      {
+        "op": "delete",
+        "collection": "mycashbackclaimotps",
+        "transaction": "none",
+        "command": "{\"delete\":\"mycashbackclaimotps\",\"deletes\":[{\"q\":{\"channel\":\"email\",\"target\":\"claim-one@example.invalid\",\"verified\":{\"$ne\":true},\"expiresAt\":{\"$lte\":{\"$date\":\"2026-11-15T06:58:00.000Z\"}}},\"limit\":0}],\"ordered\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "mycashbackclaimotps",
+        "transaction": "none",
+        "command": "{\"find\":\"mycashbackclaimotps\",\"filter\":{\"channel\":\"email\",\"target\":\"claim-one@example.invalid\",\"userId\":{\"$ne\":{\"$oid\":\"640501000000000000000001\"}},\"verified\":{\"$ne\":true},\"otpHash\":{\"$ne\":\"consumed\"},\"expiresAt\":{\"$gt\":{\"$date\":\"2026-11-15T06:58:00.000Z\"}}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}"
+      }
+    ],
+    "rows": {},
+    "activity": [],
+    "emails": [],
+    "codeHashes": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/mycashback-claim/request -> 409: A verification is already in progress for this contact.",
+          "ConflictException: A verification is already in progress for this contact."
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

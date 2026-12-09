@@ -10,6 +10,8 @@ import {
   parseSupportRetentionSweepOptions,
   supportRetentionSweepRunOptions,
 } from '../../scripts/support-retention-sweep';
+import { MongoSupportCampaignInboxPurgeAdapter } from './support-campaign-inbox-purge.mongo.adapter';
+import { MongoSupportInboxMemberRecordsAdapter } from './support-inbox-member-records.mongo.adapter';
 import { SupportRetentionCron } from './support-retention.cron';
 import { MongoSupportRetentionAdapter } from './support-retention.mongo.adapter';
 import {
@@ -554,9 +556,21 @@ describe('SupportRetentionService on the retention port (#6468 Part 3)', () => {
     const missingOrders: Row[] = [];
     const service = new SupportRetentionService(
       port,
-      fakeModel('missingOrders', missingOrders, writes, hooks, reads) as never,
-      fakeModel('items', [], writes, hooks, reads) as never,
-      fakeModel('cursors', [], writes, hooks, reads) as never,
+      new MongoSupportInboxMemberRecordsAdapter(
+        fakeModel(
+          'missingOrders',
+          missingOrders,
+          writes,
+          hooks,
+          reads,
+        ) as never,
+        undefined as never,
+        undefined as never,
+      ),
+      new MongoSupportCampaignInboxPurgeAdapter(
+        fakeModel('items', [], writes, hooks, reads) as never,
+        fakeModel('cursors', [], writes, hooks, reads) as never,
+      ),
     );
     return { service, port, writes, reads, missingOrders };
   }
@@ -854,9 +868,15 @@ describe('SupportRetentionService on the retention port (#6468 Part 3)', () => {
           });
         },
       }),
-      fakeModel('missingOrders', [], [], {}) as never,
-      fakeModel('items', [], [], {}) as never,
-      fakeModel('cursors', [], [], {}) as never,
+      new MongoSupportInboxMemberRecordsAdapter(
+        fakeModel('missingOrders', [], [], {}) as never,
+        undefined as never,
+        undefined as never,
+      ),
+      new MongoSupportCampaignInboxPurgeAdapter(
+        fakeModel('items', [], [], {}) as never,
+        fakeModel('cursors', [], [], {}) as never,
+      ),
     );
     const logs = captureEveryLog();
     try {
@@ -1209,9 +1229,15 @@ function makeFakes() {
       fakeModel('threads', threads, writes, hooks, reads) as never,
       fakeModel('messages', messages, writes, hooks, reads) as never,
     ),
-    fakeModel('missingOrders', missingOrders, writes, hooks, reads) as never,
-    fakeModel('items', items, writes, hooks, reads) as never,
-    fakeModel('cursors', cursors, writes, hooks, reads) as never,
+    new MongoSupportInboxMemberRecordsAdapter(
+      fakeModel('missingOrders', missingOrders, writes, hooks, reads) as never,
+      undefined as never,
+      undefined as never,
+    ),
+    new MongoSupportCampaignInboxPurgeAdapter(
+      fakeModel('items', items, writes, hooks, reads) as never,
+      fakeModel('cursors', cursors, writes, hooks, reads) as never,
+    ),
   );
 
   const seedThread = (over: Row = {}) => {

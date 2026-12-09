@@ -3,61 +3,80 @@
 One page. Where the data is, how to reach it, and how to roll back. **No secrets
 live here** — every credential is referenced by env-var name or dashboard location.
 
-## Two stacks
+## Current live stack (pre-Stage 4 cutover)
 
-|              | Railway (live prod)                                                 | Google Cloud (parked rollback)                    |
-| ------------ | ------------------------------------------------------------------- | ------------------------------------------------- |
-| Customer web | `app.gogocash.co` (`beta` redirects inbound) (`@gogocash/mobile`)   | parked (`gogocash-web` / `web-new`)               |
-| API          | `api.gogocash.co` (`api-beta` old-client bridge) (`gogocash-api`)   | parked (`gogocash`)                               |
-| Admin        | `admin.gogocash.co` (`admin-beta` redirects inbound) (`gogocash-admin`) | parked (`admin`)                               |
-| Database     | Railway **MongoDB** service (`rs0`, internal)                       | MongoDB **Atlas** (`gogocash` DB) — rollback copy |
-| DNS          | Cloudflare (proxied)                                                | Cloudflare (proxied)                              |
+|              | Railway (live prod)                                                 |
+| ------------ | ------------------------------------------------------------------- |
+| Customer web | `app.gogocash.co` (`beta` redirects inbound) (`@gogocash/mobile`)   |
+| API          | `api.gogocash.co` (`api-beta` old-client bridge) (`gogocash-api`)   |
+| Admin        | `admin.gogocash.co` (`admin-beta` redirects inbound) (`gogocash-admin`) |
+| Database     | Railway **MongoDB** service (`rs0`, internal — live prod until Stage 4 cutover) |
+| DNS          | Cloudflare (proxied)                                                |
 
-DNS is the emergency lever: pointing the `*.gogocash.co` records back at Cloud
-Run (or re-confirming they still target Railway) is instant at the Cloudflare
-edge.
+> **Status as of 2026-07-27:** Canonical `api` / `app` / `admin.gogocash.co` are
+> ACTIVE Railway custom domains (responses include `x-railway-*`). Railway
+> production API owns schedulers (`CRON_ENABLED=true`,
+> `QUEST_TASK_V2_ENABLED=true`, `WITHDRAWALS_ENABLED=true`). Live API
+> `MONGO_URI` is Railway internal `rs0` until Stage 4 cutover to Neon
+> PostgreSQL 19. Legacy Cloud Run and MongoDB Atlas rollback steps are retired
+> (`#3037`).
 
-> **Status as of 2026-07-27: DNS cutover is done.** Canonical
-> `api` / `app` / `admin.gogocash.co` are ACTIVE Railway custom domains
-> (responses include `x-railway-*`). Customer/admin beta hosts redirect to
-> canonical production; `api-beta` remains a temporary direct old-client bridge.
-> Live API `MONGO_URI` is Railway internal `rs0`.
->
-> Cloud Run project `cogent-coyote-472808-m1` is parked (`minScale` 0,
-> `maxScale` 1 — `maxScale` 0 rejected by API) with API kill switches off
-> (`CRON_ENABLED=false`, `QUEST_TASK_V2_ENABLED=false`,
-> `WITHDRAWALS_ENABLED=false`). Railway production API owns schedulers
-> (`CRON_ENABLED=true`, `QUEST_TASK_V2_ENABLED=true`,
-> `WITHDRAWALS_ENABLED=true`). Atlas is the rollback copy.
-
-## Database
+## Live MongoDB Database (until Stage 4 cutover)
 
 - **Live (Railway):** the API reads `MONGO_URI` (a Railway service-reference
   var on `gogocash-api` → internal `MongoDB` service / `rs0`). Do **not** print
   its value. The immutable 2026-07-28 archive restored with users 760,
   conversions 47,696, usermycashbacks 1,410,613, points 16,891, offers 262,
   and withdraws 96.
-- **Rollback copy (Atlas):** retained ≥7 days after cutover. Its URI lives in
-  `~/.gogocash-secrets/.env.railway.production` (historical) and in the parked
-  Cloud Run service env. **Rotate the Atlas password after cutover** — it was
-  exposed in a prior working session.
 - **Reach Railway Mongo** (private-only, no public proxy) from inside its container:
   ```bash
   railway ssh --service mongodb --environment production
   # mongosh / mongodump / mongorestore are available in the container
   ```
-- **DB rollback:** repoint `MONGO_URI` back to Atlas via **stop-start, not a
-  rolling deploy** (rolling = both instances write different DBs = split-brain that
-  defeats the unique-index money guards). Keep `WITHDRAWALS_ENABLED=false` during
-  the switch and until index + balance parity is re-confirmed.
+- **Offsite backup:** `scripts/backup/mongo-r2-backup.sh` uploads compressed
+  archives + `.sha256` sidecars to the private `MONGO_BACKUP_R2_BUCKET` in
+  Cloudflare R2.
 
-## Compute rollback (after a bad cutover)
+## Neon PostgreSQL 19 Recovery (PITR + Offsite Encrypted R2 Restore)
 
-1. Flip the Cloudflare DNS records for `admin` → `app` → `api` back to Cloud Run
-   (instant; **no data loss** while both stacks share a DB / identical secrets).
-2. Reverse the single-owner scheduler handoff (below) — turn Railway schedulers
-   off before re-enabling Cloud Run.
-3. Cloud Run stays scaled-to-zero (not deleted) for ≥7 days for exactly this.
+### 1. Neon Point-in-Time Recovery (PITR) — Primary
+
+- **History window (Decision D1):** Neon's instant PITR restore window depends
+  on the production Neon plan selected under founder decision **D1** (pending
+  founder selection before Stage 4 cutover). Once D1 is locked, record the
+  exact branch/PITR retention window here.
+- **Procedure:** Create a Neon recovery branch from the last known good LSN or
+  UTC timestamp before the incident, verify schema + money-table parity with
+  `scripts/migration/verify-mongo-pg-parity.mjs`, and swap `POSTGRES_URL` via
+  stop-start with `WITHDRAWALS_ENABLED=false` during verification.
+
+### 2. Offsite Encrypted R2 Restore — Independent Disaster Recovery
+
+- **Producer:** `scripts/backup/postgres-r2-backup.sh --dump` runs `pg_dump`
+  (`--format=custom --no-owner --no-acl`), encrypts the dump with **AES-256-GCM**
+  (`POSTGRES_BACKUP_KEY`), writes `.sha256` and `.meta.json` sidecars, and
+  uploads all three to the private Cloudflare R2 bucket (`POSTGRES_BACKUP_R2_BUCKET`).
+- **Freshness gate:** `scripts/backup/postgres-r2-backup.sh --check-freshness --max-age-hours=26 --enc-path=<path>`
+  fails closed (`MISSING_BACKUP`, `STALE_BACKUP`, `CHECKSUM_MISMATCH`) if a dump
+  is missing, older than 26 hours, or fails SHA-256 verification.
+- **Restore drill:** `scripts/backup/postgres-restore-drill.mjs --drill`
+  verifies freshness + SHA-256, decrypts with AES-256-GCM (`DECRYPT_FAILED` on
+  tamper/wrong key), restores into a clean throwaway PostgreSQL 19 instance, and
+  asserts exact per-table row counts and row-content SHA-256 checksums.
+- **Retention & Privacy Notice Alignment (`#6351`):**
+  - Offsite encrypted Postgres backups live in a private Cloudflare R2 bucket
+    (best-effort storage location disclosed in the privacy notice `#6351`),
+    with no plaintext member PII stored unencrypted at rest.
+  - Ephemeral restored copies created during scheduled Depot restore drills are
+    encrypted in transit/at rest during the run and deleted immediately on drill
+    exit (`finally` cleanup of temporary `0700` work directories).
+
+### 3. Latest Local PostgreSQL 19 Restore Drill Receipt
+
+- **Date:** `2026-12-08`
+- **Engine:** `PostgreSQL 19.0` (`$HOME/.cache/gogocash-pg19/pgsql/bin`)
+- **Command:** `POSTGRES_TEST_BIN="$HOME/.cache/gogocash-pg19/pgsql/bin" node --test scripts/backup/postgres-r2-backup.test.mjs`
+- **Result:** `PASS` (`3 passed, 0 failed`: missing-backup `MISSING_BACKUP` refusal, stale-backup `STALE_BACKUP` refusal, full encrypted round-trip hiding plaintext sentinel, `DECRYPT_FAILED` tamper refusal, and exact row-count + SHA-256 parity).
 
 ## Kill switches (env vars on `gogocash-api`)
 
@@ -66,13 +85,13 @@ edge.
 - `CRON_ENABLED=false` and `QUEST_TASK_V2_ENABLED=false` — legacy crons + quest-v2.
   **Never** run schedulers on both stacks at once (dual-write). Confirm ownership
   from the boot log line: `scheduler-ownership legacy_crons=.. quest_v2=.. withdrawals=..`.
-  Railway owns them today; Cloud Run has them off.
+  Railway owns them today.
 
 ## First moves in an incident
 
 1. Check dashboards: auth-failure rate, `getSign` error rate, stuck-broadcast count
    (`chain_record_state:'broadcast'` older than N min), 5xx rate.
-2. **Roll back first, debug second** — DNS flip is instant and lossless.
+2. **Roll back / restore first, debug second.**
 3. If money paths look wrong: set `WITHDRAWALS_ENABLED=false` immediately.
 4. Health: `https://api.gogocash.co/health` (Railway) returns 200.
 

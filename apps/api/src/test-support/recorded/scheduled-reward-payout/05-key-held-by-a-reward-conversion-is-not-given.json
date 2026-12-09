@@ -1,0 +1,138 @@
+{
+  "call": {
+    "call": "ScheduledRewardPayoutService.payDue",
+    "now": "2099-11-15T05:00:00.000Z",
+    "env": {
+      "REWARD_SCHEDULE_ENABLED": "1",
+      "REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED": "1",
+      "REWARD_CONVERSION_IDEMPOTENCY_INDEX_READY": "true"
+    }
+  },
+  "output": {
+    "paid": 0,
+    "not_given": 1,
+    "failed": 0,
+    "retried": 0,
+    "skipped": 0
+  },
+  "effects": {
+    "commands": [
+      {
+        "collection": "scheduled_rewards",
+        "command": "{\"findAndModify\":\"scheduled_rewards\",\"query\":{\"$or\":[{\"lease_expires_at\":{\"$exists\":false}},{\"lease_expires_at\":{\"$lte\":{\"$date\":{\"$numberLong\":\"4098402000000\"}}}}],\"status\":\"scheduled\",\"pay_at\":{\"$lte\":{\"$date\":{\"$numberLong\":\"4098402000000\"}}},\"_id\":{\"$nin\":[]}},\"remove\":false,\"new\":true,\"upsert\":false,\"sort\":{\"pay_at\":{\"$numberInt\":\"1\"},\"_id\":{\"$numberInt\":\"1\"}},\"update\":{\"$inc\":{\"attempts\":{\"$numberInt\":\"1\"}},\"$set\":{\"lease_token\":\"<lease token 1>\",\"lease_expires_at\":{\"$date\":{\"$numberLong\":\"4098402060000\"}},\"updatedAt\":{\"$date\":{\"$numberLong\":\"4098402000000\"}}}}}"
+      },
+      {
+        "collection": "walletadjustments",
+        "command": "{\"find\":\"walletadjustments\",\"filter\":{\"user_id\":{\"$oid\":\"640514000000000000000001\"},\"idempotency_key\":\"payout-key-101\"},\"projection\":{\"_id\":{\"$numberInt\":\"1\"}},\"limit\":{\"$numberInt\":\"1\"},\"singleBatch\":true}"
+      },
+      {
+        "collection": "conversions",
+        "command": "{\"find\":\"conversions\",\"filter\":{\"reward_idempotency_key\":\"payout-key-101\"},\"projection\":{\"_id\":{\"$numberInt\":\"1\"}},\"limit\":{\"$numberInt\":\"1\"},\"singleBatch\":true}"
+      },
+      {
+        "collection": "scheduled_rewards",
+        "command": "{\"findAndModify\":\"scheduled_rewards\",\"query\":{\"_id\":{\"$oid\":\"640517000000000000000065\"},\"status\":\"scheduled\",\"lease_token\":\"<lease token 1>\"},\"remove\":false,\"new\":false,\"upsert\":false,\"update\":{\"$unset\":{\"lease_token\":{\"$numberInt\":\"1\"},\"lease_expires_at\":{\"$numberInt\":\"1\"}},\"$set\":{\"status\":\"not_given\",\"not_given_code\":\"key_conflict\",\"settled_at\":{\"$date\":{\"$numberLong\":\"4098402000000\"}},\"updatedAt\":{\"$date\":{\"$numberLong\":\"4098402000000\"}}}},\"autocommit\":false,\"startTransaction\":true}"
+      },
+      {
+        "collection": "admin_activity_events",
+        "command": "{\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":{\"$numberLong\":\"4098402000000\"}},\"actor_type\":\"system\",\"actor_id\":\"system:reward-schedule\",\"action\":\"reward.schedule_not_given\",\"entity_type\":\"scheduled_reward\",\"entity_id\":\"640517000000000000000065\",\"summary\":\"Scheduled reward not given at its time: key_conflict\",\"metadata\":{\"scheduled_id\":\"640517000000000000000065\",\"user_id\":\"640514000000000000000001\",\"code\":\"key_conflict\",\"reward_kind\":\"prize\",\"amount\":{\"$numberDouble\":\"121.01\"},\"currency\":\"THB\",\"pay_at\":\"2099-11-15T04:58:00.000Z\",\"given_by_id\":\"640518000000000000000001\"},\"_id\":{\"$oid\":\"f448a6d00305060402000001\"},\"__v\":{\"$numberInt\":\"0\"}}],\"ordered\":true,\"autocommit\":false}"
+      },
+      {
+        "collection": "$transaction",
+        "command": "{\"commitTransaction\":{\"$numberInt\":\"1\"},\"autocommit\":false}"
+      },
+      {
+        "collection": "scheduled_rewards",
+        "command": "{\"findAndModify\":\"scheduled_rewards\",\"query\":{\"$or\":[{\"lease_expires_at\":{\"$exists\":false}},{\"lease_expires_at\":{\"$lte\":{\"$date\":{\"$numberLong\":\"4098402000000\"}}}}],\"status\":\"scheduled\",\"pay_at\":{\"$lte\":{\"$date\":{\"$numberLong\":\"4098402000000\"}}},\"_id\":{\"$nin\":[{\"$oid\":\"640517000000000000000065\"}]}},\"remove\":false,\"new\":true,\"upsert\":false,\"sort\":{\"pay_at\":{\"$numberInt\":\"1\"},\"_id\":{\"$numberInt\":\"1\"}},\"update\":{\"$inc\":{\"attempts\":{\"$numberInt\":\"1\"}},\"$set\":{\"lease_token\":\"<lease token 2>\",\"lease_expires_at\":{\"$date\":{\"$numberLong\":\"4098402060000\"}},\"updatedAt\":{\"$date\":{\"$numberLong\":\"4098402000000\"}}}}}"
+      }
+    ],
+    "rows": {
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "__v": {
+              "$numberInt": "0"
+            },
+            "_id": {
+              "$oid": "f448a6d00305060402000001"
+            },
+            "action": "reward.schedule_not_given",
+            "actor_id": "system:reward-schedule",
+            "actor_type": "system",
+            "entity_id": "640517000000000000000065",
+            "entity_type": "scheduled_reward",
+            "metadata": {
+              "amount": {
+                "$numberDouble": "121.01"
+              },
+              "code": "key_conflict",
+              "currency": "THB",
+              "given_by_id": "640518000000000000000001",
+              "pay_at": "2099-11-15T04:58:00.000Z",
+              "reward_kind": "prize",
+              "scheduled_id": "640517000000000000000065",
+              "user_id": "640514000000000000000001"
+            },
+            "occurred_at": {
+              "$date": {
+                "$numberLong": "4098402000000"
+              }
+            },
+            "summary": "Scheduled reward not given at its time: key_conflict"
+          }
+        }
+      ],
+      "scheduled_rewards": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640517000000000000000065"
+            },
+            "admin_id": "640518000000000000000001",
+            "admin_name": "alice@example.invalid",
+            "amount_minor": {
+              "$numberInt": "12101"
+            },
+            "attempts": {
+              "$numberInt": "1"
+            },
+            "createdAt": {
+              "$date": {
+                "$numberLong": "4097174400000"
+              }
+            },
+            "currency": "THB",
+            "idempotency_effect_hash": "01a0ed4c4f7611e416ae8a1d66aad4157cbb50a9a4a2e807108d1efac4529a86",
+            "idempotency_key": "payout-key-101",
+            "not_given_code": "key_conflict",
+            "pay_at": {
+              "$date": {
+                "$numberLong": "4098401880000"
+              }
+            },
+            "reason": "Scheduled payout 101",
+            "reference": "REF-P101",
+            "reward_kind": "prize",
+            "settled_at": {
+              "$date": {
+                "$numberLong": "4098402000000"
+              }
+            },
+            "status": "not_given",
+            "updatedAt": {
+              "$date": {
+                "$numberLong": "4098402000000"
+              }
+            },
+            "user_id": {
+              "$oid": "640514000000000000000001"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

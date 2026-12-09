@@ -5,6 +5,9 @@ import {
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 
+import { MongoBrandReadAdapter } from '../brand/brand-read.mongo.adapter';
+import { MongoBrandWriteAdapter } from '../brand/brand-write.mongo.adapter';
+import { MongoCatalogBannersAdapter } from './catalog-banners.mongo.adapter';
 import { CatalogService } from './catalog.service';
 
 const TH_ACCESS: AdminGeoAccess = {
@@ -47,8 +50,13 @@ describe('CatalogService geo scope', () => {
     const service = new CatalogService(
       {} as never,
       {} as never,
-      brandModel as never,
-      offerModel as never,
+      new MongoBrandReadAdapter(
+        brandModel as never,
+        offerModel as never,
+        undefined as never,
+        undefined as never,
+      ),
+      new MongoBrandWriteAdapter(brandModel as never),
     );
 
     await service.listAdminShops({}, TH_ACCESS);
@@ -99,8 +107,13 @@ describe('CatalogService geo scope', () => {
     const service = new CatalogService(
       {} as never,
       {} as never,
-      brandModel as never,
-      offerModel as never,
+      new MongoBrandReadAdapter(
+        brandModel as never,
+        offerModel as never,
+        undefined as never,
+        undefined as never,
+      ),
+      new MongoBrandWriteAdapter(brandModel as never),
     );
 
     await expect(
@@ -119,7 +132,8 @@ describe('CatalogService geo scope', () => {
       findByIdAndUpdate: jest.fn(),
     };
     const service = new CatalogService(
-      bannerModel as never,
+      new MongoCatalogBannersAdapter(bannerModel as never),
+      {} as never,
       {} as never,
       {} as never,
     );

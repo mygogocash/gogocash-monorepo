@@ -403,10 +403,13 @@ describeLocalMongo(
     });
 
     beforeAll(async () => {
-      connection = await mongoose.createConnection(
-        localMongoDatabaseUri(baseMongoUri!, database),
-        { autoIndex: false, autoCreate: false, monitorCommands: true },
-      );
+      connection = await mongoose
+        .createConnection(localMongoDatabaseUri(baseMongoUri!, database), {
+          autoIndex: false,
+          autoCreate: false,
+          monitorCommands: true,
+        })
+        .asPromise();
       quests = connection.model(Quest.name, QuestSchema);
       users = connection.model(User.name, UserSchema);
       connection.model(Membership.name, MembershipSchema);

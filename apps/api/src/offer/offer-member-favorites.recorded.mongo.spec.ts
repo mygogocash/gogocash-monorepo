@@ -25,6 +25,7 @@ import { OfferService } from './offer.service';
 import { SpecificPageBannerMarketIndexReporter } from './specific-page-banner-market-index.reporter';
 import { exactCommandLog } from './testing/exact-command-log';
 import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
+import { MemberGuardAccountsModule } from 'src/auth/member-guard-accounts.module';
 
 /**
  * #6463 Part 11: the member's links (`POST /offer/my-offers`) and favorites
@@ -325,7 +326,11 @@ describeLocalMongo(
     // own reads are not in the step's commands.
     let quiet: Connection | undefined;
     const started = useRecordedApp('offer-member-favorites', baseMongoUri!, {
-      modules: [AdminGuardAccountsModule, OfferMemberFavoritesRecordedModule],
+      modules: [
+        AdminGuardAccountsModule,
+        MemberGuardAccountsModule,
+        OfferMemberFavoritesRecordedModule,
+      ],
       guards: [FirebaseAuthGuard, TermsAcceptanceGuard],
       user: caller,
       mongo: { monitorCommands: true },

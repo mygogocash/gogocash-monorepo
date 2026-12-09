@@ -5,8 +5,6 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { InjectConnection, InjectModel } from '@nestjs/mongoose';
-import type { Connection, Model } from 'mongoose';
 import { Types } from 'mongoose';
 
 import {
@@ -19,12 +17,11 @@ import {
   ADMIN_V2_REWARD_KEY_RELEASE_REASON_MAX_LENGTH,
   ADMIN_V2_REWARD_KEY_RELEASE_REASON_MESSAGE,
   ADMIN_V2_REWARD_KEY_SCHEDULED_MESSAGE,
-  type AdminV2RewardKeyRefusalCode,
   type AdminV2RewardKeyReleaseResponse,
 } from '@gogocash/contracts';
 
-import { User } from 'src/user/schemas/user.schema';
-import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
+import { TransactionPort } from 'src/data-access/transaction.port';
 import type { AdminActor } from '../activity/admin-activity.actor';
 import {
   AdminActivityService,
@@ -34,31 +31,17 @@ import {
   assertMintingIsHq,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
-import { WalletAdjustment } from '../wallets/schemas/wallet-adjustment.schema';
 import { rewardKeyText } from './reward-key-release';
 import {
-  RewardKeyRefusal,
-  RewardKeyRelease,
-  ensureRewardKeyIndexes,
-} from './schemas/reward-key.schema';
-import {
-  ScheduledReward,
-  ensureScheduledRewardIndexes,
-} from './schemas/scheduled-reward.schema';
+  RewardKeyReleasePort,
+  type RewardKeyRefusalRow,
+} from './reward-key-release.port';
 
 const REWARD_KEY_RELEASE_REASON_REQUIRED = 'REWARD_KEY_RELEASE_REASON_REQUIRED';
 const REWARD_KEY_NEVER_REFUSED = 'REWARD_KEY_NEVER_REFUSED';
 const REWARD_KEY_ALREADY_RELEASED = 'REWARD_KEY_ALREADY_RELEASED';
 const REWARD_KEY_RELEASE_BY_ASKER = 'REWARD_KEY_RELEASE_BY_ASKER';
 const REWARD_KEY_PAID = 'REWARD_KEY_PAID';
-
-type RefusalRow = {
-  idempotency_key: string;
-  user_id: Types.ObjectId;
-  actor_id: string;
-  actor_label: string;
-  code: AdminV2RewardKeyRefusalCode;
-};
 
 function alreadyReleased(): ConflictException {
   return new ConflictException({
@@ -67,17 +50,9 @@ function alreadyReleased(): ConflictException {
   });
 }
 
-function isDuplicateKeyError(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    (error as { code?: unknown }).code === 11000
-  );
-}
-
 function releasedActivity(
   releaseId: string,
-  refusal: RefusalRow,
+  refusal: RewardKeyRefusalRow,
   actor: AdminActor,
   reason: string,
 ): AppendActivityInput {
@@ -130,22 +105,16 @@ function releasedActivity(
  * Every grant reads the release after its own member lock and refuses the
  * key for good; a grant for another member is refused by the refusal record
  * (`assertRewardKeyOpen`). No switch: a release writes no money.
+ *
+ * #6405 Part 15b: the eight reads and writes are behind
+ * `RewardKeyReleasePort`, and the transaction runs on `TransactionPort`. The
+ * activity row still takes the run's MongoDB session (#6402).
  */
 @Injectable()
 export class RewardKeyReleaseService {
   constructor(
-    @InjectModel(RewardKeyRefusal.name)
-    private readonly refusalModel: Model<RewardKeyRefusal>,
-    @InjectModel(RewardKeyRelease.name)
-    private readonly releaseModel: Model<RewardKeyRelease>,
-    @InjectModel(User.name) private readonly userModel: Model<User>,
-    @InjectModel(Conversion.name)
-    private readonly conversionModel: Model<Conversion>,
-    @InjectModel(WalletAdjustment.name)
-    private readonly walletAdjustmentModel: Model<WalletAdjustment>,
-    @InjectModel(ScheduledReward.name)
-    private readonly scheduledRewardModel: Model<ScheduledReward>,
-    @InjectConnection() private readonly connection: Connection,
+    private readonly keys: RewardKeyReleasePort,
+    private readonly transactions: TransactionPort,
     private readonly adminActivity: AdminActivityService,
   ) {}
 
@@ -172,10 +141,7 @@ export class RewardKeyReleaseService {
       });
     }
 
-    const refusal = (await this.refusalModel
-      .findOne({ idempotency_key: key })
-      .lean()
-      .exec()) as RefusalRow | null;
+    const refusal = await this.keys.findRefusal(key);
     if (!refusal) {
       throw new NotFoundException({
         code: REWARD_KEY_NEVER_REFUSED,
@@ -183,11 +149,7 @@ export class RewardKeyReleaseService {
       });
     }
     // An early answer only: the transaction below decides.
-    const prior = await this.releaseModel
-      .findOne({ idempotency_key: key }, { _id: 1 })
-      .lean()
-      .exec();
-    if (prior) throw alreadyReleased();
+    if (await this.keys.hasCommittedRelease(key)) throw alreadyReleased();
     // Never the admin who asked for the reward (#3113), as the server
     // recorded that admin from the session of the refused send.
     if (refusal.actor_id === actor.id) {
@@ -199,81 +161,55 @@ export class RewardKeyReleaseService {
 
     // The unique index exists before the first release can be written, and
     // the later payouts' key index before the proof reads them by key.
-    await ensureRewardKeyIndexes(this.releaseModel);
-    await ensureScheduledRewardIndexes(this.scheduledRewardModel);
+    await this.keys.ensureReleaseIndexes();
     const memberId = new Types.ObjectId(String(refusal.user_id));
     const releaseId = new Types.ObjectId();
     const answer: { value?: AdminV2RewardKeyReleaseResponse } = {};
-    const session = await this.connection.startSession();
     try {
-      await session.withTransaction(async () => {
+      await this.transactions.run(async (tx) => {
         answer.value = undefined;
         // 1. The member lock every grant takes. No merge filter: a release
         //    pays nothing, it only meets a grant on this row. A member that
         //    does not exist has no row, and no grant can pay it either.
-        await this.userModel
-          .findOneAndUpdate(
-            { _id: memberId },
-            { $inc: { withdraw_lock_seq: 1 } },
-            { session, projection: { _id: 1 } },
-          )
-          .lean()
-          .exec();
+        await this.keys.lockMember(memberId.toHexString(), tx);
         // 2. Nothing recorded under the key for any member, read inside the
         //    transaction.
-        const conversion = await this.conversionModel
-          .findOne({ reward_idempotency_key: key }, { _id: 1 }, { session })
-          .lean()
-          .exec();
-        const record = conversion
-          ? null
-          : await this.walletAdjustmentModel
-              .findOne({ idempotency_key: key }, { _id: 1 }, { session })
-              .lean()
-              .exec();
-        if (conversion || record) {
+        const paid =
+          (await this.keys.hasRewardConversion(key, tx)) ||
+          (await this.keys.hasRewardRecord(key, tx));
+        if (paid) {
           throw new ConflictException({
             code: REWARD_KEY_PAID,
             message: ADMIN_V2_REWARD_KEY_PAID_MESSAGE,
           });
         }
-        const kept = await this.scheduledRewardModel
-          .findOne({ idempotency_key: key }, { _id: 1 }, { session })
-          .lean()
-          .exec();
-        if (kept) {
+        if (await this.keys.hasScheduledReward(key, tx)) {
           throw new ConflictException({
             code: REWARD_KEY_PAID,
             message: ADMIN_V2_REWARD_KEY_SCHEDULED_MESSAGE,
           });
         }
-        const releasedMeanwhile = await this.releaseModel
-          .findOne({ idempotency_key: key }, { _id: 1 }, { session })
-          .lean()
-          .exec();
-        if (releasedMeanwhile) throw alreadyReleased();
+        if (await this.keys.hasReleaseIn(key, tx)) throw alreadyReleased();
         // 3. The void, under the unique index on the key.
-        await this.releaseModel.create(
-          [
-            {
-              _id: releaseId,
-              idempotency_key: key,
-              user_id: memberId,
-              refusal_code: refusal.code,
-              asked_by_id: refusal.actor_id,
-              asked_by: refusal.actor_label,
-              released_by_id: actor.id,
-              released_by: actor.label,
-              reason,
-              released_at: now,
-            },
-          ],
-          { session },
+        await this.keys.insertRelease(
+          {
+            id: releaseId.toHexString(),
+            key,
+            userId: memberId.toHexString(),
+            refusalCode: refusal.code,
+            askedById: refusal.actor_id,
+            askedBy: refusal.actor_label,
+            releasedById: actor.id,
+            releasedBy: actor.label,
+            reason,
+            releasedAt: now,
+          },
+          tx,
         );
         // 4. Its Platform activity row, in the same transaction.
-        await this.adminActivity.appendRequired(
+        await this.adminActivity.appendRequiredInTx(
           releasedActivity(String(releaseId), refusal, actor, reason),
-          session,
+          tx,
         );
         answer.value = {
           key,
@@ -285,10 +221,8 @@ export class RewardKeyReleaseService {
       });
     } catch (error) {
       // Another release of this key committed first.
-      if (isDuplicateKeyError(error)) throw alreadyReleased();
+      if (error instanceof DuplicateKeyError) throw alreadyReleased();
       throw error;
-    } finally {
-      await session.endSession();
     }
     if (!answer.value) {
       throw new ConflictException('The reward key release was not committed.');

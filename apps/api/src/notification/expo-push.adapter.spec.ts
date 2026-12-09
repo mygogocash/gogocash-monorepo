@@ -369,4 +369,20 @@ describe('ExpoPushAdapter', () => {
       expect(receipts).not.toHaveBeenCalled();
     });
   });
+
+  it('bounds stalled sends below the outbox lease and marks them retryable (#6640)', async () => {
+    const client = fakeClient(() => new Promise<ExpoPushTicket[]>(() => {}));
+    const adapter = new ExpoPushAdapter(async () => client, 15);
+
+    const results = await adapter.send([target(1)], PAYLOAD);
+
+    expect(results).toEqual([
+      {
+        deviceId: target(1).deviceId,
+        transport: 'expo',
+        outcome: 'retryable',
+        reason: 'expo_timeout',
+      },
+    ]);
+  });
 });

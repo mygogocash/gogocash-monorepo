@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 import { projectFields } from 'src/test-support/project-fields';
 import { queryReturning } from 'src/test-support/query-returning';
 import { QuestConversionLifecycleService } from 'src/quest-task-engine/conversion-lifecycle.service';
+import { MongoConversionLifecycleAdapter } from 'src/quest-task-engine/conversion-lifecycle.mongo.adapter';
 import { isConfirmedConversion } from 'src/common/confirmed-conversion';
 
 import { ConversionIngestService } from './conversion-ingest.service';
@@ -218,10 +219,13 @@ function build(
   const quarantineModel = { updateOne: jest.fn().mockResolvedValue({}) };
   const lifecycle = new QuestConversionLifecycleService(
     { collection: jest.fn() } as never,
-    store.model as never,
-    { create: jest.fn() } as never,
-    quarantineModel as never,
-    { create: jest.fn() } as never,
+    new MongoConversionLifecycleAdapter(
+      store.model as never,
+      { create: jest.fn() } as never,
+      quarantineModel as never,
+      { create: jest.fn() } as never,
+      { collection: jest.fn() } as never,
+    ),
     {
       durableJournalRequired: jest.fn().mockResolvedValue(false),
       assertReady: jest.fn(),
@@ -1466,5 +1470,25 @@ describe('the daily pull accepts an order with no click record for a live member
     const needed = firstRead();
     await pullWith(needed.service, { conversion_status: 'approved' });
     expect(asksIfLive(needed.findMember.mock.calls)).toBe(true);
+  });
+
+  it('#6772: a held unmatched_attribution order matched later by a new link clears flagged and writes a hold_release receipt', async () => {
+    delete process.env[SWITCH];
+    const { service, row, deeplinks } = build(held(), {
+      members: LIVE_MEMBERS,
+    });
+    deeplinks.exists.mockResolvedValue({ _id: new Types.ObjectId() });
+
+    await pullWith(service, { conversion_status: 'approved' });
+
+    expect(row()).toMatchObject({
+      conversion_status: 'approved',
+      flagged: false,
+      hold_release: {
+        at: expect.any(Date),
+        by: 'authoritative_pull',
+        reason: 'unmatched_attribution',
+      },
+    });
   });
 });

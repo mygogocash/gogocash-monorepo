@@ -13,6 +13,7 @@ import {
 import { usePermissions } from "@/hooks/usePermissions";
 import { apiClient } from "@/lib/api";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { cryptoRandomBase36 } from "@/lib/securityPrimitives";
 import { isSuperadminApiRole } from "@/lib/rbac/roles";
 import type {
   BrandGroupingInput,
@@ -32,7 +33,7 @@ type BrandRef = { _id: string; name: string };
 function newRequestId(): string {
   const uuid = globalThis.crypto?.randomUUID?.();
   if (uuid) return uuid;
-  return `req-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  return `req-${Date.now().toString(36)}-${cryptoRandomBase36(8)}`;
 }
 
 function rate(value: number | null): string {

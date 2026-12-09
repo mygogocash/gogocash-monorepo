@@ -52,6 +52,9 @@
           },
           "retention_version": {
             "$exists": false
+          },
+          "retention_hold": {
+            "$ne": true
           }
         },
         "update": {
@@ -115,7 +118,10 @@
           "_id": {
             "$oid": "65f000000000000000000a04"
           },
-          "retention_version": 1
+          "retention_version": 1,
+          "retention_hold": {
+            "$ne": true
+          }
         },
         "update": {
           "$inc": {
@@ -178,7 +184,10 @@
           "_id": {
             "$oid": "65f000000000000000000a04"
           },
-          "retention_version": 2
+          "retention_version": 2,
+          "retention_hold": {
+            "$ne": true
+          }
         },
         "update": {
           "$inc": {
@@ -241,7 +250,10 @@
           "_id": {
             "$oid": "65f000000000000000000a04"
           },
-          "retention_version": 3
+          "retention_version": 3,
+          "retention_hold": {
+            "$ne": true
+          }
         },
         "update": {
           "$inc": {

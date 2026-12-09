@@ -516,7 +516,7 @@ describe('Bank of Thailand daily rate (#3097 D7)', () => {
         jsonResponse(botPayload(dayRows(code, name, mid))),
       );
 
-      await expect({
+      expect({
         code,
         mid,
         table: await fetchBotFxRates(code, ctx(fetchImpl)),
@@ -531,7 +531,7 @@ describe('Bank of Thailand daily rate (#3097 D7)', () => {
         jsonResponse(botPayload(dayRows(code, name, mid))),
       );
 
-      await expect({
+      expect({
         code,
         table: await fetchBotFxRates(code, ctx(fetchImpl)),
       }).toEqual({ code, table: null });

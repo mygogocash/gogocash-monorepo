@@ -19,6 +19,7 @@ import { wantsJson } from 'src/common/wants-json';
 import { readTapClient } from 'src/tracking-tap/tap-client';
 
 import { SponsorGoService } from './sponsor-go.service';
+import { assertSafeHttpRedirectUrl } from './sponsor-redirect-url';
 
 /**
  * Public short-link hop for sponsored missions (#2464).
@@ -79,6 +80,7 @@ export class SponsorGoController {
       });
       return;
     }
+    assertSafeHttpRedirectUrl(result.location);
     res.redirect(302, result.location);
   }
 }

@@ -9,7 +9,10 @@ import {
 import { Types } from 'mongoose';
 
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
-import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import {
+  MongoTransactionAdapter,
+  mongoSessionOf,
+} from 'src/data-access/transaction.mongo.adapter';
 
 import type { AdminGeoAccess } from '../scope/admin-geo-scope';
 import { HQ_ACCESS } from '../scope/admin-geo-scope';
@@ -453,13 +456,18 @@ describe('ShopLinksXtraImportService on ShopLinksPort (#6402 Part 30)', () => {
       startSession: async () => session,
     } as never);
     const run = jest.spyOn(transactions, 'run');
-    const appendRequired = jest.fn().mockResolvedValue(undefined);
+    const recordedSessions: unknown[] = [];
+    const appendRequired = jest.fn(async (_entry: unknown, tx: unknown) => {
+      if (tx && typeof tx === 'object' && 'kind' in tx) {
+        recordedSessions.push(mongoSessionOf(tx as never));
+      }
+    });
     const service = new ShopLinksXtraImportService(
       port as unknown as ShopLinksPort,
-      { appendRequired } as never,
+      { appendRequiredInTx: appendRequired } as never,
       transactions,
     );
-    return { service, port, run, session, appendRequired };
+    return { service, port, run, session, appendRequired, recordedSessions };
   }
   const applied = async (importXtraShops: jest.Mock) => {
     const on = importOn(importXtraShops);
@@ -479,9 +487,8 @@ describe('ShopLinksXtraImportService on ShopLinksPort (#6402 Part 30)', () => {
   };
 
   it("writes the plan in the run and records it with the run's session", async () => {
-    const { outcome, port, run, session, appendRequired } = await applied(
-      jest.fn().mockResolvedValue({ inserted: 1, matched: 1 }),
-    );
+    const { outcome, port, run, session, appendRequired, recordedSessions } =
+      await applied(jest.fn().mockResolvedValue({ inserted: 1, matched: 1 }));
     expect(outcome).toEqual({
       value: expect.objectContaining({ created: 1, updated: 1, skipped: 0 }),
     });
@@ -493,7 +500,7 @@ describe('ShopLinksXtraImportService on ShopLinksPort (#6402 Part 30)', () => {
     expect(write.create).toHaveLength(1);
     expect(write.update).toHaveLength(1);
     expect(appendRequired).toHaveBeenCalledTimes(1);
-    expect(appendRequired.mock.calls[0][1]).toBe(session);
+    expect(recordedSessions).toEqual([session]);
   });
 
   it('answers 409, and records nothing, when one new link fewer was stored than planned', async () => {

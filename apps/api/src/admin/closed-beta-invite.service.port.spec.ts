@@ -175,9 +175,8 @@ describe('closed-beta invite wiring (#6402 Part 8)', () => {
   });
 
   it('the provider binds the port to the MongoDB adapter, which injects the User model', async () => {
-    expect(CLOSED_BETA_INVITE_PORT_PROVIDER).toStrictEqual({
+    expect(CLOSED_BETA_INVITE_PORT_PROVIDER).toMatchObject({
       provide: ClosedBetaInvitePort,
-      useClass: MongoClosedBetaInviteAdapter,
     });
     const moduleRef = await Test.createTestingModule({
       providers: [

@@ -1,12 +1,10 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { PrismaPg } from '@prisma/adapter-pg';
-import { raw, sqltag as sql } from '@prisma/client/runtime/client';
 import { Types } from 'mongoose';
 import type { Pool } from 'pg';
 
-import { generatePrismaClient } from 'src/data-access/postgres/generate-prisma-client';
+import { DirectPgTransactionAdapter } from 'src/data-access/postgres/pg-sql';
 import { PostgresTransactionAdapter } from 'src/data-access/postgres/transaction.postgres.adapter';
 import { sqlStateOf } from 'src/data-access/postgres/transaction-retry';
 import { uniqueViolationName } from 'src/data-access/postgres/unique-violation-name';
@@ -22,10 +20,7 @@ import {
 
 import { describePointPortContract } from './point.port.contract';
 import { PointKeyTakenError, type NewPoint } from './point.port';
-import {
-  PointPostgresAdapter,
-  type PointPrisma,
-} from './point.postgres.adapter';
+import { PointPostgresAdapter } from './point.postgres.adapter';
 
 /**
  * #6602 Part 4: the Point port on a PostgreSQL 19, running the same contract
@@ -40,12 +35,6 @@ if (skipReason !== null) {
 
 const MIGRATION = '0003_points.sql';
 const TABLE = 'points';
-const API_DIR = path.resolve(__dirname, '../..');
-
-/** The generated client is loaded at run time, as the base branch's specs do. */
-interface PrismaHandle extends PointPrisma {
-  $disconnect(): Promise<void>;
-}
 
 /**
  * Runs one migration file in one transaction with the tables created in
@@ -75,22 +64,6 @@ async function applyMigration(
   }
 }
 
-/**
- * What the server said, as Prisma's wrapped driver error carries it. The
- * SQLSTATE is read the way the transaction adapter reads it. A CHECK
- * violation has no constraint field on the error (only a unique violation
- * does, see `uniqueViolationName`): the constraint name is in the redacted
- * driver message, which keeps it on purpose (`redacted-driver-error.ts`).
- */
-function driverMessageOf(error: unknown): string | undefined {
-  const message = (
-    error as {
-      meta?: { driverAdapterError?: { cause?: { message?: unknown } } };
-    }
-  )?.meta?.driverAdapterError?.cause?.message;
-  return typeof message === 'string' ? message : undefined;
-}
-
 describePostgres('PointPostgresAdapter on PostgreSQL (#6602)', () => {
   jest.setTimeout(120_000);
   let server: TestPostgres;
@@ -98,27 +71,13 @@ describePostgres('PointPostgresAdapter on PostgreSQL (#6602)', () => {
   let brokenSchema: string;
   let pool: Pool;
   let reads: Pool;
-  let prisma: PrismaHandle;
-  let PrismaClientCtor: new (options: { adapter: unknown }) => PrismaHandle;
 
   beforeAll(async () => {
-    generatePrismaClient();
     server = await startTestPostgres();
     schema = await server.createSchema('main');
     brokenSchema = await server.createSchema('broken');
     pool = server.newPool(4);
     reads = server.newPool(1);
-    // @prisma/adapter-pg types its pool from its own @types/pg (see
-    // prisma-client.spec.ts), hence the cast.
-    const generated = (await import(
-      path.join(API_DIR, 'node_modules', '.generated', 'prisma', 'client.ts')
-    )) as {
-      PrismaClient: new (options: { adapter: unknown }) => PrismaHandle;
-    };
-    PrismaClientCtor = generated.PrismaClient;
-    prisma = new generated.PrismaClient({
-      adapter: new PrismaPg(server.newPool(4) as never),
-    });
     await applyMigration(server.newPool(1), MIGRATION, schema);
     // A view every read of which fails (division by zero) and which takes no
     // write (a view like this is not updatable).
@@ -128,11 +87,10 @@ describePostgres('PointPostgresAdapter on PostgreSQL (#6602)', () => {
   });
 
   afterAll(async () => {
-    await prisma?.$disconnect().catch(() => undefined);
     await server?.stop();
   });
 
-  const port = () => new PointPostgresAdapter(prisma, schema);
+  const port = () => new PointPostgresAdapter(pool, schema);
   const transactions = () => new PostgresTransactionAdapter(pool);
   const asId = (id: unknown, kind: unknown) =>
     kind === 'objectid' ? new Types.ObjectId(String(id)) : id;
@@ -191,10 +149,55 @@ describePostgres('PointPostgresAdapter on PostgreSQL (#6602)', () => {
         ],
       );
     },
-    brokenPort: () => new PointPostgresAdapter(prisma, brokenSchema),
+    brokenPort: () => new PointPostgresAdapter(pool, brokenSchema),
     transientError: () =>
       Object.assign(new Error('planned transient failure'), { code: '40001' }),
   }));
+
+  describe('DirectPgTransactionAdapter compatibility', () => {
+    beforeEach(async () => {
+      await reads.query(`TRUNCATE "${schema}".${TABLE}`);
+    });
+
+    it('inserts, reads in-tx, and maps duplicate key to PointKeyTakenError', async () => {
+      const directTx = new DirectPgTransactionAdapter(pool);
+      const adapter = port();
+      const userId = new Types.ObjectId();
+
+      const inside = await directTx.run(async (tx) => {
+        const saved = await adapter.insert(
+          {
+            user_id: userId,
+            point: 15,
+            type: 'add',
+            action: 'daily_checkin',
+            idempotency_key: 'direct-pg-key',
+          },
+          tx,
+        );
+        const found = await adapter.findByKey('direct-pg-key', tx);
+        return { saved, found };
+      });
+
+      expect(inside.found?._id).toEqual(inside.saved._id);
+      expect(inside.found?.point).toBe(15);
+
+      await expect(
+        directTx.run((tx) =>
+          adapter.insert(
+            {
+              user_id: userId,
+              point: 20,
+              type: 'add',
+              action: 'daily_checkin',
+              idempotency_key: 'direct-pg-key',
+            },
+            tx,
+          ),
+        ),
+      ).rejects.toBeInstanceOf(PointKeyTakenError);
+    });
+  });
 
   describe('what the table keeps', () => {
     beforeEach(async () => {
@@ -322,8 +325,8 @@ describePostgres('PointPostgresAdapter on PostgreSQL (#6602)', () => {
       // nor a cast error (22P02).
       const refused = await put(row({ point: NaN })).catch((e: unknown) => e);
       expect(sqlStateOf(refused)).toBe('23514');
-      expect(driverMessageOf(refused)).toContain(
-        'constraint point_point_not_nan',
+      expect((refused as { constraint?: unknown }).constraint).toBe(
+        'point_point_not_nan',
       );
       const count = await reads.query(
         `SELECT count(*) FROM "${schema}".${TABLE}`,
@@ -410,7 +413,7 @@ describePostgres('PointPostgresAdapter on PostgreSQL (#6602)', () => {
     });
 
     /**
-     * Runs `run` with an adapter whose connections (the Prisma client's and
+     * Runs `run` with an adapter whose connections (the adapter pool's and
      * the transaction adapter's) start in `zone`, checked with `SHOW`.
      */
     async function onZone(
@@ -422,21 +425,18 @@ describePostgres('PointPostgresAdapter on PostgreSQL (#6602)', () => {
     ): Promise<void> {
       await withSessionTimeZone(zone, async () => {
         const txPool = server.newPool(1);
-        const client = new PrismaClientCtor({
-          adapter: new PrismaPg(server.newPool(1) as never),
-        });
+        const adapterPool = server.newPool(1);
         try {
           const shown = await txPool.query('SHOW TimeZone');
           expect(shown.rows).toEqual([{ TimeZone: zone }]);
-          expect(await client.$queryRaw(sql`SHOW TimeZone`)).toEqual([
-            { TimeZone: zone },
-          ]);
+          const adapterShown = await adapterPool.query('SHOW TimeZone');
+          expect(adapterShown.rows).toEqual([{ TimeZone: zone }]);
           await run({
-            adapter: new PointPostgresAdapter(client, schema),
+            adapter: new PointPostgresAdapter(adapterPool, schema),
             transactions: new PostgresTransactionAdapter(txPool),
           });
         } finally {
-          await client.$disconnect().catch(() => undefined);
+          await adapterPool.end().catch(() => undefined);
           await txPool.end().catch(() => undefined);
         }
       });
@@ -541,32 +541,23 @@ describePostgres('PointPostgresAdapter on PostgreSQL (#6602)', () => {
   });
 
   describe('a real unique violation', () => {
-    it("reaches the adapter as the driver's own error, with the index at meta.driverAdapterError, and is this table's duplicate", async () => {
+    it("reaches the adapter as the driver's own error, with the constraint on `constraint`, and is this table's duplicate", async () => {
       await reads.query(`TRUNCATE "${schema}".${TABLE}`);
       const insertRow = () =>
-        prisma.$queryRaw(
-          sql`INSERT INTO ${raw(`"${schema}".${TABLE}`)}
-                (id, user_id, user_id_kind, point, type, action, idempotency_key)
-              VALUES (${new Types.ObjectId().toHexString()}, 'u', 'string',
-                      1, 'add', 'signup', 'same-key')`,
+        pool.query(
+          `INSERT INTO "${schema}".${TABLE}
+             (id, user_id, user_id_kind, point, type, action, idempotency_key)
+           VALUES ($1, 'u', 'string', 1, 'add', 'signup', 'same-key')`,
+          [new Types.ObjectId().toHexString()],
         );
       await insertRow();
       const error = await insertRow().then(
         () => undefined,
         (e: unknown) => e,
       );
-      // Shape 1, not the bare `constraint` field of the second shape.
-      expect(
-        (
-          error as {
-            meta?: {
-              driverAdapterError?: {
-                cause?: { constraint?: { index?: string } };
-              };
-            };
-          }
-        ).meta?.driverAdapterError?.cause?.constraint?.index,
-      ).toBe('uniq_point_idempotency_key');
+      expect((error as { constraint?: unknown }).constraint).toBe(
+        'uniq_point_idempotency_key',
+      );
       expect(uniqueViolationName(error)).toBe('uniq_point_idempotency_key');
     });
   });

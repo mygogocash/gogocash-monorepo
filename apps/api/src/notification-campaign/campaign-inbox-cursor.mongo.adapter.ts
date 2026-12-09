@@ -1,4 +1,4 @@
-import { Injectable, type Provider } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
 
@@ -79,9 +79,3 @@ export class MongoCampaignInboxCursorAdapter extends CampaignInboxCursorPort {
     return result.deletedCount ?? 0;
   }
 }
-
-/** The inbox cursor port, on MongoDB, for a module's providers. */
-export const CAMPAIGN_INBOX_CURSOR_PORT_PROVIDER: Provider = {
-  provide: CampaignInboxCursorPort,
-  useClass: MongoCampaignInboxCursorAdapter,
-};

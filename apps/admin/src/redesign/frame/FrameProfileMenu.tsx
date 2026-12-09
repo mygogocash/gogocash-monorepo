@@ -6,7 +6,7 @@ import { signOut, useSession } from "next-auth/react";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { isAdminDirectApiEnabled } from "@/lib/adminDirectApi";
-import { performAdminSignOut } from "@/lib/adminSignOut";
+import { performHostAwareAdminSignOut } from "@/lib/adminSignOut";
 import { apiClient } from "@/lib/api";
 
 import Dialog from "../ui/Dialog";
@@ -109,17 +109,16 @@ export default function FrameProfileMenu({
     setSigningOut(true);
     setSignOutError("");
     try {
-      await performAdminSignOut({
+      await performHostAwareAdminSignOut({
+        hostname: window.location.hostname,
         directApi: isAdminDirectApiEnabled(),
         revokeDirectSession: () => apiClient.logoutDirectAdminSession(),
         revokeBffSession: () => apiClient.logoutBffAdminSession(),
-        nextAuthSignOut: async () => {
-          await signOut({ callbackUrl: "/signin" });
-        },
+        nextAuthSignOut: (options) => signOut(options),
         clearMockSession: () =>
           window.localStorage.removeItem("mock_authenticated"),
-        redirectToSignIn: () => {
-          window.location.href = "/signin";
+        navigate: (url) => {
+          window.location.assign(url);
         },
       });
     } catch {
