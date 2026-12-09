@@ -54,6 +54,12 @@ Each token is in `tokens.json` (the `motion` group) and in `apps/admin/src/app/g
 - Move things in CSS with `transition-ggc`. If an element moves on Tailwind's own `transition`, `transition-all` or `transition-transform`, give it `motion-reduce:transition-none` on the same line, as the side panel and the switch thumbs do. Those lists keep transform under reduced motion (see below).
 - Never a raw `duration-200`, `ease-out` or `[transition-duration:…]` under `apps/admin/src/redesign/`. The redesign guards refuse them (rule `raw-motion`), because they skip the reduced-motion rule below. A permanently correct exception takes `// guard-ok: raw-motion <reason>` on its line or the line above.
 
+## Motion extras (`motion-extras` piece)
+
+The owner reviewed the customer app's motion against the admin on 6 Dec 2026 and approved five moments the admin did not have yet. They sit behind the design-mix piece `motion-extras`, so production keeps today's motion until that piece is turned on. Each follows the tokens above and the reduced-motion rules below.
+
+- **E. Page changes.** With the piece on, `PageTransition` plays `page-transition-enter-kit` (and `-fade-kit`): the page rises 8px and fades in on `duration-glide` and `ease-glide`, the customer app's base timing. Under reduced motion it only fades, on `duration-micro`, linear. With the piece off, the classic 0.3 s entrance is unchanged.
+
 ## Reduced motion
 
 When the admin's system asks for reduced motion (`prefers-reduced-motion: reduce`), each utility changes on its own:
