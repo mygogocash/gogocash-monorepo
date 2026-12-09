@@ -918,7 +918,8 @@ describe("EditQuestPage: General, fresh review round 1", () => {
     expect(thaiBox()).toHaveAccessibleDescription(
       /The Thai card line is 160 characters at most, each Thai mark counted\./,
     );
-    expect(document.activeElement).not.toBe(document.body);
+    // The over-long box itself takes focus, so the admin lands on it.
+    await waitFor(() => expect(document.activeElement).toBe(thaiBox()));
 
     fireEvent.change(thaiBox(), { target: { value: thai.slice(0, 160) } });
     expect(thaiBox()).toHaveAccessibleDescription(/160 of 160 characters/);
@@ -957,6 +958,30 @@ describe("EditQuestPage: General, fresh review round 1", () => {
       campaign_revision: "3",
       expected_config_revision: "8",
     });
+  });
+
+  it("given another admin's save that moved a date within the same minute > still says so, Save off, nothing older sent", async () => {
+    const user = userEvent.setup();
+    const client = appClient();
+    renderPage(client);
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    await user.type(field("Name"), "!");
+    // 00:00:00 to 00:00:30 in Bangkok: the box shows the same minute, but the
+    // stored instant moved, and a save would write the old one back.
+    api.list.mockResolvedValue([
+      quest({ start_date: "2026-12-31T17:00:30.000Z", campaign_revision: 4 }),
+    ]);
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    expect(
+      await screen.findByText(
+        /Someone else saved this quest while you were editing/,
+      ),
+    ).toBeTruthy();
+    expect(saveButton().disabled).toBe(true);
+    await user.click(saveButton());
+    expect(api.save).not.toHaveBeenCalled();
   });
 
   it("given another admin's save that changed this step's words > still says so, Save off", async () => {

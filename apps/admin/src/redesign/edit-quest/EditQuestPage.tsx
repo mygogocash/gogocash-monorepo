@@ -594,6 +594,7 @@ function GeneralEditor({
         value={{ th: draft.cardTh, en: draft.cardEn }}
         maxCharacters={CARD_LINE_MAX}
         countAs="server"
+        ids={{ th: fieldId("cardTh"), en: fieldId("cardEn") }}
         errors={{ th: problemFor("cardTh"), en: problemFor("cardEn") }}
         disabled={textOff}
         hint="Shown on the member's quest card."
