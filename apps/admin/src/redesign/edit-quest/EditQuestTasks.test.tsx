@@ -101,6 +101,9 @@ function offer(id: string, name: string): Offer {
 
 const LAZADA = offer("o1", "Lazada TH");
 const SHOPEE = offer("o2", "Shopee TH");
+// Stored on the extra tasks only, so the brands a new task picks stay free.
+const BIG_C = offer("o5", "Big C TH");
+const TOPS = offer("o6", "Tops TH");
 
 // 15/12/2026 12:00 in Bangkok: before the fixture's end (31/01/2027), so a
 // start set ten minutes after it is always a valid, future start.
@@ -147,6 +150,27 @@ function quest(over: Partial<ResponseQuestDate> = {}): ResponseQuestDate {
         enabled: true,
         completion_rule: "account_created",
         wording_en: "Invite a friend",
+        wording_th: "",
+      },
+      // The API needs five enabled tasks on a quest that has not started.
+      {
+        task_key: "k4",
+        task_type: "brand_purchase",
+        points: 150,
+        sort_order: 3,
+        enabled: true,
+        offer: BIG_C,
+        wording_en: "Shop Big C once this month",
+        wording_th: "",
+      },
+      {
+        task_key: "k5",
+        task_type: "brand_purchase",
+        points: 120,
+        sort_order: 4,
+        enabled: true,
+        offer: TOPS,
+        wording_en: "Shop Tops once this month",
         wording_th: "",
       },
     ],
@@ -331,8 +355,8 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue({ data: [LAZADA, SHOPEE], total: 2 });
   api.tiers.mockReset().mockResolvedValue([
-    { id: "silver", name: "Silver" },
-    { id: "gold", name: "Gold" },
+    { id: "silver", name: "Silver", isActive: true },
+    { id: "gold", name: "Gold", isActive: true },
   ]);
   perms.apiRole = "superadmin";
   perms.canMutateGlobal = true;
@@ -349,7 +373,7 @@ describe("EditQuestPage: Tasks, the stored list", () => {
     renderPage();
     const form = await openForm();
     const list = rows(form);
-    expect(list).toHaveLength(3);
+    expect(list).toHaveLength(5);
     expect(list[0]?.textContent).toContain("Push on brand");
     expect(list[0]?.textContent).toContain("Lazada TH");
     expect(list[0]?.textContent).toContain("200 points");
@@ -382,7 +406,7 @@ describe("EditQuestPage: Tasks, who can change what", () => {
     perms.apiRole = "approver";
     renderPage();
     const form = await tasksForm();
-    expect(rows(form)).toHaveLength(3);
+    expect(rows(form)).toHaveLength(5);
     expect(
       within(form).queryByRole("button", { name: /^Edit task / }),
     ).toBeNull();
@@ -475,7 +499,13 @@ describe("EditQuestPage: Tasks, Save", () => {
     });
     // Backup brands switched off are sent back as stored.
     expect(body.hidden_backup_offer_ids).toEqual(["o9"]);
-    expect(body.tasks.map((task) => task.task_key)).toEqual(["k1", "k2", "k3"]);
+    expect(body.tasks.map((task) => task.task_key)).toEqual([
+      "k1",
+      "k2",
+      "k3",
+      "k4",
+      "k5",
+    ]);
     expect(body.tasks[0]).toMatchObject({
       task_type: "brand_purchase",
       offer: "o1",
@@ -498,7 +528,7 @@ describe("EditQuestPage: Tasks, Save", () => {
       reread.resolve([saved]);
     });
     const done = await within(form).findByText(
-      "GGQ January 2027: tasks saved. The quest has 3 tasks.",
+      "GGQ January 2027: tasks saved. The quest has 5 tasks.",
     );
     await waitFor(() =>
       expect(document.activeElement).toBe(done.closest("[tabindex]")),
@@ -516,13 +546,13 @@ describe("EditQuestPage: Tasks, Save", () => {
         name: "Remove task 2, Reach spend amount",
       }),
     );
-    expect(rows(form)).toHaveLength(2);
-    expect(document.activeElement?.textContent).toBe("2 tasks");
+    expect(rows(form)).toHaveLength(4);
+    expect(document.activeElement?.textContent).toBe("4 tasks");
     expect(document.activeElement).toHaveAttribute("tabindex", "-1");
     await userEvent.click(
       within(form).getByRole("button", { name: "Add task" }),
     );
-    const editor = within(form).getByRole("region", { name: "Task 3" });
+    const editor = within(form).getByRole("region", { name: "Task 5" });
     await within(editor).findByRole("option", { name: "Shopee TH" });
     await userEvent.selectOptions(within(editor).getByLabelText("Brand"), "o2");
     await userEvent.click(saveTasks(form));
@@ -531,10 +561,12 @@ describe("EditQuestPage: Tasks, Save", () => {
     expect(body.tasks.map((task) => task.task_key ?? "new")).toEqual([
       "k1",
       "k3",
+      "k4",
+      "k5",
       "new",
     ]);
     // A blank line on a brand task takes the brand's default.
-    expect(body.tasks[2]).toMatchObject({
+    expect(body.tasks[4]).toMatchObject({
       task_type: "brand_purchase",
       offer: "o2",
       points: 50,
@@ -550,7 +582,7 @@ describe("EditQuestPage: Tasks, Save", () => {
     );
     await userEvent.click(within(form).getByRole("button", { name: "Done" }));
     await userEvent.click(saveTasks(form));
-    const editor = await within(form).findByRole("region", { name: "Task 4" });
+    const editor = await within(form).findByRole("region", { name: "Task 6" });
     expect(
       within(editor).getByText("Every push-on-brand task needs a brand."),
     ).toBeTruthy();
@@ -662,7 +694,7 @@ describe("EditQuestPage: Tasks, Save", () => {
     await within(form).findByLabelText("Gold");
     view.unmount();
     // Gold is removed while the operator is away; the next read is slow.
-    const tiers = deferred<{ id: string; name: string }[]>();
+    const tiers = deferred<{ id: string; name: string; isActive: boolean }[]>();
     api.tiers.mockReturnValue(tiers.promise);
     renderPage(client);
     form = await openForm();
@@ -674,7 +706,7 @@ describe("EditQuestPage: Tasks, Save", () => {
     // The cached list is not offered while the fresh one is out.
     expect(within(form).queryByLabelText("Gold")).toBeNull();
     await act(async () => {
-      tiers.resolve([{ id: "silver", name: "Silver" }]);
+      tiers.resolve([{ id: "silver", name: "Silver", isActive: true }]);
     });
     expect(await within(form).findByLabelText("Silver")).toBeTruthy();
     expect(within(form).queryByLabelText("Gold")).toBeNull();
@@ -697,6 +729,8 @@ describe("EditQuestPage: Tasks, Save", () => {
       "k3",
       "k1",
       "k2",
+      "k4",
+      "k5",
     ]);
   });
 
@@ -1006,7 +1040,7 @@ describe("EditQuestPage: Tasks, Save", () => {
     await userEvent.click(
       within(form).getByRole("button", { name: "Add task" }),
     );
-    const editor = within(form).getByRole("region", { name: "Task 4" });
+    const editor = within(form).getByRole("region", { name: "Task 6" });
     await within(editor).findByRole("option", { name: "Shopee TH" });
     await userEvent.selectOptions(within(editor).getByLabelText("Brand"), "o2");
     api.offers.mockResolvedValue({
@@ -1014,8 +1048,8 @@ describe("EditQuestPage: Tasks, Save", () => {
       total: 2,
     });
     await userEvent.type(within(editor).getByLabelText(/^Find a brand/), "laz");
-    // Wait for the new search's own answer: the old list stays drawn while
-    // it is out, so only a brand it alone lists proves it has landed.
+    // Wait for the new search's own answer: only a brand it alone lists
+    // proves it has landed.
     await within(editor).findByRole("option", { name: "Lazada Mall" });
     expect(api.offers).toHaveBeenLastCalledWith(
       expect.objectContaining({ search: "laz" }),
@@ -1024,7 +1058,7 @@ describe("EditQuestPage: Tasks, Save", () => {
       within(editor).getByRole("option", { name: "Shopee TH" }),
     ).toBeTruthy();
     expect(within(editor).queryByText("Brand not in the list")).toBeNull();
-    expect(rows(form)[3]?.textContent).toContain("Shopee TH");
+    expect(rows(form)[5]?.textContent).toContain("Shopee TH");
   });
 
   it("given the brand list is refused > the server's words, with no search again", async () => {
@@ -1036,7 +1070,7 @@ describe("EditQuestPage: Tasks, Save", () => {
     await userEvent.click(
       within(form).getByRole("button", { name: "Add task" }),
     );
-    const editor = within(form).getByRole("region", { name: "Task 4" });
+    const editor = within(form).getByRole("region", { name: "Task 6" });
     expect(
       await within(editor).findByText(
         "Your role cannot read the shop catalogue.",
@@ -1168,12 +1202,12 @@ describe("EditQuestPage: Tasks, a save with no clear answer", () => {
     await userEvent.click(
       within(form).getByRole("button", { name: "Add task" }),
     );
-    const editor = within(form).getByRole("region", { name: "Task 4" });
+    const editor = within(form).getByRole("region", { name: "Task 6" });
     await within(editor).findByRole("option", { name: "Shopee TH" });
     await userEvent.selectOptions(within(editor).getByLabelText("Brand"), "o2");
     await userEvent.click(saveTasks(form));
     await within(form).findByRole("button", { name: /try again/i });
-    expect(sentTasks(0).tasks[3]?.wording_en).toBe(
+    expect(sentTasks(0).tasks[5]?.wording_en).toBe(
       "Make an order on Shopee TH",
     );
     view.unmount();
@@ -2214,7 +2248,7 @@ describe("EditQuestTasks: review round 7", () => {
     await userEvent.click(
       within(form).getByRole("button", { name: "Add task" }),
     );
-    const editor = within(form).getByRole("region", { name: "Task 4" });
+    const editor = within(form).getByRole("region", { name: "Task 6" });
     await within(editor).findByRole("option", { name: "Shopee TH" });
     await userEvent.selectOptions(within(editor).getByLabelText("Brand"), "o2");
     await userEvent.click(saveTasks(form));
@@ -2292,6 +2326,8 @@ describe("EditQuestPage: Tasks, fresh review round 1", () => {
       "k1-r8",
       "k2-r8",
       "k3-r8",
+      "k4-r8",
+      "k5-r8",
     ]);
     expect(body.tasks[0]).toMatchObject({ points: 250 });
   });
@@ -2320,5 +2356,225 @@ describe("EditQuestPage: Tasks, fresh review round 1", () => {
       }),
     ).toBeTruthy();
     expect(saveOff(form)).toBe(true);
+  });
+});
+
+describe("EditQuestTasks: CodeRabbit round on #7485", () => {
+  const running = () =>
+    caps({
+      can_edit_task_economics: false,
+      can_edit_task_economics_live: true,
+    });
+
+  it("never offers Partner action as a task type: the task save refuses it", async () => {
+    renderPage();
+    const form = await openForm();
+    const editor = await editTask(form, 0);
+    const names = within(within(editor).getByLabelText("Task type"))
+      .getAllByRole("option")
+      .map((option) => option.textContent);
+    expect(names).not.toContain("Partner action");
+    expect(names).toContain("Reach spend amount");
+  });
+
+  it("given four tasks switched on before the start > says the API's minimum, focuses it, sends nothing", async () => {
+    renderPage();
+    const form = await openForm();
+    await userEvent.click(
+      within(rows(form)[4] as HTMLElement).getByRole("button", {
+        name: /^Remove task 5, /,
+      }),
+    );
+    await userEvent.click(saveTasks(form));
+    const alert = within(form).getByText(
+      "A quest needs at least 5 tasks switched on before it starts. This list has 4; switched-off tasks do not count.",
+    );
+    expect(alert).toHaveAttribute("role", "alert");
+    expect(document.activeElement).toBe(alert);
+    expect(api.saveTasks).not.toHaveBeenCalled();
+  });
+
+  it("given a referral task with its cap cleared before the start > asks for the cap, sends nothing", async () => {
+    renderPage();
+    const form = await openForm();
+    const cap = within(form).getByLabelText(/^Max referrals per member/);
+    await userEvent.clear(cap);
+    await userEvent.click(saveTasks(form));
+    expect(
+      await within(form).findByText(
+        "A friend referral task needs a limit on how many friends each member can score. Enter 1 or more, or switch the referral task off.",
+      ),
+    ).toBeTruthy();
+    expect(document.activeElement).toBe(cap);
+    expect(api.saveTasks).not.toHaveBeenCalled();
+  });
+
+  it("given a running brand-only quest > a spend task is refused here, as the API would", async () => {
+    const legacy = quest({
+      reward_model: "legacy_v1",
+      reward_caps: { max_awards_per_user: null, max_referrals_per_user: null },
+    });
+    legacy.tasks = legacy.tasks?.filter(
+      (task) => task.task_type === "brand_purchase",
+    );
+    api.list.mockResolvedValue([legacy]);
+    api.effective.mockResolvedValue(running());
+    renderPage();
+    const form = await openForm();
+    const editor = await editTask(form, 1);
+    await userEvent.selectOptions(
+      within(editor).getByLabelText("Task type"),
+      "spend_target",
+    );
+    await userEvent.click(saveTasks(form));
+    expect(
+      await within(form).findByText(
+        /^This quest started with brand tasks only, so it cannot take a spend/,
+      ),
+    ).toBeTruthy();
+    expect(api.saveTasks).not.toHaveBeenCalled();
+  });
+
+  it("given an unclear save that moved a brand-only quest to task_v2, then the quest started > Send again is gone, Check stays", async () => {
+    const legacy = quest({
+      reward_model: "legacy_v1",
+      reward_caps: { max_awards_per_user: null, max_referrals_per_user: null },
+    });
+    legacy.tasks = legacy.tasks?.filter(
+      (task) => task.task_type === "brand_purchase",
+    );
+    // Five brand tasks: the minimum before the start.
+    legacy.tasks = [
+      ...(legacy.tasks ?? []),
+      ...[7, 8].map((n) => ({
+        task_key: `k${n}`,
+        task_type: "brand_purchase" as const,
+        points: 100,
+        sort_order: n,
+        enabled: true,
+        offer: offer(`o${n}`, `Brand ${n}`),
+        wording_en: `Shop ${n}`,
+        wording_th: "",
+      })),
+    ];
+    api.list.mockResolvedValue([legacy]);
+    api.saveTasks.mockRejectedValueOnce(
+      new Error("timeout of 30000ms exceeded"),
+    );
+    const client = appClient();
+    const view = renderPage(client);
+    let form = await openForm();
+    const editor = await editTask(form, 1);
+    await userEvent.selectOptions(
+      within(editor).getByLabelText("Task type"),
+      "spend_target",
+    );
+    await userEvent.click(saveTasks(form));
+    await within(form).findByRole("button", { name: /try again/i });
+    expect(sentTasks(0).reward_model).toBe("task_v2");
+    view.unmount();
+    api.effective.mockResolvedValue(running());
+    renderPage(client);
+    form = await tasksForm();
+    expect(
+      await within(form).findByRole("button", {
+        name: "Check if the tasks were saved",
+      }),
+    ).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        within(form).queryByRole("button", { name: /^(Save tasks|Saving…)$/ }),
+      ).not.toBeNull(),
+    );
+    expect(
+      within(form).queryByRole("button", { name: "Send the tasks again" }),
+    ).toBeNull();
+  });
+
+  it("given the read again fails for the settings > never says they were read again", async () => {
+    // The list is behind the capabilities: the read again brings it level,
+    // but the capabilities' own read fails.
+    api.effective.mockResolvedValue(caps({}, 8));
+    renderPage();
+    const again = await screen.findByRole("button", {
+      name: "Read the quest and its settings again",
+    });
+    api.list.mockResolvedValue([quest({ config_revision: 8 })]);
+    api.effective.mockRejectedValue(httpError(500, "Server error"));
+    await userEvent.click(again);
+    expect(
+      await screen.findByText(
+        "The quest or its settings could not be read again.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText("The quest and its settings were read again."),
+    ).toBeNull();
+  });
+
+  it("offers only active tiers; a switched-off tier already picked shows as such", async () => {
+    api.tiers.mockResolvedValue([
+      { id: "silver", name: "Silver", isActive: true },
+      { id: "gold", name: "Gold", isActive: false },
+      { id: "bronze", name: "Bronze", isActive: false },
+    ]);
+    api.list.mockResolvedValue([
+      quest({ audience: { kind: "membership_tiers", tier_ids: ["bronze"] } }),
+    ]);
+    renderPage();
+    const form = await openForm();
+    expect(await within(form).findByLabelText("Silver")).toBeTruthy();
+    // Not offered at all, not even marked as switched off.
+    expect(within(form).queryByLabelText(/^Gold/)).toBeNull();
+    expect(within(form).getByLabelText("Bronze (switched off)")).toBeChecked();
+  });
+
+  it("reads the brand list again each time the picker opens, never from the cache", async () => {
+    renderPage();
+    const form = await openForm();
+    await userEvent.click(
+      within(form).getByRole("button", { name: "Add task" }),
+    );
+    let editor = within(form).getByRole("region", { name: "Task 6" });
+    await within(editor).findByRole("option", { name: "Shopee TH" });
+    expect(api.offers).toHaveBeenCalledTimes(1);
+    await userEvent.click(within(editor).getByRole("button", { name: "Done" }));
+    await userEvent.click(
+      within(rows(form)[5] as HTMLElement).getByRole("button", {
+        name: /^Remove task 6/,
+      }),
+    );
+    await userEvent.click(
+      within(form).getByRole("button", { name: "Add task" }),
+    );
+    editor = within(form).getByRole("region", { name: "Task 6" });
+    await waitFor(() => expect(api.offers).toHaveBeenCalledTimes(2));
+  });
+
+  it("while a new search is out, the last search's brands are not offered", async () => {
+    renderPage();
+    const form = await openForm();
+    await userEvent.click(
+      within(form).getByRole("button", { name: "Add task" }),
+    );
+    const editor = within(form).getByRole("region", { name: "Task 6" });
+    await within(editor).findByRole("option", { name: "Lazada TH" });
+    const next = deferred<{ data: Offer[]; total: number }>();
+    api.offers.mockReturnValue(next.promise);
+    await userEvent.type(within(editor).getByLabelText(/^Find a brand/), "x");
+    await waitFor(() =>
+      expect(api.offers).toHaveBeenLastCalledWith(
+        expect.objectContaining({ search: "x" }),
+      ),
+    );
+    expect(
+      within(editor).queryByRole("option", { name: "Lazada TH" }),
+    ).toBeNull();
+    await act(async () => {
+      next.resolve({ data: [LAZADA], total: 1 });
+    });
+    expect(
+      await within(editor).findByRole("option", { name: "Lazada TH" }),
+    ).toBeTruthy();
   });
 });

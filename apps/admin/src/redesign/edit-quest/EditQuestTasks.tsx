@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  keepPreviousData,
   useIsMutating,
   useMutation,
   useQuery,
@@ -54,7 +53,8 @@ import {
 import { configMoved, questMoved } from "./editQuestModel";
 import {
   CAP_MAX_WORDS,
-  TASK_TYPES,
+  taskTypeChoices,
+  upgradesRunningQuest,
   TASK_TYPE_WORDS,
   brandWords,
   changeTaskType,
@@ -261,8 +261,12 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
     queryFn: () => fetchOffersList(offersQuery),
     // Only while a brand task is open: the stored tasks carry their own names.
     enabled: editable && !locks.tasks && brandPickerOpen,
-    staleTime: 30_000,
-    placeholderData: keepPreviousData,
+    // A brand picked here goes into the save: read the list fresh each time
+    // the picker opens, never from the cache, so a brand switched off since
+    // is not offered. No earlier search's rows while the next loads, either:
+    // only the task's own brand shows then (CodeRabbit on #7485).
+    refetchOnMount: "always",
+    staleTime: 0,
   });
   const tiersQ = useQuery({
     queryKey: ["admin", "membership", "tiers", "quest-audience"],
@@ -294,7 +298,10 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
     setPicked((current) => new Map(current).set(offerId, offer));
   }
 
-  const problems = tasksProblems(draft, offers);
+  const problems = tasksProblems(draft, offers, {
+    base,
+    started: locks.eligibility,
+  });
   const fieldProblem = (field: TasksField) =>
     attempted
       ? (problems.fields.find((p) => p.field === field)?.message ?? null)
@@ -438,6 +445,9 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
     if (hasProblems(problems)) {
       const first = problems.fields[0];
       if (first) {
+        // Drawn now, so focus can land on it (the list's line is drawn only
+        // once Save is pressed).
+        flushSync(() => setAttempted(true));
         document.getElementById(fieldId(first.field))?.focus();
         return;
       }
@@ -470,7 +480,11 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
     !(
       heldHere !== null &&
       locks.eligibility &&
-      eligibilityChanged(heldHere.draft, heldHere.base)
+      (eligibilityChanged(heldHere.draft, heldHere.base) ||
+        upgradesRunningQuest(
+          { base: heldHere.base, started: true },
+          heldHere.draft,
+        ))
     );
 
   /**
@@ -561,7 +575,12 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
       // A brand picked in an earlier visit may no longer be known, so its
       // default wording is gone: never promise a send Save would stop
       // (#7485 review).
-      const needsWork = hasProblems(tasksProblems(write.draft, offers));
+      const needsWork = hasProblems(
+        tasksProblems(write.draft, offers, {
+          base: write.base,
+          started: locks.eligibility,
+        }),
+      );
       if (needsWork) setAttempted(true);
       setChecked(
         needsWork
@@ -772,7 +791,18 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
             />
           ) : (
             [
-              ...tiersQ.data,
+              // Only an active tier is offered: the API refuses an inactive
+              // one (QUEST_MEMBERSHIP_TIERS_UNAVAILABLE). One already ticked
+              // stays visible, so it can be unticked (CodeRabbit on #7485).
+              ...tiersQ.data
+                .filter(
+                  (tier) => tier.isActive || draft.tierIds.includes(tier.id),
+                )
+                .map((tier) =>
+                  tier.isActive
+                    ? tier
+                    : { ...tier, name: `${tier.name} (switched off)` },
+                ),
               // A stored tier the list no longer has stays visible and can be unticked.
               ...draft.tierIds
                 .filter((id) => !tiersQ.data.some((tier) => tier.id === id))
@@ -809,6 +839,16 @@ export default function EditQuestTasksStep({ quest, editable, locks }: Props) {
         >
           {draft.tasks.length === 1 ? "1 task" : `${draft.tasks.length} tasks`}
         </h3>
+        {fieldProblem("taskCount") ? (
+          <p
+            id={fieldId("taskCount")}
+            tabIndex={-1}
+            role="alert"
+            className="text-ggc-body text-ggc-danger m-0"
+          >
+            {fieldProblem("taskCount")}
+          </p>
+        ) : null}
         {draft.tasks.length === 0 ? (
           <p className="text-ggc-body text-ggc-ink-muted m-0">
             No tasks of its own yet. Members see the backup brands until one is
@@ -1119,7 +1159,7 @@ function TaskEditor({
           label="Task type"
           value={type}
           disabled={disabled}
-          options={TASK_TYPES.map((value: QuestTaskType) => ({
+          options={taskTypeChoices(type).map((value: QuestTaskType) => ({
             value,
             label:
               value === "friend_referral" && referralTaken

@@ -1442,3 +1442,54 @@ describe("EditQuestPage: General, fresh review round 1", () => {
     expect(saveButton().disabled).toBe(true);
   });
 });
+
+describe("EditQuestPage: General, CodeRabbit round on #7485", () => {
+  it("given the list still older than a save's answer, and a revisit > the saved copy shows, every write off", async () => {
+    const user = userEvent.setup();
+    const client = appClient();
+    api.save.mockResolvedValue(
+      quest({ name: "GGQ January 2027!", campaign_revision: 4 }),
+    );
+    const view = renderPage(client);
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    await user.type(field("Name"), "!");
+    // The list still answers with revision 3 and the old name.
+    await user.click(saveButton());
+    await screen.findByText(/The quest just read does not show this save yet/);
+    view.unmount();
+    renderPage(client);
+    await waitFor(() => expect(api.list.mock.calls.length).toBeGreaterThan(2));
+    await act(async () => {});
+    // The confirmed answer, not the older row the list still holds.
+    expect(field("Name").value).toBe("GGQ January 2027!");
+    expect(field("Name").disabled).toBe(true);
+  });
+
+  it("given a date change refused for an older copy, and a read where only the campaign revision moved > the conflict stays, Save off", async () => {
+    const user = userEvent.setup();
+    api.save.mockRejectedValue(
+      httpError(
+        409,
+        "Quest schedule changed. Reload and try again.",
+        "QUEST_CONFIG_REVISION_CONFLICT",
+      ),
+    );
+    renderPage();
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    fireEvent.change(field("Starts"), {
+      target: { value: "2027-01-02T00:00" },
+    });
+    await user.click(saveButton());
+    const reload = await screen.findByRole("button", { name: /reload/i });
+    // The schedule is checked against the config revision, which has not
+    // moved: a Save from here is refused the same way.
+    api.list.mockResolvedValue([quest({ campaign_revision: 4 })]);
+    await user.click(reload);
+    expect(
+      await screen.findByText(/still the copy the save was refused on/),
+    ).toBeTruthy();
+    expect(saveButton().disabled).toBe(true);
+    await user.click(saveButton());
+    expect(api.save).toHaveBeenCalledTimes(1);
+  });
+});

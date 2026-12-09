@@ -12,6 +12,7 @@ import {
   generalProblems,
   generalScheduleChanged,
   questMoved,
+  refusedCopyPassed,
 } from "./editQuestModel";
 
 const QUEST = {
@@ -221,5 +222,27 @@ describe("editQuestModel", () => {
         can_edit_presentation: false,
       } as never),
     ).toEqual({ schedule: false, pictures: true });
+  });
+});
+
+describe("editQuestModel: CodeRabbit round on #7485", () => {
+  it("a refused schedule save waits for the config revision; any other save for either revision", () => {
+    const draft = generalFromQuest(QUEST);
+    const renamed = { base: QUEST, draft: { ...draft, name: "Renamed" } };
+    const dated = {
+      base: QUEST,
+      draft: { ...draft, line: "https://line.me/x" },
+    };
+    const campaignOnly = {
+      ...QUEST,
+      campaign_revision: 4,
+    } as ResponseQuestDate;
+    const configOnly = { ...QUEST, config_revision: 8 } as ResponseQuestDate;
+    expect(refusedCopyPassed(renamed, QUEST)).toBe(false);
+    expect(refusedCopyPassed(renamed, campaignOnly)).toBe(true);
+    expect(refusedCopyPassed(renamed, configOnly)).toBe(true);
+    expect(refusedCopyPassed(dated, QUEST)).toBe(false);
+    expect(refusedCopyPassed(dated, campaignOnly)).toBe(false);
+    expect(refusedCopyPassed(dated, configOnly)).toBe(true);
   });
 });

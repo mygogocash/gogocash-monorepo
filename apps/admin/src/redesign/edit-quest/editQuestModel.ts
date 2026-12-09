@@ -143,6 +143,25 @@ export function configMoved(
   return (latest.config_revision ?? 0) > (base.config_revision ?? 0);
 }
 
+/**
+ * True when a read has moved past the copy a General save was refused on
+ * (409 `QUEST_CONFIG_REVISION_CONFLICT`), so a Save from it can pass. The
+ * API (`PointService`) sends that code from two checks: a date or share-link
+ * change on an older `config_revision`, and, for any other save, the campaign
+ * write's own revision match (a schedule save that fails that match gets
+ * `QUEST_TASK_CONFIG_FROZEN` instead). So a schedule save waits for the
+ * config revision to move; any other save waits for either revision
+ * (CodeRabbit on #7485).
+ */
+export function refusedCopyPassed(
+  sent: { base: ResponseQuestDate; draft: EditQuestGeneral },
+  latest: ResponseQuestDate,
+): boolean {
+  return generalScheduleChanged(sent.draft, sent.base)
+    ? configMoved(sent.base, latest)
+    : questMoved(sent.base, latest);
+}
+
 /** True when any stored picture differs between the two copies. */
 function picturesMoved(
   base: ResponseQuestDate,
