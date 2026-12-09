@@ -11,6 +11,8 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
+
 import { FrameIcon } from "../frame/frameIcons";
 import { IconButton } from "./Button";
 import {
@@ -20,7 +22,7 @@ import {
 } from "./ErrorLine";
 import { describeError, type ErrorCase, type ErrorOp } from "./errorCases";
 import KeepFocus, { KEEP_FOCUS_TARGET, keepFocusItem } from "./KeepFocus";
-import { DROP_IN } from "./interactiveMotion";
+import { DROP_IN, doneTickClass } from "./interactiveMotion";
 import { SLIDE_IN } from "./listMotion";
 import ReportProblem from "./ReportProblem";
 import { ReportOutcomeSlot } from "./reportOutcomeSlot";
@@ -184,7 +186,8 @@ function InfoToast({
       <FrameIcon
         name="check"
         size={20}
-        className="text-ggc-accent mt-0.5 shrink-0"
+        key={`tick-${round}`}
+        className={`text-ggc-accent mt-0.5 shrink-0${doneTickClass(isAdminDesignMixOn("motion-extras"))}`}
       />
       <span key={round} className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="text-ggc-body text-ggc-ink font-bold">
