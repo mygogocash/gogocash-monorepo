@@ -1,9 +1,13 @@
 import { Inject, Injectable, Optional, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { InjectModel, getModelToken } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { BrandReadPort } from 'src/brand/brand-read.port';
 import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 
 import { ACTIVE_OFFER_FILTER } from './active-offer-filter';
@@ -15,6 +19,7 @@ import {
   type LandingRailRow,
   type PublicCmsRow,
 } from './offer-public-cms-read.port';
+import { PostgresOfferPublicCmsReadAdapter } from './offer-public-cms-read.postgres.adapter';
 import { ALL_BRAND_BANNER_MODEL, Banner } from './schemas/banner.schema';
 import { LandingRailConfig } from './schemas/landing-rail-config.schema';
 import { Offer } from './schemas/offer.schema';
@@ -169,8 +174,59 @@ export class MongoOfferPublicCmsReadAdapter extends OfferPublicCmsReadPort {
   }
 }
 
-/** The public CMS read port, on MongoDB, for OfferModule's providers. */
+/** The public CMS read port provider for OfferModule's providers. */
 export const OFFER_PUBLIC_CMS_READ_PORT_PROVIDER: Provider = {
   provide: OfferPublicCmsReadPort,
-  useClass: MongoOfferPublicCmsReadAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    bannerModel?: Model<Banner>,
+    allBrandBannerModel?: Model<Banner>,
+    topBrandConfigModel?: Model<TopBrandConfig>,
+    landingRailConfigModel?: Model<LandingRailConfig>,
+    offerModel?: Model<Offer>,
+    brandRead?: Pick<BrandReadPort, 'findCardBrands'>,
+    conversionModel?: Model<Conversion>,
+    specificPageBannerModel?: Model<Banner>,
+  ): OfferPublicCmsReadPort => {
+    if (resolveDataStoreConfig(process.env).store !== 'postgres') {
+      if (
+        !bannerModel ||
+        !allBrandBannerModel ||
+        !topBrandConfigModel ||
+        !landingRailConfigModel ||
+        !offerModel ||
+        !brandRead ||
+        !conversionModel
+      ) {
+        throw new Error(
+          'Banner, curation, Offer, Conversion models and BrandReadPort are required when DATA_STORE is mongo.',
+        );
+      }
+      return new MongoOfferPublicCmsReadAdapter(
+        bannerModel,
+        allBrandBannerModel,
+        topBrandConfigModel,
+        landingRailConfigModel,
+        offerModel,
+        brandRead,
+        conversionModel,
+        specificPageBannerModel,
+      );
+    }
+    if (!pool) {
+      throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+    }
+    return new PostgresOfferPublicCmsReadAdapter(pool);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Banner.name), optional: true },
+    { token: getModelToken(ALL_BRAND_BANNER_MODEL), optional: true },
+    { token: getModelToken(TopBrandConfig.name), optional: true },
+    { token: getModelToken(LandingRailConfig.name), optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+    { token: BrandReadPort, optional: true },
+    { token: getModelToken(Conversion.name), optional: true },
+    { token: getModelToken(SPECIFIC_PAGE_BANNER_MODEL), optional: true },
+  ],
 };

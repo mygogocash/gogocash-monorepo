@@ -3,12 +3,14 @@ type: Runbook
 title: CodeQL
 description: Dormant since the Actions retirement. Semgrep covers SAST on Depot CI.
 tags: [audience:internal, testing, security]
-timestamp: 2026-07-28T00:00:00Z
+timestamp: 2026-12-07T00:00:00Z
 ---
 
 # CodeQL
 
 ## ⚠️ Currently dormant
+
+GitHub Code Scanning Default Setup was turned off on 2026-12-07 (`state: not-configured`) because it cannot exclude `apps/api/src/test-support/recorded/**` (15k+ fixture files) or test suites and burned 15–20 minutes per PR while Depot `.depot/workflows/devsecops.yml` Semgrep already covers PR + weekly JS/TS SAST.
 
 `.github/workflows/` and `.github/codeql/` were deleted in the
 [Actions retirement](../../docs/GITHUB-ACTIONS-RETIREMENT.md) on 2026-07-25.

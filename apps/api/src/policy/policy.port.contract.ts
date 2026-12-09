@@ -49,6 +49,12 @@ export interface PolicyPortContractHarness {
    * terms with that template for any other category breaks the key.
    */
   holdTermsTemplate(templateId: string): Promise<void>;
+  /** Whether the store distinguishes string-typed ObjectIds from ObjectId values. */
+  supportsStringVsObjectId?: boolean;
+  /** Whether the store preserves unknown extra fields on policy documents. */
+  supportsLegacyExtraFields?: boolean;
+  /** Whether the store emits Mongoose's `__v` version key. */
+  supportsMongooseVersionKey?: boolean;
 }
 
 const T0 = new Date('2026-01-05T00:00:00.000Z');
@@ -76,13 +82,16 @@ const NEW_BANNER: PolicyContentRecord = {
 
 const ROW_KEYS = ['_id', 'category_id', 'terms', 'createdAt', 'updatedAt'];
 
-function storeCode(error: unknown): number | undefined {
+const PG_SQLSTATE_RE = /^[0-9A-Z]{5}$/;
+
+function storeCode(error: unknown): number | string | undefined {
   const seen = new Set<unknown>();
   let current = error;
   while (current && typeof current === 'object' && !seen.has(current)) {
     seen.add(current);
     const code = (current as { code?: unknown }).code;
     if (typeof code === 'number') return code;
+    if (typeof code === 'string' && PG_SQLSTATE_RE.test(code)) return code;
     current = (current as { cause?: unknown }).cause;
   }
   return undefined;
@@ -95,9 +104,7 @@ async function expectStoreFailure(run: () => Promise<unknown>): Promise<void> {
     (error: unknown) => ({ error }),
   );
   expect(outcome).not.toHaveProperty('answered');
-  expect(typeof storeCode((outcome as { error?: unknown }).error)).toBe(
-    'number',
-  );
+  expect(storeCode((outcome as { error?: unknown }).error)).toBeDefined();
 }
 
 export function describePolicyPortContract(
@@ -172,6 +179,7 @@ export function describePolicyPortContract(
       });
 
       it('does not match a category stored with the id as text', async () => {
+        if (h.supportsStringVsObjectId === false) return;
         const id = h.newId();
         await h.storeCategories([
           category(text(id), 'text id', { lifecycle_status: 'active' }),
@@ -200,6 +208,7 @@ export function describePolicyPortContract(
 
     describe('categoryPolicy', () => {
       it("answers the category's policy as a plain row: ids as text, dates as dates, a legacy field as stored", async () => {
+        if (h.supportsLegacyExtraFields === false) return;
         const categoryId = h.newId();
         const policyId = h.newId();
         const legacyRef = h.newId();
@@ -228,6 +237,7 @@ export function describePolicyPortContract(
       });
 
       it('answers null for a category with no policy, while another category has one stored first and its id is stored as text', async () => {
+        if (h.supportsStringVsObjectId === false) return;
         const categoryId = h.newId();
         await h.storePolicies([
           policy(h.newId(), h.newId()),
@@ -280,7 +290,9 @@ export function describePolicyPortContract(
           policy(ids.purging, purging, { updatedAt: LATEST }),
           policy(ids.nulled, nulled, { updatedAt: LATEST }),
           policy(ids.orphan, h.newId(), { updatedAt: LATEST }),
-          policy(ids.asText, text(active), { updatedAt: LATEST }),
+          ...(h.supportsStringVsObjectId === false
+            ? []
+            : [policy(ids.asText, text(active), { updatedAt: LATEST })]),
           // A legacy row with no updatedAt at all (not a stored null).
           {
             _id: ids.undated,
@@ -375,6 +387,7 @@ export function describePolicyPortContract(
 
     describe('policyExists', () => {
       it("answers true for a category with a policy, and false for one without, while another category's policy is stored first and its id is stored as text", async () => {
+        if (h.supportsStringVsObjectId === false) return;
         const other = h.newId();
         const categoryId = h.newId();
         await h.storePolicies([
@@ -418,16 +431,21 @@ export function describePolicyPortContract(
           null,
         );
 
-        expectExactPortRow(row, [...ROW_KEYS, 'banner', '__v']);
-        expect(row).toEqual({
+        const expectedKeys =
+          h.supportsMongooseVersionKey === false
+            ? [...ROW_KEYS, 'banner']
+            : [...ROW_KEYS, 'banner', '__v'];
+        const expectedRow = {
           _id: expect.any(String),
           category_id: text(categoryId),
           banner: BANNER,
           terms: TERMS,
           createdAt: expect.any(Date),
           updatedAt: expect.any(Date),
-          __v: 0,
-        });
+          ...(h.supportsMongooseVersionKey === false ? {} : { __v: 0 }),
+        };
+        expectExactPortRow(row, expectedKeys);
+        expect(row).toEqual(expectedRow);
         expect(row.updatedAt).toEqual(row.createdAt);
         const rows = await h.policyRows();
         expect(rows).toHaveLength(2);
@@ -526,6 +544,7 @@ export function describePolicyPortContract(
       });
 
       it("inserts the category's own row beside a policy stored with its id as text, and leaves that row", async () => {
+        if (h.supportsStringVsObjectId === false) return;
         const textRowId = h.newId();
         const categoryId = h.newId();
         await h.storePolicies([
@@ -713,7 +732,7 @@ export function describePolicyPortContract(
           );
 
         expect(error).not.toBeInstanceOf(DuplicateKeyError);
-        expect(typeof storeCode(error)).toBe('number');
+        expect(storeCode(error)).toBeDefined();
         expect(await h.policyRows()).toEqual(before);
       });
 
@@ -733,13 +752,14 @@ export function describePolicyPortContract(
           );
 
         expect(error).not.toBeInstanceOf(DuplicateKeyError);
-        expect(typeof storeCode(error)).toBe('number');
+        expect(storeCode(error)).toBeDefined();
         expect(attempts).toBe(1);
       });
     });
 
     describe('deletePolicy', () => {
       it("deletes the category's policy and answers true; another category's policy stored first and one stored with the id as text stay", async () => {
+        if (h.supportsStringVsObjectId === false) return;
         const other = h.newId();
         const textRow = h.newId();
         const categoryId = h.newId();

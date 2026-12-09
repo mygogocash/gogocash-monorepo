@@ -27,6 +27,10 @@ export interface CampaignMemberReadContractHarness {
   brokenPort(): CampaignMemberReadPort;
   /** True for the error the broken port's store raises. */
   isStoreDownError(error: unknown): boolean;
+  /** False when the store column forces string emails (`users.email text`). */
+  supportsNonStringEmail?: boolean;
+  /** False when `notification_preferences` enforces booleans and unique `(user_id)`. */
+  supportsNonBooleanPreferences?: boolean;
 }
 
 const id = (suffix: string) =>
@@ -243,10 +247,18 @@ export function describeCampaignMemberReadPortContract(
           member(M2, { email_verified: false }),
           member(M3, { email_verified: undefined }),
           member(M4, { email: '' }),
-          member(M5, { email: 42 }),
+          ...(h.supportsNonStringEmail === false
+            ? []
+            : [member(M5, { email: 42 })]),
           member(OTHER, { email: undefined }),
         );
-        const rows = await h.port().findEmailRows([M1, M2, M3, M4, M5, OTHER]);
+        const rows = await h
+          .port()
+          .findEmailRows(
+            h.supportsNonStringEmail === false
+              ? [M1, M2, M3, M4, OTHER]
+              : [M1, M2, M3, M4, M5, OTHER],
+          );
         expect(rows.map((row) => String(row._id))).toEqual([String(M1)]);
       });
 
@@ -349,28 +361,37 @@ export function describeCampaignMemberReadPortContract(
       });
 
       it('listEmailMembersPage leaves out a member who is not reachable', async () => {
-        const OUT = [M2, M3, M4, M5, OTHER, ABSENT].concat(
-          ['b0', 'b1', 'b2', 'b3'].map(id),
-        );
-        await h.storeMembers(
+        const allowNonStringEmail = h.supportsNonStringEmail !== false;
+        const allowNonBoolPref = h.supportsNonBooleanPreferences !== false;
+        const membersToSeed: Array<
+          Record<string, unknown> & { _id: Types.ObjectId }
+        > = [
           member(M1),
-          member(OUT[0], { email_verified: false }),
-          member(OUT[1], { email: '' }),
-          member(OUT[2], { email: 42 }),
-          member(OUT[3], { email: undefined }),
-          member(OUT[4], { disabled: true }),
-          member(OUT[5], { anonymized_at: AT }),
-          member(OUT[6], { market: 'VN' }),
-          // No preference row for OUT[7].
-          member(OUT[7]),
-          member(OUT[8]),
-          member(OUT[9]),
-        );
+          member(M2, { email_verified: false }),
+          member(M3, { email: '' }),
+          member(M5, { email: undefined }),
+          member(OTHER, { disabled: true }),
+          member(ABSENT, { anonymized_at: AT }),
+          member(id('b0'), { market: 'VN' }),
+          member(id('b1')),
+          member(id('b2')),
+        ];
+        const prefUserIds = [M2, M3, M5, OTHER, ABSENT, id('b0')];
+        if (allowNonStringEmail) {
+          membersToSeed.push(member(M4, { email: 42 }));
+          prefUserIds.push(M4);
+        }
+        if (allowNonBoolPref) {
+          membersToSeed.push(member(id('b3')));
+        }
+        await h.storeMembers(...membersToSeed);
         await h.storePreferences(
           emailOptIn(M1),
-          ...OUT.slice(0, 7).map((each) => emailOptIn(each)),
-          emailOptIn(OUT[8], { email_enabled: false }),
-          emailOptIn(OUT[9], { email_enabled: 'true' }),
+          ...prefUserIds.map((each) => emailOptIn(each)),
+          emailOptIn(id('b2'), { email_enabled: false }),
+          ...(allowNonBoolPref
+            ? [emailOptIn(id('b3'), { email_enabled: 'true' })]
+            : []),
           // A preference row of nobody stored counts for no one.
           emailOptIn(id('c0')),
         );
@@ -381,6 +402,7 @@ export function describeCampaignMemberReadPortContract(
       });
 
       it('listEmailMembersPage lists a member with several preference rows once, when one opts in', async () => {
+        if (h.supportsNonBooleanPreferences === false) return;
         await h.storeMembers(member(M1), member(M2));
         await h.storePreferences(
           emailOptIn(M1),
@@ -508,12 +530,13 @@ export function describeCampaignMemberReadPortContract(
         });
 
       it('countReachable counts push reach only for a member with a push opt-in and a device, once however many devices', async () => {
+        const allowNonBoolPref = h.supportsNonBooleanPreferences !== false;
         await h.storeMembers(
           member(M1),
           member(M2),
           member(M3),
           member(M4),
-          member(M5),
+          ...(allowNonBoolPref ? [member(M5)] : []),
         );
         await h.storePreferences(
           preference(M1, { push_enabled: true }),
@@ -521,8 +544,12 @@ export function describeCampaignMemberReadPortContract(
           preference(M2, { push_enabled: true }),
           // A device, opted out.
           preference(M3, { push_enabled: false }),
-          // A device and an opt-in that is not the boolean true.
-          preference(M5, { push_enabled: 'true' }),
+          ...(allowNonBoolPref
+            ? [
+                // A device and an opt-in that is not the boolean true.
+                preference(M5, { push_enabled: 'true' }),
+              ]
+            : []),
         );
         await h.storePushDevices(
           device(M1),
@@ -530,7 +557,7 @@ export function describeCampaignMemberReadPortContract(
           device(M3),
           // A device and no preference row at all.
           device(M4),
-          device(M5),
+          ...(allowNonBoolPref ? [device(M5)] : []),
           // A device of nobody stored reaches no one.
           device(ABSENT),
         );
@@ -542,13 +569,14 @@ export function describeCampaignMemberReadPortContract(
       });
 
       it('countReachable counts email reach only for a deliverable member with an email opt-in', async () => {
+        const allowNonStringEmail = h.supportsNonStringEmail !== false;
         await h.storeMembers(
           member(M1),
           member(M2, { email_verified: false }),
           member(M3, { email: '' }),
           member(M4),
           member(M5),
-          member(OTHER, { email: 42 }),
+          ...(allowNonStringEmail ? [member(OTHER, { email: 42 })] : []),
         );
         await h.storePreferences(
           preference(M1, { email_enabled: true }),
@@ -556,7 +584,9 @@ export function describeCampaignMemberReadPortContract(
           preference(M3, { email_enabled: true }),
           preference(M4, { email_enabled: false }),
           // No preference row for M5.
-          preference(OTHER, { email_enabled: true }),
+          ...(allowNonStringEmail
+            ? [preference(OTHER, { email_enabled: true })]
+            : []),
         );
         await h.storePushDevices(device(M1));
         await expect(reach()).resolves.toEqual({
@@ -567,6 +597,7 @@ export function describeCampaignMemberReadPortContract(
       });
 
       it('countReachable counts a member with several matching preference rows once', async () => {
+        if (h.supportsNonBooleanPreferences === false) return;
         await h.storeMembers(member(M1), member(M2));
         await h.storePreferences(
           preference(M1, { push_enabled: true, email_enabled: true }),
@@ -610,11 +641,19 @@ export function describeCampaignMemberReadPortContract(
       });
 
       it('countReachable counts, for a promotional campaign in opt_in mode, the members whose inbox consent said yes', async () => {
-        await h.storeMembers(member(M1), member(M2), member(M3), member(M4));
+        const allowNonBoolPref = h.supportsNonBooleanPreferences !== false;
+        await h.storeMembers(
+          member(M1),
+          member(M2),
+          member(M3),
+          ...(allowNonBoolPref ? [member(M4)] : []),
+        );
         await h.storePreferences(
           preference(M1, { marketing_in_app_enabled: true }),
           preference(M2, { marketing_in_app_enabled: false }),
-          preference(M4, { marketing_in_app_enabled: 'true' }),
+          ...(allowNonBoolPref
+            ? [preference(M4, { marketing_in_app_enabled: 'true' })]
+            : []),
         );
         await expect(
           reach({ promotional: true, optOut: false }),
@@ -622,6 +661,7 @@ export function describeCampaignMemberReadPortContract(
       });
 
       it('countReachable counts, for a promotional campaign in opt_out mode, the members whose inbox consent said no', async () => {
+        const allowNonBoolPref = h.supportsNonBooleanPreferences !== false;
         await h.storeMembers(
           member(M1),
           member(M2),
@@ -634,7 +674,9 @@ export function describeCampaignMemberReadPortContract(
           preference(M2, { marketing_in_app_enabled: false }),
           preference(M4, { marketing_in_app_enabled: null }),
           preference(M5, { marketing_in_app_enabled: false }),
-          preference(M5, { marketing_in_app_enabled: false }),
+          ...(allowNonBoolPref
+            ? [preference(M5, { marketing_in_app_enabled: false })]
+            : []),
         );
         await expect(
           reach({ promotional: true, optOut: true }),
@@ -721,33 +763,43 @@ export function describeCampaignMemberReadPortContract(
       });
 
       it('listDeliverableEmailPage leaves out a member who is not deliverable, not opted in to email or not in the audience', async () => {
-        const OUT = [M2, M3, M4, M5, OTHER, ABSENT].concat(
-          ['b0', 'b1', 'b2', 'b3'].map(id),
-        );
-        await h.storeMembers(
+        const allowNonStringEmail = h.supportsNonStringEmail !== false;
+        const allowNonBoolPref = h.supportsNonBooleanPreferences !== false;
+        const membersToSeed: Array<
+          Record<string, unknown> & { _id: Types.ObjectId }
+        > = [
           member(M1),
-          member(OUT[0], { email_verified: false }),
-          member(OUT[1], { email: '' }),
-          member(OUT[2], { email: 42 }),
-          member(OUT[3], { email: undefined }),
-          member(OUT[4], { disabled: true }),
-          member(OUT[5], { anonymized_at: AT }),
-          member(OUT[6], { market: 'VN' }),
-          // No preference row for OUT[7].
-          member(OUT[7]),
-          member(OUT[8]),
-          member(OUT[9]),
-        );
+          member(M2, { email_verified: false }),
+          member(M3, { email: '' }),
+          member(M5, { email: undefined }),
+          member(OTHER, { disabled: true }),
+          member(ABSENT, { anonymized_at: AT }),
+          member(id('b0'), { market: 'VN' }),
+          member(id('b1')),
+          member(id('b2')),
+        ];
+        const prefUserIds = [M2, M3, M5, OTHER, ABSENT, id('b0')];
+        if (allowNonStringEmail) {
+          membersToSeed.push(member(M4, { email: 42 }));
+          prefUserIds.push(M4);
+        }
+        if (allowNonBoolPref) {
+          membersToSeed.push(member(id('b3')));
+        }
+        await h.storeMembers(...membersToSeed);
         await h.storePreferences(
           emailOptIn(M1),
-          ...OUT.slice(0, 7).map((each) => emailOptIn(each)),
-          emailOptIn(OUT[8], { email_enabled: false }),
-          emailOptIn(OUT[9], { email_enabled: 'true' }),
+          ...prefUserIds.map((each) => emailOptIn(each)),
+          emailOptIn(id('b2'), { email_enabled: false }),
+          ...(allowNonBoolPref
+            ? [emailOptIn(id('b3'), { email_enabled: 'true' })]
+            : []),
         );
         await expect(emails()).resolves.toEqual([listRow(M1)]);
       });
 
       it('listDeliverableEmailPage lists a member with several preference rows once, when one opts in', async () => {
+        if (h.supportsNonBooleanPreferences === false) return;
         await h.storeMembers(member(M1), member(M2));
         await h.storePreferences(
           emailOptIn(M1),

@@ -1,8 +1,12 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { mongoEq } from 'src/common/mongo-query';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
 import type { QuestMediaCleanupRow } from './quest-media-cleanup.port';
 import {
@@ -210,7 +214,33 @@ export class MongoQuestMediaQaAdapter extends QuestMediaQaPort {
   }
 }
 
+import { QuestMediaQaPostgresAdapter } from './quest-media-qa.postgres.adapter';
+
 export const QUEST_MEDIA_QA_PORT_PROVIDER: Provider = {
   provide: QuestMediaQaPort,
-  useClass: MongoQuestMediaQaAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    commandModel: Model<QuestMediaWriteCommandDocument> | undefined,
+    questModel: Model<Quest> | undefined,
+    cleanupModel: Model<QuestMediaCleanupDocument> | undefined,
+  ): QuestMediaQaPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new QuestMediaQaPostgresAdapter(pool);
+    }
+    if (!commandModel || !questModel || !cleanupModel) {
+      throw new Error(
+        'MongoQuestMediaQaAdapter requires QuestMediaWriteCommand, Quest, and QuestMediaCleanup models when DATA_STORE is mongo.',
+      );
+    }
+    return new MongoQuestMediaQaAdapter(commandModel, questModel, cleanupModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(QuestMediaWriteCommand.name), optional: true },
+    { token: getModelToken(Quest.name), optional: true },
+    { token: getModelToken(QuestMediaCleanup.name), optional: true },
+  ],
 };

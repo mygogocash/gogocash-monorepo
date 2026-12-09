@@ -20,7 +20,6 @@ import { Offer } from 'src/offer/schemas/offer.schema';
 import { CategoryIntegrityModule } from './category-integrity.module';
 import {
   CATEGORY_INTEGRITY_CALLER_SESSION_PROVIDER,
-  CATEGORY_INTEGRITY_PORT_PROVIDER,
   MongoCategoryIntegrityAdapter,
 } from './category-integrity.mongo.adapter';
 import { CategoryIntegrityPort } from './category-integrity.port';
@@ -159,7 +158,7 @@ describe('MongoCategoryIntegrityAdapter wiring (#6462 Part 8)', () => {
     expect(providers).toEqual(
       expect.arrayContaining([
         MongoCategoryIntegrityAdapter,
-        CATEGORY_INTEGRITY_PORT_PROVIDER,
+        expect.objectContaining({ provide: CategoryIntegrityPort }),
         CATEGORY_INTEGRITY_CALLER_SESSION_PROVIDER,
         TRANSACTION_PORT_PROVIDER,
       ]),
@@ -180,7 +179,10 @@ describe('MongoCategoryIntegrityAdapter wiring (#6462 Part 8)', () => {
     const moduleRef = await Test.createTestingModule({
       providers: [
         MongoCategoryIntegrityAdapter,
-        CATEGORY_INTEGRITY_PORT_PROVIDER,
+        {
+          provide: CategoryIntegrityPort,
+          useExisting: MongoCategoryIntegrityAdapter,
+        },
         CATEGORY_INTEGRITY_CALLER_SESSION_PROVIDER,
         ...names.map((name) => ({
           provide: getModelToken(name),

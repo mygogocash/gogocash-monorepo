@@ -14,6 +14,13 @@ const ALLOWED = [
   // `.spec.ts` suffix, stores conversions with these fields to pin the
   // Shops page count on every store. It reads no order for any path.
   'admin/shop-links/shop-links.port.contract.ts',
+  // Wave 3D-1: Postgres ShopLinksPort adapter counts Shops page orders via
+  // `provider_shop_id` / `provider_same_shop` (mirror of `shop-link-order-counts.ts`).
+  'admin/shop-links/shop-links.postgres.adapter.ts',
+  // #6408, #6529 (2A): the canonical `conversions` Postgres repository maps the
+  // full `0006_core_conversions.sql` column set (schema mirror of
+  // `conversion.schema.ts`), reading no shop field for any money/status path.
+  'data-access/postgres/repos/pg-conversions.repo.ts',
   // #6398 Part 10a: the Shopee shop stamp's write moved here from the ingest
   // helper (`involve-shopee-shop.ts`). The adapter names the shop id only in
   // that write's guard (`provider_shop_id: null`), and reads no shop field
@@ -25,6 +32,10 @@ const ALLOWED = [
   'involve/conversion-ingest.port.contract.ts',
   'involve/involve-shopee-shop.ts',
   'involve/provider-shop-backfill.ts',
+  // Wave 3D-2 (#6403 Part 9b): PostgresConversionLifecycleAdapter maps the full
+  // `0006_core_conversions.sql` column set (schema mirror of
+  // `conversion.schema.ts`), reading no shop field for any money/status path.
+  'quest-task-engine/conversion-lifecycle.postgres.adapter.ts',
   'withdraw/schemas/conversion.schema.ts',
 ];
 

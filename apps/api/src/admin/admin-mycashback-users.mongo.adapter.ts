@@ -1,8 +1,12 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Types, type Model } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { escapeRegexLiteral } from 'src/common/escape-regex';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { buildMyCashbackLinkOwnerFilter } from 'src/user/mycashback-link';
 import { User } from 'src/user/schemas/user.schema';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
@@ -17,6 +21,7 @@ import {
   type MyCashbackUsersListSort,
   type MyCashbackUsersPage,
 } from './admin-mycashback-users.port';
+import { PostgresAdminMyCashbackUsersAdapter } from './admin-mycashback-users.postgres.adapter';
 
 /**
  * The accounts' filter for the criteria: main's
@@ -281,5 +286,27 @@ export class MongoAdminMyCashbackUsersAdapter extends AdminMyCashbackUsersPort {
 
 export const ADMIN_MYCASHBACK_USERS_PORT_PROVIDER: Provider = {
   provide: AdminMyCashbackUsersPort,
-  useClass: MongoAdminMyCashbackUsersAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    userMyCashbackModel: Model<UserMyCashback> | undefined,
+    userModel: Model<User> | undefined,
+  ): AdminMyCashbackUsersPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresAdminMyCashbackUsersAdapter(pool);
+    }
+    if (!userMyCashbackModel || !userModel) {
+      throw new Error(
+        'UserMyCashback and User Mongoose models are required when DATA_STORE is mongo',
+      );
+    }
+    return new MongoAdminMyCashbackUsersAdapter(userMyCashbackModel, userModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(UserMyCashback.name), optional: true },
+    { token: getModelToken(User.name), optional: true },
+  ],
 };

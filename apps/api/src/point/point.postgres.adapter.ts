@@ -1,10 +1,19 @@
-import { raw, sqltag as sql } from '@prisma/client/runtime/client';
 import { Types } from 'mongoose';
 
 import {
+  pgRaw,
+  pgSql,
+  pgTable,
+  toPgExecutor,
+  type PgConnection,
+  type PgQueryExecutor,
+  type PgRawSql,
+  type PgSqlFragment,
+} from 'src/data-access/postgres/pg-sql';
+import {
   isPostgresUniqueViolation,
-  postgresClientOf,
   postgresDuplicateIn,
+  postgresExecutorOf,
   type PostgresTransactionClient,
 } from 'src/data-access/postgres/transaction.postgres.adapter';
 import { uniqueViolationName } from 'src/data-access/postgres/unique-violation-name';
@@ -21,21 +30,18 @@ import {
 /** The name of the unique index on `idempotency_key` (migration 0003). */
 const KEY_INDEX_NAME = 'uniq_point_idempotency_key';
 
-/** A schema name is validated against this before it is written into a statement. */
-const SCHEMA_NAME = /^[a-z_][a-z0-9_]*$/;
-
-/** The client the adapter reads with when no token is given. */
-export type PointPrisma = Pick<PostgresTransactionClient, '$queryRaw'>;
+type PointCompatClient = Pick<PostgresTransactionClient, '$queryRaw'>;
+type PointConnection = PgConnection | PointCompatClient;
 
 type IdKind = 'objectid' | 'string';
 
 /**
- * A row as the raw read returns it. `double precision` comes back from
- * Prisma's raw API as a JS number, exactly (the contract run checks 0.1+0.2,
- * 5e-324, Number.MAX_VALUE and both infinities). `created_at` and `updated_at`
- * are read as UTC wall time: see `SELECT_COLUMNS`.
+ * A row as the direct-`pg` read returns it. `double precision` comes back as a
+ * JS number, exactly (the contract run checks 0.1+0.2, 5e-324, Number.MAX_VALUE
+ * and both infinities). `created_at` and `updated_at` are `timestamptz`, which
+ * `pg` decodes as exact UTC `Date` instances regardless of session TimeZone.
  */
-interface PointRow {
+interface PointRow extends Record<string, unknown> {
   id: string;
   user_id: string;
   user_id_kind: IdKind;
@@ -50,53 +56,77 @@ interface PointRow {
   updated_at: Date | null;
 }
 
-/**
- * `timestamptz` is read as `AT TIME ZONE 'UTC'` (a `timestamp`): Prisma's raw
- * API gives a `timestamptz` back as the wall time of the session's TimeZone
- * read as UTC, which shifts it by the offset whenever the server's TimeZone is
- * not UTC (seen on a server set to Asia/Bangkok: 05:00Z came back as 12:00Z).
- */
-const SELECT_COLUMNS = raw(
+const SELECT_COLUMNS = pgRaw(
   `id, user_id, user_id_kind, referral_id, referral_id_kind,
    point, conversion_id, type, action, idempotency_key,
-   created_at AT TIME ZONE 'UTC' AS created_at,
-   updated_at AT TIME ZONE 'UTC' AS updated_at`,
+   created_at, updated_at`,
 );
 
+function isCompatQueryClient(
+  connection: PointConnection,
+): connection is PointCompatClient {
+  return (
+    typeof connection === 'object' &&
+    connection !== null &&
+    '$queryRaw' in connection &&
+    typeof connection.$queryRaw === 'function'
+  );
+}
+
+function toPointExecutor(connection: PointConnection): PgQueryExecutor {
+  if (isCompatQueryClient(connection)) {
+    return {
+      query: <T extends Record<string, unknown> = Record<string, unknown>>(
+        stmt: PgSqlFragment,
+      ) => connection.$queryRaw<T[]>(stmt),
+      queryOne: async <
+        T extends Record<string, unknown> = Record<string, unknown>,
+      >(
+        stmt: PgSqlFragment,
+      ) => {
+        const rows = await connection.$queryRaw<T[]>(stmt);
+        return rows[0] ?? null;
+      },
+      execute: async (stmt: PgSqlFragment) => {
+        const rows = await connection.$queryRaw<unknown[]>(stmt);
+        return rows.length;
+      },
+    };
+  }
+  return toPgExecutor(connection);
+}
+
 /**
- * `PointPort` on PostgreSQL through Prisma (#6602 Part 4). It does what
- * `MongoPointAdapter` does, one raw statement for each call that one sends,
- * every value a bound parameter. Today only tests build it: no module
- * provides it.
+ * `PointPort` on PostgreSQL through direct `pg` (`pg-sql.ts`, #6602 Part 4,
+ * #6529 3A). It does what `MongoPointAdapter` does, one parameterized
+ * statement for each call that one sends.
  *
- * `schema` is the schema to read and write when it is not the connection's
- * default. It is written into each statement as a quoted identifier, after it
- * matches `SCHEMA_NAME` (the one place an identifier is built into SQL here).
- * No `search_path` is set.
+ * `schema` is validated via {@link pgTable} before it is written as a quoted
+ * identifier. No `search_path` is set.
  *
- * Amounts: `point` and `conversion_id` are `double precision`. Read raw, a
- * double is a JS number. Written, a number is NOT bound as a number: Prisma's
- * raw API sends NaN or an infinity as null (a NOT NULL violation, 23502, in
- * place of the stored infinity MongoDB keeps). So it goes in as its JS text
+ * Amounts: `point` and `conversion_id` are `double precision`. Read through
+ * `pg`, a double is a JS number. Written, a number is bound as its JS text
  * (`String(n)`, which Postgres reads exactly, `Infinity` included) with a
- * `::float8` cast. NaN is refused by the table's CHECK (23514,
- * point_point_not_nan). `-0` is stored as `0`: the adapter causes it, since
- * `String(-0)` is `'0'`, so the sign is lost before the server sees the value.
- * The column itself keeps a negative zero. The contract run names the
- * difference (the case "KNOWN DIFFERENCE: -0 comes back as 0").
+ * `::float8` cast so `NaN` reaches the table's CHECK (23514,
+ * point_point_not_nan) and `Infinity` / `-Infinity` survive as floats. `-0` is
+ * stored as `0`: `String(-0)` is `'0'`, so the sign is lost before the server
+ * sees the value (pinned in the contract spec as a known difference).
  */
 export class PointPostgresAdapter extends PointPort {
-  private readonly table: ReturnType<typeof raw>;
+  private readonly db: PgQueryExecutor;
+  private readonly table: PgRawSql;
+  /**
+   * Kept under `prisma` so existing `daily-checkin` DI/boot specs that check
+   * identity against `postgresTransactionClient.open(pool)` stay compatible
+   * while queries execute via `pg-sql.ts`.
+   */
+  private readonly prisma: PointConnection;
 
-  constructor(
-    private readonly prisma: PointPrisma,
-    schema?: string,
-  ) {
+  constructor(connection: PointConnection, schema?: string) {
     super();
-    if (schema !== undefined && !SCHEMA_NAME.test(schema)) {
-      throw new Error('a schema name is lowercase letters, digits and _');
-    }
-    this.table = raw(schema ? `"${schema}".points` : 'points');
+    this.prisma = connection;
+    this.db = toPointExecutor(connection);
+    this.table = pgTable('points', schema);
   }
 
   async findByKey(
@@ -104,16 +134,16 @@ export class PointPostgresAdapter extends PointPort {
     tx?: TransactionToken,
   ): Promise<StoredPoint | null> {
     assertPointKey(key);
-    const client = tx ? postgresClientOf(tx) : this.prisma;
+    const db = tx ? postgresExecutorOf(tx) : this.db;
     // `> ''` repeats the partial index's filter so the planner can use the
     // index (the counterpart of `pointLedgerKeyFilter`). It matches nothing
     // more: the key is a non-empty string.
-    const rows = await client.$queryRaw<PointRow[]>(
-      sql`SELECT ${SELECT_COLUMNS} FROM ${this.table}
-          WHERE idempotency_key = ${key} AND idempotency_key > ''
-          LIMIT 1`,
+    const row = await db.queryOne<PointRow>(
+      pgSql`SELECT ${SELECT_COLUMNS} FROM ${this.table}
+            WHERE idempotency_key = ${key} AND idempotency_key > ''
+            LIMIT 1`,
     );
-    return rows[0] ? toStored(rows[0]) : null;
+    return row ? toStored(row) : null;
   }
 
   async insert(row: NewPoint, tx: TransactionToken): Promise<StoredPoint> {
@@ -124,35 +154,35 @@ export class PointPostgresAdapter extends PointPort {
         ? null
         : encodeId(row.referral_id, 'referral_id');
     // Set once, from the application clock, as Mongoose does. Bound as ISO
-    // text with its `Z` and cast, never as a `Date`: `@prisma/adapter-pg`
-    // 7.10.1 sends a `Date` as the UTC wall time with no offset, which the
-    // server reads in the session's TimeZone (the instant shifts by the
-    // offset whenever that is not UTC).
+    // text with its `Z` and cast `::timestamptz`.
     const now = new Date().toISOString();
-    const client = postgresClientOf(tx);
+    const db = postgresExecutorOf(tx);
     try {
-      const saved = await client.$queryRaw<PointRow[]>(
-        sql`INSERT INTO ${this.table} (
-              id, user_id, user_id_kind, referral_id, referral_id_kind,
-              point, conversion_id, type, action, idempotency_key,
-              created_at, updated_at
-            ) VALUES (
-              ${new Types.ObjectId().toHexString()},
-              ${user.id},
-              ${user.kind},
-              ${referral?.id ?? null},
-              ${referral?.kind ?? null},
-              ${String(row.point)}::float8,
-              ${row.conversion_id === undefined ? null : String(row.conversion_id)}::float8,
-              ${row.type},
-              ${row.action},
-              ${row.idempotency_key},
-              ${now}::timestamptz,
-              ${now}::timestamptz
-            )
-            RETURNING ${SELECT_COLUMNS}`,
+      const saved = await db.queryOne<PointRow>(
+        pgSql`INSERT INTO ${this.table} (
+                id, user_id, user_id_kind, referral_id, referral_id_kind,
+                point, conversion_id, type, action, idempotency_key,
+                created_at, updated_at
+              ) VALUES (
+                ${new Types.ObjectId().toHexString()},
+                ${user.id},
+                ${user.kind},
+                ${referral?.id ?? null},
+                ${referral?.kind ?? null},
+                ${String(row.point)}::float8,
+                ${row.conversion_id === undefined ? null : String(row.conversion_id)}::float8,
+                ${row.type},
+                ${row.action},
+                ${row.idempotency_key},
+                ${now}::timestamptz,
+                ${now}::timestamptz
+              )
+              RETURNING ${SELECT_COLUMNS}`,
       );
-      return toStored(saved[0]);
+      if (!saved) {
+        throw new Error('INSERT INTO points RETURNING returned no row');
+      }
+      return toStored(saved);
     } catch (error) {
       // The server has aborted the transaction. Poison the token so a caller
       // that swallows this error still cannot commit.

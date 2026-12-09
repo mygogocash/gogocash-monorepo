@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "unit": "ms",
+  "notes": "Latency limits (p50/p95/p99 ms) for Gate B (#6432) top API query patterns under Pillar 2 sub-100ms backend target.",
+  "routes": {
+    "app_chrome_home_read": {
+      "label": "GET /app-chrome (home read)",
+      "p50Ms": 15,
+      "p95Ms": 35,
+      "p99Ms": 75
+    },
+    "offer_catalog_list_filter": {
+      "label": "GET /offers (catalog list/filter)",
+      "p50Ms": 20,
+      "p95Ms": 45,
+      "p99Ms": 90
+    },
+    "brand_offers_detail": {
+      "label": "GET /brands/:id (brand + offers detail)",
+      "p50Ms": 20,
+      "p95Ms": 45,
+      "p99Ms": 90
+    },
+    "user_wallet_summary": {
+      "label": "GET /withdraw/check (user wallet summary)",
+      "p50Ms": 25,
+      "p95Ms": 60,
+      "p99Ms": 100
+    },
+    "conversions_by_user_status": {
+      "label": "GET /conversions (by user + status)",
+      "p50Ms": 20,
+      "p95Ms": 45,
+      "p99Ms": 90
+    },
+    "withdraws_by_user": {
+      "label": "GET /withdraw (history by user)",
+      "p50Ms": 20,
+      "p95Ms": 45,
+      "p99Ms": 90
+    },
+    "point_ledger_sum_list": {
+      "label": "GET /point (ledger sum + recent list)",
+      "p50Ms": 20,
+      "p95Ms": 45,
+      "p99Ms": 90
+    },
+    "admin_pending_offers_queue": {
+      "label": "GET /admin/offers?status=pending (queue)",
+      "p50Ms": 20,
+      "p95Ms": 45,
+      "p99Ms": 90
+    }
+  }
+}

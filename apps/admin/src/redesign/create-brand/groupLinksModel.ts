@@ -4,6 +4,7 @@ import type {
   BrandGroupingSource,
 } from "@/types/brandGrouping";
 import type { BrandListRow } from "@/types/brandPages";
+import { cryptoRandomBase36 } from "@/lib/securityPrimitives";
 
 /**
  * The words and list rules of Group links into a brand (#2875), kept from
@@ -25,7 +26,7 @@ export const APPLY_FALLBACK =
 export function newRequestId(): string {
   const uuid = globalThis.crypto?.randomUUID?.();
   if (uuid) return uuid;
-  return `req-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  return `req-${Date.now().toString(36)}-${cryptoRandomBase36(8)}`;
 }
 
 export function rate(value: number | null): string {

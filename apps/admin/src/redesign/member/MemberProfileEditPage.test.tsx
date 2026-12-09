@@ -605,7 +605,9 @@ describe("MemberProfileEditPage > a failed save uses the error kit", () => {
     const alert = await within(nameBlock()).findByRole("alert");
     expect(alert.textContent).toContain("Not done: Username needs a fix.");
     expect(alert.textContent).toContain("fullName must be shorter");
-    expect(screen.getByLabelText("Username")).toHaveFocus();
+    await waitFor(() =>
+      expect(screen.getByLabelText("Username")).toHaveFocus(),
+    );
     expect(
       within(nameBlock()).queryByRole("button", { name: "Try again" }),
     ).toBeNull();
@@ -770,7 +772,9 @@ describe("MemberProfileEditPage > a failed contact code uses the error kit", () 
     const alert = await within(emailBlock()).findByRole("alert");
     expect(alert.textContent).toContain("Not done: One-time code needs a fix.");
     expect(alert.textContent?.startsWith(VERIFY_ABOUT)).toBe(true);
-    expect(screen.getByLabelText("One-time code")).toHaveFocus();
+    await waitFor(() =>
+      expect(screen.getByLabelText("One-time code")).toHaveFocus(),
+    );
   });
 
   it("a send 500 carries a Ref outside the alert", async () => {

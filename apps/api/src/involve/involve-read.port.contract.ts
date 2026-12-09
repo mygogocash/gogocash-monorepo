@@ -69,6 +69,10 @@ export interface InvolveReadContractHarness {
   reset(): Promise<void>;
   seedOffers(rows: readonly SeedRow[]): Promise<void>;
   seedFeeRates(rows: readonly SeedRow[]): Promise<void>;
+  /**
+   * False when `offers.(source, offer_id)` enforces a unique index (Postgres `offers.source_1_offer_id_1`).
+   */
+  supportsDuplicateSameSourceOfferId?: boolean;
 }
 
 export interface ClickPreflightContractHarness extends InvolveReadContractHarness {
@@ -189,6 +193,7 @@ export function describeInvolveReadPortContract(
       });
 
       it('lists an offer_id that exactly two rows hold, with its count, and not the id one row holds', async () => {
+        if (h.supportsDuplicateSameSourceOfferId === false) return;
         await h.seedOffers([
           offer(1, { offer_id: 5116 }),
           offer(2, { offer_id: 5116 }),
@@ -202,6 +207,7 @@ export function describeInvolveReadPortContract(
       });
 
       it('lists the most held offer_id first', async () => {
+        if (h.supportsDuplicateSameSourceOfferId === false) return;
         // Seeded so that neither the order the groups first appear in nor the
         // reverse of it is the order the list must have.
         await h.seedOffers([
@@ -240,6 +246,7 @@ export function describeInvolveReadPortContract(
       });
 
       it('counts offer rows that have no offer_id together under null', async () => {
+        if (h.supportsDuplicateSameSourceOfferId === false) return;
         await h.seedOffers([
           offer(1, { offer_id: undefined }),
           offer(2, { offer_id: undefined }),
@@ -554,6 +561,7 @@ export function describeClickPreflightContract(
       });
 
       it('answers one plain row when two rows match', async () => {
+        if (h.supportsDuplicateSameSourceOfferId === false) return;
         await h.seedOffers([live(1), live(2)]);
 
         const found = await find();
@@ -1553,11 +1561,15 @@ export function describeMemberConversionContract(
             source: 'involve',
             offer_name_display: 'Involve 7003',
           }),
-          offer(5, {
-            offer_id: 7003,
-            source: 'involve',
-            offer_name_display: 'Involve 7003',
-          }),
+          ...(h.supportsDuplicateSameSourceOfferId === false
+            ? []
+            : [
+                offer(5, {
+                  offer_id: 7003,
+                  source: 'involve',
+                  offer_name_display: 'Involve 7003',
+                }),
+              ]),
         ]);
         await h.seedConversions([
           conversion(1, MEMBER, { source: 'involve', offer_id: 7001 }),

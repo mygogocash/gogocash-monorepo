@@ -8,6 +8,7 @@ import {
 } from './analytics-outbox.port';
 import { AnalyticsOutboxService } from './analytics-outbox.service';
 import { ErasedMemberRegistry } from './erased-member-registry';
+import { outboxEventUuid } from './outbox-event-uuid';
 
 const LEASE_MS = 30_000;
 const MAX_ATTEMPTS = 10;
@@ -16,6 +17,7 @@ const MAX_BACKOFF_MS = 30 * 60_000; // 30m cap between retries
 const FETCH_TIMEOUT_MS = 5_000;
 const BATCH_LIMIT_PER_TICK = 20;
 const RETENTION_MS = 30 * 24 * 60 * 60_000; // 30 days
+const ERASED_CHECK_ERROR_ESCALATION_EVERY = 8;
 
 type CaptureErrorClass =
   'rate_limited' | 'server_error' | 'timeout' | 'client_error' | 'unknown';
@@ -43,6 +45,7 @@ function classifyDeliveryError(
 export class AnalyticsOutboxConsumerService {
   private readonly logger = new Logger(AnalyticsOutboxConsumerService.name);
   private draining = false;
+  private erasedCheckFailures = 0;
 
   constructor(
     private readonly port: AnalyticsOutboxPort,
@@ -90,19 +93,43 @@ export class AnalyticsOutboxConsumerService {
       let erased: boolean;
       try {
         erased = await this.erased.has(leased.distinct_id);
+        this.erasedCheckFailures = 0;
       } catch {
-        // Cannot tell: never send. The row goes back for a later claim with the
-        // usual back-off, so it is neither lost nor sent to an erased member.
-        // `parkUntil`, not `markRetryable`: this is not a failed delivery, so
-        // the claim is not counted, and a run of database blips cannot push a
-        // healthy row to the attempt limit. No text of the error is stored: it
-        // may carry the filter value.
-        const attempts = Math.max(1, Number(leased.attempts ?? 1));
-        await this.port.parkUntil(leased._id, leaseToken, {
+        // Cannot tell: never send. The row goes back for a later claim with
+        // exponential back-off, so it is neither lost nor sent to an erased
+        // member. `parkUntil`, not `markRetryable`: this is not a failed
+        // delivery, so the claim is not counted, and a run of database blips
+        // cannot push a healthy row to the attempt limit. No text of the error
+        // is stored or logged: it may carry the filter value.
+        this.erasedCheckFailures += 1;
+        const attempts = Math.max(
+          1,
+          Number(leased.attempts ?? 1),
+          this.erasedCheckFailures,
+        );
+        if (
+          this.erasedCheckFailures % ERASED_CHECK_ERROR_ESCALATION_EVERY ===
+          0
+        ) {
+          this.logger.error(
+            `analytics outbox erased-member check failed ${this.erasedCheckFailures} consecutive times; parking row`,
+          );
+        } else if (this.erasedCheckFailures === 1) {
+          this.logger.warn(
+            'analytics outbox erased-member check failed; parking row with backoff',
+          );
+        }
+        const outcome = await this.port.parkUntil(leased._id, leaseToken, {
           availableAt: new Date(now.getTime() + this.backoffMs(attempts)),
           message: 'erased-member check failed; will retry',
           errorClass: 'erased_check_failed',
         });
+        if (outcome === 'lost') {
+          this.logger.warn(
+            'analytics outbox lease lost before parkUntil; another consumer holds the row',
+          );
+          return false;
+        }
         return true;
       }
       if (erased) {
@@ -119,7 +146,17 @@ export class AnalyticsOutboxConsumerService {
 
     try {
       await this.deliver(leased);
-      await this.port.markCompleted(leased._id, leaseToken, now);
+      const outcome = await this.port.markCompleted(
+        leased._id,
+        leaseToken,
+        now,
+      );
+      if (outcome === 'lost') {
+        this.logger.warn(
+          'analytics outbox lease lost before markCompleted; another consumer may have re-claimed the row',
+        );
+        return false;
+      }
       return true;
     } catch (error) {
       const status = (error as { httpStatus?: number })?.httpStatus;
@@ -139,18 +176,34 @@ export class AnalyticsOutboxConsumerService {
             `analytics outbox event exhausted ${attempts} attempts (${errorClass}): ${message}`,
           );
         }
-        await this.port.markQuarantined(leased._id, leaseToken, {
-          message,
-          errorClass,
-        });
+        const outcome = await this.port.markQuarantined(
+          leased._id,
+          leaseToken,
+          {
+            message,
+            errorClass,
+          },
+        );
+        if (outcome === 'lost') {
+          this.logger.warn(
+            'analytics outbox lease lost before markQuarantined; another consumer holds the row',
+          );
+          return false;
+        }
         return true;
       }
 
-      await this.port.markRetryable(leased._id, leaseToken, {
+      const outcome = await this.port.markRetryable(leased._id, leaseToken, {
         availableAt: new Date(now.getTime() + this.backoffMs(attempts)),
         message,
         errorClass,
       });
+      if (outcome === 'lost') {
+        this.logger.warn(
+          'analytics outbox lease lost before markRetryable; another consumer holds the row',
+        );
+        return false;
+      }
       return true;
     }
   }
@@ -179,6 +232,7 @@ export class AnalyticsOutboxConsumerService {
           distinct_id: row.distinct_id,
           properties: row.payload,
           timestamp: row.occurred_at.toISOString(),
+          uuid: outboxEventUuid(row),
         }),
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });

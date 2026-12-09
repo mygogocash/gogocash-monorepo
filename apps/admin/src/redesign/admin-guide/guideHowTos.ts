@@ -307,10 +307,20 @@ export function filterHowTos(
 export function groupsWithHowTos(
   howTos: readonly GuideHowTo[],
 ): { group: GuideGroup; howTos: GuideHowTo[] }[] {
-  return GUIDE_GROUPS.map((group) => ({
-    group,
-    howTos: howTos.filter((howTo) => howTo.group === group.id),
-  })).filter((row) => row.howTos.length > 0);
+  const byGroup = new Map<GuideGroup["id"], GuideHowTo[]>();
+  for (const howTo of howTos) {
+    const bucket = byGroup.get(howTo.group);
+    if (bucket) bucket.push(howTo);
+    else byGroup.set(howTo.group, [howTo]);
+  }
+  const rows: { group: GuideGroup; howTos: GuideHowTo[] }[] = [];
+  for (const group of GUIDE_GROUPS) {
+    const bucket = byGroup.get(group.id);
+    if (bucket && bucket.length > 0) {
+      rows.push({ group, howTos: bucket });
+    }
+  }
+  return rows;
 }
 
 export function findHowTo(id: string | null): GuideHowTo | null {

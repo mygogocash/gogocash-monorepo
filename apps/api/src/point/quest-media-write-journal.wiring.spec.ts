@@ -23,9 +23,9 @@ describe('QuestMediaWritePort wiring', () => {
       PointModule,
     );
     expect(providers).toContain(QUEST_MEDIA_WRITE_PORT_PROVIDER);
-    expect(QUEST_MEDIA_WRITE_PORT_PROVIDER).toEqual({
+    expect(QUEST_MEDIA_WRITE_PORT_PROVIDER).toMatchObject({
       provide: QuestMediaWritePort,
-      useClass: MongoQuestMediaWriteAdapter,
+      useFactory: expect.any(Function),
     });
   });
 

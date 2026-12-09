@@ -1,4 +1,4 @@
-import { Injectable, type Provider } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Error as MongooseError, Types, type Model } from 'mongoose';
 
@@ -426,9 +426,3 @@ function plainValue(value: unknown): unknown {
   }
   return value;
 }
-
-/** The sponsor admin port, on MongoDB, for the sponsor module's providers. */
-export const SPONSOR_ADMIN_PORT_PROVIDER: Provider = {
-  provide: SponsorAdminPort,
-  useClass: MongoSponsorAdminAdapter,
-};

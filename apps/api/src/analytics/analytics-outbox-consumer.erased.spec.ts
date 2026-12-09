@@ -172,6 +172,39 @@ describe('AnalyticsOutboxConsumerService and an erased member', () => {
     expect(port.markQuarantined).not.toHaveBeenCalled();
   });
 
+  it('backs off exponentially and alerts on repeated erased-member check failures without leaking distinct_id, then resets on recovery', async () => {
+    registry.has.mockRejectedValue(new Error('db down erased-secret-id'));
+    port.claimNext.mockResolvedValue(row({ attempts: 1 }));
+    const warn = jest.spyOn(Logger.prototype, 'warn');
+    const error = jest.spyOn(Logger.prototype, 'error');
+    const base = new Date('2026-07-01T00:00:00.000Z');
+
+    for (let i = 0; i < 8; i += 1) {
+      await service.drainOne(base);
+    }
+
+    const delays = port.parkUntil.mock.calls.map(
+      (call) => (call[2].availableAt as Date).getTime() - base.getTime(),
+    );
+    expect(delays[0]).toBe(5_000);
+    expect(delays[1]).toBe(10_000);
+    expect(delays[2]).toBe(20_000);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(logs.join('\n')).not.toContain('erased-secret-id');
+
+    registry.has.mockResolvedValueOnce(false);
+    await service.drainOne(base);
+
+    registry.has.mockRejectedValueOnce(new Error('db blip again'));
+    await service.drainOne(base);
+    const afterResetDelay =
+      (port.parkUntil.mock.calls[8][2].availableAt as Date).getTime() -
+      base.getTime();
+    expect(afterResetDelay).toBe(5_000);
+    expect(warn).toHaveBeenCalledTimes(2);
+  });
+
   it('a real delivery failure still counts: it goes through markRetryable', async () => {
     fetchMock.mockResolvedValue({ ok: false, status: 500 });
 

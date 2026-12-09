@@ -438,6 +438,18 @@ const CATALOG_COLUMNS: unknown[] = [
     type: 'jsonb',
     not_null: false,
   },
+  {
+    table: 'memberships',
+    name: 'end_date_text',
+    type: 'text',
+    not_null: false,
+  },
+  {
+    table: 'memberships',
+    name: 'cancelled_at_text',
+    type: 'text',
+    not_null: false,
+  },
 ];
 const CATALOG_CHECKS: unknown[] = [
   {

@@ -210,4 +210,18 @@ describe("ImageUpload", () => {
     );
     expect(screen.getByText("GIF or WebP, up to 300 KB.")).toBeTruthy();
   });
+
+  it("drops unsafe javascript: current image src without rendering img", () => {
+    const { container } = render(
+      <ImageUpload
+        label="Square logo"
+        types={TYPES}
+        maxBytes={TEN_MB}
+        file={null}
+        current={{ src: "javascript:alert(1)", name: "bad.png", meta: "" }}
+        onFile={() => {}}
+      />,
+    );
+    expect(container.querySelector("img")).toBeNull();
+  });
 });

@@ -6,6 +6,7 @@ import {
   duplicateIn,
   hasOpenMongoTransaction,
   isMongoDuplicateKey,
+  isMongoTransactionToken,
   mongoSessionOf,
   mongoTokenFor,
 } from './transaction.mongo.adapter';
@@ -448,5 +449,17 @@ describe('mongoTokenFor (#6402)', () => {
     expect(() => mongoSessionOf(tx)).toThrow(poisoned);
     expect(poisoned).toBeInstanceOf(DuplicateKeyError);
     expect(poisoned.cause).toBe(cause);
+  });
+
+  it('identifies Mongo tokens via isMongoTransactionToken and preserves non-Mongo tokens in mongoTokenFor', () => {
+    const opened = openCallerSession();
+    const mongoTx = mongoTokenFor(opened.session);
+    expect(isMongoTransactionToken(mongoTx)).toBe(true);
+
+    const pgLikeToken: TransactionToken = { kind: 'transaction-token' };
+    expect(isMongoTransactionToken(pgLikeToken)).toBe(false);
+    expect(mongoTokenFor(pgLikeToken as unknown as ClientSession)).toBe(
+      pgLikeToken,
+    );
   });
 });

@@ -1,7 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { Model, Types } from 'mongoose';
-
-import type { User } from '../user/schemas/user.schema';
+import type { Types } from 'mongoose';
 
 /**
  * Undeliverable addresses (#5724 slice 3.2).
@@ -248,23 +246,25 @@ export async function markEmailUndeliverable(
  * contact save) is covered by the writer that stores it, which lifts the mark
  * itself.
  */
+export type UndeliverableClearStore = {
+  clearMemberAddressUndeliverable(input: {
+    addresses: readonly string[];
+    fingerprint: string;
+    clearedAt: Date;
+  }): Promise<number>;
+};
+
 export async function clearEmailUndeliverable(
-  users: Model<User>,
+  store: UndeliverableClearStore,
   address: string,
   now: Date,
 ): Promise<number> {
   const fingerprint = emailAddressFingerprint(address);
   if (!fingerprint) return 0;
   const typed = address.trim();
-  const result = await users.updateMany(
-    {
-      email: { $in: [...new Set([typed, typed.toLowerCase()])] },
-      email_undeliverable_fingerprint: fingerprint,
-    },
-    {
-      $set: { email_undeliverable_cleared_at: now },
-      $unset: { ...UNDELIVERABLE_MARK_UNSET },
-    },
-  );
-  return result.modifiedCount;
+  return store.clearMemberAddressUndeliverable({
+    addresses: [...new Set([typed, typed.toLowerCase()])],
+    fingerprint,
+    clearedAt: now,
+  });
 }

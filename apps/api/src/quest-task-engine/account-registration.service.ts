@@ -8,7 +8,6 @@ import {
   Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import {
   ClientSession,
   Connection,
@@ -16,8 +15,15 @@ import {
   Model,
   Types,
 } from 'mongoose';
-import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
-import type { TransactionToken } from 'src/data-access/transaction.port';
+import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
+import {
+  isMongoDuplicateKey,
+  mongoTokenFor,
+} from 'src/data-access/transaction.mongo.adapter';
+import {
+  TransactionPort,
+  type TransactionToken,
+} from 'src/data-access/transaction.port';
 import { User, UserDocument } from 'src/user/schemas/user.schema';
 import { rawMergeLinkLoader, storedObjectId } from 'src/user/merged-account';
 import {
@@ -239,8 +245,8 @@ function canonicalizeRegistrationUser<T extends Record<string, unknown>>(
 @Injectable()
 export class AccountRegistrationService {
   constructor(
-    @InjectConnection() private readonly connection: Connection,
-    @InjectModel(User.name) private readonly userModel: Model<User>,
+    @Optional() private readonly legacyConnection: Connection | undefined,
+    @Optional() private readonly legacyUserModel: Model<User> | undefined,
     private readonly registration: AccountRegistrationPort,
     private readonly transactions: QuestTaskTransactionService,
     private readonly revisionFence: QuestRevisionFenceService,
@@ -261,6 +267,9 @@ export class AccountRegistrationService {
     @Optional()
     @Inject(REFERRAL_BONUS_SWITCH_PROVIDER)
     private readonly referralBonusSwitch?: ReferralBonusSwitchProvider,
+    @Optional()
+    @Inject(TransactionPort)
+    private readonly txPort?: TransactionPort,
   ) {}
 
   private readonly logger = new Logger(AccountRegistrationService.name);
@@ -382,121 +391,141 @@ export class AccountRegistrationService {
     );
   }
 
+  private async runInTx<T>(
+    fn: (tx: TransactionToken, session?: ClientSession) => Promise<T>,
+  ): Promise<T> {
+    if (this.txPort) {
+      return this.txPort.run((tx) => fn(tx));
+    }
+    if (!this.legacyConnection) {
+      throw new ServiceUnavailableException(
+        'TransactionPort is required for AccountRegistrationService.',
+      );
+    }
+    const session = await this.legacyConnection.startSession();
+    let out!: T;
+    try {
+      await session.withTransaction(async () => {
+        out = await fn(mongoTokenFor(session), session);
+      });
+      return out;
+    } finally {
+      await session.endSession();
+    }
+  }
+
   private async registerTaskV2Transaction(
     input: VerifiedRegistrationInput,
     source: RegistrationSource,
   ): Promise<VerifiedRegistrationResult> {
-    const session = await this.connection.startSession();
     let result: VerifiedRegistrationResult | undefined;
     let joinedPair: JoinedReferralPair | null = null;
-    try {
-      await session.withTransaction(async () => {
-        const tx = mongoTokenFor(session);
-        const existing = await this.registration.findUserByFirebase(
-          input.user.id_firebase,
-          tx,
-        );
-        if (existing) {
-          await this.recordRegistrationTermsAcceptance(
-            String(existing._id),
-            existing,
-            tx,
-            false,
-          );
-          result = { user: existing, created: false };
-          return;
-        }
-
-        const userId = input.user._id as Types.ObjectId;
-        const referrerId = await this.resolveEligibleReferral(
-          input.referral_id,
-          userId,
-          session,
-        );
-        const referralFields = await this.referralFieldsFor(referrerId, userId);
-        const userDocument = {
-          ...input.user,
-          _id: userId,
-          // The bonus stamp on every account (#3101); `referred_by` only when
-          // somebody invited them.
-          ...referralFields,
-          ...(referrerId ? {} : { referred_by: undefined }),
-        };
-        const user = await this.registration.createUser(
-          this.portUser(userDocument),
-          tx,
-        );
+    await this.runInTx(async (tx, session) => {
+      const existing = await this.registration.findUserByFirebase(
+        input.user.id_firebase,
+        tx,
+      );
+      if (existing) {
         await this.recordRegistrationTermsAcceptance(
-          userId.toHexString(),
-          input.user,
+          String(existing._id),
+          existing,
           tx,
-          true,
+          false,
         );
+        result = { user: existing, created: false };
+        return;
+      }
 
-        // Captured for the post-commit notification below. Deliberately not
-        // sent from inside the transaction: a rollback must not leave a member
-        // told about a friend who was never actually registered.
-        joinedPair = referrerId
-          ? {
-              refereeId: userId.toHexString(),
-              referrerId: referrerId.toHexString(),
-              // The stamp exactly as written above, so the message and every
-              // later payout for this friend read the same answer (#3101).
-              friendBonusEligible:
-                typeof referralFields.referral_bonus_eligible === 'boolean'
-                  ? referralFields.referral_bonus_eligible
-                  : null,
-            }
-          : null;
-        // No points are written here. Referral points come from a live quest's
-        // friend_referral task and nowhere else — the flat 50-point signup
-        // bonus was removed with #2352. `User.referred_by`, set above, is the
-        // durable record of who invited whom, and is what the invited-friends
-        // list and the referrer lookup both read.
+      const userId = input.user._id as Types.ObjectId;
+      const referrerId = await this.resolveEligibleReferral(
+        input.referral_id,
+        userId,
+        tx,
+        session,
+      );
+      const referralFields = await this.referralFieldsFor(referrerId, userId);
+      const userDocument = {
+        ...input.user,
+        _id: userId,
+        // The bonus stamp on every account (#3101); `referred_by` only when
+        // somebody invited them.
+        ...referralFields,
+        ...(referrerId ? {} : { referred_by: undefined }),
+      };
+      const user = await this.registration.createUser(
+        this.portUser(userDocument),
+        tx,
+      );
+      await this.recordRegistrationTermsAcceptance(
+        userId.toHexString(),
+        input.user,
+        tx,
+        true,
+      );
 
-        const occurredAt = input.occurred_at ?? new Date();
-        await this.revisionFence.freezeMatchingInSession(occurredAt, session);
-        const sourceEventId = `account:${userId.toHexString()}:created:v1`;
-        await this.registration.insertAccountTransition(
-          {
-            transition_id: sourceEventId,
+      // Captured for the post-commit notification below. Deliberately not
+      // sent from inside the transaction: a rollback must not leave a member
+      // told about a friend who was never actually registered.
+      joinedPair = referrerId
+        ? {
+            refereeId: userId.toHexString(),
+            referrerId: referrerId.toHexString(),
+            // The stamp exactly as written above, so the message and every
+            // later payout for this friend read the same answer (#3101).
+            friendBonusEligible:
+              typeof referralFields.referral_bonus_eligible === 'boolean'
+                ? referralFields.referral_bonus_eligible
+                : null,
+          }
+        : null;
+      // No points are written here. Referral points come from a live quest's
+      // friend_referral task and nowhere else — the flat 50-point signup
+      // bonus was removed with #2352. `User.referred_by`, set above, is the
+      // durable record of who invited whom, and is what the invited-friends
+      // list and the referrer lookup both read.
+
+      const occurredAt = input.occurred_at ?? new Date();
+      if (tx) {
+        await this.revisionFence.freezeMatchingInSession(occurredAt, tx);
+      }
+      const sourceEventId = `account:${userId.toHexString()}:created:v1`;
+      await this.registration.insertAccountTransition(
+        {
+          transition_id: sourceEventId,
+          user_id: userId.toHexString(),
+          version: 1,
+          registration_source: source,
+          ...(referrerId ? { referrer_id: referrerId.toHexString() } : {}),
+          occurred_at: occurredAt,
+          payload_hash: payloadHash({
             user_id: userId.toHexString(),
-            version: 1,
+            source,
+            referrer_id: referrerId?.toHexString() ?? null,
+          }),
+        },
+        tx,
+      );
+      await this.registration.insertAccountOutbox(
+        {
+          source_type: 'account_registration',
+          source_event_id: sourceEventId,
+          aggregate_id: userId.toHexString(),
+          event_type: 'account_created',
+          transition_version: 1,
+          occurred_at: occurredAt,
+          payload: {
+            user_id: userId.toHexString(),
             registration_source: source,
-            ...(referrerId ? { referrer_id: referrerId.toHexString() } : {}),
-            occurred_at: occurredAt,
-            payload_hash: payloadHash({
-              user_id: userId.toHexString(),
-              source,
-              referrer_id: referrerId?.toHexString() ?? null,
-            }),
+            referrer_id: referrerId?.toHexString() ?? null,
           },
-          tx,
-        );
-        await this.registration.insertAccountOutbox(
-          {
-            source_type: 'account_registration',
-            source_event_id: sourceEventId,
-            aggregate_id: userId.toHexString(),
-            event_type: 'account_created',
-            transition_version: 1,
-            occurred_at: occurredAt,
-            payload: {
-              user_id: userId.toHexString(),
-              registration_source: source,
-              referrer_id: referrerId?.toHexString() ?? null,
-            },
-            status: 'pending',
-            attempts: 0,
-            available_at: occurredAt,
-          },
-          tx,
-        );
-        result = { user, created: true, source_event_id: sourceEventId };
-      });
-    } finally {
-      await session.endSession();
-    }
+          status: 'pending',
+          attempts: 0,
+          available_at: occurredAt,
+        },
+        tx,
+      );
+      result = { user, created: true, source_event_id: sourceEventId };
+    });
 
     if (!result) {
       throw new Error('Registration transaction completed without an outcome.');
@@ -563,49 +592,62 @@ export class AccountRegistrationService {
   ): Promise<void> {
     const createdUserId = (result.user as { _id?: unknown })?._id;
     if (result.created && createdUserId) {
-      await ensureUserReferralCode(
-        this.userModel,
-        new Types.ObjectId(String(createdUserId)),
-      );
+      if (this.registration.ensureReferralCode) {
+        await this.registration.ensureReferralCode(String(createdUserId));
+      } else if (this.legacyUserModel) {
+        await ensureUserReferralCode(
+          this.legacyUserModel,
+          new Types.ObjectId(String(createdUserId)),
+        );
+      }
     }
   }
 
   private async resolveEligibleReferral(
     referralId: string | undefined,
     userId: Types.ObjectId,
+    tx: TransactionToken | null,
     session?: ClientSession,
   ): Promise<Types.ObjectId | undefined> {
     if (!referralId || referralId === 'undefined' || referralId === 'null') {
       return undefined;
     }
-    // Not a raw user id → try it as a short referral code (?ref=K7M2QX links
-    // and typed codes). Codes are 6 chars so they can never collide with the
-    // 24-hex ObjectId form; unknown/junk values resolve to null and are
-    // ignored exactly like an invalid id — never blocking the sign-up.
     if (!isValidObjectId(referralId)) {
-      const codeOwnerId = await resolveReferralCodeToUserId(
-        this.userModel,
-        referralId,
-        session,
-      );
-      if (!codeOwnerId || codeOwnerId.equals(userId)) return undefined;
-      return codeOwnerId;
+      const codeOwnerHex = this.registration.resolveReferralCodeToUserId
+        ? await this.registration.resolveReferralCodeToUserId(referralId, tx)
+        : this.legacyUserModel
+          ? ((
+              await resolveReferralCodeToUserId(
+                this.legacyUserModel,
+                referralId,
+                session,
+              )
+            )?.toHexString() ?? null)
+          : null;
+      if (!codeOwnerHex) return undefined;
+      const codeOwnerId = new Types.ObjectId(codeOwnerHex);
+      return codeOwnerId.equals(userId) ? undefined : codeOwnerId;
     }
     const referrerId = new Types.ObjectId(referralId);
     if (referrerId.equals(userId)) return undefined;
-    // Read raw (review round 1 money L4): a full document drops a merge
-    // pointer it cannot cast, which would credit the closed account.
+    if (this.registration.resolveKeptInviter) {
+      const keptHex = await this.registration.resolveKeptInviter(
+        referrerId.toHexString(),
+        tx,
+      );
+      if (!keptHex) return undefined;
+      const kept = new Types.ObjectId(keptHex);
+      return kept.equals(userId) ? undefined : kept;
+    }
+    if (!this.legacyUserModel) return undefined;
     const referrer = await rawMergeLinkLoader(
-      this.userModel,
+      this.legacyUserModel,
       session,
     )(referrerId);
     if (!referrer) return undefined;
-    // #4336 slice C: an invite link naming a closed (merged) account lands
-    // on the kept account. A link that cannot be followed is "no referral",
-    // never a guess, and never a failed sign-up.
     try {
       const kept = await forwardMergedInviter(
-        this.userModel,
+        this.legacyUserModel,
         referrer,
         session,
       );
@@ -619,11 +661,9 @@ export class AccountRegistrationService {
     input: VerifiedRegistrationInput,
     _source: RegistrationSource,
   ): Promise<VerifiedRegistrationResult> {
-    const session = await this.connection.startSession();
     let result: VerifiedRegistrationResult | undefined;
     try {
-      await session.withTransaction(async () => {
-        const tx = mongoTokenFor(session);
+      await this.runInTx(async (tx, session) => {
         const existing = await this.registration.findUserByFirebase(
           input.user.id_firebase,
           tx,
@@ -646,6 +686,7 @@ export class AccountRegistrationService {
         const referrerId = await this.resolveEligibleReferral(
           input.referral_id,
           requestedId,
+          tx,
           session,
         );
         const user = await this.registration.upsertUserByFirebase(
@@ -680,8 +721,6 @@ export class AccountRegistrationService {
         );
       }
       return await this.registerLegacyCompensating(input);
-    } finally {
-      await session.endSession();
     }
     if (!result) {
       throw new Error('Registration transaction completed without an outcome.');
@@ -713,6 +752,7 @@ export class AccountRegistrationService {
     const referrerId = await this.resolveEligibleReferral(
       input.referral_id,
       requestedId,
+      null,
     );
     await this.recordRegistrationTermsAcceptance(
       requestedId.toHexString(),
@@ -750,7 +790,12 @@ export class AccountRegistrationService {
           requestedId.toHexString(),
           input.user,
         );
-        if (error?.code !== 11000) throw error;
+        if (
+          !(error instanceof DuplicateKeyError) &&
+          !isMongoDuplicateKey(error)
+        ) {
+          throw error;
+        }
         const winner = await this.registration.findUserByFirebase(
           input.user.id_firebase,
           null,

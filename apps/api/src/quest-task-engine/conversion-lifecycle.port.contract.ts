@@ -814,13 +814,16 @@ export function describeConversionLifecyclePortContract(
       }
     });
 
-    it('upsertFirstLegacyConversion refuses, as main does (#6501), to insert a key whose field is matched again among the immutable fields', async () => {
-      await expect(
-        h.port().upsertFirstLegacyConversion(PROVIDER_KEY, PROVIDER_KEY, {
+    it('upsertFirstLegacyConversion inserts a provider-identity row when key fields also appear in immutable (#6501)', async () => {
+      await h.port().upsertFirstLegacyConversion(PROVIDER_KEY, PROVIDER_KEY, {
+        conversion_status: 'pending',
+      });
+      expect(await h.stored()).toEqual([
+        expect.objectContaining({
+          ...PROVIDER_KEY,
           conversion_status: 'pending',
         }),
-      ).rejects.toMatchObject({ code: 54 });
-      expect(await h.stored()).toEqual([]);
+      ]);
     });
 
     it('retryFirstLegacyConversion sets the mutable fields only where the key and immutable fields match, and never inserts', async () => {

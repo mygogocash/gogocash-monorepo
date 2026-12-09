@@ -14,8 +14,9 @@
 /.next/
 /out/
 
-# OpenNext / Cloudflare adapter build output
+# OpenNext / Cloudflare adapter build & local wrangler state
 .open-next/
+.wrangler/
 
 # production
 /build

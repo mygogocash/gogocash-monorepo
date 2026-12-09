@@ -1263,8 +1263,8 @@ describe('WithdrawController', () => {
       expect(result).toEqual([{ code: '004', name: 'KBANK' }]);
     });
 
-    it('deleteMethodData > given a method id > then service.deleteMethodData is scoped to (id, caller sub) — IDOR guard', () => {
-      controller.deleteMethodData('m-1', reqWithUser('owner-1'));
+    it('deleteMethodData > given a method id > then service.deleteMethodData is scoped to (id, caller sub) — IDOR guard', async () => {
+      await controller.deleteMethodData('m-1', reqWithUser('owner-1'));
       expect(service.deleteMethodData).toHaveBeenCalledWith('m-1', 'owner-1');
     });
 

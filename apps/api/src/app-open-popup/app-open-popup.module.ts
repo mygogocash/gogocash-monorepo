@@ -8,11 +8,15 @@ import { RolesGuard } from 'src/admin/roles.guard';
 import { AdminRoleModule } from 'src/admin/roles/admin-role.module';
 import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
 import { CountriesModule } from 'src/countries/countries.module';
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
 import { MediaModule } from 'src/media/media.module';
 
 import { AppOpenPopupAdminController } from './app-open-popup-admin.controller';
 import { AppOpenPopupController } from './app-open-popup.controller';
-import { APP_OPEN_POPUP_PORT_PROVIDER } from './app-open-popup.mongo.adapter';
+import { MongoAppOpenPopupAdapter } from './app-open-popup.mongo.adapter';
+import { AppOpenPopupPort } from './app-open-popup.port';
+import { PostgresAppOpenPopupAdapter } from './app-open-popup.postgres.adapter';
 import { AppOpenPopupService } from './app-open-popup.service';
 import {
   AppOpenPopupSet,
@@ -27,6 +31,7 @@ import {
     AdminScopeModule,
     AdminActivityModule,
     CountriesModule,
+    DataAccessModule,
     MediaModule,
     MongooseModule.forFeature([
       { name: AppOpenPopupSet.name, schema: AppOpenPopupSetSchema },
@@ -37,7 +42,11 @@ import {
   // admin controller, so this module must be able to construct them.
   providers: [
     AppOpenPopupService,
-    APP_OPEN_POPUP_PORT_PROVIDER,
+    ...createStorePortProvider(
+      AppOpenPopupPort,
+      MongoAppOpenPopupAdapter,
+      (pool) => new PostgresAppOpenPopupAdapter(pool),
+    ),
     AuthAdminGuard,
     RolesGuard,
     JwtService,

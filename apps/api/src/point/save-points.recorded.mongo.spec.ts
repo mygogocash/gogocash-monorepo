@@ -42,6 +42,7 @@ import {
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 
 import { DAILY_POINTS_PORT_PROVIDER } from './daily-points.mongo.adapter';
+import { REFERRAL_PROGRAMME_PORT_PROVIDER } from './referral-programme.mongo.adapter';
 import { PointController } from './point.controller';
 import { PointService } from './point.service';
 import { QuestMediaQaService } from './quest-media-qa.service';
@@ -140,6 +141,7 @@ const delegateCalls = callLog();
     TasksService,
     // The admin settings the pass reads, on their real models.
     ReferralProgrammeService,
+    REFERRAL_PROGRAMME_PORT_PROVIDER,
     // The lease the fence takes; on main nothing injects it.
     LEASE_PORT_PROVIDER,
     DAILY_POINTS_PORT_PROVIDER,

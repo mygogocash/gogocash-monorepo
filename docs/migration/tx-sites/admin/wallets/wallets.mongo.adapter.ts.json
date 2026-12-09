@@ -1,0 +1,60 @@
+{
+  "file": "admin/wallets/wallets.mongo.adapter.ts",
+  "wrappers": [
+    {
+      "name": "commitAdjustment",
+      "file": "admin/wallets/wallets.mongo.adapter.ts",
+      "reach": "public"
+    }
+  ],
+  "sites": [
+    {
+      "kind": "opening",
+      "file": "admin/wallets/wallets.mongo.adapter.ts",
+      "enclosing": "MongoWalletsAdapter.changeFreezeState",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [
+        "userModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "refuseIfMerged",
+        "this.adminActivity.appendRequired"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper",
+      "file": "admin/wallets/wallets.mongo.adapter.ts",
+      "enclosing": "MongoWalletsAdapter.commitAdjustment",
+      "via": "commitWalletAdjustment",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "(the wrapper's own work)"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "opening",
+      "file": "admin/wallets/wallets.mongo.adapter.ts",
+      "enclosing": "MongoWalletsAdapter.resolveCashbackRequest",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [
+        "conversionModel",
+        "userModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "this.adminActivity.appendRequired",
+        "this.assertCashbackRequestInScope",
+        "this.assertCashbackRequestOwnerOpen",
+        "this.refusePendingCashbackRequest"
+      ],
+      "unresolved": false
+    }
+  ]
+}

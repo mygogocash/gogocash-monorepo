@@ -59,10 +59,10 @@ describe("the admin roles port's wiring (#6402 Part 18)", () => {
     expect(
       Reflect.getMetadata(MODULE_METADATA.IMPORTS, AdminRoleModule),
     ).toContain(DataAccessModule);
-    expect(ADMIN_ROLES_PORT_PROVIDER).toEqual({
+    expect(ADMIN_ROLES_PORT_PROVIDER).toMatchObject({
       provide: AdminRolesPort,
-      useClass: MongoAdminRolesAdapter,
     });
+    expect('useFactory' in ADMIN_ROLES_PORT_PROVIDER).toBe(true);
   });
 
   it('gives the service the roles port (required) and the transaction port, and no model or connection', () => {
@@ -134,7 +134,7 @@ describe("the admin roles port's wiring (#6402 Part 18)", () => {
    * into it again fails `lint:ci`; the service's one session hand-over to the
    * activity recorder is the named exception.
    */
-  it("lists admin/roles on the data-access layer's lint list, with the recorder hand-over as its one exception", () => {
+  it("lists admin/roles on the data-access layer's lint list, with zero named exceptions (#6402)", () => {
     const lint = readFileSync(
       path.join(__dirname, '../../../../../scripts/lint-model-injection.mjs'),
       'utf8',
@@ -147,7 +147,7 @@ describe("the admin roles port's wiring (#6402 Part 18)", () => {
       ...list.replace(/\/\/.*$/gm, '').matchAll(/'([^']+)'/g),
     ].map((match) => match[1]);
     expect(entries).toContain('admin/roles');
-    expect(lint).toContain(
+    expect(lint).not.toContain(
       "file: 'admin/roles/admin-role.service.ts',\n    call: 'mongoSessionOf(tx)',",
     );
   });

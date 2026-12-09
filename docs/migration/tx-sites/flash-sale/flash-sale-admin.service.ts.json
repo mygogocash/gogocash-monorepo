@@ -17,7 +17,7 @@
         "FlashSalePort.bumpMarketLock",
         "FlashSalePort.findEnabledOverlap",
         "FlashSalePort.insertCampaign",
-        "this.activity.appendRequired",
+        "this.activity.appendRequiredInTx",
         "this.assertNoOverlap"
       ],
       "unresolved": false
@@ -38,7 +38,7 @@
         "FlashSalePort.findCampaignById",
         "FlashSalePort.findEnabledOverlap",
         "FlashSalePort.replaceCampaign",
-        "this.activity.appendRequired",
+        "this.activity.appendRequiredInTx",
         "this.assertNoOverlap",
         "this.findExisting"
       ],
@@ -57,7 +57,7 @@
       "sessionPassedTo": [
         "FlashSalePort.deleteCampaign",
         "FlashSalePort.findCampaignById",
-        "this.activity.appendRequired",
+        "this.activity.appendRequiredInTx",
         "this.findExisting"
       ],
       "unresolved": false

@@ -1,7 +1,11 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { Point } from 'src/point/schemas/point.schema';
 import { User } from 'src/user/schemas/user.schema';
 import { affSub1ForUserId } from 'src/withdraw/conversion-user-id.util';
@@ -25,6 +29,7 @@ import {
   type MemberMergeUserFields,
   type MemberMergeWithdrawalStatusRow,
 } from './member-merge.port';
+import { PostgresMemberMergeAdapter } from './member-merge.postgres.adapter';
 
 /** Each read stops after this long instead of scanning on (main: `READ_MAX_TIME_MS`). */
 const READ_MAX_TIME_MS = 5_000;
@@ -188,5 +193,57 @@ export class MongoMemberMergeAdapter extends MemberMergePort {
 
 export const MEMBER_MERGE_PORT_PROVIDER: Provider = {
   provide: MemberMergePort,
-  useClass: MongoMemberMergeAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    userModel: Model<User> | undefined,
+    withdrawModel: Model<Withdraw> | undefined,
+    withdrawMethodModel: Model<WithdrawMethod> | undefined,
+    conversionModel: Model<Conversion> | undefined,
+    pointModel: Model<Point> | undefined,
+    membershipModel: Model<Membership> | undefined,
+    membershipTierModel: Model<MembershipTier> | undefined,
+    userAdminModel: Model<UserAdmin> | undefined,
+  ): MemberMergePort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresMemberMergeAdapter(pool);
+    }
+    if (
+      !userModel ||
+      !withdrawModel ||
+      !withdrawMethodModel ||
+      !conversionModel ||
+      !pointModel ||
+      !membershipModel ||
+      !membershipTierModel ||
+      !userAdminModel
+    ) {
+      throw new Error(
+        'MemberMerge Mongoose models are required when DATA_STORE is mongo',
+      );
+    }
+    return new MongoMemberMergeAdapter(
+      userModel,
+      withdrawModel,
+      withdrawMethodModel,
+      conversionModel,
+      pointModel,
+      membershipModel,
+      membershipTierModel,
+      userAdminModel,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(User.name), optional: true },
+    { token: getModelToken(Withdraw.name), optional: true },
+    { token: getModelToken(WithdrawMethod.name), optional: true },
+    { token: getModelToken(Conversion.name), optional: true },
+    { token: getModelToken(Point.name), optional: true },
+    { token: getModelToken(Membership.name), optional: true },
+    { token: getModelToken(MembershipTier.name), optional: true },
+    { token: getModelToken(UserAdmin.name), optional: true },
+  ],
 };

@@ -1,12 +1,16 @@
 import { Injectable, Optional, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { escapeRegexLiteral } from 'src/common/escape-regex';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import {
   duplicateIn,
   isMongoDuplicateKey,
   mongoSessionOf,
+  POSTGRES_POOL_MISSING_MESSAGE,
 } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import { WithdrawFeeCoupon } from 'src/withdraw/schemas/withdraw-fee-coupon.schema';
@@ -14,6 +18,7 @@ import { WithdrawFeeCouponRedemption } from 'src/withdraw/schemas/withdraw-fee-c
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 
 import { ADMIN_V2_SUMMARY_MAX_TIME_MS } from '../summary/admin-v2-summary';
+import { PostgresWithdrawFeeCouponsAdapter } from './withdraw-fee-coupons.postgres.adapter';
 import {
   type NewWithdrawFeeCoupon,
   type WithdrawFeeCouponEdit,
@@ -185,5 +190,34 @@ export class MongoWithdrawFeeCouponsAdapter extends WithdrawFeeCouponsPort {
 
 export const WITHDRAW_FEE_COUPONS_PORT_PROVIDER: Provider = {
   provide: WithdrawFeeCouponsPort,
-  useClass: MongoWithdrawFeeCouponsAdapter,
+  useFactory: (
+    pool?: Pool | null,
+    couponModel?: Model<WithdrawFeeCoupon>,
+    redemptionModel?: Model<WithdrawFeeCouponRedemption>,
+    withdrawModel?: Model<Withdraw>,
+  ): WithdrawFeeCouponsPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      return new PostgresWithdrawFeeCouponsAdapter(pool);
+    }
+    if (!couponModel) {
+      throw new Error(
+        'WithdrawFeeCoupon model is missing for WithdrawFeeCouponsPort',
+      );
+    }
+    return new MongoWithdrawFeeCouponsAdapter(
+      couponModel,
+      redemptionModel,
+      withdrawModel,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(WithdrawFeeCoupon.name), optional: true },
+    {
+      token: getModelToken(WithdrawFeeCouponRedemption.name),
+      optional: true,
+    },
+    { token: getModelToken(Withdraw.name), optional: true },
+  ],
 };

@@ -1,7 +1,11 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 
-import { SAVED_ITEMS_MEMBER_DATA_PORT_PROVIDER } from './saved-items-member-data.mongo.adapter';
+import { DataAccessModule } from '../data-access/data-access.module';
+import { createStorePortProvider } from '../data-access/postgres/store-provider';
+import { MongoSavedItemsMemberDataAdapter } from './saved-items-member-data.mongo.adapter';
+import { SavedItemsMemberDataPort } from './saved-items-member-data.port';
+import { PostgresSavedItemsMemberDataAdapter } from './saved-items-member-data.postgres.adapter';
 import { SavedItemsMemberDataService } from './saved-items-member-data.service';
 import { SavedItem, SavedItemSchema } from './schemas/saved-item.schema';
 
@@ -12,12 +16,17 @@ import { SavedItem, SavedItemSchema } from './schemas/saved-item.schema';
  */
 @Module({
   imports: [
+    DataAccessModule,
     MongooseModule.forFeature([
       { name: SavedItem.name, schema: SavedItemSchema },
     ]),
   ],
   providers: [
-    SAVED_ITEMS_MEMBER_DATA_PORT_PROVIDER,
+    ...createStorePortProvider(
+      SavedItemsMemberDataPort,
+      MongoSavedItemsMemberDataAdapter,
+      (pool) => new PostgresSavedItemsMemberDataAdapter(pool),
+    ),
     SavedItemsMemberDataService,
   ],
   exports: [SavedItemsMemberDataService],

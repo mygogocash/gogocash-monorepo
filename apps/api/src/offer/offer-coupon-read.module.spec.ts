@@ -7,16 +7,18 @@ import {
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 
-import {
-  BRAND_NAME_LOOKUP_PORT_PROVIDER,
-  MongoBrandNameLookupAdapter,
-} from './brand-name-lookup.mongo.adapter';
+import { BrandReadPort } from 'src/brand/brand-read.port';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
+
+import { BRAND_NAME_LOOKUP_PORT_PROVIDER } from './brand-name-lookup.mongo.adapter';
 import { BrandNameLookupPort } from './brand-name-lookup.port';
 import {
   MongoOfferCouponReadAdapter,
   OFFER_COUPON_READ_PORT_PROVIDER,
 } from './offer-coupon-read.mongo.adapter';
 import { OfferCouponReadPort } from './offer-coupon-read.port';
+import { PostgresOfferCouponReadAdapter } from './offer-coupon-read.postgres.adapter';
 import { OfferModule } from './offer.module';
 import { OfferService } from './offer.service';
 import { Coupon } from './schemas/coupon.schema';
@@ -53,13 +55,18 @@ describe('Coupon reads wiring (#6463 Part 13)', () => {
       .sort((a, b) => a.index - b.index)
       .map((dep) => dep.param);
 
-  it('lists the Mongo adapter as the coupon port provider in OfferModule', () => {
+  it('lists the coupon port factory provider in OfferModule', () => {
     expect(metadata(MODULE_METADATA.PROVIDERS)).toContain(
       OFFER_COUPON_READ_PORT_PROVIDER,
     );
     expect(OFFER_COUPON_READ_PORT_PROVIDER).toEqual({
       provide: OfferCouponReadPort,
-      useClass: MongoOfferCouponReadAdapter,
+      useFactory: expect.any(Function),
+      inject: [
+        { token: POSTGRES_POOL, optional: true },
+        getModelToken(Coupon.name),
+        getModelToken(Offer.name),
+      ],
     });
   });
 
@@ -69,7 +76,11 @@ describe('Coupon reads wiring (#6463 Part 13)', () => {
     );
     expect(BRAND_NAME_LOOKUP_PORT_PROVIDER).toEqual({
       provide: BrandNameLookupPort,
-      useClass: MongoBrandNameLookupAdapter,
+      useFactory: expect.any(Function),
+      inject: [
+        { token: POSTGRES_POOL, optional: true },
+        { token: BrandReadPort, optional: true },
+      ],
     });
   });
 
@@ -124,6 +135,46 @@ describe('Coupon reads wiring (#6463 Part 13)', () => {
       }
     } finally {
       await moduleRef.close();
+    }
+  });
+
+  it('resolves PostgresOfferCouponReadAdapter when DATA_STORE=postgres and fails closed without POSTGRES_POOL', async () => {
+    const prevStore = process.env.DATA_STORE;
+    const prevUrl = process.env.POSTGRES_URL;
+    try {
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL =
+        'postgresql://test_user:test_password@db.example.test:5432/gogocash?sslmode=verify-full';
+      const pgModule = await Test.createTestingModule({
+        providers: [
+          OFFER_COUPON_READ_PORT_PROVIDER,
+          { provide: POSTGRES_POOL, useValue: { query: jest.fn() } },
+          { provide: getModelToken(Coupon.name), useValue: {} },
+          { provide: getModelToken(Offer.name), useValue: {} },
+        ],
+      }).compile();
+      try {
+        expect(pgModule.get(OfferCouponReadPort)).toBeInstanceOf(
+          PostgresOfferCouponReadAdapter,
+        );
+      } finally {
+        await pgModule.close();
+      }
+
+      await expect(
+        Test.createTestingModule({
+          providers: [
+            OFFER_COUPON_READ_PORT_PROVIDER,
+            { provide: getModelToken(Coupon.name), useValue: {} },
+            { provide: getModelToken(Offer.name), useValue: {} },
+          ],
+        }).compile(),
+      ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
+    } finally {
+      if (prevStore === undefined) delete process.env.DATA_STORE;
+      else process.env.DATA_STORE = prevStore;
+      if (prevUrl === undefined) delete process.env.POSTGRES_URL;
+      else process.env.POSTGRES_URL = prevUrl;
     }
   });
 });

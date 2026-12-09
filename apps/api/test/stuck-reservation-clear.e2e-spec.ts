@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import type { ClientSession, Model } from 'mongoose';
+import type { Model } from 'mongoose';
 import { createHash } from 'node:crypto';
 
 import { AFFILIATE_MINT_RESERVATION_COLLECTION } from '../src/involve/schemas/affiliate-mint-reservation.schema';
@@ -15,7 +15,11 @@ import { MongoAdminActivityAdapter } from '../src/admin/activity/admin-activity.
 import { AdminActivityService } from '../src/admin/activity/admin-activity.service';
 import { StuckReservationAdminService } from '../src/admin/stuck-reservations/stuck-reservation-admin.service';
 import { MongoStuckReservationsAdapter } from '../src/admin/stuck-reservations/stuck-reservations.mongo.adapter';
-import { MongoTransactionAdapter } from '../src/data-access/transaction.mongo.adapter';
+import {
+  MongoTransactionAdapter,
+  mongoSessionOf,
+} from '../src/data-access/transaction.mongo.adapter';
+import type { TransactionToken } from '../src/data-access/transaction.port';
 
 /**
  * Drives the REAL `StuckReservationAdminService` — real session, real
@@ -257,10 +261,10 @@ suite('stuck reservation clear — real Mongo', () => {
       append: async () => {
         throw new Error('append() must not be used for a money-path clear');
       },
-      appendRequired: async (_input: unknown, session: ClientSession) => {
+      appendRequiredInTx: async (_input: unknown, tx: TransactionToken) => {
         await failingAuditCollection.insertOne(
           { _id: 'dup' as never },
-          { session },
+          { session: mongoSessionOf(tx) },
         );
       },
     };
@@ -333,10 +337,10 @@ suite('stuck reservation clear — real Mongo', () => {
     const failingService = new StuckReservationAdminService(
       new MongoStuckReservationsAdapter(deeplinkModel),
       {
-        appendRequired: async (_input: unknown, session: ClientSession) => {
+        appendRequiredInTx: async (_input: unknown, tx: TransactionToken) => {
           await failingAuditCollection.insertOne(
             { _id: 'dup' as never },
-            { session },
+            { session: mongoSessionOf(tx) },
           );
         },
       } as never,

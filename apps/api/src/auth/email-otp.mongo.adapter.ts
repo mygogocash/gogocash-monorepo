@@ -1,4 +1,4 @@
-import { Injectable, type Provider } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
 
@@ -134,8 +134,3 @@ export class MongoEmailOtpAdapter extends EmailOtpPort {
     await this.otpModel.findByIdAndUpdate(id, { verified: true }).exec();
   }
 }
-
-export const EMAIL_OTP_PORT_PROVIDER: Provider = {
-  provide: EmailOtpPort,
-  useClass: MongoEmailOtpAdapter,
-};

@@ -7,9 +7,8 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
 import { randomInt } from 'crypto';
-import { Model, Types } from 'mongoose';
+import type { Types } from 'mongoose';
 import { EmailService } from 'src/email/email.service';
 import {
   UNDELIVERABLE_MARK_UNSET,
@@ -20,15 +19,12 @@ import {
   emailUnconfirmedError,
 } from 'src/email/email-delivery-error';
 import { NotificationService } from 'src/notification/notification.service';
-import { User } from 'src/user/schemas/user.schema';
-import { UserIdentity } from 'src/user/schemas/user-identity.schema';
 import { UserService } from 'src/user/user.service';
 import {
   hasAnySignInMethod,
   isCountedMobile,
   type SignInFields,
 } from 'src/user/sign-in-methods';
-import { isDuplicateKeyError } from 'src/user/unique-contact-fields';
 // #4422: for an erased member no code is sent or checked and no save runs, so
 // no name, gender, birth date, email or phone is written back onto the row.
 // The purge blanks every personal-data field these routes write, so the grace
@@ -43,9 +39,10 @@ import {
   type OldPasswordLogins,
 } from 'src/auth/retired-password-login';
 import {
-  UserContactOtp,
-  UserContactOtpDocument,
-} from './schemas/user-contact-otp.schema';
+  CONTACT_SAVE_READ_FIELDS,
+  UserContactOtpPort,
+  type ContactOtpChannel,
+} from './user-contact-otp.port';
 import type {
   SendUserContactOtpDto,
   UpdateWithdrawUserDto,
@@ -61,6 +58,23 @@ import {
 /** The contact code's lifetime; the code email states the same minutes (#5722). */
 const OTP_TTL_MINUTES = 10;
 const OTP_TTL_MS = OTP_TTL_MINUTES * 60_000;
+
+const ADMIN_EMAIL_SAVE_DISABLED_CODE = 'ADMIN_EMAIL_SAVE_DISABLED';
+const ADMIN_EMAIL_SAVE_DISABLED_MESSAGE =
+  'Adding or changing a member email from admin is disabled (#6335). You can clear an email or edit other profile fields.';
+
+/**
+ * Providers that never sign in with a password on `id_firebase` (#5169):
+ * if `id_firebase` is retired for password sign-ins, none of these providers
+ * keeps `id_firebase` usable as a password login.
+ */
+const NON_FIREBASE_MAIN_PROVIDERS = new Set([
+  'password',
+  'minipay',
+  'line',
+  'telegram',
+  'email',
+]);
 /** How long a successful verify may be used as proof for a profile save. */
 const VERIFIED_PROOF_TTL_MS = 30 * 60_000;
 const MAX_ATTEMPTS = 5;
@@ -133,11 +147,12 @@ function withoutRetiredPasswordSignUp(
 ): SignInFields {
   const signUp =
     typeof user.id_firebase === 'string' ? user.id_firebase.trim() : '';
-  // provider is rewritten by every sign-in (auth.service.ts signInFirebase), so a Google sign-up whose last sign-in used a password can get a false 422. That fails closed; #4417 replaces this with a creation-time provider.
-  const byPassword =
+  const nonFirebaseMainProvider =
     typeof user.provider === 'string' &&
-    user.provider.trim().toLowerCase() === 'password';
-  if (!signUp || !byPassword || !retire.includes(signUp)) return after;
+    NON_FIREBASE_MAIN_PROVIDERS.has(user.provider.trim().toLowerCase());
+  if (!signUp || !nonFirebaseMainProvider || !retire.includes(signUp)) {
+    return after;
+  }
   return { ...after, id_firebase: undefined };
 }
 
@@ -150,18 +165,7 @@ function withoutRetiredPasswordSignUp(
  * rewrites `provider`) makes the write match nothing instead of landing on a
  * member this save never checked.
  */
-export const CONTACT_SAVE_READ_FIELDS = [
-  'email',
-  'mobile',
-  'provider',
-  'id_firebase',
-  'id_google',
-  'id_facebook',
-  'id_password',
-  'verified_phone_e164',
-  'id_line',
-  'id_telegram',
-] as const;
+export { CONTACT_SAVE_READ_FIELDS };
 
 /**
  * The compare-and-set filter: `_id` plus each read field as it was read. A
@@ -184,13 +188,9 @@ function contactSaveFilter(
 @Injectable()
 export class UserContactOtpService {
   constructor(
-    @InjectModel(UserContactOtp.name)
-    private readonly otpModel: Model<UserContactOtpDocument>,
-    @InjectModel(User.name) private readonly userModel: Model<User>,
+    private readonly store: UserContactOtpPort,
     private readonly emailService: EmailService,
     private readonly notifications: NotificationService,
-    @InjectModel(UserIdentity.name)
-    private readonly identityModel: Model<UserIdentity>,
     // #4430 item 2: the sign-out-everywhere primitive for an email change.
     private readonly userService: UserService,
   ) {}
@@ -200,10 +200,11 @@ export class UserContactOtpService {
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
     const userId = requireObjectId(dto.userId);
-    const channel = dto.channel === 'mobile' ? 'mobile' : 'email';
+    const channel: ContactOtpChannel =
+      dto.channel === 'mobile' ? 'mobile' : 'email';
     const target = normalizeTarget(channel, dto.target);
 
-    const user = await this.userModel.findById(userId).exec();
+    const user = await this.store.findMemberById(userId);
     if (!user) {
       throw new NotFoundException('User not found');
     }
@@ -215,24 +216,25 @@ export class UserContactOtpService {
         'Phone OTP delivery is not available yet. Verify email contacts for now, or contact an engineer to enable SMS.',
       );
     }
+    // #6335 Option A: admin email add/change is disabled until the runbook's
+    // 7-day wait and member alert (#4417) ship.
+    if (channel === 'email') {
+      throw new BadRequestException({
+        code: ADMIN_EMAIL_SAVE_DISABLED_CODE,
+        message: ADMIN_EMAIL_SAVE_DISABLED_MESSAGE,
+      });
+    }
 
     const otp = randomInt(100000, 1_000_000).toString();
     const otpHash = await hashOtp(otp);
     const expiresAt = new Date(Date.now() + OTP_TTL_MS);
-    await this.otpModel
-      .findOneAndUpdate(
-        { userId, channel, target },
-        {
-          $set: {
-            otpHash,
-            expiresAt,
-            attempts: 0,
-            verified: false,
-          },
-        },
-        { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true },
-      )
-      .exec();
+    await this.store.upsertOtpSession(
+      userId,
+      channel,
+      target,
+      otpHash,
+      expiresAt,
+    );
 
     try {
       await this.emailService.sendOtp(target, otp, OTP_TTL_MINUTES);
@@ -250,9 +252,7 @@ export class UserContactOtpService {
       }
       // #5722 (#5765 review L3): only the code this request wrote. A double
       // submit's newer code, in the member's inbox, stays valid.
-      await this.otpModel
-        .deleteOne({ userId, channel, target, otpHash })
-        .exec();
+      await this.store.deleteOtpByHash(userId, channel, target, otpHash);
       throw err;
     }
 
@@ -267,44 +267,45 @@ export class UserContactOtpService {
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
     const userId = requireObjectId(dto.userId);
-    const channel = dto.channel === 'mobile' ? 'mobile' : 'email';
+    const channel: ContactOtpChannel =
+      dto.channel === 'mobile' ? 'mobile' : 'email';
     const target = normalizeTarget(channel, dto.target);
     const otp = dto.otp.trim();
-    const user = await this.userModel.findById(userId).exec();
+    const user = await this.store.findMemberById(userId);
     if (!user) {
       throw new NotFoundException('User not found');
     }
     assertInScope(marketCodesOf(user), access.countrySet);
     assertMemberNotErased(user);
 
-    const doc = await this.otpModel.findOne({ userId, channel, target }).exec();
+    const session = await this.store.findOtpSession(userId, channel, target);
     if (
-      !doc ||
-      doc.verified ||
-      doc.otpHash === CONSUMED_OTP_HASH ||
-      doc.expiresAt.getTime() < Date.now()
+      !session ||
+      session.verified ||
+      session.otpHash === CONSUMED_OTP_HASH ||
+      session.expiresAt.getTime() < Date.now()
     ) {
       throw new BadRequestException('No active OTP. Click Send OTP first.');
     }
-    if (doc.attempts >= MAX_ATTEMPTS) {
+    if (session.attempts >= MAX_ATTEMPTS) {
       throw new HttpException(
         'Too many incorrect attempts. Request a new OTP.',
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
 
-    if (!(await verifyOtpHash(otp, doc.otpHash))) {
-      doc.attempts += 1;
-      await doc.save();
+    if (!(await verifyOtpHash(otp, session.otpHash))) {
+      await this.store.recordFailedOtpAttempt(session);
       throw new BadRequestException('Invalid OTP');
     }
 
     // Keep a short-lived proof for update-withdraw-user. Clear the code so it
     // cannot be replayed; consume the proof on successful profile save.
-    doc.verified = true;
-    doc.otpHash = CONSUMED_OTP_HASH;
-    doc.expiresAt = new Date(Date.now() + VERIFIED_PROOF_TTL_MS);
-    await doc.save();
+    await this.store.markOtpVerified(
+      session,
+      CONSUMED_OTP_HASH,
+      new Date(Date.now() + VERIFIED_PROOF_TTL_MS),
+    );
 
     return { success: true, verified: true };
   }
@@ -315,7 +316,7 @@ export class UserContactOtpService {
     actor?: AdminActor,
   ) {
     const userId = requireObjectId(dto.userId);
-    const user = await this.userModel.findById(userId).exec();
+    const user = await this.store.findMemberById(userId);
     if (!user) {
       throw new NotFoundException('User not found');
     }
@@ -371,24 +372,12 @@ export class UserContactOtpService {
         .trim()
         .toLowerCase();
       if (nextEmail && nextEmail !== currentEmail) {
-        await this.assertEmailAvailable(nextEmail, userId);
-        await this.requireVerifiedProof(userId, 'email', nextEmail);
-        proofsToConsume.push({
-          userId,
-          channel: 'email',
-          target: nextEmail,
+        // #6335 Option A: refuse adding or changing email first (before
+        // assertEmailAvailable and requireVerifiedProof).
+        throw new BadRequestException({
+          code: ADMIN_EMAIL_SAVE_DISABLED_CODE,
+          message: ADMIN_EMAIL_SAVE_DISABLED_MESSAGE,
         });
-        patch.email = nextEmail;
-        patch.email_verified = true;
-        // #5724 review round 2, F1: the address is stored only after a code
-        // to it, so, as in the member's own change and link, the same write
-        // lifts any undeliverable mark and stamps when. The code (verifyOtp)
-        // ran while the account held another address, so the verify-otp
-        // clear could not find it: without this, X to Y to X brought X's old
-        // mark back and skipped this save's own security alert.
-        markSet = { email_undeliverable_cleared_at: new Date() };
-        markUnset = UNDELIVERABLE_MARK_UNSET;
-        if (String(user.email ?? '').trim() !== '') releaseOldPasswordLogins();
       } else if (!nextEmail && user.email !== undefined) {
         // #2812 — remove, never blank. Production's UNIQUE sparse `email_1`
         // skips only a MISSING field; '' and null are real keys that the first
@@ -480,36 +469,28 @@ export class UserContactOtpService {
       }
     }
     if (hasSet || hasUnset) {
-      let saved: unknown = null;
-      try {
-        saved = await this.userModel
-          .findOneAndUpdate(
-            contactSaveFilter(userId, user),
-            {
-              ...(hasSet ? { $set: { ...patch, ...markSet } } : {}),
-              ...(hasUnset || markUnset
-                ? { $unset: { ...unset, ...markUnset } }
-                : {}),
-              ...(hasAddToSet ? { $addToSet: addToSet } : {}),
-            },
-            { returnDocument: 'after' },
-          )
-          .exec();
-      } catch (error) {
-        // A race past assertEmailAvailable, or a unique index this endpoint
-        // does not pre-check, is a conflict the admin can act on, not a 500.
-        if (isDuplicateKeyError(error)) {
-          throw new ConflictException(
-            'That email or mobile is already used by another account.',
-          );
-        }
-        throw error;
+      const outcome = await this.store.saveMemberContactWithCas(
+        contactSaveFilter(userId, user),
+        {
+          ...(hasSet ? { $set: { ...patch, ...markSet } } : {}),
+          ...(hasUnset || markUnset
+            ? { $unset: { ...unset, ...markUnset } }
+            : {}),
+          ...(hasAddToSet ? { $addToSet: addToSet } : {}),
+        },
+      );
+      // A race past assertEmailAvailable, or a unique index this endpoint
+      // does not pre-check, is a conflict the admin can act on, not a 500.
+      if (outcome === 'duplicate') {
+        throw new ConflictException(
+          'That email or mobile is already used by another account.',
+        );
       }
       // #4430 slice 2: the member changed between the read and this write, so
       // what this save decided (the retire, the queue, the guard) no longer
       // holds. Nothing was written, no proof is spent and no email is sent;
       // the admin reloads the member and saves again.
-      if (!saved) {
+      if (outcome === 'stale') {
         throw new ConflictException({
           code: 'MEMBER_CHANGED_DURING_SAVE',
           message:
@@ -519,14 +500,11 @@ export class UserContactOtpService {
     }
 
     for (const proof of proofsToConsume) {
-      await this.otpModel
-        .deleteOne({
-          userId: proof.userId,
-          channel: proof.channel,
-          target: proof.target,
-          verified: true,
-        })
-        .exec();
+      await this.store.consumeVerifiedProof(
+        proof.userId,
+        proof.channel,
+        proof.target,
+      );
     }
 
     // Security event, last and non-fatal: the verified email is the account
@@ -556,11 +534,7 @@ export class UserContactOtpService {
   ): Promise<void> {
     const identities =
       process.env.USER_IDENTITIES_READ_PRIMARY === 'true'
-        ? await this.identityModel
-            .find({ user_id: userId, released: false })
-            .select('provider')
-            .lean()
-            .exec()
+        ? await this.store.listReleasedIdentityProviders(userId)
         : [];
     if (hasAnySignInMethod(after, identities)) {
       return;
@@ -598,16 +572,13 @@ export class UserContactOtpService {
     channel: 'email' | 'mobile',
     target: string,
   ): Promise<void> {
-    const proof = await this.otpModel
-      .findOne({
-        userId,
-        channel,
-        target,
-        verified: true,
-        expiresAt: { $gt: new Date() },
-      })
-      .exec();
-    if (!proof) {
+    const hasProof = await this.store.hasActiveVerifiedProof(
+      userId,
+      channel,
+      target,
+      new Date(),
+    );
+    if (!hasProof) {
       throw new BadRequestException(
         `Verify the new ${channel} with OTP before saving.`,
       );
@@ -618,14 +589,7 @@ export class UserContactOtpService {
     email: string,
     userId: Types.ObjectId,
   ): Promise<void> {
-    const taken = await this.userModel
-      .findOne({
-        email,
-        _id: { $ne: userId },
-      })
-      .select({ _id: 1 })
-      .lean()
-      .exec();
+    const taken = await this.store.isEmailTakenByOther(email, userId);
     if (taken) {
       throw new ConflictException(
         'That email is already used by another account.',

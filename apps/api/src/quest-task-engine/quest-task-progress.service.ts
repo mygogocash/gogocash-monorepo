@@ -1,6 +1,7 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { ClientSession, isValidObjectId, Types } from 'mongoose';
 import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 import {
   CanonicalQuestTask,
   canonicalizeStoredQuestTask,
@@ -778,8 +779,16 @@ export class QuestTaskProgressService {
    * write cannot fall out of the caller's transaction unseen. This does not
    * call `inTransaction()` (docs/agents/lessons/api, 16 Nov).
    */
-  private awardTx(session?: ClientSession): AwardTx {
-    return session ? mongoTokenFor(session) : null;
+  private awardTx(session?: ClientSession | TransactionToken): AwardTx {
+    if (!session) return null;
+    if (
+      typeof session === 'object' &&
+      'kind' in session &&
+      session.kind === 'transaction-token'
+    ) {
+      return session;
+    }
+    return mongoTokenFor(session as ClientSession);
   }
 
   /** Cached once drawn: the line is written once and never moves. */
@@ -819,7 +828,7 @@ export class QuestTaskProgressService {
   private async referralV2JoinAnchor(
     sourceType: string,
     payload: Record<string, unknown>,
-    session: ClientSession,
+    session: ClientSession | TransactionToken,
   ): Promise<Date | null> {
     if (sourceType !== 'account_registration') return null;
     if (!isReferralV2Enabled()) return null;
@@ -852,7 +861,7 @@ export class QuestTaskProgressService {
 
   async applyOutboxInSession(
     outbox: QuestOutboxDocument | Record<string, unknown>,
-    session: ClientSession,
+    session: ClientSession | TransactionToken,
     // #6458 Part 2: the quotes `prefetchOutboxFx` fetched before the
     // transaction opened. Unseeded, every quote answers "no quote".
     eventFx: QuestEventFxQuotes = new QuestEventFxQuotes(),
@@ -1007,7 +1016,7 @@ export class QuestTaskProgressService {
 
   private async adoptQuestRevision(
     candidate: Quest & { _id: Types.ObjectId },
-    session: ClientSession,
+    session: ClientSession | TransactionToken,
   ): Promise<Quest & { _id: Types.ObjectId }> {
     let quest = candidate;
     for (let attempts = 0; attempts < 5; attempts += 1) {
@@ -1061,7 +1070,7 @@ export class QuestTaskProgressService {
   private async refereeJoinedAtForEvent(
     sourceType: string,
     payload: Record<string, unknown>,
-    session: ClientSession,
+    session: ClientSession | TransactionToken,
   ): Promise<Date | null> {
     if (sourceType !== 'affiliate_conversion') return null;
     const current = (payload.current ?? {}) as Record<string, unknown>;
@@ -1083,7 +1092,7 @@ export class QuestTaskProgressService {
     sourceType: string,
     sourceAggregateId: string,
     payload: Record<string, unknown>,
-    session: ClientSession,
+    session: ClientSession | TransactionToken,
   ): Promise<EffectContext | null> {
     if (sourceType === 'account_registration') {
       // Both completion rules pay something here. `account_created` pays the
@@ -1405,7 +1414,7 @@ export class QuestTaskProgressService {
    */
   private async referralV2JoinPhoneGatePasses(
     refereeId: Types.ObjectId,
-    session: ClientSession,
+    session: ClientSession | TransactionToken,
   ): Promise<boolean> {
     if (!isReferralV2Enabled()) return true;
     const friend = (await this.awards.userFindById(
@@ -1447,7 +1456,7 @@ export class QuestTaskProgressService {
     quest: Quest & { _id: Types.ObjectId },
     referrerId: Types.ObjectId,
     refereeId: Types.ObjectId,
-    session: ClientSession,
+    session: ClientSession | TransactionToken,
     family: readonly Types.ObjectId[] = [referrerId],
   ): Promise<boolean> {
     const friend = (await this.awards.userFindById(
@@ -1473,7 +1482,7 @@ export class QuestTaskProgressService {
    */
   private async mergeFamily(
     inviterId: Types.ObjectId,
-    session: ClientSession,
+    session: ClientSession | TransactionToken,
     row?: MergeLinkRow | null,
   ): Promise<Types.ObjectId[]> {
     const own =
@@ -1508,7 +1517,7 @@ export class QuestTaskProgressService {
     family: readonly Types.ObjectId[],
     refereeId: Types.ObjectId,
     stage: ReferralStage,
-    session: ClientSession,
+    session: ClientSession | TransactionToken,
   ): Promise<boolean> {
     const keys = family
       .slice(1)
@@ -1541,7 +1550,7 @@ export class QuestTaskProgressService {
   private async restsOnInviterWord(
     friendId: Types.ObjectId,
     inviters: readonly Types.ObjectId[],
-    session: ClientSession,
+    session: ClientSession | TransactionToken,
   ): Promise<boolean> {
     const claims = await this.awards.approvedClaims(
       friendId,
@@ -1565,7 +1574,7 @@ export class QuestTaskProgressService {
     questId: Types.ObjectId,
     taskKey: string,
     scopeKey: string,
-    session: ClientSession,
+    session: ClientSession | TransactionToken,
   ): Promise<boolean> {
     const row = await this.awards.progressFindOne(
       {
@@ -1589,7 +1598,7 @@ export class QuestTaskProgressService {
     task: CanonicalQuestTask,
     beneficiaryId: Types.ObjectId,
     refereeId: Types.ObjectId | undefined,
-    session: ClientSession,
+    session: ClientSession | TransactionToken,
   ): Promise<AwardRefusal | null> {
     // #4336 (#5199 review M2): a merged beneficiary is not locked, so its
     // award is refused (the transaction aborts), never written to it.
@@ -1659,7 +1668,7 @@ export class QuestTaskProgressService {
     quest: Quest & { _id: Types.ObjectId },
     beneficiaryId: Types.ObjectId,
     refereeId: Types.ObjectId | undefined,
-    session: ClientSession,
+    session: ClientSession | TransactionToken,
   ): Promise<
     'max_referrals_per_user' | 'max_referrals_per_user_missing' | null
   > {
@@ -1695,7 +1704,7 @@ export class QuestTaskProgressService {
     quest: Quest & { _id: Types.ObjectId },
     userId: Types.ObjectId,
     at: Date,
-    session: ClientSession,
+    session: ClientSession | TransactionToken,
   ) {
     return this.audienceEligible(quest, userId, at, this.awardTx(session));
   }
@@ -1726,7 +1735,7 @@ export class QuestTaskProgressService {
     sourceEventId: string,
     transitionVersion: number,
     audienceEligible: boolean,
-    session: ClientSession,
+    session: ClientSession | TransactionToken,
     eventFx: QuestEventFxQuotes,
     benefitAt: Date,
   ): Promise<Record<string, unknown> | null> {
@@ -2218,7 +2227,7 @@ export class QuestTaskProgressService {
     originalBaseKey: string,
     referralStage: ReferralStage | undefined,
     recordedBonusPoints: unknown,
-    session: ClientSession,
+    session: ClientSession | TransactionToken,
   ): Promise<number> {
     const bonusUnder = async (baseKey: string) =>
       Number(

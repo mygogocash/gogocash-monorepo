@@ -6,7 +6,6 @@ import {
 import { Text } from "@mobile/theme/AppText";
 import { useState } from "react";
 import {
-  Linking,
   Pressable,
   StyleSheet,
   useWindowDimensions,
@@ -42,6 +41,7 @@ import { reportReferralShare } from "@mobile/auth/referralShare";
 import { copyToClipboard } from "@mobile/lib/clipboard";
 import { playHaptic } from "@mobile/lib/hapticMoment";
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { openExternalUrl } from "@mobile/components/openExternalUrl";
 import { TAP_TARGET_HIT_SLOP } from "@mobile/theme/tapTarget";
 import { LinearGradientFill } from "@mobile/components/GradientFill";
 import { ShortcutCardGroup } from "@mobile/components/ShortcutCardGroup";
@@ -643,13 +643,7 @@ function openReferralShare(kind: Exclude<SocialLinkId, "instagram">, inviteUrl: 
     x: `https://twitter.com/intent/tweet?url=${encodedUrl}`,
   } as const;
   const url = urls[kind];
-
-  if (typeof window !== "undefined" && typeof window.open === "function") {
-    window.open(url, "_blank", "noopener,noreferrer");
-    return;
-  }
-
-  void Linking.openURL(url);
+  openExternalUrl(url);
 }
 
 function handleSocialPress(

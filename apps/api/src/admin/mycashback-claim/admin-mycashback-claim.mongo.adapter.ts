@@ -1,11 +1,15 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Types, type HydratedDocument, type Model } from 'mongoose';
+import type { Pool } from 'pg';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import {
   duplicateIn,
   isMongoDuplicateKey,
   mongoSessionOf,
+  POSTGRES_POOL_MISSING_MESSAGE,
 } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import type { ClaimCandidate } from 'src/user/mycashback-claim';
@@ -22,6 +26,7 @@ import {
   type MyCashbackClaimSpend,
   type NewMyCashbackClaimCode,
 } from './admin-mycashback-claim.port';
+import { PostgresAdminMyCashbackClaimAdapter } from './admin-mycashback-claim.postgres.adapter';
 
 type StoredCode = HydratedDocument<MyCashbackClaimOtp>;
 
@@ -276,5 +281,33 @@ export class MongoAdminMyCashbackClaimAdapter extends AdminMyCashbackClaimPort {
 
 export const ADMIN_MYCASHBACK_CLAIM_PORT_PROVIDER: Provider = {
   provide: AdminMyCashbackClaimPort,
-  useClass: MongoAdminMyCashbackClaimAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    otpModel: Model<MyCashbackClaimOtp> | undefined,
+    userModel: Model<User> | undefined,
+    myCashbackModel: Model<UserMyCashback> | undefined,
+  ): AdminMyCashbackClaimPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresAdminMyCashbackClaimAdapter(pool);
+    }
+    if (!otpModel || !userModel || !myCashbackModel) {
+      throw new Error(
+        'MyCashbackClaimOtp, User, and UserMyCashback Mongoose models are required when DATA_STORE is mongo',
+      );
+    }
+    return new MongoAdminMyCashbackClaimAdapter(
+      otpModel,
+      userModel,
+      myCashbackModel,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(MyCashbackClaimOtp.name), optional: true },
+    { token: getModelToken(User.name), optional: true },
+    { token: getModelToken(UserMyCashback.name), optional: true },
+  ],
 };

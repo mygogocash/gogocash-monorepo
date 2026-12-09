@@ -33,8 +33,7 @@ import {
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { Types } from 'mongoose';
 
 import {
   assertCanMutateGlobal,
@@ -72,20 +71,12 @@ import type {
   SendNotificationCampaignDto,
 } from './dto/notification-campaign.dto';
 import {
-  auditNotificationCampaignAudience,
-  type NotificationCampaignAudienceAuditDatabase,
-} from './notification-campaign-audience-audit';
-import {
   campaignPushPayload,
   normalizeAudienceValues,
   normalizeCampaignChannels,
   scopedAdminCampaignMarket,
 } from './notification-campaign-audience';
 import { areNotificationCampaignsEnabled } from './notification-campaign-enabled';
-import {
-  NotificationCampaignDoc,
-  NotificationCampaignDocument,
-} from './schemas/notification-campaign.schema';
 
 const EXACT_OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
 
@@ -313,8 +304,6 @@ export class NotificationCampaignService {
   private indexSetup?: Promise<void>;
 
   constructor(
-    @InjectModel(NotificationCampaignDoc.name)
-    private readonly campaignModel: Model<NotificationCampaignDocument>,
     // The batch rows: index setup, the enqueue and the cancel write (#6400
     // Part 16).
     private readonly outbox: CampaignOutboxPort,
@@ -326,10 +315,9 @@ export class NotificationCampaignService {
     private readonly members: CampaignMemberReadPort,
     private readonly countries: CountriesService,
     // The index build, the list, the creation and the read by id and market
-    // (#6400 Part 21), and the admin's six state changes: the edit, the two
-    // cancels, the approval, the send-back and the retraction (Part 22). The
-    // send's claim, the scheduler's lease and claim and the review marks (Part
-    // 23). Only the audit's raw handle still uses `campaignModel`.
+    // (#6400 Part 21), the admin's six state changes (Part 22), the send's
+    // claim, the scheduler's lease and claim, the review marks (Part 23),
+    // and the audience audit receipt.
     private readonly campaigns: NotificationCampaignPort,
     // Needed only to build the inbox indexes before an inbox send starts. A
     // send that includes `inbox` refuses (503) when it is absent.
@@ -1367,15 +1355,9 @@ export class NotificationCampaignService {
       })
     | null
   > {
-    const database = (
-      this.campaignModel as unknown as { db?: { db?: unknown } }
-    ).db?.db;
-    if (!database) return null;
     try {
-      const report = await auditNotificationCampaignAudience(
-        database as NotificationCampaignAudienceAuditDatabase,
-        String(campaignId),
-      );
+      const report = await this.campaigns.auditAudience(String(campaignId));
+      if (!report) return null;
       return { ...report, audited_at: new Date() };
     } catch (error) {
       this.logger.warn(

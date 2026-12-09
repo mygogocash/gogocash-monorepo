@@ -107,7 +107,7 @@ function offer(
   return {
     _id: id,
     source: 'involve',
-    offer_id: 11,
+    offer_id: Number.parseInt(id.slice(-4), 16),
     merchant_id: 22,
     disabled: false,
     status: 'approved',

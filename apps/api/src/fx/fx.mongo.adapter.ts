@@ -1,8 +1,14 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { InjectModel, getModelToken } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
+import type { Pool } from 'pg';
 
-import { isMongoDuplicateKey } from 'src/data-access/transaction.mongo.adapter';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import {
+  POSTGRES_POOL_MISSING_MESSAGE,
+  isMongoDuplicateKey,
+} from 'src/data-access/transaction.mongo.adapter';
 
 import { fallbackRefusalUpdate, outageAfterFailure } from './fx-health-update';
 import {
@@ -12,6 +18,7 @@ import {
   type StoredFxHealth,
   type StoredFxSnapshot,
 } from './fx.port';
+import { PostgresFxAdapter } from './fx.postgres.adapter';
 import { FxRateSnapshot } from './schemas/fx-rate-snapshot.schema';
 import { FxSourceHealth } from './schemas/fx-source-health.schema';
 
@@ -136,8 +143,30 @@ export class MongoFxAdapter extends FxPort {
   }
 }
 
-/** The FX port, on MongoDB, for the FX module's providers. */
+/** The FX port, routed by `DATA_STORE` (`mongo` default, `postgres` fail-closed). */
 export const FX_PORT_PROVIDER: Provider = {
   provide: FxPort,
-  useClass: MongoFxAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    snapshotModel: Model<FxRateSnapshot> | undefined,
+    healthModel: Model<FxSourceHealth> | undefined,
+  ): FxPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresFxAdapter(pool);
+    }
+    if (!snapshotModel || !healthModel) {
+      throw new Error(
+        'MongoFxAdapter requires FxRateSnapshot and FxSourceHealth models when DATA_STORE is mongo.',
+      );
+    }
+    return new MongoFxAdapter(snapshotModel, healthModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(FxRateSnapshot.name), optional: true },
+    { token: getModelToken(FxSourceHealth.name), optional: true },
+  ],
 };

@@ -5,8 +5,14 @@ import {
 } from '@nestjs/common';
 import { Types } from 'mongoose';
 
-import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
-import type { TransactionPort } from 'src/data-access/transaction.port';
+import {
+  MongoTransactionAdapter,
+  mongoSessionOf,
+} from 'src/data-access/transaction.mongo.adapter';
+import type {
+  TransactionPort,
+  TransactionToken,
+} from 'src/data-access/transaction.port';
 
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { MongoMissingOrdersAdapter } from './missing-orders.mongo.adapter';
@@ -66,7 +72,8 @@ function onTheFake(
     ],
   });
   const events = options.events ?? [];
-  const appendRequired = jest.fn(async (row: unknown, session: unknown) => {
+  const appendRequired = jest.fn(async (row: unknown, tx: TransactionToken) => {
+    const session = tx ? mongoSessionOf(tx) : undefined;
     // The activity row joins the run as the real service's would.
     if (!(session instanceof FakeMissingOrdersSession) || !session.pending) {
       throw new Error('the activity row was written outside the run');
@@ -78,7 +85,7 @@ function onTheFake(
   const service = new MissingOrdersService(
     undefined,
     (options.activity === undefined
-      ? { appendRequired }
+      ? { appendRequiredInTx: appendRequired }
       : options.activity) as never,
     new MongoMissingOrdersAdapter(
       stores.claimModel as never,
@@ -172,7 +179,9 @@ describe('MissingOrdersService on its ports (#6402 Part 33)', () => {
       async (_name, write) => {
         const refused = new Error('the activity row was refused');
         const { stores, service } = onTheFake({
-          activity: { appendRequired: jest.fn().mockRejectedValue(refused) },
+          activity: {
+            appendRequiredInTx: jest.fn().mockRejectedValue(refused),
+          },
         });
         const before = stores.storedClaims();
         await expect(write(service)).rejects.toBe(refused);
@@ -566,7 +575,7 @@ describe('MissingOrdersService on its ports (#6402 Part 33)', () => {
       }));
       const service = new MissingOrdersService(
         undefined,
-        { appendRequired } as never,
+        { appendRequiredInTx: appendRequired } as never,
         stubPort({
           keepsConversions: () => false,
           findClaim: async () => ({

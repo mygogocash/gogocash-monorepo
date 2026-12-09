@@ -796,7 +796,14 @@ describe("Account hub route parity", () => {
     expect(referralFile).toContain("shareUrlEncoded");
     expect(referralFile).toContain("openReferralShare");
     expect(referralFile).toContain("handleSocialPress");
-    expect(referralFile).toContain("window.open");
+    expect(referralFile).toContain("openExternalUrl");
+    const externalUrlHelper = fs.readFileSync(
+      path.join(mobileRoot, "src/components/openExternalUrl.ts"),
+      "utf8",
+    );
+    expect(externalUrlHelper).toContain("window.open");
+    expect(externalUrlHelper).toContain('"_blank"');
+    expect(externalUrlHelper).toContain('"noopener,noreferrer"');
     /*
      * Web parity: white surface (the old blue shell #DCEEFF was recolored to white). The
      * NEGATIVE half is the guarantee and is unchanged — the blue must never return. The

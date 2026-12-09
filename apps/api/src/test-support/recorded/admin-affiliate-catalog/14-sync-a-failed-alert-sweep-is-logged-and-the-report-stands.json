@@ -108,15 +108,14 @@
                     "$or": [
                       {
                         "$eq": [
-                          "$source",
+                          {
+                            "$ifNull": ["$source", null]
+                          },
                           null
                         ]
                       },
                       {
-                        "$eq": [
-                          "$source",
-                          ""
-                        ]
+                        "$eq": ["$source", ""]
                       }
                     ]
                   },
@@ -133,16 +132,10 @@
                     {
                       "$and": [
                         {
-                          "$ne": [
-                            "$status",
-                            "pending_review"
-                          ]
+                          "$ne": ["$status", "pending_review"]
                         },
                         {
-                          "$ne": [
-                            "$status",
-                            "rejected"
-                          ]
+                          "$ne": ["$status", "rejected"]
                         }
                       ]
                     },
@@ -155,10 +148,7 @@
                 "$sum": {
                   "$cond": [
                     {
-                      "$eq": [
-                        "$status",
-                        "pending_review"
-                      ]
+                      "$eq": ["$status", "pending_review"]
                     },
                     1,
                     0
@@ -169,10 +159,7 @@
                 "$sum": {
                   "$cond": [
                     {
-                      "$eq": [
-                        "$status",
-                        "rejected"
-                      ]
+                      "$eq": ["$status", "rejected"]
                     },
                     1,
                     0
@@ -192,27 +179,19 @@
     "logs": [
       {
         "via": "Logger.prototype.log",
-        "args": [
-          "affiliate sync: involve upserted 1"
-        ]
+        "args": ["affiliate sync: involve upserted 1"]
       },
       {
         "via": "Logger.prototype.log",
-        "args": [
-          "affiliate sync: optimise skipped (disabled)"
-        ]
+        "args": ["affiliate sync: optimise skipped (disabled)"]
       },
       {
         "via": "Logger.prototype.log",
-        "args": [
-          "affiliate sync: accesstrade skipped (disabled)"
-        ]
+        "args": ["affiliate sync: accesstrade skipped (disabled)"]
       },
       {
         "via": "Logger.prototype.log",
-        "args": [
-          "affiliate sync: impact skipped (disabled)"
-        ]
+        "args": ["affiliate sync: impact skipped (disabled)"]
       },
       {
         "via": "Logger.prototype.error",
@@ -222,15 +201,6 @@
         ]
       }
     ],
-    "calls": [
-      [
-        "syncOffers",
-        "involve",
-        0
-      ],
-      [
-        "sweepAndAlert"
-      ]
-    ]
+    "calls": [["syncOffers", "involve", 0], ["sweepAndAlert"]]
   }
 }

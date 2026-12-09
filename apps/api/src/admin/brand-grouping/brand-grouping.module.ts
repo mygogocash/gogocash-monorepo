@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 
+import { DataAccessModule } from 'src/data-access/data-access.module';
 import {
   BrandRoute,
   BrandRouteSchema,
@@ -36,6 +37,7 @@ import { BrandJoinService } from './brand-join.service';
  */
 @Module({
   imports: [
+    DataAccessModule,
     JwtModule.register({ secret: process.env.JWT_ADMIN_SECRET }),
     AdminActivityModule,
     AdminRoleModule,

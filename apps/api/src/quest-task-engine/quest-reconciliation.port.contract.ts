@@ -149,6 +149,11 @@ export interface QuestReconciliationHarness {
   storedQuarantine(): Promise<Row[]>;
   storedCursors(): Promise<Row[]>;
   storedOrders(): Promise<Row[]>;
+  capabilities?: {
+    supportsNonObjectAuthoritativePayload?: boolean;
+    supportsStringAuthoritativeVerifiedAt?: boolean;
+    supportsUnconstrainedConversionTransitions?: boolean;
+  };
 }
 
 export function describeQuestReconciliationPortContract(
@@ -191,32 +196,54 @@ export function describeQuestReconciliationPortContract(
 
     describe('findVerifiedPendingQuarantine', () => {
       it('answers only pending rows whose verified payload is a document and whose verified time is a date', async () => {
+        const supportsNonObjectPayload =
+          h.capabilities?.supportsNonObjectAuthoritativePayload !== false;
+        const supportsStringVerifiedAt =
+          h.capabilities?.supportsStringAuthoritativeVerifiedAt !== false;
         await h.insertQuarantine([
           quarantineRow(1),
           quarantineRow(2, { status: 'resolved' }),
           quarantineRow(3, { status: 'dismissed' }),
           without(quarantineRow(4), 'authoritative_payload'),
-          quarantineRow(5, { authoritative_payload: 'approved' }),
-          quarantineRow(6, { authoritative_payload: null }),
-          quarantineRow(7, { authoritative_payload: [1, 2] }),
+          ...(supportsNonObjectPayload
+            ? [
+                quarantineRow(5, { authoritative_payload: 'approved' }),
+                quarantineRow(6, { authoritative_payload: null }),
+                quarantineRow(7, { authoritative_payload: [1, 2] }),
+              ]
+            : [quarantineRow(6, { authoritative_payload: null })]),
           without(quarantineRow(8), 'authoritative_verified_at'),
-          quarantineRow(9, {
-            authoritative_verified_at: '2026-07-17T04:50:00.000Z',
-          }),
+          ...(supportsStringVerifiedAt
+            ? [
+                quarantineRow(9, {
+                  authoritative_verified_at: '2026-07-17T04:50:00.000Z',
+                }),
+              ]
+            : []),
           quarantineRow(10, { authoritative_verified_at: null }),
-          quarantineRow(11, {
-            authoritative_payload: [{ conversion_id: 11 }],
-          }),
-          // A BSON value that is an object in JavaScript but not an embedded
-          // document: `$type: 'object'` does not match it.
-          quarantineRow(12, {
-            authoritative_payload: Types.Decimal128.fromString('1.5'),
-          }),
+          ...(supportsNonObjectPayload
+            ? [
+                quarantineRow(11, {
+                  authoritative_payload: [{ conversion_id: 11 }],
+                }),
+                // A BSON value that is an object in JavaScript but not an embedded
+                // document: `$type: 'object'` does not match it.
+                quarantineRow(12, {
+                  authoritative_payload: Types.Decimal128.fromString('1.5'),
+                }),
+              ]
+            : []),
         ]);
 
         const rows = await h.port().findVerifiedPendingQuarantine(25);
 
-        expect(ids(rows)).toEqual(ids([quarantineRow(1), quarantineRow(11)]));
+        expect(ids(rows)).toEqual(
+          ids(
+            supportsNonObjectPayload
+              ? [quarantineRow(1), quarantineRow(11)]
+              : [quarantineRow(1)],
+          ),
+        );
       });
 
       it('answers the oldest rows by creation time first, a row with none before every dated row, up to the limit', async () => {
@@ -422,21 +449,45 @@ export function describeQuestReconciliationPortContract(
     });
 
     describe('conversionTransitionPage', () => {
+      const transitionEventType = () =>
+        h.capabilities?.supportsUnconstrainedConversionTransitions === false
+          ? 'pending'
+          : 'conversion_created';
+
       it('leaves out rows marked quarantined and keeps rows marked false or unmarked', async () => {
-        await h.insertConversionTransitions([
-          conversionRow(1),
-          conversionRow(2, { quarantined: true }),
-          without(conversionRow(3), 'quarantined'),
-        ]);
+        const allowMissingQuarantined =
+          h.capabilities?.supportsUnconstrainedConversionTransitions !== false;
+        const rows = [
+          conversionRow(1, { event_type: transitionEventType() }),
+          conversionRow(2, {
+            event_type: transitionEventType(),
+            quarantined: true,
+          }),
+          ...(allowMissingQuarantined
+            ? [
+                without(
+                  conversionRow(3, { event_type: transitionEventType() }),
+                  'quarantined',
+                ),
+              ]
+            : []),
+        ];
+        await h.insertConversionTransitions(rows);
 
         expect(ids(await h.port().conversionTransitionPage({}, 10))).toEqual(
-          ids([conversionRow(1), conversionRow(3)]),
+          ids(
+            allowMissingQuarantined
+              ? [conversionRow(1), conversionRow(3)]
+              : [conversionRow(1)],
+          ),
         );
       });
 
       it('answers the rows after and before the bounds, lowest id first, up to the size', async () => {
         await h.insertConversionTransitions(
-          [4, 1, 6, 2, 5, 3].map((n) => conversionRow(n)),
+          [4, 1, 6, 2, 5, 3].map((n) =>
+            conversionRow(n, { event_type: transitionEventType() }),
+          ),
         );
 
         const range = { after: oid(1), before: oid(6) };
@@ -453,6 +504,7 @@ export function describeQuestReconciliationPortContract(
 
       it('answers the whole stored row as a plain row', async () => {
         const row = conversionRow(1, {
+          event_type: transitionEventType(),
           from_status: 'pending',
           to_status: 'approved',
           previous: { conversion_status: 'pending' },

@@ -1,0 +1,25 @@
+{
+  "file": "withdraw/account-closure-payout.mongo.adapter.ts",
+  "module": "withdraw",
+  "calls": 10,
+  "inTransaction": 5,
+  "moved": true,
+  "locked": true,
+  "models": [
+    {
+      "model": "Withdraw",
+      "calls": 6,
+      "passingSession": 4
+    },
+    {
+      "model": "User",
+      "calls": 3,
+      "passingSession": 1
+    },
+    {
+      "model": "WithdrawMethod",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

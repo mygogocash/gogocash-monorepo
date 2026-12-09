@@ -2181,7 +2181,7 @@ describeLocalMongo(
         req: get('/user/balance/me/mycashback/admin/not-an-id'),
       },
       {
-        name: '911-admin-mycashback-th-reads-member-with-no-market-and-writes-audit',
+        name: '911-admin-mycashback-th-refuses-member-with-no-market-without-audit',
         req: get(`/user/balance/me/mycashback/admin/${hex(MEMBER_NO_MARKET)}`),
         as: THAILAND_ADMIN,
       },

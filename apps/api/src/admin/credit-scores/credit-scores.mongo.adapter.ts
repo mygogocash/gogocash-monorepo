@@ -1,14 +1,18 @@
-import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { Injectable, type Provider } from '@nestjs/common';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
 import {
   mongoCaseInsensitiveRegex,
   mongoEq,
   mongoFilter,
 } from 'src/common/mongo-query';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
 import { revenueCatBenefitMembershipFilter } from 'src/customer-billing/revenuecat-benefit-eligibility';
 import type { RevenueCatOptions } from 'src/customer-billing/revenuecat.types';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { NOT_ERASED } from 'src/user/erased-member-refusal';
 import { User } from 'src/user/schemas/user.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
@@ -17,6 +21,7 @@ import { ADMIN_V2_SUMMARY_MAX_TIME_MS } from '../summary/admin-v2-summary';
 import { mergeMarketScope } from '../scope/admin-geo-scope';
 import {
   CreditScoresPort,
+  DEFAULT_CREDIT_SCORE_TIERS,
   NO_CREDIT_TIER,
   type BoostMembershipRow,
   type CreditScoreConfigPatch,
@@ -42,6 +47,7 @@ import {
   type ScoreWrite,
   type ScoredMemberRow,
 } from './credit-scores.port';
+import { PostgresCreditScoresAdapter } from './credit-scores.postgres.adapter';
 import { CreditScoreAudit } from './schemas/credit-score-audit.schema';
 import { CreditScoreConfig } from './schemas/credit-score-config.schema';
 
@@ -384,12 +390,12 @@ export class MongoCreditScoresAdapter extends CreditScoresPort {
   saveConfig(
     patch: CreditScoreConfigPatch,
   ): Promise<CreditScoreConfigRow | null> {
+    const update: Record<string, unknown> = { $set: patch };
+    if (patch.tiers === undefined) {
+      update.$setOnInsert = { tiers: DEFAULT_CREDIT_SCORE_TIERS };
+    }
     return this.creditScoreConfigModel
-      .findOneAndUpdate(
-        {},
-        { $set: patch },
-        { returnDocument: 'after', upsert: true },
-      )
+      .findOneAndUpdate({}, update, { returnDocument: 'after', upsert: true })
       .lean()
       .exec()
       .then((row) => pickedOrNull<CreditScoreConfigRow>(row, CONFIG_FIELDS));
@@ -530,7 +536,47 @@ export class MongoCreditScoresAdapter extends CreditScoresPort {
   }
 }
 
-export const CREDIT_SCORES_PORT_PROVIDER = {
+export const CREDIT_SCORES_PORT_PROVIDER: Provider = {
   provide: CreditScoresPort,
-  useClass: MongoCreditScoresAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    userModel: Model<User> | undefined,
+    creditScoreConfigModel: Model<CreditScoreConfig> | undefined,
+    creditScoreAuditModel: Model<CreditScoreAudit> | undefined,
+    conversionModel: Model<Conversion> | undefined,
+    membershipModel: Model<Membership> | undefined,
+  ): CreditScoresPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresCreditScoresAdapter(pool);
+    }
+    if (
+      !userModel ||
+      !creditScoreConfigModel ||
+      !creditScoreAuditModel ||
+      !conversionModel ||
+      !membershipModel
+    ) {
+      throw new Error(
+        'User, CreditScoreConfig, CreditScoreAudit, Conversion, and Membership Mongoose models are required when DATA_STORE is mongo',
+      );
+    }
+    return new MongoCreditScoresAdapter(
+      userModel,
+      creditScoreConfigModel,
+      creditScoreAuditModel,
+      conversionModel,
+      membershipModel,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(User.name), optional: true },
+    { token: getModelToken(CreditScoreConfig.name), optional: true },
+    { token: getModelToken(CreditScoreAudit.name), optional: true },
+    { token: getModelToken(Conversion.name), optional: true },
+    { token: getModelToken(Membership.name), optional: true },
+  ],
 };

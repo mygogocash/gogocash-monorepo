@@ -16,7 +16,7 @@
         "AdminMyCashbackClaimPort.findLinkHolder",
         "AdminMyCashbackClaimPort.linkToMember",
         "AdminMyCashbackClaimPort.spendCode",
-        "this.adminActivity.appendRequired",
+        "this.adminActivity.appendRequiredInTx",
         "this.linkAccounts"
       ],
       "unresolved": false

@@ -1,6 +1,9 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
+
+import { createNotificationStoreProvider } from './notification.postgres.helpers';
+import { PostgresExpoReceiptAdapter } from './expo-receipt.postgres.adapter';
 
 import {
   ExpoReceiptPort,
@@ -164,8 +167,12 @@ function applied(result: { matchedCount?: number }): ExpoReceiptWrite {
   return result?.matchedCount === 1 ? 'applied' : 'lost';
 }
 
-/** The Expo receipt port, on MongoDB, for a module's providers. */
-export const EXPO_RECEIPT_PORT_PROVIDER: Provider = {
-  provide: ExpoReceiptPort,
-  useClass: MongoExpoReceiptAdapter,
-};
+/** The Expo receipt port provider switching between MongoDB and PostgreSQL on `DATA_STORE`. */
+export const EXPO_RECEIPT_PORT_PROVIDER: Provider =
+  createNotificationStoreProvider<ExpoReceiptPort, ExpoPushReceiptDocument>({
+    port: ExpoReceiptPort,
+    modelName: ExpoPushReceipt.name,
+    modelToken: getModelToken(ExpoPushReceipt.name),
+    createMongoAdapter: (model) => new MongoExpoReceiptAdapter(model),
+    createPostgresAdapter: (pool) => new PostgresExpoReceiptAdapter(pool),
+  });

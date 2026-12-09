@@ -13,10 +13,6 @@ import {
   LIMIT_MS,
   limitReadBound,
 } from './app-chrome.port.contract';
-import {
-  prismaOnPool,
-  type SpecPrismaClient,
-} from 'src/test-support/prisma-on-pool';
 
 /**
  * #6589 Part 1: the app chrome's port on a PostgreSQL 19, running the same
@@ -121,7 +117,6 @@ describePostgres('PostgresAppChromeAdapter on PostgreSQL (#6589)', () => {
   let server: TestPostgres;
   let schema: string;
   let pool: ReturnType<TestPostgres['newPool']>;
-  let prisma: SpecPrismaClient;
   let slowSchema: string;
   let brokenSchema: string;
   let roundTripAllowanceMs = 0;
@@ -132,7 +127,6 @@ describePostgres('PostgresAppChromeAdapter on PostgreSQL (#6589)', () => {
     slowSchema = await server.createSchema('slow');
     brokenSchema = await server.createSchema('broken');
     pool = server.newPool();
-    prisma = await prismaOnPool(pool);
     roundTripAllowanceMs = await measureRoundTripAllowance(pool);
     await applyMigrationFile(pool, '0001_market_app_chrome.sql', schema);
     // The slow store keeps its own rows, so a reset of the real table
@@ -162,12 +156,11 @@ describePostgres('PostgresAppChromeAdapter on PostgreSQL (#6589)', () => {
   });
 
   afterAll(async () => {
-    await prisma?.$disconnect().catch(() => undefined);
     await server?.stop();
   });
 
   describeAppChromePortContract('PostgreSQL', () => ({
-    port: () => new PostgresAppChromeAdapter(prisma, schema),
+    port: () => new PostgresAppChromeAdapter(pool, schema),
     reset: async () => {
       await pool.query(`TRUNCATE "${schema}".${TABLE}`);
     },
@@ -183,8 +176,8 @@ describePostgres('PostgresAppChromeAdapter on PostgreSQL (#6589)', () => {
         ),
       );
     },
-    brokenPort: () => new PostgresAppChromeAdapter(prisma, brokenSchema),
-    slowPort: () => new PostgresAppChromeAdapter(prisma, slowSchema),
+    brokenPort: () => new PostgresAppChromeAdapter(pool, brokenSchema),
+    slowPort: () => new PostgresAppChromeAdapter(pool, slowSchema),
     msPerRow: SLOW_MS_PER_ROW,
     slowReadMs: SLOW_ROWS * SLOW_MS_PER_ROW,
     roundTripAllowanceMs,
@@ -204,17 +197,12 @@ describePostgres('PostgresAppChromeAdapter on PostgreSQL (#6589)', () => {
     () => {
       const INJECTED_MS = 40;
       const OLD_FIXED_BOUND_MS = LIMIT_MS + 2 * SLOW_MS_PER_ROW + 150;
-      let delayedPrisma: SpecPrismaClient;
+      let delayedPool: ReturnType<TestPostgres['newPool']>;
       let allowance: number;
 
       beforeAll(async () => {
-        const delayed = withLatency(server.newPool(), INJECTED_MS);
-        delayedPrisma = await prismaOnPool(delayed);
-        allowance = await measureRoundTripAllowance(delayed);
-      });
-
-      afterAll(async () => {
-        await delayedPrisma?.$disconnect().catch(() => undefined);
+        delayedPool = withLatency(server.newPool(), INJECTED_MS);
+        allowance = await measureRoundTripAllowance(delayedPool);
       });
 
       const timeLimitedRead = async (port: AppChromePort) => {
@@ -237,7 +225,7 @@ describePostgres('PostgresAppChromeAdapter on PostgreSQL (#6589)', () => {
       });
 
       it('passes the real adapter with 40 ms on every round trip', async () => {
-        const port = new PostgresAppChromeAdapter(delayedPrisma, slowSchema);
+        const port = new PostgresAppChromeAdapter(delayedPool, slowSchema);
         const bound = limitReadBound(SLOW_MS_PER_ROW, allowance);
         const { error, elapsed } = await timeLimitedRead(port);
         console.info(
@@ -248,7 +236,7 @@ describePostgres('PostgresAppChromeAdapter on PostgreSQL (#6589)', () => {
       });
 
       it('still fails an adapter that applies the limit three times too large', async () => {
-        const real = new PostgresAppChromeAdapter(delayedPrisma, slowSchema);
+        const real = new PostgresAppChromeAdapter(delayedPool, slowSchema);
         const mutant = {
           listCells: (options: { maxTimeMS?: number } = {}) =>
             real.listCells(

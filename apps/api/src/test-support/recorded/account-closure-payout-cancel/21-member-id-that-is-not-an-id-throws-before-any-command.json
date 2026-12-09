@@ -1,0 +1,21 @@
+{
+  "call": {
+    "reject": "not-a-member-id"
+  },
+  "output": {
+    "threw": "BSONError",
+    "code": null,
+    "message": "input must be a 24 character hex string, 12 byte Uint8Array, or an integer"
+  },
+  "effects": {
+    "withdraws": [],
+    "users": [],
+    "activity": [],
+    "gogopass": [],
+    "couponRedemptions": [],
+    "coupons": [],
+    "locks": [],
+    "logs": [],
+    "commands": []
+  }
+}

@@ -1,3 +1,4 @@
+import { type PgConnection } from 'src/data-access/postgres/pg-sql';
 import { applyMigrationFile } from 'src/data-access/postgres/apply-migration';
 import { sqlStateOf } from 'src/data-access/postgres/transaction-retry';
 import {
@@ -6,10 +7,6 @@ import {
   startTestPostgres,
   type TestPostgres,
 } from 'src/test-support/local-postgres';
-import {
-  prismaOnPool,
-  type SpecPrismaClient,
-} from 'src/test-support/prisma-on-pool';
 
 import { PostgresAppOpenPopupAdapter } from './app-open-popup.postgres.adapter';
 import type { AppOpenPopupRow } from './app-open-popup.port';
@@ -70,14 +67,9 @@ const X = popup({ popup_id: 'pop-x', link: 'first' });
 const Y = popup({ popup_id: 'pop-y', link: 'second', order: 2 });
 const X_AGAIN = popup({ popup_id: 'pop-x', link: 'third' });
 
-function harness(
-  prisma: SpecPrismaClient,
-  pool: Pool,
-  schema: string,
-  brokenSchema: string,
-) {
+function harness(pool: Pool, schema: string, brokenSchema: string) {
   return {
-    port: () => new PostgresAppOpenPopupAdapter(prisma, schema),
+    port: () => new PostgresAppOpenPopupAdapter(pool, schema),
     reset: async () => {
       await pool.query(`TRUNCATE "${schema}".${TABLE}`);
     },
@@ -106,7 +98,7 @@ function harness(
       );
     },
     legacyKey: APP_OPEN_POPUP_SET_KEY,
-    brokenPort: () => new PostgresAppOpenPopupAdapter(prisma, brokenSchema),
+    brokenPort: () => new PostgresAppOpenPopupAdapter(pool, brokenSchema),
   };
 }
 
@@ -115,7 +107,6 @@ describePostgres('PostgresAppOpenPopupAdapter on PostgreSQL (#6410)', () => {
   let server: TestPostgres;
   let schema: string;
   let pool: Pool;
-  let prisma: SpecPrismaClient;
   let brokenSchema: string;
 
   beforeAll(async () => {
@@ -123,7 +114,6 @@ describePostgres('PostgresAppOpenPopupAdapter on PostgreSQL (#6410)', () => {
     schema = await server.createSchema('main');
     brokenSchema = await server.createSchema('broken');
     pool = server.newPool();
-    prisma = await prismaOnPool(pool);
     await applyMigrationFile(pool, '0009_app_open_popup_sets.sql', schema);
     // A view every read of which fails (division by zero) and which takes no
     // write (a view like this is not updatable). The columns the adapter
@@ -141,16 +131,15 @@ describePostgres('PostgresAppOpenPopupAdapter on PostgreSQL (#6410)', () => {
   });
 
   afterAll(async () => {
-    await prisma?.$disconnect().catch(() => undefined);
     await server?.stop();
   });
 
   describeAppOpenPopupPortContract('PostgreSQL', () =>
-    harness(prisma, pool, schema, brokenSchema),
+    harness(pool, schema, brokenSchema),
   );
 
   it('refuses a schema name that is not lowercase letters, digits and _', () => {
-    const client = {} as SpecPrismaClient;
+    const client = {} as PgConnection;
     expect(() => new PostgresAppOpenPopupAdapter(client, 'a"; DROP')).toThrow(
       /schema name/,
     );
@@ -183,7 +172,7 @@ describePostgres('PostgresAppOpenPopupAdapter on PostgreSQL (#6410)', () => {
   });
 
   describe('missing-field and scope-widening', () => {
-    const port = () => new PostgresAppOpenPopupAdapter(prisma, schema);
+    const port = () => new PostgresAppOpenPopupAdapter(pool, schema);
 
     beforeEach(async () => {
       await pool.query(`TRUNCATE "${schema}".${TABLE}`);
@@ -430,7 +419,7 @@ describePostgres('PostgresAppOpenPopupAdapter on PostgreSQL (#6410)', () => {
       const legacy = popup({ popup_id: 'pop-legacy', link: 'legacy' });
       const named = popup({ popup_id: 'pop-th', link: 'th' });
       const replaced = popup({ popup_id: 'pop-replaced', link: 'replaced' });
-      const rows = harness(prisma, pool, schema, brokenSchema).stored;
+      const rows = harness(pool, schema, brokenSchema).stored;
       await port().replaceMarketSet('THX', [thx]);
       await port().replaceMarketSet('th', [lower]);
       await expect(port().replaceThSet([legacy])).resolves.toEqual({
@@ -472,7 +461,6 @@ describePostgres('PostgresAppOpenPopupAdapter on PostgreSQL (#6410)', () => {
 
   describeZones(`with the database TimeZone ${ZONE}`, () => {
     let zonePool: Pool;
-    let zonePrisma: SpecPrismaClient;
     let database: string;
     const previousTz = process.env.TZ;
 
@@ -484,11 +472,9 @@ describePostgres('PostgresAppOpenPopupAdapter on PostgreSQL (#6410)', () => {
       await pool.query(`ALTER DATABASE ${database} SET TimeZone = '${ZONE}'`);
       process.env.TZ = ZONE;
       zonePool = server.newPool();
-      zonePrisma = await prismaOnPool(server.newPool(2));
     });
 
     afterAll(async () => {
-      await zonePrisma?.$disconnect().catch(() => undefined);
       if (previousTz === undefined) delete process.env.TZ;
       else process.env.TZ = previousTz;
       await server
@@ -497,15 +483,15 @@ describePostgres('PostgresAppOpenPopupAdapter on PostgreSQL (#6410)', () => {
     });
 
     describeAppOpenPopupPortContract(`PostgreSQL, ${ZONE}`, () =>
-      harness(zonePrisma, zonePool, schema, brokenSchema),
+      harness(zonePool, schema, brokenSchema),
     );
 
     it('writes the store timestamp as a UTC instant in this zone', async () => {
       const before = Date.now();
-      await new PostgresAppOpenPopupAdapter(
-        zonePrisma,
-        schema,
-      ).replaceMarketSet('ZONE', [popup({ popup_id: 'pop-zone' })]);
+      await new PostgresAppOpenPopupAdapter(zonePool, schema).replaceMarketSet(
+        'ZONE',
+        [popup({ popup_id: 'pop-zone' })],
+      );
       const after = Date.now();
       const result = await zonePool.query<{ updated_at: string }>(
         `SELECT to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS updated_at
@@ -521,17 +507,16 @@ describePostgres('PostgresAppOpenPopupAdapter on PostgreSQL (#6410)', () => {
   // The first read answers no row; the second rejects.
   it('findThSet throws when the legacy read fails after the TH read answers no row', async () => {
     let reads = 0;
-    const stub = {
-      $queryRaw: () => {
+    const stub: PgConnection = {
+      query: () => {
         reads += 1;
         if (reads === 1) return Promise.resolve([]);
         return Promise.reject(new Error('legacy read failed'));
       },
-      $executeRaw: () => Promise.resolve(0),
+      queryOne: () => Promise.resolve(null),
+      execute: () => Promise.resolve(0),
     };
-    const adapter = new PostgresAppOpenPopupAdapter(
-      stub as unknown as SpecPrismaClient,
-    );
+    const adapter = new PostgresAppOpenPopupAdapter(stub);
     await expect(adapter.findThSet()).rejects.toThrow('legacy read failed');
     expect(reads).toBe(2);
   });

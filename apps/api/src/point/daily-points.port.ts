@@ -96,6 +96,7 @@ export type ReferralBonusAttempt = ReferralSweepPlan;
 export type ReferralBonusSettleRun = {
   mode: ReferralBonusSettleMode;
   now: Date;
+  batchSize?: number;
 };
 
 /**
@@ -111,6 +112,7 @@ export type ReferralBonusSettleCallbacks = Pick<
 export type ReferralBonusClawbackRun = {
   mode: ReferralBonusClawbackMode;
   now: Date;
+  batchSize?: number;
 };
 
 /** The caller's half of the clawback: the logger and the inviter's notice of a line. */

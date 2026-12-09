@@ -1,9 +1,11 @@
 import {
+  ForbiddenException,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 
+import { AdminForwarderGuard } from '../../auth/admin-forwarder.guard';
 import { AdminSessionController } from './admin-session.controller';
 import { UserAdminService } from '../user-admin/user-admin-service';
 import type { AdminSessionService } from './admin-session.service';
@@ -240,5 +242,94 @@ describe('AdminSessionController BFF logout', () => {
       ),
     ).rejects.toThrow();
     expect(revokeAllForCurrentVersion).not.toHaveBeenCalled();
+  });
+});
+
+describe('AdminSessionController.accessExchange', () => {
+  function makeAccessController({
+    verifyWebAccessJwt = jest.fn(),
+    loginByAccessEmail = jest.fn(),
+  }: {
+    verifyWebAccessJwt?: jest.Mock;
+    loginByAccessEmail?: jest.Mock;
+  } = {}) {
+    const controller = new AdminSessionController(
+      {} as unknown as AdminSessionService,
+      { loginByAccessEmail } as unknown as UserAdminService,
+    );
+    controller.verifyWebAccessJwt = verifyWebAccessJwt;
+    return { controller, verifyWebAccessJwt, loginByAccessEmail };
+  }
+
+  it('guards with AdminForwarderGuard before RateLimitGuard', () => {
+    expect(
+      Reflect.getMetadata(
+        '__guards__',
+        AdminSessionController.prototype.accessExchange,
+      ),
+    ).toEqual([AdminForwarderGuard, RateLimitGuard]);
+  });
+
+  it('exchanges a verified human Access JWT for a whitelisted web admin session', async () => {
+    const expected = {
+      _id: '507f1f77bcf86cd799439011',
+      email: 'fronk.kunanon@gogocash.co',
+      username: 'fronk.kunanon',
+      role: 'superadmin',
+      token: 'web-jwt',
+      permissions: ['*'],
+    };
+    const verifyWebAccessJwt = jest
+      .fn()
+      .mockResolvedValue({ email: 'fronk.kunanon@gogocash.co' });
+    const loginByAccessEmail = jest.fn().mockResolvedValue(expected);
+    const { controller } = makeAccessController({
+      verifyWebAccessJwt,
+      loginByAccessEmail,
+    });
+
+    await expect(
+      controller.accessExchange({ accessToken: 'valid-cf-access-jwt' }),
+    ).resolves.toEqual(expected);
+    expect(verifyWebAccessJwt).toHaveBeenCalledWith('valid-cf-access-jwt');
+    expect(loginByAccessEmail).toHaveBeenCalledWith(
+      'fronk.kunanon@gogocash.co',
+    );
+  });
+
+  it('propagates 403 ADMIN_ACCESS_NOT_WHITELISTED for non-whitelisted Google emails', async () => {
+    const verifyWebAccessJwt = jest
+      .fn()
+      .mockResolvedValue({ email: 'stranger@gogocash.co' });
+    const loginByAccessEmail = jest.fn().mockRejectedValue(
+      new ForbiddenException({
+        code: 'ADMIN_ACCESS_NOT_WHITELISTED',
+        message: 'This Google account is not whitelisted for GoGoCash Admin.',
+      }),
+    );
+    const { controller } = makeAccessController({
+      verifyWebAccessJwt,
+      loginByAccessEmail,
+    });
+
+    await expect(
+      controller.accessExchange({ accessToken: 'valid-cf-access-jwt' }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('rejects unverified Access JWTs without calling loginByAccessEmail', async () => {
+    const verifyWebAccessJwt = jest
+      .fn()
+      .mockRejectedValue(new UnauthorizedException('bad'));
+    const loginByAccessEmail = jest.fn();
+    const { controller } = makeAccessController({
+      verifyWebAccessJwt,
+      loginByAccessEmail,
+    });
+
+    await expect(
+      controller.accessExchange({ accessToken: 'bad-jwt' }),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(loginByAccessEmail).not.toHaveBeenCalled();
   });
 });

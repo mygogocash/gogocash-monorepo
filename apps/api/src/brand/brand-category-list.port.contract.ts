@@ -37,6 +37,8 @@ export interface BrandCategoryListContractHarness {
   withinBoundPort(): BrandCategoryListPort;
   /** True for the store's own "the read ran past its time bound" error. */
   isTimeLimitError(error: unknown): boolean;
+  /** False when the typed column rejects non-string names at write time (e.g. Postgres `text`). */
+  readonly supportsNonStringName?: boolean;
 }
 
 export function describeBrandCategoryListPortContract(
@@ -112,20 +114,29 @@ export function describeBrandCategoryListPortContract(
     });
 
     it('keeps a listed category with no name or a non-text name, as stored', async () => {
-      await h.insertCategories([
-        { _id: h.idAt(1), lifecycle_status: 'active' },
-        category(2, 42 as unknown as string),
-      ]);
+      const includeNonString = h.supportsNonStringName !== false;
+      await h.insertCategories(
+        includeNonString
+          ? [
+              { _id: h.idAt(1), lifecycle_status: 'active' },
+              category(2, 42 as unknown as string),
+            ]
+          : [{ _id: h.idAt(1), lifecycle_status: 'active' }],
+      );
 
       const rows = await h.port().findListedCategories();
 
       expectPlainRow(rows);
       expect(
         rows.map(asText).sort((a, b) => a._id.localeCompare(b._id)),
-      ).toEqual([
-        { _id: '000000000000000000000001' },
-        { _id: '000000000000000000000002', name: 42 },
-      ]);
+      ).toEqual(
+        includeNonString
+          ? [
+              { _id: '000000000000000000000001' },
+              { _id: '000000000000000000000002', name: 42 },
+            ]
+          : [{ _id: '000000000000000000000001' }],
+      );
     });
 
     it('answers every listed category, with no limit', async () => {

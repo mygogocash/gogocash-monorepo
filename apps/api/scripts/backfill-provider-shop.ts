@@ -27,6 +27,7 @@ import {
   runProviderShopBackfill,
   type ProviderShopBackfillConversionModel,
 } from '../src/involve/provider-shop-backfill';
+import { createMongoProviderShopBackfillStore } from '../src/involve/provider-shop-backfill.mongo.adapter';
 
 const log = (message: string) =>
   console.log(`[backfill-provider-shop] ${message}`);
@@ -50,8 +51,9 @@ async function main() {
 
     const report = await runProviderShopBackfill(
       {
-        conversionModel:
+        store: createMongoProviderShopBackfillStore(
           conversionModel as unknown as ProviderShopBackfillConversionModel,
+        ),
       },
       options,
     );

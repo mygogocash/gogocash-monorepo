@@ -263,7 +263,20 @@ export function validateAppleAppSiteAssociation(document) {
 
 export function validateListingPrivacyUrl(listingMarkdown) {
   const errors = [];
-  if (!listingMarkdown.includes("https://gogocash.co/privacy-notice")) {
+  const urls = listingMarkdown.match(/https?:\/\/[^\s)>\]"']+/gi) ?? [];
+  const hasPrivacyUrl = urls.some((rawUrl) => {
+    try {
+      const parsed = new URL(rawUrl);
+      return (
+        parsed.protocol === "https:" &&
+        parsed.hostname === "gogocash.co" &&
+        parsed.pathname === "/privacy-notice"
+      );
+    } catch {
+      return false;
+    }
+  });
+  if (!hasPrivacyUrl) {
     errors.push(
       "LISTING.md must point Privacy policy at https://gogocash.co/privacy-notice",
     );
