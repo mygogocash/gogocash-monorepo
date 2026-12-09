@@ -5,7 +5,7 @@ import CouponInsightRoute from "@/app/(admin)/(others-pages)/coupon/[couponId]/i
 import CouponHistoryTable from "@/components/coupon/CouponHistoryTable";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 
-import CouponInsightPage from "./CouponInsightPage";
+import CouponInsightLazy from "./CouponInsightLazy";
 
 function findElement(node: ReactNode, type: unknown): ReactElement | null {
   if (Array.isArray(node)) {
@@ -34,7 +34,7 @@ describe("/coupon/[couponId]/insight: the design-mix switch", () => {
   it("given NEXT_PUBLIC_ADMIN_DESIGN_MIX=coupon-insight > then the redesigned page", async () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,coupon-insight");
     const page = await CouponInsightRoute(props);
-    expect(isValidElement(page) && page.type).toBe(CouponInsightPage);
+    expect(isValidElement(page) && page.type).toBe(CouponInsightLazy);
     expect((page as ReactElement<{ couponId: string }>).props.couponId).toBe(
       "cp1",
     );
@@ -43,7 +43,7 @@ describe("/coupon/[couponId]/insight: the design-mix switch", () => {
   it("given the piece off > then the classic page, untouched", async () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,untagged");
     const page = await CouponInsightRoute(props);
-    expect(isValidElement(page) && page.type).not.toBe(CouponInsightPage);
+    expect(isValidElement(page) && page.type).not.toBe(CouponInsightLazy);
     expect(findElement(page, PageBreadcrumb)).not.toBeNull();
     expect(findElement(page, CouponHistoryTable)).not.toBeNull();
   });

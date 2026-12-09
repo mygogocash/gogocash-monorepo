@@ -5,7 +5,7 @@ import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import CouponHistoryTable from "@/components/coupon/CouponHistoryTable";
 import { isAdminDesignMixOn } from "@/config/adminDesignMix";
 import type { DefaultAppPageProps } from "@/lib/nextAppPageProps";
-import CouponInsightRedesignPage from "@/redesign/coupon-insight/CouponInsightPage";
+import CouponInsightRedesignPage from "@/redesign/coupon-insight/CouponInsightLazy";
 
 export const metadata: Metadata = {
   title: "Coupon insight | GoGoCash Admin",
