@@ -46,6 +46,7 @@ import {
 import {
   dropTurnedAway,
   noteRedemptionFailure,
+  releaseHeldAttempt,
   releaseRedemption,
   useHeldRedemption,
   useTurnedAwayRedemption,
@@ -434,13 +435,14 @@ function RecordRedemption({
     if (!sent || checking || writing) return;
     setChecking(true);
     setCheckWords(null);
-    const active = () =>
-      queryClient
-        .getQueryCache()
-        .findAll({ queryKey: insightKey(couponId), type: "active" });
-    const reads = (queries: ReturnType<typeof active>) =>
-      queries.reduce((sum, query) => sum + query.state.dataUpdateCount, 0);
-    const before = reads(active());
+    // The pages this check reads, fixed now: a revisit while it runs may show
+    // another page, and that page's rows never answer for this check.
+    const queried = queryClient
+      .getQueryCache()
+      .findAll({ queryKey: insightKey(couponId), type: "active" });
+    const before = new Map(
+      queried.map((query) => [query, query.state.dataUpdateCount]),
+    );
     try {
       await queryClient.refetchQueries(
         { queryKey: insightKey(couponId), type: "active" },
@@ -452,15 +454,17 @@ function RecordRedemption({
       return;
     }
     setChecking(false);
-    const after = active();
+    const read = queried.filter(
+      (query) => query.state.dataUpdateCount > (before.get(query) ?? 0),
+    );
     // Offline, the read is held and resolves without reading.
-    if (reads(after) <= before) {
+    if (read.length === 0) {
       setCheckWords(
         `The list could not be read (you may be offline), so it is still not known whether ${sent.referenceId} was recorded.`,
       );
       return;
     }
-    const found = after.some((query) =>
+    const found = read.some((query) =>
       (
         query.state.data as CouponInsightsResponse | undefined
       )?.redemptions.data.some((row) => row.referenceId === sent.referenceId),
@@ -472,7 +476,9 @@ function RecordRedemption({
       );
       return;
     }
-    releaseRedemption(couponId);
+    // Only the attempt this check started from: a revisit may have settled
+    // it and held another redemption meanwhile (#7483 review).
+    if (!releaseHeldAttempt(couponId, sent)) return;
     record.reset();
     setReference("");
     setWhen(nowInputValue());

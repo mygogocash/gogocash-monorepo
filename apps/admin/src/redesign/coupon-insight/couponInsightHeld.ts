@@ -53,6 +53,25 @@ export function releaseRedemption(couponId: string): void {
   if (a || b) emit();
 }
 
+/**
+ * Called when a list check found the reference it started from. A check is
+ * async: by the time it answers, a revisit may have settled that attempt and
+ * held a newer one for the same coupon. So it releases only the exact attempt
+ * it started from, never whatever the coupon's slot holds now (#7483 review).
+ * Returns whether it released anything.
+ */
+export function releaseHeldAttempt(
+  couponId: string,
+  attempt: RecordCouponRedemptionInput,
+): boolean {
+  if (held.get(couponId) !== attempt) return false;
+  held.delete(couponId);
+  // A rate-limited resend of this same attempt is settled by the same read.
+  if (turnedAway.get(couponId) === attempt) turnedAway.delete(couponId);
+  emit();
+  return true;
+}
+
 /** The admin set the turned-away redemption aside to record another. */
 export function dropTurnedAway(couponId: string): void {
   if (turnedAway.delete(couponId)) emit();

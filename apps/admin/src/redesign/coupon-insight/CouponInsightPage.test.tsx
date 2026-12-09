@@ -124,11 +124,17 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-function httpError(status: number, message: string) {
-  return Object.assign(new Error(message), {
-    isAxiosError: true,
-    response: { status, data: { message }, headers: {} },
-  });
+/**
+ * A failed answer as the admin client hands it on: the interceptor rejects
+ * with the response itself (`lib/axios/client.ts`), so `status` is on top,
+ * which is what the query client's retry rule reads.
+ */
+function httpError(
+  status: number,
+  message: string,
+  headers: Record<string, string> = {},
+) {
+  return { status, data: { message }, headers };
 }
 
 beforeEach(() => {
@@ -251,6 +257,11 @@ describe("CouponInsightPage", () => {
     renderPage();
     expect(await screen.findByText(/Not your country\./)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    // Retrying cannot change a refusal: the list was asked once.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(api.get).toHaveBeenCalledTimes(1);
   });
 
   it("given a server error > Try again reads again, never the empty state", async () => {
@@ -553,14 +564,7 @@ describe("CouponInsightPage: Record a confirmed redemption", () => {
 
   it("given a rate limit > the fields keep what was sent until the automatic resend", async () => {
     api.record.mockRejectedValue(
-      Object.assign(new Error("Too many requests"), {
-        isAxiosError: true,
-        response: {
-          status: 429,
-          data: { message: "Too many requests" },
-          headers: { "retry-after": "60" },
-        },
-      }),
+      httpError(429, "Too many requests", { "retry-after": "60" }),
     );
     renderPage(appClient());
     const f = await form();
@@ -580,14 +584,7 @@ describe("CouponInsightPage: Record a confirmed redemption", () => {
   });
 
   it("given a rate limit, then a revisit > says it was not recorded, keeps it, and Send it again sends it", async () => {
-    const busy = Object.assign(new Error("Too many requests"), {
-      isAxiosError: true,
-      response: {
-        status: 429,
-        data: { message: "Too many requests" },
-        headers: { "retry-after": "60" },
-      },
-    });
+    const busy = httpError(429, "Too many requests", { "retry-after": "60" });
     api.record
       .mockRejectedValueOnce(busy)
       .mockResolvedValueOnce({ recorded: true });
@@ -638,14 +635,7 @@ describe("CouponInsightPage: Record a confirmed redemption", () => {
 
   it("given a rate-limited redemption set aside > the form opens empty, focused", async () => {
     api.record.mockRejectedValueOnce(
-      Object.assign(new Error("Too many requests"), {
-        isAxiosError: true,
-        response: {
-          status: 429,
-          data: { message: "Too many requests" },
-          headers: { "retry-after": "60" },
-        },
-      }),
+      httpError(429, "Too many requests", { "retry-after": "60" }),
     );
     const client = appClient();
     const view = renderPage(client);
@@ -720,5 +710,102 @@ describe("CouponInsightPage: Record a confirmed redemption", () => {
     expect(api.record.mock.calls[1]?.[1]).toEqual(
       api.record.mock.calls[0]?.[1],
     );
+  });
+
+  /**
+   * A check started on page 2, then a revisit on page 1 while it was still
+   * reading. Page 1 already lists the held reference.
+   */
+  async function checkLeftPendingOnPage2() {
+    api.record.mockRejectedValueOnce(httpError(502, "Bad gateway"));
+    startAt(`${PATH}?page=2`);
+    const client = appClient();
+    const view = renderPage(client);
+    const f = await form();
+    await userEvent.type(within(f).getByLabelText("Reference ID"), "ref-old");
+    await userEvent.click(
+      within(f).getByRole("button", { name: "Record redemption" }),
+    );
+    await within(f).findByText(/ref-old got no clear answer/);
+
+    const page2 = deferred<ReturnType<typeof answer>>();
+    const withOld = answer({
+      data: [{ ...redemptionRow(9), referenceId: "ref-old" }, redemptionRow(1)],
+    });
+    api.get.mockImplementation((_id: string, { page }: { page: number }) =>
+      page === 2 ? page2.promise : Promise.resolve(withOld),
+    );
+    await userEvent.click(
+      within(f).getByRole("button", { name: "Read the list again" }),
+    );
+    await waitFor(() =>
+      expect(api.get).toHaveBeenLastCalledWith("cp1", { limit: 25, page: 2 }),
+    );
+    view.unmount();
+    startAt(PATH);
+    renderPage(client);
+    const again = await form();
+    await within(again).findByText(/ref-old got no clear answer/);
+    await screen.findByText("ref-old");
+    return { again, page2, withOld };
+  }
+
+  it("given a check still reading when a revisit settles that redemption and holds a new one > the late check never releases the new one", async () => {
+    const { again, page2, withOld } = await checkLeftPendingOnPage2();
+    // The revisit settles ref-old, then a new redemption gets no clear answer.
+    api.record.mockResolvedValueOnce({ recorded: false });
+    await userEvent.click(
+      within(again).getByRole("button", { name: "Send it again" }),
+    );
+    await within(again).findByText(
+      "Redemption ref-old was already recorded, so usage did not change.",
+    );
+    api.record.mockRejectedValueOnce(httpError(502, "Bad gateway"));
+    await userEvent.type(
+      within(again).getByLabelText("Reference ID"),
+      "ref-new",
+    );
+    await userEvent.click(
+      within(again).getByRole("button", { name: "Record redemption" }),
+    );
+    await within(again).findByText(/ref-new got no clear answer/);
+
+    // The old check's own page does list ref-old: it was recorded, but the
+    // hold it started from is gone, and ref-new's must stay.
+    await act(async () => {
+      page2.resolve(withOld);
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(within(again).getByText(/ref-new got no clear answer/)).toBeTruthy();
+    const box = within(again).getByLabelText(
+      "Reference ID",
+    ) as HTMLInputElement;
+    expect(box.disabled).toBe(true);
+    expect(box.value).toBe("ref-new");
+  });
+
+  it("given a check still reading when a revisit shows another page > only the page it read can release the hold", async () => {
+    const { again, page2 } = await checkLeftPendingOnPage2();
+    // Page 2, the page the check read, does not list ref-old; page 1, on
+    // screen now, does. Page 1 never answers for that check.
+    await act(async () => {
+      page2.resolve(answer());
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(within(again).getByText(/ref-old got no clear answer/)).toBeTruthy();
+    expect(
+      (within(again).getByLabelText("Reference ID") as HTMLInputElement)
+        .disabled,
+    ).toBe(true);
+    // The revisit's own check reads page 1 and releases it.
+    await userEvent.click(
+      within(again).getByRole("button", { name: "Read the list again" }),
+    );
+    expect(
+      await within(again).findByText(
+        "ref-old is in the list, so it was recorded.",
+      ),
+    ).toBeTruthy();
+    expect(api.record).toHaveBeenCalledTimes(1);
   });
 });
