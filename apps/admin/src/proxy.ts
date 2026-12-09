@@ -163,11 +163,11 @@ export async function proxy(req: NextRequest) {
     return response;
   }
 
-  // Never let NextAuth's client session endpoint report a prior user's identity
-  // when a different verified human operator is signed into Cloudflare Access.
+  // Never let NextAuth's client session endpoint report or renew a prior user's
+  // identity when a different verified human operator is signed into Cloudflare Access.
   if (
     accessEmail &&
-    req.method === "GET" &&
+    (req.method === "GET" || req.method === "POST") &&
     pathname.toLowerCase() === "/api/auth/session"
   ) {
     const sessionToken = secret ? await getToken({ req, secret }) : null;

@@ -271,6 +271,22 @@ describe("Cloudflare Access gate in the proxy", () => {
     expect(sessionRes.headers.get("cache-control")).toBe("private, no-store");
     expect(await sessionRes.json()).toEqual({});
 
+    const postSessionRes = await proxy(
+      new NextRequest("https://admin.gogocash.co/api/auth/session", {
+        method: "POST",
+        headers: {
+          [ACCESS_JWT_HEADER]: accessToken,
+          cookie: `__Secure-next-auth.session-token=${infoCookie}`,
+        },
+      }),
+    );
+    expect(postSessionRes.status).toBe(200);
+    expect(postSessionRes.headers.get("cache-control")).toBe(
+      "private, no-store",
+    );
+    expect(postSessionRes.headers.get("set-cookie")).toBeNull();
+    expect(await postSessionRes.json()).toEqual({});
+
     const noEmailCookie = await encode({
       token: { sub: "a3", role: "super_admin" },
       secret,
@@ -312,6 +328,18 @@ describe("Cloudflare Access gate in the proxy", () => {
       expect(okRes.status).toBe(200);
       expect(okRes.headers.get("x-middleware-next")).toBe("1");
     }
+
+    const okPostSessionRes = await proxy(
+      new NextRequest("https://admin.gogocash.co/api/auth/session", {
+        method: "POST",
+        headers: {
+          [ACCESS_JWT_HEADER]: accessToken,
+          cookie: `__Secure-next-auth.session-token=${matchingCookie}`,
+        },
+      }),
+    );
+    expect(okPostSessionRes.status).toBe(200);
+    expect(okPostSessionRes.headers.get("x-middleware-next")).toBe("1");
 
     const svcToken = await new SignJWT({
       common_name: "ci-token.access",
