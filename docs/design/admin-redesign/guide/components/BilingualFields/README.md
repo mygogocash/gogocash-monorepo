@@ -18,7 +18,9 @@ Not for:
 - `languages`: the boxes in the board's order, for example `[{ code: "en" }, { code: "th" }]`. `optional: true` adds "(optional)" (page 50: Thai and Vietnamese).
 - `value` and `onChange`: the text per language. `onChange` gets the whole value after an accepted edit.
 - `placeholders`: the locked words, for example `["{percent}", "{limit}"]`.
-- `maxCharacters`: the limit per box, counted as a reader sees characters. This is not the unit of the API's `@MaxLength`, which counts each Thai mark separately: "ผู้ใช้ที่ได้รับเงินคืน" is 13 here and 22 to the API. Before a page passes an API limit here (page 38's terms: 50,000), decide which unit that limit is in. Until then, text can pass this counter and still be refused by the API.
+- `maxCharacters`: the limit per box, counted as a reader sees characters unless `countAs` says otherwise. A reader's count is not the unit of the API's `@MaxLength`, which counts each Thai mark separately: "ผู้ใช้ที่ได้รับเงินคืน" is 13 to a reader and 22 to the API.
+- `countAs`: `"reader"` (the default) or `"server"`. Pass `countAs="server"` whenever `maxCharacters` is an API `@MaxLength` limit. The counter then counts as the API's validator does (`serverLength` in `redesign/ui/serverLength.ts`: UTF-16 units, less one per surrogate pair and per emoji presentation mark), so a box shown within the limit is never refused. Edit quest's card lines (160) use it. Sibling still on the reader count: Create quest's card lines (`redesign/create-quest/CreateQuestPage.tsx:302`, the same 160 limit).
+- `ids`: the `id` of each box by language, for example `{ th: "card-th", en: "card-en" }`. Pass it when the page focuses the box a problem names, such as Save finding a card line too long. A language left out gets the kit's own id.
 - `multiline` and `rows`: textareas for long text.
 - `onProblemsChange`: true while a box is too long, misses a locked word, or is a required box left empty. Keep Save off while it is true.
 - `disabled`.

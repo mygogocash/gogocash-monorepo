@@ -13,11 +13,11 @@ describe("serverLength", () => {
     // A surrogate pair is one.
     ["🎉", 1],
     // A symbol with its emoji presentation mark is one.
-    ["☺️", 1],
+    ["\u263A\uFE0F", 1],
     // A presentation mark with nothing before it counts.
-    ["️", 1],
+    ["\uFE0F", 1],
     // Decomposed Vietnamese counts each mark.
-    ["Việt", 6],
+    ["Vie\u0323\u0302t", 6],
   ])("%j is %i, as the API's isLength counts it", (text, count) => {
     expect(serverLength(text)).toBe(count);
   });

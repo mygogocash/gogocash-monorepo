@@ -6,7 +6,7 @@
  * runs longer here than it reads ("สวัสดี" is 6, not 4).
  */
 export function serverLength(text: string): number {
-  const presentation = text.match(/[^️︎][️︎]/g) ?? [];
+  const presentation = text.match(/[^\uFE0F\uFE0E][\uFE0F\uFE0E]/g) ?? [];
   const pairs = text.match(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g) ?? [];
   return text.length - presentation.length - pairs.length;
 }
