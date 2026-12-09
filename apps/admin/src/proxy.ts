@@ -20,6 +20,7 @@ const PUBLIC_PREFIXES = [
   "/forgot-password",
   "/reset-password",
   "/accept-invite",
+  "/request-access",
   "/error-404",
   "/api/auth",
   // The BFF calls behind the three pages above. The page being public is not
@@ -104,6 +105,15 @@ function requestHostnames(req: NextRequest): Set<string> {
   return hostnames;
 }
 
+function doesTokenMatchAccessEmail(
+  token: { email?: unknown } | null,
+  accessEmail: string,
+): boolean {
+  const tokenEmail =
+    typeof token?.email === "string" ? token.email.trim().toLowerCase() : null;
+  return Boolean(tokenEmail && tokenEmail === accessEmail);
+}
+
 export async function proxy(req: NextRequest) {
   // Before anything else: the Railway origin is reachable without Cloudflare
   // Access, so every response but the deploy health check requires a verified
@@ -114,6 +124,7 @@ export async function proxy(req: NextRequest) {
       : await verifyAccessGate(req);
   if (gate.denial) return gate.denial;
   const isHumanAccess = gate.mode === "enforce" && gate.isHuman;
+  const accessEmail = isHumanAccess ? gate.email : null;
 
   const legacyAdminHostname = new URL(LEGACY_PRODUCTION_ORIGINS.admin).hostname;
   if (requestHostnames(req).has(legacyAdminHostname)) {
@@ -147,7 +158,25 @@ export async function proxy(req: NextRequest) {
       safeAppPathFromCallback(req.nextUrl.searchParams.get("callbackUrl")) ??
       DEFAULT_POST_LOGIN_PATH;
     const url = new URL(buildAccessSsoRedirectPath(requestedCallback), req.url);
-    return NextResponse.redirect(url, 307);
+    const response = NextResponse.redirect(url, 307);
+    response.headers.set("Cache-Control", "private, no-store");
+    return response;
+  }
+
+  // Never let NextAuth's client session endpoint report or renew a prior user's
+  // identity when a different verified human operator is signed into Cloudflare Access.
+  if (
+    accessEmail &&
+    (req.method === "GET" || req.method === "POST") &&
+    pathname.toLowerCase() === "/api/auth/session"
+  ) {
+    const sessionToken = secret ? await getToken({ req, secret }) : null;
+    if (sessionToken && !doesTokenMatchAccessEmail(sessionToken, accessEmail)) {
+      return NextResponse.json(
+        {},
+        { status: 200, headers: { "Cache-Control": "private, no-store" } },
+      );
+    }
   }
 
   if (isPublicPath(pathname)) {
@@ -155,13 +184,16 @@ export async function proxy(req: NextRequest) {
   }
 
   const token = secret ? await getToken({ req, secret }) : null;
-  if (!token) {
+  const accessIdentityMismatch = Boolean(
+    accessEmail && !doesTokenMatchAccessEmail(token, accessEmail),
+  );
+  if (!token || accessIdentityMismatch) {
     // API requests should get a 401, not an HTML redirect to the sign-in page.
     const lowerPathname = pathname.toLowerCase();
     if (lowerPathname.startsWith("/api/")) {
       const unauthorized = NextResponse.json(
         { message: "Unauthorized" },
-        { status: 401 },
+        { status: 401, headers: { "Cache-Control": "private, no-store" } },
       );
       // next.config sets no CSP on /api/backend/* (case-insensitively), so
       // this answer forbids framing itself (#3632). Never set it on
@@ -183,10 +215,12 @@ export async function proxy(req: NextRequest) {
     // `safeAppPathFromCallback` already accepts a query-bearing relative path.
     const callbackUrl = `${pathname}${req.nextUrl.search}`;
     if (isHumanAccess) {
-      return NextResponse.redirect(
+      const response = NextResponse.redirect(
         new URL(buildAccessSsoRedirectPath(callbackUrl), req.url),
         307,
       );
+      response.headers.set("Cache-Control", "private, no-store");
+      return response;
     }
     const url = req.nextUrl.clone();
     url.pathname = "/signin";

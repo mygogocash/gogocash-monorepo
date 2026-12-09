@@ -382,11 +382,14 @@ describePostgres('PostgresAdminAccountsAdapter on PostgreSQL', () => {
     const tzAdapter = new PostgresAdminAccountsAdapter(tzPool, schema);
     await pool.query(`TRUNCATE "${schema}".user_admins`);
 
-    const created = await tzAdapter.createAdmin({
-      username: 'TZ Admin',
-      email: 'tz-admin@example.invalid',
-      password: 'synthetic-hash-tz',
-    });
+    const created = await tzAdapter.createAdmin(
+      {
+        username: 'TZ Admin',
+        email: 'tz-admin@example.invalid',
+        password: 'synthetic-hash-tz',
+      },
+      null,
+    );
     const found = await tzAdapter.findAdminByEmail('tz-admin@example.invalid');
     expect(found?.createdAt?.toISOString()).toBe(
       created.createdAt?.toISOString(),

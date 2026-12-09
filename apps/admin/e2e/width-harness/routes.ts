@@ -214,6 +214,12 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     panel: { name: /^Set result of the test order at /, folder: "test-orders" },
   },
   {
+    route: "/conversion/add",
+    url: "/conversion/add",
+    heading: "Add conversion",
+    pieces: ["add-conversion"],
+  },
+  {
     route: "/conversion/untagged",
     url: "/conversion/untagged",
     heading: "Untagged orders",
@@ -788,6 +794,14 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/accept-invite",
     heading: "Accept invite",
     pieces: ["auth"],
+    signedOut: true,
+    outsideFrame: true,
+  },
+  {
+    route: "/request-access",
+    url: "/request-access",
+    heading: "Request admin access",
+    pieces: [],
     signedOut: true,
     outsideFrame: true,
   },
