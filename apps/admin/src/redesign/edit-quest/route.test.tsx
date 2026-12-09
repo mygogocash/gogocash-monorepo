@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import EditQuestRoute from "@/app/(admin)/(others-pages)/quest/[questId]/edit/page";
 
-vi.mock("@/redesign/edit-quest/EditQuestPage", () => ({
+// The route reaches the redesigned page through its lazy wrapper (#7485).
+vi.mock("@/redesign/edit-quest/EditQuestLazy", () => ({
   default: function MockEditQuestPage({ questId }: { questId: string }) {
     return <div data-testid="edit-quest-redesign">{questId}</div>;
   },

@@ -48,6 +48,7 @@ export const ADMIN_DESIGN_MIX_PIECES = [
   "refresh",
   "linked-records",
   "coupon-insight",
+  "test-orders",
   "add-conversion",
   "mycashback-users",
   "credit-score",

@@ -376,6 +376,7 @@ const S12_MONEY_FOLDERS = [
   "withdraw",
   "held",
   "missing",
+  "test-orders",
   "untagged",
   "created-conversions",
   "conversions",
@@ -425,7 +426,7 @@ function stackedTableCounts(
 describe("S12 Money queues opt into stacked cards", () => {
   const found = stackedTableCounts(S12_MONEY_FOLDERS);
 
-  it("finds every table of the sixteen pages (the scan itself works)", () => {
+  it("finds every table of the seventeen pages (the scan itself works)", () => {
     expect(found.map((f) => f.file).sort()).toEqual(
       [
         "bulk-attach/BulkAttachPage.tsx",
@@ -443,6 +444,7 @@ describe("S12 Money queues opt into stacked cards", () => {
         "refresh/RefreshPreview.tsx",
         "rewards/GivenRewards.tsx",
         "stuck-links/StuckLinksPage.tsx",
+        "test-orders/TestOrdersPage.tsx",
         "transactions/TransactionsPage.tsx",
         "untagged/UntaggedOrdersPage.tsx",
         "withdraw/WithdrawPage.tsx",

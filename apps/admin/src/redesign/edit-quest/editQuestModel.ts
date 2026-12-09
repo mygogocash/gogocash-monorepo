@@ -72,6 +72,40 @@ function generalTextChanged(
   return TEXT_KEYS.some((key) => draft[key] !== base[key]);
 }
 
+const SCHEDULE_FIELDS = [
+  "startDate",
+  "endDate",
+  "facebookPage",
+  "facebookPost",
+  "line",
+] as const;
+
+/** True when the draft changes a date or a share link (locked once it starts). */
+export function generalScheduleChanged(
+  draft: EditQuestGeneral,
+  quest: ResponseQuestDate,
+): boolean {
+  const stored = generalFromQuest(quest);
+  // As the save sends it: "null" or "undefined" typed in a link goes as an
+  // empty link, so it is no change to a stored empty one (#7485 review).
+  return SCHEDULE_FIELDS.some(
+    (field) =>
+      sanitizeQuestCampaignText(draft[field]) !==
+      sanitizeQuestCampaignText(stored[field]),
+  );
+}
+
+/** The draft with the dates and share links put back as stored. */
+export function withStoredSchedule(
+  draft: EditQuestGeneral,
+  quest: ResponseQuestDate,
+): EditQuestGeneral {
+  const stored = generalFromQuest(quest);
+  const next = { ...draft };
+  for (const field of SCHEDULE_FIELDS) next[field] = stored[field];
+  return next;
+}
+
 /** True when the draft differs from the quest it was opened from. */
 export function generalChanged(
   draft: EditQuestGeneral,
@@ -95,6 +129,37 @@ export function questMoved(
     (latest.campaign_revision ?? 0) > (base.campaign_revision ?? 0) ||
     (latest.config_revision ?? 0) > (base.config_revision ?? 0)
   );
+}
+
+/**
+ * True when the quest's settings revision moved past the base. A Tasks or
+ * Rewards save checks only this revision, so a General save that moved the
+ * campaign revision alone leaves it refused the same way (#7485 review).
+ */
+export function configMoved(
+  base: ResponseQuestDate,
+  latest: ResponseQuestDate,
+): boolean {
+  return (latest.config_revision ?? 0) > (base.config_revision ?? 0);
+}
+
+/**
+ * True when a read has moved past the copy a General save was refused on
+ * (409 `QUEST_CONFIG_REVISION_CONFLICT`), so a Save from it can pass. The
+ * API (`PointService`) sends that code from two checks: a date or share-link
+ * change on an older `config_revision`, and, for any other save, the campaign
+ * write's own revision match (a schedule save that fails that match gets
+ * `QUEST_TASK_CONFIG_FROZEN` instead). So a schedule save waits for the
+ * config revision to move; any other save waits for either revision
+ * (CodeRabbit on #7485).
+ */
+export function refusedCopyPassed(
+  sent: { base: ResponseQuestDate; draft: EditQuestGeneral },
+  latest: ResponseQuestDate,
+): boolean {
+  return generalScheduleChanged(sent.draft, sent.base)
+    ? configMoved(sent.base, latest)
+    : questMoved(sent.base, latest);
 }
 
 /** True when any stored picture differs between the two copies. */
@@ -236,6 +301,22 @@ export function generalProblems(
  * from, so the API refuses it (409) when someone saved in between rather
  * than writing over their change.
  */
+/**
+ * The instant a save sends for a date box. A box left as read sends the
+ * stored instant exactly: the box shows whole minutes, and a stored start
+ * with seconds sent back rounded is a schedule change to the API
+ * (`PointService` compares instants), so a name-only save would need the
+ * schedule unlocked and its refusal would read as a name conflict
+ * (CodeRabbit on #7485).
+ */
+function sentInstant(box: string, stored: string | Date | undefined): string {
+  if (stored !== undefined && box === toBangkokDateTimeInput(stored)) {
+    const instant = new Date(stored);
+    if (!Number.isNaN(instant.getTime())) return instant.toISOString();
+  }
+  return bangkokDateTimeInputToISOString(box);
+}
+
 export function generalCampaignInput(
   base: ResponseQuestDate,
   draft: EditQuestGeneral,
@@ -245,8 +326,8 @@ export function generalCampaignInput(
     campaignRevision: base.campaign_revision ?? 0,
     configRevision: base.config_revision ?? 0,
     name: draft.name.trim(),
-    startDate: bangkokDateTimeInputToISOString(draft.startDate),
-    endDate: bangkokDateTimeInputToISOString(draft.endDate),
+    startDate: sentInstant(draft.startDate, base.start_date),
+    endDate: sentInstant(draft.endDate, base.end_date),
     questType: base.quest_type === "sponsor" ? "sponsor" : "ggq",
     descriptionEn: draft.cardEn,
     descriptionTh: draft.cardTh,
