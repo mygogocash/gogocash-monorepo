@@ -3026,6 +3026,43 @@ describe("EditQuestTasks: KunanonJ round 3 on #7485", () => {
     expect(within(form).queryByText(/and Save tasks sends them/)).toBeNull();
   });
 
+  it("Check, not saved, and the server still says started on a page clock 60 s behind > judged as Save judges it: Save tasks sends them (round 5)", async () => {
+    api.list.mockResolvedValue([
+      quest({ start_date: new Date(Date.now() + 60_000).toISOString() }),
+    ]);
+    api.effective.mockResolvedValue(
+      caps({
+        can_edit_task_economics: false,
+        can_edit_task_economics_live: true,
+        freeze_reason: "QUEST_ALREADY_STARTED",
+      }),
+    );
+    api.saveTasks.mockRejectedValueOnce(
+      new Error("timeout of 30000ms exceeded"),
+    );
+    const client = appClient();
+    const view = renderPage(client);
+    let form = await openForm();
+    await keepTwoTasks(form);
+    await userEvent.click(saveTasks(form));
+    await within(form).findByRole("button", { name: /try again/i });
+    expect(sentTasks().tasks).toHaveLength(2);
+    view.unmount();
+    // The capabilities still say started: Check reads them as Save did, so
+    // the page clock alone never calls for the five-task minimum.
+    renderPage(client);
+    form = await tasksForm();
+    await userEvent.click(
+      await within(form).findByRole("button", {
+        name: "Check if the tasks were saved",
+      }),
+    );
+    expect(
+      await within(form).findByText(/and Save tasks sends them/),
+    ).toBeTruthy();
+    expect(within(form).queryByText(/some need fixing/)).toBeNull();
+  });
+
   it("Check, not saved, and a tier the held save ticks was switched off since > says what to fix, not that Save sends it", async () => {
     api.list.mockResolvedValue([
       quest({ audience: { kind: "membership_tiers", tier_ids: ["gold"] } }),
