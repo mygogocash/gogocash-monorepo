@@ -20,8 +20,9 @@ import {
 
 const REDUCED = "(prefers-reduced-motion: reduce)";
 
-// Pages whose figures have shown in this tab. A page counts its totals on the
-// first visit only; coming back to it draws them at once.
+// Page views whose figures have shown in this tab, by path and query, so each
+// view of a page (Brands in one country, then another) counts once. A view
+// counts its totals on the first visit only; coming back draws them at once.
 const countedPages = new Set<string>();
 
 // The visit now on screen. Whether it is a page's first visit is decided once,
@@ -42,12 +43,14 @@ export function resetCountUp() {
 
 // Read in a layout effect: the router moves the URL before layout effects
 // run, but after render.
-function pagePath(): string {
-  return typeof window === "undefined" ? "" : window.location.pathname;
+function pageView(): string {
+  return typeof window === "undefined"
+    ? ""
+    : window.location.pathname + window.location.search;
 }
 
 function currentVisit(): Visit {
-  const path = pagePath();
+  const path = pageView();
   if (visit === null || visit.ended || visit.path !== path) {
     visit = { path, first: !countedPages.has(path), ended: false };
     countedPages.add(path);
