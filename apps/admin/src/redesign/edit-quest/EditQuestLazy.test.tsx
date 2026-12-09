@@ -173,6 +173,7 @@ describe("Edit quest: its own chunk (#7485)", () => {
       new TypeError("Failed to fetch dynamically imported module: /x.js"),
       new TypeError("Importing a module script failed."),
       new TypeError("error loading dynamically imported module"),
+      new Error("Failed to load chunk /_next/static/chunks/12.js"),
     ]) {
       expect(isChunkLoadError(error), error.message).toBe(true);
     }
@@ -180,6 +181,7 @@ describe("Edit quest: its own chunk (#7485)", () => {
       new TypeError("Cannot read properties of undefined"),
       new Error("Request failed with status 500"),
       "Loading chunk 1 failed",
+      new Error("Loading chunk names"),
       undefined,
     ]) {
       expect(isChunkLoadError(error), String(error)).toBe(false);

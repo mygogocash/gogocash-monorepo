@@ -35,18 +35,20 @@ const EditQuestPage = dynamic(() => import("./EditQuestPage"), {
 });
 
 /**
- * Whether an error is a chunk that failed to load: webpack names it
- * `ChunkLoadError` ("Loading chunk 12 failed", or "Loading CSS chunk"), and a
- * browser's own `import()` says it in its own words. Anything else is a crash
- * in the page, for the route's `error.tsx` (#7485 review round 3).
+ * A chunk that failed to load, in webpack's words ("Loading chunk 12
+ * failed", "Loading CSS chunk 7 failed") or a browser's own for `import()`:
+ * the same detection as #7483's Coupon insight wrapper. Anything else is a
+ * crash in the page, for the route's `error.tsx` (#7485 review round 3).
  */
+const CHUNK_LOAD_MESSAGE =
+  /Loading (CSS )?chunk .* failed|Failed to load chunk|Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed/i;
+
 export function isChunkLoadError(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
+  if (typeof error !== "object" || error === null) return false;
+  const { name, message } = error as { name?: unknown; message?: unknown };
   return (
-    error.name === "ChunkLoadError" ||
-    /Loading (CSS )?chunk|Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/i.test(
-      error.message,
-    )
+    name === "ChunkLoadError" ||
+    (typeof message === "string" && CHUNK_LOAD_MESSAGE.test(message))
   );
 }
 
