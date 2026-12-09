@@ -201,6 +201,64 @@ describe("CountUp", () => {
     expect(shownDigits(container)).toBeNull();
   });
 
+  it("a frame hidden mid-count next to one still showing does not count again when it shows", async () => {
+    const at = (mode: "visible" | "hidden") => (
+      <>
+        <CountUp value={5} />
+        <Activity mode={mode}>
+          <span data-hidden-frame>
+            <CountUp value={10} />
+          </span>
+        </Activity>
+      </>
+    );
+    const { container, rerender } = render(at("visible"));
+    tick(0);
+    tick(100);
+    rerender(at("hidden"));
+    await act(async () => {});
+    rerender(at("visible"));
+    const hidden = container.querySelector("[data-hidden-frame]")!;
+    expect(hidden.textContent).toBe("10");
+    expect(hidden.querySelector('[aria-hidden="true"]')).toBeNull();
+  });
+
+  it("under Strict Mode, totals that appear later in a first visit still count", async () => {
+    const { container, rerender } = render(
+      <StrictMode>
+        <CountUp key="members" value={10} />
+      </StrictMode>,
+    );
+    await act(async () => {});
+    tick(0);
+    tick(5000);
+    rerender(
+      <StrictMode>
+        <CountUp key="members" value={10} />
+        <CountUp key="month" value={20} />
+      </StrictMode>,
+    );
+    expect(shownDigits(container)).toBe("0");
+  });
+
+  it("each view of a page counts once: another country counts, a country shown before is drawn at once", async () => {
+    window.history.replaceState(null, "", "/brands?country=TH");
+    const th = render(<CountUp value={10} />);
+    expect(shownDigits(th.container)).toBe("0");
+    th.unmount();
+    await Promise.resolve();
+    window.history.replaceState(null, "", "/brands?country=VN");
+    const vn = render(<CountUp value={10} />);
+    expect(shownDigits(vn.container)).toBe("0");
+    vn.unmount();
+    await Promise.resolve();
+    window.history.replaceState(null, "", "/brands?country=TH");
+    frames = [];
+    const back = render(<CountUp value={10} />);
+    expect(back.container.innerHTML).toBe("10");
+    expect(frames).toHaveLength(0);
+  });
+
   it("still counts under Strict Mode, which runs the effect twice on mount", () => {
     const { container } = render(
       <StrictMode>
@@ -353,6 +411,29 @@ describe("SummaryFrames with CountUp", () => {
     const { container } = render(<SummaryFrames totals={totals} />);
     expect(container.querySelector(".sr-only")).toBeNull();
     expect(screen.getByText("32")).toBeTruthy();
+    expect(frames).toHaveLength(0);
+  });
+
+  it("with motion-extras on, frames that answer an action (still) are drawn at once", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,motion-extras");
+    const { container } = render(
+      <SummaryFrames
+        totals={totals}
+        types={[
+          {
+            key: "open",
+            label: "Open",
+            value: 7,
+            unit: "claims",
+            color: "blue",
+            title: "Show open",
+            pressedTitle: "Show all",
+          },
+        ]}
+        still
+      />,
+    );
+    expect(container.querySelector(".sr-only")).toBeNull();
     expect(frames).toHaveLength(0);
   });
 
