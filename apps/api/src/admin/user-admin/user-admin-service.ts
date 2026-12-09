@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   UnauthorizedException,
@@ -95,9 +96,44 @@ export class UserAdminService {
       throw new UnauthorizedException('Invalid email or password');
     }
     await this.loginLockout?.recordSuccess(createUserAdminDto.email, clientKey);
+    return this.buildWebLoginResponse(
+      user,
+      Boolean(createUserAdminDto.rememberMe),
+    );
+  }
+
+  /**
+   * Mints a web admin session only for an already-whitelisted account whose
+   * email was proved by a verified Cloudflare Access JWT. Never creates users.
+   */
+  async loginByAccessEmail(
+    email: string,
+  ): Promise<
+    Omit<UserAdmin, 'password'> & { token: string; permissions: string[] }
+  > {
+    const normalized = String(email).trim().toLowerCase();
+    const user = normalized
+      ? await this.accounts.findAdminByEmail(normalized)
+      : null;
+    if (!user || user._id == null) {
+      throw new ForbiddenException({
+        code: 'ADMIN_ACCESS_NOT_WHITELISTED',
+        message: 'This Google account is not whitelisted for GoGoCash Admin.',
+      });
+    }
+    return this.buildWebLoginResponse(user, false);
+  }
+
+  private async buildWebLoginResponse(
+    user: AdminAccountRow,
+    rememberMe: boolean,
+  ): Promise<
+    Omit<UserAdmin, 'password'> & { token: string; permissions: string[] }
+  > {
     // Compatibility bearer for the current NextAuth-based web panel. The
-    // guard still rehydrates role and session_version from Mongo on every
-    // request; these signed fields support UI/NextAuth state, not authority.
+    // guard still rehydrates role and session_version from the admin store on
+    // every request; these signed fields support UI/NextAuth state, not
+    // authority.
     const payload = {
       sub: user._id,
       typ: ADMIN_ACCESS_TOKEN_TYPE,
@@ -111,7 +147,7 @@ export class UserAdminService {
       secret: process.env.JWT_ADMIN_SECRET,
       // "Keep me logged in" extends the token to 30 days; otherwise the 7-day
       // default (this overrides the JwtModule signOptions default explicitly).
-      expiresIn: createUserAdminDto.rememberMe ? '30d' : '7d',
+      expiresIn: rememberMe ? '30d' : '7d',
     });
     const access = this.adminScope
       ? await this.adminScope.resolveFromUser(user)

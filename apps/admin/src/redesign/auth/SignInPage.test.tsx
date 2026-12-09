@@ -499,4 +499,37 @@ describe("SignInPage safety rules (#5109)", () => {
     expect(document.querySelector("img[src='x']")).toBeNull();
     expect(document.body.textContent).not.toContain("onerror");
   });
+
+  it("sso_error=not_whitelisted > shows strict whitelist refusal, hides password form, and links Access logout", async () => {
+    authMock.search = new URLSearchParams([["sso_error", "not_whitelisted"]]);
+    await act(async () => {
+      render(<SignInPage />);
+    });
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Access not granted" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /not whitelisted for GoGoCash Admin/i,
+    );
+    expect(
+      screen.getByRole("link", { name: /switch google account/i }),
+    ).toHaveAttribute("href", "/cdn-cgi/access/logout");
+    expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
+  });
+
+  it("sso_error=access_failed > shows verification error with retry and switch account links", async () => {
+    authMock.search = new URLSearchParams([["sso_error", "access_failed"]]);
+    await act(async () => {
+      render(<SignInPage />);
+    });
+    expect(
+      screen.getByText(/Could not verify your Google or Passkey session/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: /retry sign-in/i }),
+    ).toHaveAttribute("href", "/api/auth/access-sso");
+    expect(
+      screen.getByRole("link", { name: /switch account/i }),
+    ).toHaveAttribute("href", "/cdn-cgi/access/logout");
+  });
 });

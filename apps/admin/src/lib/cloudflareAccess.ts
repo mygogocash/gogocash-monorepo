@@ -164,6 +164,80 @@ function plain(status: 403 | 503, body: string): NextResponse {
 
 let reportedMisconfiguration = false;
 
+const ACCESS_EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/**
+ * True only for a human interactive Cloudflare Access token carrying an email
+ * claim without a service-token `common_name`.
+ */
+export function isHumanAccessPayload(payload: unknown): boolean {
+  if (!payload || typeof payload !== "object") return false;
+  const record = payload as { email?: unknown; common_name?: unknown };
+  if (
+    typeof record.common_name === "string" &&
+    record.common_name.trim().length > 0
+  ) {
+    return false;
+  }
+  if (typeof record.email !== "string") return false;
+  const email = record.email.trim().toLowerCase();
+  return ACCESS_EMAIL_PATTERN.test(email) && email.length <= 254;
+}
+
+export type AccessGateVerification =
+  | { denial: NextResponse }
+  | { denial: null; mode: "off" }
+  | { denial: null; mode: "enforce"; isHuman: boolean; email: string | null };
+
+/**
+ * Verifies the Cloudflare Access assertion and also reports whether the
+ * verified identity is a human interactive login (vs a CI service token).
+ */
+export async function verifyAccessGate(
+  req: NextRequest,
+  config: AccessGateConfig = resolveAccessGateConfig(),
+): Promise<AccessGateVerification> {
+  if (config.mode === "off") return { denial: null, mode: "off" };
+
+  if (config.mode === "misconfigured") {
+    if (!reportedMisconfiguration) {
+      reportedMisconfiguration = true;
+      console.error(`[access-gate] refusing all requests: ${config.reason}`);
+    }
+    return { denial: plain(503, "Service Unavailable") };
+  }
+
+  const token = req.headers.get(ACCESS_JWT_HEADER)?.trim();
+  if (!token || token.length > MAX_ACCESS_JWT_LENGTH) {
+    return { denial: plain(403, "Forbidden") };
+  }
+
+  try {
+    const { payload } = await jwtVerify(token, keySetFor(config.teamDomain), {
+      algorithms: ["RS256"],
+      issuer: config.teamDomain,
+      audience: config.audiences,
+    });
+    const isHuman = isHumanAccessPayload(payload);
+    const email =
+      isHuman && typeof payload.email === "string"
+        ? payload.email.trim().toLowerCase()
+        : null;
+    return { denial: null, mode: "enforce", isHuman, email };
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code;
+    if (typeof code === "string" && TOKEN_REJECTION_CODES.has(code)) {
+      return { denial: plain(403, "Forbidden") };
+    }
+    console.error(
+      `[access-gate] could not verify an Access token: ${
+        typeof code === "string" ? code : "unknown error"
+      }`,
+    );
+    return { denial: plain(503, "Service Unavailable") };
+  }
+}
+
 /**
  * `null` when the request may proceed; otherwise the response to send.
  * 403 when the request did not come through Access, 503 when the gate cannot
@@ -173,38 +247,6 @@ export async function accessGateDenial(
   req: NextRequest,
   config: AccessGateConfig = resolveAccessGateConfig(),
 ): Promise<NextResponse | null> {
-  if (config.mode === "off") return null;
-
-  if (config.mode === "misconfigured") {
-    if (!reportedMisconfiguration) {
-      reportedMisconfiguration = true;
-      console.error(`[access-gate] refusing all requests: ${config.reason}`);
-    }
-    return plain(503, "Service Unavailable");
-  }
-
-  const token = req.headers.get(ACCESS_JWT_HEADER)?.trim();
-  if (!token || token.length > MAX_ACCESS_JWT_LENGTH) {
-    return plain(403, "Forbidden");
-  }
-
-  try {
-    await jwtVerify(token, keySetFor(config.teamDomain), {
-      algorithms: ["RS256"],
-      issuer: config.teamDomain,
-      audience: config.audiences,
-    });
-    return null;
-  } catch (error) {
-    const code = (error as { code?: unknown } | null)?.code;
-    if (typeof code === "string" && TOKEN_REJECTION_CODES.has(code)) {
-      return plain(403, "Forbidden");
-    }
-    console.error(
-      `[access-gate] could not verify an Access token: ${
-        typeof code === "string" ? code : "unknown error"
-      }`,
-    );
-    return plain(503, "Service Unavailable");
-  }
+  const result = await verifyAccessGate(req, config);
+  return result.denial;
 }
