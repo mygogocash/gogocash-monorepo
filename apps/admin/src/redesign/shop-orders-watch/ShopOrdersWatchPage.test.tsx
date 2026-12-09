@@ -127,11 +127,9 @@ function renderPage() {
   );
 }
 
+/** What the admin client rejects with: the response itself (`lib/axios/client.ts`). */
 function refusal(message: string) {
-  return Object.assign(new Error(message), {
-    isAxiosError: true,
-    response: { status: 403, data: { message } },
-  });
+  return { status: 403, data: { message }, headers: {} };
 }
 
 beforeEach(() => {
@@ -471,19 +469,39 @@ describe("ShopOrdersWatchPage", () => {
     api.getShopOrdersWatchRuns
       .mockReset()
       .mockRejectedValue(new Error("Network Error"));
-    renderPage();
+    // Inside a main panel, as the frame draws the page.
+    render(
+      <QueryClientProvider client={makeTestQueryClient()}>
+        <main tabIndex={-1}>
+          <ShopOrdersWatchPage />
+        </main>
+      </QueryClientProvider>,
+    );
     const retry = await screen.findByRole("button", { name: /try again/i });
-    api.getShopOrdersWatchRuns.mockRejectedValue(
-      refusal("The shop orders watch is for head-office admins only."),
+    let refuse: (reason: unknown) => void = () => {};
+    api.getShopOrdersWatchRuns.mockClear().mockImplementation(
+      () =>
+        new Promise<ShopOrdersWatchReport>((_, reject) => {
+          refuse = reject;
+        }),
     );
     await user.click(retry);
-    const line = await screen.findByText(
+    // While the read runs, the button is gone and focus waits on the main
+    // panel, never the body.
+    expect(screen.queryByRole("button", { name: /try again/i })).toBeNull();
+    expect(document.activeElement).toBe(document.querySelector("main"));
+    // The refusal arrives later: focus moves on to its words.
+    await act(async () => {
+      refuse(refusal("The shop orders watch is for head-office admins only."));
+    });
+    const line = await screen.findByRole("alert");
+    expect(line.textContent).toContain(
       "The shop orders watch is for head-office admins only.",
     );
-    await waitFor(() =>
-      expect(document.activeElement).toBe(line.closest('[role="alert"]')),
-    );
+    await waitFor(() => expect(document.activeElement).toBe(line));
     expect(screen.queryByText(COULD_NOT_LOAD)).toBeNull();
+    // A refusal is never retried: the one Try again read, and no more.
+    expect(api.getShopOrdersWatchRuns).toHaveBeenCalledTimes(1);
   });
 
   it("offers Try again when the read fails, and reads again", async () => {
