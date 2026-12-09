@@ -77,7 +77,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       errorCode = undefined;
     }
     if (errorCode === "ADMIN_ACCESS_NOT_WHITELISTED") {
-      return redirectNoStore(req, "/signin?sso_error=not_whitelisted");
+      return redirectNoStore(req, "/request-access");
     }
     return redirectNoStore(req, "/signin?sso_error=access_failed");
   }

@@ -73,6 +73,7 @@ import ChangeRoleDialog, { type RoleCatalogState } from "./ChangeRoleDialog";
 import CountriesPanel, { type CountriesDraft } from "./CountriesPanel";
 import { FailureLine, type PageFailure } from "./FailureLine";
 import AccessPanel from "./AccessPanel";
+import AccessRequestsSection from "./AccessRequestsSection";
 import { POSITION_LABELS, accessSummary } from "./accessCatalog";
 import InviteAdminPanel, { type InviteDraft } from "./InviteAdminPanel";
 
@@ -1217,6 +1218,10 @@ export default function AdminUsersPage() {
         about="Could not refresh admin users."
         onRetry={() => void usersQuery.refetch()}
       />
+
+      {isSuperadminApiRole(apiRole) && isHqCountrySet(countrySet) ? (
+        <AccessRequestsSection usersQueryKey={USERS_KEY} onToast={setToast} />
+      ) : null}
 
       {body}
 

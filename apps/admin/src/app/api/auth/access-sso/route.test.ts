@@ -98,7 +98,7 @@ describe("GET /api/auth/access-sso", () => {
     );
   });
 
-  it("redirects non-whitelisted accounts to /signin?sso_error=not_whitelisted", async () => {
+  it("redirects non-whitelisted accounts to /request-access", async () => {
     setupEnv();
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(
@@ -117,7 +117,7 @@ describe("GET /api/auth/access-sso", () => {
     const res = await GET(req);
     expect(res.status).toBe(307);
     expect(res.headers.get("location")).toBe(
-      "https://admin-preview.gogocash.co/signin?sso_error=not_whitelisted",
+      "https://admin-preview.gogocash.co/request-access",
     );
     expect(res.cookies.get("__Secure-next-auth.session-token")).toBeUndefined();
   });
