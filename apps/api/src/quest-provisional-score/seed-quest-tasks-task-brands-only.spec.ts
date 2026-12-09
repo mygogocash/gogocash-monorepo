@@ -1,6 +1,9 @@
+import { spawnSync } from 'node:child_process';
+import { resolve } from 'node:path';
 import { Types } from 'mongoose';
 import {
   SEED_QUEST_PROJECTION,
+  parseSeedOptions,
   planSeedForQuests,
   runSeed,
   type SeedDeps,
@@ -155,16 +158,39 @@ describe('seed-quest-tasks-from-offers and the task-brands-only rule', () => {
           ),
         ).toEqual([decemberId]);
         expect(io.applySeed).not.toHaveBeenCalled();
+        expect(report.mode).toBe('dry-run');
+        expect(report.seeds as Array<Record<string, unknown>>).toEqual([
+          expect.not.objectContaining({ outcome: expect.anything() }),
+        ]);
         expect(JSON.parse(io.stdout.mock.calls[0][0])).toEqual(report);
+      });
+
+      // Review round 4: the confirmation flag alone never turns writes on.
+      it('given --dry-run with the confirmation flag > then nothing is written and the report says dry-run', async () => {
+        const io = deps();
+
+        const report = await runSeed({ apply: false, confirmed: true }, io);
+
+        expect(io.applySeed).not.toHaveBeenCalled();
+        expect(report.mode).toBe('dry-run');
+        expect(
+          (report.seeds as Array<Record<string, unknown>>).some(
+            (seed) => 'outcome' in seed,
+          ),
+        ).toBe(false);
       });
 
       it('given --apply with confirmation > then only December is written', async () => {
         const io = deps();
 
-        await runSeed({ apply: true, confirmed: true }, io);
+        const report = await runSeed({ apply: true, confirmed: true }, io);
 
         expect(io.applySeed.mock.calls.map(([seed]) => seed.quest_id)).toEqual([
           decemberId,
+        ]);
+        expect(report.mode).toBe('apply');
+        expect(report.seeds).toEqual([
+          expect.objectContaining({ quest_id: decemberId, outcome: 'applied' }),
         ]);
       });
 
@@ -176,6 +202,83 @@ describe('seed-quest-tasks-from-offers and the task-brands-only rule', () => {
         ).rejects.toThrow(/--confirm-quest-task-seed/);
         expect(io.loadQuests).not.toHaveBeenCalled();
         expect(io.applySeed).not.toHaveBeenCalled();
+      });
+
+      // Review round 4: console.log is the default printer, so a reader that
+      // closes early (`| head`) cannot turn a finished run into an EPIPE exit.
+      it('given no printer > then the report goes out through console.log', async () => {
+        const log = jest.spyOn(console, 'log').mockImplementation(() => {});
+        const write = jest.spyOn(process.stdout, 'write');
+        try {
+          const io = deps();
+          delete (io as Partial<SeedDeps>).stdout;
+
+          const report = await runSeed({ apply: false, confirmed: false }, io);
+
+          expect(log).toHaveBeenCalledTimes(1);
+          expect(JSON.parse(log.mock.calls[0][0] as string)).toEqual(report);
+          expect(write).not.toHaveBeenCalled();
+        } finally {
+          log.mockRestore();
+          write.mockRestore();
+        }
+      });
+    });
+
+    // Review round 4: the flags main() reads, pinned.
+    describe('parseSeedOptions, the flags main() reads', () => {
+      it.each([
+        [[], { apply: false, confirmed: false }],
+        [['--dry-run'], { apply: false, confirmed: false }],
+        [
+          ['--dry-run', '--confirm-quest-task-seed'],
+          { apply: false, confirmed: true },
+        ],
+        [['--confirm-quest-task-seed'], { apply: false, confirmed: true }],
+        [['--apply'], { apply: true, confirmed: false }],
+        [
+          ['--apply', '--confirm-quest-task-seed'],
+          { apply: true, confirmed: true },
+        ],
+      ])('%j > %j', (argv, expected) => {
+        expect(parseSeedOptions(argv)).toEqual(expected);
+      });
+    });
+
+    // Review round 4: main() itself refuses an unconfirmed --apply before it
+    // connects. Port 9 has no server here; a run that got past the refusal
+    // would fail on the connection instead, after the short timeout.
+    describe('the script run directly', () => {
+      const apiRoot = resolve(__dirname, '../..');
+      const run = (argv: string[]) => {
+        const env: NodeJS.ProcessEnv = {
+          ...process.env,
+          DOTENV_CONFIG_PATH: resolve(apiRoot, '.env.does-not-exist'),
+          MONGO_URI:
+            'mongodb://127.0.0.1:9/gogocash?serverSelectionTimeoutMS=500',
+        };
+        return spawnSync(
+          process.execPath,
+          [
+            '-r',
+            './scripts/register-swc-runtime.cjs',
+            'scripts/seed-quest-tasks-from-offers.ts',
+            ...argv,
+          ],
+          { cwd: apiRoot, env, encoding: 'utf8', timeout: 30_000 },
+        );
+      };
+
+      it('given --apply without the confirmation flag > then it refuses before it connects', () => {
+        const result = run(['--apply']);
+
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain(
+          'Apply requires --confirm-quest-task-seed',
+        );
+        expect(result.stderr).not.toMatch(
+          /MongoServerSelectionError|ECONNREFUSED/,
+        );
       });
     });
   });

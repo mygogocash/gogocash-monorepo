@@ -152,8 +152,20 @@ export interface SeedDeps {
   /** The qualifying offers, in catalogue order. */
   loadOffers(): Promise<Record<string, unknown>[]>;
   applySeed(seed: QuestSeed): Promise<'applied' | 'lost_race'>;
-  stdout?: (chunk: string) => void;
+  /** Prints the report. Defaults to `console.log`, which ignores EPIPE. */
+  stdout?: (text: string) => void;
   now?: Date;
+}
+
+/**
+ * The flags `main` reads. Only `--apply` turns writes on; the confirmation
+ * flag never does, and `--dry-run` with it still writes nothing.
+ */
+export function parseSeedOptions(argv: readonly string[]): SeedOptions {
+  return {
+    apply: argv.includes('--apply'),
+    confirmed: argv.includes('--confirm-quest-task-seed'),
+  };
 }
 
 /** Apply is refused unless the operator confirmed it. */
@@ -175,8 +187,9 @@ export async function runSeed(
   deps: SeedDeps,
 ): Promise<Record<string, unknown>> {
   assertSeedConfirmed(options);
-  const stdout =
-    deps.stdout ?? ((chunk: string) => void process.stdout.write(chunk));
+  // console.log, not process.stdout.write: a reader that closes early
+  // (`| head`) must not turn a finished run into an unhandled EPIPE exit 1.
+  const stdout = deps.stdout ?? ((text: string) => console.log(text));
 
   const quests = await deps.loadQuests(SEED_QUEST_PROJECTION);
   const offers = await deps.loadOffers();
@@ -212,15 +225,12 @@ export async function runSeed(
       ...(options.apply ? { outcome: outcomes[seed.quest_id] } : {}),
     })),
   };
-  stdout(`${JSON.stringify(report, null, 2)}\n`);
+  stdout(JSON.stringify(report, null, 2));
   return report;
 }
 
 async function main() {
-  const options: SeedOptions = {
-    apply: process.argv.includes('--apply'),
-    confirmed: process.argv.includes('--confirm-quest-task-seed'),
-  };
+  const options = parseSeedOptions(process.argv.slice(2));
   // Refuse before connecting, as before.
   assertSeedConfirmed(options);
   const mongoUri = process.env.MONGO_URI;
