@@ -64,6 +64,9 @@ vi.mock("./adminUsersApi", () => ({
   updateAdminUser: api.updateAdminUser,
   deleteAdminUser: api.deleteAdminUser,
   resetAdminPassword: api.resetAdminPassword,
+  listAdminAccessRequests: vi.fn(async () => ({ items: [] })),
+  approveAdminAccessRequest: vi.fn(),
+  rejectAdminAccessRequest: vi.fn(),
 }));
 
 vi.mock("@/hooks/usePermissions", () => ({

@@ -20,6 +20,7 @@ const PUBLIC_PREFIXES = [
   "/forgot-password",
   "/reset-password",
   "/accept-invite",
+  "/request-access",
   "/error-404",
   "/api/auth",
   // The BFF calls behind the three pages above. The page being public is not
