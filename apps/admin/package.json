@@ -15,7 +15,7 @@
     "prepare:env-manifest": "node scripts/write-env-manifest.mjs",
     "prebuild": "node scripts/check-merge-conflicts.mjs && npm run prepare:env-manifest",
     "build": "next build",
-    "build:cloudflare": "npm run prepare:env-manifest && opennextjs-cloudflare build",
+    "build:cloudflare": "node scripts/write-env-manifest.mjs --require-public-api-url && opennextjs-cloudflare build",
     "preview:cloudflare": "wrangler dev --config wrangler.jsonc --local",
     "build:standalone": "npm run prepare:env-manifest && cross-env STANDALONE=1 next build",
     "start": "next start",
