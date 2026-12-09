@@ -1,8 +1,11 @@
 import { Injectable, type Provider } from '@nestjs/common';
 import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
 import { LANDING_RAIL_MARKET_INDEX_NAME } from './landing-rail-market-index.reporter';
 import {
@@ -114,12 +117,16 @@ export class MongoOfferStorageAdapter extends OfferStoragePort {
 export const OFFER_STORAGE_PORT_PROVIDER: Provider = {
   provide: OfferStoragePort,
   useFactory: (
+    pool?: Pool | null,
     landingRailConfigModel?: Model<LandingRailConfig>,
     specificPageBannerModel?: Model<Banner>,
     offerModel?: Model<Offer>,
   ): OfferStoragePort => {
     if (resolveDataStoreConfig(process.env).store === 'postgres') {
-      return new PostgresOfferStorageAdapter();
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresOfferStorageAdapter(pool);
     }
     if (!landingRailConfigModel || !specificPageBannerModel || !offerModel) {
       throw new Error(
@@ -133,6 +140,7 @@ export const OFFER_STORAGE_PORT_PROVIDER: Provider = {
     );
   },
   inject: [
+    { token: POSTGRES_POOL, optional: true },
     { token: getModelToken(LandingRailConfig.name), optional: true },
     { token: getModelToken(SPECIFIC_PAGE_BANNER_MODEL), optional: true },
     { token: getModelToken(Offer.name), optional: true },

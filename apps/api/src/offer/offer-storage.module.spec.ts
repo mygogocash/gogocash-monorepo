@@ -2,6 +2,10 @@ import 'reflect-metadata';
 import { MODULE_METADATA } from '@nestjs/common/constants';
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
+import type { Pool } from 'pg';
+
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
 import { LandingRailMarketIndexReporter } from './landing-rail-market-index.reporter';
 import {
@@ -89,14 +93,49 @@ describe('OfferStoragePort wiring (#6463 Part 7)', () => {
     }
   });
 
-  it('resolves PostgresOfferStorageAdapter without Mongo models when DATA_STORE=postgres', async () => {
+  it('resolves PostgresOfferStorageAdapter with POSTGRES_POOL when DATA_STORE=postgres and fails closed without POSTGRES_POOL', async () => {
     process.env.DATA_STORE = 'postgres';
     process.env.POSTGRES_PRODUCTION_ENABLED = '1';
     process.env.POSTGRES_URL =
       'postgres://user:pass@localhost:5432/gogocash?sslmode=verify-full&channel_binding=require';
 
+    const query = jest
+      .fn()
+      .mockResolvedValueOnce({ rows: [] }) // UPDATE landing_rail_configs
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            is_unique: true,
+            is_valid: true,
+            is_ready: true,
+            nulls_not_distinct: true,
+            key_count: 2,
+            columns: ['rail_id', 'market'],
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            is_unique: true,
+            is_valid: true,
+            is_ready: true,
+            nulls_not_distinct: true,
+            key_count: 2,
+            columns: ['target', 'market'],
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [] }) // UPDATE landing_rail_configs
+      .mockResolvedValueOnce({ rows: [] }) // missing uniq_railid_market
+      .mockResolvedValueOnce({ rows: [{ is_unique: false }] }); // invalid specific banner index
+    const mockPool = { query } as unknown as Pool;
+
     const moduleRef = await Test.createTestingModule({
-      providers: [OFFER_STORAGE_PORT_PROVIDER],
+      providers: [
+        OFFER_STORAGE_PORT_PROVIDER,
+        { provide: POSTGRES_POOL, useValue: mockPool },
+      ],
     }).compile();
 
     try {
@@ -113,8 +152,25 @@ describe('OfferStoragePort wiring (#6463 Part 7)', () => {
         droppedNames: [],
       });
       await expect(adapter.dropLegacyOfferIndex()).resolves.toBe(false);
+      expect(query).toHaveBeenCalledTimes(3);
+
+      await expect(adapter.ensureLandingRailMarketIndex()).rejects.toThrow(
+        'uniq_railid_market',
+      );
+      await expect(
+        adapter.ensureSpecificPageBannerMarketIndex(),
+      ).rejects.toThrow('uniq_specific_page_banner_target_market');
     } finally {
       await moduleRef.close();
     }
+
+    await expect(
+      Test.createTestingModule({
+        providers: [
+          OFFER_STORAGE_PORT_PROVIDER,
+          { provide: POSTGRES_POOL, useValue: null },
+        ],
+      }).compile(),
+    ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
   });
 });

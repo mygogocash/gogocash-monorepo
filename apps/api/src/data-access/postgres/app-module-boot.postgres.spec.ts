@@ -184,6 +184,18 @@ describePostgres(
         expect(app.get(OfferStoragePort)).toBeInstanceOf(
           PostgresOfferStorageAdapter,
         );
+        await expect(
+          app.get(OfferStoragePort).ensureLandingRailMarketIndex(),
+        ).resolves.toEqual({
+          dbName: 'postgres',
+          droppedLegacyName: null,
+        });
+        await expect(
+          app.get(OfferStoragePort).ensureSpecificPageBannerMarketIndex(),
+        ).resolves.toEqual({
+          dbName: 'postgres',
+          droppedNames: [],
+        });
         expect(app.get(InvolveStorageIndexPort)).toBeInstanceOf(
           PostgresInvolveStorageIndexAdapter,
         );
