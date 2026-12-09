@@ -973,10 +973,12 @@ describe("TestOrdersPage: round 2 review guards", () => {
     await userEvent.click(
       screen.getByRole("button", { name: "Read the log again" }),
     );
-    // The words name the result, not a new order.
-    expect(
-      await screen.findByText(/Check the order's result in it/),
-    ).toBeTruthy();
+    // The words name each field a result save changes, not a new order, and
+    // never claim the save landed.
+    const words = await screen.findByText(
+      /check each field you changed on that order: the result and the partner record ID/,
+    );
+    expect(words.textContent).not.toMatch(/it was saved/);
     expect(screen.queryByText(/Look for your order in it/)).toBeNull();
     await waitFor(() => expect(recordSave().disabled).toBe(false));
   });
@@ -985,14 +987,17 @@ describe("TestOrdersPage: round 2 review guards", () => {
     api.record.mockRejectedValue(httpError(502, "Bad gateway"));
     renderPage();
     const form = await fillRequired();
-    await userEvent.click(recordSave());
-    expect(await within(form).findByRole("alert")).toBeTruthy();
+    // Make the result edit first, so only the unclear record save can turn
+    // Save result off.
     const panel = await openPanel("Lazada TH");
     await userEvent.selectOptions(
       within(panel).getByLabelText("Result"),
       "tracked",
     );
-    expect(resultSave(panel).disabled).toBe(true);
+    expect(resultSave(panel).disabled).toBe(false);
+    await userEvent.click(recordSave());
+    expect(await within(form).findByRole("alert")).toBeTruthy();
+    await waitFor(() => expect(resultSave(panel).disabled).toBe(true));
     await userEvent.click(resultSave(panel));
     expect(api.update).not.toHaveBeenCalled();
   });
@@ -1164,5 +1169,74 @@ describe("TestOrdersPage: round 2 review guards", () => {
       ).length,
     ).toBe(3);
     expect(screen.queryByText(/^In all/)).toBeNull();
+  });
+
+  it("given a record save the log cannot be read after > says saved, that the log may not show it, and keeps writes on", async () => {
+    api.record.mockResolvedValue(order({ id: "new1", shopName: "Big C" }));
+    renderPage();
+    const form = await fillRequired();
+    await screen.findByText("Lazada TH");
+    api.list.mockRejectedValue(httpError(502, "Bad gateway"));
+    await userEvent.click(recordSave());
+    expect(
+      await screen.findByText(
+        "Test order at Big C saved as Waiting. It is in the activity log. The log could not be read again, so it may not show this save yet.",
+      ),
+    ).toBeTruthy();
+    // The server acknowledged it: the draft is cleared, so it is not sent twice.
+    expect(
+      (within(form).getByLabelText("Shop") as HTMLInputElement).value,
+    ).toBe("");
+    expect(
+      screen.queryByText(/Writes stay off until the log is read again/),
+    ).toBeNull();
+    expect(api.record).toHaveBeenCalledTimes(1);
+  });
+
+  it("given a result save the log cannot be read after > says saved and that the log may not show it", async () => {
+    api.update.mockResolvedValue(order({ result: "tracked" }));
+    renderPage();
+    const panel = await openPanel("Lazada TH");
+    await userEvent.selectOptions(
+      within(panel).getByLabelText("Result"),
+      "tracked",
+    );
+    api.list.mockRejectedValue(httpError(502, "Bad gateway"));
+    await userEvent.click(resultSave(panel));
+    expect(
+      await screen.findByText(
+        "Lazada TH: result saved as Tracked. It is in the activity log. The log could not be read again, so it may not show this save yet.",
+      ),
+    ).toBeTruthy();
+    expect(api.update).toHaveBeenCalledTimes(1);
+    expect(
+      screen.queryByText(/Writes stay off until the log is read again/),
+    ).toBeNull();
+  });
+
+  it("given a result save answered while offline > the held read does not count as a refresh", async () => {
+    const late = deferred<TrackingTestOrder>();
+    api.update.mockReturnValue(late.promise);
+    renderPage();
+    const panel = await openPanel("Lazada TH");
+    await userEvent.selectOptions(
+      within(panel).getByLabelText("Result"),
+      "tracked",
+    );
+    await userEvent.click(resultSave(panel));
+    expect(api.update).toHaveBeenCalledTimes(1);
+    onlineManager.setOnline(false);
+    try {
+      await act(async () => {
+        late.resolve(order({ result: "tracked" }));
+      });
+      expect(
+        await screen.findByText(
+          /^Lazada TH: result saved as Tracked\..*The log could not be read again, so it may not show this save yet\.$/,
+        ),
+      ).toBeTruthy();
+    } finally {
+      onlineManager.setOnline(true);
+    }
   });
 });

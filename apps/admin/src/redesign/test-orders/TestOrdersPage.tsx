@@ -63,12 +63,18 @@ const NOT_READ_WORDS =
 /** What to look for once the log is read again, by the write that had no clear answer. */
 const READ_WORDS = {
   record:
-    "The log was read again. Look for your order in it before saving it again: if it is there, it was saved. The log shows the newest 100.",
+    "The log was read again. Look for your order in it before you record it again: if it is there, do not record it twice. The log shows the newest 100.",
   result:
-    "The log was read again. Check the order's result in it before saving again: if it shows your result, it was saved.",
+    "The log was read again. Before you save again, check each field you changed on that order: the result and the partner record ID. Save again only what does not match.",
   either:
-    "The log was read again. Check it for your change before saving again: if it is there, it was saved. The log shows the newest 100.",
+    "The log was read again. Before you save again, check the log for each change you made: a new order, or an order's result and partner record ID. Save again only what is missing. The log shows the newest 100.",
 } as const;
+/**
+ * Added to the saved line when the write was acknowledged but the log could
+ * not be read again: the save stands and is not sent again (#7481 review).
+ */
+const NOT_REFRESHED_WORDS =
+  " The log could not be read again, so it may not show this save yet.";
 
 const WRITE_KEY = ["conversion", "test-orders", "write"] as const;
 
@@ -145,8 +151,27 @@ export default function TestOrdersPage() {
   // again, across remounts too (#7481 review).
   const unsettled = useUnsettledWrites();
   const locked = writing || unsettled;
-  const reread = () =>
-    queryClient.invalidateQueries({ queryKey: TEST_ORDERS_QUERY_KEY });
+  /**
+   * Read the log again after a write the server acknowledged. True only when
+   * a read really came back: a failed or held (offline) read is false, so the
+   * saved line says the log may not show it yet (#7481 review).
+   */
+  async function reread(): Promise<boolean> {
+    const before =
+      queryClient.getQueryState(TEST_ORDERS_QUERY_KEY)?.dataUpdateCount ?? 0;
+    try {
+      await queryClient.invalidateQueries(
+        { queryKey: TEST_ORDERS_QUERY_KEY },
+        { throwOnError: true },
+      );
+    } catch {
+      return false;
+    }
+    const after =
+      queryClient.getQueryState(TEST_ORDERS_QUERY_KEY)?.dataUpdateCount ?? 0;
+    return after > before;
+  }
+
   /** Check first: read the log again, and only then unlock and clear the line. */
   async function checkLog(
     clear: () => void,
@@ -186,18 +211,17 @@ export default function TestOrdersPage() {
     mutationFn: async (input: RecordTrackingTestOrderInput) => {
       const row = await recordTrackingTestOrder(input);
       // The log is read again before the page says it worked.
-      await reread();
-      return row;
+      return { row, refreshed: await reread() };
     },
     onMutate: () => {
       setDone(null);
       setCheckWords(null);
     },
     onError: (error) => noteWriteFailure(error, "record"),
-    onSuccess: (row) =>
+    onSuccess: ({ row, refreshed }) =>
       setDone({
         key: Date.now(),
-        text: recordedWords(row),
+        text: recordedWords(row) + (refreshed ? "" : NOT_REFRESHED_WORDS),
         focus: openIdRef.current === null,
       }),
   });
@@ -216,8 +240,7 @@ export default function TestOrdersPage() {
           ? { result: input.result }
           : { result: input.result, conversionId: input.conversionId },
       );
-      await reread();
-      return row;
+      return { row, refreshed: await reread() };
     },
     onMutate: () => {
       setDone(null);
@@ -227,14 +250,14 @@ export default function TestOrdersPage() {
     onSettled: () => {
       sendingResult.current = false;
     },
-    onSuccess: (row, _input, context) => {
+    onSuccess: ({ row, refreshed }, _input, context) => {
       const current = openIdRef.current;
       // The panel that sent the save is still the one on screen.
       const samePanel =
         current === row.id && context?.opening === panelOpenings.count;
       setDone({
         key: Date.now(),
-        text: resultSavedWords(row),
+        text: resultSavedWords(row) + (refreshed ? "" : NOT_REFRESHED_WORDS),
         // Its own panel closes, so focus goes to the message; a panel
         // opened since keeps it, even one for the same order.
         focus: current === null || samePanel,
