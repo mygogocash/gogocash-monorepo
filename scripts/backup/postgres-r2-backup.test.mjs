@@ -305,3 +305,36 @@ test(
     }
   },
 );
+
+test("Dockerfile.postgres and railway.postgres.json keep R2 checksum pin, PG19 client, co-located drill script, and non-root user", () => {
+  const dockerfile = readFileSync("scripts/backup/Dockerfile.postgres", "utf8");
+  assert.match(dockerfile, /AWSCLI_VERSION=2\.22\.35/);
+  assert.match(dockerfile, /postgresql-client-19/);
+  assert.match(
+    dockerfile,
+    /ENV POSTGRES_TEST_BIN=\/usr\/lib\/postgresql\/19\/bin/,
+  );
+  assert.match(
+    dockerfile,
+    /COPY scripts\/backup\/postgres-r2-backup\.sh \/usr\/local\/bin\/postgres-r2-backup/,
+  );
+  assert.match(
+    dockerfile,
+    /COPY scripts\/backup\/postgres-restore-drill\.mjs \/usr\/local\/bin\/postgres-restore-drill\.mjs/,
+  );
+  assert.match(dockerfile, /USER pgbackup/);
+
+  const railwayCfg = JSON.parse(
+    readFileSync("scripts/backup/railway.postgres.json", "utf8"),
+  );
+  assert.equal(
+    railwayCfg.build?.dockerfilePath,
+    "scripts/backup/Dockerfile.postgres",
+  );
+  assert.equal(
+    railwayCfg.deploy?.startCommand,
+    "/usr/local/bin/postgres-r2-backup --dump",
+  );
+  assert.equal(railwayCfg.deploy?.restartPolicyType, "NEVER");
+  assert.equal(railwayCfg.deploy?.cronSchedule, "0 17 * * *");
+});
