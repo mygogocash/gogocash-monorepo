@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { TICK_POP } from "./interactiveMotion";
 import Toast from "./Toast";
-import ToastStack from "./ToastStack";
+import ToastStack, { pushToast, type StackToast } from "./ToastStack";
 
 afterEach(() => {
   cleanup();
@@ -48,6 +48,28 @@ describe("the done tick (the owner's review, item C)", () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame");
     render(<ToastStack toasts={toasts} onDismiss={() => {}} />);
     expect(tick()?.getAttribute("class")).not.toContain(TICK_POP);
+  });
+
+  it("with motion-extras on > an info toast replaced under the same id pops its tick again", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,motion-extras");
+    const first: StackToast[] = [
+      { id: "a", tone: "info", title: "Export ready" },
+    ];
+    const { rerender } = render(
+      <ToastStack toasts={first} onDismiss={() => {}} />,
+    );
+    const before = tick();
+    expect(before?.getAttribute("class")).toContain(TICK_POP);
+    const again = pushToast(first, {
+      id: "a",
+      tone: "info",
+      title: "Second export ready",
+    });
+    rerender(<ToastStack toasts={again} onDismiss={() => {}} />);
+    const after = tick();
+    expect(after?.getAttribute("class")).toContain(TICK_POP);
+    // A new node, so the animation plays again for the new message.
+    expect(after).not.toBe(before);
   });
 
   it("pops on the kit's spring after the micro wait, and not at all under reduced motion", () => {
