@@ -23,6 +23,13 @@
       "evidence": ["withIntegrityMutation", "touchAttachInSession"]
     },
     {
+      "id": "brand-write-port-media",
+      "path": "apps/api/src/brand/brand-write.port.ts",
+      "domains": ["Brand"],
+      "classification": "registry-transaction-fenced",
+      "evidence": ["createWithMedia", "updateMedia", "logo_asset"]
+    },
+    {
       "id": "brand-grouping-media",
       "path": "apps/api/src/admin/brand-grouping/brand-grouping.mongo.adapter.ts",
       "domains": ["Brand"],
@@ -56,7 +63,7 @@
       "path": "apps/api/src/policy/policy-aggregate.service.ts",
       "domains": ["Category"],
       "classification": "durable-command-registry-fenced",
-      "evidence": ["registerCommandOwnedInSession", "touchAttachInSession"]
+      "evidence": ["registerCommandOwned(", "touchAttach("]
     },
     {
       "id": "category-aggregate-media-write",

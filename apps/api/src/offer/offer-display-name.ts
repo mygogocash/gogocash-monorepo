@@ -66,18 +66,105 @@ const LIMITED_PROGRAMME_TAGS = new Set(['kol', 'non-deeplinkable', 'bonus']);
 
 /** The payout models' last letters: CPS, CPA, CPL, CPI, CPC, CPO, CPM. */
 const PAYOUT_MODEL_LETTERS = 'SALICOM';
-const PAYOUT_MODEL = `CP[${PAYOUT_MODEL_LETTERS}]`;
-const DASH_PAYOUT_SUFFIX = new RegExp(
-  `\\s*-\\s*${PAYOUT_MODEL}(?:\\s*\\+\\s*${PAYOUT_MODEL})*$`,
-);
-const BARE_PAYOUT_SUFFIX = new RegExp(
-  `\\s+\\(?${PAYOUT_MODEL}(?:\\s*\\+\\s*${PAYOUT_MODEL})*\\)?$`,
-);
-const PAREN_SUFFIX = /\s*\(([^()]+)\)$/;
-const MARKET_CODE_SUFFIX = new RegExp(
-  `\\s+(?:(Bonus)\\s+)?(${MARKET_CODES.join('|')})$`,
-);
-const MARKETLESS_WORD_SUFFIX = /\s+(Global|International)$/i;
+const MARKET_CODE_SET: ReadonlySet<string> = new Set(MARKET_CODES);
+
+function isPayoutModelToken(token: string): boolean {
+  return (
+    token.length === 3 &&
+    token[0] === 'C' &&
+    token[1] === 'P' &&
+    PAYOUT_MODEL_LETTERS.includes(token[2])
+  );
+}
+
+function isPayoutChain(segment: string): boolean {
+  const parts = segment.split('+');
+  return (
+    parts.length > 0 && parts.every((part) => isPayoutModelToken(part.trim()))
+  );
+}
+
+function stripDashPayoutSuffix(name: string): string | null {
+  const dashIdx = name.lastIndexOf('-');
+  if (dashIdx <= 0) return null;
+  if (!isPayoutChain(name.slice(dashIdx + 1))) return null;
+  const rest = name.slice(0, dashIdx).trim();
+  return rest || null;
+}
+
+function findPayoutChainStart(name: string, end: number): number | null {
+  if (end < 3 || !isPayoutModelToken(name.slice(end - 3, end))) return null;
+  let start = end - 3;
+  while (start > 0) {
+    let cursor = start;
+    if (cursor > 0 && name[cursor - 1] === ' ') cursor -= 1;
+    if (cursor <= 0 || name[cursor - 1] !== '+') break;
+    cursor -= 1;
+    if (cursor > 0 && name[cursor - 1] === ' ') cursor -= 1;
+    if (cursor < 3 || !isPayoutModelToken(name.slice(cursor - 3, cursor))) {
+      return null;
+    }
+    start = cursor - 3;
+  }
+  return start;
+}
+
+function stripBarePayoutSuffix(name: string): string | null {
+  if (name.endsWith(')')) {
+    const openIdx = name.lastIndexOf('(');
+    if (
+      openIdx > 1 &&
+      name[openIdx - 1] === ' ' &&
+      isPayoutChain(name.slice(openIdx + 1, -1))
+    ) {
+      const rest = name.slice(0, openIdx - 1).trim();
+      return rest || null;
+    }
+  }
+  const chainStart = findPayoutChainStart(name, name.length);
+  if (chainStart === null || chainStart === 0 || name[chainStart - 1] !== ' ') {
+    return null;
+  }
+  const rest = name.slice(0, chainStart - 1).trim();
+  return rest || null;
+}
+
+function stripParenSuffix(
+  name: string,
+): { rest: string; inside: string } | null {
+  if (!name.endsWith(')')) return null;
+  const openIdx = name.lastIndexOf('(');
+  if (openIdx <= 0) return null;
+  const inside = name.slice(openIdx + 1, -1);
+  if (!inside) return null;
+  const rest = name.slice(0, openIdx).trim();
+  return rest ? { rest, inside } : null;
+}
+
+function stripMarketCodeSuffix(
+  name: string,
+): { rest: string; code: string; hasBonus: boolean } | null {
+  const lastSpace = name.lastIndexOf(' ');
+  if (lastSpace <= 0) return null;
+  const code = name.slice(lastSpace + 1);
+  if (!MARKET_CODE_SET.has(code)) return null;
+  const before = name.slice(0, lastSpace);
+  if (before.endsWith(' Bonus') && before.length > ' Bonus'.length) {
+    const rest = before.slice(0, -' Bonus'.length).trim();
+    return rest ? { rest, code, hasBonus: true } : null;
+  }
+  const rest = before.trim();
+  return rest ? { rest, code, hasBonus: false } : null;
+}
+
+function stripMarketlessWordSuffix(name: string): string | null {
+  const lastSpace = name.lastIndexOf(' ');
+  if (lastSpace <= 0) return null;
+  const lower = name.slice(lastSpace + 1).toLowerCase();
+  if (lower !== 'global' && lower !== 'international') return null;
+  const rest = name.slice(0, lastSpace).trim();
+  return rest || null;
+}
 
 /**
  * #5549: every word the programme text this module strips can be made of,
@@ -130,21 +217,24 @@ export function parsePartnerProgrammeName(
 
   for (let changed = true; changed && name;) {
     changed = false;
-    const strip = (match: RegExpExecArray | null): boolean => {
-      if (!match || match.index === 0) return false;
-      const rest = name.slice(0, match.index).trim();
-      if (!rest) return false;
-      name = rest;
+
+    const dashStripped = stripDashPayoutSuffix(name);
+    if (dashStripped !== null) {
+      name = dashStripped;
       changed = true;
-      return true;
-    };
+      continue;
+    }
 
-    if (strip(DASH_PAYOUT_SUFFIX.exec(name))) continue;
-    if (strip(BARE_PAYOUT_SUFFIX.exec(name))) continue;
+    const bareStripped = stripBarePayoutSuffix(name);
+    if (bareStripped !== null) {
+      name = bareStripped;
+      changed = true;
+      continue;
+    }
 
-    const paren = PAREN_SUFFIX.exec(name);
+    const paren = stripParenSuffix(name);
     if (paren) {
-      const tag = collapseWhitespace(paren[1]).toLowerCase();
+      const tag = collapseWhitespace(paren.inside).toLowerCase();
       const upper = tag.toUpperCase();
       const code = (MARKET_CODES as readonly string[]).includes(upper)
         ? upper
@@ -154,21 +244,30 @@ export function parsePartnerProgrammeName(
         MARKETLESS_TAGS.has(tag) ||
         PROGRAMME_TAGS.has(tag) ||
         LIMITED_PROGRAMME_TAGS.has(tag);
-      if (known && strip(paren)) {
+      if (known) {
+        name = paren.rest;
+        changed = true;
         if (code) addMarket(code);
         if (LIMITED_PROGRAMME_TAGS.has(tag)) limitedProgramme = true;
         continue;
       }
     }
 
-    const marketCode = MARKET_CODE_SUFFIX.exec(name);
-    if (strip(marketCode)) {
-      addMarket(marketCode![2]);
-      if (marketCode![1]) limitedProgramme = true;
+    const marketCode = stripMarketCodeSuffix(name);
+    if (marketCode) {
+      name = marketCode.rest;
+      changed = true;
+      addMarket(marketCode.code);
+      if (marketCode.hasBonus) limitedProgramme = true;
       continue;
     }
 
-    if (strip(MARKETLESS_WORD_SUFFIX.exec(name))) continue;
+    const wordStripped = stripMarketlessWordSuffix(name);
+    if (wordStripped !== null) {
+      name = wordStripped;
+      changed = true;
+      continue;
+    }
   }
 
   return { name, marketTags, limitedProgramme };

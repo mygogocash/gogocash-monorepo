@@ -817,54 +817,53 @@ export class PosthogPersonDeletionService {
   ): Promise<'completed' | 'waiting' | 'unseen'> {
     const earliest = since.getTime() - CLOCK_SKEW_MS;
     const latest = now.getTime() + CLOCK_SKEW_MS;
-    let waiting = false;
-    let unseen = false;
-    for (const uuid of uuids) {
-      const response = notRedirected(
-        await fetch(
-          this.projectUrl(
-            call,
-            `persons/deletion_status/?person_uuid=${encodeURIComponent(uuid)}`,
-          ),
-          {
-            headers: { Authorization: `Bearer ${call.apiKey}` },
-            redirect: 'error',
-            signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-          },
-        ).catch(refuseRedirect),
-      );
-      if (!response.ok) {
-        throw new Error(
-          `PostHog persons deletion_status failed: HTTP ${response.status}`,
+    const outcomes = await Promise.all(
+      uuids.map(async (uuid): Promise<'completed' | 'waiting' | 'unseen'> => {
+        const response = notRedirected(
+          await fetch(
+            this.projectUrl(
+              call,
+              `persons/deletion_status/?person_uuid=${encodeURIComponent(uuid)}`,
+            ),
+            {
+              headers: { Authorization: `Bearer ${call.apiKey}` },
+              redirect: 'error',
+              signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+            },
+          ).catch(refuseRedirect),
         );
-      }
-      const body = await this.readObject(response, 'persons deletion_status');
-      if (!Array.isArray(body.results)) {
-        throw new Error('unexpected answer from persons deletion_status');
-      }
-      const mine = (body.results as unknown[]).filter(
-        (entry) =>
-          (entry as { person_uuid?: unknown } | null)?.person_uuid === uuid,
-      ) as Array<{ status?: unknown; created_at?: unknown }>;
-      // A row for this person that is not `completed`, whatever its time says:
-      // PostHog is still working on it, or the answer is not one we can read.
-      if (mine.some((row) => row.status !== 'completed')) {
-        waiting = true;
-        continue;
-      }
-      const counted = mine.filter((row) => {
-        if (typeof row.created_at !== 'string') return false;
-        // A time with no offset is read in the server's zone: not usable.
-        if (!HAS_OFFSET.test(row.created_at)) return false;
-        const created = Date.parse(row.created_at);
-        return (
-          Number.isFinite(created) && created >= earliest && created <= latest
-        );
-      });
-      if (counted.length === 0) unseen = true;
-    }
-    if (waiting) return 'waiting';
-    return unseen ? 'unseen' : 'completed';
+        if (!response.ok) {
+          throw new Error(
+            `PostHog persons deletion_status failed: HTTP ${response.status}`,
+          );
+        }
+        const body = await this.readObject(response, 'persons deletion_status');
+        if (!Array.isArray(body.results)) {
+          throw new Error('unexpected answer from persons deletion_status');
+        }
+        const mine = (body.results as unknown[]).filter(
+          (entry) =>
+            (entry as { person_uuid?: unknown } | null)?.person_uuid === uuid,
+        ) as Array<{ status?: unknown; created_at?: unknown }>;
+        // A row for this person that is not `completed`, whatever its time says:
+        // PostHog is still working on it, or the answer is not one we can read.
+        if (mine.some((row) => row.status !== 'completed')) {
+          return 'waiting';
+        }
+        const counted = mine.filter((row) => {
+          if (typeof row.created_at !== 'string') return false;
+          // A time with no offset is read in the server's zone: not usable.
+          if (!HAS_OFFSET.test(row.created_at)) return false;
+          const created = Date.parse(row.created_at);
+          return (
+            Number.isFinite(created) && created >= earliest && created <= latest
+          );
+        });
+        return counted.length === 0 ? 'unseen' : 'completed';
+      }),
+    );
+    if (outcomes.includes('waiting')) return 'waiting';
+    return outcomes.includes('unseen') ? 'unseen' : 'completed';
   }
 }
 

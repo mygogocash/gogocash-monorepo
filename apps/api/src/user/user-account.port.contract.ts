@@ -133,6 +133,8 @@ export type UserAccountContractHarness = {
   brokenPort(): UserAccountPort;
   /** Refuses a schedule write while preserving the seeded rows. */
   refuseScheduleWrites(run: () => Promise<void>): Promise<void>;
+  brokenErrorMatch?: Record<string, unknown>;
+  refusedWriteErrorMatch?: Record<string, unknown>;
 };
 
 const LIST_PROJECTION = {
@@ -683,10 +685,12 @@ export function describeUserAccountPortContract(
         ['updateMany', (port) => port.updateMany(missing, schedule)],
       ];
       it.each(failures)('%s propagates the store error', async (_, run) => {
-        await expect(run(harness.brokenPort())).rejects.toMatchObject({
-          name: 'MongoServerError',
-          message: 'users store is down',
-        });
+        await expect(run(harness.brokenPort())).rejects.toMatchObject(
+          harness.brokenErrorMatch ?? {
+            name: 'MongoServerError',
+            message: 'users store is down',
+          },
+        );
       });
 
       it.each(['updateOne', 'updateMany'] as const)(
@@ -697,7 +701,12 @@ export function describeUserAccountPortContract(
           await harness.refuseScheduleWrites(async () => {
             await expect(
               harness.port()[method]({ _id: MEMBER }, schedule),
-            ).rejects.toMatchObject({ name: 'MongoServerError', code: 121 });
+            ).rejects.toMatchObject(
+              harness.refusedWriteErrorMatch ?? {
+                name: 'MongoServerError',
+                code: 121,
+              },
+            );
           });
           expect(await harness.stored()).toStrictEqual([original]);
         },
@@ -1111,7 +1120,12 @@ export function describeUserAccountPortContract(
             await harness.refuseScheduleWrites(async () => {
               await expect(
                 harness.port().modifyOne(filter(MEMBER), update, AFTER),
-              ).rejects.toMatchObject({ name: 'MongoServerError', code: 121 });
+              ).rejects.toMatchObject(
+                harness.refusedWriteErrorMatch ?? {
+                  name: 'MongoServerError',
+                  code: 121,
+                },
+              );
             });
             expect(await harness.stored()).toStrictEqual([
               lower,
@@ -1179,10 +1193,12 @@ export function describeUserAccountPortContract(
         '%s surfaces the store error separately from a miss',
         async (_method, read, empty) => {
           expect(await read(harness.port())).toStrictEqual(empty);
-          await expect(read(harness.brokenPort())).rejects.toMatchObject({
-            name: 'MongoServerError',
-            message: 'users store is down',
-          });
+          await expect(read(harness.brokenPort())).rejects.toMatchObject(
+            harness.brokenErrorMatch ?? {
+              name: 'MongoServerError',
+              message: 'users store is down',
+            },
+          );
         },
       );
     });
@@ -2213,21 +2229,29 @@ export function describeUserAccountPortContract(
         });
         const before = await harness.stored();
         const broken = harness.brokenPort();
+        const match = harness.brokenErrorMatch ?? {
+          name: 'MongoServerError',
+          message: 'users store is down',
+        };
         await expect(
           broken.modifyById(MEMBER, { $set: { country: 'VN' } }, AFTER),
-        ).rejects.toThrow('users store is down');
+        ).rejects.toMatchObject(match);
         await expect(
           broken.modifyOne(
             { _id: MEMBER },
             { $set: { country: 'VN' } },
             AFTER as UserAccountWriteOptions,
           ),
-        ).rejects.toThrow('users store is down');
+        ).rejects.toMatchObject(match);
         expect(await harness.stored()).toStrictEqual(before);
       });
 
       it('a non-duplicate store error is rethrown as that error', async () => {
         const broken = harness.brokenPort();
+        const match = harness.brokenErrorMatch ?? {
+          name: 'MongoServerError',
+          message: 'users store is down',
+        };
         for (const read of [
           () => broken.findOne({ id_firebase: 'x' }),
           () => broken.findById(MEMBER),
@@ -2239,10 +2263,7 @@ export function describeUserAccountPortContract(
             () => null,
             (caught: unknown) => caught,
           );
-          expect(error).toMatchObject({
-            name: 'MongoServerError',
-            message: 'users store is down',
-          });
+          expect(error).toMatchObject(match);
           expect(error).not.toBeInstanceOf(DuplicateKeyError);
         }
       });

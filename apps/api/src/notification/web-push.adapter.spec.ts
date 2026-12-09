@@ -216,4 +216,19 @@ describe('WebPushAdapter', () => {
     await expect(adapter.send([target(1)], PAYLOAD)).resolves.toHaveLength(1);
     await expect(adapter.send([], PAYLOAD)).resolves.toEqual([]);
   });
+
+  it('bounds stalled sends below the outbox lease and marks them retryable (#6640)', async () => {
+    const adapter = new WebPushAdapter(() => new Promise<void>(() => {}), 15);
+
+    const results = await adapter.send([target(1)], PAYLOAD);
+
+    expect(results).toEqual([
+      {
+        deviceId: target(1).deviceId,
+        transport: 'web',
+        outcome: 'retryable',
+        reason: 'web_push_timeout',
+      },
+    ]);
+  });
 });

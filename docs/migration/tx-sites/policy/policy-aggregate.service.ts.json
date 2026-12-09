@@ -55,47 +55,53 @@
       "unresolved": true
     },
     {
-      "kind": "opening",
+      "kind": "wrapper-caller",
       "file": "policy/policy-aggregate.service.ts",
       "enclosing": "PolicyAggregateService.journalAndPut",
-      "via": "withTransaction",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
-      "models": [
-        "commandModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.categoryIntegrity.fenceReady",
-        "this.mediaRegistry.registerCommandOwnedInSession"
+        "this.mediaRegistry.registerCommandOwned",
+        "this.store.planUpload"
       ],
-      "unresolved": false
+      "unresolved": true
     },
     {
       "kind": "wrapper-caller",
       "file": "policy/policy-aggregate.service.ts",
       "enclosing": "PolicyAggregateService.journalAndPut",
-      "via": "withIntegrityMutation",
-      "ordinal": 1,
-      "models": [
-        "commandModel"
-      ],
+      "via": "withIntegrityMutationWithTx",
+      "ordinal": 2,
+      "models": [],
       "collections": [],
-      "sessionPassedTo": [],
-      "unresolved": false
+      "sessionPassedTo": [
+        "this.store.confirmUpload"
+      ],
+      "unresolved": true
     },
     {
-      "kind": "opening",
+      "kind": "wrapper-caller",
       "file": "policy/policy-aggregate.service.ts",
       "enclosing": "PolicyAggregateService.commitAggregate",
-      "via": "withTransaction",
+      "via": "withIntegrityMutationWithTx",
       "ordinal": 1,
       "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "this.categoryIntegrity.fenceReady",
-        "this.commitToken",
+        "this.assertSourceIdentityAvailable",
+        "this.findDuplicateCategory",
         "this.mediaCleanup.journalCommandOwnedAssets",
-        "this.mediaRegistry.touchAttachInSession"
+        "this.mediaRegistry.touchAttach",
+        "this.store.activeCategoryInRun",
+        "this.store.categoryPolicyInRun",
+        "this.store.commitCommand",
+        "this.store.createCategory",
+        "this.store.editCategory",
+        "this.store.ownedCommand",
+        "this.store.savePolicy",
+        "this.store.saveSource"
       ],
       "unresolved": true
     },

@@ -1,0 +1,60 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/distribute-quest-rank",
+    "headers": {
+      "idempotency-key": "k-703",
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "quest_id": "64056b00000000000000000a",
+      "rank": 1,
+      "expected_amount": 500,
+      "expected_currency": "THB",
+      "user": "64056a000000000000000001",
+      "reason": "Synthetic rank prize, paid by hand"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "190",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"be-kZzjh+hrR70JQCUXukIGOZidL2s\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This member already received a prize conversion for another rank in this round.",
+      "timestamp": "2099-11-15T16:43:00.000Z",
+      "path": "/withdraw/distribute-quest-rank"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"$or\":[{\"quest_payout_key\":\"legacy:quest:64056b00000000000000000a:rank:1:user:64056a000000000000000001\"},{\"offer_name\":\"reward_conversion_quest\",\"quest_synthetic_reward\":true,\"conversion_status\":\"approved\",\"adv_sub3\":\"64056b00000000000000000a\",\"adv_sub5\":\"1\"},{\"offer_name\":\"reward_conversion_quest\",\"quest_synthetic_reward\":true,\"conversion_status\":\"approved\",\"adv_sub3\":\"64056b00000000000000000a\",\"user_id\":{\"$oid\":\"64056a000000000000000001\"}}]},\"limit\":1,\"singleBatch\":true}",
+      "find quests {\"find\":\"quests\",\"filter\":{\"_id\":{\"$oid\":\"64056b00000000000000000a\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/distribute-quest-rank -> 409: This member already received a prize conversion for another rank in this round.",
+          "ConflictException: This member already received a prize conversion for another rank in this round."
+        ]
+      }
+    ],
+    "board": [
+      [
+        "PointService.getQuestAdminLeaderboard",
+        "64056b00000000000000000a",
+        {
+          "kind": "hq"
+        }
+      ]
+    ],
+    "outside": []
+  }
+}

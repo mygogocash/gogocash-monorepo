@@ -1,0 +1,21 @@
+{
+  "file": "catalog/commerce-orders.mongo.adapter.ts",
+  "wrappers": [],
+  "sites": [
+    {
+      "kind": "opening",
+      "file": "catalog/commerce-orders.mongo.adapter.ts",
+      "enclosing": "MongoCommerceOrdersAdapter.commitOrderStatusUpdate",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [
+        "orderModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "run"
+      ],
+      "unresolved": false
+    }
+  ]
+}

@@ -424,6 +424,12 @@ function compile(rule: LocationRule): Compiled {
 }
 
 const compiled = locationRules.map(compile);
+const nestedCompiled = new WeakMap<LocationRule, Compiled[]>();
+for (const entry of compiled) {
+  if (entry.rule.nested) {
+    nestedCompiled.set(entry.rule, entry.rule.nested.map(compile));
+  }
+}
 
 function pick(list: Compiled[], pathname: string): LocationRule | undefined {
   const exact = list.find((c) => c.modifier === "=" && c.path === pathname);
@@ -451,7 +457,8 @@ export function resolveNormalizedLocation(
   pathname: string,
 ): LocationRule | undefined {
   const rule = pick(compiled, pathname);
-  if (rule?.nested) return pick(rule.nested.map(compile), pathname) ?? rule;
+  const nested = rule ? nestedCompiled.get(rule) : undefined;
+  if (nested) return pick(nested, pathname) ?? rule;
   return rule;
 }
 
@@ -460,6 +467,7 @@ export function resolveNormalizedLocation(
  * none may reach a response header. The Worker refuses them whatever nginx
  * does with the rarer ones (not run against nginx).
  */
+// eslint-disable-next-line no-control-regex -- refusing control characters in a request line is the point
 const UNSAFE_IN_REQUEST_LINE = /[\x00-\x20\x7f]/;
 
 /**
@@ -576,6 +584,29 @@ export function resolveRequest(rawPath: string, rawQuery = ""): Resolved {
     rule: { ...rest, kind: "status", returns: { status: 404 } },
     path,
   };
+}
+
+/** The `^~ /_md/` rule used to decorate negotiated markdown twins. */
+export const MD_INTERNAL_RULE = locationRules.find(
+  (r) => r.match === "^~ /_md/",
+)!;
+
+const ACCEPTS_MARKDOWN_RE = /text\/markdown/i;
+const MARKDOWN_SLUG_RE = /^\/([a-z0-9-]+)\/?$/;
+
+/**
+ * Resolves the internal `/_md/*.md` twin path for a normalized page URI,
+ * mirroring nginx's `$accepts_markdown` (`~*text/markdown` substring match
+ * ignoring q-values) and `$markdown_variant` map directives.
+ */
+export function markdownVariantPath(
+  accept: string | null,
+  normalizedPath: string,
+): string | undefined {
+  if (!accept || !ACCEPTS_MARKDOWN_RE.test(accept)) return undefined;
+  if (normalizedPath === "/") return "/_md/index.md";
+  const match = MARKDOWN_SLUG_RE.exec(normalizedPath);
+  return match ? `/_md/${match[1]!}.md` : undefined;
 }
 
 /**

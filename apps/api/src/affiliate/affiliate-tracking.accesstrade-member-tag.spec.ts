@@ -125,7 +125,7 @@ describe('AccessTrade member tag through the mint funnel (#3111)', () => {
       }),
     };
     const service = new AffiliateTrackingService(
-      offerModel as never,
+      new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
       registry as never,
       undefined,
       backupPartners as never,

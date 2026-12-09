@@ -259,9 +259,14 @@ describe('MongoExpoReceiptAdapter queries', () => {
   });
 
   it('is provided under the port', () => {
-    expect(EXPO_RECEIPT_PORT_PROVIDER).toEqual({
-      provide: ExpoReceiptPort,
-      useClass: MongoExpoReceiptAdapter,
-    });
+    const provider = EXPO_RECEIPT_PORT_PROVIDER as {
+      provide: unknown;
+      useFactory: (pool: unknown, model: unknown) => unknown;
+    };
+    expect(provider.provide).toBe(ExpoReceiptPort);
+    expect(provider.useFactory(null, {})).toBeInstanceOf(
+      MongoExpoReceiptAdapter,
+    );
+    expect(() => provider.useFactory(null, undefined)).toThrow();
   });
 });

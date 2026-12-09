@@ -1,6 +1,7 @@
 import { HttpException } from '@nestjs/common';
 import mongoose, { type Connection, type Model, Types } from 'mongoose';
 
+import { MongoAdminActivityAdapter } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -92,7 +93,9 @@ describeLocalMongo(
         conversionModel as never,
         unused as never, // withdraw
         unused as never, // walletAdjustment: resolving writes none
-        new AdminActivityService(activityModel as never),
+        new AdminActivityService(
+          new MongoAdminActivityAdapter(activityModel as never),
+        ),
         unused as never, // withdrawService
         connection as never,
       );

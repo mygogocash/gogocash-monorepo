@@ -1,0 +1,37 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/wallets/640511000000000000000002/freeze-log?page=one"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "174",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ae-rWAzyutp9yMEX6LAYJvXaVdB6hA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "page must be a number string",
+      "timestamp": "2099-11-15T05:55:00.000Z",
+      "path": "/admin/wallets/640511000000000000000002/freeze-log?page=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [],
+    "commands": [],
+    "payout_records": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/wallets/640511000000000000000002/freeze-log?page=[redacted] -> 400: Bad Request Exception",
+          "BadRequestException: Bad Request Exception"
+        ]
+      }
+    ]
+  }
+}

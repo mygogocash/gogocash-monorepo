@@ -1,18 +1,19 @@
 import { randomBytes } from 'node:crypto';
 
 import { applyMigrationFile } from 'src/data-access/postgres/apply-migration';
+import type {
+  PgPoolConnection,
+  PgPoolExecutor,
+  PgQueryExecutor,
+} from 'src/data-access/postgres/pg-sql';
 import { sqlStateOf } from 'src/data-access/postgres/transaction-retry';
 import {
   postgresTestSkipReason,
   startTestPostgres,
   type TestPostgres,
 } from 'src/test-support/local-postgres';
-import { prismaOnPool } from 'src/test-support/prisma-on-pool';
 
-import {
-  PostgresDiscoverSectionAdapter,
-  type DiscoverSectionPrisma,
-} from './discover-section.postgres.adapter';
+import { PostgresDiscoverSectionAdapter } from './discover-section.postgres.adapter';
 import { describeDiscoverSectionPortContract } from './discover-section.port.contract';
 
 /**
@@ -70,14 +71,9 @@ function newId(): string {
   return randomBytes(12).toString('hex');
 }
 
-function harness(
-  prisma: DiscoverSectionPrisma,
-  pool: Pool,
-  schema: string,
-  brokenSchema: string,
-) {
+function harness(pool: Pool, schema: string, brokenSchema: string) {
   return {
-    port: () => new PostgresDiscoverSectionAdapter(prisma, schema),
+    port: () => new PostgresDiscoverSectionAdapter(pool, schema),
     reset: async () => {
       await pool.query(`TRUNCATE "${schema}".${TABLE}`);
     },
@@ -124,7 +120,7 @@ function harness(
       }
     },
     missingId: () => newId(),
-    brokenPort: () => new PostgresDiscoverSectionAdapter(prisma, brokenSchema),
+    brokenPort: () => new PostgresDiscoverSectionAdapter(pool, brokenSchema),
   };
 }
 
@@ -133,7 +129,6 @@ describePostgres('PostgresDiscoverSectionAdapter on PostgreSQL (#6417)', () => {
   let server: TestPostgres;
   let schema: string;
   let pool: Pool;
-  let prisma: DiscoverSectionPrisma & { $disconnect(): Promise<void> };
   let brokenSchema: string;
 
   beforeAll(async () => {
@@ -141,7 +136,6 @@ describePostgres('PostgresDiscoverSectionAdapter on PostgreSQL (#6417)', () => {
     schema = await server.createSchema('main');
     brokenSchema = await server.createSchema('broken');
     pool = server.newPool();
-    prisma = await prismaOnPool(pool);
     await applyMigrationFile(pool, '0016_discover_sections.sql', schema);
     await pool.query(
       `CREATE VIEW "${brokenSchema}".${TABLE} AS
@@ -152,18 +146,17 @@ describePostgres('PostgresDiscoverSectionAdapter on PostgreSQL (#6417)', () => {
   });
 
   afterAll(async () => {
-    await prisma?.$disconnect().catch(() => undefined);
     await server?.stop();
   });
 
   describeDiscoverSectionPortContract('PostgreSQL', () =>
-    harness(prisma, pool, schema, brokenSchema),
+    harness(pool, schema, brokenSchema),
   );
 
   it('refuses a schema name that is not lowercase letters, digits and _', () => {
-    const client = {} as DiscoverSectionPrisma;
+    const connection = {} as PgPoolConnection;
     expect(
-      () => new PostgresDiscoverSectionAdapter(client, 'a"; DROP'),
+      () => new PostgresDiscoverSectionAdapter(connection, 'a"; DROP'),
     ).toThrow(/schema name/);
   });
 
@@ -197,7 +190,7 @@ describePostgres('PostgresDiscoverSectionAdapter on PostgreSQL (#6417)', () => {
   });
 
   describe('missing-field and scope-widening', () => {
-    const port = () => new PostgresDiscoverSectionAdapter(prisma, schema);
+    const port = () => new PostgresDiscoverSectionAdapter(pool, schema);
     const at = new Date('2026-11-01T01:02:03.004Z');
 
     beforeEach(async () => {
@@ -808,44 +801,44 @@ describePostgres('PostgresDiscoverSectionAdapter on PostgreSQL (#6417)', () => {
 
   describe('a failure after the first read still throws', () => {
     function stub(secondRejects: boolean) {
-      const tx = {
-        $queryRaw: jest.fn(),
-        $executeRaw: jest.fn(),
+      const tx: PgQueryExecutor = {
+        query: jest.fn(),
+        queryOne: jest.fn(),
+        execute: jest.fn(),
       };
       if (secondRejects) {
-        tx.$queryRaw
-          .mockResolvedValueOnce([
-            {
-              id: 'section-1',
-              type: 'hero_banner',
-              title: 'hero_banner',
-              sort_order: 1,
-              is_active: true,
-              items: [
-                {
-                  _id: 'hero-1',
-                  offer_id: 'offer-hero-1',
-                  custom_title: 'Hero',
-                  sort_order: 0,
-                },
-              ],
-              created_at: '2026-11-15T05:00:00.000Z',
-              updated_at: '2026-11-15T05:00:00.000Z',
-              version: 2,
-            },
-          ])
+        (tx.queryOne as jest.Mock)
+          .mockResolvedValueOnce({
+            id: 'section-1',
+            type: 'hero_banner',
+            title: 'hero_banner',
+            sort_order: 1,
+            is_active: true,
+            items: [
+              {
+                _id: 'hero-1',
+                offer_id: 'offer-hero-1',
+                custom_title: 'Hero',
+                sort_order: 0,
+              },
+            ],
+            created_at: '2026-11-15T05:00:00.000Z',
+            updated_at: '2026-11-15T05:00:00.000Z',
+            version: 2,
+          })
           .mockRejectedValueOnce(new Error('second query failed'));
       } else {
-        tx.$queryRaw.mockRejectedValue(new Error('read failed'));
+        (tx.query as jest.Mock).mockRejectedValue(new Error('read failed'));
+        (tx.queryOne as jest.Mock).mockRejectedValue(new Error('read failed'));
       }
-      const prismaStub = {
-        $queryRaw: tx.$queryRaw,
-        $executeRaw: tx.$executeRaw,
-        $transaction: (fn: (client: typeof tx) => Promise<unknown>) => fn(tx),
+      const executorStub: PgPoolExecutor = {
+        query: tx.query,
+        queryOne: tx.queryOne,
+        execute: tx.execute,
+        runWithStatementTimeout: (_timeout, fn) => fn(tx),
+        runInPoolTransaction: (fn) => fn(tx),
       };
-      return new PostgresDiscoverSectionAdapter(
-        prismaStub as unknown as DiscoverSectionPrisma,
-      );
+      return new PostgresDiscoverSectionAdapter(executorStub);
     }
 
     it('findByType, listSections and findByTypeAndItem throw when the read fails', async () => {

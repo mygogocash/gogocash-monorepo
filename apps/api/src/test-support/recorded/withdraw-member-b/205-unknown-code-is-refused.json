@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/coupons/lookup",
+    "body": {
+      "code": "NOSUCH"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "126",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"7e-yZcHMaGRfzeAqSASiyV48C9W1pc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Coupon code not found.",
+      "timestamp": "2099-11-15T08:25:00.000Z",
+      "path": "/withdraw/coupons/lookup"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find withdraw_fee_coupons {\"find\":\"withdraw_fee_coupons\",\"filter\":{\"code\":\"NOSUCH\"},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/coupons/lookup -> 400: Coupon code not found.",
+          "HttpException: Coupon code not found."
+        ]
+      }
+    ],
+    "balanceGate": []
+  }
+}

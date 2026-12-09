@@ -274,7 +274,7 @@ describe('MongoInvolveMintReservationAdapter commands (#6465 Part 7b)', () => {
       expect(found?.created_at).not.toBe(stored.created_at);
     });
 
-    it('answers a member id stored as null as null, one stored without it as no key, and one stored as text as that text', async () => {
+    it('answers a member id stored as null as null, one stored without it as no key, and one stored as text, hex or not, as null', async () => {
       const withNull = await adapterOver(
         storedRow({ user_id: null }),
       ).adapter.findById(ID);
@@ -285,10 +285,14 @@ describe('MongoInvolveMintReservationAdapter commands (#6465 Part 7b)', () => {
       const withText = await adapterOver(
         storedRow({ user_id: 'legacy-text' }),
       ).adapter.findById(ID);
+      const withHexText = await adapterOver(
+        storedRow({ user_id: new Types.ObjectId().toHexString() }),
+      ).adapter.findById(ID);
 
       expect(withNull?.user_id).toBeNull();
       expect(Object.keys(withNone ?? {})).not.toContain('user_id');
-      expect(withText?.user_id).toBe('legacy-text');
+      expect(withText?.user_id).toBeNull();
+      expect(withHexText?.user_id).toBeNull();
     });
 
     it("rethrows the store's error unchanged", async () => {

@@ -85,9 +85,9 @@ export abstract class AnalyticsOutboxPort {
    * A row is claimable when its status is `pending` or `retryable` and its
    * `available_at` is at or before `claim.now`, or its status is `leased` and
    * its `lease_expires_at` is at or before `claim.now` (the boundary instant
-   * itself is claimable). A `leased` row with no `lease_expires_at`, and
-   * `completed` and `quarantined` rows, are never claimed. The clock is the
-   * caller's `now`, not the store's.
+   * itself is claimable) or has no `lease_expires_at` at all. `completed` and
+   * `quarantined` rows are never claimed. The clock is the caller's `now`, not
+   * the store's.
    *
    * The oldest `createdAt` goes first. Rows with equal `createdAt` come back
    * in whatever order the store's `analytics_outbox_dispatch` plan reaches

@@ -1,10 +1,19 @@
-import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { type FactoryProvider, Injectable } from '@nestjs/common';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { type Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
+
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { TrackingTap } from 'src/tracking-tap/schemas/tracking-tap.schema';
-import { readClaimTapSnapshot } from 'src/tracking-tap/tap-snapshot';
+import {
+  TAP_SNAPSHOT_SOURCE_FIELDS,
+  buildTapSnapshot,
+  type TapSnapshotSource,
+} from 'src/tracking-tap/tap-snapshot';
 import { User } from 'src/user/schemas/user.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 
@@ -34,6 +43,10 @@ import { MissionOrder } from './schemas/missing-order.schema';
 import { Offer } from './schemas/offer.schema';
 
 type Row = Record<string, unknown>;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** The claim's tap read sits on the member's submit; it uses the member index. */
+const CLAIM_TAP_LOOKUP_MAX_TIME_MS = 500;
 
 /** Convert known identifiers and preserve stored types in the other fields. */
 function withHexIds(row: object, fields: readonly string[]): Row {
@@ -77,10 +90,12 @@ function mappedWhenAwaited<T, R>(
  * - `findTrackedOrderCandidates` (#6463 Part 18):
  *   `Conversion.find(trackedOrderFilter(...)).select(TRACKED_ORDER_PROJECTION)
  *   .limit(MISSING_ORDER_TRACKED_LOOKUP_LIMIT).lean()`;
- * - `findClaimTapSnapshot`: `readClaimTapSnapshot(TrackingTap, ...)`, the same
- *   helper over the same model, so its `findOne`, its sort, its half-second
- *   limit and its rule that a tap log that cannot answer is no failure are
- *   the ones it always had;
+ * - `findClaimTapSnapshot` (#6398 Part 9a): `TrackingTap.findOne(...)
+ *   .sort({ occurred_at: -1 }).select(TAP_SNAPSHOT_SOURCE_FIELDS)
+ *   .maxTimeMS(500).lean()`, the read `readClaimTapSnapshot` in
+ *   `tracking-tap/tap-snapshot.ts` sent before it moved here: the same filter,
+ *   sort, fields and half-second limit, nothing read for a provider id that
+ *   is not a finite number, and a tap log that cannot answer is no failure;
  * - `hasOpenClaimForOrder`: `findOne(claimedOrderFilter(...)).select('_id')
  *   .lean()`;
  * - `createMissingOrderClaim`: `new MissionOrder({ ... }).save()`, one insert,
@@ -190,15 +205,45 @@ export class MongoMissingOrderClaimAdapter extends MissingOrderClaimPort {
   async findClaimTapSnapshot(
     lookup: ClaimTapLookup,
   ): Promise<ClaimTapSnapshot | undefined> {
-    const snapshot = await readClaimTapSnapshot(this.trackingTapModel, {
-      userId: new Types.ObjectId(lookup.userId),
-      partner: lookup.partner,
-      providerOfferId: lookup.providerOfferId,
-      purchaseDate: lookup.purchaseDate,
-    });
+    // Built before the read and outside its catch: an id that is not an id
+    // throws and reads nothing, as it did before the move.
+    const userId = new Types.ObjectId(lookup.userId);
+    const snapshot = await this.readClaimTapSnapshot(userId, lookup);
     return snapshot === undefined
       ? undefined
       : (plainRows([snapshot])[0] as unknown as ClaimTapSnapshot);
+  }
+
+  /**
+   * #3109: the member's latest successful tap on this partner programme up to
+   * the end of the purchase day (the date may carry no time). Served by
+   * `tracking_tap_member_offer_time_v1`. Never throws: a claim is saved
+   * without a snapshot when the tap log cannot answer.
+   */
+  private async readClaimTapSnapshot(
+    userId: Types.ObjectId,
+    lookup: ClaimTapLookup,
+  ) {
+    try {
+      if (!Number.isFinite(lookup.providerOfferId)) return undefined;
+      const tap = (await this.trackingTapModel
+        .findOne({
+          user_id: userId,
+          offer_id: lookup.providerOfferId,
+          partner: lookup.partner,
+          result: 'success',
+          occurred_at: {
+            $lt: new Date(lookup.purchaseDate.getTime() + DAY_MS),
+          },
+        })
+        .sort({ occurred_at: -1 })
+        .select(TAP_SNAPSHOT_SOURCE_FIELDS)
+        .maxTimeMS(CLAIM_TAP_LOOKUP_MAX_TIME_MS)
+        .lean()) as TapSnapshotSource | null;
+      return buildTapSnapshot(tap);
+    } catch {
+      return undefined;
+    }
   }
 
   hasOpenClaimForOrder(userId: string, orderNumber: string): Promise<boolean> {
@@ -419,8 +464,39 @@ function documentOf(id: unknown, byId: ReadonlyMap<string, Row>) {
   return id === null ? null : (byId.get(String(id)) ?? null);
 }
 
-/** The claims port, on MongoDB, for OfferModule's providers. */
-export const MISSING_ORDER_CLAIM_PORT_PROVIDER: Provider = {
+import { PostgresMissingOrderClaimAdapter } from './missing-order-claim.postgres.adapter';
+
+/** The claims port, switched on `DATA_STORE`, for OfferModule's providers. */
+export const MISSING_ORDER_CLAIM_PORT_PROVIDER: FactoryProvider = {
   provide: MissingOrderClaimPort,
-  useClass: MongoMissingOrderClaimAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    missionOrderModel: Model<MissionOrder>,
+    offerModel: Model<Offer>,
+    userModel: Model<User>,
+    trackingTapModel: Model<TrackingTap>,
+    conversionModel: Model<Conversion>,
+  ) => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresMissingOrderClaimAdapter(pool);
+    }
+    return new MongoMissingOrderClaimAdapter(
+      missionOrderModel,
+      offerModel,
+      userModel,
+      trackingTapModel,
+      conversionModel,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(MissionOrder.name), optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+    { token: getModelToken(User.name), optional: true },
+    { token: getModelToken(TrackingTap.name), optional: true },
+    { token: getModelToken(Conversion.name), optional: true },
+  ],
 };

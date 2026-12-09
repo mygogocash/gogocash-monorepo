@@ -1,0 +1,129 @@
+{
+  "call": {
+    "site": "G1",
+    "members": [
+      "DISABLED",
+      "TEXT_DISABLED",
+      "NOT_DISABLED"
+    ]
+  },
+  "output": {
+    "DISABLED": {
+      "refused": {
+        "class": "UnauthorizedException",
+        "status": 401,
+        "response": {
+          "message": "Your session has expired. Please sign in again.",
+          "error": "Unauthorized",
+          "statusCode": 401
+        }
+      }
+    },
+    "TEXT_DISABLED": {
+      "allowed": true,
+      "user": {
+        "userId": "639910000000000000000007",
+        "firebaseId": "fixture-login",
+        "iat": 1796446800,
+        "exp": 1796450400,
+        "sub": "639910000000000000000007"
+      }
+    },
+    "NOT_DISABLED": {
+      "allowed": true,
+      "user": {
+        "userId": "639910000000000000000008",
+        "firebaseId": "fixture-login",
+        "iat": 1796446800,
+        "exp": 1796450400,
+        "sub": "639910000000000000000008"
+      }
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "find",
+          "body": {
+            "find": "users",
+            "filter": {
+              "_id": {
+                "$oid": "639910000000000000000006"
+              }
+            },
+            "projection": {
+              "disabled": {
+                "$numberInt": "1"
+              },
+              "session_version": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        },
+        {
+          "command": "find",
+          "body": {
+            "find": "users",
+            "filter": {
+              "_id": {
+                "$oid": "639910000000000000000007"
+              }
+            },
+            "projection": {
+              "disabled": {
+                "$numberInt": "1"
+              },
+              "session_version": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        },
+        {
+          "command": "find",
+          "body": {
+            "find": "users",
+            "filter": {
+              "_id": {
+                "$oid": "639910000000000000000008"
+              }
+            },
+            "projection": {
+              "disabled": {
+                "$numberInt": "1"
+              },
+              "session_version": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        }
+      ],
+      "rows": [],
+      "logs": []
+    }
+  }
+}

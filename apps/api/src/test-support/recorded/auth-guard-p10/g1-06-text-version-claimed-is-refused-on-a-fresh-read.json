@@ -1,0 +1,78 @@
+{
+  "call": {
+    "site": "G1",
+    "member": "TEXT_VERSION",
+    "claimed": 4
+  },
+  "output": {
+    "refused": {
+      "class": "UnauthorizedException",
+      "status": 401,
+      "response": {
+        "message": "Your session has expired. Please sign in again.",
+        "error": "Unauthorized",
+        "statusCode": 401
+      }
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "find",
+          "body": {
+            "find": "users",
+            "filter": {
+              "_id": {
+                "$oid": "639910000000000000000003"
+              }
+            },
+            "projection": {
+              "disabled": {
+                "$numberInt": "1"
+              },
+              "session_version": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        },
+        {
+          "command": "find",
+          "body": {
+            "find": "users",
+            "filter": {
+              "_id": {
+                "$oid": "639910000000000000000003"
+              }
+            },
+            "projection": {
+              "disabled": {
+                "$numberInt": "1"
+              },
+              "session_version": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        }
+      ],
+      "rows": [],
+      "logs": []
+    }
+  }
+}

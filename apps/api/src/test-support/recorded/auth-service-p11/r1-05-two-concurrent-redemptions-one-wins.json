@@ -1,0 +1,135 @@
+{
+  "call": {
+    "site": "R1",
+    "scope": "miniapp",
+    "signature": "fixture-telegram-hash-5",
+    "calls": "two at once; the outcomes are listed sorted"
+  },
+  "output": [
+    {
+      "answer": null
+    },
+    {
+      "refused": {
+        "class": "UnauthorizedException",
+        "status": 401,
+        "response": {
+          "message": "This Telegram sign-in has already been used. Please sign in again.",
+          "error": "Unauthorized",
+          "statusCode": 401
+        }
+      }
+    }
+  ],
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "findAndModify",
+          "body": {
+            "findAndModify": "telegramauthreplays",
+            "query": {
+              "signature_digest": "50325e3e09d3304a5a492cb16f1f541d934bff40f60bd1669fc73daf04ad86e2"
+            },
+            "remove": false,
+            "new": false,
+            "upsert": true,
+            "update": {
+              "$set": {
+                "updatedAt": {
+                  "$date": {
+                    "$numberLong": "1907643600000"
+                  }
+                }
+              },
+              "$setOnInsert": {
+                "signature_digest": "50325e3e09d3304a5a492cb16f1f541d934bff40f60bd1669fc73daf04ad86e2",
+                "expires_at": {
+                  "$date": {
+                    "$numberLong": "1907643960000"
+                  }
+                },
+                "createdAt": {
+                  "$date": {
+                    "$numberLong": "1907643600000"
+                  }
+                },
+                "__v": {
+                  "$numberInt": "0"
+                }
+              }
+            }
+          }
+        },
+        {
+          "command": "findAndModify",
+          "body": {
+            "findAndModify": "telegramauthreplays",
+            "query": {
+              "signature_digest": "50325e3e09d3304a5a492cb16f1f541d934bff40f60bd1669fc73daf04ad86e2"
+            },
+            "remove": false,
+            "new": false,
+            "upsert": true,
+            "update": {
+              "$set": {
+                "updatedAt": {
+                  "$date": {
+                    "$numberLong": "1907643600000"
+                  }
+                }
+              },
+              "$setOnInsert": {
+                "signature_digest": "50325e3e09d3304a5a492cb16f1f541d934bff40f60bd1669fc73daf04ad86e2",
+                "expires_at": {
+                  "$date": {
+                    "$numberLong": "1907643960000"
+                  }
+                },
+                "createdAt": {
+                  "$date": {
+                    "$numberLong": "1907643600000"
+                  }
+                },
+                "__v": {
+                  "$numberInt": "0"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "rows": [
+        {
+          "collection": "telegramauthreplays",
+          "op": "inserted",
+          "row": {
+            "__v": {
+              "$numberInt": "0"
+            },
+            "_id": {
+              "$oid": "<new-id-1>"
+            },
+            "createdAt": {
+              "$date": {
+                "$numberLong": "1907643600000"
+              }
+            },
+            "expires_at": {
+              "$date": {
+                "$numberLong": "1907643960000"
+              }
+            },
+            "signature_digest": "50325e3e09d3304a5a492cb16f1f541d934bff40f60bd1669fc73daf04ad86e2",
+            "updatedAt": {
+              "$date": {
+                "$numberLong": "1907643600000"
+              }
+            }
+          }
+        }
+      ],
+      "logs": []
+    }
+  }
+}

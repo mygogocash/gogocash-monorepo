@@ -1,0 +1,255 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/withdraw-fee-coupons",
+    "body": {
+      "code": "NEWTEN",
+      "name": "New ten percent",
+      "discount_mode": "percent",
+      "discount_value": 10,
+      "start_at": "2099-11-20T00:00:00.000Z",
+      "end_at": "2099-12-20T00:00:00.000Z",
+      "unlimited_quantity": false,
+      "quantity": 40
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "424",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1a8-ar8dbq9LZAt7+gOsx5CDQW0p7Ys\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "code": "NEWTEN",
+      "name": "New ten percent",
+      "discount_mode": "percent",
+      "discount_value": 10,
+      "currency": "THB",
+      "start_at": "2099-11-20T00:00:00.000Z",
+      "end_at": "2099-12-20T00:00:00.000Z",
+      "disabled": false,
+      "quantity": 40,
+      "quantity_used": 0,
+      "unlimited_quantity": false,
+      "usage_per_user": 1,
+      "applies_to": [
+        "bank_transfer"
+      ],
+      "_id": "f448f6f801030a0103000003",
+      "createdAt": "2099-11-15T10:42:00.000Z",
+      "updatedAt": "2099-11-15T10:42:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "withdraw_fee_coupons",
+        "document": {
+          "code": "NEWTEN",
+          "name": "New ten percent",
+          "discount_mode": "percent",
+          "discount_value": 10,
+          "currency": "THB",
+          "start_at": {
+            "$date": "2099-11-20T00:00:00.000Z"
+          },
+          "end_at": {
+            "$date": "2099-12-20T00:00:00.000Z"
+          },
+          "disabled": false,
+          "quantity": 40,
+          "quantity_used": 0,
+          "unlimited_quantity": false,
+          "usage_per_user": 1,
+          "applies_to": [
+            "bank_transfer"
+          ],
+          "createdAt": {
+            "$date": "2099-11-15T10:42:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-11-15T10:42:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2099-11-15T10:42:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "13a001000000000000000002",
+          "actor_label": "Synthetic Admin 2",
+          "action": "fee_coupon.created",
+          "entity_type": "withdraw_fee_coupon",
+          "entity_id": "f448f6f801030a0103000001",
+          "summary": "Created fee coupon NEWTEN",
+          "metadata": {
+            "code": "NEWTEN",
+            "discount_mode": "percent",
+            "currency": "THB"
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "abortTransaction"
+      },
+      {
+        "op": "insert",
+        "collection": "withdraw_fee_coupons",
+        "document": {
+          "code": "NEWTEN",
+          "name": "New ten percent",
+          "discount_mode": "percent",
+          "discount_value": 10,
+          "currency": "THB",
+          "start_at": {
+            "$date": "2099-11-20T00:00:00.000Z"
+          },
+          "end_at": {
+            "$date": "2099-12-20T00:00:00.000Z"
+          },
+          "disabled": false,
+          "quantity": 40,
+          "quantity_used": 0,
+          "unlimited_quantity": false,
+          "usage_per_user": 1,
+          "applies_to": [
+            "bank_transfer"
+          ],
+          "createdAt": {
+            "$date": "2099-11-15T10:42:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2099-11-15T10:42:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2099-11-15T10:42:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "13a001000000000000000002",
+          "actor_label": "Synthetic Admin 2",
+          "action": "fee_coupon.created",
+          "entity_type": "withdraw_fee_coupon",
+          "entity_id": "f448f6f801030a0103000003",
+          "summary": "Created fee coupon NEWTEN",
+          "metadata": {
+            "code": "NEWTEN",
+            "discount_mode": "percent",
+            "currency": "THB"
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "wire": [
+      "find admin_regions {\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T10:42:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"13a001000000000000000002\",\"actor_label\":\"Synthetic Admin 2\",\"action\":\"fee_coupon.created\",\"entity_type\":\"withdraw_fee_coupon\",\"entity_id\":\"f448f6f801030a0103000001\",\"summary\":\"Created fee coupon NEWTEN\",\"metadata\":{\"code\":\"NEWTEN\",\"discount_mode\":\"percent\",\"currency\":\"THB\"},\"_id\":{\"$oid\":\"f448f6f801030a0103000002\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T10:42:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"13a001000000000000000002\",\"actor_label\":\"Synthetic Admin 2\",\"action\":\"fee_coupon.created\",\"entity_type\":\"withdraw_fee_coupon\",\"entity_id\":\"f448f6f801030a0103000003\",\"summary\":\"Created fee coupon NEWTEN\",\"metadata\":{\"code\":\"NEWTEN\",\"discount_mode\":\"percent\",\"currency\":\"THB\"},\"_id\":{\"$oid\":\"f448f6f801030a0103000004\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "insert withdraw_fee_coupons {\"insert\":\"withdraw_fee_coupons\",\"documents\":[{\"code\":\"NEWTEN\",\"name\":\"New ten percent\",\"discount_mode\":\"percent\",\"discount_value\":10,\"currency\":\"THB\",\"start_at\":{\"$date\":\"2099-11-20T00:00:00.000Z\"},\"end_at\":{\"$date\":\"2099-12-20T00:00:00.000Z\"},\"disabled\":false,\"quantity\":40,\"quantity_used\":0,\"unlimited_quantity\":false,\"usage_per_user\":1,\"applies_to\":[\"bank_transfer\"],\"_id\":{\"$oid\":\"f448f6f801030a0103000001\"},\"createdAt\":{\"$date\":\"2099-11-15T10:42:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T10:42:00.000Z\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false,\"startTransaction\":true}",
+      "insert withdraw_fee_coupons {\"insert\":\"withdraw_fee_coupons\",\"documents\":[{\"code\":\"NEWTEN\",\"name\":\"New ten percent\",\"discount_mode\":\"percent\",\"discount_value\":10,\"currency\":\"THB\",\"start_at\":{\"$date\":\"2099-11-20T00:00:00.000Z\"},\"end_at\":{\"$date\":\"2099-12-20T00:00:00.000Z\"},\"disabled\":false,\"quantity\":40,\"quantity_used\":0,\"unlimited_quantity\":false,\"usage_per_user\":1,\"applies_to\":[\"bank_transfer\"],\"_id\":{\"$oid\":\"f448f6f801030a0103000003\"},\"createdAt\":{\"$date\":\"2099-11-15T10:42:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T10:42:00.000Z\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false,\"startTransaction\":true,\"readConcern\":{\"afterClusterTime\":\"<server cluster time>\"}}"
+    ],
+    "rows": {
+      "withdraw_fee_coupons": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f448f6f801030a0103000003"
+            },
+            "applies_to": [
+              "bank_transfer"
+            ],
+            "code": "NEWTEN",
+            "createdAt": {
+              "$date": "2099-11-15T10:42:00.000Z"
+            },
+            "currency": "THB",
+            "disabled": false,
+            "discount_mode": "percent",
+            "discount_value": 10,
+            "end_at": {
+              "$date": "2099-12-20T00:00:00.000Z"
+            },
+            "name": "New ten percent",
+            "quantity": 40,
+            "quantity_used": 0,
+            "start_at": {
+              "$date": "2099-11-20T00:00:00.000Z"
+            },
+            "unlimited_quantity": false,
+            "updatedAt": {
+              "$date": "2099-11-15T10:42:00.000Z"
+            },
+            "usage_per_user": 1
+          }
+        }
+      ],
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f448f6f801030a0103000004"
+            },
+            "action": "fee_coupon.created",
+            "actor_id": "13a001000000000000000002",
+            "actor_label": "Synthetic Admin 2",
+            "actor_type": "admin",
+            "entity_id": "f448f6f801030a0103000003",
+            "entity_type": "withdraw_fee_coupon",
+            "metadata": {
+              "code": "NEWTEN",
+              "currency": "THB",
+              "discount_mode": "percent"
+            },
+            "occurred_at": {
+              "$date": "2099-11-15T10:42:00.000Z"
+            },
+            "summary": "Created fee coupon NEWTEN"
+          }
+        }
+      ]
+    },
+    "logs": [],
+    "failures": [],
+    "rawFailures": [],
+    "outbound": []
+  }
+}

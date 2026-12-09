@@ -1,0 +1,106 @@
+{
+  "call": {
+    "helper": "writeAdjudicatedLink",
+    "member": "L_ERASED",
+    "account": "ACCOUNT_B",
+    "linkedBy": "admin:p9-recorder",
+    "session": "none"
+  },
+  "output": {
+    "error": {
+      "class": "ConflictException",
+      "status": 409,
+      "response": {
+        "message": "This member's personal data was removed, so their profile and contacts can't be changed.",
+        "error": "Conflict",
+        "statusCode": 409
+      },
+      "message": "This member's personal data was removed, so their profile and contacts can't be changed."
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "update",
+          "session": "implicit",
+          "body": {
+            "update": "users",
+            "updates": [
+              {
+                "q": {
+                  "$or": [
+                    {
+                      "mycashback_linked_ids": null
+                    },
+                    {
+                      "mycashback_linked_ids": {
+                        "$size": {
+                          "$numberInt": "0"
+                        }
+                      }
+                    }
+                  ],
+                  "_id": {
+                    "$oid": "63990900000000000000002c"
+                  },
+                  "anonymized_at": null,
+                  "deletion_requested_at": null
+                },
+                "u": {
+                  "$set": {
+                    "mycashback_linked_ids": [
+                      {
+                        "$oid": "639909000000000000000033"
+                      }
+                    ],
+                    "mycashback_linked_at": {
+                      "$date": {
+                        "$numberLong": "1796446800000"
+                      }
+                    },
+                    "mycashback_linked_by": "admin:p9-recorder",
+                    "updatedAt": {
+                      "$date": {
+                        "$numberLong": "1796446800000"
+                      }
+                    }
+                  }
+                }
+              }
+            ],
+            "ordered": true
+          }
+        },
+        {
+          "command": "find",
+          "session": "implicit",
+          "body": {
+            "find": "users",
+            "filter": {
+              "_id": {
+                "$oid": "63990900000000000000002c"
+              }
+            },
+            "projection": {
+              "anonymized_at": {
+                "$numberInt": "1"
+              },
+              "deletion_requested_at": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        }
+      ],
+      "rows": {
+        "users": [],
+        "p9_rollback_markers": []
+      }
+    }
+  }
+}

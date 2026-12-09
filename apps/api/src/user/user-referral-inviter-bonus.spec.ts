@@ -9,6 +9,10 @@ import { getModelToken } from '@nestjs/mongoose';
 import type { Request } from 'express';
 import { Types } from 'mongoose';
 import { UserService } from './user.service';
+import { USER_ACCOUNT_PORT_PROVIDER } from './user-account.mongo.adapter';
+import { MongoUserErasureAdapter } from './user-erasure.mongo.adapter';
+import { UserErasurePort } from './user-erasure.port';
+import { USER_SERVICE_AUX_PORT_PROVIDER } from './user-service-aux.mongo.adapter';
 import { UserController } from './user.controller';
 import { MyCashbackClaimService } from './mycashback-claim.service';
 import { User } from './schemas/user.schema';
@@ -127,6 +131,9 @@ describe('POST /user/referral-inviter > the member own bonus eligibility', () =>
       controllers: [UserController],
       providers: [
         UserService,
+        USER_ACCOUNT_PORT_PROVIDER,
+        { provide: UserErasurePort, useClass: MongoUserErasureAdapter },
+        USER_SERVICE_AUX_PORT_PROVIDER,
         { provide: getModelToken(User.name), useValue: userModel },
         { provide: getModelToken(UserMyCashback.name), useValue: {} },
         { provide: getModelToken(QuestTaskActivity.name), useValue: {} },

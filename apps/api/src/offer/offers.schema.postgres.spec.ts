@@ -151,6 +151,36 @@ const COLUMNS = [
   'offer_display_tags',
   'created_at',
   'updated_at',
+  'seq',
+  'terms',
+  'extra',
+  'disabled_text',
+  'version',
+  'stored_null_keys',
+  'countries_raw',
+  'offer_id_raw',
+  'provider_offer_id_kind',
+  'provider_offer_id_raw',
+  'provider_merchant_id_kind',
+  'provider_merchant_id_raw',
+  'countries_kind',
+  'offer_id_kind',
+  'max_cap_kind',
+  'max_cap_raw',
+  'commission_store_kind',
+  'commission_store_raw',
+  'upsize_max_cap_kind',
+  'upsize_max_cap_raw',
+  'source_kind',
+  'brand_id_kind',
+  'brand_id_raw',
+  'validation_terms_kind',
+  'validation_terms_raw',
+  'payment_terms_kind',
+  'payment_terms_raw',
+  'upsize_special_commission_kind',
+  'upsize_special_commission_raw',
+  'upsize_max_cap_is_null',
 ] as const;
 
 type Column = (typeof COLUMNS)[number];
@@ -181,6 +211,7 @@ const BIGINT_COLUMNS = new Set<Column>([
   'tracking_hop_remap_next_offer_id',
   'tracking_relink_from_offer_id',
   'tracking_relink_to_offer_id',
+  'seq',
 ]);
 
 const DECIMAL_COLUMNS = new Set<Column>([
@@ -206,6 +237,12 @@ const JSONB_COLUMNS = new Set<Column>([
   'competitor_rates',
   'partner_currency_held',
   'offer_display_tags',
+  'terms',
+  'extra',
+  'countries_raw',
+  'offer_id_raw',
+  'provider_offer_id_raw',
+  'provider_merchant_id_raw',
 ]);
 
 const EXPLICIT_C: readonly Column[] = [
@@ -232,6 +269,20 @@ const EXPLICIT_C: readonly Column[] = [
   'tracking_hop_class',
   'tracking_liveness_applied_by_type',
   'status',
+  'disabled_text',
+  'stored_null_keys',
+  'provider_offer_id_kind',
+  'provider_merchant_id_kind',
+  'countries_kind',
+  'offer_id_kind',
+  'max_cap_kind',
+  'commission_store_kind',
+  'upsize_max_cap_kind',
+  'source_kind',
+  'brand_id_kind',
+  'validation_terms_kind',
+  'payment_terms_kind',
+  'upsize_special_commission_kind',
 ];
 
 const ENUMS: ReadonlyArray<{
@@ -407,6 +458,36 @@ const COLUMN_TYPES: Record<Column, string> = {
   offer_display_tags: 'jsonb',
   created_at: 'timestamp with time zone',
   updated_at: 'timestamp with time zone',
+  seq: 'bigint',
+  terms: 'jsonb',
+  extra: 'jsonb',
+  disabled_text: 'text',
+  version: 'integer',
+  stored_null_keys: 'text[]',
+  countries_raw: 'jsonb',
+  offer_id_raw: 'jsonb',
+  provider_offer_id_kind: 'text',
+  provider_offer_id_raw: 'jsonb',
+  provider_merchant_id_kind: 'text',
+  provider_merchant_id_raw: 'jsonb',
+  countries_kind: 'text',
+  offer_id_kind: 'text',
+  max_cap_kind: 'text',
+  max_cap_raw: 'jsonb',
+  commission_store_kind: 'text',
+  commission_store_raw: 'jsonb',
+  upsize_max_cap_kind: 'text',
+  upsize_max_cap_raw: 'jsonb',
+  source_kind: 'text',
+  brand_id_kind: 'text',
+  brand_id_raw: 'jsonb',
+  validation_terms_kind: 'text',
+  validation_terms_raw: 'jsonb',
+  payment_terms_kind: 'text',
+  payment_terms_raw: 'jsonb',
+  upsize_special_commission_kind: 'text',
+  upsize_special_commission_raw: 'jsonb',
+  upsize_max_cap_is_null: 'boolean',
 };
 
 const LENGTHS: ReadonlyArray<{
@@ -581,9 +662,11 @@ describeLive('the offers table (#6412 Part 5a)', () => {
       ]),
     );
     expect([...defs.keys()].sort()).toEqual([
+      'categories_normalized_1',
       'manual_offer_provider_identity_unique_v1',
       'offer_source_provider_external_identity_unique',
       'offers_pkey',
+      'policy_category_id_1',
       'source_1_offer_id_1',
     ]);
     expect(defs.get('source_1_offer_id_1')).toContain('NULLS NOT DISTINCT');
@@ -702,7 +785,7 @@ describeLive('the offers table (#6412 Part 5a)', () => {
     await insert({ id: bareId });
     expect(await count()).toBe(before + 1);
     const [bare] = await stored([bareId]);
-    expect(bare).toEqual(bareRow(bareId));
+    expect(bare).toEqual({ ...bareRow(bareId), seq: expect.any(String) });
 
     const cleared = row({
       source: null,
@@ -920,14 +1003,46 @@ describeLive('the offers table (#6412 Part 5a)', () => {
       },
       created_at: instant(12),
       updated_at: instant(13),
+      terms: { title: 'Terms' },
+      extra: { note: 'legacy' },
+      disabled_text: 'off',
+      version: 1,
+      stored_null_keys: ['max_cap'],
+      countries_raw: ['Thailand'],
+      offer_id_raw: { legacy: '501' },
+      provider_offer_id_kind: 'string',
+      provider_offer_id_raw: { raw: '21' },
+      provider_merchant_id_kind: 'string',
+      provider_merchant_id_raw: { raw: '22' },
+      countries_kind: 'array',
+      offer_id_kind: 'number',
+      max_cap_kind: 'number',
+      max_cap_raw: { raw: '50' },
+      commission_store_kind: 'number',
+      commission_store_raw: { raw: '5' },
+      upsize_max_cap_kind: 'number',
+      upsize_max_cap_raw: { raw: '100' },
+      source_kind: 'string',
+      brand_id_kind: 'objectid',
+      brand_id_raw: { raw: 'shop-brand' },
+      validation_terms_kind: 'number',
+      validation_terms_raw: { raw: 'Valid orders' },
+      payment_terms_kind: 'number',
+      payment_terms_raw: { raw: 'Monthly' },
+      upsize_special_commission_kind: 'number',
+      upsize_special_commission_raw: { raw: '10%' },
+      upsize_max_cap_is_null: true,
     });
-    expect(Object.keys(full).sort()).toEqual([...COLUMNS].sort());
+    expect(Object.keys(full).sort()).toEqual(
+      COLUMNS.filter((column) => column !== 'seq').sort(),
+    );
     const before = await count();
     await insert(full);
     expect(await count()).toBe(before + 1);
     const [storedRow] = await stored([String(full.id)]);
     expect(storedRow).toEqual({
       ...full,
+      seq: expect.any(String),
       offer_id: '501',
       merchant_id: '502',
       provider_offer_id: '21',

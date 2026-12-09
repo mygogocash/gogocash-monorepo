@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/wallets/640511000000000000000001/adjust",
+    "body": {
+      "type": "credit",
+      "amount": 1,
+      "currency": "THB",
+      "reason": "Synthetic reason the admin typed"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "179",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"b3-AMkUJTYM60fvH/oclvGXm45Xpmc\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The Idempotency-Key header you provided is not valid.",
+      "timestamp": "2099-11-15T06:57:00.000Z",
+      "path": "/admin/wallets/640511000000000000000001/adjust"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [],
+    "commands": [],
+    "payout_records": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/wallets/640511000000000000000001/adjust -> 400: The Idempotency-Key header you provided is not valid.",
+          "BadRequestException: The Idempotency-Key header you provided is not valid."
+        ]
+      }
+    ]
+  }
+}

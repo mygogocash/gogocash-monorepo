@@ -7,8 +7,14 @@ import { Test } from '@nestjs/testing';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { Types } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { GoGoPassBillingEvent } from 'src/customer-billing/schemas/gogopass-billing-ledger.schema';
+import {
+  DataAccessModule,
+  POSTGRES_POOL,
+} from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { UserReadPort } from 'src/user/user-read.port';
 
 import { AdminModule } from '../admin.module';
@@ -18,6 +24,7 @@ import {
   MongoMembershipSummaryAdapter,
 } from './membership-summary.mongo.adapter';
 import { MembershipSummaryPort } from './membership-summary.port';
+import { PostgresMembershipSummaryAdapter } from './membership-summary.postgres.adapter';
 import { MembershipSummaryService } from './membership-summary.service';
 import { Membership } from './schemas/membership.schema';
 import { fakeMembershipSummaryStores } from './testing/fake-membership-summary-store';
@@ -141,7 +148,7 @@ describe("the membership summary port's wiring (#6402 Part 21b)", () => {
    * the tier writes' activity event (`appendTierActivity`). Read as the
    * stage-1 audit reads the list (`audit/stage-1-modules.ts`).
    */
-  it("lists admin/membership on the data-access layer's lint list, with one named exception", () => {
+  it("lists admin/membership on the data-access layer's lint list, with zero named exceptions (#6402)", () => {
     const lint = readFileSync(
       path.join(__dirname, '../../../../../scripts/lint-model-injection.mjs'),
       'utf8',
@@ -159,8 +166,48 @@ describe("the membership summary port's wiring (#6402 Part 21b)", () => {
         /file:\s*'(admin\/membership\/[^']+)',\s*call:\s*'([^']+)'/g,
       ),
     ].map((match) => `${match[1]} ${match[2]}`);
-    expect(exceptions).toEqual([
-      'admin/membership/membership.service.ts mongoSessionOf(tx)',
-    ]);
+    expect(exceptions).toEqual([]);
+  });
+
+  it('switches MembershipSummaryPort on DATA_STORE and fails closed without POSTGRES_POOL', async () => {
+    const originalDataStore = process.env.DATA_STORE;
+    const originalPostgresUrl = process.env.POSTGRES_URL;
+    try {
+      expect(Reflect.getMetadata(MODULE_METADATA.IMPORTS, AdminModule)).toEqual(
+        expect.arrayContaining([DataAccessModule]),
+      );
+      const fakePool = {
+        query: jest.fn(),
+        connect: jest.fn(),
+        end: jest.fn(),
+      } as unknown as Pool;
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL =
+        'postgresql://user:pass@localhost:5432/gogocash_test?sslmode=require';
+
+      const pgRef = await Test.createTestingModule({
+        providers: [
+          { provide: POSTGRES_POOL, useValue: fakePool },
+          MEMBERSHIP_SUMMARY_PORT_PROVIDER,
+        ],
+      }).compile();
+      expect(pgRef.get(MembershipSummaryPort)).toBeInstanceOf(
+        PostgresMembershipSummaryAdapter,
+      );
+
+      await expect(
+        Test.createTestingModule({
+          providers: [
+            { provide: POSTGRES_POOL, useValue: null },
+            MEMBERSHIP_SUMMARY_PORT_PROVIDER,
+          ],
+        }).compile(),
+      ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
+    } finally {
+      if (originalDataStore === undefined) delete process.env.DATA_STORE;
+      else process.env.DATA_STORE = originalDataStore;
+      if (originalPostgresUrl === undefined) delete process.env.POSTGRES_URL;
+      else process.env.POSTGRES_URL = originalPostgresUrl;
+    }
   });
 });

@@ -14,6 +14,7 @@ import path from 'node:path';
 import mongoose, { Schema, Types, type Connection, type Model } from 'mongoose';
 import request from 'supertest';
 
+import { MongoAdminActivityAdapter } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -55,6 +56,7 @@ import {
 import { TermsAcceptance } from './schemas/terms-acceptance.schema';
 import { TermsDecision } from './schemas/terms-decision.schema';
 import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
+import { MemberGuardAccountsModule } from 'src/auth/member-guard-accounts.module';
 
 /**
  * #6396 Part 7. The draft and publish half of legal documents, recorded on
@@ -446,6 +448,7 @@ describeLocalMongo(
           MongooseModule.forRoot(uri, { monitorCommands: true }),
           LegalDocumentModule,
           AdminGuardAccountsModule,
+          MemberGuardAccountsModule,
         ],
       })
         .overrideGuard(AuthAdminGuard)
@@ -491,7 +494,9 @@ describeLocalMongo(
       service = app.get(LegalDocumentService);
       const build = (docs: any, revs: any, activityModel: any) =>
         new LegalDocumentService(
-          new AdminActivityService(activityModel as never),
+          new AdminActivityService(
+            new MongoAdminActivityAdapter(activityModel as never),
+          ),
           usersPort,
           new MongoLegalDocumentsAdapter(
             docs,

@@ -6,15 +6,17 @@
       "kind": "opening",
       "file": "admin/mycashback-claim/admin-mycashback-claim.service.ts",
       "enclosing": "AdminMyCashbackClaimService.verifyClaim",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
         "userModel"
       ],
       "collections": [],
       "sessionPassedTo": [
-        "doc.save",
-        "this.adminActivity.appendRequired",
+        "AdminMyCashbackClaimPort.findLinkHolder",
+        "AdminMyCashbackClaimPort.linkToMember",
+        "AdminMyCashbackClaimPort.spendCode",
+        "this.adminActivity.appendRequiredInTx",
         "this.linkAccounts"
       ],
       "unresolved": false

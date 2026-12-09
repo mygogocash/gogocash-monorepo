@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/wallets/cashback-request/64051201",
+    "body": {
+      "action": "approve"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "203",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"cb-bnoASdJLdxRrfb4wt1tlxKiq8ZE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "You don't have permission for this action. Ask an administrator if you need access.",
+      "timestamp": "2099-11-15T08:55:00.000Z",
+      "path": "/admin/wallets/cashback-request/64051201"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [],
+    "commands": [],
+    "payout_records": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/wallets/cashback-request/64051201 -> 403: You don't have permission for this action. Ask an administrator if you need access.",
+          "ForbiddenException: You don't have permission for this action. Ask an administrator if you need access."
+        ]
+      }
+    ]
+  }
+}

@@ -6,7 +6,13 @@ import {
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import { Types } from 'mongoose';
+import type { Pool } from 'pg';
 
+import {
+  DataAccessModule,
+  POSTGRES_POOL,
+} from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { User } from 'src/user/schemas/user.schema';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
@@ -21,6 +27,7 @@ import {
   AdminMyCashbackUsersPort,
   type MyCashbackUsersCriteria,
 } from './admin-mycashback-users.port';
+import { PostgresAdminMyCashbackUsersAdapter } from './admin-mycashback-users.postgres.adapter';
 import { AdminModule } from './admin.module';
 import { AdminService } from './admin.service';
 import {
@@ -34,7 +41,7 @@ import { UserAdmin } from './user-admin/schemas/user-admin.schema';
  * #6402 Part 12: the admin MyCashback-users port is wired as production
  * wires it. `AdminModule` (and the recorded offer routes' module, which the
  * MyCashback-user recordings boot) lists the provider; `AdminService` takes
- * the port in the UserMyCashback model's place (index 11), so no positional
+ * the port in the UserMyCashback model's place (index 10), so no positional
  * argument moves and the service keeps its 39 arguments, and not as
  * `@Optional()`, so a module without the provider fails to boot; the service
  * no longer injects the UserMyCashback model and still injects the User
@@ -113,37 +120,37 @@ describe("the admin MyCashback-users port's wiring (#6402 Part 12)", () => {
     }
   });
 
-  it("gives AdminService the port in the UserMyCashback model's place (index 11), once, of 39 arguments, and not as optional", () => {
+  it('gives AdminService the port at index 4, once, of 29 arguments, and not as optional', () => {
     const params = Reflect.getMetadata(
       'design:paramtypes',
       AdminService,
     ) as unknown[];
-    expect(params.indexOf(AdminMyCashbackUsersPort)).toBe(11);
-    expect(params.length).toBe(39);
+    expect(params.indexOf(AdminMyCashbackUsersPort)).toBe(4);
+    expect(params.length).toBe(29);
     expect(
       params.filter((param) => param === AdminMyCashbackUsersPort),
     ).toHaveLength(1);
-    // Its neighbour keeps its place: the banners port at 12.
-    expect(params.indexOf(AdminBannersPort)).toBe(12);
+    // Its neighbour keeps its place: the banners port at 5.
+    expect(params.indexOf(AdminBannersPort)).toBe(5);
     const optional = (Reflect.getMetadata(
       OPTIONAL_DEPS_METADATA,
       AdminService,
     ) ?? []) as number[];
-    expect(optional).not.toContain(11);
+    expect(optional).not.toContain(4);
   });
 
-  it('no longer injects the UserMyCashback model into AdminService, still injects the User model (5), and keeps Conversion at 10', () => {
+  it('no longer injects the UserMyCashback, User, or Conversion model into AdminService', () => {
     const declared = declaredOf(AdminService);
     expect(
       declared.find((d) => d.param === getModelToken(UserMyCashback.name)),
     ).toBeUndefined();
-    expect(declared.find((d) => d.index === 11)).toBeUndefined();
+    expect(declared.find((d) => d.index === 4)).toBeUndefined();
     expect(
-      declared.find((d) => d.param === getModelToken(User.name))?.index,
-    ).toBe(5);
+      declared.find((d) => d.param === getModelToken(User.name)),
+    ).toBeUndefined();
     expect(
-      declared.find((d) => d.param === getModelToken(Conversion.name))?.index,
-    ).toBe(10);
+      declared.find((d) => d.param === getModelToken(Conversion.name)),
+    ).toBeUndefined();
   });
 
   it('refuses to build AdminService in a module without the port provider, naming the port', async () => {
@@ -253,4 +260,46 @@ describe("the admin MyCashback-users port's wiring (#6402 Part 12)", () => {
       ]);
     },
   );
+
+  it('switches AdminMyCashbackUsersPort on DATA_STORE and fails closed without POSTGRES_POOL', async () => {
+    const originalDataStore = process.env.DATA_STORE;
+    const originalPostgresUrl = process.env.POSTGRES_URL;
+    try {
+      expect(Reflect.getMetadata(MODULE_METADATA.IMPORTS, AdminModule)).toEqual(
+        expect.arrayContaining([DataAccessModule]),
+      );
+      const fakePool = {
+        query: jest.fn(),
+        connect: jest.fn(),
+        end: jest.fn(),
+      } as unknown as Pool;
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL =
+        'postgresql://user:pass@localhost:5432/gogocash_test?sslmode=require';
+
+      const pgRef = await Test.createTestingModule({
+        providers: [
+          { provide: POSTGRES_POOL, useValue: fakePool },
+          ADMIN_MYCASHBACK_USERS_PORT_PROVIDER,
+        ],
+      }).compile();
+      expect(pgRef.get(AdminMyCashbackUsersPort)).toBeInstanceOf(
+        PostgresAdminMyCashbackUsersAdapter,
+      );
+
+      await expect(
+        Test.createTestingModule({
+          providers: [
+            { provide: POSTGRES_POOL, useValue: null },
+            ADMIN_MYCASHBACK_USERS_PORT_PROVIDER,
+          ],
+        }).compile(),
+      ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
+    } finally {
+      if (originalDataStore === undefined) delete process.env.DATA_STORE;
+      else process.env.DATA_STORE = originalDataStore;
+      if (originalPostgresUrl === undefined) delete process.env.POSTGRES_URL;
+      else process.env.POSTGRES_URL = originalPostgresUrl;
+    }
+  });
 });

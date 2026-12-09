@@ -19,6 +19,10 @@ import {
   optionalLocalMongoUri,
 } from '../test-support/local-mongo-uri';
 import { MongoAffiliateCatalogueAdapter } from 'src/affiliate/affiliate-catalogue.mongo.adapter';
+import { MongoInvolveCatalogueSyncAdapter } from './involve-catalogue-sync.mongo.adapter';
+import { MongoInvolveMintReservationAdapter } from './involve-mint-reservation.mongo.adapter';
+import { storedMintReservation } from './testing/mint-reservation-rows';
+import { offerHopPersistPort } from './involve-tracking-liveness.mongo.adapter';
 
 jest.mock('axios');
 const mockedAxios = axios as jest.Mocked<typeof axios>;
@@ -40,10 +44,26 @@ describeLocalMongo('Involve distributed mint reservation (local Mongo)', () => {
   let connection: Connection;
   let deeplinkModel: Model<Deeplink>;
   let userId: Types.ObjectId;
+  /**
+   * Every command the connection sends, as the driver reports it (#6465
+   * Part 8): a command that carries `autocommit: false` belongs to a
+   * transaction.
+   */
+  const sentCommands: Array<{ name: string; inTransaction: boolean }> = [];
 
   beforeAll(async () => {
     mongoUri = localMongoDatabaseUri(baseMongoUri!, databaseName);
-    connection = await mongoose.createConnection(mongoUri).asPromise();
+    connection = await mongoose
+      .createConnection(mongoUri, { monitorCommands: true })
+      .asPromise();
+    connection.getClient().on('commandStarted', (event) => {
+      sentCommands.push({
+        name: event.commandName,
+        inTransaction:
+          event.command.autocommit === false ||
+          event.command.startTransaction === true,
+      });
+    });
     deeplinkModel = connection.model(
       'InvolveReservationDeeplink',
       DeeplinkSchema,
@@ -62,7 +82,9 @@ describeLocalMongo('Involve distributed mint reservation (local Mongo)', () => {
     await connection.close();
   });
 
-  function makeService() {
+  function makeService(
+    mintReservations = new MongoInvolveMintReservationAdapter(deeplinkModel),
+  ) {
     const cache = {
       get: jest.fn().mockResolvedValue('provider-token'),
       set: jest.fn().mockResolvedValue(undefined),
@@ -87,13 +109,6 @@ describeLocalMongo('Involve distributed mint reservation (local Mongo)', () => {
     };
     return new InvolveService(
       cache as never,
-      offerModel as never,
-      deeplinkModel,
-      userModel as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
       {} as never,
       new MongoInvolveStorageIndexAdapter(offerModel as never, deeplinkModel),
       new MongoInvolveReadAdapter(
@@ -110,7 +125,27 @@ describeLocalMongo('Involve distributed mint reservation (local Mongo)', () => {
         userModel as never,
       ),
       new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
+      mintReservations,
+      new MongoInvolveCatalogueSyncAdapter(offerModel as never, {} as never),
+      offerHopPersistPort(offerModel as never),
     );
+  }
+
+  /** The adapter, with every port method counted (#6465 Part 8). */
+  function countedAdapter() {
+    const adapter = new MongoInvolveMintReservationAdapter(deeplinkModel);
+    const methods = [
+      'acquire',
+      'findById',
+      'markProviderStarted',
+      'persistProviderResult',
+      'findDurableResult',
+      'markReservationCommitted',
+    ] as const;
+    const calls = Object.fromEntries(
+      methods.map((method) => [method, jest.spyOn(adapter, method)]),
+    ) as Record<(typeof methods)[number], jest.SpyInstance>;
+    return { adapter, calls };
   }
 
   it.each([
@@ -167,6 +202,96 @@ describeLocalMongo('Involve distributed mint reservation (local Mongo)', () => {
     },
   );
 
+  it('two concurrent mints share one /deeplink/generate call through the port, and no transaction is open while it runs (#6465 Part 8)', async () => {
+    let releaseProvider!: () => void;
+    const providerGate = new Promise<void>((resolve) => {
+      releaseProvider = resolve;
+    });
+    const transactionCommandsDuringProvider: number[] = [];
+    mockedAxios.post.mockImplementation(async () => {
+      transactionCommandsDuringProvider.push(
+        sentCommands.filter((command) => command.inTransaction).length,
+      );
+      await providerGate;
+      transactionCommandsDuringProvider.push(
+        sentCommands.filter((command) => command.inTransaction).length,
+      );
+      return {
+        data: { data: { tracking_link: 'https://invol.co/one-port-call' } },
+      } as never;
+    });
+    const first = countedAdapter();
+    const second = countedAdapter();
+    const dto = {
+      offer_id: 341,
+      merchant_id: 7341,
+      deeplink: 'https://merchant.example/coupon/341?code=PORT',
+    };
+    sentCommands.length = 0;
+
+    const minted = Promise.all([
+      makeService(first.adapter).createAffiliate(dto, userId.toHexString()),
+      makeService(second.adapter).createAffiliate(dto, userId.toHexString()),
+    ]);
+    for (
+      let index = 0;
+      index < 200 && mockedAxios.post.mock.calls.length < 1;
+      index++
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    // Let the loser poll the live take a few times before the provider answers.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    releaseProvider();
+    const [firstLink, secondLink] = await minted;
+
+    expect(mockedAxios.post).toHaveBeenCalledTimes(1);
+    expect(firstLink).toMatchObject({
+      deeplink: 'https://invol.co/one-port-call',
+    });
+    expect(secondLink).toMatchObject({
+      deeplink: 'https://invol.co/one-port-call',
+    });
+    // One take wins the reservation; the other finds it taken and waits.
+    const takes = [first, second].map(({ calls }) => calls.acquire);
+    expect(takes.map((take) => take.mock.calls.length)).toEqual([1, 1]);
+    const outcomes = await Promise.all(
+      takes.map((take) => take.mock.results[0].value),
+    );
+    expect(outcomes.map((outcome) => outcome.outcome).sort()).toEqual([
+      'duplicate',
+      'inserted',
+    ]);
+    const winner = outcomes[0].outcome === 'inserted' ? first : second;
+    const loser = winner === first ? second : first;
+    expect(winner.calls.markProviderStarted).toHaveBeenCalledTimes(1);
+    expect(winner.calls.persistProviderResult).toHaveBeenCalledTimes(1);
+    expect(loser.calls.markProviderStarted).not.toHaveBeenCalled();
+    expect(loser.calls.persistProviderResult).not.toHaveBeenCalled();
+    expect(loser.calls.findById.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(winner.calls.findDurableResult).toHaveBeenCalledTimes(1);
+    expect(loser.calls.findDurableResult).toHaveBeenCalledTimes(1);
+    // No transaction before, during or after the provider call.
+    expect(transactionCommandsDuringProvider).toEqual([0, 0]);
+    expect(sentCommands.filter((command) => command.inTransaction)).toEqual([]);
+    expect(
+      sentCommands.filter((command) =>
+        ['startTransaction', 'commitTransaction', 'abortTransaction'].includes(
+          command.name,
+        ),
+      ),
+    ).toEqual([]);
+    const reservations = connection.collection<AffiliateMintReservation>(
+      AFFILIATE_MINT_RESERVATION_COLLECTION,
+    );
+    await expect(reservations.countDocuments()).resolves.toBe(1);
+    await expect(reservations.findOne({})).resolves.toMatchObject({
+      status: 'committed',
+      tracked_deeplink: 'https://invol.co/one-port-call',
+    });
+    await expect(deeplinkModel.countDocuments()).resolves.toBe(1);
+  });
+
   it('reconciles a durable provider result from the exact cache without a provider call', async () => {
     const service = makeService();
     await expect(service.ensureDestinationIdentityIndex()).resolves.toBe(true);
@@ -189,7 +314,7 @@ describeLocalMongo('Involve distributed mint reservation (local Mongo)', () => {
       destination_hash: identity.destination_hash,
       click_date: [new Date()],
     });
-    const reservation = (service as any).newReservation(
+    const reservation: any = storedMintReservation(
       identity,
       'owner',
       'attempt',

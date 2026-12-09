@@ -1,0 +1,39 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/wallets/64051100000000000000beef"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "158",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9e-pWsMdJZ4kmwBrbbItVjiuw3cYJU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "User 64051100000000000000beef not found",
+      "timestamp": "2099-11-15T05:36:00.000Z",
+      "path": "/admin/wallets/64051100000000000000beef"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [],
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64051100000000000000beef\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "payout_records": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/wallets/64051100000000000000beef -> 404: User 64051100000000000000beef not found",
+          "NotFoundException: User 64051100000000000000beef not found"
+        ]
+      }
+    ]
+  }
+}

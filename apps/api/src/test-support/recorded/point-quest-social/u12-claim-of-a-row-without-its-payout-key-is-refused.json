@@ -1,0 +1,74 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/point/update-quest-social/64035e000000000000000309"
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "162",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a2-eqc38oZCYtPLNXyJdhfGUtWzyfg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Social reward identity mismatch",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/point/update-quest-social/64035e000000000000000309"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "socialrewards",
+        "filter": {
+          "_id": {
+            "$oid": "64035e000000000000000309"
+          },
+          "user_id": {
+            "$oid": "64035e000000000000000201"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": false
+      },
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "$or": [
+            {
+              "reward_model": {
+                "$exists": false
+              }
+            },
+            {
+              "reward_model": "legacy_v1"
+            }
+          ],
+          "_id": {
+            "$oid": "64035e000000000000000101"
+          },
+          "legacy_payout_reconciliation_status": "ready",
+          "legacy_payout_reconciliation_version": 1
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "inTransaction": false
+      }
+    ],
+    "socialrewards": [],
+    "points": [],
+    "AnalyticsService.capture": [],
+    "QuestProvisionalScoreService.refreshPointDerivedProjection": [],
+    "warnings": [],
+    "errors": [
+      "PATCH /point/update-quest-social/64035e000000000000000309 -> 409: Social reward identity mismatch"
+    ]
+  }
+}

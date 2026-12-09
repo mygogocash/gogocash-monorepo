@@ -105,6 +105,7 @@ import {
   closurePayoutSkipReasonOf,
   isAccountClosurePayoutEnabled,
 } from '../src/withdraw/account-closure-payout';
+import { MongoAccountClosurePayoutAdapter } from '../src/withdraw/account-closure-payout.mongo.adapter';
 import { AccountClosurePayoutService } from '../src/withdraw/account-closure-payout.service';
 import {
   Conversion,
@@ -140,6 +141,9 @@ import {
   WithdrawMethodSchema,
 } from '../src/withdraw/schemas/withdrawMethod.schema';
 import { WithdrawService } from '../src/withdraw/withdraw.service';
+import { WITHDRAW_READ_PORT_PROVIDER } from '../src/withdraw/withdraw-read.mongo.adapter';
+import { WITHDRAW_STORE_PORT_PROVIDER } from '../src/withdraw/withdraw-store.mongo.adapter';
+import { resolveScriptDataStore } from './pg-script-client';
 import {
   describeMongoTarget,
   formatMinor,
@@ -504,8 +508,43 @@ export function closureCountModule(uri: string): DynamicModule {
       ]),
     ],
     providers: [
-      AccountClosurePayoutService,
+      {
+        provide: AccountClosurePayoutService,
+        useFactory: (
+          userModel: Model<User>,
+          withdrawModel: Model<Withdraw>,
+          withdrawMethodModel: Model<WithdrawMethod>,
+          withdrawService: WithdrawService,
+          marketAvailability: MarketAvailabilityService,
+          userService: UserService,
+          countries: CountriesService,
+        ): AccountClosurePayoutService =>
+          new AccountClosurePayoutService(
+            // #6405 Part 20a: the plan's member, closure-key and method reads
+            // moved into the adapter; Part 20b: the daily sweep's read too.
+            new MongoAccountClosurePayoutAdapter(
+              userModel,
+              withdrawModel,
+              withdrawMethodModel,
+            ),
+            withdrawService,
+            marketAvailability,
+            userService,
+            countries,
+          ),
+        inject: [
+          getModelToken(User.name),
+          getModelToken(Withdraw.name),
+          getModelToken(WithdrawMethod.name),
+          WithdrawService,
+          MarketAvailabilityService,
+          UserService,
+          CountriesService,
+        ],
+      },
       WithdrawService,
+      WITHDRAW_STORE_PORT_PROVIDER,
+      WITHDRAW_READ_PORT_PROVIDER,
       {
         provide: MarketAvailabilityService,
         useFactory: (
@@ -516,9 +555,12 @@ export function closureCountModule(uri: string): DynamicModule {
           countries: CountriesService,
         ): MarketAvailabilityService =>
           new MarketAvailabilityService(
-            new MongoMarketAvailabilityAdapter(entryModel),
-            feeRateModel,
-            legalModel,
+            // #6396 Part 9: the fee and legal reads moved into the adapter.
+            new MongoMarketAvailabilityAdapter(
+              entryModel,
+              feeRateModel,
+              legalModel,
+            ),
             activity,
             countries,
           ),
@@ -836,6 +878,17 @@ export async function runClosureCountCli(
   if (help) {
     console.log(USAGE);
     return 0;
+  }
+  try {
+    if (resolveScriptDataStore(env) === 'postgres') {
+      console.error(
+        'count-account-closure-payouts: DATA_STORE=postgres is not supported yet — AccountClosurePayoutService/WithdrawService still run on Mongo-only ports (pending Wave 4F-2 AccountClosurePayoutPort / WithdrawReadPort). Failing closed before connecting.',
+      );
+      return 2;
+    }
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    return 2;
   }
   const uri = env.MONGO_URI;
   if (!uri) {

@@ -18,6 +18,7 @@ import {
   redactForReport,
   routeTemplate,
 } from "@/lib/diagnostics/redact";
+import { trimTrailingChar } from "@/lib/securityPrimitives";
 
 import {
   describeError,
@@ -349,7 +350,7 @@ let buildSha: string | null | undefined;
 let buildShaLoading: Promise<string | null> | null = null;
 
 function manifestPath(): string {
-  const base = (process.env.NEXT_PUBLIC_BASE_PATH ?? "").replace(/\/+$/, "");
+  const base = trimTrailingChar(process.env.NEXT_PUBLIC_BASE_PATH ?? "", "/");
   return `${base}/env-manifest.json`;
 }
 

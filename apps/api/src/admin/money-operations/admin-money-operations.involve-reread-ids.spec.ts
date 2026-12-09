@@ -9,6 +9,7 @@ import { InvolveConversionSyncError } from 'src/involve/involve.service';
 import { JobService } from 'src/withdraw/cronjob/job.service';
 import { ConversionSchema } from 'src/withdraw/schemas/conversion.schema';
 
+import { MongoAdminActivityAdapter } from '../activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import {
@@ -16,6 +17,7 @@ import {
   MONEY_OPERATIONS_HQ_ONLY,
   partnerRereadLockKey,
 } from './admin-money-operations.service';
+import { MongoAdminMoneyOperationsAdapter } from './admin-money-operations.mongo.adapter';
 
 /**
  * #5211: page 22's "Refresh these conversion IDs" as a money operation, and
@@ -311,20 +313,16 @@ function build(
   };
   const unused = {} as never;
   const service = new AdminMoneyOperationsService(
-    w.operations as never,
-    w.previews as never,
-    conversionModel as never,
-    unused,
-    unused,
-    unused,
-    unused,
-    unused,
-    unused,
+    new MongoAdminMoneyOperationsAdapter(
+      w.operations as never,
+      w.previews as never,
+      conversionModel as never,
+      unused,
+    ),
     unused,
     unused,
     jobService,
     adminActivity as never,
-    unused,
   );
   return {
     service,
@@ -487,15 +485,17 @@ function activityLog(): AdminActivityService {
     });
   const found = (filter: Record<string, unknown>) =>
     docs.filter((doc) => holds(doc, filter));
-  return new AdminActivityService({
-    create: async (doc: Record<string, unknown>) => {
-      docs.push(doc);
-      return doc;
-    },
-    find: (filter: Record<string, unknown>) => query(() => found(filter)),
-    countDocuments: (filter: Record<string, unknown>) =>
-      query(() => found(filter).length),
-  } as never);
+  return new AdminActivityService(
+    new MongoAdminActivityAdapter({
+      create: async (doc: Record<string, unknown>) => {
+        docs.push(doc);
+        return doc;
+      },
+      find: (filter: Record<string, unknown>) => query(() => found(filter)),
+      countDocuments: (filter: Record<string, unknown>) =>
+        query(() => found(filter).length),
+    } as never),
+  );
 }
 
 const ENV_KEYS = [

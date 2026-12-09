@@ -1,0 +1,14 @@
+{
+  "$schema": "https://railway.com/railway.schema.json",
+  "build": {
+    "builder": "DOCKERFILE",
+    "dockerfilePath": "scripts/backup/Dockerfile.postgres",
+    "watchPatterns": ["scripts/backup/**"]
+  },
+  "deploy": {
+    "startCommand": "/usr/local/bin/postgres-r2-backup --dump",
+    "restartPolicyType": "NEVER",
+    "numReplicas": 1,
+    "cronSchedule": "0 17 * * *"
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "file": "catalog/catalog-product-writes.port.contract.ts",
+  "wrappers": [],
+  "sites": [
+    {
+      "kind": "wrapper-caller",
+      "file": "catalog/catalog-product-writes.port.contract.ts",
+      "enclosing": "describeCatalogProductWritesPortContract",
+      "via": "(session work) h.inTransaction",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "port().create"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "catalog/catalog-product-writes.port.contract.ts",
+      "enclosing": "describeCatalogProductWritesPortContract",
+      "via": "(session work) h.inTransaction",
+      "ordinal": 2,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "port().create"
+      ],
+      "unresolved": true
+    }
+  ]
+}

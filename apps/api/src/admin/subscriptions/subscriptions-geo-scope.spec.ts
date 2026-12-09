@@ -8,6 +8,7 @@ import {
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
 import { AdminScopeService } from '../scope/admin-scope.service';
+import { MongoAdminScopeAdapter } from '../scope/admin-scope.mongo.adapter';
 import { SubscriptionsController } from './subscriptions.controller';
 import { SubscriptionsService } from './subscriptions.service';
 import { MongoSubscriptionPlansAdapter } from './subscription-plans.mongo.adapter';
@@ -432,7 +433,9 @@ describe('SubscriptionsController reads by a region with no countries (#5645)', 
     };
     const controller = new SubscriptionsController(
       built.service,
-      new AdminScopeService(regionModel as never, {} as never),
+      new AdminScopeService(
+        new MongoAdminScopeAdapter(regionModel as never, {} as never),
+      ),
     );
     return { ...built, controller };
   }

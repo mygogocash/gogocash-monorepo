@@ -77,6 +77,18 @@ describe('parsePartnerProgrammeName (#2839)', () => {
     expect(parsePartnerProgrammeName('   ').name).toBe('');
   });
 
+  it('parses repeated spaces and adversarial tags in linear time without ReDoS', () => {
+    const startedAt = Date.now();
+    expect(
+      parsePartnerProgrammeName(`Shop${' '.repeat(60_000)}Global`).name,
+    ).toBe('Shop');
+    expect(
+      parsePartnerProgrammeName(`Shop${' '.repeat(60_000)}(Custom Tag)`).name,
+    ).toBe('Shop (Custom Tag)');
+    expect(parsePartnerProgrammeName(`Brand CPA + CPS`).name).toBe('Brand');
+    expect(Date.now() - startedAt).toBeLessThan(250);
+  });
+
   it('records the market codes it strips, as ISO-2', () => {
     expect(parsePartnerProgrammeName('Expedia (SG) - CPS').marketTags).toEqual([
       'SG',

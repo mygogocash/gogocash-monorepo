@@ -1,7 +1,5 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
-import { InjectConnection } from '@nestjs/mongoose';
 import { Cron } from '@nestjs/schedule';
-import type { Connection } from 'mongoose';
 
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
@@ -13,14 +11,13 @@ import {
   type PartnerArchiveConfig,
   type PartnerArchiveStore,
 } from './partner-archive-storage';
+import { PartnerArchiveReadPort } from './partner-archive-read.port';
 import {
   archiveSha256,
   partnerArchiveObjectKey,
   previousArchiveMonth,
-  readPartnerRereadArchiveMonth,
   serializeArchiveRows,
   verifyArchiveText,
-  type ArchiveReadDb,
 } from './partner-reread-archive';
 
 const PARTNER_ARCHIVE_STORE_FACTORY = Symbol('PARTNER_ARCHIVE_STORE_FACTORY');
@@ -71,7 +68,7 @@ export class PartnerArchiveUploadService {
   private readonly logger = new Logger(PartnerArchiveUploadService.name);
 
   constructor(
-    @InjectConnection() private readonly connection: Connection,
+    private readonly archiveRead: PartnerArchiveReadPort,
     @Optional() private readonly opsAlerts?: OpsAlertService,
     @Optional()
     @Inject(PARTNER_ARCHIVE_STORE_FACTORY)
@@ -105,12 +102,7 @@ export class PartnerArchiveUploadService {
         await this.checkStored(store, key, month);
         return { kind: 'present', month };
       }
-      const db = this.connection.db;
-      if (!db) throw new PartnerArchiveFailure('storage_or_database_error');
-      const read = await readPartnerRereadArchiveMonth(
-        db as unknown as ArchiveReadDb,
-        month,
-      );
+      const read = await this.archiveRead.readMonth(month);
       if (read.tooMany.length > 0) {
         throw new PartnerArchiveFailure('too_many_rows');
       }

@@ -2,7 +2,11 @@ import { ConflictException } from '@nestjs/common';
 import type { ClientSession, Model, Types } from 'mongoose';
 
 import {
-  MERGE_LINK_PROJECTION,
+  createMongoMergedAccountLockStore,
+  isMergedAccountLockStore,
+  type MergedAccountLockStore,
+} from './merged-account.mongo.adapter';
+import {
   MergedAccountUnresolvedError,
   followMergedAccount,
   type MergeLinkRow,
@@ -70,6 +74,17 @@ export function hasMergePointer(
   return pointer !== undefined && pointer !== null;
 }
 
+function mergedAccountLockStoreOf(
+  userModelOrStore: Pick<Model<User>, 'findOne'> | MergedAccountLockStore,
+): MergedAccountLockStore {
+  if (isMergedAccountLockStore(userModelOrStore)) {
+    return userModelOrStore;
+  }
+  return createMongoMergedAccountLockStore(
+    userModelOrStore as Pick<Model<User>, 'findOne'>,
+  );
+}
+
 /**
  * After a lock with {@link NOT_MERGED} matched nothing: throws
  * {@link mergedAccountRefusal} when the member exists and holds a merge
@@ -79,7 +94,7 @@ export function hasMergePointer(
  * did before.
  */
 export async function refuseIfMerged(
-  userModel: Pick<Model<User>, 'findOne'>,
+  userModelOrStore: Pick<Model<User>, 'findOne'> | MergedAccountLockStore,
   userId: Types.ObjectId,
   // #4336 slice B2, privacy review L-P2: none for a write outside a
   // transaction (saving a payout method, filing a missing-order claim). A
@@ -87,11 +102,9 @@ export async function refuseIfMerged(
   // these rows.
   session?: ClientSession,
 ): Promise<void> {
-  const current = (await userModel.findOne(
-    { _id: userId },
-    { _id: 1, merged_into_user_id: 1 },
-    session ? { session, lean: true } : { lean: true },
-  )) as { merged_into_user_id?: unknown } | null;
+  const current = await mergedAccountLockStoreOf(
+    userModelOrStore,
+  ).readMergePointerRow(userId, session);
   if (hasMergePointer(current)) throw mergedAccountRefusal();
 }
 
@@ -116,16 +129,13 @@ export async function refuseIfMerged(
  * the caller still refuses as merged (fail closed).
  */
 export async function mergedKeyOwners(
-  userModel: Pick<Model<User>, 'findOne'>,
+  userModelOrStore: Pick<Model<User>, 'findOne'> | MergedAccountLockStore,
   userId: Types.ObjectId,
   session?: ClientSession,
 ): Promise<Types.ObjectId[] | null> {
-  const read = async (id: Types.ObjectId): Promise<MergeLinkRow | null> =>
-    (await userModel.findOne(
-      { _id: id },
-      MERGE_LINK_PROJECTION,
-      session ? { session, lean: true } : { lean: true },
-    )) as unknown as MergeLinkRow | null;
+  const store = mergedAccountLockStoreOf(userModelOrStore);
+  const read = (id: Types.ObjectId): Promise<MergeLinkRow | null> =>
+    store.readMergeLinkRow(id, session);
   const start = await read(userId);
   if (!start || !hasMergePointer(start)) return null;
   const owners: Types.ObjectId[] = [userId];

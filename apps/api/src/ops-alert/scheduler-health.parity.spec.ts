@@ -12,10 +12,6 @@ import {
   startTestPostgres,
   type TestPostgres,
 } from 'src/test-support/local-postgres';
-import {
-  prismaOnPool,
-  type SpecPrismaClient,
-} from 'src/test-support/prisma-on-pool';
 
 import { MongoSchedulerHealthAdapter } from './scheduler-health.mongo.adapter';
 import { PostgresSchedulerHealthAdapter } from './scheduler-health.postgres.adapter';
@@ -186,7 +182,6 @@ describeBoth(
     let server: TestPostgres;
     let schema: string;
     let pool: ReturnType<TestPostgres['newPool']>;
-    let prisma: SpecPrismaClient;
     let mongoPort: SchedulerHealthPort;
     let postgresPort: SchedulerHealthPort;
 
@@ -214,13 +209,11 @@ describeBoth(
       server = await startTestPostgres();
       schema = await server.createSchema('parity');
       pool = server.newPool(4);
-      prisma = await prismaOnPool(pool);
       await applyMigrationFile(pool, '0013_scheduler_health.sql', schema);
-      postgresPort = new PostgresSchedulerHealthAdapter(prisma, schema);
+      postgresPort = new PostgresSchedulerHealthAdapter(pool, schema);
     });
 
     afterAll(async () => {
-      await prisma?.$disconnect().catch(() => undefined);
       await connection?.dropDatabase().catch(() => undefined);
       await connection?.close();
       await server?.stop();

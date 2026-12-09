@@ -1,0 +1,91 @@
+{
+  "call": {
+    "method": "summary",
+    "access": "HQ",
+    "live": "VN"
+  },
+  "output": {
+    "summary": {
+      "counts": {},
+      "totals": {},
+      "items": {
+        "spend": {
+          "counts": {
+            "everyone_reach": 0
+          }
+        },
+        "compare": {
+          "counts": {
+            "everyone_reach": 2
+          }
+        }
+      },
+      "asOf": "2026-11-15T05:00:00.000Z"
+    }
+  },
+  "effects": {
+    "warnings": [],
+    "grants": [],
+    "users": [],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "market_app_chrome",
+        "filter": {},
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "maxTimeMS": null
+      },
+      {
+        "op": "aggregate",
+        "collection": "users",
+        "pipeline": [
+          {
+            "$match": {
+              "disabled": {
+                "$ne": true
+              },
+              "market": {
+                "$in": [
+                  "VN"
+                ]
+              }
+            }
+          },
+          {
+            "$group": {
+              "_id": "$market",
+              "count": {
+                "$sum": 1
+              }
+            }
+          }
+        ],
+        "maxTimeMS": 5000
+      },
+      {
+        "op": "find",
+        "collection": "product_access_grants",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "maxTimeMS": null
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {},
+        "limit": null,
+        "sort": {
+          "_id": 1
+        },
+        "projection": null,
+        "maxTimeMS": null
+      }
+    ]
+  }
+}

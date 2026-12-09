@@ -1,0 +1,43 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/customer-inbox/64e10000000000000000000a/send",
+    "body": {
+      "body": "made up late reply",
+      "client_request_id": "0000000a-0000-4000-8000-00000000000a"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "167",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a7-/uDvkwXMTn1i8bLm/hxVcCscWMg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Messenger 24-hour window has closed.",
+      "timestamp": "2026-11-15T05:00:00.000Z",
+      "path": "/admin/customer-inbox/64e10000000000000000000a/send"
+    }
+  },
+  "effects": {
+    "logs": [
+      [
+        "error",
+        "POST /admin/customer-inbox/64e10000000000000000000a/send → 403: Messenger 24-hour window has closed."
+      ]
+    ],
+    "activity": [],
+    "threads": [],
+    "messages": [],
+    "provider": [],
+    "commands": [
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64e10000000000000000000a\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"support_threads\",\"filter\":{\"_id\":{\"$oid\":\"64e10000000000000000000a\"}},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64e000000000000000000062\"}},\"projection\":{\"_id\":1,\"merged_into_user_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64e000000000000000000062\"},\"anonymized_at\":null},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}"
+    ]
+  }
+}

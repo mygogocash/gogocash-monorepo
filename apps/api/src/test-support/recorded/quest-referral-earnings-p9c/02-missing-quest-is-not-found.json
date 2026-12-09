@@ -1,0 +1,35 @@
+{
+  "call": {
+    "method": "getQuestReferralEarnings",
+    "questId": "000000000000000000000003"
+  },
+  "output": {
+    "threw": {
+      "name": "NotFoundException",
+      "status": 404,
+      "response": {
+        "message": "Quest not found.",
+        "error": "Not Found",
+        "statusCode": 404
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "quests",
+        "filter": {
+          "_id": {
+            "$oid": "000000000000000000000003"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null
+      }
+    ],
+    "rows": {},
+    "startLineReads": 0
+  }
+}

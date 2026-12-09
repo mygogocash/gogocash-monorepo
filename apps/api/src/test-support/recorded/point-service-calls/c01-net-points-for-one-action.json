@@ -1,0 +1,48 @@
+{
+  "call": {
+    "method": "netPointsForAction",
+    "args": [
+      "64030b000000000000000001",
+      "rewarded_ad"
+    ]
+  },
+  "output": {
+    "outcome": "returned",
+    "value": 10
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "points",
+        "filter": {
+          "user_id": {
+            "$oid": "64030b000000000000000001"
+          },
+          "action": "rewarded_ad",
+          "type": {
+            "$in": [
+              "add",
+              "remove"
+            ]
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "_id": 0,
+          "point": 1,
+          "type": 1
+        },
+        "maxTimeMS": 2000,
+        "inTransaction": false
+      }
+    ],
+    "points": [],
+    "users": [],
+    "admin_activity_events": [],
+    "AnalyticsService.capture": [],
+    "QuestProvisionalScoreService.refreshPointDerivedProjection": [],
+    "errors": []
+  }
+}

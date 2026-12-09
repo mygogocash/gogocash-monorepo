@@ -33,8 +33,23 @@ import {
   proxyResponse,
   type ProxyEnv,
 } from "./proxy.ts";
-import { responseHeaders } from "./headers.ts";
 import {
+  cacheKeyForRequest,
+  defaultEdgeCache,
+  isCacheableEdgeResponse,
+  isEligibleCacheRequest,
+  type CacheLike,
+  type ExecutionContextLike,
+} from "./cache.ts";
+import { conditionalResponse } from "./conditional.ts";
+import {
+  contentTypeForRule,
+  isSafeStatus,
+  responseHeaders,
+} from "./headers.ts";
+import {
+  MD_INTERNAL_RULE,
+  markdownVariantPath,
   redirectFor,
   resolveNormalizedLocation,
   resolveRequest,
@@ -42,9 +57,36 @@ import {
   type Resolved,
 } from "./routes.ts";
 
-/** Bindings the Worker reads: two host names (`vars`) and the assets binding. No secret. */
+/** Bindings the Worker reads: two host names (`vars`), optional deploy commit tag, and the assets binding. No secret. */
 export interface Env extends ProxyEnv {
   ASSETS: { fetch(request: Request): Promise<Response> };
+  WORKER_COMMIT?: string;
+}
+
+const WORKER_COMMIT_HEADER = "x-gogocash-worker-commit";
+const WORKER_COMMIT_RE = /^[0-9a-fA-F._-]{7,64}$/;
+
+function withWorkerCommitHeader(
+  response: Response,
+  workerCommit: string | undefined,
+): Response {
+  if (
+    typeof workerCommit !== "string" ||
+    !WORKER_COMMIT_RE.test(workerCommit)
+  ) {
+    return response;
+  }
+  const headers = new Headers(response.headers);
+  headers.set(WORKER_COMMIT_HEADER, workerCommit);
+  const nullBodyStatus =
+    response.status === 204 ||
+    response.status === 205 ||
+    response.status === 304;
+  return new Response(nullBodyStatus ? null : response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
 }
 
 /** The `fetch` the upstream calls go through. Injected, so tests record the request. */
@@ -57,9 +99,14 @@ export type Fetch = (request: Request) => Promise<Response>;
  * would make a `Location` header write throw, and one in U+0080 to U+00FF would
  * put a non-ASCII byte in a header, so both are refused before anything is built.
  */
+const RAW_TARGET_RE = /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*([^#]*)/i;
+// eslint-disable-next-line no-control-regex -- the range is all of ASCII: this refuses any non-ASCII character
+const NON_ASCII_RE = /[^\x00-\x7f]/;
+const HTML_CONTENT_TYPE_RE = /^\s*(text\/html|application\/xhtml\+xml)\b/;
+
 export function rawTargetOf(url: string): string | undefined {
-  const m = /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*([^#]*)/i.exec(url);
-  if (!m || /[^\x00-\x7f]/.test(m[1]!)) return undefined;
+  const m = RAW_TARGET_RE.exec(url);
+  if (!m || NON_ASCII_RE.test(m[1]!)) return undefined;
   const rest = m[1]!;
   return rest === "" ? "/" : rest.startsWith("?") ? `/${rest}` : rest;
 }
@@ -96,6 +143,19 @@ function withRuleHeaders(
   // A static file's own value is replaced: nginx has no upstream header there.
   for (const [n] of added) headers.delete(n);
   for (const [n, v] of added) headers.append(n, v);
+  if (
+    isSafeStatus(res.status) &&
+    res.status !== 204 &&
+    res.status !== 304 &&
+    (res.status < 300 || res.status >= 400)
+  ) {
+    const contentType = contentTypeForRule(
+      rule,
+      uri,
+      headers.get("content-type"),
+    );
+    if (contentType !== undefined) headers.set("content-type", contentType);
+  }
   return new Response(res.body, {
     status: res.status,
     statusText: res.statusText,
@@ -117,7 +177,7 @@ function withRuleHeaders(
 function assetMissing(res: Response): boolean {
   if (res.status === 404) return true;
   const type = (res.headers.get("content-type") ?? "").toLowerCase();
-  return /^\s*(text\/html|application\/xhtml\+xml)\b/.test(type);
+  return HTML_CONTENT_TYPE_RE.test(type);
 }
 
 const notFoundBody = (rule: LocationRule): Response =>
@@ -128,37 +188,47 @@ function assetRequest(
   request: Request,
   path: string,
   rawTarget: string,
+  origin: string,
 ): Request {
   const q = rawTarget.indexOf("?");
   const query = q < 0 || q === rawTarget.length - 1 ? "" : rawTarget.slice(q);
-  const url = new URL(request.url);
-  return new Request(`${url.origin}${escapePath(path)}${query}`, {
+  return new Request(`${origin}${escapePath(path)}${query}`, {
     method: request.method,
     headers: request.headers,
   });
+}
+
+export interface HandleOptions {
+  cache?: CacheLike | null;
+  ctx?: ExecutionContextLike;
 }
 
 export async function handle(
   request: Request,
   env: Env,
   send: Fetch = (r) => fetch(r),
+  options: HandleOptions = {},
 ): Promise<Response> {
   const known: { rule?: LocationRule } = {};
+  let response: Response;
   try {
-    return await handleRequest(request, env, send, known);
+    response = await handleRequest(request, env, send, known, options);
   } catch {
     // No stack, no upstream name, no cause: the log of the platform has them.
     try {
-      if (known.rule)
-        return errorResponse(known.rule, 500, "Internal Server Error");
+      if (known.rule) {
+        response = errorResponse(known.rule, 500, "Internal Server Error");
+        return withWorkerCommitHeader(response, env.WORKER_COMMIT);
+      }
     } catch {
       // fall through to the bare answer
     }
-    return new Response("Internal Server Error\n", {
+    response = new Response("Internal Server Error\n", {
       status: 500,
       headers: { "content-type": "text/plain; charset=utf-8" },
     });
   }
+  return withWorkerCommitHeader(response, env.WORKER_COMMIT);
 }
 
 async function handleRequest(
@@ -166,6 +236,7 @@ async function handleRequest(
   env: Env,
   send: Fetch,
   known: { rule?: LocationRule },
+  options: HandleOptions,
 ): Promise<Response> {
   const rawTarget = rawTargetOf(request.url);
   if (rawTarget === undefined) return badRequest();
@@ -178,13 +249,13 @@ async function handleRequest(
   if (resolved.outcome === "bad-request") return badRequest();
 
   // 2. Redirects: the beta host first, then the location's own.
-  let host: string;
+  let parsedUrl: URL;
   try {
-    host = new URL(request.url).host;
+    parsedUrl = new URL(request.url);
   } catch {
     return badRequest();
   }
-  const redirect = redirectFor(host, rawTarget);
+  const redirect = redirectFor(parsedUrl.host, rawTarget);
   if (redirect) {
     const res = new Response(null, {
       status: redirect.status,
@@ -211,9 +282,42 @@ async function handleRequest(
   }
   if (rule.kind === "status" && rule.returns)
     return errorResponse(rule, rule.returns.status, "Not Found");
+  if (rule.kind === "page") {
+    const mdPath = markdownVariantPath(request.headers.get("accept"), path);
+    if (mdPath !== undefined) {
+      let mdAsset: Response;
+      try {
+        mdAsset = await env.ASSETS.fetch(
+          assetRequest(request, mdPath, mdPath, parsedUrl.origin),
+        );
+      } catch {
+        return errorResponse(rule, 502, "Bad Gateway");
+      }
+      if (!assetMissing(mdAsset)) {
+        const decoratedMd = withRuleHeaders(mdAsset, MD_INTERNAL_RULE, mdPath);
+        return conditionalResponse(request, decoratedMd);
+      }
+    }
+  }
+  const cache =
+    options.cache !== undefined ? options.cache : defaultEdgeCache();
+  const canCache = cache !== null && isEligibleCacheRequest(request, rule);
+  const cacheKey = canCache
+    ? cacheKeyForRequest(request, path, rawTarget, parsedUrl.origin)
+    : undefined;
+  if (cache && cacheKey) {
+    try {
+      const hit = await cache.match(cacheKey);
+      if (hit) return conditionalResponse(request, hit);
+    } catch {
+      // Cache lookup errors fail open to ASSETS.
+    }
+  }
   let asset: Response;
   try {
-    asset = await env.ASSETS.fetch(assetRequest(request, path, rawTarget));
+    asset = await env.ASSETS.fetch(
+      assetRequest(request, path, rawTarget, parsedUrl.origin),
+    );
   } catch {
     return errorResponse(rule, 502, "Bad Gateway");
   }
@@ -225,10 +329,22 @@ async function handleRequest(
     assetMissing(asset)
   )
     return notFoundBody(rule);
-  return withRuleHeaders(asset, rule, path);
+  const decorated = withRuleHeaders(asset, rule, path);
+  if (cache && cacheKey && isCacheableEdgeResponse(request, rule, decorated)) {
+    const putPromise = cache.put(cacheKey, decorated.clone()).catch(() => {});
+    if (options.ctx) {
+      options.ctx.waitUntil(putPromise);
+    } else {
+      void putPromise;
+    }
+  }
+  return conditionalResponse(request, decorated);
 }
 
 export default {
-  fetch: (request: Request, env: Env): Promise<Response> =>
-    handle(request, env),
+  fetch: (
+    request: Request,
+    env: Env,
+    ctx?: ExecutionContextLike,
+  ): Promise<Response> => handle(request, env, undefined, { ctx }),
 };

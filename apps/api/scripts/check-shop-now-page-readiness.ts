@@ -22,6 +22,7 @@ import { createHash } from 'node:crypto';
 
 import 'dotenv/config';
 import mongoose from 'mongoose';
+import type { Pool } from 'pg';
 
 import { shopHomeLandingUrl } from 'src/affiliate/member-tag';
 import { reviewedMerchantAuthorities } from 'src/affiliate/merchant-authorities';
@@ -41,6 +42,13 @@ import { INVOLVE_MINT_QUOTA_MATCH } from 'src/involve/involve-mint-quota.service
 import { XTRA_CLICK_SOURCE } from 'src/involve/schemas/deeplink.schema';
 import { optimiseGeneralDestinationHash } from 'src/optimise/optimise-general-destination';
 
+import {
+  isPostgresScriptStore,
+  openScriptPgPool,
+  pgReadOnlyCursor,
+  pgScriptTable,
+  redactPostgresSecrets,
+} from './pg-script-pool';
 import {
   describeMongoTarget,
   parseReadOnlyAuditArgs,
@@ -671,6 +679,105 @@ export async function loadShopNowPageReadiness(
   });
 }
 
+export function createShopNowReadinessPostgresDb(
+  pool: Pool,
+  schema?: string,
+): ReadOnlyAuditDb {
+  const offersTable = pgScriptTable('offers', schema);
+  const deeplinksTable = pgScriptTable('deeplinks', schema);
+
+  return {
+    collection(name: string) {
+      return {
+        find(filter: Record<string, unknown>) {
+          return pgReadOnlyCursor(async () => {
+            if (name === OFFER_COLLECTION) {
+              const { rows } = await pool.query<Record<string, unknown>>(
+                `SELECT source, offer_id, merchant_id, offer_name, offer_name_display,
+                        tracking_link, merchant_domains, shop_now_url
+                 FROM ${offersTable}
+                 WHERE shop_now_url IS NOT NULL`,
+              );
+              return rows;
+            }
+            if (name === DEEPLINK_COLLECTION) {
+              const orPairs = (
+                (filter.$or as Array<Record<string, unknown>> | undefined) ?? []
+              ).map((entry) => ({
+                offer_id: Number(entry.offer_id),
+                merchant_id: Number(entry.merchant_id),
+              }));
+              if (orPairs.length === 0) return [];
+              const { rows } = await pool.query<Record<string, unknown>>(
+                `SELECT d.user_id, d.offer_id, d.merchant_id, d.source,
+                        d.destination_url, d.destination_hash, d.destination_hash_kind
+                 FROM ${deeplinksTable} d
+                 WHERE d.source IS DISTINCT FROM $1
+                   AND COALESCE(d.offer_id_kind, 'number') = 'number'
+                   AND EXISTS (
+                     SELECT 1
+                     FROM jsonb_to_recordset($2::jsonb) AS p(offer_id bigint, merchant_id bigint)
+                     WHERE d.offer_id = p.offer_id AND d.merchant_id = p.merchant_id
+                   )`,
+                [XTRA_CLICK_SOURCE, JSON.stringify(orPairs)],
+              );
+              return rows.map((row) => {
+                const mapped: Record<string, unknown> = {
+                  user_id: row.user_id,
+                  offer_id: row.offer_id,
+                  merchant_id: row.merchant_id,
+                  source: row.source,
+                  destination_url: row.destination_url,
+                };
+                if (
+                  row.destination_hash_kind !== null &&
+                  row.destination_hash_kind !== undefined
+                ) {
+                  mapped.destination_hash = row.destination_hash;
+                }
+                return mapped;
+              });
+            }
+            throw new Error(
+              `Unsupported Postgres shop-now readiness collection: "${name}"`,
+            );
+          });
+        },
+        async countDocuments(filter: Record<string, unknown>) {
+          if (name !== DEEPLINK_COLLECTION) {
+            throw new Error(
+              `Unsupported Postgres countDocuments collection: "${name}"`,
+            );
+          }
+          const createdAfter = (filter.createdAt as { $gte?: Date } | undefined)
+            ?.$gte;
+          const { rows } = await pool.query<{ cnt: number }>(
+            `SELECT COUNT(*)::int AS cnt
+             FROM ${deeplinksTable}
+             WHERE source IS DISTINCT FROM $1
+               AND created_at >= $2`,
+            [XTRA_CLICK_SOURCE, createdAfter ?? new Date(0)],
+          );
+          return rows[0]?.cnt ?? 0;
+        },
+      };
+    },
+  };
+}
+
+export async function loadShopNowPageReadinessPostgres(
+  pool: Pool,
+  now: Date,
+  env: NodeJS.ProcessEnv = process.env,
+  schema?: string,
+): Promise<ShopNowPageReadiness> {
+  return loadShopNowPageReadiness(
+    createShopNowReadinessPostgresDb(pool, schema),
+    now,
+    env,
+  );
+}
+
 export async function runShopNowPageReadinessCli(
   argv: readonly string[],
   env: NodeJS.ProcessEnv = process.env,
@@ -686,6 +793,61 @@ export async function runShopNowPageReadinessCli(
     console.log(USAGE);
     return 0;
   }
+
+  let usePostgres = false;
+  try {
+    usePostgres = isPostgresScriptStore(env);
+  } catch (error) {
+    console.error(
+      redactPostgresSecrets(
+        error instanceof Error ? error.message : String(error),
+        env.POSTGRES_URL,
+      ),
+    );
+    return 2;
+  }
+
+  if (usePostgres) {
+    let opened: ReturnType<typeof openScriptPgPool>;
+    try {
+      opened = openScriptPgPool(env);
+    } catch (error) {
+      console.error(
+        redactPostgresSecrets(
+          error instanceof Error ? error.message : String(error),
+          env.POSTGRES_URL,
+        ),
+      );
+      return 2;
+    }
+    console.error(
+      `check-shop-now-page-readiness: target ${opened.target.label} (read-only)`,
+    );
+    try {
+      const report = await loadShopNowPageReadinessPostgres(
+        opened.pool,
+        new Date(),
+        env,
+      );
+      console.log(
+        parsed.json
+          ? JSON.stringify(shopNowPageReadinessJson(report), null, 2)
+          : formatShopNowPageReadiness(report),
+      );
+      return 0;
+    } catch (error) {
+      console.error(
+        `check-shop-now-page-readiness failed: ${redactPostgresSecrets(
+          error instanceof Error ? error.message : String(error),
+          opened.url,
+        )}`,
+      );
+      return 1;
+    } finally {
+      await opened.pool.end().catch(() => undefined);
+    }
+  }
+
   const uri = env.MONGO_URI;
   if (!uri) {
     console.error('MONGO_URI is required (use a read-only user).');

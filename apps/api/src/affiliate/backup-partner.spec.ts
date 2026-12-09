@@ -8,6 +8,7 @@ import {
 import { Types } from 'mongoose';
 import { programmeRows } from 'src/test-support/offer-programme-rows';
 
+import { MongoAffiliateCatalogueAdapter } from './affiliate-catalogue.mongo.adapter';
 import {
   BACKUP_PARTNER_ENABLED_ENV,
   BackupPartnerResolver,
@@ -15,6 +16,22 @@ import {
   qualifiesForBackup,
 } from './backup-partner';
 import { memberTagUnavailable } from './member-tag';
+
+/**
+ * #6398 Part 7c: the catalogue adapter over these stand-in models. Nest sets
+ * the Brand model as a property; this spec builds the adapter itself.
+ */
+function catalogueOver(
+  offers: unknown,
+  brands: unknown,
+): MongoAffiliateCatalogueAdapter {
+  const adapter = new MongoAffiliateCatalogueAdapter(
+    offers as never,
+    {} as never,
+  );
+  Object.assign(adapter, { brands });
+  return adapter;
+}
 
 /**
  * #2880 — the same-tap backup partner: which failures qualify, the flag, and
@@ -205,8 +222,10 @@ describe('BackupPartnerResolver (#2880)', () => {
           : { source, isEnabled: () => true },
     };
     const resolver = new BackupPartnerResolver(
-      { findOne: offerFindOne, find: offerFind, exists: offerExists } as never,
-      { findById: brandFindById } as never,
+      catalogueOver(
+        { findOne: offerFindOne, find: offerFind, exists: offerExists },
+        { findById: brandFindById },
+      ),
       providers as never,
     );
     return { resolver, offerFind, offerFindOne, offerExists };

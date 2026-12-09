@@ -1,12 +1,9 @@
 import type { SupportContextType } from '@gogocash/contracts';
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
-
-import { MissionOrder } from '../offer/schemas/missing-order.schema';
-import { Withdraw } from '../withdraw/schemas/withdraw.schema';
+import { Types } from 'mongoose';
 
 import type { SupportContextSnapshot } from './schemas/support-message.schema';
+import { SupportInboxMemberRecordsPort } from './support-inbox-member-records.port';
 
 const EXACT_OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
 
@@ -51,14 +48,15 @@ function textOrNull(value: unknown): string | null {
  * The snapshot copies the source's own fields. `amount_minor` stays null:
  * neither source stores integer minor units, and converting would be
  * recomputing money (plan §5.8).
+ *
+ * Both reads go through `SupportInboxMemberRecordsPort` (#6468 Part 10b).
  */
 @Injectable()
 export class SupportChatContextService {
   constructor(
-    @InjectModel(MissionOrder.name)
-    private readonly missingOrders: Model<MissionOrder>,
-    @InjectModel(Withdraw.name)
-    private readonly withdraws: Model<Withdraw>,
+    // Not optional, so the type checker refuses a hand-built service
+    // without it.
+    private readonly records: SupportInboxMemberRecordsPort,
   ) {}
 
   async resolve(
@@ -75,16 +73,10 @@ export class SupportChatContextService {
     const owner = new Types.ObjectId(userId);
 
     if (context.type === 'missing_order') {
-      const row = (await this.missingOrders
-        .findOne({ _id: refId, user_id: owner })
-        .select({
-          status: 1,
-          currency: 1,
-          purchase_date: 1,
-          createdAt: 1,
-          'offer_snapshot.name': 1,
-        })
-        .lean()) as MissingOrderRow | null;
+      const row = (await this.records.findOwnClaimCard({
+        recordId: refId,
+        memberId: owner,
+      })) as MissingOrderRow | null;
       if (!row) throw contextNotFound();
       return {
         refId,
@@ -100,10 +92,10 @@ export class SupportChatContextService {
     }
 
     if (context.type === 'withdrawal') {
-      const row = (await this.withdraws
-        .findOne({ _id: refId, user_id: owner })
-        .select({ status: 1, currency: 1, createdAt: 1 })
-        .lean()) as WithdrawRow | null;
+      const row = (await this.records.findOwnWithdrawalCard({
+        recordId: refId,
+        memberId: owner,
+      })) as WithdrawRow | null;
       if (!row) throw contextNotFound();
       return {
         refId,

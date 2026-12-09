@@ -10,6 +10,7 @@ import {
   ConversionSchema,
 } from 'src/withdraw/schemas/conversion.schema';
 import { signedWalletAdjustment } from 'src/withdraw/withdraw-wallet-ledger';
+import { MongoAdminActivityAdapter } from '../activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -26,6 +27,7 @@ import {
   ScheduledRewardSchema,
 } from './schemas/scheduled-reward.schema';
 import { RewardListService } from './reward-list.service';
+import { MongoRewardListAdapter } from './reward-list.mongo.adapter';
 import {
   RewardKeyRefusal,
   RewardKeyRefusalSchema,
@@ -142,14 +144,18 @@ describeLocalMongo(
         },
       );
       service = new RewardListService(
-        userModel as never,
-        adjustmentModel as never,
-        conversionModel as never,
-        connection as never,
-        new AdminActivityService(activityModel as never),
-        scheduledModel as never,
-        refusalModel as never,
-        releaseModel as never,
+        new MongoRewardListAdapter(
+          userModel as never,
+          adjustmentModel as never,
+          conversionModel as never,
+          connection as never,
+          new AdminActivityService(
+            new MongoAdminActivityAdapter(activityModel as never),
+          ),
+          scheduledModel as never,
+          refusalModel as never,
+          releaseModel as never,
+        ),
       );
     });
 
@@ -338,7 +344,9 @@ describeLocalMongo(
           userModel: userModel as never,
           walletAdjustmentModel: adjustmentModel as never,
           connection,
-          adminActivity: new AdminActivityService(activityModel as never),
+          adminActivity: new AdminActivityService(
+            new MongoAdminActivityAdapter(activityModel as never),
+          ),
         },
         {
           userId: a,

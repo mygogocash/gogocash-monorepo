@@ -6,7 +6,10 @@ import {
 } from '@nestjs/common';
 import { Types } from 'mongoose';
 
-import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import {
+  MongoTransactionAdapter,
+  mongoSessionOf,
+} from 'src/data-access/transaction.mongo.adapter';
 
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import {
@@ -86,8 +89,15 @@ function makeService(
   };
   const involveShopModel = { find: jest.fn(() => lean(sources)) };
   const offerModel = { find: jest.fn(() => lean([PROGRAMME])) };
+  const recordedSessions: unknown[] = [];
   const activity = {
-    appendRequired: opts.append ?? jest.fn().mockResolvedValue(undefined),
+    appendRequiredInTx:
+      opts.append ??
+      jest.fn(async (_entry: unknown, tx: unknown) => {
+        if (tx && typeof tx === 'object' && 'kind' in tx) {
+          recordedSessions.push(mongoSessionOf(tx as never));
+        }
+      }),
   };
   const session = {
     withTransaction: jest.fn(async (fn: () => Promise<void>) => fn()),
@@ -117,6 +127,7 @@ function makeService(
     activity,
     session,
     transactions,
+    recordedSessions,
   };
 }
 
@@ -160,7 +171,7 @@ describe('ShopLinksXtraImportService (#2835)', () => {
       ]);
       expect(preview.plan_hash).toMatch(/^[a-f0-9]{64}$/);
       expect(shopLinkModel.bulkWrite).not.toHaveBeenCalled();
-      expect(activity.appendRequired).not.toHaveBeenCalled();
+      expect(activity.appendRequiredInTx).not.toHaveBeenCalled();
     });
 
     it('refuses a country outside the admin scope', async () => {
@@ -194,11 +205,17 @@ describe('ShopLinksXtraImportService (#2835)', () => {
         xtra_valid_until: new Date('2099-12-31T00:00:00Z'),
         admin_edited_at: null,
       };
-      const { service, shopLinkModel, activity, session, transactions } =
-        makeService({
-          sources: [xtraRow(1, 'alpha'), xtraRow(2, 'beta', 0.02)],
-          existing: [current],
-        });
+      const {
+        service,
+        shopLinkModel,
+        activity,
+        session,
+        transactions,
+        recordedSessions,
+      } = makeService({
+        sources: [xtraRow(1, 'alpha'), xtraRow(2, 'beta', 0.02)],
+        existing: [current],
+      });
       const { plan_hash } = await service.preview({ country: 'TH' }, HQ_ACCESS);
 
       const result = await service.apply(
@@ -240,7 +257,7 @@ describe('ShopLinksXtraImportService (#2835)', () => {
         updated_by: 'admin-1',
       });
       expect(ops[1].updateOne.update.$set).not.toHaveProperty('enabled');
-      expect(activity.appendRequired).toHaveBeenCalledWith(
+      expect(activity.appendRequiredInTx).toHaveBeenCalledWith(
         expect.objectContaining({
           action: 'shop_link.xtra_imported',
           entity_type: 'shop_link',
@@ -253,8 +270,9 @@ describe('ShopLinksXtraImportService (#2835)', () => {
             skipped: 0,
           }),
         }),
-        session,
+        expect.objectContaining({ kind: 'transaction-token' }),
       );
+      expect(recordedSessions[0]).toBe(session);
       expect(transactions.run).toHaveBeenCalledTimes(1);
       expect(session.endSession).toHaveBeenCalled();
     });
@@ -273,7 +291,7 @@ describe('ShopLinksXtraImportService (#2835)', () => {
 
       expect(result).toMatchObject({ created: 0, updated: 0, skipped: 1 });
       expect(shopLinkModel.bulkWrite).not.toHaveBeenCalled();
-      expect(activity.appendRequired).toHaveBeenCalledTimes(1);
+      expect(activity.appendRequiredInTx).toHaveBeenCalledTimes(1);
     });
 
     // #3130: the Xtra feed carries a pre-minted partner link with no member
@@ -341,7 +359,7 @@ describe('ShopLinksXtraImportService (#2835)', () => {
       await expect(attempt).rejects.toThrow(SHOP_LINK_INDEXES_NOT_READY);
       expect(transactions.run).not.toHaveBeenCalled();
       expect(shopLinkModel.bulkWrite).not.toHaveBeenCalled();
-      expect(activity.appendRequired).not.toHaveBeenCalled();
+      expect(activity.appendRequiredInTx).not.toHaveBeenCalled();
     });
 
     it('given the same feed imported twice > the second run adds nothing', async () => {
@@ -409,7 +427,7 @@ describe('ShopLinksXtraImportService (#2835)', () => {
         ),
       ).rejects.toBeInstanceOf(ConflictException);
       expect(shopLinkModel.bulkWrite).not.toHaveBeenCalled();
-      expect(activity.appendRequired).not.toHaveBeenCalled();
+      expect(activity.appendRequiredInTx).not.toHaveBeenCalled();
     });
 
     it('given a parallel import added the same shop first > aborts with a conflict, not a duplicate', async () => {
@@ -431,7 +449,7 @@ describe('ShopLinksXtraImportService (#2835)', () => {
           ACTOR,
         ),
       ).rejects.toBeInstanceOf(ConflictException);
-      expect(activity.appendRequired).not.toHaveBeenCalled();
+      expect(activity.appendRequiredInTx).not.toHaveBeenCalled();
     });
 
     it('given an admin edited a row during the import > aborts rather than overwriting it', async () => {
@@ -467,7 +485,7 @@ describe('ShopLinksXtraImportService (#2835)', () => {
           ACTOR,
         ),
       ).rejects.toBeInstanceOf(ConflictException);
-      expect(activity.appendRequired).not.toHaveBeenCalled();
+      expect(activity.appendRequiredInTx).not.toHaveBeenCalled();
     });
 
     it('lets any other write error through unchanged', async () => {

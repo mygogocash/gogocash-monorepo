@@ -3,6 +3,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RolesGuard } from '../roles.guard';
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from './admin-activity.mongo.adapter';
 import { AdminActivityModule } from './admin-activity.module';
 
 describe('AdminActivityModule', () => {
@@ -16,7 +17,12 @@ describe('AdminActivityModule', () => {
 
     expect(imports.some((entry) => entry?.module === JwtModule)).toBe(true);
     expect(providers).toEqual(
-      expect.arrayContaining([AuthAdminGuard, RolesGuard, RateLimitGuard]),
+      expect.arrayContaining([
+        AuthAdminGuard,
+        RolesGuard,
+        RateLimitGuard,
+        ADMIN_ACTIVITY_PORT_PROVIDER,
+      ]),
     );
   });
 });

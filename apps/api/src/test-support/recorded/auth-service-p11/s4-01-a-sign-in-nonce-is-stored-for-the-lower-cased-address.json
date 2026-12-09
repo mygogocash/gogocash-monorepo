@@ -1,0 +1,74 @@
+{
+  "call": {
+    "site": "S4",
+    "address": "  0x5d5c99EdF529335160FF180fA141Dd4967fc00D2  "
+  },
+  "output": {
+    "answer": {
+      "nonce": "<nonce>",
+      "isHex32": true
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "insert",
+          "body": {
+            "insert": "siwenonces",
+            "documents": [
+              {
+                "nonce": "<nonce>",
+                "address": "0x5d5c99edf529335160ff180fa141dd4967fc00d2",
+                "_id": {
+                  "$oid": "<new-id-1>"
+                },
+                "createdAt": {
+                  "$date": {
+                    "$numberLong": "1907643600000"
+                  }
+                },
+                "updatedAt": {
+                  "$date": {
+                    "$numberLong": "1907643600000"
+                  }
+                },
+                "__v": {
+                  "$numberInt": "0"
+                }
+              }
+            ],
+            "ordered": true
+          }
+        }
+      ],
+      "rows": [
+        {
+          "collection": "siwenonces",
+          "op": "inserted",
+          "row": {
+            "__v": {
+              "$numberInt": "0"
+            },
+            "_id": {
+              "$oid": "<new-id-1>"
+            },
+            "address": "0x5d5c99edf529335160ff180fa141dd4967fc00d2",
+            "createdAt": {
+              "$date": {
+                "$numberLong": "1907643600000"
+              }
+            },
+            "nonce": "<nonce>",
+            "updatedAt": {
+              "$date": {
+                "$numberLong": "1907643600000"
+              }
+            }
+          }
+        }
+      ],
+      "logs": []
+    }
+  }
+}

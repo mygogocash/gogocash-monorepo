@@ -47,7 +47,7 @@ name and PASS/FAIL counts.
 
 ## Lessons learned
 
-<!-- One line pointing at a new docs/agents/lessons/<area>/ file, or `none`. -->
+<!-- Default: none. Do NOT add per-PR lesson files or harvest review comments; only add a docs/agents/lessons/<area>/ file for a permanent repo-wide architectural invariant (see knowledge/practice/agent-lessons.md). -->
 
 - none
 

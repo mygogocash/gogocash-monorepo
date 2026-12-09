@@ -444,8 +444,8 @@ function markdownTableCell(value, fallback = "—") {
       : String(value);
   return raw
     .replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")
+    .replace(/\\/g, "\\\\")
     .replace(/&/g, "&amp;")
-    .replace(/\\/g, "&#92;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/`/g, "&#96;")

@@ -6,6 +6,7 @@ import mongoose, { type Connection, Types } from 'mongoose';
 
 import { Offer } from 'src/offer/entities/offer.entity';
 import { OfferSchema } from 'src/offer/schemas/offer.schema';
+import { MongoReferralProgrammeAdapter } from 'src/point/referral-programme.mongo.adapter';
 import { ReferralProgrammeService } from 'src/point/referral-programme.service';
 import { Quest, QuestSchema } from 'src/point/schemas/quest.schema';
 import {
@@ -548,11 +549,13 @@ describeLocalMongo(
       // The settings are read on the unmonitored connection.
       const programme = options.programme
         ? new ReferralProgrammeService(
-            seed.model(FeeRate.name, FeeRateSchema) as never,
-            seed.model(
-              ReferralProgramme.name,
-              ReferralProgrammeSchema,
-            ) as never,
+            new MongoReferralProgrammeAdapter(
+              seed.model(FeeRate.name, FeeRateSchema) as never,
+              seed.model(
+                ReferralProgramme.name,
+                ReferralProgrammeSchema,
+              ) as never,
+            ),
           )
         : undefined;
       return new TasksService(

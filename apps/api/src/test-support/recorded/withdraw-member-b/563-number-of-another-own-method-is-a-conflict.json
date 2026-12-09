@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/withdraw/methods/64050c000000000000000002",
+    "body": {
+      "account_no": "1111111111",
+      "account_name": "Synthetic Holder 1",
+      "bank_name": "Synthetic Bank",
+      "bank_code": "000",
+      "is_default": true
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "193",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c1-hcsIoQMS+Pn4Cd6+PJA1HTJGWTo\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This payout method is already saved.",
+      "code": "WITHDRAW_METHOD_DUPLICATE",
+      "timestamp": "2099-11-15T14:23:00.000Z",
+      "path": "/withdraw/methods/64050c000000000000000002"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find withdrawmethods {\"find\":\"withdrawmethods\",\"filter\":{\"_id\":{\"$oid\":\"64050c000000000000000002\"},\"user_id\":{\"$oid\":\"64052b000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify withdrawmethods {\"findAndModify\":\"withdrawmethods\",\"query\":{\"_id\":{\"$oid\":\"64050c000000000000000002\"},\"user_id\":{\"$oid\":\"64052b000000000000000001\"}},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"account_no\":\"1111111111\",\"account_name\":\"Synthetic Holder 1\",\"bank_name\":\"Synthetic Bank\",\"bank_code\":\"000\",\"is_default\":true,\"needs_update_at\":null,\"needs_update_reason\":null,\"updatedAt\":{\"$date\":\"2099-11-15T14:23:00.000Z\"}}}}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /withdraw/methods/64050c000000000000000002 -> 409: This payout method is already saved.",
+          "ConflictException: This payout method is already saved."
+        ]
+      }
+    ],
+    "balanceGate": []
+  }
+}

@@ -8,16 +8,24 @@ import {
   recordReferralVisitStep,
   referralVisitFurthestStep,
 } from './referral-visit';
+import { MongoReferralAdapter } from './referral.mongo.adapter';
 
 const VIEW_ID = 'c:abc123def456';
 const NOW = new Date('2026-09-15T04:00:00.000Z'); // 11:00 in Bangkok
 const MS_DAY = 86_400_000;
 
+/* #6467 Part 6: the helper writes through the port, here over the mocks. */
+function withPort<D extends { visitModel: unknown; funnelModel: unknown }>(
+  deps: D,
+) {
+  return { ...deps, referrals: MongoReferralAdapter.over(deps) };
+}
+
 function models(before: { steps_reached?: string[] } | null = null) {
-  return {
+  return withPort({
     visitModel: { findOneAndUpdate: jest.fn().mockResolvedValue(before) },
     funnelModel: { updateOne: jest.fn().mockResolvedValue({}) },
-  };
+  });
 }
 
 function baseInput() {
@@ -280,14 +288,14 @@ describe('recordReferralVisitStep', () => {
    * error in front of someone deciding whether to sign up.
    */
   it('given the database fails > then it never throws', async () => {
-    const deps = {
+    const deps = withPort({
       funnelModel: {
         updateOne: jest.fn().mockRejectedValue(new Error('down')),
       },
       visitModel: {
         findOneAndUpdate: jest.fn().mockRejectedValue(new Error('down')),
       },
-    };
+    });
     await expect(
       recordReferralVisitStep(deps, baseInput()),
     ).resolves.toBeUndefined();
@@ -452,10 +460,10 @@ function fakeVisits(seed: Row[] = []) {
   );
 
   return {
-    deps: {
+    deps: withPort({
       funnelModel: { updateOne: jest.fn().mockResolvedValue({}) },
       visitModel: { findOneAndUpdate },
-    },
+    }),
     rows,
     raceOnNextInsert(row: Row): void {
       competingInsert = row;
@@ -629,7 +637,7 @@ describe('recordReferralVisitStep on a record that already exists', () => {
     const duplicate = Object.assign(new Error('E11000 duplicate key error'), {
       code: 11000,
     });
-    const deps = {
+    const deps = withPort({
       funnelModel: { updateOne: jest.fn().mockResolvedValue({}) },
       visitModel: {
         findOneAndUpdate: jest
@@ -638,7 +646,7 @@ describe('recordReferralVisitStep on a record that already exists', () => {
           .mockResolvedValueOnce(null)
           .mockRejectedValueOnce(duplicate),
       },
-    };
+    });
 
     await expect(
       recordReferralVisitStep(deps, baseInput()),

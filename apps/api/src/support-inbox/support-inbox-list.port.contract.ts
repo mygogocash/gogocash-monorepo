@@ -86,6 +86,12 @@ export interface SupportInboxListContractHarness {
   storeMember(row: StoredMemberFixture): Promise<void>;
   /** A port whose database fails every read. */
   brokenPort(): SupportInboxListPort;
+  /**
+   * True on PostgreSQL where `users.username` (`0005_core_users.sql`) is typed
+   * `text` and cannot store non-text values (`4417`). MongoDB runs with this
+   * unset so the non-text check still runs.
+   */
+  omitNonTextUserFields?: boolean;
 }
 
 export type StoredThreadFixture = {
@@ -1445,7 +1451,9 @@ export function describeSupportInboxListPortContract(
           email: 'made-up@example.invalid',
         });
         await h.storeMember({ _id: MEMBER(2) });
-        await h.storeMember({ _id: MEMBER(3), username: 4417 });
+        if (!h.omitNonTextUserFields) {
+          await h.storeMember({ _id: MEMBER(3), username: 4417 });
+        }
         await h.storeMember({ _id: MEMBER(4), username: 'not asked for' });
         // Member 5 does not exist.
 
@@ -1454,20 +1462,21 @@ export function describeSupportInboxListPortContract(
           .usernamesByUserId([
             MEMBER(1),
             MEMBER(2),
-            MEMBER(3),
+            ...(h.omitNonTextUserFields ? [] : [MEMBER(3)]),
             MEMBER(5),
             MEMBER(1),
             '',
           ]);
         for (const row of rows) expectExactPortRow(row, ['userId', 'username']);
+        const expected = new Map([
+          [MEMBER(1), USERNAME],
+          [MEMBER(2), ''],
+        ]);
+        if (!h.omitNonTextUserFields) expected.set(MEMBER(3), '');
         expect(new Map(rows.map((row) => [row.userId, row.username]))).toEqual(
-          new Map([
-            [MEMBER(1), USERNAME],
-            [MEMBER(2), ''],
-            [MEMBER(3), ''],
-          ]),
+          expected,
         );
-        expect(rows).toHaveLength(3);
+        expect(rows).toHaveLength(h.omitNonTextUserFields ? 2 : 3);
       });
 
       it('answers nothing for no member, or only empty ids', async () => {

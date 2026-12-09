@@ -1,0 +1,54 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/release-quarantined-conversion",
+    "body": {
+      "conversion_id": "abc"
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "138",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8a-zVHC+HPc4CKnjoaW9Jju+jXzaxE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2026-11-15T16:52:00.000Z",
+      "path": "/admin/release-quarantined-conversion"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      }
+    ],
+    "rows": {},
+    "calls": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/release-quarantined-conversion -> 500: Cast to Number failed for value \"abc\" (type string) at path \"conversion_id\" for model \"Conversion\"",
+          "CastError: Cast to Number failed for value \"abc\" (type string) at path \"conversion_id\" for model \"Conversion\""
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

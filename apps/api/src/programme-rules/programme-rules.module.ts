@@ -7,11 +7,15 @@ import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { AdminRoleModule } from 'src/admin/roles/admin-role.module';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 
 import { ProgrammeRulesController } from './programme-rules.controller';
-import { PROGRAMME_RULES_PORT_PROVIDER } from './programme-rules.mongo.adapter';
+import { MongoProgrammeRulesAdapter } from './programme-rules.mongo.adapter';
+import { ProgrammeRulesPort } from './programme-rules.port';
+import { PostgresProgrammeRulesAdapter } from './programme-rules.postgres.adapter';
 import { ProgrammeRulesService } from './programme-rules.service';
 import {
   ProgrammeRulesRecord,
@@ -26,6 +30,7 @@ import {
  */
 @Module({
   imports: [
+    DataAccessModule,
     JwtModule.register({ secret: process.env.JWT_ADMIN_SECRET }),
     AdminActivityModule,
     AdminScopeModule,
@@ -38,7 +43,11 @@ import {
   ],
   controllers: [ProgrammeRulesController],
   providers: [
-    PROGRAMME_RULES_PORT_PROVIDER,
+    ...createStorePortProvider(
+      ProgrammeRulesPort,
+      MongoProgrammeRulesAdapter,
+      (pool) => new PostgresProgrammeRulesAdapter(pool),
+    ),
     ProgrammeRulesService,
     AuthAdminGuard,
     RolesGuard,

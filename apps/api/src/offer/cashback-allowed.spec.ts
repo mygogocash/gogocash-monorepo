@@ -645,6 +645,35 @@ describe('assertInvolveCardAllowsCashback (#3118 follow-up)', () => {
 
     await expect(check()).resolves.toBeUndefined();
   });
+
+  it('C9: checks multiple wrapped programme IDs concurrently once the card row clears', async () => {
+    const seen: number[] = [];
+    let releaseFirst: (() => void) | undefined;
+    const firstBlocked = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const fakeModel = {
+      exists: jest.fn(async (filter: { offer_id: number }) => {
+        seen.push(filter.offer_id);
+        if (filter.offer_id === 5001) {
+          await firstBlocked;
+        }
+        return null;
+      }),
+      distinct: jest.fn(async () => [5001, 5002]),
+    };
+
+    const pending = assertInvolveCardAllowsCashback(
+      fakeModel as unknown as Parameters<
+        typeof assertInvolveCardAllowsCashback
+      >[0],
+      CARD_ID,
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(seen).toEqual([CARD_ID, 5001, 5002]);
+    releaseFirst?.();
+    await expect(pending).resolves.toBeUndefined();
+  });
 });
 
 describe('involveProgrammeForbidsCashback (#3118 follow-up)', () => {

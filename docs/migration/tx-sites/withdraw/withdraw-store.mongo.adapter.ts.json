@@ -1,0 +1,95 @@
+{
+  "file": "withdraw/withdraw-store.mongo.adapter.ts",
+  "wrappers": [
+    {
+      "name": "runSerializedWithdraw",
+      "file": "withdraw/withdraw-store.mongo.adapter.ts",
+      "reach": "public"
+    }
+  ],
+  "sites": [
+    {
+      "kind": "wrapper",
+      "file": "withdraw/withdraw-store.mongo.adapter.ts",
+      "enclosing": "MongoWithdrawStoreAdapter.runSerializedWithdraw",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [
+        "userModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "refuseIfMerged",
+        "work"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "withdraw/withdraw-store.mongo.adapter.ts",
+      "enclosing": "MongoWithdrawStoreAdapter.rollbackUnconfirmedChainRecord",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [
+        "gogopassBenefitRedemptionModel",
+        "withdrawModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "withdraw/withdraw-store.mongo.adapter.ts",
+      "enclosing": "MongoWithdrawStoreAdapter.correctPayoutDetailsInTx",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [
+        "withdrawMethodModel",
+        "withdrawModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [],
+      "unresolved": false
+    },
+    {
+      "kind": "opening",
+      "file": "withdraw/withdraw-store.mongo.adapter.ts",
+      "enclosing": "MongoWithdrawStoreAdapter.writeConversionRewardAsConversion",
+      "via": "withTransaction",
+      "ordinal": 1,
+      "models": [
+        "conversionModel",
+        "rewardKeyRefusalModel",
+        "rewardKeyReleaseModel",
+        "userModel",
+        "walletAdjustmentModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "assertRewardKeyOpen",
+        "recordPayoutSource",
+        "refuseIfMerged",
+        "this.adminActivity.appendRequired"
+      ],
+      "unresolved": false
+    },
+    {
+      "kind": "wrapper-caller",
+      "file": "withdraw/withdraw-store.mongo.adapter.ts",
+      "enclosing": "MongoWithdrawStoreAdapter.grantRewardRecord",
+      "via": "commitWalletAdjustment",
+      "ordinal": 1,
+      "models": [
+        "conversionModel",
+        "rewardKeyRefusalModel",
+        "rewardKeyReleaseModel"
+      ],
+      "collections": [],
+      "sessionPassedTo": [
+        "assertRewardKeyOpen"
+      ],
+      "unresolved": false
+    }
+  ]
+}

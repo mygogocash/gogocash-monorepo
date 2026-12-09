@@ -120,6 +120,7 @@ export function DashboardInsightRangeControl({
   presetDates = dashboardPresetDates,
 }: Props) {
   const custom = parseCustomRange(value);
+  // eslint-disable-next-line react-hooks/purity -- whether the range is a calendar month depends on today
   const monthSelection = matchCalendarMonthRange(value, new Date());
   const [prevValue, setPrevValue] = useState(value);
   const [from, setFrom] = useState<string>(
@@ -132,6 +133,7 @@ export function DashboardInsightRangeControl({
   // a preset fills the inputs with that window; a custom range shows its own.
   if (value !== prevValue) {
     setPrevValue(value);
+    // eslint-disable-next-line react-hooks/purity -- a preset fills the inputs with the window ending today
     const next = presetDates(value, new Date());
     setFrom(next.from);
     setTo(next.to);

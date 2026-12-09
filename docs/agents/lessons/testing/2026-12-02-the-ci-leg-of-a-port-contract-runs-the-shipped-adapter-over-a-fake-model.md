@@ -1,0 +1,5 @@
+# The CI leg of a port contract runs the shipped adapter over a fake model
+
+- Lesson: Run the shared port contract in a plain `*.spec.ts` on the shipped Mongo adapter, constructed over an in-memory model that reads every filter with `src/test-support/mongo-filter-match.ts` and never casts (the pattern of `ads/rewarded-ad-permit.port.contract.fake.spec.ts`). Do not run it on a hand-written port fake that implements the port itself: nothing else uses that fake, so it pins only itself. Have the fake model answer a document with `toObject()` that fills the schema defaults, and `.lean()` with the row as stored, so a lean read is caught too.
+- Why: In #7385 the first build ran `FakeEmailOtp` and `FakeReauthProof` in CI. Of 41 adapter mutants, 13 left every spec that PR CI runs green, among them the guess budget's address filter, its `verified` filter and the spend's `issued_at` bound. The real-MongoDB leg that killed them runs only on demand and nightly, after merge. With the adapters on a fake model, the same three mutants fail the CI leg.
+- Source: #7385

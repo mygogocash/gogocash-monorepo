@@ -1,0 +1,30 @@
+{
+  "call": {
+    "service": "MyCashbackClaimService",
+    "method": "requestEmailClaim",
+    "gate": "lifted"
+  },
+  "output": {
+    "error": {
+      "name": "BadRequestException",
+      "message": "Invalid user",
+      "status": 400,
+      "response": {
+        "message": "Invalid user",
+        "error": "Bad Request",
+        "statusCode": 400
+      }
+    }
+  },
+  "effects": {
+    "codeRows": [],
+    "memberRows": [],
+    "accountRows": [],
+    "emails": [],
+    "codeHashes": [],
+    "phoneTokens": [],
+    "warnings": [],
+    "errors": [],
+    "commands": []
+  }
+}

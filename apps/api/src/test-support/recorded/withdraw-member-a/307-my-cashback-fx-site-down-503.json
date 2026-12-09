@@ -1,0 +1,57 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/check-my-cashback"
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "content-length": "156",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9c-mc7wwQ5WaM0L/NHeBylMNCGutG8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 503,
+      "message": "Currency conversion temporarily unavailable (USD)",
+      "timestamp": "2099-11-15T10:07:00.000Z",
+      "path": "/withdraw/check-my-cashback"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find usermycashbacks {\"find\":\"usermycashbacks\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"640527000000000000000001\"},{\"$oid\":\"640527000000000000000002\"}]}}}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640522000000000000000001\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "console.warn",
+        "args": [
+          "FX rates for USD: the exchange-rate site failed (FX site unreachable); serving the last good table while it is under 24 h old and asking again every 60 s"
+        ]
+      },
+      {
+        "via": "console.error",
+        "args": [
+          "Error fetching exchange rates for USD:",
+          {
+            "error": "Error",
+            "message": "FX site unreachable"
+          }
+        ]
+      },
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/check-my-cashback -> 503: Currency conversion temporarily unavailable (USD)",
+          "HttpException: Currency conversion temporarily unavailable (USD)"
+        ]
+      }
+    ],
+    "fx": [
+      "https://api.exchangerate-api.com/v4/latest/USD"
+    ],
+    "outside": []
+  }
+}

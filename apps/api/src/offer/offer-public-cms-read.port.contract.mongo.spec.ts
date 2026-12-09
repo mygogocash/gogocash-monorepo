@@ -1,4 +1,5 @@
 import mongoose, { type Connection, type Model } from 'mongoose';
+import { MongoBrandReadAdapter } from 'src/brand/brand-read.mongo.adapter';
 
 import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
 import {
@@ -125,7 +126,7 @@ describeLocalMongo(
         over.topbrandconfigs,
         over.landingrailconfigs,
         over.offers,
-        over.brands,
+        MongoBrandReadAdapter.forPublicReads(over.brands),
         over.conversions,
         over.specific_page_banners,
       );

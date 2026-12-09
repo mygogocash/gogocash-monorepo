@@ -11,6 +11,7 @@ import {
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
 
+import { MongoAdminActivityAdapter } from '../activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -77,7 +78,7 @@ describeLocalMongo(
     const serviceOn = () =>
       new PartnerListsService(
         new MongoPartnerListsAdapter(baselines),
-        new AdminActivityService(activity),
+        new AdminActivityService(new MongoAdminActivityAdapter(activity)),
         new MongoTransactionAdapter(connection),
       );
     const storedBaselines = () => baselines.collection.find().toArray();

@@ -55,6 +55,7 @@
       "find usermycashbacks {\"find\":\"usermycashbacks\",\"filter\":{\"_id\":{\"$in\":[{\"$oid\":\"686502000000000000000016\"},{\"$oid\":\"686502000000000000000015\"}]}}}",
       "find usermycashbacks {\"find\":\"usermycashbacks\",\"filter\":{\"_id\":{\"$oid\":\"686501000000000000000005\"}},\"projection\":{\"withdrawalPassword\":0},\"limit\":1,\"singleBatch\":true}",
       "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"686501000000000000000005\"}},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"686501000000000000000005\"}},\"projection\":{\"market\":1},\"limit\":1,\"singleBatch\":true}",
       "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2026-11-15T09:10:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"usermycashback.detail_viewed\",\"entity_type\":\"usermycashback\",\"entity_id\":\"686501000000000000000005\",\"summary\":\"Viewed MyCashback profile\",\"metadata\":{\"result_count\":2,\"query_kind\":\"empty\",\"query_len\":0,\"subject_ids\":[\"686502000000000000000015\",\"686502000000000000000016\"]},\"access_kind\":\"read\",\"expire_at\":{\"$date\":\"2027-11-15T09:10:00.000Z\"},\"_id\":{\"$oid\":\"6af976e80305060402000001\"},\"__v\":0}],\"ordered\":true}"
     ],
     "commands": [
@@ -84,6 +85,21 @@
         "limit": 1,
         "sort": null,
         "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "686501000000000000000005"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "market": 1
+        },
         "session": "no transaction"
       },
       {

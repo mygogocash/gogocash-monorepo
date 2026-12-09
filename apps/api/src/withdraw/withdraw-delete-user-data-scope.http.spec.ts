@@ -11,14 +11,17 @@ import { RolesGuard } from 'src/admin/roles.guard';
 import { ADMIN_GEO_OUT_OF_SCOPE } from 'src/admin/scope/admin-geo-scope';
 import { AdminRegion } from 'src/admin/scope/admin-region.schema';
 import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
+import { ADMIN_SCOPE_PORT_PROVIDER } from 'src/admin/scope/admin-scope.mongo.adapter';
 import { UserAdmin } from 'src/admin/user-admin/schemas/user-admin.schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import { PlayIntegrityGuard } from 'src/play-integrity/play-integrity.guard';
+import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import { User } from 'src/user/schemas/user.schema';
 import { AdminMemberErasureService } from './admin-member-erasure.service';
+import { ADMIN_MEMBER_ERASURE_PORT_PROVIDER } from './admin-member-erasure.mongo.adapter';
 import { UserContactOtpService } from './user-contact-otp.service';
 import { WithdrawController } from './withdraw.controller';
 import { WithdrawService } from './withdraw.service';
@@ -60,7 +63,10 @@ describe('POST /withdraw/delete-user-data applies the admin country scope (#4422
     endSession: jest.fn(),
   };
   const connection = { startSession: jest.fn() };
-  const adminActivity = { appendRequired: jest.fn(), appendRead: jest.fn() };
+  const adminActivity = {
+    appendRequiredInTx: jest.fn(),
+    appendRead: jest.fn(),
+  };
   const analytics = { capture: jest.fn() };
   // The admin_regions store behind AdminScopeService: the boot seed (updateOne)
   // and listRegions (find). No rows are stored, so listRegions answers SEA.
@@ -94,7 +100,10 @@ describe('POST /withdraw/delete-user-data applies the admin country scope (#4422
       controllers: [WithdrawController],
       providers: [
         AdminMemberErasureService,
+        ADMIN_MEMBER_ERASURE_PORT_PROVIDER,
+        TRANSACTION_PORT_PROVIDER,
         AdminScopeService,
+        ADMIN_SCOPE_PORT_PROVIDER,
         {
           provide: getModelToken(AdminRegion.name),
           useValue: adminRegionModel,
@@ -142,7 +151,7 @@ describe('POST /withdraw/delete-user-data applies the admin country scope (#4422
       deletion_requested_at: new Date(),
       deletion_scheduled_for: new Date(),
     });
-    adminActivity.appendRequired.mockResolvedValue(undefined);
+    adminActivity.appendRequiredInTx.mockResolvedValue(undefined);
     adminActivity.appendRead.mockResolvedValue(undefined);
     analytics.capture.mockResolvedValue(undefined);
   });
@@ -158,7 +167,7 @@ describe('POST /withdraw/delete-user-data applies the admin country scope (#4422
     expect(response.body.message).toBe(ADMIN_GEO_OUT_OF_SCOPE);
     expect(connection.startSession).not.toHaveBeenCalled();
     expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
-    expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+    expect(adminActivity.appendRequiredInTx).not.toHaveBeenCalled();
     expect(analytics.capture).not.toHaveBeenCalled();
   });
 
@@ -177,6 +186,6 @@ describe('POST /withdraw/delete-user-data applies the admin country scope (#4422
       mergedAccountIds: [],
     });
     expect(userModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
-    expect(adminActivity.appendRequired).toHaveBeenCalledTimes(1);
+    expect(adminActivity.appendRequiredInTx).toHaveBeenCalledTimes(1);
   });
 });

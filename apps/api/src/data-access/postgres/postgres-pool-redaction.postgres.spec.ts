@@ -5,7 +5,6 @@ import { inspect } from 'node:util';
 
 import { Logger } from '@nestjs/common';
 
-import { PrismaPg } from '@prisma/adapter-pg';
 import pg from 'pg';
 
 import {
@@ -14,7 +13,20 @@ import {
   startLocalServer,
   type LocalServer,
 } from '../../test-support/local-postgres';
+import { DuplicateKeyError } from '../duplicate-key.error';
+import {
+  DirectPgTransactionAdapter,
+  pgDirectExecutorOf,
+  pgSql,
+  wrapPgExecutor,
+} from './pg-sql';
 import { createPostgresPool } from './postgres-pool';
+import {
+  postgresExecutorOf,
+  PostgresTransactionAdapter,
+} from './transaction.postgres.adapter';
+import { isRetryableTransactionError, sqlStateOf } from './transaction-retry';
+import { uniqueViolationName } from './unique-violation-name';
 
 /**
  * Leak test for the production pool against the throwaway PostgreSQL.
@@ -534,94 +546,78 @@ describeLive('Postgres pool redaction on PostgreSQL 19', () => {
     }
   }, 20_000);
 
-  it('adapter-pg maps 23505 to the constraint name and 40001 and 40P01 so a retry can read them', async () => {
+  it('direct pg executors and transaction adapters map 23505 to the constraint name and preserve 40001/40P01 without leaking secrets', async () => {
     const pool = openPool(fields({}));
-    const factory = new PrismaPg(
-      pool as unknown as ConstructorParameters<typeof PrismaPg>[0],
-    );
-    const adapter = await factory.connect();
+    const executor = wrapPgExecutor(pool);
+    const directTx = new DirectPgTransactionAdapter(pool, { maxAttempts: 1 });
+    const txAdapter = new PostgresTransactionAdapter(pool);
     try {
-      await adapter.executeRaw({
-        sql: `CREATE TABLE zz_adapter_email (
+      await executor.execute(
+        pgSql`CREATE TABLE zz_adapter_email (
           id integer PRIMARY KEY,
           email text NOT NULL,
           CONSTRAINT zz_adapter_email_key UNIQUE (email)
         )`,
-        args: [],
-        argTypes: [],
-      });
-      await adapter.executeRaw({
-        sql: `INSERT INTO zz_adapter_email (id, email) VALUES (1, '${EMAIL}')`,
-        args: [],
-        argTypes: [],
-      });
-      const duplicate = await capture(() =>
-        adapter.executeRaw({
-          sql: `INSERT INTO zz_adapter_email (id, email) VALUES (2, '${EMAIL}')`,
-          args: [],
-          argTypes: [],
-        }),
       );
-      const unique = adapterCause(duplicate.error);
-      expect(unique.kind).toBe('UniqueConstraintViolation');
-      expect(unique.originalCode).toBe('23505');
-      expect(unique.constraint?.index).toBe('zz_adapter_email_key');
+      await executor.execute(
+        pgSql`INSERT INTO zz_adapter_email (id, email) VALUES (${1}, ${EMAIL})`,
+      );
+
+      const duplicate = await capture(() =>
+        executor.execute(
+          pgSql`INSERT INTO zz_adapter_email (id, email) VALUES (${2}, ${EMAIL})`,
+        ),
+      );
+      expect(sqlStateOf(duplicate.error)).toBe('23505');
+      expect(uniqueViolationName(duplicate.error)).toBe('zz_adapter_email_key');
       assertNoSecrets(
         [errorText(duplicate.error), duplicate.logs].join('\n'),
         secrets,
       );
 
-      const serialization = await capture(() =>
-        adapter.executeRaw({
-          sql: `DO $$ BEGIN RAISE EXCEPTION '${QUERY_MARKER}' USING ERRCODE = '40001'; END $$`,
-          args: [],
-          argTypes: [],
-        }),
+      const txDuplicate = await capture(() =>
+        txAdapter.run((tx) =>
+          postgresExecutorOf(tx).execute(
+            pgSql`INSERT INTO zz_adapter_email (id, email) VALUES (${3}, ${EMAIL})`,
+          ),
+        ),
       );
-      const conflict = adapterCause(serialization.error);
-      expect(conflict.kind).toBe('TransactionWriteConflict');
-      expect(conflict.originalCode).toBe('40001');
+      expect(txDuplicate.error).toBeInstanceOf(DuplicateKeyError);
+      expect(
+        uniqueViolationName((txDuplicate.error as DuplicateKeyError).cause),
+      ).toBe('zz_adapter_email_key');
+      assertNoSecrets(
+        [errorText(txDuplicate.error), txDuplicate.logs].join('\n'),
+        secrets,
+      );
+
+      const serialization = await capture(() =>
+        executor.execute(
+          pgSql`DO $$ BEGIN RAISE EXCEPTION 'zzQueryMarker9f3e' USING ERRCODE = '40001'; END $$`,
+        ),
+      );
+      expect(sqlStateOf(serialization.error)).toBe('40001');
+      expect(isRetryableTransactionError(serialization.error)).toBe(true);
       assertNoSecrets(
         [errorText(serialization.error), serialization.logs].join('\n'),
         secrets,
       );
 
-      const tx = await adapter.startTransaction();
-      try {
-        const deadlock = await capture(() =>
-          tx.executeRaw({
-            sql: `DO $$ BEGIN RAISE EXCEPTION '${QUERY_MARKER}' USING ERRCODE = '40P01'; END $$`,
-            args: [],
-            argTypes: [],
-          }),
-        );
-        const locked = adapterCause(deadlock.error);
-        expect(locked.kind).toBe('TransactionWriteConflict');
-        expect(locked.originalCode).toBe('40P01');
-        assertNoSecrets(
-          [errorText(deadlock.error), deadlock.logs].join('\n'),
-          secrets,
-        );
-      } finally {
-        await tx.rollback().catch(() => undefined);
-      }
+      const deadlock = await capture(() =>
+        directTx.run((tx) =>
+          pgDirectExecutorOf(tx).execute(
+            pgSql`DO $$ BEGIN RAISE EXCEPTION 'zzQueryMarker9f3e' USING ERRCODE = '40P01'; END $$`,
+          ),
+        ),
+      );
+      expect(sqlStateOf(deadlock.error)).toBe('40P01');
+      expect(isRetryableTransactionError(deadlock.error)).toBe(true);
+      assertNoSecrets(
+        [errorText(deadlock.error), deadlock.logs].join('\n'),
+        secrets,
+      );
     } finally {
-      await adapter.dispose();
       await pool.end().catch(() => undefined);
     }
   });
 });
-
-interface AdapterCause {
-  kind?: string;
-  originalCode?: string;
-  originalMessage?: string;
-  constraint?: { index?: string };
-}
-
-function adapterCause(error: unknown): AdapterCause {
-  const value = error as { name?: string; cause?: AdapterCause };
-  expect(value.name).toBe('DriverAdapterError');
-  expect(value.cause).toEqual(expect.any(Object));
-  return value.cause as AdapterCause;
-}

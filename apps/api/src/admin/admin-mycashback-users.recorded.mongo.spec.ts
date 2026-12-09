@@ -1461,7 +1461,7 @@ describeLocalMongo(
         read({ as: THAILAND }),
       );
       step(
-        '252-member-with-no-stored-market-reads-as-the-default-market-on-the-fallback',
+        '252-country-admin-is-refused-a-member-with-no-stored-market-on-the-fallback',
         detail(member(11)),
         read({ as: THAILAND }),
       );

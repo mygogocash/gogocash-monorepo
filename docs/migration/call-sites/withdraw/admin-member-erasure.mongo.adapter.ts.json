@@ -1,0 +1,15 @@
+{
+  "file": "withdraw/admin-member-erasure.mongo.adapter.ts",
+  "module": "withdraw",
+  "calls": 5,
+  "inTransaction": 3,
+  "moved": true,
+  "locked": true,
+  "models": [
+    {
+      "model": "User",
+      "calls": 5,
+      "passingSession": 3
+    }
+  ]
+}

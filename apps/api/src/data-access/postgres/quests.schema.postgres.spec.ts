@@ -110,6 +110,15 @@ const COLUMNS = [
   'provisional_scoring_economics_epoch',
   'created_at',
   'updated_at',
+  'extra',
+  'title',
+  'provisional_scoring_frozen_at_is_null',
+  'start_date_kind',
+  'start_date_raw',
+  'end_date_kind',
+  'end_date_raw',
+  'reward_caps_max_referrals_per_user_kind',
+  'reward_caps_max_referrals_per_user_raw',
 ] as const;
 
 type Column = (typeof COLUMNS)[number];
@@ -158,6 +167,9 @@ const EXACT_TEXT = [
   'reward_distribution_mode',
   'provisional_scoring_policy',
   'provisional_scoring_state',
+  'start_date_kind',
+  'end_date_kind',
+  'reward_caps_max_referrals_per_user_kind',
 ] as const satisfies readonly Column[];
 
 /**
@@ -166,7 +178,22 @@ const EXACT_TEXT = [
  */
 const WINDOW_END_MARKER = 'provisional_scoring_window_end_exclusive_at_is_null';
 const SPECIAL_POINT_STAMP_MARKER = 'legacy_special_point_completed_at_is_null';
-const MARKERS = [WINDOW_END_MARKER, SPECIAL_POINT_STAMP_MARKER] as const;
+const FROZEN_AT_MARKER = 'provisional_scoring_frozen_at_is_null';
+const MARKERS = [
+  WINDOW_END_MARKER,
+  SPECIAL_POINT_STAMP_MARKER,
+  FROZEN_AT_MARKER,
+] as const;
+const UNSCHEMED = [
+  'extra',
+  'title',
+  'start_date_kind',
+  'start_date_raw',
+  'end_date_kind',
+  'end_date_raw',
+  'reward_caps_max_referrals_per_user_kind',
+  'reward_caps_max_referrals_per_user_raw',
+] as const;
 
 const TASK_KEYS = [
   'task_key',
@@ -317,9 +344,18 @@ const BOOLEAN_COLUMNS = [
   'reward_status',
   WINDOW_END_MARKER,
   SPECIAL_POINT_STAMP_MARKER,
+  FROZEN_AT_MARKER,
 ] as const satisfies readonly Column[];
 
 function columnType(name: Column): string {
+  if (
+    name === 'extra' ||
+    name === 'start_date_raw' ||
+    name === 'end_date_raw' ||
+    name === 'reward_caps_max_referrals_per_user_raw'
+  ) {
+    return 'jsonb';
+  }
   if ((TIME_COLUMNS as readonly string[]).includes(name)) {
     return 'timestamp with time zone';
   }
@@ -497,9 +533,9 @@ describe('QuestSchema paths on the quests table (#6418 Part 8a)', () => {
     ];
     expect(new Set(columns).size).toBe(columns.length);
     expect(jsonbColumns.sort()).toEqual([...JSONB_COLUMNS].sort());
-    expect([...columns, ...jsonbColumns, ...MARKERS].sort()).toEqual(
-      [...COLUMNS].sort(),
-    );
+    expect(
+      [...columns, ...jsonbColumns, ...MARKERS, ...UNSCHEMED].sort(),
+    ).toEqual([...COLUMNS].sort());
   });
 });
 
@@ -768,6 +804,15 @@ describeLive('the quests table on PostgreSQL (#6418 Part 8a)', () => {
       ...full,
       [WINDOW_END_MARKER]: null,
       [SPECIAL_POINT_STAMP_MARKER]: null,
+      [FROZEN_AT_MARKER]: null,
+      extra: null,
+      title: null,
+      start_date_kind: null,
+      start_date_raw: null,
+      end_date_kind: null,
+      end_date_raw: null,
+      reward_caps_max_referrals_per_user_kind: null,
+      reward_caps_max_referrals_per_user_raw: null,
     };
     for (const column of TIME_COLUMNS) {
       const value = full[column];

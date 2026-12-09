@@ -13,6 +13,7 @@ import { RolesGuard } from 'src/admin/roles.guard';
 import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
 import { ShopOrdersWatchAdminController } from 'src/admin/shop-orders-watch/shop-orders-watch-admin.controller';
 import { UntaggedOrdersAdminController } from 'src/admin/untagged-orders/untagged-orders-admin.controller';
+import { AdminGuardAccountsModule } from 'src/admin/user-admin/admin-guard-accounts.module';
 import { USER_ADMIN_COLLECTION } from 'src/admin/user-admin/schemas/user-admin.schema';
 import envConfig from 'src/config/env.config';
 import { applyMigrationFile } from 'src/data-access/postgres/apply-migration';
@@ -35,10 +36,6 @@ import {
   startTestPostgres,
   type TestPostgres,
 } from 'src/test-support/local-postgres';
-import {
-  prismaOnPool,
-  type SpecPrismaClient,
-} from 'src/test-support/prisma-on-pool';
 import {
   RECORDED_BOOT_BUDGET_MS,
   RECORDED_BOOT_HOOK_TIMEOUT_MS,
@@ -355,7 +352,6 @@ describeBoth(
     const connRef = (): Connection => connection();
     let server: TestPostgres;
     let pool: ReturnType<TestPostgres['newPool']>;
-    let prisma: SpecPrismaClient;
     let schema: string;
     let adapter: PostgresAlertLedgerAdapter;
     let started: Awaited<ReturnType<typeof startRecordedApp>> | undefined;
@@ -427,9 +423,8 @@ describeBoth(
       server = await startTestPostgres();
       schema = await server.createSchema('recorded');
       pool = server.newPool(4);
-      prisma = await prismaOnPool(pool);
       await applyMigrationFile(pool, '0011_ops_alert_deliveries.sql', schema);
-      adapter = new PostgresAlertLedgerAdapter(prisma, schema);
+      adapter = new PostgresAlertLedgerAdapter(pool, schema);
       for (const [key, value] of Object.entries(env)) {
         savedEnv.set(key, process.env[key]);
         setEnv(key, value);
@@ -454,7 +449,7 @@ describeBoth(
       booting = startRecordedApp(
         localMongoDatabaseUri(baseMongoUri!, database),
         {
-          modules: [OpsAlertRecordedModule],
+          modules: [AdminGuardAccountsModule, OpsAlertRecordedModule],
           guards: [AuthAdminGuard, RolesGuard],
           user: RECORDED_HQ_ADMIN,
           providers: [
@@ -481,9 +476,9 @@ describeBoth(
       );
     }, RECORDED_BOOT_HOOK_TIMEOUT_MS);
 
-    afterAll(
-      () =>
-        tearDownRecordedApp({
+    afterAll(async () => {
+      try {
+        await tearDownRecordedApp({
           booting,
           handles,
           booted: started !== undefined,
@@ -497,12 +492,11 @@ describeBoth(
               .filter((file) => file.endsWith('.json') && !replayed.has(file))
               .sort(),
           dir: RECORDING_DIR,
-        }).finally(async () => {
-          await prisma?.$disconnect().catch(() => undefined);
-          await server?.stop();
-        }),
-      RECORDED_TEARDOWN_HOOK_TIMEOUT_MS,
-    );
+        });
+      } finally {
+        await server?.stop();
+      }
+    }, RECORDED_TEARDOWN_HOOK_TIMEOUT_MS);
 
     const replay = async (
       name: string,

@@ -6,6 +6,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import type { Connection } from 'mongoose';
 
 import { ADMIN_AGENT_HEADER } from '@gogocash/contracts';
+import { ADMIN_ACTIVITY_PORT_PROVIDER } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -145,6 +146,7 @@ import {
     MEMBER_ACTIVITY_PORT_PROVIDER,
     MEMBER_MESSAGES_PORT_PROVIDER,
     AdminActivityService,
+    ADMIN_ACTIVITY_PORT_PROVIDER,
     RolesGuard,
   ],
 })
@@ -681,7 +683,7 @@ describeLocalMongo(
           ['sign-ins', 'member.sign_ins_viewed', signIns],
           ['messages', 'member.messages_viewed', messages],
         ] as Array<[string, string, RouteOf]>
-      ).flatMap(([name, action, route], index) => [
+      ).flatMap(([name, action, route], index): Step[] => [
         {
           n: 15 + index * 2,
           slug: `${name}-of-an-admin-with-no-identity-is-read-and-then-refused-by-the-access-log`,

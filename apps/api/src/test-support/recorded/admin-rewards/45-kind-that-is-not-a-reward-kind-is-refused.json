@@ -1,0 +1,35 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/rewards?kind=bonus"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "154",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9a-MgGE7Dk1yWOr8Hm2SHFQJiqei2Q\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "kind must be giveaway, prize or compensation",
+      "timestamp": "2099-11-15T05:45:00.000Z",
+      "path": "/admin/rewards?kind=[redacted]"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/rewards?kind=[redacted] -> 400: kind must be giveaway, prize or compensation",
+          "BadRequestException: kind must be giveaway, prize or compensation"
+        ]
+      }
+    ]
+  }
+}

@@ -162,8 +162,13 @@ const CLASSIFICATION: Readonly<Record<string, GetWriterClass>> = {
  * Handlers the scan cannot follow, found by reading them. `updateOffers`
  * hands a provider registry to `syncEnabledAffiliateProviders`, which calls
  * the providers through an interface; the offer sync writes offers.
+ * `addConversionReward` writes conversion rewards and the quest completion
+ * stamp through `WithdrawStorePort` (`this.storePort().*`).
  */
-const MISSED_BY_SCAN = ['TasksController.updateOffers'];
+const MISSED_BY_SCAN = [
+  'TasksController.updateOffers',
+  'TasksController.addConversionReward',
+];
 
 /**
  * Guards that write on every request they guard, GET included. A guard is

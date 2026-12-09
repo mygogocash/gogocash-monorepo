@@ -12,6 +12,8 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { cryptoRandomBase36 } from "@/lib/securityPrimitives";
+
 import type {
   CustomerInboxMessage,
   CustomerInboxThread,
@@ -106,7 +108,7 @@ function message(
   overrides: Partial<CustomerInboxMessage>,
 ): CustomerInboxMessage {
   return {
-    id: `m-${Math.random().toString(36).slice(2)}`,
+    id: `m-${cryptoRandomBase36(10)}`,
     direction: "inbound",
     body: "hello",
     createdAt: "2026-09-27T03:00:00.000Z",

@@ -1,15 +1,17 @@
-import { raw, sqltag as sql } from '@prisma/client/runtime/client';
-
-import type { PostgresTransactionClient } from 'src/data-access/postgres/transaction.postgres.adapter';
+import {
+  pgSql,
+  pgTable,
+  toPgExecutor,
+  type PgConnection,
+  type PgQueryExecutor,
+  type PgRawSql,
+} from 'src/data-access/postgres/pg-sql';
 
 import {
   UntaggedOrderAlertSettingsPort,
   type StoredUntaggedOrderAlertSettings,
   type UntaggedOrderAlertSettingsWrite,
 } from './untagged-order-alert-settings.port';
-
-/** A schema name is validated against this before it is written into a statement. */
-const SCHEMA_NAME = /^[a-z_][a-z0-9_]*$/;
 
 /**
  * The singleton id. The same spelling as `UNTAGGED_ORDER_ALERT_SETTINGS_ID`
@@ -21,14 +23,8 @@ const SINGLETON_ID = 'singleton';
 /** UTC wall time, with the offset, so a `Date` parses it in any process zone. */
 const UTC_STAMP = 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"';
 
-/** The Prisma client members the adapter uses. */
-export type UntaggedOrderAlertSettingsPrisma = Pick<
-  PostgresTransactionClient,
-  '$queryRaw' | '$executeRaw'
->;
-
 /** A row as the raw read returns it. Instants are UTC text, not Dates. */
-interface SettingsRow {
+type SettingsRow = {
   id: string;
   weekly_threshold: number;
   alert_enabled: boolean;
@@ -36,63 +32,38 @@ interface SettingsRow {
   created_at: string;
   updated_at: string;
   extra: unknown;
-}
+};
 
 /**
- * `UntaggedOrderAlertSettingsPort` on PostgreSQL through Prisma's raw client
- * (#6416 Part 1e), from
+ * `UntaggedOrderAlertSettingsPort` on PostgreSQL through direct `pg` (`pg-sql.ts`,
+ * #6416 Part 1e, #6529 3A), from
  * `data-access/postgres/migrations/0015_untagged_order_alert_settings.sql`.
  * It does the same as `MongoUntaggedOrderAlertSettingsAdapter`: one read of
- * the singleton, and one upsert that sets the three fields. Today only tests
- * build it: no module provides it.
- *
- * `schema` is the schema to read and write when it is not the connection's
- * default. It is written into each statement as a quoted identifier, after it
- * matches `SCHEMA_NAME` (the one place an identifier is built into SQL here).
- *
- * `@prisma/adapter-pg` 7.10.1 sends a bound `Date` as wall time with no
- * offset, so each instant is bound as ISO text and cast `::timestamptz`. A
- * `timestamptz` read back through that driver is shifted by the process zone,
- * so the read selects `to_char(col AT TIME ZONE 'UTC', ...)` and parses the
- * `Z` text with `new Date`. `extra` is the keys MongoDB kept that the schema
- * does not name. The upsert does not set it, and it does not set `created_at`
- * again.
- *
- * `read` is an equality on `id`, served by
- * `uniq_untagged_order_alert_settings_id`. `ORDER BY row_id` does not change
- * that one row. It makes a read with the predicate removed return the oldest
- * row, so a decoy stored first fails the answer. `update` is
- * `INSERT ... ON CONFLICT (id) DO UPDATE` with no `WHERE`: the last write
- * wins, including one whose `updated_at` is equal or earlier.
+ * the singleton, and one upsert that sets the three fields.
  */
 export class PostgresUntaggedOrderAlertSettingsAdapter extends UntaggedOrderAlertSettingsPort {
-  private readonly table: ReturnType<typeof raw>;
+  private readonly db: PgQueryExecutor;
+  private readonly table: PgRawSql;
 
   constructor(
-    private readonly prisma: UntaggedOrderAlertSettingsPrisma,
+    connection: PgConnection,
     schema?: string,
     private readonly now: () => Date = () => new Date(),
   ) {
     super();
-    if (schema !== undefined && !SCHEMA_NAME.test(schema)) {
-      throw new Error('a schema name is lowercase letters, digits and _');
-    }
-    this.table = raw(
-      schema
-        ? `"${schema}".untagged_order_alert_settings`
-        : 'untagged_order_alert_settings',
-    );
+    this.db = toPgExecutor(connection);
+    this.table = pgTable('untagged_order_alert_settings', schema);
   }
 
   /** The singleton, or null when it has never been saved. */
   async read(): Promise<StoredUntaggedOrderAlertSettings | null> {
-    const rows = await this.prisma.$queryRaw<SettingsRow[]>(
-      sql`SELECT id, weekly_threshold, alert_enabled, updated_by, extra,
-                 to_char(created_at AT TIME ZONE 'UTC', ${UTC_STAMP}) AS created_at,
-                 to_char(updated_at AT TIME ZONE 'UTC', ${UTC_STAMP}) AS updated_at
-          FROM ${this.table}
-          WHERE id = ${SINGLETON_ID}
-          ORDER BY row_id`,
+    const rows = await this.db.query<SettingsRow>(
+      pgSql`SELECT id, weekly_threshold, alert_enabled, updated_by, extra,
+                   to_char(created_at AT TIME ZONE 'UTC', ${UTC_STAMP}) AS created_at,
+                   to_char(updated_at AT TIME ZONE 'UTC', ${UTC_STAMP}) AS updated_at
+            FROM ${this.table}
+            WHERE id = ${SINGLETON_ID}
+            ORDER BY row_id`,
     );
     const row = rows[0];
     if (row === undefined) return null;
@@ -116,22 +87,22 @@ export class PostgresUntaggedOrderAlertSettingsAdapter extends UntaggedOrderAler
    */
   async update(row: UntaggedOrderAlertSettingsWrite): Promise<void> {
     const at = this.now().toISOString();
-    await this.prisma.$executeRaw(
-      sql`INSERT INTO ${this.table}
-            (id, weekly_threshold, alert_enabled, updated_by, created_at, updated_at)
-          VALUES (
-            ${SINGLETON_ID},
-            ${row.weekly_threshold},
-            ${row.alert_enabled},
-            ${row.updated_by},
-            ${at}::timestamptz,
-            ${at}::timestamptz
-          )
-          ON CONFLICT (id) DO UPDATE SET
-            weekly_threshold = EXCLUDED.weekly_threshold,
-            alert_enabled = EXCLUDED.alert_enabled,
-            updated_by = EXCLUDED.updated_by,
-            updated_at = EXCLUDED.updated_at`,
+    await this.db.execute(
+      pgSql`INSERT INTO ${this.table}
+              (id, weekly_threshold, alert_enabled, updated_by, created_at, updated_at)
+            VALUES (
+              ${SINGLETON_ID},
+              ${row.weekly_threshold},
+              ${row.alert_enabled},
+              ${row.updated_by},
+              ${at}::timestamptz,
+              ${at}::timestamptz
+            )
+            ON CONFLICT (id) DO UPDATE SET
+              weekly_threshold = EXCLUDED.weekly_threshold,
+              alert_enabled = EXCLUDED.alert_enabled,
+              updated_by = EXCLUDED.updated_by,
+              updated_at = EXCLUDED.updated_at`,
     );
   }
 }

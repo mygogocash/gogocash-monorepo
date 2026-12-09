@@ -14,7 +14,10 @@ import {
   requireTrimmedString,
 } from 'src/common/mongo-query';
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import {
+  isMongoTransactionToken,
+  mongoSessionOf,
+} from 'src/data-access/transaction.mongo.adapter';
 import {
   TransactionPort,
   type TransactionToken,
@@ -555,6 +558,56 @@ export class CategoryIntegrityService {
     };
   }
 
+  async reserveLegacyCategoryRenameWithTx(
+    categoryIdValue: string,
+    nameValue: unknown,
+    tx: TransactionToken,
+  ): Promise<{ name: string; name_normalized: string }> {
+    if (!Types.ObjectId.isValid(categoryIdValue)) {
+      throw new BadRequestException('Invalid category id');
+    }
+    const identity = normalizeCategoryIdentity(nameValue);
+    if (!identity) throw new BadRequestException('name is required');
+    const categoryId = new Types.ObjectId(categoryIdValue);
+    const duplicate = await this.categories.otherCategoryByNormalizedName(
+      categoryId,
+      identity.normalized,
+      tx,
+    );
+    const tombstone = await this.categories.tombstonedAlias(
+      identity.normalized,
+      tx,
+    );
+    const inactive = await this.categories.inactiveAlias(
+      identity.normalized,
+      tx,
+    );
+    const reservedByAnotherCategory =
+      await this.categories.aliasOfAnotherCategory(
+        identity.normalized,
+        categoryId,
+        tx,
+      );
+    if (duplicate || tombstone || inactive || reservedByAnotherCategory) {
+      throw new ConflictException(
+        `A category named "${identity.display}" already exists or is reserved.`,
+      );
+    }
+
+    await this.categories.reserveLegacyAlias(
+      {
+        category_id: categoryId,
+        source_key: identity.normalized,
+        request_key: `legacy-category-rename:${randomUUID()}`,
+      },
+      tx,
+    );
+    return {
+      name: identity.display,
+      name_normalized: identity.normalized,
+    };
+  }
+
   /**
    * The session bridge of `withPolicyCategoryAssignmentWithTx`, for callers
    * whose writer and raw-category loader still take a `ClientSession`
@@ -575,7 +628,9 @@ export class CategoryIntegrityService {
     const loader =
       typeof rawCategory === 'function'
         ? async (tx: TransactionToken) => {
-            const session = mongoSessionOf(tx);
+            const session = isMongoTransactionToken(tx)
+              ? mongoSessionOf(tx)
+              : (tx as unknown as ClientSession);
             try {
               return await (rawCategory as RawCategoryLoader)(session);
             } catch (error) {
@@ -589,7 +644,12 @@ export class CategoryIntegrityService {
         policyCategoryId,
         loader,
         async (assignment, tx) => {
-          const session = tx === undefined ? undefined : mongoSessionOf(tx);
+          const session =
+            tx === undefined
+              ? undefined
+              : isMongoTransactionToken(tx)
+                ? mongoSessionOf(tx)
+                : (tx as unknown as ClientSession);
           try {
             return await writer(assignment, session);
           } catch (error) {
@@ -840,7 +900,9 @@ export class CategoryIntegrityService {
       return await this.withPolicyContentMutationWithTx(
         categoryIdValue,
         async (tx) => {
-          const session = mongoSessionOf(tx);
+          const session = isMongoTransactionToken(tx)
+            ? mongoSessionOf(tx)
+            : (tx as unknown as ClientSession);
           try {
             return await writer(session);
           } catch (error) {
@@ -932,7 +994,9 @@ export class CategoryIntegrityService {
         result = undefined;
         await this.integrityFence.fenceReady(tx);
         const write = async (assignment: CategoryAssignment) => {
-          const session = mongoSessionOf(tx);
+          const session = isMongoTransactionToken(tx)
+            ? mongoSessionOf(tx)
+            : (tx as unknown as ClientSession);
           try {
             return await writer(assignment, session);
           } catch (error) {

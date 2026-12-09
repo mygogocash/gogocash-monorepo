@@ -31,6 +31,7 @@ import {
   unblockInboxThread,
 } from "@/lib/api/adminV2SettingsInboxStoreApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { safeMediaSrc } from "@/lib/securityPrimitives";
 
 import { formatDateTimeLine } from "../format";
 import Button, { IconButton } from "../ui/Button";
@@ -191,7 +192,15 @@ function PhotoChips({
               setProblem(null);
               try {
                 const link = await getInboxPhotoLink(threadId, photoId);
-                window.open(link.url, "_blank", "noopener,noreferrer");
+                const safeUrl = safeMediaSrc(link.url, {
+                  allowData: false,
+                  allowBlob: false,
+                });
+                if (!safeUrl) {
+                  setProblem("Could not open the photo. Invalid photo link.");
+                  return;
+                }
+                window.open(safeUrl, "_blank", "noopener,noreferrer");
               } catch (error) {
                 setProblem(
                   `Could not open the photo. ${getApiErrorMessage(error)}`,

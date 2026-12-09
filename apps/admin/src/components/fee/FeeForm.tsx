@@ -12,6 +12,7 @@ import Input from "../form/input/InputField";
 import NoData from "@/components/common/NoData";
 import apiClient from "@/lib/api";
 import { devError } from "@/lib/devConsole";
+import { cryptoRandomBase36 } from "@/lib/securityPrimitives";
 import {
   deriveLegacyWithdrawFields,
   ensureRegionIds,
@@ -54,7 +55,7 @@ function newRegionId(): string {
   ) {
     return crypto.randomUUID();
   }
-  return `r-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
+  return `r-${Date.now()}-${cryptoRandomBase36(9)}`;
 }
 
 function newRegion(overrides?: Partial<FeeWithdrawRegion>): FeeWithdrawRegion {

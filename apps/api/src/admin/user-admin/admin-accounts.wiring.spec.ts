@@ -3,19 +3,27 @@ import path from 'node:path';
 
 import {
   MODULE_METADATA,
+  OPTIONAL_DEPS_METADATA,
   SELF_DECLARED_DEPS_METADATA,
 } from '@nestjs/common/constants';
 import { JwtService } from '@nestjs/jwt';
-import { getModelToken } from '@nestjs/mongoose';
+import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 import { Types } from 'mongoose';
+import type { Pool } from 'pg';
 
+import {
+  DataAccessModule,
+  POSTGRES_POOL,
+} from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { TransactionPort } from 'src/data-access/transaction.port';
 import { RejectionReasonService } from 'src/involve/rejection-reason.service';
 
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { AdminActivityEvent } from '../activity/schemas/admin-activity-event.schema';
 import { AdminModule } from '../admin.module';
+import { AdminService } from '../admin.service';
 import { RejectionReasonsAdminController } from '../rejection-reasons/rejection-reasons-admin.controller';
 import { AdminRoleService } from '../roles/admin-role.service';
 import { AdminScopeService } from '../scope/admin-scope.service';
@@ -27,6 +35,7 @@ import {
   MongoAdminAccountsAdapter,
 } from './admin-accounts.mongo.adapter';
 import { AdminAccountsPort } from './admin-accounts.port';
+import { PostgresAdminAccountsAdapter } from './admin-accounts.postgres.adapter';
 import { AdminLoginLockout } from './admin-login-lockout';
 import { UserAdmin } from './schemas/user-admin.schema';
 import { fakeAdminAccountsStore } from './testing/fake-admin-accounts-store';
@@ -108,11 +117,60 @@ describe("the admin accounts port's wiring (#6402 Part 14)", () => {
     ).rejects.toThrow(AdminAccountsPort.name);
   });
 
-  it('injects the admin model by its own token', () => {
+  it('injects the admin model by its own token, and the connection (optional) for the roster lock', () => {
+    // #6402 Part 19: the roster lock is a raw collection write, so the
+    // adapter takes the connection too; optional, so the modules that use
+    // only the account reads need none, and the lock refuses without it.
     expect(declaredDeps(MongoAdminAccountsAdapter)).toEqual([
       [0, getModelToken(UserAdmin.name)],
+      [1, getConnectionToken()],
     ]);
+    expect(
+      Reflect.getMetadata(OPTIONAL_DEPS_METADATA, MongoAdminAccountsAdapter),
+    ).toEqual([1]);
   });
+
+  /**
+   * #6402 Part 19: AdminService's roster methods read and write through the
+   * port, in the UserAdmin model's place (index 0), and run their changes
+   * in the transaction runner, appended last. Neither is optional, so a
+   * module without either provider fails to boot.
+   */
+  it("gives AdminService the port in the UserAdmin model's place (index 0) and the transaction runner last, neither optional", () => {
+    const params = Reflect.getMetadata(
+      'design:paramtypes',
+      AdminService,
+    ) as unknown[];
+    expect(params.indexOf(AdminAccountsPort)).toBe(0);
+    expect(params.indexOf(TransactionPort)).toBe(params.length - 1);
+    expect(params.length).toBe(29);
+    expect(params.filter((param) => param === AdminAccountsPort)).toHaveLength(
+      1,
+    );
+    expect(params.filter((param) => param === TransactionPort)).toHaveLength(1);
+    const optional = (Reflect.getMetadata(
+      OPTIONAL_DEPS_METADATA,
+      AdminService,
+    ) ?? []) as number[];
+    expect(optional).not.toContain(0);
+    expect(optional).not.toContain(params.length - 1);
+    expect(
+      declaredDeps(AdminService).filter(
+        ([, token]) => token === getModelToken(UserAdmin.name),
+      ),
+    ).toEqual([]);
+  });
+
+  it.each([AdminAccountsPort, TransactionPort])(
+    'refuses to build AdminService in a module without %p, naming it',
+    async (missing) => {
+      await expect(
+        Test.createTestingModule({ providers: [AdminService] })
+          .useMocker((token) => (token === missing ? undefined : {}))
+          .compile(),
+      ).rejects.toThrow(missing.name);
+    },
+  );
 
   it('provides the port by its MongoDB adapter, which holds the admin model and reads through it', async () => {
     const store = fakeAdminAccountsStore();
@@ -178,8 +236,50 @@ describe("the admin accounts port's wiring (#6402 Part 14)", () => {
     expect(entries).toContain('admin/user-admin');
     expect(entries).toContain('admin/rejection-reasons');
     expect(entries).not.toContain('admin/user-admin/admin-login-lockout.ts');
-    expect(lint).toContain(
+    expect(lint).not.toContain(
       "file: 'admin/user-admin/user-admin-service.ts',\n    call: 'mongoSessionOf(tx)',",
     );
+  });
+
+  it('switches AdminAccountsPort on DATA_STORE and fails closed without POSTGRES_POOL', async () => {
+    const originalDataStore = process.env.DATA_STORE;
+    const originalPostgresUrl = process.env.POSTGRES_URL;
+    try {
+      expect(Reflect.getMetadata(MODULE_METADATA.IMPORTS, AdminModule)).toEqual(
+        expect.arrayContaining([DataAccessModule]),
+      );
+      const fakePool = {
+        query: jest.fn(),
+        connect: jest.fn(),
+        end: jest.fn(),
+      } as unknown as Pool;
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL =
+        'postgresql://user:pass@localhost:5432/gogocash_test?sslmode=require';
+
+      const pgRef = await Test.createTestingModule({
+        providers: [
+          { provide: POSTGRES_POOL, useValue: fakePool },
+          ADMIN_ACCOUNTS_PORT_PROVIDER,
+        ],
+      }).compile();
+      expect(pgRef.get(AdminAccountsPort)).toBeInstanceOf(
+        PostgresAdminAccountsAdapter,
+      );
+
+      await expect(
+        Test.createTestingModule({
+          providers: [
+            { provide: POSTGRES_POOL, useValue: null },
+            ADMIN_ACCOUNTS_PORT_PROVIDER,
+          ],
+        }).compile(),
+      ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
+    } finally {
+      if (originalDataStore === undefined) delete process.env.DATA_STORE;
+      else process.env.DATA_STORE = originalDataStore;
+      if (originalPostgresUrl === undefined) delete process.env.POSTGRES_URL;
+      else process.env.POSTGRES_URL = originalPostgresUrl;
+    }
   });
 });

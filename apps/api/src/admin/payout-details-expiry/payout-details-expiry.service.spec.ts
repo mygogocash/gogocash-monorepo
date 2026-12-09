@@ -20,6 +20,7 @@ import {
 } from 'src/common/scheduler-lock/scheduler-fence';
 
 import { canExpireOnDeadline } from './payout-details-expiry';
+import { PAYOUT_DETAILS_EXPIRY_PORT_PROVIDER } from './payout-details-expiry.mongo.adapter';
 import {
   PayoutDetailsExpiryFenceRefusedError,
   PayoutDetailsExpiryService,
@@ -367,6 +368,7 @@ describe('PayoutDetailsExpiryService (#3473)', () => {
     const moduleRef: TestingModule = await Test.createTestingModule({
       providers: [
         PayoutDetailsExpiryService,
+        PAYOUT_DETAILS_EXPIRY_PORT_PROVIDER,
         { provide: getModelToken(Withdraw.name), useValue: withdrawModel },
         {
           provide: getModelToken(GoGoPassBenefitRedemption.name),

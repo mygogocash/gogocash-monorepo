@@ -4,10 +4,11 @@ jest.mock('src/auth/firebase-admin.provider', () => ({
 
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
-import { Types } from 'mongoose';
+import { createConnection, Types } from 'mongoose';
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Logger,
   UnauthorizedException,
   ValidationPipe,
@@ -16,8 +17,12 @@ import { IsOptional, IsString } from 'class-validator';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { USER_LIST_PROJECTION, UserService } from './user.service';
+import { USER_ACCOUNT_PORT_PROVIDER } from './user-account.mongo.adapter';
+import { MongoUserErasureAdapter } from './user-erasure.mongo.adapter';
+import { UserErasurePort } from './user-erasure.port';
+import { USER_SERVICE_AUX_PORT_PROVIDER } from './user-service-aux.mongo.adapter';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
-import { User } from './schemas/user.schema';
+import { User, UserSchema } from './schemas/user.schema';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
 import { QuestTaskActivity } from 'src/point/schemas/quest-task-activity.schema';
 import { MongoQuestOutboxAdapter } from 'src/quest-task-engine/quest-outbox.mongo.adapter';
@@ -110,6 +115,9 @@ describe('UserService', () => {
     const moduleRef: TestingModule = await Test.createTestingModule({
       providers: [
         UserService,
+        USER_ACCOUNT_PORT_PROVIDER,
+        { provide: UserErasurePort, useClass: MongoUserErasureAdapter },
+        USER_SERVICE_AUX_PORT_PROVIDER,
         { provide: getModelToken(User.name), useValue: userModel },
         { provide: getModelToken(UserMyCashback.name), useValue: {} },
         {
@@ -2232,6 +2240,9 @@ describe('UserService', () => {
       const moduleRef = await Test.createTestingModule({
         providers: [
           UserService,
+          USER_ACCOUNT_PORT_PROVIDER,
+          { provide: UserErasurePort, useClass: MongoUserErasureAdapter },
+          USER_SERVICE_AUX_PORT_PROVIDER,
           {
             provide: getModelToken(User.name),
             useValue: { findOneAndUpdate, findById, findByIdAndUpdate },
@@ -2351,6 +2362,9 @@ describe('UserService', () => {
       return Test.createTestingModule({
         providers: [
           UserService,
+          USER_ACCOUNT_PORT_PROVIDER,
+          { provide: UserErasurePort, useClass: MongoUserErasureAdapter },
+          USER_SERVICE_AUX_PORT_PROVIDER,
           { provide: getModelToken(User.name), useValue: userModel },
           {
             provide: getModelToken(UserMyCashback.name),
@@ -2668,6 +2682,71 @@ describe('UserService', () => {
       expect(query._id.$in.map(String)).toEqual([linkedId.toString()]);
       expect(result.sumBalance).toEqual({
         THB: { currency: 'THB', amount: 7 },
+      });
+    });
+
+    it('getBalanceMyCashback > given a hydrated member with no stored market (defaulted TH) > then a Thai admin is refused 403 while HQ and the member succeed (#6962)', async () => {
+      const linkedId = new Types.ObjectId();
+      const UserDocumentModel = createConnection().model(User.name, UserSchema);
+      const noStoredMarketDoc = UserDocumentModel.hydrate({
+        _id: new Types.ObjectId(userId),
+        mycashback_linked_ids: [linkedId],
+      });
+      expect(noStoredMarketDoc.market).toBe('TH');
+
+      const mockFindOneWithLean = (leanRow: Record<string, unknown> | null) =>
+        jest.fn().mockImplementation(() => {
+          const result = Promise.resolve(noStoredMarketDoc);
+          (result as unknown as { select: jest.Mock }).select = jest
+            .fn()
+            .mockReturnValue({
+              lean: jest.fn().mockReturnValue({
+                exec: jest.fn().mockResolvedValue(leanRow),
+              }),
+            });
+          return result;
+        });
+
+      const myCashbackFind = jest.fn().mockReturnValue({
+        lean: jest
+          .fn()
+          .mockResolvedValue([
+            { _id: linkedId, balance: [{ currency: 'THB', amount: 7 }] },
+          ]),
+      });
+      const moduleRef = await buildService({
+        user: noStoredMarketDoc as unknown as Record<string, unknown>,
+        myCashbackFind,
+      });
+      const userModel = moduleRef.get(getModelToken(User.name));
+      userModel.findOne = mockFindOneWithLean({
+        _id: new Types.ObjectId(userId),
+      });
+      const scoped = moduleRef.get<UserService>(UserService);
+
+      await expect(
+        scoped.getBalanceMyCashback(userId, {
+          scope: { kind: 'country', countryCodes: ['TH'] },
+          countrySet: ['TH'],
+        }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(myCashbackFind).not.toHaveBeenCalled();
+
+      await expect(scoped.getBalanceMyCashback(userId)).resolves.toMatchObject({
+        sumBalance: { THB: { currency: 'THB', amount: 7 } },
+      });
+
+      userModel.findOne = mockFindOneWithLean({
+        _id: new Types.ObjectId(userId),
+        market: 'TH',
+      });
+      await expect(
+        scoped.getBalanceMyCashback(userId, {
+          scope: { kind: 'country', countryCodes: ['TH'] },
+          countrySet: ['TH'],
+        }),
+      ).resolves.toMatchObject({
+        sumBalance: { THB: { currency: 'THB', amount: 7 } },
       });
     });
   });

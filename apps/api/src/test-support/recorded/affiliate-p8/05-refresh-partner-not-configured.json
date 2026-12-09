@@ -1,0 +1,295 @@
+{
+  "call": {
+    "fn": "refreshAll",
+    "now": "2026-12-06T01:05:00.000Z",
+    "disabled": [
+      "optimise"
+    ]
+  },
+  "output": {
+    "ok": true,
+    "value": {
+      "pairs": 1,
+      "links": 2,
+      "succeeded": 1,
+      "failed": [
+        {
+          "offerId": "65e800000000000000000101",
+          "source": "optimise",
+          "name": "Shop 8101",
+          "code": "provider_not_configured"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "logs": [
+      {
+        "level": "log",
+        "message": "Multi-link rate refresh: pairs=1 links=2 succeeded=1 failed=1 optimise:65e800000000000000000101=provider_not_configured"
+      }
+    ],
+    "commands": [
+      {
+        "op": "find",
+        "collection": "offers",
+        "filter": {
+          "disabled": {
+            "$ne": true
+          },
+          "status": {
+            "$nin": [
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "partner_availability": {
+            "$ne": "unavailable"
+          },
+          "cashback_allowed": {
+            "$ne": false
+          },
+          "source": {
+            "$in": [
+              "involve",
+              "optimise",
+              "accesstrade"
+            ]
+          },
+          "brand_id": {
+            "$ne": null
+          }
+        },
+        "limit": null,
+        "sort": null,
+        "projection": null,
+        "sortKeys": null,
+        "maxTimeMS": null
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65e800000000000000000101"
+          }
+        },
+        "update": {
+          "$set": {
+            "partner_last_sync_state": "failed",
+            "partner_last_sync_error": "provider_not_configured",
+            "updatedAt": {
+              "$date": "2026-12-06T01:05:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      },
+      {
+        "op": "update",
+        "collection": "offers",
+        "filter": {
+          "_id": {
+            "$oid": "65e800000000000000000102"
+          }
+        },
+        "update": {
+          "$set": {
+            "commissions": [
+              {
+                "Commission": "4%"
+              }
+            ],
+            "commission_store": 2.8,
+            "partner_last_synced_at": {
+              "$date": "2026-12-06T01:05:00.000Z"
+            },
+            "partner_last_sync_state": "succeeded",
+            "partner_last_sync_error": null,
+            "updatedAt": {
+              "$date": "2026-12-06T01:05:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": false
+      }
+    ],
+    "offerChanges": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "65e800000000000000000101"
+          },
+          "offer_id": 8101,
+          "merchant_id": 81010,
+          "offer_name": "Link 8101",
+          "merchant_domains": [],
+          "is_require_approval": 0,
+          "tracking_period_mode": "auto",
+          "flow_type": "three_step",
+          "marketplace_store_offer": false,
+          "countries_iso": [
+            "TH"
+          ],
+          "commissions": [
+            {
+              "Commission": "5%"
+            }
+          ],
+          "special_commissions": [],
+          "offer_name_display": "Shop 8101",
+          "disabled": false,
+          "commission_store": 3.5,
+          "max_cap": 500,
+          "extra_point": 1,
+          "product_type": [],
+          "upsize_start_date": null,
+          "upsize_end_date": null,
+          "upsize_start_time": null,
+          "upsize_end_time": null,
+          "upsize_special_commission": null,
+          "upsize_max_cap": null,
+          "source": "optimise",
+          "partner_availability": "available",
+          "partner_last_sync_state": "failed",
+          "cashback_allowed": true,
+          "affiliate_network_id": null,
+          "deeplink_store_id": null,
+          "status": "approved",
+          "brand_id": {
+            "$oid": "65e8000000000000000000b1"
+          },
+          "is_global": false,
+          "is_platform": false,
+          "competitor_rates": [],
+          "createdAt": {
+            "$date": "2026-12-06T01:05:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-12-06T01:05:00.000Z"
+          },
+          "partner_last_sync_error": "provider_not_configured"
+        }
+      },
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "65e800000000000000000102"
+          },
+          "offer_id": 8102,
+          "merchant_id": 81020,
+          "offer_name": "Link 8102",
+          "merchant_domains": [],
+          "is_require_approval": 0,
+          "tracking_period_mode": "auto",
+          "flow_type": "three_step",
+          "marketplace_store_offer": false,
+          "countries_iso": [
+            "TH"
+          ],
+          "commissions": [
+            {
+              "Commission": "4%"
+            }
+          ],
+          "special_commissions": [],
+          "offer_name_display": "Shop 8102",
+          "disabled": false,
+          "commission_store": 2.8,
+          "max_cap": 500,
+          "extra_point": 1,
+          "product_type": [],
+          "upsize_start_date": null,
+          "upsize_end_date": null,
+          "upsize_start_time": null,
+          "upsize_end_time": null,
+          "upsize_special_commission": null,
+          "upsize_max_cap": null,
+          "source": "accesstrade",
+          "partner_availability": "available",
+          "partner_last_sync_state": "succeeded",
+          "cashback_allowed": true,
+          "affiliate_network_id": null,
+          "deeplink_store_id": null,
+          "status": "approved",
+          "brand_id": {
+            "$oid": "65e8000000000000000000b1"
+          },
+          "is_global": false,
+          "is_platform": false,
+          "competitor_rates": [],
+          "createdAt": {
+            "$date": "2026-12-06T01:05:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-12-06T01:05:00.000Z"
+          },
+          "partner_last_sync_error": null,
+          "partner_last_synced_at": {
+            "$date": "2026-12-06T01:05:00.000Z"
+          }
+        }
+      }
+    ],
+    "providerCalls": [
+      {
+        "source": "accesstrade",
+        "offer": {
+          "_id": "65e800000000000000000102",
+          "offer_id": 8102,
+          "merchant_id": 81020,
+          "offer_name": "Link 8102",
+          "merchant_domains": [],
+          "is_require_approval": 0,
+          "tracking_period_mode": "auto",
+          "flow_type": "three_step",
+          "marketplace_store_offer": false,
+          "countries_iso": [
+            "TH"
+          ],
+          "commissions": [
+            {
+              "Commission": "5%"
+            }
+          ],
+          "special_commissions": [],
+          "offer_name_display": "Shop 8102",
+          "disabled": false,
+          "commission_store": 3.5,
+          "max_cap": 500,
+          "extra_point": 1,
+          "product_type": [],
+          "upsize_start_date": null,
+          "upsize_end_date": null,
+          "upsize_start_time": null,
+          "upsize_end_time": null,
+          "upsize_special_commission": null,
+          "upsize_max_cap": null,
+          "source": "accesstrade",
+          "partner_availability": "available",
+          "partner_last_sync_state": "never",
+          "cashback_allowed": true,
+          "affiliate_network_id": null,
+          "deeplink_store_id": null,
+          "status": "approved",
+          "brand_id": "65e8000000000000000000b1",
+          "is_global": false,
+          "is_platform": false,
+          "competitor_rates": [],
+          "createdAt": "2026-12-06T01:05:00.000Z",
+          "updatedAt": "2026-12-06T01:05:00.000Z",
+          "__v": 0
+        },
+        "options": {
+          "surfaceRequestErrors": true
+        }
+      }
+    ],
+    "activityCalls": [],
+    "waits": []
+  }
+}

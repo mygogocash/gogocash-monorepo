@@ -1,0 +1,30 @@
+{
+  "file": "catalog/commerce-orders.mongo.adapter.ts",
+  "module": "catalog",
+  "calls": 19,
+  "inTransaction": 1,
+  "moved": true,
+  "locked": true,
+  "models": [
+    {
+      "model": "CommerceOrder",
+      "calls": 10,
+      "passingSession": 1
+    },
+    {
+      "model": "PaymentAttempt",
+      "calls": 6,
+      "passingSession": 0
+    },
+    {
+      "model": "InventoryReservation",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "User",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

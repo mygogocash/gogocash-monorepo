@@ -15,8 +15,8 @@ import type {
  * `MongoBrandGroupingAdapter` is the MongoDB side, and every adapter runs
  * `brand-grouping.port.contract.ts`. The brand join (`BrandJoinService`) has
  * its own port since Part 38 (`brand-join.port.ts`). The Involve duplicate
- * helpers (`involve-duplicate.ts`, Part 39) have not moved: they still take
- * the offer model, which this port's adapter hands them.
+ * reads and holds are this port's adapter's own calls since Part 39;
+ * `involve-duplicate.ts` keeps their filter and decisions.
  *
  * Each method is one call the service sent before the move, call for call
  * (same filter, projection, sort, limit, options and chain). Offers, brands

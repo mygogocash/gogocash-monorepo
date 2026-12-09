@@ -3,6 +3,7 @@ import {
   conversionConfiguredMaxCap,
   loadOfferMaxCapIndex,
 } from './conversion-offer-identity.util';
+import { MongoConversionTermsStoreAdapter } from './conversion-terms-store.mongo.adapter';
 import { stampUpsizeMaxCapSnapshot } from './upsize-max-cap-snapshot';
 
 /*
@@ -76,6 +77,15 @@ async function configuredCap(row: Doc, offers: Doc[]) {
 
 const NOW = () => new Date('2026-10-11T05:05:00.000Z');
 
+/** The stamp's store and offer reader over the stand-ins (#6405 Part 34a, PR B). */
+const over = <O>(conversionModel: unknown, offerModel: O) => ({
+  store: new MongoConversionTermsStoreAdapter(
+    conversionModel as never,
+    offerModel as never,
+  ),
+  offerModel,
+});
+
 describe('stampUpsizeMaxCapSnapshot', () => {
   it('saves the upsize cap on a purchase inside the window', async () => {
     const conversions = memoryStore([
@@ -83,8 +93,7 @@ describe('stampUpsizeMaxCapSnapshot', () => {
     ]);
     const outcome = await stampUpsizeMaxCapSnapshot(
       {
-        conversionModel: conversions,
-        offerModel: offerStore([eventOffer()]),
+        ...over(conversions, offerStore([eventOffer()])),
         enforceFrom: ENFORCE_FROM,
         now: NOW,
       },
@@ -104,8 +113,7 @@ describe('stampUpsizeMaxCapSnapshot', () => {
     ]);
     await stampUpsizeMaxCapSnapshot(
       {
-        conversionModel: conversions,
-        offerModel: offerStore([eventOffer()]),
+        ...over(conversions, offerStore([eventOffer()])),
         enforceFrom: ENFORCE_FROM,
         now: NOW,
       },
@@ -122,7 +130,7 @@ describe('stampUpsizeMaxCapSnapshot', () => {
     const offers = offerStore([eventOffer()]);
     await expect(
       stampUpsizeMaxCapSnapshot(
-        { conversionModel: conversions, offerModel: offers, enforceFrom: null },
+        { ...over(conversions, offers), enforceFrom: null },
         { conversion_id: 1 },
       ),
     ).resolves.toBe('disabled');
@@ -145,8 +153,7 @@ describe('stampUpsizeMaxCapSnapshot', () => {
     await expect(
       stampUpsizeMaxCapSnapshot(
         {
-          conversionModel: conversions,
-          offerModel: offerStore([eventOffer()]),
+          ...over(conversions, offerStore([eventOffer()])),
           enforceFrom: ENFORCE_FROM,
         },
         { conversion_id: 9 },
@@ -166,8 +173,7 @@ describe('stampUpsizeMaxCapSnapshot', () => {
     ]);
     const offers = offerStore([]);
     const deps = {
-      conversionModel: conversions,
-      offerModel: offers,
+      ...over(conversions, offers),
       enforceFrom: ENFORCE_FROM,
       now: NOW,
     };
@@ -205,8 +211,10 @@ describe('stampUpsizeMaxCapSnapshot', () => {
     ]);
     await stampUpsizeMaxCapSnapshot(
       {
-        conversionModel: conversions,
-        offerModel: offerStore([{ ...eventOffer(), source: 'optimise' }]),
+        ...over(
+          conversions,
+          offerStore([{ ...eventOffer(), source: 'optimise' }]),
+        ),
         enforceFrom: ENFORCE_FROM,
       },
       { conversion_id: 'opt:7', source: 'optimise' },
@@ -228,8 +236,7 @@ describe('stampUpsizeMaxCapSnapshot', () => {
     ]);
     const offers = offerStore([eventOffer()]);
     const deps = {
-      conversionModel: conversions,
-      offerModel: offers,
+      ...over(conversions, offers),
       enforceFrom: ENFORCE_FROM,
       now: NOW,
     };
@@ -270,8 +277,7 @@ describe('stampUpsizeMaxCapSnapshot', () => {
     await expect(
       stampUpsizeMaxCapSnapshot(
         {
-          conversionModel: conversions,
-          offerModel: offerStore([eventOffer()]),
+          ...over(conversions, offerStore([eventOffer()])),
           enforceFrom: ENFORCE_FROM,
         },
         { conversion_id: 1 },
@@ -295,8 +301,7 @@ describe('payout paths prefer the saved snapshot', () => {
     const offers = [eventOffer()] as Doc[];
     await stampUpsizeMaxCapSnapshot(
       {
-        conversionModel: conversions,
-        offerModel: offerStore(offers),
+        ...over(conversions, offerStore(offers)),
         enforceFrom: ENFORCE_FROM,
       },
       { conversion_id: 1 },

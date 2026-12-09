@@ -94,8 +94,10 @@ export function AppOpenPopupModal() {
     void (async () => {
       let region: string | null = null;
       try {
-        const storedRegion = await readStoredRegion();
-        const sessionStore = await getSharedSessionStore();
+        const [storedRegion, sessionStore] = await Promise.all([
+          readStoredRegion(),
+          getSharedSessionStore(),
+        ]);
         const session = (await sessionStore?.getSession()) ?? null;
         const catalogCountry = resolveCatalogCountry(
           typeof session?.market === "string" ? session.market : undefined,
@@ -220,8 +222,9 @@ export function AppOpenPopupModal() {
     if (appOpenPopupTapFollowsResize(Date.now(), cardResizedAt.current)) {
       return;
     }
-    if (destination) {
-      void Linking.openURL(destination).catch(() => undefined);
+    const safeDestination = safeHttpUrl(destination);
+    if (safeDestination) {
+      void Linking.openURL(safeDestination).catch(() => undefined);
     }
     dismiss();
   };

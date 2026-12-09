@@ -13,6 +13,7 @@ import { SupportChatContextService } from './support-chat-context.service';
 import { MongoSupportChatAdapter } from './support-chat.mongo.adapter';
 import { SupportChatService } from './support-chat.service';
 import { MongoSupportInboxListAdapter } from './support-inbox-list.mongo.adapter';
+import { MongoSupportInboxMemberRecordsAdapter } from './support-inbox-member-records.mongo.adapter';
 import { MongoSupportInboxSendAdapter } from './support-inbox-send.mongo.adapter';
 import { MongoSupportInboxStoreAdapter } from './support-inbox-store.mongo.adapter';
 import { MongoSupportInboxThreadAdapter } from './support-inbox-thread.mongo.adapter';
@@ -23,6 +24,7 @@ import {
   type SupportThreadListQuery,
 } from './support-inbox.service';
 import { MongoSupportLineAutoAckAdapter } from './support-line-auto-ack.mongo.adapter';
+import { MongoSupportInboxMemberAdapter } from './support-inbox-member.mongo.adapter';
 
 /**
  * S14 (plan 2026-09-27 §5.5, §13 T3/T5/T7, §14): admin market scope on the
@@ -894,7 +896,7 @@ describe('SupportInboxService PDPA export and erasure (S14, T5)', () => {
         fake.models.noteModel as never,
         fakeModel([], {}) as never,
       ),
-      fake.models.userModel as never,
+      new MongoSupportInboxMemberAdapter(fake.models.userModel as never),
     );
     await notes.addMemberNote(
       String(closed._id),
@@ -927,9 +929,12 @@ describe('SupportInboxService PDPA export and erasure (S14, T5)', () => {
     const fake = makeFakes();
     const { member } = seedMember(fake);
     const unwired = new SupportInboxService(
-      fake.models.userModel as never,
-      fakeModel([], {}) as never,
-      fakeModel([], {}) as never,
+      new MongoSupportInboxMemberAdapter(fake.models.userModel as never),
+      new MongoSupportInboxMemberRecordsAdapter(
+        fakeModel([], {}) as never,
+        undefined as never,
+        fakeModel([], {}) as never,
+      ),
       {} as never,
       new MongoSupportInboxListAdapter(
         fake.models.threadModel as never,
@@ -2538,9 +2543,12 @@ function makeFakes() {
   const replyModel = fakeModel([], collections);
 
   const inbox = new SupportInboxService(
-    userModel as never,
-    conversionModel as never,
-    missingOrderModel as never,
+    new MongoSupportInboxMemberAdapter(userModel as never),
+    new MongoSupportInboxMemberRecordsAdapter(
+      missingOrderModel as never,
+      undefined as never,
+      conversionModel as never,
+    ),
     new MongoSupportLineAutoAckAdapter(
       threadModel as never,
       messageModel as never,
@@ -2566,15 +2574,18 @@ function makeFakes() {
         noteModel as never,
         replyModel as never,
       ),
-      userModel as never,
+      new MongoSupportInboxMemberAdapter(userModel as never),
     ),
   );
   const chat = new SupportChatService(
-    userModel as never,
+    new MongoSupportInboxMemberAdapter(userModel as never),
     inbox,
     new SupportChatContextService(
-      missingOrderModel as never,
-      withdrawModel as never,
+      new MongoSupportInboxMemberRecordsAdapter(
+        missingOrderModel as never,
+        withdrawModel as never,
+        undefined as never,
+      ),
     ),
     new MongoSupportChatAdapter(threadModel as never, messageModel as never),
   );

@@ -32,6 +32,7 @@ import {
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 
 import { PointService } from './point.service';
+import { MongoPointLedgerReadAdapter } from './point-ledger-read.mongo.adapter';
 import { maskPublicDisplayName } from './public-display-name';
 import { Point, PointSchema } from './schemas/point.schema';
 import { Quest, QuestSchema } from './schemas/quest.schema';
@@ -257,7 +258,13 @@ suite(
         {} as never,
         {} as never,
         {} as never,
-        {} as never,
+        new MongoPointLedgerReadAdapter(
+          userModel,
+          pointModel,
+          {} as never,
+          {} as never,
+          questModel as never,
+        ),
         undefined,
         readService,
         scoreService,

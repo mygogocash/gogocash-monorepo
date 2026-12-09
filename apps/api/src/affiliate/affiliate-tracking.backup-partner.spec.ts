@@ -8,11 +8,28 @@ import { Types } from 'mongoose';
 import { isActiveOffer } from 'src/offer/active-offer-filter';
 import { programmeRows } from 'src/test-support/offer-programme-rows';
 
+import { MongoAffiliateCatalogueAdapter } from './affiliate-catalogue.mongo.adapter';
 import { AffiliateTrackingService } from './affiliate-tracking.service';
 import {
   BACKUP_PARTNER_ENABLED_ENV,
   BackupPartnerResolver,
 } from './backup-partner';
+
+/**
+ * #6398 Part 7c: the catalogue adapter over these stand-in models. Nest sets
+ * the Brand model as a property; this spec builds the adapter itself.
+ */
+function catalogueOver(
+  offers: unknown,
+  brands: unknown,
+): MongoAffiliateCatalogueAdapter {
+  const adapter = new MongoAffiliateCatalogueAdapter(
+    offers as never,
+    {} as never,
+  );
+  Object.assign(adapter, { brands });
+  return adapter;
+}
 
 /**
  * #2880 — same-tap backup partner on `/affiliate/tracking-link`.
@@ -145,7 +162,7 @@ describe('AffiliateTrackingService backup partner (#2880)', () => {
         .mockResolvedValue(opts.backupFound === false ? null : backupTarget),
     };
     const service = new AffiliateTrackingService(
-      offerModel as never,
+      new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
       providers as never,
       taps as never,
       resolver as never,
@@ -692,12 +709,11 @@ describe('AffiliateTrackingService backup partner (#2880)', () => {
         hasRecentFailure: jest.fn().mockResolvedValue(true),
       };
       const resolver = new BackupPartnerResolver(
-        offerModel as never,
-        { findById: () => query({}) } as never,
+        catalogueOver(offerModel, { findById: () => query({}) }),
         providers as never,
       );
       const service = new AffiliateTrackingService(
-        offerModel as never,
+        new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
         providers as never,
         taps as never,
         resolver,

@@ -7,6 +7,8 @@ import { AdminScopeModule } from '../admin/scope/admin-scope.module';
 import { CountriesModule } from '../countries/countries.module';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
+import { DataAccessModule } from '../data-access/data-access.module';
+import { createStorePortProvider } from '../data-access/postgres/store-provider';
 import {
   LegalDocument,
   LegalDocumentSchema,
@@ -15,8 +17,13 @@ import { User, UserSchema } from '../user/schemas/user.schema';
 import { FeeRate, FeeRateSchema } from '../withdraw/schemas/feeRate.schema';
 import { Withdraw, WithdrawSchema } from '../withdraw/schemas/withdraw.schema';
 import { AdminMarketAvailabilityController } from './admin-market-availability.controller';
-import { MARKET_AVAILABILITY_PORT_PROVIDER } from './market-availability.mongo.adapter';
+import { MongoMarketAvailabilityAdapter } from './market-availability.mongo.adapter';
+import { MarketAvailabilityPort } from './market-availability.port';
+import { PostgresMarketAvailabilityAdapter } from './market-availability.postgres.adapter';
 import { MarketAvailabilityService } from './market-availability.service';
+import { MongoMarketsSummaryAdapter } from './markets-summary.mongo.adapter';
+import { MarketsSummaryPort } from './markets-summary.port';
+import { PostgresMarketsSummaryAdapter } from './markets-summary.postgres.adapter';
 import { MarketsSummaryService } from './markets-summary.service';
 import {
   MarketAvailabilityEntry,
@@ -30,6 +37,7 @@ import {
  */
 @Module({
   imports: [
+    DataAccessModule,
     JwtModule.register({ secret: process.env.JWT_ADMIN_SECRET }),
     MongooseModule.forFeature([
       {
@@ -38,11 +46,13 @@ import {
       },
       // Read-only, for the readiness report: does each market actually have a
       // withdrawal fee rule, and does it carry its own legal variants? This
-      // module never writes either collection.
+      // module never writes either collection. Only the market-availability
+      // adapter injects them (#6396 Part 9).
       { name: FeeRate.name, schema: FeeRateSchema },
       { name: LegalDocument.name, schema: LegalDocumentSchema },
       // Read-only, for the market counts (#4361): members and sign-ups per
       // market, and the withdrawals waiting for review. Never written here.
+      // Only the markets-summary adapter injects them (#6396 Part 9).
       { name: User.name, schema: UserSchema },
       { name: Withdraw.name, schema: WithdrawSchema },
     ]),
@@ -52,8 +62,17 @@ import {
   ],
   controllers: [AdminMarketAvailabilityController],
   providers: [
-    MARKET_AVAILABILITY_PORT_PROVIDER,
+    ...createStorePortProvider(
+      MarketAvailabilityPort,
+      MongoMarketAvailabilityAdapter,
+      (pool) => new PostgresMarketAvailabilityAdapter(pool),
+    ),
     MarketAvailabilityService,
+    ...createStorePortProvider(
+      MarketsSummaryPort,
+      MongoMarketsSummaryAdapter,
+      (pool) => new PostgresMarketsSummaryAdapter(pool),
+    ),
     MarketsSummaryService,
     AuthAdminGuard,
     RolesGuard,

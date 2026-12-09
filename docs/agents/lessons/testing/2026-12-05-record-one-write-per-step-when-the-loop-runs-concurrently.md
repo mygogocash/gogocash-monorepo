@@ -1,0 +1,5 @@
+# Record one write per step when the service loop runs concurrently
+
+- Lesson: When a service handles its candidates through a concurrent pool (`mapPool` in `CatalogueAutoReturnService`), the order of the writes, the activity calls and the returned list depends on which probe finishes first. A recorded step that seeds two rows which both write records one order and can replay another. Seed one writing row per step, and put a check that needs several rows (a sort order, a limit) in a step where no row writes. Also read the gate's own parser before you call a step "off": `TRACKING_LIVENESS_PROBES_ENABLED` is on when unset, and only the literal `false` turns it off.
+- Why: On #6398 Part 7b the first recording of the "link check off" step left the flag unset. It probed three rows, wrote three times, and recorded the returned ids as 312, 311, 313, which is not the order of the sort it meant to pin. Two other steps also wrote twice. After the split (one write per step, and the flag set to `false`), the step keeps the three rows in sort order with no write, and the replay passed 4 of 4 runs in local time and UTC.
+- Source: #6398 Part 7b

@@ -50,6 +50,10 @@ test("expires times become seconds the way nginx counts them", () => {
   assert.equal(expiresSeconds("1h30m"), 5400);
   for (const bad of ["epoch", "max", "off", "-1", "@15h", "", "1x"])
     assert.throws(() => expiresSeconds(bad), bad);
+  // CodeQL #116 ReDoS regression: pathological input fails in linear time.
+  const start = Date.now();
+  assert.throws(() => expiresSeconds(`${"1".repeat(50_000)}!`));
+  assert.ok(Date.now() - start < 200);
 });
 
 test("httpDate writes an IMF-fixdate", () => {
@@ -200,8 +204,26 @@ test("/__/auth/ carries only its frame policy, on every status", () => {
   );
   // The template says the two lists are byte-identical. They are not: the page
   // list adds us.posthog.com. The table keeps each as the template has it.
-  assert.ok(PAGE_CSP.includes(`${frame} https://us.posthog.com"`.slice(0, -1)));
-  assert.ok(!frame.includes("us.posthog.com"));
+  const frameSources = frame.split(/\s+/).slice(1);
+  const pageFrameAncestors = PAGE_CSP.split(";")
+    .map((d) => d.trim())
+    .find((d) => d.startsWith("frame-ancestors "));
+  assert.ok(pageFrameAncestors);
+  const pageFrameSources = pageFrameAncestors.split(/\s+/).slice(1);
+  assert.deepEqual(pageFrameSources, [
+    ...frameSources,
+    "https://us.posthog.com",
+  ]);
+  assert.equal(
+    frameSources.some((src) => {
+      try {
+        return new URL(src).hostname === "us.posthog.com";
+      } catch {
+        return false;
+      }
+    }),
+    false,
+  );
 });
 
 test("proxies, redirects and the source-map rule add no header of their own", () => {
