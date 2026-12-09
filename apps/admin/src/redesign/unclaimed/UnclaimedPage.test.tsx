@@ -59,9 +59,9 @@ import {
   unclaimedList,
   unclaimedRow,
 } from "./unclaimedFixtures";
+import { NO_CLAIM_NEEDS_SUPER_ADMIN } from "./unclaimedModel";
 
-function renderPage() {
-  const client = makeTestQueryClient();
+function renderPage(client = makeTestQueryClient()) {
   return render(
     <QueryClientProvider client={client}>
       <UnclaimedPage />
@@ -195,6 +195,20 @@ describe("UnclaimedPage: the list", () => {
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
+  it("reads the list again on every visit, not from the cache", async () => {
+    h.listUnclaimedConversions.mockResolvedValue(unclaimedList());
+    const client = makeTestQueryClient();
+    const first = renderPage(client);
+    await screen.findByRole("table", { name: "Unclaimed orders" });
+    expect(h.listUnclaimedConversions).toHaveBeenCalledTimes(1);
+    first.unmount();
+    renderPage(client);
+    await screen.findByRole("table", { name: "Unclaimed orders" });
+    await waitFor(() =>
+      expect(h.listUnclaimedConversions).toHaveBeenCalledTimes(2),
+    );
+  });
+
   it("does not read the list for an admin outside head office", async () => {
     signedInAs("super_admin", "superadmin", false);
     renderPage();
@@ -218,6 +232,76 @@ describe("UnclaimedPage: who may attach", () => {
     );
     expect(await screen.findByText(ATTACH_NEEDS_ROLE)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Preview" })).toBeNull();
+  });
+
+  // An order no claim names: only a Super Admin may attach it (the API's
+  // CLAIM_ATTACH_NO_CLAIM_SUPER_ADMIN, #5862 R-L2).
+  it.each([
+    ["an HQ Super Admin", "super_admin", "superadmin", "Attach", null],
+    ["an Approver", "admin", "approver", "View", NO_CLAIM_NEEDS_SUPER_ADMIN],
+    [
+      "a custom role with conversion:manage",
+      "admin",
+      "ops_custom",
+      "View",
+      NO_CLAIM_NEEDS_SUPER_ADMIN,
+    ],
+    ["a support admin", "editor", "support", "View", ATTACH_NEEDS_ROLE],
+    ["a viewer", "viewer", "viewer", "View", ATTACH_NEEDS_ROLE],
+  ])(
+    "an order no claim names, for %s: %s",
+    async (_who, role, apiRole, verb, why) => {
+      signedInAs(role, apiRole);
+      h.listUnclaimedConversions.mockResolvedValue(unclaimedList());
+      const user = userEvent.setup();
+      renderPage();
+      await user.click(
+        await screen.findByRole("button", {
+          name: `${verb} unclaimed order 90512`,
+        }),
+      );
+      const panel = await screen.findByRole("dialog");
+      if (why === null) {
+        expect(
+          within(panel).getByRole("button", { name: "Preview" }),
+        ).toBeInTheDocument();
+        expect(
+          within(panel).queryByText(NO_CLAIM_NEEDS_SUPER_ADMIN),
+        ).toBeNull();
+      } else {
+        expect(within(panel).getByText(why)).toBeInTheDocument();
+        expect(
+          within(panel).queryByRole("button", { name: "Preview" }),
+        ).toBeNull();
+      }
+    },
+  );
+
+  it("still offers an Approver Attach on an order a member claimed", async () => {
+    signedInAs("admin", "approver");
+    h.listUnclaimedConversions.mockResolvedValue(unclaimedList());
+    renderPage();
+    expect(
+      await screen.findByRole("button", {
+        name: "Attach unclaimed order 90501",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "View unclaimed order 90512" }),
+    ).toBeInTheDocument();
+  });
+
+  it("gives a country-scoped Super Admin no list at all", async () => {
+    signedInAs("super_admin", "superadmin", false);
+    renderPage();
+    expect(
+      screen.getByText(
+        "Unclaimed orders are visible to head-office admins only.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /unclaimed order/ }),
+    ).toBeNull();
   });
 
   it("turns Attach off for everyone when the claims could not be read", async () => {
@@ -361,11 +445,100 @@ describe("UnclaimedPage: the panel and the attach", () => {
     expect(
       await screen.findByRole("textbox", { name: "Reason" }),
     ).toBeDisabled();
+    // Closed, the page draws the warning itself.
+    expect(
+      screen.getByText(/^Order 90501: We could not confirm the result/),
+    ).toBeInTheDocument();
     await user.click(await screen.findByRole("checkbox"));
     await user.click(screen.getByRole("button", { name: "Attach member" }));
     await screen.findByText(/^Order 90501 is attached/);
     const [first, second] = h.claimAttach.mock.calls.map(([body]) => body);
     expect(second).toEqual(first);
+    // The server answered that request: its warning and request are gone.
+    expect(screen.queryByText(/We could not confirm the result/)).toBeNull();
+  });
+
+  it("drops an unclear attach's warning and request once a resend is refused", async () => {
+    h.listUnclaimedConversions.mockResolvedValue(unclaimedList());
+    h.previewClaimAttach.mockResolvedValue(attachablePreview());
+    h.claimAttach
+      .mockRejectedValueOnce(new Error("Network Error"))
+      .mockResolvedValueOnce({
+        operation_status: "refused",
+        replayed: true,
+        reason: "already_has_member",
+      });
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Attach unclaimed order 90501",
+      }),
+    );
+    await user.click(await screen.findByRole("button", { name: "Preview" }));
+    await user.type(
+      await screen.findByRole("textbox", { name: "Reason" }),
+      "Member claim matches the order",
+    );
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "Attach member" }));
+    await screen.findByText(/may have been attached\. Tick the box/);
+    await user.click(
+      screen.getByRole("button", { name: "Close unclaimed order" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Attach unclaimed order 90501" }),
+    );
+    await user.click(await screen.findByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "Attach member" }));
+    expect(
+      await screen.findByText("Not attached: The order already has a member."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/We could not confirm the result/)).toBeNull();
+    // Closed and reopened, the form is no longer locked on the old request.
+    await user.click(
+      screen.getByRole("button", { name: "Close unclaimed order" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Attach unclaimed order 90501" }),
+    );
+    expect(
+      await screen.findByRole("button", { name: "Preview" }),
+    ).toBeEnabled();
+    expect(screen.queryByText("The attach to send again")).toBeNull();
+  });
+
+  it("a late attach answer leaves an order opened since open", async () => {
+    h.listUnclaimedConversions.mockResolvedValue(unclaimedList());
+    h.previewClaimAttach.mockResolvedValue(attachablePreview());
+    let resolve: (value: unknown) => void = () => {};
+    h.claimAttach.mockReturnValue(new Promise((r) => (resolve = r)));
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Attach unclaimed order 90501",
+      }),
+    );
+    await user.click(await screen.findByRole("button", { name: "Preview" }));
+    await user.type(
+      await screen.findByRole("textbox", { name: "Reason" }),
+      "Member claim matches the order",
+    );
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "Attach member" }));
+    await waitFor(() => expect(h.claimAttach).toHaveBeenCalledTimes(1));
+    await user.click(
+      screen.getByRole("button", { name: "Close unclaimed order" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Attach unclaimed order 90512" }),
+    );
+    await waitFor(() => expect(address()).toContain("open=90512"));
+    resolve({ operation_status: "completed", replayed: false });
+    await screen.findByText(/^Order 90501 is attached/);
+    expect(address()).toContain("open=90512");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
   it("keeps an unclear attach's line when another page of a longer list is read", async () => {
@@ -452,7 +625,9 @@ describe("UnclaimedPage: the panel and the attach", () => {
   it("keeps an OPERATION_FAILED_EARLIER line on the page after the form remounts", async () => {
     h.listUnclaimedConversions.mockResolvedValue(unclaimedList());
     h.previewClaimAttach.mockResolvedValue(attachablePreview());
-    h.claimAttach.mockRejectedValue({
+    // The server sends this only to a resend of a request id it knows.
+    h.claimAttach.mockRejectedValueOnce(new Error("Network Error"));
+    h.claimAttach.mockRejectedValueOnce({
       status: 409,
       data: {
         code: "OPERATION_FAILED_EARLIER",
@@ -479,7 +654,12 @@ describe("UnclaimedPage: the panel and the attach", () => {
     );
     await user.click(screen.getByRole("checkbox"));
     await user.click(screen.getByRole("button", { name: "Attach member" }));
+    await screen.findByText(/may have been attached\. Tick the box/);
+    await user.click(await screen.findByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "Attach member" }));
     await screen.findByText(/^Order 90501: This attempt stopped/);
+    const [first, second] = h.claimAttach.mock.calls.map(([body]) => body);
+    expect(second).toEqual(first);
     // Claims go unread, then come back: the form unmounts and mounts fresh.
     h.listUnclaimedConversions.mockResolvedValue(
       unclaimedList({ claims_complete: false }),

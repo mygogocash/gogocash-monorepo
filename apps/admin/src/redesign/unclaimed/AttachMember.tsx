@@ -44,9 +44,12 @@ import {
   attachDoneWords,
   attachEffect,
   attachOutcome,
+  errorStatus,
   evidenceWords,
   failedEarlier,
   hasServerAnswer,
+  lockedByAnother,
+  previewRequired,
   refusedBeforeRead,
   isMemberId,
   memberFixed,
@@ -59,6 +62,10 @@ import {
 
 export type AttachBody = Parameters<typeof claimAttach>[0];
 type Attachable = Extract<ClaimAttachSummary, { attachable: true }>;
+
+/** Leads the warning when a resend found its preview expired and no run. */
+const RESEND_PREVIEW_EXPIRED =
+  "The server has no finished run for this request, and its preview has expired, so this send could not run it. The first send may still be running.";
 
 /** Not under the list's key, so re-reading the list never re-previews. */
 function previewKey(body: ClaimAttachBody) {
@@ -224,6 +231,18 @@ export default function AttachMember({
         );
         return;
       }
+      // A resend answered by a check made before this request id's run is
+      // registered (an expired preview, another admin's lock) answers only
+      // the resend: the first send may still run, so the request is kept.
+      const resend = unanswered?.idempotency_key === body.idempotency_key;
+      if (resend && previewRequired(error)) {
+        noAnswer(body, RESEND_PREVIEW_EXPIRED);
+        return;
+      }
+      if (resend && lockedByAnother(error)) {
+        noAnswer(body, getApiErrorMessage(error, ""));
+        return;
+      }
       setUnanswered(null);
       if (failedEarlier(error)) {
         // The server stopped this request without a recorded outcome, or
@@ -319,11 +338,19 @@ export default function AttachMember({
     );
   } else if (asked !== null) {
     if (preview.isError) {
+      // A 403 or 404 is the server's answer: trying again cannot change it.
       result = isRefusal(preview.error) ? (
         <RefusalLine
           error={preview.error}
           about="Could not preview this attach."
         />
+      ) : errorStatus(preview.error) === 404 ? (
+        <p role="alert" className="text-ggc-body text-ggc-danger m-0">
+          {`Could not preview this attach. ${getApiErrorMessage(
+            preview.error,
+            "The order or the member was not found.",
+          )}`}
+        </p>
       ) : (
         <StateBlock
           variant="error"

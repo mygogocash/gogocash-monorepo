@@ -1,6 +1,12 @@
 // @vitest-environment happy-dom
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -159,6 +165,22 @@ describe("AttachMember: the form", () => {
     setup();
     await user.click(screen.getByRole("button", { name: "Preview" }));
     expect(await screen.findByText("Head office only.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("shows a 404 preview in the server's words with no Try again", async () => {
+    h.previewClaimAttach.mockRejectedValue({
+      status: 404,
+      data: { message: "That user does not exist." },
+    });
+    const user = userEvent.setup();
+    setup();
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+    expect(
+      await screen.findByText(
+        "Could not preview this attach. That user does not exist.",
+      ),
+    ).toHaveAttribute("role", "alert");
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
@@ -451,9 +473,11 @@ describe("AttachMember: the attach", () => {
     expect(h.claimAttach.mock.calls[0][0]).toEqual(pending);
   });
 
-  it("after OPERATION_FAILED_EARLIER, keeps the page's warning but drops the request and allows a new preview", async () => {
+  it("after OPERATION_FAILED_EARLIER on a resend, keeps the page's warning but drops the request and allows a new preview", async () => {
     h.previewClaimAttach.mockResolvedValue(attachablePreview());
-    h.claimAttach.mockRejectedValue({
+    h.claimAttach.mockRejectedValueOnce(new Error("Network Error"));
+    // The server sends this only for a request id it already knows.
+    h.claimAttach.mockRejectedValueOnce({
       status: 409,
       data: {
         code: "OPERATION_FAILED_EARLIER",
@@ -465,16 +489,214 @@ describe("AttachMember: the attach", () => {
     const calls = setup();
     await previewAndConfirm(user);
     await user.click(attachButton());
+    await screen.findByText(ATTACH_UNKNOWN);
+    await user.click(tick());
+    await user.click(attachButton());
     expect(
       await screen.findByText(/may already have been applied/),
     ).toBeInTheDocument();
-    expect(calls.onUnknown).toHaveBeenCalledWith(
+    const [first, second] = h.claimAttach.mock.calls.map(([body]) => body);
+    expect(second.idempotency_key).toBe(first.idempotency_key);
+    expect(calls.onUnknown).toHaveBeenLastCalledWith(
       expect.stringMatching(/may already have been applied/),
       true,
       null,
     );
     expect(calls.onProblem).not.toHaveBeenCalled();
     expect(calls.onAttached).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "Preview" })).toBeEnabled();
+    // The request is dropped: the form unlocks for a new preview.
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Preview" })).toBeEnabled(),
+    );
+    expect(screen.queryByText("The attach to send again")).toBeNull();
+  });
+
+  it("reads a 200 with no operation status as no clear answer, never as Not attached", async () => {
+    h.previewClaimAttach.mockResolvedValue(attachablePreview());
+    h.claimAttach.mockResolvedValueOnce({ replayed: false });
+    const user = userEvent.setup();
+    const calls = setup();
+    await previewAndConfirm(user);
+    await user.click(attachButton());
+    expect(await screen.findByText(ATTACH_UNKNOWN)).toBeInTheDocument();
+    expect(screen.queryByText(/^Not attached/)).toBeNull();
+    expect(calls.onProblem).not.toHaveBeenCalled();
+    expect(calls.onUnknown).toHaveBeenCalledWith(
+      ATTACH_UNKNOWN_CLOSED,
+      true,
+      h.claimAttach.mock.calls[0][0],
+    );
+  });
+
+  it("on a first send, another admin's lock is an answer in the server's words", async () => {
+    const words =
+      "Another admin is already running this on the same record. Nothing was written. Refresh and check the result.";
+    h.previewClaimAttach.mockResolvedValue(attachablePreview());
+    h.claimAttach.mockRejectedValueOnce({
+      status: 409,
+      data: { code: "OPERATION_IN_PROGRESS", message: words },
+    });
+    const user = userEvent.setup();
+    const calls = setup();
+    await previewAndConfirm(user);
+    await user.click(attachButton());
+    expect(await screen.findByText(words)).toBeInTheDocument();
+    expect(calls.onProblem).toHaveBeenCalledWith(words, true);
+    expect(calls.onUnknown).not.toHaveBeenCalled();
+    expect(screen.queryByText("The attach to send again")).toBeNull();
+  });
+
+  it("on a resend, another admin's lock keeps the request: the first send may still run", async () => {
+    const words =
+      "Another admin is already running this on the same record. Nothing was written. Refresh and check the result.";
+    h.previewClaimAttach.mockResolvedValue(attachablePreview());
+    h.claimAttach
+      .mockRejectedValueOnce(new Error("Network Error"))
+      .mockRejectedValueOnce({
+        status: 409,
+        data: { code: "OPERATION_IN_PROGRESS", message: words },
+      });
+    const user = userEvent.setup();
+    const calls = setup();
+    await previewAndConfirm(user);
+    await user.click(attachButton());
+    await screen.findByText(ATTACH_UNKNOWN);
+    await user.click(tick());
+    await user.click(attachButton());
+    expect(
+      await screen.findByText(`${words} ${ATTACH_UNKNOWN}`),
+    ).toBeInTheDocument();
+    expect(calls.onProblem).not.toHaveBeenCalled();
+    expect(calls.onUnknown).toHaveBeenLastCalledWith(
+      `${words} ${ATTACH_UNKNOWN_CLOSED}`,
+      true,
+      h.claimAttach.mock.calls[0][0],
+    );
+    expect(screen.getByText("The attach to send again")).toBeInTheDocument();
+  });
+
+  it("on a resend, PREVIEW_REQUIRED keeps the request and the may-have-been-attached warning", async () => {
+    h.previewClaimAttach.mockResolvedValue(attachablePreview());
+    h.claimAttach
+      .mockRejectedValueOnce(new Error("Network Error"))
+      .mockRejectedValueOnce({
+        status: 409,
+        data: {
+          code: "PREVIEW_REQUIRED",
+          message:
+            "Preview this change again before confirming it. Previews last 15 minutes and belong to the admin who made them.",
+        },
+      })
+      .mockResolvedValueOnce({ operation_status: "completed", replayed: true });
+    const user = userEvent.setup();
+    const calls = setup();
+    await previewAndConfirm(user);
+    await user.click(attachButton());
+    await screen.findByText(ATTACH_UNKNOWN);
+    await user.click(tick());
+    await user.click(attachButton());
+    expect(
+      await screen.findByText(
+        /its preview has expired.*may have been attached/,
+      ),
+    ).toBeInTheDocument();
+    expect(calls.onProblem).not.toHaveBeenCalled();
+    expect(calls.onUnknown).toHaveBeenLastCalledWith(
+      expect.stringMatching(/may have been attached/),
+      true,
+      h.claimAttach.mock.calls[0][0],
+    );
+    expect(screen.getByRole("button", { name: "Preview" })).toBeDisabled();
+    // The first send ran after all: the next resend reads its answer.
+    await user.click(tick());
+    await user.click(attachButton());
+    await waitFor(() => expect(calls.onAttached).toHaveBeenCalled());
+    const keys = h.claimAttach.mock.calls.map(([body]) => body.idempotency_key);
+    expect(new Set(keys).size).toBe(1);
+  });
+
+  it("on a resend, an edge 429 or 408 keeps the saved request id", async () => {
+    h.previewClaimAttach.mockResolvedValue(attachablePreview());
+    h.claimAttach
+      .mockRejectedValueOnce(new Error("Network Error"))
+      .mockRejectedValueOnce({ status: 429, data: {} })
+      .mockRejectedValueOnce({ response: { status: 408, data: "" } })
+      .mockResolvedValueOnce({ operation_status: "completed", replayed: true });
+    const user = userEvent.setup();
+    const calls = setup();
+    await previewAndConfirm(user);
+    await user.click(attachButton());
+    for (let send = 0; send < 3; send += 1) {
+      await screen.findByText("The attach to send again");
+      await user.click(tick());
+      await user.click(attachButton());
+      await waitFor(() =>
+        expect(h.claimAttach).toHaveBeenCalledTimes(send + 2),
+      );
+    }
+    await waitFor(() => expect(calls.onAttached).toHaveBeenCalled());
+    expect(calls.onProblem).not.toHaveBeenCalled();
+    const keys = h.claimAttach.mock.calls.map(([body]) => body.idempotency_key);
+    expect(keys).toHaveLength(4);
+    expect(new Set(keys).size).toBe(1);
+  });
+});
+
+describe("AttachMember: one attach at a time", () => {
+  it("turns the fields and Preview off while its attach runs", async () => {
+    h.previewClaimAttach.mockResolvedValue(attachablePreview());
+    let resolve: (value: unknown) => void = () => {};
+    h.claimAttach.mockReturnValue(new Promise((r) => (resolve = r)));
+    const user = userEvent.setup();
+    setup(unclaimedRow({ order_numbers: ["240915ABCD01", "240915ABCD02"] }));
+    await previewAndConfirm(user);
+    await user.click(attachButton());
+    await waitFor(() => expect(h.claimAttach).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole("button", { name: "Preview" })).toBeDisabled();
+    expect(screen.getByRole("textbox", { name: "Reason" })).toBeDisabled();
+    expect(
+      screen.getByRole("combobox", { name: "Order number" }),
+    ).toBeDisabled();
+    resolve({ operation_status: "completed", replayed: false });
+  });
+
+  it("turns another form off while an attach from a form opened earlier runs", async () => {
+    h.previewClaimAttach.mockResolvedValue(attachablePreview());
+    let resolve: (value: unknown) => void = () => {};
+    h.claimAttach.mockReturnValue(new Promise((r) => (resolve = r)));
+    const user = userEvent.setup();
+    const client = makeTestQueryClient();
+    const noop = {
+      onAttached: vi.fn(),
+      onProblem: vi.fn(),
+      onUnknown: vi.fn(),
+      onListChanged: vi.fn(async () => {}),
+    };
+    const first = render(
+      <QueryClientProvider client={client}>
+        <AttachMember row={unclaimedRow()} {...noop} />
+      </QueryClientProvider>,
+    );
+    await previewAndConfirm(user);
+    await user.click(attachButton());
+    await waitFor(() => expect(h.claimAttach).toHaveBeenCalledTimes(1));
+    // The panel closes while the attach runs, and another order opens.
+    first.unmount();
+    render(
+      <QueryClientProvider client={client}>
+        <div data-testid="second">
+          <AttachMember
+            row={unclaimedRow({ conversion_id: "90777" })}
+            {...noop}
+          />
+        </div>
+      </QueryClientProvider>,
+    );
+    const second = within(screen.getByTestId("second"));
+    expect(second.getByRole("button", { name: "Preview" })).toBeDisabled();
+    resolve({ operation_status: "completed", replayed: false });
+    await waitFor(() =>
+      expect(second.getByRole("button", { name: "Preview" })).toBeEnabled(),
+    );
   });
 });

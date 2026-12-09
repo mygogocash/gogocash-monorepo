@@ -18,6 +18,8 @@ import {
   countLine,
   failedEarlier,
   hasServerAnswer,
+  lockedByAnother,
+  previewRequired,
   isAnotherProgramme,
   isMemberId,
   memberFixed,
@@ -56,6 +58,13 @@ describe("unclaimedModel: money", () => {
       "18.75 USD",
     ]);
     expect(payoutByCurrency({})).toEqual([]);
+  });
+
+  it('prints the server\'s no-currency key with no code, never as "unknown" or THB', () => {
+    expect(payoutByCurrency({ unknown: "12.345", USD: "1.00" })).toEqual([
+      "1.00 USD",
+      "12.34",
+    ]);
   });
 });
 
@@ -102,6 +111,9 @@ describe("unclaimedModel: counts and lines", () => {
     expect(attachRefusalWords("user_disabled")).toBe("That member is disabled");
     expect(attachRefusalWords("new_refusal")).toBe("new_refusal");
     expect(attachRefusalWords(undefined)).toBe("refused");
+    expect(attachRefusalWords("cap_currency_hold")).toBe(
+      "Held because the order's currency is not the one its programme's caps are in",
+    );
   });
 });
 
@@ -125,18 +137,33 @@ describe("unclaimedModel: who may attach", () => {
 
   it("offers Attach only with no block and claims read", () => {
     const list = unclaimedList();
-    expect(attachOffered(unclaimedRow(), list, true)).toBe(true);
-    expect(attachOffered(unclaimedRow(), list, false)).toBe(false);
+    expect(attachOffered(unclaimedRow(), list, true, true)).toBe(true);
+    expect(attachOffered(unclaimedRow(), list, false, true)).toBe(false);
     expect(
-      attachOffered(unclaimedRow({ attach_block: "fx_pending" }), list, true),
+      attachOffered(
+        unclaimedRow({ attach_block: "fx_pending" }),
+        list,
+        true,
+        true,
+      ),
     ).toBe(false);
     expect(
       attachOffered(
         unclaimedRow(),
         unclaimedList({ claims_complete: false }),
         true,
+        true,
       ),
     ).toBe(false);
+  });
+
+  it("offers an order no claim names only to a Super Admin (CLAIM_ATTACH_NO_CLAIM_SUPER_ADMIN)", () => {
+    const list = unclaimedList();
+    const noClaimRow = unclaimedRow({ claims: [], claimant_ids: [] });
+    expect(attachOffered(noClaimRow, list, true, true)).toBe(true);
+    expect(attachOffered(noClaimRow, list, true, false)).toBe(false);
+    // A claimed order is unchanged for an approver.
+    expect(attachOffered(unclaimedRow(), list, true, false)).toBe(true);
   });
 });
 
@@ -201,6 +228,45 @@ describe("unclaimedModel: outcomes", () => {
     expect(
       hasServerAnswer({ status: 409, data: { code: "OPERATION_IN_PROGRESS" } }),
     ).toBe(false);
+  });
+
+  it("keeps the request on an edge 408 or 429, which never read the stored run", () => {
+    expect(hasServerAnswer({ status: 408 })).toBe(false);
+    expect(hasServerAnswer({ response: { status: 429, data: {} } })).toBe(
+      false,
+    );
+  });
+
+  it("reads another admin's lock as an answer, and this request's own run as none", () => {
+    const another = {
+      status: 409,
+      data: {
+        code: "OPERATION_IN_PROGRESS",
+        message:
+          "Another admin is already running this on the same record. Nothing was written. Refresh and check the result.",
+      },
+    };
+    const own = {
+      status: 409,
+      data: {
+        code: "OPERATION_IN_PROGRESS",
+        message:
+          "This change is still running. Refresh in a moment to see the result.",
+      },
+    };
+    expect(lockedByAnother(another)).toBe(true);
+    expect(hasServerAnswer(another)).toBe(true);
+    expect(lockedByAnother(own)).toBe(false);
+    expect(hasServerAnswer(own)).toBe(false);
+  });
+
+  it("knows a 409 PREVIEW_REQUIRED and nothing else", () => {
+    expect(
+      previewRequired({ status: 409, data: { code: "PREVIEW_REQUIRED" } }),
+    ).toBe(true);
+    expect(previewRequired({ status: 409, data: { code: "OTHER" } })).toBe(
+      false,
+    );
   });
 
   it("knows a 409 OPERATION_FAILED_EARLIER and nothing else", () => {

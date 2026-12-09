@@ -9,6 +9,7 @@ import type {
   UnclaimedRow,
 } from "@/lib/api/moneyOperationsApi";
 import type { Permission } from "@/lib/rbac";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { meetsApiRoleFloor } from "@/lib/rbac/roles";
 
 import { EMPTY_VALUE, formatMoney } from "../format";
@@ -66,42 +67,51 @@ const BLOCK_WORDS: Record<UnclaimedAttachBlock, string> = {
   claims_conflict: "Two or more members claimed it",
 };
 
-const REFUSAL_WORDS: Record<ClaimAttachRefusal, string> = {
-  reviewer_required: "No reviewer was recorded",
-  reason_required: "A reason is required",
-  idempotency_key_required: "The confirmation had no request id",
-  user_id_invalid: "That is not a member id",
-  lifecycle_unavailable: "The order could not be updated just now",
-  not_found: "That conversion does not exist",
-  not_involve: "Not an Involve order",
-  ambiguous_conversion_id: "More than one stored order has this conversion id",
-  already_attached: "This member is already attached to the order",
-  already_attached_other_user:
-    "Another member is already attached to the order",
-  not_quarantined: "No longer held",
-  wrong_flag_reason: "This hold cannot be attached here",
-  already_has_member: "The order already has a member",
-  already_paid: "The order is already paid",
-  fx_pending: "Waiting for an exchange rate",
-  other_hold_recorded: "Another check also holds this order",
-  original_status_missing: "No original status was kept",
-  original_status_not_releasable: "The network rejected it",
-  integrity_hold: "Failed the integrity check",
-  programme_hold: "Partner does not allow cashback",
-  user_not_found: "That member does not exist",
-  user_disabled: "That member is disabled",
-  user_deletion_pending: "That member's account is being deleted",
-  preview_stale: "The order changed after the preview. Preview it again.",
-  lifecycle_quarantined: "The order is held again",
-  lifecycle_rejected:
-    "The claim did not go through. If the order is still listed, you can try again.",
-  order_compensated: "The member was already compensated for this order",
-  no_order_number: "No order number on the order",
-  order_number_not_on_order: "That order number is not on this order",
-  claims_unreadable: "Claims could not be read",
-  claims_conflict: "Two or more members claimed this order",
-  claimed_by_other_member: "Another member claimed this order",
-};
+/**
+ * `cap_currency_hold` is in the API's ClaimAttachRefusal
+ * (conversion-ingest.service.ts, #5438 slice 2) but not yet in the shared
+ * client type, which the classic panel's exhaustive map also uses.
+ */
+const REFUSAL_WORDS: Record<ClaimAttachRefusal | "cap_currency_hold", string> =
+  {
+    reviewer_required: "No reviewer was recorded",
+    reason_required: "A reason is required",
+    idempotency_key_required: "The confirmation had no request id",
+    user_id_invalid: "That is not a member id",
+    lifecycle_unavailable: "The order could not be updated just now",
+    not_found: "That conversion does not exist",
+    not_involve: "Not an Involve order",
+    ambiguous_conversion_id:
+      "More than one stored order has this conversion id",
+    already_attached: "This member is already attached to the order",
+    already_attached_other_user:
+      "Another member is already attached to the order",
+    not_quarantined: "No longer held",
+    wrong_flag_reason: "This hold cannot be attached here",
+    already_has_member: "The order already has a member",
+    already_paid: "The order is already paid",
+    fx_pending: "Waiting for an exchange rate",
+    other_hold_recorded: "Another check also holds this order",
+    original_status_missing: "No original status was kept",
+    original_status_not_releasable: "The network rejected it",
+    integrity_hold: "Failed the integrity check",
+    programme_hold: "Partner does not allow cashback",
+    cap_currency_hold:
+      "Held because the order's currency is not the one its programme's caps are in",
+    user_not_found: "That member does not exist",
+    user_disabled: "That member is disabled",
+    user_deletion_pending: "That member's account is being deleted",
+    preview_stale: "The order changed after the preview. Preview it again.",
+    lifecycle_quarantined: "The order is held again",
+    lifecycle_rejected:
+      "The claim did not go through. If the order is still listed, you can try again.",
+    order_compensated: "The member was already compensated for this order",
+    no_order_number: "No order number on the order",
+    order_number_not_on_order: "That order number is not on this order",
+    claims_unreadable: "Claims could not be read",
+    claims_conflict: "Two or more members claimed this order",
+    claimed_by_other_member: "Another member claimed this order",
+  };
 
 const STATUS_WORDS: Record<string, string> = {
   approved: "Approved (withdrawable at once)",
@@ -160,14 +170,20 @@ export function moneyText(
   return text === EMPTY_VALUE ? EMPTY_VALUE : text.trim();
 }
 
+/** The server's key for amounts that came with no currency (sumDecimalsByCurrency). */
+const NO_CURRENCY = "unknown";
+
 /**
  * The payout on this page, one line per currency, never added across
- * currencies. Empty when the page has none.
+ * currencies. Empty when the page has none. Amounts that came with no
+ * currency print with no code, never as THB or as "unknown".
  */
 export function payoutByCurrency(totals: MoneyAmounts): string[] {
   return Object.keys(totals)
     .sort()
-    .map((currency) => moneyText(totals[currency], currency));
+    .map((currency) =>
+      moneyText(totals[currency], currency === NO_CURRENCY ? "" : currency),
+    );
 }
 
 /** "12 unclaimed orders", the count across every page. */
@@ -211,14 +227,34 @@ export function canAttach(
   );
 }
 
-/** Attach is offered on a row: no block, the admin may, and the claims were read. */
+/**
+ * No missing-order claim names the order. The API then lets only a Super
+ * Admin attach it (#5862 R-L2, CLAIM_ATTACH_NO_CLAIM_SUPER_ADMIN in
+ * admin-money-operations.service.ts).
+ */
+export function noClaim(row: UnclaimedRow): boolean {
+  return row.claimant_ids.length === 0;
+}
+
+/** The API's own sentence for that refusal, without "Nothing was attached". */
+export const NO_CLAIM_NEEDS_SUPER_ADMIN =
+  "No missing-order claim names this order, so only a Super Admin can attach a member to it.";
+
+/**
+ * Attach is offered on a row: no block, the admin may, the claims were read,
+ * and an order no claim names only to a Super Admin.
+ */
 export function attachOffered(
   row: UnclaimedRow,
   list: UnclaimedList,
   mayAttach: boolean,
+  superAdmin: boolean,
 ): boolean {
   return (
-    mayAttach && list.claims_complete === true && row.attach_block === null
+    mayAttach &&
+    list.claims_complete === true &&
+    row.attach_block === null &&
+    (superAdmin || !noClaim(row))
   );
 }
 
@@ -315,6 +351,41 @@ function operationInProgress(reply: { status?: unknown }): boolean {
 }
 
 /**
+ * A 409 OPERATION_IN_PROGRESS because another run holds this order's lock:
+ * the server found no run for this request id and wrote nothing for it
+ * (runApply, "Another admin is already running this ... Nothing was
+ * written."). The same code for this request id's own run says "still
+ * running" instead, with no "Nothing was written". If the server's words
+ * change, this reads as no answer, which keeps the request: the safe side.
+ */
+export function lockedByAnother(error: unknown): boolean {
+  const reply = replyOf(error);
+  return (
+    reply !== null &&
+    operationInProgress(reply) &&
+    /nothing was written/i.test(getApiErrorMessage(error, ""))
+  );
+}
+
+/**
+ * A 409 PREVIEW_REQUIRED: the server found no run for this request id, then
+ * refused it because its preview has expired (requirePreview). It answers
+ * only this send: a first send of the same id that passed the preview may
+ * not have registered its run yet, and can still run (CodeRabbit review
+ * 6257549642).
+ */
+export function previewRequired(error: unknown): boolean {
+  const reply = replyOf(error);
+  return reply?.status === 409 && replyCode(reply) === "PREVIEW_REQUIRED";
+}
+
+/** The status of a failed request, or null when none came back. */
+export function errorStatus(error: unknown): number | null {
+  const status = replyOf(error)?.status;
+  return typeof status === "number" ? status : null;
+}
+
+/**
  * A 409 OPERATION_FAILED_EARLIER: the server stopped this request with no
  * recorded outcome, or recorded a failure. Resending repeats that answer, so
  * the request is dropped, but the outcome is still not known.
@@ -327,14 +398,17 @@ export function failedEarlier(error: unknown): boolean {
 }
 
 /**
- * A 401 (session expired) or a refusal with no operation code: the guard in
- * front of the service answered, so the server has words, but it never read
- * this request's stored run, and the first send may still have landed.
+ * A 401 (session expired), a 408 or 429 (an edge or rate limit turned the
+ * request away), or a refusal with no operation code: something in front of
+ * the service answered, so there may be words, but it never read this
+ * request's stored run, and the first send may still have landed.
  */
 export function refusedBeforeRead(error: unknown): boolean {
   const reply = replyOf(error);
   if (typeof reply?.status !== "number") return false;
-  if (reply.status === 401) return true;
+  if (reply.status === 401 || reply.status === 408 || reply.status === 429) {
+    return true;
+  }
   return isRefusal(error) && replyCode(reply) === undefined;
 }
 
@@ -344,7 +418,8 @@ export function hasServerAnswer(error: unknown): boolean {
   // A 409 OPERATION_IN_PROGRESS means the server still holds this request id:
   // the attach may yet land, so it is no answer and the same request is sent
   // again (admin-money-operations.service.ts, the replay path).
-  if (operationInProgress(reply)) return false;
+  // Another admin's lock is an answer for this request id: nothing written.
+  if (operationInProgress(reply) && !lockedByAnother(error)) return false;
   // Keep the request when the guard answered before the run was read (#7459
   // review 3).
   if (refusedBeforeRead(error)) return false;

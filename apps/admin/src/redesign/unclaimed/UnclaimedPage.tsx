@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import { isAdminApiConfigured } from "@/lib/adminApiMode";
+import { isSuperadminApiRole } from "@/lib/rbac/roles";
 import {
   listUnclaimedConversions,
   type UnclaimedList,
@@ -35,12 +36,14 @@ import {
   UNCLAIMED_SIZE_KEY,
   unclaimedPageSize,
   unclaimedPageSizeParam,
+  NO_CLAIM_NEEDS_SUPER_ADMIN,
   attachOffered,
   blockWords,
   canAttach,
   claimsLine,
   countLine,
   moneyText,
+  noClaim,
   partnerTone,
   partnerWords,
   payoutByCurrency,
@@ -77,6 +80,7 @@ export default function UnclaimedPage() {
 
   const { isHq, apiRole, can } = usePermissions();
   const mayAttach = canAttach(isHq, apiRole, can);
+  const superAdmin = isSuperadminApiRole(apiRole);
   const queryClient = useQueryClient();
   const query = useQuery<UnclaimedList>({
     queryKey: unclaimedListKey(page, pageSize),
@@ -94,7 +98,10 @@ export default function UnclaimedPage() {
     words: string;
     inPanel: boolean;
   } | null>(null);
-  /** Attaches with no clear answer, one line per order, until a re-read drops the order. */
+  /**
+   * Attaches with no clear answer, one line per order, until the server
+   * answers that request (`settle`). A re-read never drops a line.
+   */
   const [unsettled, setUnsettled] = useState<
     {
       id: string;
@@ -138,7 +145,7 @@ export default function UnclaimedPage() {
   // a re-read blocks the open order, the page draws the line again.
   const attachOn =
     openRow !== null && list != null
-      ? attachOffered(openRow, list, mayAttach)
+      ? attachOffered(openRow, list, mayAttach, superAdmin)
       : false;
   const formId = attachOn ? (openRow?.conversion_id ?? null) : null;
   const shown =
@@ -274,7 +281,7 @@ export default function UnclaimedPage() {
         ) : null}
         <DataTable
           title="Unclaimed orders"
-          columns={unclaimedColumns(openOrder, list, mayAttach)}
+          columns={unclaimedColumns(openOrder, list, mayAttach, superAdmin)}
           rows={list.rows}
           rowKey={(row) => row.conversion_id}
           selectedKey={recordId}
@@ -300,6 +307,9 @@ export default function UnclaimedPage() {
   if (openRow && list && !openRow.attach_block) {
     if (!mayAttach) attachOffWords = ATTACH_NEEDS_ROLE;
     else if (!list.claims_complete) attachOffWords = CLAIMS_UNREAD;
+    else if (noClaim(openRow) && !superAdmin) {
+      attachOffWords = NO_CLAIM_NEEDS_SUPER_ADMIN;
+    }
   }
 
   return (
@@ -396,6 +406,7 @@ function unclaimedColumns(
   open: (id: string) => void,
   list: UnclaimedList,
   mayAttach: boolean,
+  superAdmin: boolean,
 ): DataTableColumn<UnclaimedRow>[] {
   return [
     {
@@ -477,7 +488,9 @@ function unclaimedColumns(
       align: "end",
       pin: "end",
       cell: (row) => {
-        const verb = attachOffered(row, list, mayAttach) ? "Attach" : "View";
+        const verb = attachOffered(row, list, mayAttach, superAdmin)
+          ? "Attach"
+          : "View";
         return (
           <Button
             size="sm"
