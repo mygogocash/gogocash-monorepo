@@ -7,6 +7,7 @@ import {
   generalChanged,
   generalFromQuest,
   generalLocks,
+  generalFieldsMoved,
   generalOutcome,
   generalProblems,
   questMoved,
@@ -61,6 +62,48 @@ describe("editQuestModel", () => {
     expect(generalProblems({ ...draft, startDate: "" }, QUEST)[0]?.field).toBe(
       "startDate",
     );
+  });
+
+  it("counts each card line as the API's @MaxLength(160) does: each Thai mark is one", () => {
+    const draft = generalFromQuest(QUEST);
+    // 27 times "สวัสดี" is 108 characters to a reader but 162 to the API.
+    const thai = "สวัสดี".repeat(27);
+    expect(generalProblems({ ...draft, cardTh: thai }, QUEST)).toEqual([
+      {
+        field: "cardTh",
+        message:
+          "The Thai card line is 160 characters at most, each Thai mark counted.",
+      },
+    ]);
+    expect(
+      generalProblems({ ...draft, cardTh: thai.slice(0, 160) }, QUEST),
+    ).toEqual([]);
+    // A surrogate pair is one, as the API counts it.
+    expect(
+      generalProblems({ ...draft, cardEn: "🎉".repeat(160) }, QUEST),
+    ).toEqual([]);
+    expect(
+      generalProblems({ ...draft, cardEn: "🎉".repeat(161) }, QUEST)[0]?.field,
+    ).toBe("cardEn");
+    // So is a name's: 120 party poppers are 240 code units and still fit.
+    expect(
+      generalProblems({ ...draft, name: "🎉".repeat(120) }, QUEST),
+    ).toEqual([]);
+  });
+
+  it("tells this step's own fields from a save that moved only the revisions", () => {
+    const moved = {
+      ...QUEST,
+      config_revision: (QUEST.config_revision ?? 0) + 1,
+    };
+    expect(generalFieldsMoved(QUEST, moved)).toBe(false);
+    expect(generalFieldsMoved(QUEST, { ...moved, name: "Renamed" })).toBe(true);
+    expect(
+      generalFieldsMoved(QUEST, {
+        ...moved,
+        banner_en: "https://media.test/n.png",
+      }),
+    ).toBe(true);
   });
 
   it("refuses a cleared name, but lets a quest that never had one save", () => {

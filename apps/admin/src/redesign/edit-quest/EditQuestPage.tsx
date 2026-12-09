@@ -63,6 +63,7 @@ import {
   QUEST_NAME_MAX,
   generalCampaignInput,
   generalChanged,
+  generalFieldsMoved,
   generalFromQuest,
   generalLocks,
   generalOutcome,
@@ -318,11 +319,15 @@ function GeneralEditor({
 
   const changed = generalChanged(draft, base);
   const moved = questMoved(base, quest);
-  if (moved && !changed && held === null) {
+  // A save that left this step's fields as they were (another admin's
+  // Rewards or Tasks save, say) moves only the revisions: the edit carries on
+  // from the latest. A held save keeps what it sent until it is settled.
+  const ownFieldsMoved = generalFieldsMoved(base, quest);
+  if (moved && (!changed || !ownFieldsMoved) && held === null) {
     setBase(quest);
-    setDraft(generalFromQuest(quest));
+    if (!changed) setDraft(generalFromQuest(quest));
   }
-  const stale = (moved && changed && held === null) || unsure;
+  const stale = (moved && changed && ownFieldsMoved && held === null) || unsure;
 
   const save = useMutation({
     mutationKey: WRITE_KEY,
@@ -588,6 +593,8 @@ function GeneralEditor({
         languages={[{ code: "th" }, { code: "en" }]}
         value={{ th: draft.cardTh, en: draft.cardEn }}
         maxCharacters={CARD_LINE_MAX}
+        countAs="server"
+        errors={{ th: problemFor("cardTh"), en: problemFor("cardEn") }}
         disabled={textOff}
         hint="Shown on the member's quest card."
         onChange={(next) =>

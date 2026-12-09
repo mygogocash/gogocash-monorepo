@@ -898,3 +898,84 @@ describe("EditQuestPage: a save with no clear answer", () => {
     expect(field("Name").disabled).toBe(false);
   });
 });
+
+describe("EditQuestPage: General, fresh review round 1", () => {
+  const thaiBox = () =>
+    screen.getByRole("textbox", { name: "Thai" }) as HTMLInputElement;
+
+  it("given a Thai card line a reader counts within 160 but the API counts over > says so on the box, sends nothing", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    // 27 times "สวัสดี": 108 characters to a reader, 162 to `@MaxLength(160)`.
+    const thai = "สวัสดี".repeat(27);
+    fireEvent.change(thaiBox(), { target: { value: thai } });
+    expect(thaiBox()).toHaveAccessibleDescription(
+      /162 of 160 characters, 2 too many/,
+    );
+    await user.click(saveButton());
+    expect(api.save).not.toHaveBeenCalled();
+    expect(thaiBox()).toHaveAccessibleDescription(
+      /The Thai card line is 160 characters at most, each Thai mark counted\./,
+    );
+    expect(document.activeElement).not.toBe(document.body);
+
+    fireEvent.change(thaiBox(), { target: { value: thai.slice(0, 160) } });
+    expect(thaiBox()).toHaveAccessibleDescription(/160 of 160 characters/);
+    api.save.mockResolvedValue(quest({ campaign_revision: 4 }));
+    await user.click(saveButton());
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
+    expect(sent().description_th).toBe(thai.slice(0, 160));
+  });
+
+  it("given another admin's save that moved only the revisions > the edit carries on, and Save sends on the latest", async () => {
+    const user = userEvent.setup();
+    const client = appClient();
+    renderPage(client);
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    await user.type(field("Name"), "!");
+    // A Rewards or Tasks save: the revisions move, this step's fields do not.
+    api.list.mockResolvedValue([quest({ config_revision: 8 })]);
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    await waitFor(() => expect(api.list).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(saveButton().disabled).toBe(false));
+    expect(screen.queryByText(/while you were editing/)).toBeNull();
+    expect(field("Name").value).toBe("GGQ January 2027!");
+    api.save.mockResolvedValue(
+      quest({
+        name: "GGQ January 2027!",
+        campaign_revision: 4,
+        config_revision: 8,
+      }),
+    );
+    await user.click(saveButton());
+    await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
+    expect(sent()).toMatchObject({
+      name: "GGQ January 2027!",
+      campaign_revision: "3",
+      expected_config_revision: "8",
+    });
+  });
+
+  it("given another admin's save that changed this step's words > still says so, Save off", async () => {
+    const user = userEvent.setup();
+    const client = appClient();
+    renderPage(client);
+    await waitFor(() => expect(field("Name").disabled).toBe(false));
+    await user.type(field("Name"), "!");
+    api.list.mockResolvedValue([
+      quest({ description_en: "Changed by someone", campaign_revision: 4 }),
+    ]);
+    await act(async () => {
+      await client.invalidateQueries();
+    });
+    expect(
+      await screen.findByText(
+        /Someone else saved this quest while you were editing/,
+      ),
+    ).toBeTruthy();
+    expect(saveButton().disabled).toBe(true);
+  });
+});
