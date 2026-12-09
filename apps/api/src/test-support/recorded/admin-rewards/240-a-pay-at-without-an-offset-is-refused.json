@@ -1,0 +1,51 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rewards/give",
+    "headers": {
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "rows": [
+        {
+          "key": "give-key-1",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "10.00",
+          "currency": "THB",
+          "pay_at": "2099-11-15T12:00:00"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "216",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"d8-xTNpLc1hk0MPF6zBtddnB6eaxjQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "Row 1: pay_at must be a date and time with its offset, like 2026-11-01T10:00:00+07:00. Nothing in the list was given.",
+      "timestamp": "2099-11-15T09:00:00.000Z",
+      "path": "/admin/rewards/give"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/rewards/give -> 400: Row 1: pay_at must be a date and time with its offset, like 2026-11-01T10:00:00+07:00. Nothing in the list was given.",
+          "BadRequestException: Row 1: pay_at must be a date and time with its offset, like 2026-11-01T10:00:00+07:00. Nothing in the list was given."
+        ]
+      }
+    ]
+  }
+}

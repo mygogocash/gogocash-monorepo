@@ -1,0 +1,50 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rewards/key-release",
+    "headers": {
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "key": "seed-key-a1",
+      "reason": "Member asked us to drop it"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "222",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"de-hp+lKWlA3oCfx5CYunzQKpWaCRU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "This reward was already given under this key, so it cannot be dropped. Nothing was changed.",
+      "code": "REWARD_KEY_PAID",
+      "timestamp": "2099-11-15T13:32:00.000Z",
+      "path": "/admin/rewards/key-release"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [
+      "find reward_key_refusals {\"find\":\"reward_key_refusals\",\"filter\":{\"idempotency_key\":\"seed-key-a1\"},\"limit\":1,\"singleBatch\":true}",
+      "find reward_key_releases {\"find\":\"reward_key_releases\",\"filter\":{\"idempotency_key\":\"seed-key-a1\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"640514000000000000000004\"}},\"remove\":false,\"new\":false,\"upsert\":false,\"fields\":{\"_id\":1},\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T13:32:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}},\"autocommit\":false,\"startTransaction\":true}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"reward_idempotency_key\":\"seed-key-a1\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find walletadjustments {\"find\":\"walletadjustments\",\"filter\":{\"idempotency_key\":\"seed-key-a1\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "abortTransaction"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/rewards/key-release -> 409: This reward was already given under this key, so it cannot be dropped. Nothing was changed.",
+          "ConflictException: This reward was already given under this key, so it cannot be dropped. Nothing was changed."
+        ]
+      }
+    ]
+  }
+}

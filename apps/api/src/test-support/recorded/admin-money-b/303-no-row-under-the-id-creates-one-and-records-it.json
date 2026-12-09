@@ -1,0 +1,271 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-fee-rate/640531b00100000000000009",
+    "body": {
+      "system": 20,
+      "store": 80,
+      "referral_bonus_percent": 12
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "376",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"178-WgBS1bFiqxoAl+FvpTqUY/UfbuE\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "system": 20,
+      "store": 80,
+      "global_max_cap_mode": "percent",
+      "global_max_cap_percent": 0,
+      "global_max_cap_amount": 0,
+      "global_max_cap_currency": "THB",
+      "withdraw_processing_days_min": 3,
+      "withdraw_processing_days_max": 5,
+      "referral_bonus_percent": 12,
+      "_id": "6af983540604000503000001",
+      "withdraw_regions": [],
+      "createdAt": "2026-11-15T10:03:00.000Z",
+      "updatedAt": "2026-11-15T10:03:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "filter": {},
+        "limit": null,
+        "sort": [
+          [
+            "slug",
+            1
+          ]
+        ],
+        "projection": null,
+        "session": "no transaction"
+      },
+      {
+        "op": "find",
+        "collection": "feerates",
+        "filter": {
+          "_id": {
+            "$oid": "640531b00100000000000009"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "starts a transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "feerates",
+        "document": {
+          "system": 20,
+          "store": 80,
+          "global_max_cap_mode": "percent",
+          "global_max_cap_percent": 0,
+          "global_max_cap_amount": 0,
+          "global_max_cap_currency": "THB",
+          "withdraw_processing_days_min": 3,
+          "withdraw_processing_days_max": 5,
+          "referral_bonus_percent": 12,
+          "withdraw_regions": [],
+          "createdAt": {
+            "$date": "2026-11-15T10:03:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T10:03:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T10:03:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "fee_rate.updated",
+          "entity_type": "fee_rate",
+          "entity_id": "6af983540604000503000001",
+          "summary": "Fee structure: Cashback fee not set <U+2192> 20%; Referral bonus not set <U+2192> 12%; Store fee not set <U+2192> 80%",
+          "metadata": {
+            "actor_role": "superadmin",
+            "changes": [
+              {
+                "field": "system",
+                "from": null,
+                "to": 20,
+                "from_unit": "%",
+                "to_unit": "%"
+              },
+              {
+                "field": "referral_bonus_percent",
+                "from": null,
+                "to": 12,
+                "from_unit": "%",
+                "to_unit": "%"
+              },
+              {
+                "field": "store",
+                "from": null,
+                "to": 80,
+                "from_unit": "%",
+                "to_unit": "%"
+              }
+            ]
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "brand_terms_versions",
+        "document": {
+          "scope": "fee_structure",
+          "effective_from": {
+            "$date": "2026-11-15T10:03:00.000Z"
+          },
+          "before": {
+            "fee_percent": null,
+            "global_max_cap": null
+          },
+          "after": {
+            "fee_percent": 20,
+            "global_max_cap": null
+          },
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "actor_role": "superadmin",
+          "fee_rate_id": "6af983540604000503000001",
+          "recorded_at": {
+            "$date": "2026-11-15T10:03:00.000Z"
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "rows": {
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af983540604000503000002"
+            },
+            "action": "fee_rate.updated",
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "actor_type": "admin",
+            "entity_id": "6af983540604000503000001",
+            "entity_type": "fee_rate",
+            "metadata": {
+              "actor_role": "superadmin",
+              "changes": [
+                {
+                  "field": "system",
+                  "from": null,
+                  "from_unit": "%",
+                  "to": 20,
+                  "to_unit": "%"
+                },
+                {
+                  "field": "referral_bonus_percent",
+                  "from": null,
+                  "from_unit": "%",
+                  "to": 12,
+                  "to_unit": "%"
+                },
+                {
+                  "field": "store",
+                  "from": null,
+                  "from_unit": "%",
+                  "to": 80,
+                  "to_unit": "%"
+                }
+              ]
+            },
+            "occurred_at": {
+              "$date": "2026-11-15T10:03:00.000Z"
+            },
+            "summary": "Fee structure: Cashback fee not set <U+2192> 20%; Referral bonus not set <U+2192> 12%; Store fee not set <U+2192> 80%"
+          }
+        }
+      ],
+      "brand_terms_versions": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af983540604000503000003"
+            },
+            "actor_id": "recorder-admin",
+            "actor_label": "recorder@example.invalid",
+            "actor_role": "superadmin",
+            "after": {
+              "fee_percent": 20,
+              "global_max_cap": null
+            },
+            "before": {
+              "fee_percent": null,
+              "global_max_cap": null
+            },
+            "effective_from": {
+              "$date": "2026-11-15T10:03:00.000Z"
+            },
+            "fee_rate_id": "6af983540604000503000001",
+            "recorded_at": {
+              "$date": "2026-11-15T10:03:00.000Z"
+            },
+            "scope": "fee_structure"
+          }
+        }
+      ],
+      "feerates": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "6af983540604000503000001"
+            },
+            "createdAt": {
+              "$date": "2026-11-15T10:03:00.000Z"
+            },
+            "global_max_cap_amount": 0,
+            "global_max_cap_currency": "THB",
+            "global_max_cap_mode": "percent",
+            "global_max_cap_percent": 0,
+            "referral_bonus_percent": 12,
+            "store": 80,
+            "system": 20,
+            "updatedAt": {
+              "$date": "2026-11-15T10:03:00.000Z"
+            },
+            "withdraw_processing_days_max": 5,
+            "withdraw_processing_days_min": 3,
+            "withdraw_regions": []
+          }
+        }
+      ]
+    },
+    "calls": [],
+    "logs": [],
+    "failures": []
+  }
+}

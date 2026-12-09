@@ -1,0 +1,258 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/withdraw/64053b00000000000000000c/mark-paid",
+    "body": {
+      "tx_hash": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1",
+      "acknowledged_chain": "CELO",
+      "acknowledged_currency": "USDT",
+      "acknowledged_amount": 9.5,
+      "acknowledged_recipient": "0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "970",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"3ca-iT8KvoK3c+sjYJudcOFhdYw077E\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "success": true,
+      "data": {
+        "mycashback_voided_at": null,
+        "mycashback_void_reason": null,
+        "chain_record_attempts": 0,
+        "flagged": false,
+        "payout_correction_fields": [],
+        "_id": "64053b00000000000000000c",
+        "user_id": "64053a000000000000000070",
+        "market": "TH",
+        "status": "paid",
+        "address": "0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+        "account_name": "Synthetic Member 112",
+        "bank_name": "",
+        "account_number": "",
+        "tx_hash": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1",
+        "tx_hash_record": "",
+        "percent_fee": 0,
+        "amount_total": 10,
+        "amount_net": 9.5,
+        "method": "minipay_manual",
+        "currency": "USDT",
+        "chain": "CELO",
+        "conversion_id": [],
+        "mycashback_id": [],
+        "rate": 0,
+        "withdraw_mode": "manual",
+        "payout_address_differs_from_signin_wallet": true,
+        "withdraw_fee_base": 0.5,
+        "withdraw_fee_discount": 0,
+        "withdraw_fee_final": 0.5,
+        "createdAt": "2099-11-10T05:00:00.000Z",
+        "updatedAt": "2099-11-15T10:04:00.000Z",
+        "__v": 0,
+        "mycashback_companion_amount": 3,
+        "paid_at": "2099-11-15T10:04:00.000Z",
+        "paid_by": "recorder-admin"
+      }
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64053a000000000000000070\"}},\"projection\":{\"market\":1,\"email\":1},\"limit\":1,\"singleBatch\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"64053b00000000000000000c\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"64053a000000000000000070\"},\"wallet_frozen\":{\"$ne\":true},\"merged_into_user_id\":null},\"remove\":false,\"new\":false,\"upsert\":false,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T10:04:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}},\"autocommit\":false,\"startTransaction\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$ne\":{\"$oid\":\"64053b00000000000000000c\"}},\"tx_hash\":{\"$regex\":\"^0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1$\",\"$options\":\"i\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"parent_withdraw_id\":{\"$oid\":\"64053b00000000000000000c\"},\"mycashback_voided_at\":null},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"autocommit\":false}",
+      "findAndModify withdraws {\"findAndModify\":\"withdraws\",\"query\":{\"_id\":{\"$oid\":\"64053b00000000000000000c\"},\"user_id\":{\"$oid\":\"64053a000000000000000070\"},\"status\":\"pending\",\"withdraw_mode\":\"manual\",\"chain\":\"CELO\",\"currency\":\"USDT\",\"amount_net\":9.5,\"address\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"mycashback_voided_at\":null},\"remove\":false,\"new\":true,\"upsert\":false,\"fields\":{\"return_reason\":0,\"return_evidence_file\":0},\"update\":{\"$set\":{\"status\":\"paid\",\"tx_hash\":\"0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1\",\"paid_by\":\"recorder-admin\",\"paid_at\":{\"$date\":\"2099-11-15T10:04:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T10:04:00.000Z\"}}},\"autocommit\":false}",
+      "update withdraws {\"update\":\"withdraws\",\"updates\":[{\"q\":{\"parent_withdraw_id\":{\"$oid\":\"64053b00000000000000000c\"},\"mycashback_voided_at\":null,\"status\":\"pending\"},\"u\":{\"$set\":{\"status\":\"paid\",\"updatedAt\":{\"$date\":\"2099-11-15T10:04:00.000Z\"}}},\"multi\":true}],\"ordered\":true,\"autocommit\":false}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T10:04:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"withdraw.marked_paid\",\"entity_type\":\"withdraw\",\"entity_id\":\"64053b00000000000000000c\",\"summary\":\"Marked manual withdrawal paid\",\"metadata\":{\"tx_hash\":\"0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1\",\"chain\":\"CELO\",\"amount_net\":9.5,\"currency\":\"USDT\",\"recipient\":\"0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"payout_recorded_at\":{\"$date\":\"2099-11-15T10:04:00.000Z\"}},\"_id\":{\"$oid\":\"f448ee100305060402000001\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "commitTransaction"
+    ],
+    "rows": {
+      "users": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64053a000000000000000070"
+            },
+            "createdAt": {
+              "$date": "2099-01-01T05:00:00.000Z"
+            },
+            "email": "member.112@example.invalid",
+            "id_firebase": "synthetic-firebase-uid-112",
+            "market": "TH",
+            "updatedAt": {
+              "$date": "2099-11-15T10:04:00.000Z"
+            },
+            "username": "Synthetic Member 112",
+            "withdraw_lock_seq": 1
+          }
+        }
+      ],
+      "withdraws": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64053b00000000000000000c"
+            },
+            "account_name": "Synthetic Member 112",
+            "account_number": "",
+            "address": "0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+            "amount_net": 9.5,
+            "amount_total": 10,
+            "bank_name": "",
+            "chain": "CELO",
+            "conversion_id": [],
+            "createdAt": {
+              "$date": "2099-11-10T05:00:00.000Z"
+            },
+            "currency": "USDT",
+            "market": "TH",
+            "method": "minipay_manual",
+            "mycashback_companion_amount": 3,
+            "mycashback_id": [],
+            "paid_at": {
+              "$date": "2099-11-15T10:04:00.000Z"
+            },
+            "paid_by": "recorder-admin",
+            "payout_address_differs_from_signin_wallet": true,
+            "percent_fee": 0,
+            "rate": 0,
+            "status": "paid",
+            "tx_hash": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1",
+            "tx_hash_record": "",
+            "updatedAt": {
+              "$date": "2099-11-15T10:04:00.000Z"
+            },
+            "user_id": {
+              "$oid": "64053a000000000000000070"
+            },
+            "withdraw_fee_base": 0.5,
+            "withdraw_fee_discount": 0,
+            "withdraw_fee_final": 0.5,
+            "withdraw_mode": "manual"
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64053b00000000000000000d"
+            },
+            "account_name": "Synthetic Member 112",
+            "account_number": "",
+            "address": "0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+            "amount_net": 3,
+            "amount_total": 3,
+            "bank_name": "",
+            "conversion_id": [],
+            "createdAt": {
+              "$date": "2099-11-10T05:00:00.000Z"
+            },
+            "currency": "USDT",
+            "market": "TH",
+            "method": "mycashback",
+            "mycashback_id": [],
+            "parent_withdraw_id": {
+              "$oid": "64053b00000000000000000c"
+            },
+            "percent_fee": 0,
+            "rate": 0,
+            "status": "paid",
+            "tx_hash": "",
+            "tx_hash_record": "",
+            "updatedAt": {
+              "$date": "2099-11-15T10:04:00.000Z"
+            },
+            "user_id": {
+              "$oid": "64053a000000000000000070"
+            },
+            "withdraw_fee_base": 0.5,
+            "withdraw_fee_discount": 0,
+            "withdraw_fee_final": 0.5
+          }
+        }
+      ]
+    },
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T10:04:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "withdraw.marked_paid",
+        "entity_type": "withdraw",
+        "entity_id": "64053b00000000000000000c",
+        "summary": "Marked manual withdrawal paid",
+        "metadata": {
+          "tx_hash": "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1",
+          "chain": "CELO",
+          "amount_net": 9.5,
+          "currency": "USDT",
+          "recipient": "0xb2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+          "payout_recorded_at": "2099-11-15T10:04:00.000Z"
+        }
+      }
+    ],
+    "logs": [],
+    "balanceGate": [],
+    "receipts": [
+      [
+        "requireSuccessfulPayoutReceipt",
+        42220,
+        "0xf1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1",
+        null
+      ]
+    ],
+    "outside": [
+      [
+        "AnalyticsService.capture",
+        "cashback_withdraw_success",
+        {
+          "userId": "64053a000000000000000070",
+          "platform": "api"
+        },
+        {
+          "withdraw_method": "minipay_manual",
+          "amount_band": "0-100",
+          "processing_duration_h": 125.07,
+          "withdrawal_id_hash": "<hash>"
+        }
+      ],
+      [
+        "NotificationService.dispatch",
+        {
+          "userId": "64053a000000000000000070",
+          "event": "withdrawal.paid",
+          "occurrenceId": "64053b00000000000000000c",
+          "vars": {
+            "amount": "9.50",
+            "currency": "USDT",
+            "method": "minipay_manual",
+            "reference": "64053b00000000000000000c"
+          }
+        }
+      ],
+      [
+        "OpsAlertService.dispatch",
+        {
+          "event": "ops.withdrawal.paid",
+          "occurrenceId": "64053b00000000000000000c",
+          "vars": {
+            "amount": "9.50",
+            "currency": "USDT",
+            "method": "minipay_manual",
+            "reference": "64053b00000000000000000c",
+            "userRef": "000070",
+            "occurredAt": "2099-11-15T10:04:00.000Z"
+          }
+        }
+      ]
+    ]
+  }
+}

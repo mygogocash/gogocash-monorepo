@@ -1,0 +1,49 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw",
+    "headers": {
+      "idempotency-key": "k-225"
+    },
+    "body": {
+      "conversion_ids": [],
+      "amount_net": 12.5,
+      "chain": 42220,
+      "currency": "USDT"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "155",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9b-/BRyDQ4W3af08iYyNcnvY6HvqEs\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "At least one conversion id is required for an on-chain withdrawal.",
+      "timestamp": "2099-11-15T08:45:00.000Z",
+      "path": "/withdraw"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64054a000000000000000001\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw -> 400: At least one conversion id is required for an on-chain withdrawal.",
+          "BadRequestException: At least one conversion id is required for an on-chain withdrawal."
+        ]
+      }
+    ],
+    "balanceGate": [],
+    "chain": [],
+    "outside": []
+  }
+}

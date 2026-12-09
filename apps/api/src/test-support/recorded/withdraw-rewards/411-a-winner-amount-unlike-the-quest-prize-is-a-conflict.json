@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/withdraw/admin/add-reward-conversion"
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "166",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a6-11co7z4FAcDAJMTi+2oKXTbdolQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Legacy rank recipient manifest economics mismatch",
+      "timestamp": "2099-11-15T11:51:00.000Z",
+      "path": "/withdraw/admin/add-reward-conversion"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find legacyrewardmanifests {\"find\":\"legacyrewardmanifests\",\"filter\":{\"manifest_key\":\"legacy:quest:64056b000000000000000001:manifest:rank\"},\"limit\":1,\"singleBatch\":true}",
+      "find quests {\"find\":\"quests\",\"filter\":{\"status\":\"close\",\"legacy_payout_reconciliation_status\":\"ready\",\"legacy_payout_reconciliation_version\":1,\"legacy_rank_payout_completed_at\":{\"$exists\":false}}}"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /withdraw/admin/add-reward-conversion -> 409: Legacy rank recipient manifest economics mismatch",
+          "HttpException: Legacy rank recipient manifest economics mismatch"
+        ]
+      }
+    ],
+    "board": [],
+    "outside": []
+  }
+}

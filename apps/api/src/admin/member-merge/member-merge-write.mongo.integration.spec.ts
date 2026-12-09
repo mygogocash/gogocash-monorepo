@@ -14,6 +14,7 @@ import {
   type AdminV2MemberMergeResponse,
 } from '@gogocash/contracts';
 
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import {
   MERGED_ACCOUNT_REFUSED_MESSAGE,
   NOT_MERGED,
@@ -22,6 +23,7 @@ import {
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { Withdraw, WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
+import { MongoAdminActivityAdapter } from '../activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import { AdminService } from '../admin.service';
 import {
@@ -46,6 +48,7 @@ import {
   type MemberMergeWriteDeps,
   type MemberMergeWriteInput,
 } from './member-merge-write';
+import { MongoMemberMergeWriteAdapter } from './member-merge-write.mongo.adapter';
 import {
   MEMBER_MERGE_ID_INDEX,
   MemberMerge,
@@ -96,12 +99,17 @@ describeWithMongo(
         },
       ];
       return {
-        connection,
-        userModel: models.users,
+        writePort: new MongoMemberMergeWriteAdapter(
+          models.users,
+          models.merges,
+          models.withdraws,
+          models.memberships,
+        ),
+        transactions: new MongoTransactionAdapter(connection),
         memberMergeModel: models.merges,
-        withdrawModel: models.withdraws,
-        membershipModel: models.memberships,
-        adminActivity: new AdminActivityService(models.activity),
+        adminActivity: new AdminActivityService(
+          new MongoAdminActivityAdapter(models.activity),
+        ),
         movers,
       };
     }
@@ -503,7 +511,9 @@ describeWithMongo(
               { provide: getConnectionToken(), useValue: connection },
               {
                 provide: AdminActivityService,
-                useValue: new AdminActivityService(models.activity),
+                useValue: new AdminActivityService(
+                  new MongoAdminActivityAdapter(models.activity),
+                ),
               },
             ],
           })
@@ -612,7 +622,9 @@ describeWithMongo(
             userModel: models.users,
             walletAdjustmentModel: models.adjustments,
             connection,
-            adminActivity: new AdminActivityService(models.activity),
+            adminActivity: new AdminActivityService(
+              new MongoAdminActivityAdapter(models.activity),
+            ),
           },
           {
             userId: BEN.toHexString(),

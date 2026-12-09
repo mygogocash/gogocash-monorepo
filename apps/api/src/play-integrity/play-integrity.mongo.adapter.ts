@@ -1,6 +1,11 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { InjectModel, getModelToken } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
+
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
 import {
   PlayIntegrityPort,
@@ -11,6 +16,7 @@ import {
   type PlayIntegrityVerdictRow,
   type PlayIntegrityVerdictSignalRow,
 } from './play-integrity.port';
+import { PostgresPlayIntegrityAdapter } from './play-integrity.postgres.adapter';
 import { PlayIntegrityChallenge } from './schemas/play-integrity-challenge.schema';
 import { PlayIntegrityVerdict } from './schemas/play-integrity-verdict.schema';
 
@@ -178,8 +184,30 @@ function signalRow(value: unknown): PlayIntegrityVerdictSignalRow | undefined {
   return out;
 }
 
-/** The Play Integrity port, on MongoDB, for the module's providers. */
+/** The Play Integrity port, routed by `DATA_STORE` (`mongo` default, `postgres` fail-closed). */
 export const PLAY_INTEGRITY_PORT_PROVIDER: Provider = {
   provide: PlayIntegrityPort,
-  useClass: MongoPlayIntegrityAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    challengeModel: Model<PlayIntegrityChallenge> | undefined,
+    verdictModel: Model<PlayIntegrityVerdict> | undefined,
+  ): PlayIntegrityPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresPlayIntegrityAdapter(pool);
+    }
+    if (!challengeModel || !verdictModel) {
+      throw new Error(
+        'MongoPlayIntegrityAdapter requires PlayIntegrityChallenge and PlayIntegrityVerdict models when DATA_STORE is mongo.',
+      );
+    }
+    return new MongoPlayIntegrityAdapter(challengeModel, verdictModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(PlayIntegrityChallenge.name), optional: true },
+    { token: getModelToken(PlayIntegrityVerdict.name), optional: true },
+  ],
 };

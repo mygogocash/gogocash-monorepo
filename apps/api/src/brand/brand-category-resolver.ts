@@ -4,16 +4,17 @@ import {
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import type { Model } from 'mongoose';
 import { ADMIN_V2_UNKNOWN_CATEGORY_MESSAGE } from '@gogocash/contracts';
 
-import { Category } from 'src/offer/schemas/category.schema';
 import {
   brandCategoriesToLookUp,
   resolveBrandCategories,
   type ListedBrandCategory,
 } from './brand-categories';
+import {
+  BrandCategoryListPort,
+  type BrandCategoryListRow,
+} from './brand-category-list.port';
 
 const CATEGORY_LIST_UNAVAILABLE =
   'The category list cannot be read right now. Try again.';
@@ -25,16 +26,16 @@ const CATEGORY_LIST_UNAVAILABLE =
  * other one must be on the category list, else 400 "Pick a category from the
  * list." before anything is written.
  *
- * The category model is optional so `BrandService` specs that build the
+ * The category list port is optional so `BrandService` specs that build the
  * service without it keep working: a write that needs the list then fails
- * closed (503), as it does when the list cannot be read.
+ * closed (503), as it does when the list cannot be read. #6464 Part 2: the
+ * list is read through `BrandCategoryListPort`.
  */
 @Injectable()
 export class BrandCategoryResolver {
   constructor(
     @Optional()
-    @InjectModel(Category.name)
-    private readonly categoryModel?: Model<Category>,
+    private readonly categoryList?: BrandCategoryListPort,
   ) {}
 
   /** `undefined` (not sent) leaves the brand's categories alone. */
@@ -59,22 +60,12 @@ export class BrandCategoryResolver {
    * A missing model, a slow read or a failed one is 503, never a 500.
    */
   private async listedCategories(): Promise<ListedBrandCategory[]> {
-    if (!this.categoryModel) {
+    if (!this.categoryList) {
       throw new ServiceUnavailableException(CATEGORY_LIST_UNAVAILABLE);
     }
-    let rows: Array<{ _id: unknown; name?: unknown }>;
+    let rows: BrandCategoryListRow[];
     try {
-      rows = (await this.categoryModel
-        .find({
-          $or: [
-            { lifecycle_status: 'active' },
-            { lifecycle_status: { $exists: false } },
-          ],
-        })
-        .select('_id name')
-        .maxTimeMS(5_000)
-        .lean()
-        .exec()) as Array<{ _id: unknown; name?: unknown }>;
+      rows = await this.categoryList.findListedCategories();
     } catch {
       throw new ServiceUnavailableException(CATEGORY_LIST_UNAVAILABLE);
     }

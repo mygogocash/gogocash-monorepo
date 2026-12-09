@@ -1,5 +1,9 @@
 import { ServiceUnavailableException } from '@nestjs/common';
-import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import {
+  MongoTransactionAdapter,
+  mongoSessionOf,
+} from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 import { MongoQuestConfigFenceAdapter } from './quest-config-fence.mongo.adapter';
 
 import { QuestTaskStateInspectorService } from './quest-task-state-inspector.service';
@@ -30,8 +34,11 @@ describe('QuestTaskStateInspectorService', () => {
     const transactions = {
       assertEnabledAndReady: jest.fn().mockResolvedValue({ supported: true }),
     };
+    const fenceSessions: unknown[] = [];
     const revisionFence = {
-      touchSourceConfigFenceInSession: jest.fn().mockResolvedValue(undefined),
+      touchSourceConfigFenceInSession: jest.fn(async (tx: TransactionToken) => {
+        fenceSessions.push(mongoSessionOf(tx));
+      }),
     };
     return {
       inspector: new QuestTaskStateInspectorService(
@@ -56,6 +63,7 @@ describe('QuestTaskStateInspectorService', () => {
       conversionTransitionModel,
       transactions,
       revisionFence,
+      fenceSessions,
     };
   }
 
@@ -96,7 +104,10 @@ describe('QuestTaskStateInspectorService', () => {
     ).resolves.toBe('saved');
     expect(
       mocks.revisionFence.touchSourceConfigFenceInSession,
-    ).toHaveBeenCalledWith(mocks.session);
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'transaction-token' }),
+    );
+    expect(mocks.fenceSessions).toEqual([mocks.session]);
     expect(mocks.accountTransitionModel.findOne).toHaveBeenCalledWith(
       {
         occurred_at: {

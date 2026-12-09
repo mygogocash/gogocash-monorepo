@@ -1,0 +1,45 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/admin/wallets/640511000000000000000001"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "140",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"8c-jfABSXA0Nam4hYH31z95bGJJNio\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T05:41:00.000Z",
+      "path": "/admin/wallets/640511000000000000000001"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [
+      [
+        "checkWithdraw",
+        "640511000000000000000001"
+      ]
+    ],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"user_id\":{\"$oid\":\"640511000000000000000001\"}},\"sort\":{\"datetime_conversion\":-1},\"limit\":20}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000001\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "payout_records": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /admin/wallets/640511000000000000000001 -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ]
+  }
+}

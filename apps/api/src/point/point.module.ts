@@ -6,6 +6,12 @@ import { TasksService } from './tasksService';
 import { AdminPointGrantController } from './admin-point-grant.controller';
 import { AdminPointGrantScheduleCron } from './admin-point-grant-schedule.cron';
 import { QuestAutoCloseCron } from './quest-auto-close.cron';
+import { MongoQuestAutoCloseAdapter } from './quest-auto-close.mongo.adapter';
+import { QuestAutoClosePort } from './quest-auto-close.port';
+import { QuestAutoClosePostgresAdapter } from './quest-auto-close.postgres.adapter';
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
+import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
 import { MongooseModule } from '@nestjs/mongoose';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { Point, PointSchema } from './schemas/point.schema';
@@ -38,6 +44,7 @@ import {
   ReferralProgrammeSchema,
 } from './schemas/referral-programme.schema';
 import { ReferralProgrammeService } from './referral-programme.service';
+import { REFERRAL_PROGRAMME_PORT_PROVIDER } from './referral-programme.mongo.adapter';
 import { MediaModule } from 'src/media/media.module';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { NotificationModule } from 'src/notification/notification.module';
@@ -50,18 +57,27 @@ import {
   QuestMediaCleanup,
   QuestMediaCleanupSchema,
 } from './schemas/quest-media-cleanup.schema';
+import { QUEST_MEDIA_WRITE_PORT_PROVIDER } from './quest-media-write.mongo.adapter';
 import { QuestMediaWriteService } from './quest-media-write.service';
 import { QuestMediaCleanupService } from './quest-media-cleanup.service';
+import { QUEST_MEDIA_CLEANUP_PORT_PROVIDER } from './quest-media-cleanup.mongo.adapter';
 import { QuestMediaQaService } from './quest-media-qa.service';
+import { QUEST_MEDIA_QA_PORT_PROVIDER } from './quest-media-qa.mongo.adapter';
 import { QuestTaskEngineModule } from 'src/quest-task-engine/quest-task-engine.module';
 import {
   MembershipTier,
   MembershipTierSchema,
 } from 'src/admin/membership/schemas/membership-tier.schema';
+import { MongoQuestTaskCatalogAdapter } from './quest-task-catalog.mongo.adapter';
+import { QuestTaskCatalogPort } from './quest-task-catalog.port';
+import { QuestTaskCatalogPostgresAdapter } from './quest-task-catalog.postgres.adapter';
 import { QuestTaskCatalogService } from './quest-task-catalog.service';
 import { QuestEconomicMutationPolicy } from './quest-economic-mutation-policy.service';
 import { QuestRevisionService } from './quest-revision.service';
 import { QuestRevisionPreflightService } from './quest-revision-preflight.service';
+import { MongoQuestRevisionAdapter } from './quest-revision.mongo.adapter';
+import { QuestRevisionPort } from './quest-revision.port';
+import { QuestRevisionPostgresAdapter } from './quest-revision.postgres.adapter';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { OptionalFirebaseAuthGuard } from 'src/auth/optional-firebase-auth.guard';
@@ -70,10 +86,19 @@ import {
   QuestTaskActivity,
   QuestTaskActivitySchema,
 } from './schemas/quest-task-activity.schema';
+import { MongoQuestTaskInsightsAdapter } from './quest-task-insights.mongo.adapter';
+import { QuestTaskInsightsPort } from './quest-task-insights.port';
+import { QuestTaskInsightsPostgresAdapter } from './quest-task-insights.postgres.adapter';
 import { QuestTaskInsightsService } from './quest-task-insights.service';
-import { QUEST_BRAND_POPULARITY_PORT_PROVIDER } from './quest-brand-popularity.mongo.adapter';
-import { QUEST_TASK_ACTIVITY_PORT_PROVIDER } from './quest-task-activity.mongo.adapter';
+import { MongoQuestBrandPopularityAdapter } from './quest-brand-popularity.mongo.adapter';
+import { QuestBrandPopularityPort } from './quest-brand-popularity.port';
+import { QuestBrandPopularityPostgresAdapter } from './quest-brand-popularity.postgres.adapter';
+import { MongoQuestTaskActivityAdapter } from './quest-task-activity.mongo.adapter';
+import { QuestTaskActivityPort } from './quest-task-activity.port';
+import { QuestTaskActivityPostgresAdapter } from './quest-task-activity.postgres.adapter';
 import { DAILY_POINTS_PORT_PROVIDER } from './daily-points.mongo.adapter';
+import { POINT_LEDGER_READ_PORT_PROVIDER } from './point-ledger-read.mongo.adapter';
+import { POINT_STORE_PORT_PROVIDER } from './point-store.mongo.adapter';
 import { QuestTaskInsightsController } from './quest-task-insights.controller';
 import { QuestProvisionalScoreModule } from 'src/quest-provisional-score/quest-provisional-score.module';
 import {
@@ -93,6 +118,7 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
 @Module({
   imports: [
     CacheModule.register(),
+    DataAccessModule,
     // #1300 — mid-campaign quest task edits write a forensic record.
     AdminActivityModule,
     AnalyticsModule,
@@ -153,23 +179,63 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
   // TasksService) was vestigial.
   providers: [
     PointService,
+    // #6403 Part 11c-1: PointService's ledger reads.
+    POINT_LEDGER_READ_PORT_PROVIDER,
+    POINT_STORE_PORT_PROVIDER,
     TasksService,
     QuestAutoCloseCron,
+    ...createStorePortProvider(
+      QuestAutoClosePort,
+      MongoQuestAutoCloseAdapter,
+      (pool) => new QuestAutoClosePostgresAdapter(pool),
+    ),
     AdminPointGrantScheduleCron,
     JwtService,
     QuestMediaWriteService,
+    QUEST_MEDIA_WRITE_PORT_PROVIDER,
     QuestMediaCleanupService,
+    // #6403 Part 12a: the media clean-up journal reads and writes only
+    // through this port. The service requires it; the wiring spec pins it.
+    QUEST_MEDIA_CLEANUP_PORT_PROVIDER,
     QuestMediaQaService,
+    // #6403 Part 12c: the media QA status and clean-up read and write only
+    // through this port. The service requires it; the wiring spec pins it.
+    QUEST_MEDIA_QA_PORT_PROVIDER,
     QuestTaskCatalogService,
+    ...createStorePortProvider(
+      QuestTaskCatalogPort,
+      MongoQuestTaskCatalogAdapter,
+      (pool) => new QuestTaskCatalogPostgresAdapter(pool),
+    ),
     QuestEconomicMutationPolicy,
     QuestRevisionPreflightService,
+    // #6403 Part 13b-1: the publish preflight reads quests and offers only
+    // through this port. The service requires it; the wiring spec pins it.
+    ...createStorePortProvider(
+      QuestRevisionPort,
+      MongoQuestRevisionAdapter,
+      (pool) => new QuestRevisionPostgresAdapter(pool),
+    ),
     QuestRevisionService,
     QuestTaskInsightsService,
+    ...createStorePortProvider(
+      QuestTaskInsightsPort,
+      MongoQuestTaskInsightsAdapter,
+      (pool) => new QuestTaskInsightsPostgresAdapter(pool),
+    ),
     // #6403 Part 2a: the catalogue's brand ranking and the insights roll-up
     // read through these ports. The ranking port is injected @Optional(), so
     // quest-task-aggregations.wiring.spec pins that it is listed here.
-    QUEST_BRAND_POPULARITY_PORT_PROVIDER,
-    QUEST_TASK_ACTIVITY_PORT_PROVIDER,
+    ...createStorePortProvider(
+      QuestBrandPopularityPort,
+      MongoQuestBrandPopularityAdapter,
+      (pool) => new QuestBrandPopularityPostgresAdapter(pool),
+    ),
+    ...createStorePortProvider(
+      QuestTaskActivityPort,
+      MongoQuestTaskActivityAdapter,
+      (pool) => new QuestTaskActivityPostgresAdapter(pool),
+    ),
     // #6403 Parts 2b-1 and 2b-2: the daily points run reads and writes only
     // through this port. TasksService requires it; point.module.spec pins it.
     DAILY_POINTS_PORT_PROVIDER,
@@ -180,6 +246,8 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
     // rather than in AdminModule because it reads the same referral rules the
     // payout engine does, and those live in this module.
     ReferralProgrammeService,
+    REFERRAL_PROGRAMME_PORT_PROVIDER,
+    TRANSACTION_PORT_PROVIDER,
     RateLimitGuard,
     // FirebaseAuthGuard is required so OptionalFirebaseAuthGuard can compose it;
     // User + JwtService deps are already registered above.

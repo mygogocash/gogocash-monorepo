@@ -1,0 +1,25 @@
+{
+  "file": "admin/withdraw-reservation-release.mongo.adapter.ts",
+  "module": "admin",
+  "calls": 3,
+  "inTransaction": 3,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "GoGoPassBenefitRedemption",
+      "calls": 1,
+      "passingSession": 1
+    },
+    {
+      "model": "WithdrawFeeCoupon",
+      "calls": 1,
+      "passingSession": 1
+    },
+    {
+      "model": "WithdrawFeeCouponRedemption",
+      "calls": 1,
+      "passingSession": 1
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/withdraw/payout-details",
+    "body": {
+      "account_number": "2222222222",
+      "account_name": "Synthetic Member",
+      "bank_name": "Synthetic Bank"
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "260",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"104-OmMhtsCm3zhvK1NZE+C5FWYdUmU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "Transfers to more than one of your bank accounts came back. Update each account from your saved payout methods.",
+      "code": "PAYOUT_CORRECTION_ACCOUNT_AMBIGUOUS",
+      "timestamp": "2099-11-15T08:26:00.000Z",
+      "path": "/withdraw/payout-details"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64055a000000000000000019\"},\"method\":\"bank_transfer\",\"status\":\"awaiting_payout_details\"},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"autocommit\":false,\"startTransaction\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64055a000000000000000019\"},\"method\":\"bank_transfer\",\"status\":\"returned\",\"return_fixed_at\":null,\"parent_withdraw_id\":null},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"autocommit\":false}",
+      "abortTransaction"
+    ],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /withdraw/payout-details -> 409: Transfers to more than one of your bank accounts came back. Update each account from your saved payout methods.",
+          "ConflictException: Transfers to more than one of your bank accounts came back. Update each account from your saved payout methods."
+        ]
+      }
+    ],
+    "balanceGate": [],
+    "chain": [],
+    "outside": []
+  }
+}

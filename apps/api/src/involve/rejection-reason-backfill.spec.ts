@@ -4,6 +4,7 @@ import {
   runRejectionReasonBackfill,
   type RejectionReasonBackfillRow,
 } from './rejection-reason-backfill';
+import { createMongoRejectionReasonBackfillStore } from './rejection-reason-backfill.mongo.adapter';
 
 function makeDeps(
   rows: RejectionReasonBackfillRow[],
@@ -27,7 +28,7 @@ function makeDeps(
     updateOne,
     rejectionReasons,
     deps: {
-      conversionModel: { find, updateOne },
+      store: createMongoRejectionReasonBackfillStore({ find, updateOne }),
       rejectionReasons,
     },
   };

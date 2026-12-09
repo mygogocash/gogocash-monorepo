@@ -1,4 +1,4 @@
-import { Injectable, type Provider } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
 
@@ -75,9 +75,3 @@ export class MongoPartnerOrderNoticeAdapter extends PartnerOrderNoticePort {
     ]);
   }
 }
-
-/** The partner-order-notice port, on MongoDB, for the ops-alert module. */
-export const PARTNER_ORDER_NOTICE_PORT_PROVIDER: Provider = {
-  provide: PartnerOrderNoticePort,
-  useClass: MongoPartnerOrderNoticeAdapter,
-};

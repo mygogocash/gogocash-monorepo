@@ -1,0 +1,104 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/withdraw/payout-details",
+    "body": {
+      "account_number": "2222222222",
+      "account_name": "Synthetic Member",
+      "bank_name": "Synthetic Bank"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "content-length": "154",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"9a-+BLq74kpWOYUWXvPqwOoqs+Hyb8\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 404,
+      "message": "No withdrawal is waiting for updated bank details.",
+      "timestamp": "2099-11-15T08:43:00.000Z",
+      "path": "/withdraw/payout-details"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64055a000000000000000020\"},\"method\":\"bank_transfer\",\"status\":\"awaiting_payout_details\"},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"autocommit\":false,\"startTransaction\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64055a000000000000000020\"},\"method\":\"bank_transfer\",\"status\":\"returned\",\"return_fixed_at\":null,\"parent_withdraw_id\":null},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"autocommit\":false}",
+      "findAndModify withdraws {\"findAndModify\":\"withdraws\",\"query\":{\"_id\":{\"$oid\":\"64055b000000000000000140\"},\"user_id\":{\"$oid\":\"64055a000000000000000020\"},\"method\":\"bank_transfer\",\"status\":\"awaiting_payout_details\",\"amount_net\":150,\"amount_total\":150},\"remove\":false,\"new\":true,\"upsert\":false,\"fields\":{\"return_reason\":0,\"return_evidence_file\":0},\"update\":{\"$set\":{\"account_number\":\"2222222222\",\"account_name\":\"Synthetic Member\",\"bank_name\":\"Synthetic Bank\",\"status\":\"pending\",\"payout_correction_corrected_at\":{\"$date\":\"2099-11-15T08:43:00.000Z\"},\"payout_correction_previous_account_number\":\"1111111111\",\"payout_correction_previous_account_name\":\"Synthetic Member\",\"payout_correction_previous_bank_name\":\"Synthetic Bank\",\"sla_paused_at\":null,\"sla_paused_bank_days\":3,\"updatedAt\":{\"$date\":\"2099-11-15T08:43:00.000Z\"}}},\"autocommit\":false}",
+      "abortTransaction",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64055a000000000000000020\"},\"method\":\"bank_transfer\",\"status\":\"awaiting_payout_details\"},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"autocommit\":false,\"startTransaction\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"user_id\":{\"$oid\":\"64055a000000000000000020\"},\"method\":\"bank_transfer\",\"status\":\"returned\",\"return_fixed_at\":null,\"parent_withdraw_id\":null},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"autocommit\":false}",
+      "abortTransaction"
+    ],
+    "rows": {
+      "withdraws": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "64055b000000000000000140"
+            },
+            "account_name": "Synthetic Member",
+            "account_number": "1111111111",
+            "address": "",
+            "amount_net": 150,
+            "amount_total": 150,
+            "bank_name": "Synthetic Bank",
+            "conversion_id": [
+              1001,
+              1002
+            ],
+            "createdAt": {
+              "$date": "2099-11-10T05:00:00.000Z"
+            },
+            "currency": "THB",
+            "market": "TH",
+            "method": "bank_transfer",
+            "mycashback_companion_amount": 0,
+            "mycashback_id": [],
+            "payout_correction_fields": [
+              "account_number"
+            ],
+            "payout_correction_note": "Synthetic note: the account number is wrong.",
+            "payout_correction_requested_at": {
+              "$date": "2099-11-10T05:00:00.000Z"
+            },
+            "payout_correction_requested_by": "synthetic-admin",
+            "percent_fee": 0,
+            "sla_paused_at": {
+              "$date": "2099-11-10T05:00:00.000Z"
+            },
+            "status": "pending",
+            "tx_hash": "",
+            "tx_hash_record": "",
+            "updatedAt": {
+              "$date": "2099-11-10T05:00:00.000Z"
+            },
+            "user_id": {
+              "$oid": "64055a000000000000000020"
+            },
+            "withdraw_fee_base": 20,
+            "withdraw_fee_discount": 0,
+            "withdraw_fee_final": 20
+          }
+        }
+      ]
+    },
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "PATCH /withdraw/payout-details -> 404: No withdrawal is waiting for updated bank details.",
+          "NotFoundException: No withdrawal is waiting for updated bank details."
+        ]
+      }
+    ],
+    "balanceGate": [],
+    "chain": [],
+    "outside": []
+  }
+}

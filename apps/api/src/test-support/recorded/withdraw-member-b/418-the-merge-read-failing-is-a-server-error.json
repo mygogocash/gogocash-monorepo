@@ -1,0 +1,44 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/methods",
+    "body": {
+      "account_no": "8888888888",
+      "account_name": "Synthetic New Holder",
+      "bank_name": "Synthetic Bank",
+      "bank_code": "000",
+      "is_default": false
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "118",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"76-oDAQ5zKgiofewb2aFwjBV2DOnTA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T11:58:00.000Z",
+      "path": "/withdraw/methods"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64052b000000000000000001\"}},\"limit\":1,\"singleBatch\":true}"
+    ],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/methods -> 500: mongo down",
+          "Error: mongo down"
+        ]
+      }
+    ],
+    "balanceGate": []
+  }
+}

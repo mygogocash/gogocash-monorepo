@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/wallets/cashback-request/64051219",
+    "body": {
+      "action": "approve"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "225",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"e1-kJBwb0qAza6Hi5D5ZZRl5bE0620\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "This member's account is closed or is being deleted. Nothing was credited.",
+      "code": "MEMBER_ACCOUNT_CLOSED",
+      "timestamp": "2099-11-15T08:32:00.000Z",
+      "path": "/admin/wallets/cashback-request/64051219"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [],
+    "commands": [
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_id\":64051219,\"offer_name\":\"Extra cashback\",\"conversion_status\":\"pending\"},\"limit\":1,\"singleBatch\":true,\"autocommit\":false,\"startTransaction\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000005\"}},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "aggregate conversions {\"aggregate\":\"conversions\",\"pipeline\":[{\"$match\":{\"conversion_id\":64051219,\"offer_name\":\"Extra cashback\",\"conversion_status\":\"pending\"}},{\"$group\":{\"_id\":1,\"n\":{\"$sum\":1}}}],\"cursor\":{},\"autocommit\":false}",
+      "find conversions {\"find\":\"conversions\",\"filter\":{\"conversion_id\":64051219,\"offer_name\":\"Extra cashback\",\"conversion_status\":\"pending\",\"_id\":{\"$oid\":\"640512000000000000000077\"}},\"projection\":{\"user_id\":1,\"aff_sub1\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"640511000000000000000005\"},\"merged_into_user_id\":null},\"remove\":false,\"new\":true,\"upsert\":false,\"fields\":{\"_id\":1,\"wallet_frozen\":1,\"anonymized_at\":1,\"deletion_scheduled_for\":1,\"disabled\":1,\"email\":1},\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T08:32:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}},\"autocommit\":false}",
+      "abortTransaction"
+    ],
+    "payout_records": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/wallets/cashback-request/64051219 -> 403: This member's account is closed or is being deleted. Nothing was credited.",
+          "ForbiddenException: This member's account is closed or is being deleted. Nothing was credited."
+        ]
+      }
+    ]
+  }
+}

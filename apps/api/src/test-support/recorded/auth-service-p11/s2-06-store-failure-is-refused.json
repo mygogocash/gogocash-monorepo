@@ -1,0 +1,54 @@
+{
+  "call": {
+    "site": "S2",
+    "member": "M_MINIPAY",
+    "purpose": "payout_wallet",
+    "through": "siwenonces_view",
+    "before": "a proof nonce for the member, wallet and purpose"
+  },
+  "output": {
+    "refused": {
+      "class": "InternalServerErrorException",
+      "status": 500,
+      "response": {
+        "message": "We couldn't confirm it's you right now. Please try again.",
+        "error": "Internal Server Error",
+        "statusCode": 500
+      }
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "findAndModify",
+          "body": {
+            "findAndModify": "siwenonces_view",
+            "query": {
+              "nonce": "p11nonceS206",
+              "address": "0x5d5c99edf529335160ff180fa141dd4967fc00d2",
+              "user_id": {
+                "$oid": "639911000000000000000001"
+              },
+              "purpose": "payout_wallet",
+              "createdAt": {
+                "$gte": {
+                  "$date": {
+                    "$numberLong": "1907643300000"
+                  }
+                }
+              }
+            },
+            "remove": true,
+            "new": false,
+            "upsert": false
+          }
+        }
+      ],
+      "rows": [],
+      "logs": [
+        "error: MiniPay proof nonce (payout_wallet) could not be spent: MongoServerError"
+      ]
+    }
+  }
+}

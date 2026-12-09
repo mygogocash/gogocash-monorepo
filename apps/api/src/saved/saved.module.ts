@@ -4,6 +4,8 @@ import { MongooseModule } from '@nestjs/mongoose';
 
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
 import { INVOLVE_XTRA_PORT_PROVIDER } from 'src/involve-xtra/involve-xtra.mongo.adapter';
 import { ExploreService } from 'src/involve-xtra/explore.service';
 import {
@@ -19,7 +21,9 @@ import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 
 import { SavedController } from './saved.controller';
-import { SAVED_ITEMS_PORT_PROVIDER } from './saved-items.mongo.adapter';
+import { MongoSavedItemsAdapter } from './saved-items.mongo.adapter';
+import { SavedItemsPort } from './saved-items.port';
+import { PostgresSavedItemsAdapter } from './saved-items.postgres.adapter';
 import { SavedItemsService } from './saved-items.service';
 import { SavedItem, SavedItemSchema } from './schemas/saved-item.schema';
 
@@ -37,6 +41,7 @@ import { SavedItem, SavedItemSchema } from './schemas/saved-item.schema';
  */
 @Module({
   imports: [
+    DataAccessModule,
     JwtModule.register({ secret: process.env.JWT_SECRET }),
     MongooseModule.forFeature([
       { name: SavedItem.name, schema: SavedItemSchema },
@@ -50,7 +55,11 @@ import { SavedItem, SavedItemSchema } from './schemas/saved-item.schema';
   ],
   controllers: [SavedController],
   providers: [
-    SAVED_ITEMS_PORT_PROVIDER,
+    ...createStorePortProvider(
+      SavedItemsPort,
+      MongoSavedItemsAdapter,
+      (pool) => new PostgresSavedItemsAdapter(pool),
+    ),
     INVOLVE_XTRA_PORT_PROVIDER,
     SavedItemsService,
     ExploreService,

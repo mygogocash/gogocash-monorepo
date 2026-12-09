@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import mongoose from 'mongoose';
 import { createHash } from 'node:crypto';
 
+import { MongoAdminActivityAdapter } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -20,6 +21,7 @@ import {
   SchedulerLockSchema,
 } from 'src/common/scheduler-lock/scheduler-lock.schema';
 import { SCHEDULER_LOCK_KEY } from 'src/common/scheduler-lock/scheduler-lock.service';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
 import { AFFILIATE_MINT_RESERVATION_COLLECTION } from 'src/involve/schemas/affiliate-mint-reservation.schema';
 import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
 import {
@@ -30,6 +32,7 @@ import { schedulerLockTakeover } from 'src/test-support/scheduler-lock-takeover'
 
 import { StuckReservationAdminService } from './stuck-reservation-admin.service';
 import { StuckReservationAutoClearCron } from './stuck-reservation-autoclear.cron';
+import { MongoStuckReservationsAdapter } from './stuck-reservations.mongo.adapter';
 
 /**
  * #6358 Part 2, C: the stuck-reservation auto-clear (row 9 of the scheduled
@@ -296,8 +299,9 @@ suite(
         AFFILIATE_MINT_RESERVATION_COLLECTION,
       );
       service = new StuckReservationAdminService(
-        deeplinkModel,
-        new AdminActivityService(activityModel),
+        new MongoStuckReservationsAdapter(deeplinkModel),
+        new AdminActivityService(new MongoAdminActivityAdapter(activityModel)),
+        new MongoTransactionAdapter(connection),
       );
       cron = new StuckReservationAutoClearCron(service);
     });

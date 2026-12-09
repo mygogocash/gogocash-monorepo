@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 
 import { HQ_ACCESS, type AdminGeoAccess } from '../scope/admin-geo-scope';
 import { AdminMoneyOperationsController } from './admin-money-operations.controller';
+import { MongoAdminMoneyOperationsAdapter } from './admin-money-operations.mongo.adapter';
 import {
   AdminMoneyOperationsService,
   MONEY_OPERATIONS_HQ_ONLY,
@@ -171,16 +172,14 @@ function serviceOver(docs: Doc[]) {
   const userModel = { collection: { collectionName: 'users' } };
   const unused = {} as never;
   const service = new AdminMoneyOperationsService(
-    unused,
-    unused,
-    unused,
-    unused,
-    unused,
-    userModel as never,
-    myCashbackModel as never,
-    unused,
-    unused,
-    unused,
+    new MongoAdminMoneyOperationsAdapter(
+      unused,
+      unused,
+      unused,
+      unused,
+      userModel as never,
+      myCashbackModel as never,
+    ),
     unused,
     unused,
     unused,

@@ -444,6 +444,18 @@ const TABLE = [
   { cmd: "git push { --no-verify }", rule: 'no-hook-bypass' },
   { cmd: "G=(git -c core.hooksPath=/dev/null); \"${G[@]}\" commit -m x", rule: 'no-hook-bypass' },
 
+  // #6503: surviving mutant & parser edge-case regression cases (C2, C10, D8, D9, D10, fail-safe secret-print)
+  { cmd: 'echo "`echo \\`date\\`; git push --no-verify`"', rule: 'no-hook-bypass' },
+  { cmd: 'echo "`echo \\`hi\\` && npm test`"', rule: null },
+  { cmd: 'echo ${X:-\\$(cat .env)}', rule: null },
+  { cmd: 'cat <<EOF\n\\$(cat .env)\nEOF', rule: null },
+  { cmd: 'X=${Y:-a\\}b$(cat .env)}', rule: null },
+  { cmd: 'X=${Y:-"a\\"}b$(cat .env)"}', rule: null },
+  { cmd: 'FOO=1 { git push --no-verify; }', rule: 'no-hook-bypass' },
+  { cmd: 'FOO=1 { npm test; }', rule: null },
+  { cmd: 'arr=($(cat .env))', rule: 'no-secret-print' },
+  { cmd: '{ read -r a; } < .env', rule: 'no-secret-print' },
+
   // #6503: wrapper programs that run the rest of the line as a command
   { cmd: 'coproc git push --no-verify', rule: 'no-hook-bypass' },
   { cmd: 'caffeinate git push --no-verify', rule: 'no-hook-bypass' },

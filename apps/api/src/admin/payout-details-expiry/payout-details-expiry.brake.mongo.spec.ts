@@ -22,12 +22,14 @@ import {
 } from 'src/withdraw/schemas/withdraw-fee-coupon-redemption.schema';
 import { Withdraw, WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
 
+import { MongoAdminActivityAdapter } from '../activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import {
   AdminActivityEvent,
   AdminActivityEventSchema,
 } from '../activity/schemas/admin-activity-event.schema';
 import { PayoutDetailsExpiryCron } from './payout-details-expiry.cron';
+import { MongoPayoutDetailsExpiryAdapter } from './payout-details-expiry.mongo.adapter';
 import { PayoutDetailsExpiryService } from './payout-details-expiry.service';
 
 /**
@@ -281,13 +283,15 @@ suite('payout details expiry under the withdrawal brake (#6758)', () => {
     notifications = { dispatch: jest.fn() };
     opsAlerts = { dispatch: jest.fn() };
     const service = new PayoutDetailsExpiryService(
-      withdrawModel,
-      goGoPassModel as AnyModel,
-      couponRedemptionModel,
-      couponModel,
-      userModel,
-      connection,
-      new AdminActivityService(activityModel),
+      new MongoPayoutDetailsExpiryAdapter(
+        withdrawModel,
+        goGoPassModel as AnyModel,
+        couponRedemptionModel,
+        couponModel,
+        userModel,
+        connection,
+        new AdminActivityService(new MongoAdminActivityAdapter(activityModel)),
+      ),
       notifications as unknown as NotificationService,
       opsAlerts as unknown as OpsAlertService,
     );

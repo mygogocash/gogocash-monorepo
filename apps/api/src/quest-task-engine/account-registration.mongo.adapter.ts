@@ -6,6 +6,12 @@ import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import { TermsAcceptance } from 'src/legal-documents/schemas/terms-acceptance.schema';
 import { TermsDecision } from 'src/legal-documents/schemas/terms-decision.schema';
+import { rawMergeLinkLoader } from 'src/user/merged-account';
+import {
+  ensureUserReferralCode,
+  forwardMergedInviter,
+  resolveReferralCodeToUserId as resolveReferralCodeToUserIdMongo,
+} from 'src/user/referral-code.util';
 import { User } from 'src/user/schemas/user.schema';
 
 import {
@@ -171,6 +177,44 @@ export class MongoAccountRegistrationAdapter extends AccountRegistrationPort {
     tx: TransactionToken,
   ): Promise<void> {
     await this.outboxModel.create([row], { session: mongoSessionOf(tx) });
+  }
+
+  override async resolveReferralCodeToUserId(
+    code: string,
+    tx: TransactionToken | null,
+  ): Promise<string | null> {
+    const owner = await resolveReferralCodeToUserIdMongo(
+      this.userModel,
+      code,
+      this.sessionOf(tx),
+    );
+    return owner ? owner.toHexString() : null;
+  }
+
+  override async resolveKeptInviter(
+    referrerId: string,
+    tx: TransactionToken | null,
+  ): Promise<string | null> {
+    const session = this.sessionOf(tx);
+    const referrer = await rawMergeLinkLoader(
+      this.userModel,
+      session,
+    )(objectId(referrerId));
+    if (!referrer) return null;
+    try {
+      const kept = await forwardMergedInviter(
+        this.userModel,
+        referrer,
+        session,
+      );
+      return kept.toHexString();
+    } catch {
+      return null;
+    }
+  }
+
+  override async ensureReferralCode(userId: string): Promise<void> {
+    await ensureUserReferralCode(this.userModel, objectId(userId));
   }
 
   private sessionOf(tx: TransactionToken | null): ClientSession | undefined {

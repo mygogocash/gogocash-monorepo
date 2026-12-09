@@ -763,4 +763,45 @@ describe('MongoInvolveClickWriteAdapter commands (#6465 Part 6)', () => {
       capture.restore();
     }
   });
+
+  it('rejects NoSQL injection payloads before invoking Mongoose models', async () => {
+    const spyModel = {
+      findOne: jest.fn(),
+      create: jest.fn(),
+      updateOne: jest.fn(),
+    };
+    const adapter = adapterOf({
+      offer: spyModel,
+      deeplink: spyModel,
+      user: spyModel,
+    });
+
+    await expect(
+      adapter.findMemberIdByEmail({ $ne: null } as never),
+    ).rejects.toThrow(/not valid/);
+    await expect(
+      adapter.recordXtraClick({
+        userId: MEMBER,
+        offerId: { $gt: 0 } as never,
+        merchantId: 8001,
+        deeplink: 'https://invol.co/test',
+        clickedAt: NOW,
+      }),
+    ).rejects.toThrow(/not valid/);
+    await expect(
+      adapter.createDestinationLink({
+        offerId: 7001,
+        merchantId: 8001,
+        userId: MEMBER,
+        deeplink: { $ne: null } as never,
+        source: 'involve',
+        destinationUrl: '',
+        destinationHash: HASH,
+        clickedAt: NOW,
+      }),
+    ).rejects.toThrow(/not valid/);
+    expect(spyModel.findOne).not.toHaveBeenCalled();
+    expect(spyModel.create).not.toHaveBeenCalled();
+    expect(spyModel.updateOne).not.toHaveBeenCalled();
+  });
 });

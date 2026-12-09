@@ -4,6 +4,7 @@ import { Types } from 'mongoose';
 
 import { fakeRewardKeyStore } from 'src/test-support/reward-key-store';
 import { ScheduledRewardPayoutService } from './scheduled-reward-payout.service';
+import { MongoScheduledRewardPayoutAdapter } from './scheduled-reward-payout.mongo.adapter';
 
 /**
  * #3504 S2 (BE-12): the worker that pays a later payout at its time, against
@@ -291,13 +292,15 @@ function harness() {
   };
   const keys = fakeRewardKeyStore();
   const service = new ScheduledRewardPayoutService(
-    scheduledRewardModel as never,
-    userModel as never,
-    walletAdjustmentModel as never,
-    conversionModel as never,
-    connection as never,
-    adminActivity as never,
-    keys.releaseModel as never,
+    new MongoScheduledRewardPayoutAdapter(
+      scheduledRewardModel as never,
+      userModel as never,
+      walletAdjustmentModel as never,
+      conversionModel as never,
+      connection as never,
+      adminActivity as never,
+      keys.releaseModel as never,
+    ),
   );
   const member = (fields: Row = {}): string => {
     const id = new Types.ObjectId().toHexString();

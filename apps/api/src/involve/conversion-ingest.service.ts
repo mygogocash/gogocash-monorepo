@@ -1,18 +1,26 @@
 import {
   ConflictException,
+  Inject,
   Injectable,
   Logger,
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Model, Types } from 'mongoose';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
 import {
-  CONVERSION_ORDER_NUMBER_KEYS_FIELD,
-  Conversion,
-} from 'src/withdraw/schemas/conversion.schema';
-import { Offer } from 'src/offer/schemas/offer.schema';
+  hasOpenMongoTransaction,
+  mongoSessionOf,
+  mongoTokenFor,
+} from 'src/data-access/transaction.mongo.adapter';
+import {
+  TransactionPort,
+  type TransactionToken,
+} from 'src/data-access/transaction.port';
+import { CONVERSION_ORDER_NUMBER_KEYS_FIELD } from 'src/withdraw/schemas/conversion.schema';
 import { User } from 'src/user/schemas/user.schema';
+import { MongoUserReadAdapter } from 'src/user/user-read.mongo.adapter';
+import { UserReadPort } from 'src/user/user-read.port';
 import { conversionRowMarket } from './conversion-row-market';
 import { cutMoney2 } from 'src/withdraw/cut-money';
 import { PURCHASE_TERMS_SNAPSHOT_FIELDS } from 'src/withdraw/purchase-terms-snapshot';
@@ -20,7 +28,6 @@ import {
   CASHBACK_LOCK_FIELDS,
   type CashbackLockStage,
   isCashbackLockEnabled,
-  lockConfirmedCashbackAndLog,
 } from 'src/withdraw/cashback-lock';
 import {
   type WriteFence,
@@ -35,11 +42,8 @@ import {
 import {
   PARTNER_REVERSAL_OPEN_CODE,
   PARTNER_REVERSAL_OPEN_MESSAGE,
-  applyPartnerReversal,
   type PartnerReversalVerdict,
 } from 'src/withdraw/partner-reversal-line';
-import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
-import { BrandTermsVersion } from 'src/withdraw/schemas/brand-terms-version.schema';
 import { upsizeMaxCapEnforceFromEnv } from 'src/withdraw/upsize-max-cap';
 import { convertToUSDWithSource } from 'src/utils/helper';
 import {
@@ -58,7 +62,6 @@ import {
   MergedAccountUnresolvedError,
   resolveMergedUserId,
   storedObjectId,
-  type MergeLinkRow,
 } from 'src/user/merged-account';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { amountBand } from '@gogocash/analytics-schema';
@@ -78,6 +81,8 @@ import {
 } from 'src/quest-task-engine/conversion-lifecycle.service';
 import {
   ConversionIngestPort,
+  type HoldKeepNoteWrite,
+  type HoldKeepWrite,
   isMintNetwork,
   type MintIdentity,
   RELEASE_RECORD_FIELDS,
@@ -105,11 +110,7 @@ import {
   UNCONFIRMED_FIRST_APPROVAL_REASON,
   UNMATCHED_ATTRIBUTION_REASON,
 } from './postback-attribution';
-import {
-  GototrackActivationEvent,
-  GototrackActivationEventDocument,
-  MANUAL_OFFER_ACTIVATION_SOURCE,
-} from 'src/gototrack/schemas/gototrack-activation-event.schema';
+import { MANUAL_OFFER_ACTIVATION_SOURCE } from 'src/gototrack/schemas/gototrack-activation-event.schema';
 import { ANALYTICS_SYSTEM_DISTINCT_ID } from 'src/withdraw/withdraw-analytics';
 import { QuestProvisionalScoreCoordinator } from 'src/quest-provisional-score/quest-provisional-score.coordinator';
 import { SponsorAttributionService } from 'src/sponsor/sponsor-attribution.service';
@@ -134,7 +135,6 @@ import {
   isReleasableOriginalConversionStatus,
   isReleasableQuarantineReason,
   isRejectedConversionStatus,
-  RELEASABLE_QUARANTINE_REASONS,
   type ReleasableQuarantineOriginalStatus,
 } from 'src/common/conversion-status';
 import {
@@ -163,7 +163,6 @@ import {
   isLiveMember,
   isNoClickReceipt,
   mayAcceptNoClickOrder,
-  NO_CLICK_MEMBER_PROJECTION,
   NO_CLICK_RECEIPT_SOURCE,
   noClickAcceptanceEnabled,
   noClickReceipt,
@@ -172,10 +171,6 @@ import { FlaggedProgrammeHoldService } from './flagged-programme-hold.service';
 import {
   HOLD_KEEP_FIELD,
   isHoldKept,
-  NOT_KEPT_FILTER,
-  type HoldKeepNoteChange,
-  type HoldKeepRecord,
-  type LegacyHoldKeep,
   withoutLegacyKeepStamp,
 } from './hold-keep-record';
 import { PROVIDER_SHOP_FIELDS } from './involve-shopee-shop';
@@ -185,7 +180,6 @@ import {
 } from 'src/ops-alert/partner-order-notice.service';
 import { INVOLVE_NOTICE_PARTNER } from 'src/ops-alert/partner-order-notice';
 import { RejectionReasonService } from './rejection-reason.service';
-import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import { orderNumberKeysOf } from 'src/admin/rewards/compensation-order';
 import { orderNumberKeysAfterWrite } from 'src/withdraw/conversion-order-number-keys';
 
@@ -297,6 +291,40 @@ type ReleaseRowCheck =
       restored_status?: string;
       stamp?: 'original_status_not_releasable' | 'integrity_hold';
     };
+
+/**
+ * #6466 Part 10: the port arguments for a Keep write the caller sent on
+ * `session` (admin money operations, which still opens MongoDB sessions,
+ * #6405). An open transaction becomes a token for it, so the write commits
+ * and aborts with the caller; a session with no open transaction (the caller
+ * holds one outside its transaction) goes to the port as the idle session, so
+ * the write is sent on it at once, as it was; no session is no token. Asked
+ * first, because `mongoTokenFor` refuses a session with no open transaction
+ * (#7389).
+ */
+function isTransactionToken(value: unknown): value is TransactionToken {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    (value as { kind?: unknown }).kind === 'transaction-token'
+  );
+}
+
+function toTxToken(
+  session: ClientSession | TransactionToken | undefined,
+): TransactionToken | undefined {
+  if (!session) return undefined;
+  return isTransactionToken(session) ? session : mongoTokenFor(session);
+}
+
+function keepWriteSession(
+  session: ClientSession | undefined,
+): [tx: TransactionToken | null, idleSession?: ClientSession] {
+  if (!session) return [null];
+  if (isTransactionToken(session)) return [session];
+  if (hasOpenMongoTransaction(session)) return [mongoTokenFor(session)];
+  return [null, session];
+}
 
 /** The release's answer for a row check that refused. */
 function releaseRefusalResult(
@@ -1247,81 +1275,48 @@ export class ConversionIngestService {
   private readonly logger = new Logger(ConversionIngestService.name);
 
   constructor(
-    @InjectModel(Conversion.name)
-    private readonly conversionModel: Model<Conversion>,
-    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
-    // #6466 Part 4: the catalogue and mint-evidence reads (the offers and the
-    // member's tracking links) go through the port. Required, in the place
-    // the Deeplink model held, so a construction by position keeps its order.
+    @Optional()
+    private readonly legacyConversionModel: unknown,
+    @Optional() _legacyOfferModel: unknown,
     private readonly store: ConversionIngestPort,
-    // #1890 — read-only, and only ever `{ market: 1 }` by `_id`. REQUIRED, not
-    // @Optional(): an optional model that is not wired resolves to `undefined`
-    // and the market stamp silently stops, which is the exact failure mode
-    // (an empty non-TH ledger that reads as "no earnings yet") this closes.
-    @InjectModel(User.name)
-    private readonly userModel: Model<User>,
+    @Optional()
+    _legacyUserModel?: Model<User>,
     @Optional()
     private readonly lifecycleService?: QuestConversionLifecycleService,
     @Optional()
     private readonly analytics?: AnalyticsService,
     @Optional()
     private readonly notifications?: NotificationService,
-    // Phase D — Optional because InvolveModule is imported from many places
-    // and older wirings may not yet register the GoGoTrack schema. Missing
-    // model = feature no-op, not a crash. #6466 Part 7: the activation reads
-    // go through the port; this model is now only the switch that turns them
-    // on, so a wiring without it still skips them.
     @Optional()
-    @InjectModel(GototrackActivationEvent.name)
-    private readonly activationEventModel?: Model<GototrackActivationEventDocument>,
+    _legacyActivationEventModel?: unknown,
     @Optional()
     private readonly provisionalScore?: QuestProvisionalScoreCoordinator,
-    // #2464 — optional sponsor CPA observer. Missing module = no-op.
     @Optional()
     private readonly sponsorAttribution?: SponsorAttributionService,
-    // #3109 — optional tap linker. Missing = no tap snapshot, no retention
-    // update; the order is ingested exactly the same either way.
     @Optional()
     private readonly trackingTaps?: TrackingTapService,
-    // #3133 C1 — the order-notice log and save-failure alert (OpsAlertModule).
-    // Bookkeeping only, started and not awaited: see `notePartnerNotice`.
     @Optional()
     private readonly partnerNotices?: PartnerOrderNoticeService,
-    // #3131 — types rejected orders. Optional so hand-built specs keep
-    // compiling; involve.module.spec asserts InvolveModule provides it. When
-    // missing, rows are stored untyped and the member list types them on read.
     @Optional()
     private readonly rejectionReasons?: RejectionReasonService,
-    // #3106: the Fee Structure singleton. #6466 Part 9: the stamps, the lock
-    // and the take-back line read it through the port; the service hands it
-    // only to the session forms of the lock and the line (#6466 Part 11).
     @Optional()
-    @InjectModel(FeeRate.name)
-    private readonly feeRateModel?: Model<FeeRate>,
-    // #3114: a member's compensations, read to hold a partner row for an order
-    // already compensated. Missing = no new hold (a row already held keeps its
-    // hold, see heldCompensationOf), so InvolveModule registers the model and
-    // involve.module.spec asserts it is registered. #6466 Part 7: the read goes
-    // through the port; this model is the switch that turns it on, and it is
-    // still handed to the session form of applyPartnerReversal (#6466 Part 9
-    // moved the form without a session behind the port).
+    _legacyFeeRateModel?: unknown,
     @Optional()
-    @InjectModel(WalletAdjustment.name)
-    private readonly walletAdjustmentModel?: Model<WalletAdjustment>,
-    // #3106: the brand-terms history. #6466 Part 9: the purchase-terms stamp
-    // reads it through the port, so the service no longer uses it. It keeps
-    // its place because constructions by position pass `flaggedProgrammes`
-    // after it (the recorded kit and the cap-currency hold spec).
+    _legacyWalletAdjustmentModel?: unknown,
     @Optional()
-    @InjectModel(BrandTermsVersion.name)
-    private readonly brandTermsVersionModel?: Model<BrandTermsVersion>,
-    // #3118 item 5: the "Partner allows cashback: No" read for a new order.
-    // Missing = no new hold (a row already held keeps its hold, see
-    // holdFlaggedProgrammeOrder), so InvolveModule registers it and
-    // involve.module.spec asserts it is registered.
+    _legacyBrandTermsVersionModel?: unknown,
     @Optional()
     private readonly flaggedProgrammes?: FlaggedProgrammeHoldService,
-  ) {}
+    users?: UserReadPort,
+    @Optional()
+    @Inject(TransactionPort)
+    private readonly tx?: TransactionPort,
+  ) {
+    this.users = users ?? new MongoUserReadAdapter(_legacyUserModel as never);
+  }
+
+  /** The member reads (#6466 Part 8). Never undefined: see the constructor. */
+  private readonly users: UserReadPort;
 
   /**
    * #1874 used to dispatch an ops alert from HERE, the moment an attributed
@@ -1651,6 +1646,8 @@ export class ConversionIngestService {
     predecessor?: StoredTrustState | null,
     /** #3095: the pull accepted this order though no click record backs it. */
     acceptedWithoutClick = false,
+    /** #6772: a click/link matched this order (e.g. a later pull after hold). */
+    matched = false,
   ): Promise<{
     payload: Record<string, unknown>;
     holdRelease: HoldReleaseReceipt | null;
@@ -1665,12 +1662,14 @@ export class ConversionIngestService {
     // An order the integrity guard just held is not accepted: nothing to confirm.
     const accepted =
       acceptedWithoutClick && payload.conversion_status !== QUARANTINE_STATUS;
+    const matchedOrAccepted =
+      (accepted || matched) && payload.conversion_status !== QUARANTINE_STATUS;
     const confirmsHold =
       payload.conversion_status !== QUARANTINE_STATUS &&
       storedHeld &&
       typeof heldReason === 'string' &&
       (POSTBACK_TRUST_QUARANTINE_REASONS.has(heldReason) ||
-        (accepted && heldReason === UNMATCHED_ATTRIBUTION_REASON));
+        (matchedOrAccepted && heldReason === UNMATCHED_ATTRIBUTION_REASON));
     if (!confirmsHold) {
       return {
         payload: withReviewedRelease(payload, release),
@@ -1734,10 +1733,7 @@ export class ConversionIngestService {
     }
     const memberId = storedObjectId(input.claimedUserId);
     if (!memberId) return false;
-    const member = await this.userModel
-      .findById(memberId, NO_CLICK_MEMBER_PROJECTION)
-      .lean()
-      .exec();
+    const member = await this.users.findLivenessById(memberId);
     return isLiveMember(member);
   }
 
@@ -1881,7 +1877,6 @@ export class ConversionIngestService {
     userId: string | null,
   ): Promise<{ adjustmentId: string; compensatedAt: string | null } | null> {
     if (
-      !this.walletAdjustmentModel ||
       !userId ||
       !OBJECT_ID_HEX_24.test(userId) ||
       orderNumberKeys.length === 0
@@ -2377,6 +2372,7 @@ export class ConversionIngestService {
             source,
             predecessorRead,
             acceptedWithoutClick,
+            matched,
           )
         : null;
     const guarded =
@@ -2444,11 +2440,10 @@ export class ConversionIngestService {
     activationId: string | undefined,
     providerOfferId: number,
   ): Promise<ManualOfferActivationIdentity | null> {
-    if (
-      !this.activationEventModel ||
-      !activationId ||
-      !OBJECT_ID_HEX_24.test(activationId)
-    ) {
+    if (this.store.hasActivationEvents && !this.store.hasActivationEvents()) {
+      return null;
+    }
+    if (!activationId || !OBJECT_ID_HEX_24.test(activationId)) {
       return null;
     }
     const activation = (await this.store.ownedManualOfferActivation(
@@ -3473,20 +3468,14 @@ export class ConversionIngestService {
       authoritative: lifecycleOptions.authoritative === true,
       partnerWord: partner?.word,
     };
-    if (!session) return this.store.applyPartnerReversal(priced, notice);
-    return applyPartnerReversal(
-      {
-        conversionModel: this.conversionModel as never,
-        offerModel: this.offerModel as never,
-        feeRateModel: (this.feeRateModel ?? null) as never,
-        walletAdjustmentModel: (this.walletAdjustmentModel ?? null) as never,
-        // #5862 X2: a line follows the order's owner through a merge.
-        userModel: this.userModel as never,
-        session,
-      },
-      priced,
-      notice,
-    );
+    if (session) {
+      return this.store.applyPartnerReversal(
+        priced,
+        notice,
+        toTxToken(session),
+      );
+    }
+    return this.store.applyPartnerReversal(priced, notice);
   }
 
   private partnerReversalTag(priced: Record<string, unknown>): string {
@@ -3845,29 +3834,21 @@ export class ConversionIngestService {
     logger: LockLogger = this.logger,
     failClosed = false,
   ): Promise<void> {
-    if (!session) {
-      // #6358 "Q3 legacy: A": the first lock of a fenced write lets a store
-      // error escape with no session too.
+    if (session) {
       await this.store.lockConfirmedCashback(
         conversion,
         stage,
         logger,
         failClosed,
+        toTxToken(session),
       );
       return;
     }
-    await lockConfirmedCashbackAndLog(
-      {
-        conversionModel: this.conversionModel as never,
-        feeRateModel: (this.feeRateModel ?? null) as never,
-        // #6358 Part 2 A3: in the caller's transaction, where a store error
-        // escapes instead of being swallowed (A2).
-        session,
-      },
+    await this.store.lockConfirmedCashback(
       conversion,
       stage,
       logger,
-      { failClosed },
+      failClosed,
     );
   }
 
@@ -3888,7 +3869,41 @@ export class ConversionIngestService {
   ): Promise<void> {
     if (!isCashbackLockEnabled()) return;
     const lockLines = heldLogLines();
-    const session = await this.conversionModel.db.startSession();
+    if (this.tx) {
+      try {
+        await this.tx.run(async (tx) => {
+          lockLines.clear();
+          const session =
+            resolveDataStoreConfig(process.env).store === 'postgres'
+              ? undefined
+              : mongoSessionOf(tx);
+          await fence.assertInSession(session ?? (tx as never));
+          await this.store.lockConfirmedCashback(
+            conversion,
+            'after_write',
+            lockLines,
+            false,
+            tx,
+          );
+        });
+        lockLines.flushTo(this.logger);
+      } catch (error) {
+        if (error instanceof WriteFenceLostError) throw error;
+        this.logger.warn(
+          `cashback_lock_failed conversion_id=${String(conversion.conversion_id)} stage=after_write reason=${
+            error instanceof Error ? error.name : 'UnknownError'
+          }`,
+        );
+      }
+      return;
+    }
+    const db = (
+      this.legacyConversionModel as {
+        db?: { startSession?: () => Promise<ClientSession> };
+      } | null
+    )?.db;
+    if (!db?.startSession) return;
+    const session = await db.startSession();
     try {
       await session.withTransaction(async () => {
         lockLines.clear();
@@ -3981,13 +3996,8 @@ export class ConversionIngestService {
     // Not an id: nothing to follow, and the writers' own rules apply.
     const from = storedObjectId(conversion.user_id);
     if (!from) return conversion;
-    const kept = await resolveMergedUserId(
-      from,
-      async (id) =>
-        (await this.userModel
-          .findById(id, { _id: 1, merged_into_user_id: 1 })
-          .lean()
-          .exec()) as MergeLinkRow | null,
+    const kept = await resolveMergedUserId(from, async (id) =>
+      this.users.findMergeLinkById(id),
     );
     if (kept.equals(from)) return conversion;
     this.logger.warn(
@@ -4042,11 +4052,7 @@ export class ConversionIngestService {
     const a = storedObjectId(claimed.trim());
     const b = storedObjectId(stored.trim());
     if (!a || !b) return false;
-    const load = async (id: Types.ObjectId) =>
-      (await this.userModel
-        .findById(id, { _id: 1, merged_into_user_id: 1 })
-        .lean()
-        .exec()) as MergeLinkRow | null;
+    const load = async (id: Types.ObjectId) => this.users.findMergeLinkById(id);
     try {
       const [keptA, keptB] = await Promise.all([
         resolveMergedUserId(a, load),
@@ -4093,15 +4099,10 @@ export class ConversionIngestService {
     if (!userId) return conversion;
     // Indexed read by `_id`, projected to the one field — cheap enough to do
     // per conversion, unlike a join on the admin read path.
-    const owner = await this.userModel
-      .findById(userId, { market: 1 })
-      .lean()
-      .exec();
+    const owner = await this.users.findConversionOwnerMarketById(userId);
     // Same decision function the backfill uses, so a row filed today and the
     // same account's history filed by the script cannot disagree.
-    const market = conversionRowMarket(
-      (owner as { market?: unknown } | null)?.market,
-    );
+    const market = conversionRowMarket(owner?.market);
     return market ? { ...conversion, market } : conversion;
   }
 
@@ -4312,7 +4313,9 @@ export class ConversionIngestService {
       unknown
     >,
   >(payload: T): Promise<T> {
-    if (!this.activationEventModel) return payload;
+    if (this.store.hasActivationEvents && !this.store.hasActivationEvents()) {
+      return payload;
+    }
     const providerSource = String(payload.source ?? 'involve')
       .trim()
       .toLowerCase();
@@ -4877,36 +4880,20 @@ export class ConversionIngestService {
    * before it gets here (`already_kept`); this is the write's own fence. The
    * record goes in `hold_keep` (hold-keep-record.ts), which no partner write
    * touches, so a postback replay that replaces `raw` keeps it; the stamp in
-   * `raw` is a forensic copy. Returns whether it matched.
+   * `raw` is a forensic copy. Returns whether it matched. The write is the
+   * port's (`recordHoldKeep`, #6466 Part 10); `session` reaches it through
+   * `keepWriteSession`.
    */
   async recordQuarantineKeep(
     conversionId: string,
-    keep: { keptBy: string; note: string; now: Date },
+    keep: HoldKeepWrite,
     session?: ClientSession,
   ): Promise<boolean> {
-    const result = await this.conversionModel.updateOne(
-      {
-        conversion_id: conversionId,
-        conversion_status: QUARANTINE_STATUS,
-        flag_reason: { $in: [...RELEASABLE_QUARANTINE_REASONS] },
-        [HOLD_RELEASE_FIELD]: { $exists: false },
-        ...NOT_KEPT_FILTER,
-      } as never,
-      {
-        $set: {
-          [HOLD_KEEP_FIELD]: {
-            at: keep.now,
-            by: keep.keptBy,
-            note: keep.note,
-          } satisfies HoldKeepRecord,
-          'raw.hold_kept_at': keep.now.toISOString(),
-          'raw.hold_kept_by': keep.keptBy,
-          'raw.hold_kept_note': keep.note,
-        },
-      } as never,
-      session ? { session } : {},
+    return this.store.recordHoldKeep(
+      conversionId,
+      keep,
+      ...keepWriteSession(session),
     );
-    return result.matchedCount === 1;
   }
 
   /**
@@ -4919,68 +4906,19 @@ export class ConversionIngestService {
    * read (compare and set), so of two changes at once only one matches. A row
    * kept before #5218 has no record: its first Keep (`legacy`, from the stamp)
    * is copied into a new record with the change, on a row that still has no
-   * record. Returns whether it matched.
+   * record. Returns whether it matched. The write is the port's
+   * (`recordHoldKeepNote`, #6466 Part 10).
    */
   async recordQuarantineKeepNote(
     conversionId: string,
-    change: {
-      by: string;
-      note: string;
-      now: Date;
-      /** The `hold_keep.version` read with the row (0 before any change). */
-      version: number;
-      legacy: LegacyHoldKeep | null;
-    },
+    change: HoldKeepNoteWrite,
     session?: ClientSession,
   ): Promise<boolean> {
-    const noteChange: HoldKeepNoteChange = {
-      note: change.note,
-      by: change.by,
-      at: change.now,
-    };
-    const openHold = {
-      conversion_id: conversionId,
-      conversion_status: QUARANTINE_STATUS,
-      flag_reason: { $in: [...RELEASABLE_QUARANTINE_REASONS] },
-      [HOLD_RELEASE_FIELD]: { $exists: false },
-    };
-    const write = change.legacy
-      ? {
-          filter: {
-            ...openHold,
-            [HOLD_KEEP_FIELD]: { $exists: false },
-            'raw.hold_kept_at': { $exists: true },
-          },
-          update: {
-            $set: {
-              [HOLD_KEEP_FIELD]: {
-                ...change.legacy,
-                note_change: noteChange,
-                version: 1,
-              },
-            },
-          },
-        }
-      : {
-          filter: {
-            ...openHold,
-            [HOLD_KEEP_FIELD]: { $type: 'object' },
-            [`${HOLD_KEEP_FIELD}.version`]:
-              change.version === 0 ? { $exists: false } : change.version,
-          },
-          update: {
-            $set: {
-              [`${HOLD_KEEP_FIELD}.note_change`]: noteChange,
-              [`${HOLD_KEEP_FIELD}.version`]: change.version + 1,
-            },
-          },
-        };
-    const result = await this.conversionModel.updateOne(
-      write.filter as never,
-      write.update as never,
-      session ? { session } : {},
+    return this.store.recordHoldKeepNote(
+      conversionId,
+      change,
+      ...keepWriteSession(session),
     );
-    return result.matchedCount === 1;
   }
 
   /**
@@ -5303,10 +5241,7 @@ export class ConversionIngestService {
   private async loadClaimAttachMember(
     userId: string,
   ): Promise<ClaimAttachMember | null> {
-    return (await this.userModel
-      .findById(userId, { market: 1, disabled: 1, deletion_requested_at: 1 })
-      .lean()
-      .exec()) as ClaimAttachMember | null;
+    return this.users.findClaimAttachMemberById(userId);
   }
 
   private evaluateClaimAttach(

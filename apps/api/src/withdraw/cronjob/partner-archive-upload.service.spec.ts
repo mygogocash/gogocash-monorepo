@@ -2,6 +2,7 @@ import type { Connection } from 'mongoose';
 import type { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { bangkokDayKey } from 'src/utils/bangkok-day';
 import type { PartnerArchiveStore } from './partner-archive-storage';
+import { MongoPartnerArchiveReadAdapter } from './partner-archive-read.mongo.adapter';
 import { PartnerArchiveUploadService } from './partner-archive-upload.service';
 import {
   archiveSha256,
@@ -191,7 +192,7 @@ function build(options: BuildOptions = {}) {
   const factory = jest.fn(() => store);
   const dispatch = jest.fn().mockResolvedValue(undefined);
   const service = new PartnerArchiveUploadService(
-    connection,
+    new MongoPartnerArchiveReadAdapter(connection),
     { dispatch } as unknown as OpsAlertService,
     factory,
   );

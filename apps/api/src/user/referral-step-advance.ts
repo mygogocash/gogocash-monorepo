@@ -1,7 +1,10 @@
 import type { Types } from 'mongoose';
 
+import { MongoReferralAdapter } from './referral.mongo.adapter';
+import type { ReferralPort } from './referral.port';
 import {
   type ReferralMemberStep,
+  type ReferralMemberStepPort,
   recordReferralMemberStep,
 } from './referral-member-step';
 
@@ -52,6 +55,16 @@ export function referralStepsFromState(
 }
 
 export interface ReferralStepAdvanceDeps {
+  /**
+   * #6467 Parts 4, 6 and 7: the converted friends, and each friend's rows,
+   * are read, and each friend's steps recorded, through this port. The
+   * nightly repair and its script do not pass one yet, so the helper goes
+   * through the MongoDB adapter over `visitModel` and `funnelModel`, which
+   * sends the same commands.
+   */
+  referrals?:
+    | (Pick<ReferralPort, 'listConvertedMemberIds'> & ReferralMemberStepPort)
+    | null;
   visitModel: {
     distinct(
       field: string,
@@ -102,9 +115,15 @@ export async function advanceReferralMemberSteps(
   const apply = input.apply === true;
   const summary: ReferralStepAdvanceSummary = { examined: 0, stepsClaimed: 0 };
 
-  const friendIds = (await deps.visitModel.distinct('converted_user_id', {
-    converted_user_id: { $exists: true },
-  })) as Types.ObjectId[];
+  const referrals =
+    deps.referrals ??
+    MongoReferralAdapter.over({
+      funnelModel: deps.funnelModel,
+      visitModel: deps.visitModel,
+    });
+
+  const friendIds =
+    (await referrals.listConvertedMemberIds()) as Types.ObjectId[];
 
   for (const friendId of friendIds ?? []) {
     if (!friendId) continue;
@@ -120,7 +139,11 @@ export async function advanceReferralMemberSteps(
       // Idempotent by construction: a step already reached adds nothing to the
       // row and is not counted again in the tally.
       await recordReferralMemberStep(
-        { funnelModel: deps.funnelModel, visitModel: deps.visitModel },
+        {
+          funnelModel: deps.funnelModel,
+          referrals,
+          visitModel: deps.visitModel,
+        },
         { now: input.now, step, userId: friendId },
       );
     }

@@ -33,6 +33,7 @@ import {
   SupportInboxNotesService,
   type SupportInboxNoteActor,
 } from './support-inbox-notes.service';
+import { MongoSupportInboxMemberAdapter } from './support-inbox-member.mongo.adapter';
 
 /**
  * #6468 Part 1. Service calls the seven routes do not show on their own:
@@ -341,18 +342,18 @@ describeLocalMongo(
       });
       notes = new SupportInboxNotesService(
         new MongoSupportInboxNotesAdapter(noteModel, replies),
-        users,
+        new MongoSupportInboxMemberAdapter(users),
       );
       failing = new SupportInboxNotesService(
         new MongoSupportInboxNotesAdapter(failingNotes, replies),
-        users,
+        new MongoSupportInboxMemberAdapter(users),
       );
       backout = new SupportInboxNotesService(
         new MongoSupportInboxNotesAdapter(
           noteModel,
           repliesWithFailedBackout(replies),
         ),
-        users,
+        new MongoSupportInboxMemberAdapter(users),
       );
     });
 

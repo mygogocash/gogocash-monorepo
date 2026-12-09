@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/create-conversion-reward",
+    "headers": {
+      "idempotency-key": "k 604",
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "reward_type": "Synthetic giveaway",
+      "reward_amount": 125.5,
+      "reward_currency": "THB",
+      "user": "64056a000000000000000001"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "167",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a7-p9A4jaGLH/8qMFck0eXpUm+KhdA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "The Idempotency-Key header you provided is not valid.",
+      "timestamp": "2099-11-15T15:04:00.000Z",
+      "path": "/withdraw/create-conversion-reward"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "admin_activity_events": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /withdraw/create-conversion-reward -> 400: The Idempotency-Key header you provided is not valid.",
+          "BadRequestException: The Idempotency-Key header you provided is not valid."
+        ]
+      }
+    ],
+    "board": [],
+    "outside": []
+  }
+}

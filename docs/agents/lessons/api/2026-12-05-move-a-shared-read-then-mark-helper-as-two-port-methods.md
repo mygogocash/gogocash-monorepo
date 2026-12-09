@@ -1,0 +1,5 @@
+# Move a shared read-then-mark helper as two port methods
+
+- Lesson: When a shared helper takes a model, reads a row, decides, then sends a compare-and-set whose filter carries what it read, give the port two methods (the read, and the guarded write that takes the read value as its precondition) and keep the decision in the helper, typed to just those two methods. Do not fold the decision into one adapter method: every later adapter would have to copy the decision, while the two plain calls stay call for call with main. Existing specs that passed a model stand-in to the helper then wrap it in the real adapter and keep every expectation.
+- Why: #6400 Part 25b moved `markEmailUndeliverable`'s `users.findById(...).select({ email: 1 }).lean()` and `users.updateOne(...)` onto `ResendWebhookPort` (`findMemberAddress`, `markMemberAddressUndeliverable`). The fingerprint and stored-form checks stayed in `email-undeliverable.ts`, so the unit spec's six cases and the real-MongoDB race case kept their assertions and only changed construction, and the contract tests only the two store calls.
+- Source: #6400 Part 25b

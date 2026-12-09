@@ -15,6 +15,7 @@ import type {
 
 import type { AdminV2DashboardInsightsAnswer } from "@/lib/api/adminV2MoneyHomeApi";
 import { toCsv } from "@/lib/csvExport";
+import { safeHttpsUrl } from "@/lib/securityPrimitives";
 import type { DashboardAlert, DashboardStatisticsBundle } from "@/types/api";
 
 import {
@@ -1231,15 +1232,6 @@ export type BrandRow = {
 /** The board draws five brands; "View all" opens the rest. */
 const BRAND_ROWS = 5;
 
-function safeLogoUrl(url: string | null | undefined): string | null {
-  if (!url) return null;
-  try {
-    return new URL(url).protocol === "https:" ? url : null;
-  } catch {
-    return null;
-  }
-}
-
 function thbSales(row: Parameters<typeof rowMoney>[0]): number {
   const thb = rowMoney(row).find(
     (line) => currencyKey(line.currency) === "THB",
@@ -1276,7 +1268,7 @@ export function buildBrands(answer: Answer): BrandRow[] {
         key: `${offer.networkId}:${offer.providerAccount}:${offer.offerId}`,
         name,
         initial: (nameParts(name)[0]?.[0] ?? "?").toUpperCase(),
-        logoUrl: safeLogoUrl(offer.logoUrl),
+        logoUrl: safeHttpsUrl(offer.logoUrl),
         sales: money.map((line) => {
           const share = salesShare(line, totals, 1);
           return {

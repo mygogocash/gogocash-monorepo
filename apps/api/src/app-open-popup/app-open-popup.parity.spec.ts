@@ -12,10 +12,6 @@ import {
   startTestPostgres,
   type TestPostgres,
 } from 'src/test-support/local-postgres';
-import {
-  prismaOnPool,
-  type SpecPrismaClient,
-} from 'src/test-support/prisma-on-pool';
 
 import { MongoAppOpenPopupAdapter } from './app-open-popup.mongo.adapter';
 import { PostgresAppOpenPopupAdapter } from './app-open-popup.postgres.adapter';
@@ -335,7 +331,6 @@ describeBoth('AppOpenPopupPort parity: MongoDB and PostgreSQL (#6410)', () => {
   let server: TestPostgres;
   let schema: string;
   let pool: ReturnType<TestPostgres['newPool']>;
-  let prisma: SpecPrismaClient;
   let mongoPort: AppOpenPopupPort;
   let postgresPort: AppOpenPopupPort;
 
@@ -357,13 +352,11 @@ describeBoth('AppOpenPopupPort parity: MongoDB and PostgreSQL (#6410)', () => {
     server = await startTestPostgres();
     schema = await server.createSchema('parity');
     pool = server.newPool(4);
-    prisma = await prismaOnPool(pool);
     await applyMigrationFile(pool, '0009_app_open_popup_sets.sql', schema);
-    postgresPort = new PostgresAppOpenPopupAdapter(prisma, schema);
+    postgresPort = new PostgresAppOpenPopupAdapter(pool, schema);
   });
 
   afterAll(async () => {
-    await prisma?.$disconnect().catch(() => undefined);
     await connection?.dropDatabase().catch(() => undefined);
     await connection?.close();
     await server?.stop();

@@ -1,6 +1,7 @@
 import { SEEDED_COUNTRY_CODES } from '@gogocash/contracts';
 import mongoose, { type Connection, type Model } from 'mongoose';
 
+import { MongoAdminActivityAdapter } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -109,7 +110,9 @@ describeLocalMongo(
       // The schema's timestamps are the store's own: no reader uses them.
       stored: storedSets,
       appendAudit: (tx, market) =>
-        new AdminActivityService(activityModel).appendRequired(
+        new AdminActivityService(
+          new MongoAdminActivityAdapter(activityModel),
+        ).appendRequired(
           {
             actor_type: 'admin',
             actor_id: 'admin-1',
@@ -200,7 +203,9 @@ describeLocalMongo(
         jest.restoreAllMocks();
         await sets.deleteMany({});
         await activityModel.deleteMany({});
-        activity = new AdminActivityService(activityModel);
+        activity = new AdminActivityService(
+          new MongoAdminActivityAdapter(activityModel),
+        );
         service = new FloatingWidgetService(
           new MongoFloatingWidgetAdapter(sets),
           {} as StoredMediaService,
@@ -233,20 +238,20 @@ describeLocalMongo(
         ]);
       });
 
-      it('floating-widget audit row: an error thrown after appendRequired leaves neither the set change nor the audit row', async () => {
+      it('floating-widget audit row: an error thrown after appendRequiredInTx leaves neither the set change nor the audit row', async () => {
         await replaceTh('fw-old');
-        const real = activity.appendRequired.bind(activity);
+        const real = activity.appendRequiredInTx.bind(activity);
         jest
-          .spyOn(activity, 'appendRequired')
-          .mockImplementation(async (row, session) => {
-            await real(row, session);
+          .spyOn(activity, 'appendRequiredInTx')
+          .mockImplementation(async (row, tx) => {
+            await real(row, tx);
             throw new Error('planned failure after the audit row');
           });
 
         await expect(replaceTh('fw-new')).rejects.toThrow(
           'planned failure after the audit row',
         );
-        expect(activity.appendRequired).toHaveBeenCalledTimes(1);
+        expect(activity.appendRequiredInTx).toHaveBeenCalledTimes(1);
         expect(await storedThIds()).toEqual(['fw-old']);
         expect((await auditRows()).map((row) => row.metadata)).toEqual([
           expect.objectContaining({ widget_ids: ['fw-old'] }),

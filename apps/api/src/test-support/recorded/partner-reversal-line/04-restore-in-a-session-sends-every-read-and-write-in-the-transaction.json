@@ -1,0 +1,241 @@
+{
+  "call": {
+    "helper": "applyPartnerReversal",
+    "session": true,
+    "stores": "all",
+    "switch": "on",
+    "conversion": {
+      "conversion_id": 3402,
+      "source": "involve",
+      "conversion_status": "approved",
+      "rejection_reason_type": "cancelled_or_returned"
+    },
+    "context": {
+      "adapter": "authoritative_pull",
+      "authoritative": true,
+      "partnerWord": "approved"
+    }
+  },
+  "output": {
+    "returned": {
+      "refuseNotice": false,
+      "outcome": "restored",
+      "episode": 1,
+      "amount": 50,
+      "currency": "THB"
+    }
+  },
+  "effects": {
+    "conversions": [
+      {
+        "op": "updated",
+        "row": {
+          "_id": {
+            "$oid": "6405b4020000000000000001"
+          },
+          "conversion_id": 3402,
+          "source": "involve",
+          "offer_id": 10,
+          "offer_name": "Lazada TH - CPS",
+          "user_id": {
+            "$oid": "6405b4010000000000000001"
+          },
+          "aff_sub1": "user_id:6405b4010000000000000001",
+          "conversion_status": "approved",
+          "currency": "THB",
+          "payout": 170,
+          "terms_fee_percent": 20,
+          "terms_max_cap": 50,
+          "datetime_conversion": {
+            "$date": "2026-10-20T00:00:00.000Z"
+          },
+          "createdAt": {
+            "$date": "2026-10-20T00:05:00.000Z"
+          },
+          "partner_reversal_count": 1,
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "lines": [
+      {
+        "op": "inserted",
+        "row": {
+          "user_id": {
+            "$oid": "6405b4010000000000000001"
+          },
+          "type": "credit",
+          "amount": 50,
+          "currency": "THB",
+          "reason": "Lazada notice: confirmed again",
+          "partner_reversal": {
+            "kind": "restore",
+            "conversion_object_id": {
+              "$oid": "6405b4020000000000000001"
+            },
+            "conversion_id": "3402",
+            "source": "involve",
+            "episode": 1,
+            "partner_status": "approved",
+            "brand": "Lazada"
+          },
+          "admin_id": "system:partner-reversal",
+          "admin_name": "Partner notice (automatic)",
+          "idempotency_key": "partner-reversal:6405b4020000000000000001:1:restore",
+          "idempotency_effect_hash": "<sha256 b4d87e4b>",
+          "createdAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          },
+          "updatedAt": {
+            "$date": "2026-11-15T05:00:00.000Z"
+          }
+        }
+      }
+    ],
+    "commands": [
+      {
+        "collection": "conversions",
+        "command": {
+          "find": "conversions",
+          "filter": {
+            "conversion_id": 3402
+          },
+          "limit": 1,
+          "singleBatch": true,
+          "autocommit": false,
+          "startTransaction": true
+        }
+      },
+      {
+        "collection": "users",
+        "command": {
+          "find": "users",
+          "filter": {
+            "_id": {
+              "$oid": "6405b4010000000000000001"
+            }
+          },
+          "projection": {
+            "_id": 1,
+            "merged_into_user_id": 1
+          },
+          "limit": 1,
+          "singleBatch": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "walletadjustments",
+        "command": {
+          "find": "walletadjustments",
+          "filter": {
+            "user_id": {
+              "$oid": "6405b4010000000000000001"
+            },
+            "idempotency_key": "partner-reversal:6405b4020000000000000001:1:take_back"
+          },
+          "limit": 1,
+          "singleBatch": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "walletadjustments",
+        "command": {
+          "find": "walletadjustments",
+          "filter": {
+            "user_id": {
+              "$oid": "6405b4010000000000000001"
+            },
+            "idempotency_key": "partner-reversal:6405b4020000000000000001:1:restore"
+          },
+          "limit": 1,
+          "singleBatch": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "walletadjustments",
+        "command": {
+          "insert": "walletadjustments",
+          "documents": [
+            {
+              "user_id": {
+                "$oid": "6405b4010000000000000001"
+              },
+              "type": "credit",
+              "amount": 50,
+              "currency": "THB",
+              "reason": "Lazada notice: confirmed again",
+              "partner_reversal": {
+                "kind": "restore",
+                "conversion_object_id": {
+                  "$oid": "6405b4020000000000000001"
+                },
+                "conversion_id": "3402",
+                "source": "involve",
+                "episode": 1,
+                "partner_status": "approved",
+                "brand": "Lazada"
+              },
+              "admin_id": "system:partner-reversal",
+              "admin_name": "Partner notice (automatic)",
+              "idempotency_key": "partner-reversal:6405b4020000000000000001:1:restore",
+              "idempotency_effect_hash": "<sha256 b4d87e4b>",
+              "_id": "<new id 1>",
+              "createdAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              },
+              "updatedAt": {
+                "$date": "2026-11-15T05:00:00.000Z"
+              },
+              "__v": 0
+            }
+          ],
+          "ordered": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "conversions",
+        "command": {
+          "update": "conversions",
+          "updates": [
+            {
+              "q": {
+                "_id": {
+                  "$oid": "6405b4020000000000000001"
+                },
+                "partner_reversal_open_at": {
+                  "$exists": true
+                },
+                "partner_reversal_count": 1
+              },
+              "u": {
+                "$set": {
+                  "updatedAt": {
+                    "$date": "2026-11-15T05:00:00.000Z"
+                  }
+                },
+                "$unset": {
+                  "partner_reversal_open_at": ""
+                }
+              }
+            }
+          ],
+          "ordered": true,
+          "autocommit": false
+        }
+      },
+      {
+        "collection": "$transaction",
+        "command": {
+          "commitTransaction": 1,
+          "autocommit": false
+        }
+      }
+    ]
+  }
+}

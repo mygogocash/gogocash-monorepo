@@ -90,6 +90,7 @@ jobs:
           # origin remote, so paths-filter can only diff against a pre-push
           # commit that is already in the clone.
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "26.5.1"
@@ -227,6 +228,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.depot/actions/setup-node-monorepo
 
       # The browser build is pinned by @playwright/test in package-lock.json,

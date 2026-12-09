@@ -6,6 +6,7 @@ import { ADMIN_V2_SUMMARY_MAX_TIME_MS } from '../admin/summary/admin-v2-summary'
 import { MongoAppChromeAdapter } from '../app-chrome/app-chrome.mongo.adapter';
 import { AppChromeService } from '../app-chrome/app-chrome.service';
 import { ProductAccessSummaryService } from './product-access-summary.service';
+import { MongoProductAccessAdapter } from './product-access.mongo.adapter';
 
 /*
  * #4361 (BE-02, page 29): the reach behind the Product access confirm. The
@@ -255,7 +256,11 @@ function makeService(switches: Row[] = SWITCHES, users: Row[] = USERS) {
   const userStore = countModel(users);
   const service = new ProductAccessSummaryService(
     appChrome,
-    userStore.model as never,
+    new MongoProductAccessAdapter(
+      {} as never,
+      {} as never,
+      userStore.model as never,
+    ),
   );
   return { service, appChrome, chromeModel, countries, userStore };
 }

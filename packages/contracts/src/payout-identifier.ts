@@ -29,21 +29,21 @@ export const PAYOUT_TEXT_MAX_LENGTH = 160;
 export const PAYOUT_ACCOUNT_NUMBER_MIN_DIGITS = 4;
 export const PAYOUT_ACCOUNT_NUMBER_MAX_DIGITS = 20;
 export const PAYOUT_BANK_CODE_MAX_LENGTH = 8;
+const PAYOUT_BANK_CODE_PATTERN = new RegExp(
+  `^[A-Za-z0-9]{1,${PAYOUT_BANK_CODE_MAX_LENGTH}}$`,
+);
 
 export type PayoutIdentifierField =
-  | 'account_name'
-  | 'bank_name'
-  | 'account_number'
-  | 'bank_code';
+  "account_name" | "bank_name" | "account_number" | "bank_code";
 
 export type PayoutIdentifierReason =
-  | 'empty'
-  | 'too_long'
-  | 'control_char'
-  | 'not_digits'
-  | 'account_number_length'
-  | 'promptpay_length'
-  | 'bank_code_shape';
+  | "empty"
+  | "too_long"
+  | "control_char"
+  | "not_digits"
+  | "account_number_length"
+  | "promptpay_length"
+  | "bank_code_shape";
 
 export type PayoutIdentifierResult =
   | { ok: true }
@@ -68,16 +68,16 @@ const CONTROL_CHARS = /[\u0000-\u001F\u007F-\u009F]/;
  * `inferPayoutMethodType` reads it back the same way.
  */
 export function isPromptPayBankName(bankName: string | undefined): boolean {
-  return (bankName ?? '').toLowerCase().includes('promptpay');
+  return (bankName ?? "").toLowerCase().includes("promptpay");
 }
 
 /** Strip the separators a human types; keep everything else so it can fail. */
 export function normalizePayoutDigits(raw: string): string {
-  return raw.replace(/[\s-]/g, '');
+  return raw.replace(/[\s-]/g, "");
 }
 
 function digitsOnly(raw: string): string {
-  return raw.replace(/\D/g, '');
+  return raw.replace(/\D/g, "");
 }
 
 /**
@@ -89,13 +89,13 @@ function digitsOnly(raw: string): string {
  */
 export function canonicalThaiMobile(raw: string): string {
   const digits = digitsOnly(raw);
-  if (digits.length === 9 && !digits.startsWith('0')) return `0${digits}`;
+  if (digits.length === 9 && !digits.startsWith("0")) return `0${digits}`;
   return digits;
 }
 
 function isThaiMobile(digits: string): boolean {
-  if (digits.length === 10 && digits.startsWith('0')) return true;
-  return digits.length === 9 && !digits.startsWith('0');
+  if (digits.length === 10 && digits.startsWith("0")) return true;
+  return digits.length === 9 && !digits.startsWith("0");
 }
 
 /** 10-digit mobile, 13-digit citizen/tax id, or 15-digit e-wallet id. */
@@ -112,13 +112,18 @@ function checkText(
 ): PayoutIdentifierResult {
   const trimmed = value.trim();
   if (!trimmed) {
-    return { ok: false, field, reason: 'empty', message: `${label} is required.` };
+    return {
+      ok: false,
+      field,
+      reason: "empty",
+      message: `${label} is required.`,
+    };
   }
   if (CONTROL_CHARS.test(trimmed)) {
     return {
       ok: false,
       field,
-      reason: 'control_char',
+      reason: "control_char",
       message: `${label} contains characters that are not allowed.`,
     };
   }
@@ -126,15 +131,17 @@ function checkText(
     return {
       ok: false,
       field,
-      reason: 'too_long',
+      reason: "too_long",
       message: `${label} must be ${PAYOUT_TEXT_MAX_LENGTH} characters or fewer.`,
     };
   }
   return { ok: true };
 }
 
-export function evaluatePayoutAccountName(value: string): PayoutIdentifierResult {
-  return checkText(value, 'account_name', 'Account name');
+export function evaluatePayoutAccountName(
+  value: string,
+): PayoutIdentifierResult {
+  return checkText(value, "account_name", "Account name");
 }
 
 /**
@@ -142,7 +149,7 @@ export function evaluatePayoutAccountName(value: string): PayoutIdentifierResult
  * `account_name` column. Admin copy must split that string — a joined value
  * cannot be pasted into a mobile-banking beneficiary field.
  */
-export const BILINGUAL_ACCOUNT_NAME_SEPARATOR = ' | ';
+export const BILINGUAL_ACCOUNT_NAME_SEPARATOR = " | ";
 
 export function formatBilingualAccountName(
   thaiName: string,
@@ -165,16 +172,18 @@ export function parseBilingualAccountName(accountName: string): {
 } {
   const index = accountName.indexOf(BILINGUAL_ACCOUNT_NAME_SEPARATOR);
   if (index === -1) {
-    return { englishName: '', thaiName: accountName };
+    return { englishName: "", thaiName: accountName };
   }
   return {
-    englishName: accountName.slice(index + BILINGUAL_ACCOUNT_NAME_SEPARATOR.length),
+    englishName: accountName.slice(
+      index + BILINGUAL_ACCOUNT_NAME_SEPARATOR.length,
+    ),
     thaiName: accountName.slice(0, index),
   };
 }
 
 export function evaluatePayoutBankName(value: string): PayoutIdentifierResult {
-  return checkText(value, 'bank_name', 'Bank name');
+  return checkText(value, "bank_name", "Bank name");
 }
 
 /**
@@ -186,17 +195,17 @@ export function evaluatePayoutBankCode(value: string): PayoutIdentifierResult {
   if (!trimmed) {
     return {
       ok: false,
-      field: 'bank_code',
-      reason: 'empty',
-      message: 'Bank code is required.',
+      field: "bank_code",
+      reason: "empty",
+      message: "Bank code is required.",
     };
   }
-  if (!new RegExp(`^[A-Za-z0-9]{1,${PAYOUT_BANK_CODE_MAX_LENGTH}}$`).test(trimmed)) {
+  if (!PAYOUT_BANK_CODE_PATTERN.test(trimmed)) {
     return {
       ok: false,
-      field: 'bank_code',
-      reason: 'bank_code_shape',
-      message: 'Bank code must be 1-8 letters or digits.',
+      field: "bank_code",
+      reason: "bank_code_shape",
+      message: "Bank code must be 1-8 letters or digits.",
     };
   }
   return { ok: true };
@@ -215,9 +224,9 @@ export function evaluatePayoutAccountNumber(
   if (!raw) {
     return {
       ok: false,
-      field: 'account_number',
-      reason: 'empty',
-      message: 'Account number is required.',
+      field: "account_number",
+      reason: "empty",
+      message: "Account number is required.",
     };
   }
 
@@ -225,9 +234,9 @@ export function evaluatePayoutAccountNumber(
   if (!/^\d+$/.test(digits)) {
     return {
       ok: false,
-      field: 'account_number',
-      reason: 'not_digits',
-      message: 'Account number must contain digits only.',
+      field: "account_number",
+      reason: "not_digits",
+      message: "Account number must contain digits only.",
     };
   }
 
@@ -235,10 +244,10 @@ export function evaluatePayoutAccountNumber(
     if (!isPromptPayIdentifier(digits)) {
       return {
         ok: false,
-        field: 'account_number',
-        reason: 'promptpay_length',
+        field: "account_number",
+        reason: "promptpay_length",
         message:
-          'PromptPay ID must be a 10-digit mobile number, a 13-digit ID, or a 15-digit e-wallet ID.',
+          "PromptPay ID must be a 10-digit mobile number, a 13-digit ID, or a 15-digit e-wallet ID.",
       };
     }
     return { ok: true };
@@ -250,8 +259,8 @@ export function evaluatePayoutAccountNumber(
   ) {
     return {
       ok: false,
-      field: 'account_number',
-      reason: 'account_number_length',
+      field: "account_number",
+      reason: "account_number_length",
       message: `Account number must be ${PAYOUT_ACCOUNT_NUMBER_MIN_DIGITS}-${PAYOUT_ACCOUNT_NUMBER_MAX_DIGITS} digits.`,
     };
   }
@@ -288,7 +297,10 @@ export function evaluatePayoutIdentifier(
     if (!result.ok) return result;
   }
   if (input.accountNumber !== undefined) {
-    const result = evaluatePayoutAccountNumber(input.accountNumber, input.bankName);
+    const result = evaluatePayoutAccountNumber(
+      input.accountNumber,
+      input.bankName,
+    );
     if (!result.ok) return result;
   }
   return { ok: true };

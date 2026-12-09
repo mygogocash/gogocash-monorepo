@@ -1,0 +1,102 @@
+{
+  "call": {
+    "helper": "rawMergeLinkLoader",
+    "member": "NEVER",
+    "transactionWrote": {
+      "merged_into_user_id": "KEPT"
+    },
+    "calls": [
+      "no session",
+      "transaction session",
+      "abort"
+    ]
+  },
+  "output": {
+    "withoutSession": {
+      "answer": {
+        "_id": {
+          "$oid": "639909000000000000000001"
+        }
+      }
+    },
+    "inTransaction": {
+      "answer": {
+        "_id": {
+          "$oid": "639909000000000000000001"
+        },
+        "merged_into_user_id": {
+          "$oid": "6399090000000000000000fa"
+        }
+      }
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "find",
+          "session": "implicit",
+          "body": {
+            "find": "users",
+            "filter": {
+              "_id": {
+                "$oid": "639909000000000000000001"
+              }
+            },
+            "projection": {
+              "_id": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        },
+        {
+          "command": "find",
+          "session": "caller",
+          "body": {
+            "find": "users",
+            "filter": {
+              "_id": {
+                "$oid": "639909000000000000000001"
+              }
+            },
+            "projection": {
+              "_id": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true,
+            "autocommit": false
+          }
+        },
+        {
+          "command": "abortTransaction",
+          "session": "caller",
+          "body": {
+            "abortTransaction": {
+              "$numberInt": "1"
+            },
+            "autocommit": false
+          }
+        }
+      ],
+      "rows": {
+        "users": [],
+        "p9_rollback_markers": []
+      }
+    }
+  }
+}

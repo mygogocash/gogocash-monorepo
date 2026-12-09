@@ -14,6 +14,11 @@ import {
   internalMediaFieldsIn,
   storedMediaAsset,
 } from 'src/test-support/stored-media-asset';
+import { MongoBrandReadAdapter } from './brand-read.mongo.adapter';
+import { MongoBrandWriteAdapter } from './brand-write.mongo.adapter';
+import { MongoBrandRoutesAdapter } from './brand-routes.mongo.adapter';
+import { MongoBrandOpsAdapter } from './brand-ops.mongo.adapter';
+import { openTransactionSession } from './testing/open-transaction-session';
 
 function makeLeanQuery<T>(value: T) {
   return {
@@ -141,7 +146,9 @@ describe('BrandService', () => {
     catalogService = { createProductInSession: jest.fn() };
     categoryIntegrity = {
       withNormalWrite: jest.fn(({ enforced }) => enforced()),
-      withIntegrityMutation: jest.fn((writer) => writer({ id: 'session' })),
+      withIntegrityMutation: jest.fn((writer) =>
+        writer(openTransactionSession({ id: 'session' })),
+      ),
     };
     mediaRegistry = {
       touchAttachInSession: jest.fn().mockResolvedValue({ tracked: false }),
@@ -161,20 +168,37 @@ describe('BrandService', () => {
       }),
     };
     service = new BrandService(
-      brandModel as never,
-      offerModel as never,
-      brandRouteModel as never,
-      productImportModel as never,
-      catalogProductModel as never,
-      feeRateModel as never,
       catalogService as never,
       categoryIntegrity as never,
       mediaRegistry as never,
       policyMediaWrite as never,
       adminActivity as never,
       affiliateProviders as never,
-      brandGroupingModel as never,
       programmeRules as never,
+      undefined, // BrandCategoryResolver
+      // #6464 Part 4: the guards read through the port, over the same models.
+      new MongoBrandReadAdapter(
+        brandModel as never,
+        offerModel as never,
+        feeRateModel as never,
+        brandRouteModel as never,
+      ),
+      // #6464 Part 5: the brand create and media writes, over the same model.
+      new MongoBrandWriteAdapter(brandModel as never),
+      // #6464 Part 8: the route write path, over the same models.
+      new MongoBrandRoutesAdapter(
+        brandRouteModel as never,
+        brandModel as never,
+        offerModel as never,
+      ),
+      new MongoBrandOpsAdapter(
+        brandModel as never,
+        offerModel as never,
+        productImportModel as never,
+        catalogProductModel as never,
+        feeRateModel as never,
+        brandGroupingModel as never,
+      ),
     );
   });
 
@@ -688,7 +712,7 @@ describe('BrandService', () => {
 
     it('softDelete > ready v2 > disables the brand and variants in one fenced transaction', async () => {
       const brandId = new Types.ObjectId();
-      const session = { id: 'integrity-session' };
+      const session = openTransactionSession({ id: 'integrity-session' });
       categoryIntegrity.withIntegrityMutation.mockImplementation((writer) =>
         writer(session),
       );
@@ -1816,21 +1840,38 @@ describe('BrandService', () => {
      */
     function serviceWithHistory(termsVersion: { create: jest.Mock }) {
       return new BrandService(
-        brandModel as never,
-        offerModel as never,
-        brandRouteModel as never,
-        productImportModel as never,
-        catalogProductModel as never,
-        feeRateModel as never,
         catalogService as never,
         categoryIntegrity as never,
         mediaRegistry as never,
         policyMediaWrite as never,
         adminActivity as never,
         affiliateProviders as never,
-        brandGroupingModel as never,
         programmeRules as never,
-        termsVersion as never,
+        undefined, // BrandCategoryResolver
+        // #6464 Part 4: the guards read through the port, over the same models.
+        new MongoBrandReadAdapter(
+          brandModel as never,
+          offerModel as never,
+          feeRateModel as never,
+          brandRouteModel as never,
+        ),
+        // #6464 Part 5: the brand create and media writes, over the same model.
+        new MongoBrandWriteAdapter(brandModel as never),
+        // #6464 Part 8: the route write path, over the same models.
+        new MongoBrandRoutesAdapter(
+          brandRouteModel as never,
+          brandModel as never,
+          offerModel as never,
+        ),
+        new MongoBrandOpsAdapter(
+          brandModel as never,
+          offerModel as never,
+          productImportModel as never,
+          catalogProductModel as never,
+          feeRateModel as never,
+          brandGroupingModel as never,
+          termsVersion as never,
+        ),
       );
     }
 
@@ -4558,21 +4599,38 @@ describe('BrandService', () => {
      */
     function serviceWithHistory(termsVersion: { create: jest.Mock }) {
       return new BrandService(
-        brandModel as never,
-        offerModel as never,
-        brandRouteModel as never,
-        productImportModel as never,
-        catalogProductModel as never,
-        feeRateModel as never,
         catalogService as never,
         categoryIntegrity as never,
         mediaRegistry as never,
         policyMediaWrite as never,
         adminActivity as never,
         affiliateProviders as never,
-        brandGroupingModel as never,
         programmeRules as never,
-        termsVersion as never,
+        undefined, // BrandCategoryResolver
+        // #6464 Part 4: the guards read through the port, over the same models.
+        new MongoBrandReadAdapter(
+          brandModel as never,
+          offerModel as never,
+          feeRateModel as never,
+          brandRouteModel as never,
+        ),
+        // #6464 Part 5: the brand create and media writes, over the same model.
+        new MongoBrandWriteAdapter(brandModel as never),
+        // #6464 Part 8: the route write path, over the same models.
+        new MongoBrandRoutesAdapter(
+          brandRouteModel as never,
+          brandModel as never,
+          offerModel as never,
+        ),
+        new MongoBrandOpsAdapter(
+          brandModel as never,
+          offerModel as never,
+          productImportModel as never,
+          catalogProductModel as never,
+          feeRateModel as never,
+          brandGroupingModel as never,
+          termsVersion as never,
+        ),
       );
     }
 

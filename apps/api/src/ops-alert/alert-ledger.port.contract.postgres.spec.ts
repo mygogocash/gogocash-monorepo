@@ -1,3 +1,4 @@
+import { type PgConnection } from 'src/data-access/postgres/pg-sql';
 import { applyMigrationFile } from 'src/data-access/postgres/apply-migration';
 import { sqlStateOf } from 'src/data-access/postgres/transaction-retry';
 import {
@@ -6,15 +7,10 @@ import {
   startTestPostgres,
   type TestPostgres,
 } from 'src/test-support/local-postgres';
-import {
-  prismaOnPool,
-  type SpecPrismaClient,
-} from 'src/test-support/prisma-on-pool';
 
 import { PostgresAlertLedgerAdapter } from './alert-ledger.postgres.adapter';
 import type { AlertLedgerClaim } from './alert-ledger.port';
 import { describeAlertLedgerPortContract } from './alert-ledger.port.contract';
-import type { OpsAlertSql } from './ops-alert-delivery.postgres.adapter';
 
 /**
  * #6416 Part 1a: `AlertLedgerPort` on a PostgreSQL 19, running the same
@@ -119,35 +115,28 @@ async function insertOutside(
 }
 
 function violation(index: string): Error {
-  const error = new Error('unique violation') as Error & {
-    meta: {
-      driverAdapterError: {
-        cause: { originalCode: string; constraint: { index: string } };
-      };
-    };
-  };
-  error.meta = {
-    driverAdapterError: {
-      cause: { originalCode: '23505', constraint: { index } },
-    },
-  };
-  return error;
+  return Object.assign(new Error('unique violation'), {
+    code: '23505',
+    constraint: index,
+  });
 }
 
 describe('PostgresAlertLedgerAdapter stubs (no server)', () => {
   it('refuses a schema name that is not lowercase letters, digits and _', () => {
-    const client = {} as SpecPrismaClient;
+    const client = {} as PgConnection;
     expect(() => new PostgresAlertLedgerAdapter(client, 'a"; DROP')).toThrow(
       /schema name/,
     );
   });
 
   it('an empty key throws and is not duplicate', async () => {
-    const prisma = {
-      $executeRaw: () => Promise.resolve(1),
-    } as unknown as OpsAlertSql;
+    const db: PgConnection = {
+      query: () => Promise.resolve([]),
+      queryOne: () => Promise.resolve(null),
+      execute: () => Promise.resolve(1),
+    };
     await expect(
-      new PostgresAlertLedgerAdapter(prisma, 'main').claim({
+      new PostgresAlertLedgerAdapter(db, 'main').claim({
         ...CLAIM,
         idempotency_key: '',
       }),
@@ -155,29 +144,35 @@ describe('PostgresAlertLedgerAdapter stubs (no server)', () => {
   });
 
   it('23505 on the idempotency index answers duplicate', async () => {
-    const prisma = {
-      $executeRaw: () => Promise.reject(violation(INDEX)),
-    } as unknown as OpsAlertSql;
+    const db: PgConnection = {
+      query: () => Promise.resolve([]),
+      queryOne: () => Promise.resolve(null),
+      execute: () => Promise.reject(violation(INDEX)),
+    };
     await expect(
-      new PostgresAlertLedgerAdapter(prisma, 'main').claim(CLAIM),
+      new PostgresAlertLedgerAdapter(db, 'main').claim(CLAIM),
     ).resolves.toBe('duplicate');
   });
 
   it('23505 on another constraint throws and is not duplicate', async () => {
-    const prisma = {
-      $executeRaw: () => Promise.reject(violation('ops_alert_deliveries_pkey')),
-    } as unknown as OpsAlertSql;
+    const db: PgConnection = {
+      query: () => Promise.resolve([]),
+      queryOne: () => Promise.resolve(null),
+      execute: () => Promise.reject(violation('ops_alert_deliveries_pkey')),
+    };
     await expect(
-      new PostgresAlertLedgerAdapter(prisma, 'main').claim(CLAIM),
+      new PostgresAlertLedgerAdapter(db, 'main').claim(CLAIM),
     ).rejects.toThrow('unique violation');
   });
 
   it('markFailed throws when the write fails, and does not answer', async () => {
-    const prisma = {
-      $executeRaw: () => Promise.reject(new Error('update down')),
-    } as unknown as OpsAlertSql;
+    const db: PgConnection = {
+      query: () => Promise.resolve([]),
+      queryOne: () => Promise.resolve(null),
+      execute: () => Promise.reject(new Error('update down')),
+    };
     await expect(
-      new PostgresAlertLedgerAdapter(prisma, 'main').markFailed(
+      new PostgresAlertLedgerAdapter(db, 'main').markFailed(
         CLAIM.idempotency_key,
         'network',
       ),
@@ -185,11 +180,13 @@ describe('PostgresAlertLedgerAdapter stubs (no server)', () => {
   });
 
   it('markSent throws when the write fails, and does not answer', async () => {
-    const prisma = {
-      $executeRaw: () => Promise.reject(new Error('update down')),
-    } as unknown as OpsAlertSql;
+    const db: PgConnection = {
+      query: () => Promise.resolve([]),
+      queryOne: () => Promise.resolve(null),
+      execute: () => Promise.reject(new Error('update down')),
+    };
     await expect(
-      new PostgresAlertLedgerAdapter(prisma, 'main').markSent(
+      new PostgresAlertLedgerAdapter(db, 'main').markSent(
         CLAIM.idempotency_key,
         'msg-9',
         new Date('2026-11-16T05:00:00.000Z'),
@@ -204,14 +201,12 @@ describePostgres('PostgresAlertLedgerAdapter on PostgreSQL (#6416)', () => {
   let schema: string;
   let brokenSchema: string;
   let pool: Pool;
-  let prisma: SpecPrismaClient;
 
   beforeAll(async () => {
     server = await startTestPostgres();
     schema = await server.createSchema('main');
     brokenSchema = await server.createSchema('broken');
     pool = server.newPool();
-    prisma = await prismaOnPool(pool);
     await applyMigrationFile(pool, MIGRATION, schema);
     await pool.query(
       `CREATE VIEW "${brokenSchema}".${TABLE} AS
@@ -220,21 +215,20 @@ describePostgres('PostgresAlertLedgerAdapter on PostgreSQL (#6416)', () => {
   });
 
   afterAll(async () => {
-    await prisma?.$disconnect().catch(() => undefined);
     await server?.stop();
   });
 
   describeAlertLedgerPortContract('PostgreSQL', () => ({
-    port: () => new PostgresAlertLedgerAdapter(prisma, schema),
+    port: () => new PostgresAlertLedgerAdapter(pool, schema),
     reset: async () => {
       await pool.query(`TRUNCATE "${schema}".${TABLE}`);
     },
     stored: () => readStored(pool, schema),
     store: (row) => insertOutside(pool, schema, row),
-    brokenPort: () => new PostgresAlertLedgerAdapter(prisma, brokenSchema),
+    brokenPort: () => new PostgresAlertLedgerAdapter(pool, brokenSchema),
   }));
 
-  const port = () => new PostgresAlertLedgerAdapter(prisma, schema);
+  const port = () => new PostgresAlertLedgerAdapter(pool, schema);
 
   describe('missing-field, scope-widening, and the last write', () => {
     beforeEach(async () => {
@@ -476,7 +470,6 @@ describePostgres('PostgresAlertLedgerAdapter on PostgreSQL (#6416)', () => {
 
   describeZones(`with the database TimeZone ${ZONE}`, () => {
     let zonePool: Pool;
-    let zonePrisma: SpecPrismaClient;
     let database: string;
 
     beforeAll(async () => {
@@ -486,25 +479,22 @@ describePostgres('PostgresAlertLedgerAdapter on PostgreSQL (#6416)', () => {
       database = (current.rows[0] as { name: string }).name;
       await pool.query(`ALTER DATABASE ${database} SET TimeZone = '${ZONE}'`);
       zonePool = server.newPool();
-      zonePrisma = await prismaOnPool(server.newPool(2));
     });
 
     afterAll(async () => {
-      await zonePrisma?.$disconnect().catch(() => undefined);
       await server
         .newPool(1)
         .query(`ALTER DATABASE ${database} RESET TimeZone`);
     });
 
     describeAlertLedgerPortContract(`PostgreSQL, ${ZONE}`, () => ({
-      port: () => new PostgresAlertLedgerAdapter(zonePrisma, schema),
+      port: () => new PostgresAlertLedgerAdapter(zonePool, schema),
       reset: async () => {
         await zonePool.query(`TRUNCATE "${schema}".${TABLE}`);
       },
       stored: () => readStored(zonePool, schema),
       store: (row) => insertOutside(zonePool, schema, row),
-      brokenPort: () =>
-        new PostgresAlertLedgerAdapter(zonePrisma, brokenSchema),
+      brokenPort: () => new PostgresAlertLedgerAdapter(zonePool, brokenSchema),
     }));
   });
 });

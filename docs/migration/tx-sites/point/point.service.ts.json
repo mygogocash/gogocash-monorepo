@@ -9,23 +9,6 @@
   ],
   "sites": [
     {
-      "kind": "opening",
-      "file": "point/point.service.ts",
-      "enclosing": "PointService.adminCreatePoint",
-      "via": "withTransaction",
-      "ordinal": 1,
-      "models": [
-        "pointModel",
-        "userModel"
-      ],
-      "collections": [],
-      "sessionPassedTo": [
-        "this.adminActivity.appendRequired",
-        "this.assertAdminPointRecipientOpen"
-      ],
-      "unresolved": false
-    },
-    {
       "kind": "wrapper",
       "file": "point/point.service.ts",
       "enclosing": "PointService.taskV2EconomicCommitFence",
@@ -45,9 +28,6 @@
       "via": "withTaskConfigEditFence",
       "ordinal": 1,
       "models": [
-        "membershipTierModel",
-        "offerModel",
-        "questModel",
         "rewardModel"
       ],
       "collections": [],
@@ -55,7 +35,10 @@
         "persist",
         "this.adminActivity.appendRequired",
         "this.assertActiveMembershipAudienceTiers",
-        "this.mirrorActiveQuestExtraPoints"
+        "this.mirrorActiveQuestExtraPoints",
+        "this.store().updateQuestCampaign",
+        "this.store().updateQuestRewards",
+        "this.store().updateQuestTasks"
       ],
       "unresolved": false
     },
@@ -66,9 +49,6 @@
       "via": "taskV2EconomicCommitFence",
       "ordinal": 1,
       "models": [
-        "membershipTierModel",
-        "offerModel",
-        "questModel",
         "rewardModel"
       ],
       "collections": [],
@@ -76,7 +56,10 @@
         "persist",
         "this.adminActivity.appendRequired",
         "this.assertActiveMembershipAudienceTiers",
-        "this.mirrorActiveQuestExtraPoints"
+        "this.mirrorActiveQuestExtraPoints",
+        "this.store().updateQuestCampaign",
+        "this.store().updateQuestRewards",
+        "this.store().updateQuestTasks"
       ],
       "unresolved": false
     },
@@ -87,9 +70,6 @@
       "via": "taskV2EconomicCommitFence",
       "ordinal": 1,
       "models": [
-        "membershipTierModel",
-        "offerModel",
-        "questModel",
         "rewardModel"
       ],
       "collections": [],
@@ -97,7 +77,10 @@
         "persist",
         "this.adminActivity.appendRequired",
         "this.assertActiveMembershipAudienceTiers",
-        "this.mirrorActiveQuestExtraPoints"
+        "this.mirrorActiveQuestExtraPoints",
+        "this.store().updateQuestCampaign",
+        "this.store().updateQuestRewards",
+        "this.store().updateQuestTasks"
       ],
       "unresolved": false
     }

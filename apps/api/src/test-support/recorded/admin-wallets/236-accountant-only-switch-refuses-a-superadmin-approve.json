@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/wallets/cashback-request/64051201",
+    "body": {
+      "action": "approve"
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "content-length": "266",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"10a-6tm0EdLW/aP/6gXmQyQT+b5uMwk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 403,
+      "message": "Only admins with the Accountant role can approve withdrawals and money grants. Ask a Super Admin to assign the Accountant role if you need access.",
+      "timestamp": "2099-11-15T08:56:00.000Z",
+      "path": "/admin/wallets/cashback-request/64051201"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "balance_reads": [],
+    "commands": [],
+    "payout_records": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/wallets/cashback-request/64051201 -> 403: Only admins with the Accountant role can approve withdrawals and money grants. Ask a Super Admin to assign the Accountant role if you need access.",
+          "ForbiddenException: Only admins with the Accountant role can approve withdrawals and money grants. Ask a Super Admin to assign the Accountant role if you need access."
+        ]
+      }
+    ]
+  }
+}

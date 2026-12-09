@@ -19,6 +19,7 @@ import {
   readAnalyticsConsentGrantedSync,
 } from "@mobile/pdpa/cookieConsentStorage";
 import { setConsentAnalyticsSink } from "@mobile/pdpa/consentAnalytics";
+import { consentIdEntropy } from "@mobile/security/secureRandomId";
 
 import {
   getAnalyticsLocale,
@@ -40,7 +41,11 @@ import {
 // Intentionally no posthog-js / posthog-react-native import — vendor SDKs live
 // behind createPostHogClient.{web,native}.ts and the PH adapter registry.
 
-export type { AnalyticsDestinationAdapter, AnalyticsLocale, AnalyticsLoginState };
+export type {
+  AnalyticsDestinationAdapter,
+  AnalyticsLocale,
+  AnalyticsLoginState,
+};
 export {
   unregisterAnalyticsAdapter,
   setAnalyticsLocale,
@@ -99,17 +104,19 @@ const SESSION_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
 let activeSessionId: string | null = null;
 let lastActivityAt: number | null = null;
 
+function mintAnalyticsId(prefix: "s" | "j"): string {
+  return `${prefix}_${Date.now().toString(36)}_${consentIdEntropy()}`;
+}
+
 export function getOrCreateSessionId(): string {
   if (!activeSessionId) {
-    const rand = () => Math.random().toString(36).slice(2);
-    activeSessionId = `s_${Date.now().toString(36)}_${rand()}`;
+    activeSessionId = mintAnalyticsId("s");
   }
   return activeSessionId;
 }
 
 export function resetAnalyticsSessionId(): void {
-  const rand = () => Math.random().toString(36).slice(2);
-  activeSessionId = `s_${Date.now().toString(36)}_${rand()}`;
+  activeSessionId = mintAnalyticsId("s");
   lastActivityAt = null;
   endShoppingJourney();
 }
@@ -129,8 +136,7 @@ let pendingBrandDetailJourney: {
 } | null = null;
 
 function mintShoppingJourney(): string {
-  const rand = () => Math.random().toString(36).slice(2);
-  currentJourneyId = `j_${Date.now().toString(36)}_${rand()}`;
+  currentJourneyId = mintAnalyticsId("j");
   return currentJourneyId;
 }
 

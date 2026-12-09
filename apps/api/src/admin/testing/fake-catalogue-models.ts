@@ -300,6 +300,12 @@ function evaluate(doc: Row, expression: unknown): unknown {
         return sameValue(evaluate(doc, args[0]), evaluate(doc, args[1]));
       case '$ne':
         return !sameValue(evaluate(doc, args[0]), evaluate(doc, args[1]));
+      case '$ifNull': {
+        const value = evaluate(doc, args[0]);
+        return value === MISSING || value === null
+          ? evaluate(doc, args[1])
+          : value;
+      }
       default:
         throw new Error(`the fake evaluates no expression ${operator}`);
     }

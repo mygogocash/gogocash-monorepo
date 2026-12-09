@@ -1,0 +1,52 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/withdraw/preview-fee",
+    "body": {
+      "amount": 500,
+      "currency": "THB",
+      "method": "bank_transfer"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "160",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"a0-ZfY4JTw0R6snKYxhbC0t4jpmK4A\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "ok": true,
+      "available_balance": 1000,
+      "min_withdraw": 100,
+      "base_fee": 0,
+      "discount": 0,
+      "final_fee": 0,
+      "you_will_receive": 500,
+      "remaining_cashback": 500,
+      "currency": "THB"
+    }
+  },
+  "effects": {
+    "commands": [
+      "find feerates {\"find\":\"feerates\",\"filter\":{},\"limit\":1,\"singleBatch\":true}",
+      "find memberships {\"find\":\"memberships\",\"filter\":{\"user_id\":{\"$oid\":\"64052b000000000000000006\"},\"end_date\":{\"$gt\":{\"$date\":\"2099-11-15T07:37:00.000Z\"}},\"last_verified_at\":{\"$gte\":{\"$date\":\"2099-11-14T07:37:00.000Z\"}},\"provider_entitlement_id\":\"gogopass\",\"provider_environment\":\"production\",\"provider_product_id\":{\"$in\":[\"synthetic.gogopass.monthly\"]},\"source\":\"revenuecat\",\"start_date\":{\"$lte\":{\"$date\":\"2099-11-15T07:37:00.000Z\"}},\"status\":\"active\",\"tier_id\":{\"$oid\":\"6405ff000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"64052b000000000000000006\"}},\"projection\":{\"market\":1},\"limit\":1,\"singleBatch\":true}",
+      "listIndexes users {\"listIndexes\":\"users\",\"cursor\":{}}",
+      "listIndexes memberships {\"listIndexes\":\"memberships\",\"cursor\":{}}",
+      "listIndexes gogopass_benefit_redemptions {\"listIndexes\":\"gogopass_benefit_redemptions\",\"cursor\":{}}",
+      "find gogopass_benefit_redemptions {\"find\":\"gogopass_benefit_redemptions\",\"filter\":{\"user_id\":{\"$oid\":\"64052b000000000000000006\"},\"benefit_key\":\"withdraw_fee_waiver_v1\",\"period_start\":{\"$date\":\"2099-11-01T00:00:00.000Z\"}}}"
+    ],
+    "rows": {},
+    "logs": [],
+    "balanceGate": [
+      [
+        "checkWithdraw",
+        "64052b000000000000000006",
+        null,
+        null
+      ]
+    ]
+  }
+}

@@ -1,15 +1,43 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectConnection, InjectModel } from '@nestjs/mongoose';
+import {
+  getConnectionToken,
+  getModelToken,
+  InjectConnection,
+  InjectModel,
+} from '@nestjs/mongoose';
 import type { Connection, Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
+import { Quest, type QuestDocument } from 'src/point/schemas/quest.schema';
+import {
+  Conversion,
+  type ConversionDocument,
+} from 'src/withdraw/schemas/conversion.schema';
 import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 
 import type { QuestScoreProjectionEvidenceRow } from './quest-provisional-score.evidence';
 import {
   QuestProvisionalScoreOperatorPort,
+  type QuestScoreConversionWindow,
   type QuestScoreFallbackOfferEvidenceRow,
+  type QuestScoreLegacyCanarySeedRows,
   type QuestScoreMoneyBoundarySnapshot,
+  type QuestScoreOperatorQuestRow,
+  type QuestScoreStateRow,
+  type QuestScoreWindowConversionRow,
 } from './quest-provisional-score.operator.port';
+import { PostgresQuestProvisionalScoreOperatorAdapter } from './quest-provisional-score.operator.postgres.adapter';
+import {
+  QuestConversionScoreEvent,
+  type QuestConversionScoreEventDocument,
+} from './schemas/quest-conversion-score-event.schema';
+import {
+  QuestConversionScoreState,
+  type QuestConversionScoreStateDocument,
+} from './schemas/quest-conversion-score-state.schema';
 import { QuestUserScoreProjection } from './schemas/quest-user-score-projection.schema';
 
 @Injectable()
@@ -18,6 +46,14 @@ export class MongoQuestProvisionalScoreOperatorAdapter extends QuestProvisionalS
     @InjectConnection() private readonly connection: Connection,
     @InjectModel(QuestUserScoreProjection.name)
     private readonly projectionModel: Model<QuestUserScoreProjection>,
+    @InjectModel(Quest.name)
+    private readonly questModel: Model<QuestDocument>,
+    @InjectModel(Conversion.name)
+    private readonly conversionModel: Model<ConversionDocument>,
+    @InjectModel(QuestConversionScoreEvent.name)
+    private readonly eventModel: Model<QuestConversionScoreEventDocument>,
+    @InjectModel(QuestConversionScoreState.name)
+    private readonly stateModel: Model<QuestConversionScoreStateDocument>,
   ) {
     super();
   }
@@ -175,6 +211,75 @@ export class MongoQuestProvisionalScoreOperatorAdapter extends QuestProvisionalS
       .toArray();
   }
 
+  async readQuest(
+    questId: Types.ObjectId | string,
+    tx?: TransactionToken,
+  ): Promise<QuestScoreOperatorQuestRow | null> {
+    const query = this.questModel.findById(questId);
+    if (tx) query.session(mongoSessionOf(tx));
+    return (await query.lean()) as unknown as QuestScoreOperatorQuestRow | null;
+  }
+
+  async readWindowConversions(
+    window: QuestScoreConversionWindow,
+    tx?: TransactionToken,
+  ): Promise<QuestScoreWindowConversionRow[]> {
+    const query = this.conversionModel
+      .find({
+        datetime_conversion: {
+          $gte: window.start,
+          $lt: window.endExclusive,
+        },
+      })
+      .select(
+        '_id conversion_id provider_conversion_id provider_account source network_account user_id conversion_status datetime_conversion currency sale_amount payout merchant_id flagged flag_reason quest_synthetic_reward lifecycle_transition_version updatedAt',
+      )
+      .sort({ datetime_conversion: 1, _id: 1 });
+    if (tx) query.session(mongoSessionOf(tx));
+    return (await query.lean()) as unknown as QuestScoreWindowConversionRow[];
+  }
+
+  async readScoreStateSourceHashes(
+    questId: Types.ObjectId,
+    projectionVersion: number,
+    tx?: TransactionToken,
+  ): Promise<QuestScoreStateRow[]> {
+    const query = this.stateModel
+      .find({
+        quest_id: questId,
+        projection_version: projectionVersion,
+      })
+      .select('conversion_id source_payload_hash');
+    if (tx) query.session(mongoSessionOf(tx));
+    return (await query.lean()) as unknown as QuestScoreStateRow[];
+  }
+
+  async readScoreStateActivity(
+    questId: Types.ObjectId,
+    projectionVersion: number,
+    conversionIds: Types.ObjectId[],
+    tx?: TransactionToken,
+  ): Promise<QuestScoreStateRow[]> {
+    const query = this.stateModel
+      .find({
+        quest_id: questId,
+        projection_version: projectionVersion,
+        conversion_id: { $in: conversionIds },
+      })
+      .select('conversion_id score_active');
+    if (tx) query.session(mongoSessionOf(tx));
+    return (await query.lean()) as unknown as QuestScoreStateRow[];
+  }
+
+  async insertLegacyCanarySeed(
+    seed: QuestScoreLegacyCanarySeedRows,
+    tx: TransactionToken,
+  ): Promise<void> {
+    const session = mongoSessionOf(tx);
+    await this.eventModel.create([seed.event as never], { session });
+    await this.stateModel.create([seed.state as never], { session });
+  }
+
   async readRankedProjections(
     questId: Types.ObjectId,
     projectionVersion: number,
@@ -210,5 +315,49 @@ export class MongoQuestProvisionalScoreOperatorAdapter extends QuestProvisionalS
 
 export const QUEST_PROVISIONAL_SCORE_OPERATOR_PROVIDER: Provider = {
   provide: QuestProvisionalScoreOperatorPort,
-  useClass: MongoQuestProvisionalScoreOperatorAdapter,
+  useFactory: (
+    pool?: Pool | null,
+    connection?: Connection,
+    projectionModel?: Model<QuestUserScoreProjection>,
+    questModel?: Model<QuestDocument>,
+    conversionModel?: Model<ConversionDocument>,
+    eventModel?: Model<QuestConversionScoreEventDocument>,
+    stateModel?: Model<QuestConversionScoreStateDocument>,
+  ): QuestProvisionalScoreOperatorPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresQuestProvisionalScoreOperatorAdapter(pool);
+    }
+    if (
+      !connection ||
+      !projectionModel ||
+      !questModel ||
+      !conversionModel ||
+      !eventModel ||
+      !stateModel
+    ) {
+      throw new Error(
+        'MongoQuestProvisionalScoreOperatorAdapter requires Mongoose connection and models when DATA_STORE is mongodb',
+      );
+    }
+    return new MongoQuestProvisionalScoreOperatorAdapter(
+      connection,
+      projectionModel,
+      questModel,
+      conversionModel,
+      eventModel,
+      stateModel,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getConnectionToken(), optional: true },
+    { token: getModelToken(QuestUserScoreProjection.name), optional: true },
+    { token: getModelToken(Quest.name), optional: true },
+    { token: getModelToken(Conversion.name), optional: true },
+    { token: getModelToken(QuestConversionScoreEvent.name), optional: true },
+    { token: getModelToken(QuestConversionScoreState.name), optional: true },
+  ],
 };

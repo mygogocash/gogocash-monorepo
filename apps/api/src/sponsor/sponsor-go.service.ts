@@ -18,6 +18,7 @@ import {
 } from 'src/tracking-tap/tracking-tap.service';
 import type { TapClient } from 'src/tracking-tap/tap-client';
 
+import { assertSafeHttpRedirectUrl } from './sponsor-redirect-url';
 import {
   SponsorGoPort,
   type SponsorGoCampaign,
@@ -120,7 +121,7 @@ export class SponsorGoService {
     let location: string;
 
     if (link.destinationKind === 'saas_redirect') {
-      const dest = new URL(mission.destinationUrl);
+      const dest = assertSafeHttpRedirectUrl(mission.destinationUrl);
       dest.searchParams.set('click_id', clickId);
       dest.searchParams.set('quest_id', campaign.questId);
       dest.searchParams.set('mission_id', mission.id);
@@ -157,7 +158,9 @@ export class SponsorGoService {
       location = this.stampTapId(tap, location);
     }
 
-    // Persist click only after a successful redirect target exists.
+    assertSafeHttpRedirectUrl(location);
+
+    // Persist click only after a successful, validated redirect target exists.
     const now = new Date();
     await this.links.insertClick({
       linkId: link.id,

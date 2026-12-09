@@ -15,6 +15,7 @@ import { createConnection, Types } from 'mongoose';
 import {
   mongoSessionOf,
   mongoTokenFor,
+  TRANSACTION_PORT_PROVIDER,
 } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import {
@@ -40,8 +41,10 @@ import {
 } from 'src/test-support/payout-new-evaluator';
 import { AdminController } from './admin.controller';
 import { ADMIN_BANNERS_PORT_PROVIDER } from './admin-banners.mongo.adapter';
+import { ADMIN_CONVERSION_PORT_PROVIDER } from './admin-conversion.mongo.adapter';
 import { ADMIN_CURATED_LISTS_PORT_PROVIDER } from './admin-curated-lists.mongo.adapter';
 import { ADMIN_DEEP_LINK_LIST_PORT_PROVIDER } from './admin-deep-link-list.mongo.adapter';
+import { ADMIN_MONEY_PORT_PROVIDER } from './admin-money.mongo.adapter';
 import { ADMIN_MYCASHBACK_USERS_PORT_PROVIDER } from './admin-mycashback-users.mongo.adapter';
 import {
   ADMIN_OFFER_REVIEW_PORT_PROVIDER,
@@ -50,7 +53,10 @@ import {
 import { ADMIN_TOP_BRANDS_PORT_PROVIDER } from './admin-top-brands.mongo.adapter';
 import { ADMIN_OFFER_SAVE_PORT_PROVIDER } from './admin-offer-save.mongo.adapter';
 import { ADMIN_CATEGORY_PORT_PROVIDER } from './admin-category.mongo.adapter';
+import { ADMIN_WITHDRAW_PORT_PROVIDER } from './admin-withdraw.mongo.adapter';
+import { ADMIN_ACCOUNTS_PORT_PROVIDER } from './user-admin/admin-accounts.mongo.adapter';
 import { AdminService } from './admin.service';
+import { FakeTopBrandStore } from './testing/fake-admin-top-brands-models';
 import { ROLE_GRANT_FORBIDDEN_MESSAGE } from './admin-role-grant';
 import { SELF_APPROVAL_FORBIDDEN_MESSAGE } from './two-person-approval';
 import { UserAdmin } from './user-admin/schemas/user-admin.schema';
@@ -314,6 +320,7 @@ describe('AdminService', () => {
   let adminActivity: {
     append: jest.Mock;
     appendRequired: jest.Mock;
+    appendRequiredInTx: jest.Mock;
     list: jest.Mock;
   };
   /** #3130 slice D: the go-live gate; resolves (allowed) unless a test refuses. */
@@ -388,6 +395,13 @@ describe('AdminService', () => {
     adminActivity = {
       append: jest.fn().mockResolvedValue(undefined),
       appendRequired: jest.fn().mockResolvedValue(undefined),
+      // #6402 / #6407: token calls forward to appendRequired with the run's session.
+      appendRequiredInTx: jest.fn((entry, tx) =>
+        adminActivity.appendRequired(
+          entry,
+          tx ? mongoSessionOf(tx) : undefined,
+        ),
+      ),
       list: jest
         .fn()
         .mockResolvedValue({ data: [], total: 0, page: 1, limit: 10 }),
@@ -677,6 +691,15 @@ describe('AdminService', () => {
         // UserMyCashback and User model stand-ins below, so the MyCashback
         // user specs keep their stand-ins and expectations.
         ADMIN_MYCASHBACK_USERS_PORT_PROVIDER,
+        // #6402 Part 19: the real accounts adapter over the UserAdmin model
+        // and connection stand-ins below, and the real transaction runner
+        // over the session stand-in, so the roster specs keep their
+        // stand-ins and expectations.
+        ADMIN_ACCOUNTS_PORT_PROVIDER,
+        ADMIN_CONVERSION_PORT_PROVIDER,
+        ADMIN_MONEY_PORT_PROVIDER,
+        ADMIN_WITHDRAW_PORT_PROVIDER,
+        TRANSACTION_PORT_PROVIDER,
         { provide: AdminScopeService, useValue: adminScope },
         { provide: getModelToken(UserAdmin.name), useValue: userAdminModel },
         { provide: getModelToken(Withdraw.name), useValue: withdrawModel },
@@ -5100,6 +5123,53 @@ describe('AdminService', () => {
       expect(adminActivity.appendRequired).not.toHaveBeenCalled();
     });
 
+    // #6402 Part 19: each roster change takes the roster lock in its own
+    // transaction before it reads the target. The real-replica-set race spec
+    // (admin.service.roster-lock.concurrency.mongo.spec.ts) shows what the
+    // lock prevents; this pins, in CI, that both changes take it.
+    it.each(['update', 'remove'] as const)(
+      '%s takes the roster lock in its transaction before it reads the target',
+      async (change) => {
+        const targetId = new Types.ObjectId().toString();
+        const actor = {
+          id: new Types.ObjectId().toString(),
+          label: 'Root Admin',
+          role: 'superadmin',
+        };
+        userAdminModel.findById.mockReturnValue(
+          makeQuery({ _id: targetId, role: 'superadmin' }),
+        );
+        userAdminModel.countDocuments.mockReturnValue(makeQuery(2));
+        userAdminModel.findOneAndUpdate.mockReturnValue(
+          makeQuery({ _id: targetId, role: 'support' }),
+        );
+        userAdminModel.findOneAndDelete.mockReturnValue(
+          makeQuery({ _id: targetId, role: 'superadmin' }),
+        );
+
+        if (change === 'update') {
+          await service.update(targetId, { role: 'support' }, actor, HQ_ACCESS);
+        } else {
+          await service.remove(targetId, actor, HQ_ACCESS);
+        }
+
+        expect(connection.collection).toHaveBeenCalledWith(
+          'admin_security_locks',
+        );
+        const lock = connection.collection.mock.results[0].value
+          .findOneAndUpdate as jest.Mock;
+        expect(lock).toHaveBeenCalledTimes(1);
+        expect(lock).toHaveBeenCalledWith(
+          { _id: 'superadmin-roster' },
+          { $inc: { sequence: 1 } },
+          { upsert: true, session },
+        );
+        expect(lock.mock.invocationCallOrder[0]).toBeLessThan(
+          userAdminModel.findById.mock.invocationCallOrder[0],
+        );
+      },
+    );
+
     // #3113 slice C, founder decision Q1 (2026-10-03): self-assigning the
     // Accountant role is the owner's only emergency path to approve money, and
     // it must leave an audit row naming the owner as both actor and target.
@@ -8642,6 +8712,54 @@ describe('AdminService', () => {
           },
         );
       });
+
+      it.each([
+        ['enabling Top Brand', 'extra_store', true],
+        ['clearing Top Brand', 'extra_store', false],
+        ['switching off the programme', 'disabled', true],
+      ] as const)(
+        '%s updates stored Top brands in the existing order',
+        async (_site, field, value) => {
+          const enabling = field === 'extra_store' && value;
+          const state = storedProgram({ ...program, extra_store: !enabling });
+          const store = FakeTopBrandStore.working();
+          const target = { offerId, cashback: '' };
+          const neighbour = {
+            offerId: '6442fb000000000000000002',
+            cashback: '',
+          };
+          const before = enabling ? [neighbour] : [neighbour, target];
+          store.insert('configs', [
+            {
+              _id: new Types.ObjectId(),
+              brands: before,
+              brandsDesktop: before,
+              brandsMobile: before,
+            },
+          ]);
+          topBrandConfigModel.findOne.mockImplementation(() =>
+            store.configModel.findOne(),
+          );
+          const observedOfferValues: unknown[] = [];
+          topBrandConfigModel.updateOne.mockImplementation(
+            (...args: Parameters<typeof store.configModel.updateOne>) => {
+              observedOfferValues.push(state.row[field]);
+              return store.configModel.updateOne(...args);
+            },
+          );
+
+          await expect(
+            service.updateOffer(offerId, { [field]: value }, HQ_ACCESS, ADMIN),
+          ).resolves.toHaveProperty(field, value);
+
+          expect(state.row).toHaveProperty(field, value);
+          const expected = enabling ? [neighbour, target] : [neighbour];
+          expect(store.configs[0].brands).toStrictEqual(expected);
+          expect(store.configs[0].brandsDesktop).toStrictEqual(expected);
+          expect(store.configs[0].brandsMobile).toStrictEqual(expected);
+          expect(observedOfferValues).toStrictEqual([enabling ? false : value]);
+        },
+      );
     });
 
     // Review round 1, finding 1, end to end (the review's probe): the real

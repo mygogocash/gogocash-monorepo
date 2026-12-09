@@ -298,9 +298,14 @@ describe('MongoPushDeviceAdapter queries', () => {
   });
 
   it('the provider binds the port to this adapter', () => {
-    expect(PUSH_DEVICE_PORT_PROVIDER).toEqual({
-      provide: PushDevicePort,
-      useClass: MongoPushDeviceAdapter,
-    });
+    const provider = PUSH_DEVICE_PORT_PROVIDER as {
+      provide: unknown;
+      useFactory: (pool: unknown, model: unknown) => unknown;
+    };
+    expect(provider.provide).toBe(PushDevicePort);
+    expect(provider.useFactory(null, {})).toBeInstanceOf(
+      MongoPushDeviceAdapter,
+    );
+    expect(() => provider.useFactory(null, undefined)).toThrow();
   });
 });

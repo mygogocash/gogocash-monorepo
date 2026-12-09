@@ -1,0 +1,41 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rewards/scheduled/640517000000000000000001/cancel",
+    "headers": {
+      "x-expected-admin-id": "recorder-admin"
+    },
+    "body": {
+      "reason": "Synthetic reason the admin typed"
+    }
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "content-length": "200",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"c8-VE8Bx9/9NEoPAtnysEFTCbxuHRg\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 401,
+      "message": "Your admin session is missing an identity. Please sign in again.",
+      "timestamp": "2099-11-15T12:04:00.000Z",
+      "path": "/admin/rewards/scheduled/640517000000000000000001/cancel"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/rewards/scheduled/640517000000000000000001/cancel -> 401: Your admin session is missing an identity. Please sign in again.",
+          "UnauthorizedException: Your admin session is missing an identity. Please sign in again."
+        ]
+      }
+    ]
+  }
+}

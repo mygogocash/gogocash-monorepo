@@ -1,0 +1,108 @@
+{
+  "call": {
+    "helper": "mergedKeyOwners",
+    "member": "C1",
+    "session": "idle"
+  },
+  "output": {
+    "answer": [
+      {
+        "$oid": "63990900000000000000000a"
+      },
+      {
+        "$oid": "63990900000000000000000b"
+      },
+      {
+        "$oid": "63990900000000000000000c"
+      }
+    ]
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "find",
+          "session": "caller",
+          "body": {
+            "find": "users",
+            "filter": {
+              "_id": {
+                "$oid": "63990900000000000000000a"
+              }
+            },
+            "projection": {
+              "_id": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        },
+        {
+          "command": "find",
+          "session": "caller",
+          "body": {
+            "find": "users",
+            "filter": {
+              "_id": {
+                "$oid": "63990900000000000000000b"
+              }
+            },
+            "projection": {
+              "_id": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true,
+            "readConcern": {
+              "afterClusterTime": "session-time"
+            }
+          }
+        },
+        {
+          "command": "find",
+          "session": "caller",
+          "body": {
+            "find": "users",
+            "filter": {
+              "_id": {
+                "$oid": "63990900000000000000000c"
+              }
+            },
+            "projection": {
+              "_id": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true,
+            "readConcern": {
+              "afterClusterTime": "session-time"
+            }
+          }
+        }
+      ],
+      "rows": {
+        "users": [],
+        "p9_rollback_markers": []
+      }
+    }
+  }
+}

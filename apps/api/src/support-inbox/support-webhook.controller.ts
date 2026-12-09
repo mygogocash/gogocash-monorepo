@@ -14,6 +14,17 @@ import type { Response } from 'express';
 
 import { SupportInboxService } from './support-inbox.service';
 
+const SAFE_MESSENGER_CHALLENGE_RE = /^[A-Za-z0-9._-]+$/;
+
+function escapePlainTextForHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 @Controller('webhooks')
 export class SupportWebhookController {
   constructor(private readonly inbox: SupportInboxService) {}
@@ -47,7 +58,10 @@ export class SupportWebhookController {
       token,
       challenge,
     });
-    res.status(200).type('text/plain').send(value);
+    if (!SAFE_MESSENGER_CHALLENGE_RE.test(value)) {
+      throw new BadRequestException('Facebook Messenger challenge is invalid.');
+    }
+    res.status(200).type('text/plain').send(escapePlainTextForHtml(value));
   }
 
   @Post('facebook-messenger')

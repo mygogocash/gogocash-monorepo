@@ -43,6 +43,7 @@ export default function CouponNumbersPanel({
   onClose,
   onEdit,
   canManage,
+  // eslint-disable-next-line react-hooks/purity -- the clock for callers that pass none; tests pass their own
   now = new Date(),
 }: CouponNumbersPanelProps) {
   const queryClient = useQueryClient();

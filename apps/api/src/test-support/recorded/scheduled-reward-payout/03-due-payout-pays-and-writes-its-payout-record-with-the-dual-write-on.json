@@ -1,0 +1,290 @@
+{
+  "call": {
+    "call": "ScheduledRewardPayoutService.payDue",
+    "now": "2099-11-15T05:00:00.000Z",
+    "env": {
+      "REWARD_SCHEDULE_ENABLED": "1",
+      "REWARD_GRANT_WALLET_ADJUSTMENT_ENABLED": "1",
+      "REWARD_CONVERSION_IDEMPOTENCY_INDEX_READY": "true",
+      "PAYOUT_RECORD_DUAL_WRITE_ENABLED": "1"
+    }
+  },
+  "output": {
+    "paid": 1,
+    "not_given": 0,
+    "failed": 0,
+    "retried": 0,
+    "skipped": 0
+  },
+  "effects": {
+    "commands": [
+      {
+        "collection": "scheduled_rewards",
+        "command": "{\"findAndModify\":\"scheduled_rewards\",\"query\":{\"$or\":[{\"lease_expires_at\":{\"$exists\":false}},{\"lease_expires_at\":{\"$lte\":{\"$date\":{\"$numberLong\":\"4098402000000\"}}}}],\"status\":\"scheduled\",\"pay_at\":{\"$lte\":{\"$date\":{\"$numberLong\":\"4098402000000\"}}},\"_id\":{\"$nin\":[]}},\"remove\":false,\"new\":true,\"upsert\":false,\"sort\":{\"pay_at\":{\"$numberInt\":\"1\"},\"_id\":{\"$numberInt\":\"1\"}},\"update\":{\"$inc\":{\"attempts\":{\"$numberInt\":\"1\"}},\"$set\":{\"lease_token\":\"<lease token 1>\",\"lease_expires_at\":{\"$date\":{\"$numberLong\":\"4098402060000\"}},\"updatedAt\":{\"$date\":{\"$numberLong\":\"4098402000000\"}}}}}"
+      },
+      {
+        "collection": "walletadjustments",
+        "command": "{\"find\":\"walletadjustments\",\"filter\":{\"user_id\":{\"$oid\":\"640514000000000000000001\"},\"idempotency_key\":\"payout-key-101\"},\"projection\":{\"_id\":{\"$numberInt\":\"1\"}},\"limit\":{\"$numberInt\":\"1\"},\"singleBatch\":true}"
+      },
+      {
+        "collection": "conversions",
+        "command": "{\"find\":\"conversions\",\"filter\":{\"reward_idempotency_key\":\"payout-key-101\"},\"projection\":{\"_id\":{\"$numberInt\":\"1\"}},\"limit\":{\"$numberInt\":\"1\"},\"singleBatch\":true}"
+      },
+      {
+        "collection": "payout_records",
+        "command": "{\"listIndexes\":\"payout_records\",\"cursor\":{}}"
+      },
+      {
+        "collection": "users",
+        "command": "{\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"640514000000000000000001\"},\"merged_into_user_id\":null},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":{\"$numberLong\":\"4098402000000\"}}},\"$inc\":{\"withdraw_lock_seq\":{\"$numberInt\":\"1\"}}},\"autocommit\":false,\"startTransaction\":true}"
+      },
+      {
+        "collection": "walletadjustments",
+        "command": "{\"find\":\"walletadjustments\",\"filter\":{\"user_id\":{\"$oid\":\"640514000000000000000001\"},\"idempotency_key\":\"payout-key-101\"},\"limit\":{\"$numberInt\":\"1\"},\"singleBatch\":true,\"autocommit\":false}"
+      },
+      {
+        "collection": "conversions",
+        "command": "{\"find\":\"conversions\",\"filter\":{\"reward_idempotency_key\":\"payout-key-101\"},\"projection\":{\"_id\":{\"$numberInt\":\"1\"}},\"limit\":{\"$numberInt\":\"1\"},\"singleBatch\":true,\"autocommit\":false}"
+      },
+      {
+        "collection": "reward_key_releases",
+        "command": "{\"find\":\"reward_key_releases\",\"filter\":{\"idempotency_key\":\"payout-key-101\"},\"projection\":{\"_id\":{\"$numberInt\":\"1\"}},\"limit\":{\"$numberInt\":\"1\"},\"singleBatch\":true,\"autocommit\":false}"
+      },
+      {
+        "collection": "scheduled_rewards",
+        "command": "{\"findAndModify\":\"scheduled_rewards\",\"query\":{\"_id\":{\"$oid\":\"640517000000000000000065\"},\"status\":\"scheduled\",\"lease_token\":\"<lease token 1>\"},\"remove\":false,\"new\":false,\"upsert\":false,\"update\":{\"$unset\":{\"lease_token\":{\"$numberInt\":\"1\"},\"lease_expires_at\":{\"$numberInt\":\"1\"}},\"$set\":{\"status\":\"paid\",\"record_id\":{\"$oid\":\"f448a6d00305060402000001\"},\"late\":false,\"settled_at\":{\"$date\":{\"$numberLong\":\"4098402000000\"}},\"updatedAt\":{\"$date\":{\"$numberLong\":\"4098402000000\"}}}},\"autocommit\":false}"
+      },
+      {
+        "collection": "walletadjustments",
+        "command": "{\"insert\":\"walletadjustments\",\"documents\":[{\"user_id\":{\"$oid\":\"640514000000000000000001\"},\"type\":\"credit\",\"amount\":{\"$numberDouble\":\"121.01\"},\"currency\":\"THB\",\"reason\":\"Scheduled payout 101\",\"reward_kind\":\"prize\",\"reference\":\"REF-P101\",\"admin_id\":\"640518000000000000000001\",\"admin_name\":\"alice@example.invalid\",\"idempotency_key\":\"payout-key-101\",\"idempotency_effect_hash\":\"01a0ed4c4f7611e416ae8a1d66aad4157cbb50a9a4a2e807108d1efac4529a86\",\"scheduled_id\":{\"$oid\":\"640517000000000000000065\"},\"pay_at\":{\"$date\":{\"$numberLong\":\"4098401880000\"}},\"late\":false,\"_id\":{\"$oid\":\"f448a6d00305060402000001\"},\"createdAt\":{\"$date\":{\"$numberLong\":\"4098402000000\"}},\"updatedAt\":{\"$date\":{\"$numberLong\":\"4098402000000\"}},\"__v\":{\"$numberInt\":\"0\"}}],\"ordered\":true,\"autocommit\":false}"
+      },
+      {
+        "collection": "admin_activity_events",
+        "command": "{\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":{\"$numberLong\":\"4098402000000\"}},\"actor_type\":\"system\",\"actor_id\":\"system:reward-schedule\",\"action\":\"conversion.reward_granted\",\"entity_type\":\"wallet_adjustment\",\"entity_id\":\"f448a6d00305060402000001\",\"summary\":\"Paid 121.01 THB prize scheduled by alice@example.invalid\",\"metadata\":{\"record\":\"wallet_adjustment\",\"adjustment_id\":\"f448a6d00305060402000001\",\"user_id\":\"640514000000000000000001\",\"reward_kind\":\"prize\",\"reason\":\"Scheduled payout 101\",\"reference\":\"REF-P101\",\"amount\":{\"$numberDouble\":\"121.01\"},\"currency\":\"THB\",\"source\":\"reward_schedule\",\"scheduled_id\":\"640517000000000000000065\",\"pay_at\":\"2099-11-15T04:58:00.000Z\",\"late\":false,\"given_by_id\":\"640518000000000000000001\",\"given_by\":\"alice@example.invalid\"},\"_id\":{\"$oid\":\"f448a6d00305060402000003\"},\"__v\":{\"$numberInt\":\"0\"}}],\"ordered\":true,\"autocommit\":false}"
+      },
+      {
+        "collection": "payout_records",
+        "command": "{\"find\":\"payout_records\",\"filter\":{\"origin_collection\":\"walletadjustments\",\"origin_id\":{\"$oid\":\"f448a6d00305060402000001\"}},\"limit\":{\"$numberInt\":\"1\"},\"autocommit\":false}"
+      },
+      {
+        "collection": "walletadjustments",
+        "command": "{\"find\":\"walletadjustments\",\"filter\":{\"_id\":{\"$oid\":\"f448a6d00305060402000001\"}},\"projection\":{\"_id\":{\"$numberInt\":\"1\"},\"type\":{\"$numberInt\":\"1\"},\"reward_kind\":{\"$numberInt\":\"1\"},\"user_id\":{\"$numberInt\":\"1\"},\"amount\":{\"$numberInt\":\"1\"},\"currency\":{\"$numberInt\":\"1\"},\"createdAt\":{\"$numberInt\":\"1\"}},\"limit\":{\"$numberInt\":\"1\"},\"autocommit\":false}"
+      },
+      {
+        "collection": "payout_records",
+        "command": "{\"update\":\"payout_records\",\"updates\":[{\"q\":{\"origin_collection\":\"walletadjustments\",\"origin_id\":{\"$oid\":\"f448a6d00305060402000001\"}},\"u\":{\"$setOnInsert\":{\"record_type\":\"payout_point_cash\",\"kind\":\"wallet_prize\",\"user_id\":{\"$oid\":\"640514000000000000000001\"},\"amount\":{\"$numberDecimal\":\"121.01\"},\"currency\":\"THB\",\"status\":\"approved\",\"occurred_at\":{\"$date\":{\"$numberLong\":\"4098402000000\"}},\"origin_collection\":\"walletadjustments\",\"origin_id\":{\"$oid\":\"f448a6d00305060402000001\"},\"first_synced_at\":{\"$date\":{\"$numberLong\":\"4098402000000\"}},\"last_synced_at\":{\"$date\":{\"$numberLong\":\"4098402000000\"}}}},\"upsert\":true}],\"ordered\":true,\"autocommit\":false}"
+      },
+      {
+        "collection": "$transaction",
+        "command": "{\"commitTransaction\":{\"$numberInt\":\"1\"},\"autocommit\":false}"
+      },
+      {
+        "collection": "scheduled_rewards",
+        "command": "{\"findAndModify\":\"scheduled_rewards\",\"query\":{\"$or\":[{\"lease_expires_at\":{\"$exists\":false}},{\"lease_expires_at\":{\"$lte\":{\"$date\":{\"$numberLong\":\"4098402000000\"}}}}],\"status\":\"scheduled\",\"pay_at\":{\"$lte\":{\"$date\":{\"$numberLong\":\"4098402000000\"}}},\"_id\":{\"$nin\":[{\"$oid\":\"640517000000000000000065\"}]}},\"remove\":false,\"new\":true,\"upsert\":false,\"sort\":{\"pay_at\":{\"$numberInt\":\"1\"},\"_id\":{\"$numberInt\":\"1\"}},\"update\":{\"$inc\":{\"attempts\":{\"$numberInt\":\"1\"}},\"$set\":{\"lease_token\":\"<lease token 2>\",\"lease_expires_at\":{\"$date\":{\"$numberLong\":\"4098402060000\"}},\"updatedAt\":{\"$date\":{\"$numberLong\":\"4098402000000\"}}}}}"
+      }
+    ],
+    "rows": {
+      "admin_activity_events": [
+        {
+          "op": "inserted",
+          "row": {
+            "__v": {
+              "$numberInt": "0"
+            },
+            "_id": {
+              "$oid": "f448a6d00305060402000003"
+            },
+            "action": "conversion.reward_granted",
+            "actor_id": "system:reward-schedule",
+            "actor_type": "system",
+            "entity_id": "f448a6d00305060402000001",
+            "entity_type": "wallet_adjustment",
+            "metadata": {
+              "adjustment_id": "f448a6d00305060402000001",
+              "amount": {
+                "$numberDouble": "121.01"
+              },
+              "currency": "THB",
+              "given_by": "alice@example.invalid",
+              "given_by_id": "640518000000000000000001",
+              "late": false,
+              "pay_at": "2099-11-15T04:58:00.000Z",
+              "reason": "Scheduled payout 101",
+              "record": "wallet_adjustment",
+              "reference": "REF-P101",
+              "reward_kind": "prize",
+              "scheduled_id": "640517000000000000000065",
+              "source": "reward_schedule",
+              "user_id": "640514000000000000000001"
+            },
+            "occurred_at": {
+              "$date": {
+                "$numberLong": "4098402000000"
+              }
+            },
+            "summary": "Paid 121.01 THB prize scheduled by alice@example.invalid"
+          }
+        }
+      ],
+      "payout_records": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": "<server-minted id>",
+            "amount": {
+              "$numberDecimal": "121.01"
+            },
+            "currency": "THB",
+            "first_synced_at": {
+              "$date": {
+                "$numberLong": "4098402000000"
+              }
+            },
+            "kind": "wallet_prize",
+            "last_synced_at": {
+              "$date": {
+                "$numberLong": "4098402000000"
+              }
+            },
+            "occurred_at": {
+              "$date": {
+                "$numberLong": "4098402000000"
+              }
+            },
+            "origin_collection": "walletadjustments",
+            "origin_id": {
+              "$oid": "f448a6d00305060402000001"
+            },
+            "record_type": "payout_point_cash",
+            "status": "approved",
+            "user_id": {
+              "$oid": "640514000000000000000001"
+            }
+          }
+        }
+      ],
+      "scheduled_rewards": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640517000000000000000065"
+            },
+            "admin_id": "640518000000000000000001",
+            "admin_name": "alice@example.invalid",
+            "amount_minor": {
+              "$numberInt": "12101"
+            },
+            "attempts": {
+              "$numberInt": "1"
+            },
+            "createdAt": {
+              "$date": {
+                "$numberLong": "4097174400000"
+              }
+            },
+            "currency": "THB",
+            "idempotency_effect_hash": "01a0ed4c4f7611e416ae8a1d66aad4157cbb50a9a4a2e807108d1efac4529a86",
+            "idempotency_key": "payout-key-101",
+            "late": false,
+            "pay_at": {
+              "$date": {
+                "$numberLong": "4098401880000"
+              }
+            },
+            "reason": "Scheduled payout 101",
+            "record_id": {
+              "$oid": "f448a6d00305060402000001"
+            },
+            "reference": "REF-P101",
+            "reward_kind": "prize",
+            "settled_at": {
+              "$date": {
+                "$numberLong": "4098402000000"
+              }
+            },
+            "status": "paid",
+            "updatedAt": {
+              "$date": {
+                "$numberLong": "4098402000000"
+              }
+            },
+            "user_id": {
+              "$oid": "640514000000000000000001"
+            }
+          }
+        }
+      ],
+      "users": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640514000000000000000001"
+            },
+            "email": "member.one@example.invalid",
+            "id_firebase": "recorded-member-1",
+            "market": "TH",
+            "updatedAt": {
+              "$date": {
+                "$numberLong": "4098402000000"
+              }
+            },
+            "username": "member.one",
+            "withdraw_lock_seq": {
+              "$numberInt": "4"
+            }
+          }
+        }
+      ],
+      "walletadjustments": [
+        {
+          "op": "inserted",
+          "row": {
+            "__v": {
+              "$numberInt": "0"
+            },
+            "_id": {
+              "$oid": "f448a6d00305060402000001"
+            },
+            "admin_id": "640518000000000000000001",
+            "admin_name": "alice@example.invalid",
+            "amount": {
+              "$numberDouble": "121.01"
+            },
+            "createdAt": {
+              "$date": {
+                "$numberLong": "4098402000000"
+              }
+            },
+            "currency": "THB",
+            "idempotency_effect_hash": "01a0ed4c4f7611e416ae8a1d66aad4157cbb50a9a4a2e807108d1efac4529a86",
+            "idempotency_key": "payout-key-101",
+            "late": false,
+            "pay_at": {
+              "$date": {
+                "$numberLong": "4098401880000"
+              }
+            },
+            "reason": "Scheduled payout 101",
+            "reference": "REF-P101",
+            "reward_kind": "prize",
+            "scheduled_id": {
+              "$oid": "640517000000000000000065"
+            },
+            "type": "credit",
+            "updatedAt": {
+              "$date": {
+                "$numberLong": "4098402000000"
+              }
+            },
+            "user_id": {
+              "$oid": "640514000000000000000001"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

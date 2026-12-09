@@ -1,0 +1,51 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/rewards/give",
+    "headers": {
+      "x-expected-admin-id": "another-admin"
+    },
+    "body": {
+      "rows": [
+        {
+          "key": "give-key-1",
+          "user": "640514000000000000000001",
+          "reward_kind": "giveaway",
+          "reason": "Synthetic reward",
+          "amount": "10.00",
+          "currency": "THB"
+        }
+      ]
+    }
+  },
+  "response": {
+    "status": 409,
+    "headers": {
+      "content-length": "234",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"ea-7Vk8JLZr/s6Bv84w84w4SGh3vEU\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 409,
+      "message": "The signed-in admin changed after this reward was reviewed. Review it again before submitting.",
+      "code": "ADMIN_ACTOR_PRECONDITION_FAILED",
+      "timestamp": "2099-11-15T09:33:00.000Z",
+      "path": "/admin/rewards/give"
+    }
+  },
+  "effects": {
+    "admin_activity_events": [],
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/rewards/give -> 409: The signed-in admin changed after this reward was reviewed. Review it again before submitting.",
+          "ConflictException: The signed-in admin changed after this reward was reviewed. Review it again before submitting."
+        ]
+      }
+    ]
+  }
+}

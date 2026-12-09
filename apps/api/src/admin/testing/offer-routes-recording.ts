@@ -34,6 +34,7 @@ import {
 import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { CategoryIntegrityModule } from 'src/policy/category-integrity.module';
 import { PROGRAMME_RULES_PORT_PROVIDER } from 'src/programme-rules/programme-rules.mongo.adapter';
+import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import { ProgrammeRulesService } from 'src/programme-rules/programme-rules.service';
 import {
   ProgrammeRulesRecord,
@@ -79,12 +80,16 @@ import { AdminInviteService } from '../admin-invite.service';
 import { AdminController } from '../admin.controller';
 import { ADMIN_BANNERS_PORT_PROVIDER } from '../admin-banners.mongo.adapter';
 import { ADMIN_CATEGORY_PORT_PROVIDER } from '../admin-category.mongo.adapter';
+import { ADMIN_CONVERSION_PORT_PROVIDER } from '../admin-conversion.mongo.adapter';
 import { ADMIN_CURATED_LISTS_PORT_PROVIDER } from '../admin-curated-lists.mongo.adapter';
 import { ADMIN_DEEP_LINK_LIST_PORT_PROVIDER } from '../admin-deep-link-list.mongo.adapter';
+import { ADMIN_MONEY_PORT_PROVIDER } from '../admin-money.mongo.adapter';
 import { ADMIN_MYCASHBACK_USERS_PORT_PROVIDER } from '../admin-mycashback-users.mongo.adapter';
 import { ADMIN_OFFER_REVIEW_PORT_PROVIDER } from '../admin-offer-review.mongo.adapter';
 import { ADMIN_OFFER_SAVE_PORT_PROVIDER } from '../admin-offer-save.mongo.adapter';
 import { ADMIN_TOP_BRANDS_PORT_PROVIDER } from '../admin-top-brands.mongo.adapter';
+import { ADMIN_WITHDRAW_PORT_PROVIDER } from '../admin-withdraw.mongo.adapter';
+import { ADMIN_ACCOUNTS_PORT_PROVIDER } from '../user-admin/admin-accounts.mongo.adapter';
 import { AdminService } from '../admin.service';
 import { ClosedBetaInviteService } from '../closed-beta-invite.service';
 import { AdminMyCashbackClaimService } from '../mycashback-claim/admin-mycashback-claim.service';
@@ -197,13 +202,20 @@ const refusing = (token: Type<unknown>, name: string): Provider => ({
   providers: [
     AdminService,
     ADMIN_BANNERS_PORT_PROVIDER,
-    ADMIN_CURATED_LISTS_PORT_PROVIDER,
-    ADMIN_OFFER_REVIEW_PORT_PROVIDER,
-    ADMIN_TOP_BRANDS_PORT_PROVIDER,
-    ADMIN_OFFER_SAVE_PORT_PROVIDER,
     ADMIN_CATEGORY_PORT_PROVIDER,
+    ADMIN_CONVERSION_PORT_PROVIDER,
+    ADMIN_CURATED_LISTS_PORT_PROVIDER,
     ADMIN_DEEP_LINK_LIST_PORT_PROVIDER,
+    ADMIN_MONEY_PORT_PROVIDER,
     ADMIN_MYCASHBACK_USERS_PORT_PROVIDER,
+    ADMIN_OFFER_REVIEW_PORT_PROVIDER,
+    ADMIN_OFFER_SAVE_PORT_PROVIDER,
+    ADMIN_TOP_BRANDS_PORT_PROVIDER,
+    ADMIN_WITHDRAW_PORT_PROVIDER,
+    // #6402 Part 19: AdminService takes the accounts port and the
+    // transaction runner, as AdminModule provides them.
+    ADMIN_ACCOUNTS_PORT_PROVIDER,
+    TRANSACTION_PORT_PROVIDER,
     RolesGuard,
     ProgrammeRulesService,
     PROGRAMME_RULES_PORT_PROVIDER,

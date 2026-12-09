@@ -11,6 +11,7 @@ import { RolesGuard } from 'src/admin/roles.guard';
 import { ADMIN_GEO_OUT_OF_SCOPE } from 'src/admin/scope/admin-geo-scope';
 import { AdminRegion } from 'src/admin/scope/admin-region.schema';
 import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
+import { ADMIN_SCOPE_PORT_PROVIDER } from 'src/admin/scope/admin-scope.mongo.adapter';
 import { UserAdmin } from 'src/admin/user-admin/schemas/user-admin.schema';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
@@ -24,6 +25,7 @@ import { UserService } from 'src/user/user.service';
 import { AdminMemberErasureService } from './admin-member-erasure.service';
 import { UserContactOtp } from './schemas/user-contact-otp.schema';
 import { UserContactOtpService } from './user-contact-otp.service';
+import { USER_CONTACT_OTP_PORT_PROVIDER } from './user-contact-otp.mongo.adapter';
 import { WithdrawController } from './withdraw.controller';
 import { WithdrawService } from './withdraw.service';
 
@@ -111,7 +113,9 @@ describe('the contact routes refuse an erased member after the admin scope (#442
       controllers: [WithdrawController],
       providers: [
         UserContactOtpService,
+        USER_CONTACT_OTP_PORT_PROVIDER,
         AdminScopeService,
+        ADMIN_SCOPE_PORT_PROVIDER,
         {
           provide: getModelToken(AdminRegion.name),
           useValue: adminRegionModel,
@@ -215,4 +219,40 @@ describe('the contact routes refuse an erased member after the admin scope (#442
       expect(emailService.sendOtp).not.toHaveBeenCalled();
     },
   );
+
+  it('given an active in-scope Thai member > then email OTP send and email change return 400 ADMIN_EMAIL_SAVE_DISABLED (#6335)', async () => {
+    adminCountry = 'TH';
+    userModel.findById.mockReturnValueOnce({
+      exec: jest.fn().mockResolvedValue({
+        _id: new Types.ObjectId(MEMBER_ID),
+        market: 'TH',
+        email: 'old@example.com',
+        id_firebase: 'line_U1',
+      }),
+    });
+
+    const otpRes = await request(app.getHttpServer())
+      .post('/withdraw/send-user-contact-otp')
+      .send({ userId: MEMBER_ID, channel: 'email', target: 'new@example.com' })
+      .expect(400);
+    expect(otpRes.body.code).toBe('ADMIN_EMAIL_SAVE_DISABLED');
+    expect(otpModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(emailService.sendOtp).not.toHaveBeenCalled();
+
+    userModel.findById.mockReturnValueOnce({
+      exec: jest.fn().mockResolvedValue({
+        _id: new Types.ObjectId(MEMBER_ID),
+        market: 'TH',
+        email: 'old@example.com',
+        id_firebase: 'line_U1',
+      }),
+    });
+
+    const saveRes = await request(app.getHttpServer())
+      .post('/withdraw/update-withdraw-user')
+      .send({ userId: MEMBER_ID, emails: ['new@example.com'] })
+      .expect(400);
+    expect(saveRes.body.code).toBe('ADMIN_EMAIL_SAVE_DISABLED');
+    expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
 });

@@ -1,0 +1,148 @@
+{
+  "call": {
+    "helper": "mergedKeyOwners",
+    "members": [
+      "TEXT",
+      "BLANK",
+      "NUMBER",
+      "OBJECT"
+    ],
+    "session": "none"
+  },
+  "output": {
+    "TEXT": {
+      "answer": [
+        {
+          "$oid": "639909000000000000000006"
+        }
+      ]
+    },
+    "BLANK": {
+      "answer": [
+        {
+          "$oid": "639909000000000000000007"
+        }
+      ]
+    },
+    "NUMBER": {
+      "answer": [
+        {
+          "$oid": "639909000000000000000008"
+        }
+      ]
+    },
+    "OBJECT": {
+      "answer": [
+        {
+          "$oid": "639909000000000000000009"
+        }
+      ]
+    }
+  },
+  "effects": {
+    "mongo": {
+      "commands": [
+        {
+          "command": "find",
+          "session": "implicit",
+          "body": {
+            "find": "users",
+            "filter": {
+              "_id": {
+                "$oid": "639909000000000000000006"
+              }
+            },
+            "projection": {
+              "_id": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        },
+        {
+          "command": "find",
+          "session": "implicit",
+          "body": {
+            "find": "users",
+            "filter": {
+              "_id": {
+                "$oid": "639909000000000000000007"
+              }
+            },
+            "projection": {
+              "_id": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        },
+        {
+          "command": "find",
+          "session": "implicit",
+          "body": {
+            "find": "users",
+            "filter": {
+              "_id": {
+                "$oid": "639909000000000000000008"
+              }
+            },
+            "projection": {
+              "_id": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        },
+        {
+          "command": "find",
+          "session": "implicit",
+          "body": {
+            "find": "users",
+            "filter": {
+              "_id": {
+                "$oid": "639909000000000000000009"
+              }
+            },
+            "projection": {
+              "_id": {
+                "$numberInt": "1"
+              },
+              "merged_into_user_id": {
+                "$numberInt": "1"
+              }
+            },
+            "limit": {
+              "$numberInt": "1"
+            },
+            "singleBatch": true
+          }
+        }
+      ],
+      "rows": {
+        "users": [],
+        "p9_rollback_markers": []
+      }
+    }
+  }
+}

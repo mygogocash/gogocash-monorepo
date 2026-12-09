@@ -11,6 +11,8 @@ import { resolveMarketAvailability } from '@gogocash/contracts';
 
 import { MarketAvailabilityService } from '../src/market-availability/market-availability.service';
 import { WithdrawService } from '../src/withdraw/withdraw.service';
+import { WITHDRAW_READ_PORT_PROVIDER } from '../src/withdraw/withdraw-read.mongo.adapter';
+import { WITHDRAW_STORE_PORT_PROVIDER } from '../src/withdraw/withdraw-store.mongo.adapter';
 import { User, UserSchema } from '../src/user/schemas/user.schema';
 import {
   Withdraw,
@@ -165,6 +167,8 @@ suite('checkWithdraw — real Mongo aggregation (#36)', () => {
       ],
       providers: [
         WithdrawService,
+        WITHDRAW_STORE_PORT_PROVIDER,
+        WITHDRAW_READ_PORT_PROVIDER,
         { provide: InvolveService, useValue: {} },
         { provide: PointService, useValue: {} },
         // WithdrawService now dispatches an email on approval

@@ -8,6 +8,7 @@ import type {
 } from 'src/media/stored-media.service';
 
 import type { QuestBannerKey } from './quest-media.validation';
+import { MongoQuestMediaWriteAdapter } from './quest-media-write.mongo.adapter';
 import {
   questMediaPayloadHash,
   QuestMediaWriteService,
@@ -88,10 +89,12 @@ describe('QuestMediaWriteService', () => {
       runForKey: jest.fn().mockResolvedValue(undefined),
     };
     service = new QuestMediaWriteService(
-      commandModel as never,
-      questModel as never,
       media as never,
       cleanup as never,
+      new MongoQuestMediaWriteAdapter(
+        commandModel as never,
+        questModel as never,
+      ),
     );
   });
 
@@ -214,7 +217,7 @@ describe('QuestMediaWriteService', () => {
         };
       },
     );
-    const session = { id: 'config-session' };
+    const session = { id: 'config-session', transaction: { isActive: true } };
     const commitFence = jest.fn(async (commit) =>
       commit(
         { has_outbox: false, has_progress: false, has_award: false },
@@ -351,7 +354,7 @@ describe('QuestMediaWriteService', () => {
 
     it('inside the fence session > given the upsert meets a duplicate > then it leaves the commit callback and the save answers 409', async () => {
       questModel.findOneAndUpdate.mockRejectedValue(duplicate);
-      const session = { id: 'config-session' };
+      const session = { id: 'config-session', transaction: { isActive: true } };
       const leftCallback: unknown[] = [];
       const commitFence = jest.fn(async (commit) => {
         try {
@@ -385,7 +388,10 @@ describe('QuestMediaWriteService', () => {
       });
       questModel.findOneAndUpdate.mockRejectedValue(writeConflict);
       const commitFence = jest.fn(async (commit) =>
-        commit(NO_TASK_STATE, { id: 'config-session' }),
+        commit(NO_TASK_STATE, {
+          id: 'config-session',
+          transaction: { isActive: true },
+        }),
       );
 
       await expect(

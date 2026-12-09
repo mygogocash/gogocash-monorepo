@@ -7,6 +7,7 @@ import {
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
 import { AdminScopeService } from '../scope/admin-scope.service';
+import { MongoAdminScopeAdapter } from '../scope/admin-scope.mongo.adapter';
 import { MembershipController } from './membership.controller';
 
 /** A request as AuthAdminGuard leaves it (jwt-auth-admin.guard.ts). */
@@ -330,7 +331,9 @@ describe('MembershipController tier writes through the real scope service (#5287
     const controller = new MembershipController(
       service as never,
       {} as never,
-      new AdminScopeService(regionModel as never, {} as never),
+      new AdminScopeService(
+        new MongoAdminScopeAdapter(regionModel as never, {} as never),
+      ),
     );
     return { service, controller };
   }

@@ -3,6 +3,7 @@ import { JwtService } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
+import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
 import { AdminRoleModule } from 'src/admin/roles/admin-role.module';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
@@ -11,6 +12,8 @@ import { AuthModule } from 'src/auth/auth.module';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { OptionalFirebaseAuthGuard } from 'src/auth/optional-firebase-auth.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { DataAccessModule } from 'src/data-access/data-access.module';
+import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 
 import {
@@ -34,16 +37,22 @@ import {
   SponsoredMission,
   SponsoredMissionSchema,
 } from './schemas/sponsored-mission.schema';
-import { SPONSOR_ADMIN_PORT_PROVIDER } from './sponsor-admin.mongo.adapter';
+import { MongoSponsorAdminAdapter } from './sponsor-admin.mongo.adapter';
+import { SponsorAdminPort } from './sponsor-admin.port';
+import { PostgresSponsorAdminAdapter } from './sponsor-admin.postgres.adapter';
 import { SponsorAdminController } from './sponsor.admin.controller';
 import { SponsorAttributionModule } from './sponsor-attribution.module';
 import { SponsorGoController } from './sponsor-go.controller';
+import { MongoSponsorGoAdapter } from './sponsor-go.mongo.adapter';
+import { SponsorGoPort } from './sponsor-go.port';
+import { PostgresSponsorGoAdapter } from './sponsor-go.postgres.adapter';
 import { SponsorGoService } from './sponsor-go.service';
-import { SPONSOR_GO_PORT_PROVIDER } from './sponsor-go.mongo.adapter';
 import { SponsorMissionsController } from './sponsor-missions.controller';
 import { SponsorPartnerEventsController } from './sponsor-partner-events.controller';
+import { MongoSponsorPartnerEventsAdapter } from './sponsor-partner-events.mongo.adapter';
+import { SponsorPartnerEventsPort } from './sponsor-partner-events.port';
+import { PostgresSponsorPartnerEventsAdapter } from './sponsor-partner-events.postgres.adapter';
 import { SponsorPartnerEventsService } from './sponsor-partner-events.service';
-import { SPONSOR_PARTNER_EVENTS_PORT_PROVIDER } from './sponsor-partner-events.mongo.adapter';
 import { SponsorService } from './sponsor.service';
 import { TrackingTapModule } from 'src/tracking-tap/tracking-tap.module';
 
@@ -62,7 +71,9 @@ import { TrackingTapModule } from 'src/tracking-tap/tracking-tap.module';
 @Module({
   imports: [
     AuthModule,
+    DataAccessModule,
     AdminRoleModule,
+    AdminScopeModule,
     AdminActivityModule,
     forwardRef(() => AffiliateModule),
     SponsorAttributionModule,
@@ -85,11 +96,23 @@ import { TrackingTapModule } from 'src/tracking-tap/tracking-tap.module';
     SponsorPartnerEventsController,
   ],
   providers: [
-    SPONSOR_ADMIN_PORT_PROVIDER,
+    ...createStorePortProvider(
+      SponsorAdminPort,
+      MongoSponsorAdminAdapter,
+      (pool) => new PostgresSponsorAdminAdapter(pool),
+    ),
     SponsorService,
-    SPONSOR_GO_PORT_PROVIDER,
+    ...createStorePortProvider(
+      SponsorGoPort,
+      MongoSponsorGoAdapter,
+      (pool) => new PostgresSponsorGoAdapter(pool),
+    ),
     SponsorGoService,
-    SPONSOR_PARTNER_EVENTS_PORT_PROVIDER,
+    ...createStorePortProvider(
+      SponsorPartnerEventsPort,
+      MongoSponsorPartnerEventsAdapter,
+      (pool) => new PostgresSponsorPartnerEventsAdapter(pool),
+    ),
     SponsorPartnerEventsService,
     JwtService,
     AuthAdminGuard,

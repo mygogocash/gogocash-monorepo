@@ -1,11 +1,18 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
+import type { Provider } from '@nestjs/common';
 import { MODULE_METADATA } from '@nestjs/common/constants';
 import { Test } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
+import type { Pool } from 'pg';
 
+import {
+  DataAccessModule,
+  POSTGRES_POOL,
+} from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { Offer } from 'src/offer/schemas/offer.schema';
 
 import { GototrackModule } from './gototrack.module';
@@ -14,6 +21,7 @@ import {
   MongoGototrackAdapter,
 } from './gototrack.mongo.adapter';
 import { GototrackPort } from './gototrack.port';
+import { PostgresGototrackAdapter } from './gototrack.postgres.adapter';
 import { GototrackService } from './gototrack.service';
 import { GototrackActivationEvent } from './schemas/gototrack-activation-event.schema';
 import { GototrackDetectionEvent } from './schemas/gototrack-detection-event.schema';
@@ -38,6 +46,65 @@ describe('GototrackModule wiring (#6398 Part 6)', () => {
     expect(
       Reflect.getMetadata(MODULE_METADATA.EXPORTS, GototrackModule),
     ).toEqual(expect.arrayContaining([GototrackService]));
+    expect(imports()).toEqual(expect.arrayContaining([DataAccessModule]));
+  });
+
+  it('switches GototrackPort between Mongo and Postgres based on DATA_STORE', async () => {
+    const providers =
+      (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, GototrackModule) as
+        Provider[] | undefined) ?? [];
+    const storeProviders = providers.filter(
+      (provider) =>
+        provider === MongoGototrackAdapter ||
+        (typeof provider === 'object' &&
+          'provide' in provider &&
+          provider.provide === GototrackPort),
+    );
+    const modelProviders = MODEL_NAMES.map((name) => ({
+      provide: getModelToken(name),
+      useValue: labelledModels()[name],
+    }));
+
+    const originalDataStore = process.env.DATA_STORE;
+    const originalPostgresUrl = process.env.POSTGRES_URL;
+    try {
+      delete process.env.DATA_STORE;
+      const mongoRef = await Test.createTestingModule({
+        providers: [...storeProviders, ...modelProviders],
+      }).compile();
+      expect(mongoRef.get(GototrackPort)).toBeInstanceOf(MongoGototrackAdapter);
+
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL = [
+        'postgresql://test_user',
+        ':test_password',
+        '@db.example.test:5432/gogocash?sslmode=verify-full',
+      ].join('');
+      const fakePool = { query: jest.fn() } as unknown as Pool;
+      const pgRef = await Test.createTestingModule({
+        providers: [
+          { provide: POSTGRES_POOL, useValue: fakePool },
+          ...storeProviders,
+          ...modelProviders,
+        ],
+      }).compile();
+      expect(pgRef.get(GototrackPort)).toBeInstanceOf(PostgresGototrackAdapter);
+
+      await expect(
+        Test.createTestingModule({
+          providers: [
+            { provide: POSTGRES_POOL, useValue: null },
+            ...storeProviders,
+            ...modelProviders,
+          ],
+        }).compile(),
+      ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
+    } finally {
+      if (originalDataStore === undefined) delete process.env.DATA_STORE;
+      else process.env.DATA_STORE = originalDataStore;
+      if (originalPostgresUrl === undefined) delete process.env.POSTGRES_URL;
+      else process.env.POSTGRES_URL = originalPostgresUrl;
+    }
   });
 
   it("lists GototrackModule on the data-access layer's lint registry", () => {

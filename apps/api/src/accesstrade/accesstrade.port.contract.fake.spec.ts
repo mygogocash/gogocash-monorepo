@@ -141,8 +141,11 @@ class MemoryModel {
       )
     ) {
       return Promise.reject(
-        new Error(
-          'E11000 duplicate key (affiliate_destination_identity_unique_v1)',
+        Object.assign(
+          new Error(
+            'E11000 duplicate key (affiliate_destination_identity_unique_v1)',
+          ),
+          { code: 11000 },
         ),
       );
     }

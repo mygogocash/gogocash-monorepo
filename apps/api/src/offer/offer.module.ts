@@ -5,7 +5,7 @@ import { OfferService } from './offer.service';
 import { OfferController } from './offer.controller';
 import { MongooseModule } from '@nestjs/mongoose';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
-import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
+import { BrandReadModule } from 'src/brand/brand-read.module';
 import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
 import {
   TrackingTap,
@@ -34,17 +34,22 @@ import {
   TopBrandConfig,
   TopBrandConfigSchema,
 } from './schemas/top-brand-config.schema';
-import { TOP_BRAND_MEMBERSHIP_PORT_PROVIDER } from './top-brand-membership.mongo.adapter';
+import { MongoTopBrandMembershipAdapter } from './top-brand-membership.mongo.adapter';
 import { TopBrandMembershipPort } from './top-brand-membership.port';
+import { PostgresTopBrandMembershipAdapter } from './top-brand-membership.postgres.adapter';
 import {
   LandingRailConfig,
   LandingRailConfigSchema,
 } from './schemas/landing-rail-config.schema';
 import { LandingRailMarketIndexReporter } from './landing-rail-market-index.reporter';
 import { MISSING_ORDER_CLAIM_PORT_PROVIDER } from './missing-order-claim.mongo.adapter';
-import { OFFER_BROWSE_READ_PORT_PROVIDER } from './offer-browse-read.mongo.adapter';
+import { MongoOfferBrowseReadAdapter } from './offer-browse-read.mongo.adapter';
+import { OfferBrowseReadPort } from './offer-browse-read.port';
+import { PostgresOfferBrowseReadAdapter } from './offer-browse-read.postgres.adapter';
 import { OFFER_CATALOGUE_READ_PORT_PROVIDER } from './offer-catalogue-read.mongo.adapter';
-import { OFFER_CATEGORY_READ_PORT_PROVIDER } from './offer-category-read.mongo.adapter';
+import { MongoOfferCategoryReadAdapter } from './offer-category-read.mongo.adapter';
+import { OfferCategoryReadPort } from './offer-category-read.port';
+import { PostgresOfferCategoryReadAdapter } from './offer-category-read.postgres.adapter';
 import { OFFER_COUPON_READ_PORT_PROVIDER } from './offer-coupon-read.mongo.adapter';
 import { OFFER_COUPON_WRITE_PORT_PROVIDER } from './offer-coupon-write.mongo.adapter';
 import { OFFER_CREATE_PORT_PROVIDER } from './offer-create.mongo.adapter';
@@ -87,10 +92,14 @@ import {
   SearchBlacklistSchema,
 } from 'src/admin/search/schemas/blacklist.schema';
 import { CouponInsightsController } from './coupon-insights.controller';
-import { COUPON_INSIGHTS_PORT_PROVIDER } from './coupon-insights.mongo.adapter';
+import { MongoCouponInsightsAdapter } from './coupon-insights.mongo.adapter';
+import { CouponInsightsPort } from './coupon-insights.port';
+import { PostgresCouponInsightsAdapter } from './coupon-insights.postgres.adapter';
 import { CouponInsightsService } from './coupon-insights.service';
 import { HomeFeedController } from './home-feed.controller';
-import { HOME_FEED_PORT_PROVIDER } from './home-feed.mongo.adapter';
+import { MongoHomeFeedAdapter } from './home-feed.mongo.adapter';
+import { HomeFeedPort } from './home-feed.port';
+import { PostgresHomeFeedAdapter } from './home-feed.postgres.adapter';
 import { HomeFeedService } from './home-feed.service';
 import {
   InvolveCampaign,
@@ -105,6 +114,7 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
 import { AdminRoleModule } from 'src/admin/roles/admin-role.module';
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
 import { DataAccessModule } from 'src/data-access/data-access.module';
+import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
 import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 
 @Module({
@@ -123,12 +133,12 @@ import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.ada
     // TasksService (the offer-sync cron) injects OfferPendingReviewAlertService.
     OpsAlertModule,
     CountriesModule,
+    BrandReadModule,
     // The member check of `POST /offer/my-offers` reads through UserReadPort
     // (#6463 Part 11, #6399 Part 0).
     UserDataModule,
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
-      { name: Brand.name, schema: BrandSchema },
       {
         name: Deeplink.name,
         schema: DeeplinkSchema,
@@ -178,20 +188,36 @@ import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.ada
     // The curated Top brands config and the offers' `extra_store` flag
     // (#6463 Part 6). AdminService still reaches them through the model-first
     // bridge in top-brand-membership.ts until #6402.
-    TOP_BRAND_MEMBERSHIP_PORT_PROVIDER,
+    ...createStorePortProvider(
+      TopBrandMembershipPort,
+      MongoTopBrandMembershipAdapter,
+      (pool) => new PostgresTopBrandMembershipAdapter(pool),
+    ),
     // Startup index backfill and the legacy offer_id_1 drop (#6463 Part 7).
     OFFER_STORAGE_PORT_PROVIDER,
     // The category lists, the extra-store and extra-point lists, the
-    // claim-brand options and the category summary counts (#6463 Part 9).
-    OFFER_CATEGORY_READ_PORT_PROVIDER,
+    // claim-brand options and the category summary counts (#6463 Part 9). The
+    // catalogue port also answers the shown names of a member's linked offers
+    // (Part 11), and the current GGQ quest and a member's links page (Part 18).
+    ...createStorePortProvider(
+      OfferCategoryReadPort,
+      MongoOfferCategoryReadAdapter,
+      (pool) => new PostgresOfferCategoryReadAdapter(pool),
+    ),
     OFFER_CATALOGUE_READ_PORT_PROVIDER,
     // The browse list and its count, the market dedupe candidates, the
     // mintability lookup, the shop page and the admin detail (#6463 Part 10).
-    OFFER_BROWSE_READ_PORT_PROVIDER,
+    ...createStorePortProvider(
+      OfferBrowseReadPort,
+      MongoOfferBrowseReadAdapter,
+      (pool) => new PostgresOfferBrowseReadAdapter(pool),
+    ),
     // A member's favorites: the toggle, the list and its count (#6463 Part 11).
     OFFER_FAVORITE_PORT_PROVIDER,
     // A member's missing-order claims: the open-claim check, the tap a claim
-    // copies, the write, and the list with its count (#6463 Part 12).
+    // copies, the write, and the list with its count (#6463 Part 12); also the
+    // member a claim is filed for and the member's conversions that may hold
+    // the order (#3094, Part 18).
     MISSING_ORDER_CLAIM_PORT_PROVIDER,
     // The coupon reads that open no transaction: the admin list and its
     // country scope, a shop's public coupons, the browse and the brand card
@@ -218,14 +244,22 @@ import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.ada
     SpecificPageBannerMarketIndexReporter,
     // The coupon insights: the public view and copy facts, a confirmed
     // redemption with its counter, and the admin's metrics page (#6463 Part 14).
-    COUPON_INSIGHTS_PORT_PROVIDER,
+    ...createStorePortProvider(
+      CouponInsightsPort,
+      MongoCouponInsightsAdapter,
+      (pool) => new PostgresCouponInsightsAdapter(pool),
+    ),
     CouponInsightsService,
     AuthAdminGuard,
     RolesGuard,
     RateLimitGuard,
     JwtService,
     TasksService,
-    HOME_FEED_PORT_PROVIDER,
+    ...createStorePortProvider(
+      HomeFeedPort,
+      MongoHomeFeedAdapter,
+      (pool) => new PostgresHomeFeedAdapter(pool),
+    ),
     HomeFeedService,
     OFFER_CASHBACK_ALLOWED_PORT_PROVIDER,
     BRAND_NAME_LOOKUP_PORT_PROVIDER,

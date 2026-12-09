@@ -27,6 +27,8 @@ import {
   type AdminV2FindCampaignFound,
 } from "@gogocash/contracts";
 
+import { escapeRegExp } from "@/lib/securityPrimitives";
+
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 
 const h = vi.hoisted(() => ({
@@ -725,12 +727,7 @@ describe("Create brand, boards 4A to 4F (#3513)", () => {
     await user.click(screen.getByRole("button", { name: "Get info" }));
     expect(
       await screen.findByText(
-        new RegExp(
-          ADMIN_V2_FIND_CAMPAIGN_NOT_SUPPORTED_MESSAGE.replace(
-            /[().]/g,
-            "\\$&",
-          ),
-        ),
+        new RegExp(escapeRegExp(ADMIN_V2_FIND_CAMPAIGN_NOT_SUPPORTED_MESSAGE)),
       ),
     ).toBeTruthy();
     expect(

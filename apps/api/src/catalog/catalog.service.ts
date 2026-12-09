@@ -6,10 +6,11 @@ import {
   Optional,
 } from '@nestjs/common';
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
-import { InjectModel } from '@nestjs/mongoose';
-import { ClientSession, Model, QueryFilter, Types } from 'mongoose';
+import { ClientSession, Types } from 'mongoose';
 
-import { Brand } from '../brand/schemas/brand.schema';
+import { BrandReadPort } from '../brand/brand-read.port';
+import { BrandWritePort } from '../brand/brand-write.port';
+import type { Brand } from '../brand/schemas/brand.schema';
 import { projectBrandPresentation } from '../brand/brand-presentation';
 import { toPublicBrand } from '../brand/public-brand';
 import {
@@ -20,17 +21,16 @@ import {
   UpdateCatalogProductDto,
   UpdateShopDto,
 } from './dto/catalog.dto';
+import { mongoTokenFor } from 'src/data-access/transaction.mongo.adapter';
 import {
-  mongoCaseInsensitiveRegex,
-  mongoEq,
-  mongoFilter,
-  mongoSetUpdate,
   normalizeSlugSegment,
   requireObjectId,
   requireOneOf,
   requireTrimmedString,
 } from 'src/common/mongo-query';
 import { CatalogBanner } from './schemas/catalog-banner.schema';
+import { CatalogBannersPort } from './catalog-banners.port';
+import { CatalogProductsPort } from './catalog-products.port';
 import type { CatalogBannerPlacement } from './schemas/catalog-banner.schema';
 import { CatalogProduct } from './schemas/catalog-product.schema';
 import { catalogProductChanged } from './catalog-product-conflict';
@@ -46,13 +46,11 @@ import {
   toPublicCatalogBanner,
   toPublicCatalogProduct,
 } from './public-catalog';
-import { Offer } from '../offer/schemas/offer.schema';
 import {
   HQ_ACCESS,
   activityGeoMetadata,
   assertBrandMutable,
   assertCanMutateGlobal,
-  countrySetInClause,
   isHqCountrySet,
   tokensFromOffer,
   type AdminGeoAccess,
@@ -63,13 +61,10 @@ type Actor = { userId?: string; email?: string };
 @Injectable()
 export class CatalogService {
   constructor(
-    @InjectModel(CatalogBanner.name)
-    private readonly bannerModel: Model<CatalogBanner>,
-    @InjectModel(CatalogProduct.name)
-    private readonly productModel: Model<CatalogProduct>,
-    @InjectModel(Brand.name) private readonly brandModel: Model<Brand>,
-    @InjectModel(Offer.name)
-    private readonly offerModel?: Model<Offer>,
+    private readonly banners: CatalogBannersPort,
+    private readonly products: CatalogProductsPort,
+    private readonly brandRead: BrandReadPort,
+    private readonly brandWrite: BrandWritePort,
     @Optional() private readonly adminActivity?: AdminActivityService,
   ) {}
 
@@ -88,35 +83,19 @@ export class CatalogService {
 
   async listPublishedBanners(query: ListCatalogDto = {}) {
     const now = new Date();
-    const filter: QueryFilter<CatalogBanner> = {
-      status: 'published',
-      $and: [
-        {
-          $or: [
-            { starts_at: { $exists: false } },
-            { starts_at: { $lte: now } },
-          ],
-        },
-        { $or: [{ ends_at: { $exists: false } }, { ends_at: { $gte: now } }] },
-      ],
-    };
-    if (query.placement)
-      filter.placement = this.toBannerPlacement(query.placement);
-    if (query.locale) {
-      const locale = requireOneOf(
-        query.locale,
-        ['en', 'th', 'all'] as const,
-        'locale',
-      );
-      filter.locale = { $in: ['all', locale] };
-    }
+    const placement = query.placement
+      ? this.toBannerPlacement(query.placement)
+      : undefined;
+    const locale = query.locale
+      ? requireOneOf(query.locale, ['en', 'th', 'all'] as const, 'locale')
+      : undefined;
 
-    const banners = await this.bannerModel
-      .find(mongoFilter(filter))
-      .sort({ priority: -1, createdAt: -1 })
-      .limit(Math.min(query.limit || 10, 50))
-      .lean()
-      .exec();
+    const banners = await this.banners.listPublished({
+      now,
+      placement,
+      locale,
+      limit: Math.min(query.limit || 10, 50),
+    });
     // Public, no-login route: the stored banner carries `created_by` and
     // `updated_by` (admin email) and scheduling fields, so only the
     // allowlist leaves.
@@ -126,19 +105,14 @@ export class CatalogService {
   }
 
   async listPublishedProducts(query: ListCatalogDto = {}) {
-    const filter = this.publishedProductFilter();
-    if (query.shop_slug)
-      filter.shop_slug = mongoEq(normalizeSlugSegment(query.shop_slug));
-    if (query.search) {
-      filter.title = mongoCaseInsensitiveRegex(query.search);
-    }
-
-    const products = await this.productModel
-      .find(mongoFilter(filter))
-      .sort({ published_at: -1, createdAt: -1 })
-      .limit(Math.min(query.limit || 20, 100))
-      .lean()
-      .exec();
+    const products = await this.products.listPublished({
+      now: new Date(),
+      shopSlug: query.shop_slug
+        ? normalizeSlugSegment(query.shop_slug)
+        : undefined,
+      search: query.search || undefined,
+      limit: Math.min(query.limit || 20, 100),
+    });
     // Public, no-login route: same allowlist as the product detail.
     return products.map((product) =>
       toPublicCatalogProduct(product as CatalogProduct),
@@ -146,16 +120,10 @@ export class CatalogService {
   }
 
   async getPublishedProduct(slug: string) {
-    const product = await this.productModel
-      .findOne(
-        mongoFilter(
-          this.publishedProductFilter({
-            slug: mongoEq(normalizeSlugSegment(slug)),
-          }),
-        ),
-      )
-      .lean()
-      .exec();
+    const product = await this.products.findPublishedBySlug({
+      now: new Date(),
+      slug: normalizeSlugSegment(slug),
+    });
     if (!product) throw new NotFoundException('Product not found');
     // Public, no-login route: the stored product carries `created_by` and
     // `updated_by` (admin email), so only the allowlist leaves.
@@ -163,36 +131,23 @@ export class CatalogService {
   }
 
   async listPublishedShops(query: ListCatalogDto = {}) {
-    const filter: QueryFilter<Brand> = {
-      disabled: false,
-      shop_visible: true,
-      shop_status: 'published',
-    };
-    if (query.search) {
-      filter.brand_name = mongoCaseInsensitiveRegex(query.search);
-    }
-
-    const shops = await this.brandModel
-      .find(mongoFilter(filter))
-      .sort({ brand_name: 1 })
-      .limit(Math.min(query.limit || 20, 100))
-      .lean()
-      .exec();
+    const shops = await this.brandRead.listPublishedShops({
+      search: query.search || undefined,
+      limit: Math.min(query.limit || 20, 100),
+    });
     // Public, no-login route: the stored Brand carries admin-only fields
     // (`main_links[].set_by`, audit timestamps), so only the allowlist leaves.
-    return shops.map((shop) => toPublicBrand(shop as Brand));
+    return shops.map((shop) => toPublicBrand(shop));
   }
 
   listAdminBanners(query: ListCatalogDto = {}) {
-    const filter: QueryFilter<CatalogBanner> = {};
-    if (query.placement)
-      filter.placement = this.toBannerPlacement(query.placement);
-    return this.bannerModel
-      .find(mongoFilter(filter))
-      .sort({ updatedAt: -1 })
-      .limit(Math.min(query.limit || 50, 100))
-      .lean()
-      .exec();
+    const placement = query.placement
+      ? this.toBannerPlacement(query.placement)
+      : undefined;
+    return this.banners.listForAdmin({
+      placement,
+      limit: Math.min(query.limit || 50, 100),
+    });
   }
 
   async createBanner(
@@ -202,7 +157,7 @@ export class CatalogService {
   ) {
     assertCanMutateGlobal(access);
     this.assertValidSchedule(dto.starts_at, dto.ends_at);
-    return this.bannerModel.create({
+    return this.banners.create({
       ...dto,
       created_by: actor?.email || actor?.userId,
       updated_by: actor?.email || actor?.userId,
@@ -220,14 +175,10 @@ export class CatalogService {
     assertCanMutateGlobal(access);
     this.assertObjectId(id);
     this.assertValidSchedule(dto.starts_at, dto.ends_at);
-    const updated = await this.bannerModel
-      .findByIdAndUpdate(
-        requireObjectId(id),
-        mongoSetUpdate(this.buildBannerSetFields(dto, actor)),
-        { returnDocument: 'after' },
-      )
-      .lean()
-      .exec();
+    const updated = await this.banners.update(
+      requireObjectId(id),
+      this.buildBannerSetFields(dto, actor),
+    );
     if (!updated) throw new NotFoundException('Banner not found');
     return updated;
   }
@@ -245,23 +196,16 @@ export class CatalogService {
     query: ListCatalogDto = {},
     access: AdminGeoAccess = HQ_ACCESS,
   ) {
-    const filter: QueryFilter<CatalogProduct> = {};
-    if (query.shop_slug)
-      filter.shop_slug = mongoEq(normalizeSlugSegment(query.shop_slug));
-    if (query.search) {
-      filter.title = mongoCaseInsensitiveRegex(query.search);
-    }
     const brandScope = await this.scopedCatalogBrandIds(access);
     if (brandScope === 'empty') return [];
-    if (brandScope !== 'all') {
-      filter.brand_id = { $in: brandScope };
-    }
-    return this.productModel
-      .find(mongoFilter(filter))
-      .sort({ updatedAt: -1 })
-      .limit(Math.min(query.limit || 50, 100))
-      .lean()
-      .exec();
+    return this.products.listForAdmin({
+      shopSlug: query.shop_slug
+        ? normalizeSlugSegment(query.shop_slug)
+        : undefined,
+      search: query.search || undefined,
+      brandIds: brandScope === 'all' ? undefined : brandScope,
+      limit: Math.min(query.limit || 50, 100),
+    });
   }
 
   async createProduct(
@@ -303,9 +247,7 @@ export class CatalogService {
       created_by: actor?.email || actor?.userId,
       updated_by: actor?.email || actor?.userId,
     };
-    const created = session
-      ? (await this.productModel.create([document], { session }))[0]!
-      : await this.productModel.create(document);
+    const created = await this.products.create(document, session ?? null);
     if (!session) {
       await this.recordCatalogWriteActivity(
         actor,
@@ -328,10 +270,7 @@ export class CatalogService {
   ) {
     this.assertObjectId(id);
     const loadedVersion = this.loadedProductVersion(dto.expected_updated_at);
-    const existing = await this.productModel
-      .findById(requireObjectId(id))
-      .lean()
-      .exec();
+    const existing = await this.products.findById(requireObjectId(id));
     if (!existing) throw new NotFoundException('Product not found');
     await this.assertCatalogBrandMutable(String(existing.brand_id), access);
     if (dto.brand_id) {
@@ -361,20 +300,14 @@ export class CatalogService {
     // #4369: a save made against a version lands only while the product is
     // still at that version. The check rides in the update's own filter, so
     // no other write can land between the check and the save.
-    const updated = await this.productModel
-      .findOneAndUpdate(
-        mongoFilter({
-          _id: requireObjectId(id),
-          ...(loadedVersion ? { updatedAt: loadedVersion } : {}),
-        }),
-        mongoSetUpdate(fields),
-        { returnDocument: 'after' },
-      )
-      .lean()
-      .exec();
+    const updated = await this.products.updateAtVersion({
+      id: requireObjectId(id),
+      ...(loadedVersion ? { expectedUpdatedAt: loadedVersion } : {}),
+      set: fields,
+    });
     if (!updated) {
       const current = loadedVersion
-        ? await this.productModel.findById(requireObjectId(id)).lean().exec()
+        ? await this.products.findById(requireObjectId(id))
         : null;
       if (current) throw catalogProductChanged(current);
       throw new NotFoundException('Product not found');
@@ -427,26 +360,16 @@ export class CatalogService {
     access: AdminGeoAccess,
     options: { shopsOnly: boolean },
   ) {
-    const filter: QueryFilter<Brand> = { disabled: false };
-    if (query.search) {
-      filter.brand_name = mongoCaseInsensitiveRegex(query.search);
-    }
-    if (options.shopsOnly) {
-      // Non-empty shop link name — brands without a shop stay off page 67.
-      filter.shop_slug = { $gt: '' };
-    }
     const brandScope = await this.scopedCatalogBrandIds(access);
     if (brandScope === 'empty') return [];
-    if (brandScope !== 'all') {
-      filter.$or = [{ is_global: true }, { _id: { $in: brandScope } }];
-    }
-    const shops = await this.brandModel
-      .find(mongoFilter(filter))
-      .sort({ updatedAt: -1, brand_name: 1 })
-      .limit(Math.min(query.limit || 50, 100))
-      .lean()
-      .exec();
-    return shops.map((shop) => projectBrandPresentation(shop as Brand));
+    const shops = await this.brandRead.listCatalogBrands({
+      search: query.search || undefined,
+      // Non-empty shop link name — brands without a shop stay off page 67.
+      shopsOnly: options.shopsOnly,
+      scopeBrandIds: brandScope === 'all' ? undefined : brandScope,
+      limit: Math.min(query.limit || 50, 100),
+    });
+    return shops.map((shop) => projectBrandPresentation(shop));
   }
 
   /**
@@ -466,17 +389,12 @@ export class CatalogService {
     if (!slug) {
       return { slug: '', available: false, reason: 'empty' as const };
     }
-    const filter: QueryFilter<Brand> = { shop_slug: mongoEq(slug) };
+    let exceptBrandId: Types.ObjectId | undefined;
     if (brandId) {
       this.assertObjectId(brandId);
-      filter._id = { $ne: requireObjectId(brandId) };
+      exceptBrandId = requireObjectId(brandId);
     }
-    const existing = await this.brandModel
-      .findOne(mongoFilter(filter))
-      .select('_id')
-      .lean()
-      .exec();
-    if (existing) {
+    if (await this.brandRead.hasShopSlugHolder(slug, exceptBrandId)) {
       return { slug, available: false, reason: 'taken' as const };
     }
     return { slug, available: true, reason: null };
@@ -499,26 +417,17 @@ export class CatalogService {
     this.assertObjectId(brandId);
     await this.assertCatalogBrandMutable(brandId, access);
     if (dto.shop_slug) {
-      const existing = await this.brandModel
-        .findOne(
-          mongoFilter({
-            shop_slug: mongoEq(this.normalizeSlug(dto.shop_slug)),
-            _id: { $ne: requireObjectId(brandId) },
-          }),
-        )
-        .lean()
-        .exec();
-      if (existing) throw new ConflictException('Shop slug already exists');
+      const taken = await this.brandRead.isShopSlugHeldByOtherBrand(
+        this.normalizeSlug(dto.shop_slug),
+        requireObjectId(brandId),
+      );
+      if (taken) throw new ConflictException('Shop slug already exists');
     }
 
-    const updated = await this.brandModel
-      .findByIdAndUpdate(
-        requireObjectId(brandId),
-        mongoSetUpdate(this.buildShopSetFields(dto, actor)),
-        { returnDocument: 'after' },
-      )
-      .lean()
-      .exec();
+    const updated = await this.brandWrite.setShopFields(
+      requireObjectId(brandId),
+      this.buildShopSetFields(dto, actor),
+    );
 
     if (!updated) throw new NotFoundException('Brand not found');
     await this.recordCatalogWriteActivity(
@@ -537,11 +446,8 @@ export class CatalogService {
     access: AdminGeoAccess,
   ): Promise<'all' | 'empty' | Types.ObjectId[]> {
     if (isHqCountrySet(access.countrySet)) return 'all';
-    if (access.countrySet.length === 0 || !this.offerModel) return 'empty';
-    const scopeClause = countrySetInClause(access.countrySet);
-    if (!scopeClause) return 'empty';
-    const eligible = await this.offerModel.distinct('brand_id', scopeClause);
-    return eligible.filter((id): id is Types.ObjectId => Boolean(id));
+    if (access.countrySet.length === 0) return 'empty';
+    return this.brandRead.listBrandIdsWithProgramsIn(access.countrySet);
   }
 
   private async assertCatalogBrandMutable(
@@ -551,19 +457,19 @@ export class CatalogService {
   ) {
     if (isHqCountrySet(access.countrySet)) return;
     this.assertObjectId(brandId);
-    let brandQuery = this.brandModel.findById(requireObjectId(brandId));
-    if (session) brandQuery = brandQuery.session(session);
-    const brand = await brandQuery.lean().exec();
+    // With a session, both reads join the transaction it runs (the Brand
+    // import approval's), as `assertBrandExists` does.
+    const tx = session ? mongoTokenFor(session) : undefined;
+    const brand = await this.brandRead.findCatalogBrand(
+      requireObjectId(brandId),
+      tx,
+    );
     if (!brand) throw new NotFoundException('Brand not found');
-    let variantTokens: string[] = [];
-    if (this.offerModel) {
-      let offersQuery = this.offerModel
-        .find({ brand_id: requireObjectId(brandId) })
-        .select('countries_iso countries');
-      if (session) offersQuery = offersQuery.session(session);
-      const variants = await offersQuery.lean().exec();
-      variantTokens = variants.flatMap((offer) => tokensFromOffer(offer));
-    }
+    const variants = await this.brandRead.listCatalogProgramCountries(
+      requireObjectId(brandId),
+      tx,
+    );
+    const variantTokens = variants.flatMap((offer) => tokensFromOffer(offer));
     assertBrandMutable({
       isGlobal: brand.is_global,
       defaultCountry: brand.default_country,
@@ -583,22 +489,17 @@ export class CatalogService {
   ) {
     const actorId = actor?.userId || actor?.email;
     if (!actorId || !this.adminActivity) return;
-    const brand = await this.brandModel
-      .findById(requireObjectId(brandId))
-      .lean()
-      .exec();
+    const brand = await this.brandRead.findCatalogBrand(
+      requireObjectId(brandId),
+    );
     const markets = brand?.is_global
       ? []
       : [
           ...(brand?.default_country ? [brand.default_country] : []),
           ...(
-            (this.offerModel
-              ? await this.offerModel
-                  .find({ brand_id: requireObjectId(brandId) })
-                  .select('countries_iso countries')
-                  .lean()
-                  .exec()
-              : []) ?? []
+            await this.brandRead.listCatalogProgramCountries(
+              requireObjectId(brandId),
+            )
           ).flatMap((offer) => tokensFromOffer(offer)),
         ];
     await this.adminActivity.append({
@@ -616,13 +517,16 @@ export class CatalogService {
     });
   }
 
+  /**
+   * With a session, the check joins the transaction that session runs (the
+   * Brand import approval's), so the session must have one open.
+   */
   private async assertBrandExists(id: string, session?: ClientSession) {
     this.assertObjectId(id);
-    let existsQuery = this.brandModel.exists(
-      mongoFilter({ _id: requireObjectId(id), disabled: false }),
+    const exists = await this.brandRead.isEnabledBrand(
+      requireObjectId(id),
+      session ? mongoTokenFor(session) : undefined,
     );
-    if (session) existsQuery = existsQuery.session(session);
-    const exists = await existsQuery;
     if (!exists) throw new BadRequestException('Brand does not exist');
   }
 
@@ -632,16 +536,12 @@ export class CatalogService {
     session?: ClientSession,
   ) {
     const normalized = this.normalizeSlug(slug);
-    const filter: QueryFilter<CatalogProduct> = {
-      slug: mongoEq(normalized),
-    };
-    if (exceptId) {
-      filter._id = { $ne: requireObjectId(exceptId) };
-    }
-    let existingQuery = this.productModel.findOne(mongoFilter(filter));
-    if (session) existingQuery = existingQuery.session(session);
-    const existing = await existingQuery.lean().exec();
-    if (existing) throw new ConflictException('Product slug already exists');
+    const taken = await this.products.isSlugTaken(
+      normalized,
+      exceptId ? requireObjectId(exceptId) : undefined,
+      session,
+    );
+    if (taken) throw new ConflictException('Product slug already exists');
   }
 
   /** #4369: the version a save was made against, or none. */
@@ -677,30 +577,6 @@ export class CatalogService {
 
   private assertObjectId(id: string) {
     requireObjectId(id);
-  }
-
-  private publishedProductFilter(
-    filter: QueryFilter<CatalogProduct> = {},
-  ): QueryFilter<CatalogProduct> {
-    const now = new Date();
-    return {
-      ...filter,
-      status: 'published',
-      $and: [
-        {
-          $or: [
-            { scheduled_start_at: { $exists: false } },
-            { scheduled_start_at: { $lte: now } },
-          ],
-        },
-        {
-          $or: [
-            { scheduled_end_at: { $exists: false } },
-            { scheduled_end_at: { $gte: now } },
-          ],
-        },
-      ],
-    };
   }
 
   private toBannerPlacement(value: string): CatalogBannerPlacement {

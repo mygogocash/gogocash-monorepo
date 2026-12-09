@@ -14,7 +14,7 @@
       "collections": [],
       "sessionPassedTo": [
         "AdminAccountsPort.changeAdminPassword",
-        "this.adminActivity.appendRequired"
+        "this.adminActivity.appendRequiredInTx"
       ],
       "unresolved": false
     }

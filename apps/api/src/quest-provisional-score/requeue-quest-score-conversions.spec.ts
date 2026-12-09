@@ -1126,7 +1126,7 @@ describe('runs inside the deployed production container', () => {
     () => {
       const missing: string[] = [];
       for (const [specifier, names] of namedSourceImports(scriptSource)) {
-        const path = `${specifier.replace('../', '')}.ts`;
+        const path = `${specifier.replace(/^(?:\.\.\/)+/, '')}.ts`;
         const file = productionFile(path) ?? '';
         for (const name of names) {
           const exported = new RegExp(

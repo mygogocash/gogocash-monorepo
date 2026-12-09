@@ -33,6 +33,8 @@ export interface AffiliateCatalogContractHarness {
   storeProgrammes(...rows: Row[]): Promise<void>;
   /** A port whose every read fails, as a database that is down. */
   brokenPort(): AffiliateCatalogPort;
+  /** False on PG (`0033_offers.sql` folds omitted and explicit `null` `source` into SQL NULL). */
+  supportsNullSourceDistinction?: () => boolean;
 }
 
 const PROGRAMME = 5;
@@ -146,7 +148,7 @@ export function describeAffiliateCatalogPortContract(
         ]);
       });
 
-      it('keeps a row with no source in a group of its own, apart from involve (#6844, kept)', async () => {
+      it('files a row with no source under involve alongside null and empty text (#6844)', async () => {
         await store(
           programme(9, { source: undefined, status: 'rejected' }),
           programme(10),
@@ -154,8 +156,7 @@ export function describeAffiliateCatalogPortContract(
           programme(12, { source: '' }),
         );
         await expect(coverage()).resolves.toStrictEqual([
-          group(null, 1, 0, 0, 1),
-          group('involve', 3, 3, 0, 0),
+          group('involve', 4, 3, 0, 1),
         ]);
       });
 

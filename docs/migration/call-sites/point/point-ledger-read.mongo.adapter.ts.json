@@ -1,0 +1,35 @@
+{
+  "file": "point/point-ledger-read.mongo.adapter.ts",
+  "module": "point",
+  "calls": 11,
+  "inTransaction": 0,
+  "moved": true,
+  "locked": true,
+  "models": [
+    {
+      "model": "Point",
+      "calls": 4,
+      "passingSession": 0
+    },
+    {
+      "model": "Conversion",
+      "calls": 3,
+      "passingSession": 0
+    },
+    {
+      "model": "User",
+      "calls": 2,
+      "passingSession": 0
+    },
+    {
+      "model": "Quest",
+      "calls": 1,
+      "passingSession": 0
+    },
+    {
+      "model": "ReferralPayout",
+      "calls": 1,
+      "passingSession": 0
+    }
+  ]
+}

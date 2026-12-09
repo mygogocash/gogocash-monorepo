@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import { TransactionPort } from 'src/data-access/transaction.port';
 
 import {
@@ -112,14 +111,7 @@ export class QuestProvisionalScoreWorker {
       await this.transactions.run(async (tx) => {
         const owned = await this.jobs.findOwnedJob(job._id, leaseToken, tx);
         if (!owned) throw new Error('Quest score job lease was lost.');
-        // `applyPreparedInSession` still takes a MongoDB session (#6968's
-        // recorded step 51 writes through it inside the transaction), so the
-        // run's token hands its session over: the named exception the lint
-        // lists for this file.
-        await this.scoreService.applyPreparedInSession(
-          prepared,
-          mongoSessionOf(tx),
-        );
+        await this.scoreService.applyPreparedInSession(prepared, tx);
         const completed = await this.jobs.completeJobInTransaction(
           job._id,
           leaseToken,

@@ -3,6 +3,7 @@ import {
   parseProviderShopBackfillOptions,
   runProviderShopBackfill,
 } from './provider-shop-backfill';
+import { createMongoProviderShopBackfillStore } from './provider-shop-backfill.mongo.adapter';
 
 type Row = Record<string, unknown> & { _id: unknown };
 
@@ -41,7 +42,9 @@ function makeDeps(
   return {
     find,
     bulkWrite,
-    deps: { conversionModel: { find, bulkWrite } as never },
+    deps: {
+      store: createMongoProviderShopBackfillStore({ find, bulkWrite } as never),
+    },
   };
 }
 

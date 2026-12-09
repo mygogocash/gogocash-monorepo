@@ -1,5 +1,6 @@
 import * as bcrypt from 'bcrypt';
 import { OtpService } from './otp.service';
+import { MongoEmailOtpAdapter } from './email-otp.mongo.adapter';
 
 type Row = Record<string, any>;
 
@@ -71,7 +72,7 @@ describe('OtpService email verification — asking for another code', () => {
   const otpModel = fakeOtpModel;
 
   function service(model: unknown) {
-    return new OtpService(model as never);
+    return new OtpService(new MongoEmailOtpAdapter(model as never));
   }
 
   /** A code issued `agoMs` ago, still inside its 5-minute life. */
@@ -143,7 +144,8 @@ describe('OtpService email verification — guess rate', () => {
   const email = 'target@example.com';
   const model = fakeOtpModel;
 
-  const service = (m: unknown) => new OtpService(m as never);
+  const service = (m: unknown) =>
+    new OtpService(new MongoEmailOtpAdapter(m as never));
 
   const live = (extra: Record<string, unknown> = {}) => ({
     _id: 'row1',
@@ -279,7 +281,9 @@ describe('OtpService email verification — a failed code write', () => {
       }),
     };
 
-    const thrown = await new OtpService(model as never)
+    const thrown = await new OtpService(
+      new MongoEmailOtpAdapter(model as never),
+    )
       .createOtp(email)
       .catch((caught: unknown) => caught);
 

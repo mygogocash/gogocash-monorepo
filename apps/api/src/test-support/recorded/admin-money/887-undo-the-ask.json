@@ -1,0 +1,272 @@
+{
+  "request": {
+    "method": "PATCH",
+    "path": "/admin/update-request-withdraw",
+    "body": {
+      "id": "6405031a020000000000001c",
+      "status": "pending"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "content-length": "768",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"300-rlJR0jT5isS7OIX/3m7gG5aI1aQ\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "conversion_id": [],
+      "mycashback_id": [],
+      "mycashback_voided_at": null,
+      "mycashback_void_reason": null,
+      "chain_record_attempts": 0,
+      "flagged": false,
+      "withdraw_mode": "auto",
+      "_id": "6405031a020000000000001c",
+      "user_id": "6405031a0100000000000001",
+      "method": "bank_transfer",
+      "status": "pending",
+      "amount_total": 100,
+      "amount_net": 99,
+      "percent_fee": 1,
+      "withdraw_fee_final": 1,
+      "currency": "THB",
+      "bank_name": "Kasikornbank",
+      "account_number": "000-0-000028",
+      "account_name": "Synthetic Account 28",
+      "market": "TH",
+      "createdAt": "2026-11-02T09:00:00.000Z",
+      "updatedAt": "2026-11-15T19:47:00.000Z",
+      "payout_correction_fields": [
+        "account_number"
+      ],
+      "payout_correction_requested_at": "2026-11-02T10:00:00.000Z",
+      "payout_correction_requested_by": "synthetic-earlier-admin",
+      "sla_paused_at": null,
+      "sla_paused_bank_days": 10
+    }
+  },
+  "effects": {
+    "wire": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"6405031a0100000000000001\"}},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"_id\":{\"$oid\":\"6405031a020000000000001c\"}},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"limit\":1,\"singleBatch\":true,\"autocommit\":false,\"startTransaction\":true}",
+      "find withdraws {\"find\":\"withdraws\",\"filter\":{\"parent_withdraw_id\":{\"$oid\":\"6405031a020000000000001c\"},\"mycashback_voided_at\":null},\"projection\":{\"return_reason\":0,\"return_evidence_file\":0},\"autocommit\":false}",
+      "findAndModify withdraws {\"findAndModify\":\"withdraws\",\"query\":{\"_id\":{\"$oid\":\"6405031a020000000000001c\"},\"status\":\"awaiting_payout_details\"},\"remove\":false,\"new\":true,\"upsert\":false,\"fields\":{\"return_reason\":0,\"return_evidence_file\":0},\"update\":{\"$set\":{\"status\":\"pending\",\"sla_paused_at\":null,\"sla_paused_bank_days\":10,\"updatedAt\":{\"$date\":\"2026-11-15T19:47:00.000Z\"}}},\"autocommit\":false}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2026-11-15T19:47:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"withdraw.status_changed\",\"entity_type\":\"withdraw\",\"entity_id\":\"6405031a020000000000001c\",\"summary\":\"Withdraw status awaiting_payout_details <U+2192> pending\",\"metadata\":{\"from\":\"awaiting_payout_details\",\"to\":\"pending\",\"amount_net\":99,\"companion_status_changes\":1},\"_id\":{\"$oid\":\"6afa0c340305060402000001\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "update withdraws {\"update\":\"withdraws\",\"updates\":[{\"q\":{\"parent_withdraw_id\":{\"$oid\":\"6405031a020000000000001c\"},\"mycashback_voided_at\":null,\"status\":\"awaiting_payout_details\"},\"u\":{\"$set\":{\"status\":\"pending\",\"updatedAt\":{\"$date\":\"2026-11-15T19:47:00.000Z\"}}},\"multi\":true}],\"ordered\":true,\"autocommit\":false}"
+    ],
+    "ordered": [
+      {
+        "op": "find",
+        "collection": "withdraws",
+        "filter": {
+          "_id": {
+            "$oid": "6405031a020000000000001c"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "return_reason": 0,
+          "return_evidence_file": 0
+        },
+        "session": "starts a transaction"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "6405031a0100000000000001"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": null,
+        "session": "in the transaction"
+      },
+      {
+        "op": "find",
+        "collection": "withdraws",
+        "filter": {
+          "parent_withdraw_id": {
+            "$oid": "6405031a020000000000001c"
+          },
+          "mycashback_voided_at": null
+        },
+        "limit": null,
+        "sort": null,
+        "projection": {
+          "return_reason": 0,
+          "return_evidence_file": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "findAndModify",
+        "collection": "withdraws",
+        "filter": {
+          "_id": {
+            "$oid": "6405031a020000000000001c"
+          },
+          "status": "awaiting_payout_details"
+        },
+        "update": {
+          "$set": {
+            "status": "pending",
+            "sla_paused_at": null,
+            "sla_paused_bank_days": 10,
+            "updatedAt": {
+              "$date": "2026-11-15T19:47:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "new": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "update",
+        "collection": "withdraws",
+        "filter": {
+          "parent_withdraw_id": {
+            "$oid": "6405031a020000000000001c"
+          },
+          "mycashback_voided_at": null,
+          "status": "awaiting_payout_details"
+        },
+        "update": {
+          "$set": {
+            "status": "pending",
+            "updatedAt": {
+              "$date": "2026-11-15T19:47:00.000Z"
+            }
+          }
+        },
+        "upsert": false,
+        "multi": true,
+        "session": "in the transaction"
+      },
+      {
+        "op": "insert",
+        "collection": "admin_activity_events",
+        "document": {
+          "occurred_at": {
+            "$date": "2026-11-15T19:47:00.000Z"
+          },
+          "actor_type": "admin",
+          "actor_id": "recorder-admin",
+          "actor_label": "recorder@example.invalid",
+          "action": "withdraw.status_changed",
+          "entity_type": "withdraw",
+          "entity_id": "6405031a020000000000001c",
+          "summary": "Withdraw status awaiting_payout_details <U+2192> pending",
+          "metadata": {
+            "from": "awaiting_payout_details",
+            "to": "pending",
+            "amount_net": 99,
+            "companion_status_changes": 1
+          },
+          "__v": 0
+        },
+        "session": "in the transaction"
+      },
+      {
+        "op": "commitTransaction"
+      }
+    ],
+    "rows": {
+      "withdraws": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6405031a020000000000001c"
+            },
+            "account_name": "Synthetic Account 28",
+            "account_number": "000-0-000028",
+            "amount_net": 99,
+            "amount_total": 100,
+            "bank_name": "Kasikornbank",
+            "createdAt": {
+              "$date": "2026-11-02T09:00:00.000Z"
+            },
+            "currency": "THB",
+            "market": "TH",
+            "method": "bank_transfer",
+            "payout_correction_fields": [
+              "account_number"
+            ],
+            "payout_correction_requested_at": {
+              "$date": "2026-11-02T10:00:00.000Z"
+            },
+            "payout_correction_requested_by": "synthetic-earlier-admin",
+            "percent_fee": 1,
+            "sla_paused_at": null,
+            "sla_paused_bank_days": 10,
+            "status": "pending",
+            "updatedAt": {
+              "$date": "2026-11-15T19:47:00.000Z"
+            },
+            "user_id": {
+              "$oid": "6405031a0100000000000001"
+            },
+            "withdraw_fee_final": 1
+          }
+        },
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "6405031a020000000000001d"
+            },
+            "amount_net": 20,
+            "amount_total": 20,
+            "createdAt": {
+              "$date": "2026-11-02T10:00:00.000Z"
+            },
+            "currency": "THB",
+            "market": "TH",
+            "method": "mycashback",
+            "parent_withdraw_id": {
+              "$oid": "6405031a020000000000001c"
+            },
+            "percent_fee": 0,
+            "status": "pending",
+            "updatedAt": {
+              "$date": "2026-11-15T19:47:00.000Z"
+            },
+            "user_id": {
+              "$oid": "6405031a0100000000000001"
+            },
+            "withdraw_fee_final": 0
+          }
+        }
+      ]
+    },
+    "activity": [
+      {
+        "occurred_at": "2026-11-15T19:47:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "withdraw.status_changed",
+        "entity_type": "withdraw",
+        "entity_id": "6405031a020000000000001c",
+        "summary": "Withdraw status awaiting_payout_details → pending",
+        "metadata": {
+          "from": "awaiting_payout_details",
+          "to": "pending",
+          "amount_net": 99,
+          "companion_status_changes": 1
+        }
+      }
+    ],
+    "media": [],
+    "outside": [],
+    "fx": [],
+    "logs": [],
+    "failures": []
+  }
+}

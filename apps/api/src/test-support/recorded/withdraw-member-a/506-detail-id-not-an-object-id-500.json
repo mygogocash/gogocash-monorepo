@@ -1,0 +1,36 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/withdraw/detail/withdrawal-3"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "content-length": "130",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"82-+9rsHFmI/0WNttOu6EQXgPdtozA\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 500,
+      "message": "Internal server error",
+      "timestamp": "2099-11-15T13:26:00.000Z",
+      "path": "/withdraw/detail/withdrawal-3"
+    }
+  },
+  "effects": {
+    "commands": [],
+    "rows": {},
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "GET /withdraw/detail/withdrawal-3 -> 500: input must be a 24 character hex string, 12 byte Uint8Array, or an integer",
+          "BSONError: input must be a 24 character hex string, 12 byte Uint8Array, or an integer"
+        ]
+      }
+    ],
+    "fx": [],
+    "outside": []
+  }
+}

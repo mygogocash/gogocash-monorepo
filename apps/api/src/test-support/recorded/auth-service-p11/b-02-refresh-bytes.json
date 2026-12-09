@@ -1,0 +1,19 @@
+{
+  "call": {
+    "method": "POST",
+    "path": "/auth/refresh"
+  },
+  "output": {
+    "status": 201,
+    "contentType": "application/json; charset=utf-8",
+    "sha256": "5d5bbeedf10b5669b0afb3ceb937b4415ad8337d84e587bef705a649c4fd7d62",
+    "byteLength": 591
+  },
+  "effects": {
+    "mongo": {
+      "commands": [],
+      "rows": [],
+      "logs": []
+    }
+  }
+}

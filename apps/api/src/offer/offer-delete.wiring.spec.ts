@@ -68,13 +68,12 @@ describe('Programme delete wiring (#6463 Part 17)', () => {
     [MissionOrder.name, 'missionOrderModel'],
   ];
 
-  it('lists the Mongo adapter as the programme delete port provider in OfferModule', () => {
+  it('lists the programme delete port provider in OfferModule', () => {
     expect(metadata(MODULE_METADATA.PROVIDERS)).toContain(
       OFFER_DELETE_PORT_PROVIDER,
     );
-    expect(OFFER_DELETE_PORT_PROVIDER).toEqual({
+    expect(OFFER_DELETE_PORT_PROVIDER).toMatchObject({
       provide: OfferDeletePort,
-      useClass: MongoOfferDeleteAdapter,
     });
   });
 

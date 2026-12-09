@@ -1,0 +1,132 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/wallets/640511000000000000000001/adjust",
+    "headers": {
+      "idempotency-key": "step-key-0001"
+    },
+    "body": {
+      "type": "credit",
+      "amount": 5,
+      "currency": "THB",
+      "reason": "Synthetic reason the admin typed",
+      "reward_kind": "giveaway",
+      "reference": "Synthetic campaign"
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "content-length": "498",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"1f2-gBE/IJzZEoxhjNPXYO3QSsaNLws\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "user_id": "640511000000000000000001",
+      "type": "credit",
+      "amount": 5,
+      "currency": "THB",
+      "reason": "Synthetic reason the admin typed",
+      "reward_kind": "giveaway",
+      "reference": "Synthetic campaign",
+      "admin_id": "recorder-admin",
+      "admin_name": "recorder@example.invalid",
+      "idempotency_key": "step-key-0001",
+      "idempotency_effect_hash": "ae69ff79d746bc02e0396a8a89afb380b86766db4eb9281321db0f81f1d76f4a",
+      "_id": "f448c5480305060402000001",
+      "createdAt": "2099-11-15T07:10:00.000Z",
+      "updatedAt": "2099-11-15T07:10:00.000Z",
+      "__v": 0
+    }
+  },
+  "effects": {
+    "admin_activity_events": [
+      {
+        "occurred_at": "2099-11-15T07:10:00.000Z",
+        "actor_type": "admin",
+        "actor_id": "recorder-admin",
+        "actor_label": "recorder@example.invalid",
+        "action": "wallet.adjusted",
+        "entity_type": "user",
+        "entity_id": "640511000000000000000001",
+        "summary": "Wallet credit 5 THB",
+        "metadata": {
+          "adjustment_id": "f448c5480305060402000001",
+          "type": "credit",
+          "amount": 5,
+          "currency": "THB",
+          "reason": "Synthetic reason the admin typed",
+          "reward_kind": "giveaway",
+          "reference": "Synthetic campaign"
+        }
+      }
+    ],
+    "balance_reads": [],
+    "commands": [
+      "find users {\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640511000000000000000001\"}},\"limit\":1,\"singleBatch\":true}",
+      "findAndModify users {\"findAndModify\":\"users\",\"query\":{\"_id\":{\"$oid\":\"640511000000000000000001\"},\"merged_into_user_id\":null},\"remove\":false,\"new\":true,\"upsert\":false,\"update\":{\"$set\":{\"updatedAt\":{\"$date\":\"2099-11-15T07:10:00.000Z\"}},\"$inc\":{\"withdraw_lock_seq\":1}},\"autocommit\":false,\"startTransaction\":true}",
+      "find walletadjustments {\"find\":\"walletadjustments\",\"filter\":{\"user_id\":{\"$oid\":\"640511000000000000000001\"},\"idempotency_key\":\"step-key-0001\"},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find reward_key_releases {\"find\":\"reward_key_releases\",\"filter\":{\"idempotency_key\":\"step-key-0001\"},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "find reward_key_refusals {\"find\":\"reward_key_refusals\",\"filter\":{\"idempotency_key\":\"step-key-0001\"},\"projection\":{\"user_id\":1},\"limit\":1,\"singleBatch\":true,\"autocommit\":false}",
+      "insert walletadjustments {\"insert\":\"walletadjustments\",\"documents\":[{\"user_id\":{\"$oid\":\"640511000000000000000001\"},\"type\":\"credit\",\"amount\":5,\"currency\":\"THB\",\"reason\":\"Synthetic reason the admin typed\",\"reward_kind\":\"giveaway\",\"reference\":\"Synthetic campaign\",\"admin_id\":\"recorder-admin\",\"admin_name\":\"recorder@example.invalid\",\"idempotency_key\":\"step-key-0001\",\"idempotency_effect_hash\":\"ae69ff79d746bc02e0396a8a89afb380b86766db4eb9281321db0f81f1d76f4a\",\"_id\":{\"$oid\":\"f448c5480305060402000001\"},\"createdAt\":{\"$date\":\"2099-11-15T07:10:00.000Z\"},\"updatedAt\":{\"$date\":\"2099-11-15T07:10:00.000Z\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "insert admin_activity_events {\"insert\":\"admin_activity_events\",\"documents\":[{\"occurred_at\":{\"$date\":\"2099-11-15T07:10:00.000Z\"},\"actor_type\":\"admin\",\"actor_id\":\"recorder-admin\",\"actor_label\":\"recorder@example.invalid\",\"action\":\"wallet.adjusted\",\"entity_type\":\"user\",\"entity_id\":\"640511000000000000000001\",\"summary\":\"Wallet credit 5 THB\",\"metadata\":{\"adjustment_id\":\"f448c5480305060402000001\",\"type\":\"credit\",\"amount\":5,\"currency\":\"THB\",\"reason\":\"Synthetic reason the admin typed\",\"reward_kind\":\"giveaway\",\"reference\":\"Synthetic campaign\"},\"_id\":{\"$oid\":\"f448c5480305060402000002\"},\"__v\":0}],\"ordered\":true,\"autocommit\":false}",
+      "commitTransaction"
+    ],
+    "payout_records": [],
+    "rows": {
+      "users": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640511000000000000000001"
+            },
+            "country": "TH",
+            "createdAt": {
+              "$date": "2026-11-01T03:01:00.000Z"
+            },
+            "email": "member.one@example.invalid",
+            "id_firebase": "recorded-firebase-1",
+            "market": "TH",
+            "updatedAt": {
+              "$date": "2099-11-15T07:10:00.000Z"
+            },
+            "username": "Synthetic One",
+            "withdraw_lock_seq": 1
+          }
+        }
+      ],
+      "walletadjustments": [
+        {
+          "op": "inserted",
+          "row": {
+            "_id": {
+              "$oid": "f448c5480305060402000001"
+            },
+            "admin_id": "recorder-admin",
+            "admin_name": "recorder@example.invalid",
+            "amount": 5,
+            "createdAt": {
+              "$date": "2099-11-15T07:10:00.000Z"
+            },
+            "currency": "THB",
+            "idempotency_effect_hash": "ae69ff79d746bc02e0396a8a89afb380b86766db4eb9281321db0f81f1d76f4a",
+            "idempotency_key": "step-key-0001",
+            "reason": "Synthetic reason the admin typed",
+            "reference": "Synthetic campaign",
+            "reward_kind": "giveaway",
+            "type": "credit",
+            "updatedAt": {
+              "$date": "2099-11-15T07:10:00.000Z"
+            },
+            "user_id": {
+              "$oid": "640511000000000000000001"
+            }
+          }
+        }
+      ]
+    },
+    "logs": []
+  }
+}

@@ -1,8 +1,12 @@
-import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { Injectable, type Provider } from '@nestjs/common';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 
 import { Brand } from 'src/brand/schemas/brand.schema';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import type { PgPoolConnection } from 'src/data-access/postgres/pg-sql';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { plainRows } from 'src/offer/offer-plain-rows';
 import { Offer } from 'src/offer/schemas/offer.schema';
 
@@ -11,6 +15,7 @@ import {
   type FindCampaignBrandRow,
   type FindCampaignRow,
 } from './find-campaign.port';
+import { PostgresFindCampaignAdapter } from './find-campaign.postgres.adapter';
 import { trackingLinkHostPattern } from './tracking-link-match';
 
 /** What a holder needs: its brand, name and countries (#5486). */
@@ -86,7 +91,25 @@ export class MongoFindCampaignAdapter extends FindCampaignPort {
   }
 }
 
-export const FIND_CAMPAIGN_PORT_PROVIDER = {
+export const FIND_CAMPAIGN_PORT_PROVIDER: Provider = {
   provide: FindCampaignPort,
-  useClass: MongoFindCampaignAdapter,
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+    { token: getModelToken(Brand.name), optional: true },
+  ],
+  useFactory: (
+    pgPool?: PgPoolConnection,
+    offerModel?: Model<Offer>,
+    brandModel?: Model<Brand>,
+  ): FindCampaignPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pgPool) throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      return new PostgresFindCampaignAdapter(pgPool);
+    }
+    return new MongoFindCampaignAdapter(
+      offerModel as Model<Offer>,
+      brandModel as Model<Brand>,
+    );
+  },
 };

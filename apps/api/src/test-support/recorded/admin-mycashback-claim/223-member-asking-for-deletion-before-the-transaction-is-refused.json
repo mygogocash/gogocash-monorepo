@@ -1,0 +1,108 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/admin/mycashback-claim/verify",
+    "body": {
+      "userId": "640501000000000000000001",
+      "channel": "email",
+      "target": "claim-one@example.invalid",
+      "code": "123456"
+    }
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "content-length": "137",
+      "content-type": "application/json; charset=utf-8",
+      "etag": "W/\"89-zqPEpHC2P18w+fO6/X7cZD1tOwk\"",
+      "x-powered-by": "Express"
+    },
+    "body": {
+      "statusCode": 400,
+      "message": "This user cannot be linked.",
+      "timestamp": "2026-11-15T08:43:00.000Z",
+      "path": "/admin/mycashback-claim/verify"
+    }
+  },
+  "effects": {
+    "commands": [
+      {
+        "op": "find",
+        "collection": "admin_regions",
+        "transaction": "none",
+        "command": "{\"find\":\"admin_regions\",\"filter\":{},\"sort\":{\"slug\":1}}"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "transaction": "none",
+        "command": "{\"find\":\"users\",\"filter\":{\"_id\":{\"$oid\":\"640501000000000000000001\"}},\"projection\":{\"market\":1,\"country\":1,\"disabled\":1,\"anonymized_at\":1,\"deletion_requested_at\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "mycashbackclaimotps",
+        "transaction": "none",
+        "command": "{\"find\":\"mycashbackclaimotps\",\"filter\":{\"userId\":{\"$oid\":\"640501000000000000000001\"},\"channel\":\"email\",\"target\":\"claim-one@example.invalid\"},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "find",
+        "collection": "usermycashbacks",
+        "transaction": "none",
+        "command": "{\"find\":\"usermycashbacks\",\"filter\":{\"email\":{\"$in\":[\"claim-one@example.invalid\"]}},\"projection\":{\"phoneNumber\":1,\"email\":1,\"banned\":1},\"limit\":21,\"collation\":{\"locale\":\"en\",\"strength\":2}}"
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "transaction": "starts",
+        "command": "{\"find\":\"users\",\"filter\":{\"mycashback_linked_ids\":{\"$oid\":\"640502000000000000000001\"}},\"projection\":{\"_id\":1},\"limit\":1,\"singleBatch\":true}"
+      },
+      {
+        "op": "update",
+        "collection": "users",
+        "transaction": "in",
+        "command": "{\"update\":\"users\",\"updates\":[{\"q\":{\"_id\":{\"$oid\":\"640501000000000000000001\"},\"disabled\":{\"$ne\":true},\"anonymized_at\":null,\"deletion_requested_at\":null},\"u\":{\"$unset\":{\"mycashback_link_released_at\":1},\"$set\":{\"mycashback_linked_at\":{\"$date\":\"2026-11-15T08:43:00.000Z\"},\"mycashback_linked_by\":\"admin:recorder-admin\",\"updatedAt\":{\"$date\":\"2026-11-15T08:43:00.000Z\"}},\"$addToSet\":{\"mycashback_linked_ids\":{\"$oid\":\"640502000000000000000001\"}}}}],\"ordered\":true}"
+      },
+      {
+        "op": "abortTransaction"
+      }
+    ],
+    "rows": {
+      "users": [
+        {
+          "op": "updated",
+          "row": {
+            "_id": {
+              "$oid": "640501000000000000000001"
+            },
+            "createdAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "deletion_requested_at": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            },
+            "email": "member1@example.invalid",
+            "id_firebase": "synthetic-firebase-uid-1",
+            "market": "TH",
+            "mycashback_linked_ids": [],
+            "updatedAt": {
+              "$date": "2026-11-01T05:00:00.000Z"
+            }
+          }
+        }
+      ]
+    },
+    "activity": [],
+    "emails": [],
+    "codeHashes": [],
+    "logs": [
+      {
+        "via": "Logger.prototype.error",
+        "args": [
+          "POST /admin/mycashback-claim/verify -> 400: This user cannot be linked.",
+          "BadRequestException: This user cannot be linked."
+        ]
+      }
+    ],
+    "failures": []
+  }
+}

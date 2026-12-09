@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import { createHmac, randomUUID } from 'node:crypto';
 import { Types } from 'mongoose';
 
+import { MongoSupportInboxMemberRecordsAdapter } from './support-inbox-member-records.mongo.adapter';
 import { SupportInboxService } from './support-inbox.service';
 import { MongoSupportInboxListAdapter } from './support-inbox-list.mongo.adapter';
 import { MongoSupportInboxSendAdapter } from './support-inbox-send.mongo.adapter';
@@ -9,6 +10,7 @@ import { MongoSupportInboxStoreAdapter } from './support-inbox-store.mongo.adapt
 import { MongoSupportInboxThreadAdapter } from './support-inbox-thread.mongo.adapter';
 import { MongoSupportLineAutoAckAdapter } from './support-line-auto-ack.mongo.adapter';
 import { LINE_PUSH_URL, LINE_REPLY_URL } from './support-provider-client';
+import { MongoSupportInboxMemberAdapter } from './support-inbox-member.mongo.adapter';
 
 /**
  * S4 (plan 2026-09-27 §5.5, §5.8, §13): support-inbox hardening.
@@ -2209,9 +2211,12 @@ function makeFakes(options?: {
   const missingOrderModel = { countDocuments: async () => 0 };
 
   const service = new SupportInboxService(
-    userModel as never,
-    conversionModel as never,
-    missingOrderModel as never,
+    new MongoSupportInboxMemberAdapter(userModel as never),
+    new MongoSupportInboxMemberRecordsAdapter(
+      missingOrderModel as never,
+      undefined as never,
+      conversionModel as never,
+    ),
     new MongoSupportLineAutoAckAdapter(
       threadModel as never,
       messageModel as never,

@@ -19,7 +19,12 @@ import {
   withCapCurrencyPlan,
 } from './cap-currency-guard';
 import { MongoAffiliateCatalogueAdapter } from './affiliate-catalogue.mongo.adapter';
+import { MongoInvolveMintReservationAdapter } from 'src/involve/involve-mint-reservation.mongo.adapter';
+import { MongoInvolveCatalogueSyncAdapter } from 'src/involve/involve-catalogue-sync.mongo.adapter';
 import type { AffiliateCataloguePort } from './affiliate-catalogue.port';
+import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
+import { offerHopPersistPort } from 'src/involve/involve-tracking-liveness.mongo.adapter';
 
 /**
  * #6398 Part 7a: the helpers make their store calls through the catalogue
@@ -406,18 +411,12 @@ suite('Partner currency guard on a real Mongo (#5438)', () => {
         legacy: () => Promise<unknown>;
         enforced: () => Promise<unknown>;
       }) => (transactions ? enforced() : legacy()),
-      withIntegrityMutation: (writer: (session: unknown) => Promise<unknown>) =>
-        connection.transaction((session) => writer(session)),
+      withIntegrityMutationWithTx: (
+        run: (tx: TransactionToken) => Promise<unknown>,
+      ) => new MongoTransactionAdapter(connection).run(run),
     };
     const service = new InvolveService(
       { get: jest.fn(), set: jest.fn() } as never,
-      offerModel as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
       categoryIntegrity as never,
       new MongoInvolveStorageIndexAdapter(offerModel as never, {} as never),
       new MongoInvolveReadAdapter(
@@ -434,6 +433,9 @@ suite('Partner currency guard on a real Mongo (#5438)', () => {
         {} as never,
       ),
       new MongoAffiliateCatalogueAdapter(offerModel as never, {} as never),
+      new MongoInvolveMintReservationAdapter({} as never),
+      new MongoInvolveCatalogueSyncAdapter(offerModel as never, {} as never),
+      offerHopPersistPort(offerModel as never),
       {
         dispatch: async (input: Record<string, unknown>) => {
           dispatched.push(input);

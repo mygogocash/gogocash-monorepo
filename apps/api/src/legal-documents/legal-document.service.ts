@@ -18,7 +18,6 @@ import {
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import {
   TransactionPort,
   type TransactionToken,
@@ -440,7 +439,7 @@ export class LegalDocumentService {
           this.draftPayload(dto, actor.id, markdown) as never,
           tx,
         );
-        await this.activity.appendRequired(
+        await this.activity.appendRequiredInTx(
           {
             actor_type: 'admin',
             actor_id: actor.id,
@@ -456,7 +455,7 @@ export class LegalDocumentService {
               content_sha256: legalContentSha256(markdown),
             },
           },
-          mongoSessionOf(tx),
+          tx,
         );
         return revision;
       });
@@ -493,7 +492,7 @@ export class LegalDocumentService {
           } as never,
           tx,
         );
-        await this.activity.appendRequired(
+        await this.activity.appendRequiredInTx(
           {
             actor_type: 'admin',
             actor_id: actor.id,
@@ -510,7 +509,7 @@ export class LegalDocumentService {
               revision: 0,
             },
           },
-          mongoSessionOf(tx),
+          tx,
         );
         return revision;
       });
@@ -563,7 +562,7 @@ export class LegalDocumentService {
         type: row.type as never,
         version: String(row.version),
       });
-      await this.activity.appendRequired(
+      await this.activity.appendRequiredInTx(
         {
           actor_type: 'admin',
           actor_id: actor.id,
@@ -580,7 +579,7 @@ export class LegalDocumentService {
             revision: row.revision,
           },
         },
-        mongoSessionOf(tx),
+        tx,
       );
       return row;
     });
@@ -632,7 +631,7 @@ export class LegalDocumentService {
         );
         if (!row)
           throw new ConflictException('Draft changed before publication');
-        await this.activity.appendRequired(
+        await this.activity.appendRequiredInTx(
           {
             actor_type: 'admin',
             actor_id: actor.id,
@@ -649,7 +648,7 @@ export class LegalDocumentService {
               status,
             },
           },
-          mongoSessionOf(tx),
+          tx,
         );
         return row;
       });
@@ -687,7 +686,7 @@ export class LegalDocumentService {
         throw new ConflictException(
           'Scheduled version changed, started, or was already cancelled',
         );
-      await this.activity.appendRequired(
+      await this.activity.appendRequiredInTx(
         {
           actor_type: 'admin',
           actor_id: actor.id,
@@ -698,7 +697,7 @@ export class LegalDocumentService {
           summary: `Cancelled ${slug} ${version}`,
           metadata: { slug, version, reason: dto.reason.trim() },
         },
-        mongoSessionOf(tx),
+        tx,
       );
       return row;
     });
@@ -721,7 +720,7 @@ export class LegalDocumentService {
         throw new ForbiddenException(
           'Only an active general legal document can be archived',
         );
-      await this.activity.appendRequired(
+      await this.activity.appendRequiredInTx(
         {
           actor_type: 'admin',
           actor_id: actor.id,
@@ -732,7 +731,7 @@ export class LegalDocumentService {
           summary: `Archived legal document ${slug}`,
           metadata: { slug, reason: dto.reason.trim() },
         },
-        mongoSessionOf(tx),
+        tx,
       );
       return row;
     });

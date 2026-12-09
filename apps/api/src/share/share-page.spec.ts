@@ -118,7 +118,7 @@ describe('sharePageHtml', () => {
     expect(html).not.toContain('<script>alert');
     expect(html).not.toContain('<img');
     expect(html).toContain('&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;');
-    expect(html.match(/<script>/g)).toHaveLength(1);
+    expect(html.match(/<script\b[^>]*>/gi)).toHaveLength(1);
     expect(html.match(/<meta /g)?.length).toBe(
       html.match(/<meta [^>]*>/g)?.length,
     );
@@ -148,7 +148,7 @@ describe('sharePageHtml', () => {
 
   it('given the page > then the CSP allows exactly its one inline script', () => {
     const html = sharePageHtml(sharePage(genericCard(), APP, ''));
-    const script = /<script>([^<]*)<\/script>/.exec(html)?.[1] ?? '';
+    const script = /<script\b[^>]*>([^<]*)<\/script>/i.exec(html)?.[1] ?? '';
     const hash = createHash('sha256').update(script).digest('base64');
     expect(SHARE_PAGE_CSP).toContain(`script-src 'sha256-${hash}'`);
     expect(SHARE_PAGE_CSP).toContain("default-src 'none'");

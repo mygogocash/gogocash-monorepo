@@ -1,0 +1,30 @@
+{
+  "file": "quest-task-engine/conversion-lifecycle.mongo.adapter.ts",
+  "module": "quest-task-engine",
+  "calls": 16,
+  "inTransaction": 8,
+  "moved": true,
+  "locked": false,
+  "models": [
+    {
+      "model": "Conversion",
+      "calls": 13,
+      "passingSession": 5
+    },
+    {
+      "model": "QuestConversionQuarantine",
+      "calls": 1,
+      "passingSession": 1
+    },
+    {
+      "model": "QuestConversionTransition",
+      "calls": 1,
+      "passingSession": 1
+    },
+    {
+      "model": "QuestOutbox",
+      "calls": 1,
+      "passingSession": 1
+    }
+  ]
+}

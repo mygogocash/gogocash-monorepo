@@ -66,11 +66,19 @@
 import 'dotenv/config';
 import { readFileSync } from 'node:fs';
 import mongoose from 'mongoose';
+import type { Pool } from 'pg';
 
 import {
   memberCashbackRate,
   type MemberCashbackFields,
 } from '../src/offer/member-cashback-rate';
+import {
+  isPostgresScriptStore,
+  openScriptPgPool,
+  pgAsNumber,
+  pgScriptTable,
+  redactPostgresSecrets,
+} from './pg-script-pool';
 
 export type MapMerchantsMode = 'map' | 'enable';
 
@@ -834,8 +842,224 @@ export function createMongoosePort(
   };
 }
 
+export function createPostgresMapMerchantsPort(
+  pool: Pool,
+  involve: InvolveClientLike,
+  schema?: string,
+): MapMerchantsPort {
+  const merchantsTable = pgScriptTable('gogosense_merchants', schema);
+  const brandsTable = pgScriptTable('brands', schema);
+  const offersTable = pgScriptTable('offers', schema);
+
+  let warmedIndex: Map<number, Record<string, unknown>> | null = null;
+
+  return {
+    async *scanMerchants() {
+      const { rows } = await pool.query<{
+        merchant_id: string;
+        brand_slug: string;
+        offer_id: unknown;
+        network_merchant_id: unknown;
+        brand_id: string;
+        cashback_rate: string | null;
+        enabled: boolean | null;
+        supply_status: 'catalog_offer' | 'partner_required' | null;
+        supply_blocker: string | null;
+      }>(
+        `SELECT merchant_id, brand_slug, offer_id, network_merchant_id, brand_id,
+                cashback_rate, enabled, supply_status, supply_blocker
+         FROM ${merchantsTable}
+         ORDER BY seq ASC`,
+      );
+      for (const row of rows) {
+        yield {
+          merchant_id: row.merchant_id,
+          brand_slug: row.brand_slug,
+          offer_id: pgAsNumber(row.offer_id) ?? 0,
+          network_merchant_id: pgAsNumber(row.network_merchant_id) ?? 0,
+          brand_id: row.brand_id,
+          cashback_rate: row.cashback_rate ?? undefined,
+          enabled: row.enabled ?? undefined,
+          supply_status: row.supply_status ?? undefined,
+          supply_blocker: row.supply_blocker ?? undefined,
+        };
+      }
+    },
+    async findBrandsBySlug(slug) {
+      const { rows } = await pool.query<{ id: string; brand_slug: string }>(
+        `SELECT id, brand_slug FROM ${brandsTable} WHERE brand_slug = $1`,
+        [slug],
+      );
+      return rows.map((row) => ({
+        _id: row.id,
+        brand_slug: row.brand_slug,
+      }));
+    },
+    async findInvolveOfferByOfferId(offerId) {
+      const { rows } = await pool.query<{
+        id: string;
+        offer_id: unknown;
+        merchant_id: unknown;
+        brand_id: string | null;
+        source: string;
+        commission_store: unknown;
+        product_type: unknown;
+      }>(
+        `SELECT id, offer_id, merchant_id, brand_id, source, commission_store, product_type
+         FROM ${offersTable}
+         WHERE offer_id = $1
+           AND COALESCE(offer_id_kind, 'number') = 'number'
+           AND source = 'involve'
+           AND COALESCE(disabled, false) = false
+           AND (status IS NULL OR status NOT IN ('pending_review', 'rejected'))
+         LIMIT 1`,
+        [offerId],
+      );
+      const row = rows[0];
+      if (!row) return null;
+      return {
+        _id: row.id,
+        offer_id: pgAsNumber(row.offer_id) ?? 0,
+        merchant_id: pgAsNumber(row.merchant_id) ?? 0,
+        brand_id: row.brand_id ?? '',
+        source: row.source,
+        commission_store: pgAsNumber(row.commission_store) ?? undefined,
+        product_type: row.product_type,
+      };
+    },
+    async findInvolveOffersByBrand(brandId) {
+      const { rows } = await pool.query<{
+        id: string;
+        offer_id: unknown;
+        merchant_id: unknown;
+        brand_id: string;
+        source: string;
+        commission_store: unknown;
+        product_type: unknown;
+      }>(
+        `SELECT id, offer_id, merchant_id, brand_id, source, commission_store, product_type
+         FROM ${offersTable}
+         WHERE brand_id = $1 AND source = 'involve'`,
+        [brandId],
+      );
+      return rows.map((row) => ({
+        _id: row.id,
+        offer_id: pgAsNumber(row.offer_id) ?? 0,
+        merchant_id: pgAsNumber(row.merchant_id) ?? 0,
+        brand_id: row.brand_id,
+        source: row.source,
+        commission_store: pgAsNumber(row.commission_store) ?? undefined,
+        product_type: row.product_type,
+      }));
+    },
+    async warmRemoteOfferIndex() {
+      warmedIndex = await involve.loadOfferIndex();
+    },
+    async findRemoteInvolveOffer(offerId) {
+      if (!warmedIndex) {
+        throw new Error(
+          'offer index not warmed; call warmRemoteOfferIndex before resolving offers',
+        );
+      }
+      if (!Number.isFinite(offerId)) return null;
+      const row = warmedIndex.get(offerId);
+      if (!row || Number(row.offer_id) !== offerId) return null;
+      const remoteOfferId = Number(row.offer_id);
+      const remoteMerchantId = Number(row.merchant_id);
+      if (
+        !Number.isFinite(remoteOfferId) ||
+        !Number.isFinite(remoteMerchantId)
+      ) {
+        return null;
+      }
+      return { offer_id: remoteOfferId, merchant_id: remoteMerchantId };
+    },
+    async updateMerchant(merchantId, patch) {
+      await pool.query(
+        `UPDATE ${merchantsTable}
+         SET offer_id = $2,
+             network_merchant_id = $3,
+             brand_id = $4,
+             cashback_rate = $5,
+             updated_at = NOW()
+         WHERE merchant_id = $1`,
+        [
+          merchantId,
+          patch.offer_id,
+          patch.network_merchant_id,
+          patch.brand_id,
+          patch.cashback_rate,
+        ],
+      );
+    },
+    async enableMerchants(ids) {
+      if (ids.length === 0) return { matchedCount: 0, modifiedCount: 0 };
+      const result = await pool.query(
+        `UPDATE ${merchantsTable}
+         SET enabled = true, updated_at = NOW()
+         WHERE merchant_id = ANY($1::text[])`,
+        [ids],
+      );
+      const count = result.rowCount ?? 0;
+      return { matchedCount: count, modifiedCount: count };
+    },
+  };
+}
+
 export async function main(argv = process.argv.slice(2)): Promise<number> {
   const parsed = parseMapMerchantsArgs(argv);
+
+  const runWithPort = async (port: MapMerchantsPort): Promise<number> => {
+    const options: MapMerchantsOptions =
+      parsed.mode === 'enable'
+        ? { mode: 'enable', selectors: parsed.selectors }
+        : parsed.dryRun
+          ? { mode: 'map', dryRun: true }
+          : { mode: 'map', dryRun: false, approveFile: parsed.approveFile };
+
+    const stats = await runMapMerchants(port, options);
+    console.table({
+      'Merchants scanned': stats.merchantsScanned,
+      'Plans derived': stats.plans.length,
+      'Partner required': stats.partnerRequired,
+      Writes: stats.writes,
+      Errors: stats.errors.length,
+    });
+    if (parsed.mode === 'map' && parsed.dryRun) {
+      console.log(
+        JSON.stringify(
+          { generatedAt: new Date().toISOString(), operations: stats.plans },
+          null,
+          2,
+        ),
+      );
+    }
+    return stats.exitCode;
+  };
+
+  if (isPostgresScriptStore(process.env)) {
+    const opened = openScriptPgPool(process.env);
+    try {
+      /* eslint-disable @typescript-eslint/no-var-requires */
+      const { NestFactory } = require('@nestjs/core');
+      const { AppModule } = require('../src/app.module');
+      const { InvolveService } = require('../src/involve/involve.service');
+      /* eslint-enable @typescript-eslint/no-var-requires */
+      const app = await NestFactory.createApplicationContext(AppModule, {
+        logger: false,
+      });
+      try {
+        const involve = app.get(InvolveService) as InvolveClientLike;
+        const port = createPostgresMapMerchantsPort(opened.pool, involve);
+        return await runWithPort(port);
+      } finally {
+        await app.close();
+      }
+    } finally {
+      await opened.pool.end().catch(() => undefined);
+    }
+  }
+
   const mongoUri = process.env.MONGO_URI;
   if (!mongoUri) {
     throw new Error('MONGO_URI is not set. Aborting.');
@@ -855,32 +1079,7 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
     try {
       const involve = app.get(InvolveService) as InvolveClientLike;
       const port = createMongoosePort(involve);
-
-      const options: MapMerchantsOptions =
-        parsed.mode === 'enable'
-          ? { mode: 'enable', selectors: parsed.selectors }
-          : parsed.dryRun
-            ? { mode: 'map', dryRun: true }
-            : { mode: 'map', dryRun: false, approveFile: parsed.approveFile };
-
-      const stats = await runMapMerchants(port, options);
-      console.table({
-        'Merchants scanned': stats.merchantsScanned,
-        'Plans derived': stats.plans.length,
-        'Partner required': stats.partnerRequired,
-        Writes: stats.writes,
-        Errors: stats.errors.length,
-      });
-      if (parsed.mode === 'map' && parsed.dryRun) {
-        console.log(
-          JSON.stringify(
-            { generatedAt: new Date().toISOString(), operations: stats.plans },
-            null,
-            2,
-          ),
-        );
-      }
-      return stats.exitCode;
+      return await runWithPort(port);
     } finally {
       await app.close();
     }
@@ -899,7 +1098,13 @@ if (directExecution) {
       process.exitCode = code;
     })
     .catch((error) => {
-      console.error('[map-gototrack-merchants] fatal error:', error);
+      console.error(
+        '[map-gototrack-merchants] fatal error:',
+        redactPostgresSecrets(
+          error instanceof Error ? error.message : String(error),
+          process.env.POSTGRES_URL,
+        ),
+      );
       process.exitCode = 1;
     });
 }
