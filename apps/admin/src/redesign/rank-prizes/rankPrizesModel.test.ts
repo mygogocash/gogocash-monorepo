@@ -887,6 +887,12 @@ describe("parsePrize: the cut is made on the typed digits (Money Rule, #7489)", 
     expect(parsePrize("1000000.009")).toEqual({ amount: 1_000_000 });
   });
 
+  it("one decimal place is tenths, never hundredths (#7489 review)", () => {
+    expect(parsePrize("12.5")).toEqual({ amount: 12.5 });
+    expect(parsePrize("0.5")).toEqual({ amount: 0.5 });
+    expect(parsePrize("1500.5", "USD")).toEqual({ amount: 1500.5 });
+  });
+
   it("a whole part longer than any prize is over the limit, never a number", () => {
     expect(parsePrize("10000000")).toEqual({
       error: "The prize can be at most 1,000,000.00 THB.",
