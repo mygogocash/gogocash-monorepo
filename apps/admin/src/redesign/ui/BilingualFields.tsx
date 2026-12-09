@@ -44,6 +44,11 @@ export type BilingualFieldsProps = {
    * (`serverLength`), so a box shown within the limit is never refused.
    */
   countAs?: "reader" | "server";
+  /**
+   * The `id` of each box, by language, so a page can focus the box a problem
+   * names. A language left out gets the kit's own id.
+   */
+  ids?: Partial<Record<BilingualLanguage, string>>;
   /** Textareas instead of one-line boxes. */
   multiline?: boolean;
   /** Textarea rows. Default 3. */
@@ -212,6 +217,7 @@ export default function BilingualFields({
   placeholders = [],
   maxCharacters,
   countAs = "reader",
+  ids,
   multiline = false,
   rows = 3,
   disabled = false,
@@ -319,6 +325,7 @@ export default function BilingualFields({
             return multiline ? (
               <FormField
                 key={box.code}
+                id={ids?.[box.code]}
                 as="textarea"
                 rows={rows}
                 label={LANGUAGE_NAMES[box.code]}
@@ -341,6 +348,7 @@ export default function BilingualFields({
             ) : (
               <FormField
                 key={box.code}
+                id={ids?.[box.code]}
                 label={LANGUAGE_NAMES[box.code]}
                 optional={box.optional}
                 lang={box.code}
