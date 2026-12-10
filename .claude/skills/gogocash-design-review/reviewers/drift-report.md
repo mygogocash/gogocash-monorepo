@@ -1,4 +1,4 @@
-Adapted from google/elephant-goldfish-model v0.2.0 `skills/egm-drift-report/SKILL.md` (Apache-2.0). Changes: a skill turned into reviewer instructions (frontmatter removed); Codex and plugin-root preflight lines removed; a read-only rule added; the caller, not the user, names the documents; a missing code link is reported instead of asked for; the report goes back to the caller as the final message, and the caller saves it in the session scratchpad, instead of the reviewer writing a file.
+Adapted from google/elephant-goldfish-model v0.2.0 `skills/egm-drift-report/SKILL.md` (Apache-2.0). Changes: a skill turned into reviewer instructions (frontmatter removed); Codex and plugin-root preflight lines removed; a read-only rule added; the caller, not the user, names the documents; a missing code link is reported instead of asked for; the report goes back to the caller as the final message, and the caller saves it in the session scratchpad, instead of the reviewer writing a file; a named line range limits the check to what those lines describe; each divergence carries a severity, the document lines and the code location.
 
 # Detect Drift In Designs and Code
 
@@ -16,7 +16,10 @@ documents.
     directory, a file, or a file and line range. If none is named, report that
     and stop.
 2.  **List Documents**: List all files in the named directory, or take the
-    named file.
+    named file. When the caller names a line range, check only what those
+    lines describe. The rest of the file can give context, but a divergence
+    counts only when it rests on those lines, and the unreferenced-logic rule
+    in Guidance covers only the code those lines describe.
 3.  **Analyze**: For EACH design document:
 
     *   **Contextualize**: Read the design document. Identify the intent,
@@ -43,14 +46,21 @@ documents.
 
     *   Do not write a file. The caller saves the report as
         `{YYYY-MM-DD}_DRIFT_REPORT.md` in the session scratchpad.
-    *   Strict Format, one section per document:
+    *   Strict Format, one section per document, one bullet per divergence:
 
         ```markdown
         ## <DESIGN_DOC_NAME>
 
-        <Bulleted list of specific divergences found>
+        - **Severity**: [Blocker | Major | Nit]
+          **Affected Scope**: <document lines> against <code `file:line`, or "not found">
+          **Divergence**: <what the document says, and what the code does>
         <Or "No drift detected">
         ```
+
+    *   Severity: **Blocker** when behaviour the document requires is missing
+        from the code or contradicted by it; **Major** when that behaviour is
+        there but a model, field, value or pattern differs from the document;
+        **Nit** when only a name or wording differs.
 
 5.  **Guidance**
 

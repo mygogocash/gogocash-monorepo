@@ -1,4 +1,4 @@
-Adapted from google/elephant-goldfish-model v0.2.0 `skills/egm-resolve/SKILL.md`, steps 2 and 3 only (Apache-2.0). Changes: the intake step, the interactive resolution gate and the synchronization step left out; a short intro names the inputs; ESCALATE items go to the founder instead of the user; the report is named `design_review_report.md` (title "Annotated Design Review Report") and saved in the session scratchpad or the gitignored `.verify-evidence/`, never a tracked path.
+Adapted from google/elephant-goldfish-model v0.2.0 `skills/egm-resolve/SKILL.md`, steps 2 and 3 only (Apache-2.0). Changes: the intake step, the interactive resolution gate and the synchronization step left out; a short intro names the inputs; ESCALATE items go to the founder instead of the user; the report is named `design_review_report.md` (title "Annotated Design Review Report") and saved in the session scratchpad or the gitignored `.verify-evidence/`, never a tracked path; a drift finding names the side that is wrong (the document or the code) before any fix, and goes to ESCALATE when no evidence the reviewer could read shows which side is intended.
 
 # Triage the findings
 
@@ -19,9 +19,15 @@ Give each finding exactly one category:
 *   **ESCALATE**: The critique is inaccurate, but the evidence is outside every
     file the reviewer could read (for example, a team convention or a verbal
     decision). State that fact. Do not fix the finding. Give it to the founder,
-    as [SKILL.md](SKILL.md) says.
+    as [SKILL.md](SKILL.md) says. Use it too for a drift finding when nothing
+    the reviewer could read shows whether the document or the code is the
+    intended one.
 *   **PROPOSE FIX**: The critique is valid. Define precise textual replacements
-    or structural formatting adjustments to resolve the gap.
+    or structural formatting adjustments to resolve the gap. A drift finding
+    first names the side that is wrong. A stale document (the code changed on
+    purpose, shown by a commit, PR or recorded decision) gets a document fix.
+    Code that left out or changed what the document still requires gets a code
+    fix, made in a ticket or PR: never edit the document to match the code.
 *   **DECLINE**: The finding is a Nit. Record it. Do not fix it. You can use
     PROPOSE FIX for a Nit if the fix is worth it.
 

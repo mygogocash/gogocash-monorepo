@@ -55,8 +55,10 @@ Zero-Decision Rule). A doc that describes code that already exists uses
 ## Brief the reviewers
 
 Reviewers are read-only. In Claude Code, each one is an `Agent` call with
-`subagent_type: "Explore"` and `run_in_background: false`. Launch them all in
-one message, so they run in parallel and the session waits for every report.
+`subagent_type: "Explore"`, `model: "opus"` and `run_in_background: false`
+(`gogocash-founder-decisions`: Opus reviews, and `model` is passed explicitly).
+Launch them all in one message, so they run in parallel and the session waits
+for every report.
 Each reviewer file also forbids writes and state-changing commands, in case its
 agent can run commands.
 
@@ -96,8 +98,9 @@ triage report in the session scratchpad, or under the gitignored
 Sort every finding with [triage.md](triage.md): CONTEST, ESCALATE, PROPOSE FIX
 or DECLINE, then write the report in its layout. Triage in the session that
 wrote the document when you can: it remembers why each choice was made. For a
-Plan, apply each PROPOSE FIX to the Plan and send each ESCALATE to the founder
-before the builder starts.
+Plan, apply each PROPOSE FIX to the Plan and send each ESCALATE to the founder.
+The builder starts only after the founder has answered every ESCALATE and each
+answer that changes the Plan is in it.
 
 ## ESCALATE goes to the founder
 
