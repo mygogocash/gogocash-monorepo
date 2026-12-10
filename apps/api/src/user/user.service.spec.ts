@@ -2240,6 +2240,7 @@ describe('UserService', () => {
     const PENDING = {
       deletion_scheduled_for: { $ne: null },
       anonymized_at: null,
+      deletion_follows_user_id: null,
     };
     const TH_ACCESS = {
       scope: { kind: 'country' as const, countryCodes: ['TH'] },
@@ -2281,6 +2282,30 @@ describe('UserService', () => {
       expect(chainOf().limit).toHaveBeenCalledWith(
         PENDING_DELETION_READ_CAP + 1,
       );
+    });
+
+    it("findPendingDeletions > given a merged account that follows a member's deletion > then it is left out, so a member's cancel never leaves it on the list", async () => {
+      await service.findPendingDeletions(
+        1,
+        10,
+        undefined,
+        undefined,
+        HQ_ACCESS,
+      );
+
+      expect(find.mock.calls[0][0]).toMatchObject({
+        deletion_follows_user_id: null,
+      });
+    });
+
+    it('findPendingDeletions > given a scope whose halves disagree > then it refuses with the out-of-scope 403 and reads nothing', async () => {
+      await expect(
+        service.findPendingDeletions(1, 10, undefined, undefined, {
+          scope: { kind: 'country' as const, countryCodes: ['TH'] },
+          countrySet: 'all',
+        }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(find).not.toHaveBeenCalled();
     });
 
     it('findPendingDeletions > the projection carries who, where and when, nothing more', () => {
