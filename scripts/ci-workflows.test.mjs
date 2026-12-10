@@ -14600,8 +14600,10 @@ test('cloudflare-api-container.yml deploys preview and production API Containers
   assert.match(activeDeployStep, /API_CONTAINER_IMAGE_DIGEST:\s*imageDigest/, 'must pass validated sha256 image digest for container recycle fingerprinting');
   assert.match(activeDeployStep, /container:\s*containerAppName/, 'must bind durable_object container app on exports.ApiContainer');
   assert.doesNotMatch(activeDeployStep, /constraints:/, 'durable_object scheduling policy must not carry deprecated constraints');
-  assert.match(activeDeployStep, /CLOUDFLARE_DEPLOYMENT_ENVIRONMENT:\s*lane/, 'must pass CLOUDFLARE_DEPLOYMENT_ENVIRONMENT');
+  assert.match(activeDeployStep, /CLOUDFLARE_DEPLOYMENT_ENVIRONMENT:\s*isWorker \? "production" : lane/, 'must pass CLOUDFLARE_DEPLOYMENT_ENVIRONMENT');
   assert.match(activeDeployStep, /CLOUDFLARE_GIT_COMMIT_SHA:\s*commitSha/, 'must pass CLOUDFLARE_GIT_COMMIT_SHA');
+  assert.match(activeDeployStep, /API_CONTAINER_ROLE:\s*isWorker \? "worker" : "api"/, 'must select worker role only for worker lane');
+  assert.match(activeDeployStep, /const enableCrons = isWorker && process\.env\.ENABLE_CRONS === "true";/, 'must restrict CRON_ENABLED=true strictly to worker lane with explicit enable_crons=true');
   assert.match(activeDeployStep, /^\s+CRON_ENABLED:\s*"false",$/m, 'API container must actively pin CRON_ENABLED=false');
   assert.match(activeDeployStep, /^\s+TELEGRAM_POLLER_ENABLED:\s*"false",$/m, 'API container must actively pin TELEGRAM_POLLER_ENABLED=false');
   assert.match(activeDeployStep, /^\s+SCHEDULER_LOCK_ENABLED:\s*"1",$/m, 'API container must actively pin SCHEDULER_LOCK_ENABLED=1');
@@ -14627,6 +14629,8 @@ test('cloudflare-api-container.yml deploys preview and production API Containers
   assert.match(verifyStep, /\/offer\/deployment-proof/, 'must verify /offer/deployment-proof');
   assert.match(verifyStep, /\[ "\$proof_code" != "503" \]/, 'production verification must assert /offer/deployment-proof fails closed with 503');
   assert.match(verifyStep, /x-railway-request-id/, 'must reject Railway responses when verifying Cloudflare Container');
+  assert.match(verifyStep, /WORKER_HTTP_DISABLED/, 'worker verification must confirm public HTTP fails closed with 404 WORKER_HTTP_DISABLED');
+  assert.match(verifyStep, /worker-cf-prod\.gogocash\.co/, 'worker lane must verify against worker-cf-prod.gogocash.co');
   assert.match(verifyStep, /\/health\/ready/, 'must verify Neon Postgres readiness on /health/ready');
   assert.match(verifyStep, /\/legal-documents\/readiness/, 'must verify /legal-documents/readiness');
 
@@ -14661,6 +14665,22 @@ test('cloudflare-api-container.yml deploys preview and production API Containers
     CLOUDFLARE_ACCOUNT_ID: validAccount,
   });
   assert.equal(crossLaneRef.status, 1, 'production lane must reject dispatch from preview branch');
+
+  const workerPreviewRef = runGuard([], {
+    LANE: 'worker',
+    REF_NAME: 'preview',
+    CLOUDFLARE_API_TOKEN: 'tok',
+    CLOUDFLARE_ACCOUNT_ID: validAccount,
+  });
+  assert.equal(workerPreviewRef.status, 1, 'worker lane must reject dispatch from preview branch');
+
+  const workerProdRef = runGuard([], {
+    LANE: 'worker',
+    REF_NAME: 'production',
+    CLOUDFLARE_API_TOKEN: 'tok',
+    CLOUDFLARE_ACCOUNT_ID: validAccount,
+  });
+  assert.equal(workerProdRef.status, 0, 'worker lane must allow dispatch from production branch');
 
   const badRef = runGuard([], {
     LANE: 'preview',
