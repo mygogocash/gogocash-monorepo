@@ -51,6 +51,7 @@ test("builds one deterministic, PII-free envelope keyed by environment and SHA",
     "depot",
     "image",
     "railway",
+    "cloudflare",
     "acceptance",
     "posthog",
     "rollback_target",
@@ -74,7 +75,7 @@ test("supports partial build-phase evidence without inventing deployment state",
   assert.equal(envelope.acceptance.status, null);
 });
 
-test("never attests passed acceptance without exact successful Railway identity", () => {
+test("never attests passed acceptance without exact successful Cloudflare or Railway identity", () => {
   assert.throws(
     () =>
       buildReleaseEnvelope({
@@ -85,7 +86,7 @@ test("never attests passed acceptance without exact successful Railway identity"
         commitSha: SHA,
         acceptanceStatus: "passed",
       }),
-    /exact successful Railway deployment/,
+    /exact successful Cloudflare or Railway deployment/,
   );
 
   assert.doesNotThrow(() =>
@@ -99,6 +100,26 @@ test("never attests passed acceptance without exact successful Railway identity"
       railwayStatus: "success",
       acceptanceStatus: "passed",
     }),
+  );
+
+  const cfEnvelope = buildReleaseEnvelope({
+    phase: "acceptance",
+    environment: "production",
+    service: "platform",
+    repository: "mygogocash/gogocash-monorepo",
+    commitSha: SHA,
+    cloudflareDeploymentId: "30fbcf648d431638e550ab588ee21d0810219398",
+    cloudflareStatus: "success",
+    acceptanceStatus: "passed",
+  });
+  assert.equal(
+    cfEnvelope.cloudflare.deployment_id,
+    "30fbcf648d431638e550ab588ee21d0810219398",
+  );
+  assert.equal(cfEnvelope.cloudflare.status, "success");
+  assert.match(
+    renderReleaseSummary(cfEnvelope).join("\n"),
+    /Cloudflare: `30fbcf648d431638e550ab588ee21d0810219398` \(success\)/,
   );
 });
 

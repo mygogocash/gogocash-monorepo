@@ -3102,57 +3102,22 @@ test('pre-deploy-verify production lane smokes canonical hosts after Railway cut
   assert.match(v, /LEGACY_API_URL:.*legacy_api_url/);
 });
 
-test('pre-deploy acceptance binds GitHub services to exact Railway commit identity', () => {
+test('pre-deploy-verify checks Cloudflare Containers API health/ready and does not poll retired Railway services', () => {
   const v = stripComments(read(VERIFY));
-  const identity = stripComments(read(RAILWAY_DEPLOYMENT_IDENTITY));
-  assert.match(v, /railway status/, 'must resolve live Railway deployment metadata');
-  assert.match(v, /\.latestDeployment/, 'must inspect the latest deployment');
-  assert.match(v, /\.meta\.commitHash/, 'must bind deployment evidence to the source SHA');
-  assert.match(
-    identity,
-    /CONVERGED_DEPLOYMENT_STATUSES\s*=\s*new Set\(\["SUCCESS", "SLEEPING"\]\)/,
-    'converged states are exactly SUCCESS and the scaled-to-zero SLEEPING that follows it',
-  );
-  assert.match(
-    identity,
-    /!CONVERGED_DEPLOYMENT_STATUSES\.has\(deployment\.status\)/,
-    'must fail closed on every status outside the converged set',
-  );
-  assert.match(
-    v,
-    /RAILWAY_DEPLOYMENT_KIND="\$identity_kind"/,
-    'must pass the delivery contract kind to the identity validator',
-  );
-  assert.match(
-    v,
-    /RAILWAY_EXPECTED_DEPLOYMENT_IDENTITY="\$expected_identity"/,
-    'must pass the exact source commit or image digest to the validator',
-  );
-  assert.match(v, /railway-deployment-identity\.mjs/, 'must use the fixture-tested deployment identity validator');
-  assert.match(v, /RAILWAY_DEPLOYMENT_ID/, 'acceptance envelope must carry deployment id');
-  assert.match(v, /RAILWAY_DEPLOYMENT_STATUS/, 'acceptance envelope must carry deployment status');
-  assert.match(
-    v,
-    /RAILWAY_(?:PRODUCTION|PREVIEW)_READ_TOKEN/,
-    'deployment provenance must use environment-scoped read tokens',
-  );
+  assert.doesNotMatch(v, /@railway\/cli/, 'must not install retired Railway CLI in pre-deploy-verify');
+  assert.doesNotMatch(v, /railway status/, 'must not poll deleted Railway services');
+  assert.doesNotMatch(v, /gogocash-admin-preview|gogocash-app-preview|@gogocash\/mobile/, 'must not reference deleted Railway web/admin services');
+  assert.match(v, /\/health\/ready/, 'must verify Neon Postgres readiness via /health/ready');
+  assert.match(v, /x-railway-request-id/, 'must reject Railway responses when verifying Cloudflare Containers API');
+  assert.match(v, /\[ "\$proof_code" != "503" \]/, 'production lane must verify /offer/deployment-proof fails closed with 503');
+  assert.match(v, /\/legal-documents\/readiness/, 'must verify legal availability readiness');
 });
 
-test('pre-deploy manually verifies the preview app exact image and release marker', () => {
+test('pre-deploy manually verifies the preview app runtime release marker', () => {
   const v = stripComments(read(VERIFY));
-  assert.match(v, /workflow_dispatch:/, 'exact-image acceptance must be dispatchable after image publication');
-  assert.match(v, /expected_sha:/, 'manual acceptance must require the release SHA');
-  assert.match(v, /app_image_ref:/, 'manual acceptance must require the authorized image reference');
-  assert.match(
-    v,
-    /ghcr\\\.io\/mygogocash\/gogocash-app-web@sha256:\[0-9a-f\]\{64\}/,
-    'manual input must be constrained to the immutable app-web package digest',
-  );
-  assert.match(v, /configuredImage:\s*\.node\.source\.image/);
-  assert.match(v, /deployedImage:\s*\.node\.latestDeployment\.meta\.image/);
-  assert.match(v, /gogocash-app\|gogocash-app-preview\|image/);
-  assert.match(v, /EXPECTED_APP_IMAGE_REF/, 'image delivery must compare against the explicit authorized digest');
-  assert.match(v, /env-manifest\.json/, 'image delivery must bind the served runtime back to the release SHA');
+  assert.match(v, /workflow_dispatch:/, 'manual verification must remain dispatchable');
+  assert.match(v, /expected_sha:/, 'manual verification must require the release SHA');
+  assert.match(v, /env-manifest\.json/, 'manual verification must bind the served runtime back to the release SHA');
   assert.match(
     v,
     /EXPECTED_SHA:.*steps\.env\.outputs\.expected_sha/,
@@ -3160,133 +3125,8 @@ test('pre-deploy manually verifies the preview app exact image and release marke
   );
 });
 
-test('a deferred preview app never suppresses api/admin deployment verification', () => {
-  // The deferral is unconditional on a push: a manual workflow_dispatch is
-  // never part of a promotion, so whenever the app filter matches (and it
-  // matches on package-lock.json alone) preview could only ever go red. Worse,
-  // it exited BEFORE contracts were built, so the Railway wait loop never ran
-  // and the api/admin that DID deploy were left unverified — a real regression
-  // could hide behind a routine, expected red. 2026-08-07: the 04afdfcc
-  // promotion produced no preview health evidence at all for exactly this
-  // reason. An always-failing marker belongs at notice level.
-  const v = stripComments(read(VERIFY));
-  // Anchor on the LANE else at its exact indentation. A lazy `else` now stops at
-  // the nested workflow_dispatch else and would silently shrink the span under
-  // inspection to almost nothing.
-  const previewContracts = v.match(/ENVIRONMENT"\s*=\s*"preview"[\s\S]*?\n {10}else\n/)?.[0] ?? '';
-  assert.ok(previewContracts, 'preview contract block must be locatable');
-  assert.match(previewContracts, /gogocash-admin-preview/, 'span must reach past the app block');
-
-  assert.doesNotMatch(
-    previewContracts,
-    /Preview app delivery is deferred[\s\S]*?exit 1/,
-    'a deferred preview app must not abort the job before api/admin are verified',
-  );
-  assert.match(
-    previewContracts,
-    /::notice::Preview app delivery is deferred/,
-    'the deferral must still be reported, at notice level',
-  );
-  // The operator has to be able to act on it: name the manual path.
-  assert.match(
-    previewContracts,
-    /::notice::Preview app delivery is deferred[^\n]*workflow_dispatch/,
-    'the notice must name the manual dispatch that does deliver the app',
-  );
-  // Deferring the app must not silently drop the app contract on a real
-  // manual dispatch — that path still verifies the exact image.
-  assert.match(
-    previewContracts,
-    /EVENT_NAME"\s*=\s*"workflow_dispatch"[\s\S]*?gogocash-app\|gogocash-app-preview\|image/,
-    'a manual dispatch must still add the exact-image app contract',
-  );
-});
-
-test('pre-deploy verifies production backup deployments without inventing a preview service', () => {
-  const v = stripComments(read(VERIFY));
-  assert.match(
-    v,
-    /backup:\s*\n\s*-\s*['"]scripts\/backup\/\*\*['"]/,
-    'the filter must mirror scripts/backup/railway.json watchPatterns',
-  );
-  assert.match(v, /BACKUP_CHANGED:\s*\$\{\{\s*steps\.filter\.outputs\.backup\s*\}\}/);
-  // Backup is inside the production branch of the lane split (issue #1087);
-  // the preview branch must not reference mongo-backup at all.
-  assert.match(
-    v,
-    /BACKUP_CHANGED"\s*=\s*"true"[\s\S]*mongo-backup\|mongo-backup/,
-    'backup deployment id, status, and commit must enter the release envelope',
-  );
-  // The preview contracts block must not mention mongo-backup. Match the
-  // preview-only contract lines specifically rather than a greedy span that
-  // would also see the production backup line later in the file.
-  // Anchor on the LANE else by indentation: the app block now nests its own
-  // workflow_dispatch else, and a lazy `else` would stop there — shrinking this
-  // span so it no longer covers the whole preview branch it claims to check.
-  const previewContracts = v.match(/ENVIRONMENT"\s*=\s*"preview"[\s\S]*?\n {10}else\n/)?.[0] ?? '';
-  assert.match(previewContracts, /gogocash-api-preview/);
-  assert.match(previewContracts, /gogocash-app\|gogocash-app-preview/, 'span must cover the app block');
-  assert.doesNotMatch(previewContracts, /mongo-backup/, 'preview lane must not invent a mongo-backup service');
-});
-
-test('pre-deploy verifies the production worker deployment, with no preview worker (#6355)', () => {
-  const v = stripComments(read(VERIFY));
-  // The production branch of the lane split: from `else` after the preview
-  // contracts to the `fi` that closes the lane split.
-  const productionContracts =
-    v.match(/ENVIRONMENT"\s*=\s*"preview"[\s\S]*?\n {10}else\n([\s\S]*?)\n {10}fi\n/)?.[1] ?? '';
-  assert.match(productionContracts, /gogocash-api\|gogocash-api\|github/, 'span must cover the production contracts');
-  // The worker runs the API image, so it is waited for when the API filter
-  // reports a change, and compares its deployed commit with the release SHA.
-  assert.match(
-    productionContracts,
-    /\[\s*"\$API_CHANGED"\s*=\s*"true"\s*\]\s*&&\s*contracts\+=\("gogocash-worker\|gogocash-worker\|github"\)/,
-    'a production release whose API filter changed must wait for the worker at the release commit',
-  );
-  assert.doesNotMatch(
-    v.match(/ENVIRONMENT"\s*=\s*"preview"[\s\S]*?\n {10}else\n/)?.[0] ?? '',
-    /gogocash-worker/,
-    'no preview worker exists, so the preview lane must not wait for one',
-  );
-  // The api filter must cover every path the worker watches, or a worker-only
-  // change would deploy the worker without Pre-deploy verify waiting for it.
-  const worker = JSON.parse(read('apps/api/railway.worker.json'));
-  const apiFilter = v.match(/api:\n((?:\s+-\s+'[^']+'\n)+)/)?.[1] ?? '';
-  const apiPatterns = [...apiFilter.matchAll(/'([^']+)'/g)].map((m) => m[1]);
-  const covers = (glob, path) => glob === path || (glob.endsWith('/**') && path.startsWith(glob.slice(0, -2)));
-  for (const pattern of worker.build.watchPatterns) {
-    assert.ok(
-      apiPatterns.some((filter) => covers(filter, pattern)),
-      `the api filter must cover the worker watch pattern ${pattern}`,
-    );
-  }
-  // The reverse: every path that sets API_CHANGED must also redeploy the worker.
-  // Otherwise a release changing only that path leaves the worker on its old
-  // commit and Pre-deploy verify red until someone redeploys it by hand.
-  assert.ok(apiPatterns.length > 0, 'span must cover the api filter entries');
-  for (const filter of apiPatterns) {
-    assert.ok(
-      worker.build.watchPatterns.some((pattern) => covers(pattern, filter)),
-      `the worker must watch the api filter path ${filter}, or a change to it leaves the worker on an old commit`,
-    );
-  }
-});
-
-test('pre-deploy preview lane waits on dedicated -preview Railway services', () => {
-  // Shared service IDs across environments cannot do exact-SHA isolation
-  // (issue #1087). The preview wait list must name the dedicated services.
-  const v = stripComments(read(VERIFY));
-  assert.match(v, /gogocash-api\|gogocash-api-preview/);
-  assert.match(v, /gogocash-admin\|gogocash-admin-preview/);
-  assert.match(v, /gogocash-app\|gogocash-app-preview/);
-  assert.match(v, /ENVIRONMENT"\s*=\s*"preview"/, 'dedicated preview service names must be gated on the preview lane');
-});
-
 test('pre-deploy-verify fails closed when the path filter gives a push no answer (#3359 review r2 L2)', () => {
-  // The perf-budgets M2 class in a release gate: empty answers built no
-  // Railway contract, so the step printed "No Railway service watch pattern
-  // matched this push" and passed while nothing was verified.
-  const script = stepRunScript(jobBlock(read(VERIFY), 'verify'), 'Wait for exact Railway deployment identity');
+  const script = stepRunScript(jobBlock(read(VERIFY), 'verify'), 'Verify changed Cloudflare surfaces');
   const run = (env) => {
     const dir = mkdtempSync(join(tmpdir(), 'pre-deploy-wait-'));
     try {
@@ -3294,7 +3134,6 @@ test('pre-deploy-verify fails closed when the path filter gives a push no answer
       const result = spawnSync('bash', ['-c', script], {
         cwd: dir,
         encoding: 'utf8',
-        // No Railway project or token: a run that gets that far fails on them.
         env: { PATH: process.env.PATH, GITHUB_OUTPUT: join(dir, 'output'), ENVIRONMENT: 'preview', EXPECTED_SHA: 'a'.repeat(40), ...env },
       });
       return { status: result.status, log: `${result.stdout}${result.stderr}`, output: readFileSync(join(dir, 'output'), 'utf8') };
@@ -3309,14 +3148,16 @@ test('pre-deploy-verify fails closed when the path filter gives a push no answer
     assert.match(result.log, /::error::The path filter gave no answer for this push/);
     assert.doesNotMatch(result.output, /any=false/, 'never reported as a push that redeployed nothing');
   }
-  // A push the filter says redeployed nothing still passes with nothing to wait for.
   for (const lane of ['preview', 'production']) {
     const result = run({ EVENT_NAME: 'push', ENVIRONMENT: lane, ...answers('false', 'false', 'false', 'false') });
     assert.equal(result.status, 0, result.log);
     assert.match(result.output, /^any=false$/m);
   }
-  // A manual run sets its own answers and does not read the filter.
+  const changed = run({ EVENT_NAME: 'push', ENVIRONMENT: 'preview', ...answers('true', 'false', 'false', 'false') });
+  assert.equal(changed.status, 0, changed.log);
+  assert.match(changed.output, /^any=true$/m);
   const dispatch = run({ EVENT_NAME: 'workflow_dispatch', ...answers('', '', '', '') });
+  assert.equal(dispatch.status, 0, dispatch.log);
   assert.doesNotMatch(dispatch.log, /path filter gave no answer/);
 });
 
@@ -14600,8 +14441,10 @@ test('cloudflare-api-container.yml deploys preview and production API Containers
   assert.match(activeDeployStep, /API_CONTAINER_IMAGE_DIGEST:\s*imageDigest/, 'must pass validated sha256 image digest for container recycle fingerprinting');
   assert.match(activeDeployStep, /container:\s*containerAppName/, 'must bind durable_object container app on exports.ApiContainer');
   assert.doesNotMatch(activeDeployStep, /constraints:/, 'durable_object scheduling policy must not carry deprecated constraints');
-  assert.match(activeDeployStep, /CLOUDFLARE_DEPLOYMENT_ENVIRONMENT:\s*lane/, 'must pass CLOUDFLARE_DEPLOYMENT_ENVIRONMENT');
+  assert.match(activeDeployStep, /CLOUDFLARE_DEPLOYMENT_ENVIRONMENT:\s*isWorker \? "production" : lane/, 'must pass CLOUDFLARE_DEPLOYMENT_ENVIRONMENT');
   assert.match(activeDeployStep, /CLOUDFLARE_GIT_COMMIT_SHA:\s*commitSha/, 'must pass CLOUDFLARE_GIT_COMMIT_SHA');
+  assert.match(activeDeployStep, /API_CONTAINER_ROLE:\s*isWorker \? "worker" : "api"/, 'must select worker role only for worker lane');
+  assert.match(activeDeployStep, /const enableCrons = isWorker && process\.env\.ENABLE_CRONS === "true";/, 'must restrict CRON_ENABLED=true strictly to worker lane with explicit enable_crons=true');
   assert.match(activeDeployStep, /^\s+CRON_ENABLED:\s*"false",$/m, 'API container must actively pin CRON_ENABLED=false');
   assert.match(activeDeployStep, /^\s+TELEGRAM_POLLER_ENABLED:\s*"false",$/m, 'API container must actively pin TELEGRAM_POLLER_ENABLED=false');
   assert.match(activeDeployStep, /^\s+SCHEDULER_LOCK_ENABLED:\s*"1",$/m, 'API container must actively pin SCHEDULER_LOCK_ENABLED=1');
@@ -14627,6 +14470,8 @@ test('cloudflare-api-container.yml deploys preview and production API Containers
   assert.match(verifyStep, /\/offer\/deployment-proof/, 'must verify /offer/deployment-proof');
   assert.match(verifyStep, /\[ "\$proof_code" != "503" \]/, 'production verification must assert /offer/deployment-proof fails closed with 503');
   assert.match(verifyStep, /x-railway-request-id/, 'must reject Railway responses when verifying Cloudflare Container');
+  assert.match(verifyStep, /WORKER_HTTP_DISABLED/, 'worker verification must confirm public HTTP fails closed with 404 WORKER_HTTP_DISABLED');
+  assert.match(verifyStep, /worker-cf-prod\.gogocash\.co/, 'worker lane must verify against worker-cf-prod.gogocash.co');
   assert.match(verifyStep, /\/health\/ready/, 'must verify Neon Postgres readiness on /health/ready');
   assert.match(verifyStep, /\/legal-documents\/readiness/, 'must verify /legal-documents/readiness');
 
@@ -14661,6 +14506,22 @@ test('cloudflare-api-container.yml deploys preview and production API Containers
     CLOUDFLARE_ACCOUNT_ID: validAccount,
   });
   assert.equal(crossLaneRef.status, 1, 'production lane must reject dispatch from preview branch');
+
+  const workerPreviewRef = runGuard([], {
+    LANE: 'worker',
+    REF_NAME: 'preview',
+    CLOUDFLARE_API_TOKEN: 'tok',
+    CLOUDFLARE_ACCOUNT_ID: validAccount,
+  });
+  assert.equal(workerPreviewRef.status, 1, 'worker lane must reject dispatch from preview branch');
+
+  const workerProdRef = runGuard([], {
+    LANE: 'worker',
+    REF_NAME: 'production',
+    CLOUDFLARE_API_TOKEN: 'tok',
+    CLOUDFLARE_ACCOUNT_ID: validAccount,
+  });
+  assert.equal(workerProdRef.status, 0, 'worker lane must allow dispatch from production branch');
 
   const badRef = runGuard([], {
     LANE: 'preview',
