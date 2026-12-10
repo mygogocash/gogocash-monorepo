@@ -137,6 +137,9 @@ describe("DeletionRequestsPage", () => {
 
     expect(within(table).getByText("Due now")).toBeTruthy();
     expect(within(table).getByText("5 days left")).toBeTruthy();
+    // At or under the cap the list is whole, so no notice says it was cut
+    // (review r3 on #8892, G2).
+    expect(screen.queryByText(/More than \d+ members are waiting/)).toBeNull();
   });
 
   it("says plainly when no member is waiting", async () => {
