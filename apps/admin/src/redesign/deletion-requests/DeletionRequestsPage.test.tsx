@@ -65,6 +65,16 @@ function answer(
   };
 }
 
+/**
+ * The notice a cut list shows. The test that expects it and the tests that
+ * expect none share this one pattern, so a change to the copy cannot leave a
+ * "none" check passing on words the page no longer says (review r4 on #8892,
+ * L1).
+ */
+function cutNotice(total?: number): RegExp {
+  return new RegExp(`More than ${total ?? "\\d+"} members are waiting`);
+}
+
 const OVERDUE = {
   _id: "u3",
   username: "anna_lee_3",
@@ -139,7 +149,7 @@ describe("DeletionRequestsPage", () => {
     expect(within(table).getByText("5 days left")).toBeTruthy();
     // At or under the cap the list is whole, so no notice says it was cut
     // (review r3 on #8892, G2).
-    expect(screen.queryByText(/More than \d+ members are waiting/)).toBeNull();
+    expect(screen.queryByText(cutNotice())).toBeNull();
   });
 
   it("says plainly when no member is waiting", async () => {
@@ -166,9 +176,7 @@ describe("DeletionRequestsPage", () => {
 
     renderPage();
 
-    expect(
-      await screen.findByText(/More than 500 members are waiting/),
-    ).toBeTruthy();
+    expect(await screen.findByText(cutNotice(500))).toBeTruthy();
     // Review r1 on #8891, L1: past the cap the server reads in store order.
     expect(screen.getByText(/not always the ones due soonest/)).toBeTruthy();
     // Review r2 on #8891: the server reads 501 and keeps 500, so the notice
@@ -176,6 +184,26 @@ describe("DeletionRequestsPage", () => {
     expect(screen.getByText(/This list shows 500 of them/)).toBeTruthy();
     expect(screen.queryByText(/The server read/)).toBeNull();
     expect(screen.getByText("500+ requests")).toBeTruthy();
+  });
+
+  it("says the list is whole when the server has exactly as many as it sorts", async () => {
+    // At the cap but not past it, the server sorted every request, so the
+    // count is exact and no notice says the list was cut (review r4 on #8892).
+    api.listAccountDeletionRequests.mockResolvedValue(
+      answer([OVERDUE], {
+        pagination: { page: 1, limit: 25, total: 500, totalPages: 20 },
+        truncated: false,
+      }),
+    );
+
+    renderPage();
+
+    expect(
+      await screen.findByRole("table", { name: "Deletion requests" }),
+    ).toBeTruthy();
+    expect(screen.getByText("500 requests")).toBeTruthy();
+    expect(screen.queryByText("500+ requests")).toBeNull();
+    expect(screen.queryByText(cutNotice())).toBeNull();
   });
 
   it("shows no member list from an older server, and asks it only once", async () => {
