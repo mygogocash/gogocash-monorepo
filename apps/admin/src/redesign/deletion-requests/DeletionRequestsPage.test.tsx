@@ -168,6 +168,10 @@ describe("DeletionRequestsPage", () => {
     ).toBeTruthy();
     // Review r1 on #8891, L1: past the cap the server reads in store order.
     expect(screen.getByText(/not always the ones due soonest/)).toBeTruthy();
+    // Review r2 on #8891: the server reads 501 and keeps 500, so the notice
+    // counts the rows the list shows, not the rows the server read.
+    expect(screen.getByText(/This list shows 500 of them/)).toBeTruthy();
+    expect(screen.queryByText(/The server read/)).toBeNull();
     expect(screen.getByText("500+ requests")).toBeTruthy();
   });
 

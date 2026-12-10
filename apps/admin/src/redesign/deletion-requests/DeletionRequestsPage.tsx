@@ -212,9 +212,9 @@ export default function DeletionRequestsPage() {
         <>
           {truncated ? (
             <Notice tone="rule">
-              More than {pagination.total} members are waiting. The server read{" "}
+              More than {pagination.total} members are waiting. This list shows{" "}
               {pagination.total} of them, not always the ones due soonest, so
-              some members are missing from this list.
+              some members are missing from it.
             </Notice>
           ) : null}
           <DataTable
