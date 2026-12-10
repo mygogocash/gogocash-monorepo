@@ -14548,7 +14548,7 @@ test('postgres-backup.yml runs daily encrypted Neon pg_dump 19 -> R2 on Depot wi
   );
 });
 
-test('cloudflare-api-container.yml deploys preview API Container via Depot with --no-cache, trusted refs only, and live deployment-proof verification', () => {
+test('cloudflare-api-container.yml deploys preview and production API Containers via Depot with --no-cache, trusted refs only, scheduler brakes, rollback, and live verification', () => {
   const w = read(CLOUDFLARE_API_CONTAINER);
   const triggers = workflowTriggers(w);
   assert.deepEqual(triggers, ['workflow_dispatch'], 'must be manual workflow_dispatch only');
@@ -14564,8 +14564,8 @@ test('cloudflare-api-container.yml deploys preview API Container via Depot with 
   const activeDeployJob = stripComments(deployJob);
   assert.match(
     activeDeployJob,
-    /^ {4}if: github\.event_name == 'workflow_dispatch' && \(github\.ref == 'refs\/heads\/main' \|\| github\.ref == 'refs\/heads\/preview'\)$/m,
-    'deploy job must allow workflow_dispatch only on main or preview',
+    /^ {4}if: github\.event_name == 'workflow_dispatch' && \(github\.ref == 'refs\/heads\/main' \|\| github\.ref == 'refs\/heads\/preview' \|\| github\.ref == 'refs\/heads\/production'\)$/m,
+    'deploy job must allow workflow_dispatch only on main, preview, or production',
   );
 
   // Hidden-code scan must execute before setup-node-monorepo or any Depot build.
@@ -14584,29 +14584,41 @@ test('cloudflare-api-container.yml deploys preview API Container via Depot with 
   assert.match(buildStep, /wrangler containers registries credentials registry\.cloudflare\.com/, 'must mint short-lived managed registry credentials via Wrangler');
   assert.match(buildStep, /trap 'rm -rf "\$docker_cfg"' EXIT/, 'must clean up ephemeral Docker config on exit');
 
-  // Ephemeral wrangler config stays under $RUNNER_TEMP, pins single-owner
-  // scheduler kill switches, and preserves exports SQLite DO storage.
+  // Ephemeral wrangler config stays under $RUNNER_TEMP, pins active (uncommented)
+  // single-owner scheduler kill switches, never hardcodes POSTGRES_PRODUCTION_ENABLED,
+  // and preserves exports SQLite DO storage.
   const deployStep = stepBlock(deployJob, 'Deploy Cloudflare API Container Worker');
-  assert.match(deployStep, /RUNNER_TEMP\}\/wrangler-api-/, 'must write ephemeral wrangler config under RUNNER_TEMP');
-  assert.match(deployStep, /CLOUDFLARE_DEPLOYMENT_ENVIRONMENT:\s*lane/, 'must pass CLOUDFLARE_DEPLOYMENT_ENVIRONMENT');
-  assert.match(deployStep, /CLOUDFLARE_GIT_COMMIT_SHA:\s*commitSha/, 'must pass CLOUDFLARE_GIT_COMMIT_SHA');
-  assert.match(deployStep, /CRON_ENABLED:\s*"false"/, 'preview container must pin CRON_ENABLED=false');
-  assert.match(deployStep, /TELEGRAM_POLLER_ENABLED:\s*"false"/, 'preview container must pin TELEGRAM_POLLER_ENABLED=false');
-  assert.match(deployStep, /SCHEDULER_LOCK_ENABLED:\s*"1"/, 'preview container must pin SCHEDULER_LOCK_ENABLED=1');
-  assert.match(deployStep, /storage:\s*"sqlite"/, 'must keep ApiContainer Durable Object sqlite exports config');
+  const activeDeployStep = deployStep
+    .split('\n')
+    .filter((line) => !/^\s*(#|\/\/)/.test(line))
+    .join('\n');
+  assert.match(activeDeployStep, /RUNNER_TEMP\}\/wrangler-api-/, 'must write ephemeral wrangler config under RUNNER_TEMP');
+  assert.match(activeDeployStep, /CLOUDFLARE_DEPLOYMENT_ENVIRONMENT:\s*lane/, 'must pass CLOUDFLARE_DEPLOYMENT_ENVIRONMENT');
+  assert.match(activeDeployStep, /CLOUDFLARE_GIT_COMMIT_SHA:\s*commitSha/, 'must pass CLOUDFLARE_GIT_COMMIT_SHA');
+  assert.match(activeDeployStep, /^\s+CRON_ENABLED:\s*"false",$/m, 'API container must actively pin CRON_ENABLED=false');
+  assert.match(activeDeployStep, /^\s+TELEGRAM_POLLER_ENABLED:\s*"false",$/m, 'API container must actively pin TELEGRAM_POLLER_ENABLED=false');
+  assert.match(activeDeployStep, /^\s+SCHEDULER_LOCK_ENABLED:\s*"1",$/m, 'API container must actively pin SCHEDULER_LOCK_ENABLED=1');
+  assert.doesNotMatch(activeDeployStep, /POSTGRES_PRODUCTION_ENABLED/, 'must never hardcode POSTGRES_PRODUCTION_ENABLED in plain vars');
+  assert.match(activeDeployStep, /storage:\s*"sqlite"/, 'must keep ApiContainer Durable Object sqlite exports config');
 
-  // Prior version capture + rollback recovery when post-deploy verification fails.
+  // Prior version capture fails closed on unexpected API errors and rollback handles deploy or verify failures.
   const priorStep = stepBlock(deployJob, 'Record prior active Worker version for rollback');
   assert.match(priorStep, /wrangler deployments list/, 'must capture prior active Worker version before deploy');
+  assert.match(priorStep, /refusing to deploy without rollback target/, 'must fail closed if prior version lookup errors on an existing Worker');
   const rollbackStep = stepBlock(deployJob, 'Rollback Cloudflare API Container on verification failure');
-  assert.match(rollbackStep, /if: failure\(\) && steps\.deploy_worker\.outcome == 'success'/, 'rollback must trigger only after a failed verification of a new deploy');
+  assert.match(
+    rollbackStep,
+    /if: failure\(\) && \(steps\.deploy_worker\.outcome == 'success' \|\| steps\.deploy_worker\.outcome == 'failure'\)/,
+    'rollback must cover failures during container rollout after Worker activation as well as verification failures',
+  );
   assert.match(rollbackStep, /wrangler rollback "\$PRIOR_VERSION_ID"/, 'rollback must restore prior active Worker version');
   assert.match(rollbackStep, /live_commit" != "\$COMMIT_SHA"/, 'rollback must verify failed revision is no longer serving');
 
-  // Live verification must check Worker status, runtime-attested deployment-proof, health, ready, and legal-documents.
+  // Live verification must check Worker status, preview deployment-proof (200) vs production fail-closed (503), health, ready, and legal-documents.
   const verifyStep = stepBlock(deployJob, 'Verify live Cloudflare API Container');
   assert.match(verifyStep, /\/__container\/status/, 'must verify Worker commit on /__container/status');
-  assert.match(verifyStep, /\/offer\/deployment-proof/, 'must verify runtime-attested /offer/deployment-proof');
+  assert.match(verifyStep, /\/offer\/deployment-proof/, 'must verify /offer/deployment-proof');
+  assert.match(verifyStep, /\[ "\$proof_code" != "503" \]/, 'production verification must assert /offer/deployment-proof fails closed with 503');
   assert.match(verifyStep, /x-railway-request-id/, 'must reject Railway responses when verifying Cloudflare Container');
   assert.match(verifyStep, /\/health\/ready/, 'must verify Neon Postgres readiness on /health/ready');
   assert.match(verifyStep, /\/legal-documents\/readiness/, 'must verify /legal-documents/readiness');
@@ -14628,12 +14640,20 @@ test('cloudflare-api-container.yml deploys preview API Container via Depot with 
   assert.match(missingToken.out, /CLOUDFLARE_API_TOKEN/);
 
   const badLane = runGuard([], {
-    LANE: 'production',
+    LANE: 'staging',
     REF_NAME: 'main',
     CLOUDFLARE_API_TOKEN: 'tok',
     CLOUDFLARE_ACCOUNT_ID: validAccount,
   });
-  assert.equal(badLane.status, 1, 'guard must reject production lane until Phase 4 unlocks it');
+  assert.equal(badLane.status, 1, 'guard must reject unsupported lane names');
+
+  const crossLaneRef = runGuard([], {
+    LANE: 'production',
+    REF_NAME: 'preview',
+    CLOUDFLARE_API_TOKEN: 'tok',
+    CLOUDFLARE_ACCOUNT_ID: validAccount,
+  });
+  assert.equal(crossLaneRef.status, 1, 'production lane must reject dispatch from preview branch');
 
   const badRef = runGuard([], {
     LANE: 'preview',
@@ -14641,7 +14661,7 @@ test('cloudflare-api-container.yml deploys preview API Container via Depot with 
     CLOUDFLARE_API_TOKEN: 'tok',
     CLOUDFLARE_ACCOUNT_ID: validAccount,
   });
-  assert.equal(badRef.status, 1, 'guard must reject non-main/non-preview branches');
+  assert.equal(badRef.status, 1, 'guard must reject feature branches');
 
   const badAccount = runGuard([], {
     LANE: 'preview',
@@ -14651,13 +14671,20 @@ test('cloudflare-api-container.yml deploys preview API Container via Depot with 
   });
   assert.equal(badAccount.status, 1, 'guard must reject malformed Cloudflare account ID');
 
-  const validGuard = runGuard([], {
-    LANE: 'preview',
-    REF_NAME: 'main',
-    CLOUDFLARE_API_TOKEN: 'tok',
-    CLOUDFLARE_ACCOUNT_ID: validAccount,
-  });
-  assert.equal(validGuard.status, 0, validGuard.out);
+  for (const [lane, ref] of [
+    ['preview', 'main'],
+    ['preview', 'preview'],
+    ['production', 'main'],
+    ['production', 'production'],
+  ]) {
+    const ok = runGuard([], {
+      LANE: lane,
+      REF_NAME: ref,
+      CLOUDFLARE_API_TOKEN: 'tok',
+      CLOUDFLARE_ACCOUNT_ID: validAccount,
+    });
+    assert.equal(ok.status, 0, `${lane}@${ref}: ${ok.out}`);
+  }
 
   assertNoInlineRunExpressions(w, CLOUDFLARE_API_CONTAINER);
 });

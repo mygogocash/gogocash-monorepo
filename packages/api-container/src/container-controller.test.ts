@@ -391,3 +391,54 @@ test("keepWarm boots stopped container and reports running=true", async () => {
   assert.deepEqual(second, { running: true, bootedNow: false });
   assert.equal(harness.startCalls.length, 1);
 });
+
+test("worker role boots dist/worker entrypoint via keepWarm and refuses public HTTP traffic with 404", async () => {
+  const harness = createFakeHarness(async (url) => {
+    if (url.endsWith("/health")) {
+      return new Response(
+        JSON.stringify({ status: "ok", role: "worker" }),
+        { status: 200 },
+      );
+    }
+    throw new Error(`unexpected port fetch: ${url}`);
+  });
+  const controller = new ApiContainerController(
+    harness.state,
+    validPostgresEnv({
+      API_CONTAINER_ROLE: "worker",
+      CRON_ENABLED: "true",
+      SCHEDULER_LOCK_ENABLED: "1",
+    }),
+  );
+
+  // Public API paths must return 404 without starting or proxying to the worker container.
+  const blocked = await controller.fetch(
+    new Request("https://worker.gogocash.co/offer"),
+  );
+  assert.equal(blocked.status, 404);
+  assert.deepEqual(await blocked.json(), {
+    error: "WORKER_HTTP_DISABLED",
+    message: "Worker container does not serve public HTTP routes",
+  });
+  assert.equal(harness.startCalls.length, 0);
+
+  // keepWarm boots the dist/worker entrypoint and verifies /health.
+  const warmed = await controller.keepWarm();
+  assert.deepEqual(warmed, { running: true, bootedNow: true });
+  assert.equal(harness.startCalls.length, 1);
+  assert.deepEqual(harness.startCalls[0]?.entrypoint, [
+    "node",
+    "-r",
+    "/app/apps/api/dist/analytics/tracing.bootstrap.js",
+    "/app/apps/api/dist/worker",
+  ]);
+
+  // /__container/status stays value-free and reports role=worker.
+  const statusRes = await controller.fetch(
+    new Request("https://worker.gogocash.co/__container/status"),
+  );
+  assert.equal(statusRes.status, 200);
+  const statusJson = (await statusRes.json()) as Record<string, unknown>;
+  assert.equal(statusJson.role, "worker");
+  assert.equal(statusJson.running, true);
+});

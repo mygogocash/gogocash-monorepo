@@ -5,6 +5,7 @@ declare module "cloudflare:workers" {
 
   export interface ContainerStartOptions {
     enableInternet?: boolean;
+    entrypoint?: string[];
     env?: Record<string, string>;
   }
 

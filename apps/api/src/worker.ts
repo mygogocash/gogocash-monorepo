@@ -2,6 +2,10 @@ import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { runBootstrapPreflight } from './common/bootstrap-preflight';
+import {
+  resolveWorkerHealthPort,
+  startWorkerHealthServer,
+} from './worker-health';
 
 /**
  * Worker entry point (gogocash-worker Railway service).
@@ -36,6 +40,20 @@ async function bootstrap() {
     bootstrapOptions,
   );
   app.enableShutdownHooks();
+  const healthPort = resolveWorkerHealthPort(process.env);
+  if (healthPort !== null) {
+    const healthServer = await startWorkerHealthServer(healthPort);
+    const closeHealth = () => {
+      healthServer.close();
+    };
+    process.once('SIGTERM', closeHealth);
+    process.once('SIGINT', closeHealth);
+    Logger.log(
+      `Worker application context started (health endpoint on port ${healthPort})`,
+      'Bootstrap',
+    );
+    return;
+  }
   Logger.log(
     'Worker application context started (no HTTP listener)',
     'Bootstrap',

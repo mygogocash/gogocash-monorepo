@@ -9,9 +9,11 @@ import {
   CONTAINER_COMMIT_HEADER,
   CONTAINER_STATUS_PATH,
   ContainerEnvError,
+  WORKER_CONTAINER_ENTRYPOINT,
   buildContainerEnv,
   computeContainerEnvFingerprint,
   normalizeWorkerCommit,
+  parseContainerRole,
   parseInactivityTimeoutMs,
   parseReadyTimeoutMs,
   type WorkerEnv,
@@ -228,9 +230,12 @@ export class ApiContainerController {
       return { bootedNow: false };
     }
 
+    const role = parseContainerRole(this.#env);
     const containerEnv = buildContainerEnv(this.#env);
-    const desiredFingerprint =
-      await computeContainerEnvFingerprint(containerEnv);
+    const desiredFingerprint = await computeContainerEnvFingerprint(
+      containerEnv,
+      role,
+    );
 
     if (
       container.running &&
@@ -262,6 +267,9 @@ export class ApiContainerController {
         container.start({
           enableInternet: true,
           env: containerEnv,
+          ...(role === "worker"
+            ? { entrypoint: [...WORKER_CONTAINER_ENTRYPOINT] }
+            : {}),
         });
         bootedNow = true;
         this.#bootCount += 1;
@@ -305,15 +313,60 @@ export class ApiContainerController {
       request.method === "GET" &&
       incomingUrl.pathname === CONTAINER_STATUS_PATH
     ) {
+      let role: string;
+      try {
+        role = parseContainerRole(this.#env);
+      } catch (error) {
+        if (error instanceof ContainerEnvError) {
+          return jsonResponse(
+            503,
+            {
+              error: "CONTAINER_ENV_INCOMPLETE",
+              missingKeys: error.missingKeys,
+            },
+            workerCommit,
+          );
+        }
+        throw error;
+      }
       return jsonResponse(
         200,
         {
           service: "gogocash-api-container",
+          role,
           running: Boolean(this.#ctx.container?.running),
           bootCount: this.#bootCount,
           lastStartedAt: this.#lastStartedAt,
           port: API_CONTAINER_PORT,
           workerCommit,
+        },
+        workerCommit,
+      );
+    }
+
+    let role: "api" | "worker";
+    try {
+      role = parseContainerRole(this.#env);
+    } catch (error) {
+      if (error instanceof ContainerEnvError) {
+        return jsonResponse(
+          503,
+          {
+            error: "CONTAINER_ENV_INCOMPLETE",
+            missingKeys: error.missingKeys,
+          },
+          workerCommit,
+        );
+      }
+      throw error;
+    }
+
+    if (role === "worker") {
+      return jsonResponse(
+        404,
+        {
+          error: "WORKER_HTTP_DISABLED",
+          message: "Worker container does not serve public HTTP routes",
         },
         workerCommit,
       );

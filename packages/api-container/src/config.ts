@@ -31,6 +31,15 @@ const MAX_READY_TIMEOUT_MS = 120_000;
 const WORKER_COMMIT_PATTERN = /^[0-9a-fA-F._-]{7,64}$/;
 const FULL_GIT_REVISION_PATTERN = /^[0-9a-f]{40}$/i;
 
+export type ContainerRole = "api" | "worker";
+
+export const WORKER_CONTAINER_ENTRYPOINT = Object.freeze([
+  "node",
+  "-r",
+  "/app/apps/api/dist/analytics/tracing.bootstrap.js",
+  "/app/apps/api/dist/worker",
+] as const);
+
 /**
  * Explicit allowlist of runtime environment variables forwarded from the Worker
  * env/secrets to the NestJS API container. Keep in sync with `apps/api` config.
@@ -42,6 +51,9 @@ export const CONTAINER_FORWARDED_ENV_KEYS = Object.freeze([
   "POSTGRES_PRODUCTION_ENABLED",
   "POSTGRES_POOL_SIZE",
   "POSTGRES_STATEMENT_TIMEOUT_MS",
+  "POSTGRES_IDLE_IN_TRANSACTION_TIMEOUT_MS",
+  "BRAND_AFFILIATE_INDEXES_READY",
+  "REWARD_CONVERSION_IDEMPOTENCY_INDEX_READY",
   "MONGO_URI",
   "APP_ENV",
   "RELEASE_COMMIT_SHA",
@@ -50,9 +62,13 @@ export const CONTAINER_FORWARDED_ENV_KEYS = Object.freeze([
   // Public origins & CORS
   "API_BASE_URL",
   "ADMIN_APP_URL",
+  "CUSTOMER_APP_URL",
   "CUSTOMER_FRONTEND_URL",
   "WEB_APP_URL",
   "CORS_EXTRA_ORIGINS",
+  "EMAIL_LOGO_URL",
+  "OPS_ALERT_EMAIL",
+  "PUSH_INTERNAL_USER_IDS",
   // Auth, JWT, Cloudflare Access & Admin MCP
   "JWT_SECRET",
   "JWT_ADMIN_SECRET",
@@ -67,7 +83,9 @@ export const CONTAINER_FORWARDED_ENV_KEYS = Object.freeze([
   "CF_ACCESS_TEAM_DOMAIN",
   "CF_EDGE_HEADER",
   "CF_EDGE_SECRET",
+  "FIREBASE_API_KEY",
   "FIREBASE_PROJECT_ID",
+  "FIREBASE_SECONDARY_PROJECT_ID",
   "FIREBASE_SERVICE_ACCOUNT_JSON",
   "LINE_CHANNEL_ID",
   "LINE_CHANNEL_SECRET",
@@ -75,9 +93,11 @@ export const CONTAINER_FORWARDED_ENV_KEYS = Object.freeze([
   "SIWE_EXPECTED_DOMAIN",
   "MINIPAY_ENABLED",
   "PLAY_INTEGRITY_MODE",
-  // Media & Cloudflare purge / R2
+  // Media & Cloudflare purge / R2 / GCS
   "MEDIA_MAX_UPLOAD_BYTES",
   "MEDIA_UPLOAD_SIGNING_SECRET",
+  "GCS_CATALOG_BUCKET",
+  "GCS_MAX_UPLOAD_BYTES",
   "R2_ACCOUNT_ID",
   "R2_ACCESS_KEY_ID",
   "R2_SECRET_ACCESS_KEY",
@@ -87,8 +107,11 @@ export const CONTAINER_FORWARDED_ENV_KEYS = Object.freeze([
   "CF_PURGE_API_TOKEN",
   "CF_PURGE_ZONE_ID",
   // Affiliate networks & partners
+  "INVOLVE_AI_API_KEY",
+  "INVOLVE_MARKET",
   "INVOLVE_SECRET",
   "INVOLVE_POSTBACK_SECRET",
+  "INVOLVE_REREAD_UNTIL_PAID_ENABLED",
   "INVOLVE_TRACKING_HOSTS",
   "INVOLVE_XTRA_MARKETS",
   "ACCESSTRADE_API_BASE",
@@ -105,13 +128,40 @@ export const CONTAINER_FORWARDED_ENV_KEYS = Object.freeze([
   "ENABLE_OPTIMISE_CONVERSION_INGESTION",
   "PARTNER_REVERSAL_LINE_ENABLED",
   "PARTNER_SIGNING_KEK",
-  // Payments, subscriptions, wallets, mail
+  // Payments, subscriptions, wallets, chains, mail
+  "ADMOB_REWARDED_AD_UNIT_IDS",
+  "REWARDED_ADS_ENABLED",
+  "CASHBACK_LOCK_ENABLED",
+  "DAILY_POINTS_FENCE_ENABLED",
+  "PAID_ONLY_WITHDRAW_FROM",
+  "UPSIZE_MAX_CAP_ENFORCE_FROM",
+  "WITHDRAW_PAYOUT_VALIDATION",
+  "PURCHASE_PAYOUT_REPAIR",
+  "PRIVATE_KEY_WITHDRAW",
+  "CHAIN_ID_WITHDRAW_BNB",
   "CHAIN_ID_WITHDRAW_CELO",
+  "CHAIN_ID_WITHDRAW_POLYGON",
+  "CHAIN_ID_WITHDRAW_SONIC",
+  "CONTRACT_WITHDRAW_ADDRESS_BNB",
+  "CONTRACT_WITHDRAW_ADDRESS_CELO",
+  "CONTRACT_WITHDRAW_ADDRESS_POLYGON",
+  "CONTRACT_WITHDRAW_ADDRESS_SONIC",
+  "RPC_URL_BNB",
+  "RPC_URL_CELO",
+  "RPC_URL_POLYGON",
+  "RPC_URL_SONIC",
   "MAIL_FROM",
   "RESEND_API_KEY",
+  "REVENUECAT_ACCEPTED_ENVIRONMENT",
+  "REVENUECAT_ENTITLEMENTS_ENABLED",
   "REVENUECAT_ENTITLEMENT_ID",
+  "REVENUECAT_GOGOPASS_PILOT_USER_IDS",
   "REVENUECAT_GOGOPASS_PRODUCT_IDS",
+  "REVENUECAT_GOGOPASS_TIER_ID",
+  "REVENUECAT_RESTORE_BEHAVIOR",
   "REVENUECAT_SECRET_API_KEY",
+  "REVENUECAT_WEBHOOK_AUTHORIZATION",
+  "REVENUECAT_WEBHOOK_HMAC_SECRET",
   "REVENUECAT_WEBHOOK_SECRET",
   "STRIPE_BILLING_ENABLED",
   "STRIPE_SECRET_KEY",
@@ -124,21 +174,40 @@ export const CONTAINER_FORWARDED_ENV_KEYS = Object.freeze([
   "WITHDRAWAL_REQUESTS_ENABLED_VN",
   // Telemetry & analytics
   "ANALYTICS_ACTOR_HMAC_SECRET",
+  "GA4_MEASUREMENT_ID",
+  "OTEL_SERVICE_NAME",
   "POSTHOG_ENABLED",
   "POSTHOG_DEBUG",
   "POSTHOG_HOST",
+  "GA4_API_SECRET",
+  "POSTHOG_KEY",
   "POSTHOG_API_KEY",
   "POSTHOG_PERSONAL_API_KEY",
+  "POSTHOG_PROJECT_ID",
+  "POSTHOG_LOGS_ENABLED",
+  "POSTHOG_LOGS_INCLUDE_DEBUG",
   "POSTHOG_TRACING_ENABLED",
+  "POSTHOG_TRACING_SAMPLE_RATE",
   "SERVER_ANALYTICS_CONSENT_GATE",
-  // Schedulers & kill switches
+  // Schedulers, worker jobs & kill switches
+  "CATALOGUE_AUTO_RETURN_ENABLED",
+  "CATALOGUE_DAILY_RUN_ENABLED",
+  "CATALOGUE_VISIBILITY_EMAILS_ENABLED",
   "CONVERSION_UPDATE_GUARD_ENABLED",
   "CRON_ENABLED",
   "MAINTENANCE_WRITES_FROZEN_ENABLED",
+  "MINT_LEDGER_RETENTION_ENABLED",
+  "MISSING_ORDER_PARTNER_RECORD_SYNC_ENABLED",
+  "MULTI_LINK_RATE_REFRESH_ENABLED",
+  "OPS_DAILY_REPORT_ENABLED",
   "SCHEDULER_LOCK_ENABLED",
+  "SHOP_ORDERS_WATCH_ENABLED",
+  "TAPS_VS_CONVERSIONS_WEEKLY_ENABLED",
   "TELEGRAM_POLLER_ENABLED",
   "TELEGRAM_BOT_TOKEN",
+  "TELEGRAM_BOT_USERNAME",
   "TELEGRAM_LOGIN_BOT_TOKEN",
+  "TELEGRAM_WEBHOOK_SECRET",
   // Product feature switches
   "CAMPAIGN_INBOX_ENABLED",
   "COMPARE_ENABLED",
@@ -151,16 +220,24 @@ export const CONTAINER_FORWARDED_ENV_KEYS = Object.freeze([
   "MYCASHBACK_CLAIM_ENABLED",
   "PROGRAM_MANUAL_FEE_ENABLED",
   "QUEST_MEDIA_QA_ENABLED",
+  "QUEST_PROVISIONAL_SCORE_CONSUMER_ENABLED",
+  "QUEST_PROVISIONAL_SCORE_MODE",
+  "QUEST_PROVISIONAL_SCORE_QUEST_IDS",
   "QUEST_REVISION_PUBLISH_READY",
   "QUEST_REVISION_WORKFLOW_ENABLED",
   "QUEST_TASK_V2_ENABLED",
+  "REFERRAL_BONUS_CLAWBACK_ENABLED",
   "REFERRAL_BONUS_ENABLED",
+  "REFERRAL_BONUS_SETTLE_ENABLED",
+  "REFERRAL_RECONCILE_APPLY",
+  "REFERRAL_V2_ENABLED",
   "REFERRAL_VIEW_TRACKING_ENABLED",
   "SUPPORT_CHAT_ENABLED",
 ] as const);
 
 export interface WorkerEnv {
   [key: string]: unknown;
+  API_CONTAINER_ROLE?: string;
   API_CONTAINER_POOL_SIZE?: string;
   API_CONTAINER_KEEP_WARM?: string;
   API_CONTAINER_INACTIVITY_TIMEOUT_MS?: string;
@@ -190,7 +267,24 @@ function clampInteger(
   return Math.min(max, Math.max(min, parsed));
 }
 
+export function parseContainerRole(env: WorkerEnv): ContainerRole {
+  const raw =
+    typeof env.API_CONTAINER_ROLE === "string"
+      ? env.API_CONTAINER_ROLE.trim().toLowerCase()
+      : "";
+  if (!raw || raw === "api") return "api";
+  if (raw === "worker") return "worker";
+  throw new ContainerEnvError(
+    `Unsupported API_CONTAINER_ROLE value: ${raw} (expected api or worker)`,
+    ["API_CONTAINER_ROLE"],
+  );
+}
+
 export function parsePoolSize(env: WorkerEnv): number {
+  // Single-owner scheduler invariant: worker containers never shard beyond 1 replica.
+  if (parseContainerRole(env) === "worker") {
+    return 1;
+  }
   return clampInteger(
     env.API_CONTAINER_POOL_SIZE,
     DEFAULT_POOL_SIZE,
@@ -302,11 +396,14 @@ export function buildContainerEnv(env: WorkerEnv): Record<string, string> {
  */
 export async function computeContainerEnvFingerprint(
   containerEnv: Record<string, string>,
+  role: ContainerRole = "api",
 ): Promise<string> {
-  const canonical = Object.keys(containerEnv)
-    .sort()
-    .map((key) => `${key}=${containerEnv[key]}`)
-    .join("\0");
+  const canonical = [
+    `__role=${role}`,
+    ...Object.keys(containerEnv)
+      .sort()
+      .map((key) => `${key}=${containerEnv[key]}`),
+  ].join("\0");
   const digest = await crypto.subtle.digest(
     "SHA-256",
     new TextEncoder().encode(canonical),
