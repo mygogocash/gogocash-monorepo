@@ -23,16 +23,20 @@ concurrency:
 env:
   AWSCLI_VERSION: "2.22.35"
   AWSCLI_X86_64_SHA256: "8119ccf67de875f39d386abea986738fa710be57e20d4df66fa99c7f7fd09997"
-  BACKUP_LABEL: neon
+  # Distinct label from legacy Railway postgres-backup ("neon") so concurrent
+  # runs cannot collide and postgres-restore-drill.yml proves Depot ownership.
+  BACKUP_LABEL: neon-depot
 
 jobs:
   backup:
     name: Encrypted Neon pg_dump 19 -> private R2
+    if: github.event_name == 'schedule' || github.ref == 'refs/heads/main'
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: main
           persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:

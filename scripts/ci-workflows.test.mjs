@@ -14440,6 +14440,9 @@ test('postgres-restore-drill.yml verifies encrypted R2 backups offline in throwa
   assert.doesNotMatch(w, /POSTGRES_BACKUP_URI|POSTGRES_MIGRATE_URL|POSTGRES_URL/, 'restore drill must never receive live Neon DB credentials');
   assert.match(w, /--drill-offline/, 'must run offline table-floor drill against throwaway PG 19');
   assert.match(w, /--output json/, 'archive selection must aggregate across paginated S3 results in JSON');
+  assert.match(w, /BACKUP_LABEL: neon-depot/, 'scheduled restore drill must verify Depot-owned Neon archives');
+  assert.match(w, /if: github\.event_name == 'schedule' \|\| github\.ref == 'refs\/heads\/main'/, 'restore drill must reject manual dispatch from non-main branches');
+  assert.match(w, /ref: main/, 'restore drill checkout must pin main');
   assertNoInlineRunExpressions(w, POSTGRES_RESTORE_DRILL);
 
   const drillJob = jobBlock(w, 'restore-drill');
@@ -14456,6 +14459,9 @@ test('postgres-backup.yml runs daily encrypted Neon pg_dump 19 -> R2 on Depot wi
   assert.match(w, /^permissions:\n {2}contents: read$/m, 'must stay contents: read');
   assert.match(w, /cron: "0 17 \* \* \*"/, 'must run daily at 17:00 UTC (00:00 Asia/Bangkok)');
   assert.match(w, /cancel-in-progress: false/, 'must not cancel an active backup upload mid-flight');
+  assert.match(w, /BACKUP_LABEL: neon-depot/, 'must namespace Depot archives distinctly from legacy Railway archives');
+  assert.match(w, /if: github\.event_name == 'schedule' \|\| github\.ref == 'refs\/heads\/main'/, 'must refuse manual dispatch from non-main branches');
+  assert.match(w, /ref: main/, 'must pin checkout to main so branch code cannot read backup secrets');
   assert.match(w, /AWSCLI_VERSION: "2\.22\.35"/, 'must pin aws-cli to R2-safe 2.22.35');
   assert.match(w, /sha256sum -c -/, 'must verify aws-cli archive SHA-256 before extraction');
   assert.match(w, /POSTGRES_BACKUP_R2_WRITE_ACCESS_KEY_ID/, 'backup producer must use dedicated write-scoped R2 credential name');
@@ -14464,7 +14470,7 @@ test('postgres-backup.yml runs daily encrypted Neon pg_dump 19 -> R2 on Depot wi
 
   const runGuard = workflowStepRunner(POSTGRES_BACKUP, 'backup', 'Guard required Postgres backup secrets', {});
   const missingKey = runGuard([], {
-    POSTGRES_BACKUP_URI: 'postgresql://u:p@host/db?sslmode=require',
+    POSTGRES_BACKUP_URI: 'stub-postgres-backup-uri',
     POSTGRES_BACKUP_KEY: '',
     POSTGRES_BACKUP_R2_ACCOUNT_ID: 'acc',
     POSTGRES_BACKUP_R2_WRITE_ACCESS_KEY_ID: 'ak',
@@ -14474,7 +14480,7 @@ test('postgres-backup.yml runs daily encrypted Neon pg_dump 19 -> R2 on Depot wi
   assert.equal(missingKey.status, 1, 'backup guard must fail when encryption key is missing');
   assert.match(missingKey.out, /POSTGRES_BACKUP_KEY/);
   const missingWriteKey = runGuard([], {
-    POSTGRES_BACKUP_URI: 'postgresql://u:p@host/db?sslmode=require',
+    POSTGRES_BACKUP_URI: 'stub-postgres-backup-uri',
     POSTGRES_BACKUP_KEY: 'k',
     POSTGRES_BACKUP_R2_ACCOUNT_ID: 'acc',
     POSTGRES_BACKUP_R2_WRITE_ACCESS_KEY_ID: '',

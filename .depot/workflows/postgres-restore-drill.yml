@@ -1,6 +1,6 @@
 name: Postgres Restore Drill
 
-# Independent proof that Railway's private postgres-backup producer creates
+# Independent proof that Depot CI's private postgres-backup.yml producer creates
 # decryptable, restorable, fresh Neon PostgreSQL 19 archives in Cloudflare R2.
 # This workflow has read-only R2 access plus the backup decryption key and can
 # never reach or mutate live Neon PostgreSQL.
@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       archive_key:
-        description: "Exact R2 key, e.g. postgres/neon-2026-12-09T170000Z.dump.enc"
+        description: "Exact R2 key, e.g. postgres/neon-depot-2026-12-10T170000Z.dump.enc"
         required: false
         type: string
 
@@ -26,17 +26,19 @@ env:
   AWS_DEFAULT_REGION: auto
   AWS_REQUEST_CHECKSUM_CALCULATION: when_required
   AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
-  BACKUP_LABEL: neon
+  BACKUP_LABEL: neon-depot
   MAX_ARCHIVE_AGE_HOURS: "36"
 
 jobs:
   restore-drill:
     name: Restore encrypted Neon backup into throwaway PostgreSQL 19
+    if: github.event_name == 'schedule' || github.ref == 'refs/heads/main'
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: main
           persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
@@ -102,8 +104,8 @@ jobs:
           archive_key="${REQUESTED_ARCHIVE_KEY:-}"
 
           if [ -n "$archive_key" ]; then
-            if ! printf '%s' "$archive_key" | grep -Eq "^postgres/${BACKUP_LABEL}-[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}Z\\.dump\\.enc$"; then
-              echo "::error::archive_key must be an exact postgres/${BACKUP_LABEL}-<UTC timestamp>.dump.enc key"
+            if ! printf '%s' "$archive_key" | grep -Eq "^postgres/(${BACKUP_LABEL}|neon)-[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}Z\\.dump\\.enc$"; then
+              echo "::error::archive_key must be an exact postgres/${BACKUP_LABEL}-<UTC timestamp>.dump.enc (or legacy postgres/neon-...) key"
               exit 1
             fi
           else
