@@ -165,6 +165,7 @@ import {
   isHqCountrySet,
   marketCodesOf,
   mergeMemberMarketScope,
+  requireAdminGeoAccess,
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 import { StoredMediaService } from 'src/media/stored-media.service';
@@ -405,9 +406,28 @@ export const PENDING_DELETION_PROJECTION = {
 /**
  * The most deletion requests one read sorts. The account port pages in store
  * order only, so the list is read whole up to this cap and sorted here; one
- * row past it is read to tell the page the list was cut.
+ * row past it is read to tell the page the list was cut. Above the cap, the
+ * rows read are the first in store order, not always the soonest, and the
+ * page says so (review r1 on #8891, L1).
  */
 export const PENDING_DELETION_READ_CAP = 500;
+
+/**
+ * Who is waiting for an account deletion: a scheduled deletion that is not
+ * done, and not a merged account that follows another member's deletion. The
+ * admin delete stamps each merged account with its member's dates and
+ * `deletion_follows_user_id`; the member's own row stands for it. If that
+ * member cancels, the follower keeps its stamp until the nightly purge takes
+ * it back, so it would sit on the list with a countdown and never be deleted
+ * (review r1 on #8891, M1). A fresh object per read, so no store can share it.
+ */
+function pendingDeletionFilter(): Record<string, unknown> {
+  return {
+    deletion_scheduled_for: { $ne: null },
+    anonymized_at: null,
+    deletion_follows_user_id: null,
+  };
+}
 
 /** A row's deletion date in milliseconds, or NaN when it has none. */
 function deletionDueTime(row: Record<string, unknown>): number {
@@ -1660,7 +1680,9 @@ export class UserService {
    * The members whose account deletion is scheduled and not done yet, soonest
    * first (founder, 10 Dec 2026). "Pending" is the nightly purge's own test
    * without its due date, so a request the purge has not reached yet still
-   * shows. Member data, so `access` has no default.
+   * shows; merged accounts that follow a member are left out
+   * (`pendingDeletionFilter`). Member data, so `access` has no default, and a
+   * scope whose halves disagree is refused before anything is read (#5291).
    */
   async findPendingDeletions(
     requestedPage: number | undefined,
@@ -1669,6 +1691,7 @@ export class UserService {
     market: string | undefined,
     access: AdminGeoAccess,
   ) {
+    requireAdminGeoAccess(access);
     const { page, limit } = adminListPaging(requestedPage, requestedLimit);
     const scopedQuery = this.adminMemberListQuery(search, market, access);
     if (!scopedQuery) {
@@ -1680,11 +1703,7 @@ export class UserService {
     }
 
     const read = await this.userAccountPort.findPage(
-      {
-        ...scopedQuery,
-        deletion_scheduled_for: { $ne: null },
-        anonymized_at: null,
-      },
+      { ...scopedQuery, ...pendingDeletionFilter() },
       PENDING_DELETION_PROJECTION,
       0,
       PENDING_DELETION_READ_CAP + 1,
