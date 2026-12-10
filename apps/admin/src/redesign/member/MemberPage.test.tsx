@@ -847,6 +847,23 @@ describe("MemberRoute", () => {
     ]);
   });
 
+  it("given Edit on a member opened from Withdraw requests > then the linked crumbs keep that list, so the hub still goes back to it", () => {
+    // The hub's back link names the list in `from`. A crumb that dropped it
+    // would open a hub that goes back to GoGoCash users instead (review r3
+    // on #8894, G1).
+    h.record = { phase: "ready", source: ready };
+    h.search = "from=withdraw&section=profile-edit";
+    const publish = renderRoute();
+    expect(publish).toHaveBeenLastCalledWith([
+      { label: "Somchai Jaidee", href: "/withdraw/user-1?from=withdraw" },
+      {
+        label: "Profile details",
+        href: "/withdraw/user-1?from=withdraw&section=profile",
+      },
+      "Edit",
+    ]);
+  });
+
   it("given Benefits > then board 3A, and the breadcrumb ends Benefits and scoring", () => {
     h.record = {
       phase: "ready",
