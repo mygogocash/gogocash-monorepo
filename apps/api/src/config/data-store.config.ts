@@ -2,6 +2,7 @@ import { URL } from 'node:url';
 
 import {
   isProductionDeployment,
+  KNOWN_NON_PRODUCTION_ENVIRONMENTS,
   readTrustedDeploymentEnvironment,
 } from '../customer-billing/revenuecat-deployment-environment';
 import {
@@ -58,15 +59,6 @@ const REFUSED_PG_SESSION_VARIABLES = [
   'PGCLIENT_ENCODING',
   'PGSSLNEGOTIATION',
 ] as const;
-
-const KNOWN_NON_PRODUCTION_ENVIRONMENTS: ReadonlySet<string> = new Set([
-  'preview',
-  'staging',
-  'dev',
-  'development',
-  'local',
-  'test',
-]);
 
 /**
  * Fail-closed production gate check: returns true when `isProductionDeployment`

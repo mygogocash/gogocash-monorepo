@@ -141,7 +141,29 @@ jobs:
             .
           echo "Pushed API container image tag gogocash-api-${LANE}:${COMMIT_SHA} to registry.cloudflare.com."
 
+      - name: Record prior active Worker version for rollback
+        id: prior
+        env:
+          LANE: ${{ inputs.lane }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_CONTAINERS_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          worker_name="gogocash-api-${LANE}"
+          prior_version="$(
+            ./node_modules/.bin/wrangler deployments list --name "$worker_name" --json 2>/dev/null \
+              | jq -r '.[-1].versions[0].version_id // empty' 2>/dev/null || true
+          )"
+          if printf '%s' "$prior_version" | grep -Eq '^[0-9a-f-]{36}$'; then
+            echo "prior_version_id=${prior_version}" >> "$GITHUB_OUTPUT"
+            echo "Recorded prior active Worker version for ${worker_name}: ${prior_version}"
+          else
+            echo "prior_version_id=" >> "$GITHUB_OUTPUT"
+            echo "No prior active Worker version found for ${worker_name} (initial deployment)."
+          fi
+
       - name: Deploy Cloudflare API Container Worker
+        id: deploy_worker
         env:
           LANE: ${{ inputs.lane }}
           KEEP_WARM: ${{ inputs.keep_warm }}
@@ -201,6 +223,12 @@ jobs:
                 WORKER_COMMIT: commitSha,
                 CLOUDFLARE_DEPLOYMENT_ENVIRONMENT: lane,
                 CLOUDFLARE_GIT_COMMIT_SHA: commitSha,
+                // Single-owner scheduler rule (knowledge/delivery/kill-switches.md):
+                // side-by-side preview container must never run crons or Telegram
+                // polling while Railway owns scheduled jobs.
+                CRON_ENABLED: "false",
+                TELEGRAM_POLLER_ENABLED: "false",
+                SCHEDULER_LOCK_ENABLED: "1",
               },
             };
             fs.writeFileSync(process.env.CFG_PATH, `${JSON.stringify(cfg, null, 2)}\n`, { mode: 0o600 });
@@ -290,3 +318,39 @@ jobs:
           fi
 
           echo "Verified live Cloudflare API Container at ${origin}: status=200, deployment-proof=${LANE}@${COMMIT_SHA}, health=200, ready=postgres:up, legal-documents=ready."
+
+      - name: Rollback Cloudflare API Container on verification failure
+        if: failure() && steps.deploy_worker.outcome == 'success' && steps.prior.outputs.prior_version_id != ''
+        env:
+          LANE: ${{ inputs.lane }}
+          COMMIT_SHA: ${{ github.sha }}
+          PRIOR_VERSION_ID: ${{ steps.prior.outputs.prior_version_id }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_CONTAINERS_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          worker_name="gogocash-api-${LANE}"
+          origin="https://api-cf-preview.gogocash.co"
+          echo "::warning::Live verification failed for ${COMMIT_SHA}; rolling ${worker_name} back to ${PRIOR_VERSION_ID}."
+          ./node_modules/.bin/wrangler rollback "$PRIOR_VERSION_ID" \
+            --name "$worker_name" \
+            --yes \
+            --message "Auto-rollback failed verification for ${COMMIT_SHA}"
+
+          # Confirm the failed revision is no longer serving on the side-by-side hostname.
+          reverted=0
+          for attempt in $(seq 1 15); do
+            live_commit="$(curl -sS --max-time 20 "${origin}/__container/status?cb=rb-${attempt}-$(date -u +%s)" 2>/dev/null \
+              | jq -r '.workerCommit // empty' 2>/dev/null || true)"
+            if [ -n "$live_commit" ] && [ "$live_commit" != "$COMMIT_SHA" ]; then
+              reverted=1
+              echo "Confirmed rollback on ${origin}: live workerCommit=${live_commit} (failed ${COMMIT_SHA} no longer serving)."
+              break
+            fi
+            echo "rollback verify try ${attempt}/15: live_commit=${live_commit:-none}"
+            sleep 3
+          done
+          if [ "$reverted" -ne 1 ]; then
+            echo "::error::Rollback to ${PRIOR_VERSION_ID} did not clear failed revision ${COMMIT_SHA} on ${origin}."
+            exit 1
+          fi

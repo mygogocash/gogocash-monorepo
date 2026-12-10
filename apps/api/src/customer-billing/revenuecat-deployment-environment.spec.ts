@@ -3,6 +3,7 @@ import {
   readTrustedDeploymentEnvironment,
   readTrustedDeploymentRevision,
 } from './revenuecat-deployment-environment';
+import { createRevenueCatOptions } from './revenuecat.options';
 
 describe('revenuecat-deployment-environment', () => {
   describe('readTrustedDeploymentEnvironment', () => {
@@ -89,6 +90,34 @@ describe('revenuecat-deployment-environment', () => {
         }),
       ).toBe(true);
     });
+
+    it.each(['production-v2', 'prod-eu', 'canary', 'unknown'])(
+      'fails closed as production for unknown Cloudflare environment %p and blocks RevenueCat sandbox',
+      (unknownEnv) => {
+        const env = {
+          NODE_ENV: 'production',
+          CLOUDFLARE_APPLICATION_ID: 'a03d0795-2895-4812-80e8-a6ebb07d4168',
+          CLOUDFLARE_DEPLOYMENT_ENVIRONMENT: unknownEnv,
+          REVENUECAT_ACCEPTED_ENVIRONMENT: 'sandbox',
+        };
+        expect(isProductionDeployment(env)).toBe(true);
+        expect(() => createRevenueCatOptions(env)).toThrow(
+          /sandbox.*production|production.*sandbox/i,
+        );
+      },
+    );
+
+    it.each(['production-v2', 'prod-eu', 'canary'])(
+      'fails closed as production for unknown Railway environment %p',
+      (unknownEnv) => {
+        expect(
+          isProductionDeployment({
+            NODE_ENV: 'production',
+            RAILWAY_ENVIRONMENT_NAME: unknownEnv,
+          }),
+        ).toBe(true);
+      },
+    );
   });
 
   describe('readTrustedDeploymentRevision', () => {

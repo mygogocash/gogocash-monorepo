@@ -1,4 +1,18 @@
 /**
+ * Lowercased platform environment names that are explicitly non-production.
+ * Any other non-empty platform environment name (such as `production`, `prod`,
+ * `production-v2`, or `canary`) fails closed as production.
+ */
+export const KNOWN_NON_PRODUCTION_ENVIRONMENTS: ReadonlySet<string> = new Set([
+  'preview',
+  'staging',
+  'dev',
+  'development',
+  'local',
+  'test',
+]);
+
+/**
  * Return the platform-attested deployment environment name (lowercased).
  *
  * Precedence:
@@ -52,9 +66,7 @@ export function isProductionDeployment(
   const deploymentEnvironment = readTrustedDeploymentEnvironment(env);
 
   if (deploymentEnvironment) {
-    return (
-      deploymentEnvironment === 'production' || deploymentEnvironment === 'prod'
-    );
+    return !KNOWN_NON_PRODUCTION_ENVIRONMENTS.has(deploymentEnvironment);
   }
   const nodeEnv = env.NODE_ENV?.trim().toLowerCase();
   return nodeEnv === 'production';

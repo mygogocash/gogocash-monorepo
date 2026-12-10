@@ -20,6 +20,7 @@ import { GA4MeasurementProtocolDestination } from './destinations/ga4-measuremen
 import { AnalyticsOutboxService } from './analytics-outbox.service';
 import { ErasedMemberRegistry } from './erased-member-registry';
 import {
+  isProductionDeployment,
   readTrustedDeploymentEnvironment,
   readTrustedDeploymentRevision,
 } from '../customer-billing/revenuecat-deployment-environment';
@@ -63,16 +64,13 @@ export type ConsentGateMode = 'off' | 'shadow' | 'enforce';
 type DestinationDenyReason = ConsentDenyReason | 'purpose_denied';
 
 /**
- * Production is Railway or Cloudflare Containers environment name `production`
- * (canonical), or NODE_ENV=production when platform environment is unset.
- * Staging/preview/dev keep soak modes.
+ * Production is any platform environment outside the known non-production set
+ * (including `production`, `prod`, and unknown names), or NODE_ENV=production
+ * when platform environment is unset. Known staging/preview/dev names keep soak
+ * modes.
  */
 function isProductionAnalyticsRuntime(): boolean {
-  const platformEnv = readTrustedDeploymentEnvironment(process.env);
-  if (platformEnv) {
-    return platformEnv === 'production';
-  }
-  return process.env.NODE_ENV === 'production';
+  return isProductionDeployment(process.env);
 }
 
 /**

@@ -14584,12 +14584,24 @@ test('cloudflare-api-container.yml deploys preview API Container via Depot with 
   assert.match(buildStep, /wrangler containers registries credentials registry\.cloudflare\.com/, 'must mint short-lived managed registry credentials via Wrangler');
   assert.match(buildStep, /trap 'rm -rf "\$docker_cfg"' EXIT/, 'must clean up ephemeral Docker config on exit');
 
-  // Ephemeral wrangler config stays under $RUNNER_TEMP and preserves exports SQLite DO storage.
+  // Ephemeral wrangler config stays under $RUNNER_TEMP, pins single-owner
+  // scheduler kill switches, and preserves exports SQLite DO storage.
   const deployStep = stepBlock(deployJob, 'Deploy Cloudflare API Container Worker');
   assert.match(deployStep, /RUNNER_TEMP\}\/wrangler-api-/, 'must write ephemeral wrangler config under RUNNER_TEMP');
   assert.match(deployStep, /CLOUDFLARE_DEPLOYMENT_ENVIRONMENT:\s*lane/, 'must pass CLOUDFLARE_DEPLOYMENT_ENVIRONMENT');
   assert.match(deployStep, /CLOUDFLARE_GIT_COMMIT_SHA:\s*commitSha/, 'must pass CLOUDFLARE_GIT_COMMIT_SHA');
+  assert.match(deployStep, /CRON_ENABLED:\s*"false"/, 'preview container must pin CRON_ENABLED=false');
+  assert.match(deployStep, /TELEGRAM_POLLER_ENABLED:\s*"false"/, 'preview container must pin TELEGRAM_POLLER_ENABLED=false');
+  assert.match(deployStep, /SCHEDULER_LOCK_ENABLED:\s*"1"/, 'preview container must pin SCHEDULER_LOCK_ENABLED=1');
   assert.match(deployStep, /storage:\s*"sqlite"/, 'must keep ApiContainer Durable Object sqlite exports config');
+
+  // Prior version capture + rollback recovery when post-deploy verification fails.
+  const priorStep = stepBlock(deployJob, 'Record prior active Worker version for rollback');
+  assert.match(priorStep, /wrangler deployments list/, 'must capture prior active Worker version before deploy');
+  const rollbackStep = stepBlock(deployJob, 'Rollback Cloudflare API Container on verification failure');
+  assert.match(rollbackStep, /if: failure\(\) && steps\.deploy_worker\.outcome == 'success'/, 'rollback must trigger only after a failed verification of a new deploy');
+  assert.match(rollbackStep, /wrangler rollback "\$PRIOR_VERSION_ID"/, 'rollback must restore prior active Worker version');
+  assert.match(rollbackStep, /live_commit" != "\$COMMIT_SHA"/, 'rollback must verify failed revision is no longer serving');
 
   // Live verification must check Worker status, runtime-attested deployment-proof, health, ready, and legal-documents.
   const verifyStep = stepBlock(deployJob, 'Verify live Cloudflare API Container');
