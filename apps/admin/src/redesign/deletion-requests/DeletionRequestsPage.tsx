@@ -20,9 +20,12 @@ import DataTable, {
   type DataTableStacked,
 } from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
+import KeepFocus from "../ui/KeepFocus";
 import Notice from "../ui/Notice";
 import PageContainer from "../ui/PageContainer";
 import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import RefusalLine, { useRefusalFocus } from "../ui/RefusalLine";
+import { isRefusal } from "../ui/refusal";
 import StateBlock from "../ui/StateBlock";
 import StatusPill from "../ui/StatusPill";
 import {
@@ -146,12 +149,24 @@ export default function DeletionRequestsPage() {
       readAt: Date.now(),
     }),
     placeholderData: keepPreviousData,
+    // Read again on every visit (rule 2, CodeRabbit on #8892): the list and
+    // its count change away from this page, when a Super Admin starts a
+    // deletion, a member cancels in the app, or a removal finishes.
+    refetchOnMount: "always",
     // The app's retry rule, except that an older server stays older on a
     // second try: its notice shows at once, not after the backoff.
     retry: (failures, error) =>
       !(error instanceof DeletionRequestsNotOnServerError) &&
       retryOnlyTransient(failures, error),
   });
+  // A refusal is final, so it shows alone, even over a cached page; after
+  // Try again it takes focus from the button it removed (rule 11).
+  const refused = listQ.isError && isRefusal(listQ.error);
+  const refusalFocus = useRefusalFocus(refused);
+  const retry = () => {
+    refusalFocus.retried();
+    void listQ.refetch();
+  };
 
   // A page past the end, as GoGoPass does it (review L2 on #5134): a
   // deletion finished since the pager was drawn, so this page has no rows.
@@ -175,15 +190,26 @@ export default function DeletionRequestsPage() {
         have it yet, so no requests are shown.
       </Notice>
     );
-  } else if (!listQ.data) {
+  } else if (refused) {
+    body = (
+      <RefusalLine
+        ref={refusalFocus.ref}
+        error={listQ.error}
+        about="Could not load deletion requests."
+      />
+    );
+  } else if (listQ.isError || !listQ.data) {
+    // Any other failure replaces the rows too, even a cached page's: rows
+    // and a count the server just failed to send would read as current
+    // (CodeRabbit on #8892). Try again turns the box back into grey rows.
     body = (
       <StateBlock
         variant="read"
         what="deletion requests"
         shape="rows"
         label="Loading deletion requests"
-        error={listQ.error ?? null}
-        onRetry={() => void listQ.refetch()}
+        error={listQ.isError && !listQ.isFetching ? listQ.error : null}
+        onRetry={retry}
       />
     );
   } else {
@@ -251,7 +277,7 @@ export default function DeletionRequestsPage() {
         timeZoneNote="viewer"
         sample={!isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL)}
         pills={
-          listQ.data ? (
+          listQ.data && !listQ.isError ? (
             <StatusPill
               label={requestCount(
                 listQ.data.pagination.total,
@@ -262,7 +288,11 @@ export default function DeletionRequestsPage() {
           ) : undefined
         }
       />
-      {body}
+      {/* When the body removes the control that had focus (the past-the-end
+          reset swaps the table and its pager for loading rows), focus waits
+          on the page's main panel, never the page body (rule 8, CodeRabbit
+          on #8892). */}
+      <KeepFocus className="contents">{body}</KeepFocus>
     </PageContainer>
   );
 }

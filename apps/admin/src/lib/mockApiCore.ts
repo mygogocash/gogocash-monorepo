@@ -2095,17 +2095,30 @@ function handleMockGET(
       return jsonErr(400, { message: 'deletion must be "pending".' });
     }
     const needle = search.trim().toLowerCase();
+    // The API's market filter (`parseMarketListFilter`, then
+    // `marketListFilterMatch`): a two-letter code keeps that market's
+    // members, and Thailand also those with no market; anything else filters
+    // nothing. Mock members carry no market, so only Thailand's list holds
+    // them (CodeRabbit on #8892).
+    const market = parseIso2(searchParams.get("market"));
+    const inMarket = market === undefined || market === "TH";
     const rows = mockUsers
       .map((user) => ({ user, deletion: mockAdminV2MemberDeletion(user._id) }))
       .filter(
         ({ deletion }) =>
-          deletion.deletionScheduledFor !== null && !deletion.anonymizedAt,
+          inMarket &&
+          deletion.deletionScheduledFor !== null &&
+          !deletion.anonymizedAt,
       )
+      // The fields the API searches (CodeRabbit on #8892). Its exact
+      // ObjectId match cannot differ here: mock ids are u1 to u550.
       .filter(
         ({ user }) =>
           !needle ||
           user.username.toLowerCase().includes(needle) ||
-          user.email.toLowerCase().includes(needle),
+          user.email.toLowerCase().includes(needle) ||
+          user.address.toLowerCase().includes(needle) ||
+          user.mobile.toLowerCase().includes(needle),
       )
       .sort(
         (a, b) =>

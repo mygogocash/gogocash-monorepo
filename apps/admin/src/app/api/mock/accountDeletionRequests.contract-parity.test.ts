@@ -220,6 +220,46 @@ describe("GET /user?deletion=pending: mock and API agree", () => {
     ).toEqual([]);
   });
 
+  it("searches the fields the API searches: username, email, address and mobile", async () => {
+    // CodeRabbit on #8892: the mock searched username and email only.
+    for (const field of ["username", "email", "address", "mobile"]) {
+      expect(API_SERVICE).toContain(
+        `{ ${field}: { $regex: escapedSearch, $options: 'i' } },`,
+      );
+    }
+    const u3 = mockUsers.find((user) => user._id === "u3");
+
+    expect(
+      ids(await get({ deletion: "pending", search: String(u3?.mobile) })),
+    ).toEqual(["u3"]);
+    expect(
+      ids(await get({ deletion: "pending", search: String(u3?.address) })),
+    ).toEqual(["u3"]);
+  });
+
+  it("filters by market as the API does: Thailand holds members with no market, any other market only its own", async () => {
+    // CodeRabbit on #8892: the mock ignored `market`. Mock members carry no
+    // market, so only Thailand's list, or no market at all, holds them.
+    expect(API_SERVICE).toContain(
+      "const marketFilter = parseMarketListFilter(requestedMarket);",
+    );
+    expect(API_SERVICE).toContain(
+      "query.market = marketListFilterMatch(marketFilter);",
+    );
+
+    expect(ids(await get({ deletion: "pending", market: "VN" }))).toEqual([]);
+    expect(ids(await get({ deletion: "pending", market: "TH" }))).toEqual([
+      "u3",
+    ]);
+    expect(ids(await get({ deletion: "pending", market: "th" }))).toEqual([
+      "u3",
+    ]);
+    // Not a two-letter code: the API drops the clause, so the whole list.
+    expect(ids(await get({ deletion: "pending", market: "Thailand" }))).toEqual(
+      ["u3"],
+    );
+  });
+
   it("refuses any other deletion value with the API's words", async () => {
     const message = 'deletion must be "pending".';
     expect(API_CONTROLLER).toContain(`'${message}'`);

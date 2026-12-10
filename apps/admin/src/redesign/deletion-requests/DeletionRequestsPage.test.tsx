@@ -92,12 +92,63 @@ const NEXT_WEEK = {
   deletion_scheduled_for: "2026-12-15T05:00:00.000Z",
 };
 
-function renderPage() {
+/** The page inside a `main` panel, as the frame draws every page. */
+function renderPage(client = makeTestQueryClient()) {
   return render(
-    <QueryClientProvider client={makeTestQueryClient()}>
-      <DeletionRequestsPage />
+    <QueryClientProvider client={client}>
+      <main>
+        <DeletionRequestsPage />
+      </main>
     </QueryClientProvider>,
   );
+}
+
+/** A full page of 25 requests, each its own member. */
+function fullPage() {
+  return Array.from({ length: 25 }, (_, i) => ({
+    ...NEXT_WEEK,
+    _id: `m${String(i).padStart(2, "0")}`,
+    username: `member_${i}`,
+  }));
+}
+
+/**
+ * Page 1 of 26 requests, then page 2, then back to page 1 once its copy is
+ * stale (the app's 2 minutes), so Previous reads it again and that read, and
+ * every one after it, fails with `failure`.
+ */
+async function backToStalePageOne(
+  failure: unknown,
+  client?: ReturnType<typeof makeTestQueryClient>,
+) {
+  const drawn = { page: 1, limit: 25, total: 26, totalPages: 2 };
+  api.listAccountDeletionRequests
+    .mockResolvedValueOnce(answer(fullPage(), { pagination: drawn }))
+    .mockResolvedValueOnce(
+      answer([OVERDUE], { pagination: { ...drawn, page: 2 } }),
+    )
+    .mockRejectedValue(failure);
+  renderPage(client);
+  expect(await screen.findByText("26 requests")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Next" }));
+  expect(
+    await screen.findByRole("link", {
+      name: "Review the deletion request of anna_lee_3",
+    }),
+  ).toBeTruthy();
+  vi.setSystemTime(NOW + 3 * 60_000);
+  fireEvent.click(screen.getByRole("button", { name: "Previous" }));
+}
+
+/** The app's client, with no wait between the page's retries of a 500. */
+function clientWithoutRetryWait() {
+  const client = makeTestQueryClient();
+  const defaults = client.getDefaultOptions();
+  client.setDefaultOptions({
+    ...defaults,
+    queries: { ...defaults.queries, retryDelay: 0 },
+  });
+  return client;
 }
 
 beforeEach(() => {
@@ -220,7 +271,7 @@ describe("DeletionRequestsPage", () => {
     expect(api.listAccountDeletionRequests).toHaveBeenCalledTimes(1);
   });
 
-  it("names a refused read and offers no Try again: a 403 is final", async () => {
+  it("shows a refused read as the server's own words, never as a failed load, and offers no Try again: a 403 is final", async () => {
     api.listAccountDeletionRequests.mockRejectedValue({
       status: 403,
       data: { message: "Forbidden resource" },
@@ -228,9 +279,10 @@ describe("DeletionRequestsPage", () => {
 
     renderPage();
 
-    expect(
-      await screen.findByText("Could not load deletion requests"),
-    ).toBeTruthy();
+    expect(await screen.findByText("Forbidden resource")).toBeTruthy();
+    // Rule 11 (CodeRabbit on #8892): no "Could not load" box for a refusal.
+    // The line still reads what was refused first, unseen, with a period.
+    expect(screen.queryByText("Could not load deletion requests")).toBeNull();
     const alerts = screen.getAllByRole("alert");
     expect(alerts).toHaveLength(1);
     expect(
@@ -258,7 +310,10 @@ describe("DeletionRequestsPage", () => {
 
     renderPage();
     expect(await screen.findByText("26 requests")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    // Focused first, as a keyboard press would leave it: fireEvent does not.
+    const next = screen.getByRole("button", { name: "Next" });
+    next.focus();
+    fireEvent.click(next);
 
     // Page 1 again, read fresh: the cached page 1 still says 26.
     await waitFor(() =>
@@ -283,6 +338,99 @@ describe("DeletionRequestsPage", () => {
     expect(
       screen.queryByText("No member is waiting for an account deletion"),
     ).toBeNull();
+    // CodeRabbit on #8892: the reset swaps the table for its loading rows,
+    // which takes the focused Next away; focus waits on the page's main
+    // panel, never the page body (rule 8).
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement?.tagName).toBe("MAIN");
+  });
+
+  it("reads the list again on every visit, never showing the first visit's copy as it stands", async () => {
+    // CodeRabbit on #8892: the app keeps an answer for 30 minutes and does not
+    // read it again on a visit, so a return visit showed the old rows and
+    // count after a Super Admin started a deletion or a member cancelled one.
+    api.listAccountDeletionRequests
+      .mockResolvedValueOnce(answer([OVERDUE]))
+      .mockResolvedValueOnce(answer([OVERDUE, NEXT_WEEK]));
+    const client = makeTestQueryClient();
+    const first = renderPage(client);
+    expect(await screen.findByText("1 request")).toBeTruthy();
+    first.unmount();
+
+    renderPage(client);
+
+    expect(await screen.findByText("2 requests")).toBeTruthy();
+    expect(api.listAccountDeletionRequests).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows only the refusal when a read over a cached page is refused, never the old rows or count", async () => {
+    // CodeRabbit on #8892: a read that failed while the cache still held the
+    // page drew the old rows and "26 requests", with no words at all.
+    await backToStalePageOne({
+      status: 403,
+      data: { message: "Forbidden resource" },
+    });
+
+    expect(await screen.findByText("Forbidden resource")).toBeTruthy();
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.queryByText("26 requests")).toBeNull();
+    expect(screen.queryByText("Could not load deletion requests")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(api.listAccountDeletionRequests).toHaveBeenCalledTimes(3);
+  });
+
+  it("says why with Try again when a read over a cached page fails, never the old rows or count", async () => {
+    await backToStalePageOne(
+      { status: 500, data: { message: "The member store timed out." } },
+      clientWithoutRetryWait(),
+    );
+
+    expect(
+      await screen.findByRole("button", { name: "Try again" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.queryByText("26 requests")).toBeNull();
+  });
+
+  it("turns the failed box back into loading rows while Try again reads, even over a cached page", async () => {
+    // Over a cached page the query keeps its error while it reads again, so
+    // the box itself has to stop showing it, or Try again looks dead.
+    await backToStalePageOne(
+      { status: 500, data: { message: "The member store timed out." } },
+      clientWithoutRetryWait(),
+    );
+    const tryAgain = await screen.findByRole("button", { name: "Try again" });
+
+    api.listAccountDeletionRequests.mockImplementation(
+      () => new Promise(() => {}),
+    );
+    fireEvent.click(tryAgain);
+
+    expect(await screen.findByText("Loading deletion requests")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("moves focus on to the server's words when Try again meets a refusal", async () => {
+    // Rule 11: a 500 can come back as a 403 on Try again. The pressed button
+    // is gone by then, so focus goes to the refusal, not the page body.
+    let refuse = false;
+    api.listAccountDeletionRequests.mockImplementation(() =>
+      Promise.reject(
+        refuse
+          ? { status: 403, data: { message: "Forbidden resource" } }
+          : { status: 500, data: { message: "The member store timed out." } },
+      ),
+    );
+    renderPage(clientWithoutRetryWait());
+    const tryAgain = await screen.findByRole("button", { name: "Try again" });
+
+    refuse = true;
+    tryAgain.focus();
+    fireEvent.click(tryAgain);
+
+    const refused = await screen.findByText("Forbidden resource");
+    await waitFor(() => expect(document.activeElement).toBe(refused));
   });
 
   it("keeps each row's time left while the next page loads", async () => {
