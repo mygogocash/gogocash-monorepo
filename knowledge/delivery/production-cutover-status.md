@@ -1,27 +1,31 @@
 ---
 type: Environment
 title: Production cutover status
-description: Live production runs web/admin on Cloudflare Workers, database on Neon PostgreSQL 19, and API/worker on Railway (pending Cloudflare Containers).
+description: Live production runs end-to-end on Cloudflare Workers, Cloudflare Containers (Singapore), and Neon PostgreSQL 19; all Railway app/API/worker services are deleted.
 tags: [audience:internal, delivery, money-path]
-timestamp: 2026-12-10T00:00:00Z
+timestamp: 2026-12-10T14:00:00Z
 ---
 
 # Production cutover status
 
-**Live production (Dec 2026):**
-- **Web & Admin:** **Cloudflare Workers** (`gogocash-customer-web` on `app.gogocash.co` / `gogocash.co` / `www`, and Access-gated OpenNext `gogocash-admin` on `admin.gogocash.co`), deployed by `.depot/workflows/cloudflare-workers.yml`. Railway frontend services (`@gogocash/mobile`, `gogocash-admin`) stay warm for rollback during the soak window.
-- **Database:** **Neon PostgreSQL 19** (AWS Singapore, `DATA_STORE=postgres`). Railway Mongo `rs0` is kept warm for rollback; Atlas stays parked as cold rollback copy.
-- **API & Worker:** **Railway** (`gogocash-api` on `api.gogocash.co` and `gogocash-worker` owning background schedules), pending Phase 3/4 Cloudflare Containers cutover. Cloud Run remains parked at scale-to-zero for rollback.
+**Live production (Dec 2026 — cutover complete):**
+- **Web & Admin:** **Cloudflare Workers** (`gogocash-customer-web` on `app.gogocash.co` / `gogocash.co` / `www`, and Google/passkey-authenticated OpenNext `gogocash-admin` on `admin.gogocash.co`), deployed by `.depot/workflows/cloudflare-workers.yml`.
+- **API & Worker:** **Cloudflare Containers** (`durable_object` scheduling pinned to Singapore `sin22` via `locationHint: "apac-se"`, `standard-1` instances), deployed by `.depot/workflows/cloudflare-api-container.yml`:
+  - `gogocash-api` (`gogocash-api-do`) serving `api.gogocash.co` (`keep_warm=true`, `CRON_ENABLED=false`)
+  - `gogocash-worker` (`gogocash-worker-do`) owning all background schedules (`CRON_ENABLED=true`, `SCHEDULER_LOCK_ENABLED=1`, public HTTP disabled with `404 WORKER_HTTP_DISABLED`, heartbeat attested via `CLOUDFLARE_APPLICATION_ID` + `CLOUDFLARE_SERVICE_NAME`)
+  - `gogocash-api-preview` (`gogocash-api-preview-do`) serving `api-preview.gogocash.co`
+- **Database:** **Neon PostgreSQL 19** (AWS Singapore `ap-southeast-1`, `DATA_STORE=postgres`), with encrypted pg_dump backups to private Cloudflare R2 via `.depot/workflows/postgres-backup.yml`.
+- **Railway & DNS:** Zero Railway DNS records remain (all 8 live hostnames use proxied `AAAA 100::` Worker routes). All 4 retired Railway services (`gogocash-api`, `gogocash-worker`, `gogocash-api-preview`, `mongo-preview`) were deleted on 2026-12-10. Only `MongoDB` and `mongo-backup` remain on Railway production as a 7-day read-only archive copy (eligible for deletion after ~2026-12-17).
 
 ## Verified 2026-12-10
 
-| Surface      | Live production runtime                                    | Warm / parked rollback                                        |
-| ------------ | ---------------------------------------------------------- | ------------------------------------------------------------- |
-| Customer web | Cloudflare Worker `gogocash-customer-web` (`app.gogocash.co`, `gogocash.co`, `www`) | Railway `@gogocash/mobile` (soak); Cloud Run parked |
-| Admin        | Cloudflare Worker `gogocash-admin` (`admin.gogocash.co`, Cloudflare Access) | Railway `gogocash-admin` (soak); Cloud Run parked   |
-| API          | Railway `gogocash-api` (`api.gogocash.co`)                 | Cloud Run parked (`gogocash`)                                 |
-| Worker       | Railway `gogocash-worker` (cron/quest/withdrawals owner)   | Never run schedulers on two stacks simultaneously             |
-| Database     | Neon PostgreSQL 19 (AWS Singapore, `production` branch)    | Railway `MongoDB` `rs0` (warm rollback); Atlas (cold rollback)|
+| Surface      | Live production runtime                                                               | Rollback / archive copy                                                |
+| ------------ | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Customer web | Cloudflare Worker `gogocash-customer-web` (`app.gogocash.co`, `gogocash.co`, `www`)   | Cloudflare Worker version rollback; Cloud Run parked                   |
+| Admin        | Cloudflare Worker `gogocash-admin` (`admin.gogocash.co`)                              | Cloudflare Worker version rollback; Cloud Run parked                   |
+| API          | Cloudflare Container `gogocash-api` / `gogocash-api-do` (`api.gogocash.co`, SG)       | Cloudflare Worker version rollback (`wrangler rollback`); Cloud Run parked |
+| Worker       | Cloudflare Container `gogocash-worker` / `gogocash-worker-do` (cron/quest/withdrawals) | Never run schedulers on two stacks simultaneously                      |
+| Database     | Neon PostgreSQL 19 (AWS Singapore, `production` branch) + encrypted R2 pg_dump        | Railway `MongoDB` + `mongo-backup` (7-day archive only); Atlas parked  |
 
 ## Historical Railway cutover baseline (2026-07-28)
 
@@ -47,11 +51,11 @@ new deploy mechanism.
 
 ## Remaining founder close-out
 
-1. Confirm Cloud Run stays at scale-to-zero (min 0 / max 1) and is not deleted for ≥7 days.
-2. Keep Atlas as the rollback copy; rotate its password after the rollback window if it was exposed.
-3. Do not re-enable Cloud Run schedulers while Railway owns the money path.
+1. After ~7 days (~2026-12-17), delete the last 2 Railway archive services (`MongoDB` + `mongo-backup`) once Neon PG 19 + R2 backups have soaked cleanly.
+2. Confirm Cloud Run stays at scale-to-zero (min 0 / max 1) and keep Atlas parked until you explicitly choose to decommission legacy GCP/Atlas.
+3. Never re-enable Cloud Run or Railway schedulers while Cloudflare Container `gogocash-worker` owns the money path.
 
-DNS remains the emergency lever: pointing `*.gogocash.co` Cloudflare records back at Cloud Run is instant at the edge. Re-confirm against Cloudflare before acting on host claims in an incident.
+Cloudflare Worker version rollback (`wrangler rollback`) is instant at the edge across web, admin, API, and worker. Re-confirm against Cloudflare before acting on host claims in an incident.
 
 ## Canonical output contract
 
