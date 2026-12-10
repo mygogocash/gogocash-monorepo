@@ -321,6 +321,18 @@ export class ApiContainerController {
 
   async keepWarm(): Promise<{ running: boolean; bootedNow: boolean }> {
     const { bootedNow } = await this.ensureReady();
+    if (!bootedNow) {
+      // Touch the container TCP port on every keep-warm tick so Cloudflare
+      // Containers' inactivity timer resets even when no public HTTP traffic
+      // hits the container (essential for HTTP-less worker containers).
+      const container = this.#requireContainer();
+      try {
+        await this.#waitForHealth(container);
+      } catch (error) {
+        this.#healthy = false;
+        throw error;
+      }
+    }
     return {
       running: Boolean(this.#ctx.container?.running),
       bootedNow,
