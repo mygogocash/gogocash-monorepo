@@ -108,6 +108,14 @@ export const SKIN_MENU_ITEM = {
 } as const;
 
 /**
+ * A classic chip's remove mark (Search config's keyword chips). Classic drew
+ * it in brand-400 on the chip's brand-50, 2.58:1; the skin's brand-400 is the
+ * dark theme's accent text and draws 1.93:1 there. Under the skin the mark
+ * takes the kit's strong accent, and its danger on hover, in both themes.
+ */
+export const SKIN_CHIP_REMOVE = `rounded-ggc-sm text-ggc-accent-strong hover:text-ggc-danger ${SKIN_FOCUS}`;
+
+/**
  * The classic CopyButton as the kit's table-size copy (src/redesign/ui/IdCopy):
  * a 24px box 2px after the value, whose -4px margins keep a 16px text line,
  * and a 44px touch target below 768px (#5707). The classic one was an 18px

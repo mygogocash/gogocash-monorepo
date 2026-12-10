@@ -432,8 +432,9 @@ html {
    the theme would flip twice. Each step keeps the classic step's luminance in
    the GoGoCash hue, or is the ggc token that plays the same part (gray-200 is
    the line, gray-900 the dark field, brand-500 the accent), so a pair a page
-   already wrote keeps its contrast. Pinned, with the contrast of the pairs
-   classic pages write in both themes, by src/app/classicSkin.css.test.ts. */
+   already wrote keeps its contrast. One step moves in dark, error-500 (the
+   rule after the scope). Pinned, with the contrast of the pairs classic pages
+   write in both themes, by src/app/classicSkin.css.test.ts. */
 @layer base {
   :root {
     /* Neutrals: 50 to 300 are the light fills and lines, 700 to 950 and
@@ -574,6 +575,16 @@ html {
       var(--font-ggc-face), system-ui, -apple-system, "Segoe UI", sans-serif;
     --radius-2xl: var(--radius-ggc-xl);
     --radius-3xl: var(--radius-ggc-2xl);
+  }
+
+  /* The one step that moves with the theme. About 20 classic lines write
+     `text-error-500` with no dark twin (field errors, form hints, table
+     cells), and the light danger draws 3.22:1 on the dark frame, where
+     classic drew 4.44. So in dark it reads error-400, the kit's dark danger.
+     No white text sits on it there: the one `bg-error-500` under white text,
+     the classic solid Badge, takes the kit's tones under the skin. */
+  .dark [data-classic-skin] {
+    --color-error-500: var(--classic-skin-error-400);
   }
 }
 

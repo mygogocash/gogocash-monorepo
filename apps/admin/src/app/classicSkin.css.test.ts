@@ -4,6 +4,7 @@ import postcss, { type AcceptedPlugin, type Root } from "postcss";
 import tailwind from "@tailwindcss/postcss";
 import { beforeAll, describe, expect, it } from "vitest";
 
+import { SKIN_CHIP_REMOVE } from "@/redesign/classicSkin";
 import {
   contrastRatio,
   ggcColour,
@@ -22,8 +23,10 @@ import {
  * dark pairs (`text-gray-500 dark:text-gray-400`), so a step that flipped with
  * the theme would flip twice. Each step keeps the classic step's luminance and
  * takes the GoGoCash hue, or is the ggc token that plays the same part, so a
- * pair a page already wrote keeps its contrast. The contrast half checks the
- * pairs classic pages write, in both themes.
+ * pair a page already wrote keeps its contrast. One step moves in dark:
+ * error-500, which classic lines write as text with no dark twin, reads the
+ * kit's dark danger there (DARK_SCOPE). The contrast half checks the pairs
+ * classic pages write, in both themes.
  */
 
 const adminRoot = resolve(__dirname, "../..");
@@ -47,6 +50,8 @@ const STEPS = [
 ] as const;
 type Family = (typeof FAMILIES)[number];
 const SCOPE = "[data-classic-skin]";
+/** The scope in dark: ThemeProvider sets the `dark` class on <html>. */
+const DARK_SCOPE = ".dark [data-classic-skin]";
 
 /** Every custom property set by a rule spelled exactly `selector`. */
 function declared(root: Root, selector: string): Map<string, string> {
@@ -244,6 +249,15 @@ describe("classic skin bridge > the variable map", () => {
     expect([...scope.keys()].filter((prop) => !expected.has(prop))).toEqual([]);
   });
 
+  it("given dark mode > then only error-500 moves, to the kit's dark danger", () => {
+    // Classic lines write `text-error-500` with no dark twin (field errors,
+    // form hints, table cells), so in dark that step reads error-400, the ggc
+    // danger's dark value (ANCHORS). Nothing else changes with the theme.
+    expect(Object.fromEntries(declared(source, DARK_SCOPE))).toEqual({
+      "--color-error-500": "var(--classic-skin-error-400)",
+    });
+  });
+
   it("given the ramps > then they are these fixed values", () => {
     const ramps = skinRamps();
     const actual = Object.fromEntries(
@@ -274,7 +288,8 @@ describe("classic skin bridge > the variable map", () => {
     source.walkRules((rule) => {
       if (
         rule.selector.includes("data-classic-skin") &&
-        rule.selector !== SCOPE
+        rule.selector !== SCOPE &&
+        rule.selector !== DARK_SCOPE
       ) {
         elsewhere.push(rule.selector);
       }
@@ -326,12 +341,20 @@ describe("classic skin bridge > contrast of the pairs classic pages write", () =
     if (!value) throw new Error(`no step "${name}"`);
     return value;
   };
+  // A step as dark mode draws it: the step DARK_SCOPE points it at, if any.
+  const darkMap = declared(source, DARK_SCOPE);
+  const darkStep = (name: string) => {
+    const to = /^var\(--classic-skin-([a-z]+-\w+)\)$/.exec(
+      darkMap.get(`--color-${name}`) ?? "",
+    );
+    return step(skin, to ? to[1] : name);
+  };
   // The dark grounds a skinned page sits on: the frame's own surface, a
   // classic card on it (`dark:bg-white/[0.03]`), and the classic fills.
   const frame = ggcColour("surface", "dark");
   const card = over("#ffffff", 0.03, frame);
   const darkGround = (name: string) =>
-    name === "frame" ? frame : name === "card" ? card : step(skin, name);
+    name === "frame" ? frame : name === "card" ? card : darkStep(name);
   const darkGrounds = [
     "gray-900",
     "gray-950",
@@ -387,6 +410,7 @@ describe("classic skin bridge > contrast of the pairs classic pages write", () =
         "success-500",
         "error-300",
         "error-400",
+        "error-500",
         "warning-300",
         "warning-400",
         "warning-500",
@@ -418,12 +442,13 @@ describe("classic skin bridge > contrast of the pairs classic pages write", () =
   /**
    * The same in dark. success-600 is text in both themes (a paid pill reads
    * `text-success-600 dark:text-success-600`), so it keeps the classic
-   * luminance rather than darkening for light mode alone. error-500 is left
-   * out: it is the light danger text now, and its one dark use, the Badge,
-   * takes the kit's danger tone under the skin.
+   * luminance rather than darkening for light mode alone. error-500 is text in
+   * both themes too: about 20 classic lines write `text-error-500` with no
+   * dark twin, so in dark it reads the kit's dark danger (DARK_SCOPE); the
+   * light danger drew 3.22:1 on the frame there, where classic drew 4.44.
    */
   const LEGACY_DARK: Pair[] = cross(
-    ["gray-500", "success-600"],
+    ["gray-500", "success-600", "error-500"],
     ["frame", "card"],
   );
   const LEGACY_DARK_TINTED: [text: string, tint: string, share: number][] = [
@@ -447,13 +472,13 @@ describe("classic skin bridge > contrast of the pairs classic pages write", () =
     const low = [
       ...AA_DARK.map(
         ([t, g]) =>
-          [`${t} on ${g}`, ratio(step(skin, t), darkGround(g))] as const,
+          [`${t} on ${g}`, ratio(darkStep(t), darkGround(g))] as const,
       ),
       ...AA_DARK_TINTED.map(
         ([t, tint, share]) =>
           [
             `${t} on ${tint}/${share * 100} over a card`,
-            ratio(step(skin, t), over(step(skin, tint), share, card)),
+            ratio(darkStep(t), over(darkStep(tint), share, card)),
           ] as const,
       ),
     ]
@@ -472,12 +497,12 @@ describe("classic skin bridge > contrast of the pairs classic pages write", () =
       // The frame and a card on it are the same grounds with the skin off.
       ...LEGACY_DARK.map(([t, g]) => ({
         pair: `${t} on ${g} (dark)`,
-        now: ratio(step(skin, t), darkGround(g)),
+        now: ratio(darkStep(t), darkGround(g)),
         before: ratio(step(classic, t), darkGround(g)),
       })),
       ...LEGACY_DARK_TINTED.map(([t, tint, share]) => ({
         pair: `${t} on ${tint}/${share * 100} over a card (dark)`,
-        now: ratio(step(skin, t), over(step(skin, tint), share, card)),
+        now: ratio(darkStep(t), over(darkStep(tint), share, card)),
         before: ratio(step(classic, t), over(step(classic, tint), share, card)),
       })),
     ]
@@ -488,6 +513,37 @@ describe("classic skin bridge > contrast of the pairs classic pages write", () =
           `${pair}: ${now.toFixed(2)} (classic ${before.toFixed(2)})`,
       );
     expect(worse).toEqual([]);
+  });
+
+  it("given a classic chip's remove mark > then the skin's mark reads 4.5:1 or better on the chip, at rest and on hover, in both themes", () => {
+    // Search config's keyword chip is `bg-brand-50 dark:bg-brand-500/15` on a
+    // card. Classic drew its remove mark in brand-400 there (2.58:1); the
+    // skin's brand-400 is the dark accent text (1.93:1 on the chip), so under
+    // the skin the mark is SKIN_CHIP_REMOVE, in kit colours for both themes.
+    const token = (variant: string) => {
+      const found = SKIN_CHIP_REMOVE.split(" ").filter((c) =>
+        c.startsWith(`${variant}text-ggc-`),
+      );
+      expect(found, `${variant || "resting "}text colour`).toHaveLength(1);
+      return found[0].slice(`${variant}text-ggc-`.length);
+    };
+    const chip = {
+      light: step(skin, "brand-50"),
+      dark: over(darkStep("brand-500"), 0.15, card),
+    };
+    const low = (["light", "dark"] as const)
+      .flatMap((theme) =>
+        [token(""), token("hover:")].map(
+          (name) =>
+            [
+              `${name} on the ${theme} chip`,
+              ratio(ggcColour(name, theme), chip[theme]),
+            ] as const,
+        ),
+      )
+      .filter(([, r]) => r < AA)
+      .map(([pair, r]) => `${pair}: ${r.toFixed(2)}`);
+    expect(low).toEqual([]);
   });
 });
 
@@ -540,6 +596,9 @@ describe("classic skin bridge > as compiled CSS", () => {
     expect(scope.get("--color-gray-900")).toBe("var(--classic-skin-gray-900)");
     expect(declared(root, ":root").get("--classic-skin-gray-900")).toBe(
       RAMPS.gray["900"],
+    );
+    expect(declared(root, DARK_SCOPE).get("--color-error-500")).toBe(
+      "var(--classic-skin-error-400)",
     );
   });
 });
