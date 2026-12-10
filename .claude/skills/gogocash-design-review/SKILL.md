@@ -137,6 +137,11 @@ recommended option. For an ESCALATE the options are usually: A, add the fact
 to the document; B, confirm it and change nothing. For a Plan, recommend A: its
 builder reads only the Plan.
 
+Each code follow-up ([triage.md](triage.md)) goes in his next decision batch
+too: filing a ticket or opening a PR for it is his call
+(`gogocash-founder-decisions`: "Filing anything else stays his call: put any
+other gap in the next batch"). Nothing waits on his answer to it.
+
 ## Not vendored
 
 - the plugin;
