@@ -62,11 +62,12 @@ const Badge: React.FC<BadgeProps> = ({
   // Get styles based on size and color variant
   const sizeClass = sizeStyles[size];
   const colorStyles = variants[variant][color];
-  // Under the classic skin a light pill is the kit's status pill.
-  const className =
-    variant === "light" && isClassicSkinOn()
-      ? skinBadgeClasses(color, size)
-      : `${baseStyles} ${sizeClass} ${colorStyles}`;
+  // Under the classic skin a badge is the kit's status pill, light or solid.
+  // A solid one too: under the skin error-500 reads error-400 in dark
+  // (globals.css), where the solid badge's white text would draw 2.06:1.
+  const className = isClassicSkinOn()
+    ? skinBadgeClasses(color, size)
+    : `${baseStyles} ${sizeClass} ${colorStyles}`;
 
   return (
     <span className={className}>

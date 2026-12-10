@@ -61,4 +61,41 @@ describe("Badge > the classic skin (classic-skin piece)", () => {
 
     expect(screen.getByText("Pending")).toHaveClass("text-ggc-caption");
   });
+
+  it("given a solid badge on the production mix > then it keeps its classic colours", () => {
+    vi.stubEnv(
+      "NEXT_PUBLIC_ADMIN_DESIGN_MIX",
+      "frame,auth,errors,account,admin-users",
+    );
+    render(
+      <Badge variant="solid" color="error">
+        Failed
+      </Badge>,
+    );
+
+    expect(screen.getByText("Failed")).toHaveClass(
+      "bg-error-500",
+      "text-white",
+      "rounded-full",
+    );
+  });
+
+  it("given a solid error badge with the skin on > then it is the kit's danger pill, with no white text on the error step", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,classic-skin");
+    render(
+      <Badge variant="solid" color="error">
+        Failed
+      </Badge>,
+    );
+
+    const pill = screen.getByText("Failed");
+    expect(pill).toHaveClass(
+      "rounded-ggc-pill",
+      ...STATUS_TONE_CLASSES.danger.split(" "),
+    );
+    // Under the skin error-500 reads error-400 in dark (globals.css), and
+    // white text on that draws 2.06:1.
+    expect(pill).not.toHaveClass("bg-error-500");
+    expect(pill).not.toHaveClass("text-white");
+  });
 });
