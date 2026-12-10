@@ -304,6 +304,16 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     pieces: ["frame"],
   },
   {
+    // Deletion requests (founder, 10 Dec 2026): a redesign page with no
+    // classic version, so it switches only the frame around it, as `/users`.
+    // Its table opts into stacked cards; `stacked` is left off because the
+    // check reads the piece's folder, and this page is not a piece.
+    route: "/users/deletion-requests",
+    url: "/users/deletion-requests",
+    heading: "Deletion requests",
+    pieces: ["frame"],
+  },
+  {
     route: "/users/mycashback",
     url: "/users/mycashback",
     heading: "MyCashback users",

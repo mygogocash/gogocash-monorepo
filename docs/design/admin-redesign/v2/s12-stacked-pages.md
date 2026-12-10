@@ -91,6 +91,9 @@ freeze, login, profile, referral receipt, referrals, repair inviter, scoring,
 wallet, withdrawals), `membership` (members and tiers), `roles`,
 `subscription`.
 
+`deletion-requests` (10 Dec 2026) was built after the chain merged, with
+stacked cards from its first commit.
+
 ## Brands and partners (#5760)
 
 `brands` (list and the brand page's programs), `coupons`, `coupon-insight`
