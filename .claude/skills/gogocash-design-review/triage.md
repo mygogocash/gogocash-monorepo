@@ -1,4 +1,4 @@
-Adapted from google/elephant-goldfish-model v0.2.0 `skills/egm-resolve/SKILL.md`, steps 2 and 3 only (Apache-2.0). Changes: the intake step, the interactive resolution gate and the synchronization step left out; a short intro names the inputs; ESCALATE items go to the founder instead of the user; the report is named `design_review_report.md` (title "Annotated Design Review Report") and saved in the session scratchpad or the gitignored `.verify-evidence/`, never a tracked path; a drift finding names the side that is wrong (the document or the code) before any fix, and goes to ESCALATE when no evidence the reviewer could read shows which side is intended; a code fix is listed as a follow-up, never filed unasked; a gap an agent reader with no project history needs is a PROPOSE FIX, not an ESCALATE.
+Adapted from google/elephant-goldfish-model v0.2.0 `skills/egm-resolve/SKILL.md`, steps 2 and 3 only (Apache-2.0). Changes: the intake step, the interactive resolution gate and the synchronization step left out; a short intro names the inputs; ESCALATE items go to the founder instead of the user; the report is named `design_review_report.md` (title "Annotated Design Review Report") and saved in the session scratchpad or the gitignored `.verify-evidence/`, never a tracked path; a drift finding names the side that is wrong (the document or the code) before any fix, and goes to ESCALATE when no evidence the reviewer could read shows which side is intended; a code fix is listed as a follow-up, never filed unasked; a gap an agent reader with no project history needs is a PROPOSE FIX, not an ESCALATE; a fix that would make one of the founder's choices goes to him before it is applied.
 
 # Triage the findings
 
@@ -29,7 +29,9 @@ Give each finding exactly one category:
     Code that left out or changed what the document still requires needs a
     code fix: list it in the report as a code follow-up, and file a ticket or
     open a PR only when the founder asks. Never edit the document to match the
-    code.
+    code. If the fix would make a choice that is the founder's (see "What goes
+    to the founder" in [SKILL.md](SKILL.md)), put it to him and apply it only
+    after he answers.
 *   **DECLINE**: The finding is a Nit. Record it. Do not fix it. You can use
     PROPOSE FIX for a Nit if the fix is worth it.
 

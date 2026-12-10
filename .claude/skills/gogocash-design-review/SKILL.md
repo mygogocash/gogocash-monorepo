@@ -3,12 +3,11 @@ name: gogocash-design-review
 description: >
   Hand-run only: start it with /gogocash-design-review; the model never loads
   it on its own. Fresh-context, read-only reviewers check a document before
-  anyone builds from it or acts on it. Use it on Large-tier work (a
-  Standard-tier Plan gets one reviewer): to check that
-  a Large ticket's Plan is ready to build before its builder starts, that a doc
-  someone must act on can be followed without its author, or that a design or
-  plan doc still matches the code. Adapted from google/elephant-goldfish-model
-  v0.2.0 (Apache-2.0).
+  anyone builds from it or acts on it: that a Large ticket's Plan is ready to
+  build before its builder starts (a Standard-tier Plan gets one reviewer),
+  that a doc someone must act on can be followed without its author, or that
+  a design or plan doc still matches the code. Adapted from
+  google/elephant-goldfish-model v0.2.0 (Apache-2.0).
 disable-model-invocation: true
 ---
 
@@ -37,13 +36,14 @@ it on its own. Start it with `/gogocash-design-review`. It has three uses:
    (`.claude/skills/`, `knowledge/`), against the code: does the code still do
    what the doc says?
 
-## Large-tier work; a Standard Plan gets one reviewer
+## Which work gets a run
 
-Upstream, one run of six reviewers cost 176,520 tokens. Run the full review on
-Large-tier work only (`CLAUDE.md` section 4). A Standard-tier Plan uses the
-implementation-readiness reviewer alone. Trivial and Small work gets no run. A
-Decision Brief check follows the tier of the work it decides. A skill-drift
-sweep has no tier: run it when asked.
+Upstream, one run of six reviewers cost 176,520 tokens. For a ticket's Plan,
+run the full review on Large-tier work only (`CLAUDE.md` section 4): a
+Standard-tier Plan uses the implementation-readiness reviewer alone, and
+Trivial and Small work gets no run. A Decision Brief check follows the tier of
+the work it decides. Any other doc (a runbook, a handover, a design doc, a
+skill or knowledge page) has no tier: run it when asked.
 
 ## Pick the reviewers and the standard
 
@@ -83,6 +83,11 @@ Each brief holds four things:
 Give paths and facts, never your own view of the document: a reviewer told what
 to think tends to confirm it.
 
+Before launch, run `git rev-parse HEAD` and `git status --porcelain` in the
+checkout the reviewers will read, and name that commit in the brief. Reviewers
+read the files on disk, so if the status lists any file, name those files in
+the brief as uncommitted.
+
 ```text
 Read .claude/skills/gogocash-design-review/reviewers/<reviewer>.md first and follow it exactly.
 
@@ -92,6 +97,7 @@ Standard: .claude/skills/gogocash-design-review/standards/<standard>.md
 GoGoCash rules the target depends on (a detail they require that the target leaves out is a gap): <paths>
 
 Read only. Thoroughness: very thorough. Return your findings as your final message.
+Do not read, list or print secrets or env files, names included.
 ```
 
 ## Where reports go
@@ -105,22 +111,31 @@ triage report in the session scratchpad, or under the gitignored
 Sort every finding with [triage.md](triage.md): CONTEST, ESCALATE, PROPOSE FIX
 or DECLINE, then write the report in its layout. Triage in the session that
 wrote the document when you can: it remembers why each choice was made. For a
-Plan, apply each document fix to the Plan, keep each code fix in the report as
-a code follow-up ([triage.md](triage.md)), and send each ESCALATE to the
-founder.
-The builder starts only after the founder has answered every ESCALATE and each
-answer that changes the Plan is in it.
+Plan, apply each document fix to the Plan and keep each code fix in the report
+as a code follow-up ([triage.md](triage.md)). Send the founder each finding
+under "What goes to the founder" before the Plan changes for it. The builder
+starts only after the founder has answered every one and each answer that
+changes the Plan is in it.
 
-## ESCALATE goes to the founder
+## What goes to the founder
 
-An ESCALATE finding rests on a fact no reviewer could read, such as a team
-convention or a spoken decision. First check `gogocash-founder-decisions` and
-its `references/precedents.md`: never re-ask a recorded decision. If the fact
-is recorded there, cite that row: a reviewer could read it, so the finding is
-not an ESCALATE. Otherwise put the finding to the founder in the shape, words
-and timing that `gogocash-founder-decisions` Step 3 sets, with one recommended
-option. The options are usually: A, add the fact to the document; B, confirm it
-and change nothing.
+Two kinds of finding go to him:
+
+- An ESCALATE finding: it rests on a fact no reviewer could read, such as a
+  team convention or a spoken decision.
+- A valid finding whose fix would make a choice that is his: one listed under
+  "His: always ask" in `gogocash-founder-decisions` Step 1 (for example a
+  product, money or policy rule), or a Gate 1 choice in `CLAUDE.md` section 5
+  (for example a public API or schema change).
+
+First check `gogocash-founder-decisions` and its `references/precedents.md`:
+never re-ask a recorded decision. If the answer is recorded there, cite that
+row and apply it; an ESCALATE whose fact is recorded there is not an ESCALATE,
+since a reviewer could read it. Otherwise put the finding to the founder in the
+shape, words and timing that `gogocash-founder-decisions` Step 3 sets, with one
+recommended option. For an ESCALATE the options are usually: A, add the fact
+to the document; B, confirm it and change nothing. For a Plan, recommend A: its
+builder reads only the Plan.
 
 ## Not vendored
 
@@ -128,6 +143,7 @@ and change nothing.
 - bootstrap and lite, which run commands and write files;
 - brainstorm and draft, which ask one question per turn;
 - the synthesizer;
-- the interactive resolve gate;
+- the interactive resolve gate (the founder sees only the findings under "What
+  goes to the founder");
 - the BRAINSTORM modes;
 - the Codex and plugin-root preflight lines.
