@@ -7,9 +7,9 @@ import {
 } from "cloudflare:workers";
 
 import {
-  DEFAULT_INSTANCE_NAME,
   LOCATION_HINT,
   isKeepWarmEnabled,
+  listInstanceNames,
   selectInstanceName,
   type WorkerEnv,
 } from "./config.ts";
@@ -52,10 +52,13 @@ export default {
     if (!isKeepWarmEnabled(env)) {
       return;
     }
-    const id = env.API_CONTAINER.idFromName(DEFAULT_INSTANCE_NAME);
-    const stub = env.API_CONTAINER.get(id, { locationHint: LOCATION_HINT });
-    if (typeof stub.keepWarm === "function") {
-      ctx.waitUntil(stub.keepWarm());
-    }
+    const warmups = listInstanceNames(env).map((instanceName) => {
+      const id = env.API_CONTAINER.idFromName(instanceName);
+      const stub = env.API_CONTAINER.get(id, { locationHint: LOCATION_HINT });
+      return typeof stub.keepWarm === "function"
+        ? stub.keepWarm()
+        : Promise.resolve();
+    });
+    ctx.waitUntil(Promise.allSettled(warmups));
   },
 };

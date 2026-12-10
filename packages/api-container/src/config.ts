@@ -39,7 +39,7 @@ export const CONTAINER_FORWARDED_ENV_KEYS = Object.freeze([
   "DATA_STORE",
   "POSTGRES_URL",
   "POSTGRES_PRODUCTION_ENABLED",
-  "POSTGRES_POOL_MAX",
+  "POSTGRES_POOL_SIZE",
   "POSTGRES_STATEMENT_TIMEOUT_MS",
   "MONGO_URI",
   "APP_ENV",
@@ -112,6 +112,9 @@ export const CONTAINER_FORWARDED_ENV_KEYS = Object.freeze([
   "STRIPE_BILLING_ENABLED",
   "STRIPE_SECRET_KEY",
   "STRIPE_WEBHOOK_SECRET",
+  "WITHDRAWALS_ENABLED",
+  "WITHDRAWAL_SETTLEMENTS_ENABLED",
+  "PRODUCTION_CLOSED_TEST_MODE",
   "WITHDRAWAL_REQUESTS_ENABLED",
   "WITHDRAWAL_REQUESTS_ENABLED_PH",
   "WITHDRAWAL_REQUESTS_ENABLED_VN",
@@ -126,9 +129,11 @@ export const CONTAINER_FORWARDED_ENV_KEYS = Object.freeze([
   "SERVER_ANALYTICS_CONSENT_GATE",
   // Schedulers & kill switches
   "CRON_ENABLED",
+  "MAINTENANCE_WRITES_FROZEN_ENABLED",
   "SCHEDULER_LOCK_ENABLED",
   "TELEGRAM_POLLER_ENABLED",
   "TELEGRAM_BOT_TOKEN",
+  "TELEGRAM_LOGIN_BOT_TOKEN",
   // Product feature switches
   "CAMPAIGN_INBOX_ENABLED",
   "COMPARE_ENABLED",
@@ -248,6 +253,10 @@ export function buildContainerEnv(env: WorkerEnv): Record<string, string> {
       `Unsupported DATA_STORE value: ${dataStore} (expected postgres or mongo)`,
       ["DATA_STORE"],
     );
+  } else {
+    // Forward the exact canonical value validated above so apps/api never
+    // receives leading/trailing whitespace or uppercase variants.
+    out.DATA_STORE = dataStore;
   }
 
   if (dataStore === "postgres" && !out.POSTGRES_URL) {
@@ -280,6 +289,18 @@ function fnv1a32(input: string): number {
     hash = Math.imul(hash, 0x01000193) >>> 0;
   }
   return hash;
+}
+
+/**
+ * Return every Durable Object instance name that receives traffic for the
+ * configured pool size, so `scheduled()` keep-warm warms the exact active pool.
+ */
+export function listInstanceNames(env: WorkerEnv): string[] {
+  const poolSize = parsePoolSize(env);
+  if (poolSize <= 1) {
+    return [DEFAULT_INSTANCE_NAME];
+  }
+  return Array.from({ length: poolSize }, (_, i) => `api-${i}`);
 }
 
 /**

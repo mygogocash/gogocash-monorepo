@@ -29,11 +29,16 @@ const HOP_BY_HOP_REQUEST_HEADERS = new Set([
 export interface ControllerClock {
   now(): number;
   sleep(ms: number): Promise<void>;
+  setTimer?(ms: number, onFire: () => void): () => void;
 }
 
-const DEFAULT_CLOCK: ControllerClock = {
+const DEFAULT_CLOCK: Required<ControllerClock> = {
   now: () => Date.now(),
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  setTimer: (ms, onFire) => {
+    const id = setTimeout(onFire, ms);
+    return () => clearTimeout(id);
+  },
 };
 
 export interface ControllerOptions {
@@ -126,6 +131,7 @@ export class ApiContainerController {
   #lastStartedAt: string | null = null;
   #readyPromise: Promise<void> | null = null;
   #inactivityTimeoutApplied = false;
+  #healthy = false;
 
   constructor(
     ctx: DurableObjectState,
@@ -152,11 +158,33 @@ export class ApiContainerController {
     let lastReason = "container did not answer /health";
 
     for (;;) {
-      try {
-        const res = await tcpPort.fetch(`http://container${API_HEALTH_PATH}`, {
-          method: "GET",
-          headers: { accept: "application/json" },
+      const remainingMs = deadline - this.#clock.now();
+      if (remainingMs <= 0) {
+        throw new Error(
+          `API container failed to become healthy within ${readyTimeoutMs}ms (${lastReason})`,
+        );
+      }
+
+      const controller = new AbortController();
+      let cancelTimer: (() => void) | undefined;
+      const setTimer = this.#clock.setTimer ?? DEFAULT_CLOCK.setTimer;
+      const probeTimeout = new Promise<never>((_resolve, reject) => {
+        cancelTimer = setTimer(remainingMs, () => {
+          const timeoutErr = new Error("health probe timed out");
+          controller.abort(timeoutErr);
+          reject(timeoutErr);
         });
+      });
+
+      try {
+        const res = await Promise.race([
+          tcpPort.fetch(`http://container${API_HEALTH_PATH}`, {
+            method: "GET",
+            headers: { accept: "application/json" },
+            signal: controller.signal,
+          }),
+          probeTimeout,
+        ]);
         if (res.ok) {
           await res.body?.cancel?.();
           return;
@@ -165,6 +193,8 @@ export class ApiContainerController {
         await res.body?.cancel?.();
       } catch (error) {
         lastReason = error instanceof Error ? error.message : "connection failed";
+      } finally {
+        cancelTimer?.();
       }
 
       if (this.#clock.now() + this.#retryGapMs >= deadline) {
@@ -184,7 +214,12 @@ export class ApiContainerController {
     const container = this.#requireContainer();
     const inactivityTimeoutMs = parseInactivityTimeoutMs(this.#env);
 
-    if (container.running && !this.#readyPromise) {
+    if (!container.running) {
+      this.#healthy = false;
+      this.#inactivityTimeoutApplied = false;
+    }
+
+    if (container.running && this.#healthy && !this.#readyPromise) {
       if (!this.#inactivityTimeoutApplied) {
         await container.setInactivityTimeout(inactivityTimeoutMs);
         this.#inactivityTimeoutApplied = true;
@@ -197,14 +232,16 @@ export class ApiContainerController {
       return { bootedNow: false };
     }
 
-    const containerEnv = buildContainerEnv(this.#env);
+    const containerEnv = container.running
+      ? null
+      : buildContainerEnv(this.#env);
     let bootedNow = false;
 
     const boot = (async () => {
       if (!container.running) {
         container.start({
           enableInternet: true,
-          env: containerEnv,
+          env: containerEnv ?? buildContainerEnv(this.#env),
         });
         bootedNow = true;
         this.#bootCount += 1;
@@ -213,12 +250,16 @@ export class ApiContainerController {
       await container.setInactivityTimeout(inactivityTimeoutMs);
       this.#inactivityTimeoutApplied = true;
       await this.#waitForHealth(container);
+      this.#healthy = true;
     })();
 
     this.#readyPromise = boot;
     try {
       await boot;
       return { bootedNow };
+    } catch (error) {
+      this.#healthy = false;
+      throw error;
     } finally {
       this.#readyPromise = null;
     }
@@ -297,6 +338,7 @@ export class ApiContainerController {
       return stampCommitHeader(response, workerCommit);
     } catch {
       this.#inactivityTimeoutApplied = false;
+      this.#healthy = false;
       return jsonResponse(
         502,
         {

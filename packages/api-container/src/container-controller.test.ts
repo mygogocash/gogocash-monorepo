@@ -210,7 +210,7 @@ test("fails closed with structured 503 when required env secrets are missing", a
   ]);
 });
 
-test("re-applies inactivity timeout if Durable Object restarts while container is already running", async () => {
+test("re-verifies /health and re-applies inactivity timeout if Durable Object restarts while container is already running", async () => {
   const harness = createFakeHarness(
     async () => new Response("ok", { status: 200 }),
     true,
@@ -221,11 +221,115 @@ test("re-applies inactivity timeout if Durable Object restarts while container i
   );
 
   const res = await controller.fetch(
-    new Request("https://api-preview.gogocash.co/health"),
+    new Request("https://api-preview.gogocash.co/offer/deployment-proof"),
   );
   assert.equal(res.status, 200);
   assert.equal(harness.startCalls.length, 0);
   assert.equal(harness.timeoutCalls.length, 1);
+  assert.equal(harness.portCalls[0]?.url, "http://container/health");
+  assert.equal(
+    harness.portCalls[1]?.url,
+    "http://container/offer/deployment-proof",
+  );
+});
+
+test("does not bypass readiness after a failed /health boot while container.running stays true", async () => {
+  let allowHealthy = false;
+  let clockMs = 1_765_334_400_000;
+  let forwardedRequests = 0;
+
+  const harness = createFakeHarness(async (url) => {
+    if (url.endsWith("/health")) {
+      return new Response(
+        JSON.stringify({ status: allowHealthy ? "ok" : "error" }),
+        { status: allowHealthy ? 200 : 503 },
+      );
+    }
+    forwardedRequests += 1;
+    return new Response("ok", { status: 200 });
+  });
+
+  const controller = new ApiContainerController(
+    harness.state,
+    validPostgresEnv({ API_CONTAINER_READY_TIMEOUT_MS: "5000" }),
+    {
+      retryGapMs: 2500,
+      clock: {
+        now: () => clockMs,
+        sleep: async (ms) => {
+          clockMs += ms;
+        },
+      },
+    },
+  );
+
+  const first = await controller.fetch(
+    new Request("https://api-preview.gogocash.co/users"),
+  );
+  assert.equal(first.status, 503);
+  assert.equal(forwardedRequests, 0);
+
+  // Even though container.running is now true, a second request while /health
+  // still fails must NOT forward traffic.
+  const second = await controller.fetch(
+    new Request("https://api-preview.gogocash.co/users"),
+  );
+  assert.equal(second.status, 503);
+  assert.equal(forwardedRequests, 0);
+
+  // Once /health passes, readiness succeeds and forwards traffic.
+  allowHealthy = true;
+  const third = await controller.fetch(
+    new Request("https://api-preview.gogocash.co/users"),
+  );
+  assert.equal(third.status, 200);
+  assert.equal(forwardedRequests, 1);
+});
+
+test("bounds hung /health probes by the remaining readiness timeout budget", async () => {
+  let clockMs = 1_765_334_400_000;
+  let aborted = false;
+
+  const harness = createFakeHarness(async (_url, init) => {
+    return new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => {
+        aborted = true;
+        reject(new Error("aborted"));
+      });
+    });
+  });
+
+  const controller = new ApiContainerController(
+    harness.state,
+    validPostgresEnv({ API_CONTAINER_READY_TIMEOUT_MS: "5000" }),
+    {
+      retryGapMs: 500,
+      clock: {
+        now: () => clockMs,
+        sleep: async (ms) => {
+          clockMs += ms;
+        },
+        setTimer: (ms, onFire) => {
+          let cancelled = false;
+          queueMicrotask(() => {
+            if (!cancelled) {
+              clockMs += ms;
+              onFire();
+            }
+          });
+          return () => {
+            cancelled = true;
+          };
+        },
+      },
+    },
+  );
+
+  const res = await controller.fetch(
+    new Request("https://api-preview.gogocash.co/users"),
+  );
+  assert.equal(res.status, 503);
+  assert.equal(aborted, true);
 });
 
 test("keepWarm boots stopped container and reports running=true", async () => {

@@ -13,6 +13,7 @@ import {
   MIN_INACTIVITY_TIMEOUT_MS,
   buildContainerEnv,
   isKeepWarmEnabled,
+  listInstanceNames,
   normalizeWorkerCommit,
   parseInactivityTimeoutMs,
   parsePoolSize,
@@ -45,7 +46,12 @@ test("wrangler.jsonc stays route-free, secret-free, APAC-constrained, and points
   assert.equal(
     "routes" in cfg,
     false,
-    "checked-in wrangler.jsonc must remain route-free",
+    "checked-in wrangler.jsonc must remain route-free (no routes)",
+  );
+  assert.equal(
+    "route" in cfg,
+    false,
+    "checked-in wrangler.jsonc must remain route-free (no singular route)",
   );
   assert.equal(
     "account_id" in cfg,
@@ -118,12 +124,19 @@ test("buildContainerEnv forwards only allowlisted runtime keys and fails closed 
   );
 
   const forwarded = buildContainerEnv({
-    DATA_STORE: "postgres",
+    DATA_STORE: " POSTGRES ",
     POSTGRES_URL: "stub-postgres-url",
+    POSTGRES_POOL_SIZE: "8",
     JWT_SECRET: "stub-jwt-secret",
     JWT_ADMIN_SECRET: "stub-admin-jwt-secret",
     CRON_ENABLED: "false",
     SCHEDULER_LOCK_ENABLED: "1",
+    WITHDRAWALS_ENABLED: "false",
+    WITHDRAWAL_SETTLEMENTS_ENABLED: "false",
+    PRODUCTION_CLOSED_TEST_MODE: "true",
+    MAINTENANCE_WRITES_FROZEN_ENABLED: "1",
+    TELEGRAM_BOT_TOKEN: "stub-tg-bot",
+    TELEGRAM_LOGIN_BOT_TOKEN: "stub-tg-login-bot",
     WORKER_COMMIT: "e9957fdbcc19",
     // Non-allowlisted Worker control vars & bindings must NEVER enter container env.
     API_CONTAINER: { idFromName: () => "id" },
@@ -136,8 +149,15 @@ test("buildContainerEnv forwards only allowlisted runtime keys and fails closed 
   assert.equal(forwarded.PORT, "8080");
   assert.equal(forwarded.DATA_STORE, "postgres");
   assert.equal(forwarded.POSTGRES_URL, "stub-postgres-url");
+  assert.equal(forwarded.POSTGRES_POOL_SIZE, "8");
   assert.equal(forwarded.RELEASE_COMMIT_SHA, "e9957fdbcc19");
   assert.equal(forwarded.SCHEDULER_LOCK_ENABLED, "1");
+  assert.equal(forwarded.WITHDRAWALS_ENABLED, "false");
+  assert.equal(forwarded.WITHDRAWAL_SETTLEMENTS_ENABLED, "false");
+  assert.equal(forwarded.PRODUCTION_CLOSED_TEST_MODE, "true");
+  assert.equal(forwarded.MAINTENANCE_WRITES_FROZEN_ENABLED, "1");
+  assert.equal(forwarded.TELEGRAM_BOT_TOKEN, "stub-tg-bot");
+  assert.equal(forwarded.TELEGRAM_LOGIN_BOT_TOKEN, "stub-tg-login-bot");
   assert.equal("API_CONTAINER" in forwarded, false);
   assert.equal("API_CONTAINER_POOL_SIZE" in forwarded, false);
   assert.equal("UNEXPECTED_INTERNAL_SECRET" in forwarded, false);
@@ -145,21 +165,36 @@ test("buildContainerEnv forwards only allowlisted runtime keys and fails closed 
     CONTAINER_FORWARDED_ENV_KEYS.includes("POSTGRES_URL"),
     true,
   );
+
+  // Unset maintenance switch must stay unset (not defaulted to "1").
+  const withoutFreeze = buildContainerEnv({
+    DATA_STORE: "postgres",
+    POSTGRES_URL: "stub-postgres-url",
+    JWT_SECRET: "stub-jwt-secret",
+    JWT_ADMIN_SECRET: "stub-admin-jwt-secret",
+  });
+  assert.equal("MAINTENANCE_WRITES_FROZEN_ENABLED" in withoutFreeze, false);
 });
 
-test("selectInstanceName pins to primary at pool size 1 and shards deterministically when pooled", () => {
+test("selectInstanceName and listInstanceNames align for single and pooled modes", () => {
   const reqA = new Request("https://api-preview.gogocash.co/health", {
     headers: { "cf-connecting-ip": "203.0.113.10" },
   });
   assert.equal(selectInstanceName(reqA, {}), DEFAULT_INSTANCE_NAME);
+  assert.deepEqual(listInstanceNames({}), [DEFAULT_INSTANCE_NAME]);
   assert.equal(
     selectInstanceName(reqA, { API_CONTAINER_POOL_SIZE: "1" }),
     DEFAULT_INSTANCE_NAME,
   );
+  assert.deepEqual(listInstanceNames({ API_CONTAINER_POOL_SIZE: "1" }), [
+    DEFAULT_INSTANCE_NAME,
+  ]);
 
   const first = selectInstanceName(reqA, { API_CONTAINER_POOL_SIZE: "3" });
   const second = selectInstanceName(reqA, { API_CONTAINER_POOL_SIZE: "3" });
-  assert.match(first, /^api-[0-2]$/);
+  const poolNames = listInstanceNames({ API_CONTAINER_POOL_SIZE: "3" });
+  assert.deepEqual(poolNames, ["api-0", "api-1", "api-2"]);
+  assert.equal(poolNames.includes(first), true);
   assert.equal(first, second);
 });
 
