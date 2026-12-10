@@ -98,10 +98,10 @@ candidate for its own ticket; none is changed here.
 | notification | 6 |
 | analytics | 7 |
 | sign-in provider | 5 |
-| tooling | 3 |
+| tooling | 4 |
 | client only | 3 |
 
-## All files (50)
+## All files (51)
 
 | File | Kind | What it calls | What makes a repeat safe |
 | --- | --- | --- | --- |
@@ -155,3 +155,4 @@ candidate for its own ticket; none is changed here.
 | `withdraw/cronjob/partner-archive-storage.ts` | storage | R2: writes a partner archive once, and reads it | dedup on our side: the object is written only if absent, and a second write is answered as already stored |
 | `withdraw/withdraw-chain.ts` | chain read | Celo: waits for and reads a receipt; it sends nothing | read only: a repeat changes nothing |
 | `withdraw/withdraw.service.ts` | chain write | Celo: records the conversion ids of a withdrawal on a contract; reads ids and receipts | claimed first: the withdrawal row is claimed from reserved to processing before the send, and an expired claim is never sent again |
+| `worker-health.ts` | tooling | None: local HTTP server answering only GET /health for Cloudflare Containers worker readiness probes | read only: answers GET /health locally and makes no outbound call |
