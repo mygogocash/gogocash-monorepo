@@ -87,6 +87,7 @@ export const CONTAINER_FORWARDED_ENV_KEYS = Object.freeze([
   "FIREBASE_PROJECT_ID",
   "FIREBASE_SECONDARY_PROJECT_ID",
   "FIREBASE_SERVICE_ACCOUNT_JSON",
+  "FIREBASE_SECONDARY_SERVICE_ACCOUNT_JSON",
   "LINE_CHANNEL_ID",
   "LINE_CHANNEL_SECRET",
   "LINE_NATIVE_CHANNEL_ID",
@@ -137,7 +138,6 @@ export const CONTAINER_FORWARDED_ENV_KEYS = Object.freeze([
   "UPSIZE_MAX_CAP_ENFORCE_FROM",
   "WITHDRAW_PAYOUT_VALIDATION",
   "PURCHASE_PAYOUT_REPAIR",
-  "PRIVATE_KEY_WITHDRAW",
   "CHAIN_ID_WITHDRAW_BNB",
   "CHAIN_ID_WITHDRAW_CELO",
   "CHAIN_ID_WITHDRAW_POLYGON",
@@ -325,7 +325,17 @@ export function normalizeWorkerCommit(raw: unknown): string | null {
  * Build the allowlisted environment map passed to `ctx.container.start({ env })`.
  * Fails closed when core database or JWT secrets are absent or malformed.
  */
+/**
+ * Sensitive signing keys forwarded strictly to the `api` role when payout
+ * signing is enabled — never forwarded to `worker` containers or when
+ * withdrawals/settlements are explicitly disabled.
+ */
+const API_ONLY_PAYOUT_SIGNING_KEYS = Object.freeze([
+  "PRIVATE_KEY_WITHDRAW",
+] as const);
+
 export function buildContainerEnv(env: WorkerEnv): Record<string, string> {
+  const role = parseContainerRole(env);
   const out: Record<string, string> = {
     NODE_ENV: "production",
     PORT: String(API_CONTAINER_PORT),
@@ -335,6 +345,18 @@ export function buildContainerEnv(env: WorkerEnv): Record<string, string> {
     const value = env[key];
     if (typeof value === "string" && value.length > 0) {
       out[key] = value;
+    }
+  }
+
+  const withdrawalsOff =
+    out.WITHDRAWALS_ENABLED?.trim().toLowerCase() === "false" ||
+    out.WITHDRAWAL_SETTLEMENTS_ENABLED?.trim().toLowerCase() === "false";
+  if (role === "api" && !withdrawalsOff) {
+    for (const key of API_ONLY_PAYOUT_SIGNING_KEYS) {
+      const value = env[key];
+      if (typeof value === "string" && value.length > 0) {
+        out[key] = value;
+      }
     }
   }
 

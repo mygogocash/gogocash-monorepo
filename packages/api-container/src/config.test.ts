@@ -285,10 +285,11 @@ test("worker container role clamps pool size to 1, forwards production keys, and
   );
 
   const prodKeys = [
+    "FIREBASE_SECONDARY_PROJECT_ID",
+    "FIREBASE_SECONDARY_SERVICE_ACCOUNT_JSON",
     "POSTHOG_KEY",
     "POSTHOG_LOGS_ENABLED",
     "POSTHOG_TRACING_SAMPLE_RATE",
-    "PRIVATE_KEY_WITHDRAW",
     "RPC_URL_CELO",
     "CONTRACT_WITHDRAW_ADDRESS_CELO",
     "REVENUECAT_WEBHOOK_HMAC_SECRET",
@@ -308,4 +309,45 @@ test("worker container role clamps pool size to 1, forwards production keys, and
       `production key ${key} must be allowlisted in CONTAINER_FORWARDED_ENV_KEYS`,
     );
   }
+
+  // PRIVATE_KEY_WITHDRAW is scoped strictly to active API deployments — never
+  // forwarded to worker containers or when withdrawal brakes are pulled.
+  const baseSecretEnv = {
+    DATA_STORE: "postgres",
+    POSTGRES_URL: "stub-postgres-url",
+    JWT_SECRET: "stub-jwt-secret",
+    JWT_ADMIN_SECRET: "stub-admin-jwt-secret",
+    PRIVATE_KEY_WITHDRAW: "stub-signing-key",
+  };
+  assert.equal(
+    buildContainerEnv({ ...baseSecretEnv, API_CONTAINER_ROLE: "api" })
+      .PRIVATE_KEY_WITHDRAW,
+    "stub-signing-key",
+  );
+  assert.equal(
+    "PRIVATE_KEY_WITHDRAW" in
+      buildContainerEnv({ ...baseSecretEnv, API_CONTAINER_ROLE: "worker" }),
+    false,
+    "worker role must never receive PRIVATE_KEY_WITHDRAW",
+  );
+  assert.equal(
+    "PRIVATE_KEY_WITHDRAW" in
+      buildContainerEnv({
+        ...baseSecretEnv,
+        API_CONTAINER_ROLE: "api",
+        WITHDRAWALS_ENABLED: "false",
+      }),
+    false,
+    "API container must drop PRIVATE_KEY_WITHDRAW when WITHDRAWALS_ENABLED=false",
+  );
+  assert.equal(
+    "PRIVATE_KEY_WITHDRAW" in
+      buildContainerEnv({
+        ...baseSecretEnv,
+        API_CONTAINER_ROLE: "api",
+        WITHDRAWAL_SETTLEMENTS_ENABLED: "false",
+      }),
+    false,
+    "API container must drop PRIVATE_KEY_WITHDRAW when WITHDRAWAL_SETTLEMENTS_ENABLED=false",
+  );
 });
