@@ -98,8 +98,8 @@ describe("FRAME_SECTIONS > coverage", () => {
     expect(new Set(paths).size).toBe(paths.length);
   });
 
-  it("lists 83 pages: the 82 after #3133 plus Unclaimed (#3108)", () => {
-    expect(labels(FRAME_SECTIONS)).toHaveLength(83);
+  it("lists 84 pages: the 82 after #3133, Unclaimed (#3108) and Deletion requests (10 Dec 2026)", () => {
+    expect(labels(FRAME_SECTIONS)).toHaveLength(84);
   });
 
   it("no item opens a blank page but Cash flow, Quest home and Quest tasks (piece-off stubs; #4354 / #4250)", () => {
@@ -209,7 +209,15 @@ describe("FRAME_SECTIONS > follows the tab 9 menu drawing (MenuBars.dc.html, 24 
       [
         "members",
         [
-          ["Accounts", ["GoGoCash users", "MyCashback users", "Credit score"]],
+          [
+            "Accounts",
+            [
+              "GoGoCash users",
+              "Deletion requests",
+              "MyCashback users",
+              "Credit score",
+            ],
+          ],
           ["Plans", ["Membership", "Subscription", "GoGoPass"]],
           ["Access", ["Product access"]],
         ],
@@ -799,7 +807,7 @@ describe("visibleFrameSections > uses the sidebar's own gates", () => {
       members()
         ?.groups.find((g) => g.title === "Accounts")
         ?.items.map((i) => i.path),
-    ).toEqual(["/users", "/users/mycashback"]);
+    ).toEqual(["/users", "/users/deletion-requests", "/users/mycashback"]);
   });
 });
 

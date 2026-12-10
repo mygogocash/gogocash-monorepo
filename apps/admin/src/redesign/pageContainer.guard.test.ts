@@ -51,6 +51,7 @@ const PAGE_WIDTHS: Readonly<Record<string, readonly PageWidth[]>> = {
   "edit-quest/EditQuestPage.tsx": ["reading"],
   "created-conversions/CreatedConversionsPage.tsx": ["wide"],
   "dashboard/PlatformDashboard.tsx": ["wide"],
+  "deletion-requests/DeletionRequestsPage.tsx": ["wide"],
   "executive-overview/ExecutiveOverview.tsx": ["wide"],
   "feature-status/FeatureStatusPage.tsx": ["wide"],
   "fee/FeeStructurePage.tsx": ["wide"],

@@ -2082,6 +2082,45 @@ function handleMockGET(
     return ok(buildDashboardInsights(searchParams));
   }
 
+  // Founder, 10 Dec 2026: GET /user?deletion=pending, the deletion requests
+  // list. The API's own filter (`UserService.findPendingDeletions`): a
+  // scheduled deletion that is not done, soonest first, the projection's
+  // fields only; any other `deletion` value is a 400.
+  if (joined === "user" && searchParams.has("deletion")) {
+    if (searchParams.get("deletion") !== "pending") {
+      return jsonErr(400, { message: 'deletion must be "pending".' });
+    }
+    const needle = search.trim().toLowerCase();
+    const rows = mockUsers
+      .map((user) => ({ user, deletion: mockAdminV2MemberDeletion(user._id) }))
+      .filter(
+        ({ deletion }) =>
+          deletion.deletionScheduledFor !== null && !deletion.anonymizedAt,
+      )
+      .filter(
+        ({ user }) =>
+          !needle ||
+          user.username.toLowerCase().includes(needle) ||
+          user.email.toLowerCase().includes(needle),
+      )
+      .sort(
+        (a, b) =>
+          Date.parse(a.deletion.deletionScheduledFor ?? "") -
+            Date.parse(b.deletion.deletionScheduledFor ?? "") ||
+          a.user._id.localeCompare(b.user._id),
+      )
+      .map(({ user, deletion }) => ({
+        _id: user._id,
+        username: user.username,
+        email: user.email,
+        // Mock members carry no launch market.
+        market: null,
+        deletion_requested_at: deletion.deletionRequestedAt,
+        deletion_scheduled_for: deletion.deletionScheduledFor,
+      }));
+    return ok({ ...paginate(rows, page, limit), truncated: false });
+  }
+
   if (joined === "user") {
     let filtered = mockUsers;
     if (search) {

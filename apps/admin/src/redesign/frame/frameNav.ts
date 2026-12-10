@@ -201,6 +201,12 @@ export const FRAME_SECTIONS: readonly FrameNavSection[] = [
         items: [
           { label: "GoGoCash users", path: "/users", icon: "user" },
           {
+            // Founder, 10 Dec 2026: members waiting for their account deletion.
+            label: "Deletion requests",
+            path: "/users/deletion-requests",
+            icon: "clock",
+          },
+          {
             label: "MyCashback users",
             path: "/users/mycashback",
             icon: "users",
