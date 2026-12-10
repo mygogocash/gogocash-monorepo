@@ -12,6 +12,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import CashFlowPage, {
   metadata as cashFlow,
 } from "./transactions/cash-flow/page";
+import InboxOverviewPage, { metadata as inboxOverview } from "./inbox/page";
+import MoneyOverviewPage, { metadata as moneyOverview } from "./money/page";
 import QuestHomePage, { metadata as questHome } from "./quest/home/page";
 import QuestTasksPage, { metadata as questTasks } from "./quest/tasks/page";
 import QuestWinnersPage, {
@@ -24,6 +26,9 @@ import RankPrizesPage, {
 afterEach(() => cleanup());
 
 const PAGES: [string, ComponentType, Metadata][] = [
+  // The section overviews (founder, 10 Dec 2026) while section-overview is off.
+  ["Inbox overview", InboxOverviewPage, inboxOverview],
+  ["Money overview", MoneyOverviewPage, moneyOverview],
   ["Cash flow", CashFlowPage, cashFlow],
   ["Quest home", QuestHomePage, questHome],
   ["Quest tasks", QuestTasksPage, questTasks],

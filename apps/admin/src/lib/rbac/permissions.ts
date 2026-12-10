@@ -165,6 +165,10 @@ const ROUTE_VIEW_PERMISSION: {
   { prefix: "/markets", permission: marketsRoutePermission },
   { prefix: "/product-access", permission: "adminUsers:manage" },
   { prefix: "/customer-inbox", permission: "inbox:view" },
+  // The section overviews (founder, 10 Dec 2026) ask the permission of the
+  // page whose numbers they show: the Inbox counts, the Withdraw totals.
+  { prefix: "/inbox", permission: "inbox:view" },
+  { prefix: "/money", permission: "withdraw:view" },
   { prefix: "/users", permission: "users:view" },
   { prefix: "/membership", permission: "users:view" },
   { prefix: "/subscription", permission: "users:view" },
