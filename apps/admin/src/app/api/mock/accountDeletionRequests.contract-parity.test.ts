@@ -15,7 +15,9 @@ import { handleMockApiRequest, type MockApiResult } from "@/lib/mockApiCore";
  * projection's fields only, `truncated`, and the same 400 for any other
  * `deletion` value. The API side (its filter, cap, cut rule, projection, sort
  * and message) is read from source, so a change or a rename fails here
- * instead of silently matching nothing (review r1 on #8892, L4).
+ * instead of silently matching nothing (review r1 on #8892, L4). The read's
+ * extra row, its total and the sort's own lines are pinned too (review r2 on
+ * #8892, L4).
  */
 
 const REPO_ROOT = resolve(
@@ -30,6 +32,24 @@ const read = (path: string) => {
 
 const API_SERVICE = read("apps/api/src/user/user.service.ts");
 const API_CONTROLLER = read("apps/api/src/user/user.controller.ts");
+
+/** `UserService.findPendingDeletions`, from its name to its closing brace. */
+const API_PENDING_READ =
+  /\n {2}async findPendingDeletions\([\s\S]*?\n {2}\}\n/.exec(
+    API_SERVICE,
+  )?.[0] ?? "";
+
+/** A top-level API function's body, one trimmed line each; [] when missing. */
+function apiFunctionBody(name: string): string[] {
+  const body =
+    new RegExp(
+      `\\nfunction ${name}\\([\\s\\S]*?\\)[^{]*\\{\\n([\\s\\S]*?)\\n\\}\\n`,
+    ).exec(API_SERVICE)?.[1] ?? "";
+  return body
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
 
 /** The keys of `PENDING_DELETION_PROJECTION`, as the API source lists them. */
 function apiProjectionKeys(): string[] {
@@ -109,7 +129,7 @@ describe("GET /user?deletion=pending: mock and API agree", () => {
       "anonymized_at: null,",
       "deletion_follows_user_id: null,",
     ]);
-    expect(API_SERVICE).toContain(
+    expect(API_PENDING_READ).toContain(
       "{ ...scopedQuery, ...pendingDeletionFilter() }",
     );
   });
@@ -118,9 +138,17 @@ describe("GET /user?deletion=pending: mock and API agree", () => {
     expect(API_SERVICE).toContain(
       "export const PENDING_DELETION_READ_CAP = 500;",
     );
-    expect(API_SERVICE).toContain(
+    // One row past the cap is read, so a cut list can be told apart; the
+    // total counts the rows kept, not the rows read.
+    for (const line of [
+      "PENDING_DELETION_READ_CAP + 1,",
+      ".slice(0, PENDING_DELETION_READ_CAP);",
+      "total: rows.length,",
+      "totalPages: Math.ceil(rows.length / limit),",
       "truncated: read.length > PENDING_DELETION_READ_CAP,",
-    );
+    ]) {
+      expect(API_PENDING_READ).toContain(line);
+    }
     for (const user of mockUsers) await scheduleDeletion(user._id);
 
     const result = (await get({ deletion: "pending" })).body as Page;
@@ -156,7 +184,26 @@ describe("GET /user?deletion=pending: mock and API agree", () => {
 
     const result = await get({ deletion: "pending" });
 
-    expect(API_SERVICE).toContain(".sort(bySoonestDeletion)");
+    // The API's sort, line by line: the deletion date, soonest first, a row
+    // with no date last, then by id. The mock's rows all have a date.
+    expect(API_PENDING_READ).toContain(".sort(bySoonestDeletion)");
+    expect(apiFunctionBody("deletionDueTime")).toEqual([
+      "const due = row.deletion_scheduled_for;",
+      "if (due instanceof Date) return due.getTime();",
+      "return typeof due === 'string' ? Date.parse(due) : Number.NaN;",
+    ]);
+    expect(apiFunctionBody("bySoonestDeletion")).toEqual([
+      "const left = deletionDueTime(a);",
+      "const right = deletionDueTime(b);",
+      "const leftKnown = Number.isFinite(left);",
+      "const rightKnown = Number.isFinite(right);",
+      "if (leftKnown !== rightKnown) return leftKnown ? -1 : 1;",
+      "if (leftKnown && left !== right) return left - right;",
+      "const leftId = String(a._id);",
+      "const rightId = String(b._id);",
+      "if (leftId === rightId) return 0;",
+      "return leftId < rightId ? -1 : 1;",
+    ]);
     expect(ids(result)).toEqual(["u3", "u7", "u5"]);
   });
 
