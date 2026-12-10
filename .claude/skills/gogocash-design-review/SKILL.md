@@ -3,7 +3,8 @@ name: gogocash-design-review
 description: >
   Hand-run only: start it with /gogocash-design-review; the model never loads
   it on its own. Fresh-context, read-only reviewers check a document before
-  anyone builds from it or acts on it. Use it on Large-tier work: to check that
+  anyone builds from it or acts on it. Use it on Large-tier work (a
+  Standard-tier Plan gets one reviewer): to check that
   a Large ticket's Plan is ready to build before its builder starts, that a doc
   someone must act on can be followed without its author, or that a design or
   plan doc still matches the code. Adapted from google/elephant-goldfish-model
@@ -28,16 +29,21 @@ it on its own. Start it with `/gogocash-design-review`. It has three uses:
 1. **Implementation readiness.** A Large ticket's Plan, before its builder
    starts: can a builder who has never seen the ticket build it without making
    a design choice?
-2. **Comprehension.** A doc someone must act on, such as a Plan, a runbook or a
-   handover: can a reader with no project history follow it?
-3. **Drift.** A design or plan doc against the code: does the code still do
+2. **Comprehension.** A doc someone must act on, such as a Plan, a runbook, a
+   handover or a Decision Brief: can a reader with no project history follow
+   it? For a Decision Brief, the reviewer's paraphrase shows whether a terse
+   "A" would approve what the brief means.
+3. **Drift.** A design or plan doc, or a skill or knowledge page
+   (`.claude/skills/`, `knowledge/`), against the code: does the code still do
    what the doc says?
 
-## Large-tier work only
+## Large-tier work; a Standard Plan gets one reviewer
 
 Upstream, one run of six reviewers cost 176,520 tokens. Run the full review on
 Large-tier work only (`CLAUDE.md` section 4). A Standard-tier Plan uses the
-implementation-readiness reviewer alone. Trivial and Small work gets no run.
+implementation-readiness reviewer alone. Trivial and Small work gets no run. A
+Decision Brief check follows the tier of the work it decides. A skill-drift
+sweep has no tier: run it when asked.
 
 ## Pick the reviewers and the standard
 
@@ -81,6 +87,7 @@ to think tends to confirm it.
 Read .claude/skills/gogocash-design-review/reviewers/<reviewer>.md first and follow it exactly.
 
 Target: <file or directory>, lines <start>-<end> (or: full file)
+Code at: <checkout path>, commit <full SHA from git rev-parse HEAD> on <branch>
 Standard: .claude/skills/gogocash-design-review/standards/<standard>.md
 GoGoCash rules the target depends on (a detail they require that the target leaves out is a gap): <paths>
 
@@ -98,7 +105,9 @@ triage report in the session scratchpad, or under the gitignored
 Sort every finding with [triage.md](triage.md): CONTEST, ESCALATE, PROPOSE FIX
 or DECLINE, then write the report in its layout. Triage in the session that
 wrote the document when you can: it remembers why each choice was made. For a
-Plan, apply each PROPOSE FIX to the Plan and send each ESCALATE to the founder.
+Plan, apply each document fix to the Plan, keep each code fix in the report as
+a code follow-up ([triage.md](triage.md)), and send each ESCALATE to the
+founder.
 The builder starts only after the founder has answered every ESCALATE and each
 answer that changes the Plan is in it.
 
@@ -108,9 +117,10 @@ An ESCALATE finding rests on a fact no reviewer could read, such as a team
 convention or a spoken decision. First check `gogocash-founder-decisions` and
 its `references/precedents.md`: never re-ask a recorded decision. If the fact
 is recorded there, cite that row: a reviewer could read it, so the finding is
-not an ESCALATE. Otherwise send the finding to the founder as a Decision Brief
-with one recommended option (`CLAUDE.md` section 1). The options are usually:
-A, add the fact to the document; B, confirm it and change nothing.
+not an ESCALATE. Otherwise put the finding to the founder in the shape, words
+and timing that `gogocash-founder-decisions` Step 3 sets, with one recommended
+option. The options are usually: A, add the fact to the document; B, confirm it
+and change nothing.
 
 ## Not vendored
 

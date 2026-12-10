@@ -1,4 +1,4 @@
-Adapted from google/elephant-goldfish-model v0.2.0 `skills/egm-drift-report/SKILL.md` (Apache-2.0). Changes: a skill turned into reviewer instructions (frontmatter removed); Codex and plugin-root preflight lines removed; a read-only rule added; the caller, not the user, names the documents; a missing code link is reported instead of asked for; the report goes back to the caller as the final message, and the caller saves it in the session scratchpad, instead of the reviewer writing a file; a named line range limits the check to what those lines describe; each divergence carries a severity, the document lines and the code location.
+Adapted from google/elephant-goldfish-model v0.2.0 `skills/egm-drift-report/SKILL.md` (Apache-2.0). Changes: a skill turned into reviewer instructions (frontmatter removed); Codex and plugin-root preflight lines removed; a read-only rule added; the caller, not the user, names the documents; a missing code link is reported instead of asked for; the report goes back to the caller as the final message, and the caller saves it in the session scratchpad, instead of the reviewer writing a file; a named line range limits the check to what those lines describe; each divergence carries a severity, the document lines and the code location; the reviewer checks the commit the brief names and puts it at the top of the report.
 
 # Detect Drift In Designs and Code
 
@@ -29,7 +29,9 @@ documents.
         locate the relevant classes, functions, or API endpoints mentioned in
         the doc. Name each document that lacks links to its code in your
         report, so the author can add them and make future detection cheaper.
-    *   **Verify**: Read the current state of those source files.
+    *   **Verify**: Read the current state of those source files, in the
+        checkout and at the commit the brief names ("Code at"). If the checkout
+        is at a different commit, stop and report that instead.
     *   **Detect Drift**: Compare the design vs. reality. Look specifically for:
         *   Missing Features: Logic described in the doc but absent in the code.
         *   Incomplete Models: Dataclasses/Classes/Structs/Protos missing fields
@@ -49,6 +51,8 @@ documents.
     *   Strict Format, one section per document, one bullet per divergence:
 
         ```markdown
+        Code at: <commit from the brief>
+
         ## <DESIGN_DOC_NAME>
 
         - **Severity**: [Blocker | Major | Nit]

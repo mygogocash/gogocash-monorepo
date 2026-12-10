@@ -1,4 +1,4 @@
-Adapted from google/elephant-goldfish-model v0.2.0 `skills/egm-resolve/SKILL.md`, steps 2 and 3 only (Apache-2.0). Changes: the intake step, the interactive resolution gate and the synchronization step left out; a short intro names the inputs; ESCALATE items go to the founder instead of the user; the report is named `design_review_report.md` (title "Annotated Design Review Report") and saved in the session scratchpad or the gitignored `.verify-evidence/`, never a tracked path; a drift finding names the side that is wrong (the document or the code) before any fix, and goes to ESCALATE when no evidence the reviewer could read shows which side is intended.
+Adapted from google/elephant-goldfish-model v0.2.0 `skills/egm-resolve/SKILL.md`, steps 2 and 3 only (Apache-2.0). Changes: the intake step, the interactive resolution gate and the synchronization step left out; a short intro names the inputs; ESCALATE items go to the founder instead of the user; the report is named `design_review_report.md` (title "Annotated Design Review Report") and saved in the session scratchpad or the gitignored `.verify-evidence/`, never a tracked path; a drift finding names the side that is wrong (the document or the code) before any fix, and goes to ESCALATE when no evidence the reviewer could read shows which side is intended; a code fix is listed as a follow-up, never filed unasked; a gap an agent reader with no project history needs is a PROPOSE FIX, not an ESCALATE.
 
 # Triage the findings
 
@@ -26,8 +26,10 @@ Give each finding exactly one category:
     or structural formatting adjustments to resolve the gap. A drift finding
     first names the side that is wrong. A stale document (the code changed on
     purpose, shown by a commit, PR or recorded decision) gets a document fix.
-    Code that left out or changed what the document still requires gets a code
-    fix, made in a ticket or PR: never edit the document to match the code.
+    Code that left out or changed what the document still requires needs a
+    code fix: list it in the report as a code follow-up, and file a ticket or
+    open a PR only when the founder asks. Never edit the document to match the
+    code.
 *   **DECLINE**: The finding is a Nit. Record it. Do not fix it. You can use
     PROPOSE FIX for a Nit if the fix is worth it.
 
@@ -36,14 +38,17 @@ Apply these rules:
 *   **A contest must be checkable.** "This was intentional" is not evidence.
     If you cannot cite evidence the reviewer could read, use ESCALATE or
     PROPOSE FIX.
-*   **Do not add context only to satisfy a reviewer.** Add context when a human
-    reader of the document needs it. If only a zero-context subagent needs it,
-    use ESCALATE.
+*   **Do not add context only to satisfy a reviewer.** Add context when the
+    document's next reader needs it. When that reader is an agent with no
+    project history (the builder of a Plan, a brief, a runbook an agent runs),
+    a gap it needs is a PROPOSE FIX. When every reader already has the project
+    history, a gap only a zero-context reader would hit is a DECLINE: name who
+    reads the document.
 *   **Do not contest a comprehension gap.** If a fresh reader could not follow
     the document, the document is missing context.
 *   **Do not change a severity.** If you think a Blocker is a Nit, CONTEST it
     and state the reason.
-*   You wrote the document under review. A wish to contest is not evidence
+*   If you wrote the document under review, a wish to contest is not evidence
     that the reviewer is wrong.
 
 ## Report Fixes

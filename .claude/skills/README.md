@@ -57,7 +57,7 @@ YAML `description`. Prefer loading **one** matching skill, not the whole set.
 | `gogocash-prod-ops-handoff` | Production reads and guarded writes that the founder runs |
 | `gogocash-catalog-ops` | Bulk catalog Offers and tracking links via the catalog-ops CLI |
 | `gogocash-founder-decisions` | Before asking the founder or acting on his behalf: what is already decided, what is always his, how to recommend and frame a Decision Brief, how to read his short replies |
-| `gogocash-design-review` | Hand-run (`/gogocash-design-review`), Large-tier work only: read-only reviewers check a Plan before its build, a doc someone must act on, or a design or plan doc against the code |
+| `gogocash-design-review` | Hand-run (`/gogocash-design-review`), Large-tier work (a Standard-tier Plan gets one reviewer): read-only reviewers check a Plan before its build, a doc someone must act on, or a design or plan doc against the code |
 
 ## Do not duplicate
 
