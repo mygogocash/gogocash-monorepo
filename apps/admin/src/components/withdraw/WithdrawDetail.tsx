@@ -2335,11 +2335,13 @@ const WithdrawDetail = () => {
                     schedule, then the nightly purge, which keeps money
                     records as they are. Not "the same way" as the app: the
                     app may file a closure payout, this path never does.
+                    The purge erases at its first nightly run after the date,
+                    so the words say "after the 30 days end", not "30 days
+                    after the request" (CodeRabbit on #8893).
                     Pinned by WithdrawDetail.deleteUserData.test.tsx. */}
                 <p className="mt-1 text-sm text-red-800/90 dark:text-red-300/90">
                   Starts the same 30-day account deletion as the app does: this
-                  member&apos;s personal data is removed 30 days after the
-                  request.
+                  member&apos;s personal data is removed after the 30 days end.
                 </p>
               </div>
 
@@ -2347,11 +2349,19 @@ const WithdrawDetail = () => {
                 <div className="space-y-1 rounded-lg border border-emerald-200 bg-emerald-50/80 px-4 py-3 text-sm text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">
                   <p>{deletionNotice}</p>
                   {/* Only the member's own session can cancel
-                      (POST /user/account-deletion/cancel); no admin route does. */}
+                      (POST /user/account-deletion/cancel); no admin route does.
+                      A closed (merged) account has no session of its own:
+                      signing in opens the kept account, and the cancel clears
+                      only that account's own deletion (founder answer 3 B).
+                      This page can't tell a closed account apart, so the
+                      words cover both (CodeRabbit on #8893). */}
                   {!isUserDataDeleted ? (
                     <p>
                       To cancel, the member signs in to the app and taps Keep my
-                      account before then. It can&apos;t be cancelled here.
+                      account before then. It can&apos;t be cancelled here. If
+                      this account was merged into another one, a deletion
+                      started on this account can&apos;t be cancelled at all:
+                      signing in opens the other account.
                     </p>
                   ) : null}
                 </div>
@@ -2369,8 +2379,9 @@ const WithdrawDetail = () => {
                     </li>
                     <li>
                       <strong>Kept:</strong> money records (cashback and
-                      withdrawals). Each withdrawal keeps the account details it
-                      was paid to, such as the bank account number and name.
+                      withdrawals). Each withdrawal, paid or not, keeps the
+                      account details recorded on it, such as the bank account
+                      number and name.
                     </li>
                     <li>
                       <strong>Not paid out:</strong> any balance left in their
@@ -2380,7 +2391,8 @@ const WithdrawDetail = () => {
                     <li>
                       You can&apos;t cancel this here. Until the 30 days end,
                       only the member can, by signing in to the app and tapping
-                      Keep my account.
+                      Keep my account. If this account was merged into another
+                      one, no one can: signing in opens the other account.
                     </li>
                   </ul>
                   <div>
