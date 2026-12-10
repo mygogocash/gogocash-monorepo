@@ -296,7 +296,7 @@ describe("Money overview", () => {
     ["referral-payouts", ["Referral bonuses not paid"]],
     ["contested", ["MyCashback accounts with no owner"]],
   ] as const)(
-    "given only the %s page on the new design > then only its tiles link, and every other tile shows its number without a link",
+    "given only the %s page on the new design > then only its tiles link and draw the arrow, and every other tile shows its number with neither",
     async (piece, linked) => {
       // section-overview does not need the pages' own pieces, and a classic
       // page reads no tile filter: the classic Withdraw table even leaves
@@ -316,10 +316,16 @@ describe("Money overview", () => {
       for (const [label, text] of Object.entries(numbers)) {
         await waitFor(() => expect(cell(label).textContent).toContain(text));
         const link = within(cell(label)).queryByRole("link");
+        // The subtitle says "A tile with an arrow opens the page behind its
+        // number", so a tile that opens nothing draws no arrow (review r2 on
+        // #8910, L1). The arrow is the tile's only svg.
+        const arrow = cell(label).querySelector("svg");
         if ((linked as readonly string[]).includes(label)) {
           expect(link, label).not.toBeNull();
+          expect(arrow, label).not.toBeNull();
         } else {
           expect(link, label).toBeNull();
+          expect(arrow, label).toBeNull();
         }
       }
     },

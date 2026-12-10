@@ -188,7 +188,7 @@ describe("Inbox overview", () => {
     expect(api.summary).not.toHaveBeenCalled();
   });
 
-  it("given the Customer inbox is still the classic page > then each tile shows its count without a link", async () => {
+  it("given the Customer inbox is still the classic page > then each tile shows its count with no link and no arrow", async () => {
     // The classic inbox reads no `view` (review C1-M2).
     vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,section-overview");
     renderPage();
@@ -199,6 +199,13 @@ describe("Inbox overview", () => {
     expect(screen.queryAllByRole("link")).toEqual([]);
     expect(cell("Waiting for a reply").textContent).toContain("5chats");
     expect(cell("All chats").textContent).toContain("24chats");
+    // The subtitle says "A tile with an arrow opens that view of the inbox",
+    // so no tile draws one here (review r2 on #8910, L1).
+    expect(
+      screen
+        .getByRole("list", { name: "Inbox numbers" })
+        .querySelectorAll("svg"),
+    ).toHaveLength(0);
   });
 
   it("given the overview opens again after the inbox changed > then the tiles and the count time wait for the new read, never the first visit's copy", async () => {
@@ -232,5 +239,54 @@ describe("Inbox overview", () => {
       screen.getByText(`Counted at ${formatDateTimeLine(LATER)}`),
     ).toBeTruthy();
     expect(api.summary).toHaveBeenCalledTimes(2);
+  });
+
+  it("given a return visit's read fails and Try again reads it again > then the tiles show loading until it answers, never the first visit's copy", async () => {
+    // A failed read keeps the first visit's answer, and while Try again reads
+    // the query stays in error with that answer: TanStack Query resets the
+    // status only when it holds no data. So only the error check keeps the
+    // old counts off the tiles (review r2 on #8910, L2).
+    const client = makeTestQueryClient();
+    const first = render(
+      <QueryClientProvider client={client}>
+        <InboxOverviewPage />
+      </QueryClientProvider>,
+    );
+    expect((await tile("Waiting for a reply")).textContent).toContain("5chats");
+    first.unmount();
+
+    api.summary.mockRejectedValueOnce(
+      apiError(500, "The inbox did not answer in time."),
+    );
+    render(
+      <QueryClientProvider client={client}>
+        <InboxOverviewPage />
+      </QueryClientProvider>,
+    );
+    expect(
+      await screen.findByText(
+        "Could not load the inbox counts. The inbox did not answer in time.",
+      ),
+    ).toBeTruthy();
+
+    let answer!: (value: ReturnType<typeof summary>) => void;
+    api.summary.mockReturnValueOnce(
+      new Promise<ReturnType<typeof summary>>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByText("Loading the inbox counts")).toBeTruthy();
+    expect(screen.queryAllByRole("link")).toEqual([]);
+    expect(screen.queryByText(/^Counted at/)).toBeNull();
+
+    const LATER = "2026-12-10T02:30:00.000Z";
+    answer(summary({ waiting: 6, all: 25, asOf: LATER }));
+    expect((await tile("Waiting for a reply")).textContent).toContain("6chats");
+    expect(
+      screen.getByText(`Counted at ${formatDateTimeLine(LATER)}`),
+    ).toBeTruthy();
+    expect(api.summary).toHaveBeenCalledTimes(3);
   });
 });
