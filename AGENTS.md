@@ -31,7 +31,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **GoGoPass entitlement identifiers are frozen** — The entitlement stays `gogopass`; RevenueCat dashboard values must match exactly because eligibility fails closed. `knowledge/delivery/gogopass-entitlement-identifiers.md`
 - **GoGoPass launch and rollback** — Proof checklist for RevenueCat-backed GoGoPass on iOS, Android, and web. `knowledge/delivery/gogopass-launch.md`
 - **Kill switches and scheduler ownership** — The emergency brakes on gogocash-api, and the rule against running crons on two stacks. `knowledge/delivery/kill-switches.md`
-- **Production cutover status** — Live production runs web/admin on Cloudflare Workers, database on Neon PostgreSQL 19, and API/worker on Railway (pending Cloudflare Containers). `knowledge/delivery/production-cutover-status.md`
+- **Production cutover status** — Live production runs end-to-end on Cloudflare Workers, Cloudflare Containers (Singapore), and Neon PostgreSQL 19; all Railway app/API/worker services are deleted. `knowledge/delivery/production-cutover-status.md`
 - **Activation policy** — When an agent may activate cashback, and when it must refuse. `knowledge/gototrack/activation-policy.md`
 - **Cashback activation** — Turn on affiliate tracking and return a deeplink the user opens before checkout. `knowledge/gototrack/activation.md`
 - **Detection event** — The record produced by a match, whose id must survive into activation. `knowledge/gototrack/detection-event.md`
@@ -126,7 +126,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Decision brief — may an admin write from a phone?** — The policy decision allowing future phone writes, the safeguards it requires, and the parity and parallel-run gates that still prevent web-admin decommission. `knowledge/delivery/mobile-mutation-decision.md`
 - **OTA versus native rebuild** — What an Expo OTA update can ship, and what forces an EAS rebuild. `knowledge/delivery/ota-vs-native.md`
 - **Play production access** — Live production-access gate, closed-test receipt, and safe Android submit sequence. `knowledge/delivery/play-production-access.md`
-- **Production cutover status** — Live production runs web/admin on Cloudflare Workers, database on Neon PostgreSQL 19, and API/worker on Railway (pending Cloudflare Containers). `knowledge/delivery/production-cutover-status.md`
+- **Production cutover status** — Live production runs end-to-end on Cloudflare Workers, Cloudflare Containers (Singapore), and Neon PostgreSQL 19; all Railway app/API/worker services are deleted. `knowledge/delivery/production-cutover-status.md`
 - **Release evidence envelope** — The correlation contract joining GitHub, Depot, Railway, PostHog, Slack, and AI-assisted operations. `knowledge/delivery/release-evidence.md`
 - **Stacked PRs** — Do not stack a new PR on an open PR for the same card; wait until it merges, then branch from main. Other splits stay stacked and verifiable, with stack order in the body. CI stays main-base only until the founder opens Depot cost. `knowledge/delivery/stacked-prs.md`
 

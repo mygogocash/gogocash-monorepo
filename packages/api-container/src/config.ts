@@ -28,8 +28,21 @@ const DEFAULT_READY_TIMEOUT_MS = 45_000;
 const MIN_READY_TIMEOUT_MS = 5_000;
 const MAX_READY_TIMEOUT_MS = 120_000;
 
+export const CONTAINER_IMAGE_KEY = "api";
+export const DEFAULT_INSTANCE_TYPE = "standard-1";
+export const ALLOWED_INSTANCE_TYPES = Object.freeze([
+  "lite",
+  "basic",
+  "standard-1",
+  "standard-2",
+  "standard-3",
+  "standard-4",
+] as const);
+export type ContainerInstanceType = (typeof ALLOWED_INSTANCE_TYPES)[number];
+
 const WORKER_COMMIT_PATTERN = /^[0-9a-fA-F._-]{7,64}$/;
 const FULL_GIT_REVISION_PATTERN = /^[0-9a-f]{40}$/i;
+const IMAGE_DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/i;
 
 export type ContainerRole = "api" | "worker";
 
@@ -59,6 +72,7 @@ export const CONTAINER_FORWARDED_ENV_KEYS = Object.freeze([
   "RELEASE_COMMIT_SHA",
   "CLOUDFLARE_DEPLOYMENT_ENVIRONMENT",
   "CLOUDFLARE_GIT_COMMIT_SHA",
+  "CLOUDFLARE_SERVICE_NAME",
   // Public origins & CORS
   "API_BASE_URL",
   "ADMIN_APP_URL",
@@ -238,6 +252,8 @@ export const CONTAINER_FORWARDED_ENV_KEYS = Object.freeze([
 export interface WorkerEnv {
   [key: string]: unknown;
   API_CONTAINER_ROLE?: string;
+  API_CONTAINER_INSTANCE_TYPE?: string;
+  API_CONTAINER_IMAGE_DIGEST?: string;
   API_CONTAINER_POOL_SIZE?: string;
   API_CONTAINER_KEEP_WARM?: string;
   API_CONTAINER_INACTIVITY_TIMEOUT_MS?: string;
@@ -278,6 +294,27 @@ export function parseContainerRole(env: WorkerEnv): ContainerRole {
     `Unsupported API_CONTAINER_ROLE value: ${raw} (expected api or worker)`,
     ["API_CONTAINER_ROLE"],
   );
+}
+
+export function parseInstanceType(env: WorkerEnv): ContainerInstanceType {
+  const raw =
+    typeof env.API_CONTAINER_INSTANCE_TYPE === "string"
+      ? env.API_CONTAINER_INSTANCE_TYPE.trim().toLowerCase()
+      : "";
+  if (!raw) return DEFAULT_INSTANCE_TYPE;
+  if ((ALLOWED_INSTANCE_TYPES as readonly string[]).includes(raw)) {
+    return raw as ContainerInstanceType;
+  }
+  throw new ContainerEnvError(
+    `Unsupported API_CONTAINER_INSTANCE_TYPE value: ${raw} (expected ${ALLOWED_INSTANCE_TYPES.join(", ")})`,
+    ["API_CONTAINER_INSTANCE_TYPE"],
+  );
+}
+
+export function normalizeImageDigest(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim().toLowerCase();
+  return IMAGE_DIGEST_PATTERN.test(trimmed) ? trimmed : null;
 }
 
 export function parsePoolSize(env: WorkerEnv): number {
@@ -419,9 +456,13 @@ export function buildContainerEnv(env: WorkerEnv): Record<string, string> {
 export async function computeContainerEnvFingerprint(
   containerEnv: Record<string, string>,
   role: ContainerRole = "api",
+  instanceType: ContainerInstanceType = DEFAULT_INSTANCE_TYPE,
+  imageDigest: string | null = null,
 ): Promise<string> {
   const canonical = [
     `__role=${role}`,
+    `__instance=${instanceType}`,
+    `__image=${imageDigest ?? ""}`,
     ...Object.keys(containerEnv)
       .sort()
       .map((key) => `${key}=${containerEnv[key]}`),
