@@ -7,12 +7,17 @@ import {
   API_CONTAINER_PORT,
   API_HEALTH_PATH,
   CONTAINER_COMMIT_HEADER,
+  CONTAINER_IMAGE_KEY,
   CONTAINER_STATUS_PATH,
   ContainerEnvError,
+  WORKER_CONTAINER_ENTRYPOINT,
   buildContainerEnv,
   computeContainerEnvFingerprint,
+  normalizeImageDigest,
   normalizeWorkerCommit,
+  parseContainerRole,
   parseInactivityTimeoutMs,
+  parseInstanceType,
   parseReadyTimeoutMs,
   type WorkerEnv,
 } from "./config.ts";
@@ -228,9 +233,29 @@ export class ApiContainerController {
       return { bootedNow: false };
     }
 
+    const role = parseContainerRole(this.#env);
+    const instanceType = parseInstanceType(this.#env);
+    const imageDigest = normalizeImageDigest(
+      this.#env.API_CONTAINER_IMAGE_DIGEST,
+    );
     const containerEnv = buildContainerEnv(this.#env);
-    const desiredFingerprint =
-      await computeContainerEnvFingerprint(containerEnv);
+    const hasManagedImages =
+      typeof container.images === "object" && container.images !== null;
+    const managedImage = hasManagedImages
+      ? container.images?.[CONTAINER_IMAGE_KEY]
+      : undefined;
+    if (hasManagedImages && !managedImage) {
+      throw new ContainerEnvError(
+        `Missing configured '${CONTAINER_IMAGE_KEY}' image on Durable Object container binding`,
+        ["API_CONTAINER_IMAGE"],
+      );
+    }
+    const desiredFingerprint = await computeContainerEnvFingerprint(
+      containerEnv,
+      role,
+      instanceType,
+      imageDigest,
+    );
 
     if (
       container.running &&
@@ -259,9 +284,15 @@ export class ApiContainerController {
       }
 
       if (!container.running) {
-        container.start({
+        await container.start({
+          ...(hasManagedImages
+            ? { image: managedImage, instance: instanceType }
+            : {}),
           enableInternet: true,
           env: containerEnv,
+          ...(role === "worker"
+            ? { entrypoint: [...WORKER_CONTAINER_ENTRYPOINT] }
+            : {}),
         });
         bootedNow = true;
         this.#bootCount += 1;
@@ -305,15 +336,63 @@ export class ApiContainerController {
       request.method === "GET" &&
       incomingUrl.pathname === CONTAINER_STATUS_PATH
     ) {
+      let role: string;
+      let instanceType: string;
+      try {
+        role = parseContainerRole(this.#env);
+        instanceType = parseInstanceType(this.#env);
+      } catch (error) {
+        if (error instanceof ContainerEnvError) {
+          return jsonResponse(
+            503,
+            {
+              error: "CONTAINER_ENV_INCOMPLETE",
+              missingKeys: error.missingKeys,
+            },
+            workerCommit,
+          );
+        }
+        throw error;
+      }
       return jsonResponse(
         200,
         {
           service: "gogocash-api-container",
+          role,
+          instanceType,
           running: Boolean(this.#ctx.container?.running),
           bootCount: this.#bootCount,
           lastStartedAt: this.#lastStartedAt,
           port: API_CONTAINER_PORT,
           workerCommit,
+        },
+        workerCommit,
+      );
+    }
+
+    let role: "api" | "worker";
+    try {
+      role = parseContainerRole(this.#env);
+    } catch (error) {
+      if (error instanceof ContainerEnvError) {
+        return jsonResponse(
+          503,
+          {
+            error: "CONTAINER_ENV_INCOMPLETE",
+            missingKeys: error.missingKeys,
+          },
+          workerCommit,
+        );
+      }
+      throw error;
+    }
+
+    if (role === "worker") {
+      return jsonResponse(
+        404,
+        {
+          error: "WORKER_HTTP_DISABLED",
+          message: "Worker container does not serve public HTTP routes",
         },
         workerCommit,
       );
