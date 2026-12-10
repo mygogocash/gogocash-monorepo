@@ -1,4 +1,4 @@
-Adapted from google/elephant-goldfish-model v0.2.0 `skills/egm-resolve/SKILL.md`, steps 2 and 3 only (Apache-2.0). Changes: the intake step, the interactive resolution gate and the synchronization step left out; a short intro names the inputs; ESCALATE items go to the founder instead of the user; the report is named `design_review_report.md` (title "Annotated Design Review Report") and saved in the session scratchpad or the gitignored `.verify-evidence/`, never a tracked path; a drift finding names the side that is wrong (the document or the code) before any fix, and goes to ESCALATE when no evidence the reviewer could read shows which side is intended; a code fix is listed as a follow-up and put in the founder's next batch, never filed unasked; a gap an agent reader with no project history needs is a PROPOSE FIX, not an ESCALATE; when every reader has the project history, such a gap that the reviewer rated a Nit is a DECLINE, never on a Decision Brief; a fix that would make one of the founder's choices goes to him before it is applied; "You wrote the document under review." became a condition ("If you wrote the document under review, ...").
+Adapted from google/elephant-goldfish-model v0.2.0 `skills/egm-resolve/SKILL.md`, steps 2 and 3 only (Apache-2.0). Changes: the intake step, the interactive resolution gate and the synchronization step left out; a short intro names the inputs; ESCALATE items go to the founder instead of the user; the report is named `design_review_report.md` (title "Annotated Design Review Report") and saved in the session scratchpad or the gitignored `.verify-evidence/`, never a tracked path; a drift finding names the side that is wrong (the document or the code) before any fix, and goes to ESCALATE when no evidence the reviewer could read shows which side is intended; a code fix is listed as a follow-up and put in the founder's next batch, never filed unasked; a gap an agent reader with no project history needs is a PROPOSE FIX, not an ESCALATE; when every reader has the project history, such a gap that the reviewer rated a Nit is a DECLINE, never on a Decision Brief, and a higher-rated one stands and gets a PROPOSE FIX; a fix that would make one of the founder's choices goes to him before it is applied; "You wrote the document under review." became a condition ("If you wrote the document under review, ...").
 
 # Triage the findings
 
@@ -29,10 +29,10 @@ Give each finding exactly one category:
     Code that left out or changed what the document still requires needs a
     code fix: list it in the report as a code follow-up and put it in the
     founder's next batch (see "What goes to the founder" in
-    [SKILL.md](SKILL.md)); file a ticket or open a PR only when he asks. In
-    that case, never edit the document to match the code. If the fix would
-    make a choice that is the founder's (same section), put it to him and
-    apply it only after he answers.
+    [SKILL.md](SKILL.md)); file a ticket or open a PR only when he asks. For
+    code-side drift, never edit the document to match the code. If the fix
+    would make a choice that is the founder's (same section), put it to him
+    and apply it only after he answers.
 *   **DECLINE**: The finding is a Nit. Record it. Do not fix it. You can use
     PROPOSE FIX for a Nit if the fix is worth it.
 
@@ -46,10 +46,9 @@ Apply these rules:
     project history (the builder of a Plan, a brief, a runbook an agent runs),
     a gap it needs is a PROPOSE FIX. When every reader already has the project
     history, a gap only a zero-context reader would hit is a DECLINE if the
-    reviewer rated it a Nit: name who reads the document. A higher severity
-    stands unless you CONTEST it, as the severity rule below says. Never use
-    this route on a Decision Brief: its review checks that a terse "A"
-    approves what the brief means.
+    reviewer rated it a Nit: name who reads the document. A higher-rated one
+    stands and gets a PROPOSE FIX. Never use this route on a Decision Brief:
+    its review checks that a terse "A" approves what the brief means.
 *   **Do not contest a comprehension gap.** If a fresh reader could not follow
     the document, the document is missing context.
 *   **Do not change a severity.** If you think a Blocker is a Nit, CONTEST it

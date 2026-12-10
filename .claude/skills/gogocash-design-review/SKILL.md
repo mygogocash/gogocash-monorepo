@@ -114,12 +114,12 @@ wrote the document when you can: it remembers why each choice was made. For a
 Plan, apply each document fix to the Plan and keep each code fix in the report
 as a code follow-up ([triage.md](triage.md)). Send the founder each finding
 under "What goes to the founder" before the Plan changes for it. The builder
-starts only after the founder has answered every one and each answer that
-changes the Plan is in it.
+starts only after the founder has answered every finding of the two kinds
+below and each answer that changes the Plan is in it.
 
 ## What goes to the founder
 
-Two kinds of finding go to him:
+Two kinds of finding wait for his answer:
 
 - An ESCALATE finding: it rests on a fact no reviewer could read, such as a
   team convention or a spoken decision.
@@ -138,7 +138,8 @@ to the document; B, confirm it and change nothing. For a Plan, recommend A: its
 builder reads only the Plan.
 
 Each code follow-up ([triage.md](triage.md)) goes in his next decision batch
-too: filing a ticket or opening a PR for it is his call
+too, with one recommended option as every batch item has (usually: file it as
+a ticket): filing a ticket or opening a PR for it is his call
 (`gogocash-founder-decisions`: "Filing anything else stays his call: put any
 other gap in the next batch"). Nothing waits on his answer to it.
 
