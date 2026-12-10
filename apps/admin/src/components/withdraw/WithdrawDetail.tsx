@@ -2333,10 +2333,12 @@ const WithdrawDetail = () => {
                 </h2>
                 {/* What the API does (#4066): the member flow's own 30-day
                     schedule, then the nightly purge, which keeps money
-                    records. Pinned by WithdrawDetail.deleteUserData.test.tsx. */}
+                    records as they are. Not "the same way" as the app: the
+                    app may file a closure payout, this path never does.
+                    Pinned by WithdrawDetail.deleteUserData.test.tsx. */}
                 <p className="mt-1 text-sm text-red-800/90 dark:text-red-300/90">
-                  Deletes this member&apos;s account the same way as deleting it
-                  in the app: their personal data is removed 30 days after the
+                  Starts the same 30-day account deletion as the app does: this
+                  member&apos;s personal data is removed 30 days after the
                   request.
                 </p>
               </div>
@@ -2367,7 +2369,8 @@ const WithdrawDetail = () => {
                     </li>
                     <li>
                       <strong>Kept:</strong> money records (cashback and
-                      withdrawals), without their personal details.
+                      withdrawals). Each withdrawal keeps the account details it
+                      was paid to, such as the bank account number and name.
                     </li>
                     <li>
                       <strong>Not paid out:</strong> any balance left in their

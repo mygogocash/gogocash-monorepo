@@ -257,10 +257,12 @@ describe("WithdrawDetail > Delete user data reads the member summary (#4422)", (
  */
 describe("WithdrawDetail > Delete user data says what the deletion does", () => {
   const INTRO =
-    "Deletes this member's account the same way as deleting it in the app: their personal data is removed 30 days after the request.";
+    "Starts the same 30-day account deletion as the app does: this member's personal data is removed 30 days after the request.";
   const WHAT_HAPPENS = [
     "Removed after 30 days: their login, profile and contact details, saved bank accounts, and activity such as check-ins, saved items and support messages.",
-    "Kept: money records (cashback and withdrawals), without their personal details.",
+    // Review r1 on #8893: the purge leaves withdrawal rows as they are, bank
+    // fields included (UserService, "none of it is touched here").
+    "Kept: money records (cashback and withdrawals). Each withdrawal keeps the account details it was paid to, such as the bank account number and name.",
     "Not paid out: any balance left in their wallet. Ask them to withdraw it first.",
     "Accounts merged into this one are deleted with it.",
     "You can't cancel this here. Until the 30 days end, only the member can, by signing in to the app and tapping Keep my account.",
