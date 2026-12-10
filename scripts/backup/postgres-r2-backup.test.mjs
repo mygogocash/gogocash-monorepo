@@ -16,6 +16,8 @@ import test from "node:test";
 
 import {
   createEncryptedPgDump,
+  DEFAULT_OFFLINE_TABLE_FLOORS,
+  runOfflinePostgresRestoreDrill,
   runPostgresRestoreDrill,
   verifyBackupFreshness,
 } from "./postgres-restore-drill.mjs";
@@ -237,6 +239,121 @@ test(
             tables: ["backup_drill_ledger"],
           }),
         (err) => err?.code === "DECRYPT_FAILED",
+      );
+    } finally {
+      source.stop();
+      rmSync(backupDir, { recursive: true, force: true });
+    }
+  },
+);
+
+test("CLI --drill-offline without --enc-path fails loudly with MISSING_BACKUP", () => {
+  const res = spawnSync(
+    process.execPath,
+    ["scripts/backup/postgres-restore-drill.mjs", "--drill-offline"],
+    { encoding: "utf8" },
+  );
+  assert.notEqual(res.status, 0);
+  assert.match(res.stderr, /MISSING_BACKUP/);
+});
+
+test("DEFAULT_OFFLINE_TABLE_FLOORS pins core production Neon tables", () => {
+  for (const table of [
+    "schema_migrations",
+    "users",
+    "conversions",
+    "user_mycashbacks",
+    "points",
+    "offers",
+    "withdraws",
+  ]) {
+    assert.ok(
+      Number.isInteger(DEFAULT_OFFLINE_TABLE_FLOORS[table]) &&
+        DEFAULT_OFFLINE_TABLE_FLOORS[table] > 0,
+      `missing positive floor for ${table}`,
+    );
+  }
+});
+
+test(
+  "local PG 19 offline restore drill verifies table floors without touching source DB, and fails closed on MISSING_TABLE / BELOW_FLOOR",
+  { skip: !hasPg19Binaries() },
+  async () => {
+    const source = await startTempPgServer("pg-r2-off-src-");
+    const backupDir = mkdtempSync(path.join(os.tmpdir(), "pg-r2-off-out-"));
+    try {
+      execFileSync(
+        path.join(PG_BIN, "psql"),
+        [
+          source.dbUrl,
+          "-v",
+          "ON_ERROR_STOP=1",
+          "-c",
+          `CREATE TABLE schema_migrations (name text PRIMARY KEY, sha256 text NOT NULL);
+           CREATE TABLE users (id text PRIMARY KEY);
+           INSERT INTO schema_migrations VALUES ('0001_init.sql', 'abc'), ('0002_users.sql', 'def');
+           INSERT INTO users VALUES ('u1'), ('u2'), ('u3');`,
+        ],
+        { stdio: "pipe" },
+      );
+
+      const keyHex = crypto.randomBytes(32).toString("hex");
+      const now = new Date("2026-12-09T08:00:00.000Z");
+      const dump = await createEncryptedPgDump({
+        pgUrl: source.dbUrl,
+        outputDir: backupDir,
+        backupName: "offline-drill-test",
+        encryptionKey: keyHex,
+        pgBinDir: PG_BIN,
+        now,
+      });
+
+      // Stop source DB BEFORE running offline drill to prove zero live-DB dependency.
+      source.stop();
+
+      const receipt = await runOfflinePostgresRestoreDrill({
+        encPath: dump.encPath,
+        sha256Path: dump.sha256Path,
+        metaPath: dump.metaPath,
+        encryptionKey: keyHex,
+        pgBinDir: PG_BIN,
+        maxAgeHours: 36,
+        now,
+        tableFloors: { schema_migrations: 2, users: 3 },
+      });
+      assert.equal(receipt.status, "PASS");
+      assert.equal(receipt.tablesVerified, 2);
+      assert.equal(receipt.rowsVerified, 5);
+      assert.deepEqual(receipt.tableCounts, { schema_migrations: 2, users: 3 });
+
+      await assert.rejects(
+        () =>
+          runOfflinePostgresRestoreDrill({
+            encPath: dump.encPath,
+            sha256Path: dump.sha256Path,
+            metaPath: dump.metaPath,
+            encryptionKey: keyHex,
+            pgBinDir: PG_BIN,
+            maxAgeHours: 36,
+            now,
+            tableFloors: { users: 10 },
+          }),
+        (err) => err?.code === "BELOW_FLOOR",
+      );
+
+      await assert.rejects(
+        () =>
+          runOfflinePostgresRestoreDrill({
+            encPath: dump.encPath,
+            sha256Path: dump.sha256Path,
+            metaPath: dump.metaPath,
+            encryptionKey: keyHex,
+            pgBinDir: PG_BIN,
+            maxAgeHours: 36,
+            now,
+            tableFloors: { offers: 1 },
+          }),
+        (err) => err?.code === "MISSING_TABLE",
       );
     } finally {
       source.stop();

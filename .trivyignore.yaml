@@ -1,46 +1,10 @@
-vulnerabilities:
-  - id: CVE-2026-144302
-    purls:
-      - "pkg:npm/websocket-driver@0.8.2"
-    expired_at: 2026-12-10
-    statement: >-
-      Reachability derived 2026-12-06 from the lockfile, the installed source
-      and the first-party code; independent review is on the PR.
-      GHSA-pgmr-8h6h-x8vv: a websocket-driver SERVER keeps buffering message
-      data a client sends after the server's Close frame, so the client can
-      exhaust memory. 0.8.3 fixes it, but it was published 2026-12-01T19:39Z
-      and min-release-age=7 refuses it until 9 Dec 02:39 ICT; the hold is not
-      lifted. The one copy, node_modules/websocket-driver 0.8.2, is loaded only
-      by faye-websocket 0.11.4, which only @firebase/database requires, and
-      only its Node build does so, as a WebSocket CLIENT (Websocket.Client,
-      driver.client); the browser build never requires it. No first-party code
-      loads the Realtime Database SDK, faye-websocket or websocket-driver, so
-      no process runs websocket-driver as a server. Exit: bump the root
-      websocket-driver override to 0.8.3 with the regenerated lockfile once it
-      clears the hold, and delete this entry, its ACCEPTED_TRIVY_EXCEPTIONS row
-      and the waiver pins in dependency-hygiene.test.mjs in the same PR.
-      Expires 2026-12-10: do not extend.
-  - id: CVE-2026-144303
-    purls:
-      - "pkg:npm/websocket-driver@0.8.2"
-    expired_at: 2026-12-10
-    statement: >-
-      Reachability derived 2026-12-06 from the lockfile, the installed source
-      and the first-party code; independent review is on the PR.
-      GHSA-mxfr-rg9v-vp3c: a websocket-driver SERVER crashes when a client
-      sends message data in the same TCP chunk as its request headers. 0.8.3
-      fixes it, but it was published 2026-12-01T19:39Z and min-release-age=7
-      refuses it until 9 Dec 02:39 ICT; the hold is not lifted. The one copy, node_modules/websocket-driver 0.8.2, is loaded only
-      by faye-websocket 0.11.4, which only @firebase/database requires, and
-      only its Node build does so, as a WebSocket CLIENT (Websocket.Client,
-      driver.client); the browser build never requires it. No first-party code
-      loads the Realtime Database SDK, faye-websocket or websocket-driver, so
-      no process runs websocket-driver as a server. Exit: bump the root
-      websocket-driver override to 0.8.3 with the regenerated lockfile once it
-      clears the hold, and delete this entry, its ACCEPTED_TRIVY_EXCEPTIONS row
-      and the waiver pins in dependency-hygiene.test.mjs in the same PR.
-      Expires 2026-12-10: do not extend.
+vulnerabilities: []
 
+# CVE-2026-144302 and CVE-2026-144303 (websocket-driver 0.8.2) retired
+# 2026-12-10: websocket-driver 0.8.3 cleared min-release-age=7, the root
+# override now pins 0.8.3, and dependency-hygiene.test.mjs enforces the 0.8.3
+# floor. Historical reachability notes kept below.
+#
 # CVE-2026-144302 (GHSA-pgmr-8h6h-x8vv) and CVE-2026-144303
 # (GHSA-mxfr-rg9v-vp3c), websocket-driver 0.8.2, waived 2026-12-06, expire
 # 2026-12-10 (#7934). Both were published 2026-12-04T21:54Z and fixed in 0.8.3:

@@ -266,6 +266,9 @@ const E2E_PREVIEW = '.depot/workflows/e2e-preview.yml';
 const PERF_BUDGETS = '.depot/workflows/perf-budgets.yml';
 const MONGO_SPECS = '.depot/workflows/mongo-specs.yml';
 const POSTGRES_SPECS = '.depot/workflows/postgres-specs.yml';
+const POSTGRES_MIGRATE = '.depot/workflows/postgres-migrate.yml';
+const POSTGRES_RESTORE_DRILL = '.depot/workflows/postgres-restore-drill.yml';
+const CLOUDFLARE_WORKERS = '.depot/workflows/cloudflare-workers.yml';
 const CI_REVIEWER = '.depot/workflows/ci-reviewer.yml';
 const DEPOT_JSON = 'depot.json';
 const DOCKER_BAKE = 'docker-bake.hcl';
@@ -299,6 +302,9 @@ const ACTIVE_DEPOT = [
   PERF_BUDGETS,
   MONGO_SPECS,
   POSTGRES_SPECS,
+  POSTGRES_MIGRATE,
+  POSTGRES_RESTORE_DRILL,
+  CLOUDFLARE_WORKERS,
   CI_REVIEWER,
 ];
 
@@ -2715,6 +2721,10 @@ test('Depot workflows run on depot-ubuntu-24.04* runners', () => {
     STAGING_SMOKE,
     E2E_PREVIEW,
     PERF_BUDGETS,
+    CLOUDFLARE_WORKERS,
+    POSTGRES_SPECS,
+    POSTGRES_MIGRATE,
+    POSTGRES_RESTORE_DRILL,
   ]) {
     const body = stripComments(read(file));
     assert.match(body, depotRunner, `${file} must use a depot-ubuntu-24.04* runner`);
@@ -5180,25 +5190,12 @@ test('every active workflow checkout sets persist-credentials: false (#7439 Part
  * out. GitHub withdrew the braces advisory on 2026-10-23 and the Trivy DB of
  * 2026-11-14 holds no record for braces 3.0.3. Empty is the goal state.
  *
- * 2026-12-06: CVE-2026-144302 and CVE-2026-144303 (websocket-driver 0.8.2,
- * GHSA-pgmr-8h6h-x8vv and GHSA-mxfr-rg9v-vp3c) were added, expiring 2026-12-10
- * (#7934). Both were published 2026-12-04 and failed trivy-fs on main from
- * 6dab8113dc; 0.8.3 fixes them but stays inside min-release-age=7 until 9 Dec
- * 02:39 ICT. Both need websocket-driver acting as a WebSocket server, and the
- * one copy is a client inside the Firebase Realtime Database SDK, which no
- * first-party code loads (the evidence is in the .trivyignore.yaml comment
- * block). The 0.8.3 override bump removes both rows.
+ * 2026-12-10: CVE-2026-144302 and CVE-2026-144303 (websocket-driver 0.8.2)
+ * retired once 0.8.3 cleared min-release-age=7; root override bumped to 0.8.3
+ * and dependency-hygiene.test.mjs enforces the 0.8.3 floor. Empty is the goal
+ * state.
  */
-const ACCEPTED_TRIVY_EXCEPTIONS = [
-  {
-    id: 'CVE-2026-144302',
-    purls: ['pkg:npm/websocket-driver@0.8.2'],
-  },
-  {
-    id: 'CVE-2026-144303',
-    purls: ['pkg:npm/websocket-driver@0.8.2'],
-  },
-];
+const ACCEPTED_TRIVY_EXCEPTIONS = [];
 
 test('Trivy exceptions are exactly the reviewed, unexpired set', () => {
   assert.ok(exists(TRIVY_EXCEPTIONS), 'Trivy exception policy must be reviewable');
@@ -14169,4 +14166,85 @@ test('pre-deploy-verify verifies live customer-web Worker commit when WORKER_ORI
   assert.deepEqual(failed.calls, [
     `node scripts/worker-deploy-gate.mjs --verify-live --origin https://app.gogocash.co --expected-commit ${sha}`,
   ]);
+});
+
+test('cloudflare-workers.yml deploys admin and customer-web Workers on lane pushes and manual dispatch without PR exposure', () => {
+  const w = read(CLOUDFLARE_WORKERS);
+  const triggers = workflowTriggers(w);
+  assert.deepEqual(triggers.sort(), ['push', 'workflow_dispatch']);
+  assert.equal(stripComments(w).includes('pull_request'), false, 'must never trigger on pull_request');
+  assert.match(w, /^permissions:\n {2}contents: read$/m, 'must stay contents: read');
+  assert.match(w, /cancel-in-progress: false/, 'must not cancel active Workers deploys mid-flight');
+  assert.match(w, /node scripts\/check-hidden-code\.mjs/, 'plan must run hidden-code guard before any build');
+  assert.match(w, /node scripts\/worker-deploy-gate\.mjs --pre-deploy/, 'customer-web deploy must run Worker parity gate');
+  assert.match(w, /node scripts\/deployment\/public-build-config\.mjs/, 'customer-web deploy must validate public build config');
+  assert.match(w, /node scripts\/worker-deploy-gate\.mjs --verify-live/, 'customer-web deploy must verify live Worker commit');
+  assert.match(w, /npm run build:cloudflare -w gogocash-admin/, 'admin deploy must build OpenNext bundle');
+  assert.match(w, /RUNNER_TEMP\}\/wrangler-admin-/, 'admin deploy must write ephemeral wrangler config in RUNNER_TEMP');
+  assert.match(w, /RUNNER_TEMP\}\/wrangler-customer-web-/, 'customer-web deploy must write ephemeral wrangler config in RUNNER_TEMP');
+  // Fail-open customer flags must remain explicitly pinned on deploy.
+  for (const flag of [
+    'EXPO_PUBLIC_WEB_BUILD_HOSTED: "1"',
+    'EXPO_PUBLIC_ENABLE_GOGOPASS: "0"',
+    'EXPO_PUBLIC_ENABLE_REWARDED_ADS: "0"',
+    'EXPO_PUBLIC_ENABLE_CREDIT_SCORE: "0"',
+    'EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS: "0"',
+    'EXPO_PUBLIC_ENABLE_REFERRAL_REWARD: "0"',
+    'EXPO_PUBLIC_ENABLE_SPONSOR_MVP_E: "0"',
+  ]) {
+    assert.ok(w.includes(flag), `cloudflare-workers.yml must pin ${flag}`);
+  }
+  for (const script of w.split(/^ {8}run: \|$/m).slice(1)) {
+    const body = script.split(/^ {6}- |^ {2}[a-z]/m)[0];
+    assert.doesNotMatch(body, /\$\{\{/, 'run scripts must read expressions via env, never inline');
+  }
+});
+
+test('postgres-specs.yml runs nightly full PG 19 suite and installs fingerprint-verified PGDG postgresql-19 when absent', () => {
+  const w = read(POSTGRES_SPECS);
+  const triggers = workflowTriggers(w);
+  assert.deepEqual(triggers.sort(), ['schedule', 'workflow_dispatch']);
+  assert.doesNotMatch(w, /\bsecrets\b/, 'postgres-specs must not reference secrets');
+  assert.match(w, /cron: "0 18 \* \* \*"/, 'must schedule nightly PG 19 specs at 01:00 Asia/Bangkok');
+  assert.match(w, /github\.event_name == 'schedule' && 'full'/, 'nightly schedule must default to full mode');
+  assert.match(w, /B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8/, 'must verify official PGDG signing key fingerprint');
+  assert.match(w, /postgresql-19/, 'must install postgresql-19 when absent');
+  for (const script of w.split(/^ {8}run: \|$/m).slice(1)) {
+    const body = script.split(/^ {6}- |^ {2}[a-z]/m)[0];
+    assert.doesNotMatch(body, /\$\{\{/, 'run scripts must read expressions via env, never inline');
+  }
+});
+
+test('postgres-migrate.yml guards production DDL (dry-run drift gate on push, main-only confirm_target apply) without PR exposure', () => {
+  const w = read(POSTGRES_MIGRATE);
+  const triggers = workflowTriggers(w);
+  assert.deepEqual(triggers.sort(), ['push', 'workflow_dispatch']);
+  assert.equal(stripComments(w).includes('pull_request'), false, 'must never trigger on pull_request');
+  assert.match(w, /^permissions:\n {2}contents: read$/m, 'must stay contents: read');
+  assert.match(w, /cancel-in-progress: false/, 'must not cancel in-flight DDL migrations');
+  assert.match(w, /node scripts\/check-hidden-code\.mjs/, 'must run hidden-code guard before npm ci');
+  assert.match(w, /DOTENV_CONFIG_QUIET: "true"/, 'must silence dotenv stdout banner before JSON parsing');
+  assert.match(w, /POSTGRES_PRODUCTION_ENABLED="1"/, 'must arm explicit production gate for production lane');
+  assert.match(w, /mode="dry-run"/, 'production push must stay dry-run drift gate');
+  assert.match(w, /if \[ "\$REF_NAME" != "main" \]/, 'manual migrations must run from main only');
+  for (const script of w.split(/^ {8}run: \|$/m).slice(1)) {
+    const body = script.split(/^ {6}- |^ {2}[a-z]/m)[0];
+    assert.doesNotMatch(body, /\$\{\{/, 'run scripts must read expressions via env, never inline');
+  }
+});
+
+test('postgres-restore-drill.yml verifies encrypted R2 backups offline in throwaway PG 19 without touching live Neon', () => {
+  const w = read(POSTGRES_RESTORE_DRILL);
+  const triggers = workflowTriggers(w);
+  assert.deepEqual(triggers.sort(), ['schedule', 'workflow_dispatch']);
+  assert.equal(stripComments(w).includes('pull_request'), false, 'must never trigger on pull_request');
+  assert.match(w, /^permissions:\n {2}contents: read$/m, 'must stay contents: read');
+  assert.doesNotMatch(w, /POSTGRES_BACKUP_URI|POSTGRES_MIGRATE_URL|POSTGRES_URL/, 'restore drill must never receive live Neon DB credentials');
+  assert.match(w, /B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8/, 'must verify official PGDG signing key fingerprint');
+  assert.match(w, /--drill-offline/, 'must run offline table-floor drill against throwaway PG 19');
+  assert.match(w, /shred -u/, 'must shred downloaded PII archive on exit');
+  for (const script of w.split(/^ {8}run: \|$/m).slice(1)) {
+    const body = script.split(/^ {6}- |^ {2}[a-z]/m)[0];
+    assert.doesNotMatch(body, /\$\{\{/, 'run scripts must read expressions via env, never inline');
+  }
 });

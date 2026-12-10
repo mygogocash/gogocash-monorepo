@@ -1,0 +1,506 @@
+name: Cloudflare Workers CD
+
+# Automated Cloudflare Workers delivery for the GoGoCash edge surfaces:
+#   - Admin (OpenNext on Cloudflare Workers): gogocash-admin-preview / gogocash-admin
+#   - Customer web (Expo web export + Worker proxy): gogocash-customer-web-preview / gogocash-customer-web
+#
+# Triggers on preview/production lane pushes (path-filtered) and manual
+# workflow_dispatch. Never triggered by pull_request so Cloudflare credentials
+# and lane build configs stay unreachable from PR branches.
+#
+# Checked-in wrangler.jsonc files remain route-free, secret-free, and
+# placeholder-safe (enforced by unit tests); ephemeral lane configs are
+# generated under $RUNNER_TEMP at deploy time.
+
+on:
+  push:
+    branches:
+      - preview
+      - production
+    paths:
+      - "apps/admin/**"
+      - "apps/app/**"
+      - "packages/**"
+      - "scripts/deployment/common.mjs"
+      - "scripts/deployment/public-build-config.mjs"
+      - "scripts/worker-deploy-gate.mjs"
+      - "scripts/setup-git-hooks.mjs"
+      - "package.json"
+      - "package-lock.json"
+      - ".npmrc"
+      - ".depot/workflows/cloudflare-workers.yml"
+  workflow_dispatch:
+    inputs:
+      lane:
+        description: "Target Cloudflare Workers lane (preview or production)"
+        required: true
+        default: preview
+        type: choice
+        options:
+          - preview
+          - production
+      target:
+        description: "Which Worker(s) to build and deploy"
+        required: true
+        default: all
+        type: choice
+        options:
+          - all
+          - admin
+          - customer-web
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-workers-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && inputs.lane || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Plan Cloudflare Workers deploy
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      lane: ${{ steps.resolve.outputs.lane }}
+      admin: ${{ steps.resolve.outputs.admin }}
+      customer_web: ${{ steps.resolve.outputs.customer_web }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+          package-manager-cache: false
+      - name: Hidden code (before anything executes)
+        run: node scripts/check-hidden-code.mjs
+
+      - name: Detect which Workers this push changed
+        id: filter
+        if: github.event_name == 'push'
+        uses: dorny/paths-filter@7b450fff21473bca461d4b92ce414b9d0420d706 # v4.0.2
+        with:
+          token: ""
+          base: ${{ github.ref }}
+          filters: |
+            admin:
+              - 'apps/admin/**'
+              - 'packages/**'
+              - 'scripts/setup-git-hooks.mjs'
+              - 'package.json'
+              - 'package-lock.json'
+              - '.npmrc'
+              - '.depot/workflows/cloudflare-workers.yml'
+            customer_web:
+              - 'apps/app/**'
+              - 'packages/**'
+              - 'scripts/deployment/common.mjs'
+              - 'scripts/deployment/public-build-config.mjs'
+              - 'scripts/worker-deploy-gate.mjs'
+              - 'package.json'
+              - 'package-lock.json'
+              - '.npmrc'
+              - '.depot/workflows/cloudflare-workers.yml'
+
+      - name: Resolve lane and deploy targets
+        id: resolve
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_LANE: ${{ inputs.lane }}
+          INPUT_TARGET: ${{ inputs.target }}
+          ADMIN_CHANGED: ${{ steps.filter.outputs.admin }}
+          WEB_CHANGED: ${{ steps.filter.outputs.customer_web }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            lane="$INPUT_LANE"
+            case "$lane" in
+              preview|production) ;;
+              *)
+                echo "::error::Unsupported lane: ${lane}"
+                exit 1
+                ;;
+            esac
+            if [ "$REF_NAME" != "main" ] && [ "$REF_NAME" != "$lane" ]; then
+              echo "::error::Manual Workers deploy for lane '${lane}' must run from 'main' or '${lane}', not '${REF_NAME}'."
+              exit 1
+            fi
+            case "$INPUT_TARGET" in
+              all)
+                admin=true
+                customer_web=true
+                ;;
+              admin)
+                admin=true
+                customer_web=false
+                ;;
+              customer-web)
+                admin=false
+                customer_web=true
+                ;;
+              *)
+                echo "::error::Unsupported target: ${INPUT_TARGET}"
+                exit 1
+                ;;
+            esac
+          else
+            lane="$REF_NAME"
+            case "$lane" in
+              preview|production) ;;
+              *)
+                echo "::error::Unsupported push branch for Workers CD: ${lane}"
+                exit 1
+                ;;
+            esac
+            for answer in "${ADMIN_CHANGED:-}" "${WEB_CHANGED:-}"; do
+              if [ "$answer" != "true" ] && [ "$answer" != "false" ]; then
+                echo "::error::Path filter gave no answer (admin='${ADMIN_CHANGED:-}', customer_web='${WEB_CHANGED:-}')."
+                exit 1
+              fi
+            done
+            admin="$ADMIN_CHANGED"
+            customer_web="$WEB_CHANGED"
+          fi
+          {
+            echo "lane=${lane}"
+            echo "admin=${admin}"
+            echo "customer_web=${customer_web}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Cloudflare Workers plan: lane=${lane} admin=${admin} customer_web=${customer_web}"
+
+  deploy-admin:
+    name: Deploy Admin Worker (${{ needs.plan.outputs.lane }})
+    needs: plan
+    if: needs.plan.outputs.admin == 'true'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.depot/actions/setup-node-monorepo
+
+      - name: Guard required Cloudflare credentials
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Missing required Cloudflare secret: ${name} (scoped to cloudflare-workers.yml)."
+              exit 1
+            fi
+          done
+          echo "Cloudflare Workers credentials present; values omitted."
+
+      - name: Build admin OpenNext bundle
+        env:
+          LANE: ${{ needs.plan.outputs.lane }}
+          COMMIT_SHA: ${{ github.sha }}
+          NODE_ENV: production
+          NODE_OPTIONS: "--max-old-space-size=4096"
+          NEXT_TELEMETRY_DISABLED: "1"
+          ADMIN_RUNTIME: cloudflare-workers
+          NEXT_PUBLIC_ENABLE_CREDIT_SCORE: "false"
+          NEXT_PUBLIC_ENABLE_GOGOPASS: "true"
+          NEXT_PUBLIC_QUEST_STEPPER_ENABLED: ""
+          NEXT_PUBLIC_ENABLE_WEBMCP: ""
+          CF_ACCESS_TEAM_DOMAIN: "https://gogocash.cloudflareaccess.com"
+        run: |
+          set -euo pipefail
+          if [ "$LANE" = "production" ]; then
+            export API_URL="https://api.gogocash.co"
+            export NEXT_PUBLIC_API_URL="https://api.gogocash.co"
+            export NEXT_PUBLIC_APP_URL="https://app.gogocash.co"
+            export NEXT_PUBLIC_ADMIN_DESIGN_MIX="frame,auth,errors,account,admin-users"
+          elif [ "$LANE" = "preview" ]; then
+            export API_URL="https://api-preview.gogocash.co"
+            export NEXT_PUBLIC_API_URL="https://api-preview.gogocash.co"
+            export NEXT_PUBLIC_APP_URL="https://preview.gogocash.co"
+            export NEXT_PUBLIC_ADMIN_DESIGN_MIX="all"
+          else
+            echo "::error::Unsupported lane: ${LANE}"
+            exit 1
+          fi
+          export RAILWAY_GIT_COMMIT_SHA="$COMMIT_SHA"
+          npm run build:cloudflare -w gogocash-admin
+          test -f apps/admin/.open-next/worker.js
+          test -d apps/admin/.open-next/assets
+          test -f apps/admin/.open-next/assets/env-manifest.json
+
+      - name: Deploy admin Worker to Cloudflare
+        env:
+          LANE: ${{ needs.plan.outputs.lane }}
+          CF_ACCESS_AUD: ${{ needs.plan.outputs.lane == 'production' && vars.CLOUDFLARE_ACCESS_AUD_PRODUCTION || vars.CLOUDFLARE_ACCESS_AUD_PREVIEW }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CF_ACCESS_AUD:-}" ]; then
+            echo "::error::Missing Depot variable CLOUDFLARE_ACCESS_AUD_${LANE^^} for Cloudflare Access enforcement."
+            exit 1
+          fi
+          cfg_path="${RUNNER_TEMP}/wrangler-admin-${LANE}.json"
+          CFG_PATH="$cfg_path" node --input-type=module -e '
+            import fs from "node:fs";
+            import path from "node:path";
+            const lane = process.env.LANE;
+            const isProd = lane === "production";
+            const aud = (process.env.CF_ACCESS_AUD || "").trim();
+            if (!/^[0-9a-f]{64}$/.test(aud)) {
+              throw new Error("CF_ACCESS_AUD must be a 64-character lowercase hex Access AUD tag");
+            }
+            const cfg = {
+              name: isProd ? "gogocash-admin" : "gogocash-admin-preview",
+              main: path.resolve("apps/admin/.open-next/worker.js"),
+              compatibility_date: "2026-10-01",
+              compatibility_flags: ["nodejs_compat", "global_fetch_strictly_public"],
+              workers_dev: false,
+              preview_urls: false,
+              assets: {
+                directory: path.resolve("apps/admin/.open-next/assets"),
+                binding: "ASSETS",
+              },
+              vars: {
+                ADMIN_RUNTIME: "cloudflare-workers",
+                API_URL: isProd ? "https://api.gogocash.co" : "https://api-preview.gogocash.co",
+                NEXT_PUBLIC_API_URL: isProd ? "https://api.gogocash.co" : "https://api-preview.gogocash.co",
+                NEXT_PUBLIC_APP_URL: isProd ? "https://app.gogocash.co" : "https://preview.gogocash.co",
+                NEXT_PUBLIC_ADMIN_DESIGN_MIX: isProd ? "frame,auth,errors,account,admin-users" : "all",
+                NEXT_PUBLIC_ENABLE_CREDIT_SCORE: "false",
+                NEXT_PUBLIC_ENABLE_GOGOPASS: "true",
+                CF_ACCESS_TEAM_DOMAIN: "https://gogocash.cloudflareaccess.com",
+                CF_ACCESS_AUD: aud,
+              },
+            };
+            fs.writeFileSync(process.env.CFG_PATH, `${JSON.stringify(cfg, null, 2)}\n`, { mode: 0o600 });
+          '
+          ./node_modules/.bin/wrangler deploy --config "$cfg_path"
+
+      - name: Verify live admin Worker
+        env:
+          LANE: ${{ needs.plan.outputs.lane }}
+          COMMIT_SHA: ${{ github.sha }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CLOUDFLARE_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CLOUDFLARE_ACCESS_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          if [ "$LANE" = "production" ]; then
+            admin_url="https://admin.gogocash.co"
+            expected_api="https://api.gogocash.co"
+          else
+            admin_url="https://admin-preview.gogocash.co"
+            expected_api="https://api-preview.gogocash.co"
+          fi
+
+          # 1. Unauthenticated edge Access check (must stay gated with 302 to cloudflareaccess.com)
+          unauth="$(curl -sS -o /dev/null -w '%{http_code}\t%{redirect_url}' --max-time 20 "${admin_url}/")"
+          IFS=$'\t' read -r unauth_code unauth_loc <<< "$unauth"
+          if [ "$unauth_code" != "302" ] || [[ "${unauth_loc:-}" != *cloudflareaccess.com* ]]; then
+            echo "::error::Expected Cloudflare Access 302 on ${admin_url}/, got HTTP ${unauth_code} (${unauth_loc:-none})"
+            exit 1
+          fi
+          echo "Unauthenticated Access gate verified on ${admin_url} (HTTP 302 -> cloudflareaccess.com)."
+
+          if [ -z "${CF_ACCESS_CLIENT_ID:-}" ] || [ -z "${CF_ACCESS_CLIENT_SECRET:-}" ]; then
+            echo "::error::Missing CLOUDFLARE_ACCESS_CLIENT_ID / CLOUDFLARE_ACCESS_CLIENT_SECRET to verify live admin Worker."
+            exit 1
+          fi
+
+          access_cfg="$(printf 'header = "CF-Access-Client-Id: %s"\nheader = "CF-Access-Client-Secret: %s"\n' \
+            "$CF_ACCESS_CLIENT_ID" "$CF_ACCESS_CLIENT_SECRET")"
+          expected_commit="${COMMIT_SHA:0:12}"
+
+          # 2. Poll env-manifest.json for the exact deployed commit & API host
+          matched=0
+          for attempt in $(seq 1 10); do
+            manifest="$(printf '%s' "$access_cfg" | curl -sS --config - --max-time 20 \
+              "${admin_url}/env-manifest.json?cb=${attempt}-$(date -u +%s)" 2>/dev/null || true)"
+            live_commit="$(printf '%s' "$manifest" | jq -r '.commit // empty' 2>/dev/null || true)"
+            live_api="$(printf '%s' "$manifest" | jq -r '.apiUrl // empty' 2>/dev/null || true)"
+            if [ "$live_commit" = "$expected_commit" ] && [ "$live_api" = "$expected_api" ]; then
+              matched=1
+              echo "Admin env-manifest.json verified on ${admin_url} (commit=${live_commit} apiUrl=${live_api}, attempt ${attempt})."
+              break
+            fi
+            echo "try ${attempt}/10: live_commit=${live_commit:-none} live_api=${live_api:-none}"
+            sleep 3
+          done
+          if [ "$matched" -ne 1 ]; then
+            echo "::error::Admin Worker at ${admin_url} did not serve commit=${expected_commit} apiUrl=${expected_api}"
+            exit 1
+          fi
+
+          # 3. Verify /api/health returns 200 ok from Cloudflare Worker (no Railway origin header)
+          headers_file="${RUNNER_TEMP}/admin-health-headers.txt"
+          body_file="${RUNNER_TEMP}/admin-health-body.txt"
+          health_code="$(printf '%s' "$access_cfg" | curl -sS -D "$headers_file" -o "$body_file" -w '%{http_code}' \
+            --config - --max-time 20 "${admin_url}/api/health")"
+          if [ "$health_code" != "200" ] || ! grep -q '"status":"ok"' "$body_file"; then
+            echo "::error::${admin_url}/api/health returned HTTP ${health_code}"
+            exit 1
+          fi
+          if grep -qi '^x-railway-request-id:' "$headers_file"; then
+            echo "::error::${admin_url}/api/health responded with x-railway-request-id (not served by Cloudflare Worker)"
+            exit 1
+          fi
+
+          # 4. Verify /signin returns 200 for service-token clients
+          signin_code="$(printf '%s' "$access_cfg" | curl -sS -o /dev/null -w '%{http_code}' \
+            --config - --max-time 20 "${admin_url}/signin")"
+          if [ "$signin_code" != "200" ]; then
+            echo "::error::${admin_url}/signin returned HTTP ${signin_code} with Access service token"
+            exit 1
+          fi
+          echo "Verified ${admin_url}: /api/health=200 (Worker), /signin=200, commit=${expected_commit}."
+
+  deploy-customer-web:
+    name: Deploy Customer Web Worker (${{ needs.plan.outputs.lane }})
+    needs: plan
+    if: needs.plan.outputs.customer_web == 'true'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.depot/actions/setup-node-monorepo
+
+      - name: Guard required Cloudflare credentials
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Missing required Cloudflare secret: ${name} (scoped to cloudflare-workers.yml)."
+              exit 1
+            fi
+          done
+          echo "Cloudflare Workers credentials present; values omitted."
+
+      - name: Run customer-web Worker pre-deploy parity gate
+        run: node scripts/worker-deploy-gate.mjs --pre-deploy
+
+      - name: Validate environment-scoped public web build config
+        env:
+          RELEASE_ENVIRONMENT: ${{ needs.plan.outputs.lane }}
+          PUBLIC_BUILD_CONFIG_JSON: ${{ needs.plan.outputs.lane == 'production' && secrets.PRODUCTION_PUBLIC_BUILD_CONFIG_JSON || secrets.PREVIEW_PUBLIC_BUILD_CONFIG_JSON }}
+          PUBLIC_BUILD_CONFIG_RECEIPT_PATH: release-evidence/public-build-config.json
+        run: |
+          set -euo pipefail
+          mkdir -p release-evidence
+          node scripts/deployment/public-build-config.mjs
+
+      - name: Export customer web bundle (fail-closed flags)
+        env:
+          LANE: ${{ needs.plan.outputs.lane }}
+          NODE_OPTIONS: "--max-old-space-size=4096"
+          EXPO_NO_TELEMETRY: "1"
+          EXPO_PUBLIC_WEB_BUILD_HOSTED: "1"
+          EXPO_PUBLIC_ENABLE_GOGOPASS: "0"
+          EXPO_PUBLIC_ENABLE_REWARDED_ADS: "0"
+          EXPO_PUBLIC_REVENUECAT_WEB_API_KEY: ""
+          EXPO_PUBLIC_ENABLE_GOTOTRACK: "1"
+          EXPO_PUBLIC_ENABLE_GOLINK: "1"
+          EXPO_PUBLIC_GOLINK_COMING_SOON: "0"
+          EXPO_PUBLIC_ENABLE_CREDIT_SCORE: "0"
+          EXPO_PUBLIC_ENABLE_REFERRAL_REWARD: "0"
+          EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS: "0"
+          EXPO_PUBLIC_ENABLE_SPEND: "1"
+          EXPO_PUBLIC_ENABLE_COMPARE: "1"
+          EXPO_PUBLIC_ENABLE_GOLINK_SERVER_RESOLVER: "1"
+          EXPO_PUBLIC_ENABLE_SPONSOR_MVP_E: "0"
+          EXPO_PUBLIC_ENABLE_PUSH_NOTIFICATIONS: "0"
+          EXPO_PUBLIC_ENABLE_IOS_LIVE_ACTIVITY: "0"
+          EXPO_PUBLIC_ENABLE_HOME_WIDGETS: "0"
+          EXPO_PUBLIC_ENABLE_DAILY_CHECKIN: "0"
+          EXPO_PUBLIC_ENABLE_HOME_V2_MORE_FEED: "0"
+          EXPO_PUBLIC_ENABLE_FLASH_SALE: "0"
+          EXPO_PUBLIC_ENABLE_FLOATING_WIDGET: "0"
+          EXPO_PUBLIC_ENABLE_CHAT_HUB: "0"
+          EXPO_PUBLIC_ENABLE_SUPPORT_CHAT: "0"
+          EXPO_PUBLIC_VAPID_PUBLIC_KEY: ""
+          EXPO_PUBLIC_DESIGN_MIX: ""
+          RAILWAY_GIT_COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$LANE" = "preview" ]; then
+            export EXPO_PUBLIC_ENABLE_WEBMCP="1"
+          else
+            export EXPO_PUBLIC_ENABLE_WEBMCP="0"
+          fi
+          npm run export:web -w @gogocash/mobile
+          # Public customer-web Worker must never ship source maps.
+          if [ -n "$(find apps/app/dist -type f -name '*.map' -print -quit)" ]; then
+            echo "::error::Source map files found in apps/app/dist; refusing public deploy."
+            exit 1
+          fi
+          npm run bundle:check -w @gogocash/customer-web-worker
+
+      - name: Deploy customer-web Worker to Cloudflare
+        env:
+          LANE: ${{ needs.plan.outputs.lane }}
+          COMMIT_SHA: ${{ github.sha }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          cfg_path="${RUNNER_TEMP}/wrangler-customer-web-${LANE}.json"
+          CFG_PATH="$cfg_path" node --input-type=module -e '
+            import fs from "node:fs";
+            import path from "node:path";
+            const lane = process.env.LANE;
+            const isProd = lane === "production";
+            const firebaseHost = process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN;
+            if (!firebaseHost || !/^[A-Za-z0-9.-]+\.firebaseapp\.com$/.test(firebaseHost)) {
+              throw new Error("Missing or invalid EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN");
+            }
+            const cfg = {
+              name: isProd ? "gogocash-customer-web" : "gogocash-customer-web-preview",
+              main: path.resolve("packages/customer-web-worker/dist/worker.js"),
+              compatibility_date: "2026-09-09",
+              workers_dev: false,
+              preview_urls: false,
+              assets: {
+                directory: path.resolve("apps/app/dist"),
+                binding: "ASSETS",
+                run_worker_first: true,
+                not_found_handling: "single-page-application",
+              },
+              vars: {
+                FIREBASE_HELPER_HOST: firebaseHost,
+                SHARE_API_HOST: isProd ? "api.gogocash.co" : "api-preview.gogocash.co",
+                WORKER_COMMIT: process.env.COMMIT_SHA,
+              },
+            };
+            fs.writeFileSync(process.env.CFG_PATH, `${JSON.stringify(cfg, null, 2)}\n`, { mode: 0o600 });
+          '
+          ./node_modules/.bin/wrangler deploy --config "$cfg_path"
+
+      - name: Verify live customer-web Worker commit
+        env:
+          LANE: ${{ needs.plan.outputs.lane }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$LANE" = "production" ]; then
+            origin="https://app.gogocash.co"
+          else
+            origin="https://worker-preview.gogocash.co"
+          fi
+          for attempt in $(seq 1 10); do
+            if node scripts/worker-deploy-gate.mjs --verify-live --origin "$origin" --expected-commit "$COMMIT_SHA"; then
+              echo "Verified live customer-web Worker on ${origin} (attempt ${attempt})."
+              exit 0
+            fi
+            echo "try ${attempt}/10: waiting for ${origin} to serve ${COMMIT_SHA}"
+            sleep 3
+          done
+          echo "::error::Customer-web Worker at ${origin} never reported commit ${COMMIT_SHA}"
+          exit 1

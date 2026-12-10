@@ -484,6 +484,180 @@ export async function runPostgresRestoreDrill({
   }
 }
 
+export const DEFAULT_OFFLINE_TABLE_FLOORS = Object.freeze({
+  schema_migrations: 60,
+  users: 500,
+  conversions: 10000,
+  user_mycashbacks: 1000000,
+  points: 10000,
+  offers: 100,
+  withdraws: 50,
+});
+
+function countTableRows(pgBinDir, dbUrl, tableName) {
+  const safe = assertValidTableIdent(tableName);
+  const countOut = runPsqlQuery(
+    pgBinDir,
+    dbUrl,
+    `SELECT count(*)::text FROM public."${safe}"`,
+  );
+  return Number(countOut.trim() || "0");
+}
+
+function parseTableFloors(raw) {
+  if (!raw) return DEFAULT_OFFLINE_TABLE_FLOORS;
+  let parsed;
+  try {
+    parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+  } catch {
+    throw codedError("INVALID_FLOORS", "Table floors must be valid JSON");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw codedError(
+      "INVALID_FLOORS",
+      "Table floors must be a JSON object mapping table names to non-negative integers",
+    );
+  }
+  const entries = Object.entries(parsed);
+  if (entries.length === 0) {
+    throw codedError("INVALID_FLOORS", "Table floors must specify at least one table");
+  }
+  const normalized = {};
+  for (const [table, floor] of entries) {
+    const safe = assertValidTableIdent(table);
+    if (typeof floor !== "number" || !Number.isInteger(floor) || floor < 0) {
+      throw codedError(
+        "INVALID_FLOORS",
+        `Floor for table ${safe} must be a non-negative integer`,
+      );
+    }
+    normalized[safe] = floor;
+  }
+  return normalized;
+}
+
+export async function runOfflinePostgresRestoreDrill({
+  encPath,
+  sha256Path,
+  metaPath,
+  encryptionKey,
+  pgBinDir = DEFAULT_PG_BIN,
+  maxAgeHours = 36,
+  now = new Date(),
+  tableFloors = DEFAULT_OFFLINE_TABLE_FLOORS,
+}) {
+  verifyBackupFreshness({ encPath, sha256Path, metaPath, maxAgeHours, now });
+  const floors = parseTableFloors(tableFloors);
+
+  const meta = JSON.parse(readFileSync(metaPath, "utf8"));
+  const workDir = mkdtempSync(path.join(os.tmpdir(), "pg-offline-drill-"));
+  chmodSync(workDir, 0o700);
+  const plainDumpPath = path.join(workDir, "restored.dump");
+  const dataDir = path.join(workDir, "pgdata");
+  const sockDir = path.join(workDir, "pgsock");
+  const logFile = path.join(workDir, "postgres.log");
+  let pgStarted = false;
+
+  try {
+    decryptDumpFile({
+      encPath,
+      plainPath: plainDumpPath,
+      encryptionKey,
+      backupName: meta.backupName || path.basename(encPath),
+    });
+
+    execFileSync(
+      path.join(pgBinDir, "initdb"),
+      [
+        "-D",
+        dataDir,
+        "-U",
+        "postgres",
+        "--auth=trust",
+        "--encoding=UTF8",
+        "--locale=C",
+      ],
+      { stdio: ["ignore", "pipe", "pipe"] },
+    );
+    mkdirSync(sockDir, { mode: 0o700 });
+    const port = await getFreePort();
+    execFileSync(
+      path.join(pgBinDir, "pg_ctl"),
+      [
+        "-D",
+        dataDir,
+        "-l",
+        logFile,
+        "-o",
+        `-k ${sockDir} -p ${port} -h 127.0.0.1`,
+        "start",
+      ],
+      { stdio: ["ignore", "pipe", "pipe"] },
+    );
+    pgStarted = true;
+
+    const targetUrl = `postgresql://postgres@127.0.0.1:${port}/postgres`;
+    execPgBin(
+      pgBinDir,
+      "pg_restore",
+      [
+        "--no-owner",
+        "--no-acl",
+        "--exit-on-error",
+        "-d",
+        "postgres",
+        plainDumpPath,
+      ],
+      targetUrl,
+    );
+
+    const restoredTables = new Set(listPublicTables(pgBinDir, targetUrl));
+    const tableCounts = {};
+    let totalRows = 0;
+    for (const [table, floor] of Object.entries(floors)) {
+      if (!restoredTables.has(table)) {
+        throw codedError(
+          "MISSING_TABLE",
+          `Required table ${table} missing from restored Postgres backup`,
+        );
+      }
+      const count = countTableRows(pgBinDir, targetUrl, table);
+      if (count < floor) {
+        throw codedError(
+          "BELOW_FLOOR",
+          `Restored table ${table} has ${count} rows, below required floor ${floor}`,
+        );
+      }
+      tableCounts[table] = count;
+      totalRows += count;
+    }
+
+    return {
+      date: now.toISOString().slice(0, 10),
+      timestamp: now.toISOString(),
+      pgVersion: meta.pgVersion || readPgVersion(pgBinDir),
+      tablesRestored: restoredTables.size,
+      tablesVerified: Object.keys(floors).length,
+      rowsVerified: totalRows,
+      tableCounts,
+      status: "PASS",
+    };
+  } finally {
+    if (pgStarted) {
+      try {
+        execFileSync(
+          path.join(pgBinDir, "pg_ctl"),
+          ["-D", dataDir, "-m", "immediate", "stop"],
+          { stdio: ["ignore", "pipe", "pipe"] },
+        );
+      } catch {
+        // ignore stop failure during cleanup
+      }
+    }
+    rmSync(workDir, { recursive: true, force: true });
+  }
+}
+
 async function runCli() {
   const args = process.argv.slice(2);
   const flag = (name) => {
@@ -550,9 +724,33 @@ async function runCli() {
     return;
   }
 
+  if (hasFlag("drill-offline")) {
+    const encPath = flag("enc-path");
+    if (!encPath) {
+      throw codedError("MISSING_BACKUP", "--enc-path is required");
+    }
+    const sha256Path = flag("sha256-path") || `${encPath}.sha256`;
+    const metaPath = flag("meta-path") || `${encPath}.meta.json`;
+    const maxAgeHours = Number(flag("max-age-hours") ?? "36");
+    const floorsJson = flag("floors-json");
+    const encryptionKey = process.env.POSTGRES_BACKUP_KEY || "";
+    const receipt = await runOfflinePostgresRestoreDrill({
+      encPath,
+      sha256Path,
+      metaPath,
+      encryptionKey,
+      maxAgeHours,
+      tableFloors: floorsJson
+        ? parseTableFloors(floorsJson)
+        : DEFAULT_OFFLINE_TABLE_FLOORS,
+    });
+    process.stdout.write(`${JSON.stringify(receipt)}\n`);
+    return;
+  }
+
   throw codedError(
     "USAGE",
-    "Specify one of --create-dump, --verify-freshness, or --drill",
+    "Specify one of --create-dump, --verify-freshness, --drill, or --drill-offline",
   );
 }
 

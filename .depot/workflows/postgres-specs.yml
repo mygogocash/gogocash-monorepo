@@ -1,17 +1,22 @@
 name: PostgreSQL 19 specs in shards
 
-# The apps/api PostgreSQL 19 specs on Depot runners, split over shard jobs, on
-# demand only (#6422). Nothing calls this workflow automatically: workflow_dispatch
-# only. Each shard runs `npm run test:pg -w gogocash-api -- <its files>` against
-# a throwaway PostgreSQL 19 server and writes Jest JSON reports into
-# POSTGRES_TEST_REPORT_DIR for the summary job.
+# The apps/api PostgreSQL 19 specs on Depot runners, split over shard jobs
+# (#6422). Runs nightly against main (01:00 Asia/Bangkok, full suite) and on
+# demand via workflow_dispatch (affected or full). Each shard runs
+# `npm run test:pg -w gogocash-api -- <its files>` against a throwaway
+# PostgreSQL 19 server and writes Jest JSON reports into POSTGRES_TEST_REPORT_DIR
+# for the summary job.
 #
-# PostgreSQL 19 binaries: `scripts/postgres-test.mjs` does not auto-download
-# PostgreSQL 19, so the Depot runner image or a setup step must provide PG 19
-# binaries via `POSTGRES_TEST_BIN`, `$HOME/.cache/gogocash-pg19/pgsql/bin`, or
-# `/usr/lib/postgresql/19/bin`.
+# PostgreSQL 19 binaries: when the Depot runner does not already ship PG 19
+# under `$HOME/.cache/gogocash-pg19/pgsql/bin` or `/usr/lib/postgresql/19/bin`,
+# each shard installs `postgresql-19` from the official PGDG apt repository
+# (key fingerprint verified) before running the suite.
 
 on:
+  schedule:
+    # Nightly at 01:00 Asia/Bangkok (18:00 UTC), one hour before
+    # mongo-recorded-nightly.yml.
+    - cron: "0 18 * * *"
   workflow_dispatch:
     inputs:
       mode:
@@ -59,11 +64,13 @@ jobs:
       - name: Plan the Postgres spec files
         id: plan
         env:
-          MODE: ${{ inputs.mode || 'affected' }}
+          MODE: ${{ github.event_name == 'schedule' && 'full' || inputs.mode || 'affected' }}
           SHARDS: ${{ inputs.shards || 4 }}
         run: |
           set -euo pipefail
-          git fetch --no-tags --quiet origin +refs/heads/main:refs/remotes/origin/main
+          if [ "$MODE" = "affected" ]; then
+            git fetch --no-tags --quiet origin +refs/heads/main:refs/remotes/origin/main
+          fi
           node scripts/ci/postgres-specs.mjs plan --mode "$MODE" --shards "$SHARDS" --base origin/main
 
   shard:
@@ -82,6 +89,32 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.depot/actions/setup-node-monorepo
+      - name: Install PostgreSQL 19 (PGDG) when absent
+        run: |
+          set -euo pipefail
+          if [ -x "$HOME/.cache/gogocash-pg19/pgsql/bin/postgres" ] || [ -x "/usr/lib/postgresql/19/bin/postgres" ]; then
+            echo "PostgreSQL 19 binaries already present."
+            exit 0
+          fi
+          sudo install -d -m 0755 /usr/share/postgresql-common/pgdg
+          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /tmp/pgdg.asc
+          fpr="$(gpg --show-keys --with-colons /tmp/pgdg.asc | awk -F: '$1 == "fpr" { print $10; exit }')"
+          if [ "$fpr" != "B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8" ]; then
+            echo "::error::Unexpected PGDG signing key fingerprint: ${fpr:-none}"
+            exit 1
+          fi
+          sudo install -m 0644 /tmp/pgdg.asc /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+          rm -f /tmp/pgdg.asc
+          # shellcheck source=/dev/null
+          . /etc/os-release
+          test -n "${VERSION_CODENAME:-}"
+          printf 'deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt %s-pgdg main\n' \
+            "$VERSION_CODENAME" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends postgresql-19
+          # Stop any default cluster so test:pg throwaway instances get full runner memory.
+          sudo pg_ctlcluster 19 main stop 2>/dev/null || true
+          /usr/lib/postgresql/19/bin/postgres --version
       - name: Run the shard's PostgreSQL 19 specs
         id: tests
         env:
