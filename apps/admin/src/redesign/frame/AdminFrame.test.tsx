@@ -1008,7 +1008,12 @@ describe("admin frame > the rail", () => {
     expect(classes("Money")).toContain("hover:bg-ggc-line");
   });
 
-  it("given a rail pick > then that section's menu shows and nothing navigates", () => {
+  // #5707 pinned that a rail pick only shows the menu. The founder (10 Dec
+  // 2026) asked for each section's overview to be its default, so with the
+  // section-overview piece on, a desktop pick also opens the section's first
+  // page ("admin frame > a desktop rail pick opens the section's first page").
+  // With the piece off, as in production until the founder adds it, this holds.
+  it("given a rail pick with the section-overview piece off > then that section's menu shows and nothing navigates (#5707)", () => {
     renderFrame();
 
     fireEvent.click(pane().getByRole("button", { name: "Members" }));
@@ -1103,6 +1108,143 @@ describe("admin frame > the rail", () => {
         .getByRole("button", { name: "Collapse menu" })
         .getAttribute("aria-expanded"),
     ).toBe("true");
+  });
+});
+
+/**
+ * Founder, 10 Dec 2026: "for each big module for example, Home, Inbox, Money
+ * should have their own dashboard and make it as default so when management
+ * review they can do quickly review." With the section-overview piece on, a
+ * pick on the desktop rail opens the section's first page the admin can open
+ * (its overview where it has one) as well as its menu. The tablet rail and the
+ * phone dock keep their sheets (#5707).
+ */
+describe("admin frame > a desktop rail pick opens the section's first page (founder, 10 Dec 2026)", () => {
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,section-overview");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("given a Money pick from Withdraw requests > then the Money overview opens and Money's menu leads with it", () => {
+    renderFrame();
+
+    fireEvent.click(pane().getByRole("button", { name: "Money" }));
+
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith("/money");
+    expect(
+      pane().getByRole("navigation", { name: "Money pages" }).textContent,
+    ).toBe(
+      "MoneyMoney overviewMoney outWithdraw requestsReferral payoutsGive rewardsMyCashback contested" +
+        "Records and feesTransactionsFee structure",
+    );
+  });
+
+  it("given an Inbox pick > then the Inbox overview opens", () => {
+    renderFrame();
+
+    fireEvent.click(pane().getByRole("button", { name: "Inbox" }));
+
+    expect(push).toHaveBeenCalledWith("/inbox");
+    expect(
+      pane().getByRole("navigation", { name: "Inbox pages" }).textContent,
+    ).toBe("InboxInbox overviewCustomer inbox");
+  });
+
+  it("given a pick of a section with no overview > then its first page opens and its menu shows", () => {
+    renderFrame();
+
+    fireEvent.click(pane().getByRole("button", { name: "Members" }));
+
+    expect(push).toHaveBeenCalledWith("/users");
+    expect(
+      pane().getByRole("navigation", { name: "Members pages" }),
+    ).toBeTruthy();
+  });
+
+  it("given an admin without withdraw:view > then a Money pick opens the first Money page they can open, not the overview", () => {
+    nav.pathname = "/dashboard";
+    permissions.can = (p) => p !== "withdraw:view";
+    renderFrame();
+
+    fireEvent.click(pane().getByRole("button", { name: "Money" }));
+
+    expect(push).toHaveBeenCalledWith("/referral-payouts");
+  });
+
+  it("given the Money overview open > then a Money pick shows the menu and does not open the page again", () => {
+    nav.pathname = "/money";
+    renderFrame();
+
+    fireEvent.click(pane().getByRole("button", { name: "Money" }));
+
+    expect(push).not.toHaveBeenCalled();
+    expect(
+      pane().getByRole("navigation", { name: "Money pages" }),
+    ).toBeTruthy();
+  });
+
+  // CodeRabbit on #8910: the menu places a brand's own page under Brands, so
+  // comparing that place with the first page made a Brands pick do nothing.
+  it("given a brand's own page > then a Brands pick opens the Brands list, since a page under it is not the list itself", () => {
+    nav.pathname = "/brands/brand/665f0c0ffee00000000b1001/TH";
+    renderFrame();
+
+    fireEvent.click(pane().getByRole("button", { name: "Brands" }));
+
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith("/brands");
+  });
+
+  it("given a member's page that names Members as its place > then a Members pick opens the member list", () => {
+    nav.pathname = "/withdraw/u3";
+    function MemberPage() {
+      useFramePagePlace("/users");
+      return <p>Member</p>;
+    }
+    render(
+      <AdminFrame>
+        <MemberPage />
+      </AdminFrame>,
+    );
+
+    fireEvent.click(pane().getByRole("button", { name: "Members" }));
+
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith("/users");
+  });
+
+  it("given a view of the Brands page (Top brands) > then a Brands pick opens the Brands list itself, not the view", () => {
+    nav.pathname = "/brands";
+    nav.search = "tab=top-brands";
+    renderFrame();
+
+    fireEvent.click(pane().getByRole("button", { name: "Brands" }));
+
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith("/brands");
+  });
+
+  it("given a tablet rail pick > then its sheet opens and nothing navigates (#5707 kept)", async () => {
+    const user = userEvent.setup();
+    renderFrame();
+
+    await user.click(tabletRail().getByRole("button", { name: "Conversions" }));
+
+    expect(screen.getByRole("dialog", { name: "Conversions" })).toBeTruthy();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("given a phone dock pick > then its sheet opens and nothing navigates (#5707 kept)", async () => {
+    const user = userEvent.setup();
+    renderFrame();
+
+    await user.click(dock().getByRole("button", { name: "Members" }));
+
+    expect(screen.getByRole("dialog", { name: "Members" })).toBeTruthy();
+    expect(push).not.toHaveBeenCalled();
   });
 });
 

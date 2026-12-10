@@ -2082,6 +2082,67 @@ function handleMockGET(
     return ok(buildDashboardInsights(searchParams));
   }
 
+  // Founder, 10 Dec 2026: GET /user?deletion=pending, the deletion requests
+  // list. The API's own filter (`UserService.findPendingDeletions`): a
+  // scheduled deletion that is not done, soonest first, the projection's
+  // fields only; any other `deletion` value is a 400. The API also leaves out
+  // merged accounts that follow a member's deletion; the mock stamps only the
+  // member it is asked to delete, so it has none to leave out. Both cut at
+  // 500 rows and say `truncated` past that; above the cap the API keeps the
+  // first rows in store order and the mock the soonest.
+  if (joined === "user" && searchParams.has("deletion")) {
+    if (searchParams.get("deletion") !== "pending") {
+      return jsonErr(400, { message: 'deletion must be "pending".' });
+    }
+    const needle = search.trim().toLowerCase();
+    // The API's market filter (`parseMarketListFilter`, then
+    // `marketListFilterMatch`): a two-letter code keeps that market's
+    // members, and Thailand also those with no market; anything else filters
+    // nothing. Mock members carry no market, so only Thailand's list holds
+    // them (CodeRabbit on #8892).
+    const market = parseIso2(searchParams.get("market"));
+    const inMarket = market === undefined || market === "TH";
+    const rows = mockUsers
+      .map((user) => ({ user, deletion: mockAdminV2MemberDeletion(user._id) }))
+      .filter(
+        ({ deletion }) =>
+          inMarket &&
+          deletion.deletionScheduledFor !== null &&
+          !deletion.anonymizedAt,
+      )
+      // The fields the API searches (CodeRabbit on #8892). Its exact
+      // ObjectId match cannot differ here: mock ids are u1 to u550.
+      .filter(
+        ({ user }) =>
+          !needle ||
+          user.username.toLowerCase().includes(needle) ||
+          user.email.toLowerCase().includes(needle) ||
+          user.address.toLowerCase().includes(needle) ||
+          user.mobile.toLowerCase().includes(needle),
+      )
+      .sort(
+        (a, b) =>
+          Date.parse(a.deletion.deletionScheduledFor ?? "") -
+            Date.parse(b.deletion.deletionScheduledFor ?? "") ||
+          a.user._id.localeCompare(b.user._id),
+      )
+      .map(({ user, deletion }) => ({
+        _id: user._id,
+        username: user.username,
+        email: user.email,
+        // Mock members carry no launch market.
+        market: null,
+        deletion_requested_at: deletion.deletionRequestedAt,
+        deletion_scheduled_for: deletion.deletionScheduledFor,
+      }));
+    // The API's PENDING_DELETION_READ_CAP; the parity test pins both.
+    const cap = 500;
+    return ok({
+      ...paginate(rows.slice(0, cap), page, limit),
+      truncated: rows.length > cap,
+    });
+  }
+
   if (joined === "user") {
     let filtered = mockUsers;
     if (search) {
