@@ -379,6 +379,40 @@ describe("DeletionRequestsPage", () => {
     expect(api.listAccountDeletionRequests).toHaveBeenCalledTimes(3);
   });
 
+  it.each([
+    [
+      "refusal",
+      { status: 403, data: { message: "Forbidden resource" } },
+      "Forbidden resource",
+    ],
+    [
+      "older-server notice",
+      new DeletionRequestsNotOnServerError(),
+      /This list needs a newer server/,
+    ],
+  ])(
+    "shows loading rows while a return visit reads again, never the last visit's %s",
+    async (_what, failure, lastWords) => {
+      // Review r2 on #8892, L1: over a cached page the query keeps its last
+      // error while it reads again, so the old words stood until the new read
+      // answered, or through its retries.
+      const client = makeTestQueryClient();
+      await backToStalePageOne(failure, client);
+      expect(await screen.findByText(lastWords)).toBeTruthy();
+      cleanup();
+      api.listAccountDeletionRequests.mockImplementation(
+        () => new Promise(() => {}),
+      );
+
+      renderPage(client);
+
+      expect(await screen.findByText("Loading deletion requests")).toBeTruthy();
+      expect(screen.queryByText(lastWords)).toBeNull();
+      expect(screen.queryByRole("table")).toBeNull();
+      expect(api.listAccountDeletionRequests).toHaveBeenCalledTimes(4);
+    },
+  );
+
   it("says why with Try again when a read over a cached page fails, never the old rows or count", async () => {
     await backToStalePageOne(
       { status: 500, data: { message: "The member store timed out." } },

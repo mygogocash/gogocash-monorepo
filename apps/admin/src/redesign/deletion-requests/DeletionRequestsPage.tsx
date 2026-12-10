@@ -159,9 +159,13 @@ export default function DeletionRequestsPage() {
       !(error instanceof DeletionRequestsNotOnServerError) &&
       retryOnlyTransient(failures, error),
   });
-  // A refusal is final, so it shows alone, even over a cached page; after
-  // Try again it takes focus from the button it removed (rule 11).
-  const refused = listQ.isError && isRefusal(listQ.error);
+  // A refusal is final, so it shows alone, even over a cached page. Not
+  // while a new read runs: the query keeps its last error then, so a return
+  // visit would show the last visit's refusal (review r2 on #8892, L1). When
+  // Try again meets a refusal, its loading rows have removed the button and
+  // `KeepFocus` has parked focus on `main`; the refusal takes it from there
+  // (rule 11).
+  const refused = listQ.isError && !listQ.isFetching && isRefusal(listQ.error);
   const refusalFocus = useRefusalFocus(refused);
   const retry = () => {
     refusalFocus.retried();
@@ -183,7 +187,10 @@ export default function DeletionRequestsPage() {
   }
 
   let body: ReactNode;
-  if (listQ.error instanceof DeletionRequestsNotOnServerError) {
+  if (
+    listQ.error instanceof DeletionRequestsNotOnServerError &&
+    !listQ.isFetching
+  ) {
     body = (
       <Notice tone="rule">
         This list needs a newer server. The server this admin talks to does not

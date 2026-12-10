@@ -32,10 +32,21 @@ const read = (path: string) => {
 
 const API_SERVICE = read("apps/api/src/user/user.service.ts");
 const API_CONTROLLER = read("apps/api/src/user/user.controller.ts");
+const API_MARKET = read("apps/api/src/utils/market.ts");
 
 /** `UserService.findPendingDeletions`, from its name to its closing brace. */
 const API_PENDING_READ =
   /\n {2}async findPendingDeletions\([\s\S]*?\n {2}\}\n/.exec(
+    API_SERVICE,
+  )?.[0] ?? "";
+
+/**
+ * `UserService.adminMemberListQuery`, the filter the pending read shares
+ * with the member list: its search and market lines are checked here, not
+ * anywhere in the file (review r2 on #8892, L2).
+ */
+const API_MEMBER_LIST_QUERY =
+  /\n {2}private adminMemberListQuery\([\s\S]*?\n {2}\}\n/.exec(
     API_SERVICE,
   )?.[0] ?? "";
 
@@ -220,10 +231,21 @@ describe("GET /user?deletion=pending: mock and API agree", () => {
     ).toEqual([]);
   });
 
+  it("hands search and market from the controller to the shared member filter, as the API does", () => {
+    // Review r2 on #8892, L2: the two tests below read lines of the shared
+    // filter; this pins that the pending read reaches it with both values.
+    expect(API_CONTROLLER).toMatch(
+      /this\.userService\.findPendingDeletions\(\s*page,\s*limit,\s*search,\s*market,\s*access,\s*\)/,
+    );
+    expect(API_PENDING_READ).toContain(
+      "const scopedQuery = this.adminMemberListQuery(search, market, access);",
+    );
+  });
+
   it("searches the fields the API searches: username, email, address and mobile", async () => {
     // CodeRabbit on #8892: the mock searched username and email only.
     for (const field of ["username", "email", "address", "mobile"]) {
-      expect(API_SERVICE).toContain(
+      expect(API_MEMBER_LIST_QUERY).toContain(
         `{ ${field}: { $regex: escapedSearch, $options: 'i' } },`,
       );
     }
@@ -240,14 +262,21 @@ describe("GET /user?deletion=pending: mock and API agree", () => {
   it("filters by market as the API does: Thailand holds members with no market, any other market only its own", async () => {
     // CodeRabbit on #8892: the mock ignored `market`. Mock members carry no
     // market, so only Thailand's list, or no market at all, holds them.
-    expect(API_SERVICE).toContain(
+    expect(API_MEMBER_LIST_QUERY).toContain(
       "const marketFilter = parseMarketListFilter(requestedMarket);",
     );
-    expect(API_SERVICE).toContain(
+    expect(API_MEMBER_LIST_QUERY).toContain(
       "query.market = marketListFilterMatch(marketFilter);",
+    );
+    // Thailand's own rule, read from the API (review r2 on #8892, L2).
+    expect(API_MARKET).toContain("export const DEFAULT_MARKET: Market = 'TH';");
+    expect(API_MARKET).toContain(
+      "return market === DEFAULT_MARKET ? { $in: [DEFAULT_MARKET, null] } : market;",
     );
 
     expect(ids(await get({ deletion: "pending", market: "VN" }))).toEqual([]);
+    // A second code, so a mock that empties VN alone fails (review r2, L3).
+    expect(ids(await get({ deletion: "pending", market: "SG" }))).toEqual([]);
     expect(ids(await get({ deletion: "pending", market: "TH" }))).toEqual([
       "u3",
     ]);
