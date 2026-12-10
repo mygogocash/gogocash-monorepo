@@ -18,6 +18,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { formatDateTimeLine } from "@/redesign/format";
+import { FRAME_ICON_PATHS } from "@/redesign/frame/frameIcons";
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
 import type { AdminCountrySet } from "@/lib/rbac";
 
@@ -322,7 +323,11 @@ describe("Money overview", () => {
         const arrow = cell(label).querySelector("svg");
         if ((linked as readonly string[]).includes(label)) {
           expect(link, label).not.toBeNull();
-          expect(arrow, label).not.toBeNull();
+          // The arrow points on to the page behind the number, not back
+          // (review r3 on #8910).
+          expect(arrow?.querySelector("path")?.getAttribute("d"), label).toBe(
+            FRAME_ICON_PATHS.chevronRight,
+          );
         } else {
           expect(link, label).toBeNull();
           expect(arrow, label).toBeNull();

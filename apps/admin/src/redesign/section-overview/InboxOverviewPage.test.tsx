@@ -112,12 +112,15 @@ describe("Inbox overview", () => {
     expect(inApp.textContent).toContain("1chat");
     expect(inApp.textContent).not.toContain("switched off");
 
-    expect((await tile("LINE chats")).getAttribute("href")).toBe(
-      "/customer-inbox?view=line",
-    );
-    expect((await tile("Messenger chats")).getAttribute("href")).toBe(
+    const line = await tile("LINE chats");
+    expect(line.getAttribute("href")).toBe("/customer-inbox?view=line");
+    expect(line.textContent).toContain("15chats");
+
+    const messenger = await tile("Messenger chats");
+    expect(messenger.getAttribute("href")).toBe(
       "/customer-inbox?view=messenger",
     );
+    expect(messenger.textContent).toContain("8chats");
     expect(
       screen.getByText(`Counted at ${formatDateTimeLine(AS_OF)}`),
     ).toBeTruthy();
@@ -197,8 +200,12 @@ describe("Inbox overview", () => {
       await screen.findByText(`Counted at ${formatDateTimeLine(AS_OF)}`),
     ).toBeTruthy();
     expect(screen.queryAllByRole("link")).toEqual([]);
+    // Every tile's own count, as in the linked test (review r3 on #8910, L2).
     expect(cell("Waiting for a reply").textContent).toContain("5chats");
     expect(cell("All chats").textContent).toContain("24chats");
+    expect(cell("In-app chats").textContent).toContain("1chat");
+    expect(cell("LINE chats").textContent).toContain("15chats");
+    expect(cell("Messenger chats").textContent).toContain("8chats");
     // The subtitle says "A tile with an arrow opens that view of the inbox",
     // so no tile draws one here (review r2 on #8910, L1).
     expect(
