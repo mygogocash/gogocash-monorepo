@@ -14581,11 +14581,13 @@ test('cloudflare-api-container.yml deploys preview and production API Containers
   const buildStep = stepBlock(deployJob, 'Build and push API container image via Depot');
   assert.match(buildStep, /--no-cache/, 'depot build must pass --no-cache');
   assert.match(buildStep, /--platform linux\/amd64/, 'Cloudflare Containers requires linux/amd64 images');
+  assert.match(buildStep, /--metadata-file/, 'depot build must emit metadata-file to pin sha256 image digest');
   assert.match(buildStep, /wrangler containers registries credentials registry\.cloudflare\.com/, 'must mint short-lived managed registry credentials via Wrangler');
-  assert.match(buildStep, /trap 'rm -rf "\$docker_cfg"' EXIT/, 'must clean up ephemeral Docker config on exit');
+  assert.match(buildStep, /trap 'rm -rf "\$docker_cfg" "\$meta_file"' EXIT/, 'must clean up ephemeral Docker config and build metadata on exit');
 
   // Ephemeral wrangler config stays under $RUNNER_TEMP, pins active (uncommented)
   // single-owner scheduler kill switches, never hardcodes POSTGRES_PRODUCTION_ENABLED,
+  // uses durable_object scheduling with digest-pinned image for Singapore placement,
   // and preserves exports SQLite DO storage.
   const deployStep = stepBlock(deployJob, 'Deploy Cloudflare API Container Worker');
   const activeDeployStep = deployStep
@@ -14593,6 +14595,11 @@ test('cloudflare-api-container.yml deploys preview and production API Containers
     .filter((line) => !/^\s*(#|\/\/)/.test(line))
     .join('\n');
   assert.match(activeDeployStep, /RUNNER_TEMP\}\/wrangler-api-/, 'must write ephemeral wrangler config under RUNNER_TEMP');
+  assert.match(activeDeployStep, /scheduling_policy:\s*"durable_object"/, 'must use durable_object scheduling policy for Singapore placement');
+  assert.match(activeDeployStep, /API_CONTAINER_INSTANCE_TYPE:\s*"standard-1"/, 'must pass standard-1 instance type to durable_object start()');
+  assert.match(activeDeployStep, /API_CONTAINER_IMAGE_DIGEST:\s*imageDigest/, 'must pass validated sha256 image digest for container recycle fingerprinting');
+  assert.match(activeDeployStep, /container:\s*containerAppName/, 'must bind durable_object container app on exports.ApiContainer');
+  assert.doesNotMatch(activeDeployStep, /constraints:/, 'durable_object scheduling policy must not carry deprecated constraints');
   assert.match(activeDeployStep, /CLOUDFLARE_DEPLOYMENT_ENVIRONMENT:\s*lane/, 'must pass CLOUDFLARE_DEPLOYMENT_ENVIRONMENT');
   assert.match(activeDeployStep, /CLOUDFLARE_GIT_COMMIT_SHA:\s*commitSha/, 'must pass CLOUDFLARE_GIT_COMMIT_SHA');
   assert.match(activeDeployStep, /^\s+CRON_ENABLED:\s*"false",$/m, 'API container must actively pin CRON_ENABLED=false');

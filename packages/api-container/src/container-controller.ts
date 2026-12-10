@@ -7,14 +7,17 @@ import {
   API_CONTAINER_PORT,
   API_HEALTH_PATH,
   CONTAINER_COMMIT_HEADER,
+  CONTAINER_IMAGE_KEY,
   CONTAINER_STATUS_PATH,
   ContainerEnvError,
   WORKER_CONTAINER_ENTRYPOINT,
   buildContainerEnv,
   computeContainerEnvFingerprint,
+  normalizeImageDigest,
   normalizeWorkerCommit,
   parseContainerRole,
   parseInactivityTimeoutMs,
+  parseInstanceType,
   parseReadyTimeoutMs,
   type WorkerEnv,
 } from "./config.ts";
@@ -231,10 +234,27 @@ export class ApiContainerController {
     }
 
     const role = parseContainerRole(this.#env);
+    const instanceType = parseInstanceType(this.#env);
+    const imageDigest = normalizeImageDigest(
+      this.#env.API_CONTAINER_IMAGE_DIGEST,
+    );
     const containerEnv = buildContainerEnv(this.#env);
+    const hasManagedImages =
+      typeof container.images === "object" && container.images !== null;
+    const managedImage = hasManagedImages
+      ? container.images?.[CONTAINER_IMAGE_KEY]
+      : undefined;
+    if (hasManagedImages && !managedImage) {
+      throw new ContainerEnvError(
+        `Missing configured '${CONTAINER_IMAGE_KEY}' image on Durable Object container binding`,
+        ["API_CONTAINER_IMAGE"],
+      );
+    }
     const desiredFingerprint = await computeContainerEnvFingerprint(
       containerEnv,
       role,
+      instanceType,
+      imageDigest,
     );
 
     if (
@@ -264,7 +284,10 @@ export class ApiContainerController {
       }
 
       if (!container.running) {
-        container.start({
+        await container.start({
+          ...(hasManagedImages
+            ? { image: managedImage, instance: instanceType }
+            : {}),
           enableInternet: true,
           env: containerEnv,
           ...(role === "worker"
@@ -314,8 +337,10 @@ export class ApiContainerController {
       incomingUrl.pathname === CONTAINER_STATUS_PATH
     ) {
       let role: string;
+      let instanceType: string;
       try {
         role = parseContainerRole(this.#env);
+        instanceType = parseInstanceType(this.#env);
       } catch (error) {
         if (error instanceof ContainerEnvError) {
           return jsonResponse(
@@ -334,6 +359,7 @@ export class ApiContainerController {
         {
           service: "gogocash-api-container",
           role,
+          instanceType,
           running: Boolean(this.#ctx.container?.running),
           bootCount: this.#bootCount,
           lastStartedAt: this.#lastStartedAt,
