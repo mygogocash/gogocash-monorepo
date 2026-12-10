@@ -721,9 +721,10 @@ test("manifest > brace-expansion > never force one incompatible major globally",
 //
 // So the fix is two range-keyed overrides: consumers of minimatch 7-10 move to
 // 11, and consumers of glob 10-13 move to glob 14.0.3 or later. The minimatch
-// 3, 5 and 6 copies (exceljs, rimraf 2, readdir-glob 1, firebase-tools,
-// superstatic) are outside the advisory and keep their own APIs, and glob 7
-// stays with them.
+// 3, 5 and 6 copies (firebase-tools, readdir-glob 1, superstatic) are outside
+// the advisory and keep their own APIs. glob 7 left with Dependabot #255: the
+// exceljs@4.4.0 override moves exceljs's glob to 14.0.7, the only glob left in
+// the lock.
 
 // Node's lookup over lockfile paths: the package's own node_modules, then each
 // ancestor's, then the root.
@@ -1088,16 +1089,20 @@ test("lockfile > css-what > every copy is >= 8.1.0 (Dependabot #264/#265/#266)",
 });
 
 // Dependabot #262/#263 (GHSA-vr58-973w-rrxh, GHSA-85hq-9rm8-3w8q): protobufjs
-// 7.x below 7.6.6. Every parent's range admits 7.6.6, so no override is needed.
-test("lockfile > protobufjs > no 7.x copy below 7.6.6 (Dependabot #262/#263)", () => {
+// below 7.6.6, and 8.x below 8.8.0. Every parent's range admits 7.6.6, so no
+// override is needed. The check covers both advisory ranges, not only 7.x, so
+// an older major or a nested 8.x copy cannot slip past it.
+test("lockfile > protobufjs > no copy in the advisory ranges (Dependabot #262/#263)", () => {
   const stale = lockEntriesFor("protobufjs").filter(
     ({ version }) =>
-      version?.startsWith("7.") && compareVersions(version, "7.6.6") < 0,
+      compareVersions(version, "7.6.6") < 0 ||
+      (compareVersions(version, "8.0.0") >= 0 &&
+        compareVersions(version, "8.8.0") < 0),
   );
   assert.deepEqual(
     stale,
     [],
-    "protobufjs 7.x below 7.6.6 (GHSA-vr58-973w-rrxh, GHSA-85hq-9rm8-3w8q). Every parent range admits 7.6.6: refresh the lock entry",
+    "protobufjs below 7.6.6, or 8.x below 8.8.0 (GHSA-vr58-973w-rrxh, GHSA-85hq-9rm8-3w8q). Every parent range admits 7.6.6: refresh the lock entry",
   );
 });
 
@@ -1114,17 +1119,21 @@ test("lockfile > glob > every copy is >= 14.0.6 (Dependabot #255)", () => {
   );
 });
 
-// Dependabot #228 (GHSA-6jpm-p5cq-9q44): terser 5.x below 5.51.3.
-// @node-minify/terser 10.5.0 pins 5.46.0 exactly (see OVERRIDE_EXPLAINED).
-test("lockfile > terser > no 5.x copy below 5.51.3 (Dependabot #228)", () => {
+// Dependabot #228 (GHSA-6jpm-p5cq-9q44): terser below 4.8.2, and 5.x below
+// 5.51.3. @node-minify/terser 10.5.0 pins 5.46.0 exactly (see
+// OVERRIDE_EXPLAINED). Both advisory ranges are checked, so a nested 4.x copy
+// cannot slip past it.
+test("lockfile > terser > no copy in the advisory ranges (Dependabot #228)", () => {
   const stale = lockEntriesFor("terser").filter(
     ({ version }) =>
-      version?.startsWith("5.") && compareVersions(version, "5.51.3") < 0,
+      compareVersions(version, "4.8.2") < 0 ||
+      (compareVersions(version, "5.0.0") >= 0 &&
+        compareVersions(version, "5.51.3") < 0),
   );
   assert.deepEqual(
     stale,
     [],
-    "terser 5.x below 5.51.3 (GHSA-6jpm-p5cq-9q44). Keep the @node-minify/terser@10.5.0 override",
+    "terser below 4.8.2, or 5.x below 5.51.3 (GHSA-6jpm-p5cq-9q44). Keep the @node-minify/terser@10.5.0 override",
   );
 });
 
@@ -1406,7 +1415,7 @@ const OVERRIDE_EXPLAINED = [
     dependency: "terser",
     wants: "5.46.0",
     reason:
-      "@node-minify/terser 10.5.0 (dev-only, from @opennextjs/aws for the apps/admin OpenNext build) pins terser to exactly 5.46.0, inside GHSA-6jpm-p5cq-9q44 (Dependabot #228). The @node-minify/terser@10.5.0 override moves it to the hoisted 5.51.4. OpenNext imports it only behind its minify option, which apps/admin/open-next.config.ts does not set.",
+      "@node-minify/terser 10.5.0 (dev-only, from @opennextjs/aws for the apps/admin OpenNext build) pins terser to exactly 5.46.0, inside GHSA-6jpm-p5cq-9q44 (Dependabot #228). The @node-minify/terser@10.5.0 override moves it to the hoisted 5.51.4. The OpenNext Cloudflare build imports the minifier statically, so terser loads on every build; OpenNext calls it only behind its minify option, which apps/admin/open-next.config.ts does not set.",
   },
   {
     requiredBy: "apps/admin/node_modules/next",
