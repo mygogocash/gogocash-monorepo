@@ -1,0 +1,49 @@
+{
+  // Cloudflare Containers harness for GoGoCash API (Phase 3).
+  // Checked-in config stays route-free, secret-free, and placeholder-safe;
+  // lane deploy scripts generate an ephemeral $RUNNER_TEMP config with target
+  // Worker name, commit SHA, and lane-scoped vars.
+  "name": "gogocash-api-preview",
+  "main": "dist/worker.js",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": {
+    "enabled": true
+  },
+  "containers": [
+    {
+      "class_name": "ApiContainer",
+      // `default` is the only scheduling policy that accepts `constraints.regions`
+      // (confirmed against Cloudflare docs and spikes/cf-container-tests).
+      "scheduling_policy": "default",
+      "image": "../../apps/api/Dockerfile",
+      "image_build_context": "../..",
+      "instance_type": "standard-1",
+      "max_instances": 2,
+      "constraints": {
+        "regions": ["APAC"]
+      }
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "API_CONTAINER",
+        "class_name": "ApiContainer"
+      }
+    ]
+  },
+  "exports": {
+    "ApiContainer": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    }
+  },
+  "vars": {
+    "API_CONTAINER_POOL_SIZE": "1",
+    "API_CONTAINER_KEEP_WARM": "0",
+    "API_CONTAINER_INACTIVITY_TIMEOUT_MS": "600000",
+    "API_CONTAINER_READY_TIMEOUT_MS": "45000"
+  }
+}

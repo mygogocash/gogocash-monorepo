@@ -216,6 +216,14 @@
         "src/**/*.ts"
       ]
     },
+    "packages/api-container": {
+      "entry": [
+        "src/worker.ts"
+      ],
+      "project": [
+        "src/**/*.ts"
+      ]
+    },
     "packages/customer-web-worker": {
       "entry": [
         "src/worker.ts"

@@ -184,11 +184,14 @@ if [ "$PACKAGES" = 1 ]; then
   # The money vectors live here (#6350).
   run 'pkg  · contracts typecheck'        npm run typecheck -w @gogocash/contracts
   run 'pkg  · contracts tests'            npm run test -w @gogocash/contracts
+  # Cloudflare Containers API harness (Phase 3).
+  run 'pkg  · api-container typecheck'       npm run typecheck -w @gogocash/api-container
+  run 'pkg  · api-container tests'           npm run test -w @gogocash/api-container
   # The customer web Worker's route parity test (#6448).
   run 'pkg  · customer-web-worker typecheck' npm run typecheck -w @gogocash/customer-web-worker
   run 'pkg  · customer-web-worker tests'     npm run test -w @gogocash/customer-web-worker
   # oxlint for every package with a lint:ci script, as CI's packages job runs it.
-  run 'pkg  · lint' npm run lint:ci -w @gogocash/admin-mcp -w @gogocash/analytics-schema -w @gogocash/brand-shell -w @gogocash/contracts -w @gogocash/customer-web-worker -w @gogocash/gototrack-mcp
+  run 'pkg  · lint' npm run lint:ci -w @gogocash/admin-mcp -w @gogocash/analytics-schema -w @gogocash/api-container -w @gogocash/brand-shell -w @gogocash/contracts -w @gogocash/customer-web-worker -w @gogocash/gototrack-mcp
 fi
 
 if [ "$DELIVERY_SCRIPTS" = 1 ]; then

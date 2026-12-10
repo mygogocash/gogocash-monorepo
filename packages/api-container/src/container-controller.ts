@@ -1,0 +1,310 @@
+import type {
+  DurableObjectContainer,
+  DurableObjectState,
+} from "cloudflare:workers";
+
+import {
+  API_CONTAINER_PORT,
+  API_HEALTH_PATH,
+  CONTAINER_COMMIT_HEADER,
+  CONTAINER_STATUS_PATH,
+  ContainerEnvError,
+  buildContainerEnv,
+  normalizeWorkerCommit,
+  parseInactivityTimeoutMs,
+  parseReadyTimeoutMs,
+  type WorkerEnv,
+} from "./config.ts";
+
+const HOP_BY_HOP_REQUEST_HEADERS = new Set([
+  "connection",
+  "keep-alive",
+  "proxy-authenticate",
+  "proxy-authorization",
+  "te",
+  "trailer",
+  "transfer-encoding",
+]);
+
+export interface ControllerClock {
+  now(): number;
+  sleep(ms: number): Promise<void>;
+}
+
+const DEFAULT_CLOCK: ControllerClock = {
+  now: () => Date.now(),
+  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+};
+
+export interface ControllerOptions {
+  clock?: ControllerClock;
+  retryGapMs?: number;
+}
+
+function jsonResponse(
+  status: number,
+  body: Record<string, unknown>,
+  workerCommit: string | null,
+): Response {
+  const headers = new Headers({
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+  });
+  if (workerCommit) {
+    headers.set(CONTAINER_COMMIT_HEADER, workerCommit);
+  }
+  return new Response(JSON.stringify(body), { status, headers });
+}
+
+function stampCommitHeader(
+  response: Response,
+  workerCommit: string | null,
+): Response {
+  if (!workerCommit) return response;
+  // WebSocket 101 upgrades must be returned untouched.
+  if (response.status === 101) return response;
+  const headers = new Headers(response.headers);
+  headers.set(CONTAINER_COMMIT_HEADER, workerCommit);
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+function buildForwardedHeaders(request: Request, incomingUrl: URL): Headers {
+  const out = new Headers();
+  const connectionTokens = new Set(
+    (request.headers.get("connection") ?? "")
+      .split(",")
+      .map((token) => token.trim().toLowerCase())
+      .filter(Boolean),
+  );
+  const isWebSocketUpgrade =
+    request.headers.get("upgrade")?.toLowerCase() === "websocket";
+
+  for (const [key, value] of request.headers.entries()) {
+    const lower = key.toLowerCase();
+    if (lower === "upgrade" && !isWebSocketUpgrade) continue;
+    if (HOP_BY_HOP_REQUEST_HEADERS.has(lower)) continue;
+    if (connectionTokens.has(lower) && !(isWebSocketUpgrade && lower === "upgrade")) {
+      continue;
+    }
+    out.append(key, value);
+  }
+
+  if (isWebSocketUpgrade) {
+    out.set("connection", "Upgrade");
+  }
+
+  out.set("x-forwarded-host", incomingUrl.host);
+  out.set("x-forwarded-proto", incomingUrl.protocol.replace(/:$/, ""));
+
+  const connectingIp = request.headers.get("cf-connecting-ip")?.trim();
+  if (connectingIp) {
+    const prior = request.headers.get("x-forwarded-for")?.trim();
+    out.set("x-forwarded-for", prior ? `${prior}, ${connectingIp}` : connectingIp);
+  }
+
+  return out;
+}
+
+/**
+ * Pure TypeScript lifecycle + HTTP forwarding controller for a single
+ * Cloudflare Containers Durable Object instance.
+ *
+ * Kept free of top-level `cloudflare:workers` runtime imports so every boot,
+ * readiness-retry, header, and error path can be unit-tested directly on Node.
+ */
+export class ApiContainerController {
+  readonly #ctx: DurableObjectState;
+  readonly #env: WorkerEnv;
+  readonly #clock: ControllerClock;
+  readonly #retryGapMs: number;
+
+  #bootCount = 0;
+  #lastStartedAt: string | null = null;
+  #readyPromise: Promise<void> | null = null;
+  #inactivityTimeoutApplied = false;
+
+  constructor(
+    ctx: DurableObjectState,
+    env: WorkerEnv,
+    options: ControllerOptions = {},
+  ) {
+    this.#ctx = ctx;
+    this.#env = env;
+    this.#clock = options.clock ?? DEFAULT_CLOCK;
+    this.#retryGapMs = options.retryGapMs ?? 500;
+  }
+
+  #requireContainer(): DurableObjectContainer {
+    if (!this.#ctx.container) {
+      throw new Error("No container binding is configured for ApiContainer");
+    }
+    return this.#ctx.container;
+  }
+
+  async #waitForHealth(container: DurableObjectContainer): Promise<void> {
+    const readyTimeoutMs = parseReadyTimeoutMs(this.#env);
+    const deadline = this.#clock.now() + readyTimeoutMs;
+    const tcpPort = container.getTcpPort(API_CONTAINER_PORT);
+    let lastReason = "container did not answer /health";
+
+    for (;;) {
+      try {
+        const res = await tcpPort.fetch(`http://container${API_HEALTH_PATH}`, {
+          method: "GET",
+          headers: { accept: "application/json" },
+        });
+        if (res.ok) {
+          await res.body?.cancel?.();
+          return;
+        }
+        lastReason = `/health returned HTTP ${res.status}`;
+        await res.body?.cancel?.();
+      } catch (error) {
+        lastReason = error instanceof Error ? error.message : "connection failed";
+      }
+
+      if (this.#clock.now() + this.#retryGapMs >= deadline) {
+        throw new Error(
+          `API container failed to become healthy within ${readyTimeoutMs}ms (${lastReason})`,
+        );
+      }
+      await this.#clock.sleep(this.#retryGapMs);
+    }
+  }
+
+  /**
+   * Ensure the container is started and passing `/health`. Concurrent cold-start
+   * requests coalesce on a single readiness promise.
+   */
+  async ensureReady(): Promise<{ bootedNow: boolean }> {
+    const container = this.#requireContainer();
+    const inactivityTimeoutMs = parseInactivityTimeoutMs(this.#env);
+
+    if (container.running && !this.#readyPromise) {
+      if (!this.#inactivityTimeoutApplied) {
+        await container.setInactivityTimeout(inactivityTimeoutMs);
+        this.#inactivityTimeoutApplied = true;
+      }
+      return { bootedNow: false };
+    }
+
+    if (this.#readyPromise) {
+      await this.#readyPromise;
+      return { bootedNow: false };
+    }
+
+    const containerEnv = buildContainerEnv(this.#env);
+    let bootedNow = false;
+
+    const boot = (async () => {
+      if (!container.running) {
+        container.start({
+          enableInternet: true,
+          env: containerEnv,
+        });
+        bootedNow = true;
+        this.#bootCount += 1;
+        this.#lastStartedAt = new Date(this.#clock.now()).toISOString();
+      }
+      await container.setInactivityTimeout(inactivityTimeoutMs);
+      this.#inactivityTimeoutApplied = true;
+      await this.#waitForHealth(container);
+    })();
+
+    this.#readyPromise = boot;
+    try {
+      await boot;
+      return { bootedNow };
+    } finally {
+      this.#readyPromise = null;
+    }
+  }
+
+  async keepWarm(): Promise<{ running: boolean; bootedNow: boolean }> {
+    const { bootedNow } = await this.ensureReady();
+    return {
+      running: Boolean(this.#ctx.container?.running),
+      bootedNow,
+    };
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    const workerCommit = normalizeWorkerCommit(this.#env.WORKER_COMMIT);
+    const incomingUrl = new URL(request.url);
+
+    // Value-free container harness status endpoint; never starts a stopped container.
+    if (
+      request.method === "GET" &&
+      incomingUrl.pathname === CONTAINER_STATUS_PATH
+    ) {
+      return jsonResponse(
+        200,
+        {
+          service: "gogocash-api-container",
+          running: Boolean(this.#ctx.container?.running),
+          bootCount: this.#bootCount,
+          lastStartedAt: this.#lastStartedAt,
+          port: API_CONTAINER_PORT,
+          workerCommit,
+        },
+        workerCommit,
+      );
+    }
+
+    try {
+      await this.ensureReady();
+    } catch (error) {
+      if (error instanceof ContainerEnvError) {
+        return jsonResponse(
+          503,
+          {
+            error: "CONTAINER_ENV_INCOMPLETE",
+            missingKeys: error.missingKeys,
+          },
+          workerCommit,
+        );
+      }
+      return jsonResponse(
+        503,
+        {
+          error: "CONTAINER_UNAVAILABLE",
+          message: "API container is starting or unavailable",
+        },
+        workerCommit,
+      );
+    }
+
+    const container = this.#requireContainer();
+    const targetUrl = `http://container${incomingUrl.pathname}${incomingUrl.search}`;
+    const forwardedHeaders = buildForwardedHeaders(request, incomingUrl);
+    const hasBody = request.method !== "GET" && request.method !== "HEAD";
+
+    const upstreamInit: RequestInit = {
+      method: request.method,
+      headers: forwardedHeaders,
+      redirect: "manual",
+      ...(hasBody ? { body: request.body } : {}),
+    };
+
+    try {
+      const response = await container
+        .getTcpPort(API_CONTAINER_PORT)
+        .fetch(targetUrl, upstreamInit);
+      return stampCommitHeader(response, workerCommit);
+    } catch {
+      this.#inactivityTimeoutApplied = false;
+      return jsonResponse(
+        502,
+        {
+          error: "CONTAINER_UPSTREAM_ERROR",
+          message: "API container failed to complete request",
+        },
+        workerCommit,
+      );
+    }
+  }
+}
