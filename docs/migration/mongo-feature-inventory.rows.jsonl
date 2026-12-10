@@ -682,7 +682,7 @@
 
 {"file":"apps/api/src/user/user-service-aux.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoUserServiceAuxAdapter.findByIdAndUpdateUser","count":1},{"kind":"find-and-update","enclosing":"MongoUserServiceAuxAdapter.findOneAndUpdateUser","count":1},{"kind":"upsert","enclosing":"MongoUserServiceAuxAdapter.upsertQuestOutbox","count":2}]}
 
-{"file":"apps/api/src/user/user.service.ts","countedUses":[{"kind":"increment","enclosing":"UserService.incrementSessionVersion","count":1},{"kind":"increment","enclosing":"UserService.replaceVerifiedEmail","count":1},{"kind":"pattern-match","enclosing":"UserService.findAll","count":4},{"kind":"upsert","enclosing":"UserService.createFromFirebase","count":1}]}
+{"file":"apps/api/src/user/user.service.ts","countedUses":[{"kind":"increment","enclosing":"UserService.incrementSessionVersion","count":1},{"kind":"increment","enclosing":"UserService.replaceVerifiedEmail","count":1},{"kind":"pattern-match","enclosing":"UserService.adminMemberListQuery","count":4},{"kind":"upsert","enclosing":"UserService.createFromFirebase","count":1}]}
 
 {"file":"apps/api/src/withdraw/account-closure-payout.mongo.adapter.ts","countedUses":[{"kind":"distinct","enclosing":"MongoAccountClosurePayoutAdapter.closurePayoutOwnersInStatuses","count":1},{"kind":"find-and-update","enclosing":"MongoAccountClosurePayoutAdapter.lockMemberWithNoDeletion","count":1},{"kind":"find-and-update","enclosing":"MongoAccountClosurePayoutAdapter.rejectClosurePayoutInStatus","count":1},{"kind":"increment","enclosing":"MongoAccountClosurePayoutAdapter.lockMemberWithNoDeletion","count":1}]}
 
