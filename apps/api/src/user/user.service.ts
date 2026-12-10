@@ -388,6 +388,51 @@ export const USER_LIST_PROJECTION = {
   market: 1,
 } as const;
 
+/**
+ * What the admin's deletion requests list shows of each member (founder,
+ * 10 Dec 2026): who, which market, and when the deletion was asked for and
+ * falls due. Inclusion-style, like `USER_LIST_PROJECTION`.
+ */
+export const PENDING_DELETION_PROJECTION = {
+  _id: 1,
+  username: 1,
+  email: 1,
+  market: 1,
+  deletion_requested_at: 1,
+  deletion_scheduled_for: 1,
+} as const;
+
+/**
+ * The most deletion requests one read sorts. The account port pages in store
+ * order only, so the list is read whole up to this cap and sorted here; one
+ * row past it is read to tell the page the list was cut.
+ */
+export const PENDING_DELETION_READ_CAP = 500;
+
+/** A row's deletion date in milliseconds, or NaN when it has none. */
+function deletionDueTime(row: Record<string, unknown>): number {
+  const due = row.deletion_scheduled_for;
+  if (due instanceof Date) return due.getTime();
+  return typeof due === 'string' ? Date.parse(due) : Number.NaN;
+}
+
+/** Soonest deletion first; a row with no date last; then by id. */
+function bySoonestDeletion(
+  a: Record<string, unknown>,
+  b: Record<string, unknown>,
+): number {
+  const left = deletionDueTime(a);
+  const right = deletionDueTime(b);
+  const leftKnown = Number.isFinite(left);
+  const rightKnown = Number.isFinite(right);
+  if (leftKnown !== rightKnown) return leftKnown ? -1 : 1;
+  if (leftKnown && left !== right) return left - right;
+  const leftId = String(a._id);
+  const rightId = String(b._id);
+  if (leftId === rightId) return 0;
+  return leftId < rightId ? -1 : 1;
+}
+
 /** #2781 — what one night's account erasure got through, for the ops alert. */
 type ErasureTally = {
   due: number;
@@ -1575,8 +1620,8 @@ export class UserService {
     // #4703: every caller gets at most 100 rows from a real page.
     const { page, limit } = adminListPaging(requestedPage, requestedLimit);
     const skip = (page - 1) * limit;
-    const clamped = clampRequestedMarket(market, access.countrySet);
-    if (clamped.kind === 'empty') {
+    const scopedQuery = this.adminMemberListQuery(search, market, access);
+    if (!scopedQuery) {
       return {
         data: [],
         pagination: {
@@ -1587,6 +1632,92 @@ export class UserService {
         },
       };
     }
+
+    const [data, total] = await Promise.all([
+      this.userAccountPort.findPage(
+        scopedQuery,
+        USER_LIST_PROJECTION,
+        skip,
+        limit,
+      ),
+      this.userAccountPort.countAll(scopedQuery),
+    ]);
+
+    const totalPages = Math.ceil(total / limit);
+
+    return {
+      data,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages,
+      },
+    };
+  }
+
+  /**
+   * The members whose account deletion is scheduled and not done yet, soonest
+   * first (founder, 10 Dec 2026). "Pending" is the nightly purge's own test
+   * without its due date, so a request the purge has not reached yet still
+   * shows. Member data, so `access` has no default.
+   */
+  async findPendingDeletions(
+    requestedPage: number | undefined,
+    requestedLimit: number | undefined,
+    search: string | undefined,
+    market: string | undefined,
+    access: AdminGeoAccess,
+  ) {
+    const { page, limit } = adminListPaging(requestedPage, requestedLimit);
+    const scopedQuery = this.adminMemberListQuery(search, market, access);
+    if (!scopedQuery) {
+      return {
+        data: [],
+        pagination: { page, limit, total: 0, totalPages: 0 },
+        truncated: false,
+      };
+    }
+
+    const read = await this.userAccountPort.findPage(
+      {
+        ...scopedQuery,
+        deletion_scheduled_for: { $ne: null },
+        anonymized_at: null,
+      },
+      PENDING_DELETION_PROJECTION,
+      0,
+      PENDING_DELETION_READ_CAP + 1,
+    );
+    const rows = [...read]
+      .sort(bySoonestDeletion)
+      .slice(0, PENDING_DELETION_READ_CAP);
+    const skip = (page - 1) * limit;
+
+    return {
+      data: rows.slice(skip, skip + limit),
+      pagination: {
+        page,
+        limit,
+        total: rows.length,
+        totalPages: Math.ceil(rows.length / limit),
+      },
+      truncated: read.length > PENDING_DELETION_READ_CAP,
+    };
+  }
+
+  /**
+   * The filter the admin member lists share: the market asked for, clamped to
+   * the admin's countries, a free-text search, then the hold to those
+   * countries whatever was asked. Null when the clamp leaves nothing to read.
+   */
+  private adminMemberListQuery(
+    search: string | undefined,
+    market: string | undefined,
+    access: AdminGeoAccess,
+  ): Record<string, unknown> | null {
+    const clamped = clampRequestedMarket(market, access.countrySet);
+    if (clamped.kind === 'empty') return null;
     const requestedMarket = clamped.kind === 'value' ? clamped.value : market;
     const trimmedSearch = search?.trim() ?? '';
     const escapedSearch = escapeRegexLiteral(trimmedSearch);
@@ -1612,29 +1743,7 @@ export class UserService {
       query.market = marketListFilterMatch(marketFilter);
     }
     // Members follow the hub. A missing market stays out of a country list.
-    const scopedQuery = mergeMemberMarketScope(query, access.countrySet);
-
-    const [data, total] = await Promise.all([
-      this.userAccountPort.findPage(
-        scopedQuery,
-        USER_LIST_PROJECTION,
-        skip,
-        limit,
-      ),
-      this.userAccountPort.countAll(scopedQuery),
-    ]);
-
-    const totalPages = Math.ceil(total / limit);
-
-    return {
-      data,
-      pagination: {
-        page,
-        limit,
-        total,
-        totalPages,
-      },
-    };
+    return mergeMemberMarketScope(query, access.countrySet);
   }
 
   findOne(data: { [key: string]: string | Types.ObjectId }) {
