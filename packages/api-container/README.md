@@ -15,6 +15,11 @@ Cloudflare Worker + Durable Object Container harness wrapping [`apps/api/Dockerf
 2. **Scheduler ownership:** Never enable `CRON_ENABLED=true` on Cloudflare Containers while Railway `gogocash-worker` is active. Enable `SCHEDULER_LOCK_ENABLED=1` and verify single-stack ownership per [`knowledge/delivery/kill-switches.md`](../../knowledge/delivery/kill-switches.md).
 3. **Instant rollback:** Keep Railway `gogocash-api-preview` / `gogocash-api` warm and proxied CNAMEs intact during the soak window so removing the Cloudflare Zone Worker Route reverts traffic immediately.
 
+## Deployment & Runtime Attestation
+
+- **Depot CI workflow ([`cloudflare-api-container.yml`](../../.depot/workflows/cloudflare-api-container.yml)):** Manual `workflow_dispatch` from `main` or `preview` builds `apps/api/Dockerfile` (`linux/amd64`, `--no-cache`) remotely on Depot, pushes to `registry.cloudflare.com`, deploys `gogocash-api-preview` using an ephemeral `$RUNNER_TEMP` Wrangler config, and verifies live `/__container/status`, `/offer/deployment-proof`, `/health`, `/health/ready`, and `/legal-documents/readiness` on `https://api-cf-preview.gogocash.co`.
+- **Runtime-attested environment & revision:** Cloudflare Containers automatically injects `CLOUDFLARE_APPLICATION_ID` inside the container (never forwarded via `CONTAINER_FORWARDED_ENV_KEYS`). `apps/api` accepts `CLOUDFLARE_DEPLOYMENT_ENVIRONMENT` and 40-hex `CLOUDFLARE_GIT_COMMIT_SHA` only when `CLOUDFLARE_APPLICATION_ID` is present, so preview deployments boot without `POSTGRES_PRODUCTION_ENABLED=1` and serve `/offer/deployment-proof` while preserving fail-closed behavior outside Cloudflare Containers.
+
 ## Local Verification
 
 ```bash

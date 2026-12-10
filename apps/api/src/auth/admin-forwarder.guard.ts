@@ -11,12 +11,13 @@ import {
 /** Proves a request came from the admin server (FE-1, decision 05). */
 const ADMIN_FORWARDER_HEADER = 'x-admin-forwarder';
 
-/** Set on every Railway service, so any of them means the API is deployed. */
-const RAILWAY_MARKERS = [
+/** Set on every Railway or Cloudflare Containers service, so any means the API is deployed. */
+const DEPLOYED_RUNTIME_MARKERS = [
   'RAILWAY_ENVIRONMENT',
   'RAILWAY_ENVIRONMENT_NAME',
   'RAILWAY_SERVICE_NAME',
   'RAILWAY_PROJECT_ID',
+  'CLOUDFLARE_APPLICATION_ID',
 ] as const;
 
 /**
@@ -44,7 +45,7 @@ function adminForwarderMayBeUnset(
   env: NodeJS.ProcessEnv = process.env,
 ): boolean {
   if (env.NODE_ENV === 'production') return false;
-  return !RAILWAY_MARKERS.some((name) => Boolean(env[name]?.trim()));
+  return !DEPLOYED_RUNTIME_MARKERS.some((name) => Boolean(env[name]?.trim()));
 }
 
 /**

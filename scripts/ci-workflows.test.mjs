@@ -270,6 +270,7 @@ const POSTGRES_MIGRATE = '.depot/workflows/postgres-migrate.yml';
 const POSTGRES_BACKUP = '.depot/workflows/postgres-backup.yml';
 const POSTGRES_RESTORE_DRILL = '.depot/workflows/postgres-restore-drill.yml';
 const CLOUDFLARE_WORKERS = '.depot/workflows/cloudflare-workers.yml';
+const CLOUDFLARE_API_CONTAINER = '.depot/workflows/cloudflare-api-container.yml';
 const CI_REVIEWER = '.depot/workflows/ci-reviewer.yml';
 const DEPOT_JSON = 'depot.json';
 const DOCKER_BAKE = 'docker-bake.hcl';
@@ -307,6 +308,7 @@ const ACTIVE_DEPOT = [
   POSTGRES_BACKUP,
   POSTGRES_RESTORE_DRILL,
   CLOUDFLARE_WORKERS,
+  CLOUDFLARE_API_CONTAINER,
   CI_REVIEWER,
 ];
 
@@ -2724,6 +2726,7 @@ test('Depot workflows run on depot-ubuntu-24.04* runners', () => {
     E2E_PREVIEW,
     PERF_BUDGETS,
     CLOUDFLARE_WORKERS,
+    CLOUDFLARE_API_CONTAINER,
     POSTGRES_SPECS,
     POSTGRES_MIGRATE,
     POSTGRES_BACKUP,
@@ -8505,6 +8508,8 @@ test('no workflow step a pull-request run reaches builds in Depot (written forms
       `${DOCKER_CACHE} bake: Bake cache-warm group`,
       `${IMAGES} publish: depot/setup-action`,
       `${IMAGES} publish: Bake immutable candidates`,
+      `${CLOUDFLARE_API_CONTAINER} deploy: depot/setup-action`,
+      `${CLOUDFLARE_API_CONTAINER} deploy: Build and push API container image via Depot`,
     ].sort(),
     'a new Depot build, Depot action or `depot configure-docker` needs its own pull-request scope test first',
   );
@@ -14541,4 +14546,106 @@ test('postgres-backup.yml runs daily encrypted Neon pg_dump 19 -> R2 on Depot wi
     false,
     'must not install PGDG key or packages on fingerprint mismatch',
   );
+});
+
+test('cloudflare-api-container.yml deploys preview API Container via Depot with --no-cache, trusted refs only, and live deployment-proof verification', () => {
+  const w = read(CLOUDFLARE_API_CONTAINER);
+  const triggers = workflowTriggers(w);
+  assert.deepEqual(triggers, ['workflow_dispatch'], 'must be manual workflow_dispatch only');
+  assert.equal(stripComments(w).includes('pull_request'), false, 'must never trigger on pull_request');
+  assert.match(w, /^permissions:\n {2}contents: read$/m, 'must stay contents: read');
+  assert.match(
+    w,
+    /^concurrency:\n {2}group: cloudflare-api-container-\$\{\{ inputs\.lane \}\}\n {2}cancel-in-progress: false$/m,
+    'must serialize container deployments per destination lane',
+  );
+
+  const deployJob = jobBlock(w, 'deploy');
+  const activeDeployJob = stripComments(deployJob);
+  assert.match(
+    activeDeployJob,
+    /^ {4}if: github\.event_name == 'workflow_dispatch' && \(github\.ref == 'refs\/heads\/main' \|\| github\.ref == 'refs\/heads\/preview'\)$/m,
+    'deploy job must allow workflow_dispatch only on main or preview',
+  );
+
+  // Hidden-code scan must execute before setup-node-monorepo or any Depot build.
+  const steps = jobSteps(deployJob);
+  const scanAt = steps.findIndex((step) => step.includes('node scripts/check-hidden-code.mjs'));
+  const installAt = steps.findIndex((step) => step.includes('./.depot/actions/setup-node-monorepo'));
+  const depotAt = steps.findIndex((step) => buildsWithDepot(step) || opensDepotBuilds(step));
+  assert.ok(scanAt > 0, 'deploy job must run hidden-code check');
+  assert.ok(scanAt < installAt, 'hidden-code scan must precede npm ci / setup-node-monorepo');
+  assert.ok(scanAt < depotAt, 'hidden-code scan must precede any Depot action or build');
+
+  // Depot build must pass --no-cache so shared project 8jr212srbj layers are never reused (#7011).
+  const buildStep = stepBlock(deployJob, 'Build and push API container image via Depot');
+  assert.match(buildStep, /--no-cache/, 'depot build must pass --no-cache');
+  assert.match(buildStep, /--platform linux\/amd64/, 'Cloudflare Containers requires linux/amd64 images');
+  assert.match(buildStep, /wrangler containers registries credentials registry\.cloudflare\.com/, 'must mint short-lived managed registry credentials via Wrangler');
+  assert.match(buildStep, /trap 'rm -rf "\$docker_cfg"' EXIT/, 'must clean up ephemeral Docker config on exit');
+
+  // Ephemeral wrangler config stays under $RUNNER_TEMP and preserves exports SQLite DO storage.
+  const deployStep = stepBlock(deployJob, 'Deploy Cloudflare API Container Worker');
+  assert.match(deployStep, /RUNNER_TEMP\}\/wrangler-api-/, 'must write ephemeral wrangler config under RUNNER_TEMP');
+  assert.match(deployStep, /CLOUDFLARE_DEPLOYMENT_ENVIRONMENT:\s*lane/, 'must pass CLOUDFLARE_DEPLOYMENT_ENVIRONMENT');
+  assert.match(deployStep, /CLOUDFLARE_GIT_COMMIT_SHA:\s*commitSha/, 'must pass CLOUDFLARE_GIT_COMMIT_SHA');
+  assert.match(deployStep, /storage:\s*"sqlite"/, 'must keep ApiContainer Durable Object sqlite exports config');
+
+  // Live verification must check Worker status, runtime-attested deployment-proof, health, ready, and legal-documents.
+  const verifyStep = stepBlock(deployJob, 'Verify live Cloudflare API Container');
+  assert.match(verifyStep, /\/__container\/status/, 'must verify Worker commit on /__container/status');
+  assert.match(verifyStep, /\/offer\/deployment-proof/, 'must verify runtime-attested /offer/deployment-proof');
+  assert.match(verifyStep, /x-railway-request-id/, 'must reject Railway responses when verifying Cloudflare Container');
+  assert.match(verifyStep, /\/health\/ready/, 'must verify Neon Postgres readiness on /health/ready');
+  assert.match(verifyStep, /\/legal-documents\/readiness/, 'must verify /legal-documents/readiness');
+
+  const runGuard = workflowStepRunner(
+    CLOUDFLARE_API_CONTAINER,
+    'deploy',
+    'Guard required Cloudflare Containers credentials',
+    {},
+  );
+  const validAccount = 'a'.repeat(32);
+  const missingToken = runGuard([], {
+    LANE: 'preview',
+    REF_NAME: 'main',
+    CLOUDFLARE_API_TOKEN: '',
+    CLOUDFLARE_ACCOUNT_ID: validAccount,
+  });
+  assert.equal(missingToken.status, 1, 'guard must fail when CLOUDFLARE_CONTAINERS_API_TOKEN is missing');
+  assert.match(missingToken.out, /CLOUDFLARE_API_TOKEN/);
+
+  const badLane = runGuard([], {
+    LANE: 'production',
+    REF_NAME: 'main',
+    CLOUDFLARE_API_TOKEN: 'tok',
+    CLOUDFLARE_ACCOUNT_ID: validAccount,
+  });
+  assert.equal(badLane.status, 1, 'guard must reject production lane until Phase 4 unlocks it');
+
+  const badRef = runGuard([], {
+    LANE: 'preview',
+    REF_NAME: 'feat/untrusted',
+    CLOUDFLARE_API_TOKEN: 'tok',
+    CLOUDFLARE_ACCOUNT_ID: validAccount,
+  });
+  assert.equal(badRef.status, 1, 'guard must reject non-main/non-preview branches');
+
+  const badAccount = runGuard([], {
+    LANE: 'preview',
+    REF_NAME: 'main',
+    CLOUDFLARE_API_TOKEN: 'tok',
+    CLOUDFLARE_ACCOUNT_ID: 'not-hex',
+  });
+  assert.equal(badAccount.status, 1, 'guard must reject malformed Cloudflare account ID');
+
+  const validGuard = runGuard([], {
+    LANE: 'preview',
+    REF_NAME: 'main',
+    CLOUDFLARE_API_TOKEN: 'tok',
+    CLOUDFLARE_ACCOUNT_ID: validAccount,
+  });
+  assert.equal(validGuard.status, 0, validGuard.out);
+
+  assertNoInlineRunExpressions(w, CLOUDFLARE_API_CONTAINER);
 });

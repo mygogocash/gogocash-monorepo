@@ -185,6 +185,30 @@ test("buildContainerEnv forwards only allowlisted runtime keys and fails closed 
     JWT_ADMIN_SECRET: "stub-admin-jwt-secret",
   });
   assert.equal("MAINTENANCE_WRITES_FROZEN_ENABLED" in withoutFreeze, false);
+  assert.equal("CLOUDFLARE_GIT_COMMIT_SHA" in forwarded, false);
+
+  // Full 40-hex WORKER_COMMIT populates lowercase CLOUDFLARE_GIT_COMMIT_SHA;
+  // CLOUDFLARE_APPLICATION_ID stays runtime-injected only and is never forwarded.
+  const fullCommit = "A".repeat(40);
+  const attested = buildContainerEnv({
+    DATA_STORE: "postgres",
+    POSTGRES_URL: "stub-postgres-url",
+    JWT_SECRET: "stub-jwt-secret",
+    JWT_ADMIN_SECRET: "stub-admin-jwt-secret",
+    CLOUDFLARE_DEPLOYMENT_ENVIRONMENT: "preview",
+    CLOUDFLARE_APPLICATION_ID: "must-not-override-runtime",
+    WORKER_COMMIT: fullCommit,
+  });
+  assert.equal(attested.CLOUDFLARE_DEPLOYMENT_ENVIRONMENT, "preview");
+  assert.equal(attested.CLOUDFLARE_GIT_COMMIT_SHA, "a".repeat(40));
+  assert.equal("CLOUDFLARE_APPLICATION_ID" in attested, false);
+  assert.equal(
+    (CONTAINER_FORWARDED_ENV_KEYS as readonly string[]).includes(
+      "CLOUDFLARE_APPLICATION_ID",
+    ),
+    false,
+    "CLOUDFLARE_APPLICATION_ID must stay runtime-injected by Cloudflare Containers",
+  );
 });
 
 test("selectInstanceName and listInstanceNames align for single and pooled modes", () => {

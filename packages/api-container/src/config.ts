@@ -29,6 +29,7 @@ const MIN_READY_TIMEOUT_MS = 5_000;
 const MAX_READY_TIMEOUT_MS = 120_000;
 
 const WORKER_COMMIT_PATTERN = /^[0-9a-fA-F._-]{7,64}$/;
+const FULL_GIT_REVISION_PATTERN = /^[0-9a-f]{40}$/i;
 
 /**
  * Explicit allowlist of runtime environment variables forwarded from the Worker
@@ -44,7 +45,8 @@ export const CONTAINER_FORWARDED_ENV_KEYS = Object.freeze([
   "MONGO_URI",
   "APP_ENV",
   "RELEASE_COMMIT_SHA",
-  "RAILWAY_GIT_COMMIT_SHA",
+  "CLOUDFLARE_DEPLOYMENT_ENVIRONMENT",
+  "CLOUDFLARE_GIT_COMMIT_SHA",
   // Public origins & CORS
   "API_BASE_URL",
   "ADMIN_APP_URL",
@@ -245,6 +247,13 @@ export function buildContainerEnv(env: WorkerEnv): Record<string, string> {
   const commit = normalizeWorkerCommit(env.WORKER_COMMIT);
   if (commit && !out.RELEASE_COMMIT_SHA) {
     out.RELEASE_COMMIT_SHA = commit;
+  }
+  if (
+    commit &&
+    FULL_GIT_REVISION_PATTERN.test(commit) &&
+    !out.CLOUDFLARE_GIT_COMMIT_SHA
+  ) {
+    out.CLOUDFLARE_GIT_COMMIT_SHA = commit.toLowerCase();
   }
 
   const missing: string[] = [];
