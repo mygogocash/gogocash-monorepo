@@ -5919,6 +5919,11 @@ test('preview repin is the only Railway write and fails closed', () => {
     /RAILWAY_EXPECTED_PREVIEW_APP_IMAGE:.*outputs\.app_image_ref/,
     'the authorized digest must come from this run’s scanned evidence output',
   );
+  assert.match(
+    stripComments(repin),
+    /^\s+APP_WEB_URL:\s*https:\/\/gogocash-app-preview-preview\.up\.railway\.app\s*$/m,
+    'repin must verify the direct Railway origin now that preview.gogocash.co routes to Cloudflare Workers',
+  );
 
   // The publish job stays write-free: its only railway mention may be the
   // repin wiring in its outputs block, never a CLI or API call.
@@ -14440,12 +14445,27 @@ test('postgres-restore-drill.yml verifies encrypted R2 backups offline in throwa
   assert.doesNotMatch(w, /POSTGRES_BACKUP_URI|POSTGRES_MIGRATE_URL|POSTGRES_URL/, 'restore drill must never receive live Neon DB credentials');
   assert.match(w, /--drill-offline/, 'must run offline table-floor drill against throwaway PG 19');
   assert.match(w, /--output json/, 'archive selection must aggregate across paginated S3 results in JSON');
-  assert.match(w, /BACKUP_LABEL: neon-depot/, 'scheduled restore drill must verify Depot-owned Neon archives');
-  assert.match(w, /if: github\.event_name == 'schedule' \|\| github\.ref == 'refs\/heads\/main'/, 'restore drill must reject manual dispatch from non-main branches');
-  assert.match(w, /ref: main/, 'restore drill checkout must pin main');
+  assert.match(w, /BACKUP_LABEL: depot-neon/, 'scheduled restore drill must verify Depot-owned Neon archives (disjoint from legacy neon- prefix)');
   assertNoInlineRunExpressions(w, POSTGRES_RESTORE_DRILL);
 
   const drillJob = jobBlock(w, 'restore-drill');
+  const activeDrillJob = stripComments(drillJob);
+  const mainOnlyConditionRe = /^ {4}if: github\.event_name == 'schedule' \|\| github\.ref == 'refs\/heads\/main'$/m;
+  assert.match(activeDrillJob, mainOnlyConditionRe, 'restore drill job must enforce schedule-or-main condition');
+  assert.doesNotMatch(
+    stripComments(drillJob.replace(/^( {4}if: .*)$/m, '    # $1')),
+    mainOnlyConditionRe,
+    'commenting out the restore-drill job condition must fail this guard',
+  );
+  const checkoutStep = activeDrillJob.match(/^ {6}- uses: actions\/checkout@[^\n]+(?:\n {8}[^\n]*|\n)*/m)?.[0] ?? '';
+  const exactMainRefRe = /^ {10}ref: main$/m;
+  assert.match(checkoutStep, exactMainRefRe, 'restore drill checkout must pin exact ref: main');
+  assert.doesNotMatch(
+    checkoutStep.replace(/^ {10}ref: main$/m, '          ref: main-untrusted'),
+    exactMainRefRe,
+    'checkout ref guard must reject untrusted main-* branch prefixes',
+  );
+
   const cleanupStep = stepBlock(drillJob, 'Remove downloaded PII archive');
   assert.match(cleanupStep, /^ {8}if: \$\{\{ always\(\) \}\}\s*$/m, 'PII cleanup step must run under if: always()');
   assert.match(cleanupStep, /shred -u/, 'PII cleanup step must shred downloaded archive');
@@ -14459,14 +14479,30 @@ test('postgres-backup.yml runs daily encrypted Neon pg_dump 19 -> R2 on Depot wi
   assert.match(w, /^permissions:\n {2}contents: read$/m, 'must stay contents: read');
   assert.match(w, /cron: "0 17 \* \* \*"/, 'must run daily at 17:00 UTC (00:00 Asia/Bangkok)');
   assert.match(w, /cancel-in-progress: false/, 'must not cancel an active backup upload mid-flight');
-  assert.match(w, /BACKUP_LABEL: neon-depot/, 'must namespace Depot archives distinctly from legacy Railway archives');
-  assert.match(w, /if: github\.event_name == 'schedule' \|\| github\.ref == 'refs\/heads\/main'/, 'must refuse manual dispatch from non-main branches');
-  assert.match(w, /ref: main/, 'must pin checkout to main so branch code cannot read backup secrets');
+  assert.match(w, /BACKUP_LABEL: depot-neon/, 'must namespace Depot archives distinctly from legacy Railway neon- prefix');
   assert.match(w, /AWSCLI_VERSION: "2\.22\.35"/, 'must pin aws-cli to R2-safe 2.22.35');
   assert.match(w, /sha256sum -c -/, 'must verify aws-cli archive SHA-256 before extraction');
   assert.match(w, /POSTGRES_BACKUP_R2_WRITE_ACCESS_KEY_ID/, 'backup producer must use dedicated write-scoped R2 credential name');
   assert.match(w, /bash scripts\/backup\/postgres-r2-backup\.sh --dump/, 'must invoke the tested backup producer script');
   assertNoInlineRunExpressions(w, POSTGRES_BACKUP);
+
+  const backupJob = jobBlock(w, 'backup');
+  const activeBackupJob = stripComments(backupJob);
+  const mainOnlyConditionRe = /^ {4}if: github\.event_name == 'schedule' \|\| github\.ref == 'refs\/heads\/main'$/m;
+  assert.match(activeBackupJob, mainOnlyConditionRe, 'backup job must enforce schedule-or-main condition');
+  assert.doesNotMatch(
+    stripComments(backupJob.replace(/^( {4}if: .*)$/m, '    # $1')),
+    mainOnlyConditionRe,
+    'commenting out the backup job condition must fail this guard',
+  );
+  const backupCheckoutStep = activeBackupJob.match(/^ {6}- uses: actions\/checkout@[^\n]+(?:\n {8}[^\n]*|\n)*/m)?.[0] ?? '';
+  const exactMainRefRe = /^ {10}ref: main$/m;
+  assert.match(backupCheckoutStep, exactMainRefRe, 'backup checkout must pin exact ref: main');
+  assert.doesNotMatch(
+    backupCheckoutStep.replace(/^ {10}ref: main$/m, '          ref: main-untrusted'),
+    exactMainRefRe,
+    'backup checkout ref guard must reject untrusted main-* branch prefixes',
+  );
 
   const runGuard = workflowStepRunner(POSTGRES_BACKUP, 'backup', 'Guard required Postgres backup secrets', {});
   const missingKey = runGuard([], {

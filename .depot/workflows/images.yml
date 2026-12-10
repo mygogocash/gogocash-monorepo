@@ -444,6 +444,8 @@ jobs:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_PREVIEW_WRITE_TOKEN }}
           RAILWAY_EXPECTED_PREVIEW_APP_IMAGE: ${{ needs.publish.outputs.app_image_ref }}
           RELEASE_COMMIT_SHA: ${{ github.sha }}
+          # Verify Railway's direct origin; preview.gogocash.co routes to Cloudflare Workers.
+          APP_WEB_URL: https://gogocash-app-preview-preview.up.railway.app
         run: |
           set -euo pipefail
           if [ -z "${RAILWAY_TOKEN:-}" ]; then

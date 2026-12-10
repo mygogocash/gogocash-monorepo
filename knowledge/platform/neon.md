@@ -1,39 +1,38 @@
 ---
 type: Policy
-title: Neon Postgres (decided, not live)
-description: The database will move to Neon Postgres in Singapore. Nothing has moved yet. The project's state and the rules for touching it.
+title: Neon Postgres (live)
+description: Production and preview run on Neon PostgreSQL 19 in AWS Singapore. Rules for credentials, migrations, and the Railway Mongo rollback copy.
 tags: [audience:internal, platform, money-path]
-timestamp: 2026-12-07T00:00:00Z
+timestamp: 2026-12-10T00:00:00Z
 ---
 
-# Neon Postgres (decided, not live)
+# Neon Postgres (live)
 
-**Nothing has moved in production.** Production still runs on Railway MongoDB
-`rs0`, while Stage 1 sits at `78.1%` (`44` files / `543` calls left) and `78`
-SQL tables (`0001`–`0042`) are in the repo (not yet applied to Neon). See
-[mongo-ops](./mongo-ops.md) and [backups](./backups.md) for the database that
-is live today.
+**Production and preview are live on Neon PostgreSQL 19** (AWS Singapore,
+project `gogocash`). Cutover completed in Dec 2026 with `DATA_STORE=postgres`
+and `POSTGRES_PRODUCTION_ENABLED=1` active on `gogocash-api` and
+`gogocash-worker`. Railway MongoDB `rs0` (`MongoDB` / `mongo-preview`) is kept
+warm for rollback only during the soak window. See
+[production-cutover-status](../delivery/production-cutover-status.md),
+[environments](../delivery/environments.md), and [backups](./backups.md).
 
-On 14 Nov 2026 the founder decided that the database moves to Neon Postgres in
-Singapore, in one rehearsed switch behind a data-access layer, with the API
-unchanged (`#2137`). On **7 Dec 2026**, the founder approved the fast-track
-execution plan **`1A 2A 3A 4A`** in
-[fast-track-plan.md](../../docs/migration/fast-track-plan.md) (running Neon PG
-19 alongside Customer Web → Cloudflare Workers `#6394`, switching Postgres
-adapters to direct `pg` + shared core-table repos, and fast-tracking the
-remaining 44 Stage 1 files). How a module moves behind that layer:
+On 14 Nov 2026 the founder decided to move the database to Neon Postgres in
+Singapore behind a data-access layer (`#2137`). On **7 Dec 2026**, the founder
+approved the fast-track execution plan **`1A 2A 3A 4A`** in
+[fast-track-plan.md](../../docs/migration/fast-track-plan.md). How modules stay
+behind the data-access layer:
 [data-access-pattern](../practice/data-access-pattern.md).
 
-## State of the Neon project (set up 14 Nov 2026)
+## State of the Neon project (live Dec 2026)
 
-- 21 Nov 2026: Fronk decided to re-create the project at PostgreSQL 19 (#6864); until then this section describes the 18.7 project.
 - Project `gogocash`, in AWS Singapore.
-- PostgreSQL 18.7.
-- Two branches, `production` and `preview`. Both are protected.
-- `preview` is the default branch, so anything that names no branch lands on it.
-- Each branch has its own password.
-- Autoscaling is set from 0.25 to 1 CU.
-- Both branches are empty.
+- **PostgreSQL 19** (re-created per `#6864`).
+- Two protected branches: `production` (default/live) and `preview`.
+- Each branch uses dedicated role credentials (`neondb_owner` for migrations;
+  runtime app role `gogocash_api_rw` with DML grants).
+- Automated offsite backups run via `.depot/workflows/postgres-backup.yml`
+  (`BACKUP_LABEL: depot-neon`, AES-256-GCM encrypted to private Cloudflare R2)
+  and are verified weekly by `.depot/workflows/postgres-restore-drill.yml`.
 
 ## Rules
 
@@ -41,34 +40,34 @@ remaining 44 Stage 1 files). How a module moves behind that layer:
    any agent, CI job or preview service. A key cannot be scoped below the
    project, so it could branch `production`. Do not run `neon login`,
    `neon init` or `neon deploy` for this project.
-2. **The `preview` connection string only**, and none before the #3663
-   credential reset is posted as done.
-3. **No `production` connection string leaves Neon before the switch.** Its
-   passwords are reset at the switch.
-4. **No child branch of `production`** once it holds members, except by the
+2. **Branch-scoped direct connection strings only** — preview migration URLs stay
+   scoped to `preview`; production migration/backup URLs stay scoped to
+   `production` / `main` in Depot CI secrets and never touch PR branches.
+3. **Never auto-apply production DDL on push.** `.depot/workflows/postgres-migrate.yml`
+   runs a dry-run drift gate on `production` pushes and requires explicit
+   `main`-only manual `apply` with exact `confirm_target=<host>/<database>`.
+4. **No child branch of `production`** holding member data, except by the
    founder for a restore.
-5. **Schema reaches `preview` through the migration runner** (see "The
-   migration runner" below). Never through a branch reset or a restore.
-6. **Synthetic data only** until the privacy notice is published and the data
-   processing agreement is signed.
-7. **Better Auth stays off** on both branches, and nobody runs the console's
-   "Copy prompt" set-ups for this project. Sign-in keeps its present design
-   through the move (the founder's answer of 14 Nov 2026, call D12 in the Plan).
-8. **One exception:** a throwaway Neon project, with a key scoped to that
-   project only, for the restart test and the timed copy. It holds synthetic
-   data and is deleted after.
+5. **Schema reaches `preview` and `production` through the migration runner**
+   (see "The migration runner" below). Never through a branch reset or a
+   restore.
+6. **Better Auth stays off** on both branches, and nobody runs the console's
+   "Copy prompt" set-ups for this project. Admin sign-in uses Cloudflare Access
+   (Google Workspace / Passkey) plus the API's allowlist/session exchange;
+   customer sign-in keeps its existing backend session architecture.
+7. **One exception:** a throwaway Neon project, with a key scoped to that
+   project only, for isolated testing with synthetic data and deletion after.
 
-Every production step keeps its own go from the founder. Approving the plan did
-not approve any of them.
+Every production DDL apply or destructive cutover step keeps its own explicit
+go from the founder.
 
 ## The migration runner
 
 Schema reaches a Postgres database through a small runner of our own, not
-Prisma Migrate (decided on #6529, built in #6408 PR C). It is built and tested
-on a throwaway PostgreSQL. **It has not run against Neon.** The first run on
-`preview` is Part 5 step 2 of the #6529 Plan, and any run against a Neon branch
-needs the founder's go. A run against `production` also needs
-`POSTGRES_PRODUCTION_ENABLED=1`, as the app does.
+Prisma Migrate (decided on #6529, built in #6408 PR C). Preview pushes
+auto-apply pending migrations via `.depot/workflows/postgres-migrate.yml`;
+production runs require `POSTGRES_PRODUCTION_ENABLED=1` and explicit founder
+dispatch with `--confirm-target=<host>/<database>`.
 
 What it does:
 

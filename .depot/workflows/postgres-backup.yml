@@ -23,9 +23,10 @@ concurrency:
 env:
   AWSCLI_VERSION: "2.22.35"
   AWSCLI_X86_64_SHA256: "8119ccf67de875f39d386abea986738fa710be57e20d4df66fa99c7f7fd09997"
-  # Distinct label from legacy Railway postgres-backup ("neon") so concurrent
-  # runs cannot collide and postgres-restore-drill.yml proves Depot ownership.
-  BACKUP_LABEL: neon-depot
+  # Disjoint prefix from legacy Railway postgres-backup ("neon") so neither
+  # prefix overlaps (postgres/depot-neon-* vs postgres/neon-*), preventing
+  # collisions and ensuring rollback selectors never cross-match.
+  BACKUP_LABEL: depot-neon
 
 jobs:
   backup:

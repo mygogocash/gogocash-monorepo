@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   APP_SERVICE_NAME,
+  DEFAULT_RAILWAY_APP_WEB_URL,
   REPIN_MUTATION,
   assertPinnedSource,
   assertRuntimeReleaseMarker,
@@ -328,4 +329,12 @@ test("fetched runtime manifest carries the response headers into the marker chec
     () => assertRuntimeReleaseMarker(manifest, releaseSha, served),
     /not served by Railway/,
   );
+});
+
+test("default Railway runtime verification origin targets Railway directly instead of Cloudflare Worker custom domain", () => {
+  assert.equal(
+    DEFAULT_RAILWAY_APP_WEB_URL,
+    "https://gogocash-app-preview-preview.up.railway.app",
+  );
+  assert.doesNotMatch(DEFAULT_RAILWAY_APP_WEB_URL, /preview\.gogocash\.co/);
 });

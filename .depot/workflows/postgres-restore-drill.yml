@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       archive_key:
-        description: "Exact R2 key, e.g. postgres/neon-depot-2026-12-10T170000Z.dump.enc"
+        description: "Exact R2 key, e.g. postgres/depot-neon-2026-12-10T170000Z.dump.enc"
         required: false
         type: string
 
@@ -26,7 +26,7 @@ env:
   AWS_DEFAULT_REGION: auto
   AWS_REQUEST_CHECKSUM_CALCULATION: when_required
   AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
-  BACKUP_LABEL: neon-depot
+  BACKUP_LABEL: depot-neon
   MAX_ARCHIVE_AGE_HOURS: "36"
 
 jobs:
