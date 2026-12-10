@@ -92,7 +92,8 @@ jobs:
       - name: Install PostgreSQL 19 (PGDG) when absent
         run: |
           set -euo pipefail
-          if [ -x "$HOME/.cache/gogocash-pg19/pgsql/bin/postgres" ] || [ -x "/usr/lib/postgresql/19/bin/postgres" ]; then
+          pg19_sys_bin="${PG19_SYSTEM_BIN:-/usr/lib/postgresql/19/bin}"
+          if [ -x "$HOME/.cache/gogocash-pg19/pgsql/bin/postgres" ] || [ -x "${pg19_sys_bin}/postgres" ]; then
             echo "PostgreSQL 19 binaries already present."
             exit 0
           fi

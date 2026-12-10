@@ -14227,13 +14227,55 @@ test('cloudflare-workers.yml deploys admin and customer-web Workers on lane push
   assert.match(w, /RUNNER_TEMP\}\/wrangler-admin-/, 'admin deploy must write ephemeral wrangler config in RUNNER_TEMP');
   assert.match(w, /RUNNER_TEMP\}\/wrangler-customer-web-/, 'customer-web deploy must write ephemeral wrangler config in RUNNER_TEMP');
 
-  const adminJob = jobBlock(w, 'deploy-admin');
-  const guardStep = stepBlock(adminJob, 'Guard required Cloudflare credentials');
-  assert.match(guardStep, /CF_ACCESS_CLIENT_ID/, 'admin guard must check Access client ID before deploy');
-  assert.match(guardStep, /CF_ACCESS_CLIENT_SECRET/, 'admin guard must check Access client secret before deploy');
-  assert.match(guardStep, /CF_ACCESS_AUD_PRODUCTION/, 'admin guard must validate lane AUD before deploy');
+  const runAdminGuard = workflowStepRunner(
+    CLOUDFLARE_WORKERS,
+    'deploy-admin',
+    'Guard required Cloudflare credentials',
+    {},
+  );
+  const validAud = 'a'.repeat(64);
+  const missingSecret = runAdminGuard([], {
+    LANE: 'production',
+    CLOUDFLARE_API_TOKEN: 'tok',
+    CLOUDFLARE_ACCOUNT_ID: 'acc',
+    CF_ACCESS_CLIENT_ID: 'cid',
+    CF_ACCESS_CLIENT_SECRET: '',
+    CF_ACCESS_AUD_PREVIEW: validAud,
+    CF_ACCESS_AUD_PRODUCTION: validAud,
+  });
+  assert.equal(missingSecret.status, 1, 'admin guard must fail when Access secret is missing');
+  assert.match(missingSecret.out, /CF_ACCESS_CLIENT_SECRET/);
+
+  const missingProdAud = runAdminGuard([], {
+    LANE: 'production',
+    CLOUDFLARE_API_TOKEN: 'tok',
+    CLOUDFLARE_ACCOUNT_ID: 'acc',
+    CF_ACCESS_CLIENT_ID: 'cid',
+    CF_ACCESS_CLIENT_SECRET: 'csec',
+    CF_ACCESS_AUD_PREVIEW: validAud,
+    CF_ACCESS_AUD_PRODUCTION: '',
+  });
+  assert.equal(missingProdAud.status, 1, 'admin guard must reject missing production AUD even when preview AUD is set');
+  assert.match(missingProdAud.out, /CLOUDFLARE_ACCESS_AUD_PRODUCTION/);
+
+  const validAdminGuard = runAdminGuard([], {
+    LANE: 'production',
+    CLOUDFLARE_API_TOKEN: 'tok',
+    CLOUDFLARE_ACCOUNT_ID: 'acc',
+    CF_ACCESS_CLIENT_ID: 'cid',
+    CF_ACCESS_CLIENT_SECRET: 'csec',
+    CF_ACCESS_AUD_PREVIEW: '',
+    CF_ACCESS_AUD_PRODUCTION: validAud,
+  });
+  assert.equal(validAdminGuard.status, 0, validAdminGuard.out);
 
   const webJob = jobBlock(w, 'deploy-customer-web');
+  const webGuardStep = stepBlock(webJob, 'Guard required Cloudflare credentials');
+  assert.doesNotMatch(
+    webGuardStep,
+    /CF_ACCESS_CLIENT_ID|CF_ACCESS_AUD/,
+    'customer-web guard must not require admin Cloudflare Access credentials or AUD',
+  );
   const liveStep = stepBlock(webJob, 'Verify live customer-web Worker commit');
   assert.match(liveStep, /\[ "\$root_code" = "200" \]/, 'customer-web live verification must reject root 404');
   assert.match(liveStep, /\[ "\$manifest_code" = "200" \]/, 'customer-web live verification must require env-manifest.json HTTP 200');
@@ -14267,17 +14309,35 @@ test('postgres-specs.yml runs nightly full PG 19 suite and rejects unexpected PG
     curl: ['touch /tmp/pgdg.asc'],
     gpg: ['printf "fpr:::::::::%s:\\n" "$FAKE_PGDG_FPR"'],
   });
-  const badKey = runInstall([], {
-    HOME: '/nonexistent-home-pg19-test',
-    FAKE_PGDG_FPR: '0000000000000000000000000000000000000000',
-  });
-  assert.notEqual(badKey.status, 0, 'unexpected PGDG signing key must abort installation');
-  assert.match(badKey.out, /Unexpected PGDG signing key fingerprint/);
-  assert.equal(
-    badKey.calls.some((call) => call.includes('apt-get install') || call.includes('apt.postgresql.org.asc')),
-    false,
-    'must not install key or packages when fingerprint mismatches',
-  );
+  const pgTmp = mkdtempSync(join(tmpdir(), 'pg19-present-'));
+  try {
+    const fakePg = join(pgTmp, 'postgres');
+    writeFileSync(fakePg, '#!/bin/sh\nexit 0\n');
+    chmodSync(fakePg, 0o755);
+
+    const alreadyInstalled = runInstall([], {
+      HOME: '/nonexistent-home-pg19-test',
+      PG19_SYSTEM_BIN: pgTmp,
+      FAKE_PGDG_FPR: '0000000000000000000000000000000000000000',
+    });
+    assert.equal(alreadyInstalled.status, 0, alreadyInstalled.out);
+    assert.deepEqual(alreadyInstalled.calls, [], 'must skip install when PG 19 is already present');
+
+    const badKey = runInstall([], {
+      HOME: '/nonexistent-home-pg19-test',
+      PG19_SYSTEM_BIN: '/nonexistent-sys-pg19-test',
+      FAKE_PGDG_FPR: '0000000000000000000000000000000000000000',
+    });
+    assert.notEqual(badKey.status, 0, 'unexpected PGDG signing key must abort installation');
+    assert.match(badKey.out, /Unexpected PGDG signing key fingerprint/);
+    assert.equal(
+      badKey.calls.some((call) => call.includes('apt-get install') || call.includes('apt.postgresql.org.asc')),
+      false,
+      'must not install key or packages when fingerprint mismatches',
+    );
+  } finally {
+    rmSync(pgTmp, { recursive: true, force: true });
+  }
 });
 
 test('postgres-migrate.yml fails production push on pending migrations, never falls back across lanes, and never auto-applies prod', () => {

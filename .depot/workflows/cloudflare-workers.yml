@@ -403,36 +403,17 @@ jobs:
 
       - name: Guard required Cloudflare credentials
         env:
-          LANE: ${{ needs.plan.outputs.lane }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CF_ACCESS_CLIENT_ID: ${{ secrets.CLOUDFLARE_ACCESS_CLIENT_ID }}
-          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CLOUDFLARE_ACCESS_CLIENT_SECRET }}
-          CF_ACCESS_AUD_PREVIEW: ${{ vars.CLOUDFLARE_ACCESS_AUD_PREVIEW }}
-          CF_ACCESS_AUD_PRODUCTION: ${{ vars.CLOUDFLARE_ACCESS_AUD_PRODUCTION }}
         run: |
           set -euo pipefail
-          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID CF_ACCESS_CLIENT_ID CF_ACCESS_CLIENT_SECRET; do
+          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID; do
             if [ -z "${!name:-}" ]; then
               echo "::error::Missing required Cloudflare secret: ${name} (scoped to cloudflare-workers.yml)."
               exit 1
             fi
           done
-          if [ "$LANE" = "production" ]; then
-            aud="${CF_ACCESS_AUD_PRODUCTION:-}"
-            aud_var="CLOUDFLARE_ACCESS_AUD_PRODUCTION"
-          elif [ "$LANE" = "preview" ]; then
-            aud="${CF_ACCESS_AUD_PREVIEW:-}"
-            aud_var="CLOUDFLARE_ACCESS_AUD_PREVIEW"
-          else
-            echo "::error::Unsupported lane: ${LANE}"
-            exit 1
-          fi
-          if ! printf '%s' "$aud" | grep -Eq '^[0-9a-f]{64}$'; then
-            echo "::error::Missing or invalid Depot variable ${aud_var} (must be 64-character lowercase hex)."
-            exit 1
-          fi
-          echo "Cloudflare Workers credentials and Access config present for ${LANE}; values omitted."
+          echo "Cloudflare Workers credentials present; values omitted."
 
       - name: Run customer-web Worker pre-deploy parity gate
         run: node scripts/worker-deploy-gate.mjs --pre-deploy
