@@ -8,14 +8,19 @@ import {
   CONTAINER_FORWARDED_ENV_KEYS,
   ContainerEnvError,
   DEFAULT_INSTANCE_NAME,
+  DEFAULT_INSTANCE_TYPE,
   MAX_INACTIVITY_TIMEOUT_MS,
   MAX_POOL_SIZE,
   MIN_INACTIVITY_TIMEOUT_MS,
   buildContainerEnv,
+  computeContainerEnvFingerprint,
   isKeepWarmEnabled,
   listInstanceNames,
+  normalizeImageDigest,
   normalizeWorkerCommit,
+  parseContainerRole,
   parseInactivityTimeoutMs,
+  parseInstanceType,
   parsePoolSize,
   parseReadyTimeoutMs,
   selectInstanceName,
@@ -34,7 +39,7 @@ function parseJsonc(raw: string): Record<string, unknown> {
   return JSON.parse(withoutComments) as Record<string, unknown>;
 }
 
-test("wrangler.jsonc stays route-free, secret-free, APAC-constrained, and points at apps/api/Dockerfile", () => {
+test("wrangler.jsonc stays route-free, secret-free, uses durable_object scheduling, and points at apps/api/Dockerfile", () => {
   const raw = fs.readFileSync(
     path.join(PACKAGE_ROOT, "wrangler.jsonc"),
     "utf8",
@@ -67,21 +72,37 @@ test("wrangler.jsonc stays route-free, secret-free, APAC-constrained, and points
   const containers = cfg.containers as Array<Record<string, unknown>>;
   assert.equal(Array.isArray(containers) && containers.length === 1, true);
   const container = containers[0];
+  assert.equal(container.name, "gogocash-api-preview-do");
   assert.equal(container.class_name, "ApiContainer");
-  assert.equal(container.scheduling_policy, "default");
-  assert.equal(container.instance_type, "standard-1");
-  assert.equal(container.image, "../../apps/api/Dockerfile");
-  assert.equal(container.image_build_context, "../..");
+  assert.equal(container.scheduling_policy, "durable_object");
   assert.equal(
-    Number(container.max_instances) >= MAX_POOL_SIZE,
-    true,
-    "wrangler.jsonc max_instances must cover MAX_POOL_SIZE so keep-warm never exceeds capacity",
+    "constraints" in container,
+    false,
+    "durable_object scheduling policy must not carry deprecated constraints",
   );
-  assert.deepEqual(container.constraints, { regions: ["APAC"] });
+  assert.equal(
+    "instance_type" in container,
+    false,
+    "durable_object scheduling policy passes instance size at start() time",
+  );
+  const images = container.images as Record<string, Record<string, unknown>>;
+  assert.equal(images?.api?.dockerfile, "../../apps/api/Dockerfile");
+  assert.equal(images?.api?.build_context, "../..");
+
+  const exportsMap = cfg.exports as Record<string, Record<string, unknown>>;
+  assert.equal(exportsMap?.ApiContainer?.storage, "sqlite");
+  assert.equal(
+    exportsMap?.ApiContainer?.container,
+    container.name,
+    "exports.ApiContainer.container must reference the durable_object container name",
+  );
+
+  const vars = cfg.vars as Record<string, unknown>;
+  assert.equal(vars?.API_CONTAINER_INSTANCE_TYPE, DEFAULT_INSTANCE_TYPE);
 
   const resolvedDockerfile = path.resolve(
     PACKAGE_ROOT,
-    String(container.image),
+    String(images.api.dockerfile),
   );
   assert.equal(
     fs.existsSync(resolvedDockerfile),
@@ -256,4 +277,132 @@ test("numeric control settings clamp safely and validate worker commits", () => 
   assert.equal(isKeepWarmEnabled({ API_CONTAINER_KEEP_WARM: "0" }), false);
   assert.equal(normalizeWorkerCommit("e9957fdbcc"), "e9957fdbcc");
   assert.equal(normalizeWorkerCommit("bad commit!"), null);
+
+  assert.equal(parseInstanceType({}), DEFAULT_INSTANCE_TYPE);
+  assert.equal(
+    parseInstanceType({ API_CONTAINER_INSTANCE_TYPE: " STANDARD-2 " }),
+    "standard-2",
+  );
+  assert.throws(
+    () => parseInstanceType({ API_CONTAINER_INSTANCE_TYPE: "huge" }),
+    (err: unknown) =>
+      err instanceof ContainerEnvError &&
+      err.missingKeys.includes("API_CONTAINER_INSTANCE_TYPE"),
+  );
+
+  const validDigest = `sha256:${"a".repeat(64)}`;
+  assert.equal(
+    normalizeImageDigest(` SHA256:${"A".repeat(64)} `),
+    validDigest,
+  );
+  assert.equal(normalizeImageDigest("latest"), null);
+});
+
+test("computeContainerEnvFingerprint incorporates role, instanceType, and imageDigest", async () => {
+  const env = buildContainerEnv({
+    DATA_STORE: "postgres",
+    POSTGRES_URL: "stub-postgres-url",
+    JWT_SECRET: "stub-jwt-secret",
+    JWT_ADMIN_SECRET: "stub-admin-jwt-secret",
+  });
+  const digestA = `sha256:${"a".repeat(64)}`;
+  const digestB = `sha256:${"b".repeat(64)}`;
+  const fpA = await computeContainerEnvFingerprint(env, "api", "standard-1", digestA);
+  const fpB = await computeContainerEnvFingerprint(env, "api", "standard-1", digestB);
+  const fpSized = await computeContainerEnvFingerprint(env, "api", "standard-2", digestA);
+  assert.notEqual(fpA, fpB, "image digest change must invalidate fingerprint");
+  assert.notEqual(fpA, fpSized, "instance size change must invalidate fingerprint");
+});
+
+test("worker container role clamps pool size to 1, forwards production keys, and fails closed on unknown roles", () => {
+  assert.equal(parseContainerRole({}), "api");
+  assert.equal(parseContainerRole({ API_CONTAINER_ROLE: "worker" }), "worker");
+  assert.throws(
+    () => parseContainerRole({ API_CONTAINER_ROLE: "scheduler" }),
+    (err: unknown) =>
+      err instanceof ContainerEnvError &&
+      err.missingKeys.includes("API_CONTAINER_ROLE"),
+  );
+  // Single-owner scheduler invariant: worker role always clamps to 1 instance.
+  assert.equal(
+    parsePoolSize({
+      API_CONTAINER_ROLE: "worker",
+      API_CONTAINER_POOL_SIZE: "2",
+    }),
+    1,
+  );
+  assert.deepEqual(
+    listInstanceNames({
+      API_CONTAINER_ROLE: "worker",
+      API_CONTAINER_POOL_SIZE: "2",
+    }),
+    [DEFAULT_INSTANCE_NAME],
+  );
+
+  const prodKeys = [
+    "FIREBASE_SECONDARY_PROJECT_ID",
+    "FIREBASE_SECONDARY_SERVICE_ACCOUNT_JSON",
+    "POSTHOG_KEY",
+    "POSTHOG_LOGS_ENABLED",
+    "POSTHOG_TRACING_SAMPLE_RATE",
+    "RPC_URL_CELO",
+    "CONTRACT_WITHDRAW_ADDRESS_CELO",
+    "REVENUECAT_WEBHOOK_HMAC_SECRET",
+    "REVENUECAT_ACCEPTED_ENVIRONMENT",
+    "ADMOB_REWARDED_AD_UNIT_IDS",
+    "REWARDED_ADS_ENABLED",
+    "CASHBACK_LOCK_ENABLED",
+    "DAILY_POINTS_FENCE_ENABLED",
+    "CATALOGUE_DAILY_RUN_ENABLED",
+    "REFERRAL_BONUS_SETTLE_ENABLED",
+    "TELEGRAM_WEBHOOK_SECRET",
+  ] as const;
+  for (const key of prodKeys) {
+    assert.equal(
+      (CONTAINER_FORWARDED_ENV_KEYS as readonly string[]).includes(key),
+      true,
+      `production key ${key} must be allowlisted in CONTAINER_FORWARDED_ENV_KEYS`,
+    );
+  }
+
+  // PRIVATE_KEY_WITHDRAW is scoped strictly to active API deployments — never
+  // forwarded to worker containers or when withdrawal brakes are pulled.
+  const baseSecretEnv = {
+    DATA_STORE: "postgres",
+    POSTGRES_URL: "stub-postgres-url",
+    JWT_SECRET: "stub-jwt-secret",
+    JWT_ADMIN_SECRET: "stub-admin-jwt-secret",
+    PRIVATE_KEY_WITHDRAW: "stub-signing-key",
+  };
+  assert.equal(
+    buildContainerEnv({ ...baseSecretEnv, API_CONTAINER_ROLE: "api" })
+      .PRIVATE_KEY_WITHDRAW,
+    "stub-signing-key",
+  );
+  assert.equal(
+    "PRIVATE_KEY_WITHDRAW" in
+      buildContainerEnv({ ...baseSecretEnv, API_CONTAINER_ROLE: "worker" }),
+    false,
+    "worker role must never receive PRIVATE_KEY_WITHDRAW",
+  );
+  assert.equal(
+    "PRIVATE_KEY_WITHDRAW" in
+      buildContainerEnv({
+        ...baseSecretEnv,
+        API_CONTAINER_ROLE: "api",
+        WITHDRAWALS_ENABLED: "false",
+      }),
+    false,
+    "API container must drop PRIVATE_KEY_WITHDRAW when WITHDRAWALS_ENABLED=false",
+  );
+  assert.equal(
+    "PRIVATE_KEY_WITHDRAW" in
+      buildContainerEnv({
+        ...baseSecretEnv,
+        API_CONTAINER_ROLE: "api",
+        WITHDRAWAL_SETTLEMENTS_ENABLED: "false",
+      }),
+    false,
+    "API container must drop PRIVATE_KEY_WITHDRAW when WITHDRAWAL_SETTLEMENTS_ENABLED=false",
+  );
 });

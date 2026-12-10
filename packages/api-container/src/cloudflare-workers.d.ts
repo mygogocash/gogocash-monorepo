@@ -4,13 +4,17 @@ declare module "cloudflare:workers" {
   }
 
   export interface ContainerStartOptions {
+    image?: unknown;
+    instance?: string;
     enableInternet?: boolean;
+    entrypoint?: string[];
     env?: Record<string, string>;
   }
 
   export interface DurableObjectContainer {
     readonly running: boolean;
-    start(options?: ContainerStartOptions): void;
+    readonly images?: Readonly<Record<string, unknown>>;
+    start(options?: ContainerStartOptions): void | Promise<void>;
     destroy(reason?: string): Promise<void>;
     setInactivityTimeout(timeoutMs: number): Promise<void>;
     getTcpPort(port: number): ContainerTcpPort;

@@ -1,8 +1,8 @@
 {
-  // Cloudflare Containers harness for GoGoCash API (Phase 3).
+  // Cloudflare Containers harness for GoGoCash API (Phase 3 & 4).
   // Checked-in config stays route-free, secret-free, and placeholder-safe;
   // lane deploy scripts generate an ephemeral $RUNNER_TEMP config with target
-  // Worker name, commit SHA, and lane-scoped vars.
+  // Worker name, digest-pinned image, commit SHA, and lane-scoped vars.
   "name": "gogocash-api-preview",
   "main": "dist/worker.js",
   "compatibility_date": "2026-11-01",
@@ -13,16 +13,17 @@
   },
   "containers": [
     {
+      "name": "gogocash-api-preview-do",
       "class_name": "ApiContainer",
-      // `default` is the only scheduling policy that accepts `constraints.regions`
-      // (confirmed against Cloudflare docs and spikes/cf-container-tests).
-      "scheduling_policy": "default",
-      "image": "../../apps/api/Dockerfile",
-      "image_build_context": "../..",
-      "instance_type": "standard-1",
-      "max_instances": 2,
-      "constraints": {
-        "regions": ["APAC"]
+      // Durable Object-managed Containers colocate the Firecracker VM with the
+      // `apac-se` Durable Object in Singapore (~3 ms RTT to Neon ap-southeast-1,
+      // vs ~75 ms in Seoul under the deprecated `default` policy).
+      "scheduling_policy": "durable_object",
+      "images": {
+        "api": {
+          "dockerfile": "../../apps/api/Dockerfile",
+          "build_context": "../.."
+        }
       }
     }
   ],
@@ -37,10 +38,12 @@
   "exports": {
     "ApiContainer": {
       "type": "durable-object",
-      "storage": "sqlite"
+      "storage": "sqlite",
+      "container": "gogocash-api-preview-do"
     }
   },
   "vars": {
+    "API_CONTAINER_INSTANCE_TYPE": "standard-1",
     "API_CONTAINER_POOL_SIZE": "1",
     "API_CONTAINER_KEEP_WARM": "0",
     "API_CONTAINER_INACTIVITY_TIMEOUT_MS": "600000",
