@@ -419,7 +419,12 @@ export const PENDING_DELETION_READ_CAP = 500;
  * `deletion_follows_user_id`; the member's own row stands for it. If that
  * member cancels, the follower keeps its stamp until the nightly purge takes
  * it back, so it would sit on the list with a countdown and never be deleted
- * (review r1 on #8891, M1). A fresh object per read, so no store can share it.
+ * (review r1 on #8891, M1). The member's row leaves the list once the member
+ * is erased, and the nightly purge erases a merged account after its member.
+ * If that erasure fails a step, the purge retries it on a later night and the
+ * night's incomplete-erasure alert counts it, but meanwhile the merged account
+ * shows on no row (review r2 on #8891, L3). A fresh object per read, so no
+ * store can share it.
  */
 function pendingDeletionFilter(): Record<string, unknown> {
   return {
