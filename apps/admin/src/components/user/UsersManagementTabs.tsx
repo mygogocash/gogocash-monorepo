@@ -7,6 +7,8 @@ import { filterHiddenAdminItems } from "@/config/featureFlags";
  *  Admin-panel accounts/roles live under Admin Management (AdminManagementTabs). */
 const USERS_MANAGEMENT_NAV = [
   { label: "GoGoCash users", href: "/users" },
+  // Founder, 10 Dec 2026: members waiting for their account deletion.
+  { label: "Deletion requests", href: "/users/deletion-requests" },
   { label: "MyCashback users", href: "/users/mycashback" },
   // #2889: decide who owns a funded MyCashback account nobody is linked to.
   { label: "MyCashback contested", href: "/users/mycashback/contested" },
