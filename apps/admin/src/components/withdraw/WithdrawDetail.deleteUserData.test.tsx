@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -242,6 +243,73 @@ describe("WithdrawDetail > Delete user data reads the member summary (#4422)", (
       expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull(),
     );
     expect(screen.getByRole("button", { name: "Edit user" })).toBeDisabled();
+  });
+});
+
+/**
+ * The tab used to say "(mock)" and "When wired to a real backend", and listed
+ * conversion and withdrawal rows as removed, while the button already started
+ * a real deletion that keeps money records. The words below follow what the
+ * API does: the 30-day schedule (account-deletion-schedule.ts), the nightly
+ * purge in UserService.purgeDueAccountDeletions, no closure payout on the
+ * admin path, merged accounts following the kept one, and a cancel that only
+ * the member's own app session can make (POST /user/account-deletion/cancel).
+ */
+describe("WithdrawDetail > Delete user data says what the deletion does", () => {
+  const INTRO =
+    "Deletes this member's account the same way as deleting it in the app: their personal data is removed 30 days after the request.";
+  const WHAT_HAPPENS = [
+    "Removed after 30 days: their login, profile and contact details, saved bank accounts, and activity such as check-ins, saved items and support messages.",
+    "Kept: money records (cashback and withdrawals), without their personal details.",
+    "Not paid out: any balance left in their wallet. Ask them to withdraw it first.",
+    "Accounts merged into this one are deleted with it.",
+    "You can't cancel this here. Until the 30 days end, only the member can, by signing in to the app and tapping Keep my account.",
+  ];
+  const CANCEL_HINT =
+    "To cancel, the member signs in to the app and taps Keep my account before then. It can't be cancelled here.";
+
+  it("given no deletion has started > then the tab describes the real deletion, with no mock wording", async () => {
+    renderDetail();
+
+    await screen.findByPlaceholderText("DELETE");
+    expect(screen.getByText(INTRO)).toBeInTheDocument();
+    const list = screen.getByRole("list", { name: "What this deletion does" });
+    expect(
+      within(list)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual(WHAT_HAPPENS);
+    expect(document.body.textContent).not.toMatch(/mock|real backend/i);
+  });
+
+  it("given a deletion is scheduled > then the tab says only the member can cancel, in the app", async () => {
+    mocks.detail = memberDetail({
+      deletionRequestedAt: "2026-10-28T05:00:00.000Z",
+      deletionScheduledFor: "2026-11-27T05:00:00.000Z",
+      anonymizedAt: null,
+    });
+
+    renderDetail();
+
+    expect(await screen.findByText(CANCEL_HINT)).toBeInTheDocument();
+    expect(screen.getByText(INTRO)).toBeInTheDocument();
+  });
+
+  it("given the data was removed > then there is nothing left to cancel", async () => {
+    mocks.detail = memberDetail({
+      deletionRequestedAt: "2026-09-01T05:00:00.000Z",
+      deletionScheduledFor: "2026-10-01T05:00:00.000Z",
+      anonymizedAt: "2026-10-02T05:00:00.000Z",
+    });
+
+    renderDetail();
+
+    expect(
+      await screen.findByText(
+        "This member's personal data was removed on 02/10/2026. Money records are kept.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(CANCEL_HINT)).toBeNull();
   });
 });
 

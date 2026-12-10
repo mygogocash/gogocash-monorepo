@@ -2331,25 +2331,54 @@ const WithdrawDetail = () => {
                 <h2 className="text-lg font-semibold text-red-900 dark:text-red-200">
                   Delete user data
                 </h2>
+                {/* What the API does (#4066): the member flow's own 30-day
+                    schedule, then the nightly purge, which keeps money
+                    records. Pinned by WithdrawDetail.deleteUserData.test.tsx. */}
                 <p className="mt-1 text-sm text-red-800/90 dark:text-red-300/90">
-                  Permanently remove this user&apos;s personal data and activity
-                  from the admin view. When wired to a real backend, this should
-                  follow your retention policy and legal requirements.
+                  Deletes this member&apos;s account the same way as deleting it
+                  in the app: their personal data is removed 30 days after the
+                  request.
                 </p>
               </div>
 
               {deletionNotice ? (
-                <div className="rounded-lg border border-emerald-200 bg-emerald-50/80 px-4 py-3 text-sm text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">
-                  {deletionNotice}
+                <div className="space-y-1 rounded-lg border border-emerald-200 bg-emerald-50/80 px-4 py-3 text-sm text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">
+                  <p>{deletionNotice}</p>
+                  {/* Only the member's own session can cancel
+                      (POST /user/account-deletion/cancel); no admin route does. */}
+                  {!isUserDataDeleted ? (
+                    <p>
+                      To cancel, the member signs in to the app and taps Keep my
+                      account before then. It can&apos;t be cancelled here.
+                    </p>
+                  ) : null}
                 </div>
               ) : (
                 <>
-                  <ul className="list-inside list-disc space-y-1.5 text-sm text-gray-700 dark:text-gray-300">
-                    <li>Profile contacts, wallet, and login history (mock)</li>
+                  <ul
+                    aria-label="What this deletion does"
+                    className="list-disc space-y-1.5 pl-5 text-sm text-gray-700 dark:text-gray-300"
+                  >
                     <li>
-                      Conversion and withdrawal rows shown on this page (mock)
+                      <strong>Removed after 30 days:</strong> their login,
+                      profile and contact details, saved bank accounts, and
+                      activity such as check-ins, saved items and support
+                      messages.
                     </li>
-                    <li>Tracking link rows for this user (mock)</li>
+                    <li>
+                      <strong>Kept:</strong> money records (cashback and
+                      withdrawals), without their personal details.
+                    </li>
+                    <li>
+                      <strong>Not paid out:</strong> any balance left in their
+                      wallet. Ask them to withdraw it first.
+                    </li>
+                    <li>Accounts merged into this one are deleted with it.</li>
+                    <li>
+                      You can&apos;t cancel this here. Until the 30 days end,
+                      only the member can, by signing in to the app and tapping
+                      Keep my account.
+                    </li>
                   </ul>
                   <div>
                     <Label className="mb-1.5 block text-gray-800 dark:text-gray-200">
