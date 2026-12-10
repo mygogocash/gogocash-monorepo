@@ -257,6 +257,23 @@ test("CLI --drill-offline without --enc-path fails loudly with MISSING_BACKUP", 
   assert.match(res.stderr, /MISSING_BACKUP/);
 });
 
+test("CLI --drill-offline rejects invalid --max-age-hours (NaN / negative) loudly with INVALID_MAX_AGE", () => {
+  for (const bad of ["oops", "-1", "Infinity"]) {
+    const res = spawnSync(
+      process.execPath,
+      [
+        "scripts/backup/postgres-restore-drill.mjs",
+        "--drill-offline",
+        "--enc-path=/tmp/nonexistent.dump.enc",
+        `--max-age-hours=${bad}`,
+      ],
+      { encoding: "utf8" },
+    );
+    assert.notEqual(res.status, 0, `expected failure for --max-age-hours=${bad}`);
+    assert.match(res.stderr, /INVALID_MAX_AGE/);
+  }
+});
+
 test("DEFAULT_OFFLINE_TABLE_FLOORS pins core production Neon tables", () => {
   for (const table of [
     "schema_migrations",

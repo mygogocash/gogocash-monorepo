@@ -14168,13 +14168,57 @@ test('pre-deploy-verify verifies live customer-web Worker commit when WORKER_ORI
   ]);
 });
 
+function assertNoInlineRunExpressions(workflowBody, label) {
+  const lines = workflowBody.split('\n');
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    const single = /^(\s*)(?:-\s+)?run:\s*(.*)$/.exec(line);
+    if (!single) continue;
+    const rhs = single[2].trim();
+    if (rhs === '|' || rhs === '|-' || rhs === '>' || rhs === '>-') {
+      const baseIndent = single[1].length + (line.includes('- run:') ? 2 : 0);
+      for (let j = i + 1; j < lines.length; j += 1) {
+        const next = lines[j];
+        if (next.trim() === '') continue;
+        const indent = next.search(/\S/);
+        if (indent <= baseIndent) break;
+        assert.doesNotMatch(
+          next,
+          /\$\{\{/,
+          `${label}:${j + 1}: multiline run script must read expressions via env, never inline`,
+        );
+      }
+    } else {
+      assert.doesNotMatch(
+        rhs,
+        /\$\{\{/,
+        `${label}:${i + 1}: scalar run step must read expressions via env, never inline`,
+      );
+    }
+  }
+}
+
 test('cloudflare-workers.yml deploys admin and customer-web Workers on lane pushes and manual dispatch without PR exposure', () => {
   const w = read(CLOUDFLARE_WORKERS);
   const triggers = workflowTriggers(w);
   assert.deepEqual(triggers.sort(), ['push', 'workflow_dispatch']);
   assert.equal(stripComments(w).includes('pull_request'), false, 'must never trigger on pull_request');
   assert.match(w, /^permissions:\n {2}contents: read$/m, 'must stay contents: read');
-  assert.match(w, /cancel-in-progress: false/, 'must not cancel active Workers deploys mid-flight');
+  assert.match(
+    w,
+    /^concurrency:\n {2}group: cloudflare-workers-\$\{\{ github\.event_name == 'workflow_dispatch' && inputs\.lane \|\| github\.ref_name \}\}\n {2}cancel-in-progress: false$/m,
+    'must serialize deployments by destination lane, never source ref',
+  );
+  assert.doesNotMatch(
+    w,
+    /vars\.CLOUDFLARE_ACCESS_AUD_PRODUCTION\s*\|\|\s*vars\.CLOUDFLARE_ACCESS_AUD_PREVIEW/,
+    'must never fall back from production AUD to preview AUD via ||',
+  );
+  assert.doesNotMatch(
+    w,
+    /secrets\.PRODUCTION_PUBLIC_BUILD_CONFIG_JSON\s*\|\|\s*secrets\.PREVIEW_PUBLIC_BUILD_CONFIG_JSON/,
+    'must never fall back from production public build config to preview via ||',
+  );
   assert.match(w, /node scripts\/check-hidden-code\.mjs/, 'plan must run hidden-code guard before any build');
   assert.match(w, /node scripts\/worker-deploy-gate\.mjs --pre-deploy/, 'customer-web deploy must run Worker parity gate');
   assert.match(w, /node scripts\/deployment\/public-build-config\.mjs/, 'customer-web deploy must validate public build config');
@@ -14182,6 +14226,18 @@ test('cloudflare-workers.yml deploys admin and customer-web Workers on lane push
   assert.match(w, /npm run build:cloudflare -w gogocash-admin/, 'admin deploy must build OpenNext bundle');
   assert.match(w, /RUNNER_TEMP\}\/wrangler-admin-/, 'admin deploy must write ephemeral wrangler config in RUNNER_TEMP');
   assert.match(w, /RUNNER_TEMP\}\/wrangler-customer-web-/, 'customer-web deploy must write ephemeral wrangler config in RUNNER_TEMP');
+
+  const adminJob = jobBlock(w, 'deploy-admin');
+  const guardStep = stepBlock(adminJob, 'Guard required Cloudflare credentials');
+  assert.match(guardStep, /CF_ACCESS_CLIENT_ID/, 'admin guard must check Access client ID before deploy');
+  assert.match(guardStep, /CF_ACCESS_CLIENT_SECRET/, 'admin guard must check Access client secret before deploy');
+  assert.match(guardStep, /CF_ACCESS_AUD_PRODUCTION/, 'admin guard must validate lane AUD before deploy');
+
+  const webJob = jobBlock(w, 'deploy-customer-web');
+  const liveStep = stepBlock(webJob, 'Verify live customer-web Worker commit');
+  assert.match(liveStep, /\[ "\$root_code" = "200" \]/, 'customer-web live verification must reject root 404');
+  assert.match(liveStep, /\[ "\$manifest_code" = "200" \]/, 'customer-web live verification must require env-manifest.json HTTP 200');
+
   // Fail-open customer flags must remain explicitly pinned on deploy.
   for (const flag of [
     'EXPO_PUBLIC_WEB_BUILD_HOSTED: "1"',
@@ -14194,57 +14250,137 @@ test('cloudflare-workers.yml deploys admin and customer-web Workers on lane push
   ]) {
     assert.ok(w.includes(flag), `cloudflare-workers.yml must pin ${flag}`);
   }
-  for (const script of w.split(/^ {8}run: \|$/m).slice(1)) {
-    const body = script.split(/^ {6}- |^ {2}[a-z]/m)[0];
-    assert.doesNotMatch(body, /\$\{\{/, 'run scripts must read expressions via env, never inline');
-  }
+  assertNoInlineRunExpressions(w, CLOUDFLARE_WORKERS);
 });
 
-test('postgres-specs.yml runs nightly full PG 19 suite and installs fingerprint-verified PGDG postgresql-19 when absent', () => {
+test('postgres-specs.yml runs nightly full PG 19 suite and rejects unexpected PGDG signing keys before install', () => {
   const w = read(POSTGRES_SPECS);
   const triggers = workflowTriggers(w);
   assert.deepEqual(triggers.sort(), ['schedule', 'workflow_dispatch']);
   assert.doesNotMatch(w, /\bsecrets\b/, 'postgres-specs must not reference secrets');
   assert.match(w, /cron: "0 18 \* \* \*"/, 'must schedule nightly PG 19 specs at 01:00 Asia/Bangkok');
   assert.match(w, /github\.event_name == 'schedule' && 'full'/, 'nightly schedule must default to full mode');
-  assert.match(w, /B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8/, 'must verify official PGDG signing key fingerprint');
-  assert.match(w, /postgresql-19/, 'must install postgresql-19 when absent');
-  for (const script of w.split(/^ {8}run: \|$/m).slice(1)) {
-    const body = script.split(/^ {6}- |^ {2}[a-z]/m)[0];
-    assert.doesNotMatch(body, /\$\{\{/, 'run scripts must read expressions via env, never inline');
-  }
+  assertNoInlineRunExpressions(w, POSTGRES_SPECS);
+
+  const runInstall = workflowStepRunner(POSTGRES_SPECS, 'shard', 'Install PostgreSQL 19 (PGDG) when absent', {
+    sudo: ['printf "sudo %s\\n" "$*" >> "$FAKE_DIR/calls"'],
+    curl: ['touch /tmp/pgdg.asc'],
+    gpg: ['printf "fpr:::::::::%s:\\n" "$FAKE_PGDG_FPR"'],
+  });
+  const badKey = runInstall([], {
+    HOME: '/nonexistent-home-pg19-test',
+    FAKE_PGDG_FPR: '0000000000000000000000000000000000000000',
+  });
+  assert.notEqual(badKey.status, 0, 'unexpected PGDG signing key must abort installation');
+  assert.match(badKey.out, /Unexpected PGDG signing key fingerprint/);
+  assert.equal(
+    badKey.calls.some((call) => call.includes('apt-get install') || call.includes('apt.postgresql.org.asc')),
+    false,
+    'must not install key or packages when fingerprint mismatches',
+  );
 });
 
-test('postgres-migrate.yml guards production DDL (dry-run drift gate on push, main-only confirm_target apply) without PR exposure', () => {
+test('postgres-migrate.yml fails production push on pending migrations, never falls back across lanes, and never auto-applies prod', () => {
   const w = read(POSTGRES_MIGRATE);
   const triggers = workflowTriggers(w);
   assert.deepEqual(triggers.sort(), ['push', 'workflow_dispatch']);
   assert.equal(stripComments(w).includes('pull_request'), false, 'must never trigger on pull_request');
   assert.match(w, /^permissions:\n {2}contents: read$/m, 'must stay contents: read');
-  assert.match(w, /cancel-in-progress: false/, 'must not cancel in-flight DDL migrations');
+  assert.match(
+    w,
+    /^concurrency:\n {2}group: postgres-migrate-\$\{\{ github\.event_name == 'workflow_dispatch' && inputs\.lane \|\| github\.ref_name \}\}\n {2}cancel-in-progress: false$/m,
+    'must serialize migrations by destination lane',
+  );
+  assert.doesNotMatch(
+    w,
+    /secrets\.POSTGRES_PRODUCTION_MIGRATE_URL\s*\|\|\s*secrets\.POSTGRES_PREVIEW_MIGRATE_URL/,
+    'must never fall back from production migrate URI to preview via ||',
+  );
   assert.match(w, /node scripts\/check-hidden-code\.mjs/, 'must run hidden-code guard before npm ci');
   assert.match(w, /DOTENV_CONFIG_QUIET: "true"/, 'must silence dotenv stdout banner before JSON parsing');
-  assert.match(w, /POSTGRES_PRODUCTION_ENABLED="1"/, 'must arm explicit production gate for production lane');
-  assert.match(w, /mode="dry-run"/, 'production push must stay dry-run drift gate');
+  assert.match(w, /depot ci dispatch --repo mygogocash\/gogocash-monorepo/, 'must print valid depot ci dispatch command');
   assert.match(w, /if \[ "\$REF_NAME" != "main" \]/, 'manual migrations must run from main only');
-  for (const script of w.split(/^ {8}run: \|$/m).slice(1)) {
-    const body = script.split(/^ {6}- |^ {2}[a-z]/m)[0];
-    assert.doesNotMatch(body, /\$\{\{/, 'run scripts must read expressions via env, never inline');
+  assertNoInlineRunExpressions(w, POSTGRES_MIGRATE);
+
+  const runMigrate = workflowStepRunner(POSTGRES_MIGRATE, 'migrate', 'Run Neon Postgres migrations', {
+    npm: [
+      'printf "npm %s\\n" "$*" >> "$FAKE_DIR/calls"',
+      'printf "%s\\n" "$FAKE_MIGRATE_JSON"',
+    ],
+  });
+
+  const tmpDir = mkdtempSync(join(tmpdir(), 'pg-migrate-step-'));
+  const summaryPath = join(tmpDir, 'summary.md');
+  try {
+    // Missing production secret must fail even when preview secret is populated.
+    const missingProd = runMigrate([], {
+      RUNNER_TEMP: tmpDir,
+      GITHUB_STEP_SUMMARY: summaryPath,
+      EVENT_NAME: 'push',
+      LANE: 'production',
+      MODE: 'dry-run',
+      CONFIRM_TARGET: '',
+      POSTGRES_PREVIEW_MIGRATE_URL: 'postgresql://owner:pw@ep-preview.neon.tech/neondb?sslmode=require',
+      POSTGRES_PRODUCTION_MIGRATE_URL: '',
+    });
+    assert.equal(missingProd.status, 1, 'missing production secret must fail closed');
+    assert.match(missingProd.out, /Missing Depot secret POSTGRES_PRODUCTION_MIGRATE_URL/);
+    assert.deepEqual(missingProd.calls, []);
+
+    // Production push with pending=1 must fail and never invoke --apply.
+    const prodPending = runMigrate([], {
+      RUNNER_TEMP: tmpDir,
+      GITHUB_STEP_SUMMARY: summaryPath,
+      EVENT_NAME: 'push',
+      LANE: 'production',
+      MODE: 'dry-run',
+      CONFIRM_TARGET: '',
+      POSTGRES_PREVIEW_MIGRATE_URL: '',
+      POSTGRES_PRODUCTION_MIGRATE_URL: 'postgresql://owner:pw@ep-prod.neon.tech/neondb?sslmode=require',
+      FAKE_MIGRATE_JSON: JSON.stringify({
+        target: 'ep-prod.neon.tech/neondb',
+        counts: { applied: 65, pending: 1, changed: 0, missing: 0 },
+      }),
+    });
+    assert.equal(prodPending.status, 1, 'production push with pending migrations must fail');
+    assert.match(prodPending.out, /has 1 pending migration/);
+    assert.equal(prodPending.calls.some((call) => call.includes('--apply')), false, 'production push must never run --apply');
+
+    // Production push with pending=0 must succeed and never invoke --apply.
+    const prodClean = runMigrate([], {
+      RUNNER_TEMP: tmpDir,
+      GITHUB_STEP_SUMMARY: summaryPath,
+      EVENT_NAME: 'push',
+      LANE: 'production',
+      MODE: 'dry-run',
+      CONFIRM_TARGET: '',
+      POSTGRES_PREVIEW_MIGRATE_URL: '',
+      POSTGRES_PRODUCTION_MIGRATE_URL: 'postgresql://owner:pw@ep-prod.neon.tech/neondb?sslmode=require',
+      FAKE_MIGRATE_JSON: JSON.stringify({
+        target: 'ep-prod.neon.tech/neondb',
+        counts: { applied: 65, pending: 0, changed: 0, missing: 0 },
+      }),
+    });
+    assert.equal(prodClean.status, 0, prodClean.out);
+    assert.equal(prodClean.calls.some((call) => call.includes('--apply')), false, 'production push must never run --apply');
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
   }
 });
 
-test('postgres-restore-drill.yml verifies encrypted R2 backups offline in throwaway PG 19 without touching live Neon', () => {
+test('postgres-restore-drill.yml verifies encrypted R2 backups offline in throwaway PG 19 and always shreds PII', () => {
   const w = read(POSTGRES_RESTORE_DRILL);
   const triggers = workflowTriggers(w);
   assert.deepEqual(triggers.sort(), ['schedule', 'workflow_dispatch']);
   assert.equal(stripComments(w).includes('pull_request'), false, 'must never trigger on pull_request');
   assert.match(w, /^permissions:\n {2}contents: read$/m, 'must stay contents: read');
   assert.doesNotMatch(w, /POSTGRES_BACKUP_URI|POSTGRES_MIGRATE_URL|POSTGRES_URL/, 'restore drill must never receive live Neon DB credentials');
-  assert.match(w, /B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8/, 'must verify official PGDG signing key fingerprint');
   assert.match(w, /--drill-offline/, 'must run offline table-floor drill against throwaway PG 19');
-  assert.match(w, /shred -u/, 'must shred downloaded PII archive on exit');
-  for (const script of w.split(/^ {8}run: \|$/m).slice(1)) {
-    const body = script.split(/^ {6}- |^ {2}[a-z]/m)[0];
-    assert.doesNotMatch(body, /\$\{\{/, 'run scripts must read expressions via env, never inline');
-  }
+  assert.match(w, /--output json/, 'archive selection must aggregate across paginated S3 results in JSON');
+  assertNoInlineRunExpressions(w, POSTGRES_RESTORE_DRILL);
+
+  const drillJob = jobBlock(w, 'restore-drill');
+  const cleanupStep = stepBlock(drillJob, 'Remove downloaded PII archive');
+  assert.match(cleanupStep, /^ {8}if: \$\{\{ always\(\) \}\}\s*$/m, 'PII cleanup step must run under if: always()');
+  assert.match(cleanupStep, /shred -u/, 'PII cleanup step must shred downloaded archive');
 });

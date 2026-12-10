@@ -112,8 +112,8 @@ jobs:
                 --bucket "$R2_BUCKET" \
                 --prefix "postgres/${BACKUP_LABEL}-" \
                 --endpoint-url "$endpoint" \
-                --query 'sort_by(Contents[?ends_with(Key, `.dump.enc`)],&LastModified)[-1].Key' \
-                --output text
+                --output json \
+                | jq -r '[.Contents[]? | select(.Key | endswith(".dump.enc"))] | sort_by(.LastModified) | last | .Key // empty'
             )"
           fi
 

@@ -52,7 +52,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: postgres-migrate-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && inputs.lane || github.ref_name }}
+  group: postgres-migrate-${{ github.event_name == 'workflow_dispatch' && inputs.lane || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -138,12 +138,21 @@ jobs:
           LANE: ${{ steps.resolve.outputs.lane }}
           MODE: ${{ steps.resolve.outputs.mode }}
           CONFIRM_TARGET: ${{ steps.resolve.outputs.confirm_target }}
-          POSTGRES_MIGRATE_URL: ${{ steps.resolve.outputs.lane == 'production' && secrets.POSTGRES_PRODUCTION_MIGRATE_URL || secrets.POSTGRES_PREVIEW_MIGRATE_URL }}
+          POSTGRES_PREVIEW_MIGRATE_URL: ${{ secrets.POSTGRES_PREVIEW_MIGRATE_URL }}
+          POSTGRES_PRODUCTION_MIGRATE_URL: ${{ secrets.POSTGRES_PRODUCTION_MIGRATE_URL }}
         run: |
           set -euo pipefail
-          if [ -z "${POSTGRES_MIGRATE_URL:-}" ]; then
+          if [ "$LANE" = "production" ]; then
+            export POSTGRES_MIGRATE_URL="${POSTGRES_PRODUCTION_MIGRATE_URL:-}"
+            secret_name="POSTGRES_PRODUCTION_MIGRATE_URL"
+          elif [ "$LANE" = "preview" ]; then
+            export POSTGRES_MIGRATE_URL="${POSTGRES_PREVIEW_MIGRATE_URL:-}"
             secret_name="POSTGRES_PREVIEW_MIGRATE_URL"
-            [ "$LANE" = "production" ] && secret_name="POSTGRES_PRODUCTION_MIGRATE_URL"
+          else
+            echo "::error::Unsupported lane: ${LANE}"
+            exit 1
+          fi
+          if [ -z "${POSTGRES_MIGRATE_URL:-}" ]; then
             echo "::error::Missing Depot secret ${secret_name} (unpooled Neon owner URI scoped to postgres-migrate.yml)."
             exit 1
           fi
@@ -179,7 +188,7 @@ jobs:
 
           if [ "$MODE" = "dry-run" ]; then
             if [ "$EVENT_NAME" = "push" ] && [ "$LANE" = "production" ] && [ "$pending" -gt 0 ]; then
-              echo "::error::Production Neon (${target}) has ${pending} pending migration(s). Apply deliberately via: depot ci run .depot/workflows/postgres-migrate.yml --ref main -f lane=production -f mode=apply -f confirm_target=${target}"
+              echo "::error::Production Neon (${target}) has ${pending} pending migration(s). Apply deliberately via: depot ci dispatch --repo mygogocash/gogocash-monorepo --workflow postgres-migrate.yml --ref main --input lane=production --input mode=apply --input confirm_target=${target}"
               exit 1
             fi
             echo "Dry-run completed on ${target} (pending=${pending})."

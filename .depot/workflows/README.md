@@ -145,12 +145,21 @@ and `CLOUDFLARE_ACCOUNT_ID` strictly to `cloudflare-workers.yml` on `main`, `pre
 and `production`. Scope `CLOUDFLARE_ACCESS_CLIENT_ID` / `CLOUDFLARE_ACCESS_CLIENT_SECRET`
 (Access service token `depot-ci-smoke`) to `cloudflare-workers.yml`, `staging-smoke.yml`,
 `production-smoke.yml`, `public-sourcemap-probe.yml`, and production `pre-deploy-verify.yml`.
+Set lane-specific Depot CI variables `CLOUDFLARE_ACCESS_AUD_PREVIEW` and
+`CLOUDFLARE_ACCESS_AUD_PRODUCTION` (matching each lane's Cloudflare Access application AUD)
+scoped to `cloudflare-workers.yml`. Before a fresh admin Worker's first deployment, provision
+its Cloudflare Worker runtime secrets (`NEXTAUTH_SECRET`, `ADMIN_FORWARDER_SECRET`,
+`ADMIN_ACCESS_SSO_SECRET`) via `wrangler secret put` matching the lane's API service; Depot's
+deploy token and Access service token never supply Worker runtime secrets.
 
 Neon Postgres CI/CD (`postgres-migrate.yml`, `postgres-restore-drill.yml`): scope
 unpooled owner URIs `POSTGRES_PREVIEW_MIGRATE_URL` / `POSTGRES_PRODUCTION_MIGRATE_URL`
 strictly to `postgres-migrate.yml`. Scope read-only `POSTGRES_BACKUP_R2_*`,
 `POSTGRES_BACKUP_KEY`, and optional `POSTGRES_RESTORE_DRILL_DEADMAN_URL` strictly to
 `postgres-restore-drill.yml`; never give the restore drill workflow live Neon credentials.
+Manual dispatches of `postgres-restore-drill.yml` accept an optional exact `archive_key`
+(`postgres/neon-<UTC timestamp>.dump.enc`, allowing historical archives up to one year old)
+or default to the newest archive within 36 hours.
 
 Import from GitHub once: `depot ci migrate secrets-and-vars`.
 

@@ -822,20 +822,37 @@ test("lockfile > minimatch > no 11.x copy below 11.0.8 (CVE-2026-140006 to CVE-2
   );
 });
 
+function isBelowStableRelease(version, floor) {
+  const cmp = compareVersions(version, floor);
+  if (cmp !== 0) return cmp < 0;
+  // Semver prereleases (e.g. 0.8.3-rc.1) sort below the stable release 0.8.3.
+  return /-/.test(String(version ?? "").split("+")[0]);
+}
+
 // Trivy's DB of 2 Dec 2026 added five websocket-driver advisories (one
 // CRITICAL) and one ws advisory, which failed DevSecOps trivy-fs on main. Its
 // DB of 3 Dec added CVE-2026-140000 (0.8.2), and 4 Dec added CVE-2026-144302
 // and CVE-2026-144303 (0.8.3). websocket-driver reaches the tree through
 // @firebase/database > faye-websocket 0.11.4; ws through Metro, React Native,
 // react-devtools-core, ethers (exact 8.21.0) and the Expo CLI.
-test("lockfile > websocket-driver > no copy below 0.8.3 (CVE-2026-140000 to CVE-2026-140005, CVE-2026-144302, CVE-2026-144303)", () => {
-  const vulnerable = lockEntriesFor("websocket-driver").filter(
-    ({ version }) => compareVersions(version, "0.8.3") < 0,
+test("lockfile > websocket-driver > no copy (including aliases or prereleases) below 0.8.3 (CVE-2026-140000..140005, CVE-2026-144302..144303)", () => {
+  assert.equal(isBelowStableRelease("0.8.3-rc.1", "0.8.3"), true);
+  assert.equal(isBelowStableRelease("0.8.3", "0.8.3"), false);
+  const copies = Object.entries(lock.packages ?? {})
+    .filter(
+      ([path, meta]) =>
+        meta?.name === "websocket-driver" ||
+        path === "node_modules/websocket-driver" ||
+        path.endsWith("/node_modules/websocket-driver"),
+    )
+    .map(([path, meta]) => ({ path, version: meta.version }));
+  const vulnerable = copies.filter(({ version }) =>
+    isBelowStableRelease(version, "0.8.3"),
   );
   assert.deepEqual(
     vulnerable,
     [],
-    "websocket-driver before 0.8.3 carries CVE-2026-140000..140005 and CVE-2026-144302..144303. Keep the websocket-driver override on 0.8.3 or later",
+    "websocket-driver before stable 0.8.3 carries CVE-2026-140000..140005 and CVE-2026-144302..144303. Keep the websocket-driver override on 0.8.3 or later",
   );
 });
 

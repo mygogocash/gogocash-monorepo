@@ -268,6 +268,16 @@ export function verifyBackupFreshness({
   now = new Date(),
 }) {
   if (
+    typeof maxAgeHours !== "number" ||
+    !Number.isFinite(maxAgeHours) ||
+    maxAgeHours < 0
+  ) {
+    throw codedError(
+      "INVALID_MAX_AGE",
+      "maxAgeHours must be a finite non-negative number",
+    );
+  }
+  if (
     !existsSync(encPath) ||
     !existsSync(sha256Path) ||
     !existsSync(metaPath)
@@ -674,7 +684,14 @@ async function runCli() {
     }
     const sha256Path = flag("sha256-path") || `${encPath}.sha256`;
     const metaPath = flag("meta-path") || `${encPath}.meta.json`;
-    const maxAgeHours = Number(flag("max-age-hours") ?? "26");
+    const rawMaxAge = flag("max-age-hours");
+    const maxAgeHours = rawMaxAge === undefined ? 26 : Number(rawMaxAge);
+    if (!Number.isFinite(maxAgeHours) || maxAgeHours < 0) {
+      throw codedError(
+        "INVALID_MAX_AGE",
+        "--max-age-hours must be a finite non-negative number",
+      );
+    }
     const res = verifyBackupFreshness({
       encPath,
       sha256Path,
@@ -708,7 +725,14 @@ async function runCli() {
     }
     const sha256Path = flag("sha256-path") || `${encPath}.sha256`;
     const metaPath = flag("meta-path") || `${encPath}.meta.json`;
-    const maxAgeHours = Number(flag("max-age-hours") ?? "26");
+    const rawMaxAge = flag("max-age-hours");
+    const maxAgeHours = rawMaxAge === undefined ? 26 : Number(rawMaxAge);
+    if (!Number.isFinite(maxAgeHours) || maxAgeHours < 0) {
+      throw codedError(
+        "INVALID_MAX_AGE",
+        "--max-age-hours must be a finite non-negative number",
+      );
+    }
     const sourcePgUrl =
       process.env.POSTGRES_BACKUP_URI || process.env.POSTGRES_URL || "";
     const encryptionKey = process.env.POSTGRES_BACKUP_KEY || "";
@@ -731,7 +755,14 @@ async function runCli() {
     }
     const sha256Path = flag("sha256-path") || `${encPath}.sha256`;
     const metaPath = flag("meta-path") || `${encPath}.meta.json`;
-    const maxAgeHours = Number(flag("max-age-hours") ?? "36");
+    const rawMaxAge = flag("max-age-hours");
+    const maxAgeHours = rawMaxAge === undefined ? 36 : Number(rawMaxAge);
+    if (!Number.isFinite(maxAgeHours) || maxAgeHours < 0) {
+      throw codedError(
+        "INVALID_MAX_AGE",
+        "--max-age-hours must be a finite non-negative number",
+      );
+    }
     const floorsJson = flag("floors-json");
     const encryptionKey = process.env.POSTGRES_BACKUP_KEY || "";
     const receipt = await runOfflinePostgresRestoreDrill({
