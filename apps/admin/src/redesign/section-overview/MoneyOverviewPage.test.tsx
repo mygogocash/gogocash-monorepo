@@ -278,4 +278,45 @@ describe("Money overview", () => {
     expect(api.unpaidReferral).not.toHaveBeenCalled();
     expect(api.stranded).not.toHaveBeenCalled();
   });
+
+  it("given the overview opens again after its pages changed the numbers > then every tile reads again, not the copy kept from the first visit", async () => {
+    // The app's client keeps a read for 2 minutes and never reads it again on
+    // mount (makeQueryClient), so without refetchOnMount "always" a return
+    // from Withdraw requests would show the counts from before its decisions.
+    const client = makeTestQueryClient();
+    const first = render(
+      <QueryClientProvider client={client}>
+        <MoneyOverviewPage />
+      </QueryClientProvider>,
+    );
+    expect((await tile("Withdraw requests waiting")).textContent).toContain(
+      "12requests",
+    );
+    await tile("Referral bonuses not paid");
+    await tile("MyCashback accounts with no owner");
+    first.unmount();
+
+    api.withdrawSummary.mockResolvedValue(withdrawSummary(11, 341));
+    api.unpaidReferral.mockResolvedValue(unpaidReferral(2));
+    api.stranded.mockResolvedValue(stranded(1));
+    render(
+      <QueryClientProvider client={client}>
+        <MoneyOverviewPage />
+      </QueryClientProvider>,
+    );
+
+    const shows = (label: string, text: string) =>
+      waitFor(() =>
+        expect(
+          screen.getByRole("link", { name: new RegExp(`^${label}`) })
+            .textContent,
+        ).toContain(text),
+      );
+    await shows("Withdraw requests waiting", "11requests");
+    await shows("Referral bonuses not paid", "2bonuses");
+    await shows("MyCashback accounts with no owner", "1account");
+    expect(api.withdrawSummary).toHaveBeenCalledTimes(2);
+    expect(api.unpaidReferral).toHaveBeenCalledTimes(2);
+    expect(api.stranded).toHaveBeenCalledTimes(2);
+  });
 });
