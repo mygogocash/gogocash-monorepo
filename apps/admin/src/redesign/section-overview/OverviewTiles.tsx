@@ -48,8 +48,11 @@ export function OverviewGrid({
 
 /**
  * One number a manager scans: its label, the count and its unit, and up to two
- * short lines (an amount, the oldest wait). The whole card opens the page that
- * explains the number.
+ * short lines (an amount, the oldest wait). With `href`, the whole card opens
+ * the page that explains the number. Without it, the card shows the number
+ * and opens nothing: the caller leaves it out while the page behind the
+ * number is still the classic page, which does not read the tile's filter and
+ * so would not show the same number (review C1-M2).
  */
 export function OverviewTile({
   label,
@@ -59,37 +62,48 @@ export function OverviewTile({
   lines = [],
 }: {
   label: string;
-  href: string;
+  href?: string;
   value: number;
   unit: string;
   lines?: readonly string[];
 }) {
-  return (
-    <li className="flex min-w-0">
-      <Link
-        href={href}
-        className={`${CELL} hover:border-ggc-line-strong focus-visible:outline-ggc-focus font-ggc no-underline focus-visible:outline-2 focus-visible:outline-offset-2`}
-      >
-        <span className={`${LABEL} flex items-start justify-between gap-2`}>
-          {label}
+  const body = (
+    <>
+      <span className={`${LABEL} flex items-start justify-between gap-2`}>
+        {label}
+        {href ? (
           <FrameIcon
             name="chevronRight"
             size={16}
             className="text-ggc-ink-faint mt-0.5 shrink-0"
           />
+        ) : null}
+      </span>
+      <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+        <span className="text-ggc-stat-large text-ggc-ink font-bold tabular-nums">
+          {COUNT.format(value)}
         </span>
-        <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-          <span className="text-ggc-stat-large text-ggc-ink font-bold tabular-nums">
-            {COUNT.format(value)}
-          </span>
-          <span className={LABEL}>{unit}</span>
+        <span className={LABEL}>{unit}</span>
+      </span>
+      {lines.map((line) => (
+        <span key={line} className="text-ggc-caption text-ggc-ink-faint">
+          {line}
         </span>
-        {lines.map((line) => (
-          <span key={line} className="text-ggc-caption text-ggc-ink-faint">
-            {line}
-          </span>
-        ))}
-      </Link>
+      ))}
+    </>
+  );
+  return (
+    <li className="flex min-w-0">
+      {href ? (
+        <Link
+          href={href}
+          className={`${CELL} hover:border-ggc-line-strong focus-visible:outline-ggc-focus font-ggc no-underline focus-visible:outline-2 focus-visible:outline-offset-2`}
+        >
+          {body}
+        </Link>
+      ) : (
+        <div className={`${CELL} font-ggc`}>{body}</div>
+      )}
     </li>
   );
 }
@@ -100,6 +114,14 @@ export function OverviewTile({
  * the read. A failure takes one cell: the server refusing (403) shows its own
  * words and no Try again, since trying again cannot change a refusal; any other
  * failure says why, with Try again.
+ *
+ * Each visit waits for its own read. The app's client keeps an answer for 30
+ * minutes after a page closes, so on a return visit `query.data` is the copy
+ * from the earlier visit until the new read answers; drawing it would show old
+ * numbers as live links (review C1-M1). Until `isFetchedAfterMount`, the
+ * tiles show their loading lines instead, as the Conversions page does for
+ * its status counts (#5375). A caller's read asks again on every visit
+ * (`refetchOnMount: "always"`), so this never waits for nothing.
  */
 export function OverviewRead<T>({
   name,
@@ -154,7 +176,7 @@ export function OverviewRead<T>({
     );
   }
 
-  if (query.isError || query.data === undefined) {
+  if (query.isError || query.data === undefined || !query.isFetchedAfterMount) {
     return labels.map((label, index) => (
       <li key={label} className={CELL}>
         <span className={LABEL}>{label}</span>

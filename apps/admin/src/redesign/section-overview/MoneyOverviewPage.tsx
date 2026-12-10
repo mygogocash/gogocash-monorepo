@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
 import { usePermissions } from "@/hooks/usePermissions";
 import { isAdminApiConfigured } from "@/lib/adminApiMode";
 import { getUnpaidReferralBonuses } from "@/lib/api/adminV2MoneyHomeApi";
@@ -40,6 +41,9 @@ function thbLine(amount: number, approx: boolean) {
 /** `GET /admin/withdraw-summary`, the Withdraw page's own totals (#3523). */
 function WithdrawTiles() {
   const query = useWithdrawSummary(undefined, true, "always");
+  // The classic Withdraw table reads no `view`, and leaves pending requests
+  // out unless asked, so only the redesigned page shows these numbers.
+  const linked = isAdminDesignMixOn("withdraw");
   return (
     <OverviewRead
       name="Withdraw requests"
@@ -51,7 +55,11 @@ function WithdrawTiles() {
         <>
           <OverviewTile
             label={WAITING}
-            href={withdrawHref({ view: "pending", tab: "review" })}
+            href={
+              linked
+                ? withdrawHref({ view: "pending", tab: "review" })
+                : undefined
+            }
             value={pending.count}
             unit={plural(pending.count, "request", "requests")}
             lines={
@@ -69,7 +77,11 @@ function WithdrawTiles() {
           />
           <OverviewTile
             label={TRANSFERRED}
-            href={withdrawHref({ view: "transferred", tab: "all" })}
+            href={
+              linked
+                ? withdrawHref({ view: "transferred", tab: "all" })
+                : undefined
+            }
             value={transferred.count}
             unit={plural(transferred.count, "request", "requests")}
             lines={[
@@ -104,7 +116,12 @@ function OwedTile() {
       {({ meta }) => (
         <OverviewTile
           label={OWED}
-          href="/referral-payouts?view=owed"
+          // The classic ledger has no owed list and reads no `view`.
+          href={
+            isAdminDesignMixOn("referral-payouts")
+              ? "/referral-payouts?view=owed"
+              : undefined
+          }
           value={meta.total}
           unit={plural(meta.total, "bonus", "bonuses")}
           lines={[
@@ -131,7 +148,12 @@ function StrandedTile() {
       {({ total, total_thb }) => (
         <OverviewTile
           label={STRANDED}
-          href="/users/mycashback/contested"
+          // The classic panel lists from another read, not this count's.
+          href={
+            isAdminDesignMixOn("contested")
+              ? "/users/mycashback/contested"
+              : undefined
+          }
           value={total}
           unit={plural(total, "account", "accounts")}
           lines={[
@@ -147,7 +169,10 @@ function StrandedTile() {
  * Money overview (the founder, 10 Dec 2026: each big section opens on its own
  * dashboard, for a quick management review). A tile shows only when the menu
  * offers the page behind it, so each read is asked only by an admin who can
- * open that page; an admin with no country assigned reads nothing.
+ * open that page; an admin with no country assigned reads nothing. A tile
+ * links to its page only while that page's own piece is on (review C1-M2):
+ * `section-overview` does not need the other pieces, and a classic page would
+ * not show the tile's number.
  */
 export default function MoneyOverviewPage() {
   const { can, apiRole, countrySet } = usePermissions();
@@ -165,7 +190,7 @@ export default function MoneyOverviewPage() {
       <PageHeader
         title="Money overview"
         icon="chart"
-        subtitle="What waits on the money team now. Each tile opens the page behind its number."
+        subtitle="What waits on the money team now. A tile with an arrow opens the page behind its number."
         sample={!isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL)}
         timeZoneNote="viewer"
       />

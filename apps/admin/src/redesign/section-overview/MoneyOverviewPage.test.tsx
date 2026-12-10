@@ -117,10 +117,21 @@ async function tile(label: string) {
   return screen.findByRole("link", { name: new RegExp(`^${label}`) });
 }
 
+/** The grid cell that holds `label`, whether or not it is a link. */
+function cell(label: string) {
+  const item = screen.getByText(label).closest("li");
+  if (!item) throw new Error(`No tile holds "${label}"`);
+  return item;
+}
+
+/** The pages behind the tiles, each on the new design (preview's "all"). */
+const PAGES_ON = "frame,section-overview,withdraw,referral-payouts,contested";
+
 beforeEach(() => {
   perms.denied = new Set();
   perms.apiRole = "super_admin";
   perms.countrySet = "all";
+  vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", PAGES_ON);
   api.withdrawSummary.mockResolvedValue(withdrawSummary(12, 340));
   api.unpaidReferral.mockResolvedValue(unpaidReferral(3));
   api.stranded.mockResolvedValue(stranded(2));
@@ -129,6 +140,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.unstubAllEnvs();
 });
 
 describe("Money overview", () => {
@@ -279,7 +291,41 @@ describe("Money overview", () => {
     expect(api.stranded).not.toHaveBeenCalled();
   });
 
-  it("given the overview opens again after its pages changed the numbers > then every tile reads again, not the copy kept from the first visit", async () => {
+  it.each([
+    ["withdraw", ["Withdraw requests waiting", "Transferred, all time"]],
+    ["referral-payouts", ["Referral bonuses not paid"]],
+    ["contested", ["MyCashback accounts with no owner"]],
+  ] as const)(
+    "given only the %s page on the new design > then only its tiles link, and every other tile shows its number without a link",
+    async (piece, linked) => {
+      // section-overview does not need the pages' own pieces, and a classic
+      // page reads no tile filter: the classic Withdraw table even leaves
+      // pending requests out unless asked (review C1-M2).
+      vi.stubEnv(
+        "NEXT_PUBLIC_ADMIN_DESIGN_MIX",
+        `frame,section-overview,${piece}`,
+      );
+      renderPage();
+
+      const numbers: Record<string, string> = {
+        "Withdraw requests waiting": "12requests",
+        "Transferred, all time": "340requests",
+        "Referral bonuses not paid": "3bonuses",
+        "MyCashback accounts with no owner": "2accounts",
+      };
+      for (const [label, text] of Object.entries(numbers)) {
+        await waitFor(() => expect(cell(label).textContent).toContain(text));
+        const link = within(cell(label)).queryByRole("link");
+        if ((linked as readonly string[]).includes(label)) {
+          expect(link, label).not.toBeNull();
+        } else {
+          expect(link, label).toBeNull();
+        }
+      }
+    },
+  );
+
+  it("given the overview opens again after its pages changed the numbers > then every tile shows loading until its new read answers, never the copy kept from the first visit", async () => {
     // The app's client keeps a read for 2 minutes and never reads it again on
     // mount (makeQueryClient), so without refetchOnMount "always" a return
     // from Withdraw requests would show the counts from before its decisions.
@@ -304,6 +350,18 @@ describe("Money overview", () => {
         <MoneyOverviewPage />
       </QueryClientProvider>,
     );
+
+    // The client still holds the first visit's answers (gcTime 30 minutes),
+    // but none is drawn: an old count shown as a live link reads as now
+    // (review C1-M1).
+    expect(screen.queryAllByRole("link")).toEqual([]);
+    expect(screen.getByText("Loading the withdrawal totals")).toBeTruthy();
+    expect(
+      screen.getByText("Loading the unpaid referral bonuses"),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("Loading the MyCashback accounts with no owner"),
+    ).toBeTruthy();
 
     const shows = (label: string, text: string) =>
       waitFor(() =>

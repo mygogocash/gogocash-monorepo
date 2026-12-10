@@ -2,7 +2,10 @@
 
 import type { AdminV2CustomerInboxCounts } from "@gogocash/contracts";
 
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
+import { usePermissions } from "@/hooks/usePermissions";
 import { isAdminApiConfigured } from "@/lib/adminApiMode";
+import { canFetchForCountrySet } from "@/lib/rbac";
 
 import PageHeader from "../PageHeader";
 import { viewHref, type InboxView } from "../customer-inbox/inboxModel";
@@ -25,22 +28,18 @@ const TILES: readonly {
 ];
 
 /**
- * Inbox overview (the founder, 10 Dec 2026: each big section opens on its own
- * dashboard, for a quick management review): the Customer inbox's counts, from
- * the read its menu makes, each tile opening that view of the inbox.
+ * The counts and the time they were counted, from the read the inbox's menu
+ * makes. The time shows only once this visit's read answers, like the tiles
+ * (review C1-M1).
  */
-export default function InboxOverviewPage() {
+function InboxNumbers() {
   const query = useInboxSummary("all");
+  // The classic inbox reads no `view`, so only the redesigned inbox opens on
+  // the tile's view (review C1-M2).
+  const linked = isAdminDesignMixOn("customer-inbox");
 
   return (
-    <PageContainer width="wide">
-      <PageHeader
-        title="Inbox overview"
-        icon="chart"
-        subtitle="Where the customer inbox stands now. Each tile opens that view of the inbox."
-        sample={!isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL)}
-        timeZoneNote="viewer"
-      />
+    <>
       <OverviewGrid label="Inbox numbers">
         <OverviewRead
           name="Customer inbox"
@@ -55,7 +54,7 @@ export default function InboxOverviewPage() {
                 <OverviewTile
                   key={tile.view}
                   label={tile.label}
-                  href={viewHref(tile.view)}
+                  href={linked ? viewHref(tile.view) : undefined}
                   value={value}
                   unit={value === 1 ? "chat" : "chats"}
                   lines={
@@ -69,11 +68,41 @@ export default function InboxOverviewPage() {
           }
         </OverviewRead>
       </OverviewGrid>
-      {query.isSuccess ? (
+      {query.isSuccess && query.isFetchedAfterMount ? (
         <p className="text-ggc-caption text-ggc-ink-faint m-0">
           {`Counted at ${formatDateTimeLine(query.data.summary.asOf)}`}
         </p>
       ) : null}
+    </>
+  );
+}
+
+/**
+ * Inbox overview (the founder, 10 Dec 2026: each big section opens on its own
+ * dashboard, for a quick management review): the Customer inbox's counts,
+ * each tile opening that view of the inbox. An admin with no country assigned
+ * reads nothing, as on the Money overview (review C1-L1): the server would
+ * answer zeros, which reads as no work waiting.
+ */
+export default function InboxOverviewPage() {
+  const { countrySet } = usePermissions();
+
+  return (
+    <PageContainer width="wide">
+      <PageHeader
+        title="Inbox overview"
+        icon="chart"
+        subtitle="Where the customer inbox stands now. A tile with an arrow opens that view of the inbox."
+        sample={!isAdminApiConfigured(process.env.NEXT_PUBLIC_API_URL)}
+        timeZoneNote="viewer"
+      />
+      {canFetchForCountrySet(countrySet) ? (
+        <InboxNumbers />
+      ) : (
+        <p className="text-ggc-body text-ggc-ink-muted m-0">
+          You have no countries assigned, so there are no numbers to show.
+        </p>
+      )}
     </PageContainer>
   );
 }

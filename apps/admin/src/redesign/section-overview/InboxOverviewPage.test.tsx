@@ -11,12 +11,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { formatDateTimeLine } from "@/redesign/format";
 import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import type { AdminCountrySet } from "@/lib/rbac";
 
 const api = vi.hoisted(() => ({ summary: vi.fn() }));
+
+const perms = vi.hoisted(() => ({
+  // Head office reads every country ("all"); [] is no country at all.
+  countrySet: "all" as AdminCountrySet,
+}));
 
 vi.mock("@/lib/api/adminV2SharedApi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api/adminV2SharedApi")>()),
   getCustomerInboxSummary: api.summary,
+}));
+
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({ countrySet: perms.countrySet }),
 }));
 
 vi.mock("next/link", () => ({
@@ -31,13 +41,13 @@ import InboxOverviewPage from "./InboxOverviewPage";
 
 const AS_OF = "2026-12-10T02:00:00.000Z";
 
-function summary({ inApp = true } = {}) {
+function summary({ inApp = true, waiting = 5, all = 24, asOf = AS_OF } = {}) {
   return {
     summary: {
-      counts: { all: 24, waiting: 5, in_app: 1, line_oa: 15, messenger: 8 },
+      counts: { all, waiting, in_app: 1, line_oa: 15, messenger: 8 },
       totals: {},
       items: {},
-      asOf: AS_OF,
+      asOf,
     },
     in_app_enabled: inApp,
   };
@@ -59,13 +69,26 @@ async function tile(label: string) {
   return screen.findByRole("link", { name: new RegExp(`^${label}`) });
 }
 
+/** The grid cell that holds `label`, whether or not it is a link. */
+function cell(label: string) {
+  const item = screen.getByText(label).closest("li");
+  if (!item) throw new Error(`No tile holds "${label}"`);
+  return item;
+}
+
 beforeEach(() => {
+  perms.countrySet = "all";
+  vi.stubEnv(
+    "NEXT_PUBLIC_ADMIN_DESIGN_MIX",
+    "frame,section-overview,customer-inbox",
+  );
   api.summary.mockResolvedValue(summary());
 });
 
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.unstubAllEnvs();
 });
 
 describe("Inbox overview", () => {
@@ -148,5 +171,66 @@ describe("Inbox overview", () => {
     expect(refused.closest("[role=alert]")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     expect(screen.queryAllByRole("link")).toEqual([]);
+  });
+
+  it("given an admin with no countries assigned > then the no-countries line, and nothing is read", async () => {
+    // The server counts nothing for an empty assignment and answers zeros,
+    // which would read as no chat waiting (review C1-L1).
+    perms.countrySet = [];
+    renderPage();
+
+    expect(
+      await screen.findByText(
+        "You have no countries assigned, so there are no numbers to show.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText("Waiting for a reply")).toBeNull();
+    expect(api.summary).not.toHaveBeenCalled();
+  });
+
+  it("given the Customer inbox is still the classic page > then each tile shows its count without a link", async () => {
+    // The classic inbox reads no `view` (review C1-M2).
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,section-overview");
+    renderPage();
+
+    expect(
+      await screen.findByText(`Counted at ${formatDateTimeLine(AS_OF)}`),
+    ).toBeTruthy();
+    expect(screen.queryAllByRole("link")).toEqual([]);
+    expect(cell("Waiting for a reply").textContent).toContain("5chats");
+    expect(cell("All chats").textContent).toContain("24chats");
+  });
+
+  it("given the overview opens again after the inbox changed > then the tiles and the count time wait for the new read, never the first visit's copy", async () => {
+    const client = makeTestQueryClient();
+    const first = render(
+      <QueryClientProvider client={client}>
+        <InboxOverviewPage />
+      </QueryClientProvider>,
+    );
+    expect((await tile("Waiting for a reply")).textContent).toContain("5chats");
+    first.unmount();
+
+    const LATER = "2026-12-10T02:30:00.000Z";
+    api.summary.mockResolvedValue(
+      summary({ waiting: 6, all: 25, asOf: LATER }),
+    );
+    render(
+      <QueryClientProvider client={client}>
+        <InboxOverviewPage />
+      </QueryClientProvider>,
+    );
+
+    // The client still holds the first answer; none of it is drawn (C1-M1).
+    expect(screen.queryAllByRole("link")).toEqual([]);
+    expect(screen.getByText("Loading the inbox counts")).toBeTruthy();
+    expect(screen.queryByText(/^Counted at/)).toBeNull();
+
+    expect((await tile("Waiting for a reply")).textContent).toContain("6chats");
+    expect((await tile("All chats")).textContent).toContain("25chats");
+    expect(
+      screen.getByText(`Counted at ${formatDateTimeLine(LATER)}`),
+    ).toBeTruthy();
+    expect(api.summary).toHaveBeenCalledTimes(2);
   });
 });
