@@ -17,6 +17,7 @@ import { useMarkFrameDrawn } from "@/components/theme/frameDrawn";
 import { usePermissions } from "@/hooks/usePermissions";
 import { publishAdminSidebarRight } from "@/lib/adminResponsive";
 
+import { classicSkinScope } from "../classicSkin";
 import { DetailPanelLayer } from "../ui/DetailPanelDock";
 import MotionRoot, { KitPresence } from "../ui/MotionRoot";
 import CommandPalette from "./CommandPalette";
@@ -344,9 +345,10 @@ function FrameBody({ children }: { children: ReactNode }) {
             each board's own space above and below. The page's PageContainer
             sets its width, wide or reading (#5707). A page's side panel docks
             in the layer around it, edge to edge; from a 1760px window the
-            column keeps an open panel's width clear. */}
+            column keeps an open panel's width clear. With the classic-skin
+            piece on, classic pages in it take the GoGoCash palette. */}
         <DetailPanelLayer>
-          <div className={frameContentShell(pathname)}>
+          <div {...classicSkinScope()} className={frameContentShell(pathname)}>
             <PagePlaceProvider value={setPagePlace}>
               <PageCrumbsProvider value={setPageCrumbs}>
                 <RoutePermissionGuard>

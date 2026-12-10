@@ -245,3 +245,56 @@ describe("RowActionsMenu", () => {
     expect(onRowClick).not.toHaveBeenCalled();
   });
 });
+
+// The menu portals to <body>, outside the frame's page column where the
+// classic skin's scope sits, so it carries the scope itself (`classic-skin`).
+describe("RowActionsMenu > the classic skin (classic-skin piece)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each([
+    ["frame,auth,errors,account,admin-users", false],
+    ["frame,classic-skin", true],
+  ])(
+    "given the mix %j > then the open menu carries the skin: %s",
+    async (mix, on) => {
+      vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", mix);
+      render(<RowActionsMenu actions={actions} />);
+
+      await userEvent.click(screen.getByRole("button", { name: /actions/i }));
+
+      expect(screen.getByRole("menu").hasAttribute("data-classic-skin")).toBe(
+        on,
+      );
+    },
+  );
+
+  it.each([
+    [
+      "frame,auth,errors,account,admin-users",
+      ["text-red-600", "dark:text-red-500"],
+    ],
+    ["frame,classic-skin", ["text-ggc-danger"]],
+  ])(
+    "given the mix %j > then a destructive item reads %j",
+    async (mix, tone) => {
+      vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", mix);
+      render(<RowActionsMenu actions={actions} />);
+
+      await userEvent.click(screen.getByRole("button", { name: /actions/i }));
+
+      expect(screen.getByRole("menuitem", { name: "Clear" })).toHaveClass(
+        ...tone,
+      );
+      if (tone.includes("text-ggc-danger")) {
+        expect(screen.getByRole("menuitem", { name: "Clear" })).not.toHaveClass(
+          "dark:text-red-500",
+        );
+        expect(screen.getByRole("menuitem", { name: "Edit" })).toHaveClass(
+          "text-ggc-ink",
+        );
+      }
+    },
+  );
+});

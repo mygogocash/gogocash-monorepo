@@ -360,6 +360,36 @@ describe("admin frame > the open page", () => {
   });
 });
 
+// The classic skin (`classic-skin` piece): classic page bodies take the
+// GoGoCash palette from a scope on the page column, so the frame's own chrome
+// stays as it is and production, which does not list the piece, is unchanged.
+describe("admin frame > the classic skin (classic-skin piece)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("given the production mix, which does not list classic-skin > then nothing in the frame carries the skin", () => {
+    vi.stubEnv(
+      "NEXT_PUBLIC_ADMIN_DESIGN_MIX",
+      "frame,auth,errors,account,admin-users",
+    );
+    renderFrame();
+
+    expect(screen.getByText("Page body")).toBeTruthy();
+    expect(document.querySelector("[data-classic-skin]")).toBeNull();
+  });
+
+  it("given classic-skin beside the frame > then the page column carries the skin and the top bar does not", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,classic-skin");
+    renderFrame();
+
+    const scopes = document.querySelectorAll("[data-classic-skin]");
+    expect(scopes).toHaveLength(1);
+    expect(scopes[0].contains(screen.getByText("Page body"))).toBe(true);
+    expect(scopes[0].contains(screen.getByRole("banner"))).toBe(false);
+  });
+});
+
 describe("admin frame > the top search and the command palette (#4354, #5796)", () => {
   /** The top bar's search box, the palette's door. */
   function topBox() {
