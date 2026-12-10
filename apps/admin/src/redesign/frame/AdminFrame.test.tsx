@@ -1066,6 +1066,47 @@ describe("admin frame > a desktop rail pick opens the section's first page (foun
     ).toBeTruthy();
   });
 
+  // CodeRabbit on #8910: the menu places a brand's own page under Brands, so
+  // comparing that place with the first page made a Brands pick do nothing.
+  it("given a brand's own page > then a Brands pick opens the Brands list, since a page under it is not the list itself", () => {
+    nav.pathname = "/brands/brand/665f0c0ffee00000000b1001/TH";
+    renderFrame();
+
+    fireEvent.click(pane().getByRole("button", { name: "Brands" }));
+
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith("/brands");
+  });
+
+  it("given a member's page that names Members as its place > then a Members pick opens the member list", () => {
+    nav.pathname = "/withdraw/u3";
+    function MemberPage() {
+      useFramePagePlace("/users");
+      return <p>Member</p>;
+    }
+    render(
+      <AdminFrame>
+        <MemberPage />
+      </AdminFrame>,
+    );
+
+    fireEvent.click(pane().getByRole("button", { name: "Members" }));
+
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith("/users");
+  });
+
+  it("given a view of the Brands page (Top brands) > then a Brands pick opens the Brands list itself, not the view", () => {
+    nav.pathname = "/brands";
+    nav.search = "tab=top-brands";
+    renderFrame();
+
+    fireEvent.click(pane().getByRole("button", { name: "Brands" }));
+
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith("/brands");
+  });
+
   it("given a tablet rail pick > then its sheet opens and nothing navigates (#5707 kept)", async () => {
     const user = userEvent.setup();
     renderFrame();

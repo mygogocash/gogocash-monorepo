@@ -113,6 +113,17 @@ function renderPage() {
   );
 }
 
+/** The page inside a `main` panel, as the frame draws every page. */
+function renderInMain() {
+  return render(
+    <QueryClientProvider client={makeTestQueryClient()}>
+      <main>
+        <MoneyOverviewPage />
+      </main>
+    </QueryClientProvider>,
+  );
+}
+
 /** The tile whose label is `label`: a link that holds the label. */
 async function tile(label: string) {
   return screen.findByRole("link", { name: new RegExp(`^${label}`) });
@@ -242,6 +253,46 @@ describe("Money overview", () => {
       "12requests",
     );
     expect(api.withdrawSummary).toHaveBeenCalledTimes(2);
+  });
+
+  // CodeRabbit on #8910: Money's reads sit inside the tiles, below the grid's
+  // KeepFocus, so when Try again gave way to the loading cells nothing caught
+  // focus and it fell to the page body (rule 8).
+  it("given Try again on the withdraw totals > then focus waits on the page's main panel while the read runs, never on the page body", async () => {
+    api.withdrawSummary.mockRejectedValueOnce(
+      apiError(500, "The withdrawal service timed out."),
+    );
+    renderInMain();
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Try again" }),
+    );
+
+    expect((await tile("Withdraw requests waiting")).textContent).toContain(
+      "12requests",
+    );
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement?.tagName).toBe("MAIN");
+  });
+
+  it("given Try again on the withdraw totals is refused > then focus goes on from the main panel to the server's words", async () => {
+    api.withdrawSummary
+      .mockRejectedValueOnce(apiError(500, "The withdrawal service timed out."))
+      .mockRejectedValueOnce(
+        apiError(403, "This record is outside your assigned markets."),
+      );
+    renderInMain();
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Try again" }),
+    );
+
+    const refused = await screen.findByText(
+      "This record is outside your assigned markets.",
+    );
+    await waitFor(() =>
+      expect(document.activeElement).toBe(refused.closest("[role=alert]")),
+    );
   });
 
   it("given the referral read is refused (an admin outside Thailand) > then the server's own words, and no Try again", async () => {

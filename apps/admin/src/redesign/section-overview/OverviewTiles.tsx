@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
+import { focusablePage } from "../frame/focusablePage";
 import { FrameIcon } from "../frame/frameIcons";
 import Button from "../ui/Button";
 import KeepFocus from "../ui/KeepFocus";
@@ -24,7 +25,10 @@ const LABEL = "text-ggc-body text-ggc-ink-muted";
 /**
  * The overview's tiles: as many 240px columns as fit (four on a desktop, two
  * on a tablet, one on a phone). `KeepFocus` keeps focus off the page body when
- * Try again gives way to the loading cells.
+ * a control inside the grid goes while the grid itself updates, as it does
+ * when the read that draws the grid sits above it (the Inbox). A read inside
+ * a tile updates only that tile, so its Try again parks focus itself
+ * (`OverviewRead`).
  */
 export function OverviewGrid({
   label,
@@ -162,7 +166,16 @@ export function OverviewRead<T>({
               <Button
                 variant="secondary"
                 size="sm"
-                onClick={() => {
+                onClick={(event) => {
+                  // The button goes while the read runs. Money's reads sit
+                  // inside the tiles, below the grid's KeepFocus, which then
+                  // never updates, so focus waits on the page's main panel
+                  // here (rule 8, CodeRabbit on #8910). A refusal then takes
+                  // it on to the server's words (useRefusalFocus).
+                  const main =
+                    event.currentTarget.closest("main") ??
+                    document.querySelector("main");
+                  focusablePage(main)?.focus();
                   focus.retried();
                   void query.refetch();
                 }}

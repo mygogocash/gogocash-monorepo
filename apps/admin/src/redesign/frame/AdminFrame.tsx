@@ -487,7 +487,7 @@ function FrameNavPane({
    * Shows the section's menu. With section-overview on, it also opens the
    * section's first page the admin can open, its overview where it has one
    * (the founder, 10 Dec 2026: each section opens on its own dashboard), unless
-   * that page is already open. With the piece off, the pick only shows the
+   * that page itself is open. With the piece off, the pick only shows the
    * menu (#5707). The tablet rail and the phone dock keep their sheets.
    */
   const pickSection = (key: FrameSectionKey) => {
@@ -495,7 +495,15 @@ function FrameNavPane({
     onExpandMenu();
     if (!isAdminDesignMixOn("section-overview")) return;
     const first = sections.find((s) => s.key === key)?.groups[0]?.items[0];
-    if (first && first.path !== location?.item.path) router.push(first.path);
+    if (!first) return;
+    // The page itself, read from the address: the menu's place for a page is
+    // the nearest menu page above it (a brand's own page sits under Brands)
+    // or the place it names (a member's page names Members), and neither is
+    // the first page being open (CodeRabbit on #8910).
+    const here = resolveFrameLocation(sections, pathname, search);
+    const open =
+      here?.item.path === first.path && first.path.split("?")[0] === pathname;
+    if (!open) router.push(first.path);
   };
 
   return (

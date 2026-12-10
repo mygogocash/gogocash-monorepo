@@ -101,26 +101,27 @@ describe("Inbox overview", () => {
 
     const waiting = await tile("Waiting for a reply");
     expect(waiting.getAttribute("href")).toBe("/customer-inbox?view=waiting");
-    expect(waiting.textContent).toContain("5chats");
+    // The whole text, so a 5 cannot pass as the 15 of another count, and a
+    // count of 1 must say "chat" (CodeRabbit on #8910, O1 and O2).
+    expect(waiting.textContent).toBe("Waiting for a reply5chats");
 
     const all = await tile("All chats");
     expect(all.getAttribute("href")).toBe("/customer-inbox");
-    expect(all.textContent).toContain("24chats");
+    expect(all.textContent).toBe("All chats24chats");
 
     const inApp = await tile("In-app chats");
     expect(inApp.getAttribute("href")).toBe("/customer-inbox?view=in_app");
-    expect(inApp.textContent).toContain("1chat");
-    expect(inApp.textContent).not.toContain("switched off");
+    expect(inApp.textContent).toBe("In-app chats1chat");
 
     const line = await tile("LINE chats");
     expect(line.getAttribute("href")).toBe("/customer-inbox?view=line");
-    expect(line.textContent).toContain("15chats");
+    expect(line.textContent).toBe("LINE chats15chats");
 
     const messenger = await tile("Messenger chats");
     expect(messenger.getAttribute("href")).toBe(
       "/customer-inbox?view=messenger",
     );
-    expect(messenger.textContent).toContain("8chats");
+    expect(messenger.textContent).toBe("Messenger chats8chats");
     expect(
       screen.getByText(`Counted at ${formatDateTimeLine(AS_OF)}`),
     ).toBeTruthy();
