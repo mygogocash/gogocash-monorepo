@@ -49,6 +49,8 @@ const ORIGIN_PATHS: ReadonlyMap<string, string> = new Map([
   ["withdraw", "/withdraw"],
   ["users", "/users"],
   ["mycashback", "/users/mycashback"],
+  // Founder, 10 Dec 2026: Review on the deletion requests list.
+  ["deletion-requests", "/users/deletion-requests"],
 ]);
 
 /**

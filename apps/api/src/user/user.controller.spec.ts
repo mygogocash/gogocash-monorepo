@@ -42,6 +42,11 @@ describe('UserController', () => {
       data: [{ _id: 'aaaaaaaaaaaaaaaaaaaaaaaa' }],
       pagination: { page: 1, limit: 10, total: 1, totalPages: 1 },
     }),
+    findPendingDeletions: jest.fn().mockResolvedValue({
+      data: [{ _id: 'bbbbbbbbbbbbbbbbbbbbbbbb' }],
+      pagination: { page: 1, limit: 10, total: 1, totalPages: 1 },
+      truncated: false,
+    }),
     getBalanceMyCashback: jest.fn().mockResolvedValue({ available: 0 }),
     getReferrerCard: jest.fn().mockResolvedValue(null),
     recordReferralLinkOpen: jest.fn().mockResolvedValue(undefined),
@@ -130,6 +135,67 @@ describe('UserController', () => {
       await expect(
         controller.findAll(10, 1, undefined, undefined, req),
       ).rejects.toThrow('mongo down');
+    });
+
+    // Founder, 10 Dec 2026: the admin's deletion requests list.
+    describe('given deletion=pending', () => {
+      const req = {
+        user: { sub: 'admin-1', email: 'ops@gogocash.com' },
+      } as unknown as Request;
+
+      it('findAll > then it serves the pending deletions with the admin scope, not the whole list', async () => {
+        const result = await controller.findAll(
+          10,
+          2,
+          'ann',
+          'TH',
+          req,
+          'pending',
+        );
+
+        expect(userService.findPendingDeletions).toHaveBeenCalledWith(
+          2,
+          10,
+          'ann',
+          'TH',
+          HQ_ACCESS,
+        );
+        expect(userService.findAll).not.toHaveBeenCalled();
+        expect(result).toEqual(expect.objectContaining({ truncated: false }));
+      });
+
+      it('findAll > then it writes one read row naming the members it showed', async () => {
+        await controller.findAll(10, 1, undefined, undefined, req, 'pending');
+
+        expect(adminActivity.appendRead).toHaveBeenCalledTimes(1);
+        expect(adminActivity.appendRead).toHaveBeenCalledWith(
+          expect.objectContaining({
+            action: 'user.list_viewed',
+            entity_type: 'user',
+            summary: 'Viewed account deletion requests',
+            metadata: expect.objectContaining({
+              subject_ids: ['bbbbbbbbbbbbbbbbbbbbbbbb'],
+            }),
+          }),
+        );
+      });
+
+      it('findAll > given an audit write failure > then the list does not succeed', async () => {
+        adminActivity.appendRead.mockRejectedValueOnce(new Error('mongo down'));
+
+        await expect(
+          controller.findAll(10, 1, undefined, undefined, req, 'pending'),
+        ).rejects.toThrow('mongo down');
+      });
+
+      it('findAll > given any other deletion value > then it refuses instead of serving every member', async () => {
+        await expect(
+          controller.findAll(10, 1, undefined, undefined, req, 'pendng'),
+        ).rejects.toThrow(BadRequestException);
+        expect(userService.findAll).not.toHaveBeenCalled();
+        expect(userService.findPendingDeletions).not.toHaveBeenCalled();
+        expect(adminActivity.appendRead).not.toHaveBeenCalled();
+      });
     });
   });
 
