@@ -138,6 +138,21 @@ export async function proxy(req: NextRequest) {
 
   const { pathname } = req.nextUrl;
 
+  // Source maps are never published on admin hosts. On Cloudflare Workers
+  // (OpenNext), missing /_next/static/chunks/*.js.map assets fall through the
+  // static ASSETS binding to Next.js and would otherwise render an HTML 404
+  // page containing /_next/static/chunks/ markers, which
+  // scripts/probe-public-sourcemaps.mjs flags as an SPA shell fallback.
+  if (pathname.toLowerCase().endsWith(".map")) {
+    return new NextResponse("Not Found\n", {
+      status: 404,
+      headers: {
+        "content-type": "text/plain; charset=utf-8",
+        "cache-control": "no-store",
+      },
+    });
+  }
+
   // An unset secret used to force `token` to null, so every protected route
   // redirected to /signin even though the session cookie was valid.
   const secret = resolveNextAuthSecret();
@@ -250,5 +265,8 @@ export async function proxy(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  matcher: [
+    "/((?!_next/static|_next/image|favicon.ico).*)",
+    "/_next/static/:path(.*\\.[mM][aA][pP])",
+  ],
 };

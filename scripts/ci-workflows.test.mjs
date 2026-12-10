@@ -267,6 +267,7 @@ const PERF_BUDGETS = '.depot/workflows/perf-budgets.yml';
 const MONGO_SPECS = '.depot/workflows/mongo-specs.yml';
 const POSTGRES_SPECS = '.depot/workflows/postgres-specs.yml';
 const POSTGRES_MIGRATE = '.depot/workflows/postgres-migrate.yml';
+const POSTGRES_BACKUP = '.depot/workflows/postgres-backup.yml';
 const POSTGRES_RESTORE_DRILL = '.depot/workflows/postgres-restore-drill.yml';
 const CLOUDFLARE_WORKERS = '.depot/workflows/cloudflare-workers.yml';
 const CI_REVIEWER = '.depot/workflows/ci-reviewer.yml';
@@ -303,6 +304,7 @@ const ACTIVE_DEPOT = [
   MONGO_SPECS,
   POSTGRES_SPECS,
   POSTGRES_MIGRATE,
+  POSTGRES_BACKUP,
   POSTGRES_RESTORE_DRILL,
   CLOUDFLARE_WORKERS,
   CI_REVIEWER,
@@ -2724,6 +2726,7 @@ test('Depot workflows run on depot-ubuntu-24.04* runners', () => {
     CLOUDFLARE_WORKERS,
     POSTGRES_SPECS,
     POSTGRES_MIGRATE,
+    POSTGRES_BACKUP,
     POSTGRES_RESTORE_DRILL,
   ]) {
     const body = stripComments(read(file));
@@ -14443,4 +14446,57 @@ test('postgres-restore-drill.yml verifies encrypted R2 backups offline in throwa
   const cleanupStep = stepBlock(drillJob, 'Remove downloaded PII archive');
   assert.match(cleanupStep, /^ {8}if: \$\{\{ always\(\) \}\}\s*$/m, 'PII cleanup step must run under if: always()');
   assert.match(cleanupStep, /shred -u/, 'PII cleanup step must shred downloaded archive');
+});
+
+test('postgres-backup.yml runs daily encrypted Neon pg_dump 19 -> R2 on Depot without PR exposure or unpinned aws-cli', () => {
+  const w = read(POSTGRES_BACKUP);
+  const triggers = workflowTriggers(w);
+  assert.deepEqual(triggers.sort(), ['schedule', 'workflow_dispatch']);
+  assert.equal(stripComments(w).includes('pull_request'), false, 'must never trigger on pull_request');
+  assert.match(w, /^permissions:\n {2}contents: read$/m, 'must stay contents: read');
+  assert.match(w, /cron: "0 17 \* \* \*"/, 'must run daily at 17:00 UTC (00:00 Asia/Bangkok)');
+  assert.match(w, /cancel-in-progress: false/, 'must not cancel an active backup upload mid-flight');
+  assert.match(w, /AWSCLI_VERSION: "2\.22\.35"/, 'must pin aws-cli to R2-safe 2.22.35');
+  assert.match(w, /sha256sum -c -/, 'must verify aws-cli archive SHA-256 before extraction');
+  assert.match(w, /POSTGRES_BACKUP_R2_WRITE_ACCESS_KEY_ID/, 'backup producer must use dedicated write-scoped R2 credential name');
+  assert.match(w, /bash scripts\/backup\/postgres-r2-backup\.sh --dump/, 'must invoke the tested backup producer script');
+  assertNoInlineRunExpressions(w, POSTGRES_BACKUP);
+
+  const runGuard = workflowStepRunner(POSTGRES_BACKUP, 'backup', 'Guard required Postgres backup secrets', {});
+  const missingKey = runGuard([], {
+    POSTGRES_BACKUP_URI: 'postgresql://u:p@host/db?sslmode=require',
+    POSTGRES_BACKUP_KEY: '',
+    POSTGRES_BACKUP_R2_ACCOUNT_ID: 'acc',
+    POSTGRES_BACKUP_R2_WRITE_ACCESS_KEY_ID: 'ak',
+    POSTGRES_BACKUP_R2_WRITE_SECRET_ACCESS_KEY: 'sk',
+    POSTGRES_BACKUP_R2_BUCKET: 'bucket',
+  });
+  assert.equal(missingKey.status, 1, 'backup guard must fail when encryption key is missing');
+  assert.match(missingKey.out, /POSTGRES_BACKUP_KEY/);
+  const missingWriteKey = runGuard([], {
+    POSTGRES_BACKUP_URI: 'postgresql://u:p@host/db?sslmode=require',
+    POSTGRES_BACKUP_KEY: 'k',
+    POSTGRES_BACKUP_R2_ACCOUNT_ID: 'acc',
+    POSTGRES_BACKUP_R2_WRITE_ACCESS_KEY_ID: '',
+    POSTGRES_BACKUP_R2_WRITE_SECRET_ACCESS_KEY: 'sk',
+    POSTGRES_BACKUP_R2_BUCKET: 'bucket',
+  });
+  assert.equal(missingWriteKey.status, 1, 'backup guard must fail when R2 write key is missing');
+  assert.match(missingWriteKey.out, /POSTGRES_BACKUP_R2_WRITE_ACCESS_KEY_ID/);
+
+  const runPgInstall = workflowStepRunner(POSTGRES_BACKUP, 'backup', 'Install PostgreSQL 19 client (PGDG) when absent', {
+    sudo: ['printf "sudo %s\\n" "$*" >> "$FAKE_DIR/calls"'],
+    curl: ['touch /tmp/pgdg.asc'],
+    gpg: ['printf "fpr:::::::::%s:\\n" "$FAKE_PGDG_FPR"'],
+  });
+  const badKey = runPgInstall([], {
+    PG19_SYSTEM_BIN: '/nonexistent-sys-pg19-backup-test',
+    FAKE_PGDG_FPR: '0000000000000000000000000000000000000000',
+  });
+  assert.notEqual(badKey.status, 0, 'unexpected PGDG key must abort client install');
+  assert.equal(
+    badKey.calls.some((call) => call.includes('apt-get install') || call.includes('apt.postgresql.org.asc')),
+    false,
+    'must not install PGDG key or packages on fingerprint mismatch',
+  );
 });

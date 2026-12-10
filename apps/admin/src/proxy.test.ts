@@ -5,7 +5,34 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 import { PUBLIC_BACKEND_PATHS } from "./lib/backendProxy";
-import { isPublicPath, proxy } from "./proxy";
+import { config as proxyConfig, isPublicPath, proxy } from "./proxy";
+
+describe("source-map hard 404", () => {
+  it("returns a plain-text 404 (non-SPA) for missing *.map requests including /_next/static chunks", async () => {
+    for (const url of [
+      "https://admin.gogocash.co/_next/static/chunks/app-123.js.map",
+      "https://admin.gogocash.co/index.js.map",
+      "https://admin.gogocash.co/_next/static/chunks/APP.JS.MAP",
+    ]) {
+      const response = await proxy(new NextRequest(url));
+      expect(response.status).toBe(404);
+      expect(response.headers.get("content-type")).toBe(
+        "text/plain; charset=utf-8",
+      );
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      const body = await response.text();
+      expect(body).toBe("Not Found\n");
+      expect(body).not.toContain("/_next/static/chunks/");
+      expect(body).not.toContain("__NEXT_DATA__");
+    }
+  });
+
+  it("includes case-insensitive /_next/static *.map matcher so OpenNext missing map assets hit proxy", () => {
+    expect(proxyConfig.matcher).toContain(
+      "/_next/static/:path(.*\\.[mM][aA][pP])",
+    );
+  });
+});
 
 describe("isPublicPath", () => {
   it("allows unauthenticated password-reset and invite routes", () => {
