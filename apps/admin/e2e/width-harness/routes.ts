@@ -145,12 +145,24 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
   },
   // Inbox
   {
+    route: "/inbox",
+    url: "/inbox",
+    heading: "Inbox overview",
+    pieces: ["section-overview"],
+  },
+  {
     route: "/customer-inbox",
     url: "/customer-inbox",
     heading: "Customer inbox",
     pieces: ["customer-inbox"],
   },
   // Money
+  {
+    route: "/money",
+    url: "/money",
+    heading: "Money overview",
+    pieces: ["section-overview"],
+  },
   {
     route: "/withdraw",
     url: "/withdraw",

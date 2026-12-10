@@ -1,0 +1,281 @@
+// @vitest-environment happy-dom
+/**
+ * Money overview (founder, 10 Dec 2026: "for each big module ... should have
+ * their own dashboard and make it as default so when management review they
+ * can do quickly review"): one tile per number Money already reads, each a
+ * link to the page that explains it.
+ */
+import React from "react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { formatDateTimeLine } from "@/redesign/format";
+import { makeTestQueryClient } from "@/redesign/testing/appQueryClient";
+import type { AdminCountrySet } from "@/lib/rbac";
+
+const api = vi.hoisted(() => ({
+  withdrawSummary: vi.fn(),
+  unpaidReferral: vi.fn(),
+  stranded: vi.fn(),
+}));
+
+const perms = vi.hoisted(() => ({
+  denied: new Set<string>(),
+  apiRole: "super_admin" as string,
+  // Head office reads every country ("all"); [] is no country at all.
+  countrySet: "all" as AdminCountrySet,
+}));
+
+vi.mock("@/lib/api", () => ({
+  apiClient: { getWithdrawSummary: api.withdrawSummary },
+}));
+
+vi.mock("@/lib/api/adminV2MoneyHomeApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/adminV2MoneyHomeApi")>()),
+  getUnpaidReferralBonuses: api.unpaidReferral,
+  getStrandedMyCashbackAccounts: api.stranded,
+}));
+
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({
+    can: (permission: string) => !perms.denied.has(permission),
+    apiRole: perms.apiRole,
+    countrySet: perms.countrySet,
+  }),
+}));
+
+vi.mock("next/link", () => ({
+  default: ({ children, href, ...props }: React.ComponentProps<"a">) => (
+    <a href={String(href)} {...props}>
+      {children}
+    </a>
+  ),
+}));
+
+import MoneyOverviewPage from "./MoneyOverviewPage";
+
+const OLDEST = "2026-12-08T03:15:00.000Z";
+
+function withdrawSummary(pending: number, transferred: number) {
+  return {
+    pending: {
+      count: pending,
+      totalThb: pending ? 45210.759 : 0,
+      approx: false,
+      oldestAt: pending ? OLDEST : null,
+    },
+    transferred: { count: transferred, totalThb: 1290000.5, approx: true },
+    byMethod: [],
+  };
+}
+
+function unpaidReferral(total: number) {
+  return {
+    data: [],
+    meta: {
+      total,
+      page: 1,
+      limit: 1,
+      totalPages: Math.max(1, total),
+      owedTotal: total ? 1250.239 : 0,
+      byReason: {},
+    },
+  };
+}
+
+function stranded(total: number) {
+  return {
+    rows: [],
+    total,
+    truncated: false,
+    total_thb: total ? "88.129" : "0",
+  };
+}
+
+function apiError(status: number, message: string) {
+  return { status, data: { statusCode: status, message } };
+}
+
+function renderPage() {
+  return render(
+    <QueryClientProvider client={makeTestQueryClient()}>
+      <MoneyOverviewPage />
+    </QueryClientProvider>,
+  );
+}
+
+/** The tile whose label is `label`: a link that holds the label. */
+async function tile(label: string) {
+  return screen.findByRole("link", { name: new RegExp(`^${label}`) });
+}
+
+beforeEach(() => {
+  perms.denied = new Set();
+  perms.apiRole = "super_admin";
+  perms.countrySet = "all";
+  api.withdrawSummary.mockResolvedValue(withdrawSummary(12, 340));
+  api.unpaidReferral.mockResolvedValue(unpaidReferral(3));
+  api.stranded.mockResolvedValue(stranded(2));
+});
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe("Money overview", () => {
+  it("given every read answers > then one tile per number, each a link to the page behind it, money cut to satang with its currency", async () => {
+    renderPage();
+
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Money overview" }),
+    ).toBeTruthy();
+
+    const waiting = await tile("Withdraw requests waiting");
+    expect(waiting.getAttribute("href")).toBe(
+      "/withdraw?view=pending&tab=review",
+    );
+    expect(waiting.textContent).toContain("12requests");
+    expect(waiting.textContent).toContain("45,210.75 THB to transfer");
+    expect(waiting.textContent).toContain(
+      `Oldest waiting since ${formatDateTimeLine(OLDEST)}`,
+    );
+
+    const sent = await tile("Transferred, all time");
+    expect(sent.getAttribute("href")).toBe(
+      "/withdraw?view=transferred&tab=all",
+    );
+    expect(sent.textContent).toContain("340requests");
+    // A converted crypto leg makes the THB total approximate (#3509).
+    expect(sent.textContent).toContain("≈ 1,290,000.50 THB sent");
+
+    const owed = await tile("Referral bonuses not paid");
+    expect(owed.getAttribute("href")).toBe("/referral-payouts?view=owed");
+    expect(owed.textContent).toContain("3bonuses");
+    expect(owed.textContent).toContain("1,250.23 THB the system could not pay");
+
+    const stray = await tile("MyCashback accounts with no owner");
+    expect(stray.getAttribute("href")).toBe("/users/mycashback/contested");
+    expect(stray.textContent).toContain("2accounts");
+    expect(stray.textContent).toContain("88.12 THB in them");
+
+    // The overview reads the summary routes only, never a whole list.
+    expect(api.withdrawSummary).toHaveBeenCalledWith(undefined);
+    expect(api.unpaidReferral).toHaveBeenCalledWith({ page: 1, limit: 1 });
+  });
+
+  it("given nothing waiting > then each tile says so instead of a zero amount", async () => {
+    api.withdrawSummary.mockResolvedValue(withdrawSummary(0, 340));
+    api.unpaidReferral.mockResolvedValue(unpaidReferral(0));
+    api.stranded.mockResolvedValue(stranded(0));
+    renderPage();
+
+    const waiting = await tile("Withdraw requests waiting");
+    expect(waiting.textContent).toContain("0requests");
+    expect(waiting.textContent).toContain("Nothing to transfer");
+    expect(waiting.textContent).not.toContain("Oldest waiting since");
+    expect((await tile("Referral bonuses not paid")).textContent).toContain(
+      "Nothing owed",
+    );
+    expect(
+      (await tile("MyCashback accounts with no owner")).textContent,
+    ).toContain("Nothing to settle");
+  });
+
+  it("given the reads are still running > then each tile shows its label over a loading block, and no number", () => {
+    api.withdrawSummary.mockReturnValue(new Promise(() => {}));
+    api.unpaidReferral.mockReturnValue(new Promise(() => {}));
+    api.stranded.mockReturnValue(new Promise(() => {}));
+    renderPage();
+
+    expect(screen.getByText("Withdraw requests waiting")).toBeTruthy();
+    expect(screen.getByText("Transferred, all time")).toBeTruthy();
+    expect(screen.getByText("Loading the withdrawal totals")).toBeTruthy();
+    expect(
+      screen.getByText("Loading the unpaid referral bonuses"),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("Loading the MyCashback accounts with no owner"),
+    ).toBeTruthy();
+    expect(screen.queryAllByRole("link")).toEqual([]);
+  });
+
+  it("given the withdraw totals fail > then that read says why with Try again, the other tiles still show, and Try again reads it again", async () => {
+    api.withdrawSummary.mockRejectedValueOnce(
+      apiError(500, "The withdrawal service timed out."),
+    );
+    renderPage();
+
+    const failed = await screen.findByText(
+      "Could not load the withdrawal totals. The withdrawal service timed out.",
+    );
+    expect(failed.getAttribute("role")).toBe("alert");
+    expect(await tile("Referral bonuses not paid")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /^Withdraw requests/ })).toBe(
+      null,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect((await tile("Withdraw requests waiting")).textContent).toContain(
+      "12requests",
+    );
+    expect(api.withdrawSummary).toHaveBeenCalledTimes(2);
+  });
+
+  it("given the referral read is refused (an admin outside Thailand) > then the server's own words, and no Try again", async () => {
+    api.unpaidReferral.mockRejectedValue(
+      apiError(403, "This record is outside your assigned markets."),
+    );
+    renderPage();
+
+    const refused = await screen.findByText(
+      "This record is outside your assigned markets.",
+    );
+    expect(refused.closest("[role=alert]")).toBeTruthy();
+    const cell = refused.closest("li");
+    expect(cell).toBeTruthy();
+    expect(
+      within(cell as HTMLElement).queryByRole("button", { name: "Try again" }),
+    ).toBeNull();
+    expect(await tile("Withdraw requests waiting")).toBeTruthy();
+  });
+
+  it("given an admin with no countries assigned > then the no-countries line, and nothing is read", async () => {
+    perms.countrySet = [];
+    renderPage();
+
+    expect(
+      await screen.findByText(
+        "You have no countries assigned, so there are no numbers to show.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryAllByRole("link")).toEqual([]);
+    expect(api.withdrawSummary).not.toHaveBeenCalled();
+    expect(api.unpaidReferral).not.toHaveBeenCalled();
+    expect(api.stranded).not.toHaveBeenCalled();
+  });
+
+  it("given an admin whose menu leaves out Referral payouts and MyCashback contested > then neither tile shows and neither is read", async () => {
+    // The menu's own gates: Referral payouts asks users:view, and MyCashback
+    // contested asks the approver rank of a built-in role (AppSidebarContent).
+    perms.apiRole = "viewer";
+    perms.denied = new Set(["users:view"]);
+    renderPage();
+
+    expect(await tile("Withdraw requests waiting")).toBeTruthy();
+    expect(screen.queryByText("Referral bonuses not paid")).toBeNull();
+    expect(screen.queryByText("MyCashback accounts with no owner")).toBeNull();
+    await waitFor(() => expect(api.withdrawSummary).toHaveBeenCalled());
+    expect(api.unpaidReferral).not.toHaveBeenCalled();
+    expect(api.stranded).not.toHaveBeenCalled();
+  });
+});
