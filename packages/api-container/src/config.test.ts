@@ -217,10 +217,12 @@ test("buildContainerEnv forwards only allowlisted runtime keys and fails closed 
     JWT_SECRET: "stub-jwt-secret",
     JWT_ADMIN_SECRET: "stub-admin-jwt-secret",
     CLOUDFLARE_DEPLOYMENT_ENVIRONMENT: "preview",
+    CLOUDFLARE_SERVICE_NAME: "gogocash-worker",
     CLOUDFLARE_APPLICATION_ID: "must-not-override-runtime",
     WORKER_COMMIT: fullCommit,
   });
   assert.equal(attested.CLOUDFLARE_DEPLOYMENT_ENVIRONMENT, "preview");
+  assert.equal(attested.CLOUDFLARE_SERVICE_NAME, "gogocash-worker");
   assert.equal(attested.CLOUDFLARE_GIT_COMMIT_SHA, "a".repeat(40));
   assert.equal("CLOUDFLARE_APPLICATION_ID" in attested, false);
   assert.equal(

@@ -7,10 +7,25 @@ describe('SchedulerHeartbeatWriter', () => {
   // serviceName is captured at construction, so the env must be set first.
   // null = explicitly unset (undefined would trigger the default parameter —
   // the same JS footgun the telegram-poller-gate purity fix was about).
-  function build(railwayServiceName: string | null = 'gogocash-worker') {
+  function build(
+    railwayServiceName: string | null = 'gogocash-worker',
+    cfEnv: { appId?: string | null; serviceName?: string | null } = {},
+  ) {
     const prior = process.env.RAILWAY_SERVICE_NAME;
+    const priorCfApp = process.env.CLOUDFLARE_APPLICATION_ID;
+    const priorCfSvc = process.env.CLOUDFLARE_SERVICE_NAME;
     if (railwayServiceName === null) delete process.env.RAILWAY_SERVICE_NAME;
     else process.env.RAILWAY_SERVICE_NAME = railwayServiceName;
+    if (cfEnv.appId === undefined || cfEnv.appId === null) {
+      delete process.env.CLOUDFLARE_APPLICATION_ID;
+    } else {
+      process.env.CLOUDFLARE_APPLICATION_ID = cfEnv.appId;
+    }
+    if (cfEnv.serviceName === undefined || cfEnv.serviceName === null) {
+      delete process.env.CLOUDFLARE_SERVICE_NAME;
+    } else {
+      process.env.CLOUDFLARE_SERVICE_NAME = cfEnv.serviceName;
+    }
     try {
       const updateOne = jest.fn().mockResolvedValue({ modifiedCount: 1 });
       const writer = new SchedulerHeartbeatWriter(
@@ -20,6 +35,11 @@ describe('SchedulerHeartbeatWriter', () => {
     } finally {
       if (prior === undefined) delete process.env.RAILWAY_SERVICE_NAME;
       else process.env.RAILWAY_SERVICE_NAME = prior;
+      if (priorCfApp === undefined)
+        delete process.env.CLOUDFLARE_APPLICATION_ID;
+      else process.env.CLOUDFLARE_APPLICATION_ID = priorCfApp;
+      if (priorCfSvc === undefined) delete process.env.CLOUDFLARE_SERVICE_NAME;
+      else process.env.CLOUDFLARE_SERVICE_NAME = priorCfSvc;
     }
   }
 
@@ -68,6 +88,30 @@ describe('SchedulerHeartbeatWriter', () => {
     const { writer, updateOne } = build(null);
     await withCronEnabled('true', () => writer.scheduledBeat());
     expect(updateOne).not.toHaveBeenCalled();
+  });
+
+  it('given Cloudflare Containers runtime attestation > then it writes the beat under CLOUDFLARE_SERVICE_NAME, and refuses without CLOUDFLARE_APPLICATION_ID', async () => {
+    const unattested = build(null, { serviceName: 'gogocash-worker' });
+    await withCronEnabled('true', () => unattested.writer.scheduledBeat());
+    expect(unattested.updateOne).not.toHaveBeenCalled();
+
+    const attested = build(null, {
+      appId: '92c234897037457f89ffb7c5c92f3ef0',
+      serviceName: 'gogocash-worker',
+    });
+    expect(attested.writer.serviceName).toBe('gogocash-worker');
+    await withCronEnabled('true', () => attested.writer.scheduledBeat());
+    expect(attested.updateOne).toHaveBeenCalledWith(
+      { _id: 'gogocash-worker' },
+      {
+        $set: expect.objectContaining({
+          owner_token: attested.writer.ownerToken,
+          beat_at: expect.any(Date),
+          boot_at: expect.any(Date),
+        }),
+      },
+      { upsert: true },
+    );
   });
 
   it('logs a store failure by its name and stays quiet when the first beat races', async () => {

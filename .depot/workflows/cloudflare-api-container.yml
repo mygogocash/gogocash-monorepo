@@ -298,6 +298,7 @@ jobs:
                 WORKER_COMMIT: commitSha,
                 CLOUDFLARE_DEPLOYMENT_ENVIRONMENT: isWorker ? "production" : lane,
                 CLOUDFLARE_GIT_COMMIT_SHA: commitSha,
+                CLOUDFLARE_SERVICE_NAME: workerName,
                 // Single-owner scheduler rule (knowledge/delivery/kill-switches.md):
                 // API containers must never run crons or Telegram polling; worker lane
                 // enables crons only when explicitly requested via enable_crons=true.
@@ -336,9 +337,11 @@ jobs:
           body_file="${RUNNER_TEMP}/cf-api-body.json"
           trap 'rm -f "$headers_file" "$body_file"' EXIT
 
-          # 1. Confirm Worker harness rolled out to the exact commit (without starting a container yet)
+          # 1. Confirm Worker harness rolled out to the exact commit (without starting a container yet).
+          # Fresh container image uploads can take ~60-90s to propagate globally to the
+          # Durable Object isolate, so allow up to 120s (30 x 4s) before triggering auto-rollback.
           worker_ok=0
-          for attempt in $(seq 1 15); do
+          for attempt in $(seq 1 30); do
             code="$(curl -sS -D "$headers_file" -o "$body_file" -w '%{http_code}' --max-time 20 \
               "${origin}/__container/status?cb=${attempt}-$(date -u +%s)" 2>/dev/null || echo 000)"
             live_commit="$(jq -r '.workerCommit // empty' "$body_file" 2>/dev/null || true)"
@@ -348,8 +351,8 @@ jobs:
               echo "Worker status verified on ${origin} (workerCommit=${live_commit}, attempt ${attempt})."
               break
             fi
-            echo "status try ${attempt}/15: http=${code} body_commit=${live_commit:-none} hdr_commit=${hdr_commit:-none}"
-            sleep 3
+            echo "status try ${attempt}/30: http=${code} body_commit=${live_commit:-none} hdr_commit=${hdr_commit:-none}"
+            sleep 4
           done
           if [ "$worker_ok" -ne 1 ]; then
             echo "::error::${origin}/__container/status did not report workerCommit=${COMMIT_SHA}"
@@ -366,10 +369,19 @@ jobs:
               echo "::error::Expected ${origin}/__container/status role=worker, got '${role_val:-empty}'"
               exit 1
             fi
-            blocked_code="$(curl -sS -o "$body_file" -w '%{http_code}' --max-time 20 "${origin}/health")"
-            blocked_err="$(jq -r '.error // empty' "$body_file" 2>/dev/null || true)"
-            if [ "$blocked_code" != "404" ] || [ "$blocked_err" != "WORKER_HTTP_DISABLED" ]; then
-              echo "::error::Expected ${origin}/health to fail closed with 404 WORKER_HTTP_DISABLED, got HTTP ${blocked_code} (${blocked_err:-none})"
+            blocked_ok=0
+            for attempt in $(seq 1 5); do
+              blocked_code="$(curl -sS -o "$body_file" -w '%{http_code}' --max-time 20 "${origin}/health" 2>/dev/null || echo 000)"
+              blocked_err="$(jq -r '.error // empty' "$body_file" 2>/dev/null || true)"
+              if [ "$blocked_code" = "404" ] && [ "$blocked_err" = "WORKER_HTTP_DISABLED" ]; then
+                blocked_ok=1
+                break
+              fi
+              echo "worker HTTP refusal try ${attempt}/5: http=${blocked_code} err=${blocked_err:-none}"
+              sleep 3
+            done
+            if [ "$blocked_ok" -ne 1 ]; then
+              echo "::error::Expected ${origin}/health to fail closed with 404 WORKER_HTTP_DISABLED, got HTTP ${blocked_code:-000} (${blocked_err:-none})"
               exit 1
             fi
             echo "Worker public HTTP refusal verified (HTTP 404 WORKER_HTTP_DISABLED)."
