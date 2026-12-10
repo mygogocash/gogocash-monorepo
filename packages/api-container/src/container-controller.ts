@@ -10,6 +10,7 @@ import {
   CONTAINER_STATUS_PATH,
   ContainerEnvError,
   buildContainerEnv,
+  computeContainerEnvFingerprint,
   normalizeWorkerCommit,
   parseInactivityTimeoutMs,
   parseReadyTimeoutMs,
@@ -132,6 +133,7 @@ export class ApiContainerController {
   #readyPromise: Promise<void> | null = null;
   #inactivityTimeoutApplied = false;
   #healthy = false;
+  #appliedEnvFingerprint: string | null = null;
 
   constructor(
     ctx: DurableObjectState,
@@ -207,8 +209,10 @@ export class ApiContainerController {
   }
 
   /**
-   * Ensure the container is started and passing `/health`. Concurrent cold-start
-   * requests coalesce on a single readiness promise.
+   * Ensure the container is started with the current env fingerprint and
+   * passing `/health`. If a Worker redeploy changed containment brakes, kill
+   * switches, or secrets while the container stayed running, the stale process
+   * is destroyed and restarted before serving traffic.
    */
   async ensureReady(): Promise<{ bootedNow: boolean }> {
     const container = this.#requireContainer();
@@ -219,7 +223,20 @@ export class ApiContainerController {
       this.#inactivityTimeoutApplied = false;
     }
 
-    if (container.running && this.#healthy && !this.#readyPromise) {
+    if (this.#readyPromise) {
+      await this.#readyPromise;
+      return { bootedNow: false };
+    }
+
+    const containerEnv = buildContainerEnv(this.#env);
+    const desiredFingerprint =
+      await computeContainerEnvFingerprint(containerEnv);
+
+    if (
+      container.running &&
+      this.#healthy &&
+      this.#appliedEnvFingerprint === desiredFingerprint
+    ) {
       if (!this.#inactivityTimeoutApplied) {
         await container.setInactivityTimeout(inactivityTimeoutMs);
         this.#inactivityTimeoutApplied = true;
@@ -227,26 +244,32 @@ export class ApiContainerController {
       return { bootedNow: false };
     }
 
-    if (this.#readyPromise) {
-      await this.#readyPromise;
-      return { bootedNow: false };
-    }
-
-    const containerEnv = container.running
-      ? null
-      : buildContainerEnv(this.#env);
     let bootedNow = false;
 
     const boot = (async () => {
+      if (container.running) {
+        const persistedFingerprint =
+          this.#appliedEnvFingerprint ??
+          (await this.#ctx.storage?.get<string>("env_fingerprint"));
+        if (persistedFingerprint !== desiredFingerprint) {
+          await container.destroy("container env config changed");
+          this.#healthy = false;
+          this.#inactivityTimeoutApplied = false;
+        }
+      }
+
       if (!container.running) {
         container.start({
           enableInternet: true,
-          env: containerEnv ?? buildContainerEnv(this.#env),
+          env: containerEnv,
         });
         bootedNow = true;
         this.#bootCount += 1;
         this.#lastStartedAt = new Date(this.#clock.now()).toISOString();
       }
+
+      await this.#ctx.storage?.put("env_fingerprint", desiredFingerprint);
+      this.#appliedEnvFingerprint = desiredFingerprint;
       await container.setInactivityTimeout(inactivityTimeoutMs);
       this.#inactivityTimeoutApplied = true;
       await this.#waitForHealth(container);

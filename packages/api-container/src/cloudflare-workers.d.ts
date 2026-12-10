@@ -16,8 +16,14 @@ declare module "cloudflare:workers" {
     getTcpPort(port: number): ContainerTcpPort;
   }
 
+  export interface DurableObjectStorage {
+    get<T = unknown>(key: string): Promise<T | undefined>;
+    put<T = unknown>(key: string, value: T): Promise<void>;
+  }
+
   export interface DurableObjectState {
     readonly container?: DurableObjectContainer;
+    readonly storage?: DurableObjectStorage;
     blockConcurrencyWhile<T>(callback: () => Promise<T>): Promise<T>;
   }
 

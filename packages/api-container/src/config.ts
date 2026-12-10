@@ -18,7 +18,7 @@ export const LOCATION_HINT = "apac-se";
 
 export const DEFAULT_INSTANCE_NAME = "primary";
 const DEFAULT_POOL_SIZE = 1;
-export const MAX_POOL_SIZE = 4;
+export const MAX_POOL_SIZE = 2;
 
 const DEFAULT_INACTIVITY_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes
 export const MIN_INACTIVITY_TIMEOUT_MS = 60 * 1000; // 1 minute
@@ -63,6 +63,8 @@ export const CONTAINER_FORWARDED_ENV_KEYS = Object.freeze([
   "ADMIN_MCP_SESSION_GENERATION",
   "CF_ACCESS_AUD",
   "CF_ACCESS_TEAM_DOMAIN",
+  "CF_EDGE_HEADER",
+  "CF_EDGE_SECRET",
   "FIREBASE_PROJECT_ID",
   "FIREBASE_SERVICE_ACCOUNT_JSON",
   "LINE_CHANNEL_ID",
@@ -128,6 +130,7 @@ export const CONTAINER_FORWARDED_ENV_KEYS = Object.freeze([
   "POSTHOG_TRACING_ENABLED",
   "SERVER_ANALYTICS_CONSENT_GATE",
   // Schedulers & kill switches
+  "CONVERSION_UPDATE_GUARD_ENABLED",
   "CRON_ENABLED",
   "MAINTENANCE_WRITES_FROZEN_ENABLED",
   "SCHEDULER_LOCK_ENABLED",
@@ -280,6 +283,28 @@ export function buildContainerEnv(env: WorkerEnv): Record<string, string> {
   }
 
   return out;
+}
+
+/**
+ * Compute a deterministic SHA-256 fingerprint of the forwarded container env
+ * (Web Crypto API — works identically in workerd and Node 26). Persisting this
+ * in Durable Object storage lets the controller recycle a running container
+ * whenever containment switches, kill switches, or secrets change on deploy.
+ */
+export async function computeContainerEnvFingerprint(
+  containerEnv: Record<string, string>,
+): Promise<string> {
+  const canonical = Object.keys(containerEnv)
+    .sort()
+    .map((key) => `${key}=${containerEnv[key]}`)
+    .join("\0");
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(canonical),
+  );
+  return Array.from(new Uint8Array(digest))
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
 }
 
 function fnv1a32(input: string): number {

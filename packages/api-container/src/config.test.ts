@@ -72,6 +72,11 @@ test("wrangler.jsonc stays route-free, secret-free, APAC-constrained, and points
   assert.equal(container.instance_type, "standard-1");
   assert.equal(container.image, "../../apps/api/Dockerfile");
   assert.equal(container.image_build_context, "../..");
+  assert.equal(
+    Number(container.max_instances) >= MAX_POOL_SIZE,
+    true,
+    "wrangler.jsonc max_instances must cover MAX_POOL_SIZE so keep-warm never exceeds capacity",
+  );
   assert.deepEqual(container.constraints, { regions: ["APAC"] });
 
   const resolvedDockerfile = path.resolve(
@@ -130,6 +135,9 @@ test("buildContainerEnv forwards only allowlisted runtime keys and fails closed 
     JWT_SECRET: "stub-jwt-secret",
     JWT_ADMIN_SECRET: "stub-admin-jwt-secret",
     CRON_ENABLED: "false",
+    CONVERSION_UPDATE_GUARD_ENABLED: "1",
+    CF_EDGE_HEADER: "x-cf-edge-proof",
+    CF_EDGE_SECRET: "stub-cf-edge-secret",
     SCHEDULER_LOCK_ENABLED: "1",
     WITHDRAWALS_ENABLED: "false",
     WITHDRAWAL_SETTLEMENTS_ENABLED: "false",
@@ -151,6 +159,9 @@ test("buildContainerEnv forwards only allowlisted runtime keys and fails closed 
   assert.equal(forwarded.POSTGRES_URL, "stub-postgres-url");
   assert.equal(forwarded.POSTGRES_POOL_SIZE, "8");
   assert.equal(forwarded.RELEASE_COMMIT_SHA, "e9957fdbcc19");
+  assert.equal(forwarded.CONVERSION_UPDATE_GUARD_ENABLED, "1");
+  assert.equal(forwarded.CF_EDGE_HEADER, "x-cf-edge-proof");
+  assert.equal(forwarded.CF_EDGE_SECRET, "stub-cf-edge-secret");
   assert.equal(forwarded.SCHEDULER_LOCK_ENABLED, "1");
   assert.equal(forwarded.WITHDRAWALS_ENABLED, "false");
   assert.equal(forwarded.WITHDRAWAL_SETTLEMENTS_ENABLED, "false");
@@ -190,12 +201,17 @@ test("selectInstanceName and listInstanceNames align for single and pooled modes
     DEFAULT_INSTANCE_NAME,
   ]);
 
-  const first = selectInstanceName(reqA, { API_CONTAINER_POOL_SIZE: "3" });
-  const second = selectInstanceName(reqA, { API_CONTAINER_POOL_SIZE: "3" });
-  const poolNames = listInstanceNames({ API_CONTAINER_POOL_SIZE: "3" });
-  assert.deepEqual(poolNames, ["api-0", "api-1", "api-2"]);
+  const first = selectInstanceName(reqA, { API_CONTAINER_POOL_SIZE: "2" });
+  const second = selectInstanceName(reqA, { API_CONTAINER_POOL_SIZE: "2" });
+  const poolNames = listInstanceNames({ API_CONTAINER_POOL_SIZE: "2" });
+  assert.deepEqual(poolNames, ["api-0", "api-1"]);
   assert.equal(poolNames.includes(first), true);
   assert.equal(first, second);
+  // Clamping above MAX_POOL_SIZE keeps keep-warm within wrangler.jsonc max_instances.
+  assert.deepEqual(listInstanceNames({ API_CONTAINER_POOL_SIZE: "4" }), [
+    "api-0",
+    "api-1",
+  ]);
 });
 
 test("numeric control settings clamp safely and validate worker commits", () => {

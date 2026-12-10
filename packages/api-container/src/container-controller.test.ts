@@ -10,6 +10,8 @@ import type {
 import {
   CONTAINER_COMMIT_HEADER,
   CONTAINER_STATUS_PATH,
+  buildContainerEnv,
+  computeContainerEnvFingerprint,
   type WorkerEnv,
 } from "./config.ts";
 import { ApiContainerController } from "./container-controller.ts";
@@ -17,19 +19,24 @@ import { ApiContainerController } from "./container-controller.ts";
 interface FakeContainerHarness {
   state: DurableObjectState;
   startCalls: ContainerStartOptions[];
+  destroyCalls: Array<string | undefined>;
   timeoutCalls: number[];
   portCalls: Array<{ url: string; method: string; headers: Headers }>;
+  storageMap: Map<string, unknown>;
   setRunning(value: boolean): void;
 }
 
 function createFakeHarness(
   portHandler: (url: string, init?: RequestInit) => Promise<Response>,
   initiallyRunning = false,
+  initialStorage: Record<string, unknown> = {},
 ): FakeContainerHarness {
   let running = initiallyRunning;
   const startCalls: ContainerStartOptions[] = [];
+  const destroyCalls: Array<string | undefined> = [];
   const timeoutCalls: number[] = [];
   const portCalls: Array<{ url: string; method: string; headers: Headers }> = [];
+  const storageMap = new Map<string, unknown>(Object.entries(initialStorage));
 
   const container: DurableObjectContainer = {
     get running() {
@@ -39,8 +46,9 @@ function createFakeHarness(
       running = true;
       startCalls.push(options);
     },
-    async destroy() {
+    async destroy(reason?: string) {
       running = false;
+      destroyCalls.push(reason);
     },
     async setInactivityTimeout(timeoutMs: number) {
       timeoutCalls.push(timeoutMs);
@@ -62,6 +70,14 @@ function createFakeHarness(
 
   const state: DurableObjectState = {
     container,
+    storage: {
+      async get<T = unknown>(key: string) {
+        return storageMap.get(key) as T | undefined;
+      },
+      async put<T = unknown>(key: string, value: T) {
+        storageMap.set(key, value);
+      },
+    },
     async blockConcurrencyWhile<T>(cb: () => Promise<T>) {
       return cb();
     },
@@ -70,8 +86,10 @@ function createFakeHarness(
   return {
     state,
     startCalls,
+    destroyCalls,
     timeoutCalls,
     portCalls,
+    storageMap,
     setRunning(value: boolean) {
       running = value;
     },
@@ -210,20 +228,21 @@ test("fails closed with structured 503 when required env secrets are missing", a
   ]);
 });
 
-test("re-verifies /health and re-applies inactivity timeout if Durable Object restarts while container is already running", async () => {
+test("re-verifies /health and re-applies inactivity timeout if Durable Object restarts while container runs with the same env fingerprint", async () => {
+  const env = validPostgresEnv();
+  const fp = await computeContainerEnvFingerprint(buildContainerEnv(env));
   const harness = createFakeHarness(
     async () => new Response("ok", { status: 200 }),
     true,
+    { env_fingerprint: fp },
   );
-  const controller = new ApiContainerController(
-    harness.state,
-    validPostgresEnv(),
-  );
+  const controller = new ApiContainerController(harness.state, env);
 
   const res = await controller.fetch(
     new Request("https://api-preview.gogocash.co/offer/deployment-proof"),
   );
   assert.equal(res.status, 200);
+  assert.equal(harness.destroyCalls.length, 0);
   assert.equal(harness.startCalls.length, 0);
   assert.equal(harness.timeoutCalls.length, 1);
   assert.equal(harness.portCalls[0]?.url, "http://container/health");
@@ -231,6 +250,30 @@ test("re-verifies /health and re-applies inactivity timeout if Durable Object re
     harness.portCalls[1]?.url,
     "http://container/offer/deployment-proof",
   );
+});
+
+test("destroys and restarts a running container when a redeploy changes safety brakes or env config", async () => {
+  const previousEnv = validPostgresEnv({ WITHDRAWALS_ENABLED: "true" });
+  const previousFp = await computeContainerEnvFingerprint(
+    buildContainerEnv(previousEnv),
+  );
+  const nextEnv = validPostgresEnv({ WITHDRAWALS_ENABLED: "false" });
+
+  const harness = createFakeHarness(
+    async () => new Response("ok", { status: 200 }),
+    true,
+    { env_fingerprint: previousFp },
+  );
+  const controller = new ApiContainerController(harness.state, nextEnv);
+
+  const res = await controller.fetch(
+    new Request("https://api-preview.gogocash.co/withdraw"),
+  );
+  assert.equal(res.status, 200);
+  assert.equal(harness.destroyCalls.length, 1);
+  assert.equal(harness.startCalls.length, 1);
+  assert.equal(harness.startCalls[0]?.env?.WITHDRAWALS_ENABLED, "false");
+  assert.notEqual(harness.storageMap.get("env_fingerprint"), previousFp);
 });
 
 test("does not bypass readiness after a failed /health boot while container.running stays true", async () => {

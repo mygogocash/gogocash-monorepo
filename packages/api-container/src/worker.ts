@@ -52,13 +52,30 @@ export default {
     if (!isKeepWarmEnabled(env)) {
       return;
     }
-    const warmups = listInstanceNames(env).map((instanceName) => {
-      const id = env.API_CONTAINER.idFromName(instanceName);
-      const stub = env.API_CONTAINER.get(id, { locationHint: LOCATION_HINT });
-      return typeof stub.keepWarm === "function"
-        ? stub.keepWarm()
-        : Promise.resolve();
-    });
-    ctx.waitUntil(Promise.allSettled(warmups));
+    const instanceNames = listInstanceNames(env);
+    const warmup = (async () => {
+      const results = await Promise.allSettled(
+        instanceNames.map((instanceName) => {
+          const id = env.API_CONTAINER.idFromName(instanceName);
+          const stub = env.API_CONTAINER.get(id, {
+            locationHint: LOCATION_HINT,
+          });
+          return typeof stub.keepWarm === "function"
+            ? stub.keepWarm()
+            : Promise.resolve();
+        }),
+      );
+      const failures = results
+        .map((result, idx) =>
+          result.status === "rejected"
+            ? `${instanceNames[idx]}: ${result.reason instanceof Error ? result.reason.message : String(result.reason)}`
+            : null,
+        )
+        .filter((entry): entry is string => entry !== null);
+      if (failures.length > 0) {
+        throw new Error(`Scheduled warmup failed (${failures.join("; ")})`);
+      }
+    })();
+    ctx.waitUntil(warmup);
   },
 };
