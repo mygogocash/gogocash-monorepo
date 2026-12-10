@@ -254,6 +254,82 @@ describe("admin frame > the open page", () => {
     ).toBe("page");
   });
 
+  /** The breadcrumb's current page, or null when the trail ends above it. */
+  function currentCrumb() {
+    return screen
+      .getByRole("navigation", { name: "Breadcrumb" })
+      .querySelector("[aria-current]");
+  }
+
+  it("given a page found under a menu item (/quest/q1/edit under Quest list) > then that item stays a link back, and no crumb is the page you are on (review r2 on #8894, L1)", () => {
+    nav.pathname = "/quest/q1/edit";
+    renderFrame();
+    expect(crumbLinks()).toEqual([
+      ["Quest", "/quest"],
+      ["Quest list", "/quest"],
+    ]);
+    expect(currentCrumb()).toBeNull();
+  });
+
+  it("given a member page placed under GoGoCash users before it names its member > then GoGoCash users stays a link back (review r2 on #8894, L1)", () => {
+    nav.pathname = "/withdraw/u3";
+    function LoadingMemberPage() {
+      useFramePagePlace("/users");
+      return <p>Loading…</p>;
+    }
+    render(
+      <AdminFrame>
+        <LoadingMemberPage />
+      </AdminFrame>,
+    );
+    expect(crumbLinks()).toEqual([
+      ["Members", "/users"],
+      ["Accounts", "/users"],
+      ["GoGoCash users", "/users"],
+    ]);
+    expect(currentCrumb()).toBeNull();
+  });
+
+  it("given a member section page > then the member's name opens their hub, and the section is the page you are on (review r2 on #8894, L2)", () => {
+    nav.pathname = "/withdraw/u3";
+    function MemberSectionPage() {
+      useFramePagePlace("/users");
+      useFramePageCrumbs([
+        { label: "Charlie Lee", href: "/withdraw/u3" },
+        "Profile details",
+      ]);
+      return <p>Member</p>;
+    }
+    render(
+      <AdminFrame>
+        <MemberSectionPage />
+      </AdminFrame>,
+    );
+    expect(crumbLinks()).toEqual([
+      ["Members", "/users"],
+      ["Accounts", "/users"],
+      ["GoGoCash users", "/users"],
+      ["Charlie Lee", "/withdraw/u3"],
+    ]);
+    expect(currentCrumb()?.textContent).toBe("Profile details");
+  });
+
+  it("given the member's hub > then the name that opens the hub is the page you are on, as words (review r2 on #8894, L2)", () => {
+    nav.pathname = "/withdraw/u3";
+    function MemberHubPage() {
+      useFramePagePlace("/users");
+      useFramePageCrumbs([{ label: "Charlie Lee", href: "/withdraw/u3" }]);
+      return <p>Member</p>;
+    }
+    render(
+      <AdminFrame>
+        <MemberHubPage />
+      </AdminFrame>,
+    );
+    expect(crumbLinks().map(([label]) => label)).not.toContain("Charlie Lee");
+    expect(currentCrumb()?.textContent).toBe("Charlie Lee");
+  });
+
   it("given the top bar > then it holds the breadcrumb, search and account only, as the page boards draw it (owner, 25 Oct 2026)", () => {
     renderFrame();
 

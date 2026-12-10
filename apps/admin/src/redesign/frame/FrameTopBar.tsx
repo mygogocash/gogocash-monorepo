@@ -250,9 +250,11 @@ const CRUMB_LOOK = {
  * are in and the page you are on never lose their words; the page you are on
  * wraps instead.
  *
- * Each crumb before the page you are on opens its page (founder, 10 Dec
- * 2026). The page you are on stays words, marked `aria-current`, even when it
- * names a page, since a link would only open it again.
+ * Each crumb that names a page opens it (founder, 10 Dec 2026), except the
+ * page you are on: it stays words, marked `aria-current`, since a link would
+ * only open it again. That is the last crumb unless the trail says otherwise:
+ * on a page found under a menu item (`/quest/q1/edit` under Quest list), the
+ * trail ends on that item, and it stays a link back (review r2 on #8894, L1).
  */
 export function FrameBreadcrumb({ trail }: BreadcrumbProps) {
   if (trail.length === 0) return null;
@@ -264,6 +266,7 @@ export function FrameBreadcrumb({ trail }: BreadcrumbProps) {
       {trail.map((entry, index) => {
         const crumb = typeof entry === "string" ? { label: entry } : entry;
         const last = index === trail.length - 1;
+        const current = crumb.current ?? last;
         const middle = index > 0 && !last;
         const look = CRUMB_LOOK[last ? "last" : middle ? "middle" : "first"];
         const title = middle ? crumb.label : undefined;
@@ -280,7 +283,7 @@ export function FrameBreadcrumb({ trail }: BreadcrumbProps) {
                 className="shrink-0 max-sm:hidden"
               />
             ) : null}
-            {crumb.href && !last ? (
+            {crumb.href && !current ? (
               <Link
                 href={crumb.href}
                 title={title}
@@ -290,9 +293,9 @@ export function FrameBreadcrumb({ trail }: BreadcrumbProps) {
               </Link>
             ) : (
               <span
-                aria-current={last ? "page" : undefined}
+                aria-current={current ? "page" : undefined}
                 title={title}
-                className={`${last ? "text-ggc-ink font-medium" : ""} ${look.text}`.trim()}
+                className={`${current ? "text-ggc-ink font-medium" : ""} ${look.text}`.trim()}
               >
                 {crumb.label}
               </span>

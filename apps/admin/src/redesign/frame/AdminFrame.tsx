@@ -39,7 +39,11 @@ import FrameRail from "./FrameRail";
 import FrameThemeSwitch from "./FrameThemeSwitch";
 import FrameSectionMenu from "./FrameSectionMenu";
 import FrameTopBar, { FrameBreadcrumb } from "./FrameTopBar";
-import { PageCrumbsProvider, PagePlaceProvider } from "./pageCrumbs";
+import {
+  PageCrumbsProvider,
+  PagePlaceProvider,
+  type PageCrumb,
+} from "./pageCrumbs";
 import { useStickyBarHidesDock } from "../ui/stickyBar";
 import { useOnScreenKeyboard } from "./useOnScreenKeyboard";
 
@@ -114,7 +118,7 @@ function FrameBody({ children }: { children: ReactNode }) {
   useMarkFrameDrawn();
 
   const [menuCollapsed, setMenuCollapsed] = useState(false);
-  const [pageCrumbs, setPageCrumbs] = useState<readonly string[]>([]);
+  const [pageCrumbs, setPageCrumbs] = useState<readonly PageCrumb[]>([]);
   // The menu item the page says it lives under (`useFramePagePlace`).
   const [pagePlace, setPagePlace] = useState<string | null>(null);
   // A sheet belongs to the page it was opened on: navigating anywhere closes
@@ -529,7 +533,7 @@ type BreadcrumbForProps = {
   at: string | null;
   search: string;
   /** What the page adds after the trail (`useFramePageCrumbs`). */
-  pageCrumbs: readonly string[];
+  pageCrumbs: readonly PageCrumb[];
 };
 
 function FrameBreadcrumbFor({
@@ -545,13 +549,23 @@ function FrameBreadcrumbFor({
     at ? "" : search,
   );
   // Account settings and Profile sit outside the menu but are not nowhere.
+  if (!location) {
+    return <FrameBreadcrumb trail={accountPageTrail(pathname) ?? []} />;
+  }
   // `sections` is the admin's own menu, so each crumb opens a page they can.
-  const trail = location
-    ? frameBreadcrumbCrumbs(location)
-    : (accountPageTrail(pathname) ?? []);
-  if (!location) return <FrameBreadcrumb trail={trail} />;
+  const trail = frameBreadcrumbCrumbs(location);
   const sub = frameSubPageCrumb(pathname, search);
-  return (
-    <FrameBreadcrumb trail={[...trail, ...(sub ? [sub] : []), ...pageCrumbs]} />
-  );
+  const after = [...(sub ? [sub] : []), ...pageCrumbs];
+  // The menu's last crumb is the page you are on only at its own address. On
+  // a page found under it (`/quest/q1/edit` under Quest list), or placed under
+  // it before the page names itself (a member page while its record loads),
+  // it stays a link back (review r2 on #8894, L1).
+  const own = !at && location.item.path.split("?")[0] === pathname;
+  const menu =
+    after.length > 0 || own
+      ? trail
+      : trail.map((crumb, index) =>
+          index === trail.length - 1 ? { ...crumb, current: false } : crumb,
+        );
+  return <FrameBreadcrumb trail={[...menu, ...after]} />;
 }

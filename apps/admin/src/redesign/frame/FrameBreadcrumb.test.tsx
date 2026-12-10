@@ -124,6 +124,23 @@ describe("FrameBreadcrumb links", () => {
     ).toBe("page");
   });
 
+  it("given a trail that ends above the page you are on > then its last crumb is a link, and no crumb is the current page (review r2 on #8894, L1)", () => {
+    render(
+      <FrameBreadcrumb
+        trail={[
+          { label: "Quest", href: "/quest" },
+          { label: "Quest list", href: "/quest", current: false },
+        ]}
+      />,
+    );
+    expect(links()).toEqual([
+      ["Quest", "/quest"],
+      ["Quest list", "/quest"],
+    ]);
+    const nav = screen.getByRole("navigation", { name: "Breadcrumb" });
+    expect(nav.querySelector("[aria-current]")).toBeNull();
+  });
+
   it("given a crumb that opens no page > then it stays words (Account › Profile)", () => {
     render(<FrameBreadcrumb trail={["Account", "Profile"]} />);
     expect(links()).toEqual([]);

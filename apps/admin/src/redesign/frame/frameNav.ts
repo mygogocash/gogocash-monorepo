@@ -679,8 +679,11 @@ export function resolveFrameLocation(
   return best ? best.location : null;
 }
 
-/** One breadcrumb: its words, and the page it opens when it has one. */
-export type FrameCrumb = { label: string; href?: string };
+/**
+ * One breadcrumb: its words, and the page it opens when it has one. `current`
+ * says whether it is the page you are on; left out, the last crumb is.
+ */
+export type FrameCrumb = { label: string; href?: string; current?: boolean };
 
 /**
  * The breadcrumb for a menu location: section, group, then the page. An
