@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({
@@ -77,5 +77,65 @@ describe("FrameBreadcrumb truncation", () => {
     expect(screen.getByText("Charlie Lee").getAttribute("aria-current")).toBe(
       "page",
     );
+  });
+});
+
+/**
+ * The trail is a way back up the menu (founder, 10 Dec 2026: "this route path
+ * should be clickable to redirect"): each crumb before the page you are on
+ * opens its page. The page you are on stays words, with aria-current.
+ */
+describe("FrameBreadcrumb links", () => {
+  const trail = [
+    { label: "Money", href: "/withdraw" },
+    { label: "Money out", href: "/withdraw" },
+    { label: "Withdraw requests", href: "/withdraw" },
+    { label: "Pending" },
+  ];
+  const links = () =>
+    within(screen.getByRole("navigation", { name: "Breadcrumb" }))
+      .queryAllByRole("link")
+      .map((link) => [link.textContent, link.getAttribute("href")]);
+
+  it("given crumbs that open pages > then each crumb before the last is a link to its page", () => {
+    render(<FrameBreadcrumb trail={trail} />);
+    expect(links()).toEqual([
+      ["Money", "/withdraw"],
+      ["Money out", "/withdraw"],
+      ["Withdraw requests", "/withdraw"],
+    ]);
+    expect(screen.getByText("Pending").getAttribute("aria-current")).toBe(
+      "page",
+    );
+  });
+
+  it("given the page you are on names a page > then it is still words, not a link", () => {
+    render(
+      <FrameBreadcrumb
+        trail={[
+          { label: "Money", href: "/withdraw" },
+          { label: "Withdraw requests", href: "/withdraw" },
+        ]}
+      />,
+    );
+    expect(links()).toEqual([["Money", "/withdraw"]]);
+    expect(
+      screen.getByText("Withdraw requests").getAttribute("aria-current"),
+    ).toBe("page");
+  });
+
+  it("given a crumb that opens no page > then it stays words (Account › Profile)", () => {
+    render(<FrameBreadcrumb trail={["Account", "Profile"]} />);
+    expect(links()).toEqual([]);
+  });
+
+  it("given a middle crumb that is a link > then it still truncates, with its full name on hover", () => {
+    render(<FrameBreadcrumb trail={trail} />);
+    const link = screen.getByRole("link", { name: "Money out" });
+    expect(link.className.split(/\s+/)).toContain("truncate");
+    expect(link.getAttribute("title")).toBe("Money out");
+    expect(
+      screen.getByRole("link", { name: "Money" }).getAttribute("title"),
+    ).toBeNull();
   });
 });

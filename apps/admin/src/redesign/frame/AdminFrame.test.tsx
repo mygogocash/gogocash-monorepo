@@ -210,6 +210,50 @@ describe("admin frame > the open page", () => {
     ).toBe("MembersAccountsGoGoCash usersCharlie LeeProfile details");
   });
 
+  /** The breadcrumb's links: each one's words and the page it opens. */
+  function crumbLinks() {
+    return within(screen.getByRole("navigation", { name: "Breadcrumb" }))
+      .queryAllByRole("link")
+      .map((link) => [link.textContent, link.getAttribute("href")]);
+  }
+
+  it("given /withdraw?view=pending > then each crumb before Pending opens its page (founder, 10 Dec 2026)", () => {
+    nav.search = "view=pending";
+    renderFrame();
+    expect(crumbLinks()).toEqual([
+      ["Money", "/withdraw"],
+      ["Money out", "/withdraw"],
+      ["Withdraw requests", "/withdraw"],
+    ]);
+    const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
+    expect(
+      within(crumbs).getByText("Pending").getAttribute("aria-current"),
+    ).toBe("page");
+  });
+
+  it("given a member page placed under GoGoCash users > then its crumbs open the members list, and the member is the page you are on", () => {
+    nav.pathname = "/withdraw/u3";
+    function MemberPage() {
+      useFramePagePlace("/users");
+      useFramePageCrumbs(["Charlie Lee"]);
+      return <p>Member</p>;
+    }
+    render(
+      <AdminFrame>
+        <MemberPage />
+      </AdminFrame>,
+    );
+    expect(crumbLinks()).toEqual([
+      ["Members", "/users"],
+      ["Accounts", "/users"],
+      ["GoGoCash users", "/users"],
+    ]);
+    const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
+    expect(
+      within(crumbs).getByText("Charlie Lee").getAttribute("aria-current"),
+    ).toBe("page");
+  });
+
   it("given the top bar > then it holds the breadcrumb, search and account only, as the page boards draw it (owner, 25 Oct 2026)", () => {
     renderFrame();
 

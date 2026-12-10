@@ -679,28 +679,46 @@ export function resolveFrameLocation(
   return best ? best.location : null;
 }
 
+/** One breadcrumb: its words, and the page it opens when it has one. */
+export type FrameCrumb = { label: string; href?: string };
+
 /**
  * The breadcrumb for a menu location: section, group, then the page. An
  * untitled group, or one named like its section, adds no crumb of its own
  * ("Home › Platform dashboard", "Brands › Create brand").
+ *
+ * Each crumb names the page it opens, so the trail is a way back up the menu
+ * (founder, 10 Dec 2026): the section and the group open their first page, as
+ * the menu in `location` lists it, and the page opens itself. Resolve the
+ * location from `visibleFrameSections`, so a crumb only opens a page the
+ * admin's own menu shows.
  */
-export function frameBreadcrumbTrail(location: FrameLocation | null): string[] {
+export function frameBreadcrumbCrumbs(
+  location: FrameLocation | null,
+): FrameCrumb[] {
   if (!location) return [];
   const { section, group, item } = location;
-  const crumbs = [
-    section.label,
-    ...(group.title ? [group.title] : []),
-    item.label,
+  const crumbs: FrameCrumb[] = [
+    { label: section.label, href: section.groups[0]?.items[0]?.path },
+    ...(group.title
+      ? [{ label: group.title, href: group.items[0]?.path }]
+      : []),
+    { label: item.label, href: item.path },
   ];
   // A crumb that only repeats the one before it adds nothing: Brands › Brands,
-  // Quest › Quests › Quest list (#5705 P2-13).
-  const kept: string[] = [];
+  // Quest › Quests › Quest list (#5705 P2-13). The crumb kept opens its own
+  // page: Quest opens the section's first page.
+  const kept: FrameCrumb[] = [];
   for (const crumb of crumbs) {
-    if (kept.length === 0 || !repeats(kept[kept.length - 1], crumb)) {
-      kept.push(crumb);
-    }
+    const before = kept[kept.length - 1];
+    if (!before || !repeats(before.label, crumb.label)) kept.push(crumb);
   }
   return kept;
+}
+
+/** The breadcrumb's words alone: `frameBreadcrumbCrumbs` without the pages. */
+export function frameBreadcrumbTrail(location: FrameLocation | null): string[] {
+  return frameBreadcrumbCrumbs(location).map((crumb) => crumb.label);
 }
 
 /** The same word, ignoring case and a plural s. */

@@ -26,7 +26,7 @@ import { focusablePage } from "./focusablePage";
 import {
   dockSections,
   accountPageTrail,
-  frameBreadcrumbTrail,
+  frameBreadcrumbCrumbs,
   frameContentShell,
   frameSubPageCrumb,
   resolveFrameLocation,
@@ -545,8 +545,9 @@ function FrameBreadcrumbFor({
     at ? "" : search,
   );
   // Account settings and Profile sit outside the menu but are not nowhere.
+  // `sections` is the admin's own menu, so each crumb opens a page they can.
   const trail = location
-    ? frameBreadcrumbTrail(location)
+    ? frameBreadcrumbCrumbs(location)
     : (accountPageTrail(pathname) ?? []);
   if (!location) return <FrameBreadcrumb trail={trail} />;
   const sub = frameSubPageCrumb(pathname, search);

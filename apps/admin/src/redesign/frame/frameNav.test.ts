@@ -10,6 +10,7 @@ import { FRAME_ICON_PATHS } from "./frameIcons";
 import {
   FRAME_SECTIONS,
   dockSections,
+  frameBreadcrumbCrumbs,
   frameBreadcrumbTrail,
   frameContentShell,
   frameSubPageCrumb,
@@ -691,6 +692,74 @@ describe("frameBreadcrumbTrail", () => {
 
   it("given no menu location > then no crumbs", () => {
     expect(frameBreadcrumbTrail(null)).toEqual([]);
+  });
+});
+
+/**
+ * The breadcrumb is a way back up the menu (founder, 10 Dec 2026: "this route
+ * path should be clickable to redirect"). A section or group crumb opens the
+ * first page of it the admin can open, as their menu lists it; the page's own
+ * crumb opens the page.
+ */
+describe("frameBreadcrumbCrumbs > each crumb names the page it opens", () => {
+  it("given Withdraw requests > then Money and Money out open their first page, Withdraw requests", () => {
+    const location = resolveFrameLocation(FRAME_SECTIONS, "/withdraw", "");
+    expect(frameBreadcrumbCrumbs(location)).toEqual([
+      { label: "Money", href: "/withdraw" },
+      { label: "Money out", href: "/withdraw" },
+      { label: "Withdraw requests", href: "/withdraw" },
+    ]);
+  });
+
+  it("given Fee structure > then Records and fees opens its own first page the menu shows, not the hidden Cash flow", () => {
+    const location = resolveFrameLocation(
+      visibleFrameSections(allowAll, "superadmin"),
+      "/fee",
+      "",
+    );
+    expect(frameBreadcrumbCrumbs(location)).toEqual([
+      { label: "Money", href: "/withdraw" },
+      { label: "Records and fees", href: "/transactions" },
+      { label: "Fee structure", href: "/fee" },
+    ]);
+  });
+
+  it("given an admin who cannot open Withdraw requests > then Money opens the first Money page they can open", () => {
+    const can = (permission: Permission) => permission !== "withdraw:view";
+    const location = resolveFrameLocation(
+      visibleFrameSections(can, "admin"),
+      "/referral-payouts",
+      "",
+    );
+    expect(frameBreadcrumbCrumbs(location)).toEqual([
+      { label: "Money", href: "/referral-payouts" },
+      { label: "Money out", href: "/referral-payouts" },
+      { label: "Referral payouts", href: "/referral-payouts" },
+    ]);
+  });
+
+  it("given Quest list, whose group repeats its section > then Quest opens the section's first page: Quest home while its piece is on, else the list", () => {
+    const questList = () =>
+      frameBreadcrumbCrumbs(
+        resolveFrameLocation(
+          visibleFrameSections(allowAll, "superadmin"),
+          "/quest",
+          "",
+        ),
+      );
+    expect(questList()).toEqual([
+      { label: "Quest", href: "/quest" },
+      { label: "Quest list", href: "/quest" },
+    ]);
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,quest-home");
+    expect(questList()).toEqual([
+      { label: "Quest", href: "/quest/home" },
+      { label: "Quest list", href: "/quest" },
+    ]);
+  });
+
+  it("given no menu location > then no crumbs", () => {
+    expect(frameBreadcrumbCrumbs(null)).toEqual([]);
   });
 });
 
