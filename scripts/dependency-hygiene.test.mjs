@@ -988,7 +988,7 @@ const MINIMATCH_GLOB_FORCED_AUDITED = {
     "firebase-tools":
       "glob() and sync() with cwd, dot, follow, nodir, posix, absolute, maxDepth and relative ignores. Dev only, for apps/admin deploy:firebase.",
     "archiver-utils":
-      "file.js requires glob for file.expand(), which archiver 7, zip-stream 6 and compress-commons 6 never call.",
+      "file.js requires glob for file.expand(), which archiver 7, zip-stream 6 and compress-commons 6 never call. The exceljs 4.4.0 copies (archiver-utils 2.1.0 and 3.0.4, moved to glob 14 by the exceljs@4.4.0 override for Dependabot #255) sit under archiver 5.3.2, zip-stream 4.1.1 and compress-commons 4.1.2, which never call it either, and apps/api never imports exceljs.",
     exegesis:
       "glob.sync(pattern, { cwd }) in loadControllersSync(), which never runs: firebase-tools passes its controllers as objects.",
   },
@@ -1071,6 +1071,61 @@ test("lockfile > unzipper > every copy is >= 0.12.4 and exceljs override pins 0.
     "unzipper below 0.12.4 is vulnerable to CVE-2026-59972 (GHSA-2756-j7rr-9464)",
   );
   assert.equal(manifest.overrides?.["exceljs@4.4.0"]?.unzipper, "0.12.4");
+});
+
+// Dependabot #264/#265/#266 (GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942,
+// GHSA-9j36-46c5-8qff): css-what below 8.1.0. css-select 5 and svgo 3 still
+// declare ^6.1.0, so only the css-what@<8.1.0 override keeps 8.1.0 in the tree.
+test("lockfile > css-what > every copy is >= 8.1.0 (Dependabot #264/#265/#266)", () => {
+  const stale = lockEntriesFor("css-what").filter(
+    ({ version }) => compareVersions(version, "8.1.0") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "css-what below 8.1.0 (GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff). Keep the css-what@<8.1.0 override: css-select 5 and svgo 3 still declare ^6.1.0",
+  );
+});
+
+// Dependabot #262/#263 (GHSA-vr58-973w-rrxh, GHSA-85hq-9rm8-3w8q): protobufjs
+// 7.x below 7.6.6. Every parent's range admits 7.6.6, so no override is needed.
+test("lockfile > protobufjs > no 7.x copy below 7.6.6 (Dependabot #262/#263)", () => {
+  const stale = lockEntriesFor("protobufjs").filter(
+    ({ version }) =>
+      version?.startsWith("7.") && compareVersions(version, "7.6.6") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "protobufjs 7.x below 7.6.6 (GHSA-vr58-973w-rrxh, GHSA-85hq-9rm8-3w8q). Every parent range admits 7.6.6: refresh the lock entry",
+  );
+});
+
+// Dependabot #255 (GHSA-c6wh-w8c3-cv3g): glob at or below 14.0.5. exceljs 4.4.0
+// brought glob 7.2.3 through archiver-utils; its override now pins glob 14.0.7.
+test("lockfile > glob > every copy is >= 14.0.6 (Dependabot #255)", () => {
+  const stale = lockEntriesFor("glob").filter(
+    ({ version }) => compareVersions(version, "14.0.6") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "glob at or below 14.0.5 (GHSA-c6wh-w8c3-cv3g). Keep glob@>=10 <14 and the exceljs@4.4.0 glob pin",
+  );
+});
+
+// Dependabot #228 (GHSA-6jpm-p5cq-9q44): terser 5.x below 5.51.3.
+// @node-minify/terser 10.5.0 pins 5.46.0 exactly (see OVERRIDE_EXPLAINED).
+test("lockfile > terser > no 5.x copy below 5.51.3 (Dependabot #228)", () => {
+  const stale = lockEntriesFor("terser").filter(
+    ({ version }) =>
+      version?.startsWith("5.") && compareVersions(version, "5.51.3") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "terser 5.x below 5.51.3 (GHSA-6jpm-p5cq-9q44). Keep the @node-minify/terser@10.5.0 override",
+  );
 });
 
 // Dependabot #190 (GHSA-rmxm-3fg6-px4f): serveStatic decoded the request path a
@@ -1346,6 +1401,13 @@ test("manifest > every approved install-script key matches an installed version"
 // review record: an entry here says "we know this edge is incoherent and we made
 // it so." An entry that cannot state why does not belong here.
 const OVERRIDE_EXPLAINED = [
+  {
+    requiredBy: "node_modules/@node-minify/terser",
+    dependency: "terser",
+    wants: "5.46.0",
+    reason:
+      "@node-minify/terser 10.5.0 (dev-only, from @opennextjs/aws for the apps/admin OpenNext build) pins terser to exactly 5.46.0, inside GHSA-6jpm-p5cq-9q44 (Dependabot #228). The @node-minify/terser@10.5.0 override moves it to the hoisted 5.51.4. OpenNext imports it only behind its minify option, which apps/admin/open-next.config.ts does not set.",
+  },
   {
     requiredBy: "apps/admin/node_modules/next",
     dependency: "postcss",

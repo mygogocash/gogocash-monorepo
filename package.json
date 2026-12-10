@@ -214,7 +214,8 @@
     },
     "exceljs@4.4.0": {
       "uuid": "11.1.1",
-      "unzipper": "0.12.4"
+      "unzipper": "0.12.4",
+      "glob": "14.0.7"
     },
     "fast-uri": "3.1.9",
     "gaxios@6.7.1": {
@@ -237,6 +238,10 @@
     "@xhmikosr/decompress": "11.1.4",
     "@grpc/grpc-js@>=1.14.0 <1.15.0": "1.14.5",
     "@grpc/grpc-js@>=1.9.0 <1.10.0": "1.14.5",
-    "dompurify": "3.5.0"
+    "dompurify": "3.5.0",
+    "css-what@<8.1.0": "8.1.0",
+    "@node-minify/terser@10.5.0": {
+      "terser": "5.51.4"
+    }
   }
 }
