@@ -12,7 +12,7 @@ disable-model-invocation: true
 
 # Swarm
 
-Adapted from cursor/plugins `harness/pstack/claude-code/skills/swarm/SKILL.md` at commit `86f7cde` (blob `0848ef8`), MIT. See [LICENSE](LICENSE). What changed: the Cursor worker fields and model rule are replaced by the Claude Code and T3 Code tools under Limits; the 3-worker cap, the writer checkouts, the brief lines, the saved report, the read-only tree check, the full-change diff with its name check, waves of 3 and the `BLOCKED` gap rule are added; the parts under "Left out from upstream" are removed. The four phases and the evidence rules are upstream's.
+Adapted from cursor/plugins `harness/pstack/claude-code/skills/swarm/SKILL.md` at commit `86f7cde` (blob `0848ef8`), MIT. See [LICENSE](LICENSE). What changed: the Cursor worker fields and model rule are replaced by the Claude Code and T3 Code tools under Limits; the 3-worker cap, the writer checkouts, the brief lines, the saved report, the read-only tree check, the full-change diff with its name check, waves of 3, the race-rule definitions, the writer's own-checkout check and the `BLOCKED` gap rule are added; the parts under "Left out from upstream" are removed. The four phases and the evidence rules are upstream's.
 
 Hand-run only: `disable-model-invocation: true` stops the model from starting it on its own.
 
@@ -28,7 +28,7 @@ Track the four phases before launching anything, with a todo tool if the session
 ## Limits
 
 - **At most 3 workers at a time.** With more slices than that, run them in waves of up to 3 (Phase B).
-- **Read-only workers** are `Agent` calls with `subagent_type: "Explore"` and `run_in_background: false`. They read the checkout you are in, not the pinned commit, so launch them only when `git rev-parse HEAD` prints the pinned SHA and `git status --porcelain` prints nothing; otherwise give each slice to a writer, whose own checkout starts at the brief's commit (Phase B). Launch them all in one message, so they run together and you wait for every result. Some Claude Code versions give Explore a shell, so each read-only brief also says `Do not edit files.`, and afterward you run both checks again: if either output changed, count every read-only result from that launch as a miss (Phase C, rule 1). The checks see tracked and untracked files only, so a read-only brief cites tracked files only (`git ls-files`): ignored files such as build output and `node_modules` need not match the pinned commit. A change made and undone between the two checks goes unseen.
+- **Read-only workers** are `Agent` calls with `subagent_type: "Explore"` and `run_in_background: false`. They read the checkout you are in, not the pinned commit, so launch them only when `git rev-parse HEAD` prints the pinned SHA and `git status --porcelain -- . ':(exclude).claude/worktrees'` prints nothing (outside T3 Code, an `Agent` writer's checkout can sit under `.claude/worktrees/` inside this one, which the tracked `.gitignore` does not ignore); otherwise give each slice to a writer, whose own checkout starts at the brief's commit (Phase B). Launch them all in one message, so they run together and you wait for every result. Some Claude Code versions give Explore a shell, so each read-only brief also says `Do not edit files.`, and afterward you run both checks again: if either output changed, count every read-only result from that launch as a miss (Phase C, rule 1). The checks see tracked and untracked files only, so a read-only brief cites tracked files only (`git ls-files`): ignored files such as build output and `node_modules` need not match the pinned commit. A change made and undone between the two checks goes unseen.
 - **Writers.** A worker that writes files or runs commands (tests, builds, measurements) is a writer, and each writer gets its own checkout: T3 Code `delegate_task` with `isolation: "worktree"`, after one `orchestrator_capabilities` call per thread; outside T3 Code, the `Agent` tool's `isolation: "worktree"`. Two writers never share a checkout.
 - **Models.** Opus for review, planning and build workers, and for any money, security, privacy or founder-locked slice (`gogocash-founder-decisions`: Opus plans and reviews; `gogocash-card-delivery`: builds run on Opus). A smaller model for mechanical work, such as collecting or counting. Pass the model explicitly: `model` on the `Agent` call, or `target.model` on `delegate_task`.
 - **Where to run it.** Workers started in a session draw on that session's Claude login and its usage window. A swarm of more than one wave, or one with build workers, runs from a session on a login kept for worker agents, not from the login of a session that coordinates other work.
@@ -36,13 +36,13 @@ Track the four phases before launching anything, with a todo tool if the session
 ## Phase A: Frame
 
 1. State the done predicate and the report the swarm must return.
-2. Choose the shape: split the job into slices, race up to 3 workers on one brief, or mix both. For a race or a mix, declare `first pass`, `rank all` or `best-of` before spawning.
+2. Choose the shape: split the job into slices, race up to 3 workers on one brief, or mix both. For a race or a mix, declare the race rule before spawning: `first pass` (the first arm whose result passes is the race's result; drain the others and record them), `rank all` (every arm reports, and the report ranks them against the done predicate) or `best-of` (every arm reports, and the best passing arm is the race's result).
 3. Pin the commit. Resolve each ref to a full SHA with `git rev-parse <ref>`, and name that SHA in every brief. For a measurement, also fix the method: the sample count, what one sample is, and the order.
 4. Make a run folder outside every checkout, such as the session scratchpad, with one subfolder per worker. An Explore worker returns its result in its last message: save that to its subfolder yourself.
 
 ## Phase B: Fan out
 
-Spawn each wave of up to 3 workers in one message, with the tools under Limits; with more slices, start the next wave when every worker of the last one has reported. A `delegate_task` worker runs in the background: follow its `next` and do not poll it. If a worker drops out, carry on with the others and record the dropout.
+Spawn each wave of up to 3 workers in one message, with the tools under Limits; with more slices, start the next wave when every worker of the last one has reported. A `delegate_task` worker runs in the background: follow its `next` and do not poll it. If a worker drops out, carry on with the others and record the dropout; it counts as a miss under Phase C, rule 1.
 
 Every brief stands alone; the worker sees nothing else. It holds:
 
@@ -53,7 +53,7 @@ Every brief stands alone; the worker sees nothing else. It holds:
 - the worker's subfolder of the run folder;
 - the result format: the first line is `PASS`, `ISSUES` or `BLOCKED`; the second names the commit and the method; then the evidence (`file:line`, a command with its output, or a path in the run folder).
 
-A writer's new checkout may not start at the brief's commit (T3 Code's starts at the parent's commit and leaves out uncommitted edits), so its brief tells it to run `git checkout --detach <full-sha>` first, and then `npm ci` before any command when `package-lock.json` differs from the prepared commit's. A writer that changes code saves its whole change against that commit, new and deleted files included, to its subfolder. First it runs `git add -A && git diff --cached --name-status <full-sha>` and puts that list in its result; if a name looks like a secret (`.env*`, `*.pem`, `*.key`, `id_rsa*`, `credentials*`, `service-account*`) or lies outside its slice, it stops with `BLOCKED`. Otherwise it runs `git diff --cached --binary <full-sha> > <subfolder>/change.diff`. That file, not a commit, is its result. Check the name list against the slice before you apply any change.
+A writer's brief names your checkout's path, and the writer first runs `git rev-parse --show-toplevel`: if that prints your path, it is not in a checkout of its own, and it stops with `BLOCKED` before any other command. A writer's new checkout may not start at the brief's commit (T3 Code's starts at the parent's commit and leaves out uncommitted edits), so its brief tells it to run `git checkout --detach <full-sha>` first, and then `npm ci` before any command when `package-lock.json` differs from the prepared commit's. A writer that changes code saves its whole change against that commit, new and deleted files included, to its subfolder. First it runs `git add -A && git diff --cached --name-status <full-sha>` and puts that list in its result; if a name looks like a secret (`.env*`, `*.pem`, `*.key`, `id_rsa*`, `credentials*`, `service-account*`) or lies outside its slice, it stops with `BLOCKED`. Otherwise it runs `git diff --cached --binary <full-sha> > <subfolder>/change.diff`. That file, not a commit, is its result. Check the name list against the slice before you apply any change.
 
 Every brief also carries these lines, word for word:
 
@@ -86,7 +86,8 @@ Return one report in chat, and save the same text as `report.md` in the run fold
 - one line per issue;
 - the gaps and dropouts;
 - the race rule, when one was used;
-- the swarm verdict: `PASS` only when every slice has a passing result. A gap (a `BLOCKED` slice included) makes it `INCOMPLETE` and a proven issue makes it `ISSUES`; name both when both apply.
+- each writer checkout the swarm made, by path, to be removed with `git worktree remove --force <path>` once its change is applied or dropped (`--force` discards the checkout's uncommitted change, which `change.diff` keeps);
+- the swarm verdict: `PASS` only when every slice has a passing result. A gap (a `BLOCKED` slice included) makes it `INCOMPLETE` and a proven issue makes it `ISSUES`, an issue a losing race arm proves included; name both when both apply.
 
 A swarm opens no PR and posts nothing to GitHub. Acting on the report is a separate step.
 
