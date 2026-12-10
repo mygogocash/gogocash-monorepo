@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import {
   useEffect,
   useRef,
@@ -13,6 +14,7 @@ import { publishAdminHeaderBottom } from "@/lib/adminResponsive";
 import FrameProfileMenu from "./FrameProfileMenu";
 import { IconButton } from "../ui/Button";
 import { FrameIcon } from "./frameIcons";
+import type { FrameCrumb } from "./frameNav";
 
 /**
  * The search box is the command palette's door (#5796): a click, Enter, the
@@ -217,8 +219,17 @@ export default function FrameTopBar({
 }
 
 type BreadcrumbProps = {
-  trail: readonly string[];
+  /** A crumb that opens no page may be its words alone. */
+  trail: readonly (string | FrameCrumb)[];
 };
+
+/**
+ * A crumb that opens its page: the trail's faint ink, the page's ink and an
+ * underline on hover, and the accent focus ring the frame's controls share.
+ * 2px above and below make a 24px target with the 20px line (WCAG 2.5.8).
+ */
+const CRUMB_LINK =
+  "rounded-ggc-sm py-0.5 underline-offset-2 hover:text-ggc-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ggc-accent";
 
 /** Each crumb's box and text, by where it sits in the trail. */
 const CRUMB_LOOK = {
@@ -238,6 +249,12 @@ const CRUMB_LOOK = {
  * truncate, and their full name stays on hover (#5705 P2-13): the section you
  * are in and the page you are on never lose their words; the page you are on
  * wraps instead.
+ *
+ * Each crumb that names a page opens it (founder, 10 Dec 2026), except the
+ * page you are on: it stays words, marked `aria-current`, since a link would
+ * only open it again. That is the last crumb unless the trail says otherwise:
+ * on a page found under a menu item (`/quest/q1/edit` under Quest list), the
+ * trail ends on that item, and it stays a link back (review r2 on #8894, L1).
  */
 export function FrameBreadcrumb({ trail }: BreadcrumbProps) {
   if (trail.length === 0) return null;
@@ -246,13 +263,16 @@ export function FrameBreadcrumb({ trail }: BreadcrumbProps) {
       aria-label="Breadcrumb"
       className="text-ggc-body text-ggc-ink-faint flex min-w-0 flex-wrap items-center gap-x-1.5"
     >
-      {trail.map((crumb, index) => {
+      {trail.map((entry, index) => {
+        const crumb = typeof entry === "string" ? { label: entry } : entry;
         const last = index === trail.length - 1;
+        const current = crumb.current ?? last;
         const middle = index > 0 && !last;
         const look = CRUMB_LOOK[last ? "last" : middle ? "middle" : "first"];
+        const title = middle ? crumb.label : undefined;
         return (
           <span
-            key={`${index}-${crumb}`}
+            key={`${index}-${crumb.label}`}
             // One crumb on a phone: the page's own, under its name (#5707).
             className={`flex items-center gap-1.5 ${look.box} ${last ? "" : "max-sm:hidden"}`}
           >
@@ -263,13 +283,23 @@ export function FrameBreadcrumb({ trail }: BreadcrumbProps) {
                 className="shrink-0 max-sm:hidden"
               />
             ) : null}
-            <span
-              aria-current={last ? "page" : undefined}
-              title={middle ? crumb : undefined}
-              className={`${last ? "text-ggc-ink font-medium" : ""} ${look.text}`.trim()}
-            >
-              {crumb}
-            </span>
+            {crumb.href && !current ? (
+              <Link
+                href={crumb.href}
+                title={title}
+                className={`${CRUMB_LINK} ${look.text}`.trim()}
+              >
+                {crumb.label}
+              </Link>
+            ) : (
+              <span
+                aria-current={current ? "page" : undefined}
+                title={title}
+                className={`${current ? "text-ggc-ink font-medium" : ""} ${look.text}`.trim()}
+              >
+                {crumb.label}
+              </span>
+            )}
           </span>
         );
       })}
