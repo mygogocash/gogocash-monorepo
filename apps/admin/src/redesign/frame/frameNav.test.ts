@@ -775,10 +775,25 @@ describe("frameBreadcrumbTrail", () => {
  * crumb opens the page.
  */
 describe("frameBreadcrumbCrumbs > each crumb names the page it opens", () => {
-  it("given Withdraw requests > then Money and Money out open their first page, Withdraw requests", () => {
-    const location = resolveFrameLocation(FRAME_SECTIONS, "/withdraw", "");
-    expect(frameBreadcrumbCrumbs(location)).toEqual([
+  it("given Withdraw requests > then Money opens the section's first page: the Money overview while its piece is on, else Withdraw requests", () => {
+    // The admin's own menu, as the frame builds it: the Money overview (#8910)
+    // leads the section only while section-overview is on.
+    const withdrawRequests = () =>
+      frameBreadcrumbCrumbs(
+        resolveFrameLocation(
+          visibleFrameSections(allowAll, "superadmin"),
+          "/withdraw",
+          "",
+        ),
+      );
+    expect(withdrawRequests()).toEqual([
       { label: "Money", href: "/withdraw" },
+      { label: "Money out", href: "/withdraw" },
+      { label: "Withdraw requests", href: "/withdraw" },
+    ]);
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,section-overview");
+    expect(withdrawRequests()).toEqual([
+      { label: "Money", href: "/money" },
       { label: "Money out", href: "/withdraw" },
       { label: "Withdraw requests", href: "/withdraw" },
     ]);
