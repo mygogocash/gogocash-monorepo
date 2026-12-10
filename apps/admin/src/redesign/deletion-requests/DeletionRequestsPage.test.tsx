@@ -116,6 +116,10 @@ describe("DeletionRequestsPage", () => {
     expect(
       screen.getByRole("heading", { level: 1, name: /Deletion requests/ }),
     ).toBeTruthy();
+    // Review r1 on #8892, L2: a Super Admin's deletion is listed too.
+    expect(
+      screen.getByText(/asked for in the app or started by a Super Admin/),
+    ).toBeTruthy();
     expect(screen.getByText("2 requests")).toBeTruthy();
     expect(api.listAccountDeletionRequests).toHaveBeenCalledWith({
       page: 1,
@@ -143,6 +147,9 @@ describe("DeletionRequestsPage", () => {
     expect(
       await screen.findByText("No member is waiting for an account deletion"),
     ).toBeTruthy();
+    expect(
+      screen.getByText(/asked for, in the app or by a Super Admin,/),
+    ).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
   });
 
@@ -159,6 +166,8 @@ describe("DeletionRequestsPage", () => {
     expect(
       await screen.findByText(/More than 500 members are waiting/),
     ).toBeTruthy();
+    // Review r1 on #8891, L1: past the cap the server reads in store order.
+    expect(screen.getByText(/not always the ones due soonest/)).toBeTruthy();
     expect(screen.getByText("500+ requests")).toBeTruthy();
   });
 
@@ -239,5 +248,39 @@ describe("DeletionRequestsPage", () => {
     expect(
       screen.queryByText("No member is waiting for an account deletion"),
     ).toBeNull();
+  });
+
+  it("keeps each row's time left while the next page loads", async () => {
+    // Review r1 on #8892, L1: page 1's rows stay on screen until page 2
+    // answers, and the query's dataUpdatedAt is 0 for page 2 until then, so
+    // a countdown from it read about 20,800 days.
+    const pageOne = Array.from({ length: 25 }, (_, i) => ({
+      ...NEXT_WEEK,
+      _id: `m${String(i).padStart(2, "0")}`,
+      username: `member_${i}`,
+    }));
+    api.listAccountDeletionRequests
+      .mockResolvedValueOnce(
+        answer(pageOne, {
+          pagination: { page: 1, limit: 25, total: 26, totalPages: 2 },
+        }),
+      )
+      // Page 2 never answers here, so page 1 stays on screen.
+      .mockReturnValueOnce(new Promise(() => {}));
+
+    renderPage();
+    expect(await screen.findByText("26 requests")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() =>
+      expect(api.listAccountDeletionRequests).toHaveBeenCalledTimes(2),
+    );
+
+    const table = screen.getByRole("table", { name: "Deletion requests" });
+    expect(
+      within(table)
+        .queryAllByText(/^\d{3,} days left$/)
+        .map((node) => node.textContent),
+    ).toEqual([]);
+    expect(within(table).getAllByText("5 days left")).toHaveLength(25);
   });
 });

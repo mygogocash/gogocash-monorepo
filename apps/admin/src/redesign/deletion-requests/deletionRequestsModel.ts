@@ -7,7 +7,10 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /**
  * The page that reviews one request: the member's deletion. The classic member
  * page reads `tab=deleteData` (its Delete user data tab); the redesigned one
- * reads `section=delete`, and its back link returns here through `from`.
+ * reads `section=delete`. `from` names this list as the member's origin: the
+ * delete section's back link opens the member hub, and the hub's back link
+ * comes here. The classic page does not know this origin, so it shows its
+ * usual breadcrumb (review r1 on #8892, L3).
  */
 export function reviewHref(memberId: string): string {
   const query = new URLSearchParams({

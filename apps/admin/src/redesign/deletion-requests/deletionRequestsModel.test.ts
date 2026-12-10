@@ -10,7 +10,7 @@ import {
 const NOW = Date.parse("2026-12-10T05:00:00.000Z");
 
 describe("reviewHref", () => {
-  it("opens the member's deletion on both member pages and comes back here", () => {
+  it("opens the member's deletion on both member pages and names this list as the origin", () => {
     const href = new URL(reviewHref("u3"), "https://admin.example");
 
     expect(href.pathname).toBe("/withdraw/u3");

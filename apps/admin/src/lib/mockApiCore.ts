@@ -2085,7 +2085,11 @@ function handleMockGET(
   // Founder, 10 Dec 2026: GET /user?deletion=pending, the deletion requests
   // list. The API's own filter (`UserService.findPendingDeletions`): a
   // scheduled deletion that is not done, soonest first, the projection's
-  // fields only; any other `deletion` value is a 400.
+  // fields only; any other `deletion` value is a 400. The API also leaves out
+  // merged accounts that follow a member's deletion; the mock stamps only the
+  // member it is asked to delete, so it has none to leave out. Both cut at
+  // 500 rows and say `truncated` past that; above the cap the API keeps the
+  // first rows in store order and the mock the soonest.
   if (joined === "user" && searchParams.has("deletion")) {
     if (searchParams.get("deletion") !== "pending") {
       return jsonErr(400, { message: 'deletion must be "pending".' });
@@ -2118,7 +2122,12 @@ function handleMockGET(
         deletion_requested_at: deletion.deletionRequestedAt,
         deletion_scheduled_for: deletion.deletionScheduledFor,
       }));
-    return ok({ ...paginate(rows, page, limit), truncated: false });
+    // The API's PENDING_DELETION_READ_CAP; the parity test pins both.
+    const cap = 500;
+    return ok({
+      ...paginate(rows.slice(0, cap), page, limit),
+      truncated: rows.length > cap,
+    });
   }
 
   if (joined === "user") {

@@ -4,16 +4,18 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { mockUsers } from "@/app/api/mock/data";
 import { __resetMockAdminV2MembersQuestForTest } from "@/lib/mockAdminV2MembersQuest";
 import { handleMockApiRequest, type MockApiResult } from "@/lib/mockApiCore";
 
 /**
  * Founder, 10 Dec 2026: GET /user?deletion=pending, the deletion requests
  * list. The mock answers as the API does: the same rows (a scheduled
- * deletion that is not done), soonest first, the projection's fields only,
- * `truncated`, and the same 400 for any other `deletion` value. The API side
- * is read from source, so a rename fails here instead of silently matching
- * nothing.
+ * deletion that is not done, no merged follower), soonest first, the
+ * projection's fields only, `truncated`, and the same 400 for any other
+ * `deletion` value. The API side (its filter, cap, cut rule, projection, sort
+ * and message) is read from source, so a change or a rename fails here
+ * instead of silently matching nothing (review r1 on #8892, L4).
  */
 
 const REPO_ROOT = resolve(
@@ -36,6 +38,18 @@ function apiProjectionKeys(): string[] {
       API_SERVICE,
     )?.[1] ?? "";
   return [...block.matchAll(/(\w+):\s*1\b/g)].map((m) => m[1]).sort();
+}
+
+/** The clauses of `pendingDeletionFilter()`, one per line, as the API source lists them. */
+function apiPendingFilterClauses(): string[] {
+  const body =
+    /function pendingDeletionFilter\(\)[^{]*\{\s*return \{([\s\S]*?)\};/.exec(
+      API_SERVICE,
+    )?.[1] ?? "";
+  return body
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
 }
 
 const get = (params: Record<string, string>): Promise<MockApiResult> =>
@@ -85,6 +99,35 @@ describe("GET /user?deletion=pending: mock and API agree", () => {
       total: 1,
       totalPages: 1,
     });
+  });
+
+  it("lists the rows the API lists: a scheduled deletion not done, no merged follower", () => {
+    // The mock's two checks are the first two clauses. It stamps only the
+    // member it is asked to delete, so it has no follower to leave out.
+    expect(apiPendingFilterClauses()).toEqual([
+      "deletion_scheduled_for: { $ne: null },",
+      "anonymized_at: null,",
+      "deletion_follows_user_id: null,",
+    ]);
+    expect(API_SERVICE).toContain(
+      "{ ...scopedQuery, ...pendingDeletionFilter() }",
+    );
+  });
+
+  it("cuts where the API cuts: at most 500 rows, truncated past that", async () => {
+    expect(API_SERVICE).toContain(
+      "export const PENDING_DELETION_READ_CAP = 500;",
+    );
+    expect(API_SERVICE).toContain(
+      "truncated: read.length > PENDING_DELETION_READ_CAP,",
+    );
+    for (const user of mockUsers) await scheduleDeletion(user._id);
+
+    const result = (await get({ deletion: "pending" })).body as Page;
+
+    expect(mockUsers.length).toBeGreaterThan(501);
+    expect(result.truncated).toBe(true);
+    expect(result.pagination.total).toBe(500);
   });
 
   it("sends the API projection's fields and no others", async () => {

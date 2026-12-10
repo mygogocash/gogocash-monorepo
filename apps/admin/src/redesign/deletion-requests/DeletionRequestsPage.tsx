@@ -36,7 +36,7 @@ import {
 const QUERY_ROOT = ["account-deletion-requests", "v1"] as const;
 
 const SUBTITLE =
-  "Members who asked to delete their account in the app, soonest deletion first. Their personal data is removed 30 days after they asked. Open one to review it.";
+  "Members whose account deletion is scheduled and not done yet, soonest first: asked for in the app or started by a Super Admin. Their personal data is removed 30 days after the request. Open one to review it.";
 
 function columns(now: number): DataTableColumn<AccountDeletionRequest>[] {
   return [
@@ -138,7 +138,13 @@ export default function DeletionRequestsPage() {
   const [listRead, setListRead] = useState(0);
   const listQ = useQuery({
     queryKey: [...QUERY_ROOT, page, pageSize, listRead],
-    queryFn: () => listAccountDeletionRequests({ page, limit: pageSize }),
+    // Each answer keeps the time it was read, for its countdowns (review r1
+    // on #8892, L1): while the next page loads, keepPreviousData shows the
+    // last answer's rows, and dataUpdatedAt is 0 until the new page answers.
+    queryFn: async () => ({
+      ...(await listAccountDeletionRequests({ page, limit: pageSize })),
+      readAt: Date.now(),
+    }),
     placeholderData: keepPreviousData,
     // The app's retry rule, except that an older server stays older on a
     // second try: its notice shows at once, not after the backoff.
@@ -181,7 +187,7 @@ export default function DeletionRequestsPage() {
       />
     );
   } else {
-    const { data: rows, pagination, truncated } = listQ.data;
+    const { data: rows, pagination, truncated, readAt } = listQ.data;
     // The last answer stays on screen while the next page loads: its rows
     // belong to another page, so they never draw "no requests".
     const waitingOnNext = listQ.isPlaceholderData && rows.length === 0;
@@ -198,7 +204,7 @@ export default function DeletionRequestsPage() {
         <StateBlock
           variant="empty"
           title="No member is waiting for an account deletion"
-          text="A member who deletes their account in the app shows here until their data is removed, 30 days later."
+          text="A member shows here from the day their account deletion is asked for, in the app or by a Super Admin, until their data is removed 30 days later."
         />
       );
     } else {
@@ -206,14 +212,14 @@ export default function DeletionRequestsPage() {
         <>
           {truncated ? (
             <Notice tone="rule">
-              More than {pagination.total} members are waiting. This list sorts
-              the first {pagination.total} the server read, so some are not
-              shown.
+              More than {pagination.total} members are waiting. The server read{" "}
+              {pagination.total} of them, not always the ones due soonest, so
+              some members are missing from this list.
             </Notice>
           ) : null}
           <DataTable
             title="Deletion requests"
-            columns={columns(listQ.dataUpdatedAt)}
+            columns={columns(readAt)}
             rows={rows}
             rowKey={(row) => row._id}
             density="list"
