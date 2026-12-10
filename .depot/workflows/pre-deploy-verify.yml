@@ -245,6 +245,7 @@ jobs:
           exit 1
 
       - name: Wait for Cloudflare API /health and /health/ready
+        id: api_health
         if: steps.env.outputs.lane == 'preview' || steps.env.outputs.lane == 'production'
         env:
           LANE: ${{ steps.env.outputs.lane }}
@@ -257,12 +258,14 @@ jobs:
 
           echo "Verifying Cloudflare Containers API health on $API_URL ..."
           health_ok=0
+          cf_worker_commit=""
           for i in $(seq 1 40); do
             code="$(curl -sS -D "$headers_file" -o "$body_file" -w '%{http_code}' --max-time 20 "$API_URL/health" 2>/dev/null || echo 000)"
             status_val="$(jq -r '.status // empty' "$body_file" 2>/dev/null || true)"
             if [ "$code" = "200" ] && [ "$status_val" = "ok" ] && ! grep -qi '^x-railway-request-id:' "$headers_file"; then
+              cf_worker_commit="$(awk 'tolower($1)=="x-gogocash-container-worker-commit:" { gsub("\r",""); print $2; exit }' "$headers_file" 2>/dev/null || true)"
               health_ok=1
-              echo "Cloudflare API /health=200 verified after ${i} tries."
+              echo "Cloudflare API /health=200 verified after ${i} tries (worker_commit=${cf_worker_commit:-unknown})."
               break
             fi
             echo "  try ${i}/40: /health=${code} status=${status_val:-none}"
@@ -272,6 +275,11 @@ jobs:
             echo "::error::$API_URL/health never returned 200 from Cloudflare Containers"
             exit 1
           fi
+          if [ -z "$cf_worker_commit" ]; then
+            echo "::error::$API_URL/health missing x-gogocash-container-worker-commit header"
+            exit 1
+          fi
+          echo "cf_deployment_id=${cf_worker_commit}" >> "$GITHUB_OUTPUT"
 
           ready_ok=0
           for i in $(seq 1 20); do
@@ -366,6 +374,9 @@ jobs:
           RELEASE_COMMIT_SHA: ${{ steps.env.outputs.expected_sha }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_RELEASE_URL: https://github.com/${{ github.repository }}/commit/${{ steps.env.outputs.expected_sha }}
+          DEPOT_RUN_ID: ${{ github.run_id }}
+          CLOUDFLARE_DEPLOYMENT_ID: ${{ steps.api_health.outputs.cf_deployment_id }}
+          CLOUDFLARE_DEPLOYMENT_STATUS: ${{ steps.api_health.outcome == 'success' && 'success' || 'failed' }}
           RELEASE_ENVELOPE_PATH: release-evidence/acceptance.json
           ACCEPTANCE_OUTCOME: ${{ steps.acceptance.outcome }}
         run: |

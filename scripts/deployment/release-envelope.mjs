@@ -89,6 +89,12 @@ export function buildReleaseEnvelope(input) {
     input.railwayStatus === ""
       ? null
       : oneOf(input.railwayStatus, "Railway status", RAILWAY_STATUSES);
+  const cloudflareStatus =
+    input.cloudflareStatus === undefined ||
+    input.cloudflareStatus === null ||
+    input.cloudflareStatus === ""
+      ? null
+      : oneOf(input.cloudflareStatus, "Cloudflare status", RAILWAY_STATUSES);
   const acceptanceStatus =
     input.acceptanceStatus === undefined ||
     input.acceptanceStatus === null ||
@@ -129,6 +135,14 @@ export function buildReleaseEnvelope(input) {
       status: railwayStatus,
       url: optionalTrustedUrl(input.railwayUrl, "railwayUrl"),
     },
+    cloudflare: {
+      deployment_id: optionalScalar(
+        input.cloudflareDeploymentId,
+        "Cloudflare deployment ID",
+        /^[A-Za-z0-9._-]{1,128}$/,
+      ),
+      status: cloudflareStatus,
+    },
     acceptance: {
       status: acceptanceStatus,
     },
@@ -142,13 +156,21 @@ export function buildReleaseEnvelope(input) {
     ),
     github_url: optionalTrustedUrl(input.githubUrl, "githubUrl"),
   };
+  const hasSuccessfulRailway = Boolean(
+    envelope.railway.deployment_id && envelope.railway.status === "success",
+  );
+  const hasSuccessfulCloudflare = Boolean(
+    envelope.cloudflare.deployment_id &&
+      envelope.cloudflare.status === "success",
+  );
   if (
     phase === "acceptance" &&
     acceptanceStatus === "passed" &&
-    (!envelope.railway.deployment_id || envelope.railway.status !== "success")
+    !hasSuccessfulRailway &&
+    !hasSuccessfulCloudflare
   ) {
     throw new Error(
-      "passed acceptance requires an exact successful Railway deployment.",
+      "passed acceptance requires an exact successful Cloudflare or Railway deployment.",
     );
   }
   return envelope;
@@ -173,6 +195,11 @@ export function renderReleaseSummary(envelope) {
   if (envelope.railway.deployment_id) {
     lines.push(
       `- Railway: \`${envelope.railway.deployment_id}\` (${envelope.railway.status ?? "pending"})`,
+    );
+  }
+  if (envelope.cloudflare.deployment_id) {
+    lines.push(
+      `- Cloudflare: \`${envelope.cloudflare.deployment_id}\` (${envelope.cloudflare.status ?? "pending"})`,
     );
   }
   if (envelope.acceptance.status) {
@@ -209,6 +236,8 @@ function fromEnvironment() {
     railwayDeploymentId: process.env.RAILWAY_DEPLOYMENT_ID,
     railwayStatus: process.env.RAILWAY_DEPLOYMENT_STATUS,
     railwayUrl: process.env.RAILWAY_DEPLOYMENT_URL,
+    cloudflareDeploymentId: process.env.CLOUDFLARE_DEPLOYMENT_ID,
+    cloudflareStatus: process.env.CLOUDFLARE_DEPLOYMENT_STATUS,
     acceptanceStatus: process.env.ACCEPTANCE_STATUS,
     posthogUrl: process.env.POSTHOG_RELEASE_URL,
     rollbackTarget: process.env.ROLLBACK_TARGET,
