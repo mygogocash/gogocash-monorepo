@@ -2,9 +2,19 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { SKIN_BUTTON, SKIN_FOCUS } from "@/redesign/classicSkin";
+import { SKIN_BUTTON } from "@/redesign/classicSkin";
 
 import Button from "./Button";
+
+/** The kit's focus ring: a 2px accent outline, 2px off the box. Spelled out,
+ * not read from SKIN_FOCUS, so a class dropped from it turns these red
+ * (CodeRabbit on #8909). */
+const KIT_FOCUS = [
+  "focus-visible:outline-solid",
+  "focus-visible:outline-2",
+  "focus-visible:outline-offset-2",
+  "focus-visible:outline-ggc-focus",
+];
 
 afterEach(() => {
   cleanup();
@@ -33,7 +43,7 @@ describe("Button > the classic skin (classic-skin piece)", () => {
       const button = screen.getByRole("button", { name: "Save" });
       expect(button).toHaveClass(
         ...SKIN_BUTTON[variant].split(" "),
-        ...SKIN_FOCUS.split(" "),
+        ...KIT_FOCUS,
       );
       expect(button).not.toHaveClass("bg-brand-500", "ring-gray-300");
       // The phone-sized target stays: 44px, 36px from 1024px.

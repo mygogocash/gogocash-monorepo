@@ -65,6 +65,18 @@ function declared(root: Root, selector: string): Map<string, string> {
   return found;
 }
 
+/** Every `font-family` set by a rule spelled exactly `selector`. */
+function fontFamilies(root: Root, selector: string): string[] {
+  const found: string[] = [];
+  root.walkRules((rule) => {
+    if (rule.selector.trim() !== selector) return;
+    rule.walkDecls("font-family", (d) => {
+      found.push(d.value.trim());
+    });
+  });
+  return found;
+}
+
 /** The classic palette as `@theme` declares it: `--color-gray-500` and so on. */
 function classicPalette(): Map<string, string> {
   const found = new Map<string, string>();
@@ -234,6 +246,13 @@ describe("classic skin bridge > the variable map", () => {
     // kit's card and dialog corners.
     expect(scope.get("--radius-2xl")).toBe("var(--radius-ggc-xl)");
     expect(scope.get("--radius-3xl")).toBe("var(--radius-ggc-2xl)");
+  });
+
+  it("given the scope > then it draws in the face it maps", () => {
+    // CodeRabbit on #8909: font-family inherits as a computed value, so the
+    // variable alone leaves text that inherits Outfit from <body> in Outfit:
+    // the modal and the row menu, portaled outside the frame's `font-ggc`.
+    expect(fontFamilies(source, SCOPE)).toEqual(["var(--font-outfit)"]);
   });
 
   it("given the scope > then it sets nothing else", () => {
@@ -600,5 +619,6 @@ describe("classic skin bridge > as compiled CSS", () => {
     expect(declared(root, DARK_SCOPE).get("--color-error-500")).toBe(
       "var(--classic-skin-error-400)",
     );
+    expect(fontFamilies(root, SCOPE)).toEqual(["var(--font-outfit)"]);
   });
 });

@@ -575,6 +575,11 @@ html {
       var(--font-ggc-face), system-ui, -apple-system, "Segoe UI", sans-serif;
     --radius-2xl: var(--radius-ggc-xl);
     --radius-3xl: var(--radius-ggc-2xl);
+    /* And the scope draws in that face itself. font-family inherits as a
+       computed value, so the variable alone reaches only an element that
+       names it. The modal and the row menu are portaled outside the frame's
+       `font-ggc` and would keep <body>'s Outfit (CodeRabbit on #8909). */
+    font-family: var(--font-outfit);
   }
 
   /* The one step that moves with the theme. About 20 classic lines write
