@@ -298,6 +298,7 @@ jobs:
                 WORKER_COMMIT: commitSha,
                 CLOUDFLARE_DEPLOYMENT_ENVIRONMENT: isWorker ? "production" : lane,
                 CLOUDFLARE_GIT_COMMIT_SHA: commitSha,
+                CLOUDFLARE_SERVICE_NAME: workerName,
                 // Single-owner scheduler rule (knowledge/delivery/kill-switches.md):
                 // API containers must never run crons or Telegram polling; worker lane
                 // enables crons only when explicitly requested via enable_crons=true.
@@ -366,10 +367,19 @@ jobs:
               echo "::error::Expected ${origin}/__container/status role=worker, got '${role_val:-empty}'"
               exit 1
             fi
-            blocked_code="$(curl -sS -o "$body_file" -w '%{http_code}' --max-time 20 "${origin}/health")"
-            blocked_err="$(jq -r '.error // empty' "$body_file" 2>/dev/null || true)"
-            if [ "$blocked_code" != "404" ] || [ "$blocked_err" != "WORKER_HTTP_DISABLED" ]; then
-              echo "::error::Expected ${origin}/health to fail closed with 404 WORKER_HTTP_DISABLED, got HTTP ${blocked_code} (${blocked_err:-none})"
+            blocked_ok=0
+            for attempt in $(seq 1 5); do
+              blocked_code="$(curl -sS -o "$body_file" -w '%{http_code}' --max-time 20 "${origin}/health" 2>/dev/null || echo 000)"
+              blocked_err="$(jq -r '.error // empty' "$body_file" 2>/dev/null || true)"
+              if [ "$blocked_code" = "404" ] && [ "$blocked_err" = "WORKER_HTTP_DISABLED" ]; then
+                blocked_ok=1
+                break
+              fi
+              echo "worker HTTP refusal try ${attempt}/5: http=${blocked_code} err=${blocked_err:-none}"
+              sleep 3
+            done
+            if [ "$blocked_ok" -ne 1 ]; then
+              echo "::error::Expected ${origin}/health to fail closed with 404 WORKER_HTTP_DISABLED, got HTTP ${blocked_code:-000} (${blocked_err:-none})"
               exit 1
             fi
             echo "Worker public HTTP refusal verified (HTTP 404 WORKER_HTTP_DISABLED)."
