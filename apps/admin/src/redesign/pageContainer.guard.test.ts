@@ -83,6 +83,8 @@ const PAGE_WIDTHS: Readonly<Record<string, readonly PageWidth[]>> = {
   "rejection-notes/RejectionNotesPage.tsx": ["wide", "wide"],
   "rewards/RewardsPage.tsx": ["wide"],
   "search-rules/SearchRulesPage.tsx": ["wide"],
+  "section-overview/InboxOverviewPage.tsx": ["wide"],
+  "section-overview/MoneyOverviewPage.tsx": ["wide"],
   "shop-orders-watch/ShopOrdersWatchPage.tsx": ["wide", "wide"],
   "sign-in-options/SignInOptionsPage.tsx": ["reading"],
   "store-inventory/InventoryPage.tsx": ["wide"],

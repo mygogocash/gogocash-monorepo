@@ -98,17 +98,19 @@ describe("FRAME_SECTIONS > coverage", () => {
     expect(new Set(paths).size).toBe(paths.length);
   });
 
-  it("lists 84 pages: the 82 after #3133, Unclaimed (#3108) and Deletion requests (10 Dec 2026)", () => {
-    expect(labels(FRAME_SECTIONS)).toHaveLength(84);
+  it("lists 86 pages: the 82 after #3133, Unclaimed (#3108), the Inbox and Money overviews and Deletion requests (founder, 10 Dec 2026)", () => {
+    expect(labels(FRAME_SECTIONS)).toHaveLength(86);
   });
 
-  it("no item opens a blank page but Cash flow, Quest home and Quest tasks (piece-off stubs; #4354 / #4250)", () => {
+  it("no item opens a blank page but the two section overviews, Cash flow, Quest home and Quest tasks (piece-off stubs; #4354 / #4250; founder, 10 Dec 2026)", () => {
     const files = new Map(appPageFiles());
     const blank = framePaths(FRAME_SECTIONS).filter((path) => {
       const file = files.get(path.split("?")[0]);
       return file ? /\breturn null;/.test(readFileSync(file, "utf8")) : false;
     });
     expect(blank).toEqual([
+      "/inbox",
+      "/money",
       "/transactions/cash-flow",
       "/quest/home",
       "/quest/tasks",
@@ -164,10 +166,15 @@ describe("FRAME_SECTIONS > follows the tab 9 menu drawing (MenuBars.dc.html, 24 
           ],
         ],
       ],
-      ["inbox", [[null, ["Customer inbox"]]]],
+      // Each section overview is its section's first line, in an untitled
+      // group of its own where the section's groups have titles (founder,
+      // 10 Dec 2026: "each big module ... should have their own dashboard and
+      // make it as default").
+      ["inbox", [[null, ["Inbox overview", "Customer inbox"]]]],
       [
         "money",
         [
+          [null, ["Money overview"]],
           [
             "Money out",
             [
@@ -441,6 +448,59 @@ describe("visibleFrameSections > Cash flow and Quest home follow their pieces", 
   });
 });
 
+describe("visibleFrameSections > the section overviews follow their piece (founder, 10 Dec 2026)", () => {
+  const visibleLabels = (can: (p: Permission) => boolean = allowAll) =>
+    labels(visibleFrameSections(can, "superadmin"));
+
+  it("given the production mix > then neither overview shows, so no blank page opens", () => {
+    vi.stubEnv(
+      "NEXT_PUBLIC_ADMIN_DESIGN_MIX",
+      "frame,auth,errors,account,admin-users",
+    );
+    expect(visibleLabels()).not.toContain("Money overview");
+    expect(visibleLabels()).not.toContain("Inbox overview");
+    expect(visibleLabels()).toContain("Withdraw requests");
+  });
+
+  it("given section-overview unset > then hidden too (fails closed)", () => {
+    expect(visibleLabels()).not.toContain("Money overview");
+    expect(visibleLabels()).not.toContain("Inbox overview");
+  });
+
+  it("given section-overview on > then each overview is the first line of its section", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,section-overview");
+    const sections = visibleFrameSections(allowAll, "superadmin");
+    const first = (key: string) =>
+      sections.find((s) => s.key === key)?.groups[0]?.items[0];
+    expect(first("money")).toEqual({
+      label: "Money overview",
+      path: "/money",
+      icon: "chart",
+    });
+    expect(first("inbox")).toEqual({
+      label: "Inbox overview",
+      path: "/inbox",
+      icon: "chart",
+    });
+  });
+
+  it("given section-overview on > then each overview needs the permission of the page whose numbers it shows", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,section-overview");
+    expect(visibleLabels((p) => p !== "withdraw:view")).not.toContain(
+      "Money overview",
+    );
+    expect(visibleLabels((p) => p !== "withdraw:view")).toContain(
+      "Inbox overview",
+    );
+    expect(visibleLabels((p) => p !== "inbox:view")).not.toContain(
+      "Inbox overview",
+    );
+    expect(visibleLabels((p) => p !== "inbox:view")).toContain(
+      "Money overview",
+    );
+  });
+});
+
 describe("visibleFrameSections > Rank prizes follows its piece (#4252)", () => {
   const rankPrizesLine = () =>
     visibleFrameSections(allowAll, "superadmin")
@@ -661,6 +721,11 @@ describe("frameBreadcrumbTrail", () => {
       "",
     );
     expect(frameBreadcrumbTrail(location)).toEqual(["Brands", "Create brand"]);
+  });
+
+  it("given Money overview, alone in an untitled group above Money out > then section and page (Money › Money overview), never under Money out (founder, 10 Dec 2026)", () => {
+    const location = resolveFrameLocation(FRAME_SECTIONS, "/money", "");
+    expect(frameBreadcrumbTrail(location)).toEqual(["Money", "Money overview"]);
   });
 
   it("given a group with its own name > then section, group and page (Money › Money out › Withdraw requests)", () => {

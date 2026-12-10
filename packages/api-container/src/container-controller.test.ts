@@ -377,7 +377,7 @@ test("bounds hung /health probes by the remaining readiness timeout budget", asy
   assert.equal(aborted, true);
 });
 
-test("keepWarm boots stopped container and reports running=true", async () => {
+test("keepWarm boots stopped container, pings /health on subsequent warm ticks to reset inactivity timer, and reports running=true", async () => {
   const harness = createFakeHarness(
     async () => new Response(JSON.stringify({ status: "ok" }), { status: 200 }),
   );
@@ -388,10 +388,18 @@ test("keepWarm boots stopped container and reports running=true", async () => {
 
   const first = await controller.keepWarm();
   assert.deepEqual(first, { running: true, bootedNow: true });
+  assert.equal(harness.portCalls.length, 1);
+  assert.equal(harness.portCalls[0]?.url, "http://container/health");
 
   const second = await controller.keepWarm();
   assert.deepEqual(second, { running: true, bootedNow: false });
   assert.equal(harness.startCalls.length, 1);
+  assert.equal(
+    harness.portCalls.length,
+    2,
+    "warm keepWarm tick must still ping /health to reset Cloudflare's inactivity timer",
+  );
+  assert.equal(harness.portCalls[1]?.url, "http://container/health");
 });
 
 test("worker role boots dist/worker entrypoint via keepWarm and refuses public HTTP traffic with 404", async () => {

@@ -33,6 +33,9 @@ import type { FrameIconName } from "./frameIcons";
  * To check (#3133); they shipped after the 24 Oct drawing, as Conversion
  * Management tabs. Unclaimed sits under Conversions To check after Held
  * conversions (#3108), matching the classic Conversion Management tab.
+ * Inbox overview and Money overview lead their sections (the founder, 10 Dec
+ * 2026: each big section opens on its own dashboard); both are hidden, and
+ * their routes render nothing, while the section-overview piece is off.
  *
  * Permissions are not copied here: `visibleFrameSections` asks the sidebar's
  * own entry for each path, and the route guard for the pages the sidebar hides.
@@ -82,6 +85,9 @@ export const FRAME_SECTIONS: readonly FrameNavSection[] = [
     groups: [
       {
         items: [
+          // Each section's overview leads it (founder, 10 Dec 2026), behind
+          // section-overview (PIECE_GATED_PATHS).
+          { label: "Inbox overview", path: "/inbox", icon: "chart" },
           { label: "Customer inbox", path: "/customer-inbox", icon: "chat" },
         ],
       },
@@ -92,6 +98,10 @@ export const FRAME_SECTIONS: readonly FrameNavSection[] = [
     label: "Money",
     icon: "wallet",
     groups: [
+      {
+        // Untitled, so the breadcrumb reads Money › Money overview.
+        items: [{ label: "Money overview", path: "/money", icon: "chart" }],
+      },
       {
         title: "Money out",
         items: [
@@ -514,10 +524,12 @@ function frameGate(path: string): NavSubItem {
  * while the piece is off, so the line is hidden until it is on (#5128).
  */
 const PIECE_GATED_PATHS: Readonly<
-  Record<string, "quest-tasks" | "quest-home">
+  Record<string, "quest-tasks" | "quest-home" | "section-overview">
 > = {
   "/quest/tasks": "quest-tasks",
   "/quest/home": "quest-home",
+  "/inbox": "section-overview",
+  "/money": "section-overview",
 };
 
 /**
