@@ -5,6 +5,7 @@ import {
   resolveHingeGutterWidth,
   windowLayoutTokens,
 } from "@mobile/design/webDesignParity";
+import { useCopy } from "@mobile/i18n/useCopy";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { Text } from "@mobile/theme/AppText";
@@ -37,9 +38,11 @@ export function DualPaneLayout({
   collapseToStack?: boolean;
   isSeparating?: boolean;
   hingeBounds?: HingeBounds | null;
+  /** English source text. It goes through tc() here, so pass the English. */
   emptyMessage?: string;
 }) {
   const styles = useThemedStyles(createDualPaneStyles);
+  const tc = useCopy();
   const gutterWidth = resolveHingeGutterWidth(
     isSeparating,
     hingeBounds,
@@ -78,7 +81,7 @@ export function DualPaneLayout({
           detail
         ) : (
           <View style={styles.empty} testID="dual-pane-empty">
-            <Text style={styles.emptyText}>{emptyMessage}</Text>
+            <Text style={styles.emptyText}>{tc(emptyMessage)}</Text>
           </View>
         )}
       </View>

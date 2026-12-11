@@ -2289,5 +2289,6 @@
   "stepUpOpeningLine": "Opening LINE",
   "stepUpLineOpenExternalBrowser": "Open GoGoCash in Safari or Chrome to confirm with LINE.",
   "stepUpLineGateExpired": "This confirmation expired. Start again.",
-  "stepUpLineGateConfirmed": "Confirmed with LINE. Add your number now."
+  "stepUpLineGateConfirmed": "Confirmed with LINE. Add your number now.",
+  "dualPaneSelectItemEmpty": "Select an item to see details"
 }
