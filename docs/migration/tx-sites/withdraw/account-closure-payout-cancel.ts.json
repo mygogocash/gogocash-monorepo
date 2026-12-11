@@ -6,7 +6,7 @@
       "kind": "opening",
       "file": "withdraw/account-closure-payout-cancel.ts",
       "enclosing": "rejectPendingAccountClosurePayout",
-      "via": "withTransaction",
+      "via": "TransactionPort.run",
       "ordinal": 1,
       "models": [
         "userModel",
@@ -14,8 +14,13 @@
       ],
       "collections": [],
       "sessionPassedTo": [
-        "currentWriteFence()?.assertInSession",
-        "rejectInSession"
+        "AccountClosurePayoutPort.assertWriteFence",
+        "AccountClosurePayoutPort.closurePayoutInTransaction",
+        "AccountClosurePayoutPort.liveHalvesOf",
+        "AccountClosurePayoutPort.lockMemberWithNoDeletion",
+        "AccountClosurePayoutPort.rejectClosurePayoutInStatus",
+        "AccountClosurePayoutPort.rejectLiveHalvesInStatus",
+        "rejectInTransaction"
       ],
       "unresolved": false
     }

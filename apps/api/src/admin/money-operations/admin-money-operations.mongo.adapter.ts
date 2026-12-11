@@ -1,10 +1,48 @@
-import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import type { Model } from 'mongoose';
+import { Injectable, Optional, type Provider } from '@nestjs/common';
+import {
+  getConnectionToken,
+  getModelToken,
+  InjectConnection,
+  InjectModel,
+} from '@nestjs/mongoose';
+import {
+  Types,
+  type ClientSession,
+  type Connection,
+  type Model,
+} from 'mongoose';
+import type { Pool } from 'pg';
+
+import {
+  requirePlainString,
+  requireStrictFiniteNumber,
+  requireValidDate,
+  sanitizeMongoRecord,
+} from 'src/common/mongo-query';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
 import { ORDER_NUMBER_KEY_FIELDS } from 'src/admin/rewards/compensation-order';
+import { buildCohortAggregationPipeline } from 'src/involve/involve-pending-audit.util';
+import {
+  collectionQuarantineEvidenceLookups,
+  type QuarantineEvidenceCollection,
+  type QuarantineEvidenceLookups,
+} from 'src/involve/quarantine-evidence';
+import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
+import { Offer } from 'src/offer/schemas/offer.schema';
+import {
+  observeMyCashbackAccount,
+  type MyCashbackObservation,
+  type MyCashbackObservationModels,
+} from 'src/user/mycashback-adjudication-observations';
+import { writeAdjudicatedLink } from 'src/user/mycashback-link-subject';
+import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
+import { User } from 'src/user/schemas/user.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 
 import {
   AdminMoneyOperationsPort,
@@ -17,6 +55,7 @@ import {
   type NewMoneyOperationPreview,
   type NewMoneyOperationRun,
 } from './admin-money-operations.port';
+import { PostgresAdminMoneyOperationsAdapter } from './admin-money-operations.postgres.adapter';
 import {
   AdminMoneyOperation,
   AdminMoneyOperationPreview,
@@ -104,6 +143,24 @@ export class MongoAdminMoneyOperationsAdapter extends AdminMoneyOperationsPort {
     private readonly conversionModel: Model<Conversion>,
     @InjectModel(MissionOrder.name)
     private readonly claimModel: Model<MissionOrder>,
+    @Optional()
+    @InjectModel(User.name)
+    private readonly userModel?: Model<User>,
+    @Optional()
+    @InjectModel(UserMyCashback.name)
+    private readonly myCashbackModel?: Model<UserMyCashback>,
+    @Optional()
+    @InjectModel(Deeplink.name)
+    private readonly deeplinkModel?: Model<Deeplink>,
+    @Optional()
+    @InjectModel(Offer.name)
+    private readonly offerModel?: Model<Offer>,
+    @Optional()
+    @InjectModel(Withdraw.name)
+    private readonly withdrawModel?: Model<Withdraw>,
+    @Optional()
+    @InjectConnection()
+    private readonly connection?: Connection,
   ) {
     super();
   }
@@ -131,24 +188,27 @@ export class MongoAdminMoneyOperationsAdapter extends AdminMoneyOperationsPort {
 
   /** Main: `requirePreview`. */
   async findPreview(token: string): Promise<MoneyOperationPreviewRow | null> {
+    const safeToken = requirePlainString(token, 'token');
     return (await this.previewModel
-      .findOne({ token } as never)
+      .findOne({ token: safeToken } as never)
       .lean()
       .exec()) as unknown as MoneyOperationPreviewRow | null;
   }
 
   /** Main: `runApply` (the replay lookup and the raced re-read) and `replay`. */
   async findRun(idempotencyKey: string): Promise<MoneyOperationRunRow | null> {
+    const safeKey = requirePlainString(idempotencyKey, 'idempotency key');
     return (await this.operationModel
-      .findOne({ idempotency_key: idempotencyKey } as never)
+      .findOne({ idempotency_key: safeKey } as never)
       .lean()
       .exec()) as unknown as MoneyOperationRunRow | null;
   }
 
   /** Main: `abandonStaleLock`. */
   async findRunningRun(lockKey: string): Promise<MoneyOperationRunRow | null> {
+    const safeLockKey = requirePlainString(lockKey, 'lock key');
     return (await this.operationModel
-      .findOne({ lock_key: lockKey, status: 'running' } as never)
+      .findOne({ lock_key: safeLockKey, status: 'running' } as never)
       .lean()
       .exec()) as unknown as MoneyOperationRunRow | null;
   }
@@ -180,9 +240,11 @@ export class MongoAdminMoneyOperationsAdapter extends AdminMoneyOperationsPort {
     idempotencyKey: string,
     entry: Record<string, unknown>,
   ): Promise<void> {
+    const safeKey = requirePlainString(idempotencyKey, 'idempotency key');
+    const safeEntry = sanitizeMongoRecord(entry, 'progress entry');
     await this.operationModel
-      .updateOne({ idempotency_key: idempotencyKey } as never, {
-        $push: { progress: entry },
+      .updateOne({ idempotency_key: safeKey } as never, {
+        $push: { progress: safeEntry },
       })
       .exec();
   }
@@ -192,11 +254,15 @@ export class MongoAdminMoneyOperationsAdapter extends AdminMoneyOperationsPort {
     idempotencyKey: string,
     outcome: MoneyOperationOutcome,
   ): Promise<'finished' | 'not_running'> {
+    const safeKey = requirePlainString(idempotencyKey, 'idempotency key');
+    const safeOutcome = sanitizeMongoRecord(
+      outcome as unknown as Record<string, unknown>,
+      'outcome',
+    );
     const finished = await this.operationModel
-      .updateOne(
-        { idempotency_key: idempotencyKey, status: 'running' } as never,
-        { $set: outcome },
-      )
+      .updateOne({ idempotency_key: safeKey, status: 'running' } as never, {
+        $set: safeOutcome,
+      })
       .exec();
     return finished.matchedCount !== 0 ? 'finished' : 'not_running';
   }
@@ -206,11 +272,15 @@ export class MongoAdminMoneyOperationsAdapter extends AdminMoneyOperationsPort {
     idempotencyKey: string,
     outcome: MoneyOperationOutcome,
   ): Promise<void> {
+    const safeKey = requirePlainString(idempotencyKey, 'idempotency key');
+    const safeOutcome = sanitizeMongoRecord(
+      outcome as unknown as Record<string, unknown>,
+      'outcome',
+    );
     await this.operationModel
-      .updateOne(
-        { idempotency_key: idempotencyKey, status: 'abandoned' } as never,
-        { $set: { late_outcome: outcome } },
-      )
+      .updateOne({ idempotency_key: safeKey, status: 'abandoned' } as never, {
+        $set: { late_outcome: safeOutcome },
+      })
       .exec();
   }
 
@@ -220,17 +290,20 @@ export class MongoAdminMoneyOperationsAdapter extends AdminMoneyOperationsPort {
     startedBefore: Date,
     now: Date,
   ): Promise<void> {
+    const safeKey = requirePlainString(idempotencyKey, 'idempotency key');
+    const safeStartedBefore = requireValidDate(startedBefore, 'startedBefore');
+    const safeNow = requireValidDate(now, 'now');
     await this.operationModel
       .updateMany(
         {
-          idempotency_key: idempotencyKey,
+          idempotency_key: safeKey,
           status: 'running',
-          started_at: { $lt: startedBefore },
+          started_at: { $lt: safeStartedBefore },
         } as never,
         {
           $set: {
             status: 'abandoned',
-            finished_at: now,
+            finished_at: safeNow,
             error: 'lock expired',
           },
         },
@@ -247,10 +320,11 @@ export class MongoAdminMoneyOperationsAdapter extends AdminMoneyOperationsPort {
     reasons: readonly string[],
     limit: number,
   ): Promise<MoneyOperationConversionRow[]> {
+    const safeReasons = reasons.map((r) => requirePlainString(r, 'reason'));
     return (await this.conversionModel
       .find({
         conversion_status: QUARANTINED,
-        flag_reason: { $in: [...reasons] },
+        flag_reason: { $in: safeReasons },
       } as never)
       .select(HELD_FIELDS)
       .sort({ createdAt: 1 })
@@ -264,9 +338,10 @@ export class MongoAdminMoneyOperationsAdapter extends AdminMoneyOperationsPort {
     flagReason: string,
     page: MoneyOperationPage,
   ): Promise<{ rows: MoneyOperationConversionRow[]; total: number }> {
+    const safeFlagReason = requirePlainString(flagReason, 'flag reason');
     const filter = {
       conversion_status: QUARANTINED,
-      flag_reason: flagReason,
+      flag_reason: safeFlagReason,
     };
     const [found, total] = await Promise.all([
       this.conversionModel
@@ -303,9 +378,10 @@ export class MongoAdminMoneyOperationsAdapter extends AdminMoneyOperationsPort {
   async findInvolveConversionOrderKeys(
     conversionId: string,
   ): Promise<MoneyOperationConversionRow | null> {
+    const safeConversionId = requirePlainString(conversionId, 'conversion id');
     return (await this.conversionModel
       .findOne({
-        conversion_id: conversionId,
+        conversion_id: safeConversionId,
         source: { $in: ['involve', null] },
       } as never)
       .select(ORDER_NUMBER_KEY_FIELDS.join(' '))
@@ -317,10 +393,14 @@ export class MongoAdminMoneyOperationsAdapter extends AdminMoneyOperationsPort {
   async findInvolveConversionStatus(
     conversionId: number,
   ): Promise<{ conversion_status?: unknown } | null> {
+    const safeConversionId = requireStrictFiniteNumber(
+      conversionId,
+      'conversion id',
+    );
     return (await this.conversionModel
       .findOne(
         {
-          conversion_id: conversionId,
+          conversion_id: safeConversionId,
           // Involve rows only; legacy Involve rows have no `source`.
           source: { $in: ['involve', null] },
         } as never,
@@ -337,11 +417,16 @@ export class MongoAdminMoneyOperationsAdapter extends AdminMoneyOperationsPort {
     to: Date;
     offerId?: number;
   }): Promise<number> {
+    const safeSource = requirePlainString(filter.source, 'source');
+    const safeFrom = requireValidDate(filter.from, 'from');
+    const safeTo = requireValidDate(filter.to, 'to');
     const match: Record<string, unknown> = {
-      source: filter.source,
-      datetime_conversion: { $gte: filter.from, $lte: filter.to },
+      source: safeSource,
+      datetime_conversion: { $gte: safeFrom, $lte: safeTo },
     };
-    if (filter.offerId !== undefined) match.offer_id = filter.offerId;
+    if (filter.offerId !== undefined) {
+      match.offer_id = requireStrictFiniteNumber(filter.offerId, 'offer id');
+    }
     return this.conversionModel.countDocuments(match).exec();
   }
 
@@ -349,14 +434,227 @@ export class MongoAdminMoneyOperationsAdapter extends AdminMoneyOperationsPort {
   async findConversion(
     conversionId: string,
   ): Promise<MoneyOperationConversionRow | null> {
+    const safeConversionId = requirePlainString(conversionId, 'conversion id');
     return (await this.conversionModel
-      .findOne({ conversion_id: conversionId } as never)
+      .findOne({ conversion_id: safeConversionId } as never)
       .lean()
       .exec()) as unknown as MoneyOperationConversionRow | null;
+  }
+
+  /** Main: `cohortStats`. */
+  async aggregateCohortStats(
+    cohort: string,
+  ): Promise<Record<string, unknown>[]> {
+    return (await this.conversionModel
+      .aggregate(
+        buildCohortAggregationPipeline({ source: 'involve', cohort }) as never,
+      )
+      .exec()) as Record<string, unknown>[];
+  }
+
+  /** Main: `listStrandedMyCashbackAccounts`. */
+  async listStrandedMyCashbackAccounts(): Promise<Record<string, unknown>[]> {
+    if (!this.myCashbackModel || !this.userModel) {
+      throw new Error(
+        'MongoAdminMoneyOperationsAdapter requires userModel and myCashbackModel',
+      );
+    }
+    return (await this.myCashbackModel
+      .aggregate([
+        {
+          $lookup: {
+            from: this.userModel.collection.collectionName,
+            localField: '_id',
+            foreignField: 'mycashback_linked_ids',
+            pipeline: [{ $project: { _id: 1 } }],
+            as: 'owners',
+          },
+        },
+        { $match: { owners: { $size: 0 }, 'balance.0': { $exists: true } } },
+        {
+          $project: {
+            _id: 1,
+            buyerId: 1,
+            phoneNumber: 1,
+            email: 1,
+            balance: 1,
+          },
+        },
+        { $sort: { _id: 1 } },
+      ])
+      .exec()) as Record<string, unknown>[];
+  }
+
+  /** Main: `heldMemberNames`. */
+  async findMemberUsernamesByIds(
+    ids: readonly unknown[],
+  ): Promise<Array<{ _id: unknown; username?: unknown }>> {
+    if (!this.userModel) {
+      throw new Error('MongoAdminMoneyOperationsAdapter requires userModel');
+    }
+    return (await this.userModel
+      .find({ _id: { $in: [...ids] } } as never)
+      .select('username')
+      .lean()
+      .exec()) as unknown as Array<{ _id: unknown; username?: unknown }>;
+  }
+
+  /** Main: `observeContest`. */
+  async findContestUsersByIds(
+    ids: readonly string[],
+  ): Promise<Record<string, unknown>[]> {
+    if (!this.userModel) {
+      throw new Error('MongoAdminMoneyOperationsAdapter requires userModel');
+    }
+    return (await this.userModel
+      .find({ _id: { $in: ids.map((id) => new Types.ObjectId(id)) } })
+      .select({
+        _id: 1,
+        mobile: 1,
+        email: 1,
+        verified_phone_e164: 1,
+        createdAt: 1,
+        disabled: 1,
+        mycashback_linked_ids: 1,
+        anonymized_at: 1,
+        deletion_requested_at: 1,
+      })
+      .lean()
+      .exec()) as unknown as Record<string, unknown>[];
+  }
+
+  quarantineEvidenceLookups(clicks: boolean): QuarantineEvidenceLookups {
+    if (!this.deeplinkModel || !this.offerModel) {
+      throw new Error(
+        'MongoAdminMoneyOperationsAdapter requires deeplinkModel and offerModel',
+      );
+    }
+    return collectionQuarantineEvidenceLookups(
+      {
+        deeplinks: this.deeplinkModel
+          .collection as unknown as QuarantineEvidenceCollection,
+        offers: this.offerModel
+          .collection as unknown as QuarantineEvidenceCollection,
+      },
+      { clicks },
+    );
+  }
+
+  async observeMyCashbackAccount(
+    accountId: string,
+  ): Promise<MyCashbackObservation> {
+    if (!this.userModel || !this.myCashbackModel || !this.withdrawModel) {
+      throw new Error(
+        'MongoAdminMoneyOperationsAdapter requires userModel, myCashbackModel and withdrawModel',
+      );
+    }
+    return observeMyCashbackAccount(
+      {
+        users: this.userModel,
+        accounts: this.myCashbackModel,
+        withdraws: this.withdrawModel,
+      } as unknown as MyCashbackObservationModels,
+      accountId,
+    );
+  }
+
+  async runInTransaction<T>(
+    work: (txSession: unknown) => Promise<T>,
+  ): Promise<T> {
+    if (!this.connection) {
+      throw new Error('MongoAdminMoneyOperationsAdapter requires connection');
+    }
+    const session = await this.connection.startSession();
+    try {
+      let result: T | undefined;
+      await session.withTransaction(async () => {
+        result = await work(session);
+      });
+      return result as T;
+    } finally {
+      await session.endSession();
+    }
+  }
+
+  async adjudicateMyCashbackLink(input: {
+    userId: string;
+    accountId: string;
+    linkedBy: string;
+    afterLink?: (txSession: unknown) => Promise<void>;
+  }): Promise<'linked' | 'user_gained_link' | 'account_already_owned'> {
+    if (!this.userModel) {
+      throw new Error('MongoAdminMoneyOperationsAdapter requires userModel');
+    }
+    const userModel = this.userModel;
+    try {
+      return await this.runInTransaction(async (session) => {
+        const written = await writeAdjudicatedLink(userModel, {
+          userId: new Types.ObjectId(input.userId),
+          accountId: new Types.ObjectId(input.accountId),
+          linkedBy: input.linkedBy,
+          session: session as ClientSession,
+        });
+        if (written !== 'linked') return written;
+        await input.afterLink?.(session);
+        return 'linked' as const;
+      });
+    } catch (error: unknown) {
+      if (isDuplicateKeyError(error)) return 'account_already_owned' as const;
+      throw error;
+    }
   }
 }
 
 export const ADMIN_MONEY_OPERATIONS_PORT_PROVIDER: Provider = {
   provide: AdminMoneyOperationsPort,
-  useClass: MongoAdminMoneyOperationsAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    operationModel: Model<AdminMoneyOperation> | undefined,
+    previewModel: Model<AdminMoneyOperationPreview> | undefined,
+    conversionModel: Model<Conversion> | undefined,
+    claimModel: Model<MissionOrder> | undefined,
+    userModel: Model<User> | undefined,
+    myCashbackModel: Model<UserMyCashback> | undefined,
+    deeplinkModel: Model<Deeplink> | undefined,
+    offerModel: Model<Offer> | undefined,
+    withdrawModel: Model<Withdraw> | undefined,
+    connection: Connection | undefined,
+  ): AdminMoneyOperationsPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresAdminMoneyOperationsAdapter(pool);
+    }
+    if (!operationModel || !previewModel || !conversionModel || !claimModel) {
+      throw new Error(
+        'AdminMoneyOperation, AdminMoneyOperationPreview, Conversion, and MissionOrder Mongoose models are required when DATA_STORE is mongo',
+      );
+    }
+    return new MongoAdminMoneyOperationsAdapter(
+      operationModel,
+      previewModel,
+      conversionModel,
+      claimModel,
+      userModel,
+      myCashbackModel,
+      deeplinkModel,
+      offerModel,
+      withdrawModel,
+      connection,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(AdminMoneyOperation.name), optional: true },
+    { token: getModelToken(AdminMoneyOperationPreview.name), optional: true },
+    { token: getModelToken(Conversion.name), optional: true },
+    { token: getModelToken(MissionOrder.name), optional: true },
+    { token: getModelToken(User.name), optional: true },
+    { token: getModelToken(UserMyCashback.name), optional: true },
+    { token: getModelToken(Deeplink.name), optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+    { token: getModelToken(Withdraw.name), optional: true },
+    { token: getConnectionToken(), optional: true },
+  ],
 };

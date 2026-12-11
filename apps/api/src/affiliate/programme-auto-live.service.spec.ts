@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 
 import { MongoAdminActivityAdapter } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
+import { MongoBrandOpsAdapter } from 'src/brand/brand-ops.mongo.adapter';
 import { MongoBrandRoutesAdapter } from 'src/brand/brand-routes.mongo.adapter';
 import { BrandService } from 'src/brand/brand.service';
 
@@ -726,15 +727,25 @@ describe('person_decided on the audit rows a person writes (#3884 slice 2, revie
       findOneAndUpdate: jest.fn(async () => takenDown),
     };
     // The real BrandService.updateIntegration on a stub instance. Its go-live
-    // read goes through the routes port (#6464 Part 11), here the real Mongo
-    // adapter over the same offer model stub the PATCH used before the move.
+    // read goes through the routes port (#6464 Part 11), and its brand read
+    // and save too (#6464 Part 13), here the real Mongo adapter over the
+    // same brand and offer model stubs the PATCH used before the move.
+    const brandModel = { findById: jest.fn(() => lean(brand)) };
     const brands = Object.assign(Object.create(BrandService.prototype), {
-      brandModel: { findById: jest.fn(() => lean(brand)) },
+      brandModel,
       offerModel,
       brandRoutes: new MongoBrandRoutesAdapter(
         {} as never,
-        {} as never,
+        brandModel as never,
         offerModel as never,
+      ),
+      brandOps: new MongoBrandOpsAdapter(
+        brandModel as never,
+        offerModel as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
       ),
       adminActivity,
       programmeRules: { assertGoLiveAllowed: jest.fn() },

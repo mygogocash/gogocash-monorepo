@@ -38,6 +38,7 @@ import {
   withoutHiddenBackupOffers,
 } from './quest-hidden-backup-brands';
 import { isActiveQuestRecord } from './quest-active-filter';
+import { questPaysTaskBrandsOnly } from '../quest-provisional-score/quest-merchant-bonus-overlay';
 import { QuestRevisionPreflightService } from './quest-revision-preflight.service';
 import { questRevisionWorkflowReadiness } from './quest-revision-readiness';
 import {
@@ -497,9 +498,12 @@ export class QuestTaskCatalogService {
       // brands. Fetching qualifying offers first — rather than merging both
       // sets into a single $or — keeps LEGACY_CATALOG_TASK_LIMIT applied by
       // Mongo instead of pulling an unbounded catalogue back to sort locally.
-      const qualifyingOffers = rendersLegacyFallback
-        ? await this.qualifyingLegacyOffers(names)
-        : [];
+      // A quest that pays its own task brands only shows no backup brand:
+      // what a member sees is exactly what pays.
+      const qualifyingOffers =
+        rendersLegacyFallback && !questPaysTaskBrandsOnly(quest)
+          ? await this.qualifyingLegacyOffers(names)
+          : [];
       const canonicalTasks = await this.resolveCanonicalTasks(
         quest,
         storedTasks,
@@ -556,6 +560,7 @@ export class QuestTaskCatalogService {
       tasks: await this.resolveLegacyCompatibilityTasks(
         hiddenBackupOfferIds,
         names,
+        questPaysTaskBrandsOnly(quest),
       ),
     };
   }
@@ -774,11 +779,14 @@ export class QuestTaskCatalogService {
   private async resolveLegacyCompatibilityTasks(
     hiddenBackupOfferIds: readonly string[],
     names: CatalogNames,
+    taskBrandsOnly: boolean,
   ): Promise<ResolvedTask[]> {
-    const offers = withoutHiddenBackupOffers(
-      await this.qualifyingLegacyOffers(names),
-      hiddenBackupOfferIds,
-    );
+    const offers = taskBrandsOnly
+      ? []
+      : withoutHiddenBackupOffers(
+          await this.qualifyingLegacyOffers(names),
+          hiddenBackupOfferIds,
+        );
     // Numbered after filtering, not before: a gap in `sort_order` renders as
     // two rows sharing a position on the customer app.
     const brandTasks = offers.map((offer, index) =>

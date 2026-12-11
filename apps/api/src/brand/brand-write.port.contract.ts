@@ -57,6 +57,11 @@ export type BrandWriteHarness = {
   isStoreDuplicate: (error: unknown) => boolean;
   /** The error for a value the brand schema refuses. */
   isRefusedValue: (error: unknown) => boolean;
+  /**
+   * True on PostgreSQL, where `0032_brands.sql` omits Mongoose's `__v`
+   * version key (nothing in the port row types reads it).
+   */
+  omitVersion?: boolean;
 };
 
 /** The frozen clock: every write in the contract happens at this time. */
@@ -110,39 +115,6 @@ function newBrand(extra: Row = {}): Row {
   };
 }
 
-/** A stored brand, written outside the port. */
-function storedBrand(id: unknown, slug: string, extra: Row = {}): Row {
-  return {
-    _id: id,
-    brand_name: `Stored ${slug}`,
-    brand_slug: slug,
-    default_country: 'TH',
-    is_global: false,
-    categories: [],
-    shop_status: 'draft',
-    shop_visible: false,
-    fulfillment_owner: 'gogocash',
-    disabled: false,
-    route_mode: 'legacy',
-    createdAt: STAMPED_AT,
-    updatedAt: STAMPED_AT,
-    __v: 0,
-    ...extra,
-  };
-}
-
-/** The brand as stored after `createBrand(fields)`: what every store answers. */
-function asStored(fields: Row, id: unknown): Row {
-  return {
-    ...SCHEMA_DEFAULTS,
-    ...fields,
-    _id: id,
-    createdAt: WRITTEN_AT,
-    updatedAt: WRITTEN_AT,
-    __v: 0,
-  };
-}
-
 /**
  * Settles `promise` and returns what it rejected with. A promise that
  * fulfils fails here, so an adapter that swallows the error cannot pass.
@@ -164,6 +136,35 @@ export function describeBrandWritePortContract(
 ): void {
   describe(`BrandWritePort contract: ${name}`, () => {
     let h: BrandWriteHarness;
+
+    /** A stored brand, written outside the port. */
+    const storedBrand = (id: unknown, slug: string, extra: Row = {}): Row => ({
+      _id: id,
+      brand_name: `Stored ${slug}`,
+      brand_slug: slug,
+      default_country: 'TH',
+      is_global: false,
+      categories: [],
+      shop_status: 'draft',
+      shop_visible: false,
+      fulfillment_owner: 'gogocash',
+      disabled: false,
+      route_mode: 'legacy',
+      createdAt: STAMPED_AT,
+      updatedAt: STAMPED_AT,
+      ...(h.omitVersion ? {} : { __v: 0 }),
+      ...extra,
+    });
+
+    /** The brand as stored after `createBrand(fields)`: what every store answers. */
+    const asStored = (fields: Row, id: unknown): Row => ({
+      ...SCHEMA_DEFAULTS,
+      ...fields,
+      _id: id,
+      createdAt: WRITTEN_AT,
+      updatedAt: WRITTEN_AT,
+      ...(h.omitVersion ? {} : { __v: 0 }),
+    });
 
     beforeEach(async () => {
       h = harness();

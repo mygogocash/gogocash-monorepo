@@ -2,6 +2,7 @@
 
 import React, { FC, useState } from "react";
 import { isUserInvalid } from "@/lib/userInvalidAria";
+import { isClassicSkinOn, SKIN_FOCUS } from "@/redesign/classicSkin";
 
 interface InputProps {
   type?: "text" | "number" | "email" | "password" | "date" | "time" | string;
@@ -85,6 +86,8 @@ const Input: FC<InputProps> = ({
   } else {
     inputClasses += ` bg-transparent text-gray-800 border-gray-300 focus:border-brand-300 focus:ring-3 focus:ring-brand-500/10 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:focus:border-brand-800`;
   }
+  // The classic skin adds the kit's focus ring (src/redesign/classicSkin.ts).
+  if (isClassicSkinOn()) inputClasses += ` ${SKIN_FOCUS}`;
 
   // Controlled vs uncontrolled: never pass both value and defaultValue to the DOM.
   const valueProps =

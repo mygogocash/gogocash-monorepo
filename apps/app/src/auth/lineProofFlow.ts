@@ -1,8 +1,14 @@
+import { Platform } from "react-native";
+
 import {
   proveForSignInAdd,
   StepUpError,
   type AddSignInPurpose,
 } from "@mobile/auth/addSignInProof";
+import {
+  getConfiguredFrontendOrigin,
+  shouldRedirectToCanonicalWebOrigin,
+} from "@mobile/auth/canonicalWebOrigin";
 import {
   clearLineAuthState,
   getLiffProofId,
@@ -92,6 +98,77 @@ export function isLineProofIntent(
   );
 }
 
+/**
+ * Whether the callback route shows the proof page. Three things must all hold:
+ * the web (LINE's phone apps confirm in process and never come back through the
+ * route), the proof LIFF id set (this way's off switch: with it unset the route
+ * is exactly what it was, so a crafted `?intent=proof` link does nothing new),
+ * and a proof intent. This is one of the two signals; the other is a live
+ * marker, checked by the flow.
+ */
+export function isLineProofReturn(
+  params: Parameters<typeof isLineProofIntent>[0],
+  origin: string,
+): boolean {
+  return (
+    Platform.OS === "web" &&
+    isLineProofConfigured() &&
+    isLineProofIntent(params, origin)
+  );
+}
+
+const KNOWN_WEB_ALIAS_HOSTS = new Set([
+  "gogocash.co",
+  "www.gogocash.co",
+  "beta.gogocash.co",
+  "staging.gogocash.co",
+]);
+const RAILWAY_ALIAS_SUFFIX = ".up.railway.app";
+
+export function isWebLineProofOrigin(
+  currentHref: string,
+  frontendUrl = process.env.EXPO_PUBLIC_FRONTEND_URL?.trim() ?? "",
+): boolean {
+  if (!currentHref) {
+    return false;
+  }
+  const configuredOrigin = getConfiguredFrontendOrigin(frontendUrl);
+  if (!configuredOrigin) {
+    return false;
+  }
+  let currentUrl: URL;
+  try {
+    currentUrl = new URL(currentHref);
+  } catch {
+    return false;
+  }
+  if (currentUrl.protocol !== "http:" && currentUrl.protocol !== "https:") {
+    return false;
+  }
+  const host = currentUrl.hostname.toLowerCase();
+  if (
+    KNOWN_WEB_ALIAS_HOSTS.has(host) ||
+    host.endsWith(RAILWAY_ALIAS_SUFFIX)
+  ) {
+    return false;
+  }
+  // Compute the expected LIFF return origin from the configured frontend
+  // origin by probing the callback route (so apex gogocash.co resolves to
+  // app.gogocash.co). Any mismatch fails closed (T6).
+  const configuredProbe = new URL(
+    LINE_AUTH_CALLBACK_PATH,
+    configuredOrigin,
+  ).toString();
+  const canonicalTarget = shouldRedirectToCanonicalWebOrigin(
+    configuredProbe,
+    frontendUrl,
+  );
+  const expectedReturnOrigin = canonicalTarget
+    ? new URL(canonicalTarget).origin
+    : configuredOrigin;
+  return currentUrl.origin === expectedReturnOrigin;
+}
+
 export class LineProofStartError extends Error {
   readonly reason: "clear" | "not-configured" | "purpose" | "storage";
 
@@ -163,7 +240,12 @@ export async function beginLineProofConfirm(
 }
 
 export type LineProofFailure =
-  "cannot-confirm" | "expired" | "mismatch" | "unavailable";
+  | "cannot-confirm"
+  | "expired"
+  | "mismatch"
+  | "session"
+  | "terms"
+  | "unavailable";
 
 export type LineProofReturnResult =
   | { kind: "navigating" }
@@ -255,8 +337,16 @@ function createLineProofReturnDeps(): LineProofReturnDeps {
 
 // The return flow runs once per document. A remount, or an effect that runs
 // twice, gets the same promise back, so the code load can never start a second
-// init() on top of the first while its redeem is still in flight.
+// init() on top of the first while its redeem is still in flight. "Start again"
+// ends that run for good (see abandonLineProof): this document never starts
+// another, because a new trip leaves for LINE and comes back as a new document.
 let documentRun: Promise<LineProofReturnResult> | null = null;
+
+// "Start again" bumps it. A run that is still in flight compares it after each
+// step that can outlive the tap (the LIFF init, the session read, the POST, the
+// clear) and stops there, so a late answer cannot navigate, post or hold a proof
+// the member threw away.
+let abandonGeneration = 0;
 
 export function runLineProofReturnOnce(
   input: LineProofReturnInput,
@@ -270,9 +360,19 @@ export function resetLineProofReturnForTests(): void {
   documentRun = null;
 }
 
-/** "Start again": forget the marker, the LIFF session and any held proof. */
+/**
+ * "Start again": forget the marker, the LIFF session and any held proof, stop a
+ * run that is still in flight, and end this document's run: anything that asks
+ * for it again is told "expired" at once and nothing touches LIFF a second time.
+ */
 export async function abandonLineProof(): Promise<void> {
-  documentRun = null;
+  abandonGeneration += 1;
+  documentRun = Promise.resolve<LineProofReturnResult>({
+    kind: "failed",
+    purpose: null,
+    reason: "expired",
+    returnPath: LINE_PROOF_DEFAULT_RETURN_PATH,
+  });
   await clearLineAuthState();
 }
 
@@ -291,10 +391,13 @@ function failureFor(error: unknown): LineProofFailure {
   }
   switch (error.code) {
     case "FRESH_SIGN_IN_REQUIRED":
-    case "SESSION_REAUTH_REQUIRED":
       return "expired";
+    case "SESSION_REAUTH_REQUIRED":
+      return "session";
     case "SIGN_IN_MISMATCH":
       return "mismatch";
+    case "TERMS_REACCEPTANCE_REQUIRED":
+      return "terms";
     case "PROOF_METHOD_NOT_AVAILABLE":
     case "PROOF_METHOD_REQUIRED":
     case "SUPPORT_REQUIRED":
@@ -339,14 +442,19 @@ async function failed(
  * - Final load (arrived without return parameters, phase `redeeming`): init resolves with a
  *   session, only then spend the marker, check the account, post the LINE ID
  *   token once, clear everything, then hold the proof for that add.
+ * - "Start again" (see {@link abandonLineProof}) while any step is pending: the
+ *   run stops at its next check, clears once more, and navigates, spends, posts
+ *   and holds nothing.
  */
 export async function completeLineProofReturn(
   input: LineProofReturnInput,
   deps: LineProofReturnDeps = createLineProofReturnDeps(),
 ): Promise<LineProofReturnResult> {
   const known: { marker: KnownMarker | null } = { marker: null };
+  const generation = abandonGeneration;
+  const abandoned = () => generation !== abandonGeneration;
   try {
-    return await returnFlow(input, deps, known);
+    return await returnFlow(input, deps, known, abandoned);
   } catch {
     // Anything unexpected (a session store that throws, say) is still a
     // failure: clear everything and tell the member, never leave tokens at rest
@@ -361,6 +469,7 @@ async function returnFlow(
   input: LineProofReturnInput,
   deps: LineProofReturnDeps,
   known: { marker: KnownMarker | null },
+  abandoned: () => boolean,
 ): Promise<LineProofReturnResult> {
   const marker = deps.peekMarker(deps.now());
   if (!marker) {
@@ -380,6 +489,12 @@ async function returnFlow(
     try {
       await deps.runInit(liffId, true);
     } catch {
+      return failed(deps, "expired", marker);
+    }
+    // "Start again" while init was pending: the member left this page, and LIFF
+    // may have written its tokens after the tap cleared them. Navigate nowhere
+    // and clear once more.
+    if (abandoned()) {
       return failed(deps, "expired", marker);
     }
     // The final load's referrer is this page's URL when it leaves. LIFF's
@@ -405,20 +520,27 @@ async function returnFlow(
   } catch {
     return failed(deps, "expired", marker);
   }
-  if (init.kind !== "final") {
+  // An abandoned run must not spend a marker: a trip started after "Start again"
+  // owns the marker now.
+  if (init.kind !== "final" || abandoned()) {
     return failed(deps, "expired", marker);
   }
 
-  // Single flight: the marker is deleted before the exchange, so a reload or a
-  // second tab finds nothing and calls nothing.
+  // Single flight: the marker is deleted before the exchange, so a reload finds
+  // nothing and calls nothing. A tab that LIFF's Android alert opens with
+  // window.open copies the session storage, marker included, so a copy can post
+  // once more; the server's burn answers that (design note, return handling).
   const spent = deps.spendMarker(deps.now());
   if (!spent) {
     return failed(deps, "expired", marker);
   }
   known.marker = spent;
   const session = await deps.readSession();
-  if (!session || session.ownerScope !== spent.ownerScope) {
+  if (abandoned()) {
     return failed(deps, "expired", spent);
+  }
+  if (!session || session.ownerScope !== spent.ownerScope) {
+    return failed(deps, "session", spent);
   }
   if (init.idToken === null) {
     // openid is missing on the proof app: this way cannot confirm anyone.
@@ -438,7 +560,7 @@ async function returnFlow(
 
   const after = await deps.readSession();
   if (!after || after.ownerScope !== spent.ownerScope) {
-    return failed(deps, "expired", spent);
+    return failed(deps, "session", spent);
   }
   try {
     await deps.clearAll();
@@ -450,6 +572,11 @@ async function returnFlow(
       reason: "unavailable",
       returnPath: spent.returnPath,
     };
+  }
+  // "Start again" during the POST or the clear: the member threw this proof
+  // away, so it is never held.
+  if (abandoned()) {
+    return failed(deps, "expired", spent);
   }
   // The clear also drops a held proof, so this one is held after it.
   if (

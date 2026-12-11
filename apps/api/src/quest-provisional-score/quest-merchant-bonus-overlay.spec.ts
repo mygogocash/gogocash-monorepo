@@ -1,4 +1,8 @@
 import {
+  TASK_BRANDS_ONLY_FROM,
+  rangeStartPaysTaskBrandsOnly,
+  taskBrandsOnlyAt,
+  questPaysTaskBrandsOnly,
   mergeMerchantPriceCatalogue,
   resolveMerchantBonusPoints,
 } from './quest-merchant-bonus-overlay';
@@ -196,5 +200,81 @@ describe('mergeMerchantPriceCatalogue', () => {
     mergeMerchantPriceCatalogue(tasks, OFFERS);
     expect(tasks).toEqual([{ merchant_id: 1, extra_point: 70 }]);
     expect(OFFERS).toHaveLength(3);
+  });
+});
+
+describe('questPaysTaskBrandsOnly', () => {
+  it('starts at 1 Jan 2027 00:00 Bangkok', () => {
+    expect(TASK_BRANDS_ONLY_FROM.toISOString()).toBe(
+      '2026-12-31T17:00:00.000Z',
+    );
+  });
+
+  it.each([
+    ['the January 2027 GGQ start', new Date('2026-12-31T17:00:00.000Z'), true],
+    ['a minute after', new Date('2026-12-31T17:01:00.000Z'), true],
+    ['an ISO string start', '2027-02-01T00:00:00+07:00', true],
+    ['one millisecond before', new Date('2026-12-31T16:59:59.999Z'), false],
+    [
+      'the December 2026 GGQ start',
+      new Date('2026-11-30T17:00:00.000Z'),
+      false,
+    ],
+    ['no start date', undefined, false],
+    ['an unreadable start date', 'not a date', false],
+  ])('given %s > then %s', (_label, start_date, expected) => {
+    expect(questPaysTaskBrandsOnly({ start_date })).toBe(expected);
+  });
+
+  it('given no quest > then false', () => {
+    expect(questPaysTaskBrandsOnly(null)).toBe(false);
+  });
+});
+
+describe('taskBrandsOnlyAt and rangeStartPaysTaskBrandsOnly', () => {
+  it.each([
+    ['the first instant', new Date('2026-12-31T17:00:00.000Z'), true],
+    ['one millisecond before', new Date('2026-12-31T16:59:59.999Z'), false],
+    ['mid-January 2027', new Date('2027-01-15T05:00:00.000Z'), true],
+    ['an unreadable instant', new Date('not a date'), false],
+  ])('given %s', (_label, instant, expected) => {
+    expect(taskBrandsOnlyAt(instant)).toBe(expected);
+  });
+
+  // The legacy board's route carries Bangkok day strings, so a day string
+  // names the Bangkok day that opens the range, never the UTC one.
+  it.each([
+    ['the first Bangkok day of 2027', '2027-01-01', true],
+    ['the last Bangkok day of 2026', '2026-12-31', false],
+    ['a December 2026 range start', '2026-12-01', false],
+    ['an instant at Bangkok midnight', '2027-01-01T00:00:00+07:00', true],
+    ['an instant just before', '2026-12-31T23:59:59.999+07:00', false],
+    ['an unreadable start', 'not a date', false],
+    ['an empty start', '', false],
+  ])('given a range starting on %s', (_label, start, expected) => {
+    expect(rangeStartPaysTaskBrandsOnly(start)).toBe(expected);
+  });
+
+  // Rollback guard (review round 1, Medium): the rule is decided from the
+  // quest's own start date and never from the clock, so a closed 2027 month
+  // keeps the prices it was paid with however long after it is read. Ending
+  // the rule later is an upper bound in taskBrandsOnlyAt, never a move of
+  // TASK_BRANDS_ONLY_FROM, which would re-price closed and paid months.
+  it('given a closed January 2027 quest read years later > then it still pays task brands only', () => {
+    jest.useFakeTimers({ now: new Date('2030-06-01T00:00:00.000Z') });
+    try {
+      expect(
+        questPaysTaskBrandsOnly({
+          start_date: new Date('2026-12-31T17:00:00.000Z'),
+        }),
+      ).toBe(true);
+      expect(
+        questPaysTaskBrandsOnly({
+          start_date: new Date('2026-11-30T17:00:00.000Z'),
+        }),
+      ).toBe(false);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

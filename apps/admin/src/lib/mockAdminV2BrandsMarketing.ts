@@ -216,6 +216,10 @@ import {
 import { mockCategories, mockCreatedCategories } from "@/app/api/mock/data";
 import { roleCan } from "@/lib/rbac/roleStore";
 import { meetsApiRoleFloor } from "@/lib/rbac/roles";
+import {
+  slugifyWithSeparator,
+  trimTrailingChar,
+} from "@/lib/securityPrimitives";
 
 // Structural copies of mockApiCore's MockApiInput and MockApiResult. A type
 // import from mockApiCore would close a cycle (mockApiCore imports this hook),
@@ -2091,7 +2095,7 @@ function trackingLinkMatches(stored: string, pasted: string): boolean {
   }
   const host = (value: string) => value.toLowerCase().replace(/^www\./, "");
   if (host(storedUrl.hostname) !== host(pastedUrl.hostname)) return false;
-  const pathOf = (pathname: string) => pathname.replace(/\/+$/, "") || "/";
+  const pathOf = (pathname: string) => trimTrailingChar(pathname, "/") || "/";
   if (pathOf(storedUrl.pathname) !== pathOf(pastedUrl.pathname)) {
     return false;
   }
@@ -2283,11 +2287,11 @@ const MATCH_BODY_KEYS = ["partner", "campaign_id", "name", "websites"];
 const MATCH_CAMPAIGN_ID = new RegExp(
   `^[0-9]{1,${ADMIN_V2_BRAND_MATCH_CAMPAIGN_ID_MAX_LENGTH}}$`,
 );
-const PAYOUT_SUFFIX = /\s*-\s*CP[SALICOM](?:\s*\+\s*CP[SALICOM])*$/;
+const PAYOUT_SUFFIX = /(?: ?- ?CP[SALICOM](?: ?\+ ?CP[SALICOM])*)$/;
 const MARKET_TAG_SUFFIX =
-  /\s*\((?:TH|MY|SG|ID|PH|VN|TW|HK|IN|Global|International|NEW|General|KOL)\)$/i;
-const MARKET_CODE_SUFFIX = /\s+(?:Bonus\s+)?(?:TH|MY|SG|ID|PH|VN|TW|HK|IN)$/;
-const MARKETLESS_SUFFIX = /\s+(?:Global|International)$/i;
+  / ?\((?:TH|MY|SG|ID|PH|VN|TW|HK|IN|Global|International|NEW|General|KOL)\)$/i;
+const MARKET_CODE_SUFFIX = / (?:Bonus )?(?:TH|MY|SG|ID|PH|VN|TW|HK|IN)$/;
+const MARKETLESS_SUFFIX = / (?:Global|International)$/i;
 /** Public endings of two parts the fixtures use; any other host drops one. */
 const TWO_PART_ENDINGS = [
   "co.th",
@@ -2974,11 +2978,7 @@ function canonicalSeeds(): CanonicalSeed[] {
 }
 
 function canonicalSlug(name: string): string {
-  return name
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+  return slugifyWithSeparator(name, "-");
 }
 
 /**

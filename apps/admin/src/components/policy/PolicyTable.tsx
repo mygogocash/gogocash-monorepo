@@ -12,6 +12,7 @@ import React, {
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import client, { fetcher } from "@/lib/axios/client";
+import { cryptoRandomHex } from "@/lib/securityPrimitives";
 import { ResCategoryList } from "@/types/category";
 import NoData from "@/components/common/NoData";
 import Button from "@/components/ui/button/Button";
@@ -129,7 +130,7 @@ const POLICY_REFERENCE_COUNT_KEYS = [
 
 function newPolicyLifecycleRequestKey(): string {
   const uuid = globalThis.crypto?.randomUUID?.();
-  return `policy-lifecycle-${uuid ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`}`;
+  return `policy-lifecycle-${uuid ?? `${Date.now()}-${cryptoRandomHex(8)}`}`;
 }
 
 function lifecycleErrorBody(error: unknown): PolicyLifecycleErrorBody {

@@ -1,15 +1,17 @@
-import { raw, sqltag as sql } from '@prisma/client/runtime/client';
-
-import type { PostgresTransactionClient } from 'src/data-access/postgres/transaction.postgres.adapter';
+import {
+  pgSql,
+  pgTable,
+  toPgExecutor,
+  type PgConnection,
+  type PgQueryExecutor,
+  type PgRawSql,
+} from 'src/data-access/postgres/pg-sql';
 
 import {
   AppOpenPopupPort,
   type AppOpenPopupRow,
   type StoredAppOpenPopupSet,
 } from './app-open-popup.port';
-
-/** A schema name is validated against this before it is written into a statement. */
-const SCHEMA_NAME = /^[a-z_][a-z0-9_]*$/;
 
 /**
  * The legacy singleton's key. The same spelling as `APP_OPEN_POPUP_SET_KEY`
@@ -18,71 +20,36 @@ const SCHEMA_NAME = /^[a-z_][a-z0-9_]*$/;
  */
 const LEGACY_KEY = 'default';
 
-/** The Prisma client members the adapter uses. */
-export type AppOpenPopupPrisma = Pick<
-  PostgresTransactionClient,
-  '$queryRaw' | '$executeRaw'
->;
-
 /** A row as the raw read returns it. `market` is null when the set has none. */
-interface SetRow {
+type SetRow = {
   key: string;
   market: string | null;
   popups: unknown;
-}
+};
 
 /**
- * `AppOpenPopupPort` on PostgreSQL through Prisma's raw client (#6410 Part
- * 2a), from `data-access/postgres/migrations/0009_app_open_popup_sets.sql`.
+ * `AppOpenPopupPort` on PostgreSQL through direct `pg` (`pg-sql.ts`, #6410 Part
+ * 2a, #6529 3A), from `data-access/postgres/migrations/0009_app_open_popup_sets.sql`.
  * It does the same as `MongoAppOpenPopupAdapter`: the same filters, one
  * statement for each read, and a write that returns the set afterwards.
- * Today only tests build it: no module provides it.
- *
- * `schema` is the schema to read and write when it is not the connection's
- * default. It is written into each statement as a quoted identifier, after it
- * matches `SCHEMA_NAME` (the one place an identifier is built into SQL here).
- *
- * `created_at` and `updated_at` are the store's own timestamps. No reader
- * uses them, so they are written and never returned, as `_id` and `__v` are
- * not. `@prisma/adapter-pg` 7.10.1 sends a bound `Date` as wall time with no
- * offset, so each instant is bound as ISO text and cast `::timestamptz`.
- * `popups` is bound as JSON text and cast `::jsonb`, which keeps the array
- * order. A null `market` is left out of the row, as MongoDB omits a field it
- * did not store.
- *
- * `findMarketSet` is an equality on `market`, served by
- * `uniq_app_open_popup_set_market`. `findThSet` reads `market = 'TH'` on that
- * index and, when that row is absent, `key = 'default'` on
- * `uniq_app_open_popup_set_key`. `ORDER BY id` does not change a unique hit.
- * It makes a read with the predicate removed return the oldest row, so a
- * decoy stored first fails the answer. `replaceMarketSet` is
- * `INSERT ... ON CONFLICT (key) DO UPDATE` with no `WHERE`: the last replace
- * wins. `replaceThSet` updates the TH row's popups only, or upserts the
- * legacy key without setting a market.
  */
 export class PostgresAppOpenPopupAdapter extends AppOpenPopupPort {
-  private readonly table: ReturnType<typeof raw>;
+  private readonly db: PgQueryExecutor;
+  private readonly table: PgRawSql;
 
-  constructor(
-    private readonly prisma: AppOpenPopupPrisma,
-    schema?: string,
-  ) {
+  constructor(connection: PgConnection, schema?: string) {
     super();
-    if (schema !== undefined && !SCHEMA_NAME.test(schema)) {
-      throw new Error('a schema name is lowercase letters, digits and _');
-    }
-    this.table = raw(
-      schema ? `"${schema}".app_open_popup_sets` : 'app_open_popup_sets',
-    );
+    this.db = toPgExecutor(connection);
+    this.table = pgTable('app_open_popup_sets', schema);
   }
 
   /** The set whose market is this exact code, or null. `'th'` is not `'TH'`. */
   async findMarketSet(market: string): Promise<StoredAppOpenPopupSet | null> {
-    const rows = await this.prisma.$queryRaw<SetRow[]>(
-      sql`SELECT key, market, popups
-          FROM ${this.table}
-          WHERE market = ${market}
-          ORDER BY id`,
+    const rows = await this.db.query<SetRow>(
+      pgSql`SELECT key, market, popups
+            FROM ${this.table}
+            WHERE market = ${market}
+            ORDER BY id`,
     );
     return rowOf(rows);
   }
@@ -92,19 +59,19 @@ export class PostgresAppOpenPopupAdapter extends AppOpenPopupPort {
    * singleton; without either, null.
    */
   async findThSet(): Promise<StoredAppOpenPopupSet | null> {
-    const named = await this.prisma.$queryRaw<SetRow[]>(
-      sql`SELECT key, market, popups
-          FROM ${this.table}
-          WHERE market = 'TH'
-          ORDER BY id`,
+    const named = await this.db.query<SetRow>(
+      pgSql`SELECT key, market, popups
+            FROM ${this.table}
+            WHERE market = 'TH'
+            ORDER BY id`,
     );
     const th = rowOf(named);
     if (th !== null) return th;
-    const legacy = await this.prisma.$queryRaw<SetRow[]>(
-      sql`SELECT key, market, popups
-          FROM ${this.table}
-          WHERE key = ${LEGACY_KEY}
-          ORDER BY id`,
+    const legacy = await this.db.query<SetRow>(
+      pgSql`SELECT key, market, popups
+            FROM ${this.table}
+            WHERE key = ${LEGACY_KEY}
+            ORDER BY id`,
     );
     return rowOf(legacy);
   }
@@ -120,21 +87,21 @@ export class PostgresAppOpenPopupAdapter extends AppOpenPopupPort {
     popups: AppOpenPopupRow[],
   ): Promise<StoredAppOpenPopupSet | null> {
     const at = new Date().toISOString();
-    const rows = await this.prisma.$queryRaw<SetRow[]>(
-      sql`INSERT INTO ${this.table}
-            (key, market, popups, created_at, updated_at)
-          VALUES (
-            ${market},
-            ${market},
-            ${JSON.stringify(popups)}::jsonb,
-            ${at}::timestamptz,
-            ${at}::timestamptz
-          )
-          ON CONFLICT (key) DO UPDATE SET
-            market = EXCLUDED.market,
-            popups = EXCLUDED.popups,
-            updated_at = EXCLUDED.updated_at
-          RETURNING key, market, popups`,
+    const rows = await this.db.query<SetRow>(
+      pgSql`INSERT INTO ${this.table}
+              (key, market, popups, created_at, updated_at)
+            VALUES (
+              ${market},
+              ${market},
+              ${JSON.stringify(popups)}::jsonb,
+              ${at}::timestamptz,
+              ${at}::timestamptz
+            )
+            ON CONFLICT (key) DO UPDATE SET
+              market = EXCLUDED.market,
+              popups = EXCLUDED.popups,
+              updated_at = EXCLUDED.updated_at
+            RETURNING key, market, popups`,
     );
     return this.written(rows, () => this.findMarketSet(market));
   }
@@ -147,38 +114,38 @@ export class PostgresAppOpenPopupAdapter extends AppOpenPopupPort {
   async replaceThSet(
     popups: AppOpenPopupRow[],
   ): Promise<StoredAppOpenPopupSet | null> {
-    const named = await this.prisma.$queryRaw<SetRow[]>(
-      sql`SELECT key, market, popups
-          FROM ${this.table}
-          WHERE market = 'TH'
-          ORDER BY id`,
+    const named = await this.db.query<SetRow>(
+      pgSql`SELECT key, market, popups
+            FROM ${this.table}
+            WHERE market = 'TH'
+            ORDER BY id`,
     );
     const at = new Date().toISOString();
     const json = JSON.stringify(popups);
     if (named[0] !== undefined) {
-      const rows = await this.prisma.$queryRaw<SetRow[]>(
-        sql`UPDATE ${this.table}
-            SET popups = ${json}::jsonb,
-                updated_at = ${at}::timestamptz
-            WHERE market = 'TH'
-            RETURNING key, market, popups`,
+      const rows = await this.db.query<SetRow>(
+        pgSql`UPDATE ${this.table}
+              SET popups = ${json}::jsonb,
+                  updated_at = ${at}::timestamptz
+              WHERE market = 'TH'
+              RETURNING key, market, popups`,
       );
       return this.written(rows, () => this.findThSet());
     }
-    const rows = await this.prisma.$queryRaw<SetRow[]>(
-      sql`INSERT INTO ${this.table}
-            (key, market, popups, created_at, updated_at)
-          VALUES (
-            ${LEGACY_KEY},
-            ${null},
-            ${json}::jsonb,
-            ${at}::timestamptz,
-            ${at}::timestamptz
-          )
-          ON CONFLICT (key) DO UPDATE SET
-            popups = EXCLUDED.popups,
-            updated_at = EXCLUDED.updated_at
-          RETURNING key, market, popups`,
+    const rows = await this.db.query<SetRow>(
+      pgSql`INSERT INTO ${this.table}
+              (key, market, popups, created_at, updated_at)
+            VALUES (
+              ${LEGACY_KEY},
+              ${null},
+              ${json}::jsonb,
+              ${at}::timestamptz,
+              ${at}::timestamptz
+            )
+            ON CONFLICT (key) DO UPDATE SET
+              popups = EXCLUDED.popups,
+              updated_at = EXCLUDED.updated_at
+            RETURNING key, market, popups`,
     );
     return this.written(rows, () => this.findThSet());
   }

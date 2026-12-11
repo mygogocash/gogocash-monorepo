@@ -284,59 +284,42 @@ describe('markEmailUndeliverable', () => {
 describe('clearEmailUndeliverable', () => {
   const now = new Date('2026-11-08T03:00:00.000Z');
 
-  function fakeUsers(modified = 1) {
+  function fakeStore(modified = 1) {
     return {
-      updateMany: jest.fn().mockResolvedValue({ modifiedCount: modified }),
+      clearMemberAddressUndeliverable: jest.fn().mockResolvedValue(modified),
     };
   }
 
   it('clears the mark on that address only, by the email index, and stamps when', async () => {
-    const users = fakeUsers();
+    const store = fakeStore();
 
     await expect(
-      clearEmailUndeliverable(
-        users as never,
-        ' Bounced.Member@Example.com ',
-        now,
-      ),
+      clearEmailUndeliverable(store, ' Bounced.Member@Example.com ', now),
     ).resolves.toBe(1);
 
-    expect(users.updateMany).toHaveBeenCalledWith(
-      {
-        email: {
-          $in: ['Bounced.Member@Example.com', 'bounced.member@example.com'],
-        },
-        email_undeliverable_fingerprint: sha256(ADDRESS),
-      },
-      {
-        $set: { email_undeliverable_cleared_at: now },
-        $unset: {
-          email_undeliverable_at: '',
-          email_undeliverable_reason: '',
-          email_undeliverable_fingerprint: '',
-        },
-      },
-    );
+    expect(store.clearMemberAddressUndeliverable).toHaveBeenCalledWith({
+      addresses: ['Bounced.Member@Example.com', 'bounced.member@example.com'],
+      fingerprint: sha256(ADDRESS),
+      clearedAt: now,
+    });
   });
 
   it('one spelling when the address is already lower-case', async () => {
-    const users = fakeUsers();
+    const store = fakeStore();
 
-    await clearEmailUndeliverable(users as never, ADDRESS, now);
+    await clearEmailUndeliverable(store, ADDRESS, now);
 
-    const [filter] = users.updateMany.mock.calls[0] as [
-      { email: { $in: string[] } },
+    const [input] = store.clearMemberAddressUndeliverable.mock.calls[0] as [
+      { addresses: string[] },
     ];
-    expect(filter.email.$in).toEqual([ADDRESS]);
+    expect(input.addresses).toEqual([ADDRESS]);
   });
 
   it('a blank address touches nothing', async () => {
-    const users = fakeUsers();
+    const store = fakeStore();
 
-    await expect(
-      clearEmailUndeliverable(users as never, '  ', now),
-    ).resolves.toBe(0);
-    expect(users.updateMany).not.toHaveBeenCalled();
+    await expect(clearEmailUndeliverable(store, '  ', now)).resolves.toBe(0);
+    expect(store.clearMemberAddressUndeliverable).not.toHaveBeenCalled();
   });
 });
 

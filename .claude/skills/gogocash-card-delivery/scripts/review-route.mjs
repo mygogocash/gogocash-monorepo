@@ -119,7 +119,7 @@ const SKIP_PREFIXES = ['docs/', 'knowledge/'];
 export const GATE_GLOBS = [
   '.coderabbit.yaml', '.coderabbit.yml', 'greptile.json', '.greptile/**', '.github/**', '.depot/**',
   '.claude/**', '.cursor/**', 'scripts/agent-hooks/**', 'scripts/risk-tier*', '**/CLAUDE.md', '**/AGENTS.md',
-  '**/CLAUDE.local.md', '**/CONTRIBUTING.md', '**/GEMINI.md',
+  '**/AGENT.md', '**/CLAUDE.local.md', '**/CONTRIBUTING.md', '**/GEMINI.md',
   'knowledge/**', 'docs/agents/**', 'docs/migration/money-rule.md', 'docs/legal/**',
 ];
 // The only paths a bots-only review may cover (#7344, coordinator's call under review A):
@@ -162,8 +162,10 @@ const KIT_DIRS = [
 export const KIT_OPUS_GLOBS = [
   // By file, with its tests and stories (Name.*).
   'apps/admin/src/redesign/ui/ReviewCard.*', 'apps/admin/src/redesign/ui/ErrorLine.*',
-  'apps/admin/src/redesign/ui/errorCases.*', 'apps/app/src/design/designMix.*',
+  'apps/admin/src/redesign/ui/errorCases.*', 'apps/admin/src/redesign/ui/ToastStack.{ts,tsx}',
+  'apps/admin/src/redesign/ui/StateBlock.{ts,tsx}', 'apps/app/src/design/designMix.*',
   'apps/app/src/design/guide/GuideBlocks.*', 'apps/app/src/design/guide/GuideAnimatedNumber.*',
+  'apps/app/src/design/guide/GuideShareSheet.{ts,tsx}',
   // They already import data, session, favourites or env code, so a new call through an import
   // they have adds no import line to read (#7344 binding review M1).
   'apps/app/src/design/guide/GuideShops.*', 'apps/app/src/design/guide/GuideServiceTile.*',
@@ -187,6 +189,7 @@ export const KIT_LOGIC = new RegExp('\\b(?:fetch|axios|XMLHttpRequest|WebSocket|
   + 'useInfiniteQuery|useMutation|useSWR|apiClient|getSession|useSession|useAuth|localStorage|sessionStorage|'
   + 'AsyncStorage|SecureStore|cookies?|process\\.env|import\\.meta\\.env|dangerouslySetInnerHTML|innerHTML|outerHTML|insertAdjacentHTML|eval|'
   + 'document\\.write(?:ln)?|srcDoc|srcdoc|window\\.open|Linking\\.openURL|location\\.(?:assign|replace)|'
+  + 'setAttribute|setTimeout|setInterval|history\\.(?:pushState|replaceState)|'
   // Process, worker and module-loading sinks: some kit files are server components, so added
   // code runs on the admin server (#7344 Greptile security P2). A bare `exec(` is left out: kit
   // files call RegExp exec.
@@ -296,6 +299,59 @@ export function kitImportsOutside(file, added, isKitOpus) {
   if (typeof isKitOpus !== 'function') throw new Error('kitImportsOutside needs isKitOpus');
   return importSpecs(added).filter((spec) => !kitImportAllowed(file, spec, isKitOpus));
 }
+
+/**
+ * True when `text` contains a dynamic `import(...)` or `require(...)` (including when comments
+ * sit between the keyword and `(`, or when the argument is concatenated/non-literal, #7363 R5).
+ * Runs in linear time using a single-pass comment/whitespace skipper.
+ */
+export function hasDynamicImportOrRequire(text) {
+  const s = String(text);
+  const cache = { '*/': [-1, -1], '\n': [-1, -1] };
+  const next = (needle, i) => {
+    const c = cache[needle];
+    if (!(c[0] !== -1 && i >= c[0] && (c[1] === -1 || c[1] >= i))) { c[0] = i; c[1] = s.indexOf(needle, i); }
+    return c[1];
+  };
+  const landed = new Map();
+  const gap = (start) => {
+    const seen = [start];
+    let i = start;
+    let end;
+    for (;;) {
+      if (landed.has(i)) { end = landed.get(i); break; }
+      if (i >= s.length) { end = -1; break; }
+      if (/\s/.test(s[i])) { i += 1; continue; }
+      if (s[i] === '/' && s[i + 1] === '*') {
+        const e = next('*/', i + 2);
+        if (e === -1) { end = -1; break; }
+        i = e + 2; seen.push(i); continue;
+      }
+      if (s[i] === '/' && s[i + 1] === '/') {
+        const e = next('\n', i + 2);
+        if (e === -1) { end = -1; break; }
+        i = e + 1; seen.push(i); continue;
+      }
+      end = i; break;
+    }
+    for (const k of seen) landed.set(k, end);
+    return end;
+  };
+  for (const m of s.matchAll(/\b(?:import|require)\b/g)) {
+    const i = gap(m.index + m[0].length);
+    if (i === -1 || s[i] !== '(') continue;
+    const arg = gap(i + 1);
+    if (arg === -1) return true;
+    const q = s[arg];
+    if (q !== "'" && q !== '"') return true;
+    let j = arg + 1;
+    while (j < s.length && s[j] !== q && s[j] !== '\\' && s[j] !== '\n') j += 1;
+    if (s[j] !== q) return true;
+    const after = gap(j + 1);
+    if (after === -1 || (s[after] !== ')' && s[after] !== ',')) return true;
+  }
+  return false;
+}
 // Kit or icon code that names a test folder (#7344 Greptile security P2): those folders ride the
 // bots-only list unread, so production code that imports from one would route its logic past the
 // Opus review. A PR that changes only test files stays on the bots.
@@ -313,18 +369,37 @@ const isKitCode = (f) => CODE_READ_DIRS.some((d) => f.startsWith(`${d}/`)) && KI
 // XML and JSX decode character references, so `java&#x73;cript:` is a script link: a numeric
 // reference, or a named one other than XML's five, also goes to Opus.
 export const SVG_ELEMENTS = new Set(['svg', 'g', 'path', 'circle', 'rect', 'line', 'polyline', 'polygon', 'ellipse', 'defs',
-  'title', 'desc', 'clipPath', 'mask', 'linearGradient', 'radialGradient', 'stop', 'use']);
+  'title', 'desc', 'clipPath', 'mask', 'linearGradient', 'radialGradient', 'stop', 'use', 'text', 'tspan',
+  'filter', 'feBlend', 'feColorMatrix', 'feComponentTransfer', 'feComposite', 'feConvolveMatrix',
+  'feDiffuseLighting', 'feDisplacementMap', 'feDistantLight', 'feDropShadow', 'feFlood',
+  'feFuncA', 'feFuncB', 'feFuncG', 'feFuncR', 'feGaussianBlur', 'feMerge', 'feMergeNode',
+  'feMorphology', 'feOffset', 'fePointLight', 'feSpecularLighting', 'feSpotLight', 'feTile', 'feTurbulence']);
 export const SVG_ATTRIBUTES = new Set([
   // Structure and geometry.
-  'id', 'class', 'style', 'viewBox', 'preserveAspectRatio', 'version', 'width', 'height', 'x', 'y', 'x1', 'y1', 'x2', 'y2',
+  'id', 'class', 'className', 'style', 'viewBox', 'preserveAspectRatio', 'version', 'width', 'height', 'x', 'y', 'x1', 'y1', 'x2', 'y2',
   'cx', 'cy', 'r', 'rx', 'ry', 'fx', 'fy', 'fr', 'd', 'points', 'pathLength', 'offset', 'transform', 'gradientUnits',
-  'gradientTransform', 'spreadMethod', 'clipPathUnits', 'maskUnits', 'maskContentUnits',
-  // Presentation.
-  'fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit',
-  'stroke-dasharray', 'stroke-dashoffset', 'stroke-opacity', 'opacity', 'color', 'clip-path', 'clip-rule', 'mask',
-  'stop-color', 'stop-opacity', 'display', 'visibility', 'overflow', 'vector-effect', 'shape-rendering', 'paint-order',
-  'color-interpolation', 'transform-origin', 'mix-blend-mode', 'isolation', 'filter', 'marker-start', 'marker-mid',
-  'marker-end', 'font-family', 'font-size', 'font-style', 'font-weight', 'text-anchor', 'letter-spacing',
+  'gradientTransform', 'spreadMethod', 'clipPathUnits', 'maskUnits', 'maskContentUnits', 'dx', 'dy',
+  'textLength', 'lengthAdjust', 'primitiveUnits', 'filterUnits',
+  // Filter primitives.
+  'in', 'in2', 'result', 'mode', 'values', 'type', 'stdDeviation', 'edgeMode', 'kernelMatrix', 'divisor', 'bias',
+  'targetX', 'targetY', 'preserveAlpha', 'surfaceScale', 'specularConstant', 'specularExponent', 'diffuseConstant',
+  'k1', 'k2', 'k3', 'k4', 'operator', 'radius', 'xChannelSelector', 'yChannelSelector', 'azimuth', 'elevation',
+  'pointsAtX', 'pointsAtY', 'pointsAtZ', 'limitingConeAngle', 'baseFrequency', 'numOctaves', 'seed', 'stitchTiles',
+  'tableValues', 'slope', 'intercept', 'amplitude', 'exponent', 'floodColor', 'floodOpacity', 'lightingColor',
+  'flood-color', 'flood-opacity', 'lighting-color', 'colorInterpolationFilters', 'color-interpolation-filters',
+  // Presentation (kebab-case and React camelCase).
+  'fill', 'fill-opacity', 'fillOpacity', 'fill-rule', 'fillRule', 'stroke', 'stroke-width', 'strokeWidth',
+  'stroke-linecap', 'strokeLinecap', 'stroke-linejoin', 'strokeLinejoin', 'stroke-miterlimit', 'strokeMiterlimit',
+  'stroke-dasharray', 'strokeDasharray', 'stroke-dashoffset', 'strokeDashoffset', 'stroke-opacity', 'strokeOpacity',
+  'opacity', 'color', 'clip-path', 'clipPath', 'clip-rule', 'clipRule', 'mask',
+  'stop-color', 'stopColor', 'stop-opacity', 'stopOpacity', 'display', 'visibility', 'overflow',
+  'vector-effect', 'vectorEffect', 'shape-rendering', 'shapeRendering', 'paint-order', 'paintOrder',
+  'color-interpolation', 'colorInterpolation', 'transform-origin', 'transformOrigin',
+  'mix-blend-mode', 'mixBlendMode', 'isolation', 'filter', 'marker-start', 'markerStart',
+  'marker-mid', 'markerMid', 'marker-end', 'markerEnd', 'font-family', 'fontFamily',
+  'font-size', 'fontSize', 'font-style', 'fontStyle', 'font-weight', 'fontWeight',
+  'text-anchor', 'textAnchor', 'letter-spacing', 'letterSpacing', 'dominant-baseline', 'dominantBaseline',
+  'alignment-baseline', 'alignmentBaseline', 'text-decoration', 'textDecoration',
   // Accessibility, and the root's namespace and a local reference, whose values are checked below.
   'role', 'aria-hidden', 'aria-label', 'aria-labelledby', 'aria-describedby', 'focusable', 'xmlns', 'href',
 ]);
@@ -357,6 +432,7 @@ export function svgUnsafe(added) {
   let s = String(added);
   if (Buffer.byteLength(s, 'utf8') > SVG_MAX_ADDED_BYTES) return 'more than 64 KB of added text';
   if (SVG_CHAR_REF.test(s)) return 'a character reference';
+  if (s.includes('\\')) return 'a backslash escape';
   if (SVG_RAW_LINK.test(s.replace(/[\s\0]+/g, ''))) return 'script, data or url() link text';
   // The XML declaration, a public DOCTYPE with no internal subset, and closed comments of plain
   // text are inert. Markup inside a comment is not: a later PR that removes only the comment's
@@ -390,6 +466,16 @@ export function svgUnsafe(added) {
   if (s.includes('=')) return 'an attribute the check cannot read';
   for (const [, inner] of s.matchAll(/<[^\s/>]+([^<>]*)>/g)) {
     if (inner.replace('/', '').trim()) return 'a bare word inside a tag';
+  }
+  return null;
+}
+
+export function styleUnsafe(added) {
+  const s = String(added);
+  if (s.includes('\\')) return 'a backslash escape';
+  if (/@import\b/i.test(s)) return '@import rule';
+  if (/url\(\s*(?!['"]?(?:#|\.\.?\/|\/(?![\/\\])|data:(?:font\/|application\/(?:font|x-font))))/i.test(s)) {
+    return 'non-local url()';
   }
   return null;
 }
@@ -455,7 +541,7 @@ export function opusGlobsFromCodeRabbit(yamlText) {
  * GitHub gave no patch. It is only read for the kit code and SVGs of a PR that would
  * otherwise go to the bots; without it such a PR goes to Opus.
  */
-export async function route(files, repoDir, { added = null } = {}) {
+export async function route(files, repoDir, { added = null, whole = null, removed = null } = {}) {
   const reasons = [];
   if (!Array.isArray(files) || files.length === 0) {
     return { route: 'opus', reasons: ['no readable file list'], files: 0 };
@@ -503,18 +589,36 @@ export async function route(files, repoDir, { added = null } = {}) {
   // SVGs, whatever else it changes: a second bots-only file must not skip the check (#7344
   // Greptile security P2). Text that cannot be read sends the PR to Opus.
   if (reasons.length === 0) {
-    const text = (f) => (typeof added?.[f] === 'string' ? added[f] : null);
-    const kit = files.filter(isKitCode);
+    const text = (f) => {
+      if (whole && Object.prototype.hasOwnProperty.call(whole, f)) {
+        return typeof whole[f] === 'string' ? whole[f] : null;
+      }
+      return typeof added?.[f] === 'string' ? added[f] : null;
+    };
+    const isRemoved = (f) => Boolean(removed?.[f]);
+    const kit = files.filter((f) => isKitCode(f) && !isRemoved(f));
     const kitUnread = kit.filter((f) => text(f) === null);
-    const kitLogic = kit.filter((f) => text(f) !== null && KIT_LOGIC.test(text(f)));
-    const svgs = files.filter((f) => /\.svg$/i.test(f));
+    const kitLogic = kit.filter((f) => {
+      const s = text(f);
+      return s !== null && (KIT_LOGIC.test(s) || hasDynamicImportOrRequire(s));
+    });
+    const svgs = files.filter((f) => /\.svg$/i.test(f) && !isRemoved(f));
     const svgUnread = svgs.filter((f) => text(f) === null);
     const svgActive = svgs.flatMap((f) => {
       const why = text(f) === null ? null : svgUnsafe(text(f));
       return why ? [`${f} (${why})`] : [];
     });
+    const styles = files.filter((f) => /\.(?:css|scss)$/i.test(f) && !isRemoved(f));
+    const styleUnread = styles.filter((f) => (typeof added?.[f] === 'string' ? added[f] : text(f)) === null);
+    const styleActive = styles.flatMap((f) => {
+      const s = typeof added?.[f] === 'string' ? added[f] : text(f);
+      const why = s === null ? null : styleUnsafe(s);
+      return why ? [`${f} (${why})`] : [];
+    });
     if (svgUnread.length) reasons.push(`SVG whose added text cannot be read: ${svgUnread.slice(0, 3).join(', ')}`);
     if (svgActive.length) reasons.push(`SVG adding content beyond plain drawing: ${svgActive.slice(0, 3).join(', ')}`);
+    if (styleUnread.length) reasons.push(`style file whose added text cannot be read: ${styleUnread.slice(0, 3).join(', ')}`);
+    if (styleActive.length) reasons.push(`style file adding @import or non-local url(): ${styleActive.slice(0, 3).join(', ')}`);
     if (kitUnread.length) reasons.push(`UI kit code whose added text cannot be read: ${kitUnread.slice(0, 3).join(', ')}`);
     if (kitLogic.length) {
       reasons.push(`UI kit code adding a request, session, storage, environment or raw HTML use: ${kitLogic.slice(0, 3).join(', ')}`);
@@ -551,9 +655,25 @@ export function addedText(patch) {
  * kept, so moving a protected file out of its folder does not skip the Opus review
  * (scripts/risk-tier.mjs reads renames the same way). Returns null when a page cannot be read.
  */
+export function readFileAtCommit(repo, path, commit, run = ghApi) {
+  if (!commit || !/^[0-9a-f]{7,40}$/i.test(commit)) return null;
+  const out = run(`repos/${repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${commit}`);
+  if (out === null) return null;
+  try {
+    const parsed = JSON.parse(out);
+    if (parsed?.encoding !== 'base64' || typeof parsed.content !== 'string') return null;
+    const buf = Buffer.from(parsed.content, 'base64');
+    if (buf.byteLength > SVG_MAX_ADDED_BYTES) return null;
+    return buf.toString('utf8');
+  } catch {
+    return null;
+  }
+}
+
 export function prChanges(pr, repo, run = ghApi) {
   const files = new Set();
   const added = {};
+  const removed = {};
   for (let page = 1; page <= 4; page += 1) {
     const out = run(`repos/${repo}/pulls/${pr}/files?per_page=100&page=${page}`);
     if (out === null) return null;
@@ -562,15 +682,62 @@ export function prChanges(pr, repo, run = ghApi) {
     for (const f of batch) {
       if (typeof f?.filename !== 'string' || !f.filename) return null;
       files.add(f.filename);
+      if (f.status === 'removed') removed[f.filename] = true;
       added[f.filename] = typeof f.patch === 'string' ? addedText(f.patch) : (f.status === 'removed' ? '' : null);
       if (typeof f.previous_filename === 'string' && f.previous_filename) {
         files.add(f.previous_filename);
+        removed[f.previous_filename] = true;
         added[f.previous_filename] ??= '';
       }
     }
-    if (batch.length < 100) return { files: [...files], added };
+    if (batch.length < 100) return { files: [...files], added, removed };
   }
-  return { files: [...files], added }; // 400 or more entries: route() fails closed on the count
+  return { files: [...files], added, removed }; // 400 or more entries: route() fails closed on the count
+}
+
+export function prHeadFiles(pr, repo, run = ghApi) {
+  const prOut = run(`repos/${repo}/pulls/${pr}`);
+  if (prOut === null) return null;
+  let prJson;
+  try { prJson = JSON.parse(prOut); } catch { return null; }
+  const headSha = prJson?.head?.sha;
+  const baseSha = prJson?.base?.sha;
+  if (!headSha || !baseSha) return null;
+  // Pin file list to compare/<base>...<head> (#7371) when available, else pulls/<pr>/files.
+  const cmpOut = run(`repos/${repo}/compare/${baseSha}...${headSha}`);
+  let changes = null;
+  if (cmpOut !== null) {
+    try {
+      const cmp = JSON.parse(cmpOut);
+      if (Array.isArray(cmp?.files) && cmp.files.length < 300) {
+        const files = new Set();
+        const added = {};
+        const removed = {};
+        for (const f of cmp.files) {
+          if (typeof f?.filename !== 'string' || !f.filename) return null;
+          files.add(f.filename);
+          if (f.status === 'removed') removed[f.filename] = true;
+          added[f.filename] = typeof f.patch === 'string' ? addedText(f.patch) : (f.status === 'removed' ? '' : null);
+          if (typeof f.previous_filename === 'string' && f.previous_filename) {
+            files.add(f.previous_filename);
+            removed[f.previous_filename] = true;
+            added[f.previous_filename] ??= '';
+          }
+        }
+        changes = { files: [...files], added, removed };
+      }
+    } catch { /* fall back to prChanges */ }
+  }
+  if (!changes) changes = prChanges(pr, repo, run);
+  if (!changes) return null;
+  const whole = {};
+  for (const f of changes.files) {
+    if (changes.removed[f]) continue;
+    if (/\.svg$/i.test(f) || isKitCode(f)) {
+      whole[f] = readFileAtCommit(repo, f, headSha, run);
+    }
+  }
+  return { ...changes, whole };
 }
 
 /** The PR's changed paths only (see prChanges), or null. */
@@ -601,9 +768,13 @@ async function main(argv) {
   let result;
   let rulesDir = null;
   try {
-    const changes = args.files ? { files: args.files, added: null } : prChanges(args.pr, args.repo);
+    const changes = args.files ? { files: args.files, added: null, whole: null, removed: null } : prHeadFiles(args.pr, args.repo);
     if (ref) rulesDir = rulesAtRef(args.repoDir, ref);
-    result = await route(changes?.files ?? null, rulesDir ?? args.repoDir, { added: changes?.added ?? null });
+    result = await route(changes?.files ?? null, rulesDir ?? args.repoDir, {
+      added: changes?.added ?? null,
+      whole: changes?.whole ?? null,
+      removed: changes?.removed ?? null,
+    });
   } catch (err) {
     result = { route: 'opus', reasons: [`error: ${err?.message ?? err}`], files: 0 };
   } finally {

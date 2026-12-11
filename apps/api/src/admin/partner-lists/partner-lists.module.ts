@@ -7,6 +7,7 @@ import {
   PartnerFeedBaselineSchema,
 } from 'src/affiliate/schemas/partner-feed-baseline.schema';
 import { DataAccessModule } from 'src/data-access/data-access.module';
+import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
 import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 
 import { AdminActivityModule } from '../activity/admin-activity.module';
@@ -15,7 +16,9 @@ import { AdminRoleModule } from '../roles/admin-role.module';
 import { RolesGuard } from '../roles.guard';
 import { AdminScopeModule } from '../scope/admin-scope.module';
 import { PartnerListsController } from './partner-lists.controller';
-import { PARTNER_LISTS_PORT_PROVIDER } from './partner-lists.mongo.adapter';
+import { MongoPartnerListsAdapter } from './partner-lists.mongo.adapter';
+import { PartnerListsPort } from './partner-lists.port';
+import { PostgresPartnerListsAdapter } from './partner-lists.postgres.adapter';
 import { PartnerListsService } from './partner-lists.service';
 
 /**
@@ -42,7 +45,11 @@ import { PartnerListsService } from './partner-lists.service';
   controllers: [PartnerListsController],
   providers: [
     PartnerListsService,
-    PARTNER_LISTS_PORT_PROVIDER,
+    ...createStorePortProvider(
+      PartnerListsPort,
+      MongoPartnerListsAdapter,
+      (pool) => new PostgresPartnerListsAdapter(pool),
+    ),
     TRANSACTION_PORT_PROVIDER,
     AuthAdminGuard,
     RolesGuard,

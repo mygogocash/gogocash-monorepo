@@ -10,11 +10,10 @@ file — **read the concept before acting on its subject**, and read
 
 Canonical source: [knowledge/index.md](knowledge/index.md).
 
-**Lessons loop:** before meaningful work, skim
-[docs/agents/lessons/](docs/agents/lessons/README.md) for the area you will touch.
-When you learn something reusable, add one new file
-`docs/agents/lessons/<area>/<YYYY-MM-DD>-<slug>.md` in the **same PR** (or
-write `none` in the PR template). `docs/agents/LESSONS.md` is a read-only archive. See
+**Lessons policy (invariant-only):** do not bulk-skim or add per-PR files to
+[docs/agents/lessons/](docs/agents/lessons/README.md) (frozen read-only archive;
+default `none`). Prefer tests, lints, or updating `knowledge/`; only add a
+lesson for a permanent repo-wide architectural invariant. See
 [agent-lessons](knowledge/practice/agent-lessons.md).
 
 ## Hard rules
@@ -26,13 +25,13 @@ Money-path concepts. Getting these wrong costs real money.
 - **First-shop path** — Login then mint tracking link on session. Guest and continued_without_cashback are not the default first shop. `knowledge/cashback/first-shop.md`
 - **Homepage CTA** — Homepage primary CTA is pick a shop then Shop Now. Paste and Go stays available, not the default. `knowledge/cashback/homepage-cta.md`
 - **Order-ID claim** — Missing-conversion order-ID claim is a recovery backstop only, not a homepage CTA. `knowledge/cashback/order-id-claim.md`
-- **Rejection reason types** — Every rejected order stores one of six reason types; members get the type, never the partner's note. `knowledge/cashback/rejection-reason-types.md`
+- **Rejection reason types** — Every rejected order stores one of seven reason types; members get the type, never the partner's note. `knowledge/cashback/rejection-reason-types.md`
 - **Sponsor MVP-S OpenQuok webhook** — Concierge POST /v1/partner/events with Bearer+HMAC and SY-7 click join for billable SaaS events. `knowledge/cashback/sponsor-mvp-s-openquok-webhook.md`
 - **Sponsor subID map** — Per-network overlay for sponsored /go click_id; never overwrite mint user_id slots; Impact may fail closed. `knowledge/cashback/sponsor-subid-map.md`
 - **GoGoPass entitlement identifiers are frozen** — The entitlement stays `gogopass`; RevenueCat dashboard values must match exactly because eligibility fails closed. `knowledge/delivery/gogopass-entitlement-identifiers.md`
 - **GoGoPass launch and rollback** — Proof checklist for RevenueCat-backed GoGoPass on iOS, Android, and web. `knowledge/delivery/gogopass-launch.md`
 - **Kill switches and scheduler ownership** — The emergency brakes on gogocash-api, and the rule against running crons on two stacks. `knowledge/delivery/kill-switches.md`
-- **Production cutover status** — Canonical production is Railway. DNS cutover is done; cron ownership and Cloud Run scale-to-zero still need founder close-out. `knowledge/delivery/production-cutover-status.md`
+- **Production cutover status** — Live production runs end-to-end on Cloudflare Workers, Cloudflare Containers (Singapore), and Neon PostgreSQL 19; all Railway app/API/worker services are deleted. `knowledge/delivery/production-cutover-status.md`
 - **Activation policy** — When an agent may activate cashback, and when it must refuse. `knowledge/gototrack/activation-policy.md`
 - **Cashback activation** — Turn on affiliate tracking and return a deeplink the user opens before checkout. `knowledge/gototrack/activation.md`
 - **Detection event** — The record produced by a match, whose id must survive into activation. `knowledge/gototrack/detection-event.md`
@@ -47,7 +46,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Withdraw-method identity index** — Unique (user_id, account_no) payout-method index — audit before apply; autoIndex is off on purpose. `knowledge/ledger/withdraw-method-identity.md`
 - **Backup coverage** — What each backup layer actually protects against, and the offsite R2 status. `knowledge/platform/backups.md`
 - **Mongo operations** — The kernel 6.19+ glibc trap, and why rseq=0 makes it worse. `knowledge/platform/mongo-ops.md`
-- **Neon Postgres (decided, not live)** — The database will move to Neon Postgres in Singapore. Nothing has moved yet. The project's state and the rules for touching it. `knowledge/platform/neon.md`
+- **Neon Postgres (live)** — Production and preview run on Neon PostgreSQL 19 in AWS Singapore. Rules for credentials, migrations, and the Railway Mongo rollback copy. `knowledge/platform/neon.md`
 - **Accuracy and safe migrations** — Pillar 4 — contract-first types, backward-compatible migrations, real receipts. `knowledge/practice/accuracy-and-migrations.md`
 - **Security baseline** — Pillar 1 — zero-trust input, zero secret leaks, auditable money operations. `knowledge/practice/security-baseline.md`
 - **Missing GoGoQuest reward** — CS intake then admin audit for a claimed-missing quest reward. No ad-hoc ledger writes. `knowledge/rewards/missing-quest-reward.md`
@@ -80,7 +79,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Offer** — The admin catalog offer, which owns Involve commissions and optional Max cap. Not the GoGoTrack merchant. `knowledge/cashback/offer.md`
 - **Order-ID claim** — Missing-conversion order-ID claim is a recovery backstop only, not a homepage CTA. `knowledge/cashback/order-id-claim.md`
 - **Rate display** — Customer-facing cashback labels are compact, with no "Up to " prefix. `knowledge/cashback/rate-display.md`
-- **Rejection reason types** — Every rejected order stores one of six reason types; members get the type, never the partner's note. `knowledge/cashback/rejection-reason-types.md`
+- **Rejection reason types** — Every rejected order stores one of seven reason types; members get the type, never the partner's note. `knowledge/cashback/rejection-reason-types.md`
 - **GoGoQuest Sponsor MVP-E shopper board** — Quest-board SponsoredMission cards reuse Week A mint path; badge gate blocks live without sponsored_badge_required. `knowledge/cashback/sponsor-mvp-e-quest-board.md`
 - **Sponsor MVP-S OpenQuok webhook** — Concierge POST /v1/partner/events with Bearer+HMAC and SY-7 click join for billable SaaS events. `knowledge/cashback/sponsor-mvp-s-openquok-webhook.md`
 - **Sponsor subID map** — Per-network overlay for sponsored /go click_id; never overwrite mint user_id slots; Impact may fail closed. `knowledge/cashback/sponsor-subid-map.md`
@@ -127,7 +126,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Decision brief — may an admin write from a phone?** — The policy decision allowing future phone writes, the safeguards it requires, and the parity and parallel-run gates that still prevent web-admin decommission. `knowledge/delivery/mobile-mutation-decision.md`
 - **OTA versus native rebuild** — What an Expo OTA update can ship, and what forces an EAS rebuild. `knowledge/delivery/ota-vs-native.md`
 - **Play production access** — Live production-access gate, closed-test receipt, and safe Android submit sequence. `knowledge/delivery/play-production-access.md`
-- **Production cutover status** — Canonical production is Railway. DNS cutover is done; cron ownership and Cloud Run scale-to-zero still need founder close-out. `knowledge/delivery/production-cutover-status.md`
+- **Production cutover status** — Live production runs end-to-end on Cloudflare Workers, Cloudflare Containers (Singapore), and Neon PostgreSQL 19; all Railway app/API/worker services are deleted. `knowledge/delivery/production-cutover-status.md`
 - **Release evidence envelope** — The correlation contract joining GitHub, Depot, Railway, PostHog, Slack, and AI-assisted operations. `knowledge/delivery/release-evidence.md`
 - **Stacked PRs** — Do not stack a new PR on an open PR for the same card; wait until it merges, then branch from main. Other splits stay stacked and verifiable, with stack order in the body. CI stays main-base only until the founder opens Depot cost. `knowledge/delivery/stacked-prs.md`
 
@@ -164,7 +163,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Backup coverage** — What each backup layer actually protects against, and the offsite R2 status. `knowledge/platform/backups.md`
 - **GA4 web telemetry** — Consent-gated GA4 gtag wiring on customer web — measurement id, Consent Mode, Admin Tasks posture, and the initial page_view race. `knowledge/platform/ga4-telemetry.md`
 - **Mongo operations** — The kernel 6.19+ glibc trap, and why rseq=0 makes it worse. `knowledge/platform/mongo-ops.md`
-- **Neon Postgres (decided, not live)** — The database will move to Neon Postgres in Singapore. Nothing has moved yet. The project's state and the rules for touching it. `knowledge/platform/neon.md`
+- **Neon Postgres (live)** — Production and preview run on Neon PostgreSQL 19 in AWS Singapore. Rules for credentials, migrations, and the Railway Mongo rollback copy. `knowledge/platform/neon.md`
 - **PostHog telemetry** — Analytics-only PostHog rules — consent enforce, distinct preview project, replay/tracing/logs gates, startup-grant maximize. `knowledge/platform/posthog-telemetry.md`
 - **TypeScript 7** — This repo runs TypeScript 7. Tools built on typescript-estree crash against it, and swc makes every declared DTO field an own property. `knowledge/platform/typescript.md`
 - **npm workspaces** — Hoisting is inconsistent. Install at root; resolve failures by changing cwd. `knowledge/platform/workspaces.md`
@@ -172,7 +171,7 @@ Money-path concepts. Getting these wrong costs real money.
 ## practice
 
 - **Accuracy and safe migrations** — Pillar 4 — contract-first types, backward-compatible migrations, real receipts. `knowledge/practice/accuracy-and-migrations.md`
-- **Agent lessons loop** — Every agent reads docs/agents/lessons/<area>/ before work and adds a reusable lesson file in the same PR. `knowledge/practice/agent-lessons.md`
+- **Agent lessons loop** — Strict invariant-only cap on docs/agents/lessons/ (frozen historical archive; default none per PR — encode rules as tests, lints, or knowledge/ concepts instead). `knowledge/practice/agent-lessons.md`
 - **Alternative solution mining** — Don't just say yes. Pitch the better path with tradeoffs, then recommend. `knowledge/practice/alternative-mining.md`
 - **Card claim lock** — Before starting a card, stop if an open PR says Part of #n or a claimed: label exists; otherwise add claimed:<agent/session> and remove it when the PR merges or is abandoned. `knowledge/practice/card-claim-lock.md`
 - **AI CTO Co-Founder Operating System** — Always-loaded operating mandate for Claude Code — decision-first communication, safety gates, secure secret handling, and production engineering standards. `knowledge/practice/claude-mandate.md`

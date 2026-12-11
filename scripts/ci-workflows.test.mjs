@@ -265,6 +265,12 @@ const BRANCH_SCAN = '.depot/workflows/branch-hidden-code-scan.yml';
 const E2E_PREVIEW = '.depot/workflows/e2e-preview.yml';
 const PERF_BUDGETS = '.depot/workflows/perf-budgets.yml';
 const MONGO_SPECS = '.depot/workflows/mongo-specs.yml';
+const POSTGRES_SPECS = '.depot/workflows/postgres-specs.yml';
+const POSTGRES_MIGRATE = '.depot/workflows/postgres-migrate.yml';
+const POSTGRES_BACKUP = '.depot/workflows/postgres-backup.yml';
+const POSTGRES_RESTORE_DRILL = '.depot/workflows/postgres-restore-drill.yml';
+const CLOUDFLARE_WORKERS = '.depot/workflows/cloudflare-workers.yml';
+const CLOUDFLARE_API_CONTAINER = '.depot/workflows/cloudflare-api-container.yml';
 const CI_REVIEWER = '.depot/workflows/ci-reviewer.yml';
 const DEPOT_JSON = 'depot.json';
 const DOCKER_BAKE = 'docker-bake.hcl';
@@ -297,6 +303,12 @@ const ACTIVE_DEPOT = [
   E2E_PREVIEW,
   PERF_BUDGETS,
   MONGO_SPECS,
+  POSTGRES_SPECS,
+  POSTGRES_MIGRATE,
+  POSTGRES_BACKUP,
+  POSTGRES_RESTORE_DRILL,
+  CLOUDFLARE_WORKERS,
+  CLOUDFLARE_API_CONTAINER,
   CI_REVIEWER,
 ];
 
@@ -490,6 +502,86 @@ test('api runtime image ships no happy-dom (a test-only DOM with a HIGH)', () =>
   );
 });
 
+test('api runtime image pins busybox, busybox-binsh and ssl_client floors past CVE-2026-140044', () => {
+  /*
+   * Since main 760cec5cb8 (2026-12-06) the gogocash-api candidate scan failed
+   * closed on HIGH CVE-2026-140044 in busybox, busybox-binsh and ssl_client
+   * 1.37.0-r31, shipped by the node:alpine base (Alpine 3.24.1) itself. All
+   * three build from Alpine's one busybox source package and the fix is
+   * 1.37.0-r32, so floor all three: one left at r31 keeps the scan red. Same
+   * quoted floor as the app-web runtime (#7634); the unquoted check is a
+   * lookbehind, so a bare `busybox>=` that the shell would read as a redirect
+   * fails.
+   */
+  const source = read('apps/api/Dockerfile');
+  const runtimeStart = source.lastIndexOf('\nFROM node:26.5.1-alpine');
+  assert.notEqual(runtimeStart, -1, 'apps/api/Dockerfile must declare a node:alpine runtime stage');
+  const runtime = source.slice(runtimeStart);
+
+  const apkLine = runtime.match(/^RUN apk add --no-cache --upgrade [^\n]*libcrypto3 libssl3[^\n]*$/m);
+  assert.ok(apkLine, 'apps/api/Dockerfile runtime must keep the libcrypto3/libssl3 upgrade on one apk line');
+  for (const pkg of ['busybox', 'busybox-binsh', 'ssl_client']) {
+    const escaped = pkg.replace('-', '\\-');
+    assert.match(
+      apkLine[0],
+      new RegExp(`\\s"${escaped}>=1\\.37\\.0-r32"(\\s|$)`),
+      `apps/api/Dockerfile runtime must upgrade ${pkg} to >=1.37.0-r32, quoted, on the libcrypto3/libssl3 apk line (CVE-2026-140044)`,
+    );
+    assert.doesNotMatch(
+      runtime,
+      new RegExp(`apk add[^\\n]*(?<!")\\b${escaped}>=`),
+      `apps/api/Dockerfile must quote the ${pkg} floor so the shell does not redirect`,
+    );
+  }
+  const userNode = runtime.indexOf('\nUSER node');
+  if (userNode !== -1) {
+    assert.ok(apkLine.index < userNode, 'apps/api/Dockerfile must upgrade busybox before dropping to USER node');
+  }
+});
+
+test('api runtime image ships no node-tar (dev only, 19 HIGH)', () => {
+  /*
+   * Since main 760cec5cb8 (2026-12-06) the gogocash-api candidate scan failed
+   * on 19 HIGH (CVE-2026-140230 to CVE-2026-140252, fixed in 8.0.2) against
+   * tar 7.5.22 in app/node_modules/tar. The root package-lock.json marks tar
+   * dev only. Nothing under apps/api/src, apps/api/scripts or packages needs
+   * it. Prune it before copying node_modules into the runtime stage because
+   * Railway loses runtime-stage delete whiteouts (#3872).
+   * The `(\s|$)` end keeps the match to tar itself, not tar-fs or tar-stream.
+   */
+  const source = read('apps/api/Dockerfile')
+    .split('\n')
+    .filter((line) => !/^\s*#/.test(line))
+    .join('\n')
+    .replace(/\\\n/g, ' ');
+  const stages = source.split(/(?=^FROM )/m).filter((stage) => stage.startsWith('FROM '));
+  const build = stages.find((stage) => /^FROM .+ AS build$/m.test(stage));
+  const runtime = stages.at(-1);
+  assert.ok(build && runtime !== build, 'the Dockerfile must have separate build and runtime stages');
+  assert.match(
+    runtime,
+    /^COPY --from=build \/app\/node_modules \.\/node_modules$/m,
+    'apps/api runtime must still copy the build stage node_modules',
+  );
+  const buildAt = build.search(/^RUN npm run build -w gogocash-api(\s|$)/m);
+  assert.ok(buildAt >= 0, 'the build stage must run the api build');
+  const removal = build.match(/^RUN rm -rf[^\n]*[ \t]\/app\/node_modules\/tar(?=(\s|$))[^\n]*$/m);
+  assert.ok(
+    removal && removal.index > buildAt,
+    'the build stage must delete /app/node_modules/tar after the api build (dev only, 19 HIGH, CVE-2026-140230 to CVE-2026-140252)',
+  );
+  assert.match(
+    removal[0],
+    /[ \t]\/app\/apps\/api\/node_modules\/tar(\s|$)/,
+    'the nested apps/api copy must go too, not just the hoisted one',
+  );
+  assert.doesNotMatch(
+    runtime,
+    /\brm -rf[^\n]*\bnode_modules\/tar['"]?(\s|$)/,
+    'a runtime-stage tar delete is lost on Railway; delete in the build stage only',
+  );
+});
+
 test('api image is built without braces (#3872)', () => {
   /*
    * braces 3.0.3 carries CVE-2026-93687 and has no fixed release. It reaches
@@ -533,16 +625,12 @@ test('api image is built without braces (#3872)', () => {
   );
 });
 
-test('api image generates and compiles the Prisma client in the build stage (#6408 PR B)', () => {
+test('api image builds without Prisma runtime, CLI, or prisma:compile step (3A complete)', () => {
   /*
-   * DATA_STORE=postgres loads the generated Prisma client when the app boots.
-   * `prisma generate` writes it as TypeScript, and Node refuses to load a `.ts`
-   * file from node_modules (ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING), so the
-   * image compiles it to `.js` next to the `.ts`. `npm ci --ignore-scripts`
-   * generates nothing and the root postinstall stays admin-only, so the step is
-   * its own RUN. It belongs in the BUILD stage for the reason the braces test
-   * gives: a runtime-stage step is lost on Railway, while the runtime's
-   * `COPY --from=build` of apps/api/node_modules is purely additive.
+   * Stage 3A replaced every Prisma adapter and TransactionPort with direct pg.
+   * Neither apps/api/package.json nor apps/api/Dockerfile may carry
+   * prisma:compile, prisma generate, or @prisma/* / prisma dependencies, while
+   * the runtime stage still copies apps/api/node_modules from the build stage.
    */
   const instructions = (text) =>
     text
@@ -550,32 +638,46 @@ test('api image generates and compiles the Prisma client in the build stage (#64
       .filter((line) => !/^\s*#/.test(line))
       .join('\n')
       .replace(/\\\n/g, ' ');
-  const scripts = JSON.parse(read('apps/api/package.json')).scripts;
-  assert.match(
-    scripts['prisma:compile'],
-    /^npm run prisma:generate && swc node_modules\/\.generated\/prisma -d node_modules /,
-    'prisma:compile must generate the client, then compile that folder with swc next to the .ts files',
+  const apiPkg = JSON.parse(read('apps/api/package.json'));
+  const scripts = apiPkg.scripts ?? {};
+  assert.equal(
+    Object.hasOwn(scripts, 'prisma:compile'),
+    false,
+    'apps/api/package.json must not define prisma:compile',
   );
+  assert.equal(
+    Object.hasOwn(scripts, 'prisma:generate'),
+    false,
+    'apps/api/package.json must not define prisma:generate',
+  );
+  for (const field of ['dependencies', 'devDependencies']) {
+    for (const name of Object.keys(apiPkg[field] ?? {})) {
+      assert.doesNotMatch(
+        name,
+        /^(prisma|@prisma\/.+)$/,
+        `apps/api/package.json ${field} must not include ${name}`,
+      );
+    }
+  }
   const source = read('apps/api/Dockerfile');
   const runtimeStart = source.lastIndexOf('\nFROM ');
   assert.ok(runtimeStart > 0, 'the Dockerfile must have a runtime stage');
   const build = instructions(source.slice(0, runtimeStart));
   const runtime = instructions(source.slice(runtimeStart));
-  const scanAt = build.indexOf('RUN node scripts/check-hidden-code.mjs');
-  const compileAt = build.search(/^RUN npm run prisma:compile -w gogocash-api$/m);
-  const bracesAt = build.search(/RUN rm -rf[^\n]*\/app\/node_modules\/braces/);
-  assert.ok(scanAt >= 0, 'the build stage must run the hidden-code scan');
-  assert.ok(compileAt > scanAt, 'the build stage must compile the Prisma client, after the hidden-code scan');
-  assert.ok(bracesAt > compileAt, 'the compile step must run before the braces and Stryker deletes');
+  assert.doesNotMatch(
+    build,
+    /prisma:compile|prisma generate/,
+    'build stage must not run prisma:compile or prisma generate',
+  );
   assert.match(
     runtime,
     /^COPY --from=build \/app\/apps\/api\/node_modules \.\/apps\/api\/node_modules$/m,
-    'the runtime must copy the build stage apps/api/node_modules, which holds the compiled client',
+    'the runtime must copy the build stage apps/api/node_modules',
   );
   assert.doesNotMatch(
     runtime,
     /prisma:compile|prisma generate/,
-    'a runtime-stage step is lost on Railway: compile in the build stage',
+    'runtime stage must not reference prisma:compile or prisma generate',
   );
 });
 
@@ -2385,7 +2487,12 @@ test('ci.yml runs the standalone packages suites', () => {
   // Pinned here so the job cannot be dropped and quietly restore that hole.
   const ci = read(CI);
   assert.match(ci, /^\s{2}packages:/m, 'ci.yml must define a packages job');
-  for (const workspace of ['@gogocash/analytics-schema', '@gogocash/brand-shell']) {
+  for (const workspace of [
+    '@gogocash/analytics-schema',
+    '@gogocash/brand-shell',
+    '@gogocash/contracts',
+    '@gogocash/customer-web-worker',
+  ]) {
     assert.match(
       ci,
       new RegExp(`npm run test -w ${escapeRegExp(workspace)}`),
@@ -2431,7 +2538,12 @@ test('pre-push runs the standalone packages suites', () => {
   // same hole has to stay closed locally or a --no-verify-free push is the
   // only thing that ever exercises these packages.
   const hook = read(PRE_PUSH);
-  for (const workspace of ['@gogocash/analytics-schema', '@gogocash/brand-shell']) {
+  for (const workspace of [
+    '@gogocash/analytics-schema',
+    '@gogocash/brand-shell',
+    '@gogocash/contracts',
+    '@gogocash/customer-web-worker',
+  ]) {
     assert.match(
       hook,
       new RegExp(`npm run test -w ${escapeRegExp(workspace)}`),
@@ -2613,6 +2725,12 @@ test('Depot workflows run on depot-ubuntu-24.04* runners', () => {
     STAGING_SMOKE,
     E2E_PREVIEW,
     PERF_BUDGETS,
+    CLOUDFLARE_WORKERS,
+    CLOUDFLARE_API_CONTAINER,
+    POSTGRES_SPECS,
+    POSTGRES_MIGRATE,
+    POSTGRES_BACKUP,
+    POSTGRES_RESTORE_DRILL,
   ]) {
     const body = stripComments(read(file));
     assert.match(body, depotRunner, `${file} must use a depot-ubuntu-24.04* runner`);
@@ -2984,57 +3102,22 @@ test('pre-deploy-verify production lane smokes canonical hosts after Railway cut
   assert.match(v, /LEGACY_API_URL:.*legacy_api_url/);
 });
 
-test('pre-deploy acceptance binds GitHub services to exact Railway commit identity', () => {
+test('pre-deploy-verify checks Cloudflare Containers API health/ready and does not poll retired Railway services', () => {
   const v = stripComments(read(VERIFY));
-  const identity = stripComments(read(RAILWAY_DEPLOYMENT_IDENTITY));
-  assert.match(v, /railway status/, 'must resolve live Railway deployment metadata');
-  assert.match(v, /\.latestDeployment/, 'must inspect the latest deployment');
-  assert.match(v, /\.meta\.commitHash/, 'must bind deployment evidence to the source SHA');
-  assert.match(
-    identity,
-    /CONVERGED_DEPLOYMENT_STATUSES\s*=\s*new Set\(\["SUCCESS", "SLEEPING"\]\)/,
-    'converged states are exactly SUCCESS and the scaled-to-zero SLEEPING that follows it',
-  );
-  assert.match(
-    identity,
-    /!CONVERGED_DEPLOYMENT_STATUSES\.has\(deployment\.status\)/,
-    'must fail closed on every status outside the converged set',
-  );
-  assert.match(
-    v,
-    /RAILWAY_DEPLOYMENT_KIND="\$identity_kind"/,
-    'must pass the delivery contract kind to the identity validator',
-  );
-  assert.match(
-    v,
-    /RAILWAY_EXPECTED_DEPLOYMENT_IDENTITY="\$expected_identity"/,
-    'must pass the exact source commit or image digest to the validator',
-  );
-  assert.match(v, /railway-deployment-identity\.mjs/, 'must use the fixture-tested deployment identity validator');
-  assert.match(v, /RAILWAY_DEPLOYMENT_ID/, 'acceptance envelope must carry deployment id');
-  assert.match(v, /RAILWAY_DEPLOYMENT_STATUS/, 'acceptance envelope must carry deployment status');
-  assert.match(
-    v,
-    /RAILWAY_(?:PRODUCTION|PREVIEW)_READ_TOKEN/,
-    'deployment provenance must use environment-scoped read tokens',
-  );
+  assert.doesNotMatch(v, /@railway\/cli/, 'must not install retired Railway CLI in pre-deploy-verify');
+  assert.doesNotMatch(v, /railway status/, 'must not poll deleted Railway services');
+  assert.doesNotMatch(v, /gogocash-admin-preview|gogocash-app-preview|@gogocash\/mobile/, 'must not reference deleted Railway web/admin services');
+  assert.match(v, /\/health\/ready/, 'must verify Neon Postgres readiness via /health/ready');
+  assert.match(v, /x-railway-request-id/, 'must reject Railway responses when verifying Cloudflare Containers API');
+  assert.match(v, /\[ "\$proof_code" != "503" \]/, 'production lane must verify /offer/deployment-proof fails closed with 503');
+  assert.match(v, /\/legal-documents\/readiness/, 'must verify legal availability readiness');
 });
 
-test('pre-deploy manually verifies the preview app exact image and release marker', () => {
+test('pre-deploy manually verifies the preview app runtime release marker', () => {
   const v = stripComments(read(VERIFY));
-  assert.match(v, /workflow_dispatch:/, 'exact-image acceptance must be dispatchable after image publication');
-  assert.match(v, /expected_sha:/, 'manual acceptance must require the release SHA');
-  assert.match(v, /app_image_ref:/, 'manual acceptance must require the authorized image reference');
-  assert.match(
-    v,
-    /ghcr\\\.io\/mygogocash\/gogocash-app-web@sha256:\[0-9a-f\]\{64\}/,
-    'manual input must be constrained to the immutable app-web package digest',
-  );
-  assert.match(v, /configuredImage:\s*\.node\.source\.image/);
-  assert.match(v, /deployedImage:\s*\.node\.latestDeployment\.meta\.image/);
-  assert.match(v, /gogocash-app\|gogocash-app-preview\|image/);
-  assert.match(v, /EXPECTED_APP_IMAGE_REF/, 'image delivery must compare against the explicit authorized digest');
-  assert.match(v, /env-manifest\.json/, 'image delivery must bind the served runtime back to the release SHA');
+  assert.match(v, /workflow_dispatch:/, 'manual verification must remain dispatchable');
+  assert.match(v, /expected_sha:/, 'manual verification must require the release SHA');
+  assert.match(v, /env-manifest\.json/, 'manual verification must bind the served runtime back to the release SHA');
   assert.match(
     v,
     /EXPECTED_SHA:.*steps\.env\.outputs\.expected_sha/,
@@ -3042,133 +3125,8 @@ test('pre-deploy manually verifies the preview app exact image and release marke
   );
 });
 
-test('a deferred preview app never suppresses api/admin deployment verification', () => {
-  // The deferral is unconditional on a push: a manual workflow_dispatch is
-  // never part of a promotion, so whenever the app filter matches (and it
-  // matches on package-lock.json alone) preview could only ever go red. Worse,
-  // it exited BEFORE contracts were built, so the Railway wait loop never ran
-  // and the api/admin that DID deploy were left unverified — a real regression
-  // could hide behind a routine, expected red. 2026-08-07: the 04afdfcc
-  // promotion produced no preview health evidence at all for exactly this
-  // reason. An always-failing marker belongs at notice level.
-  const v = stripComments(read(VERIFY));
-  // Anchor on the LANE else at its exact indentation. A lazy `else` now stops at
-  // the nested workflow_dispatch else and would silently shrink the span under
-  // inspection to almost nothing.
-  const previewContracts = v.match(/ENVIRONMENT"\s*=\s*"preview"[\s\S]*?\n {10}else\n/)?.[0] ?? '';
-  assert.ok(previewContracts, 'preview contract block must be locatable');
-  assert.match(previewContracts, /gogocash-admin-preview/, 'span must reach past the app block');
-
-  assert.doesNotMatch(
-    previewContracts,
-    /Preview app delivery is deferred[\s\S]*?exit 1/,
-    'a deferred preview app must not abort the job before api/admin are verified',
-  );
-  assert.match(
-    previewContracts,
-    /::notice::Preview app delivery is deferred/,
-    'the deferral must still be reported, at notice level',
-  );
-  // The operator has to be able to act on it: name the manual path.
-  assert.match(
-    previewContracts,
-    /::notice::Preview app delivery is deferred[^\n]*workflow_dispatch/,
-    'the notice must name the manual dispatch that does deliver the app',
-  );
-  // Deferring the app must not silently drop the app contract on a real
-  // manual dispatch — that path still verifies the exact image.
-  assert.match(
-    previewContracts,
-    /EVENT_NAME"\s*=\s*"workflow_dispatch"[\s\S]*?gogocash-app\|gogocash-app-preview\|image/,
-    'a manual dispatch must still add the exact-image app contract',
-  );
-});
-
-test('pre-deploy verifies production backup deployments without inventing a preview service', () => {
-  const v = stripComments(read(VERIFY));
-  assert.match(
-    v,
-    /backup:\s*\n\s*-\s*['"]scripts\/backup\/\*\*['"]/,
-    'the filter must mirror scripts/backup/railway.json watchPatterns',
-  );
-  assert.match(v, /BACKUP_CHANGED:\s*\$\{\{\s*steps\.filter\.outputs\.backup\s*\}\}/);
-  // Backup is inside the production branch of the lane split (issue #1087);
-  // the preview branch must not reference mongo-backup at all.
-  assert.match(
-    v,
-    /BACKUP_CHANGED"\s*=\s*"true"[\s\S]*mongo-backup\|mongo-backup/,
-    'backup deployment id, status, and commit must enter the release envelope',
-  );
-  // The preview contracts block must not mention mongo-backup. Match the
-  // preview-only contract lines specifically rather than a greedy span that
-  // would also see the production backup line later in the file.
-  // Anchor on the LANE else by indentation: the app block now nests its own
-  // workflow_dispatch else, and a lazy `else` would stop there — shrinking this
-  // span so it no longer covers the whole preview branch it claims to check.
-  const previewContracts = v.match(/ENVIRONMENT"\s*=\s*"preview"[\s\S]*?\n {10}else\n/)?.[0] ?? '';
-  assert.match(previewContracts, /gogocash-api-preview/);
-  assert.match(previewContracts, /gogocash-app\|gogocash-app-preview/, 'span must cover the app block');
-  assert.doesNotMatch(previewContracts, /mongo-backup/, 'preview lane must not invent a mongo-backup service');
-});
-
-test('pre-deploy verifies the production worker deployment, with no preview worker (#6355)', () => {
-  const v = stripComments(read(VERIFY));
-  // The production branch of the lane split: from `else` after the preview
-  // contracts to the `fi` that closes the lane split.
-  const productionContracts =
-    v.match(/ENVIRONMENT"\s*=\s*"preview"[\s\S]*?\n {10}else\n([\s\S]*?)\n {10}fi\n/)?.[1] ?? '';
-  assert.match(productionContracts, /gogocash-api\|gogocash-api\|github/, 'span must cover the production contracts');
-  // The worker runs the API image, so it is waited for when the API filter
-  // reports a change, and compares its deployed commit with the release SHA.
-  assert.match(
-    productionContracts,
-    /\[\s*"\$API_CHANGED"\s*=\s*"true"\s*\]\s*&&\s*contracts\+=\("gogocash-worker\|gogocash-worker\|github"\)/,
-    'a production release whose API filter changed must wait for the worker at the release commit',
-  );
-  assert.doesNotMatch(
-    v.match(/ENVIRONMENT"\s*=\s*"preview"[\s\S]*?\n {10}else\n/)?.[0] ?? '',
-    /gogocash-worker/,
-    'no preview worker exists, so the preview lane must not wait for one',
-  );
-  // The api filter must cover every path the worker watches, or a worker-only
-  // change would deploy the worker without Pre-deploy verify waiting for it.
-  const worker = JSON.parse(read('apps/api/railway.worker.json'));
-  const apiFilter = v.match(/api:\n((?:\s+-\s+'[^']+'\n)+)/)?.[1] ?? '';
-  const apiPatterns = [...apiFilter.matchAll(/'([^']+)'/g)].map((m) => m[1]);
-  const covers = (glob, path) => glob === path || (glob.endsWith('/**') && path.startsWith(glob.slice(0, -2)));
-  for (const pattern of worker.build.watchPatterns) {
-    assert.ok(
-      apiPatterns.some((filter) => covers(filter, pattern)),
-      `the api filter must cover the worker watch pattern ${pattern}`,
-    );
-  }
-  // The reverse: every path that sets API_CHANGED must also redeploy the worker.
-  // Otherwise a release changing only that path leaves the worker on its old
-  // commit and Pre-deploy verify red until someone redeploys it by hand.
-  assert.ok(apiPatterns.length > 0, 'span must cover the api filter entries');
-  for (const filter of apiPatterns) {
-    assert.ok(
-      worker.build.watchPatterns.some((pattern) => covers(pattern, filter)),
-      `the worker must watch the api filter path ${filter}, or a change to it leaves the worker on an old commit`,
-    );
-  }
-});
-
-test('pre-deploy preview lane waits on dedicated -preview Railway services', () => {
-  // Shared service IDs across environments cannot do exact-SHA isolation
-  // (issue #1087). The preview wait list must name the dedicated services.
-  const v = stripComments(read(VERIFY));
-  assert.match(v, /gogocash-api\|gogocash-api-preview/);
-  assert.match(v, /gogocash-admin\|gogocash-admin-preview/);
-  assert.match(v, /gogocash-app\|gogocash-app-preview/);
-  assert.match(v, /ENVIRONMENT"\s*=\s*"preview"/, 'dedicated preview service names must be gated on the preview lane');
-});
-
 test('pre-deploy-verify fails closed when the path filter gives a push no answer (#3359 review r2 L2)', () => {
-  // The perf-budgets M2 class in a release gate: empty answers built no
-  // Railway contract, so the step printed "No Railway service watch pattern
-  // matched this push" and passed while nothing was verified.
-  const script = stepRunScript(jobBlock(read(VERIFY), 'verify'), 'Wait for exact Railway deployment identity');
+  const script = stepRunScript(jobBlock(read(VERIFY), 'verify'), 'Verify changed Cloudflare surfaces');
   const run = (env) => {
     const dir = mkdtempSync(join(tmpdir(), 'pre-deploy-wait-'));
     try {
@@ -3176,7 +3134,6 @@ test('pre-deploy-verify fails closed when the path filter gives a push no answer
       const result = spawnSync('bash', ['-c', script], {
         cwd: dir,
         encoding: 'utf8',
-        // No Railway project or token: a run that gets that far fails on them.
         env: { PATH: process.env.PATH, GITHUB_OUTPUT: join(dir, 'output'), ENVIRONMENT: 'preview', EXPECTED_SHA: 'a'.repeat(40), ...env },
       });
       return { status: result.status, log: `${result.stdout}${result.stderr}`, output: readFileSync(join(dir, 'output'), 'utf8') };
@@ -3191,14 +3148,16 @@ test('pre-deploy-verify fails closed when the path filter gives a push no answer
     assert.match(result.log, /::error::The path filter gave no answer for this push/);
     assert.doesNotMatch(result.output, /any=false/, 'never reported as a push that redeployed nothing');
   }
-  // A push the filter says redeployed nothing still passes with nothing to wait for.
   for (const lane of ['preview', 'production']) {
     const result = run({ EVENT_NAME: 'push', ENVIRONMENT: lane, ...answers('false', 'false', 'false', 'false') });
     assert.equal(result.status, 0, result.log);
     assert.match(result.output, /^any=false$/m);
   }
-  // A manual run sets its own answers and does not read the filter.
+  const changed = run({ EVENT_NAME: 'push', ENVIRONMENT: 'preview', ...answers('true', 'false', 'false', 'false') });
+  assert.equal(changed.status, 0, changed.log);
+  assert.match(changed.output, /^any=true$/m);
   const dispatch = run({ EVENT_NAME: 'workflow_dispatch', ...answers('', '', '', '') });
+  assert.equal(dispatch.status, 0, dispatch.log);
   assert.doesNotMatch(dispatch.log, /path filter gave no answer/);
 });
 
@@ -3374,10 +3333,14 @@ test('staging smoke tests the preview environment through its own addresses and 
     STAGING_SMOKE_JOB_KEYS,
     'the smoke job keeps exactly these keys: a job-level env:, container: or defaults: would change what a pinned step does',
   );
-  assert.match(
-    checkout,
-    /^ {6}- uses: actions\/checkout@\S+\s*$/,
-    'the checkout takes no with:, so no other ref or repository can supply railway-acceptance.sh',
+  assert.deepEqual(
+    stepLines(checkout),
+    [
+      '      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1',
+      '        with:',
+      '          persist-credentials: false',
+    ],
+    'the checkout sets only persist-credentials: false, so no other ref or repository can supply railway-acceptance.sh and no Git credential stays in .git/config',
   );
 });
 
@@ -4551,20 +4514,21 @@ test('real-MongoDB recorded specs run nightly and never gate a pull request (#66
   const w = read(NIGHTLY);
   // The whole set of `on:` keys is compared. A check for one name lets
   // pull_request_target, merge_group and workflow_run through (#6699 review, L2).
-  const onBlock = /^on:[ \t]*\n((?:[ \t]+.*\n|\n)*)/m.exec(w)?.[1] ?? '';
+  const onBlock = /^on:[ \t]*\n((?:[ \t]+.*\n|#.*\n|\n)*)/m.exec(w)?.[1] ?? '';
   assert.deepEqual(
-    [...onBlock.matchAll(/^ {2}([A-Za-z_]+):/gm)].map((m) => m[1]).sort(),
+    [...onBlock.matchAll(/^ {2}["']?([A-Za-z_]+)["']?:/gm)].map((m) => m[1]).sort(),
     ['schedule', 'workflow_dispatch'],
     'the only triggers are schedule and workflow_dispatch: no pull_request, pull_request_target, push, merge_group or workflow_run',
   );
   assert.match(onBlock, /schedule:\s*\n\s+-\s+cron:\s*"0 19 \* \* \*"/, '02:00 Asia/Bangkok');
+  assert.equal((onBlock.match(/^\s+-\s+cron:/gm) ?? []).length, 1, 'one cron schedule');
   // One permissions: line, so no job-level block can override the read-only token.
   assert.equal(
-    (w.match(/^[ \t]*permissions:/gm) ?? []).length,
+    (w.match(/^[ \t]*["']?permissions["']?:/gm) ?? []).length,
     1,
     'one permissions: line: none at job level',
   );
-  const permissions = /^permissions:[ \t]*\n((?:[ \t]+.*\n)*)/m.exec(w)?.[1] ?? '';
+  const permissions = /^["']?permissions["']?:[ \t]*\n((?:[ \t]+.*\n|#.*\n|\n)*)/m.exec(w)?.[1] ?? '';
   assert.deepEqual(
     permissions
       .split('\n')
@@ -4574,6 +4538,7 @@ test('real-MongoDB recorded specs run nightly and never gate a pull request (#66
     'read-only token: contents: read and nothing else',
   );
   assert.doesNotMatch(w, /\bsecrets\b/, 'no secrets context, in any syntax');
+  assert.equal((w.match(/^\s*concurrency:/gm) ?? []).length, 1, 'one concurrency block');
   assert.match(
     w,
     /^concurrency:\n {2}group: mongo-recorded-nightly-\$\{\{ github\.ref \}\}\n {2}cancel-in-progress: true$/m,
@@ -4589,6 +4554,7 @@ test('real-MongoDB recorded specs run nightly and never gate a pull request (#66
     'the test step runs under set -euo pipefail, directly before test:mongo',
   );
   assert.doesNotMatch(w, /continue-on-error/, 'no continue-on-error: a failing step fails the job');
+  assert.equal((w.match(/^\s*if:/gm) ?? []).length, 1, 'only the summary step has an if:');
   assert.match(
     w,
     /^ {10}npm run test:mongo -w gogocash-api 2>&1 \| tee "\$RUNNER_TEMP\/mongo-recorded\.log"$/m,
@@ -4771,7 +4737,7 @@ test('devsecops gitleaks uses a pinned, redacted, deterministic HEAD baseline', 
 // The zizmor scan rides the gitleaks job rather than a job of its own: every
 // job starts its own runner, and this one already installs a pinned release
 // the same way (#7439).
-const ZIZMOR_SCAN_STEP = 'Workflow scan (zizmor, fails on High findings)';
+const ZIZMOR_SCAN_STEP = 'Workflow scan (zizmor, fails on Medium+ findings)';
 
 test('devsecops installs a pinned, checksummed zizmor, runs both scans before the one step that runs checked-out code, and skips them when a lane push reuses the main verdict (#7439)', () => {
   const raw = read(DEVSECOPS);
@@ -4806,10 +4772,15 @@ test('devsecops installs a pinned, checksummed zizmor, runs both scans before th
     `name: ${ZIZMOR_SCAN_STEP}`,
     'name: Validate redacted baseline + rotation contract',
   ]);
-  // Nothing for that last step to read: no job-level env, which every step
-  // would get (#7439 review L3), and no Git credential left by the checkout
-  // (#7439 review L7).
-  assert.doesNotMatch(gitleaks, /^ {4}env:/m, 'the gitleaks job must set no job-level env');
+  // Nothing for that last step to read: no job/workflow env, shell, or
+  // defaults overrides (#7439 review L3/N3/N4), and no Git credential kept by
+  // the checkout (#7439 review L7).
+  assert.doesNotMatch(raw, /^['"]?(?:env|defaults)['"]?:/m, 'devsecops must set no top-level env or defaults');
+  assert.doesNotMatch(
+    gitleaks,
+    /^ {4}['"]?(?:env|defaults|shell|continue-on-error)['"]?:/m,
+    'the gitleaks job must set no job-level env, defaults, shell, or continue-on-error',
+  );
   const checkout = gitleaks.split(/^(?= {6}- )/m).find((step) => /^ {6}- uses: actions\/checkout@/.test(step));
   assert.match(checkout, /^ {10}persist-credentials: false\s*$/m, 'the gitleaks checkout must not keep its Git credential');
   for (const name of ['Install zizmor', ZIZMOR_SCAN_STEP]) {
@@ -4822,7 +4793,11 @@ test('devsecops installs a pinned, checksummed zizmor, runs both scans before th
     // zizmor runs --offline: it makes no network call and needs no token. The
     // step still runs with the job token Depot CI puts in every job's
     // environment (docs/depot.md); it must add no other.
-    assert.doesNotMatch(step, /^ {8}env:|secrets\.|github\.token/m, `${name} must add no env, secret or GitHub token`);
+    assert.doesNotMatch(
+      step,
+      /^ {8}['"]?(?:env|shell|continue-on-error)['"]?:|secrets\.|github\.token/m,
+      `${name} must add no env, shell, continue-on-error, secret or GitHub token`,
+    );
   }
 });
 
@@ -4844,7 +4819,7 @@ const runZizmorStep = (cwd, code = 0) => {
     rmSync(bin, { recursive: true, force: true });
   }
 };
-const ZIZMOR_FLAGS = ['--offline', '--no-config', '--no-ignores', '--strict-collection', '--min-severity', 'high'];
+const ZIZMOR_FLAGS = ['--offline', '--no-config', '--no-ignores', '--strict-collection', '--min-severity', 'medium'];
 // The local composite actions in the repo: action.yml or action.yaml, one
 // folder deep under .depot/actions and .github/actions.
 const localActionFiles = () =>
@@ -4885,7 +4860,7 @@ test('the zizmor step gives zizmor every active workflow and local action, fails
     .filter((line) => line && !line.startsWith('#'));
   assert.equal(
     commands.at(-1),
-    'zizmor --offline --no-config --no-ignores --strict-collection --min-severity high "${inputs[@]}"',
+    'zizmor --offline --no-config --no-ignores --strict-collection --min-severity medium "${inputs[@]}"',
     'zizmor is the last command, so its exit status is the step\'s',
   );
   const gitleaks = jobBlock(read(DEVSECOPS), 'gitleaks');
@@ -4939,7 +4914,7 @@ test('every local action or workflow that a scanned file uses is scanned too (#7
   const scanned = runZizmorStep(repoRoot).argv.slice(6);
   const seen = [];
   for (const file of scanned) {
-    for (const [, target] of stripComments(read(file)).matchAll(/\buses\b["']?[ \t]*:[ \t]*["']?\.\/([^\s"'@]*)/g)) {
+    for (const [, target] of stripComments(read(file)).matchAll(/\buses\b["']?[ \t]*:\s*["']?\.\/([^\s"'@]*)/g)) {
       const path = target.replace(/\/$/, '');
       const candidates = /\.ya?ml$/.test(path)
         ? [path]
@@ -4952,6 +4927,29 @@ test('every local action or workflow that a scanned file uses is scanned too (#7
   }
   // The check reads something: eight Depot workflows run the shared composite.
   assert.ok(seen.includes(SETUP), 'no local uses was read');
+});
+
+test('every active workflow checkout sets persist-credentials: false (#7439 Part B)', () => {
+  let checked = 0;
+  for (const file of activeWorkflowFiles()) {
+    const raw = stripComments(read(file));
+    const jobsBody = raw.slice(raw.search(/^jobs:\s*$/m));
+    const names = [...jobsBody.matchAll(/^ {2}([a-zA-Z0-9_-]+):\s*$/gm)].map((match) => match[1]);
+    assert.ok(names.length > 0, `${file}: expected at least one job`);
+    for (const jobName of names) {
+      const steps = jobSteps(jobBlock(raw, jobName));
+      for (const step of steps) {
+        if (!/^actions\/checkout@/.test(actionOf(step))) continue;
+        checked += 1;
+        assert.match(
+          step,
+          /^ {10}persist-credentials: false\s*$/m,
+          `${file} (${jobName}): actions/checkout must set persist-credentials: false so Git credentials do not stay in .git/config`,
+        );
+      }
+    }
+  }
+  assert.ok(checked >= 50, `expected at least 50 active checkouts, found ${checked}`);
 });
 
 /**
@@ -5038,6 +5036,11 @@ test('every local action or workflow that a scanned file uses is scanned too (#7
  * and the "no copy below 1.13.6" floor in dependency-hygiene.test.mjs keeps it
  * out. GitHub withdrew the braces advisory on 2026-10-23 and the Trivy DB of
  * 2026-11-14 holds no record for braces 3.0.3. Empty is the goal state.
+ *
+ * 2026-12-10: CVE-2026-144302 and CVE-2026-144303 (websocket-driver 0.8.2)
+ * retired once 0.8.3 cleared min-release-age=7; root override bumped to 0.8.3
+ * and dependency-hygiene.test.mjs enforces the 0.8.3 floor. Empty is the goal
+ * state.
  */
 const ACCEPTED_TRIVY_EXCEPTIONS = [];
 
@@ -5760,6 +5763,11 @@ test('preview repin is the only Railway write and fails closed', () => {
     /RAILWAY_EXPECTED_PREVIEW_APP_IMAGE:.*outputs\.app_image_ref/,
     'the authorized digest must come from this run’s scanned evidence output',
   );
+  assert.match(
+    stripComments(repin),
+    /^\s+APP_WEB_URL:\s*https:\/\/gogocash-app-preview-preview\.up\.railway\.app\s*$/m,
+    'repin must verify the direct Railway origin now that preview.gogocash.co routes to Cloudflare Workers',
+  );
 
   // The publish job stays write-free: its only railway mention may be the
   // repin wiring in its outputs block, never a CLI or API call.
@@ -5848,8 +5856,8 @@ test('secret-bearing manual workflows execute only immutable main code', () => {
   );
   assert.match(
     railway,
-    /actions\/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\s*\n\s*with:\s*\n\s*ref:\s*\$\{\{\s*github\.sha\s*\}\}/,
-    'Railway drift must checkout the immutable trusted main SHA',
+    /actions\/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\s*\n\s*with:\s*\n\s*ref:\s*\$\{\{\s*github\.sha\s*\}\}\s*\n\s*fetch-depth:\s*0\s*\n\s*persist-credentials:\s*false/,
+    'Railway drift must checkout the immutable trusted main SHA without persisting credentials',
   );
 });
 
@@ -6956,7 +6964,15 @@ const HIDDEN_CODE_AT_SHA = 'node scripts/check-hidden-code.mjs --ref "$GITHUB_SH
 const assertChecksOutTheScannedCommit = (steps) => {
   const checkouts = steps.filter((step) => /^actions\/checkout@/.test(actionOf(step)));
   assert.equal(checkouts.length, 1, 'one checkout, of the commit the scan reads');
-  assert.doesNotMatch(checkouts[0], /^\s*with:/m, "the checkout takes no input, so it checks out the run's own commit");
+  assert.deepEqual(
+    stepLines(checkouts[0]),
+    [
+      '      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1',
+      '        with:',
+      '          persist-credentials: false',
+    ],
+    "the checkout sets only persist-credentials: false (no ref or repository), so it checks out the run's own commit without keeping credentials",
+  );
 };
 // The non-blank lines of a step that jobSteps read (its comments are already
 // stripped), with trailing spaces trimmed.
@@ -8333,6 +8349,8 @@ test('no workflow step a pull-request run reaches builds in Depot (written forms
       `${DOCKER_CACHE} bake: Bake cache-warm group`,
       `${IMAGES} publish: depot/setup-action`,
       `${IMAGES} publish: Bake immutable candidates`,
+      `${CLOUDFLARE_API_CONTAINER} deploy: depot/setup-action`,
+      `${CLOUDFLARE_API_CONTAINER} deploy: Build and push API container image via Depot`,
     ].sort(),
     'a new Depot build, Depot action or `depot configure-docker` needs its own pull-request scope test first',
   );
@@ -13945,4 +13963,596 @@ test('the secrets matcher finds each form that reads a secret, and nothing else 
   ]) {
     assert.deepEqual(at(job(lines)), [], label);
   }
+});
+
+test('ci.yml packages job runs the customer-web Worker pre-deploy parity gate (#6450 Part 2)', () => {
+  const packagesJob = jobBlock(read(CI), 'packages');
+  assert.match(
+    packagesJob,
+    /^\s*- run: node scripts\/worker-deploy-gate\.mjs --pre-deploy\s*$/m,
+    'packages job must run node scripts/worker-deploy-gate.mjs --pre-deploy',
+  );
+});
+
+test('pre-deploy-verify verifies live customer-web Worker commit when WORKER_ORIGIN_URL is set without npm ci (#6450 Part 2)', () => {
+  const verifyYaml = read(VERIFY);
+  assert.doesNotMatch(verifyYaml, /setup-node-monorepo|npm ci/, 'pre-deploy-verify must stay dependency-free');
+
+  const verifyJob = jobBlock(verifyYaml, 'verify');
+  const step = stepBlock(verifyJob, 'Verify customer web Worker live commit');
+  assert.match(step, /^ {8}if: steps\.env\.outputs\.lane != ''\s*$/m);
+  assert.match(
+    step,
+    /WORKER_ORIGIN_URL: \$\{\{ steps\.env\.outputs\.lane == 'production' && vars\.WORKER_PRODUCTION_URL \|\| vars\.WORKER_PREVIEW_URL \}\}/,
+  );
+  assert.match(step, /EXPECTED_COMMIT: \$\{\{ steps\.env\.outputs\.expected_sha \}\}/);
+
+  const workerIdx = verifyJob.indexOf('Verify customer web Worker live commit');
+  const emitIdx = verifyJob.indexOf('Emit acceptance evidence');
+  assert.notEqual(emitIdx, -1);
+  assert.ok(workerIdx !== -1 && workerIdx < emitIdx, 'Verify customer web Worker live commit must run before Emit acceptance evidence');
+
+  const run = workflowStepRunner(VERIFY, 'verify', 'Verify customer web Worker live commit', {
+    node: [
+      'printf "node %s\\n" "$*" >> "$FAKE_DIR/calls"',
+      'if [ -n "${FAKE_NODE_EXIT:-}" ]; then exit "$FAKE_NODE_EXIT"; fi',
+    ],
+  });
+
+  const sha = 'a'.repeat(40);
+  const skipped = run([], { WORKER_ORIGIN_URL: '', EXPECTED_COMMIT: sha });
+  assert.equal(skipped.status, 0, skipped.out);
+  assert.match(skipped.out, /::notice::WORKER_ORIGIN_URL not set; skipping live Worker version verification\./);
+  assert.deepEqual(skipped.calls, []);
+
+  const passed = run([], { WORKER_ORIGIN_URL: 'https://preview.gogocash.co', EXPECTED_COMMIT: sha });
+  assert.equal(passed.status, 0, passed.out);
+  assert.deepEqual(passed.calls, [
+    `node scripts/worker-deploy-gate.mjs --verify-live --origin https://preview.gogocash.co --expected-commit ${sha}`,
+  ]);
+
+  const failed = run([], {
+    WORKER_ORIGIN_URL: 'https://app.gogocash.co',
+    EXPECTED_COMMIT: sha,
+    FAKE_NODE_EXIT: '1',
+  });
+  assert.equal(failed.status, 1, failed.out);
+  assert.deepEqual(failed.calls, [
+    `node scripts/worker-deploy-gate.mjs --verify-live --origin https://app.gogocash.co --expected-commit ${sha}`,
+  ]);
+});
+
+function assertNoInlineRunExpressions(workflowBody, label) {
+  const lines = workflowBody.split('\n');
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    const single = /^(\s*)(?:-\s+)?run:\s*(.*)$/.exec(line);
+    if (!single) continue;
+    const rhs = single[2].trim();
+    if (rhs === '|' || rhs === '|-' || rhs === '>' || rhs === '>-') {
+      const baseIndent = single[1].length + (line.includes('- run:') ? 2 : 0);
+      for (let j = i + 1; j < lines.length; j += 1) {
+        const next = lines[j];
+        if (next.trim() === '') continue;
+        const indent = next.search(/\S/);
+        if (indent <= baseIndent) break;
+        assert.doesNotMatch(
+          next,
+          /\$\{\{/,
+          `${label}:${j + 1}: multiline run script must read expressions via env, never inline`,
+        );
+      }
+    } else {
+      assert.doesNotMatch(
+        rhs,
+        /\$\{\{/,
+        `${label}:${i + 1}: scalar run step must read expressions via env, never inline`,
+      );
+    }
+  }
+}
+
+test('cloudflare-workers.yml deploys admin and customer-web Workers on lane pushes and manual dispatch without PR exposure', () => {
+  const w = read(CLOUDFLARE_WORKERS);
+  const triggers = workflowTriggers(w);
+  assert.deepEqual(triggers.sort(), ['push', 'workflow_dispatch']);
+  assert.equal(stripComments(w).includes('pull_request'), false, 'must never trigger on pull_request');
+  assert.match(w, /^permissions:\n {2}contents: read$/m, 'must stay contents: read');
+  assert.match(
+    w,
+    /^concurrency:\n {2}group: cloudflare-workers-\$\{\{ github\.event_name == 'workflow_dispatch' && inputs\.lane \|\| github\.ref_name \}\}\n {2}cancel-in-progress: false$/m,
+    'must serialize deployments by destination lane, never source ref',
+  );
+  assert.doesNotMatch(
+    w,
+    /vars\.CLOUDFLARE_ACCESS_AUD_PRODUCTION\s*\|\|\s*vars\.CLOUDFLARE_ACCESS_AUD_PREVIEW/,
+    'must never fall back from production AUD to preview AUD via ||',
+  );
+  assert.doesNotMatch(
+    w,
+    /secrets\.PRODUCTION_PUBLIC_BUILD_CONFIG_JSON\s*\|\|\s*secrets\.PREVIEW_PUBLIC_BUILD_CONFIG_JSON/,
+    'must never fall back from production public build config to preview via ||',
+  );
+  assert.match(w, /node scripts\/check-hidden-code\.mjs/, 'plan must run hidden-code guard before any build');
+  assert.match(w, /node scripts\/worker-deploy-gate\.mjs --pre-deploy/, 'customer-web deploy must run Worker parity gate');
+  assert.match(w, /node scripts\/deployment\/public-build-config\.mjs/, 'customer-web deploy must validate public build config');
+  assert.match(w, /node scripts\/worker-deploy-gate\.mjs --verify-live/, 'customer-web deploy must verify live Worker commit');
+  assert.match(w, /npm run build:cloudflare -w gogocash-admin/, 'admin deploy must build OpenNext bundle');
+  assert.match(w, /RUNNER_TEMP\}\/wrangler-admin-/, 'admin deploy must write ephemeral wrangler config in RUNNER_TEMP');
+  assert.match(w, /RUNNER_TEMP\}\/wrangler-customer-web-/, 'customer-web deploy must write ephemeral wrangler config in RUNNER_TEMP');
+
+  const runAdminGuard = workflowStepRunner(
+    CLOUDFLARE_WORKERS,
+    'deploy-admin',
+    'Guard required Cloudflare credentials',
+    {},
+  );
+  const validAud = 'a'.repeat(64);
+  const missingSecret = runAdminGuard([], {
+    LANE: 'production',
+    CLOUDFLARE_API_TOKEN: 'tok',
+    CLOUDFLARE_ACCOUNT_ID: 'acc',
+    CF_ACCESS_CLIENT_ID: 'cid',
+    CF_ACCESS_CLIENT_SECRET: '',
+    CF_ACCESS_AUD_PREVIEW: validAud,
+    CF_ACCESS_AUD_PRODUCTION: validAud,
+  });
+  assert.equal(missingSecret.status, 1, 'admin guard must fail when Access secret is missing');
+  assert.match(missingSecret.out, /CF_ACCESS_CLIENT_SECRET/);
+
+  const missingProdAud = runAdminGuard([], {
+    LANE: 'production',
+    CLOUDFLARE_API_TOKEN: 'tok',
+    CLOUDFLARE_ACCOUNT_ID: 'acc',
+    CF_ACCESS_CLIENT_ID: 'cid',
+    CF_ACCESS_CLIENT_SECRET: 'csec',
+    CF_ACCESS_AUD_PREVIEW: validAud,
+    CF_ACCESS_AUD_PRODUCTION: '',
+  });
+  assert.equal(missingProdAud.status, 1, 'admin guard must reject missing production AUD even when preview AUD is set');
+  assert.match(missingProdAud.out, /CLOUDFLARE_ACCESS_AUD_PRODUCTION/);
+
+  const validAdminGuard = runAdminGuard([], {
+    LANE: 'production',
+    CLOUDFLARE_API_TOKEN: 'tok',
+    CLOUDFLARE_ACCOUNT_ID: 'acc',
+    CF_ACCESS_CLIENT_ID: 'cid',
+    CF_ACCESS_CLIENT_SECRET: 'csec',
+    CF_ACCESS_AUD_PREVIEW: '',
+    CF_ACCESS_AUD_PRODUCTION: validAud,
+  });
+  assert.equal(validAdminGuard.status, 0, validAdminGuard.out);
+
+  const webJob = jobBlock(w, 'deploy-customer-web');
+  const webGuardStep = stepBlock(webJob, 'Guard required Cloudflare credentials');
+  assert.doesNotMatch(
+    webGuardStep,
+    /CF_ACCESS_CLIENT_ID|CF_ACCESS_AUD/,
+    'customer-web guard must not require admin Cloudflare Access credentials or AUD',
+  );
+  const liveStep = stepBlock(webJob, 'Verify live customer-web Worker commit');
+  assert.match(liveStep, /\[ "\$root_code" = "200" \]/, 'customer-web live verification must reject root 404');
+  assert.match(liveStep, /\[ "\$manifest_code" = "200" \]/, 'customer-web live verification must require env-manifest.json HTTP 200');
+
+  // Fail-open customer flags must remain explicitly pinned on deploy.
+  for (const flag of [
+    'EXPO_PUBLIC_WEB_BUILD_HOSTED: "1"',
+    'EXPO_PUBLIC_ENABLE_GOGOPASS: "0"',
+    'EXPO_PUBLIC_ENABLE_REWARDED_ADS: "0"',
+    'EXPO_PUBLIC_ENABLE_CREDIT_SCORE: "0"',
+    'EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS: "0"',
+    'EXPO_PUBLIC_ENABLE_REFERRAL_REWARD: "0"',
+    'EXPO_PUBLIC_ENABLE_SPONSOR_MVP_E: "0"',
+  ]) {
+    assert.ok(w.includes(flag), `cloudflare-workers.yml must pin ${flag}`);
+  }
+  assertNoInlineRunExpressions(w, CLOUDFLARE_WORKERS);
+});
+
+test('postgres-specs.yml runs nightly full PG 19 suite and rejects unexpected PGDG signing keys before install', () => {
+  const w = read(POSTGRES_SPECS);
+  const triggers = workflowTriggers(w);
+  assert.deepEqual(triggers.sort(), ['schedule', 'workflow_dispatch']);
+  assert.doesNotMatch(w, /\bsecrets\b/, 'postgres-specs must not reference secrets');
+  assert.match(w, /cron: "0 18 \* \* \*"/, 'must schedule nightly PG 19 specs at 01:00 Asia/Bangkok');
+  assert.match(w, /github\.event_name == 'schedule' && 'full'/, 'nightly schedule must default to full mode');
+  assertNoInlineRunExpressions(w, POSTGRES_SPECS);
+
+  const runInstall = workflowStepRunner(POSTGRES_SPECS, 'shard', 'Install PostgreSQL 19 (PGDG) when absent', {
+    sudo: ['printf "sudo %s\\n" "$*" >> "$FAKE_DIR/calls"'],
+    curl: ['touch /tmp/pgdg.asc'],
+    gpg: ['printf "fpr:::::::::%s:\\n" "$FAKE_PGDG_FPR"'],
+  });
+  const pgTmp = mkdtempSync(join(tmpdir(), 'pg19-present-'));
+  try {
+    const fakePg = join(pgTmp, 'postgres');
+    writeFileSync(fakePg, '#!/bin/sh\nexit 0\n');
+    chmodSync(fakePg, 0o755);
+
+    const alreadyInstalled = runInstall([], {
+      HOME: '/nonexistent-home-pg19-test',
+      PG19_SYSTEM_BIN: pgTmp,
+      FAKE_PGDG_FPR: '0000000000000000000000000000000000000000',
+    });
+    assert.equal(alreadyInstalled.status, 0, alreadyInstalled.out);
+    assert.deepEqual(alreadyInstalled.calls, [], 'must skip install when PG 19 is already present');
+
+    const badKey = runInstall([], {
+      HOME: '/nonexistent-home-pg19-test',
+      PG19_SYSTEM_BIN: '/nonexistent-sys-pg19-test',
+      FAKE_PGDG_FPR: '0000000000000000000000000000000000000000',
+    });
+    assert.notEqual(badKey.status, 0, 'unexpected PGDG signing key must abort installation');
+    assert.match(badKey.out, /Unexpected PGDG signing key fingerprint/);
+    assert.equal(
+      badKey.calls.some((call) => call.includes('apt-get install') || call.includes('apt.postgresql.org.asc')),
+      false,
+      'must not install key or packages when fingerprint mismatches',
+    );
+  } finally {
+    rmSync(pgTmp, { recursive: true, force: true });
+  }
+});
+
+test('postgres-migrate.yml fails production push on pending migrations, never falls back across lanes, and never auto-applies prod', () => {
+  const w = read(POSTGRES_MIGRATE);
+  const triggers = workflowTriggers(w);
+  assert.deepEqual(triggers.sort(), ['push', 'workflow_dispatch']);
+  assert.equal(stripComments(w).includes('pull_request'), false, 'must never trigger on pull_request');
+  assert.match(w, /^permissions:\n {2}contents: read$/m, 'must stay contents: read');
+  assert.match(
+    w,
+    /^concurrency:\n {2}group: postgres-migrate-\$\{\{ github\.event_name == 'workflow_dispatch' && inputs\.lane \|\| github\.ref_name \}\}\n {2}cancel-in-progress: false$/m,
+    'must serialize migrations by destination lane',
+  );
+  assert.doesNotMatch(
+    w,
+    /secrets\.POSTGRES_PRODUCTION_MIGRATE_URL\s*\|\|\s*secrets\.POSTGRES_PREVIEW_MIGRATE_URL/,
+    'must never fall back from production migrate URI to preview via ||',
+  );
+  assert.match(w, /node scripts\/check-hidden-code\.mjs/, 'must run hidden-code guard before npm ci');
+  assert.match(w, /DOTENV_CONFIG_QUIET: "true"/, 'must silence dotenv stdout banner before JSON parsing');
+  assert.match(w, /depot ci dispatch --repo mygogocash\/gogocash-monorepo/, 'must print valid depot ci dispatch command');
+  assert.match(w, /if \[ "\$REF_NAME" != "main" \]/, 'manual migrations must run from main only');
+  assertNoInlineRunExpressions(w, POSTGRES_MIGRATE);
+
+  const runMigrate = workflowStepRunner(POSTGRES_MIGRATE, 'migrate', 'Run Neon Postgres migrations', {
+    npm: [
+      'printf "npm %s\\n" "$*" >> "$FAKE_DIR/calls"',
+      'printf "%s\\n" "$FAKE_MIGRATE_JSON"',
+    ],
+  });
+
+  const tmpDir = mkdtempSync(join(tmpdir(), 'pg-migrate-step-'));
+  const summaryPath = join(tmpDir, 'summary.md');
+  try {
+    // Missing production secret must fail even when preview secret is populated.
+    const missingProd = runMigrate([], {
+      RUNNER_TEMP: tmpDir,
+      GITHUB_STEP_SUMMARY: summaryPath,
+      EVENT_NAME: 'push',
+      LANE: 'production',
+      MODE: 'dry-run',
+      CONFIRM_TARGET: '',
+      POSTGRES_PREVIEW_MIGRATE_URL: 'postgresql://owner:pw@ep-preview.neon.tech/neondb?sslmode=require',
+      POSTGRES_PRODUCTION_MIGRATE_URL: '',
+    });
+    assert.equal(missingProd.status, 1, 'missing production secret must fail closed');
+    assert.match(missingProd.out, /Missing Depot secret POSTGRES_PRODUCTION_MIGRATE_URL/);
+    assert.deepEqual(missingProd.calls, []);
+
+    // Production push with pending=1 must fail and never invoke --apply.
+    const prodPending = runMigrate([], {
+      RUNNER_TEMP: tmpDir,
+      GITHUB_STEP_SUMMARY: summaryPath,
+      EVENT_NAME: 'push',
+      LANE: 'production',
+      MODE: 'dry-run',
+      CONFIRM_TARGET: '',
+      POSTGRES_PREVIEW_MIGRATE_URL: '',
+      POSTGRES_PRODUCTION_MIGRATE_URL: 'postgresql://owner:pw@ep-prod.neon.tech/neondb?sslmode=require',
+      FAKE_MIGRATE_JSON: JSON.stringify({
+        target: 'ep-prod.neon.tech/neondb',
+        counts: { applied: 65, pending: 1, changed: 0, missing: 0 },
+      }),
+    });
+    assert.equal(prodPending.status, 1, 'production push with pending migrations must fail');
+    assert.match(prodPending.out, /has 1 pending migration/);
+    assert.equal(prodPending.calls.some((call) => call.includes('--apply')), false, 'production push must never run --apply');
+
+    // Production push with pending=0 must succeed and never invoke --apply.
+    const prodClean = runMigrate([], {
+      RUNNER_TEMP: tmpDir,
+      GITHUB_STEP_SUMMARY: summaryPath,
+      EVENT_NAME: 'push',
+      LANE: 'production',
+      MODE: 'dry-run',
+      CONFIRM_TARGET: '',
+      POSTGRES_PREVIEW_MIGRATE_URL: '',
+      POSTGRES_PRODUCTION_MIGRATE_URL: 'postgresql://owner:pw@ep-prod.neon.tech/neondb?sslmode=require',
+      FAKE_MIGRATE_JSON: JSON.stringify({
+        target: 'ep-prod.neon.tech/neondb',
+        counts: { applied: 65, pending: 0, changed: 0, missing: 0 },
+      }),
+    });
+    assert.equal(prodClean.status, 0, prodClean.out);
+    assert.equal(prodClean.calls.some((call) => call.includes('--apply')), false, 'production push must never run --apply');
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('postgres-restore-drill.yml verifies encrypted R2 backups offline in throwaway PG 19 and always shreds PII', () => {
+  const w = read(POSTGRES_RESTORE_DRILL);
+  const triggers = workflowTriggers(w);
+  assert.deepEqual(triggers.sort(), ['schedule', 'workflow_dispatch']);
+  assert.equal(stripComments(w).includes('pull_request'), false, 'must never trigger on pull_request');
+  assert.match(w, /^permissions:\n {2}contents: read$/m, 'must stay contents: read');
+  assert.doesNotMatch(w, /POSTGRES_BACKUP_URI|POSTGRES_MIGRATE_URL|POSTGRES_URL/, 'restore drill must never receive live Neon DB credentials');
+  assert.match(w, /--drill-offline/, 'must run offline table-floor drill against throwaway PG 19');
+  assert.match(w, /--output json/, 'archive selection must aggregate across paginated S3 results in JSON');
+  assert.match(w, /BACKUP_LABEL: depot-neon/, 'scheduled restore drill must verify Depot-owned Neon archives (disjoint from legacy neon- prefix)');
+  assertNoInlineRunExpressions(w, POSTGRES_RESTORE_DRILL);
+
+  const drillJob = jobBlock(w, 'restore-drill');
+  const activeDrillJob = stripComments(drillJob);
+  const mainOnlyConditionRe = /^ {4}if: github\.event_name == 'schedule' \|\| github\.ref == 'refs\/heads\/main'$/m;
+  assert.match(activeDrillJob, mainOnlyConditionRe, 'restore drill job must enforce schedule-or-main condition');
+  assert.doesNotMatch(
+    stripComments(drillJob.replace(/^( {4}if: .*)$/m, '    # $1')),
+    mainOnlyConditionRe,
+    'commenting out the restore-drill job condition must fail this guard',
+  );
+  const checkoutStep = activeDrillJob.match(/^ {6}- uses: actions\/checkout@[^\n]+(?:\n {8}[^\n]*|\n)*/m)?.[0] ?? '';
+  const exactMainRefRe = /^ {10}ref: main$/m;
+  assert.match(checkoutStep, exactMainRefRe, 'restore drill checkout must pin exact ref: main');
+  assert.doesNotMatch(
+    checkoutStep.replace(/^ {10}ref: main$/m, '          ref: main-untrusted'),
+    exactMainRefRe,
+    'checkout ref guard must reject untrusted main-* branch prefixes',
+  );
+
+  const cleanupStep = stepBlock(drillJob, 'Remove downloaded PII archive');
+  assert.match(cleanupStep, /^ {8}if: \$\{\{ always\(\) \}\}\s*$/m, 'PII cleanup step must run under if: always()');
+  assert.match(cleanupStep, /shred -u/, 'PII cleanup step must shred downloaded archive');
+});
+
+test('postgres-backup.yml runs daily encrypted Neon pg_dump 19 -> R2 on Depot without PR exposure or unpinned aws-cli', () => {
+  const w = read(POSTGRES_BACKUP);
+  const triggers = workflowTriggers(w);
+  assert.deepEqual(triggers.sort(), ['schedule', 'workflow_dispatch']);
+  assert.equal(stripComments(w).includes('pull_request'), false, 'must never trigger on pull_request');
+  assert.match(w, /^permissions:\n {2}contents: read$/m, 'must stay contents: read');
+  assert.match(w, /cron: "0 17 \* \* \*"/, 'must run daily at 17:00 UTC (00:00 Asia/Bangkok)');
+  assert.match(w, /cancel-in-progress: false/, 'must not cancel an active backup upload mid-flight');
+  assert.match(w, /BACKUP_LABEL: depot-neon/, 'must namespace Depot archives distinctly from legacy Railway neon- prefix');
+  assert.match(w, /AWSCLI_VERSION: "2\.22\.35"/, 'must pin aws-cli to R2-safe 2.22.35');
+  assert.match(w, /sha256sum -c -/, 'must verify aws-cli archive SHA-256 before extraction');
+  assert.match(w, /POSTGRES_BACKUP_R2_WRITE_ACCESS_KEY_ID/, 'backup producer must use dedicated write-scoped R2 credential name');
+  assert.match(w, /bash scripts\/backup\/postgres-r2-backup\.sh --dump/, 'must invoke the tested backup producer script');
+  assertNoInlineRunExpressions(w, POSTGRES_BACKUP);
+
+  const backupJob = jobBlock(w, 'backup');
+  const activeBackupJob = stripComments(backupJob);
+  const mainOnlyConditionRe = /^ {4}if: github\.event_name == 'schedule' \|\| github\.ref == 'refs\/heads\/main'$/m;
+  assert.match(activeBackupJob, mainOnlyConditionRe, 'backup job must enforce schedule-or-main condition');
+  assert.doesNotMatch(
+    stripComments(backupJob.replace(/^( {4}if: .*)$/m, '    # $1')),
+    mainOnlyConditionRe,
+    'commenting out the backup job condition must fail this guard',
+  );
+  const backupCheckoutStep = activeBackupJob.match(/^ {6}- uses: actions\/checkout@[^\n]+(?:\n {8}[^\n]*|\n)*/m)?.[0] ?? '';
+  const exactMainRefRe = /^ {10}ref: main$/m;
+  assert.match(backupCheckoutStep, exactMainRefRe, 'backup checkout must pin exact ref: main');
+  assert.doesNotMatch(
+    backupCheckoutStep.replace(/^ {10}ref: main$/m, '          ref: main-untrusted'),
+    exactMainRefRe,
+    'backup checkout ref guard must reject untrusted main-* branch prefixes',
+  );
+
+  const runGuard = workflowStepRunner(POSTGRES_BACKUP, 'backup', 'Guard required Postgres backup secrets', {});
+  const missingKey = runGuard([], {
+    POSTGRES_BACKUP_URI: 'stub-postgres-backup-uri',
+    POSTGRES_BACKUP_KEY: '',
+    POSTGRES_BACKUP_R2_ACCOUNT_ID: 'acc',
+    POSTGRES_BACKUP_R2_WRITE_ACCESS_KEY_ID: 'ak',
+    POSTGRES_BACKUP_R2_WRITE_SECRET_ACCESS_KEY: 'sk',
+    POSTGRES_BACKUP_R2_BUCKET: 'bucket',
+  });
+  assert.equal(missingKey.status, 1, 'backup guard must fail when encryption key is missing');
+  assert.match(missingKey.out, /POSTGRES_BACKUP_KEY/);
+  const missingWriteKey = runGuard([], {
+    POSTGRES_BACKUP_URI: 'stub-postgres-backup-uri',
+    POSTGRES_BACKUP_KEY: 'k',
+    POSTGRES_BACKUP_R2_ACCOUNT_ID: 'acc',
+    POSTGRES_BACKUP_R2_WRITE_ACCESS_KEY_ID: '',
+    POSTGRES_BACKUP_R2_WRITE_SECRET_ACCESS_KEY: 'sk',
+    POSTGRES_BACKUP_R2_BUCKET: 'bucket',
+  });
+  assert.equal(missingWriteKey.status, 1, 'backup guard must fail when R2 write key is missing');
+  assert.match(missingWriteKey.out, /POSTGRES_BACKUP_R2_WRITE_ACCESS_KEY_ID/);
+
+  const runPgInstall = workflowStepRunner(POSTGRES_BACKUP, 'backup', 'Install PostgreSQL 19 client (PGDG) when absent', {
+    sudo: ['printf "sudo %s\\n" "$*" >> "$FAKE_DIR/calls"'],
+    curl: ['touch /tmp/pgdg.asc'],
+    gpg: ['printf "fpr:::::::::%s:\\n" "$FAKE_PGDG_FPR"'],
+  });
+  const badKey = runPgInstall([], {
+    PG19_SYSTEM_BIN: '/nonexistent-sys-pg19-backup-test',
+    FAKE_PGDG_FPR: '0000000000000000000000000000000000000000',
+  });
+  assert.notEqual(badKey.status, 0, 'unexpected PGDG key must abort client install');
+  assert.equal(
+    badKey.calls.some((call) => call.includes('apt-get install') || call.includes('apt.postgresql.org.asc')),
+    false,
+    'must not install PGDG key or packages on fingerprint mismatch',
+  );
+});
+
+test('cloudflare-api-container.yml deploys preview and production API Containers via Depot with --no-cache, trusted refs only, scheduler brakes, rollback, and live verification', () => {
+  const w = read(CLOUDFLARE_API_CONTAINER);
+  const triggers = workflowTriggers(w);
+  assert.deepEqual(triggers, ['workflow_dispatch'], 'must be manual workflow_dispatch only');
+  assert.equal(stripComments(w).includes('pull_request'), false, 'must never trigger on pull_request');
+  assert.match(w, /^permissions:\n {2}contents: read$/m, 'must stay contents: read');
+  assert.match(
+    w,
+    /^concurrency:\n {2}group: cloudflare-api-container-\$\{\{ inputs\.lane \}\}\n {2}cancel-in-progress: false$/m,
+    'must serialize container deployments per destination lane',
+  );
+
+  const deployJob = jobBlock(w, 'deploy');
+  const activeDeployJob = stripComments(deployJob);
+  assert.match(
+    activeDeployJob,
+    /^ {4}if: github\.event_name == 'workflow_dispatch' && \(github\.ref == 'refs\/heads\/main' \|\| github\.ref == 'refs\/heads\/preview' \|\| github\.ref == 'refs\/heads\/production'\)$/m,
+    'deploy job must allow workflow_dispatch only on main, preview, or production',
+  );
+
+  // Hidden-code scan must execute before setup-node-monorepo or any Depot build.
+  const steps = jobSteps(deployJob);
+  const scanAt = steps.findIndex((step) => step.includes('node scripts/check-hidden-code.mjs'));
+  const installAt = steps.findIndex((step) => step.includes('./.depot/actions/setup-node-monorepo'));
+  const depotAt = steps.findIndex((step) => buildsWithDepot(step) || opensDepotBuilds(step));
+  assert.ok(scanAt > 0, 'deploy job must run hidden-code check');
+  assert.ok(scanAt < installAt, 'hidden-code scan must precede npm ci / setup-node-monorepo');
+  assert.ok(scanAt < depotAt, 'hidden-code scan must precede any Depot action or build');
+
+  // Depot build must pass --no-cache so shared project 8jr212srbj layers are never reused (#7011).
+  const buildStep = stepBlock(deployJob, 'Build and push API container image via Depot');
+  assert.match(buildStep, /--no-cache/, 'depot build must pass --no-cache');
+  assert.match(buildStep, /--platform linux\/amd64/, 'Cloudflare Containers requires linux/amd64 images');
+  assert.match(buildStep, /--metadata-file/, 'depot build must emit metadata-file to pin sha256 image digest');
+  assert.match(buildStep, /wrangler containers registries credentials registry\.cloudflare\.com/, 'must mint short-lived managed registry credentials via Wrangler');
+  assert.match(buildStep, /trap 'rm -rf "\$docker_cfg" "\$meta_file"' EXIT/, 'must clean up ephemeral Docker config and build metadata on exit');
+
+  // Ephemeral wrangler config stays under $RUNNER_TEMP, pins active (uncommented)
+  // single-owner scheduler kill switches, never hardcodes POSTGRES_PRODUCTION_ENABLED,
+  // uses durable_object scheduling with digest-pinned image for Singapore placement,
+  // and preserves exports SQLite DO storage.
+  const deployStep = stepBlock(deployJob, 'Deploy Cloudflare API Container Worker');
+  const activeDeployStep = deployStep
+    .split('\n')
+    .filter((line) => !/^\s*(#|\/\/)/.test(line))
+    .join('\n');
+  assert.match(activeDeployStep, /RUNNER_TEMP\}\/wrangler-api-/, 'must write ephemeral wrangler config under RUNNER_TEMP');
+  assert.match(activeDeployStep, /scheduling_policy:\s*"durable_object"/, 'must use durable_object scheduling policy for Singapore placement');
+  assert.match(activeDeployStep, /API_CONTAINER_INSTANCE_TYPE:\s*"standard-1"/, 'must pass standard-1 instance type to durable_object start()');
+  assert.match(activeDeployStep, /API_CONTAINER_IMAGE_DIGEST:\s*imageDigest/, 'must pass validated sha256 image digest for container recycle fingerprinting');
+  assert.match(activeDeployStep, /container:\s*containerAppName/, 'must bind durable_object container app on exports.ApiContainer');
+  assert.doesNotMatch(activeDeployStep, /constraints:/, 'durable_object scheduling policy must not carry deprecated constraints');
+  assert.match(activeDeployStep, /CLOUDFLARE_DEPLOYMENT_ENVIRONMENT:\s*isWorker \? "production" : lane/, 'must pass CLOUDFLARE_DEPLOYMENT_ENVIRONMENT');
+  assert.match(activeDeployStep, /CLOUDFLARE_GIT_COMMIT_SHA:\s*commitSha/, 'must pass CLOUDFLARE_GIT_COMMIT_SHA');
+  assert.match(activeDeployStep, /API_CONTAINER_ROLE:\s*isWorker \? "worker" : "api"/, 'must select worker role only for worker lane');
+  assert.match(activeDeployStep, /const enableCrons = isWorker && process\.env\.ENABLE_CRONS === "true";/, 'must restrict CRON_ENABLED=true strictly to worker lane with explicit enable_crons=true');
+  assert.match(activeDeployStep, /^\s+CRON_ENABLED:\s*"false",$/m, 'API container must actively pin CRON_ENABLED=false');
+  assert.match(activeDeployStep, /^\s+TELEGRAM_POLLER_ENABLED:\s*"false",$/m, 'API container must actively pin TELEGRAM_POLLER_ENABLED=false');
+  assert.match(activeDeployStep, /^\s+SCHEDULER_LOCK_ENABLED:\s*"1",$/m, 'API container must actively pin SCHEDULER_LOCK_ENABLED=1');
+  assert.doesNotMatch(activeDeployStep, /POSTGRES_PRODUCTION_ENABLED/, 'must never hardcode POSTGRES_PRODUCTION_ENABLED in plain vars');
+  assert.match(activeDeployStep, /storage:\s*"sqlite"/, 'must keep ApiContainer Durable Object sqlite exports config');
+
+  // Prior version capture fails closed on unexpected API errors and rollback handles deploy or verify failures.
+  const priorStep = stepBlock(deployJob, 'Record prior active Worker version for rollback');
+  assert.match(priorStep, /wrangler deployments list/, 'must capture prior active Worker version before deploy');
+  assert.match(priorStep, /refusing to deploy without rollback target/, 'must fail closed if prior version lookup errors on an existing Worker');
+  const rollbackStep = stepBlock(deployJob, 'Rollback Cloudflare API Container on verification failure');
+  assert.match(
+    rollbackStep,
+    /if: failure\(\) && \(steps\.deploy_worker\.outcome == 'success' \|\| steps\.deploy_worker\.outcome == 'failure'\)/,
+    'rollback must cover failures during container rollout after Worker activation as well as verification failures',
+  );
+  assert.match(rollbackStep, /wrangler rollback "\$PRIOR_VERSION_ID"/, 'rollback must restore prior active Worker version');
+  assert.match(rollbackStep, /live_commit" != "\$COMMIT_SHA"/, 'rollback must verify failed revision is no longer serving');
+
+  // Live verification must check Worker status, preview deployment-proof (200) vs production fail-closed (503), health, ready, and legal-documents.
+  const verifyStep = stepBlock(deployJob, 'Verify live Cloudflare API Container');
+  assert.match(verifyStep, /\/__container\/status/, 'must verify Worker commit on /__container/status');
+  assert.match(verifyStep, /\/offer\/deployment-proof/, 'must verify /offer/deployment-proof');
+  assert.match(verifyStep, /\[ "\$proof_code" != "503" \]/, 'production verification must assert /offer/deployment-proof fails closed with 503');
+  assert.match(verifyStep, /x-railway-request-id/, 'must reject Railway responses when verifying Cloudflare Container');
+  assert.match(verifyStep, /WORKER_HTTP_DISABLED/, 'worker verification must confirm public HTTP fails closed with 404 WORKER_HTTP_DISABLED');
+  assert.match(verifyStep, /worker-cf-prod\.gogocash\.co/, 'worker lane must verify against worker-cf-prod.gogocash.co');
+  assert.match(verifyStep, /\/health\/ready/, 'must verify Neon Postgres readiness on /health/ready');
+  assert.match(verifyStep, /\/legal-documents\/readiness/, 'must verify /legal-documents/readiness');
+
+  const runGuard = workflowStepRunner(
+    CLOUDFLARE_API_CONTAINER,
+    'deploy',
+    'Guard required Cloudflare Containers credentials',
+    {},
+  );
+  const validAccount = 'a'.repeat(32);
+  const missingToken = runGuard([], {
+    LANE: 'preview',
+    REF_NAME: 'main',
+    CLOUDFLARE_API_TOKEN: '',
+    CLOUDFLARE_ACCOUNT_ID: validAccount,
+  });
+  assert.equal(missingToken.status, 1, 'guard must fail when CLOUDFLARE_CONTAINERS_API_TOKEN is missing');
+  assert.match(missingToken.out, /CLOUDFLARE_API_TOKEN/);
+
+  const badLane = runGuard([], {
+    LANE: 'staging',
+    REF_NAME: 'main',
+    CLOUDFLARE_API_TOKEN: 'tok',
+    CLOUDFLARE_ACCOUNT_ID: validAccount,
+  });
+  assert.equal(badLane.status, 1, 'guard must reject unsupported lane names');
+
+  const crossLaneRef = runGuard([], {
+    LANE: 'production',
+    REF_NAME: 'preview',
+    CLOUDFLARE_API_TOKEN: 'tok',
+    CLOUDFLARE_ACCOUNT_ID: validAccount,
+  });
+  assert.equal(crossLaneRef.status, 1, 'production lane must reject dispatch from preview branch');
+
+  const workerPreviewRef = runGuard([], {
+    LANE: 'worker',
+    REF_NAME: 'preview',
+    CLOUDFLARE_API_TOKEN: 'tok',
+    CLOUDFLARE_ACCOUNT_ID: validAccount,
+  });
+  assert.equal(workerPreviewRef.status, 1, 'worker lane must reject dispatch from preview branch');
+
+  const workerProdRef = runGuard([], {
+    LANE: 'worker',
+    REF_NAME: 'production',
+    CLOUDFLARE_API_TOKEN: 'tok',
+    CLOUDFLARE_ACCOUNT_ID: validAccount,
+  });
+  assert.equal(workerProdRef.status, 0, 'worker lane must allow dispatch from production branch');
+
+  const badRef = runGuard([], {
+    LANE: 'preview',
+    REF_NAME: 'feat/untrusted',
+    CLOUDFLARE_API_TOKEN: 'tok',
+    CLOUDFLARE_ACCOUNT_ID: validAccount,
+  });
+  assert.equal(badRef.status, 1, 'guard must reject feature branches');
+
+  const badAccount = runGuard([], {
+    LANE: 'preview',
+    REF_NAME: 'main',
+    CLOUDFLARE_API_TOKEN: 'tok',
+    CLOUDFLARE_ACCOUNT_ID: 'not-hex',
+  });
+  assert.equal(badAccount.status, 1, 'guard must reject malformed Cloudflare account ID');
+
+  for (const [lane, ref] of [
+    ['preview', 'main'],
+    ['preview', 'preview'],
+    ['production', 'main'],
+    ['production', 'production'],
+  ]) {
+    const ok = runGuard([], {
+      LANE: lane,
+      REF_NAME: ref,
+      CLOUDFLARE_API_TOKEN: 'tok',
+      CLOUDFLARE_ACCOUNT_ID: validAccount,
+    });
+    assert.equal(ok.status, 0, `${lane}@${ref}: ${ok.out}`);
+  }
+
+  assertNoInlineRunExpressions(w, CLOUDFLARE_API_CONTAINER);
 });

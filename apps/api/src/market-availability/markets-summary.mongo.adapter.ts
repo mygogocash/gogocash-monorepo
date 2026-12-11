@@ -1,4 +1,4 @@
-import { Injectable, type Provider } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Model, PipelineStage } from 'mongoose';
 
@@ -100,9 +100,3 @@ export class MongoMarketsSummaryAdapter extends MarketsSummaryPort {
     );
   }
 }
-
-/** The markets-summary port, on MongoDB, for a module's providers. */
-export const MARKETS_SUMMARY_PORT_PROVIDER: Provider = {
-  provide: MarketsSummaryPort,
-  useClass: MongoMarketsSummaryAdapter,
-};

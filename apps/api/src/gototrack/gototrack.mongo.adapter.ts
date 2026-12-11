@@ -84,7 +84,7 @@ export class MongoGototrackAdapter extends GototrackPort {
     return this.offerModel
       .find(liveFilter)
       .select(
-        'offer_id offer_name offer_name_display source preview_url commission_store product_type',
+        'offer_id offer_name offer_name_display source preview_url commission_store product_type logo logo_desktop logo_mobile logo_circle banner banner_mobile',
       )
       .lean() as Promise<LiveCatalogOffer[]>;
   }

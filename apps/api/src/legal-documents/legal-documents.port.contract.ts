@@ -57,6 +57,12 @@ export interface LegalDocumentsContractHarness {
   addAcceptanceTimeFence(): Promise<void>;
   /** A test-only unique key on decision `decided_at`, gone after `reset`. */
   addDecisionTimeFence(): Promise<void>;
+  /**
+   * True when the backing store separates a MongoDB text `_id` from an
+   * ObjectId `_id` on `users`. Defaults to true; PostgreSQL `0005_core_users.sql`
+   * keys `users.id` as text so both forms refer to the same row.
+   */
+  supportsTextUserId?: boolean;
 }
 
 const SLUG = 'programme-notes-ph';
@@ -1450,6 +1456,7 @@ export function describeLegalDocumentsPortContract(
     );
 
     it('leaves a member stored under a text id unchanged', async () => {
+      if (h.supportsTextUserId === false) return;
       const before = { ...legacyMember, _id: MEMBER.toHexString() };
       await h.seedMember(before);
       expect(await h.storedMembers()).toStrictEqual([before]);

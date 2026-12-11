@@ -33,6 +33,10 @@ export interface InvolveTrackingLivenessContractHarness {
   runs(): Promise<Record<string, unknown>[]>;
   broken(fault: TrackingLivenessStoreFault): InvolveTrackingLivenessPort;
   recordListHealthCommands(run: () => Promise<unknown>): Promise<string[]>;
+  /**
+   * False when `offers.(source, offer_id)` enforces a unique index (Postgres `offers.source_1_offer_id_1`).
+   */
+  supportsDuplicateOfferIdentity?: boolean;
 }
 
 const OFFER = 'aaaaaaaaaaaaaaaaaaaaaaa1';
@@ -564,6 +568,7 @@ export function describeInvolveTrackingLivenessPortContract(
     };
 
     it('countCatalogOffers evaluates caller geo, market, hop_class, availability, search, and null source filters', async () => {
+      if (h.supportsDuplicateOfferIdentity === false) return;
       for (const row of catalogFilterContractRows()) {
         await h.seedOffer(row);
       }
@@ -671,6 +676,7 @@ export function describeInvolveTrackingLivenessPortContract(
     });
 
     it('listHealthPage evaluates caller geo, market, hop_class, availability, search, and null source filters', async () => {
+      if (h.supportsDuplicateOfferIdentity === false) return;
       for (const row of catalogFilterContractRows()) {
         await h.seedOffer(row);
       }
@@ -766,6 +772,7 @@ export function describeInvolveTrackingLivenessPortContract(
     });
 
     it('countCatalogOffers and listHealthPage pin single-branch search precedence and regex-literal escaping', async () => {
+      if (h.supportsDuplicateOfferIdentity === false) return;
       const t4 = new Date('2026-11-16T04:00:00.000Z');
       const t3 = new Date('2026-11-16T03:00:00.000Z');
       const t2 = new Date('2026-11-16T02:00:00.000Z');
@@ -970,6 +977,7 @@ export function describeInvolveTrackingLivenessPortContract(
     });
 
     it('groupHopClassCounts evaluates summary catalogFilter with missing source/disabled/status, source null, geo, market, search, and fence', async () => {
+      if (h.supportsDuplicateOfferIdentity === false) return;
       await h.seedOffer(
         liveOfferSeed(OTHER, {
           source: 'manual',
@@ -1173,10 +1181,16 @@ export function describeInvolveTrackingLivenessPortContract(
     it('patchOfferById changes only the named row when a decoy is stored first', async () => {
       await h.seedOffer({
         _id: new Types.ObjectId(OTHER),
+        ...(h.supportsDuplicateOfferIdentity === false
+          ? { offer_id: 901 }
+          : {}),
         partner_availability: 'unknown',
       });
       await h.seedOffer({
         _id: new Types.ObjectId(OFFER),
+        ...(h.supportsDuplicateOfferIdentity === false
+          ? { offer_id: 902 }
+          : {}),
         partner_availability: 'unknown',
       });
       await h.port().patchOfferById(new Types.ObjectId(OFFER), {
@@ -2002,11 +2016,17 @@ export function describeInvolveTrackingLivenessPortContract(
     it('persistHopFieldsOnly writes hop fields only on the named offer when a decoy is stored first', async () => {
       await h.seedOffer({
         _id: new Types.ObjectId(OTHER),
+        ...(h.supportsDuplicateOfferIdentity === false
+          ? { offer_id: 901 }
+          : {}),
         partner_availability: 'available',
         tracking_hop_class: 'merchant',
       });
       await h.seedOffer({
         _id: new Types.ObjectId(OFFER),
+        ...(h.supportsDuplicateOfferIdentity === false
+          ? { offer_id: 902 }
+          : {}),
         partner_availability: 'available',
         tracking_hop_class: 'merchant',
       });

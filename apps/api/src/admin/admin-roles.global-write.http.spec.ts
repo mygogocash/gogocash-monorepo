@@ -12,7 +12,11 @@ import request from 'supertest';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { SanitisedExceptionFilter } from 'src/common/sanitised-exception.filter';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
-import { MongoTransactionAdapter } from 'src/data-access/transaction.mongo.adapter';
+import {
+  MongoTransactionAdapter,
+  mongoSessionOf,
+} from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 
 import { AdminActivityService } from './activity/admin-activity.service';
 import { AdminController } from './admin.controller';
@@ -193,8 +197,11 @@ describe('POST, PUT and DELETE /admin/roles are head office only, and each chang
     new MongoAdminRolesAdapter(roleModel as never, userAdminModel as never),
     new MongoTransactionAdapter({ startSession } as never),
   );
+  let recordedSessions: unknown[] = [];
   const appendRequired = jest.fn(
-    async (_entry: { action: string }, _session?: unknown) => undefined,
+    async (_entry: { action: string }, tx: TransactionToken | null) => {
+      recordedSessions.push(tx ? mongoSessionOf(tx) : null);
+    },
   );
   const append = jest.fn(async (_entry: { action: string }) => undefined);
   const scope = {
@@ -240,7 +247,7 @@ describe('POST, PUT and DELETE /admin/roles are head office only, and each chang
         { provide: AdminMyCashbackClaimService, useValue: {} },
         {
           provide: AdminActivityService,
-          useValue: { append, appendRequired },
+          useValue: { append, appendRequiredInTx: appendRequired },
         },
         { provide: AdminRoleService, useValue: roles },
       ],
@@ -264,6 +271,7 @@ describe('POST, PUT and DELETE /admin/roles are head office only, and each chang
 
   beforeEach(() => {
     jest.clearAllMocks();
+    recordedSessions = [];
     committed = new Map([[SEED.roleId, { ...SEED }]]);
     staged = null;
   });
@@ -324,7 +332,7 @@ describe('POST, PUT and DELETE /admin/roles are head office only, and each chang
         action: route.action,
         entity_type: 'admin_role',
       });
-      expect(appendRequired.mock.calls[0][1]).toBe(session);
+      expect(recordedSessions).toEqual([session]);
       expect(append).not.toHaveBeenCalled();
     },
   );

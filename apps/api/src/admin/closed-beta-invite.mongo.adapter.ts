@@ -1,9 +1,14 @@
-import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Injectable, type Provider } from '@nestjs/common';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
+import type { Model } from 'mongoose';
+import type { Pool } from 'pg';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { User } from 'src/user/schemas/user.schema';
 import { ClosedBetaInvitePort } from './closed-beta-invite.port';
+import { PostgresClosedBetaInviteAdapter } from './closed-beta-invite.postgres.adapter';
 
 /**
  * #6402 Part 8: the MongoDB side of `ClosedBetaInvitePort`, and the only part
@@ -34,7 +39,24 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-export const CLOSED_BETA_INVITE_PORT_PROVIDER = {
+/** Closed-beta invite member port, switching on DATA_STORE and failing closed without POSTGRES_POOL. */
+export const CLOSED_BETA_INVITE_PORT_PROVIDER: Provider = {
   provide: ClosedBetaInvitePort,
-  useClass: MongoClosedBetaInviteAdapter,
+  useFactory: (
+    pool?: Pool | null,
+    userModel?: Model<User>,
+  ): ClosedBetaInvitePort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      return new PostgresClosedBetaInviteAdapter(pool);
+    }
+    if (!userModel) {
+      throw new Error('ClosedBetaInvitePort requires User model on MongoDB.');
+    }
+    return new MongoClosedBetaInviteAdapter(userModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(User.name), optional: true },
+  ],
 };

@@ -459,6 +459,34 @@ export class FakeUserAccount extends UserAccountPort {
     });
   }
 
+  clearMemberAddressUndeliverable(input: {
+    addresses: readonly string[];
+    fingerprint: string;
+    clearedAt: Date;
+  }): Promise<number> {
+    return this.answer(() => {
+      const cast = castFilter({
+        email: { $in: [...input.addresses] },
+        email_undeliverable_fingerprint: input.fingerprint,
+      });
+      let modified = 0;
+      for (const [index, row] of this.rows.entries()) {
+        if (matches(row, cast)) {
+          this.updateRow(index, {
+            $set: { email_undeliverable_cleared_at: input.clearedAt },
+            $unset: {
+              email_undeliverable_at: '',
+              email_undeliverable_reason: '',
+              email_undeliverable_fingerprint: '',
+            },
+          });
+          modified += 1;
+        }
+      }
+      return modified;
+    });
+  }
+
   private updateRow(index: number, update: Row, strict?: false): void {
     const operators = operatorsOf(update);
     const accepted =

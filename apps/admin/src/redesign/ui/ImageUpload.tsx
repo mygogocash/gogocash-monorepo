@@ -9,6 +9,7 @@ import {
 } from "react";
 
 import { useObjectUrl } from "@/hooks/useObjectUrl";
+import { safeMediaSrc } from "@/lib/securityPrimitives";
 
 import Button from "./Button";
 
@@ -156,10 +157,17 @@ export default function ImageUpload({
           aria-hidden="true"
           className="rounded-ggc-lg border-ggc-line bg-ggc-subtle flex size-[72px] shrink-0 items-center justify-center overflow-hidden border"
         >
-          {src ? (
-            // eslint-disable-next-line @next/next/no-img-element -- a local preview or an uploaded asset, not an optimisable image
-            <img src={src} alt="" className="h-full w-full object-cover" />
-          ) : null}
+          {(() => {
+            const safeSrc = safeMediaSrc(src);
+            return safeSrc ? (
+              // eslint-disable-next-line @next/next/no-img-element -- a local preview or an uploaded asset, not an optimisable image
+              <img
+                src={safeSrc}
+                alt=""
+                className="h-full w-full object-cover"
+              />
+            ) : null;
+          })()}
         </span>
         <span className="flex min-w-0 flex-[1_1_160px] flex-col gap-0.5">
           <span className="text-ggc-body text-ggc-ink font-medium [overflow-wrap:anywhere]">

@@ -1,5 +1,8 @@
 import { Logger } from '@nestjs/common';
-import { TelegramBotService } from './telegram-bot.service';
+import {
+  LOGIN_SESSION_TTL_MS,
+  TelegramBotService,
+} from './telegram-bot.service';
 import { MongoTelegramMemberAdapter } from './telegram-member.mongo.adapter';
 
 type SentMessage = [number, string, Record<string, any>];
@@ -121,10 +124,14 @@ describe('TelegramBotService.updateLoginSession', () => {
     await service.updateLoginSession(42, { awaitingInput: null });
 
     expect(cache.set).toHaveBeenCalledTimes(1);
-    expect(cache.set).toHaveBeenCalledWith('telegram_login_session_42', {
-      ...stored,
-      awaitingInput: null,
-    });
+    expect(cache.set).toHaveBeenCalledWith(
+      'telegram_login_session_42',
+      {
+        ...stored,
+        awaitingInput: null,
+      },
+      LOGIN_SESSION_TTL_MS,
+    );
   });
 });
 
@@ -197,22 +204,20 @@ describe('TelegramBotService login session cache failures', () => {
     expectNoUserIdLogged();
   });
 
-  it('storeLoginSession > given the delete an hour later rejects > then it logs a warning without the user ID', async () => {
-    const { service, cache } = makeWithCache({ delFails: true });
+  it('storeLoginSession > sets a 1-hour millisecond TTL without scheduling a setTimeout', async () => {
+    const { service, cache } = makeWithCache();
 
     service.storeLoginSession(telegramUserId, { telegramUserId, timestamp: 1 });
     await settle();
-    expect(cache.del).not.toHaveBeenCalled();
 
-    jest.advanceTimersByTime(60 * 60 * 1000);
-    await settle();
-
-    expect(cache.del).toHaveBeenCalledWith(key);
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn).toHaveBeenCalledWith(
-      'Telegram login session expire failed (CacheStoreError)',
+    expect(LOGIN_SESSION_TTL_MS).toBe(60 * 60 * 1000);
+    expect(cache.set).toHaveBeenCalledWith(
+      key,
+      { telegramUserId, timestamp: 1 },
+      60 * 60 * 1000,
     );
-    expectNoUserIdLogged();
+    expect(jest.getTimerCount()).toBe(0);
+    expect(cache.del).not.toHaveBeenCalled();
   });
 
   it('deleteLoginSession > given the cache delete rejects > then it logs a warning without the user ID', async () => {

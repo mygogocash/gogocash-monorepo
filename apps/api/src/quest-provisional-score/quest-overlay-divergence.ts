@@ -19,6 +19,7 @@ import {
   isPricedBrandTask,
   mergeMerchantPriceCatalogue,
   OfferPrice,
+  questPaysTaskBrandsOnly,
 } from './quest-merchant-bonus-overlay';
 
 /** The projection the audit script reads. Everything else on a quest is noise. */
@@ -27,6 +28,7 @@ export type DivergenceQuestInput = {
   title?: unknown;
   reward_model?: unknown;
   tasks?: unknown;
+  start_date?: unknown;
 };
 
 export type QuestOverlayDivergence = {
@@ -43,6 +45,8 @@ export type QuestOverlayDivergencePlan = {
   scanned: number;
   with_stored_tasks: number;
   task_v2_skipped: number;
+  /** Quests starting on or after TASK_BRANDS_ONLY_FROM: no overlay applies. */
+  task_brands_only_skipped: number;
   divergent: QuestOverlayDivergence[];
 };
 
@@ -60,6 +64,7 @@ export function planQuestOverlayDivergence(
 ): QuestOverlayDivergencePlan {
   let withStoredTasks = 0;
   let taskV2Skipped = 0;
+  let taskBrandsOnlySkipped = 0;
   const divergent: QuestOverlayDivergence[] = [];
 
   for (const quest of quests) {
@@ -70,6 +75,12 @@ export function planQuestOverlayDivergence(
     // task_v2 never takes the Offer fallback, so the overlay cannot add to it.
     if (rewardModel === 'task_v2') {
       taskV2Skipped += 1;
+      continue;
+    }
+    // From the January 2027 GGQ the board prices task brands only, so the
+    // overlay never adds a merchant and there is nothing to diverge.
+    if (questPaysTaskBrandsOnly(quest)) {
+      taskBrandsOnlySkipped += 1;
       continue;
     }
 
@@ -101,6 +112,7 @@ export function planQuestOverlayDivergence(
     scanned: quests.length,
     with_stored_tasks: withStoredTasks,
     task_v2_skipped: taskV2Skipped,
+    task_brands_only_skipped: taskBrandsOnlySkipped,
     divergent,
   };
 }

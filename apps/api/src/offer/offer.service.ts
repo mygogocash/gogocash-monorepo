@@ -123,6 +123,10 @@ import { parseProductTypeRowsField } from './product-type.util';
 import { resolvePublicOfferLogo } from './offer-logo.util';
 import { QuestTask } from 'src/point/schemas/quest.schema';
 import { effectiveQuestRewardModel } from 'src/point/quest-task.contract';
+import {
+  questPaysTaskBrandsOnly,
+  taskBrandsOnlyAt,
+} from 'src/quest-provisional-score/quest-merchant-bonus-overlay';
 import { compareCategoriesByDisplayOrder } from './category-display-order';
 import { ownTermsCategoryName, pickedTermsCategoryId } from './category-terms';
 import {
@@ -148,7 +152,6 @@ import {
 } from 'src/admin/scope/admin-geo-scope';
 import { requireObjectId } from 'src/common/mongo-query';
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import {
   TransactionPort,
   type TransactionToken,
@@ -2905,18 +2908,14 @@ export class OfferService implements OnApplicationBootstrap {
 
   /**
    * A coupon save's Platform activity event, written in the save's run.
-   * `AdminActivityService.appendRequired` still takes a MongoDB session, so the
-   * run's token hands its session over until that service moves behind the
-   * data-access layer (#6402). This is the one reference to `mongoSessionOf`
-   * in this file, the named exception the lint will list when the offer module
-   * joins it (#6463 Part 18). A failed write is not caught: it ends the run.
+   * A failed write is not caught: it ends the run.
    */
   private appendCouponActivity(
     activity: AdminActivityService,
     entry: Parameters<AdminActivityService['appendRequired']>[0],
     tx: TransactionToken,
   ): Promise<void> {
-    return activity.appendRequired(entry, mongoSessionOf(tx));
+    return activity.appendRequiredInTx(entry, tx);
   }
 
   async getCoupon(
@@ -3111,7 +3110,8 @@ export class OfferService implements OnApplicationBootstrap {
 
   async getOfferExtraPoint() {
     // The current GoGoQuest, through the catalogue port (#6463 Part 18).
-    const quest = await this.catalogueRead.findCurrentGgqQuest(new Date());
+    const now = new Date();
+    const quest = await this.catalogueRead.findCurrentGgqQuest(now);
     const tasks = ((quest as any)?.tasks ?? [])
       .filter(
         (task: Partial<QuestTask>) =>
@@ -3176,6 +3176,14 @@ export class OfferService implements OnApplicationBootstrap {
     }
 
     if (effectiveQuestRewardModel((quest as any)?.reward_model) === 'task_v2') {
+      return [];
+    }
+
+    // From the January 2027 GGQ a brand's own extra_point never pays, so a
+    // quest with no task brands shows none. With no current quest (the gap
+    // between GGQs) the clock decides, so December's leftover numbers are
+    // never listed in 2027.
+    if (quest ? questPaysTaskBrandsOnly(quest as any) : taskBrandsOnlyAt(now)) {
       return [];
     }
 

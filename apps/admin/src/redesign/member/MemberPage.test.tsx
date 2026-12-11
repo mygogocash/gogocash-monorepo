@@ -728,6 +728,12 @@ describe("MemberHub", () => {
 /** Where the route tells the frame the member page lives in the menu. */
 const placed = vi.fn();
 
+/**
+ * The member's name as the route publishes it: on every member page it opens
+ * the member's hub (review r2 on #8894, L2).
+ */
+const named = (label: string) => ({ label, href: "/withdraw/user-1" });
+
 function renderRoute({ merge }: { merge?: boolean } = {}) {
   const publish = vi.fn();
   render(
@@ -800,7 +806,7 @@ describe("MemberRoute", () => {
   it("given a loaded member > then the frame's breadcrumb ends with their name, and the mock API shows Sample data", () => {
     h.record = { phase: "ready", source: ready };
     const publish = renderRoute();
-    expect(publish).toHaveBeenLastCalledWith(["Somchai Jaidee"]);
+    expect(publish).toHaveBeenLastCalledWith([named("Somchai Jaidee")]);
     expect(screen.getByText("Sample data")).toBeTruthy();
   });
 
@@ -810,7 +816,7 @@ describe("MemberRoute", () => {
       source: { ...ready, user: { email: "somchai@example.com" } },
     };
     const publish = renderRoute();
-    expect(publish).toHaveBeenLastCalledWith(["user-1"]);
+    expect(publish).toHaveBeenLastCalledWith([named("user-1")]);
     expect(
       screen.getByRole("heading", { level: 1, name: "user-1" }),
     ).toBeTruthy();
@@ -822,7 +828,7 @@ describe("MemberRoute", () => {
     h.search = "section=profile";
     const publish = renderRoute();
     expect(publish).toHaveBeenLastCalledWith([
-      "Somchai Jaidee",
+      named("Somchai Jaidee"),
       "Profile details",
     ]);
   });
@@ -835,8 +841,25 @@ describe("MemberRoute", () => {
       screen.getByRole("heading", { level: 1, name: "Edit profile details" }),
     ).toBeTruthy();
     expect(publish).toHaveBeenLastCalledWith([
-      "Somchai Jaidee",
-      "Profile details",
+      named("Somchai Jaidee"),
+      { label: "Profile details", href: "/withdraw/user-1?section=profile" },
+      "Edit",
+    ]);
+  });
+
+  it("given Edit on a member opened from Withdraw requests > then the linked crumbs keep that list, so the hub still goes back to it", () => {
+    // The hub's back link names the list in `from`. A crumb that dropped it
+    // would open a hub that goes back to GoGoCash users instead (review r3
+    // on #8894, G1).
+    h.record = { phase: "ready", source: ready };
+    h.search = "from=withdraw&section=profile-edit";
+    const publish = renderRoute();
+    expect(publish).toHaveBeenLastCalledWith([
+      { label: "Somchai Jaidee", href: "/withdraw/user-1?from=withdraw" },
+      {
+        label: "Profile details",
+        href: "/withdraw/user-1?from=withdraw&section=profile",
+      },
       "Edit",
     ]);
   });
@@ -852,7 +875,7 @@ describe("MemberRoute", () => {
       screen.getByRole("heading", { level: 1, name: "Benefits and scoring" }),
     ).toBeTruthy();
     expect(publish).toHaveBeenLastCalledWith([
-      "Somchai Jaidee",
+      named("Somchai Jaidee"),
       "Benefits and scoring",
     ]);
   });
@@ -865,7 +888,7 @@ describe("MemberRoute", () => {
       screen.getByRole("heading", { level: 1, name: "Wallet and conversions" }),
     ).toBeTruthy();
     expect(publish).toHaveBeenLastCalledWith([
-      "Somchai Jaidee",
+      named("Somchai Jaidee"),
       "Wallet and conversions",
     ]);
   });
@@ -877,7 +900,10 @@ describe("MemberRoute", () => {
     expect(
       screen.getByRole("heading", { level: 1, name: "Withdrawals" }),
     ).toBeTruthy();
-    expect(publish).toHaveBeenLastCalledWith(["Somchai Jaidee", "Withdrawals"]);
+    expect(publish).toHaveBeenLastCalledWith([
+      named("Somchai Jaidee"),
+      "Withdrawals",
+    ]);
   });
 
   it("given Activity > then board 6A, and the breadcrumb ends Activity", () => {
@@ -887,7 +913,10 @@ describe("MemberRoute", () => {
     expect(
       screen.getByRole("heading", { level: 1, name: "Activity" }),
     ).toBeTruthy();
-    expect(publish).toHaveBeenLastCalledWith(["Somchai Jaidee", "Activity"]);
+    expect(publish).toHaveBeenLastCalledWith([
+      named("Somchai Jaidee"),
+      "Activity",
+    ]);
   });
 
   it("given Login > then board 7A, and the breadcrumb ends Login and tracking history", () => {
@@ -901,7 +930,7 @@ describe("MemberRoute", () => {
       }),
     ).toBeTruthy();
     expect(publish).toHaveBeenLastCalledWith([
-      "Somchai Jaidee",
+      named("Somchai Jaidee"),
       "Login and tracking history",
     ]);
   });
@@ -913,7 +942,10 @@ describe("MemberRoute", () => {
     expect(
       screen.getByRole("heading", { level: 1, name: "Referrals" }),
     ).toBeTruthy();
-    expect(publish).toHaveBeenLastCalledWith(["Somchai Jaidee", "Referrals"]);
+    expect(publish).toHaveBeenLastCalledWith([
+      named("Somchai Jaidee"),
+      "Referrals",
+    ]);
   });
 
   it("given Delete > then board 9A, and the breadcrumb ends Delete personal data", () => {
@@ -924,7 +956,7 @@ describe("MemberRoute", () => {
       screen.getByRole("heading", { level: 1, name: "Delete personal data" }),
     ).toBeTruthy();
     expect(publish).toHaveBeenLastCalledWith([
-      "Somchai Jaidee",
+      named("Somchai Jaidee"),
       "Delete personal data",
     ]);
   });
@@ -1230,7 +1262,7 @@ describe("MemberRoute > Merge two accounts (#4337, board 1A)", () => {
     ).toBeNull();
     expect(more().getAttribute("aria-disabled")).toBe("true");
     expect(more().getAttribute("aria-haspopup")).toBeNull();
-    expect(publish).toHaveBeenLastCalledWith(["Somchai Jaidee"]);
+    expect(publish).toHaveBeenLastCalledWith([named("Somchai Jaidee")]);
     expect(h.replace).not.toHaveBeenCalled();
   });
 
@@ -1379,7 +1411,7 @@ describe("MemberRoute > Merge two accounts (#4337, board 1A)", () => {
       screen.getByRole("link", { name: "Somchai Jaidee" }).getAttribute("href"),
     ).toBe("/withdraw/user-1");
     expect(publish).toHaveBeenLastCalledWith([
-      "Somchai Jaidee",
+      named("Somchai Jaidee"),
       "Merge two accounts",
     ]);
     expect(h.replace).not.toHaveBeenCalled();
@@ -1495,7 +1527,10 @@ describe("MemberRoute > Messages (#5723 slice 2.4)", () => {
     expect(
       screen.getByRole("link", { name: "Somchai Jaidee" }).getAttribute("href"),
     ).toBe("/withdraw/user-1");
-    expect(publish).toHaveBeenLastCalledWith(["Somchai Jaidee", "Messages"]);
+    expect(publish).toHaveBeenLastCalledWith([
+      named("Somchai Jaidee"),
+      "Messages",
+    ]);
     expect(h.replace).not.toHaveBeenCalled();
   });
 });

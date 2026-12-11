@@ -78,6 +78,7 @@ import {
   type WalletAdjustmentEffect,
 } from './wallet-adjustment-command';
 import { WalletsController } from './wallets.controller';
+import { WALLETS_PORT_PROVIDER } from './wallets.mongo.adapter';
 import { WalletsService } from './wallets.service';
 
 /**
@@ -153,6 +154,7 @@ const WITHDRAW_STAND_IN = {
   controllers: [WalletsController],
   providers: [
     WalletsService,
+    WALLETS_PORT_PROVIDER,
     AdminActivityService,
     // #7389: AdminActivityService writes through this port.
     ADMIN_ACTIVITY_PORT_PROVIDER,

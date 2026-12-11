@@ -788,6 +788,14 @@ describeMongo(
           ).toMatchObject({ inventory_quantity: 3, reserved_quantity: 0 });
           expect(await rows('reservations').countDocuments()).toBe(0);
           expect(await rows('attempts').countDocuments()).toBe(0);
+          // #7317: failed stock hold must cancel the pending_payment order rather
+          // than leaving a stray pending order that blocks subsequent checkouts.
+          expect(
+            await rows('orders').countDocuments({ status: 'pending_payment' }),
+          ).toBe(0);
+          expect(
+            await rows('orders').countDocuments({ status: 'cancelled' }),
+          ).toBe(1);
         }
         const variantStock = VARIANT_STOCK[name];
         if (variantStock) {

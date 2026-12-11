@@ -54,51 +54,67 @@ verified; do not assume it matches either.
 GoToTrack path reads from `gogocash` while everything else reads `test`, that
 is a real inconsistency; it has not been traced.
 
-## Production — Railway (cutover done)
+## Production — Cloudflare Workers (web/admin) + Neon Postgres + Railway (API/worker)
 
-Canonical `api` / `app` / `admin.gogocash.co` are **ACTIVE** Railway custom
-domains on the production services. New production builds, emails, callbacks,
-metadata, and deep links must emit only canonical hosts. Live DB is Railway
-Mongo `rs0`. Cloud Run is parked for rollback — see
-[production-cutover-status](./production-cutover-status.md).
+Canonical `api` / `app` / `admin.gogocash.co` are the **ACTIVE** production
+hosts. New production builds, emails, callbacks, metadata, and deep links must
+emit only canonical hosts.
+
+- **Web & Admin:** `https://app.gogocash.co`, apex `https://gogocash.co` / `www`
+  (`gogocash-customer-web`), and `https://admin.gogocash.co` (`gogocash-admin`,
+  OpenNext behind Cloudflare Access) run on **Cloudflare Workers** via Zone
+  Worker Routes, deployed by `.depot/workflows/cloudflare-workers.yml`. The
+  legacy Railway frontend services (`@gogocash/mobile`, `gogocash-admin`) stay
+  warm for rollback during the soak window.
+- **Database:** Live production database is **Neon PostgreSQL 19** (cutover
+  done). Railway Mongo `rs0` is kept warm for rollback.
+- **API & Worker:** `https://api.gogocash.co` (`gogocash-api`) and
+  `gogocash-worker` remain on **Railway** pending Cloudflare Containers cutover
+  (Cloud Run is parked for rollback — see
+  [production-cutover-status](./production-cutover-status.md)).
 
 Legacy `*-beta` aliases (`beta.gogocash.co`, `api-beta.gogocash.co`, `admin-beta.gogocash.co`) are fully retired. All production builds, EAS profiles, and services use exclusively the canonical hostnames below.
 
 ## Canonical hostnames
 
-| Service               | Host                        |
-| --------------------- | --------------------------- |
-| API                   | `https://api.gogocash.co`   |
-| Admin                 | `https://admin.gogocash.co` |
-| Mini App / Expo entry | `https://app.gogocash.co`   |
+| Service               | Host                        | Runtime                             |
+| --------------------- | --------------------------- | ----------------------------------- |
+| API                   | `https://api.gogocash.co`   | Railway (`gogocash-api`)            |
+| Admin                 | `https://admin.gogocash.co` | Cloudflare Worker (`gogocash-admin`)|
+| Mini App / Expo entry | `https://app.gogocash.co`   | Cloudflare Worker (`gogocash-customer-web`) |
 
-Apex `https://gogocash.co` and `www` also serve Railway `@gogocash/mobile`.
+Apex `https://gogocash.co` and `www` also route to Cloudflare Worker
+`gogocash-customer-web`.
 
-## Preview (Railway `preview` env)
+## Preview (`preview` lane)
 
 Primary hosts pair with `webExportEnvGuard` — do **not** point preview fronts at
 `api-staging` while `FRONTEND_URL` is `preview.gogocash.co` (hosted web export fails).
 
-| Railway service          | Host                                            |
-| ------------------------ | ----------------------------------------------- |
-| `gogocash-api-preview`   | `https://api-preview.gogocash.co`               |
-| `gogocash-admin-preview` | `https://admin-preview.gogocash.co`             |
-| `gogocash-app-preview`   | `https://preview.gogocash.co`                   |
-| Admin MCP Worker         | `https://mcp-admin-preview.gogocash.co/mcp`     |
-| `mongo-preview`          | (preview DB only — never the production volume) |
+| Surface / Service        | Host                                            | Runtime                                                   |
+| ------------------------ | ----------------------------------------------- | --------------------------------------------------------- |
+| `gogocash-api-preview`   | `https://api-preview.gogocash.co`               | Railway (`gogocash-api-preview`)                          |
+| `gogocash-admin-preview` | `https://admin-preview.gogocash.co`             | Cloudflare Worker (`gogocash-admin-preview`, Access-gated)|
+| `gogocash-customer-web-preview` | `https://preview.gogocash.co`            | Cloudflare Worker (`gogocash-customer-web-preview`)       |
+| Admin MCP Worker         | `https://mcp-admin-preview.gogocash.co/mcp`     | Cloudflare Worker                                         |
+| Neon preview branch      | (preview Postgres DB — never production)        | Neon PostgreSQL 19 (`mongo-preview` kept warm for rollback)|
 
-These must be **dedicated** services, not the production services forked into
-the preview environment. Shared service IDs cannot do exact-SHA isolation —
-see [deploy-lanes](./deploy-lanes.md) and
+Railway preview services must remain **dedicated** services, not production
+services forked into the preview environment. Shared service IDs cannot do
+exact-SHA isolation — see [deploy-lanes](./deploy-lanes.md) and
 [docs/railway-preview-service-split.md](../../docs/railway-preview-service-split.md).
 
-CI `pre-deploy-verify` and the twice-daily Staging smoke both test these
-`*-preview` / `preview.gogocash.co` addresses. Of the `*-staging` names,
-`app-staging` and `admin-staging` were retired on 25 Nov 2026 and `api-staging`
-is still an alias (see Staging below).
+CI `cloudflare-workers.yml` (preview live-verify), `pre-deploy-verify`, and the
+twice-daily Staging smoke test these `*-preview` / `preview.gogocash.co`
+addresses. Of the `*-staging` names, `app-staging` and `admin-staging` were
+retired on 25 Nov 2026 and `api-staging` is still an alias (see Staging below).
 
-A Cloudflare Worker route on `preview.gogocash.co/*` bypasses Railway entirely
-(stale build, no `x-railway-request-id` header), so it must not exist.
+On 10 Dec 2026 (under the founder-approved Cloudflare migration plan), the
+Cloudflare Zone Worker Route `preview.gogocash.co/*` was attached to
+`gogocash-customer-web-preview` so all four web/admin surfaces run on
+Cloudflare Workers and emit `x-gogocash-worker-commit`. The proxied DNS CNAME
+to Railway `gogocash-app-preview` stays in place for instant route-removal
+rollback during the 7-day soak.
 
 ## Staging
 

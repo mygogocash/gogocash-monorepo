@@ -827,6 +827,8 @@ function forceEnd(pool: pg.Pool): void {
 export interface TestPostgresOptions {
   /** How long `stop` may take; the default is 20 seconds. */
   stopDeadlineMs?: number;
+  /** Optional environment map; defaults to `process.env`. */
+  env?: NodeJS.ProcessEnv;
 }
 
 /**
@@ -836,9 +838,10 @@ export interface TestPostgresOptions {
 export async function startTestPostgres(
   options: TestPostgresOptions = {},
 ): Promise<TestPostgres> {
-  const reason = postgresTestSkipReason();
+  const env = options.env ?? process.env;
+  const reason = postgresTestSkipReason(env);
   if (reason) throw new Error(reason);
-  const external = readExternalUrl(process.env);
+  const external = readExternalUrl(env);
   const source = external !== null ? 'url' : 'local';
   const stopDeadlineMs = options.stopDeadlineMs ?? STOP_DEADLINE_MS;
 

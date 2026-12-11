@@ -1,6 +1,11 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model, PipelineStage, QueryFilter, Types } from 'mongoose';
+import type { Pool } from 'pg';
+
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
 import {
   PosthogPersonDeletionPort,
@@ -604,8 +609,30 @@ function applied(result: {
   return result.matchedCount === 1 ? 'applied' : 'lost';
 }
 
-/** The person-deletion port, on MongoDB, for a module's providers. */
+/** The person-deletion port, switching between MongoDB and Postgres on `DATA_STORE`. */
 export const POSTHOG_PERSON_DELETION_PORT_PROVIDER: Provider = {
   provide: PosthogPersonDeletionPort,
-  useClass: MongoPosthogPersonDeletionAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    model: Model<PosthogPersonDeletionDocument> | undefined,
+  ): PosthogPersonDeletionPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      const { PostgresPosthogPersonDeletionAdapter } =
+        require('./posthog-person-deletion.postgres.adapter') as typeof import('./posthog-person-deletion.postgres.adapter');
+      return new PostgresPosthogPersonDeletionAdapter(pool);
+    }
+    if (!model) {
+      throw new Error(
+        'PosthogPersonDeletion model is required when DATA_STORE is mongo',
+      );
+    }
+    return new MongoPosthogPersonDeletionAdapter(model);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(PosthogPersonDeletion.name), optional: true },
+  ],
 };

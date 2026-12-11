@@ -41,6 +41,8 @@ export type AddSignInStepUpActions = {
   email: string;
   /** The account's phone on this device, shown masked; "" when none. */
   phone: string;
+  /** #3670 s3c-1b: opens this add's return page in Safari/Chrome from LINE's browser. */
+  openLineInExternalBrowser?: () => Promise<boolean>;
   /** A new flow for each opening; it holds the code token and the phone sign-in in memory only. */
   start(sendSms: SendSms): AddSignInStepUpFlow;
 };
@@ -48,6 +50,7 @@ export type AddSignInStepUpActions = {
 type Stage =
   | "loading"
   | "methods"
+  | "openingLine"
   | "password"
   | "emailCode"
   | "phoneCode"
@@ -119,6 +122,9 @@ export function AddSignInStepUpSheet({
   const closedRef = useRef(false);
   // Set while a call runs: a second tap in the same frame starts nothing.
   const inFlightRef = useRef(false);
+  // Set once web LINE begins leaving the page: never unlocks so a rapid second
+  // tap before React commits `stage = "openingLine"` cannot restart the flow.
+  const redirectingRef = useRef(false);
 
   useEffect(() => {
     if (request.support) return;
@@ -156,7 +162,7 @@ export function AddSignInStepUpSheet({
     name: Pending,
     action: () => Promise<StepUpOutcome>,
   ): Promise<StepUpOutcome> => {
-    if (inFlightRef.current) {
+    if (inFlightRef.current || redirectingRef.current) {
       // Starts nothing; the cancelled outcome leaves every caller's state as it is.
       return { cancelled: true, message: "", ok: false };
     }
@@ -164,15 +170,28 @@ export function AddSignInStepUpSheet({
     setPending(name);
     setAlert(null);
     let outcome: StepUpOutcome;
+    let redirecting = false;
     try {
       outcome = await action();
+      redirecting = outcome.ok && outcome.redirecting === true;
+      if (redirecting) {
+        redirectingRef.current = true;
+      }
     } finally {
-      inFlightRef.current = false;
+      if (!redirecting) {
+        inFlightRef.current = false;
+      }
     }
-    setPending(null);
+    if (!redirecting) {
+      setPending(null);
+    }
     // The member closed the sheet while this ran: the outcome goes nowhere.
     if (closedRef.current) return outcome;
     if (outcome.ok) {
+      if (redirecting) {
+        setStage("openingLine");
+        return outcome;
+      }
       if (outcome.proof) {
         playHaptic("saveLanded");
         onProven(outcome.proof);
@@ -347,7 +366,7 @@ export function AddSignInStepUpSheet({
           {tc(STEP_UP_BODY_COPY[request.purpose])}
         </GText>
       ) : null}
-      {request.again && stage !== "support" ? (
+      {request.again && stage !== "support" && stage !== "openingLine" ? (
         <FieldAlert text={tc(COPY.stepUpAgain)} />
       ) : null}
       {stage === "loading" ? (
@@ -372,6 +391,17 @@ export function AddSignInStepUpSheet({
               testID={`step-up-method-${method}`}
             />
           ))}
+        </View>
+      ) : null}
+      {stage === "openingLine" ? (
+        <View style={styles.body} testID="step-up-opening-line">
+          <ActivityIndicator
+            accessibilityLabel={tc(COPY.stepUpOpeningLine)}
+            color={g.ink3}
+          />
+          <GText color={g.ink2} size={14}>
+            {tc(COPY.stepUpOpeningLine)}
+          </GText>
         </View>
       ) : null}
       {stage === "password" ? (
@@ -430,6 +460,13 @@ export function AddSignInStepUpSheet({
                 : socialLinkFailureCopy.UNSUPPORTED_PLATFORM,
             )}
           </GText>
+          {elsewhere === "line" && actions.openLineInExternalBrowser ? (
+            <GuideButton
+              label={tc(COPY.stepUpOpenInBrowser)}
+              onPress={() => void actions.openLineInExternalBrowser?.()}
+              testID="step-up-open-in-browser"
+            />
+          ) : null}
           {/* #3670 s3a (D19): a member who cannot confirm here can still reach support. */}
           <GuideButton
             kind="outline"

@@ -25,21 +25,54 @@
  * Usage:
  *   MONGO_URI='<uri>' npm run reconcile:referral-attribution:dry
  *   MONGO_URI='<uri>' npm run reconcile:referral-attribution:apply
+ *   DATA_STORE=postgres POSTGRES_URL='<uri>' npm run reconcile:referral-attribution:dry
+ *   DATA_STORE=postgres POSTGRES_URL='<uri>' npm run reconcile:referral-attribution:apply
  *
  * Default is a dry run. `--dry-run` beats `--apply`.
  */
 
 import 'dotenv/config';
-import mongoose, { Types } from 'mongoose';
+import mongoose, { type Connection } from 'mongoose';
+import type { Pool } from 'pg';
 
-import { normalizeReferralCode } from '../src/common/referral-code';
+import { postgresTransactionClient } from '../src/data-access/postgres/transaction.postgres.adapter';
 import {
-  type ReferralReconcileSummary,
-  reconcileReferralAttribution,
-} from '../src/user/referral-reconcile';
-import { advanceReferralMemberSteps } from '../src/user/referral-step-advance';
+  QuestOutbox,
+  QuestOutboxSchema,
+} from '../src/quest-task-engine/schemas/quest-outbox.schema';
+import { type ReferralReconcileSummary } from '../src/user/referral-reconcile';
+import { MongoReferralReconcileAdapter } from '../src/user/referral-reconcile.mongo.adapter';
+import type { ReferralReconcilePort } from '../src/user/referral-reconcile.port';
+import { PostgresReferralReconcileAdapter } from '../src/user/referral-reconcile.postgres.adapter';
+import { executeReferralReconcile } from '../src/user/referral-reconcile.service';
+import {
+  ReferralClaim,
+  ReferralClaimSchema,
+} from '../src/user/schemas/referral-claim.schema';
+import {
+  ReferralFunnelDay,
+  ReferralFunnelDaySchema,
+} from '../src/user/schemas/referral-funnel-day.schema';
+import {
+  ReferralVisit,
+  ReferralVisitSchema,
+} from '../src/user/schemas/referral-visit.schema';
+import { User, UserSchema } from '../src/user/schemas/user.schema';
+import {
+  createScriptPgPool,
+  redactPgUri,
+  resolveScriptDataStore,
+} from './pg-script-client';
 
 export type ReferralReconcileOptions = { apply: boolean; limit: number };
+
+export type ReferralReconcileRunResult = {
+  summary: ReferralReconcileSummary;
+  steps: {
+    examined: number;
+    stepsClaimed: number;
+  };
+};
 
 export function parseReferralReconcileOptions(
   argv: readonly string[],
@@ -52,171 +85,135 @@ export function parseReferralReconcileOptions(
   };
 }
 
-async function main(): Promise<void> {
-  const options = parseReferralReconcileOptions(process.argv.slice(2));
-  const uri = process.env.MONGO_URI;
+/**
+ * Executes attribution repair and forward step advancement through any
+ * {@link ReferralReconcilePort} and emits count-only PDPA-safe output.
+ */
+export async function runReconcileReferralAttributionWithPort(
+  port: ReferralReconcilePort,
+  options: ReferralReconcileOptions,
+  io?: { log?: (line: string) => void },
+): Promise<ReferralReconcileRunResult> {
+  const log = io?.log ?? ((line: string) => console.log(line));
+  const { credited: summary, steps } = await executeReferralReconcile(port, {
+    apply: options.apply,
+    limit: options.limit,
+  });
+
+  const mode = options.apply ? 'applied' : 'dry run';
+  log(
+    `[reconcile-referral-attribution] ${mode} — examined ${summary.examined}, ` +
+      `creditable ${summary.creditable}, credited ${summary.credited}, ` +
+      `unknown code ${summary.unknownCode}, self-referral ${summary.selfReferral}, ` +
+      `referral loop ${summary.referralCycle}, ` +
+      `already referred ${summary.alreadyReferred}`,
+  );
+  log(
+    `[reconcile-referral-attribution] ${mode} — forward funnel: ` +
+      `${steps.examined} invited friends examined, ${steps.stepsClaimed} steps claimed`,
+  );
+  if (!options.apply && summary.creditable > 0) {
+    log('Nothing was written. Re-run with --apply to credit these inviters.');
+  }
+
+  return { summary, steps };
+}
+
+/**
+ * Runs referral attribution reconciliation directly against a PostgreSQL pool.
+ */
+export async function runReconcileReferralAttributionPostgres(
+  pool: Pool,
+  options: ReferralReconcileOptions,
+  config?: { schema?: string; log?: (line: string) => void },
+): Promise<ReferralReconcileRunResult> {
+  const client = await postgresTransactionClient.open(pool);
+  const port = new PostgresReferralReconcileAdapter(client, config?.schema);
+  return runReconcileReferralAttributionWithPort(port, options, {
+    log: config?.log,
+  });
+}
+
+function buildMongoReconcilePort(
+  connection: Connection,
+): MongoReferralReconcileAdapter {
+  const userModel = connection.model(User.name, UserSchema);
+  const visitModel = connection.model(ReferralVisit.name, ReferralVisitSchema);
+  const claimModel = connection.model(ReferralClaim.name, ReferralClaimSchema);
+  const funnelModel = connection.model(
+    ReferralFunnelDay.name,
+    ReferralFunnelDaySchema,
+  );
+  const questOutboxModel = connection.model(
+    QuestOutbox.name,
+    QuestOutboxSchema,
+  );
+  return new MongoReferralReconcileAdapter(
+    connection,
+    userModel as never,
+    visitModel as never,
+    claimModel as never,
+    funnelModel as never,
+    questOutboxModel as never,
+  );
+}
+
+/**
+ * CLI entrypoint dispatching between MongoDB and PostgreSQL based on
+ * `DATA_STORE` (`mongo` default, or `postgres` with `POSTGRES_URL`).
+ */
+export async function runReconcileReferralAttributionCli(
+  argv: readonly string[] = process.argv.slice(2),
+  env: Readonly<Record<string, string | undefined>> = process.env,
+  io?: { log?: (line: string) => void },
+): Promise<ReferralReconcileRunResult> {
+  const store = resolveScriptDataStore(env);
+  const options = parseReferralReconcileOptions(argv);
+
+  if (store === 'postgres') {
+    const pool = createScriptPgPool(env.POSTGRES_URL ?? '', {
+      applicationName: 'gogocash-reconcile-referral-attribution',
+    });
+    try {
+      await pool.query('SELECT 1');
+      return await runReconcileReferralAttributionPostgres(pool, options, {
+        log: io?.log,
+      });
+    } finally {
+      await pool.end().catch(() => undefined);
+    }
+  }
+
+  const uri = env.MONGO_URI?.trim();
   if (!uri) {
     throw new Error('MONGO_URI is required.');
   }
 
-  await mongoose.connect(uri);
+  const connection = await mongoose
+    .createConnection(uri, {
+      autoIndex: false,
+      autoCreate: false,
+      serverSelectionTimeoutMS: 15_000,
+    })
+    .asPromise();
   try {
-    const db = mongoose.connection.db;
-    if (!db) throw new Error('No database handle after connect.');
-
-    const users = db.collection('users');
-    const visits = db.collection('referralvisits');
-    const claims = db.collection('referralclaims');
-    // A manual repair queues the inviter's join points exactly as the nightly
-    // one does. Without it, running this by hand recreates the very gap the
-    // reconciler was changed to close.
-    const questOutbox = db.collection('quest_outbox');
-
-    const summary: ReferralReconcileSummary =
-      await reconcileReferralAttribution(
-        {
-          claimModel: {
-            create: (doc) =>
-              claims.insertOne({ ...doc, createdAt: new Date() }),
-          },
-          /*
-           * A link can carry either shape: a six-character code, or the
-           * inviter's raw id from the older `?referral_id=` links. Both are
-           * still in circulation, so both have to resolve or the older half of
-           * the funnel silently reconciles to nobody.
-           */
-          resolveCode: async (code) => {
-            const raw = code.trim();
-            if (Types.ObjectId.isValid(raw) && raw.length === 24) {
-              const byId = await users.findOne(
-                { _id: new Types.ObjectId(raw) },
-                { projection: { _id: 1 } },
-              );
-              return byId ? String(byId._id) : null;
-            }
-            const normalized = normalizeReferralCode(raw);
-            if (!normalized) return null;
-            const owner = await users.findOne(
-              { referral_code: normalized },
-              { projection: { _id: 1 } },
-            );
-            return owner ? String(owner._id) : null;
-          },
-          userModel: {
-            find: (filter) => ({
-              limit: (count: number) => ({
-                lean: () => ({
-                  exec: () => users.find(filter).limit(count).toArray(),
-                }),
-              }),
-            }),
-            // The loop guard's walk (#2608): the member's id and inviter only.
-            findById: (id) => ({
-              select: () => ({
-                lean: () => ({
-                  exec: () =>
-                    users.findOne(
-                      { _id: id as Types.ObjectId },
-                      { projection: { _id: 1, referred_by: 1 } },
-                    ),
-                }),
-              }),
-            }),
-            updateOne: (filter, update) => users.updateOne(filter, update),
-          },
-          questOutboxModel: {
-            updateOne: (filter, update, options) =>
-              questOutbox.updateOne(filter, update, options),
-          },
-          visitModel: {
-            find: (filter) => ({
-              lean: () => ({ exec: () => visits.find(filter).toArray() }),
-              limit: (count: number) => ({
-                lean: () => ({
-                  exec: () => visits.find(filter).limit(count).toArray(),
-                }),
-              }),
-            }),
-          },
-        },
-        { apply: options.apply, limit: options.limit },
-      );
-
-    /*
-     * The forward half. Each of these moments lives in a different module —
-     * phone verification, the affiliate mint, the payout worker — so the
-     * funnel reads their state rather than being hooked into all three. That
-     * keeps it entirely downstream of the money paths it describes, and it
-     * fills in every friend who converted before any of this existed.
-     */
-    const steps = await advanceReferralMemberSteps(
-      {
-        friendState: async (friendId) => {
-          const [member, activation, conversion] = await Promise.all([
-            users.findOne(
-              { _id: friendId },
-              { projection: { verified_phone_e164: 1 } },
-            ),
-            db.collection('affiliate_mint_reservations').findOne({
-              status: { $in: ['provider_succeeded', 'committed'] },
-              user_id: friendId,
-            }),
-            db.collection('conversions').findOne({
-              conversion_status: { $in: ['approved', 'paid'] },
-              user_id: friendId,
-            }),
-          ]);
-          return {
-            activated: Boolean(activation),
-            conversionApproved: Boolean(conversion),
-            phoneVerified: Boolean(
-              (member as { verified_phone_e164?: unknown } | null)
-                ?.verified_phone_e164,
-            ),
-          };
-        },
-        funnelModel: {
-          updateOne: (filter, update, opts) =>
-            db
-              .collection('referralfunneldays')
-              .updateOne(filter, update, opts ?? {}),
-        },
-        visitModel: {
-          distinct: (field, filter) => visits.distinct(field, filter),
-          find: (filter) => ({
-            lean: () => ({ exec: () => visits.find(filter).toArray() }),
-          }),
-          updateMany: (filter, update) => visits.updateMany(filter, update),
-        },
-      },
-      { apply: options.apply },
-    );
-
-    const mode = options.apply ? 'applied' : 'dry run';
-    console.log(
-      `[reconcile-referral-attribution] ${mode} — examined ${summary.examined}, ` +
-        `creditable ${summary.creditable}, credited ${summary.credited}, ` +
-        `unknown code ${summary.unknownCode}, self-referral ${summary.selfReferral}, ` +
-        `referral loop ${summary.referralCycle}, ` +
-        `already referred ${summary.alreadyReferred}`,
-    );
-    console.log(
-      `[reconcile-referral-attribution] ${mode} — forward funnel: ` +
-        `${steps.examined} invited friends examined, ${steps.stepsClaimed} steps claimed`,
-    );
-    if (!options.apply && summary.creditable > 0) {
-      console.log(
-        'Nothing was written. Re-run with --apply to credit these inviters.',
-      );
-    }
+    const port = buildMongoReconcilePort(connection as unknown as Connection);
+    return await runReconcileReferralAttributionWithPort(port, options, io);
   } finally {
-    await mongoose.disconnect();
+    await connection.close().catch(() => undefined);
   }
 }
 
 if (require.main === module) {
-  main().catch((error: unknown) => {
-    console.error('[reconcile-referral-attribution]', error);
+  void runReconcileReferralAttributionCli(
+    process.argv.slice(2),
+    process.env,
+  ).catch((error) => {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(
+      '[reconcile-referral-attribution]',
+      redactPgUri(message, process.env.POSTGRES_URL),
+    );
     process.exitCode = 1;
   });
 }

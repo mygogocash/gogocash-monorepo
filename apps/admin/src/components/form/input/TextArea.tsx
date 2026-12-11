@@ -1,5 +1,7 @@
 import React from "react";
 
+import { isClassicSkinOn, SKIN_FOCUS } from "@/redesign/classicSkin";
+
 interface TextareaProps {
   id?: string;
   placeholder?: string; // Placeholder text
@@ -44,6 +46,8 @@ const TextArea: React.FC<TextareaProps> = ({
   } else {
     textareaClasses += ` bg-transparent text-gray-800 border-gray-300 focus:border-brand-300 focus:ring-3 focus:ring-brand-500/10 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:focus:border-brand-800`;
   }
+  // The classic skin adds the kit's focus ring (src/redesign/classicSkin.ts).
+  if (isClassicSkinOn()) textareaClasses += ` ${SKIN_FOCUS}`;
 
   return (
     <div className="relative">

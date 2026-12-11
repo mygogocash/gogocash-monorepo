@@ -21,7 +21,6 @@ import {
 } from '@gogocash/contracts';
 
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import { TransactionPort } from 'src/data-access/transaction.port';
 import type { AdminActor } from '../activity/admin-activity.actor';
 import {
@@ -208,10 +207,9 @@ export class RewardKeyReleaseService {
           tx,
         );
         // 4. Its Platform activity row, in the same transaction.
-        // `appendRequired` still takes a MongoDB session (#6402): the run's.
-        await this.adminActivity.appendRequired(
+        await this.adminActivity.appendRequiredInTx(
           releasedActivity(String(releaseId), refusal, actor, reason),
-          mongoSessionOf(tx),
+          tx,
         );
         answer.value = {
           key,

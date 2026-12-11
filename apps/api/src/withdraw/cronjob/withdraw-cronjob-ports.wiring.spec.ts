@@ -41,10 +41,9 @@ const declaredTokensOf = (type: object): unknown[] =>
  * ports, not the models.
  */
 describe('withdraw cronjob ports wiring (#6405 Part 18)', () => {
-  it('the cronjob provider puts the Mongo adapter under WithdrawCronjobPort', () => {
-    expect(WITHDRAW_CRONJOB_PORT_PROVIDER).toEqual({
+  it('the cronjob provider registers WithdrawCronjobPort via FactoryProvider', () => {
+    expect(WITHDRAW_CRONJOB_PORT_PROVIDER).toMatchObject({
       provide: WithdrawCronjobPort,
-      useClass: MongoWithdrawCronjobAdapter,
     });
   });
 
@@ -103,10 +102,9 @@ describe('withdraw cronjob ports wiring (#6405 Part 18)', () => {
     ).resolves.toEqual([]);
   });
 
-  it('WithdrawModule provides PartnerRereadHealthService and the Mongo adapter under PartnerRereadHealthPort', () => {
-    expect(PARTNER_REREAD_HEALTH_PORT_PROVIDER).toEqual({
+  it('WithdrawModule provides PartnerRereadHealthService and registers PartnerRereadHealthPort via FactoryProvider', () => {
+    expect(PARTNER_REREAD_HEALTH_PORT_PROVIDER).toMatchObject({
       provide: PartnerRereadHealthPort,
-      useClass: MongoPartnerRereadHealthAdapter,
     });
     expect(providersOf(WithdrawModule)).toEqual(
       expect.arrayContaining([

@@ -14,6 +14,7 @@ import { Offer } from 'src/offer/entities/offer.entity';
 import { OfferSchema } from 'src/offer/schemas/offer.schema';
 import { OfferPendingReviewAlertService } from 'src/ops-alert/offer-pending-review-alert.service';
 import { PointService } from 'src/point/point.service';
+import { REFERRAL_PROGRAMME_PORT_PROVIDER } from 'src/point/referral-programme.mongo.adapter';
 import { ReferralProgrammeService } from 'src/point/referral-programme.service';
 import { Point, PointSchema } from 'src/point/schemas/point.schema';
 import { Quest, QuestSchema } from 'src/point/schemas/quest.schema';
@@ -155,6 +156,7 @@ let journalRequired = true;
     // Production injects this through PointModule. The read needs the two
     // models only; the activity log is optional and this path never writes it.
     ReferralProgrammeService,
+    REFERRAL_PROGRAMME_PORT_PROVIDER,
     TasksService,
     TASKS_PORT_PROVIDER,
     {

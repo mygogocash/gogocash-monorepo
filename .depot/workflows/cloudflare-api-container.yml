@@ -1,0 +1,533 @@
+name: Cloudflare API Container CD
+
+# Automated Cloudflare Containers delivery for the GoGoCash NestJS API & worker
+# (packages/api-container + apps/api/Dockerfile):
+#   - Preview:    gogocash-api-preview -> https://api-cf-preview.gogocash.co
+#   - Production: gogocash-api         -> https://api-cf-prod.gogocash.co
+#   - Worker:     gogocash-worker      -> https://worker-cf-prod.gogocash.co (status only; public HTTP 404)
+#
+# Manual workflow_dispatch from main, preview, or production only. Never
+# triggered by pull_request so Cloudflare Containers credentials and
+# managed-registry push tokens stay unreachable from PR branches.
+#
+# Checked-in packages/api-container/wrangler.jsonc stays route-free and
+# secret-free (enforced by @gogocash/api-container tests); ephemeral lane
+# configs and short-lived registry credentials live only under $RUNNER_TEMP.
+# Single-owner scheduler brakes (CRON_ENABLED=false, TELEGRAM_POLLER_ENABLED=false,
+# SCHEDULER_LOCK_ENABLED=1) stay pinned on every API container deploy; the worker
+# lane enables crons only when explicitly passed enable_crons=true.
+
+on:
+  workflow_dispatch:
+    inputs:
+      lane:
+        description: "Target Cloudflare Containers lane (preview, production, or worker)"
+        required: true
+        default: preview
+        type: choice
+        options:
+          - preview
+          - production
+          - worker
+      keep_warm:
+        description: "Enable 4-minute scheduled keep-warm ping (always enabled for worker lane)"
+        required: false
+        default: false
+        type: boolean
+      enable_crons:
+        description: "Worker lane only: enable CRON_ENABLED=true (ignored on preview and production API lanes)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-api-container-${{ inputs.lane }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy API Container (${{ inputs.lane }})
+    if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/preview' || github.ref == 'refs/heads/production')
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+          package-manager-cache: false
+      - name: Hidden code (before anything executes)
+        run: node scripts/check-hidden-code.mjs
+
+      - uses: ./.depot/actions/setup-node-monorepo
+
+      - name: Guard required Cloudflare Containers credentials
+        env:
+          LANE: ${{ inputs.lane }}
+          REF_NAME: ${{ github.ref_name }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_CONTAINERS_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          case "$LANE" in
+            preview|production|worker) ;;
+            *)
+              echo "::error::Unsupported Cloudflare API Container lane: ${LANE} (expected preview, production, or worker)."
+              exit 1
+              ;;
+          esac
+          if [ "$LANE" = "worker" ]; then
+            if [ "$REF_NAME" != "main" ] && [ "$REF_NAME" != "production" ]; then
+              echo "::error::Manual Cloudflare Worker Container deploy must run from 'main' or 'production', not '${REF_NAME}'."
+              exit 1
+            fi
+          elif [ "$REF_NAME" != "main" ] && [ "$REF_NAME" != "$LANE" ]; then
+            echo "::error::Manual Cloudflare API Container deploy for lane '${LANE}' must run from 'main' or '${LANE}', not '${REF_NAME}'."
+            exit 1
+          fi
+          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Missing required Cloudflare secret: ${name} (scoped to cloudflare-api-container.yml)."
+              exit 1
+            fi
+          done
+          if ! printf '%s' "$CLOUDFLARE_ACCOUNT_ID" | grep -Eq '^[0-9a-f]{32}$'; then
+            echo "::error::CLOUDFLARE_ACCOUNT_ID must be a 32-character lowercase hex Cloudflare account ID."
+            exit 1
+          fi
+          echo "Cloudflare Containers credentials present for ${LANE}; values omitted."
+
+      - name: Run @gogocash/api-container pre-deploy gate
+        run: |
+          set -euo pipefail
+          npm run typecheck -w @gogocash/api-container
+          npm run lint:ci -w @gogocash/api-container
+          npm run test -w @gogocash/api-container
+
+      - uses: depot/setup-action@15c09a5f77a0840ad4bce955686522a257853461 # v1.7.1
+
+      - name: Build and push API container image via Depot
+        id: build_image
+        env:
+          LANE: ${{ inputs.lane }}
+          COMMIT_SHA: ${{ github.sha }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_CONTAINERS_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$COMMIT_SHA" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error::GITHUB_SHA must be a full 40-character lowercase hex commit SHA."
+            exit 1
+          fi
+
+          if [ "$LANE" = "production" ]; then
+            image_repo="gogocash-api"
+          elif [ "$LANE" = "worker" ]; then
+            image_repo="gogocash-worker"
+          else
+            image_repo="gogocash-api-preview"
+          fi
+
+          docker_cfg="$(mktemp -d "${RUNNER_TEMP}/cf-container-docker-XXXXXX")"
+          meta_file="${RUNNER_TEMP}/cf-container-build-meta-${LANE}.json"
+          chmod 700 "$docker_cfg"
+          trap 'rm -rf "$docker_cfg" "$meta_file"' EXIT
+
+          # Mint a 15-minute Cloudflare managed-registry JWT and write config.json
+          # strictly mode 0600 inside $RUNNER_TEMP without printing any secret byte.
+          ./node_modules/.bin/wrangler containers registries credentials registry.cloudflare.com \
+            --push --pull --expiration-minutes 15 --json \
+            | DOCKER_CFG_FILE="${docker_cfg}/config.json" node --input-type=module -e '
+              import fs from "node:fs";
+              const parsed = JSON.parse(fs.readFileSync(0, "utf8"));
+              const username = String(parsed.username ?? "").trim();
+              const password = String(parsed.password ?? "").trim();
+              if (!username || !password) {
+                throw new Error("Wrangler registry credentials response missing username or password");
+              }
+              const auth = Buffer.from(`${username}:${password}`, "utf8").toString("base64");
+              fs.writeFileSync(
+                process.env.DOCKER_CFG_FILE,
+                `${JSON.stringify({ auths: { "registry.cloudflare.com": { auth } } }, null, 2)}\n`,
+                { mode: 0o600 },
+              );
+            '
+
+          image_ref="registry.cloudflare.com/${CLOUDFLARE_ACCOUNT_ID}/${image_repo}:${COMMIT_SHA}"
+          # --no-cache avoids reusing build-step layers from shared project 8jr212srbj (#7011).
+          DOCKER_CONFIG="$docker_cfg" depot build \
+            --project 8jr212srbj \
+            --no-cache \
+            --platform linux/amd64 \
+            -f apps/api/Dockerfile \
+            -t "$image_ref" \
+            --push \
+            --metadata-file "$meta_file" \
+            .
+
+          image_digest="$(jq -r '."containerimage.digest" // empty' "$meta_file" | tr '[:upper:]' '[:lower:]')"
+          if ! printf '%s' "$image_digest" | grep -Eq '^sha256:[0-9a-f]{64}$'; then
+            echo "::error::Depot build metadata did not return a valid sha256 digest (got: ${image_digest:-empty})."
+            exit 1
+          fi
+          echo "image_digest=${image_digest}" >> "$GITHUB_OUTPUT"
+          echo "Pushed API container image ${image_repo}:${COMMIT_SHA} (${image_digest}) to registry.cloudflare.com."
+
+      - name: Record prior active Worker version for rollback
+        id: prior
+        env:
+          LANE: ${{ inputs.lane }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_CONTAINERS_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          if [ "$LANE" = "production" ]; then
+            worker_name="gogocash-api"
+          elif [ "$LANE" = "worker" ]; then
+            worker_name="gogocash-worker"
+          else
+            worker_name="gogocash-api-preview"
+          fi
+          err_file="${RUNNER_TEMP}/wrangler-deployments-err.txt"
+          out_file="${RUNNER_TEMP}/wrangler-deployments-out.json"
+          trap 'rm -f "$err_file" "$out_file"' EXIT
+
+          if ./node_modules/.bin/wrangler deployments list --name "$worker_name" --json >"$out_file" 2>"$err_file"; then
+            prior_version="$(jq -r '.[-1].versions[0].version_id // empty' "$out_file")"
+            if printf '%s' "$prior_version" | grep -Eq '^[0-9a-f-]{36}$'; then
+              echo "prior_version_id=${prior_version}" >> "$GITHUB_OUTPUT"
+              echo "Recorded prior active Worker version for ${worker_name}: ${prior_version}"
+            else
+              echo "prior_version_id=" >> "$GITHUB_OUTPUT"
+              echo "No prior active Worker version found for ${worker_name} (empty deployment history)."
+            fi
+          elif grep -qiE '10007|not found|does not exist|script.*not.*found' "$err_file"; then
+            echo "prior_version_id=" >> "$GITHUB_OUTPUT"
+            echo "Worker ${worker_name} does not exist yet (initial deployment)."
+          else
+            echo "::error::Failed to query prior Worker version for ${worker_name}; refusing to deploy without rollback target."
+            cat "$err_file" >&2
+            exit 1
+          fi
+
+      - name: Deploy Cloudflare API Container Worker
+        id: deploy_worker
+        env:
+          LANE: ${{ inputs.lane }}
+          KEEP_WARM: ${{ inputs.keep_warm }}
+          ENABLE_CRONS: ${{ inputs.enable_crons }}
+          COMMIT_SHA: ${{ github.sha }}
+          IMAGE_DIGEST: ${{ steps.build_image.outputs.image_digest }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_CONTAINERS_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          npm run build -w @gogocash/api-container
+          test -f packages/api-container/dist/worker.js
+
+          cfg_path="${RUNNER_TEMP}/wrangler-api-${LANE}.json"
+          deploy_log="${RUNNER_TEMP}/wrangler-deploy-${LANE}.log"
+          trap 'rm -f "$cfg_path" "$deploy_log"' EXIT
+
+          CFG_PATH="$cfg_path" node --input-type=module -e '
+            import fs from "node:fs";
+            import path from "node:path";
+            const lane = process.env.LANE;
+            if (lane !== "preview" && lane !== "production" && lane !== "worker") {
+              throw new Error(`Unsupported lane: ${lane}`);
+            }
+            const isProd = lane === "production";
+            const isWorker = lane === "worker";
+            const workerName = isWorker
+              ? "gogocash-worker"
+              : isProd
+                ? "gogocash-api"
+                : "gogocash-api-preview";
+            const containerAppName = `${workerName}-do`;
+            const accountId = (process.env.CLOUDFLARE_ACCOUNT_ID ?? "").trim();
+            const commitSha = (process.env.COMMIT_SHA ?? "").trim().toLowerCase();
+            const imageDigest = (process.env.IMAGE_DIGEST ?? "").trim().toLowerCase();
+            if (!/^sha256:[0-9a-f]{64}$/.test(imageDigest)) {
+              throw new Error(`Invalid or missing IMAGE_DIGEST: ${imageDigest}`);
+            }
+            const keepWarm = isWorker || process.env.KEEP_WARM === "true";
+            const enableCrons = isWorker && process.env.ENABLE_CRONS === "true";
+            const cfg = {
+              name: workerName,
+              main: path.resolve("packages/api-container/dist/worker.js"),
+              compatibility_date: "2026-11-01",
+              workers_dev: false,
+              preview_urls: false,
+              observability: { enabled: true },
+              durable_objects: {
+                bindings: [{ name: "API_CONTAINER", class_name: "ApiContainer" }],
+              },
+              exports: {
+                ApiContainer: {
+                  type: "durable-object",
+                  storage: "sqlite",
+                  container: containerAppName,
+                },
+              },
+              containers: [
+                {
+                  name: containerAppName,
+                  class_name: "ApiContainer",
+                  scheduling_policy: "durable_object",
+                  images: {
+                    api: {
+                      image: `registry.cloudflare.com/${accountId}/${workerName}@${imageDigest}`,
+                    },
+                  },
+                },
+              ],
+              triggers: { crons: keepWarm ? ["*/4 * * * *"] : [] },
+              vars: {
+                API_CONTAINER_ROLE: isWorker ? "worker" : "api",
+                API_CONTAINER_INSTANCE_TYPE: "standard-1",
+                API_CONTAINER_IMAGE_DIGEST: imageDigest,
+                API_CONTAINER_POOL_SIZE: "1",
+                API_CONTAINER_KEEP_WARM: keepWarm ? "1" : "0",
+                API_CONTAINER_INACTIVITY_TIMEOUT_MS: isWorker ? "1800000" : "600000",
+                API_CONTAINER_READY_TIMEOUT_MS: "60000",
+                WORKER_COMMIT: commitSha,
+                CLOUDFLARE_DEPLOYMENT_ENVIRONMENT: isWorker ? "production" : lane,
+                CLOUDFLARE_GIT_COMMIT_SHA: commitSha,
+                CLOUDFLARE_SERVICE_NAME: workerName,
+                // Single-owner scheduler rule (knowledge/delivery/kill-switches.md):
+                // API containers must never run crons or Telegram polling; worker lane
+                // enables crons only when explicitly requested via enable_crons=true.
+                CRON_ENABLED: "false",
+                TELEGRAM_POLLER_ENABLED: "false",
+                SCHEDULER_LOCK_ENABLED: "1",
+                ...(enableCrons ? { CRON_ENABLED: "true" } : {}),
+              },
+            };
+            fs.writeFileSync(process.env.CFG_PATH, `${JSON.stringify(cfg, null, 2)}\n`, { mode: 0o600 });
+          '
+
+          if ! ./node_modules/.bin/wrangler deploy --config "$cfg_path" 2>&1 | tee "$deploy_log"; then
+            if grep -qi "Container application settings were not fully applied" "$deploy_log"; then
+              echo "Retrying wrangler deploy once to finish applying Durable Object-managed Container settings..."
+              ./node_modules/.bin/wrangler deploy --config "$cfg_path"
+            else
+              exit 1
+            fi
+          fi
+
+      - name: Verify live Cloudflare API Container
+        env:
+          LANE: ${{ inputs.lane }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$LANE" = "production" ]; then
+            origin="https://api-cf-prod.gogocash.co"
+          elif [ "$LANE" = "worker" ]; then
+            origin="https://worker-cf-prod.gogocash.co"
+          else
+            origin="https://api-cf-preview.gogocash.co"
+          fi
+          headers_file="${RUNNER_TEMP}/cf-api-headers.txt"
+          body_file="${RUNNER_TEMP}/cf-api-body.json"
+          trap 'rm -f "$headers_file" "$body_file"' EXIT
+
+          # 1. Confirm Worker harness rolled out to the exact commit (without starting a container yet).
+          # Fresh container image uploads can take ~60-90s to propagate globally to the
+          # Durable Object isolate, so allow up to 120s (30 x 4s) before triggering auto-rollback.
+          worker_ok=0
+          for attempt in $(seq 1 30); do
+            code="$(curl -sS -D "$headers_file" -o "$body_file" -w '%{http_code}' --max-time 20 \
+              "${origin}/__container/status?cb=${attempt}-$(date -u +%s)" 2>/dev/null || echo 000)"
+            live_commit="$(jq -r '.workerCommit // empty' "$body_file" 2>/dev/null || true)"
+            hdr_commit="$(awk 'tolower($1)=="x-gogocash-container-worker-commit:" { gsub("\r",""); print $2; exit }' "$headers_file" 2>/dev/null || true)"
+            if [ "$code" = "200" ] && [ "$live_commit" = "$COMMIT_SHA" ] && [ "$hdr_commit" = "$COMMIT_SHA" ]; then
+              worker_ok=1
+              echo "Worker status verified on ${origin} (workerCommit=${live_commit}, attempt ${attempt})."
+              break
+            fi
+            echo "status try ${attempt}/30: http=${code} body_commit=${live_commit:-none} hdr_commit=${hdr_commit:-none}"
+            sleep 4
+          done
+          if [ "$worker_ok" -ne 1 ]; then
+            echo "::error::${origin}/__container/status did not report workerCommit=${COMMIT_SHA}"
+            exit 1
+          fi
+
+          # 2. Wait for the new container image to roll out and boot.
+          if [ "$LANE" = "worker" ]; then
+            # Worker container must report role=worker on /__container/status,
+            # refuse public HTTP routes with 404 WORKER_HTTP_DISABLED, and
+            # reach running=true once the */4 keep-warm cron starts dist/worker.
+            role_val="$(jq -r '.role // empty' "$body_file" 2>/dev/null || true)"
+            if [ "$role_val" != "worker" ]; then
+              echo "::error::Expected ${origin}/__container/status role=worker, got '${role_val:-empty}'"
+              exit 1
+            fi
+            blocked_ok=0
+            for attempt in $(seq 1 5); do
+              blocked_code="$(curl -sS -o "$body_file" -w '%{http_code}' --max-time 20 "${origin}/health" 2>/dev/null || echo 000)"
+              blocked_err="$(jq -r '.error // empty' "$body_file" 2>/dev/null || true)"
+              if [ "$blocked_code" = "404" ] && [ "$blocked_err" = "WORKER_HTTP_DISABLED" ]; then
+                blocked_ok=1
+                break
+              fi
+              echo "worker HTTP refusal try ${attempt}/5: http=${blocked_code} err=${blocked_err:-none}"
+              sleep 3
+            done
+            if [ "$blocked_ok" -ne 1 ]; then
+              echo "::error::Expected ${origin}/health to fail closed with 404 WORKER_HTTP_DISABLED, got HTTP ${blocked_code:-000} (${blocked_err:-none})"
+              exit 1
+            fi
+            echo "Worker public HTTP refusal verified (HTTP 404 WORKER_HTTP_DISABLED)."
+
+            # Wait across at most one */4 keep-warm tick for dist/worker to boot and pass internal /health.
+            worker_running=0
+            for attempt in $(seq 1 60); do
+              code="$(curl -sS -D "$headers_file" -o "$body_file" -w '%{http_code}' --max-time 20 \
+                "${origin}/__container/status?cb=run-${attempt}-$(date -u +%s)" 2>/dev/null || echo 000)"
+              running_val="$(jq -r '.running // false' "$body_file" 2>/dev/null || echo false)"
+              live_commit="$(jq -r '.workerCommit // empty' "$body_file" 2>/dev/null || true)"
+              if [ "$code" = "200" ] && [ "$running_val" = "true" ] && [ "$live_commit" = "$COMMIT_SHA" ]; then
+                worker_running=1
+                echo "Worker container running=true verified on ${origin} (attempt ${attempt})."
+                break
+              fi
+              echo "worker running try ${attempt}/60: http=${code} running=${running_val} commit=${live_commit:-none}"
+              sleep 5
+            done
+            if [ "$worker_running" -ne 1 ]; then
+              echo "::error::${origin} worker container did not reach running=true within 5 minutes."
+              exit 1
+            fi
+            echo "Verified live Cloudflare Worker Container at ${origin}: role=worker, public_http=404, running=true, commit=${COMMIT_SHA}."
+            exit 0
+          elif [ "$LANE" = "preview" ]; then
+            proof_ok=0
+            for attempt in $(seq 1 36); do
+              code="$(curl -sS -D "$headers_file" -o "$body_file" -w '%{http_code}' --max-time 30 \
+                "${origin}/offer/deployment-proof?cb=${attempt}-$(date -u +%s)" 2>/dev/null || echo 000)"
+              schema="$(jq -r '.schema // empty' "$body_file" 2>/dev/null || true)"
+              env_name="$(jq -r '.environment // empty' "$body_file" 2>/dev/null || true)"
+              revision="$(jq -r '.revision // empty' "$body_file" 2>/dev/null || true)"
+              hdr_commit="$(awk 'tolower($1)=="x-gogocash-container-worker-commit:" { gsub("\r",""); print $2; exit }' "$headers_file" 2>/dev/null || true)"
+              if [ "$code" = "200" ] \
+                && [ "$schema" = "gogocash.deployment-revision.v1" ] \
+                && [ "$env_name" = "$LANE" ] \
+                && [ "$revision" = "$COMMIT_SHA" ] \
+                && [ "$hdr_commit" = "$COMMIT_SHA" ] \
+                && ! grep -qi '^x-railway-request-id:' "$headers_file"; then
+                proof_ok=1
+                echo "Container deployment-proof verified on ${origin} (env=${env_name} revision=${revision}, attempt ${attempt})."
+                break
+              fi
+              echo "proof try ${attempt}/36: http=${code} env=${env_name:-none} revision=${revision:-none}"
+              sleep 5
+            done
+            if [ "$proof_ok" -ne 1 ]; then
+              echo "::error::${origin}/offer/deployment-proof did not return 200 with env=${LANE} revision=${COMMIT_SHA}"
+              exit 1
+            fi
+          else
+            # Production must boot /health cleanly AND fail closed (503) on /offer/deployment-proof.
+            health_ok=0
+            for attempt in $(seq 1 36); do
+              code="$(curl -sS -D "$headers_file" -o "$body_file" -w '%{http_code}' --max-time 30 \
+                "${origin}/health?cb=${attempt}-$(date -u +%s)" 2>/dev/null || echo 000)"
+              status_val="$(jq -r '.status // empty' "$body_file" 2>/dev/null || true)"
+              hdr_commit="$(awk 'tolower($1)=="x-gogocash-container-worker-commit:" { gsub("\r",""); print $2; exit }' "$headers_file" 2>/dev/null || true)"
+              if [ "$code" = "200" ] \
+                && [ "$status_val" = "ok" ] \
+                && [ "$hdr_commit" = "$COMMIT_SHA" ] \
+                && ! grep -qi '^x-railway-request-id:' "$headers_file"; then
+                health_ok=1
+                echo "Production container /health verified on ${origin} (attempt ${attempt})."
+                break
+              fi
+              echo "prod health try ${attempt}/36: http=${code} status=${status_val:-none}"
+              sleep 5
+            done
+            if [ "$health_ok" -ne 1 ]; then
+              echo "::error::${origin}/health did not become healthy with commit=${COMMIT_SHA}"
+              exit 1
+            fi
+
+            proof_code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "${origin}/offer/deployment-proof")"
+            if [ "$proof_code" != "503" ]; then
+              echo "::error::Expected production ${origin}/offer/deployment-proof to fail closed (HTTP 503), got HTTP ${proof_code}"
+              exit 1
+            fi
+            echo "Production /offer/deployment-proof verified fail-closed (HTTP 503)."
+          fi
+
+          # 3. Verify /health, /health/ready (Neon Postgres), and /legal-documents/readiness
+          health_code="$(curl -sS -o "$body_file" -w '%{http_code}' --max-time 20 "${origin}/health")"
+          if [ "$health_code" != "200" ] || [ "$(jq -r '.status // empty' "$body_file" 2>/dev/null || true)" != "ok" ]; then
+            echo "::error::${origin}/health failed (HTTP ${health_code})"
+            exit 1
+          fi
+
+          ready_code="$(curl -sS -o "$body_file" -w '%{http_code}' --max-time 20 "${origin}/health/ready")"
+          if [ "$ready_code" != "200" ] \
+            || [ "$(jq -r '.status // empty' "$body_file" 2>/dev/null || true)" != "ok" ] \
+            || [ "$(jq -r '.postgres // empty' "$body_file" 2>/dev/null || true)" != "up" ]; then
+            echo "::error::${origin}/health/ready failed (HTTP ${ready_code})"
+            exit 1
+          fi
+
+          legal_code="$(curl -sS -o "$body_file" -w '%{http_code}' --max-time 20 "${origin}/legal-documents/readiness")"
+          if [ "$legal_code" != "200" ] || [ "$(jq -r '.ready // empty' "$body_file" 2>/dev/null || true)" != "true" ]; then
+            echo "::error::${origin}/legal-documents/readiness failed (HTTP ${legal_code})"
+            exit 1
+          fi
+
+          echo "Verified live Cloudflare API Container (${LANE}) at ${origin}: status=200, commit=${COMMIT_SHA}, health=200, ready=postgres:up, legal-documents=ready."
+
+      - name: Rollback Cloudflare API Container on verification failure
+        if: failure() && (steps.deploy_worker.outcome == 'success' || steps.deploy_worker.outcome == 'failure') && steps.prior.outputs.prior_version_id != ''
+        env:
+          LANE: ${{ inputs.lane }}
+          COMMIT_SHA: ${{ github.sha }}
+          PRIOR_VERSION_ID: ${{ steps.prior.outputs.prior_version_id }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_CONTAINERS_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          if [ "$LANE" = "production" ]; then
+            worker_name="gogocash-api"
+            origin="https://api-cf-prod.gogocash.co"
+          elif [ "$LANE" = "worker" ]; then
+            worker_name="gogocash-worker"
+            origin="https://worker-cf-prod.gogocash.co"
+          else
+            worker_name="gogocash-api-preview"
+            origin="https://api-cf-preview.gogocash.co"
+          fi
+          echo "::warning::Deployment or live verification failed for ${COMMIT_SHA}; rolling ${worker_name} back to ${PRIOR_VERSION_ID}."
+          ./node_modules/.bin/wrangler rollback "$PRIOR_VERSION_ID" \
+            --name "$worker_name" \
+            --yes \
+            --message "Auto-rollback failed verification for ${COMMIT_SHA}"
+
+          # Confirm the failed revision is no longer serving on the side-by-side hostname.
+          reverted=0
+          for attempt in $(seq 1 15); do
+            live_commit="$(curl -sS --max-time 20 "${origin}/__container/status?cb=rb-${attempt}-$(date -u +%s)" 2>/dev/null \
+              | jq -r '.workerCommit // empty' 2>/dev/null || true)"
+            if [ -n "$live_commit" ] && [ "$live_commit" != "$COMMIT_SHA" ]; then
+              reverted=1
+              echo "Confirmed rollback on ${origin}: live workerCommit=${live_commit} (failed ${COMMIT_SHA} no longer serving)."
+              break
+            fi
+            echo "rollback verify try ${attempt}/15: live_commit=${live_commit:-none}"
+            sleep 3
+          done
+          if [ "$reverted" -ne 1 ]; then
+            echo "::error::Rollback to ${PRIOR_VERSION_ID} did not clear failed revision ${COMMIT_SHA} on ${origin}."
+            exit 1
+          fi

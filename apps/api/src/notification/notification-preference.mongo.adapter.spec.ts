@@ -70,10 +70,15 @@ describe('MongoNotificationPreferenceAdapter queries', () => {
   });
 
   it('the provider binds the port to this adapter', () => {
-    expect(NOTIFICATION_PREFERENCE_PORT_PROVIDER).toEqual({
-      provide: NotificationPreferencePort,
-      useClass: MongoNotificationPreferenceAdapter,
-    });
+    const provider = NOTIFICATION_PREFERENCE_PORT_PROVIDER as {
+      provide: unknown;
+      useFactory: (pool: unknown, model: unknown) => unknown;
+    };
+    expect(provider.provide).toBe(NotificationPreferencePort);
+    expect(provider.useFactory(null, {})).toBeInstanceOf(
+      MongoNotificationPreferenceAdapter,
+    );
+    expect(() => provider.useFactory(null, undefined)).toThrow();
   });
 });
 

@@ -8,10 +8,8 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { randomInt } from 'node:crypto';
-import { Connection, Model, QueryFilter, Types } from 'mongoose';
-import { User } from 'src/user/schemas/user.schema';
+import type { Types } from 'mongoose';
 import { UserReadPort } from 'src/user/user-read.port';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
@@ -21,9 +19,9 @@ import {
   assertInScope,
   isEmptyCountryAssignment,
   isHqCountrySet,
-  mergeMarketScope,
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
+import { requireObjectId, requireOneOf } from 'src/common/mongo-query';
 
 import {
   COMMERCE_PAYMENT_PROVIDER,
@@ -35,13 +33,16 @@ import {
   UpsertCartItemDto,
   UpdateOrderStatusDto,
 } from './dto/catalog.dto';
-import { Cart } from './schemas/cart.schema';
-import { CatalogProduct } from './schemas/catalog-product.schema';
-import { CommerceOrder } from './schemas/order.schema';
-import { InventoryReservation } from './schemas/inventory-reservation.schema';
-import { PaymentAttempt } from './schemas/payment-attempt.schema';
-import { CatalogProductsPort } from './catalog-products.port';
+import {
+  CatalogProductsPort,
+  type InventoryReservationItem,
+} from './catalog-products.port';
 import { CommerceCartPort } from './commerce-cart.port';
+import {
+  CommerceOrdersPort,
+  type CommerceOrderRow,
+  type PaymentAttemptRecord,
+} from './commerce-orders.port';
 import { buildCheckoutRedirectUrls } from './commerce-checkout-urls';
 import {
   orderHistoryEntryForStatus,
@@ -50,20 +51,9 @@ import {
 } from './commerce-order-history';
 import { validateAdminOrderStatusTransition } from './commerce-order-status';
 import { toMemberOrder, type MemberOrder } from './member-order';
-import {
-  requireObjectId,
-  mongoEq,
-  mongoFilter,
-  requireOneOf,
-} from 'src/common/mongo-query';
+import type { CommerceOrderStatus } from './schemas/order.schema';
 
 const PENDING_PAYMENT_STATUSES = ['pending', 'unpaid'] as const;
-
-type ReservationItem = {
-  product_id: Types.ObjectId;
-  variant_sku: string;
-  quantity: number;
-};
 
 const ORDER_NUMBER_SUFFIX_LENGTH = 6;
 const ORDER_NUMBER_SUFFIX_SPACE = 36 ** ORDER_NUMBER_SUFFIX_LENGTH;
@@ -71,27 +61,15 @@ const ORDER_NUMBER_SUFFIX_SPACE = 36 ** ORDER_NUMBER_SUFFIX_LENGTH;
 @Injectable()
 export class CommerceService {
   constructor(
-    @InjectModel(Cart.name) private readonly cartModel: Model<Cart>,
-    @InjectModel(CatalogProduct.name)
-    private readonly productModel: Model<CatalogProduct>,
-    @InjectModel(CommerceOrder.name)
-    private readonly orderModel: Model<CommerceOrder>,
-    @InjectModel(InventoryReservation.name)
-    private readonly reservationModel: Model<InventoryReservation>,
-    @InjectModel(PaymentAttempt.name)
-    private readonly paymentAttemptModel: Model<PaymentAttempt>,
     @Inject(COMMERCE_PAYMENT_PROVIDER)
     private readonly paymentProvider: CommercePaymentProvider,
     // #6464 Part K6: the member's cart, the product a cart line is put for,
     // and the order owner's market go through the data-access layer.
     private readonly carts: CommerceCartPort,
     private readonly products: CatalogProductsPort,
+    private readonly orders: CommerceOrdersPort,
     @Optional() private readonly users?: UserReadPort,
-    @Optional()
-    @InjectModel(User.name)
-    private readonly userModel?: Model<User>,
     @Optional() private readonly adminActivity?: AdminActivityService,
-    @Optional() @InjectConnection() private readonly connection?: Connection,
   ) {}
 
   private async assertOrderInScope(
@@ -105,8 +83,6 @@ export class CommerceService {
     if (!this.users) {
       throw new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE);
     }
-    // Sends `findById(userId, { market: 1 })`, lean: the same command as
-    // `findById(userId).select('market')`, and Mongoose casts the id as before.
     const user = await this.users.findConversionOwnerMarketById(userId);
     const market = typeof user?.market === 'string' ? user.market : '';
     if (!market) {
@@ -149,7 +125,7 @@ export class CommerceService {
 
     const cart = await this.getOrCreateActiveCart(userId);
     const item = {
-      product_id: new Types.ObjectId(dto.product_id),
+      product_id: requireObjectId(String(dto.product_id), 'product id'),
       variant_sku: dto.variant_sku,
       quantity: dto.quantity,
       unit_amount: variant.price_amount,
@@ -179,15 +155,11 @@ export class CommerceService {
 
     const validatedUserId = requireObjectId(userId, 'user id').toHexString();
 
-    const ownAttempt = await this.paymentAttemptModel
-      .findOne(
-        mongoFilter({
-          idempotency_key: mongoEq(idempotencyKey),
-          user_id: mongoEq(validatedUserId),
-        }),
-      )
-      .lean()
-      .exec();
+    const ownAttempt =
+      await this.orders.findPaymentAttemptByIdempotencyKeyAndUser(
+        idempotencyKey,
+        validatedUserId,
+      );
     if (ownAttempt?.checkout_url) {
       return {
         order_id: String(ownAttempt.order_id),
@@ -197,15 +169,11 @@ export class CommerceService {
       };
     }
 
-    const foreignAttempt = await this.paymentAttemptModel
-      .findOne(
-        mongoFilter({
-          idempotency_key: mongoEq(idempotencyKey),
-          user_id: { $ne: validatedUserId },
-        }),
-      )
-      .lean()
-      .exec();
+    const foreignAttempt =
+      await this.orders.findPaymentAttemptByIdempotencyKeyOtherUser(
+        idempotencyKey,
+        validatedUserId,
+      );
     if (foreignAttempt) {
       throw new ConflictException(
         'Idempotency key already used by another user',
@@ -216,11 +184,10 @@ export class CommerceService {
       await this.findReusablePendingCheckout(validatedUserId);
     if (reusedPending) return reusedPending;
 
-    const pendingCount = await this.orderModel.countDocuments({
-      user_id: validatedUserId,
-      status: 'pending_payment',
-      payment_status: { $in: [...PENDING_PAYMENT_STATUSES] },
-    });
+    const pendingCount = await this.orders.countPendingOrders(
+      validatedUserId,
+      PENDING_PAYMENT_STATUSES,
+    );
     if (pendingCount > 0) {
       throw new BadRequestException(
         'Complete or wait for your pending checkout before starting another',
@@ -231,7 +198,7 @@ export class CommerceService {
     if (!cart.items.length) throw new BadRequestException('Cart is empty');
 
     const madeAt = new Date();
-    const order = await this.orderModel.create({
+    const order = await this.orders.createOrder({
       order_number: this.createOrderNumber(),
       user_id: validatedUserId,
       items: cart.items,
@@ -250,11 +217,22 @@ export class CommerceService {
       ],
     });
 
-    await this.reserveInventory(
-      order._id as Types.ObjectId,
-      validatedUserId,
-      cart.items,
-    );
+    try {
+      await this.reserveInventory(order._id, validatedUserId, cart.items);
+    } catch (error) {
+      // Cancel the newly created pending_payment order when stock reservation fails
+      // so the member is not blocked from retrying checkout (#7317).
+      await this.orders.markOrderCancelled(
+        order._id,
+        orderHistoryEntryForStatus(
+          'cancelled',
+          { kind: 'system' },
+          'Inventory reservation failed',
+          new Date(),
+        ),
+      );
+      throw error;
+    }
 
     const { successUrl, cancelUrl } = buildCheckoutRedirectUrls(
       String(order._id),
@@ -277,12 +255,11 @@ export class CommerceService {
     });
 
     await Promise.all([
-      this.orderModel
-        .findByIdAndUpdate(order._id, {
-          checkout_session_id: checkout.providerSessionId,
-        })
-        .exec(),
-      this.paymentAttemptModel.create({
+      this.orders.setOrderCheckoutSession(
+        order._id,
+        checkout.providerSessionId,
+      ),
+      this.orders.createPaymentAttempt({
         order_id: order._id,
         user_id: validatedUserId,
         provider: checkout.provider,
@@ -309,13 +286,8 @@ export class CommerceService {
    * data on the stored order (`admin_note`) never reaches the member.
    */
   async listCustomerOrders(userId: string): Promise<MemberOrder[]> {
-    const orders = await this.orderModel
-      .find({ user_id: userId })
-      .sort({ createdAt: -1 })
-      .limit(50)
-      .lean()
-      .exec();
-    return (orders ?? []).map((order) => toMemberOrder(order));
+    const orders = await this.orders.findCustomerOrders(userId, 50);
+    return orders.map((order) => toMemberOrder(order));
   }
 
   async listAdminOrders(
@@ -325,39 +297,33 @@ export class CommerceService {
     if (isEmptyCountryAssignment(access.countrySet)) {
       return [];
     }
-    const filter: Record<string, unknown> = {};
-    if (query.status) {
-      filter.status = requireOneOf(
-        query.status,
-        [
-          'pending_payment',
-          'paid',
-          'processing',
-          'fulfilled',
-          'cancelled',
-          'refunded',
-        ] as const,
-        'status',
-      );
-    }
+    const status = query.status
+      ? requireOneOf<CommerceOrderStatus>(
+          query.status,
+          [
+            'pending_payment',
+            'paid',
+            'processing',
+            'fulfilled',
+            'cancelled',
+            'refunded',
+          ] as const,
+          'status',
+        )
+      : undefined;
+    let userIds: string[] | undefined;
     if (!isHqCountrySet(access.countrySet)) {
-      if (!this.userModel) return [];
-      const matchingUsers = await this.userModel
-        .find(mongoFilter(mergeMarketScope({}, access.countrySet)))
-        .select('_id')
-        .lean()
-        .exec();
-      filter.user_id = {
-        $in: matchingUsers.map((user) => String(user._id)),
-      };
+      if (!this.users) return [];
+      const matchingUsers = await this.users.listMemberIdsInMarketScope(
+        access.countrySet,
+      );
+      userIds = matchingUsers.map((id) => String(id));
     }
-    const orders = await this.orderModel
-      .find(mongoFilter(filter))
-      .sort({ createdAt: -1 })
-      .limit(Math.min(query.limit || 50, 100))
-      .lean()
-      .exec();
-    return this.withAdminOrderExtras(orders ?? []);
+    const orders = await this.orders.findAdminOrders(
+      { status, userIds },
+      Math.min(query.limit || 50, 100),
+    );
+    return this.withAdminOrderExtras(orders);
   }
 
   async updateOrderStatus(
@@ -368,7 +334,7 @@ export class CommerceService {
   ) {
     const orderId = requireObjectId(id, 'order id');
 
-    const order = await this.orderModel.findById(orderId).lean().exec();
+    const order = await this.orders.findOrderById(orderId);
     if (!order) throw new NotFoundException('Order not found');
     await this.assertOrderInScope(order.user_id, access);
 
@@ -378,19 +344,11 @@ export class CommerceService {
     );
 
     if (dto.status === 'cancelled') {
-      await this.releasePendingOrderInventory(order._id as Types.ObjectId);
+      await this.releasePendingOrderInventory(order._id);
     }
     if (dto.status === 'refunded') {
       await this.restoreInventoryForRefund(order);
-      await this.paymentAttemptModel
-        .updateMany(
-          {
-            order_id: order._id,
-            status: { $in: ['created', 'pending', 'succeeded'] },
-          },
-          { status: 'refunded' },
-        )
-        .exec();
+      await this.orders.markPaymentAttemptsRefunded(order._id);
     }
 
     const now = new Date();
@@ -417,7 +375,6 @@ export class CommerceService {
       patch,
       historyStep,
       actor,
-      access,
       previousStatus: order.status,
       nextStatus: dto.status,
     });
@@ -427,70 +384,54 @@ export class CommerceService {
 
   /**
    * #4255: status, history step and Platform activity in one transaction when
-   * a Mongo session is available; otherwise best-effort sequential writes.
+   * a store transaction is available; otherwise best-effort sequential writes.
    */
   private async commitAdminStatusChange(input: {
     orderId: Types.ObjectId;
     patch: Record<string, unknown>;
     historyStep: StoredOrderHistoryEntry;
     actor?: AdminActor;
-    access: AdminGeoAccess;
     previousStatus: string;
     nextStatus: string;
   }) {
-    const run = async (session?: import('mongoose').ClientSession) => {
-      const update = this.orderModel.findByIdAndUpdate(
-        input.orderId,
-        {
-          $set: input.patch,
-          $push: { history: input.historyStep },
-        },
-        { returnDocument: 'after', ...(session ? { session } : {}) },
-      );
-      const updated = await update.lean().exec();
-      if (!updated) throw new NotFoundException('Order not found');
-
-      if (this.adminActivity && input.actor?.id) {
-        const activity = {
-          actor_type: 'admin' as const,
-          actor_id: input.actor.id,
-          actor_label: input.actor.label || input.actor.id,
-          action: 'commerce.order.status_changed',
-          entity_type: 'commerce_order',
-          entity_id: String(input.orderId),
-          summary: `Changed store order status to ${input.nextStatus}`,
-          metadata: {
-            previous_status: input.previousStatus,
-            status: input.nextStatus,
-            step: input.historyStep.step,
-            ...(input.historyStep.note
-              ? { admin_note: input.historyStep.note }
-              : {}),
-          },
-        };
-        if (session) {
-          await this.adminActivity.appendRequired(activity, session);
-        } else {
-          await this.adminActivity.append(activity);
+    const updated = await this.orders.commitOrderStatusUpdate(
+      {
+        orderId: input.orderId,
+        patch: input.patch,
+        historyStep: input.historyStep,
+      },
+      async (txContext) => {
+        if (this.adminActivity && input.actor?.id) {
+          const activity = {
+            actor_type: 'admin' as const,
+            actor_id: input.actor.id,
+            actor_label: input.actor.label || input.actor.id,
+            action: 'commerce.order.status_changed',
+            entity_type: 'commerce_order',
+            entity_id: String(input.orderId),
+            summary: `Changed store order status to ${input.nextStatus}`,
+            metadata: {
+              previous_status: input.previousStatus,
+              status: input.nextStatus,
+              step: input.historyStep.step,
+              ...(input.historyStep.note
+                ? { admin_note: input.historyStep.note }
+                : {}),
+            },
+          };
+          if (txContext) {
+            await this.adminActivity.appendRequired(
+              activity,
+              txContext as never,
+            );
+          } else {
+            await this.adminActivity.append(activity);
+          }
         }
-      }
-      return updated;
-    };
-
-    if (!this.connection?.startSession) {
-      return run();
-    }
-    const session = await this.connection.startSession();
-    try {
-      let result: Awaited<ReturnType<typeof run>> | undefined;
-      await session.withTransaction(async () => {
-        result = await run(session);
-      });
-      if (!result) throw new NotFoundException('Order not found');
-      return result;
-    } finally {
-      await session.endSession();
-    }
+      },
+    );
+    if (!updated) throw new NotFoundException('Order not found');
+    return updated;
   }
 
   /**
@@ -522,30 +463,13 @@ export class CommerceService {
     }));
   }
 
-  private async usernamesByUserId(
+  private usernamesByUserId(
     userIds: Array<string | undefined>,
   ): Promise<Map<string, string>> {
-    const ids = [
-      ...new Set(
-        userIds.filter(
-          (id): id is string => typeof id === 'string' && id.length > 0,
-        ),
-      ),
-    ];
-    const map = new Map<string, string>();
-    if (!this.userModel || ids.length === 0) return map;
-    const users = await this.userModel
-      .find({ _id: { $in: ids } })
-      .select('username')
-      .lean()
-      .exec();
-    for (const user of users ?? []) {
-      map.set(
-        String(user._id),
-        typeof user.username === 'string' ? user.username : '',
-      );
-    }
-    return map;
+    const ids = userIds.filter(
+      (id): id is string => typeof id === 'string' && id.length > 0,
+    );
+    return this.orders.findUsernamesByIds(ids);
   }
 
   async handleWebhook(payload: unknown, signature?: string) {
@@ -554,9 +478,9 @@ export class CommerceService {
       return { received: true, ignored: true };
     }
 
-    const attempt = await this.paymentAttemptModel
-      .findOne({ provider_session_id: event.providerSessionId })
-      .exec();
+    const attempt = await this.orders.findPaymentAttemptByProviderSession(
+      event.providerSessionId,
+    );
     if (!attempt) {
       return { received: true, ignored: true };
     }
@@ -566,12 +490,12 @@ export class CommerceService {
 
     attempt.provider_event_ids.push(event.id);
     await this.applyPaymentEvent(attempt, event);
-    await attempt.save();
+    await this.orders.savePaymentAttempt(attempt);
     return { received: true };
   }
 
   private async applyPaymentEvent(
-    attempt: PaymentAttempt,
+    attempt: PaymentAttemptRecord,
     event: CommerceWebhookEvent,
   ) {
     if (
@@ -586,31 +510,16 @@ export class CommerceService {
       await this.commitReservedInventory(committedReservations);
       const paidAt = new Date();
       await Promise.all([
-        this.orderModel.findByIdAndUpdate(attempt.order_id, {
-          $set: {
-            status: 'paid',
-            payment_status: 'paid',
-            paid_at: paidAt,
-          },
-          $push: {
-            history: orderHistoryEntryForStatus(
-              'paid',
-              { kind: 'system' },
-              null,
-              paidAt,
-            ),
-          },
-        }),
+        this.orders.markOrderPaid(
+          attempt.order_id,
+          paidAt,
+          orderHistoryEntryForStatus('paid', { kind: 'system' }, null, paidAt),
+        ),
       ]);
-      const order = await this.orderModel
-        .findById(attempt.order_id)
-        .lean()
-        .exec();
-      if (order)
-        await this.cartModel.updateMany(
-          { user_id: order.user_id, status: 'active' },
-          { status: 'converted' },
-        );
+      const order = await this.orders.findOrderById(attempt.order_id);
+      if (order) {
+        await this.carts.markActiveConverted(order.user_id);
+      }
       return;
     }
 
@@ -627,46 +536,30 @@ export class CommerceService {
       await this.releaseReservedInventory(releasedReservations);
       const cancelledAt = new Date();
       await Promise.all([
-        this.orderModel.findByIdAndUpdate(attempt.order_id, {
-          $set: {
-            status: 'cancelled',
-            payment_status: 'failed',
-          },
-          $push: {
-            history: orderHistoryEntryForStatus(
-              'cancelled',
-              { kind: 'system' },
-              null,
-              cancelledAt,
-            ),
-          },
-        }),
+        this.orders.markOrderCancelled(
+          attempt.order_id,
+          orderHistoryEntryForStatus(
+            'cancelled',
+            { kind: 'system' },
+            null,
+            cancelledAt,
+          ),
+        ),
       ]);
     }
   }
 
   private async findReusablePendingCheckout(userId: string) {
-    const pendingOrder = await this.orderModel
-      .findOne({
-        user_id: userId,
-        status: 'pending_payment',
-        payment_status: { $in: [...PENDING_PAYMENT_STATUSES] },
-      })
-      .sort({ createdAt: -1 })
-      .lean()
-      .exec();
+    const pendingOrder = await this.orders.findLatestPendingOrder(
+      userId,
+      PENDING_PAYMENT_STATUSES,
+    );
     if (!pendingOrder) return null;
 
-    const attempt = await this.paymentAttemptModel
-      .findOne({
-        order_id: pendingOrder._id,
-        user_id: userId,
-        status: { $in: ['created', 'pending'] },
-        checkout_url: { $exists: true, $ne: '' },
-      })
-      .sort({ createdAt: -1 })
-      .lean()
-      .exec();
+    const attempt = await this.orders.findReusablePendingAttempt(
+      pendingOrder._id,
+      userId,
+    );
     if (!attempt?.checkout_url) return null;
 
     return {
@@ -686,37 +579,18 @@ export class CommerceService {
     await this.releaseReservedInventory(releasedReservations);
   }
 
-  private async restoreInventoryForRefund(order: {
-    _id: Types.ObjectId;
-    payment_status: CommerceOrder['payment_status'];
-    items: ReservationItem[];
-  }) {
+  private async restoreInventoryForRefund(order: CommerceOrderRow) {
     if (order.payment_status === 'paid') {
       await this.restoreCommittedInventory(order.items);
       return;
     }
 
-    await this.releasePendingOrderInventory(order._id as Types.ObjectId);
+    await this.releasePendingOrderInventory(order._id);
   }
 
-  private async restoreCommittedInventory(items: ReservationItem[]) {
+  private async restoreCommittedInventory(items: InventoryReservationItem[]) {
     await Promise.all(
-      items.map(async (item) => {
-        const variantResult = await this.productModel
-          .updateOne(
-            { _id: item.product_id, 'variants.sku': item.variant_sku },
-            { $inc: { 'variants.$.inventory_quantity': item.quantity } },
-          )
-          .exec();
-        if (variantResult.modifiedCount > 0) return;
-
-        await this.productModel
-          .updateOne(
-            { _id: item.product_id, default_sku: item.variant_sku },
-            { $inc: { inventory_quantity: item.quantity } },
-          )
-          .exec();
-      }),
+      items.map((item) => this.products.restoreCommittedInventoryItem(item)),
     );
   }
 
@@ -727,10 +601,10 @@ export class CommerceService {
   private async reserveInventory(
     orderId: Types.ObjectId,
     userId: string,
-    items: ReservationItem[],
+    items: InventoryReservationItem[],
   ) {
     const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
-    const reservedItems: ReservationItem[] = [];
+    const reservedItems: InventoryReservationItem[] = [];
     const reservations = items.map((item) => ({
       product_id: item.product_id,
       order_id: orderId,
@@ -742,199 +616,45 @@ export class CommerceService {
 
     try {
       for (const item of items) {
-        await this.reserveItemInventory(item);
+        const reserved = await this.products.reserveInventoryItem(item);
+        if (!reserved) {
+          throw new BadRequestException('Insufficient inventory');
+        }
         reservedItems.push(item);
       }
-      await this.reservationModel.insertMany(reservations);
+      await this.orders.insertReservations(reservations);
     } catch (error) {
       await this.releaseReservedInventory(reservedItems);
       throw error;
     }
   }
 
-  private async reserveItemInventory(item: ReservationItem) {
-    const variantResult = await this.productModel
-      .updateOne(this.availableVariantFilter(item), {
-        $inc: { 'variants.$.reserved_quantity': item.quantity },
-      })
-      .exec();
-    if (variantResult.modifiedCount > 0) return;
-
-    const defaultResult = await this.productModel
-      .updateOne(this.availableDefaultSkuFilter(item), {
-        $inc: { reserved_quantity: item.quantity },
-      })
-      .exec();
-    if (defaultResult.modifiedCount > 0) return;
-
-    throw new BadRequestException('Insufficient inventory');
-  }
-
   private async transitionActiveReservations(
     orderId: Types.ObjectId,
     status: 'committed' | 'released',
-  ): Promise<ReservationItem[]> {
-    const reservations: ReservationItem[] = [];
+  ): Promise<InventoryReservationItem[]> {
+    const reservations: InventoryReservationItem[] = [];
 
     while (true) {
-      const reservation = await this.reservationModel
-        .findOneAndUpdate(
-          { order_id: orderId, status: 'active' },
-          { status },
-          { returnDocument: 'before' },
-        )
-        .lean()
-        .exec();
+      const reservation = await this.orders.claimNextActiveReservation(
+        orderId,
+        status,
+      );
       if (!reservation) return reservations;
-      reservations.push({
-        product_id: reservation.product_id as Types.ObjectId,
-        variant_sku: reservation.variant_sku,
-        quantity: reservation.quantity,
-      });
+      reservations.push(reservation);
     }
   }
 
-  private async commitReservedInventory(items: ReservationItem[]) {
+  private async commitReservedInventory(items: InventoryReservationItem[]) {
     await Promise.all(
-      items.map(async (item) => {
-        const variantResult = await this.productModel
-          .updateOne(
-            { _id: item.product_id, 'variants.sku': item.variant_sku },
-            {
-              $inc: {
-                'variants.$.inventory_quantity': -item.quantity,
-                'variants.$.reserved_quantity': -item.quantity,
-              },
-            },
-          )
-          .exec();
-        if (variantResult.modifiedCount > 0) return;
-
-        await this.productModel
-          .updateOne(
-            { _id: item.product_id, default_sku: item.variant_sku },
-            {
-              $inc: {
-                inventory_quantity: -item.quantity,
-                reserved_quantity: -item.quantity,
-              },
-            },
-          )
-          .exec();
-      }),
+      items.map((item) => this.products.commitReservedInventoryItem(item)),
     );
   }
 
-  private async releaseReservedInventory(items: ReservationItem[]) {
+  private async releaseReservedInventory(items: InventoryReservationItem[]) {
     await Promise.all(
-      items.map(async (item) => {
-        const variantResult = await this.productModel
-          .updateOne(
-            { _id: item.product_id, 'variants.sku': item.variant_sku },
-            { $inc: { 'variants.$.reserved_quantity': -item.quantity } },
-          )
-          .exec();
-        if (variantResult.modifiedCount > 0) return;
-
-        await this.productModel
-          .updateOne(
-            { _id: item.product_id, default_sku: item.variant_sku },
-            { $inc: { reserved_quantity: -item.quantity } },
-          )
-          .exec();
-      }),
+      items.map((item) => this.products.releaseReservedInventoryItem(item)),
     );
-  }
-
-  private availableVariantFilter(item: ReservationItem) {
-    return {
-      ...this.publishedProductFilter({
-        _id: item.product_id,
-        variants: { $elemMatch: { sku: item.variant_sku, active: true } },
-      }),
-      $expr: {
-        $gte: [
-          {
-            $let: {
-              vars: {
-                variant: {
-                  $first: {
-                    $filter: {
-                      input: '$variants',
-                      as: 'variant',
-                      cond: {
-                        $and: [
-                          { $eq: ['$$variant.sku', item.variant_sku] },
-                          { $eq: ['$$variant.active', true] },
-                        ],
-                      },
-                    },
-                  },
-                },
-              },
-              in: {
-                $subtract: [
-                  { $ifNull: ['$$variant.inventory_quantity', 0] },
-                  { $ifNull: ['$$variant.reserved_quantity', 0] },
-                ],
-              },
-            },
-          },
-          item.quantity,
-        ],
-      },
-    } as QueryFilter<CatalogProduct>;
-  }
-
-  private availableDefaultSkuFilter(item: ReservationItem) {
-    return {
-      ...this.publishedProductFilter({
-        _id: item.product_id,
-        default_sku: item.variant_sku,
-        variants: {
-          $not: { $elemMatch: { sku: item.variant_sku, active: true } },
-        },
-      }),
-      $expr: {
-        $gte: [
-          {
-            $subtract: [
-              { $ifNull: ['$inventory_quantity', 0] },
-              { $ifNull: ['$reserved_quantity', 0] },
-            ],
-          },
-          item.quantity,
-        ],
-      },
-    } as QueryFilter<CatalogProduct>;
-  }
-
-  private publishedProductFilter(
-    filter: QueryFilter<CatalogProduct> = {},
-  ): QueryFilter<CatalogProduct> {
-    const now = new Date();
-    const safeFilter = { ...filter };
-    if (safeFilter._id !== undefined) {
-      safeFilter._id = requireObjectId(String(safeFilter._id), 'product id');
-    }
-    return mongoFilter({
-      ...safeFilter,
-      status: 'published',
-      $and: [
-        {
-          $or: [
-            { scheduled_start_at: { $exists: false } },
-            { scheduled_start_at: { $lte: now } },
-          ],
-        },
-        {
-          $or: [
-            { scheduled_end_at: { $exists: false } },
-            { scheduled_end_at: { $gte: now } },
-          ],
-        },
-      ],
-    });
   }
 
   private createOrderNumber() {

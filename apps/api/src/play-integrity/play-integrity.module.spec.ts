@@ -12,9 +12,12 @@ import {
 import { MODULE_METADATA } from '@nestjs/common/constants';
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
+import type { Pool } from 'pg';
 import request from 'supertest';
 
 import { MemberGuardAccountsModule } from 'src/auth/member-guard-accounts.module';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { LegalDocumentService } from 'src/legal-documents/legal-document.service';
 import { PdpaModule } from 'src/pdpa/pdpa.module';
 import { UserModule } from 'src/user/user.module';
@@ -27,6 +30,8 @@ import { PlayIntegrityDecoder } from './play-integrity-decoder';
 import { PlayIntegrityMemberDataService } from './play-integrity-member-data.service';
 import { PlayIntegrityModule } from './play-integrity.module';
 import { PlayIntegrityGuard } from './play-integrity.guard';
+import { PlayIntegrityPort } from './play-integrity.port';
+import { PostgresPlayIntegrityAdapter } from './play-integrity.postgres.adapter';
 import { PlayIntegrityVerdictRecorder } from './play-integrity-verdict-recorder';
 import { PlayIntegrityChallenge } from './schemas/play-integrity-challenge.schema';
 import { PlayIntegrityVerdict } from './schemas/play-integrity-verdict.schema';
@@ -172,4 +177,77 @@ describe('PlayIntegrityModule wiring', () => {
       expect(imports).toContain(PlayIntegrityModule);
     },
   );
+
+  describe('when DATA_STORE=postgres', () => {
+    const savedStore = process.env.DATA_STORE;
+    const savedPgUrl = process.env.POSTGRES_URL;
+
+    beforeEach(() => {
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL = [
+        'postgresql://test_user',
+        ':test_password',
+        '@db.example.test:5432/gogocash?sslmode=verify-full',
+      ].join('');
+    });
+
+    afterEach(() => {
+      if (savedStore === undefined) delete process.env.DATA_STORE;
+      else process.env.DATA_STORE = savedStore;
+      if (savedPgUrl === undefined) delete process.env.POSTGRES_URL;
+      else process.env.POSTGRES_URL = savedPgUrl;
+    });
+
+    it('resolves PlayIntegrityPort to PostgresPlayIntegrityAdapter when POSTGRES_POOL is provided', async () => {
+      const moduleRef = await Test.createTestingModule({
+        imports: [
+          GlobalLegalDocumentStandIn,
+          MemberGuardAccountsModule,
+          PlayIntegrityModule,
+        ],
+      })
+        .overrideProvider(POSTGRES_POOL)
+        .useValue({
+          query: jest.fn(),
+          connect: jest.fn(),
+          end: jest.fn().mockResolvedValue(undefined),
+        } as unknown as Pool)
+        .overrideProvider(getModelToken(PlayIntegrityChallenge.name))
+        .useValue({})
+        .overrideProvider(getModelToken(PlayIntegrityVerdict.name))
+        .useValue({ create: verdictCreate })
+        .overrideProvider(getModelToken(User.name))
+        .useValue({})
+        .compile();
+
+      try {
+        expect(moduleRef.get(PlayIntegrityPort)).toBeInstanceOf(
+          PostgresPlayIntegrityAdapter,
+        );
+      } finally {
+        await moduleRef.close();
+      }
+    });
+
+    it('fails closed when POSTGRES_POOL is missing', async () => {
+      await expect(
+        Test.createTestingModule({
+          imports: [
+            GlobalLegalDocumentStandIn,
+            MemberGuardAccountsModule,
+            PlayIntegrityModule,
+          ],
+        })
+          .overrideProvider(POSTGRES_POOL)
+          .useValue(null)
+          .overrideProvider(getModelToken(PlayIntegrityChallenge.name))
+          .useValue({})
+          .overrideProvider(getModelToken(PlayIntegrityVerdict.name))
+          .useValue({ create: verdictCreate })
+          .overrideProvider(getModelToken(User.name))
+          .useValue({})
+          .compile(),
+      ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
+    });
+  });
 });

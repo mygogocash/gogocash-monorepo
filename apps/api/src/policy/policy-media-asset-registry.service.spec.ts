@@ -9,10 +9,9 @@ import { CommandOwnedStoredMediaAsset } from 'src/media/stored-media.service';
 import { CategoryIntegrityModule } from './category-integrity.module';
 import {
   MongoPolicyMediaAssetRegistryAdapter,
-  POLICY_MEDIA_ASSET_REGISTRY_PORT_PROVIDER,
   POLICY_MEDIA_REGISTRY_CALLER_SESSION_PROVIDER,
 } from './policy-media-asset-registry.mongo.adapter';
-import type { PolicyMediaAssetRegistryPort } from './policy-media-asset-registry.port';
+import { PolicyMediaAssetRegistryPort } from './policy-media-asset-registry.port';
 import type { PolicyMediaRegistryCallerSession } from './policy-media-asset-registry.session';
 import {
   normalizePolicyMediaUrl,
@@ -485,7 +484,9 @@ describe('PolicyMediaAssetRegistryService', () => {
         CategoryIntegrityModule,
       ) as unknown[]) ?? [];
     expect(providers).toContain(MongoPolicyMediaAssetRegistryAdapter);
-    expect(providers).toContain(POLICY_MEDIA_ASSET_REGISTRY_PORT_PROVIDER);
+    expect(providers).toContainEqual(
+      expect.objectContaining({ provide: PolicyMediaAssetRegistryPort }),
+    );
     expect(providers).toContain(POLICY_MEDIA_REGISTRY_CALLER_SESSION_PROVIDER);
     expect(providers).toContain(PolicyMediaAssetRegistryService);
   });

@@ -156,6 +156,37 @@ describe('AnalyticsService', () => {
       );
     });
 
+    it.each(['prod', 'production-v2', 'canary'])(
+      'unknown or prod platform name %p > given shadow gate > then throws and cannot boot',
+      (platformName) => {
+        delete process.env.RAILWAY_ENVIRONMENT_NAME;
+        process.env.CLOUDFLARE_APPLICATION_ID =
+          'a03d0795-2895-4812-80e8-a6ebb07d4168';
+        process.env.CLOUDFLARE_DEPLOYMENT_ENVIRONMENT = platformName;
+        process.env.SERVER_ANALYTICS_CONSENT_GATE = 'shadow';
+
+        expect(() => createService()).toThrow(
+          /SERVER_ANALYTICS_CONSENT_GATE.*enforce/,
+        );
+      },
+    );
+
+    it('Cloudflare Containers preview > given shadow > then boots (soak allowed)', () => {
+      delete process.env.RAILWAY_ENVIRONMENT_NAME;
+      process.env.NODE_ENV = 'production';
+      process.env.CLOUDFLARE_APPLICATION_ID =
+        'a03d0795-2895-4812-80e8-a6ebb07d4168';
+      process.env.CLOUDFLARE_DEPLOYMENT_ENVIRONMENT = 'preview';
+      process.env.SERVER_ANALYTICS_CONSENT_GATE = 'shadow';
+      const log = jest.spyOn(Logger.prototype, 'log');
+
+      createService();
+
+      expect(log).toHaveBeenCalledWith(
+        'PostHog analytics consent-gate mode=shadow',
+      );
+    });
+
     it('given a configured key > then wires the SDK error handler', () => {
       createService();
 

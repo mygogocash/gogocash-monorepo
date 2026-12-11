@@ -210,6 +210,126 @@ describe("admin frame > the open page", () => {
     ).toBe("MembersAccountsGoGoCash usersCharlie LeeProfile details");
   });
 
+  /** The breadcrumb's links: each one's words and the page it opens. */
+  function crumbLinks() {
+    return within(screen.getByRole("navigation", { name: "Breadcrumb" }))
+      .queryAllByRole("link")
+      .map((link) => [link.textContent, link.getAttribute("href")]);
+  }
+
+  it("given /withdraw?view=pending > then each crumb before Pending opens its page (founder, 10 Dec 2026)", () => {
+    nav.search = "view=pending";
+    renderFrame();
+    expect(crumbLinks()).toEqual([
+      ["Money", "/withdraw"],
+      ["Money out", "/withdraw"],
+      ["Withdraw requests", "/withdraw"],
+    ]);
+    const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
+    expect(
+      within(crumbs).getByText("Pending").getAttribute("aria-current"),
+    ).toBe("page");
+  });
+
+  it("given a member page placed under GoGoCash users > then its crumbs open the members list, and the member is the page you are on", () => {
+    nav.pathname = "/withdraw/u3";
+    function MemberPage() {
+      useFramePagePlace("/users");
+      useFramePageCrumbs(["Charlie Lee"]);
+      return <p>Member</p>;
+    }
+    render(
+      <AdminFrame>
+        <MemberPage />
+      </AdminFrame>,
+    );
+    expect(crumbLinks()).toEqual([
+      ["Members", "/users"],
+      ["Accounts", "/users"],
+      ["GoGoCash users", "/users"],
+    ]);
+    const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
+    expect(
+      within(crumbs).getByText("Charlie Lee").getAttribute("aria-current"),
+    ).toBe("page");
+  });
+
+  /** The breadcrumb's current page, or null when the trail ends above it. */
+  function currentCrumb() {
+    return screen
+      .getByRole("navigation", { name: "Breadcrumb" })
+      .querySelector("[aria-current]");
+  }
+
+  it("given a page found under a menu item (/quest/q1/edit under Quest list) > then that item stays a link back, and no crumb is the page you are on (review r2 on #8894, L1)", () => {
+    nav.pathname = "/quest/q1/edit";
+    renderFrame();
+    expect(crumbLinks()).toEqual([
+      ["Quest", "/quest"],
+      ["Quest list", "/quest"],
+    ]);
+    expect(currentCrumb()).toBeNull();
+  });
+
+  it("given a member page placed under GoGoCash users before it names its member > then GoGoCash users stays a link back (review r2 on #8894, L1)", () => {
+    nav.pathname = "/withdraw/u3";
+    function LoadingMemberPage() {
+      useFramePagePlace("/users");
+      return <p>Loading…</p>;
+    }
+    render(
+      <AdminFrame>
+        <LoadingMemberPage />
+      </AdminFrame>,
+    );
+    expect(crumbLinks()).toEqual([
+      ["Members", "/users"],
+      ["Accounts", "/users"],
+      ["GoGoCash users", "/users"],
+    ]);
+    expect(currentCrumb()).toBeNull();
+  });
+
+  it("given a member section page > then the member's name opens their hub, and the section is the page you are on (review r2 on #8894, L2)", () => {
+    nav.pathname = "/withdraw/u3";
+    function MemberSectionPage() {
+      useFramePagePlace("/users");
+      useFramePageCrumbs([
+        { label: "Charlie Lee", href: "/withdraw/u3" },
+        "Profile details",
+      ]);
+      return <p>Member</p>;
+    }
+    render(
+      <AdminFrame>
+        <MemberSectionPage />
+      </AdminFrame>,
+    );
+    expect(crumbLinks()).toEqual([
+      ["Members", "/users"],
+      ["Accounts", "/users"],
+      ["GoGoCash users", "/users"],
+      ["Charlie Lee", "/withdraw/u3"],
+    ]);
+    expect(currentCrumb()?.textContent).toBe("Profile details");
+  });
+
+  it("given the member's hub > then the name that opens the hub is the page you are on, as words (review r2 on #8894, L2)", () => {
+    nav.pathname = "/withdraw/u3";
+    function MemberHubPage() {
+      useFramePagePlace("/users");
+      useFramePageCrumbs([{ label: "Charlie Lee", href: "/withdraw/u3" }]);
+      return <p>Member</p>;
+    }
+    render(
+      <AdminFrame>
+        <MemberHubPage />
+      </AdminFrame>,
+    );
+    expect(crumbLinks().map(([label]) => label)).not.toContain("Charlie Lee");
+    expect(currentCrumb()?.textContent).toBe("Charlie Lee");
+  });
+
   it("given the top bar > then it holds the breadcrumb, search and account only, as the page boards draw it (owner, 25 Oct 2026)", () => {
     renderFrame();
 
@@ -357,6 +477,36 @@ describe("admin frame > the open page", () => {
         .getByRole("button", { name: "Money" })
         .getAttribute("aria-pressed"),
     ).toBe("true");
+  });
+});
+
+// The classic skin (`classic-skin` piece): classic page bodies take the
+// GoGoCash palette from a scope on the page column, so the frame's own chrome
+// stays as it is and production, which does not list the piece, is unchanged.
+describe("admin frame > the classic skin (classic-skin piece)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("given the production mix, which does not list classic-skin > then nothing in the frame carries the skin", () => {
+    vi.stubEnv(
+      "NEXT_PUBLIC_ADMIN_DESIGN_MIX",
+      "frame,auth,errors,account,admin-users",
+    );
+    renderFrame();
+
+    expect(screen.getByText("Page body")).toBeTruthy();
+    expect(document.querySelector("[data-classic-skin]")).toBeNull();
+  });
+
+  it("given classic-skin beside the frame > then the page column carries the skin and the top bar does not", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,classic-skin");
+    renderFrame();
+
+    const scopes = document.querySelectorAll("[data-classic-skin]");
+    expect(scopes).toHaveLength(1);
+    expect(scopes[0].contains(screen.getByText("Page body"))).toBe(true);
+    expect(scopes[0].contains(screen.getByRole("banner"))).toBe(false);
   });
 });
 
@@ -888,7 +1038,12 @@ describe("admin frame > the rail", () => {
     expect(classes("Money")).toContain("hover:bg-ggc-line");
   });
 
-  it("given a rail pick > then that section's menu shows and nothing navigates", () => {
+  // #5707 pinned that a rail pick only shows the menu. The founder (10 Dec
+  // 2026) asked for each section's overview to be its default, so with the
+  // section-overview piece on, a desktop pick also opens the section's first
+  // page ("admin frame > a desktop rail pick opens the section's first page").
+  // With the piece off, as in production until the founder adds it, this holds.
+  it("given a rail pick with the section-overview piece off > then that section's menu shows and nothing navigates (#5707)", () => {
     renderFrame();
 
     fireEvent.click(pane().getByRole("button", { name: "Members" }));
@@ -983,6 +1138,143 @@ describe("admin frame > the rail", () => {
         .getByRole("button", { name: "Collapse menu" })
         .getAttribute("aria-expanded"),
     ).toBe("true");
+  });
+});
+
+/**
+ * Founder, 10 Dec 2026: "for each big module for example, Home, Inbox, Money
+ * should have their own dashboard and make it as default so when management
+ * review they can do quickly review." With the section-overview piece on, a
+ * pick on the desktop rail opens the section's first page the admin can open
+ * (its overview where it has one) as well as its menu. The tablet rail and the
+ * phone dock keep their sheets (#5707).
+ */
+describe("admin frame > a desktop rail pick opens the section's first page (founder, 10 Dec 2026)", () => {
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,section-overview");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("given a Money pick from Withdraw requests > then the Money overview opens and Money's menu leads with it", () => {
+    renderFrame();
+
+    fireEvent.click(pane().getByRole("button", { name: "Money" }));
+
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith("/money");
+    expect(
+      pane().getByRole("navigation", { name: "Money pages" }).textContent,
+    ).toBe(
+      "MoneyMoney overviewMoney outWithdraw requestsReferral payoutsGive rewardsMyCashback contested" +
+        "Records and feesTransactionsFee structure",
+    );
+  });
+
+  it("given an Inbox pick > then the Inbox overview opens", () => {
+    renderFrame();
+
+    fireEvent.click(pane().getByRole("button", { name: "Inbox" }));
+
+    expect(push).toHaveBeenCalledWith("/inbox");
+    expect(
+      pane().getByRole("navigation", { name: "Inbox pages" }).textContent,
+    ).toBe("InboxInbox overviewCustomer inbox");
+  });
+
+  it("given a pick of a section with no overview > then its first page opens and its menu shows", () => {
+    renderFrame();
+
+    fireEvent.click(pane().getByRole("button", { name: "Members" }));
+
+    expect(push).toHaveBeenCalledWith("/users");
+    expect(
+      pane().getByRole("navigation", { name: "Members pages" }),
+    ).toBeTruthy();
+  });
+
+  it("given an admin without withdraw:view > then a Money pick opens the first Money page they can open, not the overview", () => {
+    nav.pathname = "/dashboard";
+    permissions.can = (p) => p !== "withdraw:view";
+    renderFrame();
+
+    fireEvent.click(pane().getByRole("button", { name: "Money" }));
+
+    expect(push).toHaveBeenCalledWith("/referral-payouts");
+  });
+
+  it("given the Money overview open > then a Money pick shows the menu and does not open the page again", () => {
+    nav.pathname = "/money";
+    renderFrame();
+
+    fireEvent.click(pane().getByRole("button", { name: "Money" }));
+
+    expect(push).not.toHaveBeenCalled();
+    expect(
+      pane().getByRole("navigation", { name: "Money pages" }),
+    ).toBeTruthy();
+  });
+
+  // CodeRabbit on #8910: the menu places a brand's own page under Brands, so
+  // comparing that place with the first page made a Brands pick do nothing.
+  it("given a brand's own page > then a Brands pick opens the Brands list, since a page under it is not the list itself", () => {
+    nav.pathname = "/brands/brand/665f0c0ffee00000000b1001/TH";
+    renderFrame();
+
+    fireEvent.click(pane().getByRole("button", { name: "Brands" }));
+
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith("/brands");
+  });
+
+  it("given a member's page that names Members as its place > then a Members pick opens the member list", () => {
+    nav.pathname = "/withdraw/u3";
+    function MemberPage() {
+      useFramePagePlace("/users");
+      return <p>Member</p>;
+    }
+    render(
+      <AdminFrame>
+        <MemberPage />
+      </AdminFrame>,
+    );
+
+    fireEvent.click(pane().getByRole("button", { name: "Members" }));
+
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith("/users");
+  });
+
+  it("given a view of the Brands page (Top brands) > then a Brands pick opens the Brands list itself, not the view", () => {
+    nav.pathname = "/brands";
+    nav.search = "tab=top-brands";
+    renderFrame();
+
+    fireEvent.click(pane().getByRole("button", { name: "Brands" }));
+
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith("/brands");
+  });
+
+  it("given a tablet rail pick > then its sheet opens and nothing navigates (#5707 kept)", async () => {
+    const user = userEvent.setup();
+    renderFrame();
+
+    await user.click(tabletRail().getByRole("button", { name: "Conversions" }));
+
+    expect(screen.getByRole("dialog", { name: "Conversions" })).toBeTruthy();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("given a phone dock pick > then its sheet opens and nothing navigates (#5707 kept)", async () => {
+    const user = userEvent.setup();
+    renderFrame();
+
+    await user.click(dock().getByRole("button", { name: "Members" }));
+
+    expect(screen.getByRole("dialog", { name: "Members" })).toBeTruthy();
+    expect(push).not.toHaveBeenCalled();
   });
 });
 

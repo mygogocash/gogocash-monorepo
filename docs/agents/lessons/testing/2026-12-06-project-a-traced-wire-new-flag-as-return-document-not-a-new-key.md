@@ -1,0 +1,5 @@
+# A test that traces driver commands writes the wire `new` flag as `returnDocument`, never as a `new: true|false` key
+
+- Lesson: When a test records the commands the driver sent, project each `findAndModify`'s wire flag into `returnDocument: c.new === true ? 'after' : 'before'` and list the expected commands with `returnDocument: 'before'` or `'after'`, not a `new: true|false` literal. The deprecated-option sweep in `apps/api/src/common/mongoose-return-document.sweep.spec.ts` scans test files too and cannot tell a wire field from a Mongoose option. Prove the comparison still bites with a mutant that adds `returnDocument: 'after'` to one adapter call and fails on the expected `'before'`. Before pushing a test that adds option-like literals, run `npm test -w gogocash-api -- src/common`.
+- Why: On #7812 the case "sends the write commands the helpers sent before the move" projected `new: c.new === true` and listed `new: false` three times, so the `CI gate` failed the sweep's "never use the deprecated new boolean" case on those three lines, the first CI run the PR had, after scoped local runs had passed.
+- Source: #7812

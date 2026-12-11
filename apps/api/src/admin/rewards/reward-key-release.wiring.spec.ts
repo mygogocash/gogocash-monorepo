@@ -9,6 +9,11 @@ import { Test } from '@nestjs/testing';
 import type { ClientSession } from 'mongoose';
 
 import {
+  DataAccessModule,
+  POSTGRES_POOL,
+} from 'src/data-access/data-access.module';
+import {
+  POSTGRES_POOL_MISSING_MESSAGE,
   TRANSACTION_PORT_PROVIDER,
   mongoTokenFor,
 } from 'src/data-access/transaction.mongo.adapter';
@@ -24,6 +29,7 @@ import {
   REWARD_KEY_RELEASE_PORT_PROVIDER,
 } from './reward-key-release.mongo.adapter';
 import { RewardKeyReleasePort } from './reward-key-release.port';
+import { PostgresRewardKeyReleaseAdapter } from './reward-key-release.postgres.adapter';
 import { RewardKeyReleaseService } from './reward-key-release.service';
 import {
   RewardKeyRefusal,
@@ -149,13 +155,46 @@ describe('RewardKeyReleasePort wiring (#6405 Part 15b)', () => {
 
   it('lists the port provider beside the release service, and the transaction port, in AdminModule', () => {
     const providers = metadata(MODULE_METADATA.PROVIDERS);
+    const imports = metadata(MODULE_METADATA.IMPORTS);
+    expect(imports).toContain(DataAccessModule);
     expect(providers).toContain(RewardKeyReleaseService);
     expect(providers).toContain(REWARD_KEY_RELEASE_PORT_PROVIDER);
     expect(providers).toContain(TRANSACTION_PORT_PROVIDER);
-    expect(REWARD_KEY_RELEASE_PORT_PROVIDER).toEqual({
-      provide: RewardKeyReleasePort,
-      useClass: MongoRewardKeyReleaseAdapter,
-    });
+    expect(REWARD_KEY_RELEASE_PORT_PROVIDER.provide).toBe(RewardKeyReleasePort);
+  });
+
+  it('resolves PostgresRewardKeyReleaseAdapter when DATA_STORE=postgres and fails closed without POSTGRES_POOL', async () => {
+    const prevStore = process.env.DATA_STORE;
+    const prevUrl = process.env.POSTGRES_URL;
+    process.env.DATA_STORE = 'postgres';
+    process.env.POSTGRES_URL =
+      'postgres://user:pass@localhost:5432/gogocash?sslmode=verify-full';
+    try {
+      const moduleRef = await Test.createTestingModule({
+        providers: [
+          REWARD_KEY_RELEASE_PORT_PROVIDER,
+          { provide: POSTGRES_POOL, useValue: { query: jest.fn() } },
+        ],
+      }).compile();
+      expect(moduleRef.get(RewardKeyReleasePort)).toBeInstanceOf(
+        PostgresRewardKeyReleaseAdapter,
+      );
+      await moduleRef.close();
+
+      await expect(
+        Test.createTestingModule({
+          providers: [
+            REWARD_KEY_RELEASE_PORT_PROVIDER,
+            { provide: POSTGRES_POOL, useValue: null },
+          ],
+        }).compile(),
+      ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
+    } finally {
+      if (prevStore === undefined) delete process.env.DATA_STORE;
+      else process.env.DATA_STORE = prevStore;
+      if (prevUrl === undefined) delete process.env.POSTGRES_URL;
+      else process.env.POSTGRES_URL = prevUrl;
+    }
   });
 
   it('registers the six models the release reads and writes in AdminModule', () => {

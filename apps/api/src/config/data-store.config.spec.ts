@@ -32,6 +32,8 @@ describe('data-store config and production boot gate', () => {
   const ENV_KEYS = [
     'NODE_ENV',
     'RAILWAY_ENVIRONMENT_NAME',
+    'CLOUDFLARE_APPLICATION_ID',
+    'CLOUDFLARE_DEPLOYMENT_ENVIRONMENT',
     'DATA_STORE',
     'POSTGRES_PRODUCTION_ENABLED',
     'POSTGRES_URL',
@@ -149,6 +151,67 @@ describe('data-store config and production boot gate', () => {
       },
     );
 
+    it.each(['production', 'prod'])(
+      'refuses boot when Cloudflare Containers CLOUDFLARE_DEPLOYMENT_ENVIRONMENT=%s and switch off',
+      (cfEnv) => {
+        expect(() =>
+          resolve(
+            pgEnv({
+              NODE_ENV: 'development',
+              CLOUDFLARE_APPLICATION_ID: 'a03d0795-2895-4812-80e8-a6ebb07d4168',
+              CLOUDFLARE_DEPLOYMENT_ENVIRONMENT: cfEnv,
+            }),
+          ),
+        ).toThrow(/POSTGRES_PRODUCTION_ENABLED/);
+      },
+    );
+
+    it.each([
+      'production-v2',
+      'prod-eu',
+      'canary',
+      'unknown',
+      '   ',
+      undefined,
+    ])(
+      'refuses boot on Cloudflare Containers when NODE_ENV=production and CLOUDFLARE_DEPLOYMENT_ENVIRONMENT=%p is missing or unknown',
+      (cfEnv) => {
+        expect(() =>
+          resolve(
+            pgEnv({
+              NODE_ENV: 'production',
+              CLOUDFLARE_APPLICATION_ID: 'a03d0795-2895-4812-80e8-a6ebb07d4168',
+              CLOUDFLARE_DEPLOYMENT_ENVIRONMENT: cfEnv,
+            }),
+          ),
+        ).toThrow(/POSTGRES_PRODUCTION_ENABLED/);
+      },
+    );
+
+    it('refuses boot when CLOUDFLARE_DEPLOYMENT_ENVIRONMENT=preview is set without runtime CLOUDFLARE_APPLICATION_ID', () => {
+      expect(() =>
+        resolve(
+          pgEnv({
+            NODE_ENV: 'production',
+            CLOUDFLARE_DEPLOYMENT_ENVIRONMENT: 'preview',
+          }),
+        ),
+      ).toThrow(/POSTGRES_PRODUCTION_ENABLED/);
+    });
+
+    it('refuses boot when Railway says production even if Cloudflare preview vars are also present', () => {
+      expect(() =>
+        resolve(
+          pgEnv({
+            NODE_ENV: 'production',
+            RAILWAY_ENVIRONMENT_NAME: 'production',
+            CLOUDFLARE_APPLICATION_ID: 'a03d0795-2895-4812-80e8-a6ebb07d4168',
+            CLOUDFLARE_DEPLOYMENT_ENVIRONMENT: 'preview',
+          }),
+        ),
+      ).toThrow(/POSTGRES_PRODUCTION_ENABLED/);
+    });
+
     it.each([
       { NODE_ENV: 'development' },
       { NODE_ENV: 'test' },
@@ -161,6 +224,16 @@ describe('data-store config and production boot gate', () => {
       { NODE_ENV: 'production', RAILWAY_ENVIRONMENT_NAME: 'local' },
       { NODE_ENV: 'production', RAILWAY_ENVIRONMENT_NAME: 'test' },
       { NODE_ENV: 'production', RAILWAY_ENVIRONMENT_NAME: ' PREVIEW ' },
+      {
+        NODE_ENV: 'production',
+        CLOUDFLARE_APPLICATION_ID: 'a03d0795-2895-4812-80e8-a6ebb07d4168',
+        CLOUDFLARE_DEPLOYMENT_ENVIRONMENT: 'preview',
+      },
+      {
+        NODE_ENV: 'production',
+        CLOUDFLARE_APPLICATION_ID: 'a03d0795-2895-4812-80e8-a6ebb07d4168',
+        CLOUDFLARE_DEPLOYMENT_ENVIRONMENT: ' STAGING ',
+      },
     ])(
       'allows selecting DATA_STORE=postgres outside production (%j)',
       (env) => {

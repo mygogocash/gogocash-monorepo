@@ -393,7 +393,7 @@ test("probe-public-sourcemaps > given hostile response metadata > then the Markd
   });
 
   assert.doesNotMatch(receipt, /\n## forged/);
-  assert.doesNotMatch(receipt, /<script>/);
+  assert.doesNotMatch(receipt, /<script>/i);
   assert.doesNotMatch(receipt, /\|injected\s*\|/);
   assert.doesNotMatch(receipt, /!\[pixel\]\(https:\/\/attacker\.invalid/);
   assert.match(receipt, /\\\|/);
@@ -540,12 +540,20 @@ test("probe-public-sourcemaps > given CF Access credentials > then only admin fe
   });
 
   assert.equal(result.hardFailures.length, 0);
-  const customer = requested.filter((row) =>
-    row.url.startsWith("https://gogocash.co"),
-  );
-  const admin = requested.filter((row) =>
-    row.url.startsWith("https://admin.gogocash.co"),
-  );
+  const customer = requested.filter((row) => {
+    try {
+      return new URL(row.url).origin === "https://gogocash.co";
+    } catch {
+      return false;
+    }
+  });
+  const admin = requested.filter((row) => {
+    try {
+      return new URL(row.url).origin === "https://admin.gogocash.co";
+    } catch {
+      return false;
+    }
+  });
   assert.equal(customer.length > 0, true);
   assert.equal(admin.length > 0, true);
   assert.equal(

@@ -23,7 +23,7 @@
         "RewardKeyReleasePort.hasScheduledReward",
         "RewardKeyReleasePort.insertRelease",
         "RewardKeyReleasePort.lockMember",
-        "this.adminActivity.appendRequired"
+        "this.adminActivity.appendRequiredInTx"
       ],
       "unresolved": false
     }

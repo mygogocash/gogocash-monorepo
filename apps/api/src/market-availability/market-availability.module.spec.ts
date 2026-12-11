@@ -1,15 +1,26 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { Global, Module } from '@nestjs/common';
+import {
+  type FactoryProvider,
+  Global,
+  Module,
+  type Provider,
+} from '@nestjs/common';
 import { MODULE_METADATA } from '@nestjs/common/constants';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
+import type { Pool } from 'pg';
 
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
 import { AdminScopeModule } from '../admin/scope/admin-scope.module';
 import { AdminGuardAccountsModule } from '../admin/user-admin/admin-guard-accounts.module';
+import {
+  DataAccessModule,
+  POSTGRES_POOL,
+} from '../data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from '../data-access/transaction.mongo.adapter';
 import { LegalDocument } from '../legal-documents/schemas/legal-document.schema';
 import { User } from '../user/schemas/user.schema';
 import { FeeRate } from '../withdraw/schemas/feeRate.schema';
@@ -17,9 +28,11 @@ import { Withdraw } from '../withdraw/schemas/withdraw.schema';
 import { MarketAvailabilityModule } from './market-availability.module';
 import { MongoMarketAvailabilityAdapter } from './market-availability.mongo.adapter';
 import { MarketAvailabilityPort } from './market-availability.port';
+import { PostgresMarketAvailabilityAdapter } from './market-availability.postgres.adapter';
 import { MarketAvailabilityService } from './market-availability.service';
 import { MongoMarketsSummaryAdapter } from './markets-summary.mongo.adapter';
 import { MarketsSummaryPort } from './markets-summary.port';
+import { PostgresMarketsSummaryAdapter } from './markets-summary.postgres.adapter';
 import { MarketsSummaryService } from './markets-summary.service';
 import { MarketAvailabilityEntry } from './schemas/market-availability.schema';
 
@@ -193,5 +206,93 @@ describe('MarketAvailabilityModule (#4361)', () => {
     expect(metadata(MODULE_METADATA.EXPORTS)).toEqual([
       MarketAvailabilityService,
     ]);
+  });
+
+  describe('DATA_STORE store-provider wiring', () => {
+    const VALID_POSTGRES_URL =
+      'postgresql://test_user:test_password@db.example.test:5432/gogocash?sslmode=verify-full';
+    const originalDataStore = process.env.DATA_STORE;
+    const originalPostgresUrl = process.env.POSTGRES_URL;
+
+    afterEach(() => {
+      if (originalDataStore === undefined) delete process.env.DATA_STORE;
+      else process.env.DATA_STORE = originalDataStore;
+      if (originalPostgresUrl === undefined) delete process.env.POSTGRES_URL;
+      else process.env.POSTGRES_URL = originalPostgresUrl;
+    });
+
+    function findFactoryProvider<T>(
+      providers: Provider[],
+      token: abstract new (...args: never[]) => T,
+    ): FactoryProvider<T> {
+      const found = providers.find(
+        (entry): entry is FactoryProvider<T> =>
+          typeof entry === 'object' &&
+          entry !== null &&
+          'provide' in entry &&
+          entry.provide === token &&
+          'useFactory' in entry,
+      );
+      if (!found) {
+        throw new Error(`missing factory provider for ${token.name}`);
+      }
+      return found;
+    }
+
+    it('imports DataAccessModule and switches MarketAvailabilityPort and MarketsSummaryPort on DATA_STORE, failing closed without POSTGRES_POOL', async () => {
+      const imports = metadata(MODULE_METADATA.IMPORTS);
+      const providers = metadata(MODULE_METADATA.PROVIDERS) as Provider[];
+      expect(imports).toContain(DataAccessModule);
+      expect(providers).toContain(MongoMarketAvailabilityAdapter);
+      expect(providers).toContain(MongoMarketsSummaryAdapter);
+
+      const fakePool = {
+        query: jest.fn(),
+        connect: jest.fn(),
+        end: jest.fn(),
+      } as unknown as Pool;
+
+      const build = (poolValue: Pool | null) =>
+        Test.createTestingModule({
+          providers: [
+            { provide: POSTGRES_POOL, useValue: poolValue },
+            {
+              provide: getModelToken(MarketAvailabilityEntry.name),
+              useValue: {},
+            },
+            { provide: getModelToken(FeeRate.name), useValue: {} },
+            { provide: getModelToken(LegalDocument.name), useValue: {} },
+            { provide: getModelToken(User.name), useValue: {} },
+            { provide: getModelToken(Withdraw.name), useValue: {} },
+            MongoMarketAvailabilityAdapter,
+            MongoMarketsSummaryAdapter,
+            findFactoryProvider(providers, MarketAvailabilityPort),
+            findFactoryProvider(providers, MarketsSummaryPort),
+          ],
+        }).compile();
+
+      delete process.env.DATA_STORE;
+      const mongoRef = await build(null);
+      expect(mongoRef.get(MarketAvailabilityPort)).toBeInstanceOf(
+        MongoMarketAvailabilityAdapter,
+      );
+      expect(mongoRef.get(MarketsSummaryPort)).toBeInstanceOf(
+        MongoMarketsSummaryAdapter,
+      );
+      await mongoRef.close();
+
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL = VALID_POSTGRES_URL;
+      const pgRef = await build(fakePool);
+      expect(pgRef.get(MarketAvailabilityPort)).toBeInstanceOf(
+        PostgresMarketAvailabilityAdapter,
+      );
+      expect(pgRef.get(MarketsSummaryPort)).toBeInstanceOf(
+        PostgresMarketsSummaryAdapter,
+      );
+      await pgRef.close();
+
+      await expect(build(null)).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
+    });
   });
 });

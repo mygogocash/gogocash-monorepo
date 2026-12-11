@@ -8,7 +8,6 @@ import {
 } from '@nestjs/common';
 import { Types } from 'mongoose';
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
 import {
   TransactionPort,
   type TransactionToken,
@@ -450,15 +449,13 @@ export class WithdrawFeeCouponsService {
   }
 
   /**
-   * The coupon's activity event, in the coupon write's transaction:
-   * AdminActivityService.appendRequired still takes a MongoDB session (the
-   * one named lint exception of this file; #6402 moves the activity module).
+   * The coupon's activity event, in the coupon write's transaction.
    */
   private async appendActivity(
     input: AppendActivityInput,
     tx: TransactionToken,
   ): Promise<void> {
-    await this.adminActivity.appendRequired(input, mongoSessionOf(tx));
+    await this.adminActivity.appendRequiredInTx(input, tx);
   }
 
   private assertCanMutateCoupons(actor: AdminActor): void {

@@ -296,6 +296,8 @@ describe('GoGoPassBillingMemberDataService on its port (#6404 Part 1b)', () => {
         observed_at: new Date('2026-09-01T00:00:00.000Z'),
       })),
       memberRowsOldestFirst: jest.fn(async () => [row(1), row(2)]),
+      memberActivityRows: jest.fn(async () => [row(2), row(1)]),
+      countMemberActivityRows: jest.fn(async () => 2),
     };
     const service = new GoGoPassBillingMemberDataService(
       stub as unknown as GoGoPassBillingMemberDataPort,
@@ -349,6 +351,14 @@ describe('GoGoPassBillingMemberDataService on its port (#6404 Part 1b)', () => {
       expect(stub.countMemberRows).not.toHaveBeenCalled();
       expect(stub.firstTrialRow).not.toHaveBeenCalled();
       expect(stub.memberRowsOldestFirst).not.toHaveBeenCalled();
+      await expect(
+        service.activityEventsForMember(new Types.ObjectId(HEX), {
+          eventTypes: ['renewal'],
+          limit: 20,
+        }),
+      ).resolves.toStrictEqual({ rows: [], total: 0 });
+      expect(stub.memberActivityRows).not.toHaveBeenCalled();
+      expect(stub.countMemberActivityRows).not.toHaveBeenCalled();
     },
   );
 

@@ -1,10 +1,16 @@
 import { randomUUID } from 'node:crypto';
 
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { InjectModel, getModelToken } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
+import type { Pool } from 'pg';
 
-import { isMongoDuplicateKey } from 'src/data-access/transaction.mongo.adapter';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import {
+  POSTGRES_POOL_MISSING_MESSAGE,
+  isMongoDuplicateKey,
+} from 'src/data-access/transaction.mongo.adapter';
 
 import {
   WriteFenceLostError,
@@ -16,6 +22,7 @@ import {
   type SchedulerLockSnapshot,
   type SchedulerLockWrite,
 } from './scheduler-lock.port';
+import { PostgresSchedulerLockAdapter } from './scheduler-lock.postgres.adapter';
 import { SchedulerLock } from './scheduler-lock.schema';
 
 /**
@@ -182,8 +189,28 @@ function snapshot(
   };
 }
 
-/** The scheduler-lock port, on MongoDB, for OpsAlertModule. */
+/** The scheduler-lock port, routed by `DATA_STORE` (`mongo` default, `postgres` fail-closed). */
 export const SCHEDULER_LOCK_PORT_PROVIDER: Provider = {
   provide: SchedulerLockPort,
-  useClass: MongoSchedulerLockAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    lockModel: Model<SchedulerLock> | undefined,
+  ): SchedulerLockPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresSchedulerLockAdapter(pool);
+    }
+    if (!lockModel) {
+      throw new Error(
+        'MongoSchedulerLockAdapter requires SchedulerLock model when DATA_STORE is mongo.',
+      );
+    }
+    return new MongoSchedulerLockAdapter(lockModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(SchedulerLock.name), optional: true },
+  ],
 };

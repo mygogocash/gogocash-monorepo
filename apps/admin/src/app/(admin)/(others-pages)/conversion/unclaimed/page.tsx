@@ -3,10 +3,12 @@ import { Suspense } from "react";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import ConversionSubNav from "@/components/conversion/ConversionSubNav";
 import UnclaimedOrdersPanel from "@/components/money-operations/UnclaimedOrdersPanel";
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
 import {
   awaitPageDynamicProps,
   type DefaultAppPageProps,
 } from "@/lib/nextAppPageProps";
+import UnclaimedPage from "@/redesign/unclaimed/UnclaimedPage";
 
 export const metadata: Metadata = {
   title: "Unclaimed orders | GoGoCash Admin",
@@ -18,6 +20,7 @@ export const metadata: Metadata = {
  */
 export default async function UnclaimedOrdersPage(props: DefaultAppPageProps) {
   await awaitPageDynamicProps(props);
+  if (isAdminDesignMixOn("unclaimed")) return <UnclaimedPage />;
   return (
     <div className="min-w-0">
       <PageBreadcrumb

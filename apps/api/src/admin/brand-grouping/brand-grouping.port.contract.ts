@@ -72,6 +72,19 @@ export interface BrandGroupingContractHarness {
    * before it succeeded.
    */
   portRefusingOfferWrites(): BrandGroupingPort;
+  /** Optional Postgres flag: omit Mongoose `__v` on returned/stored rows. */
+  readonly omitVersion?: boolean;
+  /**
+   * Optional Postgres flag (`0052` `brand_groupings` stores `undone_by`,
+   * `undone_at`, `undo_result` as SQL `NULL` so unset fields are omitted).
+   */
+  readonly omitNullUndoneFields?: boolean;
+  /**
+   * Optional Postgres flag (`0033` `offers.offer_id` is `bigint`, not BSON Mixed;
+   * `0032` `brands.*_asset` stores cleared assets as SQL `NULL`). Defaults to `true`.
+   */
+  readonly supportsBsonTypedOfferId?: boolean;
+  readonly supportsExplicitNullAssets?: boolean;
 }
 
 /**
@@ -299,6 +312,27 @@ export function describeBrandGroupingPortContract(
     const harness = makeHarness();
     let port: BrandGroupingPort;
 
+    const normRow = (row: Row): Row => {
+      let out = asRow(row);
+      if (harness.omitVersion) {
+        const { __v: _v, ...rest } = out;
+        out = rest;
+      }
+      if (harness.omitNullUndoneFields) {
+        const copy = { ...out };
+        for (const k of ['undone_by', 'undone_at', 'undo_result'] as const) {
+          if (copy[k] === null) delete copy[k];
+        }
+        out = copy;
+      }
+      return out;
+    };
+    const normKeys = (row: Row): string[] => Object.keys(normRow(row));
+    const normDoneKeys = (row: Row): string[] => {
+      const keys = Object.keys(row);
+      return harness.omitVersion ? keys.filter((k) => k !== '__v') : keys;
+    };
+
     beforeEach(async () => {
       await harness.reset();
       port = harness.port();
@@ -333,8 +367,10 @@ export function describeBrandGroupingPortContract(
 
         const found = await port.findGroupingByRequest('req-target');
 
-        expect(found).toEqual(asRow(grouping(3, { request_id: 'req-target' })));
-        expectExactPortRow(found, Object.keys(grouping(3)));
+        expect(found).toEqual(
+          normRow(grouping(3, { request_id: 'req-target' })),
+        );
+        expectExactPortRow(found, normKeys(grouping(3)));
         await expect(
           port.findGroupingByRequest('req-nobody'),
         ).resolves.toBeNull();
@@ -351,8 +387,8 @@ export function describeBrandGroupingPortContract(
 
         const found = await port.findGrouping(groupingId(5));
 
-        expect(found).toEqual(asRow(grouping(5, { links: [] })));
-        expectExactPortRow(found, Object.keys(grouping(5)));
+        expect(found).toEqual(normRow(grouping(5, { links: [] })));
+        expectExactPortRow(found, normKeys(grouping(5)));
         // An id below the stored rows, one between them and one above.
         for (const n of [2, 8]) {
           await expect(port.findGrouping(groupingId(n))).resolves.toBeNull();
@@ -458,10 +494,10 @@ export function describeBrandGroupingPortContract(
           await seed();
           const rows = await port.listGroupings({ by: 'every-market' }, 50);
           for (const row of rows) {
-            expectExactPortRow(row, Object.keys(grouping(1)));
+            expectExactPortRow(row, normKeys(grouping(1)));
           }
           expect(rows[0]).toEqual(
-            asRow(grouping(6, { country: 'SG', applied_at: at(16) })),
+            normRow(grouping(6, { country: 'SG', applied_at: at(16) })),
           );
         });
       });
@@ -961,6 +997,7 @@ export function describeBrandGroupingPortContract(
         });
 
         it('[offer_id $in] a row whose campaign id is stored as text is no duplicate of the numbered campaign', async () => {
+          if (harness.supportsBsonTypedOfferId === false) return;
           await harness.store(
             'offers',
             offer(80, { source: 'involve', offer_id: CAMPAIGN + 30 }),
@@ -1645,7 +1682,7 @@ export function describeBrandGroupingPortContract(
             is_global: false,
             description: '',
             categories: [],
-            __v: 0,
+            ...(harness.omitVersion ? {} : { __v: 0 }),
           });
           expect(Object.keys(rows[0])).not.toContain('logo');
           expect(Object.keys(rows[0])).not.toContain('banner');
@@ -1774,9 +1811,10 @@ export function describeBrandGroupingPortContract(
             brand_before: null,
             status: 'applied',
             applied_by: { id: 'admin-1', label: 'ops@example.invalid' },
-            undone_by: null,
-            undo_result: null,
-            __v: 0,
+            ...(harness.omitNullUndoneFields
+              ? {}
+              : { undone_by: null, undo_result: null }),
+            ...(harness.omitVersion ? {} : { __v: 0 }),
           });
           expect((row!.applied_at as Date).getTime()).toBe(at(20).getTime());
           withinWindow(row!.createdAt, window);
@@ -1844,7 +1882,9 @@ export function describeBrandGroupingPortContract(
             logo: TO_MEDIA.logo,
             logo_asset: asText(TO_MEDIA.logo_asset),
             banner: TO_MEDIA.banner,
-            banner_asset: null,
+            ...(harness.supportsExplicitNullAssets === false
+              ? {}
+              : { banner_asset: null }),
           });
           withinWindow(written!.updatedAt, window);
           expect(await rowOf('brands', brandId(21))).toEqual(twin);
@@ -2470,7 +2510,7 @@ export function describeBrandGroupingPortContract(
           expect(await rowOf('brands', brandId(2))).toBeUndefined();
           await port.reinsertBrand(copy!, null);
 
-          expect(await rowOf('brands', brandId(2))).toEqual(asRow(original));
+          expect(await rowOf('brands', brandId(2))).toEqual(normRow(original));
           expect(
             (await harness.stored('brands')).map((r) => r._id).sort(),
           ).toEqual([brandId(1), brandId(2), brandId(3)]);
@@ -2485,7 +2525,7 @@ export function describeBrandGroupingPortContract(
           const copy = await port.copyBrand(brandId(2), null);
           await port.deleteBrand(brandId(2), null);
           await port.putBrandBack(copy!);
-          expect(await rowOf('brands', brandId(2))).toEqual(asRow(original));
+          expect(await rowOf('brands', brandId(2))).toEqual(normRow(original));
         });
 
         it('is not put back over a brand that is there: the store refuses it', async () => {
@@ -2633,7 +2673,7 @@ export function describeBrandGroupingPortContract(
             undone_at: at(21),
             undo_result: result,
           });
-          expectExactPortRow(done, Object.keys(grouping(2)));
+          expectExactPortRow(done, normDoneKeys(grouping(2)));
           const rows = await harness.stored('groupings');
           const stored = rows.find((r) => r._id === groupingId(2))!;
           expect(done).toEqual(stored);

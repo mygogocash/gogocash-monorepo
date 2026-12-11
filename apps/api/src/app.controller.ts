@@ -2,22 +2,26 @@ import {
   Controller,
   Get,
   Header,
+  Inject,
   Logger,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
 import { Connection } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { AppService } from './app.service';
 import { adminForwarderSecretProblem } from './auth/admin-forwarder.guard';
+import { resolveDataStoreConfig } from './config/data-store.config';
+import { POSTGRES_POOL } from './data-access/data-access.module';
 
 /** Cap on the readiness ping so a dead Mongo fails fast instead of hanging. */
 const READINESS_PING_TIMEOUT_MS = 2_000;
 
-export type ReadinessBody = {
-  status: 'ok' | 'degraded';
-  mongo: 'up' | 'down';
-};
+export type ReadinessBody =
+  | { status: 'ok' | 'degraded'; mongo: 'up' | 'down' }
+  | { status: 'ok' | 'degraded'; postgres: 'up' | 'down' };
 
 export const API_ROBOTS_TXT =
   'User-agent: Googlebot\nDisallow: /\n\nUser-agent: *\nDisallow: /\nDisallow: /*\n';
@@ -30,6 +34,9 @@ export class AppController {
   constructor(
     private readonly appService: AppService,
     @InjectConnection() private readonly connection: Connection,
+    @Optional()
+    @Inject(POSTGRES_POOL)
+    private readonly pgPool: Pool | null = null,
   ) {}
 
   @Get()
@@ -77,6 +84,17 @@ export class AppController {
   // the cold-start 503 the comment above guards against.
   @Get('health/ready')
   async getReadiness(): Promise<ReadinessBody> {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (await this.isPostgresReachable()) {
+        return { status: 'ok', postgres: 'up' };
+      }
+
+      throw new ServiceUnavailableException({
+        status: 'degraded',
+        postgres: 'down',
+      } satisfies ReadinessBody);
+    }
+
     if (await this.isMongoReachable()) {
       return { status: 'ok', mongo: 'up' };
     }
@@ -85,6 +103,29 @@ export class AppController {
       status: 'degraded',
       mongo: 'down',
     } satisfies ReadinessBody);
+  }
+
+  private async isPostgresReachable(): Promise<boolean> {
+    if (!this.pgPool) return false;
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        this.pgPool.query('SELECT 1'),
+        new Promise((_resolve, reject) => {
+          timer = setTimeout(
+            () => reject(new Error('postgres ping timed out')),
+            READINESS_PING_TIMEOUT_MS,
+          );
+          timer.unref?.();
+        }),
+      ]);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
   }
 
   private async isMongoReachable(): Promise<boolean> {

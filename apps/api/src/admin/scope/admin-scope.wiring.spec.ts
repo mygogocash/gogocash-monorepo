@@ -46,10 +46,10 @@ describe("the admin scope port's wiring (#6402 Part 18b)", () => {
     expect(
       Reflect.getMetadata(MODULE_METADATA.EXPORTS, AdminScopeModule),
     ).toEqual([AdminScopeService, MongooseModule]);
-    expect(ADMIN_SCOPE_PORT_PROVIDER).toEqual({
+    expect(ADMIN_SCOPE_PORT_PROVIDER).toMatchObject({
       provide: AdminScopePort,
-      useClass: MongoAdminScopeAdapter,
     });
+    expect('useFactory' in ADMIN_SCOPE_PORT_PROVIDER).toBe(true);
   });
 
   it('gives the service the scope port and no model', () => {

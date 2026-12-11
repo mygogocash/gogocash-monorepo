@@ -40,6 +40,7 @@ import {
   CatalogProductSchema,
 } from './schemas/catalog-product.schema';
 import { MongoCommerceCartAdapter } from './commerce-cart.mongo.adapter';
+import { MongoCommerceOrdersAdapter } from './commerce-orders.mongo.adapter';
 import { MongoCatalogProductsAdapter } from './catalog-products.mongo.adapter';
 
 const URI = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
@@ -64,14 +65,10 @@ function workerOn(connection: Connection): CommerceService {
   ) as Model<CatalogProduct>;
   const unused = {} as never;
   return new CommerceService(
-    cartModel,
-    productModel,
-    unused,
-    unused,
-    unused,
     unusedPaymentProvider,
     new MongoCommerceCartAdapter(cartModel as never),
     new MongoCatalogProductsAdapter(productModel as never),
+    new MongoCommerceOrdersAdapter(unused, unused, unused),
   );
 }
 

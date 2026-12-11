@@ -218,6 +218,35 @@ async function staticAuthResponse(
     });
   }
 
+  if (rest === "access-request") {
+    if (m === "GET") {
+      return new Response(
+        JSON.stringify({
+          email: "applicant@gogocash.co",
+          whitelisted: false,
+          request: null,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+    return new Response(
+      JSON.stringify({
+        id: "mock-access-req-1",
+        email: "applicant@gogocash.co",
+        displayName: null,
+        purpose: "Mock access request",
+        requestedRole: "viewer",
+        requestedMarkets: [],
+        status: "pending",
+        reviewNote: null,
+        reviewedAt: null,
+        createdAt: "2026-12-09T00:00:00.000Z",
+        updatedAt: "2026-12-09T00:00:00.000Z",
+      }),
+      { status: 201, headers: { "Content-Type": "application/json" } },
+    );
+  }
+
   return new Response(JSON.stringify({}), {
     status: 200,
     headers: { "Content-Type": "application/json" },

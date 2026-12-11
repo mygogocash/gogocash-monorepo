@@ -1,6 +1,11 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
+import type { Pool } from 'pg';
+
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
 import { UserAdmin } from '../user-admin/schemas/user-admin.schema';
 import type { AdminRegionRecord } from './admin-geo-scope';
@@ -10,6 +15,7 @@ import {
   type AdminRegionRow,
   type AdminScopeAccountRow,
 } from './admin-scope.port';
+import { PostgresAdminScopeAdapter } from './admin-scope.postgres.adapter';
 
 /**
  * `AdminScopePort` on MongoDB (#6402 Part 18b): the same queries
@@ -56,8 +62,26 @@ export class MongoAdminScopeAdapter extends AdminScopePort {
   }
 }
 
-/** The scope port for `AdminScopeModule`'s providers: the MongoDB adapter. */
+/** The scope port for `AdminScopeModule`'s providers. */
 export const ADMIN_SCOPE_PORT_PROVIDER: Provider = {
   provide: AdminScopePort,
-  useClass: MongoAdminScopeAdapter,
+  useFactory: (
+    pool?: Pool | null,
+    regionModel?: Model<AdminRegion>,
+    userAdminModel?: Model<UserAdmin>,
+  ): AdminScopePort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      return new PostgresAdminScopeAdapter(pool);
+    }
+    if (!regionModel || !userAdminModel) {
+      throw new Error('Models are missing for AdminScopePort');
+    }
+    return new MongoAdminScopeAdapter(regionModel, userAdminModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(AdminRegion.name), optional: true },
+    { token: getModelToken(UserAdmin.name), optional: true },
+  ],
 };

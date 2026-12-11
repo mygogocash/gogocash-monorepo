@@ -41,10 +41,16 @@ import { fileURLToPath } from "node:url";
 
 import { MongoClient } from "mongodb";
 
-// The driver's own connection string parser (a dependency of the driver).
+// The drivers' own parsers/clients resolved from repo/API manifests.
 const { ConnectionString } = createRequire(import.meta.url)(
   "mongodb-connection-string-url",
 );
+const { Client: PgClient } = createRequire(
+  path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../../apps/api/package.json",
+  ),
+)("pg");
 
 const FLAG = "--confirm-target=";
 const DAY_MS = 86_400_000;
@@ -57,11 +63,20 @@ const ATTEMPTS_LIMIT = 8;
 
 export class UsageError extends Error {}
 
+export function resolveDataStore(env = process.env) {
+  const raw = String(env.DATA_STORE ?? "")
+    .trim()
+    .toLowerCase();
+  if (!raw || raw === "mongo") return "mongo";
+  if (raw === "postgres") return "postgres";
+  throw new UsageError(`DATA_STORE must be "mongo" or "postgres". ${RUNBOOK}`);
+}
+
 /**
- * Canonical hosts: lower case, no trailing dot, port 27017 made explicit, as a
+ * Canonical hosts: lower case, no trailing dot, default port made explicit, as a
  * sorted set (order and repeats do not matter). Returns null on a bad host.
  */
-function canonicalHosts(list) {
+function canonicalHosts(list, defaultPort = "27017") {
   const out = new Set();
   for (const entry of list) {
     const m = /^(\[[^\]]+\]|[^:[\]]+)(?::(\d{1,5}))?$/.exec(entry.trim());
@@ -70,7 +85,7 @@ function canonicalHosts(list) {
       return null;
     const host = m[1].toLowerCase().replace(/\.$/, "");
     if (!host) return null;
-    out.add(`${host}:${m[2] ?? "27017"}`);
+    out.add(`${host}:${m[2] ?? defaultPort}`);
   }
   return out.size ? [...out].sort() : null;
 }
@@ -80,6 +95,7 @@ const WEAK_TLS_OPTIONS = new Set([
   "tlsallowinvalidcertificates",
   "tlsallowinvalidhostnames",
 ]);
+const WEAK_PG_SSLMODES = new Set(["disable", "allow", "prefer"]);
 
 /**
  * Seed hosts and database of the connection string, by the driver's parser.
@@ -128,11 +144,66 @@ function describeTarget(uri) {
 }
 
 /** The typed target, `host[:port],...[/database]`, in the same canonical form. */
-function describeConfirm(text) {
+function describeConfirm(text, defaultPort = "27017") {
   const at = String(text ?? "").indexOf("/");
   if (at < 0) return null;
-  const hosts = canonicalHosts(text.slice(0, at).split(","));
+  const hosts = canonicalHosts(text.slice(0, at).split(","), defaultPort);
   return hosts ? { hosts, database: text.slice(at + 1) } : null;
+}
+
+function describePgTarget(uri) {
+  const trimmed = String(uri ?? "").trim();
+  if (!/^postgres(?:ql)?:\/\//i.test(trimmed)) {
+    throw new UsageError(
+      `POSTGRES_URL is not a valid postgres:// connection string. ${RUNBOOK}`,
+    );
+  }
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new UsageError(
+      `POSTGRES_URL is not a valid postgres:// connection string. ${RUNBOOK}`,
+    );
+  }
+  for (const [name, value] of parsed.searchParams) {
+    const lowerName = String(name).toLowerCase();
+    const lowerVal = String(value).trim().toLowerCase();
+    if (lowerName === "sslmode" && WEAK_PG_SSLMODES.has(lowerVal)) {
+      throw new UsageError(
+        `The connection string switches off or weakens TLS. Remove that option. ${RUNBOOK}`,
+      );
+    }
+    if (
+      lowerName === "sslrejectunauthorized" &&
+      (lowerVal === "false" || lowerVal === "0")
+    ) {
+      throw new UsageError(
+        `The connection string switches off a TLS check. Remove that option. ${RUNBOOK}`,
+      );
+    }
+  }
+  let database = "";
+  try {
+    database = decodeURIComponent(parsed.pathname.replace(/^\/+/, ""));
+  } catch {
+    // Left empty: refused below.
+  }
+  const hosts = parsed.hostname
+    ? canonicalHosts(
+        [`${parsed.hostname}${parsed.port ? `:${parsed.port}` : ""}`],
+        "5432",
+      )
+    : null;
+  if (!hosts)
+    throw new UsageError(
+      `POSTGRES_URL is not a valid postgres:// connection string. ${RUNBOOK}`,
+    );
+  if (!database)
+    throw new UsageError(
+      `The connection string does not name its database. ${RUNBOOK}`,
+    );
+  return { hosts, database };
 }
 
 export function parseArgs(argv) {
@@ -165,6 +236,24 @@ export function requireConfirmedTarget(uri, confirm) {
       `${FLAG}<hosts>/<database> is required. Type it from your own records. ${RUNBOOK}`,
     );
   const typed = describeConfirm(confirm);
+  if (
+    !typed ||
+    typed.database !== target.database ||
+    typed.hosts.join(",") !== target.hosts.join(",")
+  )
+    throw new UsageError(
+      `--confirm-target does not match the connection string. Type it from your own records. ${RUNBOOK}`,
+    );
+  return target;
+}
+
+export function requireConfirmedPgTarget(uri, confirm) {
+  const target = describePgTarget(uri);
+  if (!confirm)
+    throw new UsageError(
+      `${FLAG}<hosts>/<database> is required. Type it from your own records. ${RUNBOOK}`,
+    );
+  const typed = describeConfirm(confirm, "5432");
   if (
     !typed ||
     typed.database !== target.database ||
@@ -250,6 +339,73 @@ export function readOnlyDb(rawDb, maxTimeMs) {
         .collection(COLLECTION)
         .aggregate(buildPipeline(now), { maxTimeMS: maxTimeMs })
         .toArray();
+    },
+  };
+}
+
+export function buildPgQueueQuery(now) {
+  const cutoff = (days) => new Date(now.getTime() - days * DAY_MS);
+  return {
+    sql: [
+      "SELECT",
+      "  CASE WHEN status = ANY($1::text[]) THEN status ELSE $2 END AS bucket,",
+      "  (vendor_job_id IS NOT NULL AND vendor_job_id <> '') AS sent,",
+      "  (requested_at IS NOT NULL) AS has_requested,",
+      "  COUNT(*)::int AS n,",
+      "  COALESCE(MAX(GREATEST(attempts, 0)), 0)::int AS max_attempts,",
+      "  COALESCE(SUM(CASE WHEN attempts >= $3 THEN 1 ELSE 0 END), 0)::int AS at_least_limit,",
+      "  MIN(requested_at) AS oldest_requested,",
+      "  MAX(requested_at) AS newest_requested,",
+      "  MIN(completed_at) AS oldest_completed,",
+      "  MAX(completed_at) AS newest_completed,",
+      "  COALESCE(SUM(CASE WHEN requested_at IS NOT NULL AND requested_at < $4 THEN 1 ELSE 0 END), 0)::int AS older_than_7,",
+      "  COALESCE(SUM(CASE WHEN requested_at IS NOT NULL AND requested_at < $5 THEN 1 ELSE 0 END), 0)::int AS older_than_14",
+      `FROM ${COLLECTION}`,
+      "GROUP BY 1, 2, 3",
+    ].join("\n"),
+    params: [STATUSES, OTHER, ATTEMPTS_LIMIT, cutoff(7), cutoff(14)],
+  };
+}
+
+/**
+ * The ONLY code that touches PostgreSQL. It wraps a single fixed GROUP BY read
+ * inside a READ ONLY transaction with local statement_timeout.
+ */
+export function readOnlyPgDb(rawPgClient, maxTimeMs) {
+  const timeoutMs = Math.max(
+    1,
+    Math.trunc(Number(maxTimeMs) || DEFAULT_MAX_TIME_MS),
+  );
+  return {
+    async queueGroups(now) {
+      const { sql, params } = buildPgQueueQuery(now);
+      await rawPgClient.query("BEGIN TRANSACTION READ ONLY");
+      try {
+        await rawPgClient.query(
+          `SET LOCAL statement_timeout = '${timeoutMs}ms'`,
+        );
+        const result = await rawPgClient.query(sql, params);
+        await rawPgClient.query("COMMIT");
+        return result.rows.map((r) => ({
+          _id: {
+            bucket: r.bucket,
+            sent: r.sent === true,
+            hasRequested: r.has_requested === true,
+          },
+          n: Number(r.n),
+          maxAttempts: Number(r.max_attempts ?? 0),
+          atLeastLimit: Number(r.at_least_limit ?? 0),
+          oldestRequested: r.oldest_requested ?? null,
+          newestRequested: r.newest_requested ?? null,
+          oldestCompleted: r.oldest_completed ?? null,
+          newestCompleted: r.newest_completed ?? null,
+          olderThan7: Number(r.older_than_7 ?? 0),
+          olderThan14: Number(r.older_than_14 ?? 0),
+        }));
+      } catch (error) {
+        await rawPgClient.query("ROLLBACK").catch(() => {});
+        throw error;
+      }
     },
   };
 }
@@ -369,6 +525,8 @@ export async function runQueueState(ro, { now = new Date() } = {}) {
 
 const RELIES_ON =
   "This script has no write call, and it relies on the connection user holding only the read role on this one database.";
+const RELIES_ON_PG =
+  "This script has no write call, runs inside BEGIN TRANSACTION READ ONLY, and relies on the Postgres user holding only SELECT on posthog_person_deletions.";
 
 export async function main(
   argv,
@@ -379,6 +537,25 @@ export async function main(
   note = (text) => process.stderr.write(text),
 ) {
   const args = parseArgs(argv);
+  const dataStore = resolveDataStore(env);
+  if (dataStore === "postgres") {
+    requireConfirmedPgTarget(env.POSTGRES_URL ?? "", args.confirm);
+    note(`${RELIES_ON_PG}\n`);
+    const pgClient = new PgClient({
+      connectionString: env.POSTGRES_URL,
+      statement_timeout: args.maxTimeMs,
+      query_timeout: args.maxTimeMs + 30_000,
+      connectionTimeoutMillis: 15_000,
+      application_name: "posthog-deletion-queue-state",
+    });
+    try {
+      await pgClient.connect();
+      await out(await runQueueState(readOnlyPgDb(pgClient, args.maxTimeMs)));
+    } finally {
+      await pgClient.end().catch(() => {});
+    }
+    return;
+  }
   const target = requireConfirmedTarget(env.MONGO_URI ?? "", args.confirm);
   note(`${RELIES_ON}\n`);
   const client = new MongoClient(env.MONGO_URI, {
@@ -421,7 +598,7 @@ if (
     console.error(
       error instanceof UsageError
         ? error.message
-        : `posthog-deletion-queue-state failed (${error?.codeName ?? error?.name ?? "error"}).`,
+        : `posthog-deletion-queue-state failed (${error?.codeName ?? error?.code ?? error?.name ?? "error"}).`,
     );
     code = error instanceof UsageError ? 2 : 1;
   }

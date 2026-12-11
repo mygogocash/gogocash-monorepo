@@ -9,10 +9,7 @@ import { Types } from 'mongoose';
 
 import { Category } from 'src/offer/schemas/category.schema';
 
-import {
-  MongoPolicyAdapter,
-  POLICY_PORT_PROVIDER,
-} from './policy.mongo.adapter';
+import { MongoPolicyAdapter } from './policy.mongo.adapter';
 import { PolicyModule } from './policy.module';
 import { PolicyPort } from './policy.port';
 import { PolicyService } from './policy.service';
@@ -74,7 +71,7 @@ describe("the policy port's wiring (#6462 Part 11)", () => {
     expect(providers).toEqual(
       expect.arrayContaining([
         MongoPolicyAdapter,
-        POLICY_PORT_PROVIDER,
+        expect.objectContaining({ provide: PolicyPort }),
         PolicyService,
       ]),
     );
@@ -129,7 +126,7 @@ describe("the policy port's wiring (#6462 Part 11)", () => {
       providers: [
         PolicyService,
         MongoPolicyAdapter,
-        POLICY_PORT_PROVIDER,
+        { provide: PolicyPort, useExisting: MongoPolicyAdapter },
         {
           provide: getModelToken(Policy.name),
           useValue: standIn('Policy', seen),

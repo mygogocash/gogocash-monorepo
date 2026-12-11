@@ -36,9 +36,9 @@ describe('MemberMergeWritePort wiring (#6405 Part 5, PR B)', () => {
     const providers = metadata(MODULE_METADATA.PROVIDERS);
     expect(providers).toContain(MEMBER_MERGE_WRITE_PORT_PROVIDER);
     expect(providers).toContain(TRANSACTION_PORT_PROVIDER);
-    expect(MEMBER_MERGE_WRITE_PORT_PROVIDER).toEqual({
+    expect(MEMBER_MERGE_WRITE_PORT_PROVIDER).toMatchObject({
       provide: MemberMergeWritePort,
-      useClass: MongoMemberMergeWriteAdapter,
+      useFactory: expect.any(Function),
     });
   });
 

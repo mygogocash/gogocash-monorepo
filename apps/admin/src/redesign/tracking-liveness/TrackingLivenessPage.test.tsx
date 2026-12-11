@@ -169,7 +169,7 @@ describe("TrackingLivenessPage: drawn states", () => {
       .slice(1)
       .map((row) => row.textContent ?? "");
     const doubleA = names.findIndex((text) => text.includes("Double A"));
-    const trip = names.findIndex((text) => text.includes("Trip.com"));
+    const trip = names.findIndex((text) => /Trip\.com/.test(text));
     expect(doubleA).toBeGreaterThanOrEqual(0);
     expect(trip).toBeGreaterThan(doubleA);
   });
@@ -427,7 +427,7 @@ describe("TrackingLivenessPage below 768px (#5707 S12)", () => {
       action: "Test again Double A",
     });
     const text = cards.map((card) => card.textContent ?? "");
-    expect(text.some((t) => t.includes("Trip.com"))).toBe(true);
+    expect(text.some((t) => /Trip\.com/.test(t))).toBe(true);
     expect(text.some((t) => t.includes("AccessTrade"))).toBe(true);
   });
 

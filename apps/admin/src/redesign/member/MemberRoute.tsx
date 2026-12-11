@@ -39,10 +39,15 @@ import { useMemberQuestPoints } from "./useMemberQuestPoints";
 import { useMemberRecord } from "./useMemberRecord";
 import { useMemberSignIns } from "./useMemberSignIns";
 
-/** The trail each section page adds after the member's name. */
-const SECTION_CRUMBS: Readonly<Record<string, readonly string[]>> = {
+/**
+ * The trail each section page adds after the member's name. A crumb before
+ * the page you are on names the section it opens.
+ */
+const SECTION_CRUMBS: Readonly<
+  Record<string, readonly (string | { label: string; opens: "profile" })[]>
+> = {
   profile: ["Profile details"],
-  "profile-edit": ["Profile details", "Edit"],
+  "profile-edit": [{ label: "Profile details", opens: "profile" }, "Edit"],
   benefits: ["Benefits and scoring"],
   wallet: ["Wallet and conversions"],
   withdrawals: ["Withdrawals"],
@@ -134,8 +139,20 @@ function MemberRedesign({
       record.phase === "ready" ? record.source.myCashbackOnly : null,
     ),
   );
+  // The member's name opens the hub, and Profile details opens its section
+  // from Edit, so the trail is a way back up (review r2 on #8894, L2).
+  const crumbLinks = memberLinks(userId, from, false);
   useFramePageCrumbs(
-    name ? [name, ...(SECTION_CRUMBS[section ?? ""] ?? [])] : [],
+    name
+      ? [
+          { label: name, href: crumbLinks.hub },
+          ...(SECTION_CRUMBS[section ?? ""] ?? []).map((crumb) =>
+            typeof crumb === "string"
+              ? crumb
+              : { label: crumb.label, href: crumbLinks[crumb.opens] },
+          ),
+        ]
+      : [],
   );
   if (sectionDenied) {
     return <p className="text-ggc-body text-ggc-ink-muted m-0">Redirecting…</p>;

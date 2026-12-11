@@ -18,6 +18,8 @@ import {
   manualFeeFlagPercent,
 } from 'src/offer/program-fee-mode';
 import type { PartnerHiddenReason } from 'src/offer/schemas/offer.schema';
+import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import type { TransactionToken } from 'src/data-access/transaction.port';
 import { mongoFilterMatches } from 'src/test-support/mongo-filter-match';
 
 import {
@@ -151,7 +153,13 @@ class StandInStore {
 
   rows(kind: StoredKind, session?: unknown): Doc[] {
     if (session === undefined) return this[kind];
-    const txn = this.open.get(session);
+    const key =
+      typeof session === 'object' &&
+      session !== null &&
+      (session as { kind?: unknown }).kind === 'transaction-token'
+        ? mongoSessionOf(session as TransactionToken)
+        : session;
+    const txn = this.open.get(key);
     if (!txn) throw new Error('stand-in: no transaction open on this session');
     return txn[kind];
   }
@@ -346,7 +354,10 @@ class StandInAffiliateCataloguePort extends AffiliateCataloguePort {
     super();
   }
 
-  private rows(kind: StoredKind, session?: ClientSession): Doc[] {
+  private rows(
+    kind: StoredKind,
+    session?: ClientSession | TransactionToken,
+  ): Doc[] {
     if (this.failing) throw new Error('stand-in store down');
     return this.store.rows(kind, session);
   }
@@ -382,7 +393,7 @@ class StandInAffiliateCataloguePort extends AffiliateCataloguePort {
     patch: Record<string, unknown>;
     actor: CatalogueActor;
     now: Date;
-    session?: ClientSession;
+    session?: ClientSession | TransactionToken;
   }): Promise<CatalogueSweepRow[]> {
     const rows = this.rows('offers', input.session);
     const candidates = rows
@@ -432,7 +443,7 @@ class StandInAffiliateCataloguePort extends AffiliateCataloguePort {
 
   async clearPartnerCurrencyHeld(
     programId: unknown,
-    session?: ClientSession,
+    session?: ClientSession | TransactionToken,
   ): Promise<void> {
     updateOne(
       this.rows('offers', session),
@@ -444,7 +455,7 @@ class StandInAffiliateCataloguePort extends AffiliateCataloguePort {
   async writeGuardedCurrency(
     programId: unknown,
     partnerCurrency: unknown,
-    session?: ClientSession,
+    session?: ClientSession | TransactionToken,
   ): Promise<boolean> {
     return updateOne(
       this.rows('offers', session),
@@ -459,7 +470,7 @@ class StandInAffiliateCataloguePort extends AffiliateCataloguePort {
   async recordCapCurrency(
     programId: unknown,
     capCurrency: AdminV2MaxCapCurrency,
-    session?: ClientSession,
+    session?: ClientSession | TransactionToken,
   ): Promise<boolean> {
     return updateOne(
       this.rows('offers', session),
@@ -475,7 +486,7 @@ class StandInAffiliateCataloguePort extends AffiliateCataloguePort {
       currency: string;
       kept: string;
     },
-    session?: ClientSession,
+    session?: ClientSession | TransactionToken,
   ): Promise<boolean> {
     return updateOne(
       this.rows('offers', session),

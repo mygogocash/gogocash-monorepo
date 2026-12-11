@@ -26,7 +26,15 @@ import type { Brand } from './schemas/brand.schema';
  * go-live state (`assertIntegrationGoLiveAnswered`), its stored member rates
  * (`checkMemberRateCeiling`) and the Impact program a pasted click URL
  * already has (`attachImpactTrackingLinkInSession`, whose new Impact program
- * is stored through `createProgram`).
+ * is stored through `createProgram`). #6464 Part 12 adds the Impact CSV
+ * bulk import's reads and writes (`classifyBulkImpactRows`,
+ * `commitBulkImpactAttach`): the live brands the CSV names, their Impact
+ * programs, a matched brand's default country, whether another brand
+ * holds a proposed shop slug, and the commission write on an Impact program.
+ * #6464 Part 13 adds the integration save's reads and its write
+ * (`updateIntegration`): the brand whole, disabled or not, the program's
+ * source (read for an AccessTrade link only), the program's stored terms
+ * before the save, and the save itself.
  * `MongoBrandRoutesAdapter` is the MongoDB side; every adapter runs
  * `brand-routes.port.contract.ts`.
  *
@@ -191,6 +199,90 @@ export type ImpactLinkRef = {
   trackingLink: string;
   /** The campaign (program) id parsed from the click path. */
   campaignId: number;
+};
+
+/**
+ * A live brand as the bulk import matches a CSV row to it (#6464 Part 12):
+ * its id and those of these fields it has stored, each value as stored.
+ */
+export type BulkImportBrandRow = {
+  _id: Types.ObjectId;
+} & Partial<
+  Pick<Brand, 'brand_name' | 'default_country' | 'shop_slug' | 'shop_visible'>
+>;
+
+/**
+ * An Impact program of a matched brand as the bulk import reads it (#6464
+ * Part 12): its id and those of these fields it has stored, each value as
+ * stored.
+ */
+export type BulkImpactProgramRow = {
+  _id: Types.ObjectId;
+} & Partial<
+  Pick<
+    Offer,
+    | 'brand_id'
+    | 'tracking_link'
+    | 'provider_external_id'
+    | 'offer_id'
+    | 'fee_mode'
+  >
+>;
+
+/** A brand's id and its default country when it has one stored (#6464 Part 12). */
+export type BrandDefaultCountryRow = {
+  _id: Types.ObjectId;
+  default_country?: Brand['default_country'];
+};
+
+/**
+ * Which Impact program the bulk import's commission write targets (#6464
+ * Part 12): that id, in that brand, with `source` `impact`. With `feeMode`
+ * `not-manual` the program must also have a `fee_mode` other than `manual`
+ * (or none stored); with `manual`, exactly `manual`. Without it, any.
+ */
+export type ImpactProgramRatesRef = {
+  programId: Types.ObjectId;
+  brandId: Types.ObjectId;
+  feeMode?: 'manual' | 'not-manual';
+};
+
+/**
+ * A brand as stored, disabled or not (#6464 Part 13): plain, every stored
+ * field, each value as stored.
+ */
+export type WholeBrandRow = Brand & {
+  _id: Types.ObjectId;
+  createdAt?: Date;
+  updatedAt?: Date;
+  __v?: number;
+};
+
+/**
+ * A program's id and its `source` when it has one stored (#6464 Part 13),
+ * the value as stored.
+ */
+export type ProgramSourceRow = {
+  _id: Types.ObjectId;
+  source?: unknown;
+};
+
+/**
+ * A program's stored terms as the integration save reads them before it
+ * writes (#6464 Part 13): its id and those of these fields it has stored,
+ * each value exactly as stored and not cast by the offer schema (a Max cap
+ * or member rate stored as text stays text, a null stays null, and a field
+ * the row lacks stays absent, with no schema default).
+ */
+export type ProgramTermsRow = {
+  _id: Types.ObjectId;
+  source?: unknown;
+  offer_id?: unknown;
+  max_cap?: unknown;
+  commission_store?: unknown;
+  currency?: unknown;
+  cap_currency?: unknown;
+  upsize_max_cap?: unknown;
 };
 
 export abstract class BrandRoutesPort {
@@ -429,5 +521,114 @@ export abstract class BrandRoutesPort {
     brandId: Types.ObjectId,
     link: ImpactLinkRef,
     tx: TransactionToken | null,
+  ): Promise<StoredProgramRow | null>;
+
+  /**
+   * #6464 Part 12: the brands stored with `disabled` false (exactly: a
+   * disabled brand and one with no stored `disabled` are left out) whose
+   * stored `brand_name` is exactly one of `names` (the service trims them;
+   * a stored name with spaces around it, or in another case, is not
+   * matched), each
+   * with `_id`, `brand_name`, `default_country`, `shop_slug` and
+   * `shop_visible`, those it has, and no other field. In no promised order;
+   * two live brands with one name are both listed. An empty `names` lists
+   * none. Read outside any run.
+   */
+  abstract listLiveBrandsNamed(
+    names: readonly string[],
+  ): Promise<BulkImportBrandRow[]>;
+
+  /**
+   * #6464 Part 12: the programs, disabled or not, whose `source` is
+   * `impact` and whose `brand_id` is one of `brandIds`, each with `_id`,
+   * `brand_id`, `tracking_link`, `provider_external_id`, `offer_id` and
+   * `fee_mode`, those it has, and no other field. In no promised order. An
+   * empty `brandIds` lists none. Read outside any run.
+   */
+  abstract listImpactProgramsOfBrands(
+    brandIds: readonly Types.ObjectId[],
+  ): Promise<BulkImpactProgramRow[]>;
+
+  /**
+   * #6464 Part 12: the brand with this id, disabled or not, with `_id` and
+   * `default_country` (when it has one) only. Null when no brand has the id.
+   * Read outside any run.
+   */
+  abstract findBrandDefaultCountry(
+    brandId: Types.ObjectId,
+  ): Promise<BrandDefaultCountryRow | null>;
+
+  /**
+   * #6464 Part 12: whether a brand other than `brandId`, disabled or not,
+   * has `shop_slug` stored as `slug` (which the service has already
+   * lowercased and trimmed). False when only `brandId` holds it, or no
+   * brand does. Read outside any run.
+   */
+  abstract isShopSlugHeldByAnother(
+    slug: string,
+    brandId: Types.ObjectId,
+  ): Promise<boolean>;
+
+  /**
+   * #6464 Part 12: sets `set` (cast and validated as the offer schema does,
+   * with a new `updatedAt`) on the Impact program `ref` names, and answers
+   * the program as it was stored BEFORE the write (a plain row of every
+   * stored field), so the caller can name the values the write replaced.
+   * Null, writing nothing, when no program matches `ref` (another brand,
+   * another source, the other fee mode, or an id no program has). A value
+   * the schema refuses rejects and writes nothing. Outside any run.
+   */
+  abstract setImpactProgramRates(
+    ref: ImpactProgramRatesRef,
+    set: Record<string, unknown>,
+  ): Promise<StoredProgramRow | null>;
+
+  /**
+   * #6464 Part 13: the brand with this id, disabled or not, every stored
+   * field, each value as stored. Null when no brand has the id. Read
+   * outside any run.
+   */
+  abstract findWholeBrand(
+    brandId: Types.ObjectId,
+  ): Promise<WholeBrandRow | null>;
+
+  /**
+   * #6464 Part 13: the program with this id when it belongs to this brand,
+   * with `_id` and `source` (when it has one stored) only, no other field.
+   * Null for a program of another brand and an id no program has. Read
+   * outside any run.
+   */
+  abstract findProgramSource(
+    brandId: Types.ObjectId,
+    programId: Types.ObjectId,
+  ): Promise<ProgramSourceRow | null>;
+
+  /**
+   * #6464 Part 13: the program with this id when it belongs to this brand,
+   * with `_id`, `source`, `offer_id`, `max_cap`, `commission_store`,
+   * `currency`, `cap_currency` and `upsize_max_cap`, those it has stored and
+   * no other field, each value as stored (see `ProgramTermsRow`). Null for a
+   * program of another brand and an id no program has. Read outside any
+   * run.
+   */
+  abstract findProgramTerms(
+    brandId: Types.ObjectId,
+    programId: Types.ObjectId,
+  ): Promise<ProgramTermsRow | null>;
+
+  /**
+   * #6464 Part 13: sets `set` (cast and validated as the offer schema does,
+   * with a new `updatedAt`) on the program with this id when it belongs to
+   * this brand, in one atomic write, and answers the program as the offer
+   * schema reads it AFTER the write (a plain row of every stored field, with
+   * the schema's defaults for fields the row lacks). Fields `set` does not
+   * name keep their stored values. Null, writing nothing, for a program of
+   * another brand and an id no program has. A value the schema refuses
+   * rejects and writes nothing. Outside any run.
+   */
+  abstract setProgramOfBrand(
+    brandId: Types.ObjectId,
+    programId: Types.ObjectId,
+    set: Record<string, unknown>,
   ): Promise<StoredProgramRow | null>;
 }

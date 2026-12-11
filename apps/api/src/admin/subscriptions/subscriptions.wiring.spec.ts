@@ -11,6 +11,7 @@ import { Types } from 'mongoose';
 import { DataAccessModule } from 'src/data-access/data-access.module';
 import {
   MongoTransactionAdapter,
+  mongoSessionOf,
   TRANSACTION_PORT_PROVIDER,
 } from 'src/data-access/transaction.mongo.adapter';
 import { TransactionPort } from 'src/data-access/transaction.port';
@@ -65,7 +66,12 @@ async function wired() {
   const startSession = jest.fn(
     (plans.connection as { startSession: () => Promise<unknown> }).startSession,
   );
-  const appendRequired = jest.fn().mockResolvedValue(undefined);
+  const recordedSessions: unknown[] = [];
+  const appendRequired = jest.fn(async (_entry: unknown, tx: unknown) => {
+    if (tx && typeof tx === 'object' && 'kind' in tx) {
+      recordedSessions.push(mongoSessionOf(tx as never));
+    }
+  });
   const moduleRef = await Test.createTestingModule({
     providers: [
       SubscriptionsService,
@@ -82,7 +88,10 @@ async function wired() {
         useValue: subscriptions.subscriptionModel,
       },
       { provide: UserReadPort, useValue: refusing('the User port') },
-      { provide: AdminActivityService, useValue: { appendRequired } },
+      {
+        provide: AdminActivityService,
+        useValue: { appendRequiredInTx: appendRequired },
+      },
     ],
   }).compile();
   return {
@@ -91,6 +100,7 @@ async function wired() {
     subscriptions,
     startSession,
     appendRequired,
+    recordedSessions,
     service: moduleRef.get(SubscriptionsService),
   };
 }
@@ -150,9 +160,7 @@ describe("the subscription plans port's wiring (#6402 Part 22)", () => {
         /file:\s*'(admin\/subscriptions\/[^']+)',\s*call:\s*'([^']+)'/g,
       ),
     ].map((match) => `${match[1]} ${match[2]}`);
-    expect(exceptions).toEqual([
-      'admin/subscriptions/subscriptions.service.ts mongoSessionOf(tx)',
-    ]);
+    expect(exceptions).toEqual([]);
   });
 
   it('provides the subscriptions port by its MongoDB adapter, on the Subscription model', async () => {
@@ -203,7 +211,8 @@ describe("the subscription plans port's wiring (#6402 Part 22)", () => {
   });
 
   it('runs a plan save in a transaction of the connection, on the plan model of its own token', async () => {
-    const { service, plans, startSession, appendRequired } = await wired();
+    const { service, plans, startSession, appendRequired, recordedSessions } =
+      await wired();
 
     const created = await service.createPlan(
       {
@@ -221,6 +230,6 @@ describe("the subscription plans port's wiring (#6402 Part 22)", () => {
       (created._id as Types.ObjectId).toHexString(),
     ]);
     expect(appendRequired).toHaveBeenCalledTimes(1);
-    expect(appendRequired.mock.calls[0][1]).toBe(plans.calls[0].session);
+    expect(recordedSessions).toEqual([plans.calls[0].session]);
   });
 });

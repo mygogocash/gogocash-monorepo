@@ -3,61 +3,18 @@
   "wrappers": [],
   "sites": [
     {
-      "kind": "opening",
-      "file": "admin/wallets/wallets.service.ts",
-      "enclosing": "WalletsService.changeFreezeState",
-      "via": "withTransaction",
-      "ordinal": 1,
-      "models": [
-        "userModel"
-      ],
-      "collections": [],
-      "sessionPassedTo": [
-        "refuseIfMerged",
-        "this.adminActivity.appendRequired"
-      ],
-      "unresolved": false
-    },
-    {
       "kind": "wrapper-caller",
       "file": "admin/wallets/wallets.service.ts",
       "enclosing": "WalletsService.adjust",
-      "via": "commitWalletAdjustment",
+      "via": "commitAdjustment",
       "ordinal": 1,
-      "models": [
-        "conversionModel",
-        "missionOrderModel",
-        "offerModel",
-        "rewardKeyRefusalModel",
-        "rewardKeyReleaseModel",
-        "walletAdjustmentModel"
-      ],
+      "models": [],
       "collections": [],
       "sessionPassedTo": [
-        "assertCompensationAllowed",
-        "assertRewardKeyOpen",
-        "this.withdrawService.checkWithdraw (no session)"
+        "this.withdrawService.checkWithdraw (no session)",
+        "wallets.assertRewardKeyAndCompensation"
       ],
-      "unresolved": false
-    },
-    {
-      "kind": "opening",
-      "file": "admin/wallets/wallets.service.ts",
-      "enclosing": "WalletsService.resolveCashbackRequest",
-      "via": "withTransaction",
-      "ordinal": 1,
-      "models": [
-        "conversionModel",
-        "userModel"
-      ],
-      "collections": [],
-      "sessionPassedTo": [
-        "this.adminActivity.appendRequired",
-        "this.assertCashbackRequestInScope",
-        "this.assertCashbackRequestOwnerOpen",
-        "this.refusePendingCashbackRequest"
-      ],
-      "unresolved": false
+      "unresolved": true
     }
   ]
 }

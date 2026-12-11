@@ -1,11 +1,15 @@
 import { Injectable, Optional, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
+import type { Pool } from 'pg';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import {
   duplicateIn,
   isMongoDuplicateKey,
   mongoSessionOf,
+  POSTGRES_POOL_MISSING_MESSAGE,
 } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 
@@ -20,6 +24,7 @@ import {
   type AdminRoleLabelRow,
   type AdminRoleRow,
 } from './admin-roles.port';
+import { PostgresAdminRolesAdapter } from './admin-roles.postgres.adapter';
 
 /**
  * `AdminRolesPort` on MongoDB (#6402 Part 18): the same queries
@@ -145,8 +150,26 @@ export class MongoAdminRolesAdapter extends AdminRolesPort {
   }
 }
 
-/** The roles port for `AdminRoleModule`'s providers: the MongoDB adapter. */
+/** The roles port for `AdminRoleModule`'s providers. */
 export const ADMIN_ROLES_PORT_PROVIDER: Provider = {
   provide: AdminRolesPort,
-  useClass: MongoAdminRolesAdapter,
+  useFactory: (
+    pool?: Pool | null,
+    roleModel?: Model<AdminRoleRecord>,
+    userAdminModel?: Model<UserAdmin>,
+  ): AdminRolesPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      return new PostgresAdminRolesAdapter(pool);
+    }
+    if (!roleModel) {
+      throw new Error('AdminRoleRecord model is missing for AdminRolesPort');
+    }
+    return new MongoAdminRolesAdapter(roleModel, userAdminModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(AdminRoleRecord.name), optional: true },
+    { token: getModelToken(UserAdmin.name), optional: true },
+  ],
 };

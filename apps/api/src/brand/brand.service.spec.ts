@@ -17,6 +17,7 @@ import {
 import { MongoBrandReadAdapter } from './brand-read.mongo.adapter';
 import { MongoBrandWriteAdapter } from './brand-write.mongo.adapter';
 import { MongoBrandRoutesAdapter } from './brand-routes.mongo.adapter';
+import { MongoBrandOpsAdapter } from './brand-ops.mongo.adapter';
 import { openTransactionSession } from './testing/open-transaction-session';
 
 function makeLeanQuery<T>(value: T) {
@@ -167,21 +168,13 @@ describe('BrandService', () => {
       }),
     };
     service = new BrandService(
-      brandModel as never,
-      offerModel as never,
-      brandRouteModel as never,
-      productImportModel as never,
-      catalogProductModel as never,
-      feeRateModel as never,
       catalogService as never,
       categoryIntegrity as never,
       mediaRegistry as never,
       policyMediaWrite as never,
       adminActivity as never,
       affiliateProviders as never,
-      brandGroupingModel as never,
       programmeRules as never,
-      undefined, // BrandTermsVersion
       undefined, // BrandCategoryResolver
       // #6464 Part 4: the guards read through the port, over the same models.
       new MongoBrandReadAdapter(
@@ -197,6 +190,14 @@ describe('BrandService', () => {
         brandRouteModel as never,
         brandModel as never,
         offerModel as never,
+      ),
+      new MongoBrandOpsAdapter(
+        brandModel as never,
+        offerModel as never,
+        productImportModel as never,
+        catalogProductModel as never,
+        feeRateModel as never,
+        brandGroupingModel as never,
       ),
     );
   });
@@ -1839,21 +1840,13 @@ describe('BrandService', () => {
      */
     function serviceWithHistory(termsVersion: { create: jest.Mock }) {
       return new BrandService(
-        brandModel as never,
-        offerModel as never,
-        brandRouteModel as never,
-        productImportModel as never,
-        catalogProductModel as never,
-        feeRateModel as never,
         catalogService as never,
         categoryIntegrity as never,
         mediaRegistry as never,
         policyMediaWrite as never,
         adminActivity as never,
         affiliateProviders as never,
-        brandGroupingModel as never,
         programmeRules as never,
-        termsVersion as never,
         undefined, // BrandCategoryResolver
         // #6464 Part 4: the guards read through the port, over the same models.
         new MongoBrandReadAdapter(
@@ -1869,6 +1862,15 @@ describe('BrandService', () => {
           brandRouteModel as never,
           brandModel as never,
           offerModel as never,
+        ),
+        new MongoBrandOpsAdapter(
+          brandModel as never,
+          offerModel as never,
+          productImportModel as never,
+          catalogProductModel as never,
+          feeRateModel as never,
+          brandGroupingModel as never,
+          termsVersion as never,
         ),
       );
     }
@@ -4597,21 +4599,13 @@ describe('BrandService', () => {
      */
     function serviceWithHistory(termsVersion: { create: jest.Mock }) {
       return new BrandService(
-        brandModel as never,
-        offerModel as never,
-        brandRouteModel as never,
-        productImportModel as never,
-        catalogProductModel as never,
-        feeRateModel as never,
         catalogService as never,
         categoryIntegrity as never,
         mediaRegistry as never,
         policyMediaWrite as never,
         adminActivity as never,
         affiliateProviders as never,
-        brandGroupingModel as never,
         programmeRules as never,
-        termsVersion as never,
         undefined, // BrandCategoryResolver
         // #6464 Part 4: the guards read through the port, over the same models.
         new MongoBrandReadAdapter(
@@ -4627,6 +4621,15 @@ describe('BrandService', () => {
           brandRouteModel as never,
           brandModel as never,
           offerModel as never,
+        ),
+        new MongoBrandOpsAdapter(
+          brandModel as never,
+          offerModel as never,
+          productImportModel as never,
+          catalogProductModel as never,
+          feeRateModel as never,
+          brandGroupingModel as never,
+          termsVersion as never,
         ),
       );
     }

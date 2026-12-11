@@ -1,9 +1,15 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { mongoSetUpdate } from 'src/common/mongo-query';
-import { mongoSessionOf } from 'src/data-access/transaction.mongo.adapter';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import {
+  POSTGRES_POOL_MISSING_MESSAGE,
+  mongoSessionOf,
+} from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 
 import {
@@ -114,8 +120,28 @@ export class MongoBrandWriteAdapter extends BrandWritePort {
   }
 }
 
-/** The brand write port, on MongoDB, for BrandModule's providers. */
+/** The brand write port, switching between MongoDB and Postgres on `DATA_STORE`. */
 export const BRAND_WRITE_PORT_PROVIDER: Provider = {
   provide: BrandWritePort,
-  useClass: MongoBrandWriteAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    brandModel: Model<Brand> | undefined,
+  ): BrandWritePort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      const { PostgresBrandWriteAdapter } =
+        require('./brand-write.postgres.adapter') as typeof import('./brand-write.postgres.adapter');
+      return new PostgresBrandWriteAdapter(pool);
+    }
+    if (!brandModel) {
+      throw new Error('Brand model is required when DATA_STORE is mongo');
+    }
+    return new MongoBrandWriteAdapter(brandModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Brand.name), optional: true },
+  ],
 };

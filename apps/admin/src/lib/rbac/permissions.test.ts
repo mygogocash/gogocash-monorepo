@@ -104,6 +104,16 @@ describe("permissionForRoute", () => {
     expect(permissionForRoute("/activity")).toBe("activity:view");
   });
 
+  // Founder, 10 Dec 2026: each section overview needs the permission of the
+  // page whose numbers it shows, so it opens for exactly the admins who could
+  // open that page.
+  it("gates the Money and Inbox overviews like the pages their numbers come from", () => {
+    expect(permissionForRoute("/money")).toBe("withdraw:view");
+    expect(permissionForRoute("/inbox")).toBe("inbox:view");
+    expect(permissionForRoute("/customer-inbox")).toBe("inbox:view");
+    expect(permissionForRoute("/moneybox")).toBeNull();
+  });
+
   it("#3132 > gates the linked search results page", () => {
     expect(permissionForRoute("/ops-search")).toBe("conversion:view");
   });

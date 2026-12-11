@@ -10,7 +10,6 @@ import { CategoryIntegrityModule } from './category-integrity.module';
 import {
   MongoPolicyMediaCleanupAdapter,
   POLICY_MEDIA_CLEANUP_CALLER_SESSION_PROVIDER,
-  POLICY_MEDIA_CLEANUP_PORT_PROVIDER,
 } from './policy-media-cleanup.mongo.adapter';
 import { PolicyMediaCleanupPort } from './policy-media-cleanup.port';
 import { PolicyMediaCleanupCallerSession } from './policy-media-cleanup.session';
@@ -77,7 +76,10 @@ describe('MongoPolicyMediaCleanupAdapter wiring (#6462 Part 5)', () => {
     const moduleRef = await Test.createTestingModule({
       providers: [
         MongoPolicyMediaCleanupAdapter,
-        POLICY_MEDIA_CLEANUP_PORT_PROVIDER,
+        {
+          provide: PolicyMediaCleanupPort,
+          useExisting: MongoPolicyMediaCleanupAdapter,
+        },
         POLICY_MEDIA_CLEANUP_CALLER_SESSION_PROVIDER,
         ...MODELS.map((name) => ({
           provide: getModelToken(name),

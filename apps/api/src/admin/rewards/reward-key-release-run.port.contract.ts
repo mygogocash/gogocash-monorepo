@@ -59,12 +59,12 @@ export type RewardKeyReleaseRunHarness = {
   /** The transactions of the stores `port()` and `brokenPort()` use. */
   transactions(): TransactionPort;
   /**
-   * The Platform activity rows: `appendRequired` writes one row in the
-   * session it is handed, as the activity service does, and throws when
+   * The Platform activity rows: `appendRequiredInTx` writes one row in the
+   * transaction it is handed, as the activity service does, and throws when
    * `failActivity` is set.
    */
-  activity(): Pick<AdminActivityService, 'appendRequired'>;
-  /** Makes every later `appendRequired` throw `error` until the next reset. */
+  activity(): Pick<AdminActivityService, 'appendRequiredInTx'>;
+  /** Makes every later `appendRequiredInTx` throw `error` until the next reset. */
   failActivity(error: Error): void;
   /** Empties every store and drops every index but `_id` from them. */
   reset(): Promise<void>;
@@ -80,6 +80,8 @@ export type RewardKeyReleaseRunHarness = {
   indexes(
     name: RewardKeyReleaseStore,
   ): Promise<Array<{ name: string; key: Row; unique?: boolean }>>;
+  /** False on PostgreSQL where unique indexes are created by DDL migrations. */
+  supportsRuntimeIndexBuild?: boolean;
 };
 
 const MEMBER = 'aaaaaaaaaaaaaaaaaaaaaaa1';
@@ -267,6 +269,7 @@ export function describeRewardKeyReleaseRunContract(
 
     describe('ensureReleaseIndexes', () => {
       it('builds the unique key of the releases and the key index of the later payouts', async () => {
+        if (h.supportsRuntimeIndexBuild === false) return;
         expect((await h.indexes('releases')).map((i) => i.name)).toEqual([
           '_id_',
         ]);

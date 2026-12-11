@@ -389,16 +389,18 @@ export function describeTrackingTapPortContract(
         });
       });
 
-      it('leaves a stored hold flag alone when the write does not hold', async () => {
-        const tap = tapRow({ retention_hold: true });
+      it('answers stale and leaves a held row and its absent deadline untouched (#6698)', async () => {
+        const tap = tapRow({ retention_hold: true, expires_at: undefined });
         await h.seed([tap]);
-        await h
-          .port()
-          .replaceRetention(
-            write({ tapId: tap._id as Types.ObjectId, hold: false }),
-          );
-        const [row] = await h.stored();
-        expect(row.retention_hold).toBe(true);
+        const answer = await h.port().replaceRetention(
+          write({
+            tapId: tap._id as Types.ObjectId,
+            hold: false,
+            expiresAt: AFTER(60),
+          }),
+        );
+        expect(answer).toBe('stale');
+        expect(await h.stored()).toEqual([tap]);
       });
 
       it('writes again with the version it read, and counts up', async () => {
@@ -468,6 +470,51 @@ export function describeTrackingTapPortContract(
         const rows = await h.stored();
         expect(rows).toContainEqual({ ...rest, retention_hold: true });
         expect(rows).toContainEqual(other);
+      });
+
+      it('succeeds and removes the deadline even when retention_version is stored as null (#6698)', async () => {
+        const tap = tapRow({ retention_version: null });
+        await h.seed([tap]);
+        await h.port().holdTap(tap._id as Types.ObjectId);
+        const [row] = await h.stored();
+        expect(row.retention_hold).toBe(true);
+        expect(row.expires_at).toBeUndefined();
+        expect(row.retention_version == null).toBe(true);
+      });
+
+      it('rejects a stale retention write with a deadline once holdTap runs (#6698)', async () => {
+        const tap = tapRow({ retention_version: 1 });
+        await h.seed([tap]);
+        const port = h.port();
+        const tapId = tap._id as Types.ObjectId;
+        await port.holdTap(tapId);
+        const answer = await port.replaceRetention(
+          write({ tapId, version: 1, hold: false, expiresAt: AFTER(60) }),
+        );
+        expect(answer).toBe('stale');
+        const [row] = await h.stored();
+        expect(row.retention_hold).toBe(true);
+        expect(row.retention_version).toBe(1);
+        expect(row.expires_at).toBeUndefined();
+      });
+
+      it('never leaves a held tap with an expires_at deadline when holdTap races replaceRetention across 20 rounds (#6698)', async () => {
+        const port = h.port();
+        for (let round = 0; round < 20; round += 1) {
+          await h.reset();
+          const tap = tapRow({ retention_version: 1 });
+          await h.seed([tap]);
+          const tapId = tap._id as Types.ObjectId;
+          await Promise.all([
+            port.holdTap(tapId),
+            port.replaceRetention(
+              write({ tapId, version: 1, hold: false, expiresAt: AFTER(60) }),
+            ),
+          ]);
+          const [row] = await h.stored();
+          expect(row.retention_hold).toBe(true);
+          expect(row.expires_at).toBeUndefined();
+        }
       });
 
       it('does nothing for a row that is gone, and creates none', async () => {

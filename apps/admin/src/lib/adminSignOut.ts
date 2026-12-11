@@ -1,3 +1,7 @@
+import {
+  CLOUDFLARE_ACCESS_LOGOUT_PATH,
+  shouldUseAccessLogout,
+} from "@/lib/cloudflareAccessSso";
 import { clearAllRecentRecords } from "@/redesign/frame/recentPaletteRecords";
 
 export type AdminSignOutDependencies = {
@@ -8,6 +12,49 @@ export type AdminSignOutDependencies = {
   clearMockSession(): void;
   redirectToSignIn(): void;
 };
+
+export type HostAwareSignOutInput = {
+  hostname: string;
+  directApi: boolean;
+  revokeDirectSession(): Promise<void>;
+  revokeBffSession(): Promise<void>;
+  nextAuthSignOut: (options: {
+    callbackUrl?: string;
+    redirect?: boolean;
+  }) => Promise<unknown>;
+  clearMockSession(): void;
+  navigate: (url: string) => void;
+};
+
+/**
+ * Shared sign-out runner for both FrameProfileMenu and UserDropdown: revokes
+ * the Nest session and routes operators on Cloudflare Access hosts through
+ * `/cdn-cgi/access/logout` so Google/Passkey SSO does not immediately re-login.
+ */
+export async function performHostAwareAdminSignOut(
+  input: HostAwareSignOutInput,
+): Promise<void> {
+  const useAccessLogout = shouldUseAccessLogout(input.hostname);
+  await performAdminSignOut({
+    directApi: input.directApi,
+    revokeDirectSession: input.revokeDirectSession,
+    revokeBffSession: input.revokeBffSession,
+    nextAuthSignOut: async () => {
+      if (useAccessLogout) {
+        await input.nextAuthSignOut({ redirect: false });
+        input.navigate(CLOUDFLARE_ACCESS_LOGOUT_PATH);
+        return;
+      }
+      await input.nextAuthSignOut({ callbackUrl: "/signin" });
+    },
+    clearMockSession: input.clearMockSession,
+    redirectToSignIn: () => {
+      input.navigate(
+        useAccessLogout ? CLOUDFLARE_ACCESS_LOGOUT_PATH : "/signin",
+      );
+    },
+  });
+}
 
 /**
  * Drops the mock-mode marker. A browser that blocks site data throws on

@@ -57,9 +57,14 @@ export interface AdminActivityContractHarness {
   callerTransaction(fn: (tx: TransactionToken) => Promise<void>): Promise<void>;
   /**
    * Runs `fn` with a session the caller holds and opens no transaction on,
-   * and ends the session after `fn`.
+   * and ends the session after `fn`. MongoDB-only; omitted on non-Mongo stores.
    */
-  idleSession(fn: (session: ClientSession) => Promise<void>): Promise<void>;
+  idleSession?(fn: (session: ClientSession) => Promise<void>): Promise<void>;
+  /**
+   * Optional Postgres capability flag (`0052` `metadata jsonb` stores both an
+   * omitted field and an explicit `null` as SQL `NULL`). Defaults to `true`.
+   */
+  supportsDistinctNullMetadata?: boolean;
 }
 
 /**
@@ -258,6 +263,7 @@ export function describeAdminActivityPortContract(
       });
 
       it('on a caller session with no open transaction, stores the row before the session ends', async () => {
+        if (!h.idleSession) return;
         const row = changeRow();
         await h.idleSession(async (session) => {
           await h.port().insertRequiredChange(row, null, session);
@@ -476,21 +482,28 @@ export function describeAdminActivityPortContract(
       });
 
       it('keeps a legacy row stored with no metadata, or null metadata, as stored: in the page, the count and the export', async () => {
+        const distinctNullMetadata = h.supportsDistinctNullMetadata !== false;
         const plain = stored('10:00:00');
         const nullMetadata = stored('11:00:00', { metadata: null });
         const noMetadata = stored('12:00:00');
         delete noMetadata.metadata;
+        const expectedNull = distinctNullMetadata
+          ? nullMetadata
+          : (() => {
+              const { metadata: _omit, ...rest } = nullMetadata;
+              return rest;
+            })();
         // Rows with no market stay out of a market list, never out of the log.
         await h.store([plain, nullMetadata, noMetadata]);
         for (const filter of [ALL, { ...ALL, action: 'brand.updated' }]) {
           expect(await eventsFor(filter)).toStrictEqual([
             noMetadata,
-            nullMetadata,
+            expectedNull,
             plain,
           ]);
           await expect(
             h.port().findEventsForExport(filter, 5),
-          ).resolves.toStrictEqual([noMetadata, nullMetadata, plain]);
+          ).resolves.toStrictEqual([noMetadata, expectedNull, plain]);
         }
         expect(await eventsFor({ ...ALL, markets: ['TH'] })).toStrictEqual([
           plain,

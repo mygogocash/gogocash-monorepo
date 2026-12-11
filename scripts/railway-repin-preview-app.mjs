@@ -39,6 +39,12 @@ import { validateDeploymentIdentity } from "./railway-deployment-identity.mjs";
 
 const PREVIEW = LANES.preview;
 export const APP_SERVICE_NAME = "gogocash-app-preview";
+// Direct Railway service domain for gogocash-app-preview. Custom domain
+// https://preview.gogocash.co routes through Cloudflare Worker
+// gogocash-customer-web-preview, so Railway repin checks must hit the direct
+// Railway origin to verify the repinned container instead of the Worker.
+export const DEFAULT_RAILWAY_APP_WEB_URL =
+  "https://gogocash-app-preview-preview.up.railway.app";
 
 // Same shape ServiceSourceInput exposes: {source: {image}} — repo is left
 // untouched so an accidental repo+image dual source cannot be introduced here.
@@ -267,7 +273,7 @@ export async function fetchRuntimeManifest(appWebUrl, fetchImpl = fetch) {
 async function main(environment = process.env) {
   const imageRef = resolveAuthorizedImage(environment);
   const expectedSha = resolveExpectedSha(environment);
-  const appWebUrl = environment.APP_WEB_URL ?? "https://preview.gogocash.co";
+  const appWebUrl = environment.APP_WEB_URL ?? DEFAULT_RAILWAY_APP_WEB_URL;
   const timeoutMs = Number(environment.REPIN_TIMEOUT_MS ?? 600_000);
   const pollMs = Number(environment.REPIN_POLL_MS ?? 15_000);
 

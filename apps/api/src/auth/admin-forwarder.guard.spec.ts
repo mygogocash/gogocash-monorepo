@@ -25,6 +25,7 @@ describe('AdminForwarderGuard', () => {
     'RAILWAY_ENVIRONMENT_NAME',
     'RAILWAY_SERVICE_NAME',
     'RAILWAY_PROJECT_ID',
+    'CLOUDFLARE_APPLICATION_ID',
   ] as const;
   const ORIGINAL = Object.fromEntries(
     KEYS.map((key) => [key, process.env[key]]),
@@ -156,6 +157,14 @@ describe('adminForwarderSecretProblem', () => {
   it('given Railway with the secret unset > then returns a non-empty reason', () => {
     expect(
       adminForwarderSecretProblem({ RAILWAY_ENVIRONMENT: 'production' }),
+    ).toEqual(expect.stringMatching(/\S/));
+  });
+
+  it('given Cloudflare Containers with the secret unset > then returns a non-empty reason', () => {
+    expect(
+      adminForwarderSecretProblem({
+        CLOUDFLARE_APPLICATION_ID: 'a03d0795-2895-4812-80e8-a6ebb07d4168',
+      }),
     ).toEqual(expect.stringMatching(/\S/));
   });
 

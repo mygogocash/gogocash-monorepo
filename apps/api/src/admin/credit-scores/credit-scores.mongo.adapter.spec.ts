@@ -2,10 +2,11 @@ import { Types } from 'mongoose';
 
 import type { RevenueCatOptions } from 'src/customer-billing/revenuecat.types';
 import { MongoCreditScoresAdapter } from './credit-scores.mongo.adapter';
-import type {
-  CreditScoreListQuery,
-  CreditScoresPort,
-  ScoreChangeInput,
+import {
+  DEFAULT_CREDIT_SCORE_TIERS,
+  type CreditScoreListQuery,
+  type CreditScoresPort,
+  type ScoreChangeInput,
 } from './credit-scores.port';
 
 /**
@@ -515,6 +516,31 @@ describe('MongoCreditScoresAdapter: the writes and the reads main sent for them 
     ]);
     const update = configs.queries[0][0].args[1] as { $set: unknown };
     expect(update.$set).toBe(patch);
+  });
+
+  it('saveConfig: partial patch without tiers sets $setOnInsert default four tiers (#5285)', async () => {
+    const configs = recordingModel(null);
+    const patch = { weights: { conversion_count: 1 } };
+
+    await adapterWith({ configs: configs.model }).saveConfig(patch);
+
+    expectSent(configs.queries, [
+      [
+        {
+          method: 'findOneAndUpdate',
+          args: [
+            {},
+            {
+              $set: patch,
+              $setOnInsert: { tiers: DEFAULT_CREDIT_SCORE_TIERS },
+            },
+            { returnDocument: 'after', upsert: true },
+          ],
+        },
+        LEAN,
+        EXEC,
+      ],
+    ]);
   });
 
   it.each<[string, unknown, unknown]>([

@@ -5,14 +5,46 @@
       "name": "ingest",
       "file": "quest-task-engine/conversion-lifecycle.service.ts",
       "reach": "public"
+    },
+    {
+      "name": "runAttempt",
+      "file": "quest-task-engine/conversion-lifecycle.service.ts",
+      "reach": "function"
     }
   ],
   "sites": [
     {
       "kind": "wrapper",
       "file": "quest-task-engine/conversion-lifecycle.service.ts",
-      "enclosing": "QuestConversionLifecycleService.ingest",
+      "enclosing": "QuestConversionLifecycleService.runAttempt",
+      "via": "TransactionPort.run",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "run"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper",
+      "file": "quest-task-engine/conversion-lifecycle.service.ts",
+      "enclosing": "QuestConversionLifecycleService.runAttempt",
       "via": "withTransaction",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "mongoTokenFor",
+        "run"
+      ],
+      "unresolved": true
+    },
+    {
+      "kind": "wrapper",
+      "file": "quest-task-engine/conversion-lifecycle.service.ts",
+      "enclosing": "QuestConversionLifecycleService.ingest",
+      "via": "runAttempt",
       "ordinal": 1,
       "models": [],
       "collections": [],

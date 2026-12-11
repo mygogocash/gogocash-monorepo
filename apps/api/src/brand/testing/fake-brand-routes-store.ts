@@ -29,8 +29,14 @@ import { BrandSchema } from '../schemas/brand.schema';
  *   [.session(s)].lean().exec()`. #6464 Part 11 adds, on offers,
  *   `findOne(filter).select(fields).lean()` (the go-live and member-rate
  *   reads) and `findOne(filter)[.session(s)]` awaited as a hydrated
- *   document (the Impact attach's read). Any other option, filter operator
- *   or update operator is refused.
+ *   document (the Impact attach's read). #6464 Part 12 adds, on brands,
+ *   `find(filter).select(fields).lean()` (the bulk import's live brands by
+ *   name) and `findOne({ shop_slug, _id }).select(fields).lean()` (its shop
+ *   slug check), and on offers `findOneAndUpdate(...).lean()` (its commission
+ *   write, answered as the plain row before the write). #6464 Part 13 adds,
+ *   on brands, `findById(id).lean()` with no select (the integration save's
+ *   brand, read whole); its program reads and write use the offer calls
+ *   above. Any other option, filter operator or update operator is refused.
  * - **Filters as MongoDB reads them:** equality (a null matches a missing
  *   field too), `$ne`, `$nin`, `$in` (a null in the list matches a missing
  *   field), `$exists`, and a top-level `$or`.
@@ -243,6 +249,8 @@ const OFFER_FILTER = new Set([
   'tracking_link',
   'provider_external_id',
   '$or',
+  // Part 12: the bulk import's commission write, by fee mode.
+  'fee_mode',
 ]);
 const OFFER_UPDATE = new Set(['$set']);
 const OFFER_OPTIONS = new Set(['returnDocument', 'session', 'runValidators']);
@@ -250,6 +258,8 @@ const OFFER_UPDATE_ONE = new Set(['$set', '$unset']);
 const OFFER_UPDATE_ONE_OPTIONS = new Set(['session']);
 const OFFER_CREATE_OPTIONS = new Set(['session']);
 const BRAND_FIND_ONE_FILTER = new Set(['_id', 'disabled']);
+const BRAND_SLUG_FILTER = new Set(['shop_slug', '_id']);
+const BRAND_FIND_FILTER = new Set(['disabled', 'brand_name']);
 const ROUTE_READ_FILTER = new Set(['brand_id', 'integration_id', 'enabled']);
 
 /** `value` cast as the schema of `model` casts a set path. */
@@ -290,19 +300,21 @@ function execQuery(run: () => Promise<unknown>) {
 /**
  * A lean read chain: `.select(fields)`, then `.session(s)` or not, then
  * `.lean()`, awaited (or, Part 10, `.exec()`-ed). `read(session, fields)`
- * answers the rows. A chain built with `whole` reads every field and takes
- * no select (Part 10's `findOne` reads).
+ * answers the rows. A chain built with `whole` `true` reads every field and
+ * takes no select (Part 10's `findOne` reads); with `'either'` it takes a
+ * select or none (Part 13's whole `findById` read beside Part 9's selected
+ * one).
  */
 function leanRead(
   log: (method: string, args: unknown[]) => void,
   read: (session: unknown, fields: string | undefined) => unknown,
-  whole = false,
+  whole: boolean | 'either' = false,
 ) {
   let fields: string | undefined;
   let session: unknown;
   const query = {
     select(projection: string) {
-      if (whole) {
+      if (whole === true) {
         throw new Error('the fake brand routes store reads this whole');
       }
       log('select', [projection]);
@@ -317,7 +329,7 @@ function leanRead(
     lean() {
       log('lean', []);
       const run = async () => {
-        if (fields === undefined && !whole) {
+        if (fields === undefined && whole === false) {
           throw new Error(
             'the fake brand routes store reads with a select only',
           );
@@ -362,13 +374,17 @@ export function fakeBrandRoutesStores(): FakeBrandRoutesStores {
             .map((each) => project(each, fields!)),
       );
     },
+    /**
+     * Awaited, answering a hydrated document; or (Part 12, the bulk import's
+     * commission write) `.lean()`, answering the plain row.
+     */
     findOneAndUpdate(filter: Row, update: Row, options: Row = {}) {
       calls.push({
         model: 'Offer',
         method: 'findOneAndUpdate',
         args: [filter, update, options],
       });
-      return thenable(async () => {
+      const write = async (lean: boolean) => {
         refuseUnknown('filter', Object.keys(filter), OFFER_FILTER);
         refuseUnknown('update', Object.keys(update), OFFER_UPDATE);
         refuseUnknown('option', Object.keys(options), OFFER_OPTIONS);
@@ -393,10 +409,18 @@ export function fakeBrandRoutesStores(): FakeBrandRoutesStores {
           updatedAt: new Date(),
         };
         rows[index] = after;
-        return LocalOffer.hydrate(
-          cloneRow(options.returnDocument === 'after' ? after : before),
+        const answer = cloneRow(
+          options.returnDocument === 'after' ? after : before,
         );
-      });
+        return lean ? answer : LocalOffer.hydrate(answer);
+      };
+      return {
+        then: thenable(() => write(false)).then,
+        lean() {
+          calls.push({ model: 'Offer', method: 'lean', args: [] });
+          return leanAnswer(() => write(true));
+        },
+      };
     },
     /**
      * `findOne(filter)[.select(fields)][.session(s)]`, then `.lean()`; or
@@ -571,9 +595,34 @@ export function fakeBrandRoutesStores(): FakeBrandRoutesStores {
   };
 
   const brandModel = {
-    // Part 10: the attach's live brand, read whole.
+    // Part 12: the bulk import's live brands by name.
+    find(filter: Row) {
+      calls.push({ model: 'Brand', method: 'find', args: [filter] });
+      refuseUnknown('filter', Object.keys(filter), BRAND_FIND_FILTER);
+      return leanRead(
+        (method, args) => calls.push({ model: 'Brand', method, args }),
+        (session, fields) =>
+          view(session)
+            .brands.filter((each) => matches(each, filter))
+            .map((each) => project(each, fields!)),
+      );
+    },
+    // Part 10: the attach's live brand, read whole. Part 12: the bulk
+    // import's shop slug check, by slug, with a select.
     findOne(filter: Row) {
       calls.push({ model: 'Brand', method: 'findOne', args: [filter] });
+      if ('shop_slug' in filter) {
+        refuseUnknown('filter', Object.keys(filter), BRAND_SLUG_FILTER);
+        return leanRead(
+          (method, args) => calls.push({ model: 'Brand', method, args }),
+          (session, fields) => {
+            const row = view(session).brands.find((each) =>
+              matches(each, filter),
+            );
+            return row ? project(row, fields!) : null;
+          },
+        );
+      }
       refuseUnknown('filter', Object.keys(filter), BRAND_FIND_ONE_FILTER);
       return leanRead(
         (method, args) => calls.push({ model: 'Brand', method, args }),
@@ -586,6 +635,8 @@ export function fakeBrandRoutesStores(): FakeBrandRoutesStores {
         true,
       );
     },
+    // Part 9 and 12: a selected read. Part 13: the integration save's
+    // brand, read whole with no select.
     findById(id: unknown) {
       calls.push({ model: 'Brand', method: 'findById', args: [id] });
       return leanRead(
@@ -595,8 +646,10 @@ export function fakeBrandRoutesStores(): FakeBrandRoutesStores {
             throw new Error('the fake brand routes store takes an ObjectId id');
           }
           const row = view(session).brands.find((each) => same(each._id, id));
-          return row ? project(row, fields) : null;
+          if (!row) return null;
+          return fields === undefined ? cloneRow(row) : project(row, fields);
         },
+        'either',
       );
     },
     findByIdAndUpdate(id: unknown, update: Row, options: Row = {}) {
@@ -691,10 +744,12 @@ export function brokenBrandRoutesStores(): {
       findByIdAndUpdate: failingExec,
       findById: failingRead,
       findOne: failingRead,
+      find: failingRead,
     },
     offerModel: {
       find: failingRead,
-      findOneAndUpdate: failingThenable,
+      // Awaited, or (Part 12) `.lean()`.
+      findOneAndUpdate: failingRead,
       findOne: failingRead,
       create: failingThenable,
       updateOne: failingThenable,

@@ -14,6 +14,12 @@ directory's README). Project: `8jr212srbj` (`depot.json`).
 | `automerge.yml` | cron `7,37 * * * *` (every 30 minutes) + manual, `main` only; never a pull request (since 26 Nov 2026) | Sweeps every open PR into `main` labelled `automerge`: skips drafts and other bases, refuses a conflicting PR, runs `main`'s `scripts/risk-tier.mjs --founder-locked` (one refusal comment per PR), and squash-merges once a `CI gate` from an app in `.depot/check-run-apps.json` passes on the exact head. A pull request run receives `GH_AUTOMATION_PAT` (probe 5), so only `main`'s copy runs. | `GH_AUTOMATION_PAT` (the merge only) |
 | `docker-cache.yml` | Dockerfile / bake / lockfile on PR + `main` | A pull request validates the image inputs only. A push to `main` scans the commit for hidden code, then `depot/bake-action` warms the cache into Depot Registry. No pull request bakes: `images.yml` builds in the same Depot project, and any build there can write its cache (#7011 item 3). That guard covers this file's build steps only: the bake authenticates with the `DEPOT_TOKEN` Depot CI injects into every job, not with OIDC, and pull-request jobs hold that token too (#7026 review L1 and O1). | none (Depot CI's injected `DEPOT_TOKEN`) |
 | `images.yml` | push → `preview` / `production` | Build immutable candidates, inject/upload private PostHog web maps, publish map-free GHCR images only after exact-digest Trivy scans. The bake runs with `no-cache: true` because any build in project `8jr212srbj` can write its cache, and a pull-request job has built there (#7026 open item O1). So a candidate reuses no build-step layer from that cache: every `RUN`, and every later step in its stage, re-runs. Each stage's base image, the two `# syntax` frontend images and the `WORKDIR` before each stage's first `RUN` can still come from that cache. Any build in the project can edit or plant those entries (Depot's security page), and BuildKit saves cache entries it imports into the builder's own cache. The bake also still writes its layers there. Only the Depot-side control, which is Fronk's, closes this: keeping pull-request jobs from building there, which no workflow change can make (#7011). Only `publish` holds `id-token: write` (the bake's OIDC fallback) and `packages: write`; `repin-preview` takes the workflow's `contents: read` (#7439). | `GHCR_TOKEN`; branch-scoped `POSTHOG_CLI_*`; lane-scoped `*_PUBLIC_BUILD_CONFIG_JSON` |
+| `cloudflare-workers.yml` | push → `preview` / `production` (path-filtered) + manual (`main` or target lane) | Automated Cloudflare Workers CD for the edge surfaces: builds and deploys `gogocash-admin-preview` / `gogocash-admin` (OpenNext) and `gogocash-customer-web-preview` / `gogocash-customer-web` (Expo web export + Worker proxy) using ephemeral `$RUNNER_TEMP` wrangler configs (checked-in `wrangler.jsonc` files stay route-free and placeholder-safe), runs `scripts/worker-deploy-gate.mjs --pre-deploy` and `--verify-live`, and verifies Access-gated admin `/api/health`, `/signin`, and `/env-manifest.json`. Never triggered on PRs. | workflow/branch-scoped `CLOUDFLARE_WORKERS_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_ACCESS_CLIENT_ID`/`SECRET`, `*_PUBLIC_BUILD_CONFIG_JSON` |
+| `cloudflare-api-container.yml` | manual (`main`, `preview`, or `production`) | Automated Cloudflare Containers CD for the NestJS API (`gogocash-api-preview` → `https://api-cf-preview.gogocash.co` / `api-preview.gogocash.co`; `gogocash-api` → `https://api-cf-prod.gogocash.co`): runs `@gogocash/api-container` typecheck/lint/test, builds `apps/api/Dockerfile` (`linux/amd64`, `--no-cache`) on Depot and pushes to `registry.cloudflare.com` with a 15-minute managed-registry JWT, records the prior Worker version for automatic `wrangler rollback` on failure, pins single-owner scheduler brakes (`CRON_ENABLED=false`, `TELEGRAM_POLLER_ENABLED=false`, `SCHEDULER_LOCK_ENABLED=1`), deploys via ephemeral `$RUNNER_TEMP` config, and verifies live `/__container/status`, `/offer/deployment-proof` (200 on preview, 503 fail-closed on production), `/health`, `/health/ready`, and `/legal-documents/readiness`. Never triggered on PRs. | workflow/branch-scoped `CLOUDFLARE_CONTAINERS_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` |
+| `postgres-migrate.yml` | push → `preview` / `production` (migration paths) + manual (`main` only) | Guarded Neon PostgreSQL 19 migration lane for `apps/api/src/data-access/postgres/migrations/**`. Auto-applies pending migrations on `preview` pushes; runs a dry-run drift gate on `production` pushes (failing if pending > 0, never auto-mutating prod DDL); supports explicit `main`-only manual `apply` with exact `confirm_target=<host>/<database>`. Never triggered on PRs. | workflow/branch-scoped `POSTGRES_PREVIEW_MIGRATE_URL`, `POSTGRES_PRODUCTION_MIGRATE_URL` |
+| `postgres-specs.yml` | cron `0 18 * * *` (01:00 Asia/Bangkok, `full`) + manual (`affected` / `full`) | Sharded apps/api PostgreSQL 19 spec suite (`npm run test:pg -w gogocash-api`) on `depot-ubuntu-24.04-8`. Installs fingerprint-verified PGDG `postgresql-19` on runners when absent, uploads per-shard Jest JSON reports, and joins them in a summary job. | none |
+| `postgres-backup.yml` | daily (cron `0 17 * * *`, 00:00 Asia/Bangkok) + manual | Offsite encrypted Neon PostgreSQL 19 backup producer on Depot CI (replaces the Railway `postgres-backup` cron service). Installs fingerprint-verified PGDG `postgresql-client-19` and SHA-256-verified `aws-cli 2.22.35` (R2-safe), then runs `scripts/backup/postgres-r2-backup.sh --dump` to upload AES-256-GCM encrypted dumps + `.sha256` + `.meta.json` sidecars to private R2. Never triggered on PRs. | workflow-scoped `POSTGRES_BACKUP_URI`, `POSTGRES_BACKUP_KEY`, `POSTGRES_BACKUP_R2_WRITE_*`, `POSTGRES_BACKUP_R2_{ACCOUNT_ID,BUCKET}`; optional `POSTGRES_BACKUP_DEADMAN_URL` |
+| `postgres-restore-drill.yml` | weekly (cron `30 5 * * 1`, Monday 05:30 UTC) + exact-key manual | Independent proof that the private Neon Postgres backup producer creates decryptable, fresh, restorable AES-256-GCM Neon PostgreSQL 19 dumps in Cloudflare R2. Installs PGDG `postgresql-19`, restores into a throwaway loopback server via `scripts/backup/postgres-restore-drill.mjs --drill-offline`, verifies core table row floors, and shreds the downloaded PII archive. Never receives live Neon credentials. | read-only `POSTGRES_BACKUP_R2_*`, `POSTGRES_BACKUP_KEY`; optional `POSTGRES_RESTORE_DRILL_DEADMAN_URL` |
 | `pre-deploy-verify.yml` | push → `preview` / `production` | Prove exact Railway deployment identity for API/admin/app and production backup, assert `/legal-documents/readiness` on the target API, then run acceptance smoke. A fresh database has no legal revisions and nothing in CI seeds them, so a first promotion fails readiness with no code fault — run `npm run seed:legal-documents` (dry run) then `seed:legal-documents:apply` from `apps/api` against that database. Each run keys its concurrency group on its lane and commit, so a newer push never cancels an older push's run; an older run whose service a newer push redeploys before the run sees its own commit ends red, by design (#5677). | environment-scoped Railway read token |
 | `mongo-restore-drill.yml` | weekly + exact-key manual | Verify Railway archive digest, restore with oplog replay, and assert collection/schema floors in throwaway Mongo. | read-only `MONGO_BACKUP_R2_*` + `RESTORE_DRILL_DEADMAN_URL` |
 | `mongo-recorded-nightly.yml` | cron `0 19 * * *` (02:00 Asia/Bangkok) + manual | Every real-MongoDB recorded spec (`npm run test:mongo -w gogocash-api`, no paths) on a loopback replica set. A failure lists suite names in the job summary. Not on pull requests or pushes, and not part of `CI gate`. | none |
@@ -131,9 +137,43 @@ The API key needs only `error_tracking:write` and `organization:read`. BuildKit
 mounts it into deploy targets; never convert it to a Docker build argument.
 Set `PREVIEW_PUBLIC_BUILD_CONFIG_JSON` and
 `PRODUCTION_PUBLIC_BUILD_CONFIG_JSON` under the same repo/workflow/branch
-boundaries. They contain only browser-public auth/analytics identifiers;
-`scripts/deployment/public-build-config.mjs` rejects private or unknown fields
-and emits only a value-free fingerprint.
+boundaries (`images.yml` and `cloudflare-workers.yml`). They contain only
+browser-public auth/analytics identifiers; `scripts/deployment/public-build-config.mjs`
+rejects private or unknown fields and emits only a value-free fingerprint.
+
+Cloudflare Workers CD (`cloudflare-workers.yml`): scope `CLOUDFLARE_WORKERS_API_TOKEN`
+(least-privilege `Workers Scripts Write` + `Workers Scripts Read` + `Account Settings Read`)
+and `CLOUDFLARE_ACCOUNT_ID` strictly to `cloudflare-workers.yml` on `main`, `preview`,
+and `production`. Scope `CLOUDFLARE_ACCESS_CLIENT_ID` / `CLOUDFLARE_ACCESS_CLIENT_SECRET`
+(Access service token `depot-ci-smoke`) to `cloudflare-workers.yml`, `staging-smoke.yml`,
+`production-smoke.yml`, `public-sourcemap-probe.yml`, and production `pre-deploy-verify.yml`.
+Set lane-specific Depot CI variables `CLOUDFLARE_ACCESS_AUD_PREVIEW` and
+`CLOUDFLARE_ACCESS_AUD_PRODUCTION` (matching each lane's Cloudflare Access application AUD)
+scoped to `cloudflare-workers.yml`. Before a fresh admin Worker's first deployment, provision
+its Cloudflare Worker runtime secrets (`NEXTAUTH_SECRET`, `ADMIN_FORWARDER_SECRET`,
+`ADMIN_ACCESS_SSO_SECRET`) via `wrangler secret put` matching the lane's API service; Depot's
+deploy token and Access service token never supply Worker runtime secrets.
+
+Cloudflare API Container CD (`cloudflare-api-container.yml`): scope
+`CLOUDFLARE_CONTAINERS_API_TOKEN` (least-privilege `Workers Scripts Write` +
+`Workers Scripts Read` + `Account Settings Read` + `Workers Containers Write` +
+`Workers Containers Read` + `Cloudchamber Write` + `Cloudchamber Read`) and
+`CLOUDFLARE_ACCOUNT_ID` strictly to `cloudflare-api-container.yml` on `main`,
+`preview`, and `production`. Worker runtime secrets (`POSTGRES_URL`, `JWT_SECRET`,
+`POSTGRES_PRODUCTION_ENABLED`, etc.) live only on the target Cloudflare Worker
+via `wrangler secret put` and never enter Depot CI.
+
+Neon Postgres CI/CD (`postgres-migrate.yml`, `postgres-backup.yml`, `postgres-restore-drill.yml`): scope
+unpooled owner URIs `POSTGRES_PREVIEW_MIGRATE_URL` / `POSTGRES_PRODUCTION_MIGRATE_URL`
+strictly to `postgres-migrate.yml`. Scope write-capable backup producer secrets
+(`POSTGRES_BACKUP_URI`, `POSTGRES_BACKUP_KEY`, `POSTGRES_BACKUP_R2_WRITE_ACCESS_KEY_ID`,
+`POSTGRES_BACKUP_R2_WRITE_SECRET_ACCESS_KEY`, `POSTGRES_BACKUP_R2_{ACCOUNT_ID,BUCKET}`,
+optional `POSTGRES_BACKUP_DEADMAN_URL`) strictly to `postgres-backup.yml`. Scope read-only
+`POSTGRES_BACKUP_R2_*`, `POSTGRES_BACKUP_KEY`, and optional `POSTGRES_RESTORE_DRILL_DEADMAN_URL`
+strictly to `postgres-restore-drill.yml`; never give the restore drill workflow live Neon credentials.
+Manual dispatches of `postgres-restore-drill.yml` accept an optional exact `archive_key`
+(`postgres/neon-<UTC timestamp>.dump.enc`, allowing historical archives up to one year old)
+or default to the newest archive within 36 hours.
 
 Import from GitHub once: `depot ci migrate secrets-and-vars`.
 

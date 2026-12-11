@@ -37,6 +37,9 @@ type Harness = {
   withoutBrands(): QuestTaskCatalogPort;
   reset(): Promise<void>;
   seed(rows: CatalogSeed): Promise<void>;
+  capabilities?: {
+    expectBrokenError?: (error: unknown) => void;
+  };
 };
 
 export function describeQuestTaskCatalogPortContract(
@@ -256,9 +259,18 @@ export function describeQuestTaskCatalogPortContract(
     ];
 
     it.each(failures)('%s', async (_case, call) => {
-      await expect(call(harness().brokenPort())).rejects.toMatchObject({
-        code: 2,
-      });
+      const expectBrokenError =
+        harness().capabilities?.expectBrokenError ??
+        ((error: unknown) => expect(error).toMatchObject({ code: 2 }));
+      await expect(
+        call(harness().brokenPort()).then(
+          () => 'answered',
+          (error) => {
+            expectBrokenError(error);
+            return 'rejected';
+          },
+        ),
+      ).resolves.toBe('rejected');
     });
   });
 }

@@ -1,4 +1,4 @@
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import mongoose, { type ClientSession, Types } from 'mongoose';
 
 import { MongoAdminActivityAdapter } from 'src/admin/activity/admin-activity.mongo.adapter';
@@ -9,6 +9,11 @@ import {
 } from 'src/admin/activity/schemas/admin-activity-event.schema';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import {
+  BrandTermsVersion,
+  BrandTermsVersionSchema,
+} from 'src/withdraw/schemas/brand-terms-version.schema';
+import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
+import {
   localMongoDatabaseUri,
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
@@ -16,6 +21,7 @@ import {
 import { MongoBrandReadAdapter } from './brand-read.mongo.adapter';
 import { MongoBrandRoutesAdapter } from './brand-routes.mongo.adapter';
 import { MongoBrandWriteAdapter } from './brand-write.mongo.adapter';
+import { MongoBrandOpsAdapter } from './brand-ops.mongo.adapter';
 import { BrandService } from './brand.service';
 import { BrandRoute, BrandRouteSchema } from './schemas/brand-route.schema';
 import { Brand, BrandSchema } from './schemas/brand.schema';
@@ -35,8 +41,18 @@ import { Brand, BrandSchema } from './schemas/brand.schema';
  * meanwhile. #6464 Part 11: so does the Attach of a pasted Impact link (its
  * read of the program the link already has, its new Impact program, its
  * routes), and a second Attach of that link answers the stored program and
- * stores no second one. Skipped unless QA_LOCAL_MONGO_URI is a loopback URI
- * (`npm run test:mongo`).
+ * stores no second one. #6464 Part 12: the Impact CSV bulk commit runs one
+ * Attach (one run) per row, so a row that fails leaves the rows before it
+ * as committed and stores nothing for itself; its commission re-run writes
+ * the rates on the brand's stored Impact program, and a program set to
+ * Manual after the preview keeps its typed rate. #6464 Part 13: the
+ * integration save (`updateIntegration`) reads the brand, the program's
+ * source and its stored terms, and writes the program, through the port:
+ * a save writes the patched fields on that program only and appends one
+ * terms version; the same save sent twice appends no second version; two
+ * saves of different fields at once both land; a program of another brand
+ * and an AccessTrade link on a manual program write nothing. Skipped unless
+ * QA_LOCAL_MONGO_URI is a loopback URI (`npm run test:mongo`).
  */
 const baseMongoUri = optionalLocalMongoUri(process.env.QA_LOCAL_MONGO_URI);
 const suite = baseMongoUri ? describe : describe.skip;
@@ -54,6 +70,7 @@ suite(
     let offerModel: mongoose.Model<Offer>;
     let routeModel: mongoose.Model<BrandRoute>;
     let activityModel: mongoose.Model<AdminActivityEvent>;
+    let feeRateModel: mongoose.Model<FeeRate>;
     let activity: AdminActivityService;
     let service: BrandService;
     let routesAdapter: MongoBrandRoutesAdapter;
@@ -79,12 +96,15 @@ suite(
         AdminActivityEvent.name,
         AdminActivityEventSchema,
       );
+      // #6464 Part 12: the bulk import reads Fee Structure's `system` fee.
+      feeRateModel = connection.model<FeeRate>(FeeRate.name, FeeRateSchema);
       // A run cannot create a collection its snapshot does not hold.
       for (const model of [
         brandModel,
         offerModel,
         routeModel,
         activityModel,
+        feeRateModel,
       ] as mongoose.Model<unknown>[]) {
         await model.createCollection();
       }
@@ -111,30 +131,30 @@ suite(
         offerModel as never,
       );
       service = new BrandService(
-        brandModel as never,
-        offerModel as never,
-        routeModel as never,
-        unused, // AffiliateProductImport
-        unused, // CatalogProduct
-        unused, // FeeRate
         unused, // CatalogService
         categoryIntegrity as never,
         unused, // PolicyMediaAssetRegistryService
         unused, // PolicyMediaWriteService
         activity,
         unused, // AffiliateProviderRegistry
-        unused, // BrandGrouping
         unused, // ProgrammeRulesService
-        undefined, // BrandTermsVersion
         undefined, // BrandCategoryResolver
         new MongoBrandReadAdapter(
           brandModel as never,
           offerModel as never,
-          unused, // FeeRate
+          feeRateModel as never,
           routeModel as never,
         ),
         new MongoBrandWriteAdapter(brandModel as never),
         routesAdapter,
+        new MongoBrandOpsAdapter(
+          brandModel as never,
+          offerModel as never,
+          unused, // AffiliateProductImport
+          unused, // CatalogProduct
+          feeRateModel as never,
+          unused, // BrandGrouping
+        ),
       );
     });
 
@@ -560,6 +580,527 @@ suite(
       expect(String(second._id)).toBe(String(first._id));
       expect(afterSecond.offers).toStrictEqual(afterFirst.offers);
       expect(afterSecond.routes).toStrictEqual(afterFirst.routes);
+    });
+
+    /** #6464 Part 12: a live, route-priority brand with a name of its own. */
+    async function seedBulkBrand(extra: Record<string, unknown> = {}) {
+      const brandId = new Types.ObjectId();
+      const brandName = `Bulk ${brandId.toHexString()}`;
+      await brandModel.collection.insertOne({
+        _id: brandId,
+        brand_name: brandName,
+        brand_slug: `bulk-${brandId.toHexString()}`,
+        default_country: 'Vietnam',
+        disabled: false,
+        route_mode: 'route-priority',
+        ...extra,
+      });
+      return { brandId, brandName };
+    }
+
+    /** #6464 Part 12: an attached Impact program, typed 3% while the partner paid 5%. */
+    async function seedImpactProgram(
+      brandId: Types.ObjectId,
+      feeMode: 'auto' | 'manual',
+    ) {
+      const programId = new Types.ObjectId();
+      const campaign = 660_000 + Math.floor(Math.random() * 9_000);
+      const tracking_link = `https://shop.example/c/6999675/1/${campaign}`;
+      await offerModel.collection.insertOne({
+        _id: programId,
+        brand_id: brandId,
+        offer_id: campaign,
+        merchant_id: campaign,
+        provider_external_id: String(campaign),
+        offer_name: 'Bulk Impact',
+        source: 'impact',
+        sync_mode: 'manual',
+        status: 'approved',
+        disabled: false,
+        tracking_link,
+        countries: 'Thailand',
+        fee_mode: feeMode,
+        commission_store: 3,
+        commissions: [{ Commission: '5%' }],
+        updatedAt: new Date('2026-11-01T00:00:00.000Z'),
+      });
+      return { programId, campaign, tracking_link };
+    }
+
+    describe('the Impact CSV bulk commit (#6464 Part 12)', () => {
+      beforeAll(async () => {
+        // Fee Structure's fee is 20%, not the 30% fallback.
+        await feeRateModel.collection.deleteMany({});
+        await feeRateModel.collection.insertOne({ system: 20 });
+      });
+
+      it('a row that fails at its Attach stores nothing for itself, and the row before it stays committed with its program, route and activity row', async () => {
+        const first = await seedBulkBrand();
+        const second = await seedBulkBrand();
+        const campaign = 670_000 + Math.floor(Math.random() * 9_000);
+        const link = (n: number) => `https://shop.example/c/6999675/1/${n}`;
+        const failure = new Error(
+          'the second row fails at its activity append',
+        );
+        const realAppend = activity.appendRequired.bind(activity);
+        jest
+          .spyOn(activity, 'appendRequired')
+          .mockImplementationOnce(realAppend)
+          .mockRejectedValueOnce(failure);
+
+        const result = await service.commitBulkImpactAttach(
+          {
+            rows: [
+              {
+                brand_name: first.brandName,
+                campaign_id: campaign,
+                tracking_link: link(campaign),
+              },
+              {
+                brand_name: second.brandName,
+                campaign_id: campaign + 1,
+                tracking_link: link(campaign + 1),
+              },
+            ],
+          },
+          ACTOR,
+        );
+
+        const afterFirst = await snapshot(first.brandId);
+        expect(afterFirst.offers).toHaveLength(1);
+        expect(afterFirst.offers[0]).toMatchObject({
+          offer_id: campaign,
+          source: 'impact',
+          tracking_link: link(campaign),
+        });
+        // No CSV countries: the route takes the brand's own default country,
+        // read through the port (not the Thailand fallback).
+        expect(
+          afterFirst.routes.map((row) => [
+            String(row.integration_id),
+            row.country,
+          ]),
+        ).toEqual([[String(afterFirst.offers[0]._id), 'Vietnam']]);
+        expect(
+          await activityModel.collection.countDocuments({
+            action: 'brand.integration.attached',
+            entity_id: String(afterFirst.offers[0]._id),
+          }),
+        ).toBe(1);
+        const afterSecond = await snapshot(second.brandId);
+        expect(afterSecond.offers).toEqual([]);
+        expect(afterSecond.routes).toEqual([]);
+        expect(result.attached).toEqual([
+          {
+            brand_id: String(first.brandId),
+            brand_name: first.brandName,
+            integration_id: String(afterFirst.offers[0]._id),
+            campaign_id: campaign,
+            tracking_link: link(campaign),
+          },
+        ]);
+        expect(result.errors).toEqual([
+          {
+            row_index: 1,
+            brand_id: String(second.brandId),
+            brand_name: second.brandName,
+            reason: failure.message,
+          },
+        ]);
+      });
+
+      it("a commission re-run writes the new partner and member rates on the brand's stored Impact program, and answers it under commission_updated", async () => {
+        const { brandId, brandName } = await seedBulkBrand();
+        const { programId, campaign, tracking_link } = await seedImpactProgram(
+          brandId,
+          'auto',
+        );
+
+        const result = await service.commitBulkImpactAttach(
+          {
+            rows: [
+              {
+                brand_name: brandName,
+                campaign_id: campaign,
+                tracking_link,
+                commission_type: 'percent',
+                default_rate: 4,
+              },
+            ],
+          },
+          ACTOR,
+        );
+
+        const stored = await offerModel.collection.findOne({ _id: programId });
+        // 4% after Fee Structure's 20% fee: members get 3.2%.
+        expect(stored).toMatchObject({
+          commission_store: 3.2,
+          commissions: [{ Commission: '4%' }],
+          fee_mode: 'auto',
+        });
+        expect(stored?.updatedAt).not.toEqual(
+          new Date('2026-11-01T00:00:00.000Z'),
+        );
+        expect(result.errors).toEqual([]);
+        expect(result.commission_updated).toEqual([
+          expect.objectContaining({
+            brand_id: String(brandId),
+            integration_id: String(programId),
+            commission_store: 3.2,
+            commissions: [{ Commission: '4%' }],
+          }),
+        ]);
+        expect(
+          await activityModel.collection.countDocuments({
+            action: 'brand.integration.updated',
+            entity_id: String(programId),
+          }),
+        ).toBe(1);
+      });
+
+      it('with PROGRAM_MANUAL_FEE_ENABLED=1, a program set to Manual after the preview keeps its typed rate: the pinned write matches nothing and the partner rate goes on alone', async () => {
+        const prior = process.env.PROGRAM_MANUAL_FEE_ENABLED;
+        process.env.PROGRAM_MANUAL_FEE_ENABLED = '1';
+        try {
+          const { brandId, brandName } = await seedBulkBrand();
+          const { programId, campaign, tracking_link } =
+            await seedImpactProgram(brandId, 'auto');
+          // Forced race: an admin sets the program to Manual right after the
+          // preview read it as Auto.
+          const listed =
+            routesAdapter.listImpactProgramsOfBrands.bind(routesAdapter);
+          jest
+            .spyOn(routesAdapter, 'listImpactProgramsOfBrands')
+            .mockImplementationOnce(async (brandIds) => {
+              const rows = await listed(brandIds);
+              await offerModel.collection.updateOne(
+                { _id: programId },
+                { $set: { fee_mode: 'manual' } },
+              );
+              return rows;
+            });
+
+          const result = await service.commitBulkImpactAttach(
+            {
+              rows: [
+                {
+                  brand_name: brandName,
+                  campaign_id: campaign,
+                  tracking_link,
+                  commission_type: 'percent',
+                  default_rate: 4,
+                },
+              ],
+            },
+            ACTOR,
+          );
+
+          expect(result.preview.commission_update[0]).toMatchObject({
+            proposed_commission_store: 3.2,
+          });
+          expect(
+            await offerModel.collection.findOne({ _id: programId }),
+          ).toMatchObject({
+            fee_mode: 'manual',
+            commission_store: 3,
+            commissions: [{ Commission: '4%' }],
+          });
+          expect(result.errors).toEqual([]);
+          expect(result.commission_updated).toEqual([
+            expect.objectContaining({
+              integration_id: String(programId),
+              commissions: [{ Commission: '4%' }],
+              member_rate_kept: true,
+            }),
+          ]);
+          expect(result.commission_updated[0]).not.toHaveProperty(
+            'commission_store',
+          );
+        } finally {
+          if (prior === undefined) {
+            delete process.env.PROGRAM_MANUAL_FEE_ENABLED;
+          } else {
+            process.env.PROGRAM_MANUAL_FEE_ENABLED = prior;
+          }
+        }
+      });
+
+      it('the preview refuses a shop slug a disabled brand holds, and proposes a free one, with nothing written', async () => {
+        const holder = new Types.ObjectId();
+        const takenSlug = `taken-${holder.toHexString()}`;
+        await brandModel.collection.insertOne({
+          _id: holder,
+          brand_name: `Holder ${holder.toHexString()}`,
+          brand_slug: `holder-${holder.toHexString()}`,
+          shop_slug: takenSlug,
+          disabled: true,
+        });
+        const taker = await seedBulkBrand({ shop_slug: 'old-slug-a' });
+        const free = await seedBulkBrand({ shop_slug: 'old-slug-b' });
+        const freeSlug = `free-${free.brandId.toHexString()}`;
+        const before = [
+          await snapshot(taker.brandId),
+          await snapshot(free.brandId),
+        ];
+
+        const preview = await service.previewBulkImpactAttach({
+          rows: [
+            { brand_name: taker.brandName, slug: takenSlug.toUpperCase() },
+            { brand_name: free.brandName, slug: freeSlug },
+          ],
+        });
+
+        expect(preview.slug_conflict).toEqual([
+          expect.objectContaining({
+            row_index: 0,
+            brand_id: String(taker.brandId),
+            proposed_shop_slug: takenSlug,
+            reason: 'shop_slug_already_used',
+          }),
+        ]);
+        expect(preview.matched).toEqual([
+          expect.objectContaining({
+            row_index: 1,
+            brand_id: String(free.brandId),
+            current_shop_slug: 'old-slug-b',
+            proposed_shop_slug: freeSlug,
+            will_update_slug: true,
+          }),
+        ]);
+        expect([
+          await snapshot(taker.brandId),
+          await snapshot(free.brandId),
+        ]).toStrictEqual(before);
+      });
+    });
+    describe('the integration save (#6464 Part 13)', () => {
+      let termsModel: mongoose.Model<BrandTermsVersion>;
+      /** The same service, with the brand-terms history BrandModule registers. */
+      let historyService: BrandService;
+
+      beforeAll(async () => {
+        termsModel = connection.model<BrandTermsVersion>(
+          BrandTermsVersion.name,
+          BrandTermsVersionSchema,
+        );
+        await termsModel.createCollection();
+        historyService = Object.assign(
+          Object.create(BrandService.prototype),
+          service,
+          { brandTermsVersionModel: termsModel },
+        ) as BrandService;
+        // Fee Structure's fee is 20%, not the 30% fallback.
+        await feeRateModel.collection.deleteMany({});
+        await feeRateModel.collection.insertOne({ system: 20 });
+      });
+
+      /** A brand with two manual programs; the second is a decoy the save must not touch. */
+      async function seedSave() {
+        const { brandId, programId, otherProgramId } = await seed();
+        const offerId = 680_000 + Math.floor(Math.random() * 9_000);
+        await offerModel.collection.updateOne(
+          { _id: programId },
+          {
+            $set: {
+              offer_id: offerId,
+              commission_store: 3,
+              max_cap: 100,
+              currency: 'THB',
+              tracking_link: 'https://shop.example/before',
+            },
+          },
+        );
+        await offerModel.collection.updateOne(
+          { _id: otherProgramId },
+          { $set: { commission_store: 2, max_cap: 50 } },
+        );
+        return { brandId, programId, otherProgramId, offerId };
+      }
+
+      const versionsOf = (programId: Types.ObjectId) =>
+        termsModel.collection
+          .find({ offer_ref: programId })
+          .sort({ _id: 1 })
+          .toArray();
+      const updatesOf = (programId: Types.ObjectId) =>
+        activityModel.collection.countDocuments({
+          action: 'brand.integration.updated',
+          entity_id: String(programId),
+        });
+
+      it("writes the patched fields on the brand's program only, appends one terms version and one activity row, and answers the saved program", async () => {
+        const { brandId, programId, otherProgramId, offerId } =
+          await seedSave();
+        const otherBefore = await offerModel.collection.findOne({
+          _id: otherProgramId,
+        });
+
+        const answer = await historyService.updateIntegration(
+          String(brandId),
+          String(programId),
+          { commission_store: 4, max_cap: 150 } as never,
+          ACTOR,
+        );
+
+        expect(
+          await offerModel.collection.findOne({ _id: programId }),
+        ).toMatchObject({ commission_store: 4, max_cap: 150, currency: 'THB' });
+        expect(
+          await offerModel.collection.findOne({ _id: otherProgramId }),
+        ).toStrictEqual(otherBefore);
+        expect(answer).toMatchObject({
+          _id: programId,
+          brand_id: brandId,
+          commission_store: 4,
+          max_cap: 150,
+          offer_id: offerId,
+        });
+        const versions = await versionsOf(programId);
+        expect(versions).toHaveLength(1);
+        expect(versions[0]).toMatchObject({
+          scope: 'offer',
+          before: { max_cap: 100, member_rate: 3 },
+          after: { max_cap: 150, member_rate: 4 },
+          offer_source: 'manual',
+          offer_id: offerId,
+          actor_id: ACTOR.id,
+        });
+        expect(await updatesOf(programId)).toBe(1);
+      });
+
+      it('the same save sent twice changes the program once: no second terms version, and the second answer matches the first', async () => {
+        const { brandId, programId } = await seedSave();
+        const save = () =>
+          historyService.updateIntegration(
+            String(brandId),
+            String(programId),
+            { commission_store: 4 } as never,
+            ACTOR,
+          );
+
+        const first = (await save()) as unknown as Record<string, unknown>;
+        const storedAfterFirst = await offerModel.collection.findOne({
+          _id: programId,
+        });
+        const second = (await save()) as unknown as Record<string, unknown>;
+
+        const { updatedAt: _firstAt, ...firstBody } = first;
+        const { updatedAt: _secondAt, ...secondBody } = second;
+        expect(secondBody).toStrictEqual(firstBody);
+        const { updatedAt: _storedAt, ...storedFirst } = storedAfterFirst!;
+        const { updatedAt: _againAt, ...storedSecond } =
+          (await offerModel.collection.findOne({ _id: programId }))!;
+        expect(storedSecond).toStrictEqual(storedFirst);
+        expect(await versionsOf(programId)).toHaveLength(1);
+      });
+
+      it('two saves of different fields, started together, both land, and each appends its own terms version', async () => {
+        const { brandId, programId } = await seedSave();
+        let open!: () => void;
+        const barrier = new Promise<void>((resolve) => {
+          open = resolve;
+        });
+        const worker = async (dto: Record<string, unknown>) => {
+          await barrier;
+          return historyService.updateIntegration(
+            String(brandId),
+            String(programId),
+            dto as never,
+            ACTOR,
+          );
+        };
+        const rateSave = worker({ commission_store: 4 });
+        const capSave = worker({ max_cap: 150 });
+        open();
+
+        await Promise.all([rateSave, capSave]);
+
+        expect(
+          await offerModel.collection.findOne({ _id: programId }),
+        ).toMatchObject({ commission_store: 4, max_cap: 150 });
+        expect(await versionsOf(programId)).toHaveLength(2);
+        expect(await updatesOf(programId)).toBe(2);
+      });
+
+      it("answers 404 for a program of another brand, and writes nothing on either brand's program", async () => {
+        const first = await seedSave();
+        const second = await seedSave();
+        const before = [
+          await snapshot(first.brandId),
+          await snapshot(second.brandId),
+        ];
+
+        await expect(
+          historyService.updateIntegration(
+            String(first.brandId),
+            String(second.programId),
+            { commission_store: 4 } as never,
+            ACTOR,
+          ),
+        ).rejects.toThrow(
+          new NotFoundException('Affiliate integration not found.'),
+        );
+
+        expect([
+          await snapshot(first.brandId),
+          await snapshot(second.brandId),
+        ]).toStrictEqual(before);
+        expect(await versionsOf(second.programId)).toHaveLength(0);
+      });
+
+      it('answers 404 for a brand no row has, before any program read or write', async () => {
+        const { brandId, programId } = await seedSave();
+        const before = await snapshot(brandId);
+
+        await expect(
+          historyService.updateIntegration(
+            String(new Types.ObjectId()),
+            String(programId),
+            { commission_store: 4 } as never,
+            ACTOR,
+          ),
+        ).rejects.toThrow(new NotFoundException('Brand not found.'));
+
+        expect(await snapshot(brandId)).toStrictEqual(before);
+        expect(await versionsOf(programId)).toHaveLength(0);
+      });
+
+      it('refuses an AccessTrade link on a manual program with 422 and writes nothing, and saves it on an AccessTrade program', async () => {
+        const { brandId, programId, otherProgramId } = await seedSave();
+        await offerModel.collection.updateOne(
+          { _id: otherProgramId },
+          { $set: { source: 'accesstrade' } },
+        );
+        const before = await snapshot(brandId);
+
+        await expect(
+          historyService.updateIntegration(
+            String(brandId),
+            String(programId),
+            { tracking_link: 'https://atth.me/x' } as never,
+            ACTOR,
+          ),
+        ).rejects.toMatchObject({
+          status: 422,
+          response: expect.objectContaining({
+            code: 'AFFILIATE_MEMBER_TAG_UNAVAILABLE',
+          }),
+        });
+        expect(await snapshot(brandId)).toStrictEqual(before);
+
+        await historyService.updateIntegration(
+          String(brandId),
+          String(otherProgramId),
+          { tracking_link: 'https://atth.me/x' } as never,
+          ACTOR,
+        );
+        expect(
+          await offerModel.collection.findOne({ _id: otherProgramId }),
+        ).toMatchObject({
+          source: 'accesstrade',
+          tracking_link: 'https://atth.me/x',
+        });
+      });
     });
   },
 );

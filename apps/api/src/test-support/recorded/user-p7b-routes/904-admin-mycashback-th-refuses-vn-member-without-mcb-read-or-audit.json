@@ -31,6 +31,20 @@
         "limit": 1,
         "sort": null,
         "projection": null
+      },
+      {
+        "op": "find",
+        "collection": "users",
+        "filter": {
+          "_id": {
+            "$oid": "639901000000000000000021"
+          }
+        },
+        "limit": 1,
+        "sort": null,
+        "projection": {
+          "market": 1
+        }
       }
     ],
     "rows": {},

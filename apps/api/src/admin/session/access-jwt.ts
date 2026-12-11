@@ -2,20 +2,35 @@ import { UnauthorizedException } from '@nestjs/common';
 import * as jwt from 'jsonwebtoken';
 import jwksRsa from 'jwks-rsa';
 
-import {
-  adminMcpAccessJwtConfig,
-  type AdminMcpAccessJwtConfig,
-} from './admin-mcp-session';
+import { adminMcpAccessJwtConfig } from './admin-mcp-session';
+import { adminWebAccessJwtConfig } from './admin-web-access';
 
 export type AccessJwtIdentity = { email: string };
 
 export type AccessJwtVerifier = (token: string) => Promise<AccessJwtIdentity>;
 
+export type AccessJwtVerifyConfig = {
+  jwksUrl: string;
+  issuer: string;
+  audience: string | [string, ...string[]];
+};
+
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+/**
+ * Extracts a verified human email from a Cloudflare Access payload.
+ * Service tokens carry `common_name` and must never mint human web sessions
+ * or submit human access requests, even if an `email` field were injected.
+ */
 export function emailFromAccessPayload(payload: unknown): string | null {
   if (!payload || typeof payload !== 'object') return null;
-  const record = payload as { email?: unknown };
+  const record = payload as { email?: unknown; common_name?: unknown };
+  if (
+    typeof record.common_name === 'string' &&
+    record.common_name.trim().length > 0
+  ) {
+    return null;
+  }
   if (typeof record.email !== 'string') return null;
   const email = record.email.trim().toLowerCase();
   if (!EMAIL_PATTERN.test(email) || email.length > 254) return null;
@@ -28,8 +43,8 @@ function rejectAccessJwt(): never {
   );
 }
 
-function createAccessJwtVerifier(
-  config: AdminMcpAccessJwtConfig,
+export function createAccessJwtVerifier(
+  config: AccessJwtVerifyConfig,
 ): AccessJwtVerifier {
   const client = jwksRsa({
     jwksUri: config.jwksUrl,
@@ -105,4 +120,25 @@ export const verifyAccessJwtFromEnv: AccessJwtVerifier = async (token) => {
     cachedVerifier = { key, verify: createAccessJwtVerifier(config) };
   }
   return cachedVerifier.verify(token);
+};
+
+let cachedWebVerifier: { key: string; verify: AccessJwtVerifier } | null = null;
+
+export const verifyWebAccessJwtFromEnv: AccessJwtVerifier = async (token) => {
+  const config = adminWebAccessJwtConfig();
+  if (!config) {
+    rejectAccessJwt();
+  }
+  const key = `${config.jwksUrl}\n${config.issuer}\n${config.audiences.join(',')}`;
+  if (!cachedWebVerifier || cachedWebVerifier.key !== key) {
+    cachedWebVerifier = {
+      key,
+      verify: createAccessJwtVerifier({
+        jwksUrl: config.jwksUrl,
+        issuer: config.issuer,
+        audience: config.audiences,
+      }),
+    };
+  }
+  return cachedWebVerifier.verify(token);
 };

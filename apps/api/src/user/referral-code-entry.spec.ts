@@ -4,12 +4,21 @@ import {
   REFERRAL_CODE_ENTRY_SOURCES,
   recordReferralCodeEntry,
 } from './referral-code-entry';
+import { MongoReferralAdapter } from './referral.mongo.adapter';
 
 const FRIEND = new Types.ObjectId('6a78a0fa0b79a708a0801115');
 const INVITER = '6a78a0fa0b79a708a0801999';
 
+/* #6467 Part 6: the helper writes through the port, here over the mock. */
+function withPort<D extends { entryModel: unknown }>(d: D) {
+  return {
+    ...d,
+    referrals: MongoReferralAdapter.over({ codeEntryModel: d.entryModel }),
+  };
+}
+
 function deps() {
-  return { entryModel: { create: jest.fn().mockResolvedValue({}) } };
+  return withPort({ entryModel: { create: jest.fn().mockResolvedValue({}) } });
 }
 
 describe('recording a typed referral code', () => {
@@ -95,11 +104,11 @@ describe('recording a typed referral code', () => {
    * no part of that may fail because an evidence row did.
    */
   it('given the database throwing > then it never throws', async () => {
-    const d = {
+    const d = withPort({
       entryModel: {
         create: jest.fn().mockRejectedValue(new Error('mongo is down')),
       },
-    };
+    });
 
     await expect(
       recordReferralCodeEntry(d, {

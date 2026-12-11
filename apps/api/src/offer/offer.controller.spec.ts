@@ -575,6 +575,30 @@ describe('OfferController', () => {
         },
       );
     });
+
+    it.each([
+      ['100000', 10000],
+      ['10001', 10000],
+      ['10000', 10000],
+      ['0', 1],
+      ['-4', 1],
+      ['abc', 1],
+    ])(
+      'findAllAdmin > given page=%p > then forwards the clamped page %p',
+      async (raw, expected) => {
+        await controller.findAllAdmin(makeRequest({ page: raw }));
+
+        expect(service.findAll).toHaveBeenCalledWith(
+          expected,
+          10,
+          '',
+          '',
+          '',
+          true,
+          expect.any(Object),
+        );
+      },
+    );
   });
 
   describe('findOne', () => {

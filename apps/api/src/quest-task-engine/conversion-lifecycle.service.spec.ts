@@ -1272,7 +1272,7 @@ describe('QuestConversionLifecycleService', () => {
     expect(mocks.conversionModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
     expect(mocks.revisionFence.freezeMatchingInSession).toHaveBeenCalledWith(
       new Date('2026-07-17T01:00:00.000Z'),
-      mocks.session,
+      expect.objectContaining({ kind: 'transaction-token' }),
     );
     expect(mocks.transitionModel.create).toHaveBeenCalledWith(
       [

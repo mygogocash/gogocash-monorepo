@@ -89,6 +89,8 @@ import {
 } from './schemas/withdrawMethod.schema';
 import { UserContactOtpService } from './user-contact-otp.service';
 import { WithdrawController } from './withdraw.controller';
+import { WITHDRAW_READ_PORT_PROVIDER } from './withdraw-read.mongo.adapter';
+import { WITHDRAW_STORE_PORT_PROVIDER } from './withdraw-store.mongo.adapter';
 import { WithdrawService } from './withdraw.service';
 
 /**
@@ -249,7 +251,13 @@ const unusedServices = [
     MarketAvailabilityModule,
   ],
   controllers: [WithdrawController],
-  providers: [WithdrawService, ...unusedModels, ...unusedServices],
+  providers: [
+    WithdrawService,
+    WITHDRAW_STORE_PORT_PROVIDER,
+    WITHDRAW_READ_PORT_PROVIDER,
+    ...unusedModels,
+    ...unusedServices,
+  ],
 })
 class WithdrawMemberBRecordedModule {}
 

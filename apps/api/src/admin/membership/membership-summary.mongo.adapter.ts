@@ -1,10 +1,14 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { mongoFilter } from 'src/common/mongo-query';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
 import type { GoGoPassIndexInfo } from 'src/customer-billing/gogopass-index.contract';
 import { GoGoPassBillingEvent } from 'src/customer-billing/schemas/gogopass-billing-ledger.schema';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
 import { ADMIN_V2_SUMMARY_MAX_TIME_MS } from '../summary/admin-v2-summary';
 import {
@@ -13,6 +17,7 @@ import {
   type MembershipSummaryPaidMembers,
   MembershipSummaryPort,
 } from './membership-summary.port';
+import { PostgresMembershipSummaryAdapter } from './membership-summary.postgres.adapter';
 import { Membership } from './schemas/membership.schema';
 
 type Filter = Record<string, unknown>;
@@ -193,5 +198,27 @@ export class MongoMembershipSummaryAdapter extends MembershipSummaryPort {
 
 export const MEMBERSHIP_SUMMARY_PORT_PROVIDER: Provider = {
   provide: MembershipSummaryPort,
-  useClass: MongoMembershipSummaryAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    membershipModel: Model<Membership> | undefined,
+    ledgerModel: Model<GoGoPassBillingEvent> | undefined,
+  ): MembershipSummaryPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresMembershipSummaryAdapter(pool);
+    }
+    if (!membershipModel || !ledgerModel) {
+      throw new Error(
+        'Membership and GoGoPassBillingEvent Mongoose models are required when DATA_STORE is mongo',
+      );
+    }
+    return new MongoMembershipSummaryAdapter(membershipModel, ledgerModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Membership.name), optional: true },
+    { token: getModelToken(GoGoPassBillingEvent.name), optional: true },
+  ],
 };

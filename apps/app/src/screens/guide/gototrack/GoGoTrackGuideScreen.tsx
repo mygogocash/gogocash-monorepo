@@ -223,7 +223,7 @@ export function GoGoTrackGuideScreen({
           : time.kind === "yesterday"
             ? tc(COPY.yesterday, { time: time.time })
             : time.text;
-      return [{ id: row.id, mark: row.mark, name: row.name, time: words }];
+      return [{ id: row.id, logoUrl: row.logoUrl, mark: row.mark, name: row.name, time: words }];
     });
   }, [locale, merchants, now, tc, timeline]);
 

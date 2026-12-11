@@ -36,21 +36,32 @@ export const SCHEDULER_HEARTBEAT_INTERVAL_MS = 30_000;
  * Never throws: a Mongo hiccup must not surface as an unhandled rejection
  * from a timer. A missed beat is exactly what the watchdog exists to notice.
  */
+/**
+ * Resolve the platform-attested service identity for the heartbeat document
+ * key (`_id`). Accepts either Railway's `RAILWAY_SERVICE_NAME` or Cloudflare
+ * Containers' `CLOUDFLARE_SERVICE_NAME` strictly when Cloudflare's runtime has
+ * injected `CLOUDFLARE_APPLICATION_ID`. Laptops and unnamed containers return
+ * `''` so they never pollute the shared heartbeat table.
+ */
+function resolveSchedulerServiceName(
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  const railway = env.RAILWAY_SERVICE_NAME?.trim();
+  if (railway) return railway;
+  if (env.CLOUDFLARE_APPLICATION_ID?.trim()) {
+    return env.CLOUDFLARE_SERVICE_NAME?.trim() || '';
+  }
+  return '';
+}
+
 @Injectable()
 export class SchedulerHeartbeatWriter implements OnApplicationBootstrap {
   private readonly logger = new Logger(SchedulerHeartbeatWriter.name);
   /** Per-process boot identity, surfaced in alert bodies for correlation. */
   readonly ownerToken = processOwnerToken;
   private readonly bootAt = new Date();
-  /**
-   * Document key. ONLY a Railway-injected service name qualifies: a hostname
-   * fallback would mint one document per laptop/container, so a dev running
-   * with CRON_ENABLED=true against a shared Mongo (or a platform without the
-   * env var, where container hostnames churn per deploy) would read as a
-   * second live owner and false-page ops. No name → no beat (hostname() is
-   * logged for the warning only).
-   */
-  readonly serviceName = process.env.RAILWAY_SERVICE_NAME?.trim() || '';
+  /** Platform-attested service name (Railway or Cloudflare Containers). */
+  readonly serviceName = resolveSchedulerServiceName();
 
   constructor(private readonly health: SchedulerHealthPort) {}
 
@@ -66,8 +77,8 @@ export class SchedulerHeartbeatWriter implements OnApplicationBootstrap {
       if (!this.warnedNoServiceName) {
         this.warnedNoServiceName = true;
         this.logger.warn(
-          `RAILWAY_SERVICE_NAME is unset (host ${hostname()}); not writing ` +
-            'the scheduler heartbeat. Liveness attestation is Railway-only.',
+          `No attested platform service name (host ${hostname()}); not writing ` +
+            'the scheduler heartbeat. Liveness attestation requires Railway or Cloudflare Containers.',
         );
       }
       return;
