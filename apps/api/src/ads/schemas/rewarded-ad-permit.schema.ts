@@ -51,9 +51,22 @@ export class RewardedAdPermit {
   @Prop({ type: String, required: false })
   grant_key?: string;
 
-  /** Points the double pays; re-resolved and fixed when the SSV consumes it. */
+  /**
+   * Points the permit pays, fixed when its SSV callback consumes it (a
+   * double's is re-resolved then). A daily-bonus permit consumed before the
+   * amount was stored has none.
+   */
   @Prop({ type: Number, required: false })
   reward_points?: number;
+
+  /**
+   * When the consumed permit's points write was found finished. A consumed
+   * permit without it may still owe its points: the settlement sweep
+   * (`RewardedAdsService.settleUnsettledPermits`) finishes it under the
+   * permit's ledger key.
+   */
+  @Prop({ type: Date, required: false })
+  points_settled_at?: Date;
 
   createdAt?: Date;
   updatedAt?: Date;

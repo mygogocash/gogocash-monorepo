@@ -11,6 +11,7 @@ import {
 import { randomUUID } from 'node:crypto';
 import { Types, isValidObjectId } from 'mongoose';
 
+import { POINT_IDEMPOTENCY_KEY_CONFLICT } from 'src/point/point-ledger-idempotency';
 import { PointService } from 'src/point/point.service';
 
 import {
@@ -40,6 +41,7 @@ import {
   AD_REWARD_PERMIT_TTL_MS,
   AD_REWARD_PLACEMENT_DAILY_BONUS,
   adRewardIdempotencyKey,
+  isRewardedAdsEnabled,
   parseRewardedAdUnitAllowlist,
   parseRewardedAdsDailyCap,
   parseRewardedAdsPoints,
@@ -74,6 +76,29 @@ export type RewardedAdSsvResult = {
     | 'no_permit';
 };
 
+/**
+ * One settlement run, in counts only. `final` permits are marked settled
+ * without a write (their key holds another amount, or a double lacks its
+ * amount); `failed` ones wait for the next run; `deferred` doubles wait for
+ * the double to be on.
+ */
+export type RewardedAdsSettlementResult = {
+  skipped?: 'disabled' | 'misconfigured';
+  scanned: number;
+  settled: number;
+  final: number;
+  failed: number;
+  deferred: number;
+};
+
+/**
+ * How long a consumed permit belongs to its own callback before the sweep
+ * finishes it. The callback writes the points within seconds of consuming.
+ */
+const AD_REWARD_SETTLE_GRACE_MS = 10 * 60 * 1000;
+const SETTLE_PAGE_SIZE = 100;
+const SETTLE_MAX_PAGES = 10;
+
 /** `GET /ads/rewarded/status` `double`: `null` while the double is off. */
 export type RewardedAdsDoubleStatus = {
   maxPoints: number;
@@ -97,6 +122,45 @@ type PermitLike = {
   grant_key?: string;
   expires_at: Date;
 };
+
+/**
+ * The amount a consumed daily permit pays: the one fixed when it was consumed,
+ * or today's rate for a permit consumed before amounts were stored.
+ */
+function dailyRewardPoints(
+  permit: StoredRewardedAdPermit,
+  todaysRate: number,
+): number {
+  const stored = permit.reward_points;
+  return typeof stored === 'number' &&
+    Number.isSafeInteger(stored) &&
+    stored >= 1
+    ? stored
+    : todaysRate;
+}
+
+/**
+ * The error's class and code only (a Mongo number or a Postgres SQLSTATE),
+ * never an id or the message.
+ */
+export function describeError(error: unknown): string {
+  const name = error instanceof Error ? error.name : typeof error;
+  const code = (error as { code?: unknown } | null)?.code;
+  const plainCode =
+    typeof code === 'number' ||
+    (typeof code === 'string' && /^\w{1,40}$/.test(code));
+  return `name=${name}${plainCode ? ` code=${String(code)}` : ''}`;
+}
+
+function isPointKeyConflict(error: unknown): boolean {
+  if (!(error instanceof ConflictException)) return false;
+  const response = error.getResponse();
+  return (
+    typeof response === 'object' &&
+    response !== null &&
+    (response as { code?: unknown }).code === POINT_IDEMPOTENCY_KEY_CONFLICT
+  );
+}
 
 function invalidGrant(message: string): BadRequestException {
   return new BadRequestException({
@@ -382,13 +446,14 @@ export class RewardedAdsService {
       permit.status === 'consumed' &&
       permit.ssv_transaction_id === verified.transaction_id
     ) {
-      if (isDouble) return this.replayDouble(permit, verified.user_id);
+      if (isDouble) return this.replayDouble(permit, verified.user_id, now);
       await this.mint(
         verified.user_id,
-        points,
+        dailyRewardPoints(permit, points),
         AD_REWARD_ACTION,
         idempotencyKey,
       );
+      await this.markSettled(permit.permit_id, now);
       return { ok: true, minted: true, replay: true };
     }
     if (permit.status === 'consumed') {
@@ -415,6 +480,7 @@ export class RewardedAdsService {
       {
         ssvTransactionId: verified.transaction_id,
         pointIdempotencyKey: idempotencyKey,
+        rewardPoints: points,
       },
     );
     if (!claimed) {
@@ -425,17 +491,132 @@ export class RewardedAdsService {
       ) {
         await this.mint(
           verified.user_id,
-          points,
+          dailyRewardPoints(current, points),
           AD_REWARD_ACTION,
           idempotencyKey,
         );
+        await this.markSettled(current.permit_id, now);
         return { ok: true, minted: true, replay: true };
       }
       return { ok: true, minted: false, reason: 'permit_consumed' };
     }
 
     await this.mint(verified.user_id, points, AD_REWARD_ACTION, idempotencyKey);
+    await this.markSettled(permit.permit_id, now);
     return { ok: true, minted: true };
+  }
+
+  /**
+   * C1: finish every permit the callback consumed but may not have paid. The
+   * callback consumes, then writes the points; a crash or a failed write in
+   * between left a consumed permit with no points. Each consumed permit with a
+   * ledger key, no settle mark and more than 10 minutes old is written again
+   * under its own key and amount (no change where the points landed), then
+   * marked. Ads off or misconfigured: nothing runs. Double off: doubles wait.
+   */
+  async settleUnsettledPermits(
+    now: Date = new Date(),
+    limits: { pageSize?: number; maxPages?: number } = {},
+  ): Promise<RewardedAdsSettlementResult> {
+    const result: RewardedAdsSettlementResult = {
+      scanned: 0,
+      settled: 0,
+      final: 0,
+      failed: 0,
+      deferred: 0,
+    };
+    if (!isRewardedAdsEnabled()) return { ...result, skipped: 'disabled' };
+    let points: number;
+    try {
+      ({ points } = this.requireMintConfig());
+    } catch {
+      return { ...result, skipped: 'misconfigured' };
+    }
+    const pageSize = limits.pageSize ?? SETTLE_PAGE_SIZE;
+    const maxPages = limits.maxPages ?? SETTLE_MAX_PAGES;
+    const doubleOn = isRewardedAdsDoubleEnabled();
+    const before = new Date(now.getTime() - AD_REWARD_SETTLE_GRACE_MS);
+    let after = new Date(0);
+    for (let page = 0; page < maxPages; page += 1) {
+      const permits = await this.permits.findUnsettled(after, before, pageSize);
+      for (const permit of permits) {
+        result.scanned += 1;
+        if (
+          permit.placement_id === AD_REWARD_PLACEMENT_DOUBLE_REWARD &&
+          !doubleOn
+        ) {
+          result.deferred += 1;
+          continue;
+        }
+        try {
+          result[await this.settlePermit(permit, points, now)] += 1;
+        } catch (error) {
+          result.failed += 1;
+          this.logger.warn(
+            `rewarded_ads_settlement_failed ${describeError(error)}`,
+          );
+        }
+      }
+      const last = permits[permits.length - 1]?.updatedAt;
+      if (permits.length < pageSize || !(last instanceof Date)) break;
+      after = last;
+    }
+    if (result.scanned > 0) {
+      this.logger.log(
+        `rewarded_ads_settlement scanned=${result.scanned} settled=${result.settled} final=${result.final} failed=${result.failed} deferred=${result.deferred}`,
+      );
+    }
+    return result;
+  }
+
+  /**
+   * One sweep permit: write its points again under its own key, then mark it.
+   * A key already bound to another amount, or a double with no amount, can
+   * never be written: marked final, logged without ids.
+   */
+  private async settlePermit(
+    permit: StoredRewardedAdPermit,
+    todaysRate: number,
+    now: Date,
+  ): Promise<'settled' | 'final'> {
+    const userId = String(permit.user_id);
+    let reason: 'key_conflict' | 'double_incomplete' | null = null;
+    try {
+      if (permit.placement_id === AD_REWARD_PLACEMENT_DOUBLE_REWARD) {
+        if ((await this.repayDouble(permit, userId)) === 'incomplete') {
+          reason = 'double_incomplete';
+        }
+      } else {
+        await this.mint(
+          userId,
+          dailyRewardPoints(permit, todaysRate),
+          AD_REWARD_ACTION,
+          permit.point_idempotency_key ?? '',
+        );
+      }
+    } catch (error) {
+      if (!isPointKeyConflict(error)) throw error;
+      reason = 'key_conflict';
+    }
+    await this.permits.markSettled(permit.permit_id, now);
+    if (reason === null) return 'settled';
+    this.logger.error(`rewarded_ads_settlement_final reason=${reason}`);
+    return 'final';
+  }
+
+  /**
+   * Record that a permit's points are written, so the sweep leaves it. Best
+   * effort: the points are already paid, and a permit left unmarked is only
+   * written again under its own key (no change) and marked by the sweep.
+   */
+  private async markSettled(permitId: string, at: Date): Promise<void> {
+    try {
+      await this.permits.markSettled(permitId, at);
+    } catch (error) {
+      this.logger.warn(
+        `rewarded_ads_settle_mark_failed ${describeError(error)}`,
+      );
+    }
   }
 
   /**
@@ -497,7 +678,7 @@ export class RewardedAdsService {
         current?.status === 'consumed' &&
         current.ssv_transaction_id === verified.transaction_id
       ) {
-        return this.replayDouble(current, verified.user_id);
+        return this.replayDouble(current, verified.user_id, now);
       }
       return { ok: true, minted: false, reason: 'permit_consumed' };
     }
@@ -511,6 +692,7 @@ export class RewardedAdsService {
     if (grant.source === 'quest_task') {
       await this.reverseDoubleAfterMint(permit.user_id, grant.identity);
     }
+    await this.markSettled(permit.permit_id, now);
     return { ok: true, minted: true };
   }
 
@@ -518,7 +700,25 @@ export class RewardedAdsService {
   private async replayDouble(
     permit: StoredRewardedAdPermit,
     userId: string,
+    now: Date,
   ): Promise<RewardedAdSsvResult> {
+    if ((await this.repayDouble(permit, userId)) === 'incomplete') {
+      this.logger.error('rewarded_ads_double_replay_incomplete');
+      return { ok: true, minted: false, reason: 'permit_consumed' };
+    }
+    await this.markSettled(permit.permit_id, now);
+    return { ok: true, minted: true, replay: true };
+  }
+
+  /**
+   * Write a consumed double's points again from what its permit stored (the
+   * same row and amount), then reverse it if its quest task reward was.
+   * `incomplete` when the permit lacks the amount, key or source to do so.
+   */
+  private async repayDouble(
+    permit: StoredRewardedAdPermit,
+    userId: string,
+  ): Promise<'paid' | 'incomplete'> {
     const points = permit.reward_points;
     const key = permit.point_idempotency_key;
     const source = permit.grant_source;
@@ -528,8 +728,7 @@ export class RewardedAdsService {
       !key ||
       !isDoubleRewardSource(source)
     ) {
-      this.logger.error('rewarded_ads_double_replay_incomplete');
-      return { ok: true, minted: false, reason: 'permit_consumed' };
+      return 'incomplete';
     }
     await this.mint(
       userId,
@@ -540,7 +739,7 @@ export class RewardedAdsService {
     if (source === 'quest_task' && permit.grant_key) {
       await this.reverseDoubleAfterMint(permit.user_id, permit.grant_key);
     }
-    return { ok: true, minted: true, replay: true };
+    return 'paid';
   }
 
   /** Offers for the app; never able to fail the daily-bonus status. */

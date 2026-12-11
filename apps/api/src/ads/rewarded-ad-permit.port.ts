@@ -36,8 +36,18 @@ export type StoredRewardedAdPermit = {
   /** Double reward only: the grant's source and identity, fixed at issue. */
   grant_source?: string;
   grant_key?: string;
-  /** Double reward only: the points it pays, fixed at consume. */
+  /**
+   * The points the permit pays, fixed when its callback consumes it (a
+   * double's from issue too). A daily-bonus permit consumed before the
+   * amount was stored has none.
+   */
   reward_points?: number;
+  /**
+   * When the consumed permit's points write was found finished. A consumed
+   * permit without it may still owe its points: the settlement sweep
+   * finishes it under the permit's ledger key.
+   */
+  points_settled_at?: Date;
   createdAt?: Date;
   updatedAt?: Date;
 };
@@ -60,13 +70,18 @@ export type DailyBonusReceipt = {
   ssvTransactionId: string;
   /** The Point idempotency key the mint uses. */
   pointIdempotencyKey: string;
-};
-
-/** What a double's SSV callback stores on the permit it consumes. */
-export type DoubleReceipt = DailyBonusReceipt & {
-  /** The points the double pays, re-resolved at the callback. */
+  /**
+   * The points the mint writes, fixed here so a later write of this permit
+   * (a retried callback or the settlement sweep) writes the same amount.
+   */
   rewardPoints: number;
 };
+
+/**
+ * What a double's SSV callback stores on the permit it consumes; its
+ * `rewardPoints` is re-resolved at the callback.
+ */
+export type DoubleReceipt = DailyBonusReceipt;
 
 export type ConsumeDoubleResult =
   | { readonly outcome: 'consumed'; readonly permit: StoredRewardedAdPermit }
@@ -152,4 +167,23 @@ export abstract class RewardedAdPermitPort {
 
   /** The grant identities among these that a consumed permit doubles. */
   abstract consumedGrantKeys(grantKeys: string[]): Promise<string[]>;
+
+  /**
+   * Records that this consumed permit's points write finished, at `at`. Only
+   * a consumed permit with no such record changes: the first record stays.
+   * The permit's `updatedAt` stays the consume time, the member's last grant
+   * time the status reports.
+   */
+  abstract markSettled(permitId: string, at: Date): Promise<void>;
+
+  /**
+   * The settlement sweep's read: consumed permits that carry a ledger key
+   * and no settled record, with `updatedAt` strictly after `after` and
+   * strictly before `before`, oldest first, at most `limit` of them.
+   */
+  abstract findUnsettled(
+    after: Date,
+    before: Date,
+    limit: number,
+  ): Promise<StoredRewardedAdPermit[]>;
 }

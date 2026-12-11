@@ -137,6 +137,7 @@ export class MongoRewardedAdPermitAdapter extends RewardedAdPermitPort {
             status: 'consumed',
             ssv_transaction_id: receipt.ssvTransactionId,
             point_idempotency_key: receipt.pointIdempotencyKey,
+            reward_points: receipt.rewardPoints,
           },
         },
         { returnDocument: 'after' },
@@ -195,5 +196,36 @@ export class MongoRewardedAdPermitAdapter extends RewardedAdPermitPort {
       .lean()
       .exec()) as { grant_key?: unknown }[];
     return consumed.map((permit) => String(permit.grant_key));
+  }
+
+  async markSettled(permitId: string, at: Date): Promise<void> {
+    await this.permitModel
+      .updateOne(
+        { permit_id: permitId, status: 'consumed', points_settled_at: null },
+        { $set: { points_settled_at: at } },
+        // updatedAt stays the consume time, the member's last grant time.
+        { timestamps: false },
+      )
+      .exec();
+  }
+
+  async findUnsettled(
+    after: Date,
+    before: Date,
+    limit: number,
+  ): Promise<StoredRewardedAdPermit[]> {
+    // MongoDB reads a limit of 0 as no limit at all.
+    if (!Number.isSafeInteger(limit) || limit < 1) return [];
+    const docs = await this.permitModel
+      .find({
+        status: 'consumed',
+        points_settled_at: null,
+        point_idempotency_key: { $type: 'string', $gt: '' },
+        updatedAt: { $gt: after, $lt: before },
+      })
+      .sort({ updatedAt: 1, permit_id: 1 })
+      .limit(limit)
+      .exec();
+    return docs.flatMap((doc) => toPlainPermit(doc) ?? []);
   }
 }

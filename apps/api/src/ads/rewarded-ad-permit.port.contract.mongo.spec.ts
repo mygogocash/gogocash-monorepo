@@ -135,6 +135,10 @@ describeLocalMongo(
           status: 'consumed',
           ssv_transaction_id: 'tx-key',
           point_idempotency_key: mintKey,
+          // C1: the amount is fixed at consume, and the permit is marked
+          // settled once its points are written.
+          reward_points: 1,
+          points_settled_at: now,
         });
       });
     });

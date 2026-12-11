@@ -52,6 +52,56 @@ Point row `{ type: "add", action: "ad_reward", idempotency_key: "ssv:…" }`.
 `checkWithdraw` sums approved conversions and wallet adjustments — it does not
 read Point rows — so ad coins cannot become withdrawable GGC.
 
+## Settlement
+
+The callback consumes the permit, then writes the points. They are two writes,
+not one transaction, so a crash or a failed points write between them left a
+consumed permit that paid nothing, and Google's retry was answered
+`permit_consumed` (finding C1 on #9007). Since then:
+
+- The consume stores the amount on the permit (`reward_points`). A retried
+  callback and the sweep below pay that amount under the permit's own ledger
+  key, so a write that already landed adds no row, and a rate change in
+  between cannot bind the key to a second amount. A daily permit consumed
+  before amounts were stored pays today's `REWARDED_ADS_POINTS`.
+- After the points are written the permit gets `points_settled_at`. The mark
+  never moves `updated_at`, which stays the member's last grant time.
+- `RewardedAdsSettlementCron` runs every 10 minutes, at second 25, only where
+  crons run (`CRON_ENABLED`; the API container pins it off, so the worker lane
+  runs it). It writes the points of each consumed, unmarked permit that has a
+  ledger key and is more than 10 minutes old, oldest first, at most 10 pages
+  of 100 per run, then marks it.
+- It reads nothing unless `REWARDED_ADS_ENABLED=1` with a valid
+  `REWARDED_ADS_POINTS` and `REWARDED_ADS_DAILY_CAP`. A double waits while
+  `REWARDED_ADS_DOUBLE_ENABLED` is off.
+- A permit whose key is already bound to another amount
+  (`POINT_IDEMPOTENCY_KEY_CONFLICT`), or a double that no longer validates, is
+  marked and logged once as `rewarded_ads_settlement_final reason=<reason>`:
+  a person has to look at it. A failed write logs
+  `rewarded_ads_settlement_failed` with the error class and code only, and is
+  tried again on the next run.
+
+No settlement log carries a member, permit or transaction id. A run that found
+work logs `rewarded_ads_settlement scanned= settled= final= failed= deferred=`.
+
+Count what the next run would pick up (read-only, Postgres):
+
+```sql
+SELECT count(*) AS unsettled
+FROM rewarded_ad_permits
+WHERE status = 'consumed'
+  AND points_settled_at IS NULL
+  AND point_idempotency_key <> '';
+```
+
+The first run after the deploy also replays every permit consumed before the
+mark existed. Where the points landed it adds no row; where they did not, it
+pays them. An old daily permit has no stored amount and pays today's rate. If
+`REWARDED_ADS_POINTS` changed since it was consumed and its points landed,
+its key already holds the amount paid then, so it ends `final` and nothing new
+is written. A run looks at no more than 1,000 permits, so 1,000 or more that
+fail on every run would hold back the rest.
+
 ## Never a quest score (AdMob policy)
 
 Ad coins never count toward GoGoQuest points or rank. The quest board pays cash

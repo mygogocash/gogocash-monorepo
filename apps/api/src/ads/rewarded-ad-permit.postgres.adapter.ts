@@ -3,6 +3,7 @@ import { Types } from 'mongoose';
 
 import {
   isPgUniqueViolation,
+  pgRaw,
   pgSql,
   pgTable,
   toPgExecutor,
@@ -34,9 +35,17 @@ type PermitSqlRow = {
   grant_source: 'daily_checkin' | 'quest_task_v2' | null;
   grant_key: string | null;
   reward_points: string | null;
+  points_settled_at: Date | null;
   created_at: Date | null;
   updated_at: Date | null;
 };
+
+/** Every column a `PermitSqlRow` reads, in one place. */
+const PERMIT_COLUMNS = pgRaw(
+  `id, permit_id, user_id, placement_id, status, day_key, expires_at,
+   ssv_transaction_id, point_idempotency_key, grant_source, grant_key,
+   reward_points, points_settled_at, created_at, updated_at`,
+);
 
 type CountSqlRow = {
   count: number;
@@ -70,6 +79,9 @@ function mapPermitRow(row: PermitSqlRow): StoredRewardedAdPermit {
   }
   if (row.reward_points !== null) {
     mapped.reward_points = Number(row.reward_points);
+  }
+  if (row.points_settled_at !== null) {
+    mapped.points_settled_at = row.points_settled_at;
   }
   if (row.created_at !== null) {
     mapped.createdAt = row.created_at;
@@ -132,10 +144,7 @@ export class PostgresRewardedAdPermitAdapter extends RewardedAdPermitPort {
     now: Date,
   ): Promise<StoredRewardedAdPermit | null> {
     const row = await this.db.queryOne<PermitSqlRow>(
-      pgSql`SELECT id, permit_id, user_id, placement_id, status, day_key,
-                   expires_at, ssv_transaction_id, point_idempotency_key,
-                   grant_source, grant_key, reward_points,
-                   created_at, updated_at
+      pgSql`SELECT ${PERMIT_COLUMNS}
             FROM ${this.table}
             WHERE user_id = ${userId.toHexString()}
               AND status = 'issued'
@@ -149,10 +158,7 @@ export class PostgresRewardedAdPermitAdapter extends RewardedAdPermitPort {
     permitId: string,
   ): Promise<StoredRewardedAdPermit | null> {
     const row = await this.db.queryOne<PermitSqlRow>(
-      pgSql`SELECT id, permit_id, user_id, placement_id, status, day_key,
-                   expires_at, ssv_transaction_id, point_idempotency_key,
-                   grant_source, grant_key, reward_points,
-                   created_at, updated_at
+      pgSql`SELECT ${PERMIT_COLUMNS}
             FROM ${this.table}
             WHERE permit_id = ${permitId}
             LIMIT 1`,
@@ -164,10 +170,7 @@ export class PostgresRewardedAdPermitAdapter extends RewardedAdPermitPort {
     userId: Types.ObjectId,
   ): Promise<StoredRewardedAdPermit | null> {
     const row = await this.db.queryOne<PermitSqlRow>(
-      pgSql`SELECT id, permit_id, user_id, placement_id, status, day_key,
-                   expires_at, ssv_transaction_id, point_idempotency_key,
-                   grant_source, grant_key, reward_points,
-                   created_at, updated_at
+      pgSql`SELECT ${PERMIT_COLUMNS}
             FROM ${this.table}
             WHERE user_id = ${userId.toHexString()}
               AND status = 'consumed'
@@ -222,14 +225,12 @@ export class PostgresRewardedAdPermitAdapter extends RewardedAdPermitPort {
             SET status = 'consumed',
                 ssv_transaction_id = ${receipt.ssvTransactionId},
                 point_idempotency_key = ${receipt.pointIdempotencyKey},
+                reward_points = ${String(receipt.rewardPoints)}::numeric,
                 updated_at = now()
             WHERE permit_id = ${permitId}
               AND status = 'issued'
               AND expires_at > ${now.toISOString()}::timestamptz
-            RETURNING id, permit_id, user_id, placement_id, status, day_key,
-                      expires_at, ssv_transaction_id, point_idempotency_key,
-                      grant_source, grant_key, reward_points,
-                      created_at, updated_at`,
+            RETURNING ${PERMIT_COLUMNS}`,
     );
     return row ? mapPermitRow(row) : null;
   }
@@ -251,10 +252,7 @@ export class PostgresRewardedAdPermitAdapter extends RewardedAdPermitPort {
               WHERE permit_id = ${permitId}
                 AND status = 'issued'
                 AND expires_at > ${now.toISOString()}::timestamptz
-              RETURNING id, permit_id, user_id, placement_id, status, day_key,
-                        expires_at, ssv_transaction_id, point_idempotency_key,
-                        grant_source, grant_key, reward_points,
-                        created_at, updated_at`,
+              RETURNING ${PERMIT_COLUMNS}`,
       );
     } catch (error) {
       if (isPgUniqueViolation(error)) return { outcome: 'duplicate' };
@@ -285,5 +283,37 @@ export class PostgresRewardedAdPermitAdapter extends RewardedAdPermitPort {
               AND status = 'consumed'`,
     );
     return rows.map((row) => String(row.grant_key));
+  }
+
+  async markSettled(permitId: string, at: Date): Promise<void> {
+    // updated_at stays the consume time, the member's last grant time.
+    await this.db.execute(
+      pgSql`UPDATE ${this.table}
+            SET points_settled_at = ${at.toISOString()}::timestamptz
+            WHERE permit_id = ${permitId}
+              AND status = 'consumed'
+              AND points_settled_at IS NULL`,
+    );
+  }
+
+  async findUnsettled(
+    after: Date,
+    before: Date,
+    limit: number,
+  ): Promise<StoredRewardedAdPermit[]> {
+    // The MongoDB adapter's limit of 0 would mean no limit: both answer none.
+    if (!Number.isSafeInteger(limit) || limit < 1) return [];
+    const rows = await this.db.query<PermitSqlRow>(
+      pgSql`SELECT ${PERMIT_COLUMNS}
+            FROM ${this.table}
+            WHERE status = 'consumed'
+              AND points_settled_at IS NULL
+              AND point_idempotency_key <> ''
+              AND updated_at > ${after.toISOString()}::timestamptz
+              AND updated_at < ${before.toISOString()}::timestamptz
+            ORDER BY updated_at ASC, seq ASC
+            LIMIT ${limit}`,
+    );
+    return rows.map(mapPermitRow);
   }
 }

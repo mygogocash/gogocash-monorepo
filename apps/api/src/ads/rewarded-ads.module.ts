@@ -13,6 +13,7 @@ import { MongoRewardedAdPermitAdapter } from './rewarded-ad-permit.mongo.adapter
 import { RewardedAdPermitPort } from './rewarded-ad-permit.port';
 import { PostgresRewardedAdPermitAdapter } from './rewarded-ad-permit.postgres.adapter';
 import { RewardedAdsController } from './rewarded-ads.controller';
+import { RewardedAdsSettlementCron } from './rewarded-ads-settlement.cron';
 import { RewardedAdsService } from './rewarded-ads.service';
 import { RewardedAdsDoubleModule } from './rewarded-ads-double.module';
 import { RewardedAdsSsvVerifier } from './rewarded-ads-ssv-verifier';
@@ -35,6 +36,7 @@ import {
   controllers: [RewardedAdsController],
   providers: [
     RewardedAdsService,
+    RewardedAdsSettlementCron,
     ...createStorePortProvider(
       RewardedAdPermitPort,
       MongoRewardedAdPermitAdapter,

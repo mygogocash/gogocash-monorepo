@@ -61,10 +61,11 @@ function createHarness(
         grant_source: string | null;
         grant_key: string | null;
         reward_points: string | null;
+        points_settled_at: Date | null;
       }>(
         `SELECT permit_id, user_id, placement_id, status, day_key, expires_at,
                 ssv_transaction_id, point_idempotency_key, grant_source,
-                grant_key, reward_points
+                grant_key, reward_points, points_settled_at
          FROM "${schema}".rewarded_ad_permits
          ORDER BY seq ASC`,
       );
@@ -92,6 +93,9 @@ function createHarness(
         if (row.reward_points !== null) {
           out.reward_points = Number(row.reward_points);
         }
+        if (row.points_settled_at !== null) {
+          out.points_settled_at = row.points_settled_at;
+        }
         return out;
       });
     },
@@ -105,8 +109,11 @@ function createHarness(
           `INSERT INTO "${schema}".rewarded_ad_permits (
              id, permit_id, user_id, placement_id, status, day_key, expires_at,
              ssv_transaction_id, point_idempotency_key, grant_source,
-             grant_key, reward_points, created_at, updated_at
-           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+             grant_key, reward_points, points_settled_at, created_at,
+             updated_at
+           ) VALUES (
+             $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15
+           )`,
           [
             new Types.ObjectId().toHexString(),
             permit.permit_id,
@@ -121,6 +128,9 @@ function createHarness(
             permit.grant_key ?? null,
             permit.reward_points !== undefined
               ? String(permit.reward_points)
+              : null,
+            permit.points_settled_at instanceof Date
+              ? permit.points_settled_at
               : null,
             createdAt,
             updatedAt,

@@ -42,6 +42,38 @@ relation users_seq kind S
 relation withdraw_fee_coupon_redemptions_seq kind S
 relation withdraw_fee_coupons_seq kind S
 relation withdraws_seq kind S
+table admin_access_requests
+  column id text COLLATE "C" NOT NULL
+  column email text NOT NULL
+  column display_name text
+  column purpose text NOT NULL
+  column requested_role text NOT NULL DEFAULT 'viewer'::text
+  column requested_markets text[] NOT NULL DEFAULT ARRAY[]::text[]
+  column status text NOT NULL DEFAULT 'pending'::text
+  column reviewed_by_id text
+  column reviewed_by_label text
+  column reviewed_at timestamp with time zone
+  column review_note text
+  column granted_role text
+  column granted_scope_kind text
+  column granted_scope_region_ids text[]
+  column granted_scope_country_codes text[]
+  column created_at timestamp with time zone NOT NULL DEFAULT now()
+  column updated_at timestamp with time zone NOT NULL DEFAULT now()
+  constraint admin_access_requests_created_at_not_null NOT NULL created_at
+  constraint admin_access_requests_email_not_null NOT NULL email
+  constraint admin_access_requests_id_not_null NOT NULL id
+  constraint admin_access_requests_pkey PRIMARY KEY (id)
+  constraint admin_access_requests_purpose_not_null NOT NULL purpose
+  constraint admin_access_requests_requested_markets_not_null NOT NULL requested_markets
+  constraint admin_access_requests_requested_role_not_null NOT NULL requested_role
+  constraint admin_access_requests_status_check CHECK (status = ANY (ARRAY['pending'::text, 'approved'::text, 'rejected'::text]))
+  constraint admin_access_requests_status_not_null NOT NULL status
+  constraint admin_access_requests_updated_at_not_null NOT NULL updated_at
+  index admin_access_requests_email_created_idx CREATE INDEX admin_access_requests_email_created_idx ON <schema>.admin_access_requests USING btree (lower(email), created_at DESC)
+  index admin_access_requests_pending_email_uidx CREATE UNIQUE INDEX admin_access_requests_pending_email_uidx ON <schema>.admin_access_requests USING btree (lower(email)) WHERE (status = 'pending'::text)
+  index admin_access_requests_pkey CREATE UNIQUE INDEX admin_access_requests_pkey ON <schema>.admin_access_requests USING btree (id)
+  index admin_access_requests_status_created_idx CREATE INDEX admin_access_requests_status_created_idx ON <schema>.admin_access_requests USING btree (status, created_at DESC)
 table admin_activity_events
   column id text COLLATE "C" NOT NULL
   column occurred_at timestamp with time zone NOT NULL
@@ -5757,6 +5789,7 @@ table rewarded_ad_permits
   column seq bigint NOT NULL GENERATED ALWAYS AS IDENTITY
   column created_at timestamp with time zone
   column updated_at timestamp with time zone
+  column points_settled_at timestamp with time zone
   constraint rewarded_ad_permits_day_key_not_null NOT NULL day_key
   constraint rewarded_ad_permits_expires_at_not_null NOT NULL expires_at
   constraint rewarded_ad_permits_id_not_null NOT NULL id
@@ -5769,6 +5802,7 @@ table rewarded_ad_permits
   constraint rewarded_ad_permits_status_not_null NOT NULL status
   constraint rewarded_ad_permits_user_id_not_null NOT NULL user_id
   constraint rewarded_ad_permits_user_id_objectid CHECK (user_id ~ '^[0-9a-f]{24}$'::text)
+  index idx_rewarded_ad_permits_unsettled CREATE INDEX idx_rewarded_ad_permits_unsettled ON <schema>.rewarded_ad_permits USING btree (updated_at, seq) WHERE ((status = 'consumed'::text) AND (points_settled_at IS NULL))
   index idx_rewarded_ad_permits_user_day_status CREATE INDEX idx_rewarded_ad_permits_user_day_status ON <schema>.rewarded_ad_permits USING btree (user_id, day_key, status)
   index rewarded_ad_permits_pkey CREATE UNIQUE INDEX rewarded_ad_permits_pkey ON <schema>.rewarded_ad_permits USING btree (id)
   index uniq_rewarded_ad_consumed_grant CREATE UNIQUE INDEX uniq_rewarded_ad_consumed_grant ON <schema>.rewarded_ad_permits USING btree (grant_key) WHERE ((status = 'consumed'::text) AND (grant_key IS NOT NULL) AND (grant_key <> ''::text))

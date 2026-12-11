@@ -1,0 +1,710 @@
+import { Logger } from '@nestjs/common';
+import { Types } from 'mongoose';
+
+import { MongoAdDoubleLedgerAdapter } from './ad-double-ledger.mongo.adapter';
+import { MongoRewardedAdPermitAdapter } from './rewarded-ad-permit.mongo.adapter';
+import { RewardedAdsDoubleService } from './rewarded-ads-double.service';
+import { RewardedAdsService } from './rewarded-ads.service';
+import {
+  createFakeAdsStore,
+  type FakeAdsStore,
+} from './testing/fake-ads-store';
+
+/*
+ * C1 (CodeRabbit on #9007): the SSV callback consumes its permit, then writes
+ * the points. A crash or a failed write between the two left a consumed permit
+ * with no points, and nothing ever finished it. These cases pin the fix over
+ * the in-memory store: the callback fixes the amount on the permit and marks
+ * it settled once the points are written, and a sweep finishes every consumed
+ * permit left unmarked for 10 minutes, under its own key and amount.
+ */
+
+const USER = '64b000000000000000000001';
+const OTHER = '64b000000000000000000002';
+const OUR_UNIT = 'ca-app-pub-1111/2222';
+// 2026-10-24 17:00 Bangkok.
+const NOW = new Date('2026-10-24T10:00:00.000Z');
+const DAY = '2026-10-24';
+const MINUTE = 60_000;
+const CHECKIN_KEY = `daily_checkin:${USER}:${DAY}`;
+const DOUBLE_KEY = `ad_double:v1:${CHECKIN_KEY}`;
+
+const ago = (minutes: number) => new Date(NOW.getTime() - minutes * MINUTE);
+
+function makeHarness() {
+  const clock = { now: NOW };
+  const store = createFakeAdsStore(() => clock.now);
+  const permits = new MongoRewardedAdPermitAdapter(store.permitModel as never);
+  const double = new RewardedAdsDoubleService(
+    new MongoAdDoubleLedgerAdapter(store.pointModel as never),
+    permits,
+  );
+  const service = new RewardedAdsService(
+    permits,
+    store.pointService as never,
+    { verify: jest.fn(async (query: string) => JSON.parse(query)) } as never,
+    double,
+  );
+  const ssv = (permitId: string, tx: string) =>
+    service.handleSsv({
+      queryString: JSON.stringify({
+        custom_data: permitId,
+        transaction_id: tx,
+        user_id: USER,
+        ad_unit: OUR_UNIT,
+      }),
+      now: clock.now,
+    });
+  return { store, permits, service, ssv };
+}
+
+/** A daily-bonus permit the callback consumed `at`, with or without its amount. */
+function seedConsumedDaily(
+  store: FakeAdsStore,
+  row: {
+    id: string;
+    tx: string;
+    at: Date;
+    points?: number;
+    userId?: string;
+    settledAt?: Date;
+    key?: string;
+  },
+) {
+  return store.permits.insert({
+    permit_id: row.id,
+    user_id: new Types.ObjectId(row.userId ?? USER),
+    placement_id: 'daily_bonus',
+    status: 'consumed',
+    day_key: DAY,
+    expires_at: new Date(row.at.getTime() + 15 * MINUTE),
+    ssv_transaction_id: row.tx,
+    point_idempotency_key: row.key ?? `ssv:${row.tx}`,
+    reward_points: row.points,
+    points_settled_at: row.settledAt,
+    createdAt: new Date(row.at.getTime() - MINUTE),
+    updatedAt: row.at,
+  });
+}
+
+/** A consumed double of today's check-in. */
+function seedConsumedDouble(
+  store: FakeAdsStore,
+  row: { at: Date; points?: number },
+) {
+  return store.permits.insert({
+    permit_id: 'double-1',
+    user_id: new Types.ObjectId(USER),
+    placement_id: 'double_reward',
+    status: 'consumed',
+    day_key: DAY,
+    expires_at: new Date(row.at.getTime() + 15 * MINUTE),
+    ssv_transaction_id: 'tx-double',
+    point_idempotency_key: DOUBLE_KEY,
+    grant_source: 'daily_checkin',
+    grant_key: CHECKIN_KEY,
+    reward_points: row.points,
+    createdAt: new Date(row.at.getTime() - MINUTE),
+    updatedAt: row.at,
+  });
+}
+
+/** Today's check-in, the reward a double doubles. */
+function seedCheckinPoints(store: FakeAdsStore) {
+  return store.points.insert({
+    user_id: new Types.ObjectId(USER),
+    point: 20,
+    conversion_id: 0,
+    type: 'add',
+    action: 'daily_checkin',
+    idempotency_key: CHECKIN_KEY,
+  });
+}
+
+/** The points of one daily-bonus ad already written. */
+function seedAdPoints(store: FakeAdsStore, tx: string, point: number) {
+  return store.points.insert({
+    user_id: new Types.ObjectId(USER),
+    point,
+    conversion_id: 0,
+    type: 'add',
+    action: 'ad_reward',
+    idempotency_key: `ssv:${tx}`,
+  });
+}
+
+const permitRow = (store: FakeAdsStore, id: string) =>
+  store.permits.docs.find((doc) => doc.permit_id === id);
+const adRows = (store: FakeAdsStore) =>
+  store.points.docs.filter((doc) => doc.action === 'ad_reward');
+const doubleRows = (store: FakeAdsStore) =>
+  store.points.docs.filter((doc) => doc.action === 'daily_checkin_boost');
+
+/** Every line a spy logged, as text, to check no id reached the log. */
+const logged = (spy: jest.SpyInstance) =>
+  spy.mock.calls.map((call) => call.map(String).join(' ')).join('\n');
+
+const NONE = { scanned: 0, settled: 0, final: 0, failed: 0, deferred: 0 };
+
+describe('rewarded-ad points settlement (C1)', () => {
+  const previous = { ...process.env };
+
+  beforeEach(() => {
+    process.env.REWARDED_ADS_ENABLED = '1';
+    process.env.ADMOB_REWARDED_AD_UNIT_IDS = OUR_UNIT;
+    delete process.env.REWARDED_ADS_POINTS;
+    delete process.env.REWARDED_ADS_DAILY_CAP;
+    delete process.env.REWARDED_ADS_DOUBLE_ENABLED;
+    delete process.env.REWARDED_ADS_DOUBLE_MAX_POINTS;
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    for (const key of Object.keys(process.env)) {
+      if (!(key in previous)) delete process.env[key];
+    }
+    Object.assign(process.env, previous);
+  });
+
+  describe('the callback', () => {
+    it('fixes the amount on the permit it consumes, writes the points, then marks the permit settled', async () => {
+      process.env.REWARDED_ADS_POINTS = '3';
+      const h = makeHarness();
+      const { permitId } = await h.service.issuePermit(
+        USER,
+        'daily_bonus',
+        NOW,
+      );
+
+      await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual({
+        ok: true,
+        minted: true,
+      });
+      expect(adRows(h.store)).toEqual([
+        expect.objectContaining({ point: 3, idempotency_key: 'ssv:tx-1' }),
+      ]);
+      expect(permitRow(h.store, permitId)).toMatchObject({
+        status: 'consumed',
+        reward_points: 3,
+        points_settled_at: NOW,
+      });
+    });
+
+    it('pays a retried callback the amount fixed at consume, not a changed rate, in one ledger row', async () => {
+      process.env.REWARDED_ADS_POINTS = '3';
+      const h = makeHarness();
+      const { permitId } = await h.service.issuePermit(
+        USER,
+        'daily_bonus',
+        NOW,
+      );
+      await h.ssv(permitId, 'tx-1');
+
+      process.env.REWARDED_ADS_POINTS = '5';
+      await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual({
+        ok: true,
+        minted: true,
+        replay: true,
+      });
+      expect(adRows(h.store)).toEqual([
+        expect.objectContaining({ point: 3, idempotency_key: 'ssv:tx-1' }),
+      ]);
+    });
+
+    it('lets a retried callback finish a permit whose points write failed, and mark it', async () => {
+      process.env.REWARDED_ADS_POINTS = '3';
+      const h = makeHarness();
+      const { permitId } = await h.service.issuePermit(
+        USER,
+        'daily_bonus',
+        NOW,
+      );
+      h.store.pointService.addPointsToUser.mockRejectedValueOnce(
+        new Error('write failed'),
+      );
+      await expect(h.ssv(permitId, 'tx-1')).rejects.toThrow('write failed');
+      expect(adRows(h.store)).toEqual([]);
+      expect(permitRow(h.store, permitId)).toMatchObject({
+        status: 'consumed',
+        reward_points: 3,
+      });
+      expect(permitRow(h.store, permitId)?.points_settled_at).toBeUndefined();
+
+      await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual({
+        ok: true,
+        minted: true,
+        replay: true,
+      });
+      expect(adRows(h.store)).toEqual([
+        expect.objectContaining({ point: 3, idempotency_key: 'ssv:tx-1' }),
+      ]);
+      expect(permitRow(h.store, permitId)?.points_settled_at).toEqual(NOW);
+    });
+
+    it("replays a permit consumed before amounts were stored at today's rate", async () => {
+      process.env.REWARDED_ADS_POINTS = '4';
+      const h = makeHarness();
+      seedConsumedDaily(h.store, { id: 'old', tx: 'tx-old', at: ago(2) });
+
+      await expect(h.ssv('old', 'tx-old')).resolves.toEqual({
+        ok: true,
+        minted: true,
+        replay: true,
+      });
+      expect(adRows(h.store)).toEqual([
+        expect.objectContaining({ point: 4, idempotency_key: 'ssv:tx-old' }),
+      ]);
+      expect(permitRow(h.store, 'old')?.points_settled_at).toEqual(NOW);
+    });
+
+    it('still answers minted when the settle mark fails, and logs the event without ids', async () => {
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      const h = makeHarness();
+      const { permitId } = await h.service.issuePermit(
+        USER,
+        'daily_bonus',
+        NOW,
+      );
+      jest.spyOn(h.store.permitModel, 'updateOne').mockImplementation(() => {
+        throw new Error('mark failed');
+      });
+
+      await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual({
+        ok: true,
+        minted: true,
+      });
+      expect(adRows(h.store)).toHaveLength(1);
+      expect(permitRow(h.store, permitId)?.points_settled_at).toBeUndefined();
+      expect(warn).toHaveBeenCalledWith(
+        'rewarded_ads_settle_mark_failed name=Error',
+      );
+      expect(logged(warn)).not.toMatch(new RegExp(`${USER}|${permitId}|tx-1`));
+    });
+
+    it('lets a callback that lost the consume race finish the points the winner never wrote, and mark the permit', async () => {
+      process.env.REWARDED_ADS_POINTS = '3';
+      const h = makeHarness();
+      const { permitId } = await h.service.issuePermit(
+        USER,
+        'daily_bonus',
+        NOW,
+      );
+      // Another delivery of the same callback consumes the permit first, then
+      // stops before its points write.
+      const consume = h.permits.consumeDailyBonus.bind(h.permits);
+      jest
+        .spyOn(h.permits, 'consumeDailyBonus')
+        .mockImplementationOnce(async (...args) => {
+          await consume(...args);
+          return null;
+        });
+
+      await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual({
+        ok: true,
+        minted: true,
+        replay: true,
+      });
+      expect(adRows(h.store)).toEqual([
+        expect.objectContaining({ point: 3, idempotency_key: 'ssv:tx-1' }),
+      ]);
+      expect(permitRow(h.store, permitId)?.points_settled_at).toEqual(NOW);
+    });
+
+    it('marks a double permit settled once its points are written', async () => {
+      process.env.REWARDED_ADS_DOUBLE_ENABLED = '1';
+      const h = makeHarness();
+      seedCheckinPoints(h.store);
+      const { permitId } = await h.service.issuePermit(
+        USER,
+        'double_reward',
+        NOW,
+        { source: 'daily_checkin' },
+      );
+
+      await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual({
+        ok: true,
+        minted: true,
+      });
+      expect(doubleRows(h.store)).toHaveLength(1);
+      expect(permitRow(h.store, permitId)?.points_settled_at).toEqual(NOW);
+    });
+
+    it('lets a retried double callback finish a double whose points write failed, and mark it', async () => {
+      process.env.REWARDED_ADS_DOUBLE_ENABLED = '1';
+      const h = makeHarness();
+      seedCheckinPoints(h.store);
+      const { permitId } = await h.service.issuePermit(
+        USER,
+        'double_reward',
+        NOW,
+        { source: 'daily_checkin' },
+      );
+      h.store.pointService.addPointsToUser.mockRejectedValueOnce(
+        new Error('write failed'),
+      );
+      await expect(h.ssv(permitId, 'tx-1')).rejects.toThrow('write failed');
+      expect(doubleRows(h.store)).toEqual([]);
+      expect(permitRow(h.store, permitId)?.points_settled_at).toBeUndefined();
+
+      await expect(h.ssv(permitId, 'tx-1')).resolves.toEqual({
+        ok: true,
+        minted: true,
+        replay: true,
+      });
+      expect(doubleRows(h.store)).toEqual([
+        expect.objectContaining({ point: 20, idempotency_key: DOUBLE_KEY }),
+      ]);
+      expect(permitRow(h.store, permitId)?.points_settled_at).toEqual(NOW);
+    });
+  });
+
+  describe('the settlement sweep', () => {
+    it('pays a consumed permit whose points never landed, under its own key and amount, then marks it', async () => {
+      process.env.REWARDED_ADS_POINTS = '5';
+      const h = makeHarness();
+      seedConsumedDaily(h.store, {
+        id: 'p1',
+        tx: 'tx-1',
+        at: ago(30),
+        points: 3,
+      });
+
+      await expect(h.service.settleUnsettledPermits(NOW)).resolves.toEqual({
+        ...NONE,
+        scanned: 1,
+        settled: 1,
+      });
+      expect(adRows(h.store)).toEqual([
+        expect.objectContaining({
+          point: 3,
+          action: 'ad_reward',
+          idempotency_key: 'ssv:tx-1',
+        }),
+      ]);
+      expect(String(adRows(h.store)[0].user_id)).toBe(USER);
+      expect(permitRow(h.store, 'p1')).toMatchObject({
+        points_settled_at: NOW,
+        updatedAt: ago(30),
+      });
+    });
+
+    it('only marks a permit whose points landed: no second ledger row', async () => {
+      const h = makeHarness();
+      seedConsumedDaily(h.store, {
+        id: 'p1',
+        tx: 'tx-1',
+        at: ago(30),
+        points: 3,
+      });
+      seedAdPoints(h.store, 'tx-1', 3);
+
+      await expect(h.service.settleUnsettledPermits(NOW)).resolves.toEqual({
+        ...NONE,
+        scanned: 1,
+        settled: 1,
+      });
+      expect(adRows(h.store)).toHaveLength(1);
+      expect(permitRow(h.store, 'p1')?.points_settled_at).toEqual(NOW);
+    });
+
+    it('leaves a permit consumed in the last 10 minutes to its own callback', async () => {
+      const h = makeHarness();
+      seedConsumedDaily(h.store, { id: 'p9', tx: 'tx-9', at: ago(9) });
+      seedConsumedDaily(h.store, { id: 'p10', tx: 'tx-10', at: ago(10) });
+      seedConsumedDaily(h.store, { id: 'p11', tx: 'tx-11', at: ago(11) });
+
+      await expect(h.service.settleUnsettledPermits(NOW)).resolves.toEqual({
+        ...NONE,
+        scanned: 1,
+        settled: 1,
+      });
+      expect(adRows(h.store)).toEqual([
+        expect.objectContaining({ idempotency_key: 'ssv:tx-11' }),
+      ]);
+      expect(permitRow(h.store, 'p9')?.points_settled_at).toBeUndefined();
+      expect(permitRow(h.store, 'p10')?.points_settled_at).toBeUndefined();
+    });
+
+    it('touches no settled, issued, expired or keyless permit', async () => {
+      const h = makeHarness();
+      seedConsumedDaily(h.store, {
+        id: 'settled',
+        tx: 'tx-s',
+        at: ago(30),
+        settledAt: ago(29),
+      });
+      seedConsumedDaily(h.store, {
+        id: 'keyless',
+        tx: 'tx-k',
+        at: ago(30),
+        key: '',
+      });
+      for (const status of ['issued', 'expired']) {
+        h.store.permits.insert({
+          permit_id: status,
+          user_id: new Types.ObjectId(USER),
+          placement_id: 'daily_bonus',
+          status,
+          day_key: DAY,
+          expires_at: ago(15),
+          createdAt: ago(31),
+          updatedAt: ago(30),
+        });
+      }
+
+      await expect(h.service.settleUnsettledPermits(NOW)).resolves.toEqual(
+        NONE,
+      );
+      expect(adRows(h.store)).toEqual([]);
+      expect(permitRow(h.store, 'settled')?.points_settled_at).toEqual(ago(29));
+    });
+
+    it("pays a permit consumed before amounts were stored at today's rate", async () => {
+      process.env.REWARDED_ADS_POINTS = '4';
+      const h = makeHarness();
+      seedConsumedDaily(h.store, { id: 'p1', tx: 'tx-1', at: ago(30) });
+
+      await h.service.settleUnsettledPermits(NOW);
+      expect(adRows(h.store)).toEqual([
+        expect.objectContaining({ point: 4, idempotency_key: 'ssv:tx-1' }),
+      ]);
+    });
+
+    it("pays today's rate for a stored amount that is not a whole number of at least 1", async () => {
+      process.env.REWARDED_ADS_POINTS = '4';
+      const h = makeHarness();
+      seedConsumedDaily(h.store, {
+        id: 'p1',
+        tx: 'tx-1',
+        at: ago(40),
+        points: 0,
+      });
+      seedConsumedDaily(h.store, {
+        id: 'p2',
+        tx: 'tx-2',
+        at: ago(30),
+        points: 2.5,
+      });
+
+      await expect(h.service.settleUnsettledPermits(NOW)).resolves.toEqual({
+        ...NONE,
+        scanned: 2,
+        settled: 2,
+      });
+      expect(
+        adRows(h.store).map((row) => [row.idempotency_key, row.point]),
+      ).toEqual([
+        ['ssv:tx-1', 4],
+        ['ssv:tx-2', 4],
+      ]);
+    });
+
+    it('treats a key bound to another amount as final: marked, logged without ids, never retried', async () => {
+      const error = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      process.env.REWARDED_ADS_POINTS = '4';
+      const h = makeHarness();
+      seedConsumedDaily(h.store, { id: 'p1', tx: 'tx-1', at: ago(30) });
+      seedAdPoints(h.store, 'tx-1', 1);
+
+      await expect(h.service.settleUnsettledPermits(NOW)).resolves.toEqual({
+        ...NONE,
+        scanned: 1,
+        final: 1,
+      });
+      expect(adRows(h.store)).toEqual([
+        expect.objectContaining({ point: 1, idempotency_key: 'ssv:tx-1' }),
+      ]);
+      expect(permitRow(h.store, 'p1')?.points_settled_at).toEqual(NOW);
+      expect(error).toHaveBeenCalledWith(
+        'rewarded_ads_settlement_final reason=key_conflict',
+      );
+      expect(logged(error)).not.toMatch(new RegExp(`${USER}|p1|tx-1`));
+
+      await expect(h.service.settleUnsettledPermits(NOW)).resolves.toEqual(
+        NONE,
+      );
+    });
+
+    it('leaves a permit whose write failed for the next run, and goes on with the rest', async () => {
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      const h = makeHarness();
+      seedConsumedDaily(h.store, {
+        id: 'p1',
+        tx: 'tx-1',
+        at: ago(40),
+        points: 3,
+      });
+      seedConsumedDaily(h.store, {
+        id: 'p2',
+        tx: 'tx-2',
+        at: ago(30),
+        points: 3,
+      });
+      h.store.pointService.addPointsToUser.mockRejectedValueOnce(
+        Object.assign(new Error('operation exceeded time limit'), {
+          name: 'MongoServerError',
+          code: 50,
+        }),
+      );
+
+      await expect(h.service.settleUnsettledPermits(NOW)).resolves.toEqual({
+        ...NONE,
+        scanned: 2,
+        settled: 1,
+        failed: 1,
+      });
+      expect(permitRow(h.store, 'p1')?.points_settled_at).toBeUndefined();
+      expect(permitRow(h.store, 'p2')?.points_settled_at).toEqual(NOW);
+      expect(warn).toHaveBeenCalledWith(
+        'rewarded_ads_settlement_failed name=MongoServerError code=50',
+      );
+      expect(logged(warn)).not.toMatch(new RegExp(`${USER}|p1|tx-1`));
+
+      await expect(h.service.settleUnsettledPermits(NOW)).resolves.toEqual({
+        ...NONE,
+        scanned: 1,
+        settled: 1,
+      });
+      expect(adRows(h.store)).toHaveLength(2);
+    });
+
+    it('mints nothing while rewarded ads are off or their amounts are misconfigured', async () => {
+      const h = makeHarness();
+      seedConsumedDaily(h.store, {
+        id: 'p1',
+        tx: 'tx-1',
+        at: ago(30),
+        points: 3,
+      });
+
+      delete process.env.REWARDED_ADS_ENABLED;
+      await expect(h.service.settleUnsettledPermits(NOW)).resolves.toEqual({
+        ...NONE,
+        skipped: 'disabled',
+      });
+      process.env.REWARDED_ADS_ENABLED = '1';
+      process.env.REWARDED_ADS_DAILY_CAP = 'many';
+      await expect(h.service.settleUnsettledPermits(NOW)).resolves.toEqual({
+        ...NONE,
+        skipped: 'misconfigured',
+      });
+      expect(adRows(h.store)).toEqual([]);
+      expect(permitRow(h.store, 'p1')?.points_settled_at).toBeUndefined();
+    });
+
+    it('leaves doubles alone while the double is off, and pays them under their own key once it is on', async () => {
+      const h = makeHarness();
+      seedConsumedDouble(h.store, { at: ago(30), points: 20 });
+
+      await expect(h.service.settleUnsettledPermits(NOW)).resolves.toEqual({
+        ...NONE,
+        scanned: 1,
+        deferred: 1,
+      });
+      expect(doubleRows(h.store)).toEqual([]);
+      expect(permitRow(h.store, 'double-1')?.points_settled_at).toBeUndefined();
+
+      process.env.REWARDED_ADS_DOUBLE_ENABLED = '1';
+      await expect(h.service.settleUnsettledPermits(NOW)).resolves.toEqual({
+        ...NONE,
+        scanned: 1,
+        settled: 1,
+      });
+      expect(doubleRows(h.store)).toEqual([
+        expect.objectContaining({ point: 20, idempotency_key: DOUBLE_KEY }),
+      ]);
+      expect(permitRow(h.store, 'double-1')?.points_settled_at).toEqual(NOW);
+    });
+
+    it('treats a double permit with no amount as final', async () => {
+      const error = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      process.env.REWARDED_ADS_DOUBLE_ENABLED = '1';
+      const h = makeHarness();
+      seedConsumedDouble(h.store, { at: ago(30) });
+
+      await expect(h.service.settleUnsettledPermits(NOW)).resolves.toEqual({
+        ...NONE,
+        scanned: 1,
+        final: 1,
+      });
+      expect(doubleRows(h.store)).toEqual([]);
+      expect(permitRow(h.store, 'double-1')?.points_settled_at).toEqual(NOW);
+      expect(error).toHaveBeenCalledWith(
+        'rewarded_ads_settlement_final reason=double_incomplete',
+      );
+    });
+
+    it('walks oldest first in pages, any member, up to its page budget per run', async () => {
+      const h = makeHarness();
+      const ages = [50, 40, 30, 20, 15];
+      ages.forEach((minutes, i) =>
+        seedConsumedDaily(h.store, {
+          id: `p${i + 1}`,
+          tx: `tx-${i + 1}`,
+          at: ago(minutes),
+          points: 1,
+          userId: i % 2 === 0 ? USER : OTHER,
+        }),
+      );
+      const limits = { pageSize: 2, maxPages: 2 };
+
+      await expect(
+        h.service.settleUnsettledPermits(NOW, limits),
+      ).resolves.toEqual({ ...NONE, scanned: 4, settled: 4 });
+      expect(
+        ['p1', 'p2', 'p3', 'p4', 'p5'].map(
+          (id) => permitRow(h.store, id)?.points_settled_at !== undefined,
+        ),
+      ).toEqual([true, true, true, true, false]);
+      expect(
+        adRows(h.store).map((row) => [
+          row.idempotency_key,
+          String(row.user_id),
+        ]),
+      ).toEqual([
+        ['ssv:tx-1', USER],
+        ['ssv:tx-2', OTHER],
+        ['ssv:tx-3', USER],
+        ['ssv:tx-4', OTHER],
+      ]);
+
+      await expect(
+        h.service.settleUnsettledPermits(NOW, limits),
+      ).resolves.toEqual({ ...NONE, scanned: 1, settled: 1 });
+      expect(permitRow(h.store, 'p5')?.points_settled_at).toEqual(NOW);
+    });
+
+    it('moves past the permits it leaves unsettled, and retries none of them in the same run', async () => {
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const h = makeHarness();
+      [40, 30, 20, 15].forEach((minutes, i) =>
+        seedConsumedDaily(h.store, {
+          id: `p${i + 1}`,
+          tx: `tx-${i + 1}`,
+          at: ago(minutes),
+          points: 1,
+        }),
+      );
+      h.store.pointService.addPointsToUser
+        .mockRejectedValueOnce(new Error('write failed'))
+        .mockRejectedValueOnce(new Error('write failed'));
+
+      await expect(
+        h.service.settleUnsettledPermits(NOW, { pageSize: 2, maxPages: 2 }),
+      ).resolves.toEqual({ ...NONE, scanned: 4, settled: 2, failed: 2 });
+      expect(
+        ['p1', 'p2', 'p3', 'p4'].map(
+          (id) => permitRow(h.store, id)?.points_settled_at !== undefined,
+        ),
+      ).toEqual([false, false, true, true]);
+    });
+  });
+});

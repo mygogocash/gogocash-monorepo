@@ -64,4 +64,11 @@ describe('RewardedAdPermitSchema', () => {
       expect(RewardedAdPermitSchema.path(path)).toBeDefined();
     }
   });
+
+  it('stores the settle time as an optional date, so strict mode never drops its $set', () => {
+    const path = RewardedAdPermitSchema.path('points_settled_at');
+    expect(path).toBeDefined();
+    expect(path.instance).toBe('Date');
+    expect(path.isRequired).toBeFalsy();
+  });
 });

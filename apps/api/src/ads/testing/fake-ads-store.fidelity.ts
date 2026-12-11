@@ -13,10 +13,11 @@ import { Types } from 'mongoose';
  * here. Not modelled by the fake, so not in the table: Mongoose casting a
  * query value on a typed path (a String, Number or Date path; the fake stays
  * stricter, which can fail a unit test but never passes a wrong one), schema
- * validation on create, the counts an `updateMany` returns, an array or object
- * as a sort key, `findOneAndUpdate` options other than `returnDocument`,
- * `create` options other than `ordered: true`, and `select()` or `session()`
- * on a query (the fake refuses the last four).
+ * validation on create, the counts an `updateMany` or `updateOne` returns, an
+ * array or object as a sort key, a negative or fractional `limit`,
+ * `findOneAndUpdate` options other than `returnDocument`, `updateOne` options
+ * other than `timestamps: false`, `create` options other than `ordered: true`,
+ * and `select()` or `session()` on a query (the fake refuses the last six).
  */
 
 /** A field that is absent from the stored row. */
@@ -47,6 +48,7 @@ type Step =
       readonly kind: 'find';
       readonly filter: Filter;
       readonly sort?: Record<string, 1 | -1>;
+      readonly limit?: number;
     }
   | {
       readonly kind: 'findOne';
@@ -63,6 +65,16 @@ type Step =
       readonly kind: 'updateMany';
       readonly filter: Filter;
       readonly update: Record<string, unknown>;
+    }
+  /**
+   * Mongoose `updateOne`. Answers each stored row as
+   * [permit_id, updatedAt, points_settled_at] (see `settleSummary`).
+   */
+  | {
+      readonly kind: 'updateOne';
+      readonly filter: Filter;
+      readonly update: Record<string, unknown>;
+      readonly options?: Record<string, unknown>;
     }
   | { readonly kind: 'compound'; readonly docs: readonly Row[] }
   /** How many permit rows are stored. */
@@ -111,6 +123,78 @@ function row(overrides: Row = {}): Row {
 }
 
 const count = (filter: Filter): Step => ({ kind: 'count', filter });
+const MINUTE = 60_000;
+/** The settlement sweep's read (`findUnsettled`) between two times. */
+const unsettled = (after: Date, before: Date): Filter => ({
+  status: 'consumed',
+  points_settled_at: null,
+  point_idempotency_key: { $type: 'string', $gt: '' },
+  updatedAt: { $gt: after, $lt: before },
+});
+/** The settle mark (`markSettled`) of permit `p`. */
+const settleP = {
+  kind: 'updateOne',
+  filter: { permit_id: 'p', status: 'consumed', points_settled_at: null },
+  update: { $set: { points_settled_at: NOW } },
+  options: { timestamps: false },
+} as const;
+const SWEEP_ROWS: readonly Row[] = [
+  row({
+    permit_id: 'b',
+    point_idempotency_key: 'k-b',
+    updatedAt: at(-30 * MINUTE),
+  }),
+  row({
+    permit_id: 'a',
+    point_idempotency_key: 'k-a',
+    points_settled_at: null,
+    updatedAt: at(-50 * MINUTE),
+  }),
+  row({
+    permit_id: 'c',
+    point_idempotency_key: 'k-c',
+    updatedAt: at(-20 * MINUTE),
+  }),
+  row({
+    permit_id: 'at-after',
+    point_idempotency_key: 'k-lo',
+    updatedAt: at(-60 * MINUTE),
+  }),
+  row({
+    permit_id: 'at-before',
+    point_idempotency_key: 'k-hi',
+    updatedAt: at(-10 * MINUTE),
+  }),
+  row({
+    permit_id: 'settled',
+    point_idempotency_key: 'k-s',
+    points_settled_at: at(-1),
+    updatedAt: at(-40 * MINUTE),
+  }),
+  row({ permit_id: 'no-key', updatedAt: at(-40 * MINUTE) }),
+  row({
+    permit_id: 'null-key',
+    point_idempotency_key: null,
+    updatedAt: at(-40 * MINUTE),
+  }),
+  row({
+    permit_id: 'empty-key',
+    point_idempotency_key: '',
+    updatedAt: at(-40 * MINUTE),
+  }),
+  row({
+    permit_id: 'number-key',
+    point_idempotency_key: 5,
+    updatedAt: at(-40 * MINUTE),
+  }),
+  row({
+    permit_id: 'issued',
+    status: 'issued',
+    point_idempotency_key: 'k-i',
+    updatedAt: at(-40 * MINUTE),
+  }),
+  row({ permit_id: 'no-updated-at', point_idempotency_key: 'k-n' }),
+];
 const issuedToConsumed = {
   filter: { permit_id: 'p', status: 'issued' },
   update: { $set: { status: 'consumed' } },
@@ -862,6 +946,89 @@ const FIDELITY_CASES: readonly FidelityCase[] = [
     step: { kind: 'find', filter: {}, sort: { updatedAt: 1 } },
     expected: ['f', 't'],
   },
+
+  // The settlement sweep: its read and its settle mark.
+  {
+    id: 'ST1',
+    what: 'findUnsettled shape: consumed, no settle time, a non-empty string key, updatedAt strictly inside the window, oldest first',
+    rows: SWEEP_ROWS,
+    step: {
+      kind: 'find',
+      filter: unsettled(at(-60 * MINUTE), at(-10 * MINUTE)),
+      sort: { updatedAt: 1, permit_id: 1 },
+    },
+    expected: ['a', 'b', 'c'],
+  },
+  {
+    id: 'ST2',
+    what: 'findUnsettled shape with a limit answers the oldest rows only',
+    rows: SWEEP_ROWS,
+    step: {
+      kind: 'find',
+      filter: unsettled(at(-60 * MINUTE), at(-10 * MINUTE)),
+      sort: { updatedAt: 1, permit_id: 1 },
+      limit: 2,
+    },
+    expected: ['a', 'b'],
+  },
+  {
+    id: 'ST3',
+    what: 'a limit of 0 is no limit at all, so the adapter answers a limit under 1 itself',
+    rows: SWEEP_ROWS,
+    step: {
+      kind: 'find',
+      filter: unsettled(at(-60 * MINUTE), at(-10 * MINUTE)),
+      sort: { updatedAt: 1, permit_id: 1 },
+      limit: 0,
+    },
+    expected: ['a', 'b', 'c'],
+  },
+  {
+    id: 'ST4',
+    what: 'points_settled_at: null matches a missing and a null settle time, never a date',
+    rows: [
+      row({ permit_id: 'missing' }),
+      row({ permit_id: 'null', points_settled_at: null }),
+      row({ permit_id: 'dated', points_settled_at: NOW }),
+    ],
+    step: count({ points_settled_at: null }),
+    expected: 2,
+  },
+  {
+    id: 'ST5',
+    what: 'markSettled shape: updateOne with timestamps: false sets the settle time and keeps updatedAt',
+    rows: [
+      row({ permit_id: 'p', updatedAt: at(-5 * MINUTE) }),
+      row({ permit_id: 'q', updatedAt: at(-6 * MINUTE) }),
+    ],
+    step: settleP,
+    expected: [
+      ['p', at(-5 * MINUTE).toISOString(), NOW.toISOString()],
+      ['q', at(-6 * MINUTE).toISOString(), 'missing'],
+    ],
+  },
+  {
+    id: 'ST6',
+    what: 'markSettled shape: a settle time already stored stays',
+    rows: [
+      row({
+        permit_id: 'p',
+        points_settled_at: at(-1),
+        updatedAt: at(-5 * MINUTE),
+      }),
+    ],
+    step: settleP,
+    expected: [['p', at(-5 * MINUTE).toISOString(), at(-1).toISOString()]],
+  },
+  {
+    id: 'ST7',
+    what: 'markSettled shape: an issued permit is never marked',
+    rows: [
+      row({ permit_id: 'p', status: 'issued', updatedAt: at(-5 * MINUTE) }),
+    ],
+    step: settleP,
+    expected: [['p', at(-5 * MINUTE).toISOString(), 'missing']],
+  },
 ];
 
 const RETURNED_FIELDS = ['permit_id', 'status', 'ssv_transaction_id'];
@@ -875,6 +1042,17 @@ function fieldNames(doc: Row): string[] {
   return Object.keys(doc)
     .filter((key) => !STORE_ONLY.has(key))
     .sort();
+}
+
+/** A time as the table compares it: ISO, null, or 'missing'. */
+function stamp(value: unknown): unknown {
+  if (value instanceof Date) return value.toISOString();
+  return value === undefined ? 'missing' : value;
+}
+
+/** A stored row after a settle mark: [permit_id, updatedAt, settle time]. */
+function settleSummary(doc: Row): unknown[] {
+  return [doc.permit_id, stamp(doc.updatedAt), stamp(doc.points_settled_at)];
 }
 
 /** A stored row as the table compares it: [permit_id, status, ssv?]. */
@@ -939,11 +1117,9 @@ async function runStep(store: FidelityStore, step: Step): Promise<unknown> {
     case 'count':
       return await model.countDocuments(step.filter);
     case 'find': {
-      const found = (await model
-        .find(step.filter)
-        .sort(step.sort ?? {})
-        .lean()
-        .exec()) as Row[];
+      const query = model.find(step.filter).sort(step.sort ?? {});
+      if (step.limit !== undefined) query.limit(step.limit);
+      const found = (await query.lean().exec()) as Row[];
       return found.map((doc) => doc.permit_id);
     }
     case 'findOne': {
@@ -974,6 +1150,9 @@ async function runStep(store: FidelityStore, step: Step): Promise<unknown> {
     case 'updateMany':
       await model.updateMany(step.filter, step.update).exec();
       return (await store.rows()).map(rowSummary);
+    case 'updateOne':
+      await model.updateOne(step.filter, step.update, step.options).exec();
+      return (await store.rows()).map(settleSummary);
     case 'compound': {
       const outcomes: string[] = [];
       for (const doc of step.docs) {

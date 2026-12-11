@@ -126,6 +126,12 @@ const MONEY: Readonly<Record<string, MoneyJob>> = {
     tx: 'partly: each closure reject is one transaction, whose first write is the write fence check (with SCHEDULER_LOCK_ENABLED=1); the erasure steps are separate deletes and updates',
     stop: "conditional update + lease: withdraws {_id, status as read} moved to rejected under the member lock (withdraw_lock_seq); a rejected payout leaves the set; with SCHEDULER_LOCK_ENABLED=1 the first write of each closure reject, before the member lock, is the write fence, scheduler_locks {_id, owner_token, counter, incarnation} as held when the run started, so after a takeover the sweep writes nothing more and ends; the member's own cancel carries no fence",
   },
+  'ads/rewarded-ads-settlement.cron.ts#run': {
+    what: 'Writes the points of a rewarded ad whose permit the SSV callback consumed but never marked paid (C1), then marks the permit settled.',
+    gate: 'CRON_ENABLED; REWARDED_ADS_ENABLED=1 with valid REWARDED_ADS_POINTS and REWARDED_ADS_DAILY_CAP, else it reads nothing; doubles only with REWARDED_ADS_DOUBLE_ENABLED=1',
+    tx: 'no: each points write and the settle mark after it are separate writes; a mark that fails leaves the permit for the next run',
+    stop: 'unique key + conditional update: points uniq_point_idempotency_key (each write reuses the ledger key and the amount stored on the permit, so a second write adds no row and another amount is refused); rewarded_ad_permits {permit_id, status consumed, points_settled_at null} for the mark, which keeps the first settle time',
+  },
 };
 
 /** Every other job, with why: one `file#method | why` per line. */

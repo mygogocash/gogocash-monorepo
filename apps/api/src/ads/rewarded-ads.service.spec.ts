@@ -36,6 +36,7 @@ function buildService(overrides?: {
     create: jest.Mock;
     countDocuments: jest.Mock;
     updateMany: jest.Mock;
+    updateOne: jest.Mock;
   }>;
   points?: { addPointsToUser: jest.Mock; netPointsForAction?: jest.Mock };
   verify?: jest.Mock;
@@ -46,6 +47,7 @@ function buildService(overrides?: {
     create: jest.fn().mockResolvedValue([{ permit_id: 'permit-new' }]),
     countDocuments: jest.fn().mockResolvedValue(0),
     updateMany: jest.fn().mockResolvedValue({ modifiedCount: 0 }),
+    updateOne: jest.fn().mockReturnValue(makeQuery({ matchedCount: 1 })),
     ...overrides?.permit,
   };
   const pointService = overrides?.points ?? {
@@ -299,9 +301,20 @@ describe('RewardedAdsService', () => {
         $set: expect.objectContaining({
           status: 'consumed',
           ssv_transaction_id: '18fa792de1bca816048293fc71035638',
+          reward_points: 1,
         }),
       }),
       expect.anything(),
+    );
+    // C1: once the points are written, the permit is marked settled, with
+    // updatedAt (the member's last grant time) left as the consume time.
+    expect(permitModel.updateOne).toHaveBeenCalledWith(
+      { permit_id: 'permit-1', status: 'consumed', points_settled_at: null },
+      { $set: { points_settled_at: NOW } },
+      { timestamps: false },
+    );
+    expect(permitModel.updateOne.mock.invocationCallOrder[0]).toBeGreaterThan(
+      pointService.addPointsToUser.mock.invocationCallOrder[0],
     );
   });
 
@@ -622,7 +635,7 @@ describe('RewardedAdsService', () => {
       transaction_id: 'tx-1',
       user_id: USER_ID,
     });
-    const { service } = buildService({
+    const { service, permitModel } = buildService({
       permit: {
         findOne: jest.fn().mockReturnValue(makeQuery(permit)),
         findOneAndUpdate: jest
@@ -641,6 +654,8 @@ describe('RewardedAdsService', () => {
     await expect(
       service.handleSsv({ queryString: 'signed', now: NOW }),
     ).rejects.toBeInstanceOf(ConflictException);
+    // Never marked settled without its points written.
+    expect(permitModel.updateOne).not.toHaveBeenCalled();
   });
 });
 

@@ -249,8 +249,12 @@ class FakeQuery<T> implements PromiseLike<T> {
     return this;
   }
 
+  /** MongoDB's limit: 0 is no limit. A negative or fractional one is not modelled. */
   limit(count: number): this {
-    this.limitCount = count;
+    if (!Number.isSafeInteger(count) || count < 0) {
+      throw new Error(`fake-ads-store: limit ${String(count)} is not modelled`);
+    }
+    this.limitCount = count === 0 ? undefined : count;
     return this;
   }
 
@@ -358,17 +362,23 @@ export class FakeCollection {
     return this.docs.filter((doc) => matches(doc, filter));
   }
 
-  /** Atomic per document, like Mongo: match, check indexes, then replace. */
+  /**
+   * Atomic per document, like Mongo: match, check indexes, then replace. The
+   * schema's `updatedAt` moves unless `timestamps` is false, as Mongoose's
+   * update option of that name does.
+   */
   setOne(
     filter: Record<string, unknown>,
     set: Doc,
     sort?: Record<string, 1 | -1>,
+    timestamps = true,
   ): { before: Doc; after: Doc } | null {
     const [doc] = sortDocs(this.find(filter), sort);
     if (!doc) return null;
     const before = { ...doc };
     // Mongoose drops a `$set` value that is undefined: the stored value stays.
-    const next = { ...doc, ...withoutUndefined(set), updatedAt: this.clock() };
+    const next = { ...doc, ...withoutUndefined(set) };
+    if (timestamps) next.updatedAt = this.clock();
     this.assertUnique(next, doc);
     Object.assign(doc, next);
     return { before, after: { ...doc } };
@@ -462,6 +472,32 @@ function permitModel(collection: FakeCollection) {
           if (collection.setOne({ _id: doc._id }, set)) modifiedCount += 1;
         }
         return { modifiedCount };
+      });
+    },
+    /** The settle mark: one `$set`, with the schema's timestamps left alone. */
+    updateOne(
+      filter: Record<string, unknown>,
+      update: unknown,
+      options?: Record<string, unknown>,
+    ) {
+      const keys = Object.keys(options ?? {});
+      if (
+        keys.length !== 1 ||
+        keys[0] !== 'timestamps' ||
+        options?.timestamps !== false
+      ) {
+        throw new Error(
+          'fake-ads-store: only updateOne with { timestamps: false } is modelled',
+        );
+      }
+      return new FakeQuery(() => {
+        const result = collection.setOne(
+          filter,
+          setOf(update),
+          undefined,
+          false,
+        );
+        return { matchedCount: result ? 1 : 0 };
       });
     },
   };
