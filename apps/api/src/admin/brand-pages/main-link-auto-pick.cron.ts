@@ -1,10 +1,12 @@
 /**
- * #3883: once a day the system sets the Primary (the main link) of every
- * brand-country that has two or more live partner links and nobody has chosen
- * one for. Owner decision (22 Oct 2026): the #2879 pick rules are correct and
- * the system should apply them on its own; "Make main link" stays the admin's
- * manual action. The rule and its limits (one partner only, a choice already
- * made stays) are `autoPickMainLink`; the save is `autoPickMainLinks`.
+ * #3883 (Option A): once a day the system sets or updates the Primary (the
+ * main link) of every brand-country that has two or more live partner links
+ * and no saved order: fills countries where nobody has chosen, replaces a
+ * broken stored pick (an admin's too), and replaces the system's own pick when
+ * another link now wins outside the 0.1-point band; an admin's working pick
+ * stays. "Make main link" stays the admin's manual action. The rule and its
+ * limits (one partner only, saved orders and working admin picks stay) are
+ * `autoPickMainLink`; the save is `autoPickMainLinks`.
  *
  * 05:30 Asia/Bangkok, after the 05:00 multi-link rate refresh has saved fresh
  * rates (when `MULTI_LINK_RATE_REFRESH_ENABLED=1`) and before the 06:00 report.
@@ -24,7 +26,10 @@ import {
 } from 'src/affiliate/multi-link-brands';
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 
-import type { AutoPickSkip } from './link-suggestion.util';
+import type {
+  AutoPickReplaceReason,
+  AutoPickSkip,
+} from './link-suggestion.util';
 import { BrandPagesPort } from './brand-pages.port';
 import { BrandPagesService } from './brand-pages.service';
 
@@ -56,6 +61,8 @@ export type MainLinkAutoPickReport = {
     country: string;
     offer_id: string;
     reason: string;
+    previous_offer_id?: string;
+    replaced_reason?: AutoPickReplaceReason;
   }>;
   /** Countries left as they are, by why; `changed_meanwhile` lost a race. */
   skipped: Partial<Record<AutoPickSkip | 'changed_meanwhile', number>>;
@@ -130,6 +137,12 @@ export class MainLinkAutoPickCron {
               country: result.country,
               offer_id: result.offer_id,
               reason: result.reason,
+              ...(result.replaced
+                ? {
+                    previous_offer_id: result.replaced.offer_id,
+                    replaced_reason: result.replaced.reason,
+                  }
+                : {}),
             });
           }
         }
@@ -154,7 +167,11 @@ export class MainLinkAutoPickCron {
     if (report.picked.length) {
       this.logger.log(
         `Main link auto-pick (${mode}) ${key}: ${report.picked
-          .map((p) => `${p.brand_id}:${p.country}:${p.offer_id}`)
+          .map((p) =>
+            p.previous_offer_id
+              ? `${p.brand_id}:${p.country}:${p.previous_offer_id}->${p.offer_id}(${p.replaced_reason})`
+              : `${p.brand_id}:${p.country}:${p.offer_id}`,
+          )
           .join(' ')}`,
       );
     }

@@ -83,8 +83,10 @@ import {
 import {
   autoPickMainLink,
   autoPickSummary,
+  storedPickBrokenReason,
   suggestMainLink,
   type AutoPick,
+  type AutoPickExisting,
   type LinkHealth,
   type LinkSuggestion,
 } from './link-suggestion.util';
@@ -311,7 +313,9 @@ function savedAt(entry: MainLinkEntry): number {
 
 /** The latest pick saved for a country (two saves at once can leave two). */
 function storedMain(brand: PageBrand, country: string): MainLinkEntry | null {
-  const entries = (brand.main_links ?? []).filter((l) => l.country === country);
+  const entries = (brand.main_links ?? []).filter(
+    (l) => l?.country === country && l.offer_id != null,
+  );
   if (!entries.length) return null;
   return entries.reduce((a, b) => (savedAt(b) >= savedAt(a) ? b : a));
 }
@@ -1129,42 +1133,111 @@ export class BrandPagesService {
   }
 
   /**
-   * #3883: the system sets the Primary (the main link) of each of `countries`
-   * that nobody has chosen one for, by the suggestion's rule
-   * (`autoPickMainLink`): the best member rate, or within 0.1 point the
+   * #3883 (Option A, founder decision 11 Dec 2026): the system sets or updates
+   * the Primary (the main link) of each of `countries` by the suggestion's
+   * rule (`autoPickMainLink`): the best member rate, or within 0.1 point the
    * shorter approval, among one partner's links that could serve today. It
-   * never chooses between partners and never replaces a pick or a saved
-   * order (D13). The save is the one Make main link makes for a country,
-   * Top Brands included, recorded as the system, and it holds only while
-   * nobody chose for the country meanwhile. Each saved pick writes one brand
-   * history line marked as the system, with why. `apply: false` (dry run)
-   * works out the same picks and saves nothing.
+   * never chooses between partners and never touches a saved program order or
+   * a working admin pick (D13). A broken stored pick (an admin's too) is
+   * replaced, and the system's own prior pick is replaced when another link
+   * now wins outside the 0.1-point band. The save is the one Make main link
+   * makes for a country, Top Brands included, recorded as the system, and it
+   * holds only while the brand's choice for the country stayed unchanged
+   * meanwhile. Each saved pick writes one brand history line marked as the
+   * system, with why. `apply: false` (dry run) works out the same picks and
+   * saves nothing.
    */
   async autoPickMainLinks(
     brandId: string,
     countries: readonly string[],
     options: { apply: boolean; now?: Date },
   ): Promise<AutoPickResult[]> {
+    const now = options.now ?? new Date();
     const results: AutoPickResult[] = [];
-    let ctx = await this.load(brandId, ALL_VIEW, HQ_ACCESS);
-    for (const country of countries) {
+    let ctx = await this.load(brandId, ALL_VIEW, HQ_ACCESS, now);
+    for (let i = 0; i < countries.length; i += 1) {
+      const country = countries[i];
       const links = serving(ctx.views, country);
       const offerById = new Map(ctx.allOffers.map((o) => [idOf(o), o]));
-      // Any All-tab pick of a link that works here counts, not only the
-      // latest one: the same test as the write's guard (review round 1, L2).
-      const chosen =
-        !!savedOrderFor(ctx.brand.program_orders, country) ||
-        !!storedMain(ctx.brand, country) ||
-        (ctx.brand.main_links ?? []).some(
-          (pick) =>
-            pick.country === ALL_VIEW &&
-            links.some((l) => l.offer_id === String(pick.offer_id)),
+      const healthOf = (id: string): LinkHealth => offerById.get(id) ?? {};
+      const linkById = new Map(links.map((l) => [l.offer_id, l]));
+      const isWorkingEntry = (entry: MainLinkEntry): boolean => {
+        const id = String(entry.offer_id);
+        const link = linkById.get(id);
+        return (
+          storedPickBrokenReason(link, link ? healthOf(id) : {}, now) === null
         );
+      };
+      const pickBy = (entry: MainLinkEntry): 'admin' | 'system' =>
+        entry.set_by === MAIN_LINK_AUTO_PICK_SET_BY ? 'system' : 'admin';
+
+      const countryEntries = (ctx.brand.main_links ?? []).filter(
+        (entry): entry is MainLinkEntry =>
+          entry?.country === country && entry.offer_id != null,
+      );
+      const own = storedMain(ctx.brand, country);
+      const allLatest = storedMain(ctx.brand, ALL_VIEW);
+      const allEntries = (ctx.brand.main_links ?? []).filter(
+        (entry): entry is MainLinkEntry =>
+          entry?.country === ALL_VIEW &&
+          entry.offer_id != null &&
+          linkById.has(String(entry.offer_id)),
+      );
+      const effectiveAll =
+        allLatest && linkById.has(String(allLatest.offer_id))
+          ? allLatest
+          : null;
+
+      let existing: AutoPickExisting;
+      let replacing: MainLinkEntry[] | undefined;
+      let allowedBrandWide: MainLinkEntry[] | undefined;
+      if (savedOrderFor(ctx.brand.program_orders, country)) {
+        existing = { kind: 'saved_order' };
+      } else if (own) {
+        const ownLink = linkById.get(String(own.offer_id));
+        // `effectiveMainLinkId` and `offer-market-dedupe.ts` fall through past
+        // `own` to `allLatest` only when `own` is no longer `live` (gone,
+        // switched off, paused/hidden, cashback_not_allowed). When `own` is
+        // still `live` yet broken (`taps_failing` / `partner_not_listing`),
+        // `own` still shadows `ALL`, so we must replace `own`.
+        if (
+          ownLink?.state !== 'live' &&
+          effectiveAll &&
+          isWorkingEntry(effectiveAll) &&
+          pickBy(effectiveAll) === 'admin'
+        ) {
+          existing = {
+            kind: 'stored_pick',
+            offer_id: String(effectiveAll.offer_id),
+            by: 'admin',
+          };
+        } else {
+          existing = {
+            kind: 'stored_pick',
+            offer_id: String(own.offer_id),
+            by: pickBy(own),
+          };
+          replacing = countryEntries;
+          if (allEntries.length) allowedBrandWide = allEntries;
+        }
+      } else if (effectiveAll) {
+        existing = {
+          kind: 'stored_pick',
+          offer_id: String(effectiveAll.offer_id),
+          by: pickBy(effectiveAll),
+        };
+        if (allEntries.length) allowedBrandWide = allEntries;
+      } else {
+        existing = { kind: 'none' };
+        if (allEntries.length) allowedBrandWide = allEntries;
+      }
+
       const pick = autoPickMainLink({
         country,
         links,
-        chosen,
-        healthOf: (id) => offerById.get(id) ?? {},
+        existing,
+        healthOf,
+        now,
       });
       if (!pick.offer_id || !options.apply) {
         results.push({ ...pick, applied: false });
@@ -1172,23 +1245,30 @@ export class BrandPagesService {
       }
 
       const target = offerById.get(pick.offer_id)!;
+      const guard: SystemPickGuard = {
+        brandWide: ALL_VIEW,
+        offerIds: links.map((l) => offerById.get(l.offer_id)!._id),
+        ...(replacing?.length ? { replacing } : {}),
+        ...(allowedBrandWide?.length ? { allowedBrandWide } : {}),
+      };
       const after = await this.saveSystemPick(
         ctx,
         {
           country,
           offer_id: target._id,
           set_by: MAIN_LINK_AUTO_PICK_SET_BY,
-          set_at: options.now ?? new Date(),
+          set_at: now,
         },
-        // Nobody chose for the country since it was read: no pick of its
-        // own, no saved order, no All-tab pick of a link that works here.
-        {
-          brandWide: ALL_VIEW,
-          offerIds: links.map((l) => offerById.get(l.offer_id)!._id),
-        },
+        guard,
+        replacing,
       );
       results.push({ ...pick, applied: !!after });
-      if (!after) continue;
+      if (!after) {
+        if (i + 1 < countries.length) {
+          ctx = await this.load(brandId, ALL_VIEW, HQ_ACCESS, now);
+        }
+        continue;
+      }
 
       await this.activity.append({
         actor_type: 'system',
@@ -1210,6 +1290,13 @@ export class BrandPagesService {
           candidates: links
             .filter((l) => l.state === 'live')
             .map((l) => l.offer_id),
+          ...(pick.replaced
+            ? {
+                previous_offer_id: pick.replaced.offer_id,
+                previous_set_by: pick.replaced.by,
+                replaced_reason: pick.replaced.reason,
+              }
+            : {}),
         },
       });
       // The next country reads the brand as this save left it.
@@ -1222,28 +1309,39 @@ export class BrandPagesService {
    * #3883: saves the system's pick for one country, only while `guard` holds.
    * Unlike Make main link, Top Brands moves after the write, from the brand
    * as stored then, so a lost race never touches the curated list and every
-   * slot keeps its place (review round 1, L1). When Top Brands cannot follow
-   * (a full list), the pick is taken back, exactly that entry, since Make main
-   * link saves nothing then either, and the error is passed on. Answers the
-   * brand as read after the save, or null when the guard no longer held.
+   * slot keeps its place (review round 1, L1). When the post-write reload or
+   * Top Brands follow fails, the pick is taken back — restoring `restore` if
+   * this write replaced an existing country pick — since Make main link saves
+   * nothing then either, and the error is passed on. Answers the brand as read
+   * after the save, or null when the guard no longer held.
    */
   private async saveSystemPick(
     ctx: PageContext,
     entry: SystemPick,
     guard: SystemPickGuard,
+    restore?: readonly MainLinkEntry[],
   ): Promise<PageContext | null> {
     const { country } = entry;
     const saved = await this.port.saveSystemPick(ctx.brand._id, entry, guard);
     if (!saved) return null;
 
-    const after = await this.load(String(ctx.brand._id), ALL_VIEW, HQ_ACCESS);
     try {
+      const after = await this.load(
+        String(ctx.brand._id),
+        ALL_VIEW,
+        HQ_ACCESS,
+        entry.set_at,
+      );
       await this.followTopBrands(after.brand, after, [country], HQ_ACCESS);
+      return after;
     } catch (error) {
-      await this.port.takeBackSystemPick(ctx.brand._id, entry);
+      if (restore?.length) {
+        await this.port.takeBackSystemPick(ctx.brand._id, entry, restore);
+      } else {
+        await this.port.takeBackSystemPick(ctx.brand._id, entry);
+      }
       throw error;
     }
-    return after;
   }
 
   /**
@@ -1502,6 +1600,7 @@ export class BrandPagesService {
     brandId: string,
     rawView: string,
     access: AdminGeoAccess,
+    now: Date = new Date(),
   ): Promise<PageContext> {
     if (!Types.ObjectId.isValid(brandId)) {
       throw new BadRequestException('Invalid brand id.');
@@ -1528,7 +1627,7 @@ export class BrandPagesService {
     const allOffers = (await this.port.offersOfBrand(
       brandId,
     )) as unknown as PageOffer[];
-    const plain = allOffers.map((o) => programmeView(o));
+    const plain = allOffers.map((o) => programmeView(o, now));
     const countries = brandCountries(plain);
     if (view !== ALL_VIEW && !countries.includes(view)) {
       throw new NotFoundException(
@@ -1698,7 +1797,7 @@ export class BrandPagesService {
       fee_percent,
       max_cap: mainView?.max_cap ?? null,
       max_cap_currency: mainView?.currency ?? null,
-      link_suggestions: this.suggestions(ctx),
+      link_suggestions: this.suggestions(ctx, now),
       // A country with a saved order has a Primary even when no program in
       // it can serve right now (#4537 review): only a country still waiting
       // for its first pick is listed.
@@ -1716,7 +1815,7 @@ export class BrandPagesService {
    * visible country on the All tab, wherever the brand has two or more links
    * to choose from. Read-only: switching stays the admin's "Make main link".
    */
-  private suggestions(ctx: PageContext): LinkSuggestion[] {
+  private suggestions(ctx: PageContext, now: Date): LinkSuggestion[] {
     const byId = new Map(ctx.allOffers.map((o) => [idOf(o), o]));
     const countries = ctx.country === ALL_VIEW ? ctx.visible : [ctx.country];
     return countries
@@ -1728,6 +1827,7 @@ export class BrandPagesService {
           links,
           currentMainId: ctx.mainByCountry.get(country) ?? null,
           healthOf: (id) => byId.get(id) ?? {},
+          now,
         }),
       );
   }

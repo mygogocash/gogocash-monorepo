@@ -5,7 +5,9 @@ import {
   autoPickMainLink,
   autoPickSummary,
   CLOSE_CALL_POINTS,
+  storedPickBrokenReason,
   suggestMainLink,
+  type AutoPickExisting,
   type LinkHealth,
 } from './link-suggestion.util';
 
@@ -43,6 +45,7 @@ function run(
   links: ProgrammeView[],
   health: Record<string, LinkHealth> = {},
   currentMainId: string | null = null,
+  now?: Date,
 ) {
   // The suggestion reads each link's member rate from the offer's own
   // fields (#3129), as the brand page passes the offer. These cases give
@@ -54,6 +57,7 @@ function run(
     links,
     currentMainId,
     healthOf: (id) => ({ commission_store: stored(id), ...(health[id] ?? OK) }),
+    now,
   });
 }
 
@@ -167,6 +171,8 @@ describe('suggestMainLink', () => {
           mint_circuit_last_failure_at: new Date('2026-09-28T04:00:00Z'),
         },
       },
+      null,
+      new Date('2026-09-28T05:00:00Z'),
     );
 
     expect(s.suggested_offer_id).toBe('ok');
@@ -175,6 +181,32 @@ describe('suggestMainLink', () => {
       excluded_reason: 'taps_failing',
       recent_tap_failures: 12,
       last_tap_failure_at: '2026-09-28T04:00:00.000Z',
+    });
+  });
+
+  it('given a link whose mint circuit cooldown (> 6h) has expired (half-open) > then it is eligible again with a warning', () => {
+    const s = run(
+      [
+        view({ offer_id: 'ok', highest_rate: 1 }),
+        view({ offer_id: 'half_open', highest_rate: 5 }),
+      ],
+      {
+        half_open: {
+          ...OK,
+          consecutive_mint_failures: 10,
+          mint_circuit_last_failure_at: new Date('2026-09-28T04:00:00Z'),
+        },
+      },
+      null,
+      new Date('2026-09-28T11:00:00Z'),
+    );
+
+    expect(s.suggested_offer_id).toBe('half_open');
+    expect(s.candidates.find((c) => c.offer_id === 'half_open')).toMatchObject({
+      eligible: true,
+      excluded_reason: null,
+      warnings: ['recent_tap_failures'],
+      recent_tap_failures: 10,
     });
   });
 
@@ -860,5 +892,695 @@ describe('autoPickSummary (#3883)', () => {
     expect(
       autoPickSummary({ country: 'TH', reason, candidate: candidate as never }),
     ).toBe(line);
+  });
+
+  it.each([
+    [
+      {
+        offer_id: 'app',
+        name: 'Shopee TH - App',
+        by: 'admin' as const,
+        reason: 'not_live' as const,
+      },
+      'highest_rate' as const,
+      'Made Shopee TH - CPS primary in Thailand (replaced Shopee TH - App, no longer live): it has the highest member rate (15%)',
+    ],
+    [
+      {
+        offer_id: 'app',
+        name: 'Shopee TH - App',
+        by: 'admin' as const,
+        reason: 'cashback_not_allowed' as const,
+      },
+      'highest_rate' as const,
+      'Made Shopee TH - CPS primary in Thailand (replaced Shopee TH - App, cashback not allowed): it has the highest member rate (15%)',
+    ],
+    [
+      {
+        offer_id: 'app',
+        name: 'Shopee TH - App',
+        by: 'admin' as const,
+        reason: 'taps_failing' as const,
+      },
+      'only_eligible_link' as const,
+      'Made Shopee TH - CPS primary in Thailand (replaced Shopee TH - App, taps failing): it is the only program there that can serve members',
+    ],
+    [
+      {
+        offer_id: 'app',
+        name: 'Shopee TH - App',
+        by: 'admin' as const,
+        reason: 'partner_not_listing' as const,
+      },
+      'only_eligible_link' as const,
+      'Made Shopee TH - CPS primary in Thailand (replaced Shopee TH - App, no longer listed by partner): it is the only program there that can serve members',
+    ],
+    [
+      {
+        offer_id: 'deleted',
+        name: null,
+        by: 'admin' as const,
+        reason: 'gone' as const,
+      },
+      'highest_rate' as const,
+      'Made Shopee TH - CPS primary in Thailand (replaced the previous primary, no longer part of this country): it has the highest member rate (15%)',
+    ],
+    [
+      {
+        offer_id: 'app',
+        name: 'Shopee TH - App',
+        by: 'system' as const,
+        reason: 'better_link' as const,
+      },
+      'highest_rate' as const,
+      "Made Shopee TH - CPS primary in Thailand (replaced the system's pick Shopee TH - App): it has the highest member rate (15%)",
+    ],
+    [
+      {
+        offer_id: 'app',
+        name: null,
+        by: 'system' as const,
+        reason: 'better_link' as const,
+      },
+      'highest_rate' as const,
+      "Made Shopee TH - CPS primary in Thailand (replaced the system's previous pick): it has the highest member rate (15%)",
+    ],
+  ])(
+    'given replacement %o > then the history line names what was replaced and why',
+    (replaced, reason, line) => {
+      expect(
+        autoPickSummary({
+          country: 'TH',
+          reason,
+          candidate: candidate as never,
+          replaced,
+        }),
+      ).toBe(line);
+    },
+  );
+});
+
+describe('storedPickBrokenReason (#3883 Option A)', () => {
+  it('given a missing link > then it is gone', () => {
+    expect(storedPickBrokenReason(undefined, {})).toBe('gone');
+  });
+
+  it('given cashback_not_allowed > then it is cashback_not_allowed', () => {
+    expect(
+      storedPickBrokenReason(view({ state: 'cashback_not_allowed' }), OK),
+    ).toBe('cashback_not_allowed');
+  });
+
+  it.each([
+    'inactive',
+    'hidden_by_partner',
+    'pending_review',
+    'rejected',
+  ] as const)('given state %s > then it is not_live', (state) => {
+    expect(storedPickBrokenReason(view({ state }), OK)).toBe('not_live');
+  });
+
+  it('given taps failing at or above threshold (even on a legacy unanswered link) > then it is taps_failing', () => {
+    expect(
+      storedPickBrokenReason(view({ state: 'live' }), {
+        cashback_allowed: undefined,
+        consecutive_mint_failures: 10,
+      }),
+    ).toBe('taps_failing');
+  });
+
+  it('given taps failing within the 6-hour cooldown > then it is taps_failing', () => {
+    const now = new Date('2026-11-06T22:30:00.000Z');
+    expect(
+      storedPickBrokenReason(
+        view({ state: 'live' }),
+        {
+          ...OK,
+          consecutive_mint_failures: 10,
+          mint_circuit_last_failure_at: new Date(
+            now.getTime() - 2 * 60 * 60 * 1000,
+          ),
+        },
+        now,
+      ),
+    ).toBe('taps_failing');
+  });
+
+  it('given taps failing past the 6-hour cooldown (half-open after auto-return) > then it is working (null)', () => {
+    const now = new Date('2026-11-06T22:30:00.000Z');
+    expect(
+      storedPickBrokenReason(
+        view({ state: 'live' }),
+        {
+          ...OK,
+          consecutive_mint_failures: 10,
+          mint_circuit_last_failure_at: new Date(
+            now.getTime() - 7 * 60 * 60 * 1000,
+          ),
+        },
+        now,
+      ),
+    ).toBeNull();
+  });
+
+  it('given partner no longer listing at last check (even on a legacy unanswered link) > then it is partner_not_listing', () => {
+    expect(
+      storedPickBrokenReason(view({ state: 'live' }), {
+        cashback_allowed: undefined,
+        partner_last_sync_state: 'failed',
+        partner_last_sync_error: 'provider_no_confirmed_commercial_data',
+      }),
+    ).toBe('partner_not_listing');
+  });
+
+  it.each([
+    ['live and healthy', OK],
+    [
+      'legacy unanswered cashback_allowed',
+      { ...OK, cashback_allowed: undefined },
+    ],
+    [
+      'few tap failures below threshold',
+      { ...OK, consecutive_mint_failures: 9 },
+    ],
+    [
+      'partner outage at last check',
+      {
+        ...OK,
+        partner_last_sync_state: 'failed',
+        partner_last_sync_error: 'provider_request_failed',
+      },
+    ],
+    ['never rate-checked', { cashback_allowed: true }],
+    ['live with no member rate', { ...OK, commission_store: 0 }],
+  ])('given a working link (%s) > then it returns null', (_label, health) => {
+    expect(storedPickBrokenReason(view({ state: 'live' }), health)).toBeNull();
+  });
+});
+
+describe('autoPickMainLink Option A replacement rules (#3883)', () => {
+  function pick(
+    links: ProgrammeView[],
+    options: {
+      health?: Record<string, LinkHealth>;
+      existing?: AutoPickExisting;
+      now?: Date;
+    } = {},
+  ) {
+    const stored = (id: string) =>
+      links.find((l) => l.offer_id === id)?.highest_rate ?? 0;
+    return autoPickMainLink({
+      country: 'TH',
+      links,
+      existing: options.existing ?? { kind: 'none' },
+      now: options.now,
+      healthOf: (id) => ({
+        commission_store: stored(id),
+        ...(options.health?.[id] ?? OK),
+      }),
+    });
+  }
+
+  it('given a saved program order > then nothing is picked, even when a link pays more or breaks', () => {
+    const p = pick(
+      [
+        view({ offer_id: 'app', state: 'inactive', highest_rate: 3.5 }),
+        view({ offer_id: 'cps', highest_rate: 15 }),
+        view({ offer_id: 'mall', highest_rate: 9 }),
+      ],
+      { existing: { kind: 'saved_order' } },
+    );
+
+    expect(p).toMatchObject({ offer_id: null, skipped: 'already_chosen' });
+  });
+
+  it('given a working admin pick > then it stays, even when another link pays far more', () => {
+    const p = pick(
+      [
+        view({ offer_id: 'app', name: 'Shopee TH - App', highest_rate: 3.5 }),
+        view({ offer_id: 'cps', name: 'Shopee TH - CPS', highest_rate: 15 }),
+      ],
+      { existing: { kind: 'stored_pick', offer_id: 'app', by: 'admin' } },
+    );
+
+    expect(p).toMatchObject({ offer_id: null, skipped: 'already_chosen' });
+  });
+
+  it('given a working legacy admin pick with unanswered cashback_allowed > then it stays (existing picks untouched)', () => {
+    const p = pick(
+      [
+        view({ offer_id: 'app', name: 'Shopee TH - App', highest_rate: 15 }),
+        view({ offer_id: 'cps', name: 'Shopee TH - CPS', highest_rate: 3.5 }),
+      ],
+      {
+        existing: { kind: 'stored_pick', offer_id: 'app', by: 'admin' },
+        health: { app: { ...OK, cashback_allowed: undefined } },
+      },
+    );
+
+    expect(p).toMatchObject({ offer_id: null, skipped: 'already_chosen' });
+  });
+
+  it.each([
+    ['inactive', 'not_live'],
+    ['hidden_by_partner', 'not_live'],
+    ['pending_review', 'not_live'],
+    ['rejected', 'not_live'],
+    ['cashback_not_allowed', 'cashback_not_allowed'],
+  ] as const)(
+    'given an admin pick in state %s beside two live links > then it is replaced by the best live link',
+    (state, replacedReason) => {
+      const p = pick(
+        [
+          view({
+            offer_id: 'app',
+            name: 'Shopee TH - App',
+            state,
+            highest_rate: 20,
+          }),
+          view({ offer_id: 'cps', name: 'Shopee TH - CPS', highest_rate: 15 }),
+          view({ offer_id: 'mall', name: 'Shopee TH - Mall', highest_rate: 9 }),
+        ],
+        { existing: { kind: 'stored_pick', offer_id: 'app', by: 'admin' } },
+      );
+
+      expect(p).toMatchObject({
+        offer_id: 'cps',
+        reason: 'highest_rate',
+        skipped: null,
+        replaced: {
+          offer_id: 'app',
+          name: 'Shopee TH - App',
+          by: 'admin',
+          reason: replacedReason,
+        },
+      });
+    },
+  );
+
+  it('given a live admin pick whose taps keep failing > then it is replaced by the remaining eligible link', () => {
+    const now = new Date('2026-11-06T22:30:00.000Z');
+    const p = pick(
+      [
+        view({ offer_id: 'app', name: 'Shopee TH - App', highest_rate: 15 }),
+        view({ offer_id: 'cps', name: 'Shopee TH - CPS', highest_rate: 3.5 }),
+      ],
+      {
+        existing: { kind: 'stored_pick', offer_id: 'app', by: 'admin' },
+        now,
+        health: {
+          app: {
+            ...OK,
+            consecutive_mint_failures: 10,
+            mint_circuit_last_failure_at: new Date(
+              now.getTime() - 60 * 60 * 1000,
+            ),
+          },
+        },
+      },
+    );
+
+    expect(p).toMatchObject({
+      offer_id: 'cps',
+      reason: 'only_eligible_link',
+      replaced: {
+        offer_id: 'app',
+        name: 'Shopee TH - App',
+        by: 'admin',
+        reason: 'taps_failing',
+      },
+    });
+  });
+
+  it('given a live admin pick past the 6-hour mint-circuit cooldown (half-open after auto-return) > then it stays (already_chosen)', () => {
+    const now = new Date('2026-11-06T22:30:00.000Z');
+    const p = pick(
+      [
+        view({ offer_id: 'app', name: 'Shopee TH - App', highest_rate: 15 }),
+        view({ offer_id: 'cps', name: 'Shopee TH - CPS', highest_rate: 3.5 }),
+      ],
+      {
+        existing: { kind: 'stored_pick', offer_id: 'app', by: 'admin' },
+        now,
+        health: {
+          app: {
+            ...OK,
+            consecutive_mint_failures: 10,
+            mint_circuit_last_failure_at: new Date(
+              now.getTime() - 7 * 60 * 60 * 1000,
+            ),
+          },
+        },
+      },
+    );
+
+    expect(p).toMatchObject({ offer_id: null, skipped: 'already_chosen' });
+  });
+
+  it('given a live admin pick the partner no longer lists > then it is replaced', () => {
+    const p = pick(
+      [
+        view({ offer_id: 'app', name: 'Shopee TH - App', highest_rate: 15 }),
+        view({ offer_id: 'cps', name: 'Shopee TH - CPS', highest_rate: 3.5 }),
+      ],
+      {
+        existing: { kind: 'stored_pick', offer_id: 'app', by: 'admin' },
+        health: {
+          app: {
+            ...OK,
+            partner_last_sync_state: 'failed',
+            partner_last_sync_error: 'provider_no_confirmed_commercial_data',
+          },
+        },
+      },
+    );
+
+    expect(p).toMatchObject({
+      offer_id: 'cps',
+      reason: 'only_eligible_link',
+      replaced: {
+        offer_id: 'app',
+        name: 'Shopee TH - App',
+        by: 'admin',
+        reason: 'partner_not_listing',
+      },
+    });
+  });
+
+  it('given a stored admin pick whose offer is gone from the country > then it is replaced', () => {
+    const p = pick(
+      [
+        view({ offer_id: 'cps', name: 'Shopee TH - CPS', highest_rate: 15 }),
+        view({ offer_id: 'mall', name: 'Shopee TH - Mall', highest_rate: 9 }),
+      ],
+      { existing: { kind: 'stored_pick', offer_id: 'deleted', by: 'admin' } },
+    );
+
+    expect(p).toMatchObject({
+      offer_id: 'cps',
+      reason: 'highest_rate',
+      replaced: {
+        offer_id: 'deleted',
+        name: null,
+        by: 'admin',
+        reason: 'gone',
+      },
+    });
+  });
+
+  it('given a broken admin pick in a two-partner country (Lazada TH) > then nothing is picked', () => {
+    const p = pick(
+      [
+        view({ offer_id: 'app', state: 'inactive', highest_rate: 8 }),
+        view({ offer_id: 'inv', source: 'involve', highest_rate: 15 }),
+        view({ offer_id: 'at', source: 'accesstrade', highest_rate: 6 }),
+      ],
+      { existing: { kind: 'stored_pick', offer_id: 'app', by: 'admin' } },
+    );
+
+    expect(p).toMatchObject({ offer_id: null, skipped: 'several_partners' });
+  });
+
+  it('given a broken admin pick with only one live link left > then not_a_choice (that link is used already)', () => {
+    const p = pick(
+      [
+        view({ offer_id: 'app', state: 'inactive', highest_rate: 15 }),
+        view({ offer_id: 'cps', highest_rate: 3.5 }),
+      ],
+      { existing: { kind: 'stored_pick', offer_id: 'app', by: 'admin' } },
+    );
+
+    expect(p).toMatchObject({ offer_id: null, skipped: 'not_a_choice' });
+  });
+
+  it('given the system pick is still the winner > then skipped as already_best', () => {
+    const p = pick(
+      [
+        view({ offer_id: 'cps', name: 'Shopee TH - CPS', highest_rate: 15 }),
+        view({ offer_id: 'app', name: 'Shopee TH - App', highest_rate: 3.5 }),
+      ],
+      { existing: { kind: 'stored_pick', offer_id: 'cps', by: 'system' } },
+    );
+
+    expect(p).toMatchObject({ offer_id: null, skipped: 'already_best' });
+  });
+
+  it('given the system pick is still the winner during a transient rate-check outage > then skipped as already_best', () => {
+    const p = pick(
+      [
+        view({ offer_id: 'cps', name: 'Shopee TH - CPS', highest_rate: 15 }),
+        view({ offer_id: 'app', name: 'Shopee TH - App', highest_rate: 3.5 }),
+      ],
+      {
+        existing: { kind: 'stored_pick', offer_id: 'cps', by: 'system' },
+        health: {
+          cps: {
+            ...OK,
+            partner_last_sync_state: 'failed',
+            partner_last_sync_error: 'provider_request_failed',
+          },
+        },
+      },
+    );
+
+    expect(p).toMatchObject({ offer_id: null, skipped: 'already_best' });
+  });
+
+  it('given the system pick is beaten by more than 0.1 point > then it is replaced', () => {
+    const p = pick(
+      [
+        view({ offer_id: 'app', name: 'Shopee TH - App', highest_rate: 4.0 }),
+        view({ offer_id: 'cps', name: 'Shopee TH - CPS', highest_rate: 4.11 }),
+      ],
+      { existing: { kind: 'stored_pick', offer_id: 'app', by: 'system' } },
+    );
+
+    expect(p).toMatchObject({
+      offer_id: 'cps',
+      reason: 'highest_rate',
+      skipped: null,
+      replaced: {
+        offer_id: 'app',
+        name: 'Shopee TH - App',
+        by: 'system',
+        reason: 'better_link',
+      },
+    });
+  });
+
+  it('given the system pick is beaten by two close-call links (> 0.1 point above it) > then the faster winner replaces it', () => {
+    const p = pick(
+      [
+        view({
+          offer_id: 'old',
+          name: 'Shopee TH - Old',
+          highest_rate: 3.0,
+          total_approval_days: 30,
+        }),
+        view({
+          offer_id: 'slow',
+          name: 'Shopee TH - Slow',
+          highest_rate: 5.0,
+          total_approval_days: 105,
+        }),
+        view({
+          offer_id: 'fast',
+          name: 'Shopee TH - Fast',
+          highest_rate: 4.95,
+          total_approval_days: 30,
+        }),
+      ],
+      { existing: { kind: 'stored_pick', offer_id: 'old', by: 'system' } },
+    );
+
+    expect(p).toMatchObject({
+      offer_id: 'fast',
+      reason: 'close_call_shorter_approval',
+      replaced: {
+        offer_id: 'old',
+        name: 'Shopee TH - Old',
+        by: 'system',
+        reason: 'better_link',
+      },
+    });
+  });
+
+  it.each([
+    ['0.05 point higher, same approval', 4.0, 60, 4.05, 60],
+    ['exactly 0.1 point higher (0.3 vs 0.2 float noise)', 0.2, 60, 0.3, 60],
+    ['exactly 0.1 point higher (2.1 vs 2.0 float noise)', 2.0, 60, 2.1, 60],
+    ['close-call shorter approval within 0.1 point', 2.05, 105, 1.95, 45],
+    ['same rate with shorter approval (0 point diff)', 2.0, 105, 2.0, 30],
+  ])(
+    'given the system pick and a winner within the 0.1-point band (%s) > then it stays (within_close_call)',
+    (_label, curRate, curDays, newRate, newDays) => {
+      const p = pick(
+        [
+          view({
+            offer_id: 'cur',
+            highest_rate: curRate,
+            total_approval_days: curDays,
+          }),
+          view({
+            offer_id: 'other',
+            highest_rate: newRate,
+            total_approval_days: newDays,
+          }),
+        ],
+        { existing: { kind: 'stored_pick', offer_id: 'cur', by: 'system' } },
+      );
+
+      expect(p).toMatchObject({ offer_id: null, skipped: 'within_close_call' });
+    },
+  );
+
+  it('given the system pick stops working > then it is replaced even if the replacement has a lower rate', () => {
+    const p = pick(
+      [
+        view({
+          offer_id: 'cps',
+          name: 'Shopee TH - CPS',
+          state: 'hidden_by_partner',
+          highest_rate: 15,
+        }),
+        view({ offer_id: 'app', name: 'Shopee TH - App', highest_rate: 3.5 }),
+        view({ offer_id: 'mall', name: 'Shopee TH - Mall', highest_rate: 2.0 }),
+      ],
+      { existing: { kind: 'stored_pick', offer_id: 'cps', by: 'system' } },
+    );
+
+    expect(p).toMatchObject({
+      offer_id: 'app',
+      reason: 'highest_rate',
+      replaced: {
+        offer_id: 'cps',
+        name: 'Shopee TH - CPS',
+        by: 'system',
+        reason: 'not_live',
+      },
+    });
+  });
+
+  it('given the system pick loses its member rate > then it is replaced by the eligible link', () => {
+    const p = pick(
+      [
+        view({ offer_id: 'cps', name: 'Shopee TH - CPS', highest_rate: null }),
+        view({ offer_id: 'app', name: 'Shopee TH - App', highest_rate: 3.5 }),
+      ],
+      { existing: { kind: 'stored_pick', offer_id: 'cps', by: 'system' } },
+    );
+
+    expect(p).toMatchObject({
+      offer_id: 'app',
+      reason: 'only_eligible_link',
+      replaced: {
+        offer_id: 'cps',
+        name: 'Shopee TH - CPS',
+        by: 'system',
+        reason: 'better_link',
+      },
+    });
+  });
+
+  it('given the system pick is beaten by an unchecked or sub-programme link > then it is NOT replaced', () => {
+    const unchecked = pick(
+      [
+        view({ offer_id: 'app', highest_rate: 3.5 }),
+        view({ offer_id: 'cps', highest_rate: 15 }),
+      ],
+      {
+        existing: { kind: 'stored_pick', offer_id: 'app', by: 'system' },
+        health: { cps: { ...OK, partner_last_sync_state: null } },
+      },
+    );
+    expect(unchecked).toMatchObject({
+      offer_id: null,
+      skipped: 'rate_unchecked',
+    });
+
+    const sub = pick(
+      [
+        view({ offer_id: 'app', highest_rate: 3.5 }),
+        view({ offer_id: 'kol', highest_rate: 18 }),
+      ],
+      {
+        existing: { kind: 'stored_pick', offer_id: 'app', by: 'system' },
+        health: { kol: { ...OK, offer_name: 'Shopee TH (KOL) - CPS' } },
+      },
+    );
+    expect(sub).toMatchObject({ offer_id: null, skipped: 'sub_programme' });
+  });
+
+  it('given the system pick ties on rate and approval with another link > then skipped as name_tie (no flip)', () => {
+    const p = pick(
+      [
+        view({ offer_id: 'b', name: 'Shopee TH - B', highest_rate: 4 }),
+        view({ offer_id: 'a', name: 'Shopee TH - A', highest_rate: 4 }),
+      ],
+      { existing: { kind: 'stored_pick', offer_id: 'b', by: 'system' } },
+    );
+
+    expect(p).toMatchObject({ offer_id: null, skipped: 'name_tie' });
+  });
+
+  it('given a working half-open system pick (> 6h mint-circuit cooldown) > then it stays primary as already_best instead of downgrading to a lower link', () => {
+    const now = new Date('2026-11-05T12:00:00.000Z');
+    const p = autoPickMainLink({
+      country: 'TH',
+      links: [
+        view({ offer_id: 'app', name: 'Shopee TH - App', highest_rate: 15 }),
+        view({ offer_id: 'cps', name: 'Shopee TH - CPS', highest_rate: 3.5 }),
+      ],
+      existing: { kind: 'stored_pick', offer_id: 'app', by: 'system' },
+      healthOf: (id) =>
+        id === 'app'
+          ? {
+              ...OK,
+              commission_store: 15,
+              consecutive_mint_failures: 10,
+              mint_circuit_last_failure_at: new Date(
+                now.getTime() - 7 * 60 * 60 * 1000,
+              ),
+            }
+          : { ...OK, commission_store: 3.5 },
+      now,
+    });
+
+    expect(p).toMatchObject({ offer_id: null, skipped: 'already_best' });
+  });
+
+  it('given a half-open auto-returned link (> 6h cooldown) beats the system pick > then it can reclaim primary', () => {
+    const now = new Date('2026-11-05T12:00:00.000Z');
+    const p = autoPickMainLink({
+      country: 'TH',
+      links: [
+        view({ offer_id: 'app', name: 'Shopee TH - App', highest_rate: 15 }),
+        view({ offer_id: 'cps', name: 'Shopee TH - CPS', highest_rate: 3.5 }),
+      ],
+      existing: { kind: 'stored_pick', offer_id: 'cps', by: 'system' },
+      healthOf: (id) =>
+        id === 'app'
+          ? {
+              ...OK,
+              commission_store: 15,
+              consecutive_mint_failures: 10,
+              mint_circuit_last_failure_at: new Date(
+                now.getTime() - 7 * 60 * 60 * 1000,
+              ),
+            }
+          : { ...OK, commission_store: 3.5 },
+      now,
+    });
+
+    expect(p).toMatchObject({
+      offer_id: 'app',
+      reason: 'highest_rate',
+      replaced: {
+        offer_id: 'cps',
+        name: 'Shopee TH - CPS',
+        by: 'system',
+        reason: 'better_link',
+      },
+    });
   });
 });

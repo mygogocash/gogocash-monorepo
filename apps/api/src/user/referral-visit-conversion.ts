@@ -44,17 +44,21 @@ import { resolveReferralViewId } from './referral-view-id';
 
 export interface ReferralVisitConversionDeps {
   /**
-   * #6467 Part 7: the view's anonymous rows are converted through this
-   * port. Without one, the helper writes through the MongoDB adapter over
-   * `visitModel`, which sends the same command.
+   * #6467 Part 7: the visit conversion and signup day tally go through this
+   * port. Without one, the helper uses the MongoDB adapter over the supplied
+   * models, which sends the same commands.
    */
-  referrals?: Pick<ReferralPort, 'convertAnonymousVisitsOfView'> | null;
+  referrals?: Pick<
+    ReferralPort,
+    'convertAnonymousVisitsOfView' | 'countFunnelStep'
+  > | null;
   visitModel: {
     updateMany(
       filter: Record<string, unknown>,
       update: Record<string, unknown>,
     ): Promise<{ modifiedCount?: number } | null>;
   };
+  /** Used only by the MongoDB fallback when no port is passed. */
   funnelModel: {
     updateOne(
       filter: Record<string, unknown>,
@@ -112,7 +116,11 @@ export async function convertReferralVisitToMember(
 
   const now = input.now ?? new Date();
   const referrals =
-    deps.referrals ?? new MongoReferralAdapter(deps.visitModel as never);
+    deps.referrals ??
+    MongoReferralAdapter.over({
+      funnelModel: deps.funnelModel,
+      visitModel: deps.visitModel,
+    });
   try {
     const memberId = new Types.ObjectId(userId);
     const joinedAt = await accountCreatedAt(deps, memberId);
@@ -136,20 +144,16 @@ export async function convertReferralVisitToMember(
      */
     if (!converted) return;
 
-    await deps.funnelModel.updateOne(
-      {
-        // Both dimensions come from the caller and both stay inside their own
-        // vocabulary. Recording a signup under a consent answer it never gave,
-        // or a device that does not exist, would make the last bar the one bar
-        // that cannot be compared with the five above it.
-        consent_granted: input.consentGranted === true,
-        day: bangkokDayKey(now),
-        device: input.device ?? 'unknown',
-        step: 'signup_completed',
-      },
-      { $inc: { count: 1 } },
-      { upsert: true },
-    );
+    await referrals.countFunnelStep({
+      // Both dimensions come from the caller and both stay inside their own
+      // vocabulary. Recording a signup under a consent answer it never gave,
+      // or a device that does not exist, would make the last bar the one bar
+      // that cannot be compared with the five above it.
+      consent_granted: input.consentGranted === true,
+      day: bangkokDayKey(now),
+      device: input.device ?? 'unknown',
+      step: 'signup_completed',
+    });
   } catch {
     // Deliberately silent: see the contract above.
   }
