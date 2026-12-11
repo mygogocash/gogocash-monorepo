@@ -14,8 +14,15 @@ import type {
 import { bangkokDayRange, isCalendarDay } from 'src/common/bangkok-calendar';
 import { canonicalConversionStatus } from 'src/common/conversion-status';
 import {
+  GOGOPASS_BILLING_MONEY_EVENT_TYPES,
+  type GoGoPassBillingEventType,
+  type GoGoPassBillingPeriodType,
+} from 'src/customer-billing/gogopass-billing-ledger.contract';
+import { minorToMajorCut2 } from 'src/customer-billing/gogopass-billing-ledger.money';
+import {
   GoGoPassBillingMemberDataService,
   type GoGoPassBillingMemberPage,
+  type GoGoPassBillingMemberRow,
 } from 'src/customer-billing/gogopass-billing-member-data.service';
 import { MemberSignInService } from 'src/member-sign-in/member-sign-in.service';
 import { referralBonusTakenBackOf } from 'src/point/referral-bonus-state';
@@ -37,10 +44,11 @@ import {
 } from './member-activity.port';
 import {
   MEMBER_ACTIVITY_TYPES,
+  type MemberActivityBillingType,
+  type MemberActivityCoreType,
   type MemberActivityEvent,
   type MemberActivityPage,
   type MemberActivityRelatedType,
-  type MemberActivityType,
 } from './member-activity.types';
 
 export const MEMBER_ACTIVITY_MAX_LIMIT = 100;
@@ -66,7 +74,7 @@ type Row = Record<string, unknown> & { _id: unknown };
  * sorted by ITS time. That is what keeps the bounded merge below correct.
  */
 type EventSpec = {
-  type: MemberActivityType;
+  type: MemberActivityCoreType;
   title: string;
   source: MemberActivitySource;
   timeField: string;
@@ -74,7 +82,7 @@ type EventSpec = {
 };
 
 const eventSpec = (
-  type: MemberActivityType,
+  type: MemberActivityCoreType,
   title: string,
   idSuffix: string,
 ): EventSpec => ({
@@ -108,6 +116,101 @@ const EVENT_SPECS: readonly EventSpec[] = [
   eventSpec('points_removed', 'Points removed', 'removed'),
   eventSpec('invite_joined', 'Friend joined', 'joined'),
 ];
+
+type BillingEventSpec = {
+  type: MemberActivityBillingType;
+  ledgerType: GoGoPassBillingEventType;
+  title: string;
+};
+
+/**
+ * #4069 S1d: maps the ten GoGoPass billing ledger event types onto the admin
+ * Activity timeline. Money events (`GOGOPASS_BILLING_MONEY_EVENT_TYPES`) show
+ * major units cut (never rounded) to 2 decimals with their ISO currency code;
+ * non-money events always carry `amount: null, currency: null`.
+ */
+const BILLING_EVENT_SPECS: readonly BillingEventSpec[] = [
+  {
+    type: 'gogopass_initial',
+    ledgerType: 'initial',
+    title: 'GoGoPass started',
+  },
+  {
+    type: 'gogopass_renewal',
+    ledgerType: 'renewal',
+    title: 'GoGoPass renewed',
+  },
+  {
+    type: 'gogopass_product_change',
+    ledgerType: 'product_change',
+    title: 'GoGoPass plan changed',
+  },
+  {
+    type: 'gogopass_cancel',
+    ledgerType: 'cancel',
+    title: 'GoGoPass cancelled',
+  },
+  {
+    type: 'gogopass_uncancel',
+    ledgerType: 'uncancel',
+    title: 'GoGoPass reactivated',
+  },
+  {
+    type: 'gogopass_billing_issue',
+    ledgerType: 'billing_issue',
+    title: 'GoGoPass billing issue',
+  },
+  {
+    type: 'gogopass_expiration',
+    ledgerType: 'expiration',
+    title: 'GoGoPass expired',
+  },
+  { type: 'gogopass_refund', ledgerType: 'refund', title: 'GoGoPass refunded' },
+  {
+    type: 'gogopass_refund_reversed',
+    ledgerType: 'refund_reversed',
+    title: 'GoGoPass refund reversed',
+  },
+  {
+    type: 'gogopass_transfer',
+    ledgerType: 'transfer',
+    title: 'GoGoPass transferred',
+  },
+];
+
+const BILLING_SPEC_BY_LEDGER_TYPE: Readonly<
+  Record<GoGoPassBillingEventType, BillingEventSpec>
+> = Object.fromEntries(
+  BILLING_EVENT_SPECS.map((spec) => [spec.ledgerType, spec]),
+) as Record<GoGoPassBillingEventType, BillingEventSpec>;
+
+const BILLING_MONEY_TYPES: ReadonlySet<GoGoPassBillingEventType> = new Set(
+  GOGOPASS_BILLING_MONEY_EVENT_TYPES,
+);
+
+const BILLING_STORE_LABELS: Readonly<Record<string, string>> = {
+  app_store: 'App Store',
+  mac_app_store: 'Mac App Store',
+  play_store: 'Play Store',
+  stripe: 'Stripe',
+  promotional: 'Promotional',
+  amazon: 'Amazon',
+  rc_billing: 'Web',
+};
+
+const BILLING_MAPPED_STORE_TOKENS: readonly string[] =
+  Object.keys(BILLING_STORE_LABELS);
+
+const BILLING_PERIOD_LABELS: Readonly<
+  Partial<Record<GoGoPassBillingPeriodType, string>>
+> = {
+  trial: 'Trial',
+  intro: 'Intro',
+  promotional: 'Promotional',
+  prepaid: 'Prepaid',
+};
+
+const BILLING_TRIAL_START_TITLE = 'GoGoPass trial started';
 
 const RELATED_TYPE: Record<MemberActivitySource, MemberActivityRelatedType> = {
   withdraw: 'withdraw',
@@ -165,14 +268,17 @@ export class MemberActivityService {
     );
     const search = query.search?.trim() ?? '';
     const fetchCount = page * limit;
+    const wantedBillingSpecs = BILLING_EVENT_SPECS.filter((spec) =>
+      wanted.has(spec.type),
+    );
     const fee = EVENT_SPECS.some(
       (spec) => spec.source === 'conversion' && wanted.has(spec.type),
     )
       ? await this.store.firstFeeRate()
       : null;
 
-    const results = await Promise.all(
-      EVENT_SPECS.filter((spec) => wanted.has(spec.type)).map(async (spec) => {
+    const coreReads = EVENT_SPECS.filter((spec) => wanted.has(spec.type)).map(
+      async (spec) => {
         const ask = this.eventQuery(spec, member, range, search, access);
         const [rows, total] = await Promise.all([
           this.store.eventRows(ask, fetchCount, fee),
@@ -185,8 +291,22 @@ export class MemberActivityService {
             return event ? [event] : [];
           }),
         };
-      }),
+      },
     );
+
+    const billingReads = wantedBillingSpecs.length
+      ? [
+          this.billingActivitySlice(
+            member,
+            wantedBillingSpecs,
+            range,
+            search,
+            fetchCount,
+          ),
+        ]
+      : [];
+
+    const results = await Promise.all([...coreReads, ...billingReads]);
 
     const total = results.reduce((sum, r) => sum + r.total, 0);
     const merged = results
@@ -353,6 +473,90 @@ export class MemberActivityService {
     };
   }
 
+  private async billingActivitySlice(
+    member: MemberRef,
+    wantedSpecs: readonly BillingEventSpec[],
+    range: { start?: Date; endExclusive?: Date },
+    search: string,
+    fetchCount: number,
+  ): Promise<{ total: number; events: MemberActivityEvent[] }> {
+    const needle = search.toLowerCase();
+    const titleMatchedEventTypes = needle
+      ? wantedSpecs
+          .filter((spec) => spec.title.toLowerCase().includes(needle))
+          .map((spec) => spec.ledgerType)
+      : undefined;
+    const matchTrialStart =
+      Boolean(needle) &&
+      wantedSpecs.some((spec) => spec.ledgerType === 'initial') &&
+      BILLING_TRIAL_START_TITLE.toLowerCase().includes(needle);
+    const storeTokensMatchingSearch = needle
+      ? Object.entries(BILLING_STORE_LABELS)
+          .filter(([, label]) => label.toLowerCase().includes(needle))
+          .map(([token]) => token)
+      : undefined;
+    const periodTokensMatchingSearch = needle
+      ? (
+          Object.entries(BILLING_PERIOD_LABELS) as Array<
+            [GoGoPassBillingPeriodType, string]
+          >
+        )
+          .filter(([, label]) => label.toLowerCase().includes(needle))
+          .map(([token]) => token)
+      : undefined;
+    const { rows, total } = await this.billingData.activityEventsForMember(
+      member._id,
+      {
+        eventTypes: wantedSpecs.map((spec) => spec.ledgerType),
+        start: range.start,
+        endExclusive: range.endExclusive,
+        ...(search
+          ? { search, mappedStoreTokens: BILLING_MAPPED_STORE_TOKENS }
+          : {}),
+        ...(titleMatchedEventTypes?.length ? { titleMatchedEventTypes } : {}),
+        ...(matchTrialStart ? { matchTrialStart: true } : {}),
+        ...(storeTokensMatchingSearch?.length
+          ? { storeTokensMatchingSearch }
+          : {}),
+        ...(periodTokensMatchingSearch?.length
+          ? { periodTokensMatchingSearch }
+          : {}),
+        limit: fetchCount,
+      },
+    );
+    return {
+      total,
+      events: rows.flatMap((row) => {
+        const event = this.toBillingEvent(row);
+        return event ? [event] : [];
+      }),
+    };
+  }
+
+  private toBillingEvent(
+    row: GoGoPassBillingMemberRow,
+  ): MemberActivityEvent | null {
+    const spec = BILLING_SPEC_BY_LEDGER_TYPE[row.event_type];
+    if (!spec) return null;
+    const isTrialStart =
+      row.event_type === 'initial' && row.period_type === 'trial';
+    const money = BILLING_MONEY_TYPES.has(row.event_type)
+      ? minorToMajorCut2(row.price_minor, row.currency)
+      : null;
+    return {
+      id: `gogopass_billing:${row.id}:${row.event_type}`,
+      type: spec.type,
+      title: isTrialStart ? BILLING_TRIAL_START_TITLE : spec.title,
+      amount: money?.amount ?? null,
+      currency: money?.currency ?? null,
+      status: null,
+      related_type: 'gogopass_billing',
+      related_id: row.id,
+      detail: billingDetailOf(row, isTrialStart),
+      occurred_at: row.occurred_at,
+    };
+  }
+
   private toEvent(
     spec: EventSpec,
     row: Row,
@@ -468,6 +672,46 @@ function inviteRewardTitleOf(title: string, row: Row): string {
   if (takenBack === 'final') return `${title}, taken back (final)`;
   if (takenBack === 'open') return `${title}, taken back`;
   return title;
+}
+
+function billingDetailOf(
+  row: GoGoPassBillingMemberRow,
+  isTrialStart: boolean,
+): string | null {
+  const parts: string[] = [];
+  const store = billingStoreLabel(row.store);
+  if (store) parts.push(store);
+  if (
+    row.event_type === 'product_change' &&
+    row.product_id &&
+    row.new_product_id
+  ) {
+    parts.push(`${row.product_id} → ${row.new_product_id}`);
+  } else if (row.product_id) {
+    parts.push(row.product_id);
+  } else if (row.event_type === 'product_change' && row.new_product_id) {
+    parts.push(row.new_product_id);
+  }
+  if (
+    row.period_type &&
+    row.period_type !== 'normal' &&
+    !(isTrialStart && row.period_type === 'trial')
+  ) {
+    parts.push(BILLING_PERIOD_LABELS[row.period_type] ?? row.period_type);
+  }
+  if (row.reason) {
+    parts.push(row.reason.replace(/_/g, ' '));
+  }
+  if (row.environment === 'sandbox') {
+    parts.push('Sandbox');
+  }
+  return parts.length ? parts.join(' · ') : null;
+}
+
+function billingStoreLabel(store: string | null | undefined): string | null {
+  const raw = typeof store === 'string' ? store.trim() : '';
+  if (!raw || raw === 'unknown') return null;
+  return BILLING_STORE_LABELS[raw] ?? raw.replace(/_/g, ' ');
 }
 
 function numberOrNull(value: unknown): number | null {

@@ -317,11 +317,15 @@ describe('customer-billing port wiring (#6404 Part 1b)', () => {
     await port.countMemberRows(key);
     await port.firstTrialRow(key);
     await port.memberRowsOldestFirst(key);
+    await port.memberActivityRows(key, { eventTypes: ['renewal'] }, 20);
+    await port.countMemberActivityRows(key, { eventTypes: ['renewal'] });
     expect(ledger.calls.map((call) => call.method)).toStrictEqual([
       'find',
       'countDocuments',
       'findOne',
       'find',
+      'find',
+      'countDocuments',
     ]);
     expect(users.calls).toHaveLength(1);
   });
