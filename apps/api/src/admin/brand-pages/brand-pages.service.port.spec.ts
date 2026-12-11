@@ -495,6 +495,40 @@ describe('BrandPagesService on BrandPagesPort (#6402 Part 40a)', () => {
       expect(result.applied).toBe(false);
       expect(port.saveSystemPick).not.toHaveBeenCalled();
     });
+
+    it('passes replacing guard and restores previous pick when replacing a prior system pick and Top Brands fails (#3883 Option A)', async () => {
+      const prev = {
+        country: 'TH',
+        offer_id: APP,
+        set_by: MAIN_LINK_AUTO_PICK_SET_BY,
+        set_at: new Date('2026-11-14T05:00:00.000Z'),
+      };
+      stored.brands = brands({ main_links: [prev] });
+      stored.offers = offers().map((o) =>
+        o._id === KOL ? { ...o, extra_store: true } : o,
+      );
+      adminService.updateOffer.mockRejectedValue(
+        new Error('Top Brands is full'),
+      );
+      port.saveSystemPick.mockImplementationOnce(async () => {
+        stored.brands = brands({ main_links: [pickOf(CPS)] });
+        return true;
+      });
+
+      await expect(
+        service.autoPickMainLinks(BRAND, ['TH'], { apply: true, now: NOW }),
+      ).rejects.toThrow('Top Brands is full');
+
+      expect(port.saveSystemPick).toHaveBeenCalledWith(BRAND, pickOf(CPS), {
+        brandWide: 'ALL',
+        offerIds: [CPS, APP, KOL],
+        replacing: [prev],
+      });
+      expect(port.takeBackSystemPick).toHaveBeenCalledWith(BRAND, pickOf(CPS), [
+        prev,
+      ]);
+      expect(activity.append).not.toHaveBeenCalled();
+    });
   });
 
   describe('the service file', () => {
