@@ -1,4 +1,5 @@
 import { Metadata } from "next";
+import { Suspense } from "react";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import QuestSubNav from "@/components/quest/QuestSubNav";
 import { isAdminDesignMixOn } from "@/config/adminDesignMix";
@@ -20,7 +21,15 @@ export const metadata: Metadata = {
  */
 export default async function QuestPage(props: DefaultAppPageProps) {
   await awaitPageDynamicProps(props);
-  if (isAdminDesignMixOn("quest-list")) return <QuestListPage />;
+  // QuestListPage reads its list view from the address (useSearchParams), so
+  // it renders inside a Suspense boundary, as the other address-driven pages do.
+  if (isAdminDesignMixOn("quest-list")) {
+    return (
+      <Suspense fallback={null}>
+        <QuestListPage />
+      </Suspense>
+    );
+  }
   return (
     <div className="min-w-0">
       <PageBreadcrumb
