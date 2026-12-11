@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
 import { cleanup, render, screen } from "@testing-library/react";
+import { isValidElement, Suspense, type ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import QuestRoute from "@/app/(admin)/(others-pages)/quest/page";
+import QuestListPage from "@/redesign/quest-list/QuestListPage";
 
 vi.mock("@/redesign/quest-list/QuestListPage", () => ({
   default: function MockQuestListPage() {
@@ -38,12 +40,17 @@ afterEach(() => {
 });
 
 describe("/quest: the design-mix switch", () => {
-  it("given NEXT_PUBLIC_ADMIN_DESIGN_MIX=quest-list > then the redesigned page", async () => {
+  it("given NEXT_PUBLIC_ADMIN_DESIGN_MIX=quest-list > then the redesigned page, inside a Suspense boundary", async () => {
     vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,quest-list");
     const ui = await QuestRoute({
       params: Promise.resolve({}),
       searchParams: Promise.resolve({}),
     });
+    // The page reads the address (useSearchParams), so it needs a boundary.
+    expect(isValidElement(ui) && ui.type).toBe(Suspense);
+    expect(
+      (ui as ReactElement<{ children: ReactElement }>).props.children.type,
+    ).toBe(QuestListPage);
     render(ui);
     expect(screen.getByTestId("quest-list-redesign")).toBeTruthy();
     expect(screen.queryByTestId("quest-list-classic")).toBeNull();
