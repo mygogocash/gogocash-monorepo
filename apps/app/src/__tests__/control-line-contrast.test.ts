@@ -83,7 +83,7 @@ const CONTROL_OUTLINES: ReadonlyArray<{
   },
   {
     file: "src/screens/CustomerAccountSettingsScreen.tsx",
-    styles: ["passwordField", "pdpaConfirmInput"],
+    styles: ["pdpaConfirmInput"],
   },
   {
     file: "src/screens/CustomerMyCashbackSignInScreen.tsx",

@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Modal, Pressable, StyleSheet, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { ToastSheetSlot } from "@mobile/components/Toast";
 import { GuideButton, GuideRoundButton } from "@mobile/design/guide/GuideControls";
 import { useGuideSheetMotion } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
@@ -96,6 +97,16 @@ export function ProfileInfoPasswordSheet({ actions, onClose }: { actions: Profil
   const [again, setAgain] = useState("");
   const [stepError, setStepError] = useState<"short" | "mismatch" | null>(null);
   const [busy, setBusy] = useState(false);
+  // A save's answer belongs to the pop-up that sent it. Once that pop-up has
+  // gone (closed while the save was out), a late answer must not close the next
+  // one the member opens.
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
 
   const confirm = async () => {
     setBusy(true);
@@ -114,6 +125,7 @@ export function ProfileInfoPasswordSheet({ actions, onClose }: { actions: Profil
     if (error) return;
     setBusy(true);
     const saved = await actions.change(next);
+    if (!live.current) return;
     setBusy(false);
     if (saved) onClose();
   };
@@ -141,8 +153,9 @@ export function ProfileInfoPasswordSheet({ actions, onClose }: { actions: Profil
             </View>
             <GuideRoundButton accessibilityLabel={tc("Close")} icon={X} onPress={onClose} />
           </View>
+          {/* Each step keyed: the eye on the current password never carries into the new one. */}
           {step === 1 ? (
-            <View style={styles.body}>
+            <View key="current" style={styles.body}>
               <PasswordBox
                 error={wrong}
                 label={tc(COPY.currentPassword)}
@@ -164,7 +177,7 @@ export function ProfileInfoPasswordSheet({ actions, onClose }: { actions: Profil
               <GuideButton disabled={!current} label={tc(COPY.confirm)} loading={busy} onPress={() => void confirm()} style={styles.mainAfterLink} testID="profile-info-password-confirm" />
             </View>
           ) : (
-            <View style={styles.body}>
+            <View key="new" style={styles.body}>
               <PasswordBox error={stepError === "short"} label={tc(COPY.newPassword)} onChange={setNext} testID="profile-info-password-new" value={next} />
               <GText color={stepError === "short" ? g.red : g.ink2} size={12} style={styles.hint}>
                 {tc(COPY.passwordHint)}
@@ -176,6 +189,8 @@ export function ProfileInfoPasswordSheet({ actions, onClose }: { actions: Profil
               <GuideButton disabled={!next || !again} label={tc(COPY.passwordTitle)} loading={busy} onPress={() => void change()} style={styles.mainAfterFields} testID="profile-info-password-save" />
             </View>
           )}
+          {/* Notices while the pop-up is open sit just above it, not behind its modal (as GuideSheet). */}
+          {sheetMotion.visible ? <ToastSheetSlot /> : null}
         </Animated.View>
       </View>
     </Modal>
