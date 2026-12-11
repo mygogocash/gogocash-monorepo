@@ -1,5 +1,6 @@
 import type { Types } from 'mongoose';
 
+import type { InviterRow } from './referral-chain';
 import type { ReferralMemberStep } from './referral-member-step';
 
 export interface ReconcileVisitCandidate {
@@ -10,6 +11,12 @@ export interface ReconcileUserCandidate {
   _id: Types.ObjectId;
   createdAt?: Date;
   referred_by?: string | null;
+  /**
+   * The merge pointer as stored: null when a null was stored, absent when the
+   * account never held one. `findUsersWithoutInviter` leaves out every member
+   * holding a pointer; the repair still skips one that arrives (#9000).
+   */
+  merged_into_user_id?: unknown;
 }
 
 export interface ReconcileFriendState {
@@ -33,6 +40,12 @@ export abstract class ReferralReconcilePort {
     limit: number,
   ): Promise<ReconcileVisitCandidate[]>;
 
+  /**
+   * The members among `candidateIds` with no inviter, at most `limit`. A
+   * member holding any merge pointer (an id, or a value that is not one) is
+   * left out before the limit (#9000): the repair never writes to a closed
+   * account, so enough of them would fill every night's pass.
+   */
   abstract findUsersWithoutInviter(
     candidateIds: Types.ObjectId[],
     limit: number,
@@ -44,9 +57,25 @@ export abstract class ReferralReconcilePort {
 
   abstract resolveCode(code: string): Promise<string | null>;
 
-  abstract readReferredBy(userId: string): Promise<string | null>;
+  /**
+   * One hop of the loop guard's walk: `_id`, `referred_by` and the merge
+   * pointer, as stored, or null when there is no such member. A member with
+   * no inviter still has a row, and the pointer must come back raw: without
+   * it a loop through a merged account reads as clear (#4336 L3).
+   */
+  abstract readInviterLink(userId: string): Promise<InviterRow | null>;
 
   abstract setInviterIfUnset(
+    friendId: Types.ObjectId,
+    inviterId: string,
+  ): Promise<boolean>;
+
+  /**
+   * The loop guard's take-back: clears `referred_by` only while it still
+   * names `inviterId`, so it never removes an inviter somebody else
+   * recorded (#2608). True when it cleared one.
+   */
+  abstract clearInviterIfStill(
     friendId: Types.ObjectId,
     inviterId: string,
   ): Promise<boolean>;

@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
 import type { Pool } from 'pg';
 
@@ -15,6 +16,10 @@ import { withSessionTimeZone } from 'src/test-support/session-time-zone';
 
 import { PostgresReferralReconcileAdapter } from './referral-reconcile.postgres.adapter';
 import { describeReferralReconcilePortContract } from './referral-reconcile.port.contract';
+import {
+  executeReferralReconcile,
+  ReferralReconcileService,
+} from './referral-reconcile.service';
 
 const skipReason = postgresTestSkipReason();
 const describePostgres = skipReason === null ? describe : describe.skip;
@@ -68,13 +73,14 @@ describePostgres('PostgresReferralReconcileAdapter on PostgreSQL', () => {
     port: () => adapter,
     seedUser: async (user) => {
       await pool.query(
-        `INSERT INTO "${schema}".users (id, id_firebase, referral_code, referred_by, verified_phone_e164, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6)`,
+        `INSERT INTO "${schema}".users (id, id_firebase, referral_code, referred_by, merged_into_user_id, verified_phone_e164, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
         [
           user._id.toHexString(),
           user.id_firebase ?? `fb-${user._id.toHexString()}`,
           user.referral_code ?? null,
           user.referred_by ?? null,
+          user.merged_into_user_id ?? null,
           user.verified_phone_e164 ?? null,
           user.createdAt ?? null,
         ],
@@ -181,7 +187,280 @@ describePostgres('PostgresReferralReconcileAdapter on PostgreSQL', () => {
 
   it('surfaces errors from broken views instead of swallowing them', async () => {
     await expect(
-      brokenAdapter.readReferredBy(new Types.ObjectId().toHexString()),
+      brokenAdapter.readInviterLink(new Types.ObjectId().toHexString()),
     ).rejects.toThrow();
+  });
+
+  /*
+   * The nightly repair end to end on this adapter (#2608, #4336 L3). The
+   * loop guard's walk and take-back run through the port-backed member
+   * model in `executeReferralReconcile`, so they are proven here, not with
+   * a Mongoose model.
+   */
+  describe('executeReferralReconcile', () => {
+    const JOINED = new Date('2026-11-05T03:00:00.000Z');
+
+    /** A friend who opened the inviter's link before joining, still uncredited. */
+    async function seedUncreditedFriend(code = 'K7M2QX'): Promise<{
+      friend: string;
+      inviter: string;
+    }> {
+      const friend = new Types.ObjectId().toHexString();
+      const inviter = new Types.ObjectId().toHexString();
+      const visit = new Types.ObjectId().toHexString();
+      await pool.query(
+        `INSERT INTO "${schema}".users (id, id_firebase, referral_code, created_at)
+         VALUES ($1, $2, $6, $5), ($3, $4, NULL, $5)`,
+        [inviter, `fb-${inviter}`, friend, `fb-${friend}`, JOINED, code],
+      );
+      await pool.query(
+        `INSERT INTO "${schema}".referralvisits
+           (id, view_id, converted_user_id, converted_at, referral_code, device,
+            first_seen_at, last_seen_at, consent_granted, steps_reached, trail)
+         VALUES ($1, $2, $3, $4, $6, 'web', $5, $5, TRUE, '{}', '[]'::jsonb)`,
+        [
+          visit,
+          `view-${visit}`,
+          friend,
+          JOINED,
+          new Date('2026-11-05T02:00:00.000Z'),
+          code,
+        ],
+      );
+      return { friend, inviter };
+    }
+
+    async function referredBy(id: string): Promise<string | null> {
+      const res = await pool.query<{ referred_by: string | null }>(
+        `SELECT referred_by FROM "${schema}".users WHERE id = $1`,
+        [id],
+      );
+      return res.rows[0]?.referred_by ?? null;
+    }
+
+    it('refuses a route whose inviter chain reaches the friend through a merged account', async () => {
+      const { friend, inviter } = await seedUncreditedFriend();
+      const closed = new Types.ObjectId().toHexString();
+      await pool.query(
+        `INSERT INTO "${schema}".users (id, id_firebase, merged_into_user_id)
+         VALUES ($1, $2, $3)`,
+        [closed, `fb-${closed}`, friend],
+      );
+      await pool.query(
+        `UPDATE "${schema}".users SET referred_by = $2 WHERE id = $1`,
+        [inviter, closed],
+      );
+
+      const { credited } = await executeReferralReconcile(adapter, {
+        apply: true,
+      });
+
+      expect(credited).toMatchObject({ credited: 0, referralCycle: 1 });
+      expect(await referredBy(friend)).toBeNull();
+    });
+
+    it('takes back the inviter it wrote when a write beside it closed a loop', async () => {
+      const { friend, inviter } = await seedUncreditedFriend();
+      await pool.query(`
+        CREATE OR REPLACE FUNCTION "${schema}".close_referral_loop()
+        RETURNS trigger LANGUAGE plpgsql AS $fn$
+        BEGIN
+          UPDATE "${schema}".users SET referred_by = NEW.id
+          WHERE id = NEW.referred_by;
+          RETURN NULL;
+        END
+        $fn$`);
+      await pool.query(`
+        CREATE TRIGGER close_referral_loop
+        AFTER UPDATE OF referred_by ON "${schema}".users
+        FOR EACH ROW
+        WHEN (NEW.id = '${friend}' AND NEW.referred_by = '${inviter}')
+        EXECUTE FUNCTION "${schema}".close_referral_loop()`);
+      try {
+        const { credited } = await executeReferralReconcile(adapter, {
+          apply: true,
+        });
+
+        expect(credited).toMatchObject({ credited: 0, referralCycle: 1 });
+        expect(await referredBy(friend)).toBeNull();
+        expect(await referredBy(inviter)).toBe(friend);
+      } finally {
+        await pool.query(
+          `DROP TRIGGER IF EXISTS close_referral_loop ON "${schema}".users`,
+        );
+      }
+    });
+
+    /**
+     * An uncredited friend whose inviter was invited by an account with a
+     * merge pointer that is not an account id.
+     */
+    async function seedFriendBehindBrokenLink(): Promise<{
+      friend: string;
+      inviter: string;
+    }> {
+      const stuck = await seedUncreditedFriend('B7M2QX');
+      const broken = new Types.ObjectId().toHexString();
+      await pool.query(
+        `INSERT INTO "${schema}".users (id, id_firebase, merged_into_user_id_raw)
+         VALUES ($1, $2, $3::jsonb)`,
+        [broken, `fb-${broken}`, JSON.stringify('corrupt-pointer')],
+      );
+      await pool.query(
+        `UPDATE "${schema}".users SET referred_by = $2 WHERE id = $1`,
+        [stuck.inviter, broken],
+      );
+      return stuck;
+    }
+
+    /*
+     * #9000 (CodeRabbit on #9003): a merge link the walk cannot follow refuses
+     * the friend behind it and is counted. It does not end the pass: the next
+     * friend is still credited and the forward funnel still runs. Before this,
+     * one broken link stopped every night's pass at the same place.
+     */
+    it('refuses only the friend behind a broken merge link and carries on', async () => {
+      const stuck = await seedFriendBehindBrokenLink();
+      const clean = await seedUncreditedFriend();
+
+      const { credited, steps } = await executeReferralReconcile(adapter, {
+        apply: true,
+      });
+
+      expect(credited).toMatchObject({
+        examined: 2,
+        creditable: 1,
+        credited: 1,
+        mergeUnresolved: 1,
+        referralCycle: 0,
+      });
+      expect(await referredBy(stuck.friend)).toBeNull();
+      expect(await referredBy(clean.friend)).toBe(clean.inviter);
+      expect(steps.examined).toBe(2);
+    });
+
+    /* The nightly job says so in a line of its own, and does not fail. */
+    it('warns how many friends a broken merge link held back', async () => {
+      await seedFriendBehindBrokenLink();
+      const service = new ReferralReconcileService(adapter);
+      jest.spyOn(service, 'mode').mockReturnValue('apply');
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      const log = jest
+        .spyOn(Logger.prototype, 'log')
+        .mockImplementation(() => undefined);
+      const error = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      try {
+        await service.run();
+
+        expect(error).not.toHaveBeenCalled();
+        expect(log).toHaveBeenCalledWith(
+          expect.stringContaining('Referral reconcile (apply): examined=1 '),
+        );
+        expect(warn).toHaveBeenCalledWith(
+          expect.stringContaining('Referral reconcile refused 1 friend(s) '),
+        );
+      } finally {
+        warn.mockRestore();
+        log.mockRestore();
+        error.mockRestore();
+      }
+    });
+
+    /*
+     * #9000 (CodeRabbit on #9003, round 3): a friend whose own account was
+     * merged into another one. The walk follows the inviter's inviter through
+     * merges, so it never met the closed friend: here the inviter was invited
+     * by that friend, the walk read clear, and the pass wrote onto the closed
+     * row. Now the read leaves the closed friend out (round 4), so it is not
+     * even examined.
+     */
+    it('leaves a friend whose account was merged into another one', async () => {
+      const { friend, inviter } = await seedUncreditedFriend();
+      const kept = new Types.ObjectId().toHexString();
+      await pool.query(
+        `INSERT INTO "${schema}".users (id, id_firebase) VALUES ($1, $2)`,
+        [kept, `fb-${kept}`],
+      );
+      await pool.query(
+        `UPDATE "${schema}".users SET merged_into_user_id = $2 WHERE id = $1`,
+        [friend, kept],
+      );
+      await pool.query(
+        `UPDATE "${schema}".users SET referred_by = $2 WHERE id = $1`,
+        [inviter, friend],
+      );
+
+      const { credited } = await executeReferralReconcile(adapter, {
+        apply: true,
+      });
+
+      expect(credited).toMatchObject({
+        examined: 0,
+        creditable: 0,
+        credited: 0,
+      });
+      expect(await referredBy(friend)).toBeNull();
+      expect(await referredBy(inviter)).toBe(friend);
+    });
+
+    it('leaves a friend whose merge pointer the import kept raw', async () => {
+      const { friend } = await seedUncreditedFriend();
+      await pool.query(
+        `UPDATE "${schema}".users SET merged_into_user_id_raw = $2::jsonb
+         WHERE id = $1`,
+        [friend, JSON.stringify('closed by support')],
+      );
+
+      const { credited } = await executeReferralReconcile(adapter, {
+        apply: true,
+      });
+
+      expect(credited).toMatchObject({
+        examined: 0,
+        creditable: 0,
+        credited: 0,
+      });
+      expect(await referredBy(friend)).toBeNull();
+    });
+
+    /*
+     * #9000 (CodeRabbit on #9003, round 4): closed friends never fill the
+     * pass. The repair never writes to one, so before this they held the
+     * same places every night, and with a limit of 1 the open friend behind
+     * them was never examined.
+     */
+    it('credits the open friend behind a full pass of closed ones', async () => {
+      const kept = new Types.ObjectId().toHexString();
+      await pool.query(
+        `INSERT INTO "${schema}".users (id, id_firebase) VALUES ($1, $2)`,
+        [kept, `fb-${kept}`],
+      );
+      const closed = await seedUncreditedFriend('C7M2QX');
+      await pool.query(
+        `UPDATE "${schema}".users SET merged_into_user_id = $2 WHERE id = $1`,
+        [closed.friend, kept],
+      );
+      const rawKept = await seedUncreditedFriend('D7M2QX');
+      await pool.query(
+        `UPDATE "${schema}".users SET merged_into_user_id_raw = $2::jsonb
+         WHERE id = $1`,
+        [rawKept.friend, JSON.stringify('closed by support')],
+      );
+      const open = await seedUncreditedFriend();
+
+      const { credited } = await executeReferralReconcile(adapter, {
+        apply: true,
+        limit: 1,
+      });
+
+      expect(credited).toMatchObject({ examined: 1, credited: 1 });
+      expect(await referredBy(closed.friend)).toBeNull();
+      expect(await referredBy(rawKept.friend)).toBeNull();
+      expect(await referredBy(open.friend)).toBe(open.inviter);
+    });
   });
 });
