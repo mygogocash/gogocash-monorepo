@@ -88,7 +88,6 @@ const RESIZED_TO_LABEL: ReadonlyArray<readonly [string, string]> = [
   ["src/screens/CustomerMoneyActionScreen.tsx", "couponInput"],
   ["src/screens/CustomerMissingOrdersScreen.tsx", "fieldInput"],
   ["src/screens/CustomerMissingOrdersScreen.tsx", "dropdownSearchInput"],
-  ["src/screens/CustomerAccountSettingsScreen.tsx", "passwordField"],
   ["src/screens/CustomerAccountSettingsScreen.tsx", "pdpaConfirmInput"],
   ["src/screens/CustomerAccountSetupScreen.tsx", "input"],
   ["src/screens/CustomerGoLinkScreen.tsx", "input"],
