@@ -2,7 +2,7 @@ import { Types } from 'mongoose';
 
 import { buildReferralAttributionRepairedOutboxDoc } from '../quest-task-engine/referral-phone-verified-recovery';
 import { MergedAccountUnresolvedError } from './merged-account';
-import { hasMergePointer, NOT_MERGED } from './merged-account-lock';
+import { hasMergePointer } from './merged-account-lock';
 import {
   openedBeforeJoining,
   resolveReferralAttribution,
@@ -49,7 +49,8 @@ import { NO_INVITER_YET, recordInviterIfUnset } from './referral-claim-settle';
  * (#9000). The walk follows each inviter through merges, so it never meets a
  * closed friend: a loop back through one reads as clear, and the write would
  * land on the closed row. The read leaves closed friends out before it applies
- * the pass's limit. Nothing is ever written to them, so each night would read
+ * the pass's limit, whatever their pointer holds ({@link NO_MERGE_POINTER}).
+ * Nothing is ever written to them, so each night would read
  * the same ones again, and enough of them would fill every pass and hide the
  * open friends behind them. One that still arrives is counted as examined and
  * skipped.
@@ -161,6 +162,17 @@ export interface ReferralReconcileSummary {
 const DEFAULT_LIMIT = 500;
 
 /**
+ * The friends read's "no merge pointer" condition (#9000): absent or null,
+ * never an array. `NOT_MERGED` alone also matches an array that holds null,
+ * which `hasMergePointer` reads as a pointer: that friend would pass the read,
+ * be skipped after the limit, and keep its place every night. An empty array
+ * never matches null. `MongoReferralReconcileAdapter` reads with it too.
+ */
+export const NO_MERGE_POINTER = {
+  merged_into_user_id: { $eq: null, $not: { $type: 'array' } },
+} as const;
+
+/**
  * How many invitation records one pass will read.
  *
  * Far above the real number: there is one row per friend who arrived on a link
@@ -238,7 +250,7 @@ export async function reconcileReferralAttribution(
         .find({
           _id: { $in: candidateIds },
           $or: NO_INVITER_YET,
-          ...NOT_MERGED,
+          ...NO_MERGE_POINTER,
         })
         .limit(input.limit ?? DEFAULT_LIMIT)
         .lean()

@@ -84,9 +84,11 @@ describe('MongoReferralReconcileAdapter loop guard calls', () => {
   /*
    * The repair never writes to a closed (merged) account (#9000, CodeRabbit
    * on #9003 round 4), so the read leaves every member holding a merge
-   * pointer out before the limit: `merged_into_user_id: null` matches only a
-   * stored null or no pointer. Otherwise they would hold the same places
-   * every night and hide the open friends behind them.
+   * pointer out before the limit: a stored null or no pointer, never an
+   * array (`{ field: null }` alone matches an array that holds null; round 5,
+   * proved on a real server in referral-reconcile.merged-window.mongo.spec).
+   * Otherwise they would hold the same places every night and hide the open
+   * friends behind them.
    */
   it('leaves merged members out before the limit', async () => {
     const ids = [1, 2].map(() => new Types.ObjectId());
@@ -111,7 +113,7 @@ describe('MongoReferralReconcileAdapter loop guard calls', () => {
         {
           _id: { $in: ids },
           $or: NO_INVITER_YET,
-          merged_into_user_id: null,
+          merged_into_user_id: { $eq: null, $not: { $type: 'array' } },
         },
       ],
       ['limit', 10],

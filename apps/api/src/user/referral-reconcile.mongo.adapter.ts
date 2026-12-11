@@ -25,13 +25,13 @@ import {
 } from 'src/quest-task-engine/schemas/quest-outbox.schema';
 
 import { storedObjectId } from './merged-account';
-import { NOT_MERGED } from './merged-account-lock';
 import type { InviterRow } from './referral-chain';
 import { NO_INVITER_YET } from './referral-claim-settle';
 import {
   type ReferralMemberStep,
   recordReferralMemberStep,
 } from './referral-member-step';
+import { NO_MERGE_POINTER } from './referral-reconcile';
 import {
   type ReconcileFriendState,
   type ReconcileUserCandidate,
@@ -104,13 +104,14 @@ export class MongoReferralReconcileAdapter extends ReferralReconcilePort {
     limit: number,
   ): Promise<ReconcileUserCandidate[]> {
     if (!this.userModel || candidateIds.length === 0) return [];
-    // A closed (merged) member is left out before the limit (#9000). The
-    // repair never writes to one, so it would hold the same place every night.
+    // A closed (merged) member is left out before the limit (#9000), whatever
+    // its pointer holds (`NO_MERGE_POINTER`). The repair never writes to one,
+    // so it would hold the same place every night.
     const rows = (await this.userModel
       .find({
         _id: { $in: candidateIds },
         $or: NO_INVITER_YET,
-        ...NOT_MERGED,
+        ...NO_MERGE_POINTER,
       })
       .limit(limit)
       .lean()

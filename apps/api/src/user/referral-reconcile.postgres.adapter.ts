@@ -123,8 +123,9 @@ export class PostgresReferralReconcileAdapter extends ReferralReconcilePort {
       Number.isFinite(limit) && limit > 0
         ? pgSql`LIMIT ${Math.trunc(limit)}`
         : empty;
-    // A closed (merged) member is left out before the LIMIT (#9000), as
-    // MongoDB's `NOT_MERGED` does: an id or a pointer the import kept raw.
+    // A closed (merged) member is left out before the LIMIT (#9000), as the
+    // MongoDB read's `NO_MERGE_POINTER` does: an id, or any pointer the import
+    // kept raw (an array included).
     // The repair never writes to one, so it would hold the same place every
     // night.
     const rows = await this.prisma.$queryRaw<UserRow[]>(

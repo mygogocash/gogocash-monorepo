@@ -50,7 +50,12 @@
               }
             ]
           },
-          "merged_into_user_id": null
+          "merged_into_user_id": {
+            "$eq": null,
+            "$not": {
+              "$type": "array"
+            }
+          }
         },
         "limit": 500,
         "sort": null,

@@ -945,10 +945,12 @@ describe('referral reconciliation > a friend whose account was merged into anoth
     await reconcileReferralAttribution(d, { apply: false, now: NOW });
 
     expect(d.userModel.find).toHaveBeenCalledTimes(1);
+    // Spelled out, not imported: CI runs no real MongoDB, so this pin is what
+    // keeps the array guard there (referral-reconcile.merged-window.mongo.spec).
     expect(d.userModel.find).toHaveBeenCalledWith(
       expect.objectContaining({
         $or: NO_INVITER_YET,
-        merged_into_user_id: null,
+        merged_into_user_id: { $eq: null, $not: { $type: 'array' } },
       }),
     );
   });
