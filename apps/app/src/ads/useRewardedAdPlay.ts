@@ -112,6 +112,41 @@ const PENDING_GRANT_RECHECKS_MS: readonly number[] = [15_000, 45_000];
 const NO_PENDING: ReadonlySet<string> = new Set();
 const NO_OFFERS: readonly RewardedAdsDoubleOffer[] = [];
 
+/**
+ * Ads started on any card (Home and the Quest tab are separate hook
+ * instances), daily and double alike. A newer ad reports for itself, so an
+ * older pending ad's late re-check stays quiet once this has moved on.
+ */
+let adPlaysStarted = 0;
+
+/** A watched daily ad whose points the server had not shown when its toast went up. */
+type PendingGrant = {
+  /** The bonus total right after it; null when that read failed or the server sent none. */
+  earnedPoints: number | null;
+  /** Who watched it: a re-check reads and speaks only for this account. */
+  identity: MobileSessionIdentity;
+  /** Its number in `adPlaysStarted`. */
+  play: number;
+  /** When its play started. */
+  sinceMs: number;
+};
+
+/**
+ * The re-check may say the pending ad's points landed only when no ad has
+ * started since, on any card, and the status shows a grant since it started.
+ * A double moves `lastGrantAt` too, so when both reads carry the bonus total
+ * (daily ads only) it must also have grown.
+ */
+function pendingGrantLanded(
+  next: RewardedAdsStatusResponse,
+  pending: PendingGrant,
+): boolean {
+  if (adPlaysStarted !== pending.play) return false;
+  if (!grantLooksNew(next, pending.sinceMs)) return false;
+  if (pending.earnedPoints === null || next.earnedPoints === undefined) return true;
+  return next.earnedPoints > pending.earnedPoints;
+}
+
 function sameOffers(
   a: readonly RewardedAdsDoubleOffer[],
   b: readonly RewardedAdsDoubleOffer[],
@@ -208,8 +243,8 @@ export function useRewardedAdPlay(
   const [unavailable, setUnavailable] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  /** When the last watched-but-unconfirmed ad started; null when none is awaited. */
-  const [pendingGrantSince, setPendingGrantSince] = useState<number | null>(null);
+  /** The last watched-but-unconfirmed ad; null when none is awaited. */
+  const [pendingGrant, setPendingGrant] = useState<PendingGrant | null>(null);
   const [doubleOffers, setDoubleOffers] = useState<readonly RewardedAdsDoubleOffer[]>(NO_OFFERS);
   const [doublePlayingKey, setDoublePlayingKey] = useState<string | null>(null);
   const [doublePendingKeys, setDoublePendingKeys] = useState<ReadonlySet<string>>(NO_PENDING);
@@ -263,7 +298,6 @@ export function useRewardedAdPlay(
     // A new member (or none) never sees the last member's offers or pending state.
     setDoubleOffers(NO_OFFERS);
     setDoublePendingKeys(NO_PENDING);
-    setPendingGrantSince(null);
     if (!playable) {
       setRemainingToday(null);
       setUnavailable(false);
@@ -275,10 +309,14 @@ export function useRewardedAdPlay(
   }, [identity, loadStatus, playable]);
 
   // Bonus points belong to the account: a new member (or none) never sees the last
-  // member's total, while a token refresh for the same member keeps it on
-  // screen until the next status answers.
+  // member's total, unconfirmed ad or busy card (their play's own cleanup skips
+  // another member), while a token refresh for the same member keeps all of it.
   useEffect(() => {
     setEarnedPoints(null);
+    setPendingGrant(null);
+    setPlaying(false);
+    setConfirming(false);
+    setDoublePlayingKey(null);
   }, [userId]);
 
   // Card shown: once per mount, the first time the member can act on the card
@@ -308,20 +346,25 @@ export function useRewardedAdPlay(
   // A watched ad whose points the server had not shown when its toast went up:
   // look again a little later and say so if they landed. After the last look
   // it stops; the card's own numbers follow every read either way.
+  // Keyed on the pending ad, not the session, so a token refresh keeps the
+  // looks; each one reads with the current token.
   useEffect(() => {
-    if (pendingGrantSince === null || !identity) return;
-    const started = identity;
+    if (pendingGrant === null) return;
     let done = false;
     const timers = PENDING_GRANT_RECHECKS_MS.map((delayMs, index) =>
       setTimeout(() => {
-        void loadStatus(started, loadGen.current, { quiet: true }).then((next) => {
-          if (done || !isDailyBonusIdentityCurrent(identityRef.current, started)) return;
-          if (next && grantLooksNew(next, pendingGrantSince)) {
+        const current = identityRef.current;
+        if (done || !current || !isDailyBonusIdentityCurrent(current, pendingGrant.identity)) return;
+        void loadStatus(current, loadGen.current, { quiet: true }).then((next) => {
+          if (done || !isDailyBonusIdentityCurrent(identityRef.current, pendingGrant.identity)) return;
+          if (next && pendingGrantLanded(next, pendingGrant)) {
             done = true;
-            setPendingGrantSince(null);
+            setPendingGrant(null);
             showDailyBonusToast(dailyBonusMintedToast(next.pointsPerAd, next.remainingToday));
-          } else if (index === PENDING_GRANT_RECHECKS_MS.length - 1) {
-            setPendingGrantSince(null);
+          } else if (adPlaysStarted !== pendingGrant.play || index === PENDING_GRANT_RECHECKS_MS.length - 1) {
+            // A newer ad reports for itself; after the last look, stop.
+            done = true;
+            setPendingGrant(null);
           }
         });
       }, delayMs),
@@ -330,7 +373,7 @@ export function useRewardedAdPlay(
       done = true;
       timers.forEach(clearTimeout);
     };
-  }, [identity, loadStatus, pendingGrantSince, showDailyBonusToast]);
+  }, [loadStatus, pendingGrant, showDailyBonusToast]);
 
   const onWatch = useCallback(async () => {
     if (inFlight.current || !playable) return;
@@ -345,7 +388,8 @@ export function useRewardedAdPlay(
     inFlight.current = true;
     setPlaying(true);
     // This ad reports for itself; an older unconfirmed one stops looking.
-    setPendingGrantSince(null);
+    const play = ++adPlaysStarted;
+    setPendingGrant(null);
     const startedAtMs = Date.now();
     const stillOwner = () =>
       isDailyBonusIdentityCurrent(identityRef.current, started);
@@ -377,11 +421,16 @@ export function useRewardedAdPlay(
       });
       if (!stillOwner()) return;
       trackRewardedAdOutcome(funnel, rewardedAdOutcomeForPlay(result));
-      await loadStatus(started, loadGen.current);
+      const after = await loadStatus(started, loadGen.current);
       if (!stillOwner()) return;
       showDailyBonusToast(dailyBonusToastForPlay(result));
       if (!result.minted && result.reason === "reconciliation_pending") {
-        setPendingGrantSince(startedAtMs);
+        setPendingGrant({
+          earnedPoints: after?.earnedPoints ?? null,
+          identity: started,
+          play,
+          sinceMs: startedAtMs,
+        });
       }
     } catch (error) {
       if (!stillOwner()) return;
@@ -423,6 +472,8 @@ export function useRewardedAdPlay(
       inFlight.current = true;
       setPlaying(true);
       setDoublePlayingKey(key);
+      // A double is a newer ad too: an unconfirmed daily ad stops claiming grants.
+      adPlaysStarted += 1;
       const stillOwner = () =>
         isDailyBonusIdentityCurrent(identityRef.current, started);
       try {

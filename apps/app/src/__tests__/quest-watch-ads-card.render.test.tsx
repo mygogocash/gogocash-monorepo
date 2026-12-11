@@ -222,6 +222,93 @@ describe("Quest tab > Watch ads card (#4000)", () => {
     expect(screen.getByLabelText("Watch ads, get bonus points, 40 bonus points, 2 left today")).toBeTruthy();
   });
 
+  it("given Home's ad is still unconfirmed > when the member then watches one here > then only this play says points were added, never Home's late re-check too", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.status = { remainingToday: 3, dailyCap: 5, lastGrantAt: null, pointsPerAd: 10, earnedPoints: 30 };
+    // Home's ad: AdMob's callback never reaches the server.
+    ads.client.show.mockImplementationOnce(async () => ({ outcome: "rewarded" as const, grantId: "grant-1" }));
+    // This card's ad pays during the ad, and the bonus total grows.
+    ads.client.show.mockImplementationOnce(async () => {
+      api.status = { ...api.status, lastGrantAt: new Date().toISOString(), remainingToday: 2, earnedPoints: 40 };
+      return { outcome: "rewarded" as const, grantId: "grant-2" };
+    });
+    withProviders(
+      createElement(
+        "div",
+        {},
+        createElement(DailyBonusSection, { client: ads.client, enabled: true }),
+        createElement(QuestTasksSheet, { onGo: vi.fn(), sample: false, tasks: [] }),
+      ),
+    );
+    const card = await screen.findByLabelText(CARD);
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "Watch now" }));
+    expect(await screen.findByText("Still checking your bonus points")).toBeTruthy();
+    fireEvent.click(card);
+    expect(await screen.findByText("+10 bonus points added")).toBeTruthy();
+    // That toast goes after 6 s; Home's first quiet re-check runs at 15 s.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(16_000);
+    });
+    expect(screen.queryByText("+10 bonus points added")).toBeNull();
+  });
+
+  it("given a token refresh while an ad is unconfirmed > then the quiet re-check still runs and says when the points land", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.status = { remainingToday: 3, dailyCap: 5, lastGrantAt: null, pointsPerAd: 10, earnedPoints: 30 };
+    ads.client.show.mockImplementation(async () => ({ outcome: "rewarded" as const, grantId: "grant-1" }));
+    const view = renderQuestTasks();
+    const card = await screen.findByLabelText(CARD);
+    await act(async () => {});
+    fireEvent.click(card);
+    expect(await screen.findByText("Still checking your bonus points")).toBeTruthy();
+    auth.session = { _id: "member-1", access_token: "refreshed-token" };
+    view.rerender(
+      createElement(
+        QueryClientProvider,
+        { client: new QueryClient() },
+        createElement(ToastProvider, {}, createElement(QuestTasksSheet, { onGo: vi.fn(), sample: false, tasks: [] })),
+      ),
+    );
+    await act(async () => {});
+    api.status = { ...api.status, lastGrantAt: new Date().toISOString(), remainingToday: 2, earnedPoints: 40 };
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000);
+    });
+    expect(within(await screen.findByTestId("toast-pill")).getByText("+10 bonus points added")).toBeTruthy();
+  });
+
+  it("given another member signs in while an ad is being confirmed > then their card is not left checking", async () => {
+    api.status = { remainingToday: 3, dailyCap: 5, lastGrantAt: null, pointsPerAd: 10, earnedPoints: 30 };
+    let afterAd = false;
+    ads.client.show.mockImplementation(async () => {
+      afterAd = true;
+      return { outcome: "rewarded" as const, grantId: "grant-1" };
+    });
+    // The first member's read after the ad never answers.
+    api.get.mockImplementation(async (path: string) => {
+      if (path !== STATUS_PATH) throw new Error(`unexpected GET ${path}`);
+      if (afterAd && auth.session?._id === "member-1") return new Promise(() => undefined);
+      return api.status;
+    });
+    const view = renderQuestTasks();
+    const card = await screen.findByLabelText(CARD);
+    await act(async () => {});
+    fireEvent.click(card);
+    expect(await screen.findByText("Checking your points…")).toBeTruthy();
+    auth.session = { _id: "member-2", access_token: "member-2-token" };
+    view.rerender(
+      createElement(
+        QueryClientProvider,
+        { client: new QueryClient() },
+        createElement(ToastProvider, {}, createElement(QuestTasksSheet, { onGo: vi.fn(), sample: false, tasks: [] })),
+      ),
+    );
+    await act(async () => {});
+    await waitFor(() => expect(screen.queryByText("Checking your points…")).toBeNull());
+    expect(screen.getByLabelText(CARD).getAttribute("aria-disabled")).not.toBe("true");
+  });
+
   it("given one bonus point > then the pill says it in the singular", async () => {
     api.status = { remainingToday: 3, dailyCap: 5, lastGrantAt: null, pointsPerAd: 1, earnedPoints: 1 };
     renderQuestTasks();

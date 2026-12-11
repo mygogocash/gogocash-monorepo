@@ -238,6 +238,50 @@ describe("playRewardedAd > waiting for the server to confirm a watched ad", () =
     expect(api.getStatus).toHaveBeenCalledTimes(3);
   });
 
+  it("treats a failed first read after a watched ad as no answer yet, and keeps looking", async () => {
+    const api = sessionApi([new Error("network down"), { lastGrantAt: now() }]);
+    await expect(
+      playRewardedAd({
+        api,
+        client: client(),
+        userId: "user-1",
+        adUnitId: "ca-app-pub-test/1",
+        confirmRetryDelaysMs: delays,
+        wait: async () => undefined,
+      }),
+    ).resolves.toMatchObject({ minted: true });
+    expect(api.getStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports a watched ad as pending, never as an error, when every read fails", async () => {
+    const api = sessionApi([new Error("network down")]);
+    await expect(
+      playRewardedAd({
+        api,
+        client: client(),
+        userId: "user-1",
+        adUnitId: "ca-app-pub-test/1",
+        confirmRetryDelaysMs: delays,
+        wait: async () => undefined,
+      }),
+    ).resolves.toEqual({ minted: false, reason: "reconciliation_pending", permitId: "permit-1" });
+    expect(api.getStatus).toHaveBeenCalledTimes(4);
+  });
+
+  it("still fails when the read after an ad that was not watched fails", async () => {
+    const api = sessionApi([new Error("network down")]);
+    await expect(
+      playRewardedAd({
+        api,
+        client: client({ show: vi.fn(async () => ({ outcome: "dismissed_early" as const })) }),
+        userId: "user-1",
+        adUnitId: "ca-app-pub-test/1",
+        confirmRetryDelaysMs: delays,
+        wait: async () => undefined,
+      }),
+    ).rejects.toThrow("network down");
+  });
+
   it.each(["dismissed_early", "no_fill"] as const)(
     "does not wait after a %s outcome: nothing is on its way",
     async (outcome) => {

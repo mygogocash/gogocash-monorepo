@@ -114,11 +114,18 @@ export async function playRewardedAd(input: {
     permitId: permit.permitId,
   });
   input.onAdFinished?.(outcome.outcome);
-  let status = await input.api.getStatus();
-  if (outcome.outcome === "rewarded") {
+  const watched = outcome.outcome === "rewarded";
+  let status: RewardedAdsStatusResponse | null = null;
+  try {
+    status = await input.api.getStatus();
+  } catch (error) {
+    // A watched ad is not a failed ad when one read fails: look again below.
+    if (!watched) throw error;
+  }
+  if (watched) {
     const wait = input.wait ?? waitMs;
     for (const delayMs of input.confirmRetryDelaysMs ?? []) {
-      if (grantLooksNew(status, startedAtMs) || input.isAbandoned?.()) break;
+      if ((status && grantLooksNew(status, startedAtMs)) || input.isAbandoned?.()) break;
       await wait(delayMs);
       if (input.isAbandoned?.()) break;
       try {
@@ -128,7 +135,7 @@ export async function playRewardedAd(input: {
       }
     }
   }
-  if (grantLooksNew(status, startedAtMs)) {
+  if (status && grantLooksNew(status, startedAtMs)) {
     return {
       minted: true,
       remainingToday: status.remainingToday,

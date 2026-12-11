@@ -74,7 +74,11 @@ closes, so the Daily Bonus play reads the status again after 1.5, 2 and 3 s
 (`REWARDED_AD_CONFIRM_RETRY_DELAYS_MS`; the double-reward play opts out) while
 the card says "Checking your points…". Still unconfirmed, the toast says the
 points are being checked, and two quiet re-reads at 15 and 45 s show "+N bonus
-points added" if the grant lands.
+points added" if the grant lands. They say so only while no newer ad (daily or
+double, on either card) has started, and only if the bonus total, which counts
+daily ads and never doubles, has grown, since `lastGrantAt` moves for a double
+too. A failed read after a watched ad counts as no answer yet, never as a
+failed ad.
 
 ## Daily Bonus card (#2310)
 
