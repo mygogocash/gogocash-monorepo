@@ -913,6 +913,7 @@ function PdpaDataRightsSection({ rights }: { rights: AccountDataRights }) {
     deletionManageLink,
     deletionPending,
     deletionScheduledFor,
+    deletionSending,
     exportPending,
     requestAccountDeletion,
     sectionReady,
@@ -987,10 +988,13 @@ function PdpaDataRightsSection({ rights }: { rights: AccountDataRights }) {
                 "You can keep your account by cancelling before then.",
               )}`}
             </Text>
+            {/* Waits for a deletion request's answer (#9048 review). */}
             <Pressable
               accessibilityRole="button"
-              accessibilityState={{ disabled: cancelPending }}
-              disabled={cancelPending}
+              accessibilityState={{
+                disabled: cancelPending || deletionSending,
+              }}
+              disabled={cancelPending || deletionSending}
               onPress={() => {
                 void cancelScheduledDeletion();
               }}
@@ -1131,12 +1135,14 @@ function PdpaDataRightsSection({ rights }: { rights: AccountDataRights }) {
             accessibilityState={{
               disabled:
                 deletionPending ||
+                cancelPending ||
                 deletionCheckPending ||
                 !sectionReady ||
                 !deletionConfirmed,
             }}
             disabled={
               deletionPending ||
+              cancelPending ||
               deletionCheckPending ||
               !sectionReady ||
               !deletionConfirmed

@@ -1,5 +1,5 @@
-import { createElement } from "react";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { createElement, type ReactNode } from "react";
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { Linking } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -62,6 +62,7 @@ vi.mock("@mobile/auth/useMobileSessionSnapshot", () => ({
   useMobileSessionSnapshot: () => session,
 }));
 
+import { useAccountDataRights } from "@mobile/account/useAccountDataRights";
 import { ApiError } from "@mobile/api/client";
 import {
   REMEMBERED_SIGN_IN_STORAGE_KEY,
@@ -630,5 +631,167 @@ describe("Account Settings · export and deletion with one owner for both widths
       finishExport({});
     });
     expect(screen.getByRole("button", { name: "Download my data first" }).getAttribute("aria-disabled")).not.toBe("true");
+  });
+
+  /*
+   * #9048 review (CodeRabbit, two Minor findings): one change to the deletion
+   * is on its way to the server at a time, so the server takes Keep and a
+   * deletion in the order they were pressed; and keeping the account while a
+   * sign-out is still on its way ends the delete step.
+   */
+  describe("one deletion change on its way at a time", () => {
+    function pagesAround({ children }: { children: ReactNode }) {
+      return createElement(ThemeProvider, {}, createElement(LocaleProvider, {}, createElement(ToastProvider, {}, children)));
+    }
+
+    it("delete > given a deletion on its way > Keep waits for its answer at both widths, then cancels it", async () => {
+      let answerDeletion: (value: unknown) => void = () => {};
+      clientPost.mockImplementation((path: string) =>
+        path === "/user/account-deletion"
+          ? new Promise((resolve) => {
+              answerDeletion = resolve;
+            })
+          : Promise.resolve({}),
+      );
+      mockLogout.mockImplementation(() => new Promise(() => {}));
+      serve({ scheduledFor });
+      screenSize.width = 1280;
+      const view = await renderSettings();
+      await openWideConfirmStep("DELETE");
+      fireEvent.click(screen.getByRole("button", { name: "Permanently delete my account" }));
+      await waitFor(() => expect(clientPost).toHaveBeenCalledTimes(1));
+
+      const wideKeep = screen.getByRole("button", { name: "Keep my account" });
+      expect(wideKeep.getAttribute("aria-disabled")).toBe("true");
+      fireEvent.click(wideKeep);
+      await resizeTo(view, 390);
+      const phoneKeep = screen.getByRole("button", { name: "Keep account" });
+      expect(phoneKeep.getAttribute("aria-disabled")).toBe("true");
+      fireEvent.click(phoneKeep);
+      await act(async () => {});
+      expect(clientPost).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        answerDeletion({ deletionScheduledFor: scheduledFor });
+      });
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Keep account" }).getAttribute("aria-disabled")).not.toBe("true"),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Keep account" }));
+      expect(await screen.findByText("Your account will not be deleted.")).toBeTruthy();
+      expect(clientPost.mock.calls.map(([path]) => path)).toEqual(["/user/account-deletion", "/user/account-deletion/cancel"]);
+      expect(screen.queryByText("Permanently deleted on 16 Nov 2026")).toBeNull();
+    });
+
+    it("delete > given a deletion request that failed > Keep opens again", async () => {
+      clientPost.mockImplementation((path: string) =>
+        path === "/user/account-deletion" ? Promise.reject(new Error("offline")) : Promise.resolve({}),
+      );
+      serve({ scheduledFor });
+      screenSize.width = 1280;
+      await renderSettings();
+      await openWideConfirmStep("DELETE");
+      fireEvent.click(screen.getByRole("button", { name: "Permanently delete my account" }));
+      expect(await screen.findByText("Could not complete your request. Please try again.")).toBeTruthy();
+
+      const keep = screen.getByRole("button", { name: "Keep my account" });
+      expect(keep.getAttribute("aria-disabled")).not.toBe("true");
+      fireEvent.click(keep);
+      expect(await screen.findByText("Your account will not be deleted.")).toBeTruthy();
+    });
+
+    it("delete > given Keep my account on its way > the wide page's delete waits for it", async () => {
+      let answerCancel: (value: unknown) => void = () => {};
+      clientPost.mockImplementation((path: string) =>
+        path === "/user/account-deletion/cancel"
+          ? new Promise((resolve) => {
+              answerCancel = resolve;
+            })
+          : Promise.resolve({}),
+      );
+      serve({ scheduledFor });
+      screenSize.width = 1280;
+      await renderSettings();
+      await openWideConfirmStep("DELETE");
+      fireEvent.click(screen.getByRole("button", { name: "Keep my account" }));
+      await waitFor(() => expect(clientPost).toHaveBeenCalledTimes(1));
+
+      const wideDelete = screen.getByRole("button", { name: "Permanently delete my account" });
+      expect(wideDelete.getAttribute("aria-disabled")).toBe("true");
+      fireEvent.click(wideDelete);
+      await act(async () => {});
+      expect(clientPost).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        answerCancel({});
+      });
+      expect(await screen.findByText("Your account will not be deleted.")).toBeTruthy();
+      expect(clientPost).toHaveBeenCalledTimes(1);
+      expect(screen.queryByLabelText("Type DELETE to confirm")).toBeNull();
+    });
+
+    it("delete > given Keep account pressed while sign-out is on its way > the delete step and its typed word go at both widths", async () => {
+      clientPost.mockImplementation(async (path: string) =>
+        path === "/user/account-deletion" ? { deletionScheduledFor: "2027-01-10T10:00:00.000Z" } : {},
+      );
+      mockLogout.mockImplementation(() => new Promise(() => {}));
+      const view = await renderSettings();
+      await deleteOnPhone();
+      fireEvent.click(await screen.findByRole("button", { name: "Keep account" }));
+      expect(await screen.findByText("Your account will not be deleted.")).toBeTruthy();
+      expect(screen.queryByTestId("delete-guide-screen")).toBeNull();
+      expect(screen.getByTestId("settings-guide-screen")).toBeTruthy();
+      expect(screen.queryByText("Permanently deleted on 10 Jan 2027")).toBeNull();
+
+      await resizeTo(view, 1280);
+      expect(screen.queryByLabelText("Type DELETE to confirm")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Keep my account" })).toBeNull();
+    });
+
+    // The pages shut the other button; the hook refuses the overlap too, so a
+    // replayed or programmatic press cannot slip past a guard that is only visual.
+    it("hook > given a deletion on its way > Keep called anyway sends nothing", async () => {
+      clientPost.mockImplementation((path: string) =>
+        path === "/user/account-deletion" ? new Promise(() => {}) : Promise.resolve({}),
+      );
+      const { result } = renderHook(() => useAccountDataRights(), { wrapper: pagesAround });
+      await act(async () => {
+        await result.current.requestAccountDeletion();
+      });
+      act(() => {
+        result.current.setDeletionConfirmText("DELETE");
+      });
+      act(() => {
+        void result.current.requestAccountDeletion();
+      });
+      await waitFor(() => expect(clientPost).toHaveBeenCalledTimes(1));
+
+      await act(async () => {
+        await result.current.cancelScheduledDeletion();
+      });
+      expect(clientPost).toHaveBeenCalledTimes(1);
+    });
+
+    it("hook > given Keep on its way > a deletion called anyway sends nothing", async () => {
+      clientPost.mockImplementation((path: string) =>
+        path === "/user/account-deletion/cancel" ? new Promise(() => {}) : Promise.resolve({}),
+      );
+      const { result } = renderHook(() => useAccountDataRights(), { wrapper: pagesAround });
+      await act(async () => {
+        await result.current.requestAccountDeletion();
+      });
+      act(() => {
+        result.current.setDeletionConfirmText("DELETE");
+      });
+      act(() => {
+        void result.current.cancelScheduledDeletion();
+      });
+      await waitFor(() => expect(clientPost).toHaveBeenCalledTimes(1));
+
+      await act(async () => {
+        await result.current.requestAccountDeletion();
+      });
+      expect(clientPost).toHaveBeenCalledTimes(1);
+    });
   });
 });

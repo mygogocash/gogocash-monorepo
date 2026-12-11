@@ -86,8 +86,8 @@ export type SettingsGuideProps = {
   /** Consent to GoGoCash deals and news (promotional updates and pushes). */
   promos: ChannelRowState & { onToggle(next: boolean): void };
   push: PushRowState & { onPress(): void };
-  /** A deletion already set: its date in words, and keeping the account. */
-  scheduled: { date: string; onKeep(): void; pending: boolean } | null;
+  /** A deletion already set: its date in words, and keeping the account (shut while a deletion request is on its way). */
+  scheduled: { date: string; disabled?: boolean; onKeep(): void; pending: boolean } | null;
   /** Resolves true once every session was signed out. */
   signOut: { onConfirm(): Promise<boolean>; pending: boolean };
 };
@@ -116,7 +116,7 @@ function ScheduledCard({ scheduled }: { scheduled: NonNullable<SettingsGuideProp
           </GText>
         </View>
       </View>
-      <GuideButton label={tc(COPY.keepAccount)} loading={scheduled.pending} onPress={scheduled.onKeep} />
+      <GuideButton disabled={scheduled.disabled} label={tc(COPY.keepAccount)} loading={scheduled.pending} onPress={scheduled.onKeep} />
     </View>
   );
 }
