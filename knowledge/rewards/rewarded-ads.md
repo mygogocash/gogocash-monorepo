@@ -21,7 +21,23 @@ https://www.gstatic.com/admob/reward/verifier-keys.json (cache ≤ 24h).
 
 A session JWT mints nothing. Invalid signatures are 400. Quota / already
 consumed / kill-switch-off return **200 with no mint** so Google does not
-retry-storm (five retries at one-second intervals).
+retry-storm (five retries at one-second intervals). A signed callback with no
+`custom_data` or `user_id` is also 200 with no mint (`reason: "no_permit"`):
+that is the shape of the AdMob console's Verify URL check, which must pass
+before SSV setup can finish. Every refused callback logs
+`rewarded_ads_ssv_refused code=<code>`; a permit-less one logs
+`rewarded_ads_ssv_no_permit`.
+
+`ADMOB_REWARDED_AD_UNIT_IDS` (#3550) limits the mint to our ad units, because a
+valid signature proves only that Google sent the callback: another publisher
+can point its own ad unit's SSV URL at ours and pass one of our permits.
+Google's `ad_unit` parameter is the bare unit number (`9016380623`), not the
+console's `ca-app-pub-…/9016380623`, so both sides compare on that unit number
+and either form may be listed. Unset = not enforced. Any other entry, even one
+that ends in a real unit number, still turns the check on and matches nothing.
+A foreign unit is refused
+with code `foreign_ad_unit`. Until 11 Dec 2026 the comparison was exact, so the
+documented `ca-app-pub-…/…` form refused every real callback.
 
 ## Permit
 
@@ -128,8 +144,13 @@ at `https://gogocash.co/app-ads.txt`. Android app verification already reads
 Verified. iOS may sit on "Requires review" for up to 7 days after the store
 link. Do not add a second publisher line.
 
-SSV callback `https://api.gogocash.co/ads/rewarded/ssv` stays unset until
-production is past the ads API. Mint stays fail-closed until then.
+Minting needs the SSV callback URL `https://api.gogocash.co/ads/rewarded/ssv`
+on both rewarded ad units in the AdMob console: Apps, the app, Ad units, the
+unit, Advanced settings, Edit beside "Server-side verification", "Set up and
+verify callback URL", Verify URL (leave User ID and Custom data empty), "Use
+verified URL", Save (support.google.com/admob/answer/9603226). Without it
+Google never calls the API: the ad plays to the end, the permit holds one of
+the day's slots until it expires after 15 minutes, and nothing mints.
 
 ## Kill switch
 

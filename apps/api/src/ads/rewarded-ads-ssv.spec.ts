@@ -108,6 +108,86 @@ describe('AdMob SSV verification', () => {
     ).toThrow(RewardedAdsSsvError);
   });
 
+  describe('a signed callback that carries no permit', () => {
+    // The AdMob console's "Verify URL" check must pass before SSV setup can
+    // finish (support.google.com/admob/answer/9603226), and Google expects
+    // HTTP 200. Its User ID and Custom data fields are optional, so the check
+    // can arrive signed but with neither.
+    function caughtFrom(run: () => unknown): RewardedAdsSsvError {
+      try {
+        run();
+      } catch (error) {
+        if (error instanceof RewardedAdsSsvError) return error;
+        throw error;
+      }
+      throw new Error('expected a RewardedAdsSsvError');
+    }
+    const consoleCheck = {
+      ad_network: '5450213213286189855',
+      ad_unit: '1234567890',
+      reward_amount: '1',
+      reward_item: 'Reward',
+      timestamp: '1765432100000',
+      transaction_id: '123456789',
+    };
+
+    it('is no_permit, not a malformed callback, when custom_data and user_id are absent', () => {
+      const { publicKey, privateKey } = generateP256();
+      const pem = publicKey.export({ type: 'spki', format: 'pem' }).toString();
+      const query = signRewardedSsvQueryForTests({
+        privateKey,
+        keyId,
+        params: consoleCheck,
+      });
+      expect(
+        caughtFrom(() =>
+          verifyRewardedSsvCallback({
+            queryString: query,
+            publicKeyPemForKeyId: () => pem,
+          }),
+        ).code,
+      ).toBe('no_permit');
+    });
+
+    it('is no_permit when only user_id is missing', () => {
+      const { publicKey, privateKey } = generateP256();
+      const pem = publicKey.export({ type: 'spki', format: 'pem' }).toString();
+      const query = signRewardedSsvQueryForTests({
+        privateKey,
+        keyId,
+        params: { ...consoleCheck, custom_data: 'permit-1' },
+      });
+      expect(
+        caughtFrom(() =>
+          verifyRewardedSsvCallback({
+            queryString: query,
+            publicKeyPemForKeyId: () => pem,
+          }),
+        ).code,
+      ).toBe('no_permit');
+    });
+
+    it('stays invalid_signature when the signature does not verify', () => {
+      const attacker = generateP256();
+      const honestPem = generateP256()
+        .publicKey.export({ type: 'spki', format: 'pem' })
+        .toString();
+      const query = signRewardedSsvQueryForTests({
+        privateKey: attacker.privateKey,
+        keyId,
+        params: consoleCheck,
+      });
+      expect(
+        caughtFrom(() =>
+          verifyRewardedSsvCallback({
+            queryString: query,
+            publicKeyPemForKeyId: () => honestPem,
+          }),
+        ).code,
+      ).toBe('invalid_signature');
+    });
+  });
+
   it('rejects a signature produced by a different key', () => {
     const attacker = generateP256();
     const honest = generateP256();
