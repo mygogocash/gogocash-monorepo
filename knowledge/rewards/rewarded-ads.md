@@ -72,13 +72,20 @@ Requests are non-personalised. `{ outcome: "rewarded" }` is a refresh hint;
 grant. AdMob's callback usually reaches the server a moment after the ad
 closes, so the Daily Bonus play reads the status again after 1.5, 2 and 3 s
 (`REWARDED_AD_CONFIRM_RETRY_DELAYS_MS`; the double-reward play opts out) while
-the card says "Checking your points…". Still unconfirmed, the toast says the
-points are being checked, and two quiet re-reads at 15 and 45 s show "+N bonus
-points added" if the grant lands. They say so only while no newer ad (daily or
-double, on either card) has started, and only if the bonus total, which counts
-daily ads and never doubles, has grown, since `lastGrantAt` moves for a double
-too. A failed read after a watched ad counts as no answer yet, never as a
-failed ad.
+the card says "Checking your points…". It also reads the bonus total before
+the ad shows. A new `lastGrantAt` then counts only once that total grew (the
+permit is used up a moment before the points are written), and the toast's
+"+N bonus points added" is what it grew by, never `pointsPerAd`, which is
+today's rate rather than what the grant paid. Without both totals the toast
+says "Bonus points added". Still unconfirmed after the card's own refresh, the
+toast says the points are being checked, and two quiet re-reads at 15 and 45 s
+say they were added if the grant lands. They say so only while no newer ad
+(daily or double, on either card) has started, and only if the bonus total,
+which counts daily ads and never doubles, has grown past the one from before
+the ad, since `lastGrantAt` moves for a double too. A failed read after a
+watched ad counts as no answer yet, never as a failed ad, except a 404: ads
+are off and the card goes away. A status read that answers after a newer one
+never replaces the card's numbers.
 
 ## Daily Bonus card (#2310)
 

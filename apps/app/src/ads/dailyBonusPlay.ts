@@ -18,9 +18,12 @@ export type DailyBonusToast = {
   readonly variant: ToastVariant;
 };
 
-/** "+1 bonus point added", with what is left today under it. */
+/**
+ * "+1 bonus point added", with what is left today under it. The number is
+ * what the bonus total grew by; "Bonus points added" when no read can say.
+ */
 export function dailyBonusMintedToast(
-  pointsPerAd: number | undefined,
+  pointsAdded: number | undefined,
   remainingToday: number,
 ): DailyBonusToast {
   const left =
@@ -30,15 +33,15 @@ export function dailyBonusMintedToast(
           detailValues: { remaining: remainingToday },
         }
       : { detail: DAILY_BONUS_COPY.cap };
-  if (pointsPerAd === undefined) {
+  if (pointsAdded === undefined) {
     return { title: DAILY_BONUS_COPY.mintedAny, ...left, icon: "points", variant: "success" };
   }
-  if (pointsPerAd === 1) {
+  if (pointsAdded === 1) {
     return { title: DAILY_BONUS_COPY.mintedOne, ...left, icon: "points", variant: "success" };
   }
   return {
     title: DAILY_BONUS_COPY.minted,
-    titleValues: { points: pointsPerAd },
+    titleValues: { points: pointsAdded },
     ...left,
     icon: "points",
     variant: "success",
@@ -87,7 +90,7 @@ export const DAILY_BONUS_ERROR_TOAST: DailyBonusToast = {
  */
 export function dailyBonusToastForPlay(result: RewardedAdPlayResult): DailyBonusToast {
   if (result.minted) {
-    return dailyBonusMintedToast(result.pointsPerAd, result.remainingToday);
+    return dailyBonusMintedToast(result.pointsAdded, result.remainingToday);
   }
   const reason = result.reason;
   switch (reason) {

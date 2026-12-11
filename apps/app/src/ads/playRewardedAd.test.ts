@@ -1,4 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { ApiError } from "@mobile/api/client";
 
 import { playRewardedAd } from "./playRewardedAd";
 import type { RewardedAdPlatformClient } from "./rewardedAdClient.types";
@@ -17,6 +19,16 @@ function client(
     ...overrides,
   };
 }
+
+// Grant times are written against a frozen clock, so a slow run never makes them look old.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-11T10:00:00.000Z"));
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe("playRewardedAd", () => {
   it("mints only when server status shows a new grant, not the client outcome", async () => {
@@ -157,7 +169,8 @@ describe("playRewardedAd", () => {
 /** A session API whose status answers are given in order; the last one repeats. */
 function sessionApi(
   answers: ReadonlyArray<
-    { lastGrantAt: string | null; pointsPerAd?: number; remainingToday?: number } | Error
+    | { lastGrantAt: string | null; pointsPerAd?: number; remainingToday?: number; earnedPoints?: number }
+    | Error
   >,
 ) {
   let reads = 0;
@@ -181,7 +194,7 @@ const now = () => new Date().toISOString();
 describe("playRewardedAd > waiting for the server to confirm a watched ad", () => {
   const delays = [10, 20, 30] as const;
 
-  it("reads the status again after each wait until the grant shows, then reports it with what the ad paid", async () => {
+  it("reads the status again after each wait until the grant shows, then reports it, never today's rate as the amount", async () => {
     const api = sessionApi([
       { lastGrantAt: null },
       { lastGrantAt: null },
@@ -197,7 +210,7 @@ describe("playRewardedAd > waiting for the server to confirm a watched ad", () =
         confirmRetryDelaysMs: delays,
         wait,
       }),
-    ).resolves.toEqual({ minted: true, remainingToday: 3, permitId: "permit-1", pointsPerAd: 5 });
+    ).resolves.toEqual({ minted: true, remainingToday: 3, permitId: "permit-1" });
     expect(api.getStatus).toHaveBeenCalledTimes(3);
     expect(wait.mock.calls).toEqual([[10], [20]]);
   });
@@ -268,6 +281,27 @@ describe("playRewardedAd > waiting for the server to confirm a watched ad", () =
     expect(api.getStatus).toHaveBeenCalledTimes(4);
   });
 
+  it.each([
+    ["the first read", [new ApiError("Not found", 404)], 1],
+    ["a re-read", [{ lastGrantAt: null }, new ApiError("Not found", 404)], 2],
+  ] as const)(
+    "ends a watched ad when %s says ads are off (404), and reads no more: nothing will confirm it",
+    async (_, answers, reads) => {
+      const api = sessionApi(answers);
+      await expect(
+        playRewardedAd({
+          api,
+          client: client(),
+          userId: "user-1",
+          adUnitId: "ca-app-pub-test/1",
+          confirmRetryDelaysMs: delays,
+          wait: async () => undefined,
+        }),
+      ).rejects.toMatchObject({ status: 404 });
+      expect(api.getStatus).toHaveBeenCalledTimes(reads);
+    },
+  );
+
   it("still fails when the read after an ad that was not watched fails", async () => {
     const api = sessionApi([new Error("network down")]);
     await expect(
@@ -319,5 +353,78 @@ describe("playRewardedAd > waiting for the server to confirm a watched ad", () =
     ).resolves.toMatchObject({ minted: false, reason: "reconciliation_pending" });
     expect(api.getStatus).toHaveBeenCalledTimes(1);
     expect(wait).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("playRewardedAd > what a daily ad added", () => {
+  const delays = [10, 20, 30] as const;
+
+  function play(api: ReturnType<typeof sessionApi>, overrides?: Partial<RewardedAdPlatformClient>) {
+    return playRewardedAd({
+      api,
+      client: client(overrides),
+      userId: "user-1",
+      adUnitId: "ca-app-pub-test/1",
+      confirmRetryDelaysMs: delays,
+      measurePointsAdded: true,
+      wait: async () => undefined,
+    });
+  }
+
+  it("reads the total before the ad shows, and names what it grew by, never today's rate", async () => {
+    const api = sessionApi([
+      { lastGrantAt: null, earnedPoints: 30, pointsPerAd: 10 },
+      { lastGrantAt: now(), earnedPoints: 31, pointsPerAd: 10, remainingToday: 3 },
+    ]);
+    const show = vi.fn(async () => ({ outcome: "rewarded" as const, grantId: "permit-1" }));
+    await expect(play(api, { show })).resolves.toEqual({
+      minted: true,
+      remainingToday: 3,
+      permitId: "permit-1",
+      pointsAdded: 1,
+    });
+    expect(api.getStatus).toHaveBeenCalledTimes(2);
+    expect(api.getStatus.mock.invocationCallOrder[0]).toBeLessThan(show.mock.invocationCallOrder[0]);
+  });
+
+  it("keeps looking while the grant time has moved but the total has not grown yet", async () => {
+    const api = sessionApi([
+      { lastGrantAt: null, earnedPoints: 30 },
+      { lastGrantAt: now(), earnedPoints: 30 },
+      { lastGrantAt: now(), earnedPoints: 40, remainingToday: 3 },
+    ]);
+    await expect(play(api)).resolves.toEqual({
+      minted: true,
+      remainingToday: 3,
+      permitId: "permit-1",
+      pointsAdded: 10,
+    });
+    expect(api.getStatus).toHaveBeenCalledTimes(3);
+  });
+
+  it("hands a pending ad the total from before the ad, for the later re-check", async () => {
+    const api = sessionApi([{ lastGrantAt: null, earnedPoints: 30 }]);
+    await expect(play(api)).resolves.toEqual({
+      minted: false,
+      reason: "reconciliation_pending",
+      permitId: "permit-1",
+      earnedPointsBefore: 30,
+    });
+  });
+
+  it("falls back to the last read's total when the read before the ad fails", async () => {
+    const api = sessionApi([new Error("network down"), { lastGrantAt: null, earnedPoints: 30 }]);
+    await expect(play(api)).resolves.toMatchObject({
+      reason: "reconciliation_pending",
+      earnedPointsBefore: 30,
+    });
+  });
+
+  it("names no amount when the read before the ad already shows a new grant: it may hold this ad's points", async () => {
+    const api = sessionApi([
+      { lastGrantAt: now(), earnedPoints: 40 },
+      { lastGrantAt: now(), earnedPoints: 40, remainingToday: 3 },
+    ]);
+    await expect(play(api)).resolves.toEqual({ minted: true, remainingToday: 3, permitId: "permit-1" });
   });
 });

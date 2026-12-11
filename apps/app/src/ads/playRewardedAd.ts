@@ -1,3 +1,5 @@
+import { ApiError } from "@mobile/api/client";
+
 import {
   RewardedAdError,
   type RewardedAdOutcome,
@@ -16,12 +18,24 @@ export type RewardedAdPlayResult =
       minted: true;
       remainingToday: number;
       permitId: string;
-      /** What the ad paid, from the status that showed the grant; absent when the server does not say. */
-      pointsPerAd?: number;
+      /**
+       * What the ad added: how far the bonus total grew from the read before
+       * the ad to the read that showed the grant. Absent when either read
+       * lacks the total, so a toast never passes today's rate off as the
+       * amount paid.
+       */
+      pointsAdded?: number;
     }
   | {
       minted: false;
-      reason: "dismissed_early" | "no_fill" | "reconciliation_pending";
+      reason: "reconciliation_pending";
+      permitId: string;
+      /** The bonus total from before the grant, for a later read to compare; absent when no read had it. */
+      earnedPointsBefore?: number;
+    }
+  | {
+      minted: false;
+      reason: "dismissed_early" | "no_fill";
       permitId: string;
     };
 
@@ -46,6 +60,20 @@ function waitMs(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
+}
+
+/** The server answered 404: rewarded ads are off server-side. */
+export function isRewardedAdsOffError(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 404;
+}
+
+/** How far the bonus total grew between two reads; undefined unless both carry it and it grew. */
+export function bonusPointsAdded(
+  before: number | null | undefined,
+  after: number | null | undefined,
+): number | undefined {
+  if (typeof before !== "number" || typeof after !== "number") return undefined;
+  return after > before ? after - before : undefined;
 }
 
 /** The status shows a grant made since this play started (5 s of clock slack). */
@@ -77,6 +105,11 @@ export async function playRewardedAd(input: {
    * REWARDED_AD_CONFIRM_RETRY_DELAYS_MS). None by default.
    */
   confirmRetryDelaysMs?: readonly number[];
+  /**
+   * Daily bonus only: read the bonus total before the ad too. A grant then
+   * counts once the total grew past it, and the result says by how much.
+   */
+  measurePointsAdded?: boolean;
   /** True once nobody needs the answer (the member signed out): stop re-reading the status. */
   isAbandoned?: () => boolean;
   /** Tests only: the timer behind those waits. */
@@ -101,6 +134,10 @@ export async function playRewardedAd(input: {
   const permit = await input.api.requestPermit(
     input.grant ? { placementId, grant: input.grant } : { placementId },
   );
+  // Read before the ad shows, so this read cannot hold the ad's own points.
+  const before = input.measurePointsAdded
+    ? input.api.getStatus().catch(() => null)
+    : Promise.resolve(null);
   await input.client.configure({
     adUnitId,
     nonPersonalised: true,
@@ -115,41 +152,60 @@ export async function playRewardedAd(input: {
   });
   input.onAdFinished?.(outcome.outcome);
   const watched = outcome.outcome === "rewarded";
+  const baseline = await before;
+  // A read that already shows a new grant may have been answered after the
+  // ad paid, so its total is no "before".
+  const totalBefore =
+    baseline && !grantLooksNew(baseline, startedAtMs)
+      ? baseline.earnedPoints
+      : undefined;
+  // The permit is used up a moment before the points are written, so a new
+  // grant time counts only once the total grew too, when both reads carry it.
+  const showsGrant = (status: RewardedAdsStatusResponse | null): boolean =>
+    status !== null &&
+    grantLooksNew(status, startedAtMs) &&
+    (totalBefore === undefined ||
+      status.earnedPoints === undefined ||
+      status.earnedPoints > totalBefore);
   let status: RewardedAdsStatusResponse | null = null;
   try {
     status = await input.api.getStatus();
   } catch (error) {
     // A watched ad is not a failed ad when one read fails: look again below.
-    if (!watched) throw error;
+    // Ads switched off on the server still end it: nothing will confirm it.
+    if (!watched || isRewardedAdsOffError(error)) throw error;
   }
   if (watched) {
     const wait = input.wait ?? waitMs;
     for (const delayMs of input.confirmRetryDelaysMs ?? []) {
-      if ((status && grantLooksNew(status, startedAtMs)) || input.isAbandoned?.()) break;
+      if (showsGrant(status) || input.isAbandoned?.()) break;
       await wait(delayMs);
       if (input.isAbandoned?.()) break;
       try {
         status = await input.api.getStatus();
-      } catch {
+      } catch (error) {
+        if (isRewardedAdsOffError(error)) throw error;
         // A failed re-read is not a failed ad: keep the last answer and look again.
       }
     }
   }
-  if (status && grantLooksNew(status, startedAtMs)) {
+  if (status !== null && showsGrant(status)) {
+    const pointsAdded = bonusPointsAdded(totalBefore, status.earnedPoints);
     return {
       minted: true,
       remainingToday: status.remainingToday,
       permitId: permit.permitId,
-      ...(status.pointsPerAd === undefined
-        ? {}
-        : { pointsPerAd: status.pointsPerAd }),
+      ...(pointsAdded === undefined ? {} : { pointsAdded }),
     };
   }
-  if (outcome.outcome === "rewarded") {
+  if (watched) {
+    // The last read showed no grant, so its total is from before the grant too.
+    const earnedPointsBefore = totalBefore ?? status?.earnedPoints;
     return {
       minted: false,
       reason: "reconciliation_pending",
       permitId: permit.permitId,
+      ...(earnedPointsBefore === undefined ? {} : { earnedPointsBefore }),
     };
   }
   if (outcome.outcome === "no_fill") {
