@@ -585,7 +585,7 @@ describeLocalMongo(
         get(target, prop) {
           const value: unknown = Reflect.get(target, prop, target);
           if (typeof value !== 'function') return value;
-          if (prop !== 'findOne') return value.bind(target);
+          if (prop !== 'findOne' && prop !== 'find') return value.bind(target);
           return (...args: unknown[]) => {
             const query = value.apply(target, args) as {
               exec: () => Promise<unknown>;

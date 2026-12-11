@@ -41,11 +41,17 @@ export function subscribeFoldingFeature(
   }
 
   let active = true;
-  void nativeModule.getFoldingFeature().then((snapshot) => {
-    if (active) {
-      callback(normalizeSnapshot(snapshot));
-    }
-  });
+  void nativeModule
+    .getFoldingFeature()
+    .then((snapshot) => {
+      if (active) {
+        callback(normalizeSnapshot(snapshot));
+      }
+    })
+    .catch(() => {
+      // The first read is an enhancement. Without it the layout stays
+      // width-only until the listener below reports a fold.
+    });
 
   const subscription = nativeModule.addListener(
     "foldingFeatureChanged",

@@ -3649,6 +3649,7 @@ describe('WithdrawService', () => {
         .spyOn(mocks.service, 'checkWithdraw')
         .mockResolvedValue({ netAmount: 40, netAmountTHB: 1234.567 } as never);
       mocks.withdrawModel.findOne.mockReturnValue(queryResult(null));
+      mocks.withdrawModel.find.mockReturnValue(queryResult([]));
       mocks.withdrawModel.create.mockImplementation(
         async (rows: Array<Record<string, unknown>>) => [
           { _id: new Types.ObjectId(VALID_WITHDRAW_ID), ...rows[0] },
@@ -5441,6 +5442,7 @@ describe('WithdrawService', () => {
         .spyOn(mocks.service, 'checkWithdraw')
         .mockResolvedValue({ netAmount: 40, netAmountTHB: 1234.567 } as never);
       mocks.withdrawModel.findOne.mockReturnValue(queryResult(null));
+      mocks.withdrawModel.find.mockReturnValue(queryResult([]));
       mocks.withdrawModel.create.mockImplementation(
         async (rows: Array<Record<string, unknown>>) => [
           { _id: new Types.ObjectId(VALID_WITHDRAW_ID), ...rows[0] },
@@ -5625,6 +5627,400 @@ describe('WithdrawService', () => {
       expect(result.reused).toBe(true);
       expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
       expect(mocks.opsAlerts.dispatch).not.toHaveBeenCalled();
+    });
+
+    it.each(['rejected', 'returned'])(
+      '#3113 Call 4: createBankTransfer > given a re-file key account-closure:v1:2 and only a %s prior closure payout > then files fee-free under account-closure:v1:2',
+      async (priorStatus) => {
+        arrangeBankTransfer();
+        mocks.withdrawModel.find.mockImplementation(
+          (filter: Record<string, unknown>) =>
+            '$or' in filter
+              ? queryResult([
+                  {
+                    _id: new Types.ObjectId(),
+                    status: priorStatus,
+                  },
+                ])
+              : queryResult([]),
+        );
+
+        const result = await mocks.service.createBankTransfer(
+          closureDto as never,
+          VALID_USER_ID,
+          'account-closure:v1:2',
+          { accountClosure: true },
+        );
+
+        expect(result.reused).toBe(false);
+        expect(mocks.withdrawModel.create).toHaveBeenCalledTimes(1);
+        expect(mocks.withdrawModel.create.mock.calls[0][0][0]).toMatchObject({
+          idempotency_key: 'account-closure:v1:2',
+          withdraw_fee_final: 0,
+          account_closure_payout: true,
+        });
+      },
+    );
+
+    it.each([
+      'pending',
+      'awaiting_payout_details',
+      'approved',
+      'paid',
+      'completed',
+      undefined,
+      'unknown',
+    ])(
+      '#3113 Call 4: createBankTransfer > given accountClosure and a prior closure payout in %p under the member lock > then 409 ACCOUNT_CLOSURE_ALREADY_FILED and nothing is created',
+      async (blockingStatus) => {
+        arrangeBankTransfer();
+        mocks.withdrawModel.find.mockImplementation(
+          (filter: Record<string, unknown>) =>
+            '$or' in filter
+              ? queryResult([
+                  { _id: new Types.ObjectId(), status: 'rejected' },
+                  { _id: new Types.ObjectId(), status: blockingStatus },
+                ])
+              : queryResult([]),
+        );
+
+        await expect(
+          mocks.service.createBankTransfer(
+            closureDto as never,
+            VALID_USER_ID,
+            'account-closure:v1:2',
+            { accountClosure: true },
+          ),
+        ).rejects.toMatchObject({
+          status: 409,
+          response: { code: 'ACCOUNT_CLOSURE_ALREADY_FILED' },
+        });
+        expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+        expect(mocks.opsAlerts.dispatch).not.toHaveBeenCalled();
+      },
+    );
+
+    it('#3113 Call 4: createBankTransfer > given accountClosure with a non-closure idempotency key > then 400 and nothing is created', async () => {
+      arrangeBankTransfer();
+
+      await expect(
+        mocks.service.createBankTransfer(
+          closureDto as never,
+          VALID_USER_ID,
+          'idem-not-a-closure-key',
+          { accountClosure: true },
+        ),
+      ).rejects.toMatchObject({ status: 400 });
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+    });
+
+    it('#3113 Call 4: createBankTransfer > given accountClosure replay on pending account-closure:v1:2 > replays before the blocking-closure check', async () => {
+      arrangeBankTransfer();
+      mocks.withdrawModel.findOne.mockReturnValue(
+        queryResult({
+          _id: new Types.ObjectId(VALID_WITHDRAW_ID),
+          status: 'pending',
+          idempotency_key: 'account-closure:v1:2',
+          idempotency_effect_hash: effectHash({
+            account_name: 'Alice',
+            account_number: '0012345678',
+            amount_net: 1234.56,
+            bank_name: 'KBANK',
+            coupon_code: null,
+            currency: 'THB',
+          }),
+        }),
+      );
+      mocks.withdrawModel.find.mockReturnValue(
+        queryResult([
+          { _id: new Types.ObjectId(VALID_WITHDRAW_ID), status: 'pending' },
+        ]),
+      );
+
+      const result = await mocks.service.createBankTransfer(
+        closureDto as never,
+        VALID_USER_ID,
+        'account-closure:v1:2',
+        { accountClosure: true },
+      );
+
+      expect(result.reused).toBe(true);
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      'account-closure:v1:',
+      'account-closure:v1:0',
+      'account-closure:v1:1',
+      // Past the key parse bound. No attempt limit applies below it (#3113
+      // founder decision 1C, 11 Dec 2026).
+      'account-closure:v1:1000001',
+      'account-closure:v1:foo',
+    ])(
+      '#3113 Call 4 M2/M3: createBankTransfer > given malformed or out-of-range accountClosure key %p > refuses 400 before lock',
+      async (badKey) => {
+        arrangeBankTransfer();
+        await expect(
+          mocks.service.createBankTransfer(
+            closureDto as never,
+            VALID_USER_ID,
+            badKey,
+            { accountClosure: true },
+          ),
+        ).rejects.toMatchObject({ status: 400 });
+        expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+      },
+    );
+
+    it('#3113 Call 4 H1: createBankTransfer > given accountClosure with include_mycashback: true > skips MCB companion and excludes include_mycashback from effect hash', async () => {
+      arrangeBankTransfer();
+      mocks.withdrawModel.find.mockReturnValue(queryResult([]));
+      const createCompanionSpy = jest.spyOn(
+        mocks.service as unknown as {
+          createGatedMyCashbackCompanion: (...args: unknown[]) => unknown;
+        },
+        'createGatedMyCashbackCompanion',
+      );
+
+      await mocks.service.createBankTransfer(
+        { ...closureDto, include_mycashback: true } as never,
+        VALID_USER_ID,
+        'account-closure:v1:2',
+        { accountClosure: true },
+      );
+
+      expect(createCompanionSpy).not.toHaveBeenCalled();
+      const created = mocks.withdrawModel.create.mock.calls[0]?.[0]?.[0];
+      expect(created?.idempotency_effect_hash).toBe(
+        effectHash({
+          account_name: 'Alice',
+          account_number: '0012345678',
+          amount_net: 1234.56,
+          bank_name: 'KBANK',
+          coupon_code: null,
+          currency: 'THB',
+        }),
+      );
+    });
+
+    it('#3113 Call 4 H1: createBankTransfer > given released closure parent with a live paid MCB companion > blocks 409 ACCOUNT_CLOSURE_ALREADY_FILED', async () => {
+      arrangeBankTransfer();
+      const parentId = new Types.ObjectId(VALID_WITHDRAW_ID);
+      mocks.withdrawModel.find
+        .mockReturnValueOnce(
+          queryResult([{ _id: parentId, status: 'rejected' }]),
+        )
+        .mockReturnValueOnce(
+          queryResult([{ _id: new Types.ObjectId(), status: 'paid' }]),
+        );
+
+      await expect(
+        mocks.service.createBankTransfer(
+          closureDto as never,
+          VALID_USER_ID,
+          'account-closure:v1:2',
+          { accountClosure: true },
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: expect.objectContaining({
+          code: 'ACCOUNT_CLOSURE_ALREADY_FILED',
+        }),
+      });
+      expect(mocks.withdrawModel.find).toHaveBeenNthCalledWith(
+        2,
+        {
+          user_id: new Types.ObjectId(VALID_USER_ID),
+          parent_withdraw_id: { $in: [parentId] },
+          mycashback_voided_at: null,
+        },
+        { _id: 1, status: 1 },
+      );
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['increased (200 -> 500)', 200, 500],
+      ['decreased (500 -> 200)', 500, 200],
+    ])(
+      '#3113 Call 4: createBankTransfer > given accountClosure when locked full balance %s differs from planned amount > throws 409 ACCOUNT_CLOSURE_BALANCE_CHANGED and writes nothing',
+      async (_label, plannedAmount, lockedBalance) => {
+        arrangeBankTransfer();
+        jest.spyOn(mocks.service, 'checkWithdraw').mockResolvedValue({
+          netAmount: 15,
+          netAmountTHB: lockedBalance,
+        } as never);
+
+        await expect(
+          mocks.service.createBankTransfer(
+            {
+              ...closureDto,
+              amount_net: plannedAmount,
+              amount_total: plannedAmount,
+            } as never,
+            VALID_USER_ID,
+            'account-closure:v1:2',
+            { accountClosure: true },
+          ),
+        ).rejects.toMatchObject({
+          status: 409,
+          response: expect.objectContaining({
+            code: 'ACCOUNT_CLOSURE_BALANCE_CHANGED',
+          }),
+        });
+        expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+      },
+    );
+
+    it('#3113 Call 4: createBankTransfer > given accountClosure when a conversion is approved between the two locked balance reads (200 -> 500) > throws 409 ACCOUNT_CLOSURE_BALANCE_CHANGED and writes nothing', async () => {
+      arrangeBankTransfer();
+      // The warm-up before the lock passes `warmInto` and its answer is
+      // dropped. The first locked read still equals the 200 THB plan; the
+      // approval lands before the second locked read, the one the filing
+      // uses, which sees 500 THB. Filing 200 would leave 300 THB in a
+      // closing account.
+      let lockedReads = 0;
+      jest
+        .spyOn(mocks.service, 'checkWithdraw')
+        .mockImplementation(async (_id, _access, fx) => {
+          if ((fx as { warmInto?: unknown } | undefined)?.warmInto) {
+            return { netAmount: 15, netAmountTHB: 200 } as never;
+          }
+          lockedReads += 1;
+          return {
+            netAmount: 15,
+            netAmountTHB: lockedReads === 1 ? 200 : 500,
+          } as never;
+        });
+
+      await expect(
+        mocks.service.createBankTransfer(
+          { ...closureDto, amount_net: 200, amount_total: 200 } as never,
+          VALID_USER_ID,
+          'account-closure:v1:2',
+          { accountClosure: true },
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: expect.objectContaining({
+          code: 'ACCOUNT_CLOSURE_BALANCE_CHANGED',
+        }),
+      });
+      expect(lockedReads).toBe(2);
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+    });
+
+    it('#3113 Call 4: createBankTransfer > given accountClosure when a conversion is reversed between the two locked balance reads (500 -> 200) > throws 409 ACCOUNT_CLOSURE_BALANCE_CHANGED, not insufficient_balance, and writes nothing', async () => {
+      arrangeBankTransfer();
+      // The mirror of the case above. The first locked read equals the
+      // 500 THB plan; the reversal lands before the second locked read, which
+      // sees 200 THB. The plan comparison must run on that read before the
+      // generic upper-bound refusal, so `fileForDeletion` gets its one
+      // re-plan instead of a skipped closure.
+      let lockedReads = 0;
+      jest
+        .spyOn(mocks.service, 'checkWithdraw')
+        .mockImplementation(async (_id, _access, fx) => {
+          if ((fx as { warmInto?: unknown } | undefined)?.warmInto) {
+            return { netAmount: 15, netAmountTHB: 500 } as never;
+          }
+          lockedReads += 1;
+          return {
+            netAmount: 15,
+            netAmountTHB: lockedReads === 1 ? 500 : 200,
+          } as never;
+        });
+
+      await expect(
+        mocks.service.createBankTransfer(
+          { ...closureDto, amount_net: 500, amount_total: 500 } as never,
+          VALID_USER_ID,
+          'account-closure:v1:2',
+          { accountClosure: true },
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: expect.objectContaining({
+          code: 'ACCOUNT_CLOSURE_BALANCE_CHANGED',
+        }),
+      });
+      expect(lockedReads).toBe(2);
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+    });
+
+    it('#3113 Call 4: createBankTransfer > given accountClosure same-key replay after balance later changed > replays without throwing ACCOUNT_CLOSURE_BALANCE_CHANGED', async () => {
+      arrangeBankTransfer();
+      mocks.withdrawModel.findOne.mockReturnValue(
+        queryResult({
+          _id: new Types.ObjectId(VALID_WITHDRAW_ID),
+          status: 'pending',
+          idempotency_key: 'account-closure:v1:2',
+          idempotency_effect_hash: effectHash({
+            account_name: 'Alice',
+            account_number: '0012345678',
+            amount_net: 200,
+            bank_name: 'KBANK',
+            coupon_code: null,
+            currency: 'THB',
+          }),
+        }),
+      );
+      jest
+        .spyOn(mocks.service, 'checkWithdraw')
+        .mockResolvedValue({ netAmount: 15, netAmountTHB: 500 } as never);
+
+      const result = await mocks.service.createBankTransfer(
+        { ...closureDto, amount_net: 200, amount_total: 200 } as never,
+        VALID_USER_ID,
+        'account-closure:v1:2',
+        { accountClosure: true },
+      );
+
+      expect(result.reused).toBe(true);
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+    });
+
+    it('#3113 Call 4: createBankTransfer > given accountClosure with non-THB currency > refuses 400 before lock', async () => {
+      arrangeBankTransfer();
+      await expect(
+        mocks.service.createBankTransfer(
+          { ...closureDto, currency: 'USD' } as never,
+          VALID_USER_ID,
+          'account-closure:v1:2',
+          { accountClosure: true },
+        ),
+      ).rejects.toMatchObject({ status: 400 });
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+    });
+
+    // #3113 founder decision 1C (11 Dec 2026): no limit on closure payout
+    // attempts. Replaces the Call 4 H2 cap of 10.
+    // https://github.com/mygogocash/gogocash-monorepo/issues/3113#issuecomment-7620313302
+    it('#3113 founder decision 1C: createBankTransfer > given 10 prior released closure rows > files attempt 11 under lock (no attempt limit)', async () => {
+      arrangeBankTransfer();
+      // The locked guard's closure-row read sees 10 released attempts; its
+      // companion read and any later read see none.
+      mocks.withdrawModel.find.mockReturnValue(queryResult([]));
+      mocks.withdrawModel.find.mockReturnValueOnce(
+        queryResult(
+          Array.from({ length: 10 }, (_, i) => ({
+            _id: new Types.ObjectId(),
+            status: i % 2 === 0 ? 'rejected' : 'returned',
+          })),
+        ),
+      );
+
+      const result = await mocks.service.createBankTransfer(
+        closureDto as never,
+        VALID_USER_ID,
+        'account-closure:v1:11',
+        { accountClosure: true },
+      );
+
+      expect(result.reused).toBe(false);
+      expect(mocks.withdrawModel.create).toHaveBeenCalledTimes(1);
+      const created = mocks.withdrawModel.create.mock.calls[0]?.[0]?.[0];
+      expect(created?.idempotency_key).toBe('account-closure:v1:11');
     });
 
     // #3113 slice 2 (slice 1 review LOW 2): the account-closure: key space is
