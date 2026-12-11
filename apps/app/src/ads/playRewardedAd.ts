@@ -12,7 +12,13 @@ import {
 } from "./rewardedAdsApi";
 
 export type RewardedAdPlayResult =
-  | { minted: true; remainingToday: number; permitId: string }
+  | {
+      minted: true;
+      remainingToday: number;
+      permitId: string;
+      /** What the ad paid, from the status that showed the grant; absent when the server does not say. */
+      pointsPerAd?: number;
+    }
   | {
       minted: false;
       reason: "dismissed_early" | "no_fill" | "reconciliation_pending";
@@ -87,6 +93,9 @@ export async function playRewardedAd(input: {
       minted: true,
       remainingToday: status.remainingToday,
       permitId: permit.permitId,
+      ...(status.pointsPerAd === undefined
+        ? {}
+        : { pointsPerAd: status.pointsPerAd }),
     };
   }
   if (outcome.outcome === "rewarded") {

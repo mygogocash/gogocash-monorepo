@@ -43,7 +43,7 @@ export type RewardedAdsStatusResponse = {
    */
   pointsPerAd?: number;
   /**
-   * The member's rewarded-ad points so far: bonus coins, never quest points.
+   * The member's rewarded-ad points so far: bonus points, never quest points.
    * Absent when the server does not send it or could not read it.
    */
   earnedPoints?: number;
