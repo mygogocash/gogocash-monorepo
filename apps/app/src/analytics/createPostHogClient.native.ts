@@ -283,11 +283,11 @@ export const posthogAnalytics: PostHogAnalyticsContract = {
       const client = liveClient as unknown as {
         getFeatureFlag?: (
           flagKey: string,
-          lookupOptions?: { sendEvent?: boolean },
+          lookupOptions?: { sendFeatureFlagEvent?: boolean },
         ) => string | boolean | undefined;
       };
       const value = client.getFeatureFlag?.(key, {
-        sendEvent: options?.sendEvent,
+        sendFeatureFlagEvent: options?.sendEvent,
       });
       if (typeof value === "string" || typeof value === "boolean") {
         return value;
