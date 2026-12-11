@@ -74,6 +74,7 @@ import { TrackingTapModule } from 'src/tracking-tap/tracking-tap.module';
 import { UserDataModule } from 'src/user/user-data.module';
 import { DataAccessModule } from 'src/data-access/data-access.module';
 import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
+import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import {
   InvolveShop,
   InvolveShopSchema,
@@ -246,6 +247,9 @@ import {
     ),
     MintLedgerRetentionService,
     MintLedgerRetentionCron,
+    // #8973: ConversionIngestService injects TransactionPort @Optional() for
+    // fenced cashback-lock transactions (lockCashbackUnderFence).
+    TRANSACTION_PORT_PROVIDER,
     ConversionIngestService,
     // #6466 Parts 4 and 5: the catalogue, mint-evidence and stored-conversion
     // reads ConversionIngestService makes. A dropped provider fails Nest

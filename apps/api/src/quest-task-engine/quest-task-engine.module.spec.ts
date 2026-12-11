@@ -22,9 +22,11 @@ import { NotificationService } from 'src/notification/notification.service';
 import {
   MongoTransactionAdapter,
   POSTGRES_POOL_MISSING_MESSAGE,
+  TRANSACTION_PORT_PROVIDER,
 } from 'src/data-access/transaction.mongo.adapter';
 import { PostgresTransactionAdapter } from 'src/data-access/postgres/transaction.postgres.adapter';
 import { TransactionPort } from 'src/data-access/transaction.port';
+import { MarketAvailabilityService } from 'src/market-availability/market-availability.service';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { Point } from 'src/point/schemas/point.schema';
 import { Quest } from 'src/point/schemas/quest.schema';
@@ -79,10 +81,15 @@ import { QuestTaskProgressService } from './quest-task-progress.service';
 import { QuestTaskStateInspectorService } from './quest-task-state-inspector.service';
 import { QuestTaskTransactionService } from './quest-task-transaction.service';
 import {
+  AccountRegistrationService,
   REFERRAL_BONUS_SWITCH_PROVIDER,
   REFERRAL_FRIEND_JOINED_NOTIFY,
   REFERRAL_WINDOW_DAYS_PROVIDER,
 } from './account-registration.service';
+import { AccountRegistrationPort } from './account-registration.port';
+import { MongoQuestTaskTransactionAdapter } from './quest-task-transaction.mongo.adapter';
+import { QuestTaskTransactionPort } from './quest-task-transaction.port';
+import { PostgresQuestTaskTransactionAdapter } from './quest-task-transaction.postgres.adapter';
 import { REFERRAL_V2_START_LINE_PROVIDER } from './referral-v2';
 import { QuestAccountTransition } from './schemas/quest-account-transition.schema';
 import { QuestConversionQuarantine } from './schemas/quest-conversion-quarantine.schema';
@@ -872,5 +879,109 @@ describe('QuestTaskEngineModule programme readers over the in-memory store (#640
       switch: 2,
       'start line': 2,
     });
+  });
+});
+
+describe('QuestTaskEngineModule TransactionPort & QuestTaskTransactionPort DI (#8973)', () => {
+  const previousDataStore = process.env.DATA_STORE;
+  const previousPostgresUrl = process.env.POSTGRES_URL;
+
+  afterEach(() => {
+    if (previousDataStore === undefined) delete process.env.DATA_STORE;
+    else process.env.DATA_STORE = previousDataStore;
+    if (previousPostgresUrl === undefined) delete process.env.POSTGRES_URL;
+    else process.env.POSTGRES_URL = previousPostgresUrl;
+  });
+
+  it('registers TRANSACTION_PORT_PROVIDER and injects PostgresTransactionAdapter into QuestConversionLifecycleService and AccountRegistrationService under DATA_STORE=postgres', async () => {
+    const providers = Reflect.getMetadata(
+      MODULE_METADATA.PROVIDERS,
+      QuestTaskEngineModule,
+    ) as Provider[];
+    expect(providers).toContain(TRANSACTION_PORT_PROVIDER);
+
+    const txProvider = findFactoryProvider(providers, TransactionPort)!;
+    const readinessProvider = findFactoryProvider(
+      providers,
+      QuestTaskTransactionPort,
+    )!;
+    expect(txProvider).toBeDefined();
+    expect(readinessProvider).toBeDefined();
+
+    const fakePool = {
+      query: jest.fn(),
+      connect: jest.fn(),
+      end: jest.fn(),
+    } as unknown as Pool;
+
+    const buildRef = (store: 'postgres' | 'mongo') => {
+      if (store === 'postgres') {
+        process.env.DATA_STORE = 'postgres';
+        process.env.POSTGRES_URL = VALID_POSTGRES_URL;
+      } else {
+        delete process.env.DATA_STORE;
+      }
+      return Test.createTestingModule({
+        providers: [
+          {
+            provide: POSTGRES_POOL,
+            useValue: store === 'postgres' ? fakePool : null,
+          },
+          { provide: getConnectionToken(), useValue: {} },
+          { provide: ConversionLifecyclePort, useValue: {} },
+          { provide: AccountRegistrationPort, useValue: {} },
+          { provide: QuestRevisionFenceService, useValue: {} },
+          { provide: MarketAvailabilityService, useValue: {} },
+          MongoQuestTaskTransactionAdapter,
+          readinessProvider,
+          txProvider,
+          QuestTaskTransactionService,
+          QuestConversionLifecycleService,
+          AccountRegistrationService,
+        ],
+      }).compile();
+    };
+
+    const pgRef = await buildRef('postgres');
+    try {
+      const lifecycle = pgRef.get(
+        QuestConversionLifecycleService,
+      ) as unknown as {
+        txPort?: unknown;
+      };
+      const registration = pgRef.get(AccountRegistrationService) as unknown as {
+        txPort?: unknown;
+      };
+      const readiness = pgRef.get(QuestTaskTransactionService) as unknown as {
+        readinessPort?: unknown;
+      };
+      expect(lifecycle.txPort).toBeInstanceOf(PostgresTransactionAdapter);
+      expect(registration.txPort).toBeInstanceOf(PostgresTransactionAdapter);
+      expect(readiness.readinessPort).toBeInstanceOf(
+        PostgresQuestTaskTransactionAdapter,
+      );
+    } finally {
+      await pgRef.close();
+    }
+
+    const mongoRef = await buildRef('mongo');
+    try {
+      const lifecycle = mongoRef.get(
+        QuestConversionLifecycleService,
+      ) as unknown as { txPort?: unknown };
+      const registration = mongoRef.get(
+        AccountRegistrationService,
+      ) as unknown as { txPort?: unknown };
+      const readiness = mongoRef.get(
+        QuestTaskTransactionService,
+      ) as unknown as { readinessPort?: unknown };
+      expect(lifecycle.txPort).toBeInstanceOf(MongoTransactionAdapter);
+      expect(registration.txPort).toBeInstanceOf(MongoTransactionAdapter);
+      expect(readiness.readinessPort).toBeInstanceOf(
+        MongoQuestTaskTransactionAdapter,
+      );
+    } finally {
+      await mongoRef.close();
+    }
   });
 });

@@ -4,6 +4,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { AnalyticsModule } from 'src/analytics/analytics.module';
 import { DataAccessModule } from 'src/data-access/data-access.module';
 import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
+import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import { MarketAvailabilityModule } from 'src/market-availability/market-availability.module';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { NotificationModule } from 'src/notification/notification.module';
@@ -220,6 +221,11 @@ import { QuestOutboxDataModule } from './quest-outbox-data.module';
       MongoAccountRegistrationAdapter,
       (pool) => new PostgresAccountRegistrationAdapter(pool),
     ),
+    // #8973: AccountRegistrationService and QuestConversionLifecycleService
+    // inject TransactionPort @Optional() for source-fact transactions (both
+    // Mongo and Postgres). Without this provider, Nest injects undefined and
+    // every conversion ingest and registration fails with 503.
+    TRANSACTION_PORT_PROVIDER,
     AccountRegistrationService,
     CONVERSION_LIFECYCLE_PORT_PROVIDER,
     QuestConversionLifecycleService,
