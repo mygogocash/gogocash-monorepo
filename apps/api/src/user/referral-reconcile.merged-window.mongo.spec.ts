@@ -41,8 +41,12 @@ describeMongo(
     });
 
     afterAll(async () => {
-      await connection?.dropDatabase();
-      await connection?.close();
+      if (!connection) return;
+      try {
+        await connection.dropDatabase();
+      } finally {
+        await connection.close();
+      }
     });
 
     it('leaves out every stored pointer before the limit, an array holding null included', async () => {
