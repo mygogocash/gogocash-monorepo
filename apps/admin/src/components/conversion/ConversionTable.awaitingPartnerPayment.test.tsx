@@ -155,13 +155,15 @@ describe("ConversionTable > waiting for partner payment (#3107 follow-up 6)", ()
     // label is the card's subtitle, so it must stay out of both the name and
     // the status slot (the two parts the old title-row check covered). Each
     // part's own text is read, so a label joined into the name's text fails
-    // too, not only an element whose whole text is the label.
+    // too, not only an element whose whole text is the label. The card count
+    // reads the card's whole text too, so a second copy anywhere in the card
+    // fails, even inside a longer line such as "View <label>".
     const statusSlot = card.querySelector<HTMLElement>('[data-slot="status"]');
     expect({
       statusSlot: statusSlot?.textContent ?? null,
       labelInTitle: (title.textContent ?? "").includes(LABEL),
       labelInStatusSlot: (statusSlot?.textContent ?? "").includes(LABEL),
-      labelInCard: within(card).queryAllByText(LABEL).length,
+      labelInCard: (card.textContent ?? "").split(LABEL).length - 1,
     }).toEqual({
       statusSlot: "Approved",
       labelInTitle: false,
