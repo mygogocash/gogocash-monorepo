@@ -32,7 +32,11 @@ export default function PayoutAccountNameCopy({
           ) : (
             `${row.label}: ${row.value}`
           )}
-          <CopyButton value={row.value} title={row.copyTitle} />
+          {/* "N/A" is payoutAccountNameRows' stand-in for a missing name,
+              not a name: nothing to copy (#9005, as the phone card). */}
+          {row.value === "N/A" ? null : (
+            <CopyButton value={row.value} title={row.copyTitle} />
+          )}
         </p>
       ))}
     </>

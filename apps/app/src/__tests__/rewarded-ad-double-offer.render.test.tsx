@@ -28,6 +28,8 @@ type Status = {
   remainingToday: number;
   dailyCap: number;
   lastGrantAt: string | null;
+  pointsPerAd?: number;
+  earnedPoints?: number;
   double?: { maxPoints: number; offers: unknown[] } | null;
 };
 
@@ -43,6 +45,12 @@ const flags = vi.hoisted(() => ({ double: true }));
 
 const auth = vi.hoisted(() => ({
   session: { _id: "member-1", access_token: "test-token" } as Record<string, unknown> | null,
+}));
+
+// A watched daily ad's confirm re-reads run back to back here, not 1.5 s apart.
+vi.mock("@mobile/ads/playRewardedAd", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@mobile/ads/playRewardedAd")>()),
+  REWARDED_AD_CONFIRM_RETRY_DELAYS_MS: [0, 0, 0],
 }));
 
 vi.mock("@mobile/ads/rewardedAdClient", () => ({
@@ -77,6 +85,7 @@ const STATUS_PATH = "/ads/rewarded/status";
 const PERMIT_PATH = "/ads/rewarded/permit";
 const OFFER_LABEL = "Watch an ad to double it (+30)";
 const OFFER_TEST_ID = `guide-quest-task-double-${QUEST}:task_alpha`;
+const DAILY_CARD = /^Watch ads, get bonus points/;
 
 function task(overrides: Partial<QuestGuideTask> = {}): QuestGuideTask {
   return {
@@ -150,6 +159,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   delete process.env.EXPO_PUBLIC_ENABLE_REWARDED_ADS;
 });
 
@@ -257,6 +267,116 @@ describe("Quest tab > watch an ad to double a task reward", () => {
     fireEvent.click(offer);
     expect(await screen.findByText("No video right now. Try again in a moment.")).toBeTruthy();
     expect(screen.getByTestId(OFFER_TEST_ID)).toBeTruthy();
+  });
+
+  it("given a daily ad still unconfirmed > when a double then pays > then the daily ad's late re-check never claims those points", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    // No bonus total here, so only the newer play can stop the claim.
+    api.status = { ...api.status, pointsPerAd: 10 };
+    // The daily ad: AdMob's callback never reaches the server. The double then
+    // pays during its ad (the default mock).
+    ads.client.show.mockImplementationOnce(async () => ({ outcome: "rewarded" as const, grantId: "grant-1" }));
+    renderTasks();
+    const card = await screen.findByLabelText(DAILY_CARD);
+    await act(async () => {});
+    fireEvent.click(card);
+    expect(await screen.findByText("Still checking your bonus points")).toBeTruthy();
+    fireEvent.click(screen.getByTestId(OFFER_TEST_ID));
+    expect(await screen.findByText("You got 30 bonus points.")).toBeTruthy();
+    // The daily ad's first quiet re-check runs at 15 s.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(16_000);
+    });
+    expect(screen.queryByText(/bonus points added/)).toBeNull();
+  });
+
+  it("given a double whose bonus lands only after a daily ad went unconfirmed > then the daily ad's re-check never claims that bonus as its own", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.status = { ...api.status, pointsPerAd: 10, earnedPoints: 30 };
+    // Neither ad's callback has reached the server yet.
+    ads.client.show.mockImplementation(async () => ({ outcome: "rewarded" as const, grantId: "grant-1" }));
+    renderTasks();
+    const offer = await screen.findByTestId(OFFER_TEST_ID);
+    await act(async () => {});
+    fireEvent.click(offer);
+    expect(await screen.findByText("We're confirming your bonus")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText(DAILY_CARD));
+    expect(await screen.findByText("Still checking your bonus points")).toBeTruthy();
+    // Only now does the double's callback land: the last grant moves, and the
+    // bonus total (daily ads only) does not.
+    api.status = {
+      ...api.status,
+      lastGrantAt: new Date().toISOString(),
+      remainingToday: 2,
+      double: { maxPoints: 50, offers: [] },
+    };
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(16_000);
+    });
+    expect(screen.queryByText(/bonus points added/)).toBeNull();
+  });
+
+  it("given a member leaves and comes back while a double is being confirmed > then that double never frees the card while their newer ad plays", async () => {
+    const rerenderAs = (view: ReturnType<typeof renderTasks>, session: Record<string, unknown>) => {
+      auth.session = session;
+      view.rerender(
+        createElement(
+          QueryClientProvider,
+          { client: new QueryClient() },
+          createElement(ToastProvider, {}, createElement(QuestTasksSheet, { onGo: vi.fn(), sample: false, tasks: [task()] })),
+        ),
+      );
+    };
+    let doubleClosed = false;
+    let answerDoublesRead: () => void = () => undefined;
+    let endDailyAd: () => void = () => undefined;
+    ads.client.show
+      .mockImplementationOnce(async () => {
+        doubleClosed = true;
+        return { outcome: "rewarded" as const, grantId: "grant-1" };
+      })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            endDailyAd = () => resolve({ outcome: "rewarded" as const, grantId: "grant-2" });
+          }),
+      );
+    // The double's read after its ad answers only when the test says so.
+    let heldOne = false;
+    api.get.mockImplementation(async (path: string) => {
+      if (path !== STATUS_PATH) throw new Error(`unexpected GET ${path}`);
+      if (doubleClosed && !heldOne) {
+        heldOne = true;
+        return new Promise((resolve) => {
+          answerDoublesRead = () => resolve(api.status);
+        });
+      }
+      return api.status;
+    });
+    const view = renderTasks();
+    const offer = await screen.findByTestId(OFFER_TEST_ID);
+    await act(async () => {});
+    fireEvent.click(offer);
+    await waitFor(() => expect(heldOne).toBe(true));
+    rerenderAs(view, { _id: "member-2", access_token: "member-2-token" });
+    await act(async () => {});
+    rerenderAs(view, { _id: "member-1", access_token: "test-token" });
+    await waitFor(() => expect(screen.getByLabelText(DAILY_CARD).getAttribute("aria-disabled")).not.toBe("true"));
+    fireEvent.click(screen.getByLabelText(DAILY_CARD));
+    await waitFor(() => expect(ads.client.show).toHaveBeenCalledTimes(2));
+    expect(screen.getByLabelText(DAILY_CARD).getAttribute("aria-disabled")).toBe("true");
+    // The double's read answers, its bonus paid, while the daily ad still plays.
+    api.status = { ...api.status, lastGrantAt: new Date().toISOString(), double: { maxPoints: 50, offers: [] } };
+    await act(async () => answerDoublesRead());
+    for (let tick = 0; tick < 10; tick += 1) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    }
+    expect(screen.getByLabelText(DAILY_CARD).getAttribute("aria-disabled")).toBe("true");
+    // The daily ad ends and frees the card itself.
+    await act(async () => endDailyAd());
+    await waitFor(() => expect(screen.getByLabelText(DAILY_CARD).getAttribute("aria-disabled")).not.toBe("true"));
   });
 
   it("has Thai and Vietnamese copy for the offer", () => {

@@ -28,7 +28,7 @@ function DailyBonusHost({ client }: { client: RewardedAdPlatformClient }) {
     <DailyBonusCard
       dailyCap={ad.dailyCap}
       onWatch={ad.watch}
-      phase={ad.playing ? "playing" : "ready"}
+      phase={ad.confirming ? "confirming" : ad.playing ? "playing" : "ready"}
       playable={ad.playable}
       remainingToday={ad.remainingToday}
       signedIn={ad.signedIn}

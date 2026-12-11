@@ -24,9 +24,11 @@ type RewardedAdsAllowance = {
  * does not send the amount: the caller then says nothing rather than a number
  * of its own.
  *
- * Mount it only inside `RewardedAdsSurface`. It only reads the status: the play
- * flow and its funnel events stay in `useRewardedAdPlay`, so opening a sheet
- * never counts as the Watch ads card being shown.
+ * Mount it only inside `RewardedAdsSurface`, or in the web build's Watch ads
+ * card that points to the app stores (web option A, 11 Dec 2026), which plays
+ * nothing. It only reads the status: the play flow and its funnel events stay
+ * in `useRewardedAdPlay`, so opening a sheet never counts as the Watch ads card
+ * being shown.
  */
 export function useRewardedAdsAllowance(): RewardedAdsAllowance | null {
   const session = useMobileSessionSnapshot();

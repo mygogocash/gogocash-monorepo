@@ -55,6 +55,12 @@
                 "$oid": "646703000000000000000005"
               }
             ]
+          },
+          "merged_into_user_id": {
+            "$eq": null,
+            "$not": {
+              "$type": "array"
+            }
           }
         },
         "limit": 500,

@@ -29,7 +29,10 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { useLiveMarketFilterOptions } from "@/hooks/useLiveMarketFilterOptions";
 import { canFetchForCountrySet } from "@/lib/rbac";
 import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
-import { AdminListCard } from "@/components/common/AdminListCard";
+import {
+  AdminListCard,
+  type AdminListCardFact,
+} from "@/components/common/AdminListCard";
 import { useAdminCardList } from "@/hooks/useAdminCardList";
 import { isAdminDesignMixOn } from "@/config/adminDesignMix";
 import UsersScrollRegion from "./UsersScrollRegion";
@@ -447,8 +450,12 @@ export default function UsersTable() {
             {cardList && users && users.length > 0 ? (
               <div className="flex flex-col gap-3">
                 {users.map((user) => {
-                  const facts = [
-                    { label: "Email", value: user.email || "—" },
+                  const facts: AdminListCardFact[] = [
+                    {
+                      label: "Email",
+                      value: user.email || "—",
+                      copy: user.email,
+                    },
                     { label: "Market", value: marketCellLabel(user.market) },
                   ];
                   if (creditScoreEnabled) {

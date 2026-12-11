@@ -104,7 +104,10 @@ export function MissingFillGuide(props: MissingFillGuideProps) {
   const locale = useActiveLocale();
   const [rulesOpen, setRulesOpen] = useState(false);
   const [storesOpen, setStoresOpen] = useState(false);
-  const [checkOpen, setCheckOpen] = useState(false);
+  // A phone page drawn while a claim sends (the window crossed the desktop line
+  // mid-send) opens on the check pop-up, the page's own sending view, so the
+  // form under it stays shut until the claim settles.
+  const [checkOpen, setCheckOpen] = useState(props.submitting);
 
   // While the claim is being sent the check pop-up stays: closing it would read as cancelling.
   const closeCheck = () => {

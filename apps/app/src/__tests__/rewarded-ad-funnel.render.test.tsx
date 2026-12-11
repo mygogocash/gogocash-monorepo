@@ -50,6 +50,12 @@ vi.mock("@mobile/analytics/bus", async (importOriginal) => ({
   trackClientEvent: telemetry.track,
 }));
 
+// The confirm re-reads after a watched ad run back to back here, not 1.5 s apart.
+vi.mock("@mobile/ads/playRewardedAd", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@mobile/ads/playRewardedAd")>()),
+  REWARDED_AD_CONFIRM_RETRY_DELAYS_MS: [0, 0, 0],
+}));
+
 vi.mock("@mobile/ads/rewardedAdClient", () => ({
   createRewardedAdPlatformClient: () => ads.client,
   rewardedAdPlatformClient: ads.client,
@@ -75,7 +81,7 @@ import type { QuestGuideTask } from "@mobile/screens/guide/quest/questGuideModel
 
 const STATUS_PATH = "/ads/rewarded/status";
 const PERMIT_PATH = "/ads/rewarded/permit";
-const QUEST_CARD = /^Watch ads, get bonus coins/;
+const QUEST_CARD = /^Watch ads, get bonus points/;
 const FUNNEL_KEYS = new Set(["placement", "source_section", "remaining_today", "daily_cap", "show_outcome", "outcome"]);
 
 function withProviders(child: ReturnType<typeof createElement>) {
@@ -170,7 +176,8 @@ describe("rewarded-ad funnel > Quest tab", () => {
     await act(async () => {});
     fireEvent.click(card);
     await waitFor(() => expect(names()).toContain("rewarded_ad_outcome"));
-    expect(await screen.findByText("2 left today")).toBeTruthy();
+    // The card's count (the toast's detail line says it too).
+    expect(await screen.findByLabelText("Watch ads, get bonus points, 2 left today")).toBeTruthy();
     await act(async () => {});
     const section = { placement: "daily_bonus", source_section: "quest_tasks" };
     expect(funnel()).toEqual([

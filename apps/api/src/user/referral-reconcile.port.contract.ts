@@ -1,5 +1,7 @@
 import { Types } from 'mongoose';
 
+import { expectPlainRow } from 'src/test-support/mongo-port-contract';
+
 import type { ReferralReconcilePort } from './referral-reconcile.port';
 
 export interface ReferralReconcileContractHarness {
@@ -9,6 +11,7 @@ export interface ReferralReconcileContractHarness {
     id_firebase?: string;
     referral_code?: string;
     referred_by?: string | null;
+    merged_into_user_id?: string | null;
     verified_phone_e164?: string | null;
     createdAt?: Date;
   }) => Promise<void>;
@@ -91,9 +94,56 @@ export function describeReferralReconcilePortContract(
       const found = await harness
         .port()
         .findUsersWithoutInviter([noInviter, hasInviter], 10);
+      expectPlainRow(found);
       expect(found).toHaveLength(1);
       expect(found[0]._id.toHexString()).toBe(noInviter.toHexString());
       expect(found[0].createdAt?.toISOString()).toBe(joinedAt.toISOString());
+    });
+
+    /*
+     * The repair never writes to a closed (merged) account (#9000, CodeRabbit
+     * on #9003 rounds 3 and 4), so the read leaves every member holding a
+     * merge pointer out before the limit. Otherwise they would hold the same
+     * places every night and hide the open friends behind them. A stored
+     * null is no pointer.
+     */
+    it('findUsersWithoutInviter leaves merged members out before the limit', async () => {
+      const kept = new Types.ObjectId();
+      const closed = [1, 2, 3].map(() => new Types.ObjectId());
+      const open = new Types.ObjectId();
+      const storedNull = new Types.ObjectId();
+      for (const id of closed) {
+        await harness.seedUser({
+          _id: id,
+          referred_by: null,
+          merged_into_user_id: kept.toHexString(),
+        });
+      }
+      await harness.seedUser({ _id: open, referred_by: null });
+      await harness.seedUser({
+        _id: storedNull,
+        referred_by: null,
+        merged_into_user_id: null,
+      });
+
+      const first = await harness
+        .port()
+        .findUsersWithoutInviter([...closed, open], 1);
+      expectPlainRow(first);
+      expect(first.map((row) => row._id.toHexString())).toEqual([
+        open.toHexString(),
+      ]);
+
+      const all = await harness
+        .port()
+        .findUsersWithoutInviter([...closed, open, storedNull], 10);
+      expectPlainRow(all);
+      expect(all.map((row) => row._id.toHexString()).sort()).toEqual(
+        [open.toHexString(), storedNull.toHexString()].sort(),
+      );
+      for (const row of all) {
+        expect(row.merged_into_user_id ?? null).toBeNull();
+      }
     });
 
     it('resolveCode resolves both 24-hex ObjectId and 6-char referral_code', async () => {
@@ -121,9 +171,10 @@ export function describeReferralReconcilePortContract(
       expect(await harness.readUserReferredBy(friend)).toBe(
         inviter1.toHexString(),
       );
-      expect(await harness.port().readReferredBy(friend.toHexString())).toBe(
-        inviter1.toHexString(),
-      );
+      expect(
+        (await harness.port().readInviterLink(friend.toHexString()))
+          ?.referred_by,
+      ).toBe(inviter1.toHexString());
 
       expect(
         await harness.port().setInviterIfUnset(friend, inviter2.toHexString()),
@@ -131,6 +182,67 @@ export function describeReferralReconcilePortContract(
       expect(await harness.readUserReferredBy(friend)).toBe(
         inviter1.toHexString(),
       );
+    });
+
+    /*
+     * One hop of the loop guard's walk (#2608, #4336 L3): the inviter and
+     * the merge pointer, and a row for a member with no inviter, so a merge
+     * into that member can still be followed.
+     */
+    it('readInviterLink returns the inviter and merge pointer, and null only for no member', async () => {
+      const kept = new Types.ObjectId();
+      const closed = new Types.ObjectId();
+      const inviter = new Types.ObjectId();
+      await harness.seedUser({ _id: kept });
+      await harness.seedUser({
+        _id: closed,
+        referred_by: inviter.toHexString(),
+        merged_into_user_id: kept.toHexString(),
+      });
+
+      const closedLink = await harness
+        .port()
+        .readInviterLink(closed.toHexString());
+      expectPlainRow(closedLink);
+      expect(String(closedLink?._id)).toBe(closed.toHexString());
+      expect(closedLink?.referred_by).toBe(inviter.toHexString());
+      expect(String(closedLink?.merged_into_user_id)).toBe(kept.toHexString());
+
+      const keptLink = await harness.port().readInviterLink(kept.toHexString());
+      expectPlainRow(keptLink);
+      expect(String(keptLink?._id)).toBe(kept.toHexString());
+      expect(keptLink?.referred_by ?? null).toBeNull();
+      expect(keptLink?.merged_into_user_id ?? null).toBeNull();
+
+      expect(
+        await harness
+          .port()
+          .readInviterLink(new Types.ObjectId().toHexString()),
+      ).toBeNull();
+      expect(await harness.port().readInviterLink('not-an-id')).toBeNull();
+    });
+
+    /* The take-back after a loop: only its own value, never another inviter. */
+    it('clearInviterIfStill clears referred_by only while it still names that inviter', async () => {
+      const friend = new Types.ObjectId();
+      const inviter = new Types.ObjectId();
+      const other = new Types.ObjectId();
+      await harness.seedUser({
+        _id: friend,
+        referred_by: inviter.toHexString(),
+      });
+
+      expect(
+        await harness.port().clearInviterIfStill(friend, other.toHexString()),
+      ).toBe(false);
+      expect(await harness.readUserReferredBy(friend)).toBe(
+        inviter.toHexString(),
+      );
+
+      expect(
+        await harness.port().clearInviterIfStill(friend, inviter.toHexString()),
+      ).toBe(true);
+      expect(await harness.readUserReferredBy(friend)).toBeNull();
     });
 
     it('upsertQuestOutboxRepaired is idempotent on (source_type, source_event_id)', async () => {
