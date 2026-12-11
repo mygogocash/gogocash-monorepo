@@ -82,4 +82,22 @@ describe("DailyBonusCard", () => {
     fireEvent.click(button);
     expect(onWatch).not.toHaveBeenCalled();
   });
+
+  it("says it is checking the points, and stays disabled, while the server confirms a watched ad", () => {
+    const onWatch = vi.fn();
+    render(
+      createElement(DailyBonusCard, {
+        dailyCap: 5,
+        onWatch,
+        phase: "confirming",
+        remainingToday: 4,
+        signedIn: true,
+      }),
+    );
+    const button = screen.getByRole("button", { name: DAILY_BONUS_COPY.confirming });
+    expect(button.textContent).toBe(DAILY_BONUS_COPY.confirming);
+    fireEvent.click(button);
+    expect(onWatch).not.toHaveBeenCalled();
+    expect(screen.queryByText(DAILY_BONUS_COPY.loading)).toBeNull();
+  });
 });

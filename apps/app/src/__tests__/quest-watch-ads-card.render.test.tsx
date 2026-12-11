@@ -38,6 +38,12 @@ const auth = vi.hoisted(() => ({
   session: { _id: "member-1", access_token: "test-token" } as Record<string, unknown> | null,
 }));
 
+// The confirm re-reads after a watched ad run back to back here, not 1.5 s apart.
+vi.mock("@mobile/ads/playRewardedAd", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@mobile/ads/playRewardedAd")>()),
+  REWARDED_AD_CONFIRM_RETRY_DELAYS_MS: [0, 0, 0],
+}));
+
 vi.mock("@mobile/ads/rewardedAdClient", () => ({
   createRewardedAdPlatformClient: () => ads.client,
   rewardedAdPlatformClient: ads.client,
@@ -111,6 +117,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   push.mockRestore();
   delete process.env.EXPO_PUBLIC_ENABLE_REWARDED_ADS;
 });
@@ -153,6 +160,321 @@ describe("Quest tab > Watch ads card (#4000)", () => {
     expect(await screen.findByLabelText("Watch ads, get bonus points, 1,240 bonus points, 2 left today")).toBeTruthy();
     // The toast names what one ad paid, as the server says.
     expect(within(screen.getByTestId("toast-pill")).getByText("+10 bonus points added")).toBeTruthy();
+  });
+
+  it("given the ad paid less than today's rate (the rate changed) > then the toast names what the total grew by", async () => {
+    api.status = { remainingToday: 3, dailyCap: 5, lastGrantAt: null, pointsPerAd: 10, earnedPoints: 30 };
+    ads.client.show.mockImplementation(async () => {
+      api.status = { ...api.status, lastGrantAt: new Date().toISOString(), remainingToday: 2, earnedPoints: 31 };
+      return { outcome: "rewarded" as const, grantId: "grant-1" };
+    });
+    renderQuestTasks();
+    const card = await screen.findByLabelText(CARD);
+    await act(async () => {});
+    fireEvent.click(card);
+    expect(within(await screen.findByTestId("toast-pill")).getByText("+1 bonus point added")).toBeTruthy();
+  });
+
+  it("given the server confirms a moment after the ad closes > then the card says it is checking, and the toast says the points were added", async () => {
+    api.status = { remainingToday: 3, dailyCap: 5, lastGrantAt: null, pointsPerAd: 10, earnedPoints: 30 };
+    let afterAd = false;
+    let readsAfterAd = 0;
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    ads.client.show.mockImplementation(async () => {
+      afterAd = true;
+      return { outcome: "rewarded" as const, grantId: "grant-1" };
+    });
+    api.get.mockImplementation(async (path: string) => {
+      if (path !== STATUS_PATH) throw new Error(`unexpected GET ${path}`);
+      if (!afterAd) return api.status;
+      readsAfterAd += 1;
+      if (readsAfterAd === 1) {
+        // AdMob's callback has not reached the server yet.
+        await held;
+        return api.status;
+      }
+      return { ...api.status, lastGrantAt: new Date().toISOString(), remainingToday: 2, earnedPoints: 40 };
+    });
+    renderQuestTasks();
+    const card = await screen.findByLabelText(CARD);
+    await act(async () => {});
+    fireEvent.click(card);
+    expect(await screen.findByText("Checking your points…")).toBeTruthy();
+    expect(screen.getByLabelText(CARD).getAttribute("aria-disabled")).toBe("true");
+    expect(screen.queryByTestId("toast-pill")).toBeNull();
+    await act(async () => release());
+    const toast = await screen.findByTestId("toast-pill");
+    expect(within(toast).getByText("+10 bonus points added")).toBeTruthy();
+    expect(within(toast).getByText("2 left today")).toBeTruthy();
+    expect(await screen.findByLabelText("Watch ads, get bonus points, 40 bonus points, 2 left today")).toBeTruthy();
+    expect(screen.queryByText("Checking your points…")).toBeNull();
+  });
+
+  it("given the points land between the last check and the card's refresh > then the toast says they were added, and nothing re-checks", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.status = { remainingToday: 3, dailyCap: 5, lastGrantAt: null, pointsPerAd: 10, earnedPoints: 30 };
+    let afterAd = false;
+    let readsAfterAd = 0;
+    ads.client.show.mockImplementation(async () => {
+      afterAd = true;
+      return { outcome: "rewarded" as const, grantId: "grant-1" };
+    });
+    api.get.mockImplementation(async (path: string) => {
+      if (path !== STATUS_PATH) throw new Error(`unexpected GET ${path}`);
+      if (!afterAd) return api.status;
+      readsAfterAd += 1;
+      // The first read and the three re-reads see nothing; the card's refresh right after them sees the grant.
+      if (readsAfterAd <= 4) return api.status;
+      return { ...api.status, lastGrantAt: new Date().toISOString(), remainingToday: 2, earnedPoints: 40 };
+    });
+    renderQuestTasks();
+    const card = await screen.findByLabelText(CARD);
+    await act(async () => {});
+    fireEvent.click(card);
+    const toast = await screen.findByTestId("toast-pill");
+    expect(within(toast).getByText("+10 bonus points added")).toBeTruthy();
+    expect(screen.queryByText("Still checking your bonus points")).toBeNull();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50_000);
+    });
+    expect(readsAfterAd).toBe(5);
+  });
+
+  it("given the server has not confirmed when the checks end > then the toast says it is still checking, and a later quiet re-check that finds the points says they were added", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.status = { remainingToday: 3, dailyCap: 5, lastGrantAt: null, pointsPerAd: 10, earnedPoints: 30 };
+    ads.client.show.mockImplementation(async () => ({ outcome: "rewarded" as const, grantId: "grant-1" }));
+    renderQuestTasks();
+    const card = await screen.findByLabelText(CARD);
+    await act(async () => {});
+    fireEvent.click(card);
+    const pending = await screen.findByTestId("toast-pill");
+    expect(within(pending).getByText("Still checking your bonus points")).toBeTruthy();
+    expect(within(pending).getByText("Your total updates once the ad is confirmed.")).toBeTruthy();
+    expect(screen.queryByText(/added/)).toBeNull();
+    // AdMob's callback lands later; the next quiet re-check sees the grant.
+    api.status = { ...api.status, lastGrantAt: new Date().toISOString(), remainingToday: 2, earnedPoints: 40 };
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000);
+    });
+    const added = await screen.findByTestId("toast-pill");
+    expect(within(added).getByText("+10 bonus points added")).toBeTruthy();
+    expect(screen.getByLabelText("Watch ads, get bonus points, 40 bonus points, 2 left today")).toBeTruthy();
+  });
+
+  it("given the late re-check finds the points > then it names what the total grew by, not today's rate", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.status = { remainingToday: 3, dailyCap: 5, lastGrantAt: null, pointsPerAd: 10, earnedPoints: 30 };
+    ads.client.show.mockImplementation(async () => ({ outcome: "rewarded" as const, grantId: "grant-1" }));
+    renderQuestTasks();
+    const card = await screen.findByLabelText(CARD);
+    await act(async () => {});
+    fireEvent.click(card);
+    expect(await screen.findByText("Still checking your bonus points")).toBeTruthy();
+    api.status = { ...api.status, lastGrantAt: new Date().toISOString(), remainingToday: 2, earnedPoints: 31 };
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000);
+    });
+    expect(within(await screen.findByTestId("toast-pill")).getByText("+1 bonus point added")).toBeTruthy();
+  });
+
+  it("given a slow quiet re-check that answers after a newer ad's refresh > then its older numbers never replace the newer ones", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.status = { remainingToday: 3, dailyCap: 5, lastGrantAt: null, pointsPerAd: 10, earnedPoints: 30 };
+    // The first ad's callback never reaches the server; the second ad pays during the ad.
+    ads.client.show.mockImplementationOnce(async () => ({ outcome: "rewarded" as const, grantId: "grant-1" }));
+    ads.client.show.mockImplementationOnce(async () => {
+      api.status = { ...api.status, lastGrantAt: new Date().toISOString(), remainingToday: 2, earnedPoints: 40 };
+      return { outcome: "rewarded" as const, grantId: "grant-2" };
+    });
+    let holdNext = false;
+    let release: () => void = () => undefined;
+    api.get.mockImplementation(async (path: string) => {
+      if (path !== STATUS_PATH) throw new Error(`unexpected GET ${path}`);
+      const answer = api.status;
+      if (holdNext) {
+        holdNext = false;
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      }
+      return answer;
+    });
+    renderQuestTasks();
+    const card = await screen.findByLabelText(CARD);
+    await act(async () => {});
+    fireEvent.click(card);
+    expect(await screen.findByText("Still checking your bonus points")).toBeTruthy();
+    // The 15 s quiet re-check starts, and its answer is slow.
+    holdNext = true;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000);
+    });
+    expect(holdNext).toBe(false);
+    // Another ad pays meanwhile, and the card shows its numbers.
+    fireEvent.click(screen.getByLabelText(CARD));
+    expect(await screen.findByLabelText("Watch ads, get bonus points, 40 bonus points, 2 left today")).toBeTruthy();
+    // The slow re-check answers last, with what the server said before that ad.
+    await act(async () => release());
+    await act(async () => {});
+    expect(screen.getByLabelText("Watch ads, get bonus points, 40 bonus points, 2 left today")).toBeTruthy();
+  });
+
+  it("given Home's ad is still unconfirmed > when the member then watches one here > then only this play says points were added, never Home's late re-check too", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.status = { remainingToday: 3, dailyCap: 5, lastGrantAt: null, pointsPerAd: 10, earnedPoints: 30 };
+    // Home's ad: AdMob's callback never reaches the server.
+    ads.client.show.mockImplementationOnce(async () => ({ outcome: "rewarded" as const, grantId: "grant-1" }));
+    // This card's ad pays during the ad, and the bonus total grows.
+    ads.client.show.mockImplementationOnce(async () => {
+      api.status = { ...api.status, lastGrantAt: new Date().toISOString(), remainingToday: 2, earnedPoints: 40 };
+      return { outcome: "rewarded" as const, grantId: "grant-2" };
+    });
+    withProviders(
+      createElement(
+        "div",
+        {},
+        createElement(DailyBonusSection, { client: ads.client, enabled: true }),
+        createElement(QuestTasksSheet, { onGo: vi.fn(), sample: false, tasks: [] }),
+      ),
+    );
+    const card = await screen.findByLabelText(CARD);
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "Watch now" }));
+    expect(await screen.findByText("Still checking your bonus points")).toBeTruthy();
+    fireEvent.click(card);
+    expect(await screen.findByText("+10 bonus points added")).toBeTruthy();
+    // That toast goes after 6 s; Home's first quiet re-check runs at 15 s.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(16_000);
+    });
+    expect(screen.queryByText("+10 bonus points added")).toBeNull();
+  });
+
+  it("given a token refresh while an ad is unconfirmed > then the quiet re-check still runs and says when the points land", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.status = { remainingToday: 3, dailyCap: 5, lastGrantAt: null, pointsPerAd: 10, earnedPoints: 30 };
+    ads.client.show.mockImplementation(async () => ({ outcome: "rewarded" as const, grantId: "grant-1" }));
+    const view = renderQuestTasks();
+    const card = await screen.findByLabelText(CARD);
+    await act(async () => {});
+    fireEvent.click(card);
+    expect(await screen.findByText("Still checking your bonus points")).toBeTruthy();
+    auth.session = { _id: "member-1", access_token: "refreshed-token" };
+    view.rerender(
+      createElement(
+        QueryClientProvider,
+        { client: new QueryClient() },
+        createElement(ToastProvider, {}, createElement(QuestTasksSheet, { onGo: vi.fn(), sample: false, tasks: [] })),
+      ),
+    );
+    await act(async () => {});
+    api.status = { ...api.status, lastGrantAt: new Date().toISOString(), remainingToday: 2, earnedPoints: 40 };
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000);
+    });
+    expect(within(await screen.findByTestId("toast-pill")).getByText("+10 bonus points added")).toBeTruthy();
+  });
+
+  it("given another member signs in while an ad is being confirmed > then their card is not left checking, and a press plays their ad", async () => {
+    api.status = { remainingToday: 3, dailyCap: 5, lastGrantAt: null, pointsPerAd: 10, earnedPoints: 30 };
+    let afterAd = false;
+    ads.client.show.mockImplementation(async () => {
+      afterAd = true;
+      return { outcome: "rewarded" as const, grantId: "grant-1" };
+    });
+    // The first member's read after the ad never answers.
+    api.get.mockImplementation(async (path: string) => {
+      if (path !== STATUS_PATH) throw new Error(`unexpected GET ${path}`);
+      if (afterAd && auth.session?._id === "member-1") return new Promise(() => undefined);
+      return api.status;
+    });
+    const view = renderQuestTasks();
+    const card = await screen.findByLabelText(CARD);
+    await act(async () => {});
+    fireEvent.click(card);
+    expect(await screen.findByText("Checking your points…")).toBeTruthy();
+    auth.session = { _id: "member-2", access_token: "member-2-token" };
+    view.rerender(
+      createElement(
+        QueryClientProvider,
+        { client: new QueryClient() },
+        createElement(ToastProvider, {}, createElement(QuestTasksSheet, { onGo: vi.fn(), sample: false, tasks: [] })),
+      ),
+    );
+    await act(async () => {});
+    await waitFor(() => expect(screen.queryByText("Checking your points…")).toBeNull());
+    expect(screen.getByLabelText(CARD).getAttribute("aria-disabled")).not.toBe("true");
+    // A press starts their ad now, not when the last member's read gives up.
+    fireEvent.click(screen.getByLabelText(CARD));
+    await waitFor(() => expect(ads.client.show).toHaveBeenCalledTimes(2));
+    // Let that play finish, so none of its reads run into the next test.
+    await waitFor(() => expect(screen.getByLabelText(CARD).getAttribute("aria-disabled")).not.toBe("true"));
+  });
+
+  it("given a member leaves and comes back while their ad is being confirmed > then that older ad never frees the card while their newer ad plays", async () => {
+    api.status = { remainingToday: 3, dailyCap: 5, lastGrantAt: null, pointsPerAd: 10, earnedPoints: 30 };
+    const rerenderAs = (view: ReturnType<typeof renderQuestTasks>, session: Record<string, unknown>) => {
+      auth.session = session;
+      view.rerender(
+        createElement(
+          QueryClientProvider,
+          { client: new QueryClient() },
+          createElement(ToastProvider, {}, createElement(QuestTasksSheet, { onGo: vi.fn(), sample: false, tasks: [] })),
+        ),
+      );
+    };
+    let firstAdClosed = false;
+    let answerFirstAdsRead: () => void = () => undefined;
+    let endSecondAd: () => void = () => undefined;
+    ads.client.show
+      .mockImplementationOnce(async () => {
+        firstAdClosed = true;
+        return { outcome: "rewarded" as const, grantId: "grant-1" };
+      })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            endSecondAd = () => resolve({ outcome: "rewarded" as const, grantId: "grant-2" });
+          }),
+      );
+    // The first ad's first read after it closes answers only when the test says so.
+    let heldOne = false;
+    api.get.mockImplementation(async (path: string) => {
+      if (path !== STATUS_PATH) throw new Error(`unexpected GET ${path}`);
+      if (firstAdClosed && !heldOne) {
+        heldOne = true;
+        return new Promise((resolve) => {
+          answerFirstAdsRead = () => resolve(api.status);
+        });
+      }
+      return api.status;
+    });
+    const view = renderQuestTasks();
+    fireEvent.click(await screen.findByLabelText(CARD));
+    expect(await screen.findByText("Checking your points…")).toBeTruthy();
+    rerenderAs(view, { _id: "member-2", access_token: "member-2-token" });
+    await waitFor(() => expect(screen.queryByText("Checking your points…")).toBeNull());
+    rerenderAs(view, { _id: "member-1", access_token: "test-token" });
+    await act(async () => {});
+    fireEvent.click(await screen.findByLabelText(CARD));
+    await waitFor(() => expect(ads.client.show).toHaveBeenCalledTimes(2));
+    expect(screen.getByLabelText(CARD).getAttribute("aria-disabled")).toBe("true");
+    // The first ad's read answers, with its points landed, while the second ad still plays.
+    api.status = { ...api.status, lastGrantAt: new Date().toISOString(), earnedPoints: 40, remainingToday: 2 };
+    await act(async () => answerFirstAdsRead());
+    for (let tick = 0; tick < 10; tick += 1) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    }
+    expect(screen.getByLabelText(CARD).getAttribute("aria-disabled")).toBe("true");
+    // The second ad ends and frees the card itself.
+    await act(async () => endSecondAd());
+    await waitFor(() => expect(screen.getByLabelText(CARD).getAttribute("aria-disabled")).not.toBe("true"));
   });
 
   it("given one bonus point > then the pill says it in the singular", async () => {
@@ -308,6 +630,8 @@ describe("Quest tab > Watch ads card (#4000)", () => {
     expect(translateCopy("Come back tomorrow", "vi")).toBe("Quay lại vào ngày mai");
     expect(translateCopy("Loading ad…", "th")).toBe("กำลังโหลดโฆษณา…");
     expect(translateCopy("Loading ad…", "vi")).toBe("Đang tải quảng cáo…");
+    expect(translateCopy("Checking your points…", "th")).toBe("กำลังตรวจสอบคะแนน…");
+    expect(translateCopy("Checking your points…", "vi")).toBe("Đang kiểm tra điểm…");
   });
 });
 
@@ -330,6 +654,27 @@ describe("Home > Daily Bonus still plays through the shared flow", () => {
     const toast = await screen.findByTestId("toast-pill");
     expect(within(toast).getByText("Couldn't play the ad")).toBeTruthy();
     expect(within(toast).getByText("Please try again in a moment.")).toBeTruthy();
+  });
+
+  it("given an unconfirmed ad > then Home's quiet re-checks raise no error toast when they fail, and stop after the last one", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    ads.client.show.mockImplementation(async () => ({ outcome: "rewarded" as const, grantId: "grant-1" }));
+    withProviders(createElement(DailyBonusSection, { client: ads.client, enabled: true }));
+    expect(await screen.findByText("3 left today")).toBeTruthy();
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "Watch now" }));
+    expect(await screen.findByText("Still checking your bonus points")).toBeTruthy();
+    api.statusError = new Error("network down");
+    const readsBefore = api.get.mock.calls.length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(45_000);
+    });
+    expect(api.get.mock.calls.length).toBe(readsBefore + 2);
+    expect(screen.queryByText("Couldn't play the ad")).toBeNull();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(api.get.mock.calls.length).toBe(readsBefore + 2);
   });
 
   it("given the server answers 404 > then Home keeps its card and says ads are not available", async () => {

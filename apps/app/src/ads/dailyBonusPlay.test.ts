@@ -6,7 +6,7 @@ import { dailyBonusMintedToast, dailyBonusToastForPlay } from "./dailyBonusPlay"
 describe("dailyBonusToastForPlay", () => {
   it("says the points were added only for a grant the server shows, with what is left today", () => {
     expect(
-      dailyBonusToastForPlay({ minted: true, permitId: "p1", pointsPerAd: 1, remainingToday: 4 }),
+      dailyBonusToastForPlay({ minted: true, permitId: "p1", pointsAdded: 1, remainingToday: 4 }),
     ).toEqual({
       title: DAILY_BONUS_COPY.mintedOne,
       detail: DAILY_BONUS_COPY.remaining,
@@ -52,7 +52,7 @@ describe("dailyBonusToastForPlay", () => {
 });
 
 describe("dailyBonusMintedToast", () => {
-  it("names the server's amount, and says come back tomorrow after the last ad", () => {
+  it("names what the bonus total grew by, and says come back tomorrow after the last ad", () => {
     expect(dailyBonusMintedToast(10, 0)).toEqual({
       title: DAILY_BONUS_COPY.minted,
       titleValues: { points: 10 },
@@ -62,7 +62,7 @@ describe("dailyBonusMintedToast", () => {
     });
   });
 
-  it("invents no number when the server does not say what an ad pays", () => {
+  it("invents no number when the reads cannot say what the ad added", () => {
     expect(dailyBonusMintedToast(undefined, 2)).toEqual({
       title: DAILY_BONUS_COPY.mintedAny,
       detail: DAILY_BONUS_COPY.remaining,

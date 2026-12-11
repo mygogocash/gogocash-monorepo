@@ -56,21 +56,35 @@ export function AdminListCard({
       onKeyDown={onClick ? handleKeyDown : undefined}
       tabIndex={onClick ? 0 : undefined}
     >
-      <div className="flex items-start gap-3">
-        {leading ? <div className="shrink-0">{leading}</div> : null}
-        <div className="min-w-0 flex-1">
-          <div className="flex items-start justify-between gap-2">
-            <h3 className="min-w-0 text-sm font-medium text-gray-900 dark:text-white">
+      {/*
+        #9005: at 390px the name, the status badge and the Actions menu shared
+        one row, so a long unbroken name ran under the badge. Below 640px the
+        name block now takes its own row and wraps anywhere, and the status and
+        Actions share the row under it (Actions at the end). From 640px the
+        three fit side by side again. The DOM keeps reading order, so focus
+        order matches what is drawn. The status wrapper carries
+        `data-slot="status"`, so tests find the slot by name, not by its
+        place next to the title.
+      */}
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
+        <div className="flex min-w-0 flex-1 items-start gap-3 max-sm:basis-full">
+          {leading ? <div className="shrink-0">{leading}</div> : null}
+          <div className="min-w-0 flex-1">
+            <h3 className="min-w-0 text-sm font-medium [overflow-wrap:anywhere] text-gray-900 dark:text-white">
               {title}
             </h3>
-            {status ? <div className="shrink-0">{status}</div> : null}
+            {subtitle ? (
+              <div className="mt-1 text-xs [overflow-wrap:anywhere] text-gray-500 dark:text-gray-400">
+                {subtitle}
+              </div>
+            ) : null}
           </div>
-          {subtitle ? (
-            <div className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-              {subtitle}
-            </div>
-          ) : null}
         </div>
+        {status ? (
+          <div className="shrink-0 max-sm:self-center" data-slot="status">
+            {status}
+          </div>
+        ) : null}
         {actions ? (
           /*
             Both events, not just the click. `handleKeyDown` above fires the row
@@ -80,7 +94,7 @@ export function AdminListCard({
             guard alone had hidden that for pointer users only.
           */
           <div
-            className="shrink-0"
+            className="ml-auto shrink-0"
             onClick={(event) => event.stopPropagation()}
             onKeyDown={(event) => event.stopPropagation()}
           >

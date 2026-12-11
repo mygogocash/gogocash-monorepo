@@ -323,7 +323,15 @@ function QuestWatchAdsHost({ client, onDouble }: { client: RewardedAdPlatformCli
   }, [binding, onDouble]);
   useEffect(() => () => onDouble(null), [onDouble]);
   if (!ad.playable || ad.unavailable || ad.remainingToday === null) return null;
-  return <WatchAdsCard earnedPoints={ad.earnedPoints} onPress={ad.watch} playing={ad.playing} remainingToday={ad.remainingToday} />;
+  return (
+    <WatchAdsCard
+      confirming={ad.confirming}
+      earnedPoints={ad.earnedPoints}
+      onPress={ad.watch}
+      playing={ad.playing}
+      remainingToday={ad.remainingToday}
+    />
+  );
 }
 
 /**
@@ -332,14 +340,16 @@ function QuestWatchAdsHost({ client, onDouble }: { client: RewardedAdPlatformCli
  * never quest points (founder, 11 Nov 2026, option A; called bonus coins until
  * 11 Dec 2026), so the pill shows the member's bonus points as the server
  * counts them, or "Daily bonus" from a server that sends no total. None left
- * today disables it.
+ * today disables it, and so does an ad in progress, until the server confirms.
  */
 function WatchAdsCard({
+  confirming,
   earnedPoints,
   onPress,
   playing,
   remainingToday,
 }: {
+  confirming: boolean;
   earnedPoints: number | null;
   onPress: () => void;
   playing: boolean;
@@ -356,11 +366,13 @@ function WatchAdsCard({
       : earnedPoints === 1
         ? tc("1 bonus point")
         : tc("{count} bonus points", { count: groupNumber(earnedPoints) });
-  const status = playing
-    ? tc(DAILY_BONUS_COPY.loading)
-    : atCap
-      ? tc(DAILY_BONUS_COPY.cap)
-      : tc(DAILY_BONUS_COPY.remaining, { remaining: remainingToday });
+  const status = confirming
+    ? tc(DAILY_BONUS_COPY.confirming)
+    : playing
+      ? tc(DAILY_BONUS_COPY.loading)
+      : atCap
+        ? tc(DAILY_BONUS_COPY.cap)
+        : tc(DAILY_BONUS_COPY.remaining, { remaining: remainingToday });
   return (
     <MotionPressable
       hoverLift={false}

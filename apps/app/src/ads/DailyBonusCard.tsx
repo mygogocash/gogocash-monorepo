@@ -14,7 +14,8 @@ import { DAILY_BONUS_COPY } from "./dailyBonusCopy";
 import { isDailyBonusWatchable } from "./dailyBonusSession";
 import { dailyBonusFilledSlotCount } from "./dailyBonusSlots";
 
-export type DailyBonusCardPhase = "ready" | "playing";
+/** `confirming`: the ad closed and the server's confirmation is awaited. */
+export type DailyBonusCardPhase = "ready" | "playing" | "confirming";
 
 export function DailyBonusCard({
   dailyCap,
@@ -35,7 +36,7 @@ export function DailyBonusCard({
 }) {
   const styles = useThemedStyles(createDailyBonusCardStyles);
   const tc = useCopy();
-  const playing = phase === "playing";
+  const busy = phase !== "ready";
   const remainingKnown = remainingToday !== null;
   const atCap = remainingKnown && remainingToday <= 0;
   const pipCount = remainingKnown ? Math.min(Math.max(0, dailyCap), 8) : 0;
@@ -45,7 +46,12 @@ export function DailyBonusCard({
         dailyBonusFilledSlotCount({ remainingToday, dailyCap }),
       )
     : 0;
-  const watchLabel = playing ? DAILY_BONUS_COPY.loading : DAILY_BONUS_COPY.watch;
+  const watchLabel =
+    phase === "confirming"
+      ? DAILY_BONUS_COPY.confirming
+      : phase === "playing"
+        ? DAILY_BONUS_COPY.loading
+        : DAILY_BONUS_COPY.watch;
   const showWatch =
     Boolean(onWatch) &&
     isDailyBonusWatchable({
@@ -97,10 +103,10 @@ export function DailyBonusCard({
         <MotionPressable
           accessibilityLabel={tc(watchLabel)}
           accessibilityRole="button"
-          disabled={playing}
-          hoverLift={!playing}
-          {...(playing ? {} : { onPress: onWatch })}
-          pressScale={playing ? 1 : motion.scale.press}
+          disabled={busy}
+          hoverLift={!busy}
+          {...(busy ? {} : { onPress: onWatch })}
+          pressScale={busy ? 1 : motion.scale.press}
           style={styles.primaryAction}
         >
           <Text style={styles.primaryActionText}>{tc(watchLabel)}</Text>
