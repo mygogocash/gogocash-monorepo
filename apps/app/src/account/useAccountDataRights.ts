@@ -108,6 +108,9 @@ export function useAccountDataRights(words?: DataRightsWords) {
    */
   const [deletionSchedule, setDeletionSchedule] = useState<DeletionSchedule | null>(null);
   const deletionReadRef = useRef<"failed" | "idle" | "loaded" | "reading">("idle");
+  // Moves on when a deletion or a cancel files the schedule itself, so a
+  // profile read that started before it cannot overwrite it when it lands.
+  const deletionReadGenerationRef = useRef(0);
   const [deletionReadAttempt, setDeletionReadAttempt] = useState(0);
   const [cancelPending, setCancelPending] = useState(false);
   const [exportPending, setExportPending] = useState(false);
@@ -152,6 +155,7 @@ export function useAccountDataRights(words?: DataRightsWords) {
       return;
     }
     let cancelled = false;
+    const generation = deletionReadGenerationRef.current;
     deletionReadRef.current = "reading";
     const readDeletionState = async () => {
       try {
@@ -163,7 +167,7 @@ export function useAccountDataRights(words?: DataRightsWords) {
           | UserProfileResponse
           | null
           | undefined;
-        if (cancelled) {
+        if (cancelled || generation !== deletionReadGenerationRef.current) {
           return;
         }
         const date = scheduledDate(profile?.deletion_scheduled_for);
@@ -171,7 +175,7 @@ export function useAccountDataRights(words?: DataRightsWords) {
         deletionReadRef.current = "loaded";
       } catch {
         // Leave the notice hidden rather than guessing at deletion state.
-        if (!cancelled) {
+        if (!cancelled && generation === deletionReadGenerationRef.current) {
           deletionReadRef.current = "failed";
         }
       }
@@ -193,6 +197,17 @@ export function useAccountDataRights(words?: DataRightsWords) {
       setDeletionReadAttempt((attempt) => attempt + 1);
     }
   }, []);
+
+  /**
+   * Files the schedule a deletion or a cancel has just set on the server. It
+   * stands in for a read, so a read still on its way is set aside and no retry
+   * follows (#9044 review).
+   */
+  const commitDeletionSchedule = (schedule: DeletionSchedule | null) => {
+    deletionReadGenerationRef.current += 1;
+    deletionReadRef.current = "loaded";
+    setDeletionSchedule(schedule);
+  };
 
   const submitExportRequest = async () => {
     if (exportPendingRef.current) {
@@ -303,9 +318,6 @@ export function useAccountDataRights(words?: DataRightsWords) {
       return;
     }
     setDeletionPending(true);
-    // The date the server set, kept for this account once the step closes, so
-    // Keep my account still shows if sign-out does not finish (#9044 review).
-    let committedSchedule: DeletionSchedule | null = null;
     try {
       const sessionStore = await getSharedSessionStore();
       const initiatingSession = await sessionStore?.getSession();
@@ -326,8 +338,12 @@ export function useAccountDataRights(words?: DataRightsWords) {
         undefined,
         { expectedSessionIdentity: requestIdentity },
       );
+      // The date the server set, kept for this account before sign-out starts,
+      // so Keep my account shows even if sign-out never finishes (#9044 review).
       const committed = scheduledDate(response?.deletionScheduledFor);
-      committedSchedule = committed ? { date: committed, owner: requestIdentity } : null;
+      if (committed) {
+        commitDeletionSchedule({ date: committed, owner: requestIdentity });
+      }
       // Sign-in B1: Welcome back must not greet a deleted account by name.
       // Forgotten whoever is signed in by now: the phone holds one memory.
       await forgetRememberedSignIn();
@@ -343,9 +359,6 @@ export function useAccountDataRights(words?: DataRightsWords) {
     } catch {
       toast.show(tc("Could not complete your request. Please try again."));
     } finally {
-      if (committedSchedule) {
-        setDeletionSchedule(committedSchedule);
-      }
       setDeletionPending(false);
       setConfirmingDeletion(false);
       setDeletionConfirmText("");
@@ -388,7 +401,7 @@ export function useAccountDataRights(words?: DataRightsWords) {
       // Clear locally rather than refetching: the member needs immediate
       // confirmation that the account is staying, and the server has already
       // cleared both deletion fields.
-      setDeletionSchedule(null);
+      commitDeletionSchedule(null);
       // Keeping the account also ends a delete step still open from the wide
       // page, so the phone does not open it the moment the date goes.
       closeDeletion();

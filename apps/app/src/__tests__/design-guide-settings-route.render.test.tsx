@@ -417,19 +417,84 @@ describe("Account Settings · export and deletion with one owner for both widths
 
   afterEach(() => {
     signInAs("user-a");
+    // mockClear in the top beforeEach keeps an implementation; a sign-out held
+    // open here must not hold every later test open too.
+    mockLogout.mockImplementation(async () => undefined);
   });
+
+  /** The phone's delete page, DELETE typed and sent. */
+  async function deleteOnPhone() {
+    await openDeletePage();
+    fireEvent.change(screen.getByLabelText("Type DELETE to confirm"), { target: { value: "DELETE" } });
+    fireEvent.click(screen.getByRole("button", { name: "Delete account permanently" }));
+    await waitFor(() => expect(mockLogout).toHaveBeenCalledTimes(1));
+  }
+
+  /** A profile read that answers only when the test says so. */
+  function holdProfileRead() {
+    let answer: (value: unknown) => void = () => {};
+    serveProfileReads(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    return { answer: (value: unknown) => answer(value) };
+  }
 
   it("delete > given the deletion sent but sign-out not finished > Keep account shows the date the server set", async () => {
     clientPost.mockImplementation(async (path: string) =>
       path === "/user/account-deletion" ? { deletionScheduledFor: "2027-01-10T10:00:00.000Z" } : {},
     );
     await renderSettings();
-    await openDeletePage();
-    fireEvent.change(screen.getByLabelText("Type DELETE to confirm"), { target: { value: "DELETE" } });
-    fireEvent.click(screen.getByRole("button", { name: "Delete account permanently" }));
-    await waitFor(() => expect(mockLogout).toHaveBeenCalledTimes(1));
+    await deleteOnPhone();
     expect(await screen.findByText("Permanently deleted on 10 Jan 2027")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Keep account" })).toBeTruthy();
+  });
+
+  it("delete > given sign-out still on its way > Keep account already shows the date the server set", async () => {
+    clientPost.mockImplementation(async (path: string) =>
+      path === "/user/account-deletion" ? { deletionScheduledFor: "2027-01-10T10:00:00.000Z" } : {},
+    );
+    mockLogout.mockImplementation(() => new Promise(() => {}));
+    await renderSettings();
+    await deleteOnPhone();
+    expect(await screen.findByText("Permanently deleted on 10 Jan 2027")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Keep account" })).toBeTruthy();
+  });
+
+  it("delete > given a profile read from before the deletion lands after it > the date the server set stays", async () => {
+    const profile = holdProfileRead();
+    clientPost.mockImplementation(async (path: string) =>
+      path === "/user/account-deletion" ? { deletionScheduledFor: "2027-01-10T10:00:00.000Z" } : {},
+    );
+    await renderSettings();
+    await deleteOnPhone();
+    expect(await screen.findByText("Permanently deleted on 10 Jan 2027")).toBeTruthy();
+
+    await act(async () => {
+      profile.answer({});
+    });
+    expect(screen.getByText("Permanently deleted on 10 Jan 2027")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Keep account" })).toBeTruthy();
+  });
+
+  it("delete > given a profile read from before Keep account lands after it > the date stays gone", async () => {
+    const profile = holdProfileRead();
+    clientPost.mockImplementation(async (path: string) =>
+      path === "/user/account-deletion" ? { deletionScheduledFor: "2027-01-10T10:00:00.000Z" } : {},
+    );
+    await renderSettings();
+    await deleteOnPhone();
+    fireEvent.click(await screen.findByRole("button", { name: "Keep account" }));
+    expect(await screen.findByText("Your account will not be deleted.")).toBeTruthy();
+    expect(screen.queryByText("Permanently deleted on 10 Jan 2027")).toBeNull();
+
+    await act(async () => {
+      profile.answer({ deletion_scheduled_for: "2027-01-10T10:00:00.000Z" });
+    });
+    expect(screen.queryByText("Permanently deleted on 10 Jan 2027")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Keep account" })).toBeNull();
   });
 
   it("delete > given the first profile read failed > crossing the desktop line reads it again and keeps the typed word", async () => {
