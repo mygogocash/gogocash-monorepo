@@ -97,42 +97,48 @@ function stepUpActionsFor(
   const identity = resolveMobileSessionIdentity(session);
   const ownerScope = resolveMobileSessionAccountScope(identity);
   const webLine = request.webLine;
-  const currentHref =
-    Platform.OS === "web" && typeof window !== "undefined"
-      ? window.location.href
-      : "";
-  const userAgent =
-    Platform.OS === "web" && typeof navigator !== "undefined"
-      ? navigator.userAgent
-      : "";
-  const supportContext: StepUpMethodSupportContext = {
-    hasEmail: email !== "",
-    hasPhone: toAccountPhoneE164(phone) !== "",
-    miniPayRuntime: isMiniPayRuntime(),
-    nativeFacebookConfigured: isNativeFacebookSignInEnabled(),
-    // #3670 s3b: the same check as the native LINE sign-in button.
-    nativeLineConfigured: isNativeLineSignInEnabled(),
-    platform: Platform.OS,
-    purpose: request.purpose,
-    restrictedInAppBrowser:
-      Platform.OS === "web" && isRestrictedInAppBrowser(userAgent),
-    telegramLoginConfigured: isTelegramLoginConfigured(),
-    telegramMiniApp: isTelegramMiniAppLaunch(),
-    webLineOriginMatches:
-      Platform.OS === "web" && isWebLineProofOrigin(currentHref),
-    webLineProofConfigured: Platform.OS === "web" && isLineProofConfigured(),
-    webLineRequestAllowed: Boolean(webLine && ownerScope),
+  const readEnvironment = () => {
+    const currentHref =
+      Platform.OS === "web" && typeof window !== "undefined"
+        ? window.location.href
+        : "";
+    const userAgent =
+      Platform.OS === "web" && typeof navigator !== "undefined"
+        ? navigator.userAgent
+        : "";
+    const supportContext: StepUpMethodSupportContext = {
+      hasEmail: email !== "",
+      hasPhone: toAccountPhoneE164(phone) !== "",
+      miniPayRuntime: isMiniPayRuntime(),
+      nativeFacebookConfigured: isNativeFacebookSignInEnabled(),
+      // #3670 s3b: the same check as the native LINE sign-in button.
+      nativeLineConfigured: isNativeLineSignInEnabled(),
+      platform: Platform.OS,
+      purpose: request.purpose,
+      restrictedInAppBrowser:
+        Platform.OS === "web" && isRestrictedInAppBrowser(userAgent),
+      telegramLoginConfigured: isTelegramLoginConfigured(),
+      telegramMiniApp: isTelegramMiniAppLaunch(),
+      webLineOriginMatches:
+        Platform.OS === "web" && isWebLineProofOrigin(currentHref),
+      webLineProofConfigured: Platform.OS === "web" && isLineProofConfigured(),
+      webLineRequestAllowed: Boolean(webLine && ownerScope),
+    };
+    const canBreakoutLine = isWebLineExternalBrowserBreakout({
+      ...supportContext,
+      lineInAppBrowser: isLineInAppBrowser(userAgent),
+    });
+    return { canBreakoutLine, currentHref, supportContext, userAgent };
   };
-  const canBreakoutLine = isWebLineExternalBrowserBreakout({
-    ...supportContext,
-    lineInAppBrowser: isLineInAppBrowser(userAgent),
-  });
+  const initialBreakout = readEnvironment().canBreakoutLine;
   return {
     email,
     openLineInExternalBrowser:
-      canBreakoutLine && webLine
+      initialBreakout && webLine
         ? () => {
-            if (!currentHref) return Promise.resolve(false);
+            const { canBreakoutLine, currentHref, userAgent } =
+              readEnvironment();
+            if (!canBreakoutLine || !currentHref) return Promise.resolve(false);
             try {
               const currentUrl = new URL(currentHref);
               if (
@@ -168,7 +174,7 @@ function stepUpActionsFor(
       return createAddSignInStepUpFlow({
         accountDataSource: env.accountDataSource,
         apiUrl: env.apiUrl,
-        canOpenLineInExternalBrowser: () => canBreakoutLine,
+        canOpenLineInExternalBrowser: () => readEnvironment().canBreakoutLine,
         confirmSms: async (confirmation, code, options) =>
           (await loadFirebasePhoneAuth()).confirmPhoneOtp(
             confirmation,
@@ -178,7 +184,7 @@ function stepUpActionsFor(
         email,
         getStore: () => getSharedSessionStore(),
         isMethodSupported: (method) =>
-          resolveStepUpMethodSupport(method, supportContext),
+          resolveStepUpMethodSupport(method, readEnvironment().supportContext),
         owner: {
           accessToken: identity?.accessToken ?? "",
           accountId: identity?.accountId ?? null,
