@@ -301,6 +301,198 @@ export const ADAPTER_CASES: readonly AdapterCase[] = [
     ],
   },
   {
+    name: 'saveSystemPick (replacing): replaces an existing country pick under optimistic guard (#3883 Option A)',
+    run: (port) =>
+      port.saveSystemPick(BRAND, PICK, {
+        brandWide: 'ALL',
+        offerIds: [OFFER_1, OFFER_3],
+        replacing: [ENTRY],
+      }),
+    calls: () => {
+      const entryFilter = {
+        country: ENTRY.country,
+        offer_id: oid(ENTRY.offer_id),
+        set_by: ENTRY.set_by ?? null,
+        set_at: ENTRY.set_at ?? null,
+      };
+      return [
+        {
+          model: 'Brand',
+          method: 'updateOne',
+          args: [
+            {
+              _id: oid(BRAND),
+              'program_orders.country': { $ne: 'TH' },
+              $and: [{ main_links: { $elemMatch: entryFilter } }],
+              $nor: [
+                {
+                  main_links: {
+                    $elemMatch: {
+                      country: 'ALL',
+                      offer_id: { $in: [oid(OFFER_1), oid(OFFER_3)] },
+                    },
+                  },
+                },
+                {
+                  main_links: {
+                    $elemMatch: {
+                      country: 'TH',
+                      $nor: [entryFilter],
+                    },
+                  },
+                },
+              ],
+            },
+            [
+              {
+                $set: {
+                  main_links: replaced(
+                    'main_links',
+                    ['TH'],
+                    [storedEntry(PICK)],
+                  ),
+                },
+              },
+            ],
+            { updatePipeline: true },
+          ],
+          chain: ['then'],
+        },
+      ];
+    },
+  },
+  {
+    name: 'saveSystemPick (allowedBrandWide): allows a broken ALL entry with no country pick (#3883 Option A)',
+    run: (port) =>
+      port.saveSystemPick(BRAND, PICK, {
+        brandWide: 'ALL',
+        offerIds: [OFFER_1, OFFER_3],
+        allowedBrandWide: [
+          {
+            country: 'ALL',
+            offer_id: OFFER_3,
+            set_by: 'synthetic-admin@example.invalid',
+          },
+        ],
+      }),
+    calls: () => [
+      {
+        model: 'Brand',
+        method: 'updateOne',
+        args: [
+          {
+            _id: oid(BRAND),
+            'main_links.country': { $ne: 'TH' },
+            'program_orders.country': { $ne: 'TH' },
+            $nor: [
+              {
+                main_links: {
+                  $elemMatch: {
+                    country: 'ALL',
+                    offer_id: { $in: [oid(OFFER_1), oid(OFFER_3)] },
+                    $nor: [
+                      {
+                        country: 'ALL',
+                        offer_id: oid(OFFER_3),
+                        set_by: 'synthetic-admin@example.invalid',
+                        set_at: null,
+                      },
+                    ],
+                  },
+                },
+              },
+            ],
+          },
+          [
+            {
+              $set: {
+                main_links: replaced('main_links', ['TH'], [storedEntry(PICK)]),
+              },
+            },
+          ],
+          { updatePipeline: true },
+        ],
+        chain: ['then'],
+      },
+    ],
+  },
+  {
+    name: 'saveSystemPick (replacing + allowedBrandWide): guards both country and brand-wide entries (#3883 Option A)',
+    run: (port) =>
+      port.saveSystemPick(BRAND, PICK, {
+        brandWide: 'ALL',
+        offerIds: [OFFER_1, OFFER_3],
+        replacing: [ENTRY],
+        allowedBrandWide: [
+          {
+            country: 'ALL',
+            offer_id: OFFER_3,
+            set_by: 'synthetic-admin@example.invalid',
+            set_at: SET_AT,
+          },
+        ],
+      }),
+    calls: () => {
+      const entryFilter = {
+        country: ENTRY.country,
+        offer_id: oid(ENTRY.offer_id),
+        set_by: ENTRY.set_by ?? null,
+        set_at: ENTRY.set_at ?? null,
+      };
+      const allFilter = {
+        country: 'ALL',
+        offer_id: oid(OFFER_3),
+        set_by: 'synthetic-admin@example.invalid',
+        set_at: SET_AT,
+      };
+      return [
+        {
+          model: 'Brand',
+          method: 'updateOne',
+          args: [
+            {
+              _id: oid(BRAND),
+              'program_orders.country': { $ne: 'TH' },
+              $and: [{ main_links: { $elemMatch: entryFilter } }],
+              $nor: [
+                {
+                  main_links: {
+                    $elemMatch: {
+                      country: 'ALL',
+                      offer_id: { $in: [oid(OFFER_1), oid(OFFER_3)] },
+                      $nor: [allFilter],
+                    },
+                  },
+                },
+                {
+                  main_links: {
+                    $elemMatch: {
+                      country: 'TH',
+                      $nor: [entryFilter],
+                    },
+                  },
+                },
+              ],
+            },
+            [
+              {
+                $set: {
+                  main_links: replaced(
+                    'main_links',
+                    ['TH'],
+                    [storedEntry(PICK)],
+                  ),
+                },
+              },
+            ],
+            { updatePipeline: true },
+          ],
+          chain: ['then'],
+        },
+      ];
+    },
+  },
+  {
     name: 'takeBackSystemPick: the pick taken back by all four fields (main :1329)',
     run: (port) => port.takeBackSystemPick(BRAND, PICK),
     calls: () => {
@@ -332,6 +524,74 @@ export const ADAPTER_CASES: readonly AdapterCase[] = [
                         ],
                       },
                     },
+                  },
+                },
+              },
+            ],
+            { updatePipeline: true },
+          ],
+          chain: ['then'],
+        },
+      ];
+    },
+  },
+  {
+    name: 'takeBackSystemPick (restore): restores replaced entries only while pick is sole country entry and no saved order exists (#3883 Option A)',
+    run: (port) => port.takeBackSystemPick(BRAND, PICK, [ENTRY]),
+    calls: () => {
+      const same = (field: keyof SystemPick, value: unknown) => ({
+        $eq: [`$$this.${field}`, { $literal: value }],
+      });
+      const pickFilter = {
+        country: 'TH',
+        offer_id: oid(OFFER_1),
+        set_by: 'the system',
+        set_at: SET_AT,
+      };
+      return [
+        {
+          model: 'Brand',
+          method: 'updateOne',
+          args: [
+            {
+              _id: oid(BRAND),
+              'program_orders.country': { $ne: 'TH' },
+              main_links: { $elemMatch: pickFilter },
+              $nor: [
+                {
+                  main_links: {
+                    $elemMatch: {
+                      country: 'TH',
+                      $nor: [pickFilter],
+                    },
+                  },
+                },
+              ],
+            },
+            [
+              {
+                $set: {
+                  main_links: {
+                    $concatArrays: [
+                      {
+                        $filter: {
+                          input: { $ifNull: ['$main_links', []] },
+                          cond: {
+                            $not: [
+                              {
+                                $and: [
+                                  same('country', 'TH'),
+                                  same('offer_id', oid(OFFER_1)),
+                                  same('set_by', 'the system'),
+                                  same('set_at', SET_AT),
+                                ],
+                              },
+                            ],
+                          },
+                        },
+                      },
+                      { $literal: [storedEntry(ENTRY)] },
+                    ],
                   },
                 },
               },
