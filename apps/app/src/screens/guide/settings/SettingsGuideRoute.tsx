@@ -182,7 +182,13 @@ export function SettingsGuideRoute({ rights }: { rights: AccountDataRights }) {
         picked: region,
         value: activeRegion?.label ?? shownRegion,
       }}
-      deletion={{ checking: rights.deletionCheckPending, onDelete: () => void rights.requestAccountDeletion() }}
+      deletion={{
+        checking: rights.deletionCheckPending,
+        // Keep can end the step while a deletion's sign-out runs; a new step
+        // would belong to that sign-out, so the row waits for it (#9050 review).
+        disabled: rights.deletionPending,
+        onDelete: () => void rights.requestAccountDeletion(),
+      }}
       downloadPending={rights.exportPending}
       email={{
         ...emailRowState(notifications.preferences.email, notifications.loaded, channelPending),
