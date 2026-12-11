@@ -1158,7 +1158,7 @@ describe('referral loops (#2608)', () => {
   const C = '6a78a0fa0b79a708a0800c03';
   const LOOP_NOW = new Date('2026-10-03T03:00:00.000Z');
 
-  type Row = { referred_by?: string | null };
+  type Row = { referred_by?: string | null; merged_into_user_id?: unknown };
 
   /**
    * An in-memory member collection with Mongo's per-document atomicity. Holds
@@ -1455,10 +1455,13 @@ describe('referral loops (#2608)', () => {
         .fn()
         .mockResolvedValue({ matchedCount: 1, modifiedCount: 1 });
       const outbox = jest.fn().mockResolvedValue({ upsertedCount: 1 });
+      const warn = jest.fn();
       return {
         claimUpdate,
         outbox,
+        warn,
         deps: {
+          warn,
           claimModel: {
             findOne: jest.fn().mockReturnValue({
               lean: () => ({
@@ -1545,6 +1548,116 @@ describe('referral loops (#2608)', () => {
         status: 'approved',
       });
       expect(store.users.get(B)?.referred_by).toBe(A);
+    });
+
+    /*
+     * #9000 (CodeRabbit, #9003): the inviter's own inviter C was merged away,
+     * and its merge pointer names no account. The chain has not been shown
+     * loop-free, like a chain too long to walk, so the approval gets the same
+     * refusal instead of a server error, and the claim keeps waiting. The log
+     * names the claim and C's short ref, never a whole member id (P-L3,
+     * #5862).
+     */
+    describe('a merge link the walk cannot follow', () => {
+      const breakAboveInviter = (store: ReturnType<typeof memberStore>) => {
+        store.users.get(A)!.referred_by = C;
+        store.users.set(C, { merged_into_user_id: 'not-an-account' });
+      };
+
+      const expectShortRefsOnly = (warn: jest.Mock) => {
+        expect(warn).toHaveBeenCalledTimes(1);
+        const [line] = warn.mock.calls[0] as [string];
+        expect(line).toContain(CLAIM);
+        expect(line).toContain('malformed');
+        expect(line).toContain(`userRef=${C.slice(-6)}`);
+        for (const id of [A, B, C]) expect(line).not.toContain(id);
+      };
+
+      const failing = {
+        select: () => ({
+          lean: () => ({
+            exec: () => Promise.reject(new Error('mongo down')),
+          }),
+        }),
+      };
+
+      it('given it is broken before the write > then it is refused and the claim keeps waiting', async () => {
+        const store = memberStore({ [A]: {}, [B]: {} });
+        breakAboveInviter(store);
+        const { deps: d, claimUpdate, outbox, warn } = settleDeps(store);
+
+        await expect(settleReferralClaim(d, approve)).resolves.toEqual({
+          settled: false,
+          status: 'referral_cycle',
+        });
+        expect(store.updateOne).not.toHaveBeenCalled();
+        expect(claimUpdate).not.toHaveBeenCalled();
+        expect(outbox).not.toHaveBeenCalled();
+        expectShortRefsOnly(warn);
+      });
+
+      it('given it breaks beside the write > then the write is taken back and the claim keeps waiting', async () => {
+        const store = memberStore({ [A]: {}, [B]: {} });
+        const realUpdate = store.updateOne.getMockImplementation()!;
+        store.updateOne.mockImplementationOnce(async (filter, update) => {
+          breakAboveInviter(store);
+          return realUpdate(filter, update);
+        });
+        const { deps: d, claimUpdate, outbox, warn } = settleDeps(store);
+
+        await expect(settleReferralClaim(d, approve)).resolves.toEqual({
+          settled: false,
+          status: 'referral_cycle',
+        });
+        expect(store.users.get(B)?.referred_by).toBeUndefined();
+        expect(claimUpdate).toHaveBeenCalledTimes(2);
+        expect(claimUpdate.mock.calls[1][1].$set).toEqual({
+          status: 'pending',
+        });
+        expect(outbox).not.toHaveBeenCalled();
+        expectShortRefsOnly(warn);
+      });
+
+      /* Only the broken link is answered. A failed read is still an error. */
+      it('given any other read failure before the write > then the approval still fails', async () => {
+        const store = memberStore({ [A]: {}, [B]: {} });
+        const ordinary = store.findById.getMockImplementation()!;
+        store.findById.mockImplementation((id: unknown) =>
+          String(id) === A ? failing : ordinary(id),
+        );
+        const { deps: d, claimUpdate } = settleDeps(store);
+
+        await expect(settleReferralClaim(d, approve)).rejects.toThrow(
+          'mongo down',
+        );
+        expect(store.updateOne).not.toHaveBeenCalled();
+        expect(claimUpdate).not.toHaveBeenCalled();
+      });
+
+      it('given any other read failure beside the write > then the claim is put back and the approval still fails', async () => {
+        const store = memberStore({ [A]: {}, [B]: {} });
+        let written = false;
+        const realUpdate = store.updateOne.getMockImplementation()!;
+        store.updateOne.mockImplementationOnce(async (filter, update) => {
+          written = true;
+          return realUpdate(filter, update);
+        });
+        const ordinary = store.findById.getMockImplementation()!;
+        store.findById.mockImplementation((id: unknown) =>
+          written && String(id) === A ? failing : ordinary(id),
+        );
+        const { deps: d, claimUpdate, outbox } = settleDeps(store);
+
+        await expect(settleReferralClaim(d, approve)).rejects.toThrow(
+          'mongo down',
+        );
+        expect(store.users.get(B)?.referred_by).toBeUndefined();
+        expect(claimUpdate).toHaveBeenCalledTimes(2);
+        expect(claimUpdate.mock.calls[1][1].$set).toEqual({
+          status: 'pending',
+        });
+        expect(outbox).not.toHaveBeenCalled();
+      });
     });
   });
 });

@@ -641,18 +641,25 @@ describe('referral reconciliation > a broken merge link refuses one friend, not 
     }));
   }
 
-  /**
-   * Two friends, the stuck one first. Its inviter was invited by an account
-   * whose merge pointer is not an account id.
-   */
-  function twoFriends() {
-    const rows: Record<string, Record<string, unknown>> = {
+  /** The stuck inviter's own inviter, merged into something that is no account. */
+  function brokenAboveStuckInviter(): Record<string, Record<string, unknown>> {
+    return {
       [STUCK_INVITER]: { _id: STUCK_INVITER, referred_by: MERGED_AWAY },
       [MERGED_AWAY]: {
         _id: MERGED_AWAY,
         merged_into_user_id: 'not-an-account',
       },
     };
+  }
+
+  /**
+   * Two friends, the stuck one first. By default its inviter was invited by
+   * an account whose merge pointer is not an account id; `rows` replaces the
+   * walk's rows, read as they stand at each read.
+   */
+  function twoFriends(
+    rows: Record<string, Record<string, unknown>> = brokenAboveStuckInviter(),
+  ) {
     const stuckVisits = [
       {
         ...VISITS[0],
@@ -743,22 +750,16 @@ describe('referral reconciliation > a broken merge link refuses one friend, not 
 
   /*
    * The link breaks between the walk and the write: the write re-walks, cannot
-   * follow the link, takes its own value back, and the pass goes on.
+   * follow the link, takes its own value back, and the pass goes on to the
+   * next friend, whose chain is clear (CodeRabbit, #9003: with one friend a
+   * pass that stopped here would read the same).
    */
-  it('given the link breaks beside the write > then the write is taken back and the pass goes on', async () => {
+  it('given the link breaks beside the write > then the write is taken back and the next friend is still credited', async () => {
     const rows: Record<string, Record<string, unknown>> = {};
-    const d = deps();
-    (d.userModel as Record<string, unknown>).findById = rowsAbove(rows);
+    const d = twoFriends(rows);
     d.userModel.updateOne = jest.fn((filter: Record<string, unknown>) => {
-      if (filter.$or) {
-        rows[INVITER.toHexString()] = {
-          _id: INVITER,
-          referred_by: MERGED_AWAY,
-        };
-        rows[MERGED_AWAY] = {
-          _id: MERGED_AWAY,
-          merged_into_user_id: 'not-an-account',
-        };
+      if (filter.$or && String(filter._id) === String(STUCK_FRIEND)) {
+        Object.assign(rows, brokenAboveStuckInviter());
       }
       return Promise.resolve({ modifiedCount: 1 });
     });
@@ -768,13 +769,30 @@ describe('referral reconciliation > a broken merge link refuses one friend, not 
       now: NOW,
     });
 
-    expect(d.userModel.updateOne).toHaveBeenLastCalledWith(
-      { _id: FRIEND, referred_by: INVITER.toHexString() },
+    // The stuck friend's write, then its take-back, then the next friend.
+    expect(d.userModel.updateOne).toHaveBeenCalledTimes(3);
+    expect(d.userModel.updateOne).toHaveBeenNthCalledWith(
+      2,
+      { _id: STUCK_FRIEND, referred_by: STUCK_INVITER },
       { $unset: { referred_by: '' } },
     );
-    expect(d.claimModel.create).not.toHaveBeenCalled();
-    expect(d.questOutboxModel.updateOne).not.toHaveBeenCalled();
-    expect(summary).toMatchObject({ credited: 0, mergeUnresolved: 1 });
+    expect(d.userModel.updateOne).toHaveBeenLastCalledWith(
+      expect.objectContaining({ _id: FRIEND }),
+      { $set: { referred_by: INVITER.toHexString() } },
+    );
+    // Only the next friend is recorded and queued.
+    expect(d.claimModel.create).toHaveBeenCalledTimes(1);
+    expect(d.claimModel.create).toHaveBeenCalledWith(
+      expect.objectContaining({ claimant_id: FRIEND }),
+    );
+    expect(d.questOutboxModel.updateOne).toHaveBeenCalledTimes(1);
+    expect(summary).toMatchObject({
+      examined: 2,
+      creditable: 2,
+      credited: 1,
+      mergeUnresolved: 1,
+      referralCycle: 0,
+    });
   });
 
   /* Only the broken link is contained. A failed read still ends the pass. */

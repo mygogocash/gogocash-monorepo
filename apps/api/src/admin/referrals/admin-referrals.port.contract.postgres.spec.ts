@@ -10,7 +10,6 @@ import {
   startTestPostgres,
   type TestPostgres,
 } from 'src/test-support/local-postgres';
-import { MergedAccountUnresolvedError } from 'src/user/merged-account';
 import { REFERRAL_VISIT_CODE_CONVERTED_AT_INDEX } from 'src/user/referral-visit-converted-index.migration';
 
 import { PostgresAdminReferralsAdapter } from './admin-referrals.postgres.adapter';
@@ -508,6 +507,21 @@ describePostgres(
         expect(await afterApproval(claimId, friend)).toEqual(untouched);
       });
 
+      /*
+       * #9000: a chain that cannot be followed has not been shown loop-free,
+       * so the approval is refused as a loop (fail closed) rather than ending
+       * in a server error, and the log names members by short ref only.
+       */
+      const expectShortRefWarning = (
+        warnings: string[],
+        at: string,
+        ids: string[],
+      ) => {
+        expect(warnings).toHaveLength(1);
+        expect(warnings[0]).toContain(`userRef=${at.slice(-6)}`);
+        for (const id of ids) expect(warnings[0]).not.toContain(id);
+      };
+
       it('fails closed when a merge link on the inviter chain cannot be followed', async () => {
         const adapter = new PostgresAdminReferralsAdapter(getPool(), schema);
         const friend = await seedUser({ username: 'BrokenLinkFriend' });
@@ -524,19 +538,70 @@ describePostgres(
           [closed],
         );
         const claimId = await seedPendingClaim(friend, inviter);
+        const warnings: string[] = [];
 
-        await expect(
-          adapter.settleClaim(
+        const result = await adapter.settleClaim(
+          {
+            adminId: 'admin-1',
+            approve: true,
+            claimId,
+            now: new Date('2026-11-07T00:00:00.000Z'),
+          },
+          (line) => warnings.push(line),
+        );
+
+        expect(result).toEqual({ settled: false, status: 'referral_cycle' });
+        expect(await afterApproval(claimId, friend)).toEqual(untouched);
+        expectShortRefWarning(warnings, closed, [friend, closed, inviter]);
+      });
+
+      it('takes back the inviter it wrote when a merge link breaks beside the write', async () => {
+        const adapter = new PostgresAdminReferralsAdapter(getPool(), schema);
+        const friend = await seedUser({ username: 'BreaksLaterFriend' });
+        const closed = await seedUser({ username: 'BreaksLaterClosed' });
+        const inviter = await seedUser({
+          username: 'BreaksLaterInviter',
+          referredBy: closed,
+        });
+        const claimId = await seedPendingClaim(friend, inviter);
+        // The pointer turns into a name the moment this approval's write
+        // lands, so only the walk after the write meets it.
+        await pool.query(`
+          CREATE OR REPLACE FUNCTION "${schema}".break_merge_link()
+          RETURNS trigger LANGUAGE plpgsql AS $fn$
+          BEGIN
+            UPDATE "${schema}".users
+            SET merged_into_user_id_raw = '"closed by support"'::jsonb
+            WHERE id = '${closed}';
+            RETURN NULL;
+          END
+          $fn$`);
+        await pool.query(`
+          CREATE TRIGGER break_merge_link
+          AFTER UPDATE OF referred_by ON "${schema}".users
+          FOR EACH ROW
+          WHEN (NEW.id = '${friend}' AND NEW.referred_by = '${inviter}')
+          EXECUTE FUNCTION "${schema}".break_merge_link()`);
+        try {
+          const warnings: string[] = [];
+          const result = await adapter.settleClaim(
             {
               adminId: 'admin-1',
               approve: true,
               claimId,
               now: new Date('2026-11-07T00:00:00.000Z'),
             },
-            () => undefined,
-          ),
-        ).rejects.toThrow(MergedAccountUnresolvedError);
-        expect(await afterApproval(claimId, friend)).toEqual(untouched);
+            (line) => warnings.push(line),
+          );
+
+          expect(result).toEqual({ settled: false, status: 'referral_cycle' });
+          expect(await afterApproval(claimId, friend)).toEqual(untouched);
+          expectShortRefWarning(warnings, closed, [friend, closed, inviter]);
+        } finally {
+          await pool.query(
+            `DROP TRIGGER IF EXISTS break_merge_link ON "${schema}".users`,
+          );
+        }
       });
 
       /*

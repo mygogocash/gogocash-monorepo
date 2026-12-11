@@ -1,9 +1,11 @@
 import { Types } from 'mongoose';
 
+import { memberLogRef } from '../common/member-log-ref';
 import {
   buildReferralAttributionRepairedOutboxDoc,
   parseReferredBy,
 } from '../quest-task-engine/referral-phone-verified-recovery';
+import { MergedAccountUnresolvedError } from './merged-account';
 import {
   type ReferredByLookup,
   inviterChainReaches,
@@ -54,7 +56,9 @@ import {
  *
  * NO LOOPS (#2608). An approval whose inviter was themselves invited by the
  * friend, directly or further up, is refused as `referral_cycle` and the claim
- * keeps waiting, like `already_referred`, for the operator to reject.
+ * keeps waiting, like `already_referred`, for the operator to reject. So is
+ * one whose chain is too long to walk, or runs through a merge link the walk
+ * cannot follow (#9000): neither has been shown loop-free.
  *
  * A REPORT THAT MATCHED NOBODY (#3672) waits as `unmatched`, with no friend on
  * it. The operator approves it only by naming the account they found by hand
@@ -342,6 +346,18 @@ export function attributionRestsOnInviterWord(
   );
 }
 
+/**
+ * The log line for an approval refused over a merge link the walk cannot
+ * follow (#9000): the claim, the reason and the member's `memberLogRef`, never
+ * the whole id the error's own message carries (P-L3, #5862).
+ */
+function unfollowableMergeLinkNote(
+  claimId: unknown,
+  error: MergedAccountUnresolvedError,
+): string {
+  return `Referral claim ${String(claimId)} not approved: the inviter chain runs through a merge link that cannot be followed (${error.reason} at userRef=${memberLogRef(error.at)}). The claim keeps waiting.`;
+}
+
 export async function settleReferralClaim(
   deps: ReferralClaimSettleDeps,
   input: ReferralClaimSettleInput,
@@ -393,16 +409,22 @@ export async function settleReferralClaim(
         : '';
     if (existing) return { settled: false, status: 'already_referred' };
 
-    // The claimant invited the inviter, directly or further up (#2608).
-    if (
-      await inviterChainReaches(
+    // The claimant invited the inviter, directly or further up (#2608). A
+    // merge link the walk cannot follow has not been shown loop-free, like a
+    // chain too long to walk, so it is refused the same way (#9000).
+    let loops: boolean;
+    try {
+      loops = await inviterChainReaches(
         referredByReader(deps.userModel),
         inviterId,
         String(claimantId),
-      )
-    ) {
-      return { settled: false, status: 'referral_cycle' };
+      );
+    } catch (error) {
+      if (!(error instanceof MergedAccountUnresolvedError)) throw error;
+      deps.warn?.(unfollowableMergeLinkNote(claim._id, error));
+      loops = true;
     }
+    if (loops) return { settled: false, status: 'referral_cycle' };
   }
 
   // The stamp decides who wins (#5225). It is a compare-and-set on the status
@@ -466,10 +488,16 @@ export async function settleReferralClaim(
       inviterId,
     });
   } catch (error) {
-    // The write failed, or took itself back and rethrew: that error is the
-    // answer. A put-back that fails too has already been reported.
-    await putBack().catch(() => undefined);
-    throw error;
+    if (!(error instanceof MergedAccountUnresolvedError)) {
+      // The write failed, or took itself back and rethrew: that error is the
+      // answer. A put-back that fails too has already been reported.
+      await putBack().catch(() => undefined);
+      throw error;
+    }
+    // A merge link that broke beside the write (#9000). The write has taken
+    // itself back, so this is the loop refusal below: the claim is put back.
+    deps.warn?.(unfollowableMergeLinkNote(claim._id, error));
+    written = 'referral_cycle';
   }
   // Somebody won the race between the read above and this write, or a write
   // landing beside it closed a loop. Either way the claim goes back to
