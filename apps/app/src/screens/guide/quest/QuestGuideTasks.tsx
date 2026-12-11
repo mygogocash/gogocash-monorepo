@@ -328,10 +328,11 @@ function QuestWatchAdsHost({ client, onDouble }: { client: RewardedAdPlatformCli
 
 /**
  * Dark card, 200 as drawn (168 inside + 16 padding): a pill, a white play
- * button, the title and how many ads are left today. An ad pays bonus coins,
- * never quest points (founder, 11 Nov 2026, option A), so the pill shows the
- * member's coins as the server counts them, or "Daily bonus" from a server
- * that sends no total. None left today disables it.
+ * button, the title and how many ads are left today. An ad pays bonus points,
+ * never quest points (founder, 11 Nov 2026, option A; called bonus coins until
+ * 11 Dec 2026), so the pill shows the member's bonus points as the server
+ * counts them, or "Daily bonus" from a server that sends no total. None left
+ * today disables it.
  */
 function WatchAdsCard({
   earnedPoints,
@@ -348,13 +349,13 @@ function WatchAdsCard({
   const tc = useCopy();
   const atCap = remainingToday <= 0;
   const disabled = atCap || playing;
-  const title = tc("Watch ads, get bonus coins");
-  const coins =
+  const title = tc("Watch ads, get bonus points");
+  const earned =
     earnedPoints === null
       ? null
       : earnedPoints === 1
-        ? tc("1 bonus coin")
-        : tc("{count} bonus coins", { count: groupNumber(earnedPoints) });
+        ? tc("1 bonus point")
+        : tc("{count} bonus points", { count: groupNumber(earnedPoints) });
   const status = playing
     ? tc(DAILY_BONUS_COPY.loading)
     : atCap
@@ -364,7 +365,7 @@ function WatchAdsCard({
     <MotionPressable
       hoverLift={false}
       pressScale={disabled ? 1 : motion.scale.tilePress}
-      accessibilityLabel={coins === null ? `${title}, ${status}` : `${title}, ${coins}, ${status}`}
+      accessibilityLabel={earned === null ? `${title}, ${status}` : `${title}, ${earned}, ${status}`}
       accessibilityRole="button"
       accessibilityState={{ busy: playing, disabled }}
       disabled={disabled}
@@ -389,7 +390,7 @@ function WatchAdsCard({
       >
         <CoinVertical color={g.goldLight} size={16} weight="fill" />
         <GText bold color={g.white} size={12}>
-          {coins ?? tc("Daily bonus")}
+          {earned ?? tc("Daily bonus")}
         </GText>
       </View>
       <View

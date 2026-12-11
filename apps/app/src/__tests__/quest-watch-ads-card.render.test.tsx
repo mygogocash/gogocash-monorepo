@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { router } from "expo-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -61,7 +61,7 @@ import { QuestTasksSheet } from "@mobile/screens/guide/quest/QuestGuideTasks";
 
 const STATUS_PATH = "/ads/rewarded/status";
 const PERMIT_PATH = "/ads/rewarded/permit";
-const CARD = /^Watch ads, get bonus coins/;
+const CARD = /^Watch ads, get bonus points/;
 
 function withProviders(child: ReturnType<typeof createElement>) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -125,11 +125,13 @@ describe("Quest tab > Watch ads card (#4000)", () => {
     expect(api.post).toHaveBeenCalledWith(PERMIT_PATH, { placementId: "daily_bonus" }, undefined, expect.anything());
     expect(push).not.toHaveBeenCalled();
     // Same toast as Home's Daily Bonus, and the count follows the server.
-    expect(await screen.findByText("You earned bonus coins.")).toBeTruthy();
-    expect(await screen.findByText("2 left today")).toBeTruthy();
+    const toast = await screen.findByTestId("toast-pill");
+    expect(within(toast).getByText("Bonus points added")).toBeTruthy();
+    expect(within(toast).getByText("2 left today")).toBeTruthy();
+    expect(await screen.findByLabelText("Watch ads, get bonus points, 2 left today")).toBeTruthy();
   });
 
-  it("given the server's ad points total > then the pill shows the member's bonus coins, and it grows once an ad lands", async () => {
+  it("given the server's ad points total > then the pill shows the member's bonus points, and it grows once an ad lands", async () => {
     api.status = { remainingToday: 3, dailyCap: 5, lastGrantAt: null, pointsPerAd: 10, earnedPoints: 1230 };
     ads.client.show.mockImplementation(async () => {
       api.status = {
@@ -142,25 +144,27 @@ describe("Quest tab > Watch ads card (#4000)", () => {
     });
     renderQuestTasks();
     const card = await screen.findByLabelText(CARD);
-    expect(await screen.findByText("1,230 bonus coins")).toBeTruthy();
+    expect(await screen.findByText("1,230 bonus points")).toBeTruthy();
     expect(card.textContent).not.toContain("Daily bonus");
-    expect(screen.getByLabelText("Watch ads, get bonus coins, 1,230 bonus coins, 3 left today")).toBeTruthy();
+    expect(screen.getByLabelText("Watch ads, get bonus points, 1,230 bonus points, 3 left today")).toBeTruthy();
     await act(async () => {});
     fireEvent.click(card);
-    expect(await screen.findByText("1,240 bonus coins")).toBeTruthy();
-    expect(await screen.findByText("2 left today")).toBeTruthy();
+    expect(await screen.findByText("1,240 bonus points")).toBeTruthy();
+    expect(await screen.findByLabelText("Watch ads, get bonus points, 1,240 bonus points, 2 left today")).toBeTruthy();
+    // The toast names what one ad paid, as the server says.
+    expect(within(screen.getByTestId("toast-pill")).getByText("+10 bonus points added")).toBeTruthy();
   });
 
-  it("given one bonus coin > then the pill says it in the singular", async () => {
+  it("given one bonus point > then the pill says it in the singular", async () => {
     api.status = { remainingToday: 3, dailyCap: 5, lastGrantAt: null, pointsPerAd: 1, earnedPoints: 1 };
     renderQuestTasks();
-    expect(await screen.findByText("1 bonus coin")).toBeTruthy();
+    expect(await screen.findByText("1 bonus point")).toBeTruthy();
   });
 
-  it("given a token refresh for the same member > then the pill keeps the coins while the status reloads", async () => {
+  it("given a token refresh for the same member > then the pill keeps the points while the status reloads", async () => {
     api.status = { remainingToday: 3, dailyCap: 5, lastGrantAt: null, pointsPerAd: 10, earnedPoints: 30 };
     const view = renderQuestTasks();
-    expect(await screen.findByText("30 bonus coins")).toBeTruthy();
+    expect(await screen.findByText("30 bonus points")).toBeTruthy();
     // The next status read never answers, so only the old total can be on screen.
     api.get.mockImplementation(() => new Promise(() => undefined));
     auth.session = { _id: "member-1", access_token: "refreshed-token" };
@@ -172,16 +176,16 @@ describe("Quest tab > Watch ads card (#4000)", () => {
       ),
     );
     await act(async () => {});
-    expect(screen.getByText("30 bonus coins")).toBeTruthy();
+    expect(screen.getByText("30 bonus points")).toBeTruthy();
     expect(screen.queryByText("Daily bonus")).toBeNull();
     // The refresh did read the status again; it just has not answered.
     expect(api.get).toHaveBeenCalledTimes(2);
   });
 
-  it("given another member signs in > then the last member's coins never show on their card, even before their status answers", async () => {
+  it("given another member signs in > then the last member's points never show on their card, even before their status answers", async () => {
     api.status = { remainingToday: 3, dailyCap: 5, lastGrantAt: null, pointsPerAd: 10, earnedPoints: 30 };
     const view = renderQuestTasks();
-    expect(await screen.findByText("30 bonus coins")).toBeTruthy();
+    expect(await screen.findByText("30 bonus points")).toBeTruthy();
     api.get.mockImplementation(() => new Promise(() => undefined));
     auth.session = { _id: "member-2", access_token: "member-2-token" };
     view.rerender(
@@ -192,7 +196,7 @@ describe("Quest tab > Watch ads card (#4000)", () => {
       ),
     );
     await act(async () => {});
-    expect(screen.queryByText("30 bonus coins")).toBeNull();
+    expect(screen.queryByText("30 bonus points")).toBeNull();
     expect(screen.getByText("Daily bonus")).toBeTruthy();
   });
 
@@ -286,18 +290,18 @@ describe("Quest tab > Watch ads card (#4000)", () => {
     renderQuestTasks();
     await settle();
     expect(screen.queryByLabelText(CARD)).toBeNull();
-    expect(screen.queryByText("Could not play the ad. Please try again.")).toBeNull();
+    expect(screen.queryByText("Couldn't play the ad")).toBeNull();
   });
 
   it("copy > the card's words resolve in Thai and Vietnamese", () => {
     expect(translateCopy("Daily bonus", "th")).toBe("โบนัสรายวัน");
     expect(translateCopy("Daily bonus", "vi")).toBe("Thưởng mỗi ngày");
-    expect(translateCopy("Watch ads, get bonus coins", "th")).toBe("ดูโฆษณา รับเหรียญโบนัส");
-    expect(translateCopy("Watch ads, get bonus coins", "vi")).toBe("Xem quảng cáo, nhận xu thưởng");
-    expect(translateCopy("{count} bonus coins", "th")).toBe("{count} เหรียญโบนัส");
-    expect(translateCopy("{count} bonus coins", "vi")).toBe("{count} xu thưởng");
-    expect(translateCopy("1 bonus coin", "th")).toBe("1 เหรียญโบนัส");
-    expect(translateCopy("1 bonus coin", "vi")).toBe("1 xu thưởng");
+    expect(translateCopy("Watch ads, get bonus points", "th")).toBe("ดูโฆษณา รับคะแนนโบนัส");
+    expect(translateCopy("Watch ads, get bonus points", "vi")).toBe("Xem quảng cáo, nhận điểm thưởng");
+    expect(translateCopy("{count} bonus points", "th")).toBe("{count} คะแนนโบนัส");
+    expect(translateCopy("{count} bonus points", "vi")).toBe("{count} điểm thưởng");
+    expect(translateCopy("1 bonus point", "th")).toBe("1 คะแนนโบนัส");
+    expect(translateCopy("1 bonus point", "vi")).toBe("1 điểm thưởng");
     expect(translateCopy("{remaining} left today", "th")).toBe("วันนี้เหลืออีก {remaining} ครั้ง");
     expect(translateCopy("{remaining} left today", "vi")).toBe("Hôm nay còn {remaining} lượt");
     expect(translateCopy("Come back tomorrow", "th")).toBe("กลับมาใหม่พรุ่งนี้");
@@ -308,20 +312,24 @@ describe("Quest tab > Watch ads card (#4000)", () => {
 });
 
 describe("Home > Daily Bonus still plays through the shared flow", () => {
-  it("given a signed-in member > when Watch now is pressed > then the ad plays, coins are confirmed and the count drops", async () => {
+  it("given a signed-in member > when Watch now is pressed > then the ad plays, the points are confirmed and the count drops", async () => {
     withProviders(createElement(DailyBonusSection, { client: ads.client, enabled: true }));
     expect(await screen.findByText("3 left today")).toBeTruthy();
     await act(async () => {});
     fireEvent.click(screen.getByRole("button", { name: "Watch now" }));
     await waitFor(() => expect(ads.client.show).toHaveBeenCalledTimes(1));
-    expect(await screen.findByText("You earned bonus coins.")).toBeTruthy();
-    expect(await screen.findByText("2 left today")).toBeTruthy();
+    const toast = await screen.findByTestId("toast-pill");
+    expect(within(toast).getByText("Bonus points added")).toBeTruthy();
+    expect(within(toast).getByText("2 left today")).toBeTruthy();
+    expect(within(screen.getByTestId("daily-bonus-card")).getByText("2 left today")).toBeTruthy();
   });
 
   it("given the status cannot load > then Home still says so in a toast", async () => {
     api.statusError = new Error("network down");
     withProviders(createElement(DailyBonusSection, { client: ads.client, enabled: true }));
-    expect(await screen.findByText("Could not play the ad. Please try again.")).toBeTruthy();
+    const toast = await screen.findByTestId("toast-pill");
+    expect(within(toast).getByText("Couldn't play the ad")).toBeTruthy();
+    expect(within(toast).getByText("Please try again in a moment.")).toBeTruthy();
   });
 
   it("given the server answers 404 > then Home keeps its card and says ads are not available", async () => {
