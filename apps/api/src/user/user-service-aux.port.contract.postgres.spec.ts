@@ -14,6 +14,7 @@ import {
 import { withSessionTimeZone } from 'src/test-support/session-time-zone';
 
 import { __resetAnalyticsActorSecretCacheForTests } from '../analytics/actor-key';
+import { MergedAccountUnresolvedError } from './merged-account';
 import { resolveReferralViewId } from './referral-view-id';
 import { PostgresUserServiceAuxAdapter } from './user-service-aux.postgres.adapter';
 import { describeUserServiceAuxPortContract } from './user-service-aux.port.contract';
@@ -314,6 +315,80 @@ describePostgres('PostgresUserServiceAuxAdapter on PostgreSQL', () => {
     );
     expect(updated.merged_account_ids).toEqual([targetId.toHexString()]);
     expect(updated.consent).toEqual({ analytics: true });
+  });
+
+  /*
+   * #9000 (CodeRabbit on #9003): the walk after the write follows merges, so it
+   * can fail on a merge link that broke between the two walks. A failed walk
+   * proves nothing either way, so the write is taken back before the error
+   * leaves, as `recordInviterIfUnset` does on MongoDB. Left in place, the
+   * unchecked inviter would stand and every retry would read "already
+   * referred". The trigger breaks the merge pointer of the inviter's own
+   * inviter in the same statement as the write, so the walk before the write
+   * reads it whole and the walk after it does not.
+   */
+  it('creditReferralClaimNow takes its write back when the walk after it cannot follow a merge link', async () => {
+    const grand = new Types.ObjectId().toHexString();
+    const inviter = new Types.ObjectId().toHexString();
+    const friend = new Types.ObjectId();
+    await pool.query(
+      `INSERT INTO "${schema}".users (id, id_firebase, referred_by)
+       VALUES ($1, $2, NULL), ($3, $4, $1), ($5, $6, NULL)`,
+      [
+        grand,
+        `fb-${grand}`,
+        inviter,
+        `fb-${inviter}`,
+        friend.toHexString(),
+        `fb-${friend.toHexString()}`,
+      ],
+    );
+    try {
+      await pool.query(
+        `CREATE FUNCTION "${schema}".break_grand_merge_link() RETURNS trigger
+         LANGUAGE plpgsql AS $$
+         BEGIN
+           UPDATE "${schema}".users
+              SET merged_into_user_id_raw = '"corrupt-pointer"'::jsonb
+            WHERE id = '${grand}';
+           RETURN NEW;
+         END $$`,
+      );
+      await pool.query(
+        `CREATE TRIGGER break_grand_merge_link
+         AFTER UPDATE OF referred_by ON "${schema}".users
+         FOR EACH ROW
+         WHEN (NEW.id = '${friend.toHexString()}' AND NEW.referred_by = '${inviter}')
+         EXECUTE FUNCTION "${schema}".break_grand_merge_link()`,
+      );
+      await expect(
+        adapter.creditReferralClaimNow({
+          evidence: 'friend_named',
+          friendId: friend,
+          inviterId: inviter,
+          masked: '',
+          namedBy: '',
+          now: new Date('2026-10-06T00:00:00.000Z'),
+        }),
+      ).rejects.toBeInstanceOf(MergedAccountUnresolvedError);
+    } finally {
+      await pool.query(
+        `DROP TRIGGER IF EXISTS break_grand_merge_link ON "${schema}".users`,
+      );
+      await pool.query(
+        `DROP FUNCTION IF EXISTS "${schema}".break_grand_merge_link()`,
+      );
+    }
+
+    const stored = await pool.query<{ referred_by: string | null }>(
+      `SELECT referred_by FROM "${schema}".users WHERE id = $1`,
+      [friend.toHexString()],
+    );
+    expect(stored.rows[0]?.referred_by).toBeNull();
+    const queued = await pool.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM "${schema}".quest_outbox`,
+    );
+    expect(queued.rows[0]?.n).toBe(0);
   });
 
   it('executes all 8 delete*ForUser erasure helpers against real tables', async () => {

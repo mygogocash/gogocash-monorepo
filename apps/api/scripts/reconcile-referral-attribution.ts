@@ -106,6 +106,7 @@ export async function runReconcileReferralAttributionWithPort(
       `creditable ${summary.creditable}, credited ${summary.credited}, ` +
       `unknown code ${summary.unknownCode}, self-referral ${summary.selfReferral}, ` +
       `referral loop ${summary.referralCycle}, ` +
+      `broken merge link ${summary.mergeUnresolved}, ` +
       `already referred ${summary.alreadyReferred}`,
   );
   log(
