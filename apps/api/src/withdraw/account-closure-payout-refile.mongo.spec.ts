@@ -75,6 +75,9 @@ import { WithdrawService } from './withdraw.service';
  * 4. Locked full-balance check (`409 ACCOUNT_CLOSURE_BALANCE_CHANGED`) refuses
  *    a stale partial amount and `fileForDeletion` re-plans once to file the
  *    full unlocked amount.
+ * 5. No attempt limit (founder decision 1C, 11 Dec 2026): after 10 released
+ *    closure payouts, `fileForDeletion` files attempt 11 through the plan, the
+ *    key check and the locked guard.
  *
  * Skipped unless QA_LOCAL_MONGO_URI is a loopback replica set URI (run with
  * `npm run test:mongo -w gogocash-api -- src/withdraw/account-closure-payout-refile.mongo.spec.ts`).
@@ -295,8 +298,11 @@ describeLocalMongo(
         await Promise.allSettled(
           Object.values(connection.models).map((model) => model.init()),
         );
-        await connection.dropDatabase();
-        await connection.close();
+        try {
+          await connection.dropDatabase();
+        } finally {
+          await connection.close();
+        }
       }
     });
 
@@ -564,6 +570,54 @@ describeLocalMongo(
           code: ACCOUNT_CLOSURE_ALREADY_FILED,
         }),
       });
+    });
+
+    // #3113 founder decision 1C (11 Dec 2026): no limit on closure payout
+    // attempts. https://github.com/mygogocash/gogocash-monorepo/issues/3113#issuecomment-7620313302
+    it('no attempt limit: after 10 rejected or returned closure payouts, fileForDeletion files attempt 11 for the whole 500 THB, fee-free', async () => {
+      const memberId = await seedPayableMember(500);
+      await withdrawModel.collection.insertMany(
+        Array.from({ length: 10 }, (_, i) => ({
+          _id: new Types.ObjectId(),
+          user_id: memberId,
+          idempotency_key:
+            i === 0
+              ? ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY
+              : `${ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY}:${i + 1}`,
+          status: i % 2 === 0 ? 'rejected' : 'returned',
+          method: 'bank_transfer',
+          currency: 'THB',
+          amount_net: 500,
+          amount_total: 500,
+          withdraw_fee_final: 0,
+          account_closure_payout: true,
+        })),
+      );
+
+      const outcome = await closureService.fileForDeletion(
+        memberId.toHexString(),
+      );
+      expect(outcome).toMatchObject({
+        kind: 'filed',
+        amount: 500,
+        currency: 'THB',
+        replayed: false,
+      });
+      const attempt11 = await withdrawModel.collection
+        .find({
+          user_id: memberId,
+          idempotency_key: `${ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY}:11`,
+        })
+        .toArray();
+      expect(attempt11).toHaveLength(1);
+      expect(attempt11[0]).toMatchObject({
+        amount_net: 500,
+        withdraw_fee_final: 0,
+        account_closure_payout: true,
+      });
+      expect(
+        await withdrawModel.collection.countDocuments({ user_id: memberId }),
+      ).toBe(11);
     });
 
     it('stale planned amount rejects 409 ACCOUNT_CLOSURE_BALANCE_CHANGED and fileForDeletion re-plans once to file the full 500 THB balance', async () => {

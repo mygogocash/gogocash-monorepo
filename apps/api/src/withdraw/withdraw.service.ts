@@ -5566,6 +5566,13 @@ export class WithdrawService {
     // Only the closure payout itself (options.accountClosure, never set by a
     // route) files under it, and it must always stay inside the closure key
     // family so the plan, lock guard, cancel and sweep all see every attempt.
+    // Founder decisions: decision 17 (30 Oct 2026, the closure payout, one per
+    // account as built in slice 1)
+    // https://github.com/mygogocash/gogocash-monorepo/issues/3113#issuecomment-6517084746
+    // and Call 4 Option A (re-file only after a rejected or returned attempt)
+    // https://github.com/mygogocash/gogocash-monorepo/issues/3113#issuecomment-6858267911
+    // recorded 11 Dec 2026:
+    // https://github.com/mygogocash/gogocash-monorepo/issues/3113#issuecomment-7610671514
     if (options.accountClosure) {
       if (!isAccountClosurePayoutKey(idempotencyKey)) {
         throw new BadRequestException(
@@ -5582,6 +5589,11 @@ export class WithdrawService {
       ['THB', 'USD'] as const,
       'withdraw currency',
     );
+    // Founder decision: #3113 decision 17 (30 Oct 2026), a closure files the
+    // member's whole Confirmed THB balance as one fee-free bank withdrawal:
+    // https://github.com/mygogocash/gogocash-monorepo/issues/3113#issuecomment-6517084746
+    // (as built in slice 1:
+    // https://github.com/mygogocash/gogocash-monorepo/issues/3113#issuecomment-6524219304).
     if (options.accountClosure && currency !== 'THB') {
       throw new BadRequestException(
         'Account closure payouts must be filed in THB.',
@@ -5775,7 +5787,9 @@ export class WithdrawService {
           // member lock, so the two reads can disagree. Filing the old amount
           // after a rise would leave money in a closing account; a drop must
           // re-plan too, not end as `insufficient_balance`. The second read
-          // is the one the filing uses.
+          // is the one the filing uses. Founder decision: #3113 decision 17
+          // (30 Oct 2026), the whole Confirmed THB balance as one payout:
+          // https://github.com/mygogocash/gogocash-monorepo/issues/3113#issuecomment-6517084746
           const assertWholeBalance = (read: { netAmountTHB?: unknown }) => {
             if (closurePayoutAmountThb(read.netAmountTHB) !== amountNet) {
               throw new ConflictException({

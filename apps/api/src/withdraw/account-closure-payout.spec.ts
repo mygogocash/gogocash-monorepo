@@ -10,7 +10,6 @@ import {
   ACCOUNT_CLOSURE_ALREADY_FILED,
   ACCOUNT_CLOSURE_BALANCE_CHANGED,
   ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
-  MAX_ACCOUNT_CLOSURE_PAYOUT_ATTEMPTS,
   closurePayoutAmountThb,
   closurePayoutKeyMongoMatch,
   closurePayoutKeyPrefixBounds,
@@ -62,7 +61,11 @@ describe('account closure payout rules (#3113 decision 17)', () => {
       ['account-closure:v1', true],
       ['account-closure:v1:2', true],
       ['account-closure:v1:10', true],
-      ['account-closure:v1:11', false],
+      // #3113 founder decision 1C (11 Dec 2026): no limit on attempts, so an
+      // 11th attempt key is a closure key. Only the parse bound remains.
+      ['account-closure:v1:11', true],
+      ['account-closure:v1:1000000', true],
+      ['account-closure:v1:1000001', false],
       ['account-closure:v1:', false],
       ['account-closure:v1:0', false],
       ['account-closure:v1:1', false],
@@ -80,29 +83,35 @@ describe('account closure payout rules (#3113 decision 17)', () => {
       expect(isAccountClosurePayoutKey(key)).toBe(expected);
     });
 
-    it('blocks re-filing once MAX_ACCOUNT_CLOSURE_PAYOUT_ATTEMPTS is reached (#3113 Call 4 H2)', () => {
-      const capped = Array.from(
-        { length: MAX_ACCOUNT_CLOSURE_PAYOUT_ATTEMPTS },
-        (_, i) => ({
+    // #3113 founder decision 1C (11 Dec 2026): no limit on closure payout
+    // attempts. Replaces the 10-attempt cap (Call 4 H2).
+    // https://github.com/mygogocash/gogocash-monorepo/issues/3113#issuecomment-7620313302
+    it.each([10, 11, 25])(
+      'given %p released closure payouts > the next attempt is still available (no attempt limit)',
+      (released) => {
+        const prior = Array.from({ length: released }, (_, i) => ({
           _id: `w${i + 1}`,
           idempotency_key:
             i === 0 ? 'account-closure:v1' : `account-closure:v1:${i + 1}`,
-          status: 'rejected',
-        }),
-      );
-      expect(resolveClosurePayoutFilingSlot(capped)).toEqual({
-        kind: 'blocked',
-      });
-      // Also blocks when a prior attempt key already sits at the attempt ceiling.
+          status: i % 2 === 0 ? 'rejected' : 'returned',
+        }));
+        expect(resolveClosurePayoutFilingSlot(prior)).toEqual({
+          kind: 'available',
+          idempotencyKey: `account-closure:v1:${released + 1}`,
+        });
+      },
+    );
+
+    it('given one released prior key at attempt 10 > attempt 11 is available (no attempt limit)', () => {
       expect(
         resolveClosurePayoutFilingSlot([
           {
             _id: 'w1',
-            idempotency_key: `account-closure:v1:${MAX_ACCOUNT_CLOSURE_PAYOUT_ATTEMPTS}`,
+            idempotency_key: 'account-closure:v1:10',
             status: 'rejected',
           },
         ]),
-      ).toEqual({ kind: 'blocked' });
+      ).toEqual({ kind: 'available', idempotencyKey: 'account-closure:v1:11' });
     });
 
     it('given no prior closure payout > attempt 1 uses account-closure:v1', () => {

@@ -5752,7 +5752,9 @@ describe('WithdrawService', () => {
       'account-closure:v1:',
       'account-closure:v1:0',
       'account-closure:v1:1',
-      'account-closure:v1:11',
+      // Past the key parse bound. No attempt limit applies below it (#3113
+      // founder decision 1C, 11 Dec 2026).
+      'account-closure:v1:1000001',
       'account-closure:v1:foo',
     ])(
       '#3113 Call 4 M2/M3: createBankTransfer > given malformed or out-of-range accountClosure key %p > refuses 400 before lock',
@@ -5991,31 +5993,34 @@ describe('WithdrawService', () => {
       expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
     });
 
-    it('#3113 Call 4 H2: createBankTransfer > given 10 prior released closure rows > blocks 409 ACCOUNT_CLOSURE_ALREADY_FILED under lock', async () => {
+    // #3113 founder decision 1C (11 Dec 2026): no limit on closure payout
+    // attempts. Replaces the Call 4 H2 cap of 10.
+    // https://github.com/mygogocash/gogocash-monorepo/issues/3113#issuecomment-7620313302
+    it('#3113 founder decision 1C: createBankTransfer > given 10 prior released closure rows > files attempt 11 under lock (no attempt limit)', async () => {
       arrangeBankTransfer();
+      // The locked guard's closure-row read sees 10 released attempts; its
+      // companion read and any later read see none.
+      mocks.withdrawModel.find.mockReturnValue(queryResult([]));
       mocks.withdrawModel.find.mockReturnValueOnce(
         queryResult(
-          Array.from({ length: 10 }, () => ({
+          Array.from({ length: 10 }, (_, i) => ({
             _id: new Types.ObjectId(),
-            status: 'rejected',
+            status: i % 2 === 0 ? 'rejected' : 'returned',
           })),
         ),
       );
 
-      await expect(
-        mocks.service.createBankTransfer(
-          closureDto as never,
-          VALID_USER_ID,
-          'account-closure:v1:10',
-          { accountClosure: true },
-        ),
-      ).rejects.toMatchObject({
-        status: 409,
-        response: expect.objectContaining({
-          code: 'ACCOUNT_CLOSURE_ALREADY_FILED',
-        }),
-      });
-      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+      const result = await mocks.service.createBankTransfer(
+        closureDto as never,
+        VALID_USER_ID,
+        'account-closure:v1:11',
+        { accountClosure: true },
+      );
+
+      expect(result.reused).toBe(false);
+      expect(mocks.withdrawModel.create).toHaveBeenCalledTimes(1);
+      const created = mocks.withdrawModel.create.mock.calls[0]?.[0]?.[0];
+      expect(created?.idempotency_key).toBe('account-closure:v1:11');
     });
 
     // #3113 slice 2 (slice 1 review LOW 2): the account-closure: key space is

@@ -31,6 +31,15 @@ import { isReleasedWithdrawStatus } from './withdraw-status';
  * per-member `withdraw_lock_seq` lock inside `createBankTransfer` prevent
  * concurrent double-filing. A member cannot take any key under
  * `account-closure:` (`assertMemberIdempotencyKeyAllowed`, #3113 slice 2).
+ * Decision record:
+ * https://github.com/mygogocash/gogocash-monorepo/issues/3113#issuecomment-6858267911
+ * (Option A), chosen with "all a":
+ * https://github.com/mygogocash/gogocash-monorepo/issues/3113#issuecomment-7610671514
+ *
+ * #3113 founder decision 1C (11 Dec 2026): no limit on the number of closure
+ * payout attempts per member. Each later deletion request after a released
+ * attempt files the next one:
+ * https://github.com/mygogocash/gogocash-monorepo/issues/3113#issuecomment-7620313302
  *
  * Switch: opt-in, off by default. Only the literal `1` or `true` in
  * `ACCOUNT_CLOSURE_PAYOUT_ENABLED` files anything. Read on every call.
@@ -59,6 +68,12 @@ export const ACCOUNT_CLOSURE_ALREADY_FILED = 'ACCOUNT_CLOSURE_ALREADY_FILED';
  * was rejected/returned between planning the balance read and locking the
  * member). Thrown only with `accountClosure`, so the orchestrator can re-plan
  * once with the full unlocked balance instead of filing a partial payout.
+ *
+ * Founder decision: #3113 decision 17 (30 Oct 2026), a closure files the
+ * member's whole Confirmed THB balance as one fee-free bank withdrawal:
+ * https://github.com/mygogocash/gogocash-monorepo/issues/3113#issuecomment-6517084746
+ * (as built in slice 1:
+ * https://github.com/mygogocash/gogocash-monorepo/issues/3113#issuecomment-6524219304).
  */
 export const ACCOUNT_CLOSURE_BALANCE_CHANGED =
   'ACCOUNT_CLOSURE_BALANCE_CHANGED';
@@ -74,16 +89,13 @@ export function isAccountClosureBalanceChangedError(error: unknown): boolean {
   );
 }
 
-/** Upper bound on parsed attempt suffixes to avoid unsafe integer arithmetic. */
-const MAX_CLOSURE_ATTEMPT_NUMBER = 1_000_000;
-
 /**
- * #3113 Call 4: hard ceiling on total closure-payout filing attempts per
- * account so an automated deletion/cancel loop cannot mint unbounded
- * withdrawal rows or flood ops alerts. Generous enough for real re-files after
- * failed/returned transfers or cancelled deletions.
+ * Upper bound on parsed attempt suffixes, so key arithmetic stays in safe
+ * integers. Not a limit on attempts: the founder chose none (#3113 decision 1C,
+ * https://github.com/mygogocash/gogocash-monorepo/issues/3113#issuecomment-7620313302),
+ * and a member would need a million deletion requests to reach it.
  */
-export const MAX_ACCOUNT_CLOSURE_PAYOUT_ATTEMPTS = 10;
+const MAX_CLOSURE_ATTEMPT_NUMBER = 1_000_000;
 
 /**
  * Lexicographic bounds matching every re-filed attempt key under `${baseKey}:`
@@ -119,8 +131,7 @@ export function isAccountClosurePayoutKey(
   key: unknown,
   baseKey: string = ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
 ): boolean {
-  const attempt = closurePayoutAttemptNumber(key, baseKey);
-  return attempt !== null && attempt <= MAX_ACCOUNT_CLOSURE_PAYOUT_ATTEMPTS;
+  return closurePayoutAttemptNumber(key, baseKey) !== null;
 }
 
 /** A stored closure payout row as the filing-slot check reads it. */
@@ -178,9 +189,6 @@ export function resolveClosurePayoutFilingSlot(
   if (priorPayouts.length === 0) {
     return { kind: 'available', idempotencyKey: baseKey };
   }
-  if (priorPayouts.length >= MAX_ACCOUNT_CLOSURE_PAYOUT_ATTEMPTS) {
-    return { kind: 'blocked' };
-  }
   const usedKeys = new Set<string>();
   let maxAttempt = 1;
   for (const row of priorPayouts) {
@@ -199,10 +207,7 @@ export function resolveClosurePayoutFilingSlot(
   while (usedKeys.has(`${baseKey}:${nextAttempt}`)) {
     nextAttempt += 1;
   }
-  if (
-    nextAttempt > MAX_ACCOUNT_CLOSURE_PAYOUT_ATTEMPTS ||
-    nextAttempt > MAX_CLOSURE_ATTEMPT_NUMBER
-  ) {
+  if (nextAttempt > MAX_CLOSURE_ATTEMPT_NUMBER) {
     return { kind: 'blocked' };
   }
   return {

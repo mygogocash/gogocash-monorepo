@@ -996,6 +996,36 @@ function describeWithdrawStoreContract(
         ),
       ).resolves.toBe(true);
     });
+
+    // #3113 founder decision 1C (11 Dec 2026): no limit on closure payout
+    // attempts. https://github.com/mygogocash/gogocash-monorepo/issues/3113#issuecomment-7620313302
+    it('hasBlockingAccountClosurePayout does not block after 10 released closure payouts: no attempt limit (#3113 founder decision 1C)', async () => {
+      const pool = getPool();
+      const schema = getSchema();
+      const userId = await insertUser(103, { market: 'TH' });
+      for (let i = 0; i < 10; i += 1) {
+        await pool.query(
+          `INSERT INTO "${schema}".withdraws
+            (id, user_id, user_id_kind, market, status, status_kind, method, currency, amount_total, amount_net, percent_fee, idempotency_key, conversion_id)
+           VALUES
+            ($1, $2, 'objectid', 'TH', $3, NULL, 'bank_transfer', 'THB', 100, 100, 0, $4, '{}'::bigint[])`,
+          [
+            oidHex(10301 + i),
+            userId,
+            i % 2 === 0 ? 'rejected' : 'returned',
+            i === 0 ? 'account-closure:v1' : `account-closure:v1:${i + 1}`,
+          ],
+        );
+      }
+
+      await expect(
+        store.hasBlockingAccountClosurePayout(
+          userId,
+          'account-closure:v1',
+          undefined,
+        ),
+      ).resolves.toBe(false);
+    });
   });
 }
 

@@ -87,7 +87,6 @@ import { questPayoutDueAt } from 'src/point/quest-payout-schedule';
 
 import {
   ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
-  MAX_ACCOUNT_CLOSURE_PAYOUT_ATTEMPTS,
   closurePayoutKeyPrefixBounds,
 } from './account-closure-payout';
 import {
@@ -801,10 +800,10 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
           ? row.status_raw
           : row.status;
     };
-    if (
-      rows.length >= MAX_ACCOUNT_CLOSURE_PAYOUT_ATTEMPTS ||
-      rows.some((row) => !isReleasedWithdrawStatus(decodeStatus(row)))
-    ) {
+    // No limit on released attempts (#3113 founder decision 1C,
+    // https://github.com/mygogocash/gogocash-monorepo/issues/3113#issuecomment-7620313302):
+    // only a live or settled closure payout, or a live companion half, blocks.
+    if (rows.some((row) => !isReleasedWithdrawStatus(decodeStatus(row)))) {
       return true;
     }
     if (rows.length === 0) return false;

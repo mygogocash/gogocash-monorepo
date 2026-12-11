@@ -93,10 +93,7 @@ import {
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { User } from 'src/user/schemas/user.schema';
 
-import {
-  MAX_ACCOUNT_CLOSURE_PAYOUT_ATTEMPTS,
-  closurePayoutKeyMongoMatch,
-} from './account-closure-payout';
+import { closurePayoutKeyMongoMatch } from './account-closure-payout';
 import {
   rejectPendingAccountClosurePayout,
   type AccountClosurePayoutCancelOutcome,
@@ -450,10 +447,10 @@ export class MongoWithdrawStoreAdapter extends WithdrawStorePort {
       _id?: unknown;
       status?: unknown;
     }>;
-    if (
-      rows.length >= MAX_ACCOUNT_CLOSURE_PAYOUT_ATTEMPTS ||
-      rows.some((row) => !isReleasedWithdrawStatus(row.status))
-    ) {
+    // No limit on released attempts (#3113 founder decision 1C,
+    // https://github.com/mygogocash/gogocash-monorepo/issues/3113#issuecomment-7620313302):
+    // only a live or settled closure payout, or a live companion half, blocks.
+    if (rows.some((row) => !isReleasedWithdrawStatus(row.status))) {
       return true;
     }
     const parentIds = rows
