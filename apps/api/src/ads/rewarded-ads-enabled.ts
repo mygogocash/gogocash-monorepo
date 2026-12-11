@@ -55,19 +55,22 @@ export function adRewardIdempotencyKey(transactionId: string): string {
   return `${AD_REWARD_IDEMPOTENCY_PREFIX}${transactionId}`;
 }
 
+const BARE_AD_UNIT = /^\d+$/;
+const CONSOLE_AD_UNIT = /^ca-app-pub-\d+\/(\d+)$/;
+
 /**
  * The part of an AdMob ad unit id that the SSV callback carries. The AdMob
  * console shows `ca-app-pub-<publisher>/<unit>`, but Google's callback sends
  * only the numeric unit (`ad_unit=2747237135` in
  * developers.google.com/admob/ios/ssv), so the allowlist and the callback are
- * both compared on the text after the last `/`. A value whose tail is empty
- * keeps its full text, so a malformed entry still turns the check on and
- * matches nothing.
+ * both compared on that unit number. Only those two shapes are read. Any other
+ * value keeps its full text, so a malformed entry still turns the check on and
+ * matches nothing, even one that ends in a real unit number.
  */
 export function rewardedAdUnitKey(raw: string): string {
   const trimmed = raw.trim();
-  const tail = trimmed.slice(trimmed.lastIndexOf('/') + 1).trim();
-  return tail === '' ? trimmed : tail;
+  if (BARE_AD_UNIT.test(trimmed)) return trimmed;
+  return CONSOLE_AD_UNIT.exec(trimmed)?.[1] ?? trimmed;
 }
 
 /**

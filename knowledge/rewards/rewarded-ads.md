@@ -32,9 +32,10 @@ before SSV setup can finish. Every refused callback logs
 valid signature proves only that Google sent the callback: another publisher
 can point its own ad unit's SSV URL at ours and pass one of our permits.
 Google's `ad_unit` parameter is the bare unit number (`9016380623`), not the
-console's `ca-app-pub-…/9016380623`, so both sides compare on the text after
-the last `/` and either form may be listed. Unset = not enforced. A malformed
-entry still turns the check on and matches nothing. A foreign unit is refused
+console's `ca-app-pub-…/9016380623`, so both sides compare on that unit number
+and either form may be listed. Unset = not enforced. Any other entry, even one
+that ends in a real unit number, still turns the check on and matches nothing.
+A foreign unit is refused
 with code `foreign_ad_unit`. Until 11 Dec 2026 the comparison was exact, so the
 documented `ca-app-pub-…/…` form refused every real callback.
 

@@ -67,4 +67,20 @@ describe('rewarded ad unit allowlist', () => {
     // A callback with no ad_unit keys to '' and must never match.
     expect(allowlist.has(rewardedAdUnitKey(''))).toBe(false);
   });
+
+  it('keeps any other shape whole, even one that ends in a real unit number', () => {
+    for (const entry of [
+      'garbage/6198877100',
+      'ca-app-pub-1/2/6198877100',
+      '/6198877100',
+      'ca-app-pub-x/6198877100',
+      'ca-app-pub-5764948750549562~6198877100',
+    ]) {
+      const allowlist = parseRewardedAdUnitAllowlist({
+        ADMOB_REWARDED_AD_UNIT_IDS: entry,
+      });
+      expect([...allowlist]).toEqual([entry]);
+      expect(allowlist.has(rewardedAdUnitKey('6198877100'))).toBe(false);
+    }
+  });
 });
