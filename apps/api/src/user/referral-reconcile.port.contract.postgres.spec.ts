@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { Types } from 'mongoose';
 import type { Pool } from 'pg';
 
@@ -15,7 +16,10 @@ import { withSessionTimeZone } from 'src/test-support/session-time-zone';
 
 import { PostgresReferralReconcileAdapter } from './referral-reconcile.postgres.adapter';
 import { describeReferralReconcilePortContract } from './referral-reconcile.port.contract';
-import { executeReferralReconcile } from './referral-reconcile.service';
+import {
+  executeReferralReconcile,
+  ReferralReconcileService,
+} from './referral-reconcile.service';
 
 const skipReason = postgresTestSkipReason();
 const describePostgres = skipReason === null ? describe : describe.skip;
@@ -197,7 +201,7 @@ describePostgres('PostgresReferralReconcileAdapter on PostgreSQL', () => {
     const JOINED = new Date('2026-11-05T03:00:00.000Z');
 
     /** A friend who opened the inviter's link before joining, still uncredited. */
-    async function seedUncreditedFriend(): Promise<{
+    async function seedUncreditedFriend(code = 'K7M2QX'): Promise<{
       friend: string;
       inviter: string;
     }> {
@@ -206,20 +210,21 @@ describePostgres('PostgresReferralReconcileAdapter on PostgreSQL', () => {
       const visit = new Types.ObjectId().toHexString();
       await pool.query(
         `INSERT INTO "${schema}".users (id, id_firebase, referral_code, created_at)
-         VALUES ($1, $2, 'K7M2QX', $5), ($3, $4, NULL, $5)`,
-        [inviter, `fb-${inviter}`, friend, `fb-${friend}`, JOINED],
+         VALUES ($1, $2, $6, $5), ($3, $4, NULL, $5)`,
+        [inviter, `fb-${inviter}`, friend, `fb-${friend}`, JOINED, code],
       );
       await pool.query(
         `INSERT INTO "${schema}".referralvisits
            (id, view_id, converted_user_id, converted_at, referral_code, device,
             first_seen_at, last_seen_at, consent_granted, steps_reached, trail)
-         VALUES ($1, $2, $3, $4, 'K7M2QX', 'web', $5, $5, TRUE, '{}', '[]'::jsonb)`,
+         VALUES ($1, $2, $3, $4, $6, 'web', $5, $5, TRUE, '{}', '[]'::jsonb)`,
         [
           visit,
           `view-${visit}`,
           friend,
           JOINED,
           new Date('2026-11-05T02:00:00.000Z'),
+          code,
         ],
       );
       return { friend, inviter };
@@ -283,6 +288,85 @@ describePostgres('PostgresReferralReconcileAdapter on PostgreSQL', () => {
         await pool.query(
           `DROP TRIGGER IF EXISTS close_referral_loop ON "${schema}".users`,
         );
+      }
+    });
+
+    /**
+     * An uncredited friend whose inviter was invited by an account with a
+     * merge pointer that is not an account id.
+     */
+    async function seedFriendBehindBrokenLink(): Promise<{
+      friend: string;
+      inviter: string;
+    }> {
+      const stuck = await seedUncreditedFriend('B7M2QX');
+      const broken = new Types.ObjectId().toHexString();
+      await pool.query(
+        `INSERT INTO "${schema}".users (id, id_firebase, merged_into_user_id_raw)
+         VALUES ($1, $2, $3::jsonb)`,
+        [broken, `fb-${broken}`, JSON.stringify('corrupt-pointer')],
+      );
+      await pool.query(
+        `UPDATE "${schema}".users SET referred_by = $2 WHERE id = $1`,
+        [stuck.inviter, broken],
+      );
+      return stuck;
+    }
+
+    /*
+     * #9000 (CodeRabbit on #9003): a merge link the walk cannot follow refuses
+     * the friend behind it and is counted. It does not end the pass: the next
+     * friend is still credited and the forward funnel still runs. Before this,
+     * one broken link stopped every night's pass at the same place.
+     */
+    it('refuses only the friend behind a broken merge link and carries on', async () => {
+      const stuck = await seedFriendBehindBrokenLink();
+      const clean = await seedUncreditedFriend();
+
+      const { credited, steps } = await executeReferralReconcile(adapter, {
+        apply: true,
+      });
+
+      expect(credited).toMatchObject({
+        examined: 2,
+        creditable: 1,
+        credited: 1,
+        mergeUnresolved: 1,
+        referralCycle: 0,
+      });
+      expect(await referredBy(stuck.friend)).toBeNull();
+      expect(await referredBy(clean.friend)).toBe(clean.inviter);
+      expect(steps.examined).toBe(2);
+    });
+
+    /* The nightly job says so in a line of its own, and does not fail. */
+    it('warns how many friends a broken merge link held back', async () => {
+      await seedFriendBehindBrokenLink();
+      const service = new ReferralReconcileService(adapter);
+      jest.spyOn(service, 'mode').mockReturnValue('apply');
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      const log = jest
+        .spyOn(Logger.prototype, 'log')
+        .mockImplementation(() => undefined);
+      const error = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      try {
+        await service.run();
+
+        expect(error).not.toHaveBeenCalled();
+        expect(log).toHaveBeenCalledWith(
+          expect.stringContaining('Referral reconcile (apply): examined=1 '),
+        );
+        expect(warn).toHaveBeenCalledWith(
+          expect.stringContaining('Referral reconcile refused 1 friend(s) '),
+        );
+      } finally {
+        warn.mockRestore();
+        log.mockRestore();
+        error.mockRestore();
       }
     });
   });

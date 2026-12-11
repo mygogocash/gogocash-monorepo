@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 
 import { buildReferralAttributionRepairedOutboxDoc } from '../quest-task-engine/referral-phone-verified-recovery';
+import { MergedAccountUnresolvedError } from './merged-account';
 import {
   openedBeforeJoining,
   resolveReferralAttribution,
@@ -39,7 +40,9 @@ import { NO_INVITER_YET, recordInviterIfUnset } from './referral-claim-settle';
  *
  * NO LOOPS (#2608). A route naming somebody the friend themselves invited,
  * directly or further down, is refused like every other door refuses it, and
- * counted as `referralCycle` in both modes.
+ * counted as `referralCycle` in both modes. A chain the walk cannot follow
+ * because a merge link in it is broken is refused too, counted as
+ * `mergeUnresolved`, and the pass goes on to the next friend (#9000).
  */
 
 export interface ReferralReconcileDeps {
@@ -120,6 +123,15 @@ export interface ReferralReconcileSummary {
    * risk making the two each other's inviter, so neither is credited.
    */
   referralCycle: number;
+  /**
+   * The inviter chain runs through a merge link the walk cannot follow: a
+   * pointer that is not an account id, a merge that loops, one too deep to
+   * walk, or an account that is gone (#9000). Refused like a loop, since the
+   * chain cannot be proven clear, and counted apart so somebody repairs the
+   * link. The pass goes on to the next friend; one broken link must not stop
+   * every night's pass at the same place.
+   */
+  mergeUnresolved: number;
   /** Somebody else credited them between the read and the write. */
   alreadyReferred: number;
   /** Credits whose join points were queued as well as their cash. */
@@ -159,6 +171,7 @@ export async function reconcileReferralAttribution(
     creditable: 0,
     credited: 0,
     examined: 0,
+    mergeUnresolved: 0,
     referralCycle: 0,
     selfReferral: 0,
     unknownCode: 0,
@@ -264,15 +277,23 @@ export async function reconcileReferralAttribution(
     /*
      * The loop guard every door shares. Walked in the report-only run as well,
      * so the number somebody reads before switching writes on is honest. A
-     * reader failure throws and ends the pass, like any other failed read.
+     * merge link the walk cannot follow refuses this friend and is counted;
+     * any other reader failure throws and ends the pass, like any other
+     * failed read.
      */
-    if (
-      await inviterChainReaches(
+    let reachesFriend: boolean;
+    try {
+      reachesFriend = await inviterChainReaches(
         referredByReader(deps.userModel),
         inviterId,
         friendId.toHexString(),
-      )
-    ) {
+      );
+    } catch (error) {
+      if (!(error instanceof MergedAccountUnresolvedError)) throw error;
+      summary.mergeUnresolved += 1;
+      continue;
+    }
+    if (reachesFriend) {
       summary.referralCycle += 1;
       continue;
     }
@@ -287,10 +308,19 @@ export async function reconcileReferralAttribution(
      * another with no record of why. The write also re-walks the chain once it
      * has landed, and takes itself back if a write beside it closed a loop.
      */
-    const written = await recordInviterIfUnset(deps.userModel, {
-      friendId,
-      inviterId,
-    });
+    let written: Awaited<ReturnType<typeof recordInviterIfUnset>>;
+    try {
+      written = await recordInviterIfUnset(deps.userModel, {
+        friendId,
+        inviterId,
+      });
+    } catch (error) {
+      if (!(error instanceof MergedAccountUnresolvedError)) throw error;
+      // A link that broke beside the write. The write has already taken
+      // itself back; counted in `creditable` too, like a lost race.
+      summary.mergeUnresolved += 1;
+      continue;
+    }
     if (written === 'already_referred') {
       summary.alreadyReferred += 1;
       continue;

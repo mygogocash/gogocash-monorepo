@@ -80,6 +80,18 @@ export class ReferralReconcileService {
           `invitations=${credited.invitationsScanned}${credited.invitationScanCapped ? ' (CAPPED)' : ''} | ` +
           `friends=${steps.examined} stepsClaimed=${steps.stepsClaimed}`,
       );
+      /*
+       * A line of its own, and only when it happened: each of these friends
+       * stays uncredited until somebody repairs the merge link, and the
+       * recorded nightly line above stays as it was (#9000).
+       */
+      if (credited.mergeUnresolved > 0) {
+        this.logger.warn(
+          `Referral reconcile refused ${credited.mergeUnresolved} friend(s) ` +
+            'whose inviter chain runs through a merge link it cannot follow. ' +
+            'The pass went on; repair the link to credit them.',
+        );
+      }
       if (!apply && credited.creditable > 0) {
         this.logger.warn(
           `Referral reconcile is reporting only: ${credited.creditable} inviter(s) ` +

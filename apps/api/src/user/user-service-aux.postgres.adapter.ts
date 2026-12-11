@@ -1204,21 +1204,31 @@ export class PostgresUserServiceAuxAdapter extends UserServiceAuxPort {
               AND (referred_by IS NULL OR referred_by = '')`,
     );
     if (updated === 0) return { credited: false, reason: 'already_referred' };
-    if (
-      await inviterChainReaches(
+    /*
+     * The walk after the write fails closed, as `recordInviterIfUnset` does
+     * on MongoDB (#9000): a walk that throws (a merge link that broke after
+     * the first walk, or a failed read) proves nothing, so the write is taken
+     * back before the error leaves. Left in place, an unchecked inviter would
+     * stand and every retry would read "already referred".
+     */
+    let loops = true;
+    try {
+      loops = await inviterChainReaches(
         this.referredByReader(),
         inviterHex,
         input.friendId.toHexString(),
-      )
-    ) {
-      await this.prisma.$executeRaw(
-        pgSql`UPDATE ${this.usersTable}
-              SET referred_by = NULL
-              WHERE id = ${input.friendId.toHexString()}
-                AND referred_by = ${inviterHex}`,
       );
-      return { credited: false, reason: 'referral_cycle' };
+    } finally {
+      if (loops) {
+        await this.prisma.$executeRaw(
+          pgSql`UPDATE ${this.usersTable}
+                SET referred_by = NULL
+                WHERE id = ${input.friendId.toHexString()}
+                  AND referred_by = ${inviterHex}`,
+        );
+      }
     }
+    if (loops) return { credited: false, reason: 'referral_cycle' };
 
     const outboxDoc = buildReferralAttributionRepairedOutboxDoc({
       userId: input.friendId,
