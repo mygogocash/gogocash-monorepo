@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 
 import { REFERRAL_CHAIN_WALK_LIMIT } from './referral-chain';
+import { NO_INVITER_YET } from './referral-claim-settle';
 import {
   INVITATION_SCAN_LIMIT,
   reconcileReferralAttribution,
@@ -847,9 +848,10 @@ describe('referral reconciliation > a broken merge link refuses one friend, not 
  * merges before comparing it with the friend, so it never meets a closed
  * friend: a loop back through one read as clear, and the pass wrote onto the
  * closed row and queued join points. A closed account is no friend still
- * missing an inviter, so the pass counts it as examined and leaves it, like
- * a friend with no link opened before joining. It still takes one of the
- * pass's places, which `examined` keeps visible.
+ * missing an inviter. The read leaves them out before the pass's limit
+ * (round 4: nothing is ever written to one, so they would hold the same
+ * places every night), and one that still arrives is counted as examined
+ * and left, like a friend with no link opened before joining.
  */
 describe('referral reconciliation > a friend whose account was merged into another one', () => {
   const KEPT = '6a78a0fa0b79a708a0801333';
@@ -935,6 +937,20 @@ describe('referral reconciliation > a friend whose account was merged into anoth
     expect(d.userModel.updateOne).not.toHaveBeenCalled();
     expect(d.questOutboxModel.updateOne).not.toHaveBeenCalled();
     expect(summary).toMatchObject({ examined: 1, creditable: 0, credited: 0 });
+  });
+
+  it('given any pass > then the read leaves closed friends out before the limit', async () => {
+    const d = friendHolding(null);
+
+    await reconcileReferralAttribution(d, { apply: false, now: NOW });
+
+    expect(d.userModel.find).toHaveBeenCalledTimes(1);
+    expect(d.userModel.find).toHaveBeenCalledWith(
+      expect.objectContaining({
+        $or: NO_INVITER_YET,
+        merged_into_user_id: null,
+      }),
+    );
   });
 
   it('given a stored null pointer > then the friend is still credited', async () => {

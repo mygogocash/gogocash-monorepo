@@ -2,7 +2,7 @@ import { Types } from 'mongoose';
 
 import { buildReferralAttributionRepairedOutboxDoc } from '../quest-task-engine/referral-phone-verified-recovery';
 import { MergedAccountUnresolvedError } from './merged-account';
-import { hasMergePointer } from './merged-account-lock';
+import { hasMergePointer, NOT_MERGED } from './merged-account-lock';
 import {
   openedBeforeJoining,
   resolveReferralAttribution,
@@ -48,8 +48,11 @@ import { NO_INVITER_YET, recordInviterIfUnset } from './referral-claim-settle';
  * A FRIEND WHOSE OWN ACCOUNT WAS MERGED INTO ANOTHER ONE IS LEFT ALONE
  * (#9000). The walk follows each inviter through merges, so it never meets a
  * closed friend: a loop back through one reads as clear, and the write would
- * land on the closed row. The friend is counted as examined and skipped,
- * like a friend with no link opened before joining.
+ * land on the closed row. The read leaves closed friends out before it applies
+ * the pass's limit. Nothing is ever written to them, so each night would read
+ * the same ones again, and enough of them would fill every pass and hide the
+ * open friends behind them. One that still arrives is counted as examined and
+ * skipped.
  */
 
 export interface ReferralReconcileDeps {
@@ -228,9 +231,15 @@ export async function reconcileReferralAttribution(
     ).values(),
   ];
 
+  // Closed (merged) friends are left out before the limit (#9000): see the
+  // header.
   const friends = candidateIds.length
     ? await deps.userModel
-        .find({ _id: { $in: candidateIds }, $or: NO_INVITER_YET })
+        .find({
+          _id: { $in: candidateIds },
+          $or: NO_INVITER_YET,
+          ...NOT_MERGED,
+        })
         .limit(input.limit ?? DEFAULT_LIMIT)
         .lean()
         .exec()
@@ -239,8 +248,9 @@ export async function reconcileReferralAttribution(
   for (const friend of friends ?? []) {
     summary.examined += 1;
 
-    // A closed account is no friend still missing an inviter (#9000). Any
-    // stored pointer counts, a malformed one included.
+    // A closed account is no friend still missing an inviter (#9000). The
+    // read leaves them out; this catches one that still arrives. Any stored
+    // pointer counts, a malformed one included.
     if (hasMergePointer(friend as { merged_into_user_id?: unknown })) continue;
 
     const friendId = objectId((friend as { _id?: unknown })._id);

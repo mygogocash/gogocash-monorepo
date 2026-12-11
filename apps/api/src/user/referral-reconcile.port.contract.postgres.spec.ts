@@ -375,7 +375,8 @@ describePostgres('PostgresReferralReconcileAdapter on PostgreSQL', () => {
      * merged into another one. The walk follows the inviter's inviter through
      * merges, so it never met the closed friend: here the inviter was invited
      * by that friend, the walk read clear, and the pass wrote onto the closed
-     * row. Now the pass counts the friend as examined and leaves it.
+     * row. Now the read leaves the closed friend out (round 4), so it is not
+     * even examined.
      */
     it('leaves a friend whose account was merged into another one', async () => {
       const { friend, inviter } = await seedUncreditedFriend();
@@ -398,7 +399,7 @@ describePostgres('PostgresReferralReconcileAdapter on PostgreSQL', () => {
       });
 
       expect(credited).toMatchObject({
-        examined: 1,
+        examined: 0,
         creditable: 0,
         credited: 0,
       });
@@ -419,11 +420,47 @@ describePostgres('PostgresReferralReconcileAdapter on PostgreSQL', () => {
       });
 
       expect(credited).toMatchObject({
-        examined: 1,
+        examined: 0,
         creditable: 0,
         credited: 0,
       });
       expect(await referredBy(friend)).toBeNull();
+    });
+
+    /*
+     * #9000 (CodeRabbit on #9003, round 4): closed friends never fill the
+     * pass. The repair never writes to one, so before this they held the
+     * same places every night, and with a limit of 1 the open friend behind
+     * them was never examined.
+     */
+    it('credits the open friend behind a full pass of closed ones', async () => {
+      const kept = new Types.ObjectId().toHexString();
+      await pool.query(
+        `INSERT INTO "${schema}".users (id, id_firebase) VALUES ($1, $2)`,
+        [kept, `fb-${kept}`],
+      );
+      const closed = await seedUncreditedFriend('C7M2QX');
+      await pool.query(
+        `UPDATE "${schema}".users SET merged_into_user_id = $2 WHERE id = $1`,
+        [closed.friend, kept],
+      );
+      const rawKept = await seedUncreditedFriend('D7M2QX');
+      await pool.query(
+        `UPDATE "${schema}".users SET merged_into_user_id_raw = $2::jsonb
+         WHERE id = $1`,
+        [rawKept.friend, JSON.stringify('closed by support')],
+      );
+      const open = await seedUncreditedFriend();
+
+      const { credited } = await executeReferralReconcile(adapter, {
+        apply: true,
+        limit: 1,
+      });
+
+      expect(credited).toMatchObject({ examined: 1, credited: 1 });
+      expect(await referredBy(closed.friend)).toBeNull();
+      expect(await referredBy(rawKept.friend)).toBeNull();
+      expect(await referredBy(open.friend)).toBe(open.inviter);
     });
   });
 });

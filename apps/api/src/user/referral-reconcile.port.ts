@@ -12,9 +12,9 @@ export interface ReconcileUserCandidate {
   createdAt?: Date;
   referred_by?: string | null;
   /**
-   * The merge pointer as stored: an id, a value that is not one, or null.
-   * Absent when the account never held one. The repair leaves a friend that
-   * holds any pointer (#9000).
+   * The merge pointer as stored: null when a null was stored, absent when the
+   * account never held one. `findUsersWithoutInviter` leaves out every member
+   * holding a pointer; the repair still skips one that arrives (#9000).
    */
   merged_into_user_id?: unknown;
 }
@@ -40,6 +40,12 @@ export abstract class ReferralReconcilePort {
     limit: number,
   ): Promise<ReconcileVisitCandidate[]>;
 
+  /**
+   * The members among `candidateIds` with no inviter, at most `limit`. A
+   * member holding any merge pointer (an id, or a value that is not one) is
+   * left out before the limit (#9000): the repair never writes to a closed
+   * account, so enough of them would fill every night's pass.
+   */
   abstract findUsersWithoutInviter(
     candidateIds: Types.ObjectId[],
     limit: number,

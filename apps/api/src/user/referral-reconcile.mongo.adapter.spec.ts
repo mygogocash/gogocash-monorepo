@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 
+import { NO_INVITER_YET } from './referral-claim-settle';
 import { MongoReferralReconcileAdapter } from './referral-reconcile.mongo.adapter';
 
 /**
@@ -81,10 +82,46 @@ describe('MongoReferralReconcileAdapter loop guard calls', () => {
   });
 
   /*
-   * The repair leaves a friend whose account was merged into another one
-   * (#9000, CodeRabbit on #9003 round 3), so each candidate carries its
-   * merge pointer as stored: an id, a value that is not one, or a stored
-   * null. A row that never held one carries none.
+   * The repair never writes to a closed (merged) account (#9000, CodeRabbit
+   * on #9003 round 4), so the read leaves every member holding a merge
+   * pointer out before the limit: `merged_into_user_id: null` matches only a
+   * stored null or no pointer. Otherwise they would hold the same places
+   * every night and hide the open friends behind them.
+   */
+  it('leaves merged members out before the limit', async () => {
+    const ids = [1, 2].map(() => new Types.ObjectId());
+    const calls: unknown[] = [];
+    const adapter = adapterWith({
+      find: (filter: unknown) => {
+        calls.push(['find', filter]);
+        return {
+          limit: (count: number) => {
+            calls.push(['limit', count]);
+            return { lean: () => ({ exec: async () => [] }) };
+          },
+        };
+      },
+    });
+
+    await adapter.findUsersWithoutInviter(ids, 10);
+
+    expect(calls).toEqual([
+      [
+        'find',
+        {
+          _id: { $in: ids },
+          $or: NO_INVITER_YET,
+          merged_into_user_id: null,
+        },
+      ],
+      ['limit', 10],
+    ]);
+  });
+
+  /*
+   * A row that still arrives keeps its merge pointer as stored (an id, a
+   * value that is not one, or a stored null), so the repair's own check
+   * skips it (#9000, round 3). A row that never held one carries none.
    */
   it('passes each candidate merge pointer through as stored', async () => {
     const kept = new Types.ObjectId();

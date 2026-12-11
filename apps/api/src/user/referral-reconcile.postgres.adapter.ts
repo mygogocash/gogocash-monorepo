@@ -123,6 +123,10 @@ export class PostgresReferralReconcileAdapter extends ReferralReconcilePort {
       Number.isFinite(limit) && limit > 0
         ? pgSql`LIMIT ${Math.trunc(limit)}`
         : empty;
+    // A closed (merged) member is left out before the LIMIT (#9000), as
+    // MongoDB's `NOT_MERGED` does: an id or a pointer the import kept raw.
+    // The repair never writes to one, so it would hold the same place every
+    // night.
     const rows = await this.prisma.$queryRaw<UserRow[]>(
       pgSql`SELECT id, ${raw(utcCol('created_at'))}, referred_by,
                    merged_into_user_id, merged_into_user_id_raw,
@@ -130,13 +134,15 @@ export class PostgresReferralReconcileAdapter extends ReferralReconcilePort {
             FROM ${this.usersTable}
             WHERE id IN (${join(hexIds)})
               AND (referred_by IS NULL OR referred_by = '')
+              AND merged_into_user_id IS NULL
+              AND merged_into_user_id_raw IS NULL
             ${limitClause}`,
     );
     return rows.map((row) => ({
       _id: new Types.ObjectId(row.id),
       createdAt: row.created_at ?? undefined,
       referred_by: row.referred_by,
-      // As stored, so the repair leaves a merged friend (#9000).
+      // As stored, so the repair's own check still sees one (#9000).
       ...pgStoredMergePointer(row),
     }));
   }

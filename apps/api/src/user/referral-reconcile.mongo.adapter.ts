@@ -25,6 +25,7 @@ import {
 } from 'src/quest-task-engine/schemas/quest-outbox.schema';
 
 import { storedObjectId } from './merged-account';
+import { NOT_MERGED } from './merged-account-lock';
 import type { InviterRow } from './referral-chain';
 import { NO_INVITER_YET } from './referral-claim-settle';
 import {
@@ -103,8 +104,14 @@ export class MongoReferralReconcileAdapter extends ReferralReconcilePort {
     limit: number,
   ): Promise<ReconcileUserCandidate[]> {
     if (!this.userModel || candidateIds.length === 0) return [];
+    // A closed (merged) member is left out before the limit (#9000). The
+    // repair never writes to one, so it would hold the same place every night.
     const rows = (await this.userModel
-      .find({ _id: { $in: candidateIds }, $or: NO_INVITER_YET })
+      .find({
+        _id: { $in: candidateIds },
+        $or: NO_INVITER_YET,
+        ...NOT_MERGED,
+      })
       .limit(limit)
       .lean()
       .exec()) as unknown as Array<Record<string, unknown>>;
@@ -121,7 +128,7 @@ export class MongoReferralReconcileAdapter extends ReferralReconcilePort {
               : row.referred_by === null
                 ? null
                 : undefined,
-          // As stored, so the repair leaves a merged friend (#9000).
+          // As stored, so the repair's own check still sees one (#9000).
           ...(row.merged_into_user_id === undefined
             ? {}
             : { merged_into_user_id: row.merged_into_user_id }),
