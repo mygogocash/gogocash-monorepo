@@ -55,11 +55,31 @@ export function adRewardIdempotencyKey(transactionId: string): string {
   return `${AD_REWARD_IDEMPOTENCY_PREFIX}${transactionId}`;
 }
 
+const BARE_AD_UNIT = /^\d+$/;
+const CONSOLE_AD_UNIT = /^ca-app-pub-\d+\/(\d+)$/;
+
 /**
- * Our rewarded ad units (comma-separated `ca-app-pub-…/…`). SSV proves Google
- * signed a callback, not that the ad was ours — any AdMob publisher's app can
- * send a signed callback carrying our permit. Empty/unset = not enforced, so
- * provisioning the ids is what turns the check on.
+ * The part of an AdMob ad unit id that the SSV callback carries. The AdMob
+ * console shows `ca-app-pub-<publisher>/<unit>`, but Google's callback sends
+ * only the numeric unit (`ad_unit=2747237135` in
+ * developers.google.com/admob/ios/ssv), so the allowlist and the callback are
+ * both compared on that unit number. Only those two shapes are read. Any other
+ * value keeps its full text, so a malformed entry still turns the check on and
+ * matches nothing, even one that ends in a real unit number.
+ */
+export function rewardedAdUnitKey(raw: string): string {
+  const trimmed = raw.trim();
+  if (BARE_AD_UNIT.test(trimmed)) return trimmed;
+  return CONSOLE_AD_UNIT.exec(trimmed)?.[1] ?? trimmed;
+}
+
+/**
+ * Our rewarded ad units, comma-separated, written as the console shows them
+ * (`ca-app-pub-…/…`) or as the bare unit number; both are stored as
+ * `rewardedAdUnitKey`. SSV proves Google signed a callback, not that the ad
+ * was ours: any AdMob publisher's app can send a signed callback carrying our
+ * permit. Empty/unset = not enforced, so provisioning the ids is what turns
+ * the check on.
  */
 export function parseRewardedAdUnitAllowlist(
   env: NodeJS.Dict<string> = process.env,
@@ -68,6 +88,7 @@ export function parseRewardedAdUnitAllowlist(
     (env[ADMOB_REWARDED_AD_UNIT_IDS_ENV] ?? '')
       .split(',')
       .map((id) => id.trim())
-      .filter(Boolean),
+      .filter(Boolean)
+      .map(rewardedAdUnitKey),
   );
 }
