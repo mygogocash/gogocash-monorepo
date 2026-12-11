@@ -143,15 +143,19 @@ describe("ConversionTable > taken back by the partner (#3107 D3-B follow-up 2)",
     });
     const card = title.closest("article") as HTMLElement;
     // #9005: the slot is found by its hook; on a phone it sits on the row
-    // under the name, so it is no longer the title's next sibling.
+    // under the name, so it is no longer the title's next sibling. The full
+    // label is the card's subtitle, so it must stay out of both the name and
+    // the status slot (the two parts the old title-row check covered).
     const statusSlot = card.querySelector<HTMLElement>('[data-slot="status"]');
     const labels = within(card).queryAllByText(LABEL);
     expect({
       statusSlot: statusSlot?.textContent ?? null,
+      labelInTitle: labels.some((node) => title.contains(node)),
       labelInStatusSlot: labels.some((node) => statusSlot?.contains(node)),
       labelInCard: labels.length,
     }).toEqual({
       statusSlot: "Approved",
+      labelInTitle: false,
       labelInStatusSlot: false,
       labelInCard: 1,
     });
