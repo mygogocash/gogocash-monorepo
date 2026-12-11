@@ -266,6 +266,8 @@
 
 {"file":"apps/api/src/customer-billing/gogopass-billing-ledger.mongo.adapter.ts","rawDriverCalls":[{"enclosing":"MongoGoGoPassBillingLedgerAdapter.listLedgerIndexes","ordinal":1,"via":"indexes","target":""}]}
 
+{"file":"apps/api/src/customer-billing/gogopass-billing-member-data.mongo.adapter.ts","countedUses":[{"kind":"pattern-match","enclosing":"memberActivityFilter","count":6}]}
+
 {"file":"apps/api/src/customer-billing/gogopass-index-readiness.mongo.adapter.ts","rawDriverCalls":[{"enclosing":"MongoGoGoPassIndexReadinessAdapter.listIndexes","ordinal":1,"via":"collection()","target":"collectionName"}]}
 
 {"file":"apps/api/src/customer-billing/gogopass-index.migration.ts","aggregations":[{"enclosing":"duplicateGroupCount","ordinal":1,"stages":["$match","$group","$match","$limit"],"nestedStages":[],"pipeline":"followed"}],"rawDriverCalls":[{"enclosing":"ensureGoGoPassIndexes","ordinal":1,"via":"collection()","target":"index.collection"},{"enclosing":"migrateGoGoPassIndexes","ordinal":1,"via":"collection()","target":"'revenuecat_webhook_inbox'"}]}
@@ -682,7 +684,7 @@
 
 {"file":"apps/api/src/user/user-service-aux.mongo.adapter.ts","countedUses":[{"kind":"find-and-update","enclosing":"MongoUserServiceAuxAdapter.findByIdAndUpdateUser","count":1},{"kind":"find-and-update","enclosing":"MongoUserServiceAuxAdapter.findOneAndUpdateUser","count":1},{"kind":"upsert","enclosing":"MongoUserServiceAuxAdapter.upsertQuestOutbox","count":2}]}
 
-{"file":"apps/api/src/user/user.service.ts","countedUses":[{"kind":"increment","enclosing":"UserService.incrementSessionVersion","count":1},{"kind":"increment","enclosing":"UserService.replaceVerifiedEmail","count":1},{"kind":"pattern-match","enclosing":"UserService.findAll","count":4},{"kind":"upsert","enclosing":"UserService.createFromFirebase","count":1}]}
+{"file":"apps/api/src/user/user.service.ts","countedUses":[{"kind":"increment","enclosing":"UserService.incrementSessionVersion","count":1},{"kind":"increment","enclosing":"UserService.replaceVerifiedEmail","count":1},{"kind":"pattern-match","enclosing":"UserService.adminMemberListQuery","count":4},{"kind":"upsert","enclosing":"UserService.createFromFirebase","count":1}]}
 
 {"file":"apps/api/src/withdraw/account-closure-payout.mongo.adapter.ts","countedUses":[{"kind":"distinct","enclosing":"MongoAccountClosurePayoutAdapter.closurePayoutOwnersInStatuses","count":1},{"kind":"find-and-update","enclosing":"MongoAccountClosurePayoutAdapter.lockMemberWithNoDeletion","count":1},{"kind":"find-and-update","enclosing":"MongoAccountClosurePayoutAdapter.rejectClosurePayoutInStatus","count":1},{"kind":"increment","enclosing":"MongoAccountClosurePayoutAdapter.lockMemberWithNoDeletion","count":1}]}
 

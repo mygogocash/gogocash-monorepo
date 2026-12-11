@@ -6,6 +6,7 @@ import { SidebarProvider } from "@/context/SidebarContext";
 import { ThemeProvider } from "@/context/ThemeContext";
 import ThemeColorMeta from "@/components/theme/ThemeColorMeta";
 import DateInputCalendarAutoOpen from "@/components/datepicker/DateInputCalendarAutoOpen";
+import type { Session } from "next-auth";
 import { SessionProvider } from "next-auth/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { getQueryClient } from "@/lib/query/queryClient";
@@ -13,8 +14,10 @@ import { Toaster } from "react-hot-toast";
 
 export default function ClientProviders({
   children,
+  session,
 }: {
   children: React.ReactNode;
+  session?: Session | null;
 }) {
   // Inside the component, NOT at module scope: at module scope this resolves
   // once per server PROCESS and is shared across operators. Deliberately not
@@ -25,7 +28,11 @@ export default function ClientProviders({
 
   return (
     <QueryClientProvider client={queryClient}>
-      <SessionProvider refetchOnWindowFocus={false} refetchInterval={0}>
+      <SessionProvider
+        session={session}
+        refetchOnWindowFocus={false}
+        refetchInterval={0}
+      >
         <ThemeProvider>
           <ThemeColorMeta />
           <DateInputCalendarAutoOpen />

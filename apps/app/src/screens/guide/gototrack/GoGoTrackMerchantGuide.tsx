@@ -10,9 +10,11 @@ import { useCopy } from "@mobile/i18n/useCopy";
 import { ArrowLeft, ShieldCheck, Store } from "@mobile/theme/icons";
 
 import { GOTOTRACK_GUIDE_COPY as GUIDE_COPY } from "./gototrackGuideCopy";
+import { GoGoTrackShopMark } from "./GoGoTrackShopMark";
 
 export type GoGoTrackMerchantGuideProps = {
   merchantName: string;
+  logoUrl?: string | null;
   mark: string;
   catalogStatus: string;
   remindersBody: string;
@@ -32,6 +34,7 @@ export type GoGoTrackMerchantGuideProps = {
 export function GoGoTrackMerchantGuide({
   catalogStatus,
   evidenceBody,
+  logoUrl,
   mark,
   merchantName,
   onBack,
@@ -41,7 +44,6 @@ export function GoGoTrackMerchantGuide({
   startWithGoLink,
 }: GoGoTrackMerchantGuideProps) {
   const styles = useGuideStyles(createStyles);
-  const g = useGuide();
   const tc = useCopy();
   const insets = useSafeAreaInsets();
 
@@ -63,11 +65,7 @@ export function GoGoTrackMerchantGuide({
 
       <View style={styles.board}>
         <View style={styles.hero}>
-          <View style={styles.mark}>
-            <GText bold color={g.greenText} size={16}>
-              {mark}
-            </GText>
-          </View>
+          <GoGoTrackShopMark logoUrl={logoUrl} mark={mark} name={merchantName} size={48} />
           <GText accessibilityRole="header" bold numberOfLines={2} size={22}>
             {merchantName}
           </GText>
@@ -161,14 +159,6 @@ function createStyles(g: GuidePalette) {
       alignItems: "center",
       flexDirection: "row",
       gap: 12,
-    },
-    mark: {
-      alignItems: "center",
-      backgroundColor: g.tint,
-      borderRadius: GUIDE_ROUND,
-      height: 48,
-      justifyContent: "center",
-      width: 48,
     },
     info: {
       alignItems: "flex-start",

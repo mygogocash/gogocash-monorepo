@@ -55,8 +55,9 @@ export function resolveGoGoTrackReminderOn(input: {
 
 export type GoGoTrackShop = {
   id: string;
-  /** The first letter, drawn in the shop's round mark. */
+  /** The first letter, drawn when the shop has no brand logo. */
   mark: string;
+  logoUrl?: string | null;
   name: string;
   rate: string | null;
 };
@@ -78,6 +79,7 @@ export function supportedGoGoTrackShops(
     .filter((merchant) => merchant.enabled && (presentation === "catalog" || merchant.androidPackages.length > 0))
     .map((merchant) => ({
       id: merchant.id,
+      ...(merchant.logoUrl ? { logoUrl: merchant.logoUrl } : {}),
       mark: shopMark(merchant.name),
       name: merchant.name,
       rate: merchant.cashbackRate ?? null,
@@ -95,6 +97,7 @@ export type GoGoTrackRecentActivation = {
   /** When it was activated, as the API sent it (ISO). */
   at: string;
   id: string;
+  logoUrl?: string | null;
   mark: string;
   name: string;
 };
@@ -136,12 +139,25 @@ export function resolveRecentGoGoTrackActivations(
     const id = asText(activation._id);
     if (!source?.startsWith("gototrack") || !at || !Number.isFinite(Date.parse(at)) || !id) continue;
     const detectionId = asText(activation.detection_event_id);
+    const matchedMerchant = findGoGoTrackMerchant(
+      merchants,
+      asText(activation.merchant_id) ?? undefined,
+    );
     const name =
       (detectionId ? detectionNames.get(detectionId) : undefined) ??
-      findGoGoTrackMerchant(merchants, asText(activation.merchant_id) ?? undefined)?.name ??
+      matchedMerchant?.name ??
       null;
     if (!name) continue;
-    rows.push({ at, id, mark: shopMark(name), name });
+    const logoUrl =
+      matchedMerchant?.logoUrl ??
+      findGoGoTrackMerchant(merchants, name)?.logoUrl;
+    rows.push({
+      at,
+      id,
+      ...(logoUrl ? { logoUrl } : {}),
+      mark: shopMark(name),
+      name,
+    });
   }
   return rows.sort((left, right) => Date.parse(right.at) - Date.parse(left.at)).slice(0, limit);
 }

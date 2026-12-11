@@ -602,9 +602,35 @@ export class UserController {
     // admin URL from before a market was retired.
     @Query('market') market?: string,
     @Req() req?: Request,
+    // Founder, 10 Dec 2026: `pending` lists the members whose account
+    // deletion is scheduled and not done yet. Unlike `market`, another value
+    // is a 400: served as the whole list, a typo would show every member as
+    // asking to be deleted. Last, so the positional calls above keep working.
+    @Query('deletion') deletion?: string,
   ) {
+    if (deletion !== undefined && deletion !== 'pending') {
+      throw new BadRequestException('deletion must be "pending".');
+    }
     // #5862 R-L7: no scope service is a 403, never head office.
     const access = await requireAdminAccess(this.adminScope, req ?? {});
+    if (deletion === 'pending') {
+      const pending = await this.userService.findPendingDeletions(
+        page,
+        limit,
+        search,
+        market,
+        access,
+      );
+      await recordAdminRead(this.adminActivity, req, {
+        action: 'user.list_viewed',
+        entity_type: 'user',
+        summary: 'Viewed account deletion requests',
+        search,
+        result: pending,
+        market,
+      });
+      return pending;
+    }
     const result = await this.userService.findAll(
       page,
       limit,

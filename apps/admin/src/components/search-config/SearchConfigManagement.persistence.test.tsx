@@ -4,6 +4,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { SKIN_CHIP_REMOVE } from "@/redesign/classicSkin";
 import type { Offer } from "@/types/api";
 import SearchConfigManagement from "./SearchConfigManagement";
 
@@ -235,5 +236,62 @@ describe("SearchConfigManagement persistent rules", () => {
         "Search rule already exists",
       );
     });
+  });
+});
+
+describe("SearchConfigManagement keyword chips under the classic skin", () => {
+  beforeEach(() => {
+    permissionsState.canManage = true;
+    apiMocks.getSearchRules.mockResolvedValue([]);
+    fetchOffersListMock.mockResolvedValue({
+      data: [offer],
+      limit: 30,
+      page: 1,
+      total: 1,
+      totalPages: 1,
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  /** Picks Klook Travel, saves the pick and adds the keyword "Travel". */
+  async function travelChipRemove() {
+    const user = userEvent.setup();
+    renderManagement();
+    await user.type(
+      await screen.findByPlaceholderText("Search name, partner, or offer ID…"),
+      "Klook",
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Klook Travel" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("switch"));
+    await user.type(screen.getByPlaceholderText("Keyword"), "Travel");
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    return screen.getByRole("button", { name: "Remove Travel" });
+  }
+
+  it("given the skin off > then the remove mark keeps the classic classes", async () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame");
+
+    const remove = await travelChipRemove();
+
+    expect(remove.getAttribute("class")).toBe(
+      "text-brand-400 hover:text-red-600 dark:hover:text-red-400",
+    );
+  });
+
+  it("given the skin on > then the remove mark is the skin's, which reads on the chip in both themes", async () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,classic-skin");
+
+    const remove = await travelChipRemove();
+
+    // Its contrast on the chip is pinned in src/app/classicSkin.css.test.ts.
+    expect(remove.getAttribute("class")).toBe(SKIN_CHIP_REMOVE);
   });
 });

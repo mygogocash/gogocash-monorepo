@@ -48,10 +48,9 @@ vi.mock("@mobile/auth/lineProofFlow", async () => {
 // The route is exercised through its two screens, replaced by markers.
 vi.mock("@mobile/screens/CustomerLineAuthCallbackScreen", async () => {
   const { createElement: h } = await import("react");
-  const { View } = await import("react-native");
   return {
     CustomerLineAuthCallbackScreen: () =>
-      h(View, { testID: "sign-in-or-link-callback-screen" }),
+      h("div", { "data-testid": "sign-in-or-link-callback-screen" }),
   };
 });
 
@@ -212,6 +211,11 @@ describe("CustomerLineProofCallbackScreen", () => {
 
   it.each([
     ["expired", STEP_UP_ERROR_COPY.FRESH_SIGN_IN_REQUIRED, "Start again"],
+    // No session, or another account's session, on the final load: the design
+    // says session-expired words, not "confirm it's you again".
+    ["session", STEP_UP_ERROR_COPY.SESSION_REAUTH_REQUIRED, "Start again"],
+    // Retrying cannot help until the updated Terms are accepted.
+    ["terms", STEP_UP_ERROR_COPY.TERMS_REACCEPTANCE_REQUIRED, "Start again"],
     ["unavailable", STEP_UP_ERROR_COPY.AUTH_SERVICE_UNAVAILABLE, "Start again"],
     ["mismatch", STEP_UP_ERROR_COPY.SIGN_IN_MISMATCH, "Start again"],
     ["cannot-confirm", STEP_UP_SUPPORT_COPY.phone_add, "Back to profile"],
@@ -314,35 +318,66 @@ describe("CustomerLineProofCallbackScreen", () => {
 });
 
 describe("the /auth/line-callback route", () => {
+  const PROOF_LIFF = "2008237916-PROOF001";
+
   beforeEach(() => {
     routerState.params = {};
     window.sessionStorage.clear();
     flow.complete.mockReset();
     flow.complete.mockReturnValue(new Promise(() => undefined));
+    vi.stubEnv("EXPO_PUBLIC_LIFF_PROOF_ID", PROOF_LIFF);
   });
 
   afterEach(() => {
     window.sessionStorage.clear();
+    vi.unstubAllEnvs();
   });
 
-  it("intent=proof > the proof page", () => {
+  it("intent=proof > the proof page, and this document arrived without LIFF return parameters", async () => {
+    routerState.params = { intent: "proof" };
+
+    render(createElement(LineAuthCallbackRoute));
+    await act(async () => undefined);
+
+    expect(screen.queryByTestId("sign-in-or-link-callback-screen")).toBeNull();
+    expect(screen.getByText("Confirm it's you")).toBeTruthy();
+    expect(flow.complete).toHaveBeenCalledWith({
+      arrivedWithReturnParams: false,
+    });
+  });
+
+  it.each([
+    ["intent=proof", { intent: "proof" }],
+    [
+      "the intent only inside a same-origin liffRedirectUri",
+      {
+        liffRedirectUri: `${window.location.origin}/auth/line-callback?intent=proof`,
+      },
+    ],
+  ])(
+    "the proof LIFF id is not set (%s) > the route is exactly as before: the sign-in and link page, and the proof flow never runs",
+    (_name, params) => {
+      vi.stubEnv("EXPO_PUBLIC_LIFF_PROOF_ID", "");
+      routerState.params = params as Record<string, string>;
+
+      render(createElement(LineAuthCallbackRoute));
+
+      expect(
+        screen.getByTestId("sign-in-or-link-callback-screen"),
+      ).toBeTruthy();
+      expect(screen.queryByText("Confirm it's you")).toBeNull();
+      expect(flow.complete).not.toHaveBeenCalled();
+    },
+  );
+
+  it("the proof LIFF id is only blanks > the same as not set", () => {
+    vi.stubEnv("EXPO_PUBLIC_LIFF_PROOF_ID", "   ");
     routerState.params = { intent: "proof" };
 
     render(createElement(LineAuthCallbackRoute));
 
-    expect(screen.queryByTestId("sign-in-or-link-callback-screen")).toBeNull();
-    expect(screen.getByText("Confirm it's you")).toBeTruthy();
-  });
-
-  it("intent only inside a same-origin liffRedirectUri (the Endpoint landing) > the proof page", () => {
-    routerState.params = {
-      liffRedirectUri: `${window.location.origin}/auth/line-callback?intent=proof`,
-    };
-
-    render(createElement(LineAuthCallbackRoute));
-
-    expect(screen.queryByTestId("sign-in-or-link-callback-screen")).toBeNull();
-    expect(screen.getByText("Confirm it's you")).toBeTruthy();
+    expect(screen.getByTestId("sign-in-or-link-callback-screen")).toBeTruthy();
+    expect(flow.complete).not.toHaveBeenCalled();
   });
 
   it.each([

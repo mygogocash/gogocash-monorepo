@@ -1,6 +1,9 @@
 import Link from "next/link";
 import React from "react";
 
+import { isClassicSkinOn, SKIN_PAGE_HEAD } from "@/redesign/classicSkin";
+import { FrameIcon } from "@/redesign/frame/frameIcons";
+
 export interface BreadcrumbItem {
   label: string;
   href?: string;
@@ -34,10 +37,32 @@ const Chevron = () => (
 );
 
 const PageBreadcrumb: React.FC<BreadcrumbProps> = ({ pageTitle, items }) => {
-  const trail =
+  const trail: BreadcrumbItem[] =
     items && items.length > 0
       ? items
       : [{ label: "Home", href: "/" as string }, { label: pageTitle }];
+
+  if (isClassicSkinOn()) {
+    // The frame's breadcrumb already says where the page is, so the trail
+    // goes; a deeper page keeps one link back to the page above it.
+    const above = trail.length > 1 ? trail[trail.length - 2] : undefined;
+    const back = above?.href && above.href !== "/" ? above : undefined;
+    return (
+      <div className={SKIN_PAGE_HEAD.root}>
+        {back?.href ? (
+          <Link
+            href={back.href}
+            onClick={back.onClick}
+            className={SKIN_PAGE_HEAD.back}
+          >
+            <FrameIcon name="arrowLeft" size={16} />
+            Back to {back.label}
+          </Link>
+        ) : null}
+        <h2 className={SKIN_PAGE_HEAD.title}>{pageTitle}</h2>
+      </div>
+    );
+  }
 
   return (
     <div className="mb-6 flex min-w-0 flex-col items-start gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3">

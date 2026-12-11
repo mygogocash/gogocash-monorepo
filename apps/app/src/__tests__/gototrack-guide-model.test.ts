@@ -103,6 +103,20 @@ describe("supportedGoGoTrackShops", () => {
     const [lazada] = supportedGoGoTrackShops(merchants, "automatic");
     expect(lazada).toEqual({ id: "m-lazada", mark: "L", name: "Lazada", rate: "6%" });
   });
+
+  it("carries logoUrl when present on the merchant", () => {
+    const [lazada] = supportedGoGoTrackShops(
+      [{ ...merchants[0], logoUrl: "https://media.gogocash.co/brands/lazada/logo.webp" }],
+      "automatic",
+    );
+    expect(lazada).toEqual({
+      id: "m-lazada",
+      logoUrl: "https://media.gogocash.co/brands/lazada/logo.webp",
+      mark: "L",
+      name: "Lazada",
+      rate: "6%",
+    });
+  });
 });
 
 describe("filterGoGoTrackShops", () => {

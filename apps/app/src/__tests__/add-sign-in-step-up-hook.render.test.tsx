@@ -518,6 +518,7 @@ describe("useAddSignInStepUp: a Telegram link opens Telegram again in the member
 
 describe("useAddSignInStepUp: LINE on the phone apps (#3670 s3b)", () => {
   beforeEach(() => {
+    device.OS = "android";
     harness.createFlow.mockReset();
     harness.createFlow.mockImplementation(() =>
       flowWith({ kind: "methods", methods: ["password"] }),

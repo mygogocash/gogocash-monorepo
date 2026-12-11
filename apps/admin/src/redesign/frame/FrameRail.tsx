@@ -198,9 +198,12 @@ type Props = {
 };
 
 /**
- * The 64px icon rail (Mintlify pattern, owner 14 Oct 2026). A rail button only
- * swaps which section's menu is showing; it never navigates, so an admin can
- * look through another section's pages without leaving the one they are on.
+ * The 64px icon rail (Mintlify pattern, owner 14 Oct 2026). A rail button
+ * swaps which section's menu is showing; the rail itself never navigates, so
+ * an admin can look through another section's pages without leaving the one
+ * they are on. With the section-overview piece on, the desktop frame's
+ * `onPick` also opens the section's first page, its overview where it has one
+ * (owner, 10 Dec 2026, reversing the 14 Oct rule only behind that piece).
  */
 export default function FrameRail({
   sections,

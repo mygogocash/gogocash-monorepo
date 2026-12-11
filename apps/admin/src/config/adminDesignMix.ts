@@ -121,6 +121,15 @@ export const ADMIN_DESIGN_MIX_PIECES = [
   // review, 6 Dec 2026): totals that count up, summary frames that rise in
   // once, a done tick, a Live pulse, and page changes on the kit's timing.
   "motion-extras",
+  // The founder's request (10 Dec 2026), that each big section open on its own
+  // dashboard for a quick management review: the Money and Inbox overviews,
+  // each the first line of its section, and a desktop rail pick that opens
+  // the section's first page as well as its menu.
+  "section-overview",
+  // Not a page: classic pages inside the frame take the GoGoCash palette,
+  // face and corners through a token bridge, so the frame and the page body
+  // read as one product (src/redesign/classicSkin.ts). Needs "frame".
+  "classic-skin",
 ] as const;
 
 export type AdminDesignMixPiece = (typeof ADMIN_DESIGN_MIX_PIECES)[number];

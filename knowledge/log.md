@@ -8,6 +8,14 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-12-11**: refreshed [rejection-reason-types](./cashback/rejection-reason-types.md)
+  (#3131 Option A, #5455): updated from six to seven types (`shop_decided`),
+  documented first-line `partnerNoteKey` and Involve keyword rules, marked
+  en/th/vi member copy final (Option A, 11 Dec 2026), added admin `/mapped` and
+  `/conversion/rejection-notes`, documented Neon PostgreSQL 19 storage (#8326),
+  and moved the concept from `audience:public` to `audience:internal` so fraud
+  rationale, admin routes, DB tables, and backfill counts are not exposed to
+  third-party MCP agents.
 - **2026-11-17**: [neon](./platform/neon.md) gains "The migration runner"
   (#6408 PR C, decided on #6529): how SQL files reach a Postgres database,
   recorded with their hash and safe to run twice, with the dry run first and the

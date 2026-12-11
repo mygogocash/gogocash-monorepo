@@ -6,6 +6,8 @@ import {
 import { getModelToken } from '@nestjs/mongoose';
 import { LEASE_PORT_PROVIDER } from 'src/data-access/lease.mongo.adapter';
 import { LeasePort } from 'src/data-access/lease.port';
+import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
+import { ACCOUNT_CLOSURE_PAYOUT_PORT_PROVIDER } from 'src/withdraw/account-closure-payout.mongo.adapter';
 import { QuestProvisionalScoreLease } from 'src/quest-provisional-score/schemas/quest-provisional-score-lease.schema';
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
@@ -112,5 +114,18 @@ describe('TasksModule', () => {
       params[params.length - 1],
       optional.includes(params.length - 1),
     ]).toEqual([LeasePort, true]);
+  });
+
+  it('registers TRANSACTION_PORT_PROVIDER and ACCOUNT_CLOSURE_PAYOUT_PORT_PROVIDER beside WithdrawService (#8973)', () => {
+    const providers =
+      (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, TasksModule) as
+        unknown[] | undefined) ?? [];
+    expect(providers).toEqual(
+      expect.arrayContaining([
+        WithdrawService,
+        TRANSACTION_PORT_PROVIDER,
+        ACCOUNT_CLOSURE_PAYOUT_PORT_PROVIDER,
+      ]),
+    );
   });
 });

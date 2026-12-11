@@ -9,7 +9,7 @@ import {
   type MyCashbackAccountRow,
 } from './member-activity.port';
 import { MemberActivityService } from './member-activity.service';
-import { MEMBER_ACTIVITY_TYPES } from './member-activity.types';
+import { MEMBER_ACTIVITY_CORE_TYPES } from './member-activity.types';
 
 /**
  * #6402 Part 7: `MemberActivityService` on a stub `MemberActivityPort`: what
@@ -55,14 +55,17 @@ function setup(market = 'TH') {
         : null,
     findActivityMemberByMyCashbackId: async () => null,
   };
+  const billingData = {
+    activityEventsForMember: jest.fn(async () => ({ rows: [], total: 0 })),
+  };
   const service = new MemberActivityService(
     port,
-    {} as never,
+    billingData as never,
     {} as never,
     {} as never,
     users as never,
   );
-  return { port, service };
+  return { port, billingData, service };
 }
 
 const VN_ADMIN: AdminGeoAccess = {
@@ -105,7 +108,7 @@ describe('MemberActivityService on its port (#6402 Part 7)', () => {
           `${method}:${(query as MemberActivityEventQuery).type}`,
       ),
     ).toEqual(
-      MEMBER_ACTIVITY_TYPES.flatMap((type) => [
+      MEMBER_ACTIVITY_CORE_TYPES.flatMap((type) => [
         `eventRows:${type}`,
         `countEvents:${type}`,
       ]),
@@ -169,5 +172,69 @@ describe('MemberActivityService on its port (#6402 Part 7)', () => {
     expect(port.calls.map(([method]) => method)).not.toContain(
       'findMyCashbackAccount',
     );
+  });
+
+  it('asks GoGoPassBillingMemberDataService once for all requested GoGoPass billing types and skips core port when only billing types are wanted (#4069 S1d)', async () => {
+    const { port, billingData, service } = setup();
+    await service.list(MEMBER_HEX, {
+      type: ['gogopass_initial', 'gogopass_refund'],
+      from: '2026-10-01',
+      to: '2026-10-31',
+      search: 'App Store',
+      page: 2,
+      limit: 10,
+    });
+    expect(port.calls).toEqual([]);
+    expect(billingData.activityEventsForMember).toHaveBeenCalledTimes(1);
+    expect(billingData.activityEventsForMember).toHaveBeenCalledWith(
+      new Types.ObjectId(MEMBER_HEX),
+      {
+        eventTypes: ['initial', 'refund'],
+        start: new Date('2026-09-30T17:00:00.000Z'),
+        endExclusive: new Date('2026-10-31T17:00:00.000Z'),
+        search: 'App Store',
+        mappedStoreTokens: [
+          'app_store',
+          'mac_app_store',
+          'play_store',
+          'stripe',
+          'promotional',
+          'amazon',
+          'rc_billing',
+        ],
+        storeTokensMatchingSearch: ['app_store', 'mac_app_store'],
+        limit: 20,
+      },
+    );
+  });
+
+  it('passes matchTrialStart when searching for GoGoPass trial started (#4069 S1d)', async () => {
+    const { billingData, service } = setup();
+    await service.list(MEMBER_HEX, {
+      type: ['gogopass_initial', 'gogopass_renewal'],
+      search: 'trial started',
+    });
+    expect(billingData.activityEventsForMember).toHaveBeenCalledWith(
+      new Types.ObjectId(MEMBER_HEX),
+      expect.objectContaining({
+        eventTypes: ['initial', 'renewal'],
+        search: 'trial started',
+        matchTrialStart: true,
+      }),
+    );
+  });
+
+  it('refuses out-of-scope country admin before querying GoGoPass billing (#4069 S1d)', async () => {
+    const { billingData, service } = setup('TH');
+    await expect(
+      service.list(MEMBER_HEX, { type: ['gogopass_renewal'] }, VN_ADMIN),
+    ).rejects.toThrow();
+    expect(billingData.activityEventsForMember).not.toHaveBeenCalled();
+  });
+
+  it('does not query GoGoPass billing when only non-billing types are requested (#4069 S1d)', async () => {
+    const { billingData, service } = setup();
+    await service.list(MEMBER_HEX, { type: ['withdrawal_paid'] });
+    expect(billingData.activityEventsForMember).not.toHaveBeenCalled();
   });
 });

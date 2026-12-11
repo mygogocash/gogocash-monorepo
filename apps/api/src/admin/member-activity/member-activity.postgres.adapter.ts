@@ -34,7 +34,7 @@ import {
   type MemberActivitySource,
   type MyCashbackAccountRow,
 } from './member-activity.port';
-import type { MemberActivityType } from './member-activity.types';
+import type { MemberActivityCoreType } from './member-activity.types';
 
 const REFERRAL_LIST_MARKET = 'TH';
 const OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
@@ -824,7 +824,7 @@ function timeColOf(timeField: string): string {
   }
 }
 
-function searchFieldsOf(type: MemberActivityType): readonly string[] {
+function searchFieldsOf(type: MemberActivityCoreType): readonly string[] {
   if (type === 'cashback_tracked' || type === 'cashback_approved') {
     return ['offer_name'];
   }

@@ -30,6 +30,7 @@ function createFakeHarness(
   portHandler: (url: string, init?: RequestInit) => Promise<Response>,
   initiallyRunning = false,
   initialStorage: Record<string, unknown> = {},
+  images?: Readonly<Record<string, unknown>>,
 ): FakeContainerHarness {
   let running = initiallyRunning;
   const startCalls: ContainerStartOptions[] = [];
@@ -42,6 +43,7 @@ function createFakeHarness(
     get running() {
       return running;
     },
+    ...(images !== undefined ? { images } : {}),
     start(options = {}) {
       running = true;
       startCalls.push(options);
@@ -375,7 +377,7 @@ test("bounds hung /health probes by the remaining readiness timeout budget", asy
   assert.equal(aborted, true);
 });
 
-test("keepWarm boots stopped container and reports running=true", async () => {
+test("keepWarm boots stopped container, pings /health on subsequent warm ticks to reset inactivity timer, and reports running=true", async () => {
   const harness = createFakeHarness(
     async () => new Response(JSON.stringify({ status: "ok" }), { status: 200 }),
   );
@@ -386,10 +388,18 @@ test("keepWarm boots stopped container and reports running=true", async () => {
 
   const first = await controller.keepWarm();
   assert.deepEqual(first, { running: true, bootedNow: true });
+  assert.equal(harness.portCalls.length, 1);
+  assert.equal(harness.portCalls[0]?.url, "http://container/health");
 
   const second = await controller.keepWarm();
   assert.deepEqual(second, { running: true, bootedNow: false });
   assert.equal(harness.startCalls.length, 1);
+  assert.equal(
+    harness.portCalls.length,
+    2,
+    "warm keepWarm tick must still ping /health to reset Cloudflare's inactivity timer",
+  );
+  assert.equal(harness.portCalls[1]?.url, "http://container/health");
 });
 
 test("worker role boots dist/worker entrypoint via keepWarm and refuses public HTTP traffic with 404", async () => {
@@ -440,5 +450,74 @@ test("worker role boots dist/worker entrypoint via keepWarm and refuses public H
   assert.equal(statusRes.status, 200);
   const statusJson = (await statusRes.json()) as Record<string, unknown>;
   assert.equal(statusJson.role, "worker");
+  assert.equal(statusJson.instanceType, "standard-1");
   assert.equal(statusJson.running, true);
+});
+
+test("durable_object containers pass managed image handle and instance type to start(), recycle on image digest change, and fail closed if api image is missing", async () => {
+  const imageHandle = { kind: "ContainerImage", ref: "api-v1" };
+  const digestA = `sha256:${"a".repeat(64)}`;
+  const digestB = `sha256:${"b".repeat(64)}`;
+
+  const harness = createFakeHarness(
+    async () => new Response(JSON.stringify({ status: "ok" }), { status: 200 }),
+    false,
+    {},
+    { api: imageHandle },
+  );
+  const controllerA = new ApiContainerController(
+    harness.state,
+    validPostgresEnv({
+      API_CONTAINER_INSTANCE_TYPE: "standard-1",
+      API_CONTAINER_IMAGE_DIGEST: digestA,
+    }),
+  );
+
+  const resA = await controllerA.fetch(
+    new Request("https://api-cf-prod.gogocash.co/health"),
+  );
+  assert.equal(resA.status, 200);
+  assert.equal(harness.startCalls.length, 1);
+  assert.equal(harness.startCalls[0]?.image, imageHandle);
+  assert.equal(harness.startCalls[0]?.instance, "standard-1");
+
+  // Redeploying a new image digest on the same running container recycles it.
+  const controllerB = new ApiContainerController(
+    harness.state,
+    validPostgresEnv({
+      API_CONTAINER_INSTANCE_TYPE: "standard-1",
+      API_CONTAINER_IMAGE_DIGEST: digestB,
+    }),
+  );
+  const resB = await controllerB.fetch(
+    new Request("https://api-cf-prod.gogocash.co/health"),
+  );
+  assert.equal(resB.status, 200);
+  assert.equal(harness.destroyCalls.length, 1);
+  assert.equal(harness.startCalls.length, 2);
+  assert.equal(harness.startCalls[1]?.image, imageHandle);
+  assert.equal(harness.startCalls[1]?.instance, "standard-1");
+
+  // Missing `api` key on a Durable Object-managed container binding fails closed.
+  const missingImgHarness = createFakeHarness(
+    async () => new Response("ok", { status: 200 }),
+    false,
+    {},
+    {},
+  );
+  const brokenController = new ApiContainerController(
+    missingImgHarness.state,
+    validPostgresEnv(),
+  );
+  const resMissing = await brokenController.fetch(
+    new Request("https://api-cf-prod.gogocash.co/health"),
+  );
+  assert.equal(resMissing.status, 503);
+  assert.equal(missingImgHarness.startCalls.length, 0);
+  const missingBody = (await resMissing.json()) as {
+    error: string;
+    missingKeys: string[];
+  };
+  assert.equal(missingBody.error, "CONTAINER_ENV_INCOMPLETE");
+  assert.deepEqual(missingBody.missingKeys, ["API_CONTAINER_IMAGE"]);
 });

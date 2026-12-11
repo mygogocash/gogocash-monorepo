@@ -1,6 +1,6 @@
 "use client";
 
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   Suspense,
   useCallback,
@@ -14,9 +14,11 @@ import {
 import PageTransition from "@/components/PageTransition";
 import RoutePermissionGuard from "@/components/auth/RoutePermissionGuard";
 import { useMarkFrameDrawn } from "@/components/theme/frameDrawn";
+import { isAdminDesignMixOn } from "@/config/adminDesignMix";
 import { usePermissions } from "@/hooks/usePermissions";
 import { publishAdminSidebarRight } from "@/lib/adminResponsive";
 
+import { classicSkinScope } from "../classicSkin";
 import { DetailPanelLayer } from "../ui/DetailPanelDock";
 import MotionRoot, { KitPresence } from "../ui/MotionRoot";
 import CommandPalette from "./CommandPalette";
@@ -26,7 +28,7 @@ import { focusablePage } from "./focusablePage";
 import {
   dockSections,
   accountPageTrail,
-  frameBreadcrumbTrail,
+  frameBreadcrumbCrumbs,
   frameContentShell,
   frameSubPageCrumb,
   resolveFrameLocation,
@@ -39,7 +41,11 @@ import FrameRail from "./FrameRail";
 import FrameThemeSwitch from "./FrameThemeSwitch";
 import FrameSectionMenu from "./FrameSectionMenu";
 import FrameTopBar, { FrameBreadcrumb } from "./FrameTopBar";
-import { PageCrumbsProvider, PagePlaceProvider } from "./pageCrumbs";
+import {
+  PageCrumbsProvider,
+  PagePlaceProvider,
+  type PageCrumb,
+} from "./pageCrumbs";
 import { useStickyBarHidesDock } from "../ui/stickyBar";
 import { useOnScreenKeyboard } from "./useOnScreenKeyboard";
 
@@ -114,7 +120,7 @@ function FrameBody({ children }: { children: ReactNode }) {
   useMarkFrameDrawn();
 
   const [menuCollapsed, setMenuCollapsed] = useState(false);
-  const [pageCrumbs, setPageCrumbs] = useState<readonly string[]>([]);
+  const [pageCrumbs, setPageCrumbs] = useState<readonly PageCrumb[]>([]);
   // The menu item the page says it lives under (`useFramePagePlace`).
   const [pagePlace, setPagePlace] = useState<string | null>(null);
   // A sheet belongs to the page it was opened on: navigating anywhere closes
@@ -344,9 +350,10 @@ function FrameBody({ children }: { children: ReactNode }) {
             each board's own space above and below. The page's PageContainer
             sets its width, wide or reading (#5707). A page's side panel docks
             in the layer around it, edge to edge; from a 1760px window the
-            column keeps an open panel's width clear. */}
+            column keeps an open panel's width clear. With the classic-skin
+            piece on, classic pages in it take the GoGoCash palette. */}
         <DetailPanelLayer>
-          <div className={frameContentShell(pathname)}>
+          <div {...classicSkinScope()} className={frameContentShell(pathname)}>
             <PagePlaceProvider value={setPagePlace}>
               <PageCrumbsProvider value={setPageCrumbs}>
                 <RoutePermissionGuard>
@@ -480,6 +487,30 @@ function FrameNavPane({
   // picked, until the admin picks one (#4354).
   const shownKey = pick?.key ?? location?.section.key ?? null;
   const shown = sections.find((s) => s.key === shownKey) ?? null;
+  const router = useRouter();
+
+  /**
+   * Shows the section's menu. With section-overview on, it also opens the
+   * section's first page the admin can open, its overview where it has one
+   * (the founder, 10 Dec 2026: each section opens on its own dashboard), unless
+   * that page itself is open. With the piece off, the pick only shows the
+   * menu (#5707). The tablet rail and the phone dock keep their sheets.
+   */
+  const pickSection = (key: FrameSectionKey) => {
+    setPick({ key, on: pathname });
+    onExpandMenu();
+    if (!isAdminDesignMixOn("section-overview")) return;
+    const first = sections.find((s) => s.key === key)?.groups[0]?.items[0];
+    if (!first) return;
+    // The page itself, read from the address: the menu's place for a page is
+    // the nearest menu page above it (a brand's own page sits under Brands)
+    // or the place it names (a member's page names Members), and neither is
+    // the first page being open (CodeRabbit on #8910).
+    const here = resolveFrameLocation(sections, pathname, search);
+    const open =
+      here?.item.path === first.path && first.path.split("?")[0] === pathname;
+    if (!open) router.push(first.path);
+  };
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1">
@@ -500,10 +531,7 @@ function FrameNavPane({
           shownSection={menuCollapsed ? null : shownKey}
           menuCollapsed={menuCollapsed}
           hasMenu={shownKey !== null}
-          onPick={(key) => {
-            setPick({ key, on: pathname });
-            onExpandMenu();
-          }}
+          onPick={pickSection}
           onToggleMenu={onToggleMenu}
         />
       </nav>
@@ -529,7 +557,7 @@ type BreadcrumbForProps = {
   at: string | null;
   search: string;
   /** What the page adds after the trail (`useFramePageCrumbs`). */
-  pageCrumbs: readonly string[];
+  pageCrumbs: readonly PageCrumb[];
 };
 
 function FrameBreadcrumbFor({
@@ -545,12 +573,23 @@ function FrameBreadcrumbFor({
     at ? "" : search,
   );
   // Account settings and Profile sit outside the menu but are not nowhere.
-  const trail = location
-    ? frameBreadcrumbTrail(location)
-    : (accountPageTrail(pathname) ?? []);
-  if (!location) return <FrameBreadcrumb trail={trail} />;
+  if (!location) {
+    return <FrameBreadcrumb trail={accountPageTrail(pathname) ?? []} />;
+  }
+  // `sections` is the admin's own menu, so each crumb opens a page they can.
+  const trail = frameBreadcrumbCrumbs(location);
   const sub = frameSubPageCrumb(pathname, search);
-  return (
-    <FrameBreadcrumb trail={[...trail, ...(sub ? [sub] : []), ...pageCrumbs]} />
-  );
+  const after = [...(sub ? [sub] : []), ...pageCrumbs];
+  // The menu's last crumb is the page you are on only at its own address. On
+  // a page found under it (`/quest/q1/edit` under Quest list), or placed under
+  // it before the page names itself (a member page while its record loads),
+  // it stays a link back (review r2 on #8894, L1).
+  const own = !at && location.item.path.split("?")[0] === pathname;
+  const menu =
+    after.length > 0 || own
+      ? trail
+      : trail.map((crumb, index) =>
+          index === trail.length - 1 ? { ...crumb, current: false } : crumb,
+        );
+  return <FrameBreadcrumb trail={[...menu, ...after]} />;
 }

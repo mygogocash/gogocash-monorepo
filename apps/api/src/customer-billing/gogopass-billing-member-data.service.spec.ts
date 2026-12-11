@@ -53,7 +53,42 @@ function fieldMatches(actual: unknown, condition: unknown): boolean {
     if (operator === '$in') {
       return (argument as unknown[]).some((value) => equals(actual, value));
     }
+    if (operator === '$nin') {
+      return !(argument as unknown[]).some((value) => equals(actual, value));
+    }
     if (operator === '$ne') return !equals(actual, argument);
+    if (operator === '$type') {
+      if (argument !== 'date') {
+        throw new Error(
+          `unexpected $type in a member read: ${String(argument)}`,
+        );
+      }
+      return actual instanceof Date;
+    }
+    if (operator === '$gte') {
+      return (
+        actual instanceof Date &&
+        argument instanceof Date &&
+        actual.getTime() >= argument.getTime()
+      );
+    }
+    if (operator === '$lt') {
+      return (
+        actual instanceof Date &&
+        argument instanceof Date &&
+        actual.getTime() < argument.getTime()
+      );
+    }
+    if (operator === '$regex') {
+      return (
+        typeof actual === 'string' &&
+        new RegExp(
+          argument as string,
+          ((condition as Doc).$options as string) ?? '',
+        ).test(actual)
+      );
+    }
+    if (operator === '$options') return true;
     throw new Error(`operator not allowed in a member read: ${operator}`);
   });
 }
@@ -523,5 +558,64 @@ describe('GoGoPassBillingMemberDataService (#4069)', () => {
     ]) {
       expect(text).not.toContain(hidden);
     }
+  });
+
+  describe('activityEventsForMember (#4069 S1d)', () => {
+    it('returns the member rows newest first within eventTypes, date range, and search while dropping another member link', async () => {
+      const { service } = setup();
+
+      const all = await service.activityEventsForMember(X, {
+        eventTypes: ['initial', 'renewal', 'cancel'],
+        limit: 10,
+      });
+      expect(all.total).toBe(3);
+      expect(all.rows.map((r) => r.id)).toEqual([A3, A2, A1]);
+
+      const ranged = await service.activityEventsForMember(X, {
+        eventTypes: ['initial', 'renewal', 'cancel'],
+        start: at('2026-10-01T00:00:00.000Z'),
+        endExclusive: at('2026-10-05T00:00:00.000Z'),
+        limit: 10,
+      });
+      expect(ranged.total).toBe(1);
+      expect(ranged.rows.map((r) => r.id)).toEqual([A2]);
+
+      const byReason = await service.activityEventsForMember(X, {
+        eventTypes: ['initial', 'renewal', 'cancel'],
+        search: 'unsubscribe',
+        limit: 10,
+      });
+      expect(byReason.total).toBe(1);
+      expect(byReason.rows.map((r) => r.id)).toEqual([A3]);
+
+      const byTitle = await service.activityEventsForMember(X, {
+        eventTypes: ['initial', 'renewal', 'cancel'],
+        search: 'cancelled',
+        titleMatchedEventTypes: ['cancel'],
+        limit: 10,
+      });
+      expect(byTitle.total).toBe(1);
+      expect(byTitle.rows.map((r) => r.id)).toEqual([A3]);
+    });
+
+    it('returns empty with zero ledger queries for anonymized or missing accounts', async () => {
+      const { service, ledger } = setup({
+        _id: X,
+        anonymized_at: at('2026-11-01T03:00:00.000Z'),
+      });
+      await expect(
+        service.activityEventsForMember(X, {
+          eventTypes: ['renewal'],
+          limit: 10,
+        }),
+      ).resolves.toEqual({ rows: [], total: 0 });
+      await expect(
+        service.activityEventsForMember(null, {
+          eventTypes: ['renewal'],
+          limit: 10,
+        }),
+      ).resolves.toEqual({ rows: [], total: 0 });
+      expect(ledger.filters).toEqual([]);
+    });
   });
 });

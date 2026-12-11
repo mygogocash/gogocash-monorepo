@@ -912,6 +912,16 @@ const ACTIVITY_TONES: Record<MemberActivityType, ActivityTone> = {
   points_earned: "plus",
   points_removed: "tracked",
   invite_joined: "info",
+  gogopass_initial: "approved",
+  gogopass_renewal: "approved",
+  gogopass_product_change: "info",
+  gogopass_cancel: "tracked",
+  gogopass_uncancel: "approved",
+  gogopass_billing_issue: "pending",
+  gogopass_expiration: "tracked",
+  gogopass_refund: "danger",
+  gogopass_refund_reversed: "pending",
+  gogopass_transfer: "info",
 };
 
 /** The board's Activity card: the newest events that fit its 340px. */
@@ -922,6 +932,13 @@ const LOGIN_FITS = 7;
 function activityAmount(event: MemberActivityEvent): string | null {
   if (typeof event.amount !== "number" || !Number.isFinite(event.amount)) {
     return null;
+  }
+  // #4069 S1d (Option A): GoGoPass billing events carry normal major units
+  // with their own ISO currency code, cut (never rounded) to 2 decimals. Never
+  // invent "THB" when the currency code is absent or invalid.
+  if (event.related_type === "gogopass_billing") {
+    const code = event.currency?.trim().toUpperCase() ?? "";
+    return /^[A-Z]{3}$/.test(code) ? formatMoney(event.amount, code) : null;
   }
   if (event.currency === "POINTS") return `${event.amount} points`;
   // A token event keeps its six decimals, cut, as its withdrawal row does

@@ -1,9 +1,10 @@
 name: Cloudflare API Container CD
 
-# Automated Cloudflare Containers delivery for the GoGoCash NestJS API
+# Automated Cloudflare Containers delivery for the GoGoCash NestJS API & worker
 # (packages/api-container + apps/api/Dockerfile):
 #   - Preview:    gogocash-api-preview -> https://api-cf-preview.gogocash.co
 #   - Production: gogocash-api         -> https://api-cf-prod.gogocash.co
+#   - Worker:     gogocash-worker      -> https://worker-cf-prod.gogocash.co (status only; public HTTP 404)
 #
 # Manual workflow_dispatch from main, preview, or production only. Never
 # triggered by pull_request so Cloudflare Containers credentials and
@@ -13,21 +14,28 @@ name: Cloudflare API Container CD
 # secret-free (enforced by @gogocash/api-container tests); ephemeral lane
 # configs and short-lived registry credentials live only under $RUNNER_TEMP.
 # Single-owner scheduler brakes (CRON_ENABLED=false, TELEGRAM_POLLER_ENABLED=false,
-# SCHEDULER_LOCK_ENABLED=1) stay pinned on every API container deploy.
+# SCHEDULER_LOCK_ENABLED=1) stay pinned on every API container deploy; the worker
+# lane enables crons only when explicitly passed enable_crons=true.
 
 on:
   workflow_dispatch:
     inputs:
       lane:
-        description: "Target Cloudflare Containers API lane (preview or production)"
+        description: "Target Cloudflare Containers lane (preview, production, or worker)"
         required: true
         default: preview
         type: choice
         options:
           - preview
           - production
+          - worker
       keep_warm:
-        description: "Enable 4-minute scheduled keep-warm ping (false scales to zero after 10m idle)"
+        description: "Enable 4-minute scheduled keep-warm ping (always enabled for worker lane)"
+        required: false
+        default: false
+        type: boolean
+      enable_crons:
+        description: "Worker lane only: enable CRON_ENABLED=true (ignored on preview and production API lanes)"
         required: false
         default: false
         type: boolean
@@ -67,13 +75,18 @@ jobs:
         run: |
           set -euo pipefail
           case "$LANE" in
-            preview|production) ;;
+            preview|production|worker) ;;
             *)
-              echo "::error::Unsupported Cloudflare API Container lane: ${LANE} (expected preview or production)."
+              echo "::error::Unsupported Cloudflare API Container lane: ${LANE} (expected preview, production, or worker)."
               exit 1
               ;;
           esac
-          if [ "$REF_NAME" != "main" ] && [ "$REF_NAME" != "$LANE" ]; then
+          if [ "$LANE" = "worker" ]; then
+            if [ "$REF_NAME" != "main" ] && [ "$REF_NAME" != "production" ]; then
+              echo "::error::Manual Cloudflare Worker Container deploy must run from 'main' or 'production', not '${REF_NAME}'."
+              exit 1
+            fi
+          elif [ "$REF_NAME" != "main" ] && [ "$REF_NAME" != "$LANE" ]; then
             echo "::error::Manual Cloudflare API Container deploy for lane '${LANE}' must run from 'main' or '${LANE}', not '${REF_NAME}'."
             exit 1
           fi
@@ -99,6 +112,7 @@ jobs:
       - uses: depot/setup-action@15c09a5f77a0840ad4bce955686522a257853461 # v1.7.1
 
       - name: Build and push API container image via Depot
+        id: build_image
         env:
           LANE: ${{ inputs.lane }}
           COMMIT_SHA: ${{ github.sha }}
@@ -113,13 +127,16 @@ jobs:
 
           if [ "$LANE" = "production" ]; then
             image_repo="gogocash-api"
+          elif [ "$LANE" = "worker" ]; then
+            image_repo="gogocash-worker"
           else
             image_repo="gogocash-api-preview"
           fi
 
           docker_cfg="$(mktemp -d "${RUNNER_TEMP}/cf-container-docker-XXXXXX")"
+          meta_file="${RUNNER_TEMP}/cf-container-build-meta-${LANE}.json"
           chmod 700 "$docker_cfg"
-          trap 'rm -rf "$docker_cfg"' EXIT
+          trap 'rm -rf "$docker_cfg" "$meta_file"' EXIT
 
           # Mint a 15-minute Cloudflare managed-registry JWT and write config.json
           # strictly mode 0600 inside $RUNNER_TEMP without printing any secret byte.
@@ -150,8 +167,16 @@ jobs:
             -f apps/api/Dockerfile \
             -t "$image_ref" \
             --push \
+            --metadata-file "$meta_file" \
             .
-          echo "Pushed API container image tag ${image_repo}:${COMMIT_SHA} to registry.cloudflare.com."
+
+          image_digest="$(jq -r '."containerimage.digest" // empty' "$meta_file" | tr '[:upper:]' '[:lower:]')"
+          if ! printf '%s' "$image_digest" | grep -Eq '^sha256:[0-9a-f]{64}$'; then
+            echo "::error::Depot build metadata did not return a valid sha256 digest (got: ${image_digest:-empty})."
+            exit 1
+          fi
+          echo "image_digest=${image_digest}" >> "$GITHUB_OUTPUT"
+          echo "Pushed API container image ${image_repo}:${COMMIT_SHA} (${image_digest}) to registry.cloudflare.com."
 
       - name: Record prior active Worker version for rollback
         id: prior
@@ -163,6 +188,8 @@ jobs:
           set -euo pipefail
           if [ "$LANE" = "production" ]; then
             worker_name="gogocash-api"
+          elif [ "$LANE" = "worker" ]; then
+            worker_name="gogocash-worker"
           else
             worker_name="gogocash-api-preview"
           fi
@@ -193,7 +220,9 @@ jobs:
         env:
           LANE: ${{ inputs.lane }}
           KEEP_WARM: ${{ inputs.keep_warm }}
+          ENABLE_CRONS: ${{ inputs.enable_crons }}
           COMMIT_SHA: ${{ github.sha }}
+          IMAGE_DIGEST: ${{ steps.build_image.outputs.image_digest }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_CONTAINERS_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
@@ -202,20 +231,32 @@ jobs:
           test -f packages/api-container/dist/worker.js
 
           cfg_path="${RUNNER_TEMP}/wrangler-api-${LANE}.json"
-          trap 'rm -f "$cfg_path"' EXIT
+          deploy_log="${RUNNER_TEMP}/wrangler-deploy-${LANE}.log"
+          trap 'rm -f "$cfg_path" "$deploy_log"' EXIT
 
           CFG_PATH="$cfg_path" node --input-type=module -e '
             import fs from "node:fs";
             import path from "node:path";
             const lane = process.env.LANE;
-            if (lane !== "preview" && lane !== "production") {
+            if (lane !== "preview" && lane !== "production" && lane !== "worker") {
               throw new Error(`Unsupported lane: ${lane}`);
             }
             const isProd = lane === "production";
-            const workerName = isProd ? "gogocash-api" : "gogocash-api-preview";
+            const isWorker = lane === "worker";
+            const workerName = isWorker
+              ? "gogocash-worker"
+              : isProd
+                ? "gogocash-api"
+                : "gogocash-api-preview";
+            const containerAppName = `${workerName}-do`;
             const accountId = (process.env.CLOUDFLARE_ACCOUNT_ID ?? "").trim();
             const commitSha = (process.env.COMMIT_SHA ?? "").trim().toLowerCase();
-            const keepWarm = process.env.KEEP_WARM === "true";
+            const imageDigest = (process.env.IMAGE_DIGEST ?? "").trim().toLowerCase();
+            if (!/^sha256:[0-9a-f]{64}$/.test(imageDigest)) {
+              throw new Error(`Invalid or missing IMAGE_DIGEST: ${imageDigest}`);
+            }
+            const keepWarm = isWorker || process.env.KEEP_WARM === "true";
+            const enableCrons = isWorker && process.env.ENABLE_CRONS === "true";
             const cfg = {
               name: workerName,
               main: path.resolve("packages/api-container/dist/worker.js"),
@@ -230,39 +271,54 @@ jobs:
                 ApiContainer: {
                   type: "durable-object",
                   storage: "sqlite",
+                  container: containerAppName,
                 },
               },
               containers: [
                 {
+                  name: containerAppName,
                   class_name: "ApiContainer",
-                  image: `registry.cloudflare.com/${accountId}/${workerName}:${commitSha}`,
-                  instance_type: "standard-1",
-                  max_instances: 2,
-                  scheduling_policy: "default",
-                  constraints: { regions: ["APAC"] },
+                  scheduling_policy: "durable_object",
+                  images: {
+                    api: {
+                      image: `registry.cloudflare.com/${accountId}/${workerName}@${imageDigest}`,
+                    },
+                  },
                 },
               ],
               triggers: { crons: keepWarm ? ["*/4 * * * *"] : [] },
               vars: {
-                API_CONTAINER_ROLE: "api",
+                API_CONTAINER_ROLE: isWorker ? "worker" : "api",
+                API_CONTAINER_INSTANCE_TYPE: "standard-1",
+                API_CONTAINER_IMAGE_DIGEST: imageDigest,
                 API_CONTAINER_POOL_SIZE: "1",
                 API_CONTAINER_KEEP_WARM: keepWarm ? "1" : "0",
-                API_CONTAINER_INACTIVITY_TIMEOUT_MS: "600000",
+                API_CONTAINER_INACTIVITY_TIMEOUT_MS: isWorker ? "1800000" : "600000",
                 API_CONTAINER_READY_TIMEOUT_MS: "60000",
                 WORKER_COMMIT: commitSha,
-                CLOUDFLARE_DEPLOYMENT_ENVIRONMENT: lane,
+                CLOUDFLARE_DEPLOYMENT_ENVIRONMENT: isWorker ? "production" : lane,
                 CLOUDFLARE_GIT_COMMIT_SHA: commitSha,
+                CLOUDFLARE_SERVICE_NAME: workerName,
                 // Single-owner scheduler rule (knowledge/delivery/kill-switches.md):
-                // API containers must never run crons or Telegram polling.
+                // API containers must never run crons or Telegram polling; worker lane
+                // enables crons only when explicitly requested via enable_crons=true.
                 CRON_ENABLED: "false",
                 TELEGRAM_POLLER_ENABLED: "false",
                 SCHEDULER_LOCK_ENABLED: "1",
+                ...(enableCrons ? { CRON_ENABLED: "true" } : {}),
               },
             };
             fs.writeFileSync(process.env.CFG_PATH, `${JSON.stringify(cfg, null, 2)}\n`, { mode: 0o600 });
           '
 
-          ./node_modules/.bin/wrangler deploy --config "$cfg_path"
+          if ! ./node_modules/.bin/wrangler deploy --config "$cfg_path" 2>&1 | tee "$deploy_log"; then
+            if grep -qi "Container application settings were not fully applied" "$deploy_log"; then
+              echo "Retrying wrangler deploy once to finish applying Durable Object-managed Container settings..."
+              ./node_modules/.bin/wrangler deploy --config "$cfg_path"
+            else
+              exit 1
+            fi
+          fi
 
       - name: Verify live Cloudflare API Container
         env:
@@ -272,6 +328,8 @@ jobs:
           set -euo pipefail
           if [ "$LANE" = "production" ]; then
             origin="https://api-cf-prod.gogocash.co"
+          elif [ "$LANE" = "worker" ]; then
+            origin="https://worker-cf-prod.gogocash.co"
           else
             origin="https://api-cf-preview.gogocash.co"
           fi
@@ -279,9 +337,11 @@ jobs:
           body_file="${RUNNER_TEMP}/cf-api-body.json"
           trap 'rm -f "$headers_file" "$body_file"' EXIT
 
-          # 1. Confirm Worker harness rolled out to the exact commit (without starting a container yet)
+          # 1. Confirm Worker harness rolled out to the exact commit (without starting a container yet).
+          # Fresh container image uploads can take ~60-90s to propagate globally to the
+          # Durable Object isolate, so allow up to 120s (30 x 4s) before triggering auto-rollback.
           worker_ok=0
-          for attempt in $(seq 1 15); do
+          for attempt in $(seq 1 30); do
             code="$(curl -sS -D "$headers_file" -o "$body_file" -w '%{http_code}' --max-time 20 \
               "${origin}/__container/status?cb=${attempt}-$(date -u +%s)" 2>/dev/null || echo 000)"
             live_commit="$(jq -r '.workerCommit // empty' "$body_file" 2>/dev/null || true)"
@@ -291,8 +351,8 @@ jobs:
               echo "Worker status verified on ${origin} (workerCommit=${live_commit}, attempt ${attempt})."
               break
             fi
-            echo "status try ${attempt}/15: http=${code} body_commit=${live_commit:-none} hdr_commit=${hdr_commit:-none}"
-            sleep 3
+            echo "status try ${attempt}/30: http=${code} body_commit=${live_commit:-none} hdr_commit=${hdr_commit:-none}"
+            sleep 4
           done
           if [ "$worker_ok" -ne 1 ]; then
             echo "::error::${origin}/__container/status did not report workerCommit=${COMMIT_SHA}"
@@ -300,7 +360,54 @@ jobs:
           fi
 
           # 2. Wait for the new container image to roll out and boot.
-          if [ "$LANE" = "preview" ]; then
+          if [ "$LANE" = "worker" ]; then
+            # Worker container must report role=worker on /__container/status,
+            # refuse public HTTP routes with 404 WORKER_HTTP_DISABLED, and
+            # reach running=true once the */4 keep-warm cron starts dist/worker.
+            role_val="$(jq -r '.role // empty' "$body_file" 2>/dev/null || true)"
+            if [ "$role_val" != "worker" ]; then
+              echo "::error::Expected ${origin}/__container/status role=worker, got '${role_val:-empty}'"
+              exit 1
+            fi
+            blocked_ok=0
+            for attempt in $(seq 1 5); do
+              blocked_code="$(curl -sS -o "$body_file" -w '%{http_code}' --max-time 20 "${origin}/health" 2>/dev/null || echo 000)"
+              blocked_err="$(jq -r '.error // empty' "$body_file" 2>/dev/null || true)"
+              if [ "$blocked_code" = "404" ] && [ "$blocked_err" = "WORKER_HTTP_DISABLED" ]; then
+                blocked_ok=1
+                break
+              fi
+              echo "worker HTTP refusal try ${attempt}/5: http=${blocked_code} err=${blocked_err:-none}"
+              sleep 3
+            done
+            if [ "$blocked_ok" -ne 1 ]; then
+              echo "::error::Expected ${origin}/health to fail closed with 404 WORKER_HTTP_DISABLED, got HTTP ${blocked_code:-000} (${blocked_err:-none})"
+              exit 1
+            fi
+            echo "Worker public HTTP refusal verified (HTTP 404 WORKER_HTTP_DISABLED)."
+
+            # Wait across at most one */4 keep-warm tick for dist/worker to boot and pass internal /health.
+            worker_running=0
+            for attempt in $(seq 1 60); do
+              code="$(curl -sS -D "$headers_file" -o "$body_file" -w '%{http_code}' --max-time 20 \
+                "${origin}/__container/status?cb=run-${attempt}-$(date -u +%s)" 2>/dev/null || echo 000)"
+              running_val="$(jq -r '.running // false' "$body_file" 2>/dev/null || echo false)"
+              live_commit="$(jq -r '.workerCommit // empty' "$body_file" 2>/dev/null || true)"
+              if [ "$code" = "200" ] && [ "$running_val" = "true" ] && [ "$live_commit" = "$COMMIT_SHA" ]; then
+                worker_running=1
+                echo "Worker container running=true verified on ${origin} (attempt ${attempt})."
+                break
+              fi
+              echo "worker running try ${attempt}/60: http=${code} running=${running_val} commit=${live_commit:-none}"
+              sleep 5
+            done
+            if [ "$worker_running" -ne 1 ]; then
+              echo "::error::${origin} worker container did not reach running=true within 5 minutes."
+              exit 1
+            fi
+            echo "Verified live Cloudflare Worker Container at ${origin}: role=worker, public_http=404, running=true, commit=${COMMIT_SHA}."
+            exit 0
+          elif [ "$LANE" = "preview" ]; then
             proof_ok=0
             for attempt in $(seq 1 36); do
               code="$(curl -sS -D "$headers_file" -o "$body_file" -w '%{http_code}' --max-time 30 \
@@ -394,6 +501,9 @@ jobs:
           if [ "$LANE" = "production" ]; then
             worker_name="gogocash-api"
             origin="https://api-cf-prod.gogocash.co"
+          elif [ "$LANE" = "worker" ]; then
+            worker_name="gogocash-worker"
+            origin="https://worker-cf-prod.gogocash.co"
           else
             worker_name="gogocash-api-preview"
             origin="https://api-cf-preview.gogocash.co"
