@@ -136,44 +136,42 @@ const PHONE_FLOW_PATHS = new Set([
 const LINE_GATE_CONFIRMED_COPY = "Confirmed with LINE. Add your number now.";
 const LINE_GATE_EXPIRED_COPY = "This confirmation expired. Start again.";
 
-function readBrowserPathname(): string {
-  if (Platform.OS !== "web" || typeof window === "undefined") {
-    return "";
-  }
-  return window.location.pathname.replace(/\/+$/, "") || "/";
-}
+let activePhoneFlowScreens = 0;
 
 /**
  * T15: drops the held web-LINE phone proof whenever the member leaves the
- * two-route add-phone flow (e.g., browser Back, header/bottom nav, footer)
- * without touching it on `/profile/verify-phone` <-> `/profile/cf-phone`
- * transitions or React StrictMode double-effects.
+ * two-route add-phone flow (browser Back, router.back(), header/bottom nav,
+ * footer) without dropping it on `/profile/verify-phone` <-> `/profile/cf-phone`
+ * transitions or React StrictMode double-effects. Uses Expo Router's
+ * synchronous `usePathname()` plus an active-screen counter checked in a
+ * microtask so SPA entry (when `window.location.pathname` still trails behind
+ * `browserHistoryAdapter`) and `history.go(-1)` both behave deterministically.
  */
 function useDropHeldProofOnFlowExit(): void {
   const pathname = usePathname();
   const prevPathnameRef = useRef(pathname);
-  const startedOnFlowPathRef = useRef(
-    PHONE_FLOW_PATHS.has(readBrowserPathname()),
-  );
+  const enteredFlowRef = useRef(false);
 
   useEffect(() => {
     const normalized = pathname.replace(/\/+$/, "") || "/";
-    if (
-      prevPathnameRef.current !== pathname &&
-      !PHONE_FLOW_PATHS.has(normalized)
-    ) {
+    if (PHONE_FLOW_PATHS.has(normalized)) {
+      enteredFlowRef.current = true;
+    } else if (prevPathnameRef.current !== pathname) {
       exitPhoneFlow();
     }
     prevPathnameRef.current = pathname;
   }, [pathname]);
 
   useEffect(() => {
+    activePhoneFlowScreens += 1;
     return () => {
-      if (
-        startedOnFlowPathRef.current &&
-        !PHONE_FLOW_PATHS.has(readBrowserPathname())
-      ) {
-        exitPhoneFlow();
+      activePhoneFlowScreens = Math.max(0, activePhoneFlowScreens - 1);
+      if (enteredFlowRef.current && activePhoneFlowScreens === 0) {
+        queueMicrotask(() => {
+          if (activePhoneFlowScreens === 0) {
+            exitPhoneFlow();
+          }
+        });
       }
     };
   }, []);
@@ -1027,6 +1025,7 @@ function PhoneOtpScreen() {
             mobile: linked.mobile?.trim() || ownedAttempt.phoneE164,
           })
         : false;
+      if (!mountedRef.current) return;
       if (!updated) {
         throw new PhoneLinkError("SESSION_REAUTH_REQUIRED");
       }

@@ -789,13 +789,24 @@ describe("#3670 s3c-1b Part 3 — CustomerProfilePhoneScreen web LINE add-phone 
     expect(getHeldLineProof(PROOF_KEY)).toBeNull();
     phoneView1.unmount();
 
-    // 3. Browser Back / sidebar nav leaving /profile/verify-phone drops proof on unmount
+    // 3. Real SPA arrival from /auth/line-callback (window.location.pathname
+    // still trails behind Expo Router) under StrictMode keeps the proof on
+    // mount, and unmounting via browser Back / router.back() drops it in the
+    // microtask even if window.location.pathname has not settled yet.
+    window.history.replaceState(null, "", "/auth/line-callback");
+    mocks.pathname = "/profile/verify-phone";
     holdLineProof(PROOF_KEY, "line-reauth-proof-browser-back");
     const phoneView2 = render(
-      createElement(CustomerProfilePhoneScreen, { mode: "phone" }),
+      createElement(
+        StrictMode,
+        null,
+        createElement(CustomerProfilePhoneScreen, { mode: "phone" }),
+      ),
     );
-    window.history.replaceState(null, "", "/profile/info");
+    await Promise.resolve();
+    expect(getHeldLineProof(PROOF_KEY)).toBe("line-reauth-proof-browser-back");
     phoneView2.unmount();
+    await Promise.resolve();
     expect(getHeldLineProof(PROOF_KEY)).toBeNull();
 
     // 4. Account mismatch on PhoneOtpScreen drops held proof
