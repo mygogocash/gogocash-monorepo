@@ -135,6 +135,7 @@ vi.mock("@mobile/auth/session", async () => {
 // keeps firebase/auth out of the render suite while exercising the UI wiring.
 const hasEmailPasswordCredential = vi.fn(() => false);
 const changeEmailPassword = vi.fn();
+const confirmEmailPassword = vi.fn();
 const sendEmailPasswordReset = vi.fn();
 vi.mock("@mobile/auth/emailPasswordAuth", () => ({
   getEmailPasswordCredentialOwner: () =>
@@ -146,6 +147,7 @@ vi.mock("@mobile/auth/emailPasswordAuth", () => ({
       : Promise.resolve(null),
   hasEmailPasswordCredential: () => hasEmailPasswordCredential(),
   changeEmailPassword: (...args: unknown[]) => changeEmailPassword(...args),
+  confirmEmailPassword: (...args: unknown[]) => confirmEmailPassword(...args),
   sendEmailPasswordReset: (...args: unknown[]) =>
     sendEmailPasswordReset(...args),
 }));
@@ -179,9 +181,10 @@ function rememberMemberOnPhone() {
 // test documents why with a source-signal check that the screen stayed dependency-free
 // of the interaction primitives (so a future reviewer sees the skip was deliberate,
 // not forgotten):
-//   - KeyboardAwareScreen: SKIPPED — the only TextInputs (the change-password row)
-//     live inside the AccountPageShell ScrollView, so a nested keyboard-aware
-//     scroll is not adopted (it would fight the shell's own scroll).
+//   - KeyboardAwareScreen: SKIPPED — the page's only TextInput (the account
+//     deletion confirmation) lives inside the AccountPageShell ScrollView, so a
+//     nested keyboard-aware scroll is not adopted (it would fight the shell's own
+//     scroll). The change-password fields live in the guide pop-up (triage D4).
 //   - haptics.impact (setting change): SKIPPED — the Line/Email toggles are display-only
 //     "Coming soon" placeholders. They render a real react-native Switch for web parity,
 //     but each is permanently `disabled` with no state setter, so there is no setting
@@ -816,12 +819,13 @@ describe("CustomerAccountSettingsScreen — push OS consent (#2650) source signa
 });
 
 describe("CustomerAccountSettingsScreen — Wave B foundations deliberately not applicable (source signals)", () => {
-  // Superseded (self-service password change shipped): the screen now has
-  // TextInputs for the change-password row. It still does NOT adopt a
-  // standalone KeyboardAwareScreen — the whole page already lives inside the
-  // AccountPageShell ScrollView, so the fields stay reachable when the keyboard
-  // is up without a second scroll container fighting the shell's.
-  it("keeps password inputs inside the AccountPageShell scroll (no nested KeyboardAwareScreen)", () => {
+  // The screen's own TextInput is the account-deletion confirmation; the
+  // change-password fields moved into the guide pop-up (slice 1.4 triage D4,
+  // 11 Dec 2026). It still does NOT adopt a standalone KeyboardAwareScreen —
+  // the whole page already lives inside the AccountPageShell ScrollView, so the
+  // field stays reachable when the keyboard is up without a second scroll
+  // container fighting the shell's.
+  it("keeps its text input inside the AccountPageShell scroll (no nested KeyboardAwareScreen)", () => {
     expect(settingsSource).toContain("TextInput");
     expect(settingsSource).not.toContain("KeyboardAwareScreen");
   });
@@ -1388,11 +1392,14 @@ describe("CustomerAccountSettingsScreen GoGoPass rollout flag (render)", () => {
 
 // Self-service password change (email-lockout recovery): the pair to the
 // auth-screen "Forgot password?" link. Only shown for members who actually have
-// a Firebase email/password credential to change.
+// a Firebase email/password credential to change. It asks for the current
+// password first at every width (slice 1.4 triage D4, 11 Dec 2026): this page
+// opens the phone's two-step pop-up, and nothing here sets a password in one step.
 describe("CustomerAccountSettingsScreen change-password (render)", () => {
   beforeEach(() => {
     hasEmailPasswordCredential.mockReset().mockReturnValue(true);
     changeEmailPassword.mockReset().mockResolvedValue(undefined);
+    confirmEmailPassword.mockReset().mockResolvedValue(undefined);
     sendEmailPasswordReset.mockReset().mockResolvedValue(undefined);
   });
 
@@ -1402,6 +1409,15 @@ describe("CustomerAccountSettingsScreen change-password (render)", () => {
     vi.unstubAllEnvs();
   });
 
+  /** Opens the pop-up and passes step 1 with the given current password. */
+  const passStepOne = async (current: string) => {
+    fireEvent.click(await screen.findByRole("button", { name: "Change password" }));
+    fireEvent.change(screen.getByTestId("profile-info-password-current"), {
+      target: { value: current },
+    });
+    fireEvent.click(screen.getByTestId("profile-info-password-confirm"));
+  };
+
   it("given a phone/social-only account > then the password section is hidden", async () => {
     vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
     hasEmailPasswordCredential.mockReturnValue(false);
@@ -1409,27 +1425,59 @@ describe("CustomerAccountSettingsScreen change-password (render)", () => {
 
     // Give the async credential probe a tick; it must resolve to "hidden".
     await waitFor(() => expect(hasEmailPasswordCredential).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.queryByRole("button", { name: "Change password" })).toBeNull();
     expect(screen.queryByPlaceholderText("New password")).toBeNull();
   });
 
-  it("given an email/password account > then it updates the Firebase password", async () => {
+  it("given an email/password account > then the page offers no one-step change", async () => {
     vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
     renderScreen();
 
-    const newPassword = await screen.findByPlaceholderText("New password");
-    fireEvent.change(newPassword, { target: { value: "brand-new-pw" } });
-    fireEvent.change(screen.getByPlaceholderText("Confirm new password"), {
+    expect(await screen.findByRole("button", { name: "Change password" })).toBeTruthy();
+    expect(screen.queryByPlaceholderText("New password")).toBeNull();
+    expect(screen.queryByPlaceholderText("Confirm new password")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Update password" })).toBeNull();
+    expect(screen.queryByTestId("profile-info-password-sheet")).toBeNull();
+  });
+
+  it("given an email/password account > then it checks the current password before it sets the new one", async () => {
+    vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
+    renderScreen();
+
+    await passStepOne("old-secret");
+    await waitFor(() => {
+      expect(confirmEmailPassword).toHaveBeenCalledWith("old-secret", "firebase-user-a");
+    });
+    fireEvent.change(await screen.findByTestId("profile-info-password-new"), {
       target: { value: "brand-new-pw" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Update password" }));
+    fireEvent.change(screen.getByTestId("profile-info-password-again"), {
+      target: { value: "brand-new-pw" },
+    });
+    fireEvent.click(screen.getByTestId("profile-info-password-save"));
 
     await waitFor(() => {
-      expect(changeEmailPassword).toHaveBeenCalledWith(
-        "brand-new-pw",
-        "firebase-user-a",
-      );
+      expect(changeEmailPassword).toHaveBeenCalledWith("brand-new-pw", "firebase-user-a");
     });
+    expect(confirmEmailPassword.mock.invocationCallOrder[0]).toBeLessThan(
+      changeEmailPassword.mock.invocationCallOrder[0],
+    );
     expect(await screen.findByText(/Password updated/)).toBeTruthy();
+    await waitFor(() => expect(screen.queryByTestId("profile-info-password-sheet")).toBeNull());
+  });
+
+  it("given a wrong current password > then it stays on step 1 and never sets a password", async () => {
+    vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
+    confirmEmailPassword.mockRejectedValue(
+      Object.assign(new Error("wrong password"), { code: "auth/wrong-password" }),
+    );
+    renderScreen();
+
+    await passStepOne("not-it");
+    expect(await screen.findByText("Incorrect password")).toBeTruthy();
+    expect(screen.queryByTestId("profile-info-password-new")).toBeNull();
+    expect(changeEmailPassword).not.toHaveBeenCalled();
   });
 
   it("given a LINE email without an in-place Firebase password session > then it offers a reset email", async () => {
@@ -1453,15 +1501,22 @@ describe("CustomerAccountSettingsScreen change-password (render)", () => {
     vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
     renderScreen();
 
-    const newPassword = await screen.findByPlaceholderText("New password");
-    fireEvent.change(newPassword, { target: { value: "brand-new-pw" } });
-    fireEvent.change(screen.getByPlaceholderText("Confirm new password"), {
+    await passStepOne("old-secret");
+    fireEvent.change(await screen.findByTestId("profile-info-password-new"), {
+      target: { value: "brand-new-pw" },
+    });
+    fireEvent.change(screen.getByTestId("profile-info-password-again"), {
       target: { value: "different-pw" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Update password" }));
+    fireEvent.click(screen.getByTestId("profile-info-password-save"));
 
-    expect(await screen.findByText(/Passwords do not match/)).toBeTruthy();
+    expect(await screen.findByText(/Passwords don.t match/)).toBeTruthy();
     expect(changeEmailPassword).not.toHaveBeenCalled();
+  });
+
+  it("source > the page never calls Firebase's password change itself, only through the two-step hook", () => {
+    expect(settingsSource).toContain("useProfileInfoPassword(");
+    expect(settingsSource).not.toMatch(/changeEmailPassword\(/);
   });
 });
 
@@ -1486,7 +1541,7 @@ describe("CustomerAccountSettingsScreen change-password, the token's password lo
     sessionLogins.ids = ["firebase-user-old", "firebase-user-a"];
     renderScreen();
 
-    expect(await screen.findByPlaceholderText("New password")).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Change password" })).toBeTruthy();
     await waitFor(() =>
       expect(hasEmailPasswordCredential.mock.calls.length).toBeGreaterThanOrEqual(2),
     );
@@ -1504,6 +1559,6 @@ describe("CustomerAccountSettingsScreen change-password, the token's password lo
     expect(
       await screen.findByRole("button", { name: "Send a password reset email" }),
     ).toBeTruthy();
-    expect(screen.queryByPlaceholderText("New password")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Change password" })).toBeNull();
   });
 });

@@ -41,6 +41,10 @@ import { MotionPressable } from "@mobile/components/MotionPressable";
 import { OsGrantChecklistSection } from "@mobile/components/OsGrantChecklistSection";
 import { isDesignMixOn } from "@mobile/design/designMix";
 import { SettingsGuideRoute } from "@mobile/screens/guide/settings/SettingsGuideRoute";
+import { GuideSheetPresence } from "@mobile/design/guide/GuideSheet";
+import { ProfileInfoPasswordSheet } from "@mobile/screens/guide/profileInfo/ProfileInfoPasswordSheet";
+import { PROFILE_INFO_GUIDE_COPY } from "@mobile/screens/guide/profileInfo/profileInfoGuideCopy";
+import { useProfileInfoPassword } from "@mobile/screens/guide/profileInfo/useProfileInfoPassword";
 import { openAppSettings } from "@mobile/lib/openAppSettings";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import { isGoGoPassSubscriptionStatus } from "@mobile/api/billingTypes";
@@ -49,7 +53,6 @@ import { forgetRememberedSignIn } from "@mobile/auth/rememberedSignIn";
 import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
 import {
   mobileSessionMatchesIdentity,
-  resolveMobileSessionFirebaseIds,
   resolveMobileSessionIdentity,
 } from "@mobile/auth/session";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
@@ -63,8 +66,6 @@ import { getMobileEnv } from "@mobile/config/env";
 import { useCopy, useCopyLine } from "@mobile/i18n/useCopy";
 import { useLocale } from "@mobile/i18n/LocaleProvider";
 import {
-  authEmailErrorMessages,
-  authEmailNoticeMessages,
   toastErrorMessages,
   userErrorMessageFromUnknown,
 } from "@mobile/i18n/toastMessages";
@@ -214,154 +215,23 @@ export function CustomerAccountSettingsScreen() {
   );
 }
 
-// Minimum matches Firebase's own weak-password floor (authEmailErrorMessages.weakPassword).
-const MIN_PASSWORD_LENGTH = 6;
-
 // Self-service password change for members who signed in with email/password.
 // Hidden for phone/social-only accounts (no credential to change) and in
-// fixtures mode. Uses Firebase updatePassword directly — the credential lives
-// in Firebase, so there is no API round-trip (mirrors the reset flow on the
-// auth screen). Together they give migrated users a way in and a way to rotate.
+// fixtures mode. It asks for the current password first at every width
+// (slice 1.4 triage D4, 11 Dec 2026): the button opens the pop-up the phone's
+// settings page opens, on the same hook, so step 1 signs in again with the
+// current password and step 2 sets the new one. The one-step card that set a
+// new password without the current one is gone.
 function ChangePasswordSection() {
   const styles = useThemedStyles(createAccountSettingsScreenStyles);
-  const { colors } = useTheme();
   const tc = useCopy();
-  const toast = useToast();
-  const [available, setAvailable] = useState(false);
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [pending, setPending] = useState(false);
-  const pendingRef = useRef(false);
   const sessionSnapshot = useMobileSessionSnapshot();
-  const snapshotIdentity = resolveMobileSessionIdentity(sessionSnapshot);
-  const formOwnerRef = useRef(snapshotIdentity);
-  if (!formOwnerRef.current && snapshotIdentity) {
-    formOwnerRef.current = snapshotIdentity;
-  }
-  const firebaseOwnerRef = useRef<{ email: string | null; uid: string } | null>(
-    null,
-  );
+  const actions = useProfileInfoPassword(sessionSnapshot);
+  const [open, setOpen] = useState(false);
 
-  useEffect(() => {
-    // Fixtures mode has no real Firebase session — nothing to change.
-    if (getMobileEnv().accountDataSource !== "backend") {
-      return undefined;
-    }
-    let cancelled = false;
-    void (async () => {
-      try {
-        const { getEmailPasswordCredentialOwner } =
-          await import("@mobile/auth/emailPasswordAuth");
-        const firebaseOwner = await getEmailPasswordCredentialOwner();
-        const backendEmail =
-          typeof sessionSnapshot?.email === "string"
-            ? sessionSnapshot.email.trim().toLowerCase()
-            : "";
-        const firebaseEmail = firebaseOwner?.email?.trim().toLowerCase() ?? "";
-        const backendFirebaseIds =
-          resolveMobileSessionFirebaseIds(sessionSnapshot);
-        const identitiesAgree =
-          Boolean(formOwnerRef.current && firebaseOwner) &&
-          Boolean(
-            formOwnerRef.current &&
-            mobileSessionMatchesIdentity(sessionSnapshot, formOwnerRef.current),
-          ) &&
-          Boolean(
-            firebaseOwner &&
-            backendFirebaseIds.includes(firebaseOwner.uid),
-          ) &&
-          Boolean(
-            backendEmail && firebaseEmail && backendEmail === firebaseEmail,
-          );
-        if (!cancelled) {
-          firebaseOwnerRef.current = identitiesAgree ? firebaseOwner : null;
-          setAvailable(identitiesAgree);
-        }
-      } catch {
-        // Leave hidden — a probe failure must not render a control that can't work.
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    sessionSnapshot?._id,
-    sessionSnapshot?.access_token,
-    sessionSnapshot?.email,
-  ]);
-
-  if (!available) {
+  if (!actions) {
     return null;
   }
-
-  const canSubmit =
-    newPassword.length >= MIN_PASSWORD_LENGTH &&
-    confirmPassword.length > 0 &&
-    !pending;
-
-  const submit = async () => {
-    if (pendingRef.current) {
-      return;
-    }
-    if (newPassword.length < MIN_PASSWORD_LENGTH) {
-      toast.show(tc(authEmailErrorMessages.weakPassword));
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      toast.show(
-        tc("Passwords do not match. Please check them and try again."),
-      );
-      return;
-    }
-    pendingRef.current = true;
-    setPending(true);
-    try {
-      const backendOwner = formOwnerRef.current;
-      const firebaseOwner = firebaseOwnerRef.current;
-      const sessionStore = await getSharedSessionStore();
-      if (
-        !backendOwner ||
-        !firebaseOwner ||
-        !sessionStore ||
-        !mobileSessionMatchesIdentity(
-          await sessionStore.getSession(),
-          backendOwner,
-        )
-      ) {
-        const { NO_CURRENT_USER_CODE } =
-          await import("@mobile/auth/emailAuthErrorKind");
-        throw Object.assign(new Error("The signed-in account changed."), {
-          code: NO_CURRENT_USER_CODE,
-        });
-      }
-      const { changeEmailPassword } =
-        await import("@mobile/auth/emailPasswordAuth");
-      await changeEmailPassword(newPassword, firebaseOwner.uid);
-      if (
-        !mobileSessionMatchesIdentity(
-          await sessionStore.getSession(),
-          backendOwner,
-        )
-      ) {
-        const { NO_CURRENT_USER_CODE } =
-          await import("@mobile/auth/emailAuthErrorKind");
-        throw Object.assign(new Error("The signed-in account changed."), {
-          code: NO_CURRENT_USER_CODE,
-        });
-      }
-      setNewPassword("");
-      setConfirmPassword("");
-      toast.show(tc(authEmailNoticeMessages.passwordChanged));
-    } catch (error) {
-      // Never surface raw Firebase error text — map to approved screen copy.
-      const { emailAuthErrorCopy, toEmailAuthErrorKind } =
-        await import("@mobile/auth/emailAuthErrorKind");
-      toast.show(tc(emailAuthErrorCopy[toEmailAuthErrorKind(error)]));
-    } finally {
-      pendingRef.current = false;
-      setPending(false);
-    }
-  };
 
   return (
     <View style={styles.section}>
@@ -370,45 +240,24 @@ function ChangePasswordSection() {
         <Text style={styles.subscriptionDescription}>
           {tc("Change the password you use to sign in with email.")}
         </Text>
-        <TextInput
-          accessibilityLabel={tc("New password")}
-          autoCapitalize="none"
-          autoComplete="new-password"
-          editable={!pending}
-          onChangeText={setNewPassword}
-          placeholder={tc("New password")}
-          placeholderTextColor={colors.placeholder}
-          secureTextEntry
-          style={styles.passwordField}
-          value={newPassword}
-        />
-        <TextInput
-          accessibilityLabel={tc("Confirm new password")}
-          autoCapitalize="none"
-          autoComplete="new-password"
-          editable={!pending}
-          onChangeText={setConfirmPassword}
-          placeholder={tc("Confirm new password")}
-          placeholderTextColor={colors.placeholder}
-          secureTextEntry
-          style={styles.passwordField}
-          value={confirmPassword}
-        />
         <Pressable
           accessibilityRole="button"
-          accessibilityState={{ disabled: !canSubmit }}
-          disabled={!canSubmit}
-          onPress={() => void submit()}
-          style={[
-            styles.passwordButton,
-            !canSubmit ? styles.passwordButtonDisabled : null,
-          ]}
+          onPress={() => setOpen(true)}
+          style={styles.passwordButton}
         >
           <Text style={styles.subscriptionButtonText}>
-            {pending ? tc("Updating…") : tc("Update password")}
+            {tc(PROFILE_INFO_GUIDE_COPY.passwordTitle)}
           </Text>
         </Pressable>
       </View>
+      <GuideSheetPresence>
+        {open ? (
+          <ProfileInfoPasswordSheet
+            actions={actions}
+            onClose={() => setOpen(false)}
+          />
+        ) : null}
+      </GuideSheetPresence>
     </View>
   );
 }
@@ -1696,19 +1545,6 @@ function createAccountSettingsScreenStyles(colors: ThemeColors) {
       fontFamily: typography.family,
       fontSize: 15,
       fontWeight: "600",
-    },
-    passwordField: {
-      backgroundColor: colors.card,
-      borderColor: colors.controlLine,
-      borderRadius: 12,
-      borderWidth: 1,
-      color: colors.ink,
-      fontFamily: typography.family,
-      fontSize: typography.label,
-      minHeight: 44,
-      paddingHorizontal: spacing.md,
-      paddingVertical: 10,
-      width: "100%",
     },
     passwordButton: {
       alignItems: "center",
