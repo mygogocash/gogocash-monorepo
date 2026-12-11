@@ -115,9 +115,11 @@ import {
 import { decideWithdrawCommandReplay } from './withdraw-command-replay';
 import {
   ACCOUNT_CLOSURE_ALREADY_FILED,
+  ACCOUNT_CLOSURE_BALANCE_CHANGED,
   ACCOUNT_CLOSURE_NOT_PENDING,
   ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
   assertMemberIdempotencyKeyAllowed,
+  closurePayoutAmountThb,
   closurePayoutAttemptNumber,
   isAccountClosurePayoutKey,
 } from './account-closure-payout';
@@ -5572,6 +5574,11 @@ export class WithdrawService {
       ['THB', 'USD'] as const,
       'withdraw currency',
     );
+    if (options.accountClosure && currency !== 'THB') {
+      throw new BadRequestException(
+        'Account closure payouts must be filed in THB.',
+      );
+    }
     const requestedAmountNet = Number(createWithdrawDto.amount_net ?? 0);
     if (!hasWithdrawCurrencyPrecision(requestedAmountNet, currency)) {
       throw new BadRequestException(
@@ -5757,6 +5764,19 @@ export class WithdrawService {
           currency === 'THB'
             ? Number(balance.netAmountTHB || 0)
             : Number(balance.netAmount || 0);
+        if (options.accountClosure) {
+          const fullClosureAmount = closurePayoutAmountThb(
+            balance.netAmountTHB,
+          );
+          if (fullClosureAmount !== amountNet) {
+            throw new ConflictException({
+              statusCode: 409,
+              code: ACCOUNT_CLOSURE_BALANCE_CHANGED,
+              message:
+                'Available balance changed before the account-closure payout could be filed.',
+            });
+          }
+        }
 
         let couponDoc: WithdrawFeeCouponDocument | null = null;
         let userRedemptionCount = 0;

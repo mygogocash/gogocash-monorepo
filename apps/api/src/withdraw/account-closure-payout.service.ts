@@ -25,6 +25,7 @@ import {
   type AccountClosurePayoutSkipReason,
   closurePayoutAmountThb,
   closurePayoutSkipReasonOf,
+  isAccountClosureBalanceChangedError,
   isAccountClosurePayoutEnabled,
   pickClosurePayoutMethod,
   resolveClosurePayoutFilingSlot,
@@ -280,40 +281,55 @@ export class AccountClosurePayoutService implements OnModuleInit {
       return { kind: 'skipped', reason: 'switch_off' };
     }
     try {
-      const member = await this.loadMember(userId);
-      if (!(member.deletion_requested_at instanceof Date)) {
-        return this.skip('not_pending_deletion', userId);
+      // Bounded single re-plan when locked balance changed after pre-lock read
+      // (e.g. prior attempt released between plan's checkWithdraw and lock).
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const member = await this.loadMember(userId);
+        if (!(member.deletion_requested_at instanceof Date)) {
+          return this.skip('not_pending_deletion', userId);
+        }
+        const planned = await this.planWithSlot(userId, member);
+        if (planned.plan.kind === 'not_payable') {
+          return this.skip(planned.plan.reason, userId);
+        }
+        const { plan, idempotencyKey } = planned;
+        const dto: CreateWithdrawDto = {
+          account_name: plan.method.account_name,
+          account_number: plan.method.account_number,
+          bank_name: plan.method.bank_name,
+          amount_net: plan.amount,
+          amount_total: plan.amount,
+          currency: 'THB',
+        };
+        try {
+          const result = await this.withdrawService.createBankTransfer(
+            dto,
+            userId,
+            idempotencyKey,
+            { accountClosure: true },
+          );
+          const replayed = result.reused === true;
+          this.logger.log(
+            `account_closure_payout filed replayed=${replayed} userRef=${closureUserRef(userId)}`,
+          );
+          return {
+            kind: 'filed',
+            withdrawId: String(result.data._id),
+            amount: plan.amount,
+            currency: 'THB',
+            replayed,
+          };
+        } catch (innerError) {
+          if (
+            attempt === 0 &&
+            isAccountClosureBalanceChangedError(innerError)
+          ) {
+            continue;
+          }
+          throw innerError;
+        }
       }
-      const planned = await this.planWithSlot(userId, member);
-      if (planned.plan.kind === 'not_payable') {
-        return this.skip(planned.plan.reason, userId);
-      }
-      const { plan, idempotencyKey } = planned;
-      const dto: CreateWithdrawDto = {
-        account_name: plan.method.account_name,
-        account_number: plan.method.account_number,
-        bank_name: plan.method.bank_name,
-        amount_net: plan.amount,
-        amount_total: plan.amount,
-        currency: 'THB',
-      };
-      const result = await this.withdrawService.createBankTransfer(
-        dto,
-        userId,
-        idempotencyKey,
-        { accountClosure: true },
-      );
-      const replayed = result.reused === true;
-      this.logger.log(
-        `account_closure_payout filed replayed=${replayed} userRef=${closureUserRef(userId)}`,
-      );
-      return {
-        kind: 'filed',
-        withdrawId: String(result.data._id),
-        amount: plan.amount,
-        currency: 'THB',
-        replayed,
-      };
+      return this.skip('balance_changed', userId);
     } catch (error) {
       const reason = closurePayoutSkipReasonOf(error);
       if (reason) return this.skip(reason, userId);

@@ -373,7 +373,7 @@ const STEPS: Step[] = [
     get(),
     { as: 13 },
   ],
-  ['36-a-rejected-closure-payout-still-counts-as-filed', get(), { as: 21 }],
+  ['36-a-rejected-closure-payout-is-refileable', get(), { as: 21 }],
   ['37-member-with-no-saved-method', get(), { as: 15 }],
   ['38-member-whose-every-method-is-unusable', get(), { as: 16 }],
   [

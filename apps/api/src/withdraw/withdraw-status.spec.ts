@@ -86,7 +86,7 @@ describe('isReservedWithdrawStatus', () => {
 });
 
 describe('isReleasedWithdrawStatus (#3113)', () => {
-  it.each(['rejected', WITHDRAW_RETURNED, '  RETURNED  '])(
+  it.each(['rejected', WITHDRAW_RETURNED, '  RETURNED  ', ' Returned '])(
     'isReleasedWithdrawStatus > given %p > then the reservation is released',
     (status) => {
       expect(isReleasedWithdrawStatus(status)).toBe(true);
@@ -101,6 +101,9 @@ describe('isReleasedWithdrawStatus (#3113)', () => {
     'completed',
     '',
     'nonsense',
+    ['returned'],
+    ['rejected'],
+    { toString: () => 'returned' },
   ])('isReleasedWithdrawStatus > given %p > then false', (status) => {
     expect(isReleasedWithdrawStatus(status)).toBe(false);
   });
@@ -149,13 +152,25 @@ describe('withdraw status vocabularies', () => {
     );
   });
 
-  it('isUnsentReservedWithdrawStatus > given pending or awaiting-details > then true, settled false', () => {
+  it('isUnsentReservedWithdrawStatus > given pending or awaiting-details strings > then true; settled, released, or non-string false', () => {
     expect(isUnsentReservedWithdrawStatus('pending')).toBe(true);
+    expect(isUnsentReservedWithdrawStatus(' Pending ')).toBe(true);
     expect(isUnsentReservedWithdrawStatus(AWAITING_PAYOUT_DETAILS)).toBe(true);
+    expect(isUnsentReservedWithdrawStatus(' AWAITING_PAYOUT_DETAILS ')).toBe(
+      true,
+    );
     expect(isUnsentReservedWithdrawStatus('approved')).toBe(false);
     expect(isUnsentReservedWithdrawStatus('rejected')).toBe(false);
     // A returned transfer is back in Available, not "pending withdrawal".
     expect(isUnsentReservedWithdrawStatus(WITHDRAW_RETURNED)).toBe(false);
+    // Non-string values fail closed rather than coercing via String().
+    expect(isUnsentReservedWithdrawStatus(['pending'])).toBe(false);
+    expect(isUnsentReservedWithdrawStatus(['awaiting_payout_details'])).toBe(
+      false,
+    );
+    expect(isUnsentReservedWithdrawStatus({ toString: () => 'pending' })).toBe(
+      false,
+    );
   });
 
   it('reservedWithdrawStatusMongoMatch > given a Mongo predicate > then it is exact values so the index still seeks', () => {

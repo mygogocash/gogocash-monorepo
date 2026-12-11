@@ -8,6 +8,7 @@ import {
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
 import {
   ACCOUNT_CLOSURE_ALREADY_FILED,
+  ACCOUNT_CLOSURE_BALANCE_CHANGED,
   ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
   MAX_ACCOUNT_CLOSURE_PAYOUT_ATTEMPTS,
   closurePayoutAmountThb,
@@ -200,6 +201,7 @@ describe('account closure payout rules (#3113 decision 17)', () => {
       null,
       undefined,
       42,
+      ['returned'],
     ])(
       'given any prior closure payout in non-released status %p > blocked (fail closed)',
       (status) => {
@@ -436,6 +438,15 @@ describe('account closure payout rules (#3113 decision 17)', () => {
           message: 'x',
         }),
         'already_filed',
+      ],
+      [
+        'locked available balance changed between plan and write (#3113 Call 4)',
+        new ConflictException({
+          statusCode: 409,
+          code: ACCOUNT_CLOSURE_BALANCE_CHANGED,
+          message: 'x',
+        }),
+        'balance_changed',
       ],
       [
         'a balance that cannot be read',

@@ -856,12 +856,12 @@ export class PostgresWithdrawStoreAdapter extends WithdrawStorePort {
         return;
       }
       const status = canonicalWithdrawStatus(payout.status);
-      if (isReleasedWithdrawStatus(status)) {
+      if (isReleasedWithdrawStatus(payout.status)) {
         outcome = { kind: 'already_released', status };
         if (source === 'daily_sweep') assertWithdrawalsEnabledForJob();
         return;
       }
-      if (!isUnsentReservedWithdrawStatus(status)) {
+      if (!isUnsentReservedWithdrawStatus(payout.status)) {
         outcome = { kind: 'left', status };
         if (source === 'daily_sweep') assertWithdrawalsEnabledForJob();
         return;

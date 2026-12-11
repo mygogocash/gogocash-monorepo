@@ -921,6 +921,80 @@ function describeWithdrawStoreContract(
       expect(slashMatch.total).toBe(1);
       expect(slashMatch.data[0]?.bank_name).toBe('100%_Literal\\Bank');
     });
+
+    it('hasBlockingAccountClosurePayout scopes companion checks by parent_withdraw_id and blocks non-string statuses (#3113 Call 4)', async () => {
+      const pool = getPool();
+      const schema = getSchema();
+      const userId = await insertUser(101, { market: 'TH' });
+      const releasedParentId = oidHex(10101);
+      const unrelatedParentId = oidHex(10102);
+
+      // Seed a rejected closure parent plus unrelated/voided/released companions.
+      await pool.query(
+        `INSERT INTO "${schema}".withdraws
+          (id, user_id, user_id_kind, market, status, status_kind, method, currency, amount_total, amount_net, percent_fee, idempotency_key)
+         VALUES
+          ($1, $2, 'objectid', 'TH', 'rejected', 'string', 'bank_transfer', 'THB', 100, 100, 0, 'account-closure:v1')`,
+        [releasedParentId, userId],
+      );
+      await pool.query(
+        `INSERT INTO "${schema}".withdraws
+          (id, user_id, user_id_kind, parent_withdraw_id, parent_withdraw_id_kind, mycashback_voided_at, market, status, status_kind, method, currency, amount_total, amount_net, percent_fee)
+         VALUES
+          ($1, $2, 'objectid', $3, 'objectid', NULL, 'TH', 'paid', 'string', 'bank_transfer', 'THB', 50, 50, 0),
+          ($4, $2, 'objectid', $5, 'objectid', NOW(), 'TH', 'pending', 'string', 'bank_transfer', 'THB', 50, 50, 0),
+          ($6, $2, 'objectid', $5, 'objectid', NULL, 'TH', 'rejected', 'string', 'bank_transfer', 'THB', 50, 50, 0)`,
+        [
+          oidHex(10103),
+          userId,
+          unrelatedParentId,
+          oidHex(10104),
+          releasedParentId,
+          oidHex(10105),
+        ],
+      );
+
+      await expect(
+        store.hasBlockingAccountClosurePayout(
+          userId,
+          'account-closure:v1',
+          undefined,
+        ),
+      ).resolves.toBe(false);
+
+      // Adding a matching live paid companion on the closure parent blocks re-filing.
+      await pool.query(
+        `INSERT INTO "${schema}".withdraws
+          (id, user_id, user_id_kind, parent_withdraw_id, parent_withdraw_id_kind, mycashback_voided_at, market, status, status_kind, method, currency, amount_total, amount_net, percent_fee)
+         VALUES
+          ($1, $2, 'objectid', $3, 'objectid', NULL, 'TH', 'paid', 'string', 'bank_transfer', 'THB', 50, 50, 0)`,
+        [oidHex(10106), userId, releasedParentId],
+      );
+      await expect(
+        store.hasBlockingAccountClosurePayout(
+          userId,
+          'account-closure:v1',
+          undefined,
+        ),
+      ).resolves.toBe(true);
+
+      // Non-string raw status ['returned'] on a closure row also fails closed.
+      const userId2 = await insertUser(102, { market: 'TH' });
+      await pool.query(
+        `INSERT INTO "${schema}".withdraws
+          (id, user_id, user_id_kind, market, status, status_kind, status_raw, method, currency, amount_total, amount_net, percent_fee, idempotency_key)
+         VALUES
+          ($1, $2, 'objectid', 'TH', '', 'raw', '["returned"]'::jsonb, 'bank_transfer', 'THB', 100, 100, 0, 'account-closure:v1')`,
+        [oidHex(10201), userId2],
+      );
+      await expect(
+        store.hasBlockingAccountClosurePayout(
+          userId2,
+          'account-closure:v1',
+          undefined,
+        ),
+      ).resolves.toBe(true);
+    });
   });
 }
 

@@ -159,12 +159,8 @@ export function selectClosurePayoutForCancel(
     compareClosurePayoutsNewestFirst(a, b, baseKey),
   );
   return (
-    sorted.find((row) =>
-      isUnsentReservedWithdrawStatus(canonicalWithdrawStatus(row.status)),
-    ) ??
-    sorted.find(
-      (row) => !isReleasedWithdrawStatus(canonicalWithdrawStatus(row.status)),
-    ) ??
+    sorted.find((row) => isUnsentReservedWithdrawStatus(row.status)) ??
+    sorted.find((row) => !isReleasedWithdrawStatus(row.status)) ??
     sorted[0]
   );
 }
@@ -243,10 +239,12 @@ async function rejectInTransaction(
   );
   if (!payout) return { kind: 'absent' };
   const status = canonicalWithdrawStatus(payout.status);
-  if (isReleasedWithdrawStatus(status)) {
+  if (isReleasedWithdrawStatus(payout.status)) {
     return { kind: 'already_released', status };
   }
-  if (!isUnsentReservedWithdrawStatus(status)) return { kind: 'left', status };
+  if (!isUnsentReservedWithdrawStatus(payout.status)) {
+    return { kind: 'left', status };
+  }
 
   // #5862 L-6: the member lock, before the first write, on a member whose
   // deletion is neither pending nor done. No match: the member asked to

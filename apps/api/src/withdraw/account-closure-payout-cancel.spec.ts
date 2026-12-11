@@ -455,6 +455,22 @@ describe('rejectPendingAccountClosurePayout (#5862 R-L6)', () => {
       },
     );
 
+    it('given attempt 1 has non-string status ["pending"] > fails closed as left and writes or locks nothing', async () => {
+      const w = world([
+        closurePayout('rejected', {
+          status: ['pending'] as unknown,
+        }),
+      ]);
+
+      await expect(w.cancel()).resolves.toEqual({
+        kind: 'left',
+        status: 'pending',
+      });
+      expect(w.userModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(w.withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(w.adminActivity.appendRequiredInTx).not.toHaveBeenCalled();
+    });
+
     it('given attempt 1 is rejected and attempt 2 is returned > answers already_released for the newest attempt and writes nothing', async () => {
       const w = world([
         closurePayout('rejected'),
@@ -520,6 +536,62 @@ describe('rejectPendingAccountClosurePayout (#5862 R-L6)', () => {
           },
         ])?._id,
       ).toEqual(id3);
+      // Status priority overrides newer attempt number:
+      // older unsent beats newer released
+      expect(
+        selectClosurePayoutForCancel([
+          {
+            _id: id1,
+            idempotency_key: 'account-closure:v1',
+            status: 'pending',
+          },
+          {
+            _id: id2,
+            idempotency_key: 'account-closure:v1:2',
+            status: 'returned',
+          },
+        ])?._id,
+      ).toEqual(id1);
+      // older non-released (settled or malformed) beats newer released
+      expect(
+        selectClosurePayoutForCancel([
+          { _id: id1, idempotency_key: 'account-closure:v1', status: 'paid' },
+          {
+            _id: id2,
+            idempotency_key: 'account-closure:v1:2',
+            status: 'rejected',
+          },
+        ])?._id,
+      ).toEqual(id1);
+      expect(
+        selectClosurePayoutForCancel([
+          {
+            _id: id1,
+            idempotency_key: 'account-closure:v1',
+            status: ['returned'] as unknown,
+          },
+          {
+            _id: id2,
+            idempotency_key: 'account-closure:v1:2',
+            status: 'rejected',
+          },
+        ])?._id,
+      ).toEqual(id1);
+      // real string 'pending' overrides newer malformed ['pending']
+      expect(
+        selectClosurePayoutForCancel([
+          {
+            _id: id1,
+            idempotency_key: 'account-closure:v1',
+            status: 'pending',
+          },
+          {
+            _id: id2,
+            idempotency_key: 'account-closure:v1:2',
+            status: ['pending'] as unknown,
+          },
+        ])?._id,
+      ).toEqual(id1);
     });
   });
 });

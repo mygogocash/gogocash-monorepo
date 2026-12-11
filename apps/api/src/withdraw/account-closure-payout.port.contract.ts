@@ -289,12 +289,14 @@ export function describeAccountClosurePayoutPortContract(
       );
     });
 
-    it('filedClosurePayouts surfaces a live non-released MyCashback companion of a released closure parent so re-filing blocks, while ignoring voided or released companions (#3113 Call 4 H1)', async () => {
+    it('filedClosurePayouts surfaces a live non-released MyCashback companion of a released closure parent so re-filing blocks, while ignoring unrelated, voided or released companions (#3113 Call 4 H1)', async () => {
       const { port, seed } = harness();
       const parentId = oid(0x130);
+      const otherParentId = oid(0x139);
       const paidCompanionId = oid(0x131);
       const voidedCompanionId = oid(0x132);
       const rejectedCompanionId = oid(0x133);
+      const unrelatedCompanionId = oid(0x134);
       await seed({
         withdraws: [
           withdrawRow(parentId, {
@@ -322,6 +324,13 @@ export function describeAccountClosurePayoutPortContract(
             mycashback_voided_at: null,
             status: 'rejected',
           },
+          {
+            _id: unrelatedCompanionId,
+            user_id: MEMBER,
+            parent_withdraw_id: otherParentId,
+            mycashback_voided_at: null,
+            status: 'paid',
+          },
         ],
       });
 
@@ -329,6 +338,24 @@ export function describeAccountClosurePayoutPortContract(
       expect(byId(filed)).toStrictEqual([
         { _id: parentId, idempotency_key: KEY, status: 'rejected' },
         { _id: paidCompanionId, status: 'paid' },
+      ]);
+    });
+
+    it('filedClosurePayouts preserves non-string stored statuses as stored so re-filing blocks (#3113 Call 4)', async () => {
+      const { port, seed } = harness();
+      const nonStringId = oid(0x135);
+      await seed({
+        withdraws: [
+          withdrawRow(nonStringId, {
+            idempotency_key: KEY,
+            status: ['returned'],
+          }),
+        ],
+      });
+
+      const filed = await port().filedClosurePayouts(MEMBER, KEY);
+      expect(byId(filed)).toStrictEqual([
+        { _id: nonStringId, idempotency_key: KEY, status: ['returned'] },
       ]);
     });
 

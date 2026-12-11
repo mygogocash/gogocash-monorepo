@@ -53,6 +53,27 @@ export const ACCOUNT_CLOSURE_NOT_PENDING = 'ACCOUNT_CLOSURE_NOT_PENDING';
  */
 export const ACCOUNT_CLOSURE_ALREADY_FILED = 'ACCOUNT_CLOSURE_ALREADY_FILED';
 
+/**
+ * #3113 Call 4: the closure write's refusal when the locked balance differs
+ * from the amount the caller planned (for instance because an earlier attempt
+ * was rejected/returned between planning the balance read and locking the
+ * member). Thrown only with `accountClosure`, so the orchestrator can re-plan
+ * once with the full unlocked balance instead of filing a partial payout.
+ */
+export const ACCOUNT_CLOSURE_BALANCE_CHANGED =
+  'ACCOUNT_CLOSURE_BALANCE_CHANGED';
+
+/** True when `error` is a `409 ACCOUNT_CLOSURE_BALANCE_CHANGED` conflict. */
+export function isAccountClosureBalanceChangedError(error: unknown): boolean {
+  if (!(error instanceof HttpException)) return false;
+  const body = error.getResponse();
+  return (
+    typeof body === 'object' &&
+    body !== null &&
+    (body as { code?: unknown }).code === ACCOUNT_CLOSURE_BALANCE_CHANGED
+  );
+}
+
 /** Upper bound on parsed attempt suffixes to avoid unsafe integer arithmetic. */
 const MAX_CLOSURE_ATTEMPT_NUMBER = 1_000_000;
 
@@ -336,6 +357,7 @@ export function closurePayoutSkipReasonOf(
     if (code === 'PAYOUT_ACCOUNT_RETURNED') return 'account_returned';
     if (code === ACCOUNT_CLOSURE_NOT_PENDING) return 'not_pending_deletion';
     if (code === ACCOUNT_CLOSURE_ALREADY_FILED) return 'already_filed';
+    if (code === ACCOUNT_CLOSURE_BALANCE_CHANGED) return 'balance_changed';
     if (
       code === WITHDRAW_COMMAND_REPLAY_MISMATCH_CODE ||
       code === WITHDRAW_COMMAND_REPLAY_SETTLED_CODE

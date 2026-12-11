@@ -11,7 +11,10 @@ import { Types } from 'mongoose';
 import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
 import { WriteFenceLostError } from 'src/common/scheduler-lock/scheduler-fence';
 import { UserModule } from 'src/user/user.module';
-import { ACCOUNT_CLOSURE_ALREADY_FILED } from './account-closure-payout';
+import {
+  ACCOUNT_CLOSURE_ALREADY_FILED,
+  ACCOUNT_CLOSURE_BALANCE_CHANGED,
+} from './account-closure-payout';
 import { MongoAccountClosurePayoutAdapter } from './account-closure-payout.mongo.adapter';
 import { AccountClosurePayoutService } from './account-closure-payout.service';
 import { WithdrawModule } from './withdraw.module';
@@ -374,6 +377,75 @@ describe('AccountClosurePayoutService (#3113 decision 17)', () => {
     expect(
       withdrawService.createBankTransfer.mock.calls.map((call) => call[2]),
     ).toEqual(['account-closure:v1:2', 'account-closure:v1:2']);
+  });
+
+  it('#3113 Call 4: given attempt 1 releases between balance read and history read so locked balance increases > re-plans once and files full unlocked balance', async () => {
+    const { service, withdrawService, withdrawModel } = arrange({
+      priorPayouts: [],
+      balanceThb: 200,
+    });
+    // First planWithSlot read saw no prior payouts and 200 THB; second sees rejected attempt 1 and 500 THB.
+    withdrawModel.find.mockReturnValueOnce(lean([])).mockReturnValueOnce(
+      lean([
+        {
+          _id: new Types.ObjectId(WITHDRAW_ID),
+          idempotency_key: 'account-closure:v1',
+          status: 'rejected',
+        },
+      ]),
+    );
+    withdrawService.checkWithdraw
+      .mockResolvedValueOnce({
+        netAmountTHB: 200,
+        fee: { minimum_withdraw_thb: 50, fee_withdraw_thb: 20 },
+      })
+      .mockResolvedValueOnce({
+        netAmountTHB: 500,
+        fee: { minimum_withdraw_thb: 50, fee_withdraw_thb: 20 },
+      });
+    withdrawService.createBankTransfer
+      .mockRejectedValueOnce(
+        new ConflictException({
+          statusCode: 409,
+          code: ACCOUNT_CLOSURE_BALANCE_CHANGED,
+          message: 'changed',
+        }),
+      )
+      .mockResolvedValueOnce(filed(false));
+
+    await expect(service.fileForDeletion(USER_ID)).resolves.toEqual({
+      kind: 'filed',
+      withdrawId: WITHDRAW_ID,
+      amount: 500,
+      currency: 'THB',
+      replayed: false,
+    });
+    expect(withdrawService.createBankTransfer).toHaveBeenCalledTimes(2);
+    expect(withdrawService.createBankTransfer.mock.calls[1][0]).toMatchObject({
+      amount_net: 500,
+      amount_total: 500,
+    });
+    expect(withdrawService.createBankTransfer.mock.calls[1][2]).toBe(
+      'account-closure:v1:2',
+    );
+  });
+
+  it('#3113 Call 4: given repeated ACCOUNT_CLOSURE_BALANCE_CHANGED conflicts > skips as balance_changed without throwing', async () => {
+    const { service, withdrawService } = arrange({ balanceThb: 200 });
+    const conflict = new ConflictException({
+      statusCode: 409,
+      code: ACCOUNT_CLOSURE_BALANCE_CHANGED,
+      message: 'changed',
+    });
+    withdrawService.createBankTransfer
+      .mockRejectedValueOnce(conflict)
+      .mockRejectedValueOnce(conflict);
+
+    await expect(service.fileForDeletion(USER_ID)).resolves.toEqual({
+      kind: 'skipped',
+      reason: 'balance_changed',
+    });
+    expect(withdrawService.createBankTransfer).toHaveBeenCalledTimes(2);
   });
 
   it.each<[string, Record<string, unknown>, string]>([
