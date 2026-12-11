@@ -1,5 +1,5 @@
 import { createElement, useEffect } from "react";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // #1868 — the toast gained two things the conformance pass called for: a
@@ -15,7 +15,7 @@ vi.mock("@mobile/hooks/useReducedMotion", () => ({
 }));
 
 import { lightColors } from "@mobile/theme/colorPalettes";
-import type { ToastVariant } from "@mobile/hooks/useToast";
+import type { ToastOptions, ToastVariant } from "@mobile/hooks/useToast";
 
 const { ToastProvider, TOAST_DEFAULT_DURATION_MS, TOAST_LONG_DURATION_MS } =
   await import("@mobile/components/Toast");
@@ -185,5 +185,73 @@ describe("toast tap-to-dismiss (#1868)", () => {
     const overlay = pill.parentElement?.parentElement;
     expect(overlay).not.toBeNull();
     expect(getComputedStyle(overlay as Element).pointerEvents).toBe("none");
+  });
+});
+
+function ShowWith({ message, options }: { message: string; options: ToastOptions }) {
+  const { show } = useToast();
+  useEffect(() => {
+    show(message, options);
+    // show is stable (useCallback in the provider); run-once on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return null;
+}
+
+function showRichToast(message: string, options: ToastOptions) {
+  let view!: ReturnType<typeof render>;
+  act(() => {
+    view = render(createElement(ToastProvider, {}, createElement(ShowWith, { message, options })));
+  });
+  return view;
+}
+
+describe("toast detail line and icon (rewarded ads, 11 Dec 2026)", () => {
+  const TITLE = "Still checking your bonus points";
+  const DETAIL = "Your total updates once the ad is confirmed.";
+
+  it("lays the detail out under the title, left-aligned, and both words name the pill", () => {
+    showRichToast(TITLE, { detail: DETAIL, icon: "pending" });
+    const pill = screen.getByTestId("toast-pill");
+    const title = within(pill).getByText(TITLE);
+    const detail = within(pill).getByText(DETAIL);
+    expect(getComputedStyle(title).textAlign).toBe("left");
+    expect(getComputedStyle(detail).textAlign).toBe("left");
+    // No accessibilityLabel on the pill, so the alert reads both lines.
+    expect(pill.getAttribute("aria-label")).toBeNull();
+    expect(pill.textContent).toBe(`${TITLE}${DETAIL}`);
+  });
+
+  it("paints the title and detail in the one label colour the contrast test measures", () => {
+    showRichToast(TITLE, { detail: DETAIL, icon: "pending", variant: "success" });
+    const label = toRgba(lightColors.background);
+    expect(getComputedStyle(screen.getByText(TITLE)).color).toBe(label);
+    expect(getComputedStyle(screen.getByText(DETAIL)).color).toBe(label);
+    expect(paintedSurface()).toBe(toRgba(lightColors.accent));
+  });
+
+  it("gives a toast with a detail line the longer dwell, so there is time to read it", () => {
+    showRichToast(TITLE, { detail: DETAIL });
+    act(() => {
+      vi.advanceTimersByTime(TOAST_DEFAULT_DURATION_MS + 1);
+    });
+    expect(screen.queryByText(TITLE)).not.toBeNull();
+    act(() => {
+      vi.advanceTimersByTime(TOAST_LONG_DURATION_MS - TOAST_DEFAULT_DURATION_MS + 1);
+    });
+    expect(screen.queryByText(TITLE)).toBeNull();
+  });
+
+  it("keeps an icon-only toast on the short dwell", () => {
+    showRichToast("+1 bonus point added", { icon: "points", variant: "success" });
+    act(() => {
+      vi.advanceTimersByTime(TOAST_DEFAULT_DURATION_MS + 1);
+    });
+    expect(screen.queryByText("+1 bonus point added")).toBeNull();
+  });
+
+  it("keeps every toast shown without them on the centred single line", () => {
+    showToast("Copied!");
+    expect(getComputedStyle(screen.getByText("Copied!")).textAlign).toBe("center");
   });
 });
