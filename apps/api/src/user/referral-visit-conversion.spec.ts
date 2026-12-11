@@ -1,7 +1,11 @@
 import { Types } from 'mongoose';
+import { bangkokDayKey } from '../ads/rewarded-ads-day';
 import { __resetAnalyticsActorSecretCacheForTests } from '../analytics/actor-key';
 import { REFERRAL_VISIT_DEVICES } from './referral-device';
-import { convertReferralVisitToMember } from './referral-visit-conversion';
+import {
+  convertReferralVisitToMember,
+  type ReferralVisitConversionDeps,
+} from './referral-visit-conversion';
 import { resolveReferralViewId } from './referral-view-id';
 
 const CONSENT_ID = 'c_m1x2y3_abcdef123456';
@@ -107,6 +111,64 @@ describe('convertReferralVisitToMember', () => {
     } else {
       process.env.JWT_SECRET = previousJwt;
     }
+  });
+
+  describe('signup tally through the referral port (#6467)', () => {
+    const input = {
+      consentGranted: true,
+      consentId: CONSENT_ID,
+      device: 'iphone' as const,
+      now: NOW,
+      userId: USER_ID,
+    };
+
+    function port(converted: number) {
+      return {
+        convertAnonymousVisitsOfView: jest.fn().mockResolvedValue(converted),
+        countFunnelStep: jest.fn().mockResolvedValue(undefined),
+      };
+    }
+
+    function convert(referrals: ReturnType<typeof port>) {
+      // The injected-port path has no visit or funnel model on UserService.
+      const portDeps: ReferralVisitConversionDeps = {
+        funnelModel: undefined as never,
+        referrals,
+        userModel: userModelReturning({ createdAt: JOINED }),
+        visitModel: undefined as never,
+      };
+      return convertReferralVisitToMember(portDeps, input);
+    }
+
+    it('counts one signup in the caller’s consent and device cell', async () => {
+      const referrals = port(1);
+      await convert(referrals);
+
+      expect(referrals.convertAnonymousVisitsOfView).toHaveBeenCalledTimes(1);
+      expect(referrals.countFunnelStep).toHaveBeenCalledTimes(1);
+      expect(referrals.countFunnelStep).toHaveBeenCalledWith({
+        consent_granted: input.consentGranted,
+        day: bangkokDayKey(NOW),
+        device: input.device,
+        step: 'signup_completed',
+      });
+    });
+
+    it('counts no signup when the port converts no visits', async () => {
+      const referrals = port(0);
+      await convert(referrals);
+
+      expect(referrals.convertAnonymousVisitsOfView).toHaveBeenCalledTimes(1);
+      expect(referrals.countFunnelStep).not.toHaveBeenCalled();
+    });
+
+    it('resolves even if the signup tally rejects', async () => {
+      const referrals = port(1);
+      referrals.countFunnelStep.mockRejectedValueOnce(new Error('down'));
+
+      await expect(convert(referrals)).resolves.toBeUndefined();
+      expect(referrals.countFunnelStep).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('given a visitor who signed up > then their rows are stamped with the real user id', async () => {
