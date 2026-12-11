@@ -266,6 +266,8 @@
 
 {"file":"apps/api/src/customer-billing/gogopass-billing-ledger.mongo.adapter.ts","rawDriverCalls":[{"enclosing":"MongoGoGoPassBillingLedgerAdapter.listLedgerIndexes","ordinal":1,"via":"indexes","target":""}]}
 
+{"file":"apps/api/src/customer-billing/gogopass-billing-member-data.mongo.adapter.ts","countedUses":[{"kind":"pattern-match","enclosing":"memberActivityFilter","count":6}]}
+
 {"file":"apps/api/src/customer-billing/gogopass-index-readiness.mongo.adapter.ts","rawDriverCalls":[{"enclosing":"MongoGoGoPassIndexReadinessAdapter.listIndexes","ordinal":1,"via":"collection()","target":"collectionName"}]}
 
 {"file":"apps/api/src/customer-billing/gogopass-index.migration.ts","aggregations":[{"enclosing":"duplicateGroupCount","ordinal":1,"stages":["$match","$group","$match","$limit"],"nestedStages":[],"pipeline":"followed"}],"rawDriverCalls":[{"enclosing":"ensureGoGoPassIndexes","ordinal":1,"via":"collection()","target":"index.collection"},{"enclosing":"migrateGoGoPassIndexes","ordinal":1,"via":"collection()","target":"'revenuecat_webhook_inbox'"}]}
