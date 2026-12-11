@@ -1,4 +1,9 @@
-import { useState, type ReactNode } from "react";
+import {
+  useState,
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+} from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -69,7 +74,39 @@ export type MethodGuideProps = {
   successText: string;
   /** Rendered last (the new-member "saved" sheet). */
   footer?: ReactNode;
+  /**
+   * Where the member is on this page, held by the screen (useMethodGuideView). The
+   * screen swaps this page for the desktop form at the desktop line, so a page that
+   * kept this itself would start over after a fold or a rotation across it. Left out,
+   * the page keeps it itself.
+   */
+  viewState?: MethodGuideViewState;
 };
+
+type MethodGuideView = {
+  /** False once a kind is picked, true again after Back; null until either happens. */
+  readonly choosing: boolean | null;
+  readonly banksOpen: boolean;
+  readonly bankQuery: string;
+};
+
+/** The place and its setter travel together, so neither can be passed alone. */
+type MethodGuideViewState = {
+  readonly view: MethodGuideView;
+  readonly setView: Dispatch<SetStateAction<MethodGuideView>>;
+};
+
+const START_VIEW: MethodGuideView = {
+  choosing: null,
+  banksOpen: false,
+  bankQuery: "",
+};
+
+/** The page's place: kept by the screen above its desktop-line switch, or by the page. */
+export function useMethodGuideView(): MethodGuideViewState {
+  const [view, setView] = useState<MethodGuideView>(START_VIEW);
+  return { view, setView };
+}
 
 /** As drawn: PromptPay first (recommended), then bank, then the crypto wallet. */
 const KIND_ORDER: readonly MethodKind[] = ["promptpay", "bank", "crypto"];
@@ -112,9 +149,19 @@ export function MethodGuide(props: MethodGuideProps) {
   const insets = useSafeAreaInsets();
   const offered = KIND_ORDER.filter((kind) => props.kinds.includes(kind));
   const canChoose = !props.editing && offered.length > 1;
-  const [choosing, setChoosing] = useState(canChoose);
+  const ownViewState = useMethodGuideView();
+  const { view, setView } = props.viewState ?? ownViewState;
+  // Editing, or a market with one kind, never shows the choice.
+  const choosing = canChoose && view.choosing !== false;
 
-  const back = () => (choosing || !canChoose ? props.onLeave() : setChoosing(true));
+  const back = () => {
+    if (choosing || !canChoose) {
+      props.onLeave();
+      return;
+    }
+    // Back to the kinds: the bank list goes with the form it belongs to.
+    setView((current) => ({ ...current, banksOpen: false, choosing: true }));
+  };
 
   return (
     <View style={styles.root} testID="method-guide-screen">
@@ -151,13 +198,13 @@ export function MethodGuide(props: MethodGuideProps) {
                 kind={kind}
                 onPress={() => {
                   props.onChooseKind(kind);
-                  setChoosing(false);
+                  setView((current) => ({ ...current, choosing: false }));
                 }}
               />
             ))}
           </View>
         ) : (
-          <MethodForm {...props} />
+          <MethodForm {...props} guideView={view} setGuideView={setView} />
         )}
       </KeyboardAwareScreen>
       {props.footer}
@@ -212,17 +259,31 @@ function KindCard({ kind, onPress }: { kind: MethodKind; onPress(): void }) {
   );
 }
 
-function MethodForm(props: MethodGuideProps) {
+function MethodForm(
+  props: MethodGuideProps & {
+    guideView: MethodGuideView;
+    setGuideView: Dispatch<SetStateAction<MethodGuideView>>;
+  },
+) {
   const styles = useGuideStyles(createStyles);
   const g = useGuide();
   const tc = useCopy();
-  const [banksOpen, setBanksOpen] = useState(false);
+  const { guideView, setGuideView } = props;
+  const closeBanks = () =>
+    setGuideView((current) => ({ ...current, banksOpen: false }));
   return (
     <View style={styles.form}>
       {props.kind === "bank" ? (
         <>
           <BankPicker
-            onPress={() => setBanksOpen(true)}
+            // Each opening starts with an empty search, as when the list kept its own.
+            onPress={() =>
+              setGuideView((current) => ({
+                ...current,
+                bankQuery: "",
+                banksOpen: true,
+              }))
+            }
             savedName={props.bank.name}
           />
           <MethodField
@@ -308,15 +369,20 @@ function MethodForm(props: MethodGuideProps) {
         style={styles.save}
         testID="method-save"
       />
-      {/* Mounted only while open, so closing leaves nothing behind. */}
-      <GuideSheetPresence>{banksOpen ? (
+      {/* Mounted only while open, so closing leaves nothing behind. The desktop form
+          can change the kind while the list is open, so it shows only on the bank form. */}
+      <GuideSheetPresence>{props.kind === "bank" && guideView.banksOpen ? (
         <BankSheet
           current={props.bank.name}
-          onClose={() => setBanksOpen(false)}
+          onClose={closeBanks}
           onPick={(savedName) => {
             props.bank.onPickBank(savedName);
-            setBanksOpen(false);
+            closeBanks();
           }}
+          onQuery={(bankQuery) =>
+            setGuideView((current) => ({ ...current, bankQuery }))
+          }
+          query={guideView.bankQuery}
         />
       ) : null}</GuideSheetPresence>
     </View>
@@ -349,17 +415,21 @@ function BankSheet({
   current,
   onClose,
   onPick,
+  onQuery,
+  query,
 }: {
   /** The bank on the form now (its saved English name), so choosing it again is silent. */
   current: string;
   onClose(): void;
   onPick(savedName: string): void;
+  onQuery(query: string): void;
+  /** Held with the page's place, so a crossing of the desktop line keeps it. */
+  query: string;
 }) {
   const styles = useGuideStyles(createStyles);
   const g = useGuide();
   const tc = useCopy();
   const bankName = useBankName();
-  const [query, setQuery] = useState("");
   return (
     <GuideSheet
       fromTop={120}
@@ -370,7 +440,7 @@ function BankSheet({
       visible
     >
       <GuideSearch
-        onChange={setQuery}
+        onChange={onQuery}
         placeholder={tc("Search banks")}
         value={query}
       />
