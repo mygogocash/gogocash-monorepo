@@ -13,8 +13,11 @@ import {
 import { postgresExecutorOf } from 'src/data-access/postgres/transaction.postgres.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 
+import { closurePayoutKeyPrefixBounds } from './account-closure-payout';
+import { isReleasedWithdrawStatus } from './withdraw-status';
 import {
   AccountClosurePayoutPort,
+  type AccountClosureFiledPayout,
   type AccountClosureMember,
   type AccountClosurePayoutHalf,
   type AccountClosurePayoutUnderReject,
@@ -56,8 +59,18 @@ type OwnerSqlRow = {
   user_id_raw: unknown;
 };
 
+type FiledPayoutSqlRow = {
+  id: string;
+  idempotency_key: string | null;
+  status: string;
+  status_kind: string | null;
+  status_raw: unknown;
+  stored_absent_keys: string[] | null;
+};
+
 type PayoutUnderRejectSqlRow = {
   id: string;
+  idempotency_key: string | null;
   status: string;
   status_kind: string | null;
   status_raw: unknown;
@@ -245,19 +258,89 @@ export class PostgresAccountClosurePayoutAdapter extends AccountClosurePayoutPor
     return row ? mapClosureMember(row) : null;
   }
 
-  async filedClosurePayout(
+  async filedClosurePayouts(
     ownerId: Types.ObjectId,
     idempotencyKey: string,
-  ): Promise<{ _id: unknown } | null> {
-    const row = await this.db.queryOne<{ id: string }>(
-      pgSql`SELECT id
+  ): Promise<AccountClosureFiledPayout[]> {
+    const { lower, upper } = closurePayoutKeyPrefixBounds(idempotencyKey);
+    const rows = await this.db.query<FiledPayoutSqlRow>(
+      pgSql`SELECT
+              id,
+              idempotency_key,
+              status,
+              status_kind,
+              status_raw,
+              stored_absent_keys
             FROM ${this.withdrawsTable}
             WHERE user_id = ${ownerId.toHexString()}
               AND COALESCE(user_id_kind, 'objectid') = 'objectid'
-              AND idempotency_key = ${idempotencyKey}
-            LIMIT 1`,
+              AND idempotency_key > ''
+              AND (
+                idempotency_key = ${idempotencyKey}
+                OR (
+                  idempotency_key COLLATE "C" >= ${lower}
+                  AND idempotency_key COLLATE "C" < ${upper}
+                )
+              )
+            ORDER BY id COLLATE "C" ASC`,
     );
-    return row ? { _id: new Types.ObjectId(row.id) } : null;
+    const parents = rows.map((row) => {
+      const absentKeys = new Set(row.stored_absent_keys ?? []);
+      const out: AccountClosureFiledPayout = {
+        _id: new Types.ObjectId(row.id),
+      };
+      if (!absentKeys.has('idempotency_key') && row.idempotency_key !== null) {
+        out.idempotency_key = row.idempotency_key;
+      }
+      if (!absentKeys.has('status')) {
+        out.status = row.status_kind === 'raw' ? row.status_raw : row.status;
+      }
+      return out;
+    });
+    if (
+      parents.length === 0 ||
+      parents.some((row) => !isReleasedWithdrawStatus(row.status))
+    ) {
+      return parents;
+    }
+    const parentIds = rows.map((row) => row.id);
+    const companions = await this.db.query<FiledPayoutSqlRow>(
+      pgSql`SELECT
+              id,
+              idempotency_key,
+              status,
+              status_kind,
+              status_raw,
+              stored_absent_keys
+            FROM ${this.withdrawsTable}
+            WHERE user_id = ${ownerId.toHexString()}
+              AND COALESCE(user_id_kind, 'objectid') = 'objectid'
+              AND parent_withdraw_id = ANY(${parentIds}::text[])
+              AND COALESCE(parent_withdraw_id_kind, 'objectid') = 'objectid'
+              AND mycashback_voided_at IS NULL
+            ORDER BY id COLLATE "C" ASC`,
+    );
+    const blockingCompanions: AccountClosureFiledPayout[] = [];
+    for (const row of companions) {
+      const absentKeys = new Set(row.stored_absent_keys ?? []);
+      const storedStatus = absentKeys.has('status')
+        ? undefined
+        : row.status_kind === 'raw'
+          ? row.status_raw
+          : row.status;
+      if (!isReleasedWithdrawStatus(storedStatus)) {
+        const out: AccountClosureFiledPayout = {
+          _id: new Types.ObjectId(row.id),
+        };
+        if (!absentKeys.has('status')) {
+          out.status = storedStatus;
+        }
+        blockingCompanions.push(out);
+      }
+    }
+    return blockingCompanions.length > 0
+      ? [...parents, ...blockingCompanions]
+      : parents;
   }
 
   async savedMethods(
@@ -294,13 +377,21 @@ export class PostgresAccountClosurePayoutAdapter extends AccountClosurePayoutPor
     statuses: readonly string[],
   ): Promise<unknown[]> {
     if (statuses.length === 0) return [];
+    const { lower, upper } = closurePayoutKeyPrefixBounds(idempotencyKey);
     const rows = await this.db.query<OwnerSqlRow>(
       pgSql`SELECT DISTINCT
               user_id,
               COALESCE(user_id_kind, 'objectid') AS user_id_kind,
               user_id_raw
             FROM ${this.withdrawsTable}
-            WHERE idempotency_key = ${idempotencyKey}
+            WHERE idempotency_key > ''
+              AND (
+                idempotency_key = ${idempotencyKey}
+                OR (
+                  idempotency_key COLLATE "C" >= ${lower}
+                  AND idempotency_key COLLATE "C" < ${upper}
+                )
+              )
               AND status = ANY(${[...statuses]}::text[])
               AND COALESCE(status_kind, 'string') = 'string'`,
     );
@@ -332,15 +423,17 @@ export class PostgresAccountClosurePayoutAdapter extends AccountClosurePayoutPor
     await currentWriteFence()?.assertInSession(tx as never);
   }
 
-  async closurePayoutInTransaction(
+  async closurePayoutsInTransaction(
     tx: TransactionToken,
     ownerId: Types.ObjectId,
     idempotencyKey: string,
-  ): Promise<AccountClosurePayoutUnderReject | null> {
+  ): Promise<AccountClosurePayoutUnderReject[]> {
     const exec = postgresExecutorOf(tx);
-    const row = await exec.queryOne<PayoutUnderRejectSqlRow>(
+    const { lower, upper } = closurePayoutKeyPrefixBounds(idempotencyKey);
+    const rows = await exec.query<PayoutUnderRejectSqlRow>(
       pgSql`SELECT
               id,
+              idempotency_key,
               status,
               status_kind,
               status_raw,
@@ -351,38 +444,49 @@ export class PostgresAccountClosurePayoutAdapter extends AccountClosurePayoutPor
             FROM ${this.withdrawsTable}
             WHERE user_id = ${ownerId.toHexString()}
               AND COALESCE(user_id_kind, 'objectid') = 'objectid'
-              AND idempotency_key = ${idempotencyKey}
-            LIMIT 1`,
+              AND idempotency_key > ''
+              AND (
+                idempotency_key = ${idempotencyKey}
+                OR (
+                  idempotency_key COLLATE "C" >= ${lower}
+                  AND idempotency_key COLLATE "C" < ${upper}
+                )
+              )
+            ORDER BY id COLLATE "C" ASC`,
     );
-    if (!row) return null;
-    const absentKeys = new Set(row.stored_absent_keys ?? []);
-    const nullKeys = new Set(row.stored_null_keys ?? []);
-    const raw =
-      row.extra?.__raw && typeof row.extra.__raw === 'object'
-        ? (row.extra.__raw as Record<string, unknown>)
-        : null;
-    const out: AccountClosurePayoutUnderReject = {
-      _id: new Types.ObjectId(row.id),
-    };
-    if (!absentKeys.has('status')) {
-      if (row.status_kind === 'raw') {
-        out.status = row.status_raw;
-      } else {
-        out.status = row.status;
+    return rows.map((row) => {
+      const absentKeys = new Set(row.stored_absent_keys ?? []);
+      const nullKeys = new Set(row.stored_null_keys ?? []);
+      const raw =
+        row.extra?.__raw && typeof row.extra.__raw === 'object'
+          ? (row.extra.__raw as Record<string, unknown>)
+          : null;
+      const out: AccountClosurePayoutUnderReject = {
+        _id: new Types.ObjectId(row.id),
+      };
+      if (!absentKeys.has('idempotency_key') && row.idempotency_key !== null) {
+        out.idempotency_key = row.idempotency_key;
       }
-    }
-    if (!absentKeys.has('coupon_id')) {
-      if (raw && 'coupon_id' in raw) {
-        out.coupon_id = raw.coupon_id;
-      } else if (row.coupon_id !== null) {
-        out.coupon_id = /^[0-9a-f]{24}$/.test(row.coupon_id)
-          ? new Types.ObjectId(row.coupon_id)
-          : row.coupon_id;
-      } else if (nullKeys.has('coupon_id')) {
-        out.coupon_id = null;
+      if (!absentKeys.has('status')) {
+        if (row.status_kind === 'raw') {
+          out.status = row.status_raw;
+        } else {
+          out.status = row.status;
+        }
       }
-    }
-    return out;
+      if (!absentKeys.has('coupon_id')) {
+        if (raw && 'coupon_id' in raw) {
+          out.coupon_id = raw.coupon_id;
+        } else if (row.coupon_id !== null) {
+          out.coupon_id = /^[0-9a-f]{24}$/.test(row.coupon_id)
+            ? new Types.ObjectId(row.coupon_id)
+            : row.coupon_id;
+        } else if (nullKeys.has('coupon_id')) {
+          out.coupon_id = null;
+        }
+      }
+      return out;
+    });
   }
 
   async lockMemberWithNoDeletion(

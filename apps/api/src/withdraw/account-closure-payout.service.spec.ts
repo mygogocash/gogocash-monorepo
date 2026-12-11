@@ -8,8 +8,13 @@ import { MODULE_METADATA } from '@nestjs/common/constants';
 import { resolveMarketAvailability } from '@gogocash/contracts';
 import { Types } from 'mongoose';
 
+import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
 import { WriteFenceLostError } from 'src/common/scheduler-lock/scheduler-fence';
 import { UserModule } from 'src/user/user.module';
+import {
+  ACCOUNT_CLOSURE_ALREADY_FILED,
+  ACCOUNT_CLOSURE_BALANCE_CHANGED,
+} from './account-closure-payout';
 import { MongoAccountClosurePayoutAdapter } from './account-closure-payout.mongo.adapter';
 import { AccountClosurePayoutService } from './account-closure-payout.service';
 import { WithdrawModule } from './withdraw.module';
@@ -42,6 +47,7 @@ function arrange(
     balanceThb?: number;
     minimumThb?: number;
     existing?: unknown;
+    priorPayouts?: Array<Record<string, unknown>>;
     methods?: unknown[];
     /** #5862 L-6: members whose deletion was cancelled with a closure payout unsent. */
     cancelled?: unknown[];
@@ -64,8 +70,11 @@ function arrange(
       }),
     }),
   };
+  const existingRows =
+    options.priorPayouts ??
+    (options.existing ? [options.existing as Record<string, unknown>] : []);
   const withdrawModel = {
-    findOne: jest.fn().mockReturnValue(lean(options.existing ?? null)),
+    find: jest.fn().mockReturnValue(lean(existingRows)),
     // #5862 L-6: the sweep's read of the members with an unsent closure payout.
     distinct: jest.fn().mockReturnValue({
       exec: jest
@@ -170,12 +179,20 @@ describe('AccountClosurePayoutService (#3113 decision 17)', () => {
     });
     expect(userModel.findById).toHaveBeenCalledTimes(1);
     expect(withdrawService.checkWithdraw).toHaveBeenCalledWith(USER_ID);
-    expect(withdrawModel.findOne).toHaveBeenCalledWith(
+    expect(withdrawModel.find).toHaveBeenCalledWith(
       {
         user_id: new Types.ObjectId(USER_ID),
-        idempotency_key: 'account-closure:v1',
+        $or: [
+          { idempotency_key: 'account-closure:v1' },
+          {
+            idempotency_key: {
+              $gte: 'account-closure:v1:',
+              $lt: 'account-closure:v1;',
+            },
+          },
+        ],
       },
-      { _id: 1 },
+      { _id: 1, idempotency_key: 1, status: 1 },
     );
     expect(withdrawService.createBankTransfer).toHaveBeenCalledTimes(1);
     expect(withdrawService.createBankTransfer).toHaveBeenCalledWith(
@@ -221,16 +238,214 @@ describe('AccountClosurePayoutService (#3113 decision 17)', () => {
     ).toEqual(['account-closure:v1', 'account-closure:v1']);
   });
 
-  it('given a closure payout already exists for this account > then it files nothing (one per account, a request after a cancel included)', async () => {
+  it.each([
+    'pending',
+    'awaiting_payout_details',
+    'approved',
+    'paid',
+    'completed',
+  ])(
+    'given a %s closure payout already exists for this account > then it files nothing (already_filed)',
+    async (status) => {
+      const { service, withdrawService } = arrange({
+        priorPayouts: [
+          {
+            _id: new Types.ObjectId(WITHDRAW_ID),
+            idempotency_key: 'account-closure:v1',
+            status,
+          },
+        ],
+      });
+
+      await expect(service.fileForDeletion(USER_ID)).resolves.toEqual({
+        kind: 'skipped',
+        reason: 'already_filed',
+      });
+      expect(withdrawService.createBankTransfer).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['rejected', 'returned'])(
+    '#3113 Call 4: given the prior closure payout ended in %s > then it re-files under account-closure:v1:2',
+    async (status) => {
+      const { service, withdrawService } = arrange({
+        priorPayouts: [
+          {
+            _id: new Types.ObjectId(WITHDRAW_ID),
+            idempotency_key: 'account-closure:v1',
+            status,
+          },
+        ],
+      });
+
+      await expect(service.fileForDeletion(USER_ID)).resolves.toEqual({
+        kind: 'filed',
+        withdrawId: WITHDRAW_ID,
+        amount: 1234.56,
+        currency: 'THB',
+        replayed: false,
+      });
+      expect(withdrawService.createBankTransfer).toHaveBeenCalledTimes(1);
+      expect(withdrawService.createBankTransfer).toHaveBeenCalledWith(
+        {
+          account_name: 'Alice',
+          account_number: '0012345678',
+          bank_name: 'KBANK',
+          amount_net: 1234.56,
+          amount_total: 1234.56,
+          currency: 'THB',
+        },
+        USER_ID,
+        'account-closure:v1:2',
+        { accountClosure: true },
+      );
+    },
+  );
+
+  it('#3113 Call 4: given two prior released closure payouts (rejected then returned) > then it re-files under account-closure:v1:3', async () => {
     const { service, withdrawService } = arrange({
-      existing: { _id: new Types.ObjectId(WITHDRAW_ID) },
+      priorPayouts: [
+        {
+          _id: new Types.ObjectId(),
+          idempotency_key: 'account-closure:v1',
+          status: 'rejected',
+        },
+        {
+          _id: new Types.ObjectId(),
+          idempotency_key: 'account-closure:v1:2',
+          status: 'returned',
+        },
+      ],
     });
+
+    await expect(service.fileForDeletion(USER_ID)).resolves.toMatchObject({
+      kind: 'filed',
+      amount: 1234.56,
+      replayed: false,
+    });
+    expect(withdrawService.createBankTransfer.mock.calls[0][2]).toBe(
+      'account-closure:v1:3',
+    );
+  });
+
+  it('#3113 Call 4: given attempt 1 rejected and attempt 2 approved or paid > then re-filing is blocked (already_filed)', async () => {
+    for (const status of ['pending', 'approved', 'paid', 'completed']) {
+      const { service, withdrawService } = arrange({
+        priorPayouts: [
+          {
+            _id: new Types.ObjectId(),
+            idempotency_key: 'account-closure:v1',
+            status: 'rejected',
+          },
+          {
+            _id: new Types.ObjectId(),
+            idempotency_key: 'account-closure:v1:2',
+            status,
+          },
+        ],
+      });
+
+      await expect(service.fileForDeletion(USER_ID)).resolves.toEqual({
+        kind: 'skipped',
+        reason: 'already_filed',
+      });
+      expect(withdrawService.createBankTransfer).not.toHaveBeenCalled();
+    }
+  });
+
+  it('#3113 Call 4: given two concurrent re-file taps after a rejected attempt > both derive account-closure:v1:2 so the second replays', async () => {
+    const { service, withdrawService } = arrange({
+      priorPayouts: [
+        {
+          _id: new Types.ObjectId(),
+          idempotency_key: 'account-closure:v1',
+          status: 'rejected',
+        },
+      ],
+    });
+    withdrawService.createBankTransfer
+      .mockResolvedValueOnce(filed(false))
+      .mockResolvedValueOnce(filed(true));
+
+    const [first, second] = await Promise.all([
+      service.fileForDeletion(USER_ID),
+      service.fileForDeletion(USER_ID),
+    ]);
+
+    expect(first).toMatchObject({ kind: 'filed', replayed: false });
+    expect(second).toMatchObject({ kind: 'filed', replayed: true });
+    expect(
+      withdrawService.createBankTransfer.mock.calls.map((call) => call[2]),
+    ).toEqual(['account-closure:v1:2', 'account-closure:v1:2']);
+  });
+
+  it('#3113 Call 4: given attempt 1 releases between balance read and history read so locked balance increases > re-plans once and files full unlocked balance', async () => {
+    const { service, withdrawService, withdrawModel } = arrange({
+      priorPayouts: [],
+      balanceThb: 200,
+    });
+    // First planWithSlot read saw no prior payouts and 200 THB; second sees rejected attempt 1 and 500 THB.
+    withdrawModel.find.mockReturnValueOnce(lean([])).mockReturnValueOnce(
+      lean([
+        {
+          _id: new Types.ObjectId(WITHDRAW_ID),
+          idempotency_key: 'account-closure:v1',
+          status: 'rejected',
+        },
+      ]),
+    );
+    withdrawService.checkWithdraw
+      .mockResolvedValueOnce({
+        netAmountTHB: 200,
+        fee: { minimum_withdraw_thb: 50, fee_withdraw_thb: 20 },
+      })
+      .mockResolvedValueOnce({
+        netAmountTHB: 500,
+        fee: { minimum_withdraw_thb: 50, fee_withdraw_thb: 20 },
+      });
+    withdrawService.createBankTransfer
+      .mockRejectedValueOnce(
+        new ConflictException({
+          statusCode: 409,
+          code: ACCOUNT_CLOSURE_BALANCE_CHANGED,
+          message: 'changed',
+        }),
+      )
+      .mockResolvedValueOnce(filed(false));
+
+    await expect(service.fileForDeletion(USER_ID)).resolves.toEqual({
+      kind: 'filed',
+      withdrawId: WITHDRAW_ID,
+      amount: 500,
+      currency: 'THB',
+      replayed: false,
+    });
+    expect(withdrawService.createBankTransfer).toHaveBeenCalledTimes(2);
+    expect(withdrawService.createBankTransfer.mock.calls[1][0]).toMatchObject({
+      amount_net: 500,
+      amount_total: 500,
+    });
+    expect(withdrawService.createBankTransfer.mock.calls[1][2]).toBe(
+      'account-closure:v1:2',
+    );
+  });
+
+  it('#3113 Call 4: given repeated ACCOUNT_CLOSURE_BALANCE_CHANGED conflicts > skips as balance_changed without throwing', async () => {
+    const { service, withdrawService } = arrange({ balanceThb: 200 });
+    const conflict = new ConflictException({
+      statusCode: 409,
+      code: ACCOUNT_CLOSURE_BALANCE_CHANGED,
+      message: 'changed',
+    });
+    withdrawService.createBankTransfer
+      .mockRejectedValueOnce(conflict)
+      .mockRejectedValueOnce(conflict);
 
     await expect(service.fileForDeletion(USER_ID)).resolves.toEqual({
       kind: 'skipped',
-      reason: 'already_filed',
+      reason: 'balance_changed',
     });
-    expect(withdrawService.createBankTransfer).not.toHaveBeenCalled();
+    expect(withdrawService.createBankTransfer).toHaveBeenCalledTimes(2);
   });
 
   it.each<[string, Record<string, unknown>, string]>([
@@ -364,6 +579,20 @@ describe('AccountClosurePayoutService (#3113 decision 17)', () => {
         code: 'IDEMPOTENCY_KEY_EFFECT_MISMATCH',
         message: 'x',
       }),
+      'already_filed',
+    ],
+    [
+      'a blocking closure payout appeared under the member lock (#3113 Call 4)',
+      new ConflictException({
+        statusCode: 409,
+        code: ACCOUNT_CLOSURE_ALREADY_FILED,
+        message: 'x',
+      }),
+      'already_filed',
+    ],
+    [
+      'a duplicate key error on the closure attempt key',
+      new DuplicateKeyError(),
       'already_filed',
     ],
   ])(
@@ -739,8 +968,14 @@ describe('AccountClosurePayoutService (#3113 decision 17)', () => {
         { amount: 0, min_withdraw: 50, reason: 'no_balance' },
       ],
       [
-        'a closure payout already filed',
-        { existing: { _id: new Types.ObjectId(WITHDRAW_ID) } },
+        'a closure payout already filed (pending)',
+        {
+          existing: {
+            _id: new Types.ObjectId(WITHDRAW_ID),
+            idempotency_key: 'account-closure:v1',
+            status: 'pending',
+          },
+        },
         { amount: 1234.56, min_withdraw: 50, reason: 'already_filed' },
       ],
       [
@@ -770,6 +1005,23 @@ describe('AccountClosurePayoutService (#3113 decision 17)', () => {
           files_on_delete: false,
           ...expected,
         });
+      },
+    );
+
+    it.each(['rejected', 'returned'])(
+      '#3113 Call 4: given only a %s closure payout > then answer reports payable and files_on_delete true when switch is on',
+      async (status) => {
+        const { service } = arrange({
+          priorPayouts: [
+            {
+              _id: new Types.ObjectId(WITHDRAW_ID),
+              idempotency_key: 'account-closure:v1',
+              status,
+            },
+          ],
+        });
+
+        await expect(service.answer(USER_ID)).resolves.toEqual(PAYABLE_ANSWER);
       },
     );
 
