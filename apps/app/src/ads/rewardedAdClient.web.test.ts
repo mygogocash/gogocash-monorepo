@@ -13,6 +13,10 @@ describe("web rewarded-ad client", () => {
     expect(client.supportsRewardedAd).toBe(false);
   });
 
+  it("points the Watch ads slot to the app stores (web option A, 11 Dec 2026)", () => {
+    expect(createRewardedAdPlatformClient().storeAppOnly).toBe(true);
+  });
+
   it("rejects configure, load, and show with unsupported_platform", async () => {
     const client = createRewardedAdPlatformClient();
     const config = {

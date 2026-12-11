@@ -1884,6 +1884,8 @@
   "guideQuestBonusCoinsCount": "{count} คะแนนโบนัส",
   "guideQuestBonusCoinsOne": "1 คะแนนโบนัส",
   "guideQuestWayAdsLineOne": "+1 คะแนนโบนัสต่อครั้ง ไม่นับรวมในอันดับ",
+  "guideQuestWatchAdsInApp": "โฆษณาเล่นได้เฉพาะในแอป GoGoCash +{points} คะแนนโบนัสต่อครั้ง",
+  "guideQuestWatchAdsInAppOne": "โฆษณาเล่นได้เฉพาะในแอป GoGoCash +1 คะแนนโบนัสต่อครั้ง",
   "guideQuestWayFirst": "ช้อปแบรนด์ในรายการครั้งแรก",
   "guideQuestWayFirstLine": "รับคะแนนพิเศษ +50 ได้ครั้งเดียวต่อแบรนด์",
   "guideQuestWayInviteLine": "+50 คะแนนต่อเพื่อน 1 คน",

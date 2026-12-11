@@ -1808,6 +1808,8 @@
   "guideQuestBonusCoinsCount": "{count} điểm thưởng",
   "guideQuestBonusCoinsOne": "1 điểm thưởng",
   "guideQuestWayAdsLineOne": "+1 điểm thưởng mỗi lần. Không tính vào thứ hạng.",
+  "guideQuestWatchAdsInApp": "Quảng cáo chỉ phát trong ứng dụng GoGoCash. +{points} điểm thưởng mỗi lần.",
+  "guideQuestWatchAdsInAppOne": "Quảng cáo chỉ phát trong ứng dụng GoGoCash. +1 điểm thưởng mỗi lần.",
   "guideQuestWayFirst": "Mua thương hiệu trong danh sách lần đầu",
   "guideQuestWayFirstLine": "Thêm +50 điểm, một lần mỗi thương hiệu",
   "guideQuestWayInviteLine": "+50 điểm mỗi người bạn",

@@ -40,6 +40,12 @@ export type RewardedAdLoadRequest = {
 
 export type RewardedAdPlatformClient = {
   supportsRewardedAd: boolean;
+  /**
+   * True only in the web build's client: no ad can play here, but the phone
+   * app plays them, so the Quest tab's Watch ads slot links to the app stores
+   * instead (web option A, founder, 11 Dec 2026). It never plays or pays.
+   */
+  storeAppOnly?: boolean;
   configure(config: RewardedAdConfiguration): Promise<void>;
   load(request: RewardedAdLoadRequest): Promise<void>;
   show(guard: RewardedAdShowGuard): Promise<RewardedAdOutcome>;
