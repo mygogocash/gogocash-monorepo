@@ -1,6 +1,6 @@
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useIntl } from "react-intl";
@@ -17,6 +17,7 @@ import {
   formatWalletTxListInfo,
   mapListCheckToWalletTxRows,
   type WalletTxRow,
+  type WalletTxStatus,
 } from "@mobile/api/walletTransactions";
 import { isWalletResourceBlocking } from "@mobile/api/walletTypes";
 import { openExternalUrl } from "@mobile/components/openExternalUrl";
@@ -139,6 +140,61 @@ export function useWalletGuideFilter(initial?: Partial<WalletGuideFilter>) {
   return { filter, setFilter };
 }
 
+/** The month sheet: whether it is open, and the choice on it before OK. */
+type WalletMonthSheetView = {
+  readonly open: boolean;
+  readonly allTime: boolean;
+  readonly month: number;
+  readonly year: number;
+};
+
+/** Closed; each opening starts again from the pill's month. */
+function closedMonthSheet(): WalletMonthSheetView {
+  const now = new Date();
+  return { allTime: true, month: now.getMonth(), open: false, year: now.getFullYear() };
+}
+
+/**
+ * Where the member is on the Wallet list. The screen draws this page below the
+ * desktop line and the desktop list from it up, so the place covers both: one
+ * search and one tab, and each layout's other controls for when it comes back.
+ */
+export type WalletListView = {
+  readonly query: string;
+  readonly tab: WalletGuideTab;
+  /** The desktop list: its status, date range and page, and its cashback help. */
+  readonly status: "all" | WalletTxStatus;
+  readonly dateDays: number;
+  readonly page: number;
+  readonly helpOpen: boolean;
+  /** This page: its month (both null: All time) and the month sheet. */
+  readonly month: number | null;
+  readonly year: number | null;
+  readonly monthSheet: WalletMonthSheetView;
+};
+
+/** The place and its setter travel together, so neither can be passed alone. */
+export type WalletListViewState = {
+  readonly view: WalletListView;
+  readonly setView: Dispatch<SetStateAction<WalletListView>>;
+};
+
+/** The list's place: kept by the screen above its desktop-line switch, or by a layout drawn alone. */
+export function useWalletListView(): WalletListViewState {
+  const [view, setView] = useState<WalletListView>(() => ({
+    dateDays: 0,
+    helpOpen: false,
+    month: null,
+    monthSheet: closedMonthSheet(),
+    page: 1,
+    query: "",
+    status: "all",
+    tab: "all",
+    year: null,
+  }));
+  return { view, setView };
+}
+
 /** The pill's words: the picked month, or "All time". */
 function useWalletPeriodLabel(filter: WalletGuideFilter): string {
   const tc = useCopy();
@@ -159,16 +215,18 @@ function WalletGuideEmpty({ filter }: { filter: WalletGuideFilter }) {
 /** Tabs, search and the one month pill (flow 1), with the month sheet behind the pill. */
 export function WalletGuideControls({
   filter,
+  monthSheet,
   setFilter,
 }: {
   filter: WalletGuideFilter;
+  /** The month sheet, when the page's keeper holds it; left out, the controls keep it. */
+  monthSheet?: { sheet: WalletMonthSheetView; setSheet: (next: WalletMonthSheetView) => void };
   setFilter: (next: WalletGuideFilter) => void;
 }) {
   const tc = useCopy();
   const periodLabel = useWalletPeriodLabel(filter);
-  const [picking, setPicking] = useState(false);
-  // Each open starts a fresh sheet from the pill's month, so a cancelled pick never comes back.
-  const [opens, setOpens] = useState(0);
+  const [ownSheet, setOwnSheet] = useState(closedMonthSheet);
+  const { sheet, setSheet } = monthSheet ?? { setSheet: setOwnSheet, sheet: ownSheet };
   return (
     <>
       <GuideSegmented<WalletGuideTab>
@@ -191,20 +249,25 @@ export function WalletGuideControls({
           label={periodLabel}
           testID="guide-wallet-month-pill"
           onPress={() => {
-            setOpens((count) => count + 1);
-            setPicking(true);
+            // Each opening starts from the pill's month, so a cancelled pick never comes back.
+            const now = new Date();
+            setSheet({
+              allTime: !isWalletMonthPicked(filter),
+              month: filter.month ?? now.getMonth(),
+              open: true,
+              year: filter.year ?? now.getFullYear(),
+            });
           }}
         />
       </View>
       <WalletMonthSheet
-        key={opens}
-        onClose={() => setPicking(false)}
+        onChange={setSheet}
+        onClose={() => setSheet({ ...sheet, open: false })}
         onPick={(picked) => {
           setFilter({ ...filter, month: picked?.month ?? null, year: picked?.year ?? null });
-          setPicking(false);
+          setSheet({ ...sheet, open: false });
         }}
-        start={{ month: filter.month, year: filter.year }}
-        visible={picking}
+        sheet={sheet}
       />
     </>
   );
@@ -217,23 +280,21 @@ export function WalletGuideControls({
  * language, owner 2026-10-22); one already on stays silent.
  */
 function WalletMonthSheet({
+  onChange,
   onClose,
   onPick,
-  start,
-  visible,
+  sheet,
 }: {
+  onChange: (next: WalletMonthSheetView) => void;
   onClose: () => void;
   onPick: (picked: { month: number; year: number } | null) => void;
-  start: { month: number | null; year: number | null };
-  visible: boolean;
+  sheet: WalletMonthSheetView;
 }) {
   const g = useGuide();
   const tc = useCopy();
   const locale = useWalletLocale();
   const now = new Date();
-  const [allTime, setAllTime] = useState(!isWalletMonthPicked(start));
-  const [year, setYear] = useState(start.year ?? now.getFullYear());
-  const [month, setMonth] = useState(start.month ?? now.getMonth());
+  const { allTime, month, year } = sheet;
   // The chosen chip's solid fill fades in over its edge (founder option B, 2026-10-23).
   const chipStyle = {
     alignItems: "center" as const,
@@ -246,7 +307,7 @@ function WalletMonthSheet({
     paddingHorizontal: 16,
   };
   return (
-    <GuideSheet onClose={onClose} title={tc("Choose month")} visible={visible}>
+    <GuideSheet onClose={onClose} title={tc("Choose month")} visible={sheet.open}>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
         <MotionPressable
           hoverLift={false}
@@ -256,7 +317,7 @@ function WalletMonthSheet({
           hitSlop={{ bottom: 4, top: 4 }}
           onPress={() => {
             if (!allTime) playHaptic("segmentChange");
-            setAllTime(true);
+            onChange({ ...sheet, allTime: true });
           }}
           style={chipStyle}
         >
@@ -276,9 +337,7 @@ function WalletMonthSheet({
               key={y}
               onPress={() => {
                 if (!on) playHaptic("segmentChange");
-                setAllTime(false);
-                setYear(y);
-                if (isFutureMonth(y, month, now)) setMonth(now.getMonth());
+                onChange({ ...sheet, allTime: false, month: isFutureMonth(y, month, now) ? now.getMonth() : month, year: y });
               }}
               style={chipStyle}
             >
@@ -304,8 +363,7 @@ function WalletMonthSheet({
               key={m}
               onPress={() => {
                 if (!on) playHaptic("segmentChange");
-                setAllTime(false);
-                setMonth(m);
+                onChange({ ...sheet, allTime: false, month: m });
               }}
               style={{
                 alignItems: "center",
@@ -671,6 +729,7 @@ export function WalletGuidePage({
   paidOnlyFrom,
   stillOwedTHB,
   rows,
+  viewState,
 }: {
   /**
    * #3473: the bank-details correction panel, when a withdrawal waits on the
@@ -691,12 +750,28 @@ export function WalletGuidePage({
    */
   stillOwedTHB?: number | null;
   rows: readonly WalletTxRow[];
+  /**
+   * The list's place, kept by the screen (useWalletListView). The screen swaps this
+   * page for the desktop list at the desktop line, so a page that kept it itself
+   * would start over after a rotation, a resize or a fold across it. Left out, the
+   * page keeps its own.
+   */
+  viewState?: WalletListViewState;
 }) {
   const g = useGuide();
   const tc = useCopy();
   const router = useRouter();
   const chrome = useSessionAppChrome();
-  const { filter, setFilter } = useWalletGuideFilter();
+  const ownViewState = useWalletListView();
+  const { view, setView } = viewState ?? ownViewState;
+  const filter: WalletGuideFilter = { month: view.month, query: view.query, tab: view.tab, year: view.year };
+  const setFilter = (next: WalletGuideFilter) =>
+    setView((current) => ({
+      ...current,
+      ...next,
+      // The desktop list goes back to its first page when the search or tab it shares changes.
+      page: next.query === current.query && next.tab === current.tab ? current.page : 1,
+    }));
   const shown = filterWalletRows(rows, filter);
   // The money card's eye hides every figure on the page, the still-owed notice's included.
   const amountsHidden = useAmountsHidden();
@@ -822,7 +897,11 @@ export function WalletGuidePage({
           </MotionPressable>
         </GuideSection>
         <GuideSection title={tc("Transactions")}>
-          <WalletGuideControls filter={filter} setFilter={setFilter} />
+          <WalletGuideControls
+            filter={filter}
+            monthSheet={{ setSheet: (monthSheet) => setView((current) => ({ ...current, monthSheet })), sheet: view.monthSheet }}
+            setFilter={setFilter}
+          />
           {shown.length === 0 ? (
             <WalletGuideEmpty filter={filter} />
           ) : (
