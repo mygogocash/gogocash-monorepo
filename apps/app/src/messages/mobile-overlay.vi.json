@@ -2214,5 +2214,7 @@
   "mobilePdpaExportEmailUnconfirmed": "Chúng tôi không thể xác nhận email xuất dữ liệu của bạn đã được gửi. Hãy kiểm tra hộp thư đến và thư mục spam; bạn có thể yêu cầu lại sau 24 giờ.",
   "maintenanceWritesPausedNotice": "GoGoCash đang chuyển sang một hệ thống nhanh hơn. Bạn vẫn có thể xem nội dung như bình thường. Việc lưu thay đổi và đăng nhập sẽ tạm dừng trong thời gian ngắn. Vui lòng thử lại sau.",
   "stepUpOpeningLine": "Đang mở LINE",
-  "stepUpLineOpenExternalBrowser": "Mở GoGoCash bằng Safari hoặc Chrome để xác nhận bằng LINE."
+  "stepUpLineOpenExternalBrowser": "Mở GoGoCash bằng Safari hoặc Chrome để xác nhận bằng LINE.",
+  "stepUpLineGateExpired": "Xác nhận này đã hết hạn. Hãy bắt đầu lại.",
+  "stepUpLineGateConfirmed": "Đã xác nhận bằng LINE. Hãy thêm số điện thoại của bạn ngay."
 }

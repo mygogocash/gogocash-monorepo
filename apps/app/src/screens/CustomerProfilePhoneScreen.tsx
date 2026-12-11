@@ -13,11 +13,30 @@ import {
   View,
 } from "react-native";
 
+import { resolveProfilePhone } from "@mobile/account/profileIdentity";
+import { isRestrictedInAppBrowser } from "@mobile/account/socialLinkInAppBrowser";
+import {
+  fetchStepUpMethods,
+  STEP_UP_BODY_COPY,
+} from "@mobile/auth/addSignInProof";
 import {
   isOtpCodeError,
   sendErrorCopy,
   toSendErrorKind,
 } from "@mobile/auth/authSendErrorKind";
+import { isLineProofConfigured } from "@mobile/auth/lineLogin";
+import { isLineInAppBrowser } from "@mobile/auth/lineMiniApp";
+import { isWebLineProofOrigin } from "@mobile/auth/lineProofFlow";
+import {
+  clearPhoneAddLineGate,
+  dropHeldLineProof,
+  getHeldLineProof,
+  holdLineProof,
+  isHeldLineProofFreshForSms,
+  peekPhoneAddLineGate,
+  requestPhoneAddLineGate,
+  type LineHeldProofKey,
+} from "@mobile/auth/lineWebProof";
 import {
   isProfilePhoneLinkSupported,
   PhoneLinkError,
@@ -33,6 +52,7 @@ import {
 import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
 import {
   mobileSessionMatchesIdentity,
+  resolveMobileSessionAccountScope,
   resolveMobileSessionIdentity,
 } from "@mobile/auth/session";
 import { hasUsableMobileSessionToken } from "@mobile/auth/sessionValidity";
@@ -49,6 +69,7 @@ import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
 import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
+import { toAccountPhoneE164 } from "@mobile/screens/guide/profileInfo/phoneChangeFlow";
 import { useAddSignInStepUp } from "@mobile/screens/guide/profileInfo/useAddSignInStepUp";
 import { useSecureWindow } from "../../modules/secure-window/useSecureWindow";
 
@@ -99,6 +120,47 @@ const NATIVE_PHONE_LINK_UNAVAILABLE_COPY =
 
 const OTP_DESTINATION_COPY = "We sent a verification code to {phone}.";
 
+// #3670 s3c-1b Part 3: web "confirm with LINE" for adding a first phone runs
+// before the SMS so the LINE redirect never destroys a texted code.
+const PHONE_ADD_WEB_LINE = {
+  addId: "phone_add",
+  returnPath: "/profile/verify-phone",
+} as const;
+
+const LINE_GATE_CONFIRMED_COPY = "Confirmed with LINE. Add your number now.";
+const LINE_GATE_EXPIRED_COPY = "This confirmation expired. Start again.";
+
+type LineGateStatus = "checking" | "not-required" | "required";
+
+function phoneAddProofKey(ownerScope: string | null): LineHeldProofKey | null {
+  return ownerScope
+    ? {
+        addId: PHONE_ADD_WEB_LINE.addId,
+        ownerScope,
+        purpose: "phone_add",
+      }
+    : null;
+}
+
+function isWebLinePhoneGateEnvironment(): boolean {
+  if (Platform.OS !== "web" || !isLineProofConfigured()) {
+    return false;
+  }
+  const currentHref =
+    typeof window !== "undefined" ? window.location.href : "";
+  if (!isWebLineProofOrigin(currentHref)) {
+    return false;
+  }
+  const userAgent =
+    typeof navigator !== "undefined" ? navigator.userAgent : "";
+  return !isRestrictedInAppBrowser(userAgent) || isLineInAppBrowser(userAgent);
+}
+
+function exitPhoneFlow(): void {
+  clearProfilePhoneAttempt();
+  dropHeldLineProof();
+}
+
 export function CustomerProfilePhoneScreen({ mode }: { mode: PhoneMode }) {
   return mode === "otp" ? <PhoneOtpScreen /> : <PhoneNumberScreen />;
 }
@@ -117,8 +179,181 @@ function PhoneNumberScreen() {
   if (!formOwnerRef.current && snapshotIdentity) {
     formOwnerRef.current = snapshotIdentity;
   }
-  const requiresFormOwner = getMobileEnv().accountDataSource === "backend";
+  const env = getMobileEnv();
+  const requiresFormOwner = env.accountDataSource === "backend";
   const formReady = !requiresFormOwner || Boolean(formOwnerRef.current);
+  const ownerScope = resolveMobileSessionAccountScope(formOwnerRef.current);
+  const accountHasPhone =
+    toAccountPhoneE164(resolveProfilePhone(sessionSnapshot)) !== "";
+  const webLineGateEligible =
+    requiresFormOwner && isWebLinePhoneGateEnvironment();
+  const proofKey = phoneAddProofKey(ownerScope);
+  const stepUp = useAddSignInStepUp();
+  const stepUpRequestProofRef = useRef(stepUp.requestProof);
+  const mountedRef = useRef(true);
+  const sheetOpenRef = useRef(false);
+  const [, setGateTick] = useState(0);
+  const [gateStatus, setGateStatus] = useState<LineGateStatus>(() => {
+    if (!webLineGateEligible) return "not-required";
+    if (!ownerScope) return "checking";
+    const key = phoneAddProofKey(ownerScope);
+    if (key && getHeldLineProof(key)) return "required";
+    if (accountHasPhone && !peekPhoneAddLineGate(ownerScope)) {
+      return "not-required";
+    }
+    return "checking";
+  });
+  const [gateExpired, setGateExpired] = useState<boolean>(() => {
+    if (!webLineGateEligible || !ownerScope) return false;
+    const key = phoneAddProofKey(ownerScope);
+    if (key && getHeldLineProof(key) && !isHeldLineProofFreshForSms(key)) {
+      return true;
+    }
+    return peekPhoneAddLineGate(ownerScope)?.expired === true;
+  });
+  const hasFreshSmsProof = Boolean(
+    proofKey && isHeldLineProofFreshForSms(proofKey),
+  );
+  const [hadFreshProof, setHadFreshProof] = useState(hasFreshSmsProof);
+  const isGateExpired =
+    gateExpired ||
+    (gateStatus === "required" && !hasFreshSmsProof && hadFreshProof);
+  const gateBlocksSend =
+    gateStatus === "checking" ||
+    (gateStatus === "required" && !hasFreshSmsProof);
+
+  useEffect(() => {
+    stepUpRequestProofRef.current = stepUp.requestProof;
+  }, [stepUp.requestProof]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const openEntryGateSheet = async (again: boolean) => {
+    if (sheetOpenRef.current) return;
+    sheetOpenRef.current = true;
+    try {
+      const proof = await stepUpRequestProofRef.current({
+        again,
+        purpose: "phone_add",
+        support: false,
+        webLine: PHONE_ADD_WEB_LINE,
+      });
+      if (!mountedRef.current || !proof) return;
+      const store = await getSharedSessionStore();
+      const liveSession = await store?.getSession();
+      const ownerIdentity = formOwnerRef.current;
+      if (
+        !ownerIdentity ||
+        !mobileSessionMatchesIdentity(liveSession, ownerIdentity)
+      ) {
+        return;
+      }
+      const liveScope = resolveMobileSessionAccountScope(
+        resolveMobileSessionIdentity(liveSession),
+      );
+      const liveKey = phoneAddProofKey(liveScope);
+      if (!liveKey) return;
+      if (!isHeldLineProofFreshForSms(liveKey)) {
+        holdLineProof(liveKey, proof);
+      }
+      clearPhoneAddLineGate();
+      setHadFreshProof(true);
+      setGateExpired(false);
+      setGateTick((tick) => tick + 1);
+    } finally {
+      sheetOpenRef.current = false;
+    }
+  };
+
+  useEffect(() => {
+    if (!webLineGateEligible) {
+      setGateStatus("not-required");
+      return;
+    }
+    if (!ownerScope) {
+      setGateStatus("checking");
+      return;
+    }
+    const key = phoneAddProofKey(ownerScope);
+    if (key && isHeldLineProofFreshForSms(key)) {
+      clearPhoneAddLineGate();
+      setHadFreshProof(true);
+      setGateExpired(false);
+      setGateStatus("required");
+      return;
+    }
+    if (key && getHeldLineProof(key)) {
+      // Proof aged past the 3-minute SMS send window: drop it and ask to
+      // confirm again before any SMS goes out.
+      dropHeldLineProof();
+      setGateExpired(true);
+      setGateStatus("required");
+      return;
+    }
+    const forcedGate = peekPhoneAddLineGate(ownerScope);
+    if (accountHasPhone && !forcedGate) {
+      setGateStatus("not-required");
+      return;
+    }
+    let cancelled = false;
+    setGateStatus("checking");
+    void (async () => {
+      try {
+        const store = await getSharedSessionStore();
+        const liveSession = await store?.getSession();
+        const ownerIdentity = formOwnerRef.current;
+        if (
+          cancelled ||
+          !store ||
+          !ownerIdentity ||
+          !liveSession ||
+          !mobileSessionMatchesIdentity(liveSession, ownerIdentity) ||
+          !hasUsableMobileSessionToken(liveSession, env.accountDataSource)
+        ) {
+          if (!cancelled) setGateStatus("not-required");
+          return;
+        }
+        const methods = await fetchStepUpMethods({
+          apiUrl: env.apiUrl,
+          backendAccessToken: String(liveSession.access_token),
+        });
+        if (cancelled) return;
+        const stillSession = await store.getSession();
+        if (
+          cancelled ||
+          !mobileSessionMatchesIdentity(stillSession, ownerIdentity)
+        ) {
+          if (!cancelled) setGateStatus("not-required");
+          return;
+        }
+        if (methods.includes("line")) {
+          const wasExpired = forcedGate?.expired === true;
+          clearPhoneAddLineGate();
+          setGateExpired(wasExpired);
+          setGateStatus("required");
+          void openEntryGateSheet(wasExpired);
+          return;
+        }
+        clearPhoneAddLineGate();
+        setGateStatus("not-required");
+      } catch {
+        // #3670 s3c-1b: if GET /auth/social-links fails, behave as today. A
+        // LINE-only member reaches ADD_PHONE_PROOF_REQUIRED and returns here.
+        if (!cancelled) {
+          setGateStatus("not-required");
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [accountHasPhone, env.accountDataSource, env.apiUrl, ownerScope, webLineGateEligible]);
+
   const { recaptchaModal, sendPhoneOtpWithRecaptcha } =
     useFirebasePhoneRecaptcha();
   // Swap the resting border for a brand-green focus ring (and suppress the orange OS-accent UA
@@ -154,7 +389,7 @@ function PhoneNumberScreen() {
 
     // An invalid number is checked here, before any request: the helper text
     // already says so, and the haptic language keeps on-device validation silent.
-    if (!isValid || isSubmitting || !formReady) {
+    if (!isValid || isSubmitting || !formReady || gateBlocksSend) {
       return;
     }
 
@@ -168,15 +403,28 @@ function PhoneNumberScreen() {
       }
       const sessionStore = await getSharedSessionStore();
       const ownerIdentity = formOwnerRef.current;
+      const liveSession = sessionStore ? await sessionStore.getSession() : null;
       if (
         !sessionStore ||
         !ownerIdentity ||
-        !mobileSessionMatchesIdentity(
-          await sessionStore.getSession(),
-          ownerIdentity,
-        )
+        !mobileSessionMatchesIdentity(liveSession, ownerIdentity)
       ) {
         throw new Error("No authenticated session is available.");
+      }
+      if (gateStatus === "required") {
+        const liveScope = resolveMobileSessionAccountScope(
+          resolveMobileSessionIdentity(liveSession),
+        );
+        const liveKey = phoneAddProofKey(liveScope);
+        if (!liveKey || !isHeldLineProofFreshForSms(liveKey)) {
+          // 3-minute SMS window elapsed before Send code: drop the aged proof
+          // and ask the member to confirm again with zero SMS sent.
+          dropHeldLineProof();
+          setGateExpired(true);
+          setGateTick((tick) => tick + 1);
+          playHaptic("saveFailed");
+          return;
+        }
       }
       const confirmation = await sendPhoneOtpWithRecaptcha(phoneE164);
       if (
@@ -204,13 +452,43 @@ function PhoneNumberScreen() {
   };
 
   return (
-    <PhoneSubPage onExit={clearProfilePhoneAttempt} title={tc("Verify Phone")}>
+    <PhoneSubPage onExit={exitPhoneFlow} title={tc("Verify Phone")}>
       <Text style={styles.title}>{tc("Link Your Phone Number")}</Text>
       <Text style={styles.body}>
         {tc(
           "Add a verified phone number to this account. Your current sign-in method will stay connected.",
         )}
       </Text>
+      {gateStatus === "required" && !hasFreshSmsProof ? (
+        <View style={styles.gateCard} testID="phone-add-line-gate">
+          {isGateExpired ? (
+            <Text
+              accessibilityRole="alert"
+              style={[styles.body, styles.statusMessageError]}
+              testID="phone-add-line-gate-expired"
+            >
+              {tc(LINE_GATE_EXPIRED_COPY)}
+            </Text>
+          ) : null}
+          <Text style={styles.body}>{tc(STEP_UP_BODY_COPY.phone_add)}</Text>
+          <Pressable
+            onPress={() => void openEntryGateSheet(isGateExpired)}
+            style={styles.gateAction}
+            testID="phone-add-line-gate-confirm"
+          >
+            <Text style={styles.primaryActionText}>
+              {tc("Confirm it's you")}
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+      {gateStatus === "required" && hasFreshSmsProof ? (
+        <View style={styles.gateConfirmedCard} testID="phone-add-line-gate-confirmed">
+          <Text style={styles.gateConfirmedText}>
+            {tc(LINE_GATE_CONFIRMED_COPY)}
+          </Text>
+        </View>
+      ) : null}
       <View style={styles.stepLine} />
       <View style={styles.inputGroup}>
         <Text style={styles.inputLabel}>{tc("Mobile Number")}</Text>
@@ -252,6 +530,7 @@ function PhoneNumberScreen() {
         <Link asChild href="/profile/info">
           <Pressable
             hitSlop={TAP_TARGET_HIT_SLOP}
+            onPress={exitPhoneFlow}
             style={styles.secondaryAction}
           >
             <Text style={styles.secondaryActionText}>{tc("Back")}</Text>
@@ -260,13 +539,23 @@ function PhoneNumberScreen() {
         <Pressable
           accessibilityState={{
             disabled:
-              !isPhoneLinkSupported || !isValid || isSubmitting || !formReady,
+              !isPhoneLinkSupported ||
+              !isValid ||
+              isSubmitting ||
+              !formReady ||
+              gateBlocksSend,
           }}
-          disabled={!isPhoneLinkSupported || isSubmitting || !formReady}
+          disabled={
+            !isPhoneLinkSupported || isSubmitting || !formReady || gateBlocksSend
+          }
           onPress={() => void handleSendCode()}
           style={[
             styles.primaryAction,
-            !isPhoneLinkSupported || !isValid || isSubmitting || !formReady
+            !isPhoneLinkSupported ||
+            !isValid ||
+            isSubmitting ||
+            !formReady ||
+            gateBlocksSend
               ? styles.primaryActionDisabled
               : null,
           ]}
@@ -274,7 +563,11 @@ function PhoneNumberScreen() {
           <Text
             style={[
               styles.primaryActionText,
-              !isPhoneLinkSupported || !isValid || isSubmitting || !formReady
+              !isPhoneLinkSupported ||
+              !isValid ||
+              isSubmitting ||
+              !formReady ||
+              gateBlocksSend
                 ? styles.primaryActionTextDisabled
                 : null,
             ]}
@@ -284,6 +577,7 @@ function PhoneNumberScreen() {
         </Pressable>
       </View>
       {recaptchaModal}
+      {stepUp.sheet}
     </PhoneSubPage>
   );
 }
@@ -317,6 +611,18 @@ function PhoneOtpScreen() {
   // #3670: the page's "Confirm it's you" sheet; the hook owns the per-opening resolver.
   const stepUp = useAddSignInStepUp();
   const [isSubmitting, setSubmitting] = useState(false);
+  const hadHeldProofOnMountRef = useRef<boolean>(
+    Boolean(
+      Platform.OS === "web" &&
+        ownedAttempt &&
+        (() => {
+          const key = phoneAddProofKey(
+            resolveMobileSessionAccountScope(ownedAttempt.ownerIdentity),
+          );
+          return key ? getHeldLineProof(key) !== null : false;
+        })(),
+    ),
+  );
   // Swap the resting border for a brand-green focus ring (and suppress the orange OS-accent UA
   // outline) while the code field is focused on web.
   const [isInputFocused, setInputFocused] = useState(false);
@@ -375,16 +681,34 @@ function PhoneOtpScreen() {
       const currentAccessToken = String(currentSession.access_token);
 
       // #3670 / #4417: while a server switch is on, a first phone may ask
-      // "confirm it's you" first. Step 1 runs in the hook's sheet, then the
-      // same phone sign-in goes again with the proof. Twice at most; the
-      // proof lives only in this call.
+      // "confirm it's you" first. On web, if the entry gate already holds a
+      // LINE proof for this account, send it on the first attempt (one SMS).
+      // Otherwise Step 1 runs in the hook's sheet (never offering web LINE on
+      // demand after the SMS), then the same phone sign-in goes again with the
+      // proof. Twice at most; the proof lives only in this call.
+      const initiatingScope =
+        resolveMobileSessionAccountScope(initiatingIdentity);
+      const currentScope = resolveMobileSessionAccountScope(
+        resolveMobileSessionIdentity(currentSession),
+      );
+      const proofKey =
+        Platform.OS === "web" &&
+        initiatingScope &&
+        currentScope === initiatingScope
+          ? phoneAddProofKey(initiatingScope)
+          : null;
+      const initialHeldProof = proofKey ? getHeldLineProof(proofKey) : null;
       let linked: { mobile?: string } | null = null;
-      let reauthProof: string | undefined;
+      let reauthProof: string | undefined = initialHeldProof ?? undefined;
+      let sentHeldProof = initialHeldProof !== null;
       for (let round = 0; linked === null; round += 1) {
         let accessToken = currentAccessToken;
         if (round > 0) {
           const again = await store.getSession();
-          if (!again || !mobileSessionMatchesIdentity(again, initiatingIdentity)) {
+          if (
+            !again ||
+            !mobileSessionMatchesIdentity(again, initiatingIdentity)
+          ) {
             throw new PhoneLinkError("SESSION_REAUTH_REQUIRED");
           }
           accessToken = String(again.access_token);
@@ -397,6 +721,24 @@ function PhoneOtpScreen() {
             ...(reauthProof ? { reauthProof } : {}),
           });
         } catch (linkError) {
+          // #3670 s3c-1b Part 3: a post-spend 500 after sending a held web
+          // proof spent that proof on the server — return to the entry gate,
+          // never to support. Pre-spend failures (409, network, 503) leave the
+          // held proof intact for retry within its 9.5-minute life.
+          if (
+            sentHeldProof &&
+            linkError instanceof PhoneLinkError &&
+            linkError.status === 500
+          ) {
+            dropHeldLineProof();
+            if (initiatingScope) {
+              requestPhoneAddLineGate(initiatingScope, { expired: true });
+            }
+            clearProfilePhoneAttempt();
+            playHaptic("saveFailed");
+            router.replace("/profile/verify-phone");
+            return;
+          }
           if (
             !(linkError instanceof PhoneLinkError) ||
             (linkError.code !== "ADD_PHONE_PROOF_REQUIRED" &&
@@ -404,6 +746,62 @@ function PhoneOtpScreen() {
             round >= 2
           ) {
             throw linkError;
+          }
+          // #3670 s3c-1b Part 3: web LINE is confirm-first only, never on
+          // demand after the SMS. Return to the entry gate if a held proof was
+          // refused, or if the server requires proof for a web LINE member
+          // whose gate was bypassed (stale phone, failed entry fetch, or proof
+          // aged past 9.5m before OTP confirm).
+          if (linkError.code === "ADD_PHONE_PROOF_REQUIRED") {
+            let routeToLineGate = sentHeldProof;
+            if (
+              !routeToLineGate &&
+              round === 0 &&
+              Platform.OS === "web" &&
+              initiatingScope &&
+              isWebLinePhoneGateEnvironment()
+            ) {
+              try {
+                const methods = await fetchStepUpMethods({
+                  apiUrl: env.apiUrl,
+                  backendAccessToken: accessToken,
+                });
+                const liveAfterMethods = await store.getSession();
+                if (
+                  !liveAfterMethods ||
+                  !mobileSessionMatchesIdentity(
+                    liveAfterMethods,
+                    initiatingIdentity,
+                  )
+                ) {
+                  throw new PhoneLinkError("SESSION_REAUTH_REQUIRED");
+                }
+                routeToLineGate = methods.includes("line");
+              } catch (methodsError) {
+                if (
+                  methodsError instanceof PhoneLinkError &&
+                  methodsError.code === "SESSION_REAUTH_REQUIRED"
+                ) {
+                  throw methodsError;
+                }
+                routeToLineGate = false;
+              }
+            }
+            if (routeToLineGate) {
+              dropHeldLineProof();
+              if (initiatingScope) {
+                requestPhoneAddLineGate(initiatingScope, {
+                  expired: sentHeldProof || hadHeldProofOnMountRef.current,
+                });
+              }
+              clearProfilePhoneAttempt();
+              playHaptic("saveFailed");
+              router.replace("/profile/verify-phone");
+              return;
+            }
+          }
+          if (sentHeldProof) {
+            dropHeldLineProof();
           }
           const proof = await stepUp.requestProof({
             again: reauthProof !== undefined,
@@ -413,9 +811,13 @@ function PhoneOtpScreen() {
           // Closed, or the page went (the hook answers null): nothing was linked.
           if (!proof) return;
           reauthProof = proof;
+          sentHeldProof = false;
         }
       }
       if (!linked) throw new PhoneLinkError("PHONE_LINK_FAILED");
+      if (sentHeldProof) {
+        dropHeldLineProof();
+      }
       const sessionAfterLink = await store.getSession();
       if (
         !sessionAfterLink ||
@@ -474,10 +876,7 @@ function PhoneOtpScreen() {
 
   if (!ownedAttempt) {
     return (
-      <PhoneSubPage
-        onExit={clearProfilePhoneAttempt}
-        title={tc("Verify Phone")}
-      >
+      <PhoneSubPage onExit={exitPhoneFlow} title={tc("Verify Phone")}>
         <Text style={styles.title}>{tc("Verification Code")}</Text>
         <View style={styles.copyBlock}>
           <Text
@@ -497,7 +896,7 @@ function PhoneOtpScreen() {
   }
 
   return (
-    <PhoneSubPage onExit={clearProfilePhoneAttempt} title={tc("Verify Phone")}>
+    <PhoneSubPage onExit={exitPhoneFlow} title={tc("Verify Phone")}>
       <Text style={styles.title}>{tc("Verification Code")}</Text>
       <View style={styles.copyBlock}>
         <Text style={styles.sectionTitle}>{tc("Enter the code we sent")}</Text>
@@ -663,6 +1062,36 @@ function createProfilePhoneScreenStyles(colors: ThemeColors) {
     stepLine: {
       backgroundColor: colors.border,
       height: 1,
+    },
+    gateCard: {
+      backgroundColor: pickThemed(colors, "#F3FBF8", colors.primarySoft),
+      borderColor: colors.border,
+      borderRadius: radii.md,
+      borderWidth: 1,
+      gap: spacing.sm,
+      padding: spacing.md,
+    },
+    gateAction: {
+      alignItems: "center",
+      alignSelf: "flex-start",
+      backgroundColor: colors.primary,
+      borderRadius: radii.chip,
+      justifyContent: "center",
+      minHeight: 44,
+      paddingHorizontal: spacing.lg,
+    },
+    gateConfirmedCard: {
+      backgroundColor: pickThemed(colors, "#F3FBF8", colors.primarySoft),
+      borderColor: colors.primary,
+      borderRadius: radii.md,
+      borderWidth: 1,
+      padding: spacing.md,
+    },
+    gateConfirmedText: {
+      color: colors.primaryDark,
+      fontFamily: typography.family,
+      fontSize: typography.body,
+      fontWeight: "700",
     },
     inputGroup: {
       gap: spacing.xs,

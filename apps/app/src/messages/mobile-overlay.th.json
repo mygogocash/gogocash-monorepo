@@ -2287,5 +2287,7 @@
   "mobilePdpaExportEmailUnconfirmed": "เราไม่สามารถยืนยันได้ว่าส่งอีเมลไฟล์ข้อมูลของคุณแล้ว โปรดตรวจสอบกล่องจดหมายและโฟลเดอร์สแปม คุณขอใหม่ได้อีกครั้งหลังจาก 24 ชั่วโมง",
   "maintenanceWritesPausedNotice": "GoGoCash กำลังย้ายไปใช้ระบบที่เร็วขึ้น คุณยังเลือกดูได้ตามปกติ แต่การบันทึกการเปลี่ยนแปลงและการเข้าสู่ระบบจะหยุดชั่วคราว โปรดลองใหม่อีกครั้งในอีกสักครู่",
   "stepUpOpeningLine": "กำลังเปิด LINE",
-  "stepUpLineOpenExternalBrowser": "เปิด GoGoCash ใน Safari หรือ Chrome เพื่อยืนยันตัวตนด้วย LINE"
+  "stepUpLineOpenExternalBrowser": "เปิด GoGoCash ใน Safari หรือ Chrome เพื่อยืนยันตัวตนด้วย LINE",
+  "stepUpLineGateExpired": "การยืนยันนี้หมดอายุแล้ว กรุณาเริ่มต้นใหม่",
+  "stepUpLineGateConfirmed": "ยืนยันด้วย LINE แล้ว เพิ่มเบอร์โทรของคุณได้เลย"
 }
