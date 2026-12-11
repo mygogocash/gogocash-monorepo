@@ -3,8 +3,10 @@ import {
   REWARDED_ADS_ENABLED_ENV,
   REWARDED_ADS_POINTS_ENV,
   isRewardedAdsEnabled,
+  parseRewardedAdUnitAllowlist,
   parseRewardedAdsDailyCap,
   parseRewardedAdsPoints,
+  rewardedAdUnitKey,
 } from './rewarded-ads-enabled';
 
 describe('rewarded ads kill switch', () => {
@@ -30,5 +32,39 @@ describe('rewarded ads kill switch', () => {
     expect(
       parseRewardedAdsDailyCap({ REWARDED_ADS_DAILY_CAP: 'abc' }),
     ).toBeNull();
+  });
+});
+
+describe('rewarded ad unit allowlist', () => {
+  // The console shows `ca-app-pub-<publisher>/<unit>`; the SSV callback sends
+  // only `<unit>` (developers.google.com/admob/ios/ssv).
+  it('keys a console id and a bare callback id the same way', () => {
+    expect(rewardedAdUnitKey('ca-app-pub-5764948750549562/9016380623')).toBe(
+      '9016380623',
+    );
+    expect(rewardedAdUnitKey(' 9016380623 ')).toBe('9016380623');
+    expect(rewardedAdUnitKey('')).toBe('');
+  });
+
+  it('stores both forms as keys and leaves an unset list empty', () => {
+    expect([
+      ...parseRewardedAdUnitAllowlist({
+        ADMOB_REWARDED_AD_UNIT_IDS:
+          'ca-app-pub-5764948750549562/9016380623, 6198877100,',
+      }),
+    ]).toEqual(['9016380623', '6198877100']);
+    expect(parseRewardedAdUnitAllowlist({}).size).toBe(0);
+    expect(
+      parseRewardedAdUnitAllowlist({ ADMOB_REWARDED_AD_UNIT_IDS: ' , ' }).size,
+    ).toBe(0);
+  });
+
+  it('keeps a malformed entry whole, so a typo still turns the check on', () => {
+    const allowlist = parseRewardedAdUnitAllowlist({
+      ADMOB_REWARDED_AD_UNIT_IDS: 'ca-app-pub-5764948750549562/',
+    });
+    expect([...allowlist]).toEqual(['ca-app-pub-5764948750549562/']);
+    // A callback with no ad_unit keys to '' and must never match.
+    expect(allowlist.has(rewardedAdUnitKey(''))).toBe(false);
   });
 });
