@@ -5,7 +5,7 @@ import {
 } from "@mobile/theme/icons";
 import { Text, TextInput } from "@mobile/theme/AppText";
 import type { ReactNode } from "react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Platform,
   Pressable,
@@ -223,14 +223,19 @@ function PhoneNumberScreen() {
   const [isSubmitting, setSubmitting] = useState(false);
   const sessionSnapshot = useMobileSessionSnapshot();
   const snapshotIdentity = resolveMobileSessionIdentity(sessionSnapshot);
-  const formOwnerRef = useRef(snapshotIdentity);
-  if (!formOwnerRef.current && snapshotIdentity) {
-    formOwnerRef.current = snapshotIdentity;
+  const [latchedOwner, setLatchedOwner] = useState(snapshotIdentity);
+  const formOwner = latchedOwner ?? snapshotIdentity;
+  if (!latchedOwner && snapshotIdentity) {
+    setLatchedOwner(snapshotIdentity);
   }
+  const formOwnerRef = useRef(formOwner);
+  useEffect(() => {
+    formOwnerRef.current = formOwner;
+  }, [formOwner]);
   const env = getMobileEnv();
   const requiresFormOwner = env.accountDataSource === "backend";
-  const formReady = !requiresFormOwner || Boolean(formOwnerRef.current);
-  const ownerScope = resolveMobileSessionAccountScope(formOwnerRef.current);
+  const formReady = !requiresFormOwner || Boolean(formOwner);
+  const ownerScope = resolveMobileSessionAccountScope(formOwner);
   const accountHasPhone =
     toAccountPhoneE164(resolveProfilePhone(sessionSnapshot)) !== "";
   const webLineGateEligible =
@@ -289,100 +294,103 @@ function PhoneNumberScreen() {
     };
   }, []);
 
-  const openEntryGateSheet = async (again: boolean) => {
-    if (sheetOpenRef.current) return;
-    sheetOpenRef.current = true;
-    try {
-      const proof = await stepUpRequestProofRef.current({
-        again,
-        purpose: "phone_add",
-        support: false,
-        webLine: PHONE_ADD_WEB_LINE,
-      });
-      if (!mountedRef.current || !proof) return;
-      const store = await getSharedSessionStore();
-      const liveSession = await store?.getSession();
-      if (!mountedRef.current) return;
-      const ownerIdentity = formOwnerRef.current;
-      if (
-        !ownerIdentity ||
-        !liveSession ||
-        !mobileSessionMatchesIdentity(liveSession, ownerIdentity) ||
-        !hasUsableMobileSessionToken(liveSession, env.accountDataSource)
-      ) {
-        dropHeldLineProof();
-        return;
-      }
-      const liveScope = resolveMobileSessionAccountScope(
-        resolveMobileSessionIdentity(liveSession),
-      );
-      const liveKey = phoneAddProofKey(liveScope);
-      if (!liveKey || !liveScope) return;
-      if (getHeldLineProof(liveKey) === proof) {
-        if (!isHeldLineProofFreshForSms(liveKey)) {
+  const openEntryGateSheet = useCallback(
+    async (again: boolean) => {
+      if (sheetOpenRef.current) return;
+      sheetOpenRef.current = true;
+      try {
+        const proof = await stepUpRequestProofRef.current({
+          again,
+          purpose: "phone_add",
+          support: false,
+          webLine: PHONE_ADD_WEB_LINE,
+        });
+        if (!mountedRef.current || !proof) return;
+        const store = await getSharedSessionStore();
+        const liveSession = await store?.getSession();
+        if (!mountedRef.current) return;
+        const ownerIdentity = formOwnerRef.current;
+        if (
+          !ownerIdentity ||
+          !liveSession ||
+          !mobileSessionMatchesIdentity(liveSession, ownerIdentity) ||
+          !hasUsableMobileSessionToken(liveSession, env.accountDataSource)
+        ) {
           dropHeldLineProof();
-          consumedGateRef.current = { expired: true, ownerScope: liveScope };
-          setGateExpired(true);
-          setGateTick((tick) => tick + 1);
           return;
         }
-        setConfirmedInline(false);
-      } else {
-        holdLineProof(liveKey, proof);
-        setConfirmedInline(true);
+        const liveScope = resolveMobileSessionAccountScope(
+          resolveMobileSessionIdentity(liveSession),
+        );
+        const liveKey = phoneAddProofKey(liveScope);
+        if (!liveKey || !liveScope) return;
+        if (getHeldLineProof(liveKey) === proof) {
+          if (!isHeldLineProofFreshForSms(liveKey)) {
+            dropHeldLineProof();
+            consumedGateRef.current = { expired: true, ownerScope: liveScope };
+            setGateExpired(true);
+            setGateTick((tick) => tick + 1);
+            return;
+          }
+          setConfirmedInline(false);
+        } else {
+          holdLineProof(liveKey, proof);
+          setConfirmedInline(true);
+        }
+        consumedGateRef.current = null;
+        clearPhoneAddLineGate();
+        setHadFreshProof(true);
+        setGateExpired(false);
+        setGateTick((tick) => tick + 1);
+      } catch {
+        // Fail closed if session lookup rejects while settling the sheet.
+      } finally {
+        sheetOpenRef.current = false;
       }
-      consumedGateRef.current = null;
-      clearPhoneAddLineGate();
-      setHadFreshProof(true);
-      setGateExpired(false);
-      setGateTick((tick) => tick + 1);
-    } catch {
-      // Fail closed if session lookup rejects while settling the sheet.
-    } finally {
-      sheetOpenRef.current = false;
-    }
-  };
+    },
+    [env.accountDataSource],
+  );
 
   useEffect(() => {
-    if (!webLineGateEligible) {
-      setGateStatus("not-required");
-      return;
-    }
-    if (!ownerScope) {
-      setGateStatus(formReady ? "not-required" : "checking");
-      return;
-    }
-    const key = phoneAddProofKey(ownerScope);
-    if (key && isHeldLineProofFreshForSms(key)) {
-      consumedGateRef.current = null;
-      clearPhoneAddLineGate();
-      setHadFreshProof(true);
-      setGateExpired(false);
-      setGateStatus("required");
-      return;
-    }
-    if (key && getHeldLineProof(key)) {
-      // Proof aged past the 3-minute SMS send window: latch expired state before
-      // clearing module memory so StrictMode double-effects keep the gate locked.
-      consumedGateRef.current = { expired: true, ownerScope };
-      dropHeldLineProof();
-      setGateExpired(true);
-      setGateStatus("required");
-      return;
-    }
-    if (consumedGateRef.current?.ownerScope === ownerScope) {
-      setGateExpired(consumedGateRef.current.expired);
-      setGateStatus("required");
-      return;
-    }
-    const forcedGate = peekPhoneAddLineGate(ownerScope);
-    if (accountHasPhone && !forcedGate) {
-      setGateStatus("not-required");
-      return;
-    }
     let cancelled = false;
-    setGateStatus("checking");
-    void (async () => {
+    const syncGate = async () => {
+      if (!webLineGateEligible) {
+        setGateStatus("not-required");
+        return;
+      }
+      if (!ownerScope) {
+        setGateStatus(formReady ? "not-required" : "checking");
+        return;
+      }
+      const key = phoneAddProofKey(ownerScope);
+      if (key && isHeldLineProofFreshForSms(key)) {
+        consumedGateRef.current = null;
+        clearPhoneAddLineGate();
+        setHadFreshProof(true);
+        setGateExpired(false);
+        setGateStatus("required");
+        return;
+      }
+      if (key && getHeldLineProof(key)) {
+        // Proof aged past the 3-minute SMS send window: latch expired state before
+        // clearing module memory so StrictMode double-effects keep the gate locked.
+        consumedGateRef.current = { expired: true, ownerScope };
+        dropHeldLineProof();
+        setGateExpired(true);
+        setGateStatus("required");
+        return;
+      }
+      if (consumedGateRef.current?.ownerScope === ownerScope) {
+        setGateExpired(consumedGateRef.current.expired);
+        setGateStatus("required");
+        return;
+      }
+      const forcedGate = peekPhoneAddLineGate(ownerScope);
+      if (accountHasPhone && !forcedGate) {
+        setGateStatus("not-required");
+        return;
+      }
+      setGateStatus("checking");
       try {
         const store = await getSharedSessionStore();
         const liveSession = await store?.getSession();
@@ -452,7 +460,8 @@ function PhoneNumberScreen() {
           }
         }
       }
-    })();
+    };
+    void syncGate();
     return () => {
       cancelled = true;
     };
@@ -461,6 +470,7 @@ function PhoneNumberScreen() {
     env.accountDataSource,
     env.apiUrl,
     formReady,
+    openEntryGateSheet,
     ownerScope,
     webLineGateEligible,
   ]);
