@@ -28,6 +28,8 @@ import type {
   ConfirmPhoneOtpOptions,
   PhoneOtpConfirmation,
 } from "@mobile/auth/firebasePhoneAuth";
+import { LineLoginRedirectStartedError } from "@mobile/auth/lineLogin";
+import { LineProofStartError } from "@mobile/auth/lineProofFlow";
 import { NativeLineNotConfiguredError } from "@mobile/auth/nativeLineAuth";
 import { PHONE_CHANGE_ERROR_COPY } from "@mobile/auth/phoneLink";
 import type { AccountDataSource } from "@mobile/auth/routeGuard";
@@ -69,7 +71,7 @@ export type StepUpMethods =
   | { kind: "failed"; message: string };
 
 export type StepUpOutcome =
-  | { ok: true; proof?: string }
+  | { ok: true; proof?: string; redirecting?: boolean }
   | {
       ok: false;
       /** English catalogue copy; the sheet shows it through tc(). "" says nothing. */
@@ -115,6 +117,12 @@ export type AddSignInStepUpFlowDeps = {
   owner: MobileSessionIdentity;
   getStore(): Promise<Pick<MobileSessionStore, "getSession"> | null>;
   isMethodSupported(method: StepUpMethod): boolean;
+  /**
+   * #3670 s3c-1b: true only in LINE's own in-app browser when web LINE would
+   * otherwise be supported for this add and origin, so the sheet offers the
+   * external-browser breakout instead of hiding LINE.
+   */
+  canOpenLineInExternalBrowser?: () => boolean;
   /** A Firebase password sign-in made now. */
   signInWithEmail(
     email: string,
@@ -223,6 +231,9 @@ export function createAddSignInStepUpFlow(
   let phoneIdToken = "";
   // #3670: LINE is the only way the sheet shows now (set by loadMethods).
   let onlyLine = false;
+  // #3670 s3c-1b: once web LINE starts leaving the page, a second call must
+  // never restart beginLineProofConfirm (which clears the pending marker).
+  let lineRedirecting = false;
 
   /**
    * #3670: where LINE is the member's only way, a LINE attempt that a new tap
@@ -272,19 +283,23 @@ export function createAddSignInStepUpFlow(
           (method) =>
             // A first phone never proves with a phone (the API does not list it there either).
             (deps.purpose !== "phone_add" || method !== "phone_code") &&
-            // #3670 s3b: LINE runs only through the phone apps' LINE SDK. Where
-            // it cannot run (the web, a build without the SDK) it counts as no
-            // way, so a LINE-only member keeps the support path, as before s3b.
-            (method !== "line" || deps.isMethodSupported("line")),
+            // #3670 s3b/s3c-1b: LINE stays listed when it runs here, or when
+            // LINE's own in-app browser can break out to Safari/Chrome. Where
+            // it cannot run (an alias host, unset proof id, no webLine opt-in,
+            // disallowed purpose, or a phone build without LINE's SDK) it
+            // counts as no way so a LINE-only member keeps the support path.
+            (method !== "line" ||
+              deps.isMethodSupported("line") ||
+              deps.canOpenLineInExternalBrowser?.() === true),
         );
         if (listed.length === 0) return { kind: "support" };
         const here = listed.filter((method) => deps.isMethodSupported(method));
         onlyLine = here.length === 1 && here[0] === "line";
         if (here.length > 0) return { kind: "methods", methods: here };
-        // #3670 s3a: a member's way that runs on another surface says where.
+        // #3670 s3a/s3c-1b: a member's way that runs on another surface says where.
         const elsewhere = listed.find(
           (method): method is StepUpElsewhereMethod =>
-            method === "minipay" || method === "telegram",
+            method === "minipay" || method === "telegram" || method === "line",
         );
         return elsewhere ? { elsewhere, kind: "notHere" } : { kind: "notHere" };
       } catch (error) {
@@ -414,6 +429,9 @@ export function createAddSignInStepUpFlow(
     },
 
     async confirmWithLine() {
+      if (lineRedirecting) {
+        return { ok: true, redirecting: true };
+      }
       try {
         // The account first: LINE's login never opens for another one.
         await liveSession();
@@ -437,6 +455,19 @@ export function createAddSignInStepUpFlow(
           void deps.releaseLine();
         }
       } catch (error) {
+        // #3670 s3c-1b: on the web, `beginLineProofConfirm` leaves the page for
+        // LINE via `LineLoginRedirectStartedError`. This is not an error.
+        if (error instanceof LineLoginRedirectStartedError) {
+          lineRedirecting = true;
+          return { ok: true, redirecting: true };
+        }
+        if (error instanceof LineProofStartError) {
+          const message =
+            error.reason === "not-configured" || error.reason === "purpose"
+              ? STEP_UP_ERROR_COPY.PROOF_METHOD_NOT_AVAILABLE
+              : STEP_UP_ERROR_COPY.AUTH_SERVICE_UNAVAILABLE;
+          return lineFailure({ message, ok: false });
+        }
         if (error instanceof StepUpError) {
           const outcome = failure(error);
           return LINE_DEAD_END_CODES.has(error.code)

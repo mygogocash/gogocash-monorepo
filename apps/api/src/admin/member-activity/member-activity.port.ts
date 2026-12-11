@@ -22,7 +22,7 @@
  * missing row for a database that is down. No method logs.
  */
 import type { AdminCountrySet } from '../scope/admin-geo-scope';
-import type { MemberActivityType } from './member-activity.types';
+import type { MemberActivityCoreType } from './member-activity.types';
 
 /** The kind of record an event type is read from. */
 export type MemberActivitySource =
@@ -36,7 +36,7 @@ export type MemberActivitySource =
  */
 export const MEMBER_ACTIVITY_EVENT_READS: Readonly<
   Record<
-    MemberActivityType,
+    MemberActivityCoreType,
     { source: MemberActivitySource; timeField: string }
   >
 > = Object.freeze({
@@ -71,7 +71,7 @@ export type MemberActivityFeeRate = { system?: unknown; max_cap?: unknown };
 
 /** One event type's read for one member. */
 export type MemberActivityEventQuery = {
-  type: MemberActivityType;
+  type: MemberActivityCoreType;
   /** The member, 24 hex characters in lower case. */
   memberId: string;
   /** The first instant kept, when the range has a start. */

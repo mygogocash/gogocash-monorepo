@@ -33,6 +33,9 @@ import type { FrameIconName } from "./frameIcons";
  * To check (#3133); they shipped after the 24 Oct drawing, as Conversion
  * Management tabs. Unclaimed sits under Conversions To check after Held
  * conversions (#3108), matching the classic Conversion Management tab.
+ * Inbox overview and Money overview lead their sections (the founder, 10 Dec
+ * 2026: each big section opens on its own dashboard); both are hidden, and
+ * their routes render nothing, while the section-overview piece is off.
  *
  * Permissions are not copied here: `visibleFrameSections` asks the sidebar's
  * own entry for each path, and the route guard for the pages the sidebar hides.
@@ -82,6 +85,9 @@ export const FRAME_SECTIONS: readonly FrameNavSection[] = [
     groups: [
       {
         items: [
+          // Each section's overview leads it (founder, 10 Dec 2026), behind
+          // section-overview (PIECE_GATED_PATHS).
+          { label: "Inbox overview", path: "/inbox", icon: "chart" },
           { label: "Customer inbox", path: "/customer-inbox", icon: "chat" },
         ],
       },
@@ -92,6 +98,10 @@ export const FRAME_SECTIONS: readonly FrameNavSection[] = [
     label: "Money",
     icon: "wallet",
     groups: [
+      {
+        // Untitled, so the breadcrumb reads Money › Money overview.
+        items: [{ label: "Money overview", path: "/money", icon: "chart" }],
+      },
       {
         title: "Money out",
         items: [
@@ -200,6 +210,12 @@ export const FRAME_SECTIONS: readonly FrameNavSection[] = [
         title: "Accounts",
         items: [
           { label: "GoGoCash users", path: "/users", icon: "user" },
+          {
+            // Founder, 10 Dec 2026: members waiting for their account deletion.
+            label: "Deletion requests",
+            path: "/users/deletion-requests",
+            icon: "clock",
+          },
           {
             label: "MyCashback users",
             path: "/users/mycashback",
@@ -508,10 +524,12 @@ function frameGate(path: string): NavSubItem {
  * while the piece is off, so the line is hidden until it is on (#5128).
  */
 const PIECE_GATED_PATHS: Readonly<
-  Record<string, "quest-tasks" | "quest-home">
+  Record<string, "quest-tasks" | "quest-home" | "section-overview">
 > = {
   "/quest/tasks": "quest-tasks",
   "/quest/home": "quest-home",
+  "/inbox": "section-overview",
+  "/money": "section-overview",
 };
 
 /**
@@ -680,27 +698,48 @@ export function resolveFrameLocation(
 }
 
 /**
+ * One breadcrumb: its words, and the page it opens when it has one. `current`
+ * says whether it is the page you are on; left out, the last crumb is.
+ */
+export type FrameCrumb = { label: string; href?: string; current?: boolean };
+
+/**
  * The breadcrumb for a menu location: section, group, then the page. An
  * untitled group, or one named like its section, adds no crumb of its own
  * ("Home › Platform dashboard", "Brands › Create brand").
+ *
+ * Each crumb names the page it opens, so the trail is a way back up the menu
+ * (founder, 10 Dec 2026): the section and the group open their first page, as
+ * the menu in `location` lists it, and the page opens itself. Resolve the
+ * location from `visibleFrameSections`, so a crumb only opens a page the
+ * admin's own menu shows.
  */
-export function frameBreadcrumbTrail(location: FrameLocation | null): string[] {
+export function frameBreadcrumbCrumbs(
+  location: FrameLocation | null,
+): FrameCrumb[] {
   if (!location) return [];
   const { section, group, item } = location;
-  const crumbs = [
-    section.label,
-    ...(group.title ? [group.title] : []),
-    item.label,
+  const crumbs: FrameCrumb[] = [
+    { label: section.label, href: section.groups[0]?.items[0]?.path },
+    ...(group.title
+      ? [{ label: group.title, href: group.items[0]?.path }]
+      : []),
+    { label: item.label, href: item.path },
   ];
   // A crumb that only repeats the one before it adds nothing: Brands › Brands,
-  // Quest › Quests › Quest list (#5705 P2-13).
-  const kept: string[] = [];
+  // Quest › Quests › Quest list (#5705 P2-13). The crumb kept opens its own
+  // page: Quest opens the section's first page.
+  const kept: FrameCrumb[] = [];
   for (const crumb of crumbs) {
-    if (kept.length === 0 || !repeats(kept[kept.length - 1], crumb)) {
-      kept.push(crumb);
-    }
+    const before = kept[kept.length - 1];
+    if (!before || !repeats(before.label, crumb.label)) kept.push(crumb);
   }
   return kept;
+}
+
+/** The breadcrumb's words alone: `frameBreadcrumbCrumbs` without the pages. */
+export function frameBreadcrumbTrail(location: FrameLocation | null): string[] {
+  return frameBreadcrumbCrumbs(location).map((crumb) => crumb.label);
 }
 
 /** The same word, ignoring case and a plural s. */

@@ -167,6 +167,7 @@ export function CustomerGoGoTrackScreen({
       <GoGoTrackMerchantGuide
         catalogStatus={board.catalogStatus}
         evidenceBody={board.evidenceBody}
+        logoUrl={merchant?.logoUrl}
         mark={merchantMark(merchantName)}
         merchantName={merchantName}
         onBack={() => router.replace("/gototrack" as never)}

@@ -10,6 +10,7 @@ import { FRAME_ICON_PATHS } from "./frameIcons";
 import {
   FRAME_SECTIONS,
   dockSections,
+  frameBreadcrumbCrumbs,
   frameBreadcrumbTrail,
   frameContentShell,
   frameSubPageCrumb,
@@ -98,17 +99,19 @@ describe("FRAME_SECTIONS > coverage", () => {
     expect(new Set(paths).size).toBe(paths.length);
   });
 
-  it("lists 83 pages: the 82 after #3133 plus Unclaimed (#3108)", () => {
-    expect(labels(FRAME_SECTIONS)).toHaveLength(83);
+  it("lists 86 pages: the 82 after #3133, Unclaimed (#3108), the Inbox and Money overviews and Deletion requests (founder, 10 Dec 2026)", () => {
+    expect(labels(FRAME_SECTIONS)).toHaveLength(86);
   });
 
-  it("no item opens a blank page but Cash flow, Quest home and Quest tasks (piece-off stubs; #4354 / #4250)", () => {
+  it("no item opens a blank page but the two section overviews, Cash flow, Quest home and Quest tasks (piece-off stubs; #4354 / #4250; founder, 10 Dec 2026)", () => {
     const files = new Map(appPageFiles());
     const blank = framePaths(FRAME_SECTIONS).filter((path) => {
       const file = files.get(path.split("?")[0]);
       return file ? /\breturn null;/.test(readFileSync(file, "utf8")) : false;
     });
     expect(blank).toEqual([
+      "/inbox",
+      "/money",
       "/transactions/cash-flow",
       "/quest/home",
       "/quest/tasks",
@@ -164,10 +167,15 @@ describe("FRAME_SECTIONS > follows the tab 9 menu drawing (MenuBars.dc.html, 24 
           ],
         ],
       ],
-      ["inbox", [[null, ["Customer inbox"]]]],
+      // Each section overview is its section's first line, in an untitled
+      // group of its own where the section's groups have titles (founder,
+      // 10 Dec 2026: "each big module ... should have their own dashboard and
+      // make it as default").
+      ["inbox", [[null, ["Inbox overview", "Customer inbox"]]]],
       [
         "money",
         [
+          [null, ["Money overview"]],
           [
             "Money out",
             [
@@ -209,7 +217,15 @@ describe("FRAME_SECTIONS > follows the tab 9 menu drawing (MenuBars.dc.html, 24 
       [
         "members",
         [
-          ["Accounts", ["GoGoCash users", "MyCashback users", "Credit score"]],
+          [
+            "Accounts",
+            [
+              "GoGoCash users",
+              "Deletion requests",
+              "MyCashback users",
+              "Credit score",
+            ],
+          ],
           ["Plans", ["Membership", "Subscription", "GoGoPass"]],
           ["Access", ["Product access"]],
         ],
@@ -430,6 +446,59 @@ describe("visibleFrameSections > Cash flow and Quest home follow their pieces", 
     vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,quest-home");
     expect(visiblePaths()).toContain("/quest/home");
     expect(visiblePaths()).not.toContain("/transactions/cash-flow");
+  });
+});
+
+describe("visibleFrameSections > the section overviews follow their piece (founder, 10 Dec 2026)", () => {
+  const visibleLabels = (can: (p: Permission) => boolean = allowAll) =>
+    labels(visibleFrameSections(can, "superadmin"));
+
+  it("given the production mix > then neither overview shows, so no blank page opens", () => {
+    vi.stubEnv(
+      "NEXT_PUBLIC_ADMIN_DESIGN_MIX",
+      "frame,auth,errors,account,admin-users",
+    );
+    expect(visibleLabels()).not.toContain("Money overview");
+    expect(visibleLabels()).not.toContain("Inbox overview");
+    expect(visibleLabels()).toContain("Withdraw requests");
+  });
+
+  it("given section-overview unset > then hidden too (fails closed)", () => {
+    expect(visibleLabels()).not.toContain("Money overview");
+    expect(visibleLabels()).not.toContain("Inbox overview");
+  });
+
+  it("given section-overview on > then each overview is the first line of its section", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,section-overview");
+    const sections = visibleFrameSections(allowAll, "superadmin");
+    const first = (key: string) =>
+      sections.find((s) => s.key === key)?.groups[0]?.items[0];
+    expect(first("money")).toEqual({
+      label: "Money overview",
+      path: "/money",
+      icon: "chart",
+    });
+    expect(first("inbox")).toEqual({
+      label: "Inbox overview",
+      path: "/inbox",
+      icon: "chart",
+    });
+  });
+
+  it("given section-overview on > then each overview needs the permission of the page whose numbers it shows", () => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,section-overview");
+    expect(visibleLabels((p) => p !== "withdraw:view")).not.toContain(
+      "Money overview",
+    );
+    expect(visibleLabels((p) => p !== "withdraw:view")).toContain(
+      "Inbox overview",
+    );
+    expect(visibleLabels((p) => p !== "inbox:view")).not.toContain(
+      "Inbox overview",
+    );
+    expect(visibleLabels((p) => p !== "inbox:view")).toContain(
+      "Money overview",
+    );
   });
 });
 
@@ -655,6 +724,11 @@ describe("frameBreadcrumbTrail", () => {
     expect(frameBreadcrumbTrail(location)).toEqual(["Brands", "Create brand"]);
   });
 
+  it("given Money overview, alone in an untitled group above Money out > then section and page (Money › Money overview), never under Money out (founder, 10 Dec 2026)", () => {
+    const location = resolveFrameLocation(FRAME_SECTIONS, "/money", "");
+    expect(frameBreadcrumbTrail(location)).toEqual(["Money", "Money overview"]);
+  });
+
   it("given a group with its own name > then section, group and page (Money › Money out › Withdraw requests)", () => {
     const location = resolveFrameLocation(FRAME_SECTIONS, "/withdraw", "");
     expect(frameBreadcrumbTrail(location)).toEqual([
@@ -691,6 +765,89 @@ describe("frameBreadcrumbTrail", () => {
 
   it("given no menu location > then no crumbs", () => {
     expect(frameBreadcrumbTrail(null)).toEqual([]);
+  });
+});
+
+/**
+ * The breadcrumb is a way back up the menu (founder, 10 Dec 2026: "this route
+ * path should be clickable to redirect"). A section or group crumb opens the
+ * first page of it the admin can open, as their menu lists it; the page's own
+ * crumb opens the page.
+ */
+describe("frameBreadcrumbCrumbs > each crumb names the page it opens", () => {
+  it("given Withdraw requests > then Money opens the section's first page: the Money overview while its piece is on, else Withdraw requests", () => {
+    // The admin's own menu, as the frame builds it: the Money overview (#8910)
+    // leads the section only while section-overview is on.
+    const withdrawRequests = () =>
+      frameBreadcrumbCrumbs(
+        resolveFrameLocation(
+          visibleFrameSections(allowAll, "superadmin"),
+          "/withdraw",
+          "",
+        ),
+      );
+    expect(withdrawRequests()).toEqual([
+      { label: "Money", href: "/withdraw" },
+      { label: "Money out", href: "/withdraw" },
+      { label: "Withdraw requests", href: "/withdraw" },
+    ]);
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,section-overview");
+    expect(withdrawRequests()).toEqual([
+      { label: "Money", href: "/money" },
+      { label: "Money out", href: "/withdraw" },
+      { label: "Withdraw requests", href: "/withdraw" },
+    ]);
+  });
+
+  it("given Fee structure > then Records and fees opens its own first page the menu shows, not the hidden Cash flow", () => {
+    const location = resolveFrameLocation(
+      visibleFrameSections(allowAll, "superadmin"),
+      "/fee",
+      "",
+    );
+    expect(frameBreadcrumbCrumbs(location)).toEqual([
+      { label: "Money", href: "/withdraw" },
+      { label: "Records and fees", href: "/transactions" },
+      { label: "Fee structure", href: "/fee" },
+    ]);
+  });
+
+  it("given an admin who cannot open Withdraw requests > then Money opens the first Money page they can open", () => {
+    const can = (permission: Permission) => permission !== "withdraw:view";
+    const location = resolveFrameLocation(
+      visibleFrameSections(can, "admin"),
+      "/referral-payouts",
+      "",
+    );
+    expect(frameBreadcrumbCrumbs(location)).toEqual([
+      { label: "Money", href: "/referral-payouts" },
+      { label: "Money out", href: "/referral-payouts" },
+      { label: "Referral payouts", href: "/referral-payouts" },
+    ]);
+  });
+
+  it("given Quest list, whose group repeats its section > then Quest opens the section's first page: Quest home while its piece is on, else the list", () => {
+    const questList = () =>
+      frameBreadcrumbCrumbs(
+        resolveFrameLocation(
+          visibleFrameSections(allowAll, "superadmin"),
+          "/quest",
+          "",
+        ),
+      );
+    expect(questList()).toEqual([
+      { label: "Quest", href: "/quest" },
+      { label: "Quest list", href: "/quest" },
+    ]);
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,quest-home");
+    expect(questList()).toEqual([
+      { label: "Quest", href: "/quest/home" },
+      { label: "Quest list", href: "/quest" },
+    ]);
+  });
+
+  it("given no menu location > then no crumbs", () => {
+    expect(frameBreadcrumbCrumbs(null)).toEqual([]);
   });
 });
 
@@ -799,7 +956,7 @@ describe("visibleFrameSections > uses the sidebar's own gates", () => {
       members()
         ?.groups.find((g) => g.title === "Accounts")
         ?.items.map((i) => i.path),
-    ).toEqual(["/users", "/users/mycashback"]);
+    ).toEqual(["/users", "/users/deletion-requests", "/users/mycashback"]);
   });
 });
 

@@ -434,4 +434,93 @@ describe("MemberActivityPage: an empty list and Clear filters (#5812 review M3, 
     expect(unfiltered).toEqual(["u1", { from: "2026-09-15", limit: 100 }]);
     expect(document.activeElement).not.toBe(document.body);
   });
+
+  it("GoGoPass billing events (#4069 S1d) > formats positive charge, negative refund, no amount on cancel, and never invents THB when currency is missing", async () => {
+    h.getMemberActivity.mockResolvedValue(
+      page([
+        event({
+          id: "gogopass_billing:b1:renewal",
+          type: "gogopass_renewal",
+          title: "GoGoPass renewed",
+          amount: 99,
+          currency: "THB",
+          status: null,
+          related_type: "gogopass_billing",
+          related_id: "b1",
+          detail: "App Store · gogopass_monthly",
+          occurred_at: at(2026, 10, 14, 10, 0),
+        }),
+        event({
+          id: "gogopass_billing:b2:refund",
+          type: "gogopass_refund",
+          title: "GoGoPass refunded",
+          amount: -99,
+          currency: "THB",
+          status: null,
+          related_type: "gogopass_billing",
+          related_id: "b2",
+          detail: "App Store · gogopass_monthly",
+          occurred_at: at(2026, 10, 13, 10, 0),
+        }),
+        event({
+          id: "gogopass_billing:b3:cancel",
+          type: "gogopass_cancel",
+          title: "GoGoPass cancelled",
+          amount: null,
+          currency: null,
+          status: null,
+          related_type: "gogopass_billing",
+          related_id: "b3",
+          detail: "App Store · gogopass_monthly · unsubscribe",
+          occurred_at: at(2026, 10, 12, 10, 0),
+        }),
+        event({
+          id: "gogopass_billing:b4:renewal",
+          type: "gogopass_renewal",
+          title: "GoGoPass renewed",
+          amount: 99,
+          currency: null,
+          status: null,
+          related_type: "gogopass_billing",
+          related_id: "b4",
+          detail: "Play Store",
+          occurred_at: at(2026, 10, 11, 10, 0),
+        }),
+      ]),
+    );
+    renderPage();
+    const list = await screen.findByRole("list");
+    expect(
+      within(list)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual([
+      "14/10/2026 · 10:00GoGoPass renewed · 99.00 THBApp Store · gogopass_monthly",
+      "13/10/2026 · 10:00GoGoPass refunded · -99.00 THBApp Store · gogopass_monthly",
+      "12/10/2026 · 10:00GoGoPass cancelledApp Store · gogopass_monthly · unsubscribe",
+      "11/10/2026 · 10:00GoGoPass renewedPlay Store",
+    ]);
+
+    fireEvent.change(screen.getByLabelText("Type"), {
+      target: { value: "GoGoPass" },
+    });
+    await waitFor(() =>
+      expect(h.getMemberActivity).toHaveBeenLastCalledWith("u1", {
+        types: [
+          "gogopass_initial",
+          "gogopass_renewal",
+          "gogopass_product_change",
+          "gogopass_cancel",
+          "gogopass_uncancel",
+          "gogopass_billing_issue",
+          "gogopass_expiration",
+          "gogopass_refund",
+          "gogopass_refund_reversed",
+          "gogopass_transfer",
+        ],
+        from: "2026-09-15",
+        limit: 100,
+      }),
+    );
+  });
 });

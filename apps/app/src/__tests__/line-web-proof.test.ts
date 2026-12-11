@@ -1,20 +1,25 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  clearLineProofMarker,
+  clearPhoneAddLineGate,
   dropHeldLineProof,
   getHeldLineProof,
   holdLineProof,
+  isHeldLineProofFreshForSms,
   LINE_PROOF_DEFAULT_RETURN_PATH,
   LINE_PROOF_HELD_MAX_MS,
   LINE_PROOF_MARKER_KEY,
   LINE_PROOF_MARKER_MAX_AGE_MS,
+  LINE_PROOF_SMS_WINDOW_MS,
   LINE_WEB_PROOF_PURPOSES,
   peekLineProofMarker,
+  peekPhoneAddLineGate,
+  requestPhoneAddLineGate,
   setLineProofPhase,
   setLineWebProofClocksForTests,
   spendLineProofMarker,
   startLineProofMarker,
-  clearLineProofMarker,
   type LineHeldProofKey,
 } from "@mobile/auth/lineWebProof";
 
@@ -185,6 +190,15 @@ describe("the pending marker", () => {
       JSON.stringify({ ...stored(), startedAt: "now" }),
     ],
     ["start time not finite", '{"v":1,"startedAt":1e999}'],
+    [
+      // Valid in every other field, so only the finite check can refuse it. JSON
+      // reads 1e999 as Infinity, and an Infinity start time would never expire.
+      "start time not finite on an otherwise valid record",
+      JSON.stringify(stored()).replace(
+        `"startedAt":${T0}`,
+        '"startedAt":1e999',
+      ),
+    ],
     ["an array", "[]"],
     ["null", "null"],
   ])(
@@ -422,5 +436,52 @@ describe("the held proof", () => {
     expect(
       [...Array(session.length).keys()].map((index) => session.key(index)),
     ).toEqual([]);
+  });
+
+  it("isHeldLineProofFreshForSms > allows SMS only inside 3 minutes on monotonic and date clocks while keeping the proof held until 9.5 minutes", () => {
+    expect(LINE_PROOF_SMS_WINDOW_MS).toBe(3 * 60_000);
+    holdLineProof(key, "proof-1");
+
+    clocks.mono += LINE_PROOF_SMS_WINDOW_MS - 1;
+    expect(isHeldLineProofFreshForSms(key)).toBe(true);
+
+    // At 3 minutes on monotonic clock: SMS is blocked, but an already-sent SMS
+    // can still finish linking because the held proof survives until 9.5m.
+    clocks.mono += 1;
+    expect(isHeldLineProofFreshForSms(key)).toBe(false);
+    expect(getHeldLineProof(key)).toBe("proof-1");
+
+    // Wrong owner / addId / purpose also returns false without dropping it.
+    holdLineProof(key, "proof-2");
+    expect(
+      isHeldLineProofFreshForSms({ ...key, ownerScope: "user-b" }),
+    ).toBe(false);
+    expect(isHeldLineProofFreshForSms(key)).toBe(true);
+
+    // Device date reaching 3 minutes blocks SMS even if monotonic clock stood still.
+    clocks.date += LINE_PROOF_SMS_WINDOW_MS;
+    expect(isHeldLineProofFreshForSms(key)).toBe(false);
+    expect(getHeldLineProof(key)).toBe("proof-2");
+
+    // Passing 9.5 minutes on either clock drops the held proof completely.
+    clocks.date += LINE_PROOF_HELD_MAX_MS - LINE_PROOF_SMS_WINDOW_MS;
+    expect(isHeldLineProofFreshForSms(key)).toBe(false);
+    expect(getHeldLineProof(key)).toBeNull();
+  });
+
+  it("requestPhoneAddLineGate > scopes the forced-gate flag to ownerScope and clears on dropHeldLineProof or clearPhoneAddLineGate", () => {
+    requestPhoneAddLineGate("user-a", { expired: true });
+    expect(peekPhoneAddLineGate("user-a")).toEqual({ expired: true });
+    expect(peekPhoneAddLineGate("user-b")).toBeNull();
+
+    clearPhoneAddLineGate();
+    expect(peekPhoneAddLineGate("user-a")).toBeNull();
+
+    requestPhoneAddLineGate("user-a", { expired: false });
+    expect(peekPhoneAddLineGate("user-a")).toEqual({ expired: false });
+    dropHeldLineProof();
+    expect(peekPhoneAddLineGate("user-a")).toBeNull();
+    expect(session.writes).toEqual([]);
+    expect(local.writes).toEqual([]);
   });
 });

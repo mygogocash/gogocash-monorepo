@@ -132,6 +132,8 @@ describe("resolveAdminDesignMix", () => {
       "errors",
       "account",
       "motion-extras",
+      "section-overview",
+      "classic-skin",
     ]);
     expect([...resolveAdminDesignMix("frame, withdraw")]).toEqual([
       "frame",
@@ -139,10 +141,10 @@ describe("resolveAdminDesignMix", () => {
     ]);
   });
 
-  it("given the registered pieces > then there are 91, all unique, lowercase kebab-case, and none is a reserved word", () => {
+  it("given the registered pieces > then there are 93, all unique, lowercase kebab-case, and none is a reserved word", () => {
     const pieces: string[] = [...ADMIN_DESIGN_MIX_PIECES];
-    expect(pieces).toHaveLength(91);
-    expect(new Set(pieces).size).toBe(91);
+    expect(pieces).toHaveLength(93);
+    expect(new Set(pieces).size).toBe(93);
     expect(pieces.filter((name) => !/^[a-z]+(-[a-z]+)*$/.test(name))).toEqual(
       [],
     );

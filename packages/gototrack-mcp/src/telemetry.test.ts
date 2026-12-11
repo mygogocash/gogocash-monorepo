@@ -121,7 +121,10 @@ describe('setupGototrackMcpAnalytics', () => {
         _server: unknown,
         _posthog: PostHog,
         _options?: MCPAnalyticsOptions,
-      ) => ({ capture: async () => undefined }),
+      ) => ({
+        capture: async () => undefined,
+        flush: async () => undefined,
+      }),
     );
 
     const analytics = setupGototrackMcpAnalytics(
@@ -144,7 +147,10 @@ describe('setupGototrackMcpAnalytics', () => {
         _server: unknown,
         _posthog: PostHog,
         _options?: MCPAnalyticsOptions,
-      ) => ({ capture: async () => undefined }),
+      ) => ({
+        capture: async () => undefined,
+        flush: async () => undefined,
+      }),
     );
     const server = {};
 

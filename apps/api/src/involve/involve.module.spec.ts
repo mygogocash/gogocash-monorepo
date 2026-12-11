@@ -4,7 +4,7 @@ import {
   OPTIONAL_DEPS_METADATA,
   SELF_DECLARED_DEPS_METADATA,
 } from '@nestjs/common/constants';
-import { getModelToken } from '@nestjs/mongoose';
+import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { NotificationModule } from 'src/notification/notification.module';
@@ -33,7 +33,16 @@ import {
   DataAccessModule,
   POSTGRES_POOL,
 } from 'src/data-access/data-access.module';
-import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
+import {
+  MongoTransactionAdapter,
+  POSTGRES_POOL_MISSING_MESSAGE,
+  TRANSACTION_PORT_PROVIDER,
+} from 'src/data-access/transaction.mongo.adapter';
+import { PostgresTransactionAdapter } from 'src/data-access/postgres/transaction.postgres.adapter';
+import { TransactionPort } from 'src/data-access/transaction.port';
+import { UserReadPort } from 'src/user/user-read.port';
+import { ConversionIngestPort } from './conversion-ingest.port';
+import { ConversionIngestService } from './conversion-ingest.service';
 import { MintLedgerRetentionCron } from './mint-ledger-retention.cron';
 import { MintLedgerRetentionService } from './mint-ledger-retention.service';
 import { MongoInvolveMintQuotaAdapter } from './involve-mint-quota.mongo.adapter';
@@ -448,6 +457,64 @@ describe('InvolveModule wiring', () => {
           ],
         }).compile(),
       ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
+    });
+
+    it('registers TRANSACTION_PORT_PROVIDER and injects TransactionPort into ConversionIngestService (#8973)', async () => {
+      const providers =
+        (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, InvolveModule) as
+          unknown[] | undefined) ?? [];
+      expect(providers).toContain(TRANSACTION_PORT_PROVIDER);
+
+      const fakePool = {
+        query: jest.fn(),
+        connect: jest.fn(),
+        end: jest.fn(),
+      };
+
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL =
+        'postgresql://user:pass@localhost:5432/gogocash?sslmode=require';
+      const pgRef = await Test.createTestingModule({
+        providers: [
+          { provide: POSTGRES_POOL, useValue: fakePool },
+          { provide: getConnectionToken(), useValue: {} },
+          { provide: ConversionIngestPort, useValue: {} },
+          { provide: UserReadPort, useValue: {} },
+          TRANSACTION_PORT_PROVIDER,
+          ConversionIngestService,
+        ],
+      }).compile();
+      try {
+        const ingest = pgRef.get(ConversionIngestService) as unknown as {
+          tx?: unknown;
+        };
+        expect(ingest.tx).toBeInstanceOf(PostgresTransactionAdapter);
+        expect(pgRef.get(TransactionPort)).toBeInstanceOf(
+          PostgresTransactionAdapter,
+        );
+      } finally {
+        await pgRef.close();
+      }
+
+      delete process.env.DATA_STORE;
+      const mongoRef = await Test.createTestingModule({
+        providers: [
+          { provide: POSTGRES_POOL, useValue: null },
+          { provide: getConnectionToken(), useValue: {} },
+          { provide: ConversionIngestPort, useValue: {} },
+          { provide: UserReadPort, useValue: {} },
+          TRANSACTION_PORT_PROVIDER,
+          ConversionIngestService,
+        ],
+      }).compile();
+      try {
+        const ingest = mongoRef.get(ConversionIngestService) as unknown as {
+          tx?: unknown;
+        };
+        expect(ingest.tx).toBeInstanceOf(MongoTransactionAdapter);
+      } finally {
+        await mongoRef.close();
+      }
     });
   });
 });

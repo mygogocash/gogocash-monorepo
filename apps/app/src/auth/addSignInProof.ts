@@ -1,4 +1,5 @@
 import { reportMaintenancePauseFromResponse } from "@mobile/maintenance/maintenanceWrites";
+import { isLineWebProofPurpose } from "@mobile/auth/lineWebProof";
 import { isProfilePhoneLinkSupported } from "@mobile/auth/phoneLink";
 import type { TelegramAuthPayload } from "@mobile/auth/telegramLogin";
 
@@ -43,13 +44,22 @@ export type StepUpMethod =
   | "telegram";
 
 /**
- * #3670 s3a: the ways that can run on another surface than this one: Telegram's
- * pop-up in a web browser, MiniPay's wallet inside MiniPay.
+ * #3670 s3a/s3c-1b: the ways that can run on another surface than this one:
+ * Telegram's pop-up in a web browser, MiniPay's wallet inside MiniPay, or
+ * web LINE confirmation opened outside LINE's own in-app browser until s3c-2.
  */
 export type StepUpElsewhereMethod = Extract<
   StepUpMethod,
-  "minipay" | "telegram"
+  "line" | "minipay" | "telegram"
 >;
+
+/** #3670 s3c-1b: caller opt-in for web "confirm it's you with LINE". */
+export type WebLineProofRequest = {
+  /** Identifies this specific add so a held proof is never given to another add. */
+  addId: string;
+  /** Safe in-app path the proof callback returns to after holding the proof. */
+  returnPath: string;
+};
 
 /** What the add asked for; the sheet opens with it. */
 export type StepUpProofRequest = {
@@ -58,6 +68,8 @@ export type StepUpProofRequest = {
   again: boolean;
   /** No proof counts for this member: the sheet shows the support path. */
   support: boolean;
+  /** #3670 s3c-1b: enables web LINE confirmation when present; omitted hides web LINE. */
+  webLine?: WebLineProofRequest;
 };
 
 /** Opens step 1; resolves with the proof, or null when the member closed it. */
@@ -199,6 +211,7 @@ export const STEP_UP_SUPPORT_COPY: Record<AddSignInPurpose, string> = {
  * App and in-app browsers; MiniPay's wallet signs only inside MiniPay.
  */
 export const STEP_UP_ELSEWHERE_COPY: Record<StepUpElsewhereMethod, string> = {
+  line: "Open GoGoCash in Safari or Chrome to confirm with LINE.",
   minipay: "To confirm it's you with MiniPay, open GoGoCash in MiniPay.",
   telegram:
     "To confirm it's you with Telegram, open GoGoCash in your web browser.",
@@ -248,7 +261,31 @@ export type StepUpMethodSupportContext = {
   telegramLoginConfigured: boolean;
   /** #3670 s3a: this page runs inside Telegram's Mini App view. */
   telegramMiniApp: boolean;
+  /** #3670 s3c-1b: EXPO_PUBLIC_LIFF_PROOF_ID is set. */
+  webLineProofConfigured?: boolean;
+  /** #3670 s3c-1b: current page origin equals the origin LINE returns to. */
+  webLineOriginMatches?: boolean;
+  /** #3670 s3c-1b: caller passed webLine ({ addId, returnPath }) for this add. */
+  webLineRequestAllowed?: boolean;
 };
+
+/**
+ * #3670 s3c-1b: true when web LINE confirmation is blocked only because the
+ * member is inside LINE's own in-app browser (until s3c-2). Those members get
+ * the "open in Safari or Chrome" breakout rather than hiding LINE completely.
+ */
+export function isWebLineExternalBrowserBreakout(
+  context: StepUpMethodSupportContext & { lineInAppBrowser?: boolean },
+): boolean {
+  return (
+    context.platform === "web" &&
+    context.lineInAppBrowser === true &&
+    context.webLineProofConfigured === true &&
+    context.webLineOriginMatches === true &&
+    context.webLineRequestAllowed === true &&
+    isLineWebProofPurpose(context.purpose)
+  );
+}
 
 /** Whether this device can run `method` now. */
 export function resolveStepUpMethodSupport(
@@ -285,11 +322,20 @@ export function resolveStepUpMethodSupport(
       // #3670 s3a: only MiniPay's own browser holds the wallet that signs.
       return context.platform === "web" && context.miniPayRuntime;
     case "line":
-      // #3670 s3b: a proof-only LINE login through the LINE SDK in the phone
-      // apps. The web has no fresh LINE ID token yet (a later slice).
+      if (context.platform === "android" || context.platform === "ios") {
+        // #3670 s3b: a proof-only LINE login through the LINE SDK in the phone apps.
+        return context.nativeLineConfigured;
+      }
+      // #3670 s3c-1b: web LINE redirect through the dedicated proof LIFF app,
+      // only for allowed purposes on the canonical return origin outside
+      // restricted in-app browsers when the caller explicitly opted in.
       return (
-        (context.platform === "android" || context.platform === "ios") &&
-        context.nativeLineConfigured
+        context.platform === "web" &&
+        context.webLineProofConfigured === true &&
+        context.webLineOriginMatches === true &&
+        context.webLineRequestAllowed === true &&
+        isLineWebProofPurpose(context.purpose) &&
+        !context.restrictedInAppBrowser
       );
   }
 }

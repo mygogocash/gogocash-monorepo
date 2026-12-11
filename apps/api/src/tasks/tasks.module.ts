@@ -98,6 +98,8 @@ import {
 } from 'src/quest-provisional-score/schemas/quest-provisional-score-lease.schema';
 import { DataAccessModule } from 'src/data-access/data-access.module';
 import { LEASE_PORT_PROVIDER } from 'src/data-access/lease.mongo.adapter';
+import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
+import { ACCOUNT_CLOSURE_PAYOUT_PORT_PROVIDER } from 'src/withdraw/account-closure-payout.mongo.adapter';
 import { TASKS_PORT_PROVIDER } from './tasks.mongo.adapter';
 
 @Module({
@@ -203,6 +205,11 @@ import { TASKS_PORT_PROVIDER } from './tasks.mongo.adapter';
     WITHDRAW_STORE_PORT_PROVIDER,
     // #6405 Part 25a: WithdrawService's balance gate reads through it.
     WITHDRAW_READ_PORT_PROVIDER,
+    // #8973: TasksModule re-provides WithdrawService; keep its optional
+    // TransactionPort and AccountClosurePayoutPort in lockstep with
+    // WithdrawModule so Postgres runs do not resolve them to undefined.
+    ACCOUNT_CLOSURE_PAYOUT_PORT_PROVIDER,
+    TRANSACTION_PORT_PROVIDER,
   ],
 })
 export class TasksModule {}
