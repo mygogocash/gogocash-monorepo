@@ -322,10 +322,10 @@ function PhoneNumberScreen() {
         const liveScope = resolveMobileSessionAccountScope(
           resolveMobileSessionIdentity(liveSession),
         );
-        const liveKey = phoneAddProofKey(liveScope);
-        if (!liveKey || !liveScope) return;
-        if (getHeldLineProof(liveKey) === proof) {
-          if (!isHeldLineProofFreshForSms(liveKey)) {
+        const liveProofKey = phoneAddProofKey(liveScope);
+        if (!liveProofKey || !liveScope) return;
+        if (getHeldLineProof(liveProofKey) === proof) {
+          if (!isHeldLineProofFreshForSms(liveProofKey)) {
             dropHeldLineProof();
             consumedGateRef.current = { expired: true, ownerScope: liveScope };
             setGateExpired(true);
@@ -334,7 +334,7 @@ function PhoneNumberScreen() {
           }
           setConfirmedInline(false);
         } else {
-          holdLineProof(liveKey, proof);
+          holdLineProof(liveProofKey, proof);
           setConfirmedInline(true);
         }
         consumedGateRef.current = null;
@@ -546,8 +546,12 @@ function PhoneNumberScreen() {
         const liveScope = resolveMobileSessionAccountScope(
           resolveMobileSessionIdentity(liveSession),
         );
-        const liveKey = phoneAddProofKey(liveScope);
-        if (!liveKey || !liveScope || !isHeldLineProofFreshForSms(liveKey)) {
+        const liveProofKey = phoneAddProofKey(liveScope);
+        if (
+          !liveProofKey ||
+          !liveScope ||
+          !isHeldLineProofFreshForSms(liveProofKey)
+        ) {
           // 3-minute SMS window elapsed before Send code: drop the aged proof
           // and ask the member to confirm again with zero SMS sent.
           if (liveScope) {
@@ -1269,7 +1273,7 @@ function createProfilePhoneScreenStyles(colors: ThemeColors) {
       height: 1,
     },
     gateCard: {
-      backgroundColor: pickThemed(colors, "#F3FBF8", colors.primarySoft),
+      backgroundColor: colors.primarySoft,
       borderColor: colors.border,
       borderRadius: radii.md,
       borderWidth: 1,
@@ -1286,7 +1290,7 @@ function createProfilePhoneScreenStyles(colors: ThemeColors) {
       paddingHorizontal: spacing.lg,
     },
     gateConfirmedCard: {
-      backgroundColor: pickThemed(colors, "#F3FBF8", colors.primarySoft),
+      backgroundColor: colors.primarySoft,
       borderColor: colors.primary,
       borderRadius: radii.md,
       borderWidth: 1,
