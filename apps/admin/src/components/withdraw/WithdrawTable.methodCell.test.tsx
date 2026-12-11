@@ -225,4 +225,28 @@ describe("WithdrawTable METHOD cell (#9005)", () => {
       within(methodLine("Account Number")).queryByRole("button"),
     ).toBeNull();
   });
+
+  it("given a bank request with no account name > then it reads N/A with nothing to copy", async () => {
+    renderRow({ account_name: "  " });
+
+    await readMethodLines();
+    const name = methodLine("Account Name");
+    expect((name.textContent ?? "").trim()).toBe("Account Name: N/A");
+    expect(within(name).queryByRole("button")).toBeNull();
+  });
+
+  it("given a bank request with an account name > then the name copies", async () => {
+    const writeText = stubClipboard();
+    renderRow({});
+
+    await readMethodLines();
+    await act(async () => {
+      fireEvent.click(
+        within(methodLine("Account Name")).getByRole("button", {
+          name: "Copy account name",
+        }),
+      );
+    });
+    expect(writeText).toHaveBeenCalledWith("Pholchavate");
+  });
 });
