@@ -32,7 +32,24 @@ type RewardedAdsSessionApi = {
   getStatus(): Promise<RewardedAdsStatusResponse>;
 };
 
-function grantLooksNew(
+/**
+ * Only the server mints, when AdMob's server-side verification callback
+ * reaches it, and that callback usually lands a moment after the ad closes.
+ * The daily bonus reads the status again after each of these waits (about
+ * 6.5 s in all) until it shows the grant.
+ */
+export const REWARDED_AD_CONFIRM_RETRY_DELAYS_MS: readonly number[] = [
+  1_500, 2_000, 3_000,
+];
+
+function waitMs(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+/** The status shows a grant made since this play started (5 s of clock slack). */
+export function grantLooksNew(
   status: RewardedAdsStatusResponse,
   startedAtMs: number,
 ): boolean {
@@ -54,6 +71,16 @@ export async function playRewardedAd(input: {
   /** Funnel hooks (#4005): the SDK loaded the ad, and the ad closed. */
   onAdLoaded?: () => void;
   onAdFinished?: (outcome: RewardedAdOutcome["outcome"]) => void;
+  /**
+   * After a rewarded outcome, read the status again after each of these waits
+   * until it shows the grant (the daily bonus passes
+   * REWARDED_AD_CONFIRM_RETRY_DELAYS_MS). None by default.
+   */
+  confirmRetryDelaysMs?: readonly number[];
+  /** True once nobody needs the answer (the member signed out): stop re-reading the status. */
+  isAbandoned?: () => boolean;
+  /** Tests only: the timer behind those waits. */
+  wait?: (ms: number) => Promise<void>;
 }): Promise<RewardedAdPlayResult> {
   if (!input.client.supportsRewardedAd) {
     throw new RewardedAdError(
@@ -87,7 +114,20 @@ export async function playRewardedAd(input: {
     permitId: permit.permitId,
   });
   input.onAdFinished?.(outcome.outcome);
-  const status = await input.api.getStatus();
+  let status = await input.api.getStatus();
+  if (outcome.outcome === "rewarded") {
+    const wait = input.wait ?? waitMs;
+    for (const delayMs of input.confirmRetryDelaysMs ?? []) {
+      if (grantLooksNew(status, startedAtMs) || input.isAbandoned?.()) break;
+      await wait(delayMs);
+      if (input.isAbandoned?.()) break;
+      try {
+        status = await input.api.getStatus();
+      } catch {
+        // A failed re-read is not a failed ad: keep the last answer and look again.
+      }
+    }
+  }
   if (grantLooksNew(status, startedAtMs)) {
     return {
       minted: true,

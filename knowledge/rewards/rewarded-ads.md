@@ -69,7 +69,12 @@ status is still undetermined (`askTrackingAtWatch`); denied ATT still loads
 non-personalised ads. `load({ permitId })` puts the permit on SSV `customData`.
 Requests are non-personalised. `{ outcome: "rewarded" }` is a refresh hint;
 `playRewardedAd` only reports minted when `GET /ads/rewarded/status` shows a new
-grant.
+grant. AdMob's callback usually reaches the server a moment after the ad
+closes, so the Daily Bonus play reads the status again after 1.5, 2 and 3 s
+(`REWARDED_AD_CONFIRM_RETRY_DELAYS_MS`; the double-reward play opts out) while
+the card says "Checking your points…". Still unconfirmed, the toast says the
+points are being checked, and two quiet re-reads at 15 and 45 s show "+N bonus
+points added" if the grant lands.
 
 ## Daily Bonus card (#2310)
 

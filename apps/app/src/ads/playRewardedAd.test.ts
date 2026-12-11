@@ -142,4 +142,138 @@ describe("playRewardedAd", () => {
     expect(api.requestPermit).toHaveBeenCalledWith({ placementId: "double_reward", grant });
     expect(platform.show).toHaveBeenCalledWith(expect.objectContaining({ placementId: "double_reward" }));
   });
+
+  it("reads the status once by default, so a caller that does not ask never waits", async () => {
+    const api = sessionApi([{ lastGrantAt: null }]);
+    const wait = vi.fn(async () => undefined);
+    await expect(
+      playRewardedAd({ api, client: client(), userId: "user-1", adUnitId: "ca-app-pub-test/1", wait }),
+    ).resolves.toMatchObject({ minted: false, reason: "reconciliation_pending" });
+    expect(api.getStatus).toHaveBeenCalledTimes(1);
+    expect(wait).not.toHaveBeenCalled();
+  });
+});
+
+/** A session API whose status answers are given in order; the last one repeats. */
+function sessionApi(
+  answers: ReadonlyArray<
+    { lastGrantAt: string | null; pointsPerAd?: number; remainingToday?: number } | Error
+  >,
+) {
+  let reads = 0;
+  return {
+    requestPermit: vi.fn(async () => ({
+      permitId: "permit-1",
+      remainingToday: 4,
+      expiresAt: "2026-12-11T10:15:00.000Z",
+    })),
+    getStatus: vi.fn(async () => {
+      const answer = answers[Math.min(reads, answers.length - 1)];
+      reads += 1;
+      if (answer instanceof Error) throw answer;
+      return { remainingToday: 4, dailyCap: 5, ...answer };
+    }),
+  };
+}
+
+const now = () => new Date().toISOString();
+
+describe("playRewardedAd > waiting for the server to confirm a watched ad", () => {
+  const delays = [10, 20, 30] as const;
+
+  it("reads the status again after each wait until the grant shows, then reports it with what the ad paid", async () => {
+    const api = sessionApi([
+      { lastGrantAt: null },
+      { lastGrantAt: null },
+      { lastGrantAt: now(), pointsPerAd: 5, remainingToday: 3 },
+    ]);
+    const wait = vi.fn(async () => undefined);
+    await expect(
+      playRewardedAd({
+        api,
+        client: client(),
+        userId: "user-1",
+        adUnitId: "ca-app-pub-test/1",
+        confirmRetryDelaysMs: delays,
+        wait,
+      }),
+    ).resolves.toEqual({ minted: true, remainingToday: 3, permitId: "permit-1", pointsPerAd: 5 });
+    expect(api.getStatus).toHaveBeenCalledTimes(3);
+    expect(wait.mock.calls).toEqual([[10], [20]]);
+  });
+
+  it("reports pending after the last wait when the grant never shows", async () => {
+    const api = sessionApi([{ lastGrantAt: null }]);
+    const wait = vi.fn(async () => undefined);
+    await expect(
+      playRewardedAd({
+        api,
+        client: client(),
+        userId: "user-1",
+        adUnitId: "ca-app-pub-test/1",
+        confirmRetryDelaysMs: delays,
+        wait,
+      }),
+    ).resolves.toEqual({ minted: false, reason: "reconciliation_pending", permitId: "permit-1" });
+    expect(api.getStatus).toHaveBeenCalledTimes(4);
+    expect(wait.mock.calls).toEqual([[10], [20], [30]]);
+  });
+
+  it("treats a failed re-read as no answer yet, not as a failed ad", async () => {
+    const api = sessionApi([
+      { lastGrantAt: null },
+      new Error("network down"),
+      { lastGrantAt: now() },
+    ]);
+    await expect(
+      playRewardedAd({
+        api,
+        client: client(),
+        userId: "user-1",
+        adUnitId: "ca-app-pub-test/1",
+        confirmRetryDelaysMs: delays,
+        wait: async () => undefined,
+      }),
+    ).resolves.toMatchObject({ minted: true });
+    expect(api.getStatus).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(["dismissed_early", "no_fill"] as const)(
+    "does not wait after a %s outcome: nothing is on its way",
+    async (outcome) => {
+      const api = sessionApi([{ lastGrantAt: null }]);
+      const wait = vi.fn(async () => undefined);
+      await playRewardedAd({
+        api,
+        client: client({ show: vi.fn(async () => ({ outcome })) }),
+        userId: "user-1",
+        adUnitId: "ca-app-pub-test/1",
+        confirmRetryDelaysMs: delays,
+        wait,
+      });
+      expect(api.getStatus).toHaveBeenCalledTimes(1);
+      expect(wait).not.toHaveBeenCalled();
+    },
+  );
+
+  it("stops reading once nobody needs the answer (the member signed out)", async () => {
+    const api = sessionApi([{ lastGrantAt: null }]);
+    let abandoned = false;
+    const wait = vi.fn(async () => {
+      abandoned = true;
+    });
+    await expect(
+      playRewardedAd({
+        api,
+        client: client(),
+        userId: "user-1",
+        adUnitId: "ca-app-pub-test/1",
+        confirmRetryDelaysMs: delays,
+        isAbandoned: () => abandoned,
+        wait,
+      }),
+    ).resolves.toMatchObject({ minted: false, reason: "reconciliation_pending" });
+    expect(api.getStatus).toHaveBeenCalledTimes(1);
+    expect(wait).toHaveBeenCalledTimes(1);
+  });
 });

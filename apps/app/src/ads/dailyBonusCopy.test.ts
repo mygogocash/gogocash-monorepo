@@ -29,6 +29,7 @@ describe("Daily Bonus overlay copy", () => {
       "ดูคลิปสั้น ๆ เพื่อรับคะแนนโบนัส ได้สูงสุด {count} ครั้งต่อวัน",
       "Xem video ngắn để nhận điểm thưởng. Tối đa {count} lần một ngày.",
     ],
+    [DAILY_BONUS_COPY.confirming, "กำลังตรวจสอบคะแนน…", "Đang kiểm tra điểm…"],
     [DAILY_BONUS_COPY.noFill, "ตอนนี้ยังไม่มีโฆษณา", "Hiện chưa có quảng cáo"],
     [DAILY_BONUS_COPY.noFillDetail, "ลองใหม่อีกครั้งในอีกไม่กี่นาที", "Hãy thử lại sau vài phút."],
     [DAILY_BONUS_COPY.dismissed, "ครั้งนี้ยังไม่ได้รับคะแนนโบนัส", "Lần này chưa nhận được điểm thưởng"],

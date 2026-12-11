@@ -13,6 +13,8 @@ export const DAILY_BONUS_COPY = {
   remaining: "{remaining} left today",
   cap: "Come back tomorrow",
   loading: "Loading ad…",
+  /** The card's status line between the ad closing and the server's answer. */
+  confirming: "Checking your points…",
   signIn: "Sign in to watch",
   noFill: "No ads available right now",
   noFillDetail: "Try again in a few minutes.",

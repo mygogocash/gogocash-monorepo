@@ -38,6 +38,12 @@ const auth = vi.hoisted(() => ({
   session: { _id: "member-1", access_token: "test-token" } as Record<string, unknown> | null,
 }));
 
+// The confirm re-reads after a watched ad run back to back here, not 1.5 s apart.
+vi.mock("@mobile/ads/playRewardedAd", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@mobile/ads/playRewardedAd")>()),
+  REWARDED_AD_CONFIRM_RETRY_DELAYS_MS: [0, 0, 0],
+}));
+
 vi.mock("@mobile/ads/rewardedAdClient", () => ({
   createRewardedAdPlatformClient: () => ads.client,
   rewardedAdPlatformClient: ads.client,
@@ -111,6 +117,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   push.mockRestore();
   delete process.env.EXPO_PUBLIC_ENABLE_REWARDED_ADS;
 });
@@ -153,6 +160,66 @@ describe("Quest tab > Watch ads card (#4000)", () => {
     expect(await screen.findByLabelText("Watch ads, get bonus points, 1,240 bonus points, 2 left today")).toBeTruthy();
     // The toast names what one ad paid, as the server says.
     expect(within(screen.getByTestId("toast-pill")).getByText("+10 bonus points added")).toBeTruthy();
+  });
+
+  it("given the server confirms a moment after the ad closes > then the card says it is checking, and the toast says the points were added", async () => {
+    api.status = { remainingToday: 3, dailyCap: 5, lastGrantAt: null, pointsPerAd: 10, earnedPoints: 30 };
+    let afterAd = false;
+    let readsAfterAd = 0;
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    ads.client.show.mockImplementation(async () => {
+      afterAd = true;
+      return { outcome: "rewarded" as const, grantId: "grant-1" };
+    });
+    api.get.mockImplementation(async (path: string) => {
+      if (path !== STATUS_PATH) throw new Error(`unexpected GET ${path}`);
+      if (!afterAd) return api.status;
+      readsAfterAd += 1;
+      if (readsAfterAd === 1) {
+        // AdMob's callback has not reached the server yet.
+        await held;
+        return api.status;
+      }
+      return { ...api.status, lastGrantAt: new Date().toISOString(), remainingToday: 2, earnedPoints: 40 };
+    });
+    renderQuestTasks();
+    const card = await screen.findByLabelText(CARD);
+    await act(async () => {});
+    fireEvent.click(card);
+    expect(await screen.findByText("Checking your points…")).toBeTruthy();
+    expect(screen.getByLabelText(CARD).getAttribute("aria-disabled")).toBe("true");
+    expect(screen.queryByTestId("toast-pill")).toBeNull();
+    await act(async () => release());
+    const toast = await screen.findByTestId("toast-pill");
+    expect(within(toast).getByText("+10 bonus points added")).toBeTruthy();
+    expect(within(toast).getByText("2 left today")).toBeTruthy();
+    expect(await screen.findByLabelText("Watch ads, get bonus points, 40 bonus points, 2 left today")).toBeTruthy();
+    expect(screen.queryByText("Checking your points…")).toBeNull();
+  });
+
+  it("given the server has not confirmed when the checks end > then the toast says it is still checking, and a later quiet re-check that finds the points says they were added", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.status = { remainingToday: 3, dailyCap: 5, lastGrantAt: null, pointsPerAd: 10, earnedPoints: 30 };
+    ads.client.show.mockImplementation(async () => ({ outcome: "rewarded" as const, grantId: "grant-1" }));
+    renderQuestTasks();
+    const card = await screen.findByLabelText(CARD);
+    await act(async () => {});
+    fireEvent.click(card);
+    const pending = await screen.findByTestId("toast-pill");
+    expect(within(pending).getByText("Still checking your bonus points")).toBeTruthy();
+    expect(within(pending).getByText("Your total updates once the ad is confirmed.")).toBeTruthy();
+    expect(screen.queryByText(/added/)).toBeNull();
+    // AdMob's callback lands later; the next quiet re-check sees the grant.
+    api.status = { ...api.status, lastGrantAt: new Date().toISOString(), remainingToday: 2, earnedPoints: 40 };
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000);
+    });
+    const added = await screen.findByTestId("toast-pill");
+    expect(within(added).getByText("+10 bonus points added")).toBeTruthy();
+    expect(screen.getByLabelText("Watch ads, get bonus points, 40 bonus points, 2 left today")).toBeTruthy();
   });
 
   it("given one bonus point > then the pill says it in the singular", async () => {
@@ -308,6 +375,8 @@ describe("Quest tab > Watch ads card (#4000)", () => {
     expect(translateCopy("Come back tomorrow", "vi")).toBe("Quay lại vào ngày mai");
     expect(translateCopy("Loading ad…", "th")).toBe("กำลังโหลดโฆษณา…");
     expect(translateCopy("Loading ad…", "vi")).toBe("Đang tải quảng cáo…");
+    expect(translateCopy("Checking your points…", "th")).toBe("กำลังตรวจสอบคะแนน…");
+    expect(translateCopy("Checking your points…", "vi")).toBe("Đang kiểm tra điểm…");
   });
 });
 
@@ -330,6 +399,27 @@ describe("Home > Daily Bonus still plays through the shared flow", () => {
     const toast = await screen.findByTestId("toast-pill");
     expect(within(toast).getByText("Couldn't play the ad")).toBeTruthy();
     expect(within(toast).getByText("Please try again in a moment.")).toBeTruthy();
+  });
+
+  it("given an unconfirmed ad > then Home's quiet re-checks raise no error toast when they fail, and stop after the last one", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    ads.client.show.mockImplementation(async () => ({ outcome: "rewarded" as const, grantId: "grant-1" }));
+    withProviders(createElement(DailyBonusSection, { client: ads.client, enabled: true }));
+    expect(await screen.findByText("3 left today")).toBeTruthy();
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "Watch now" }));
+    expect(await screen.findByText("Still checking your bonus points")).toBeTruthy();
+    api.statusError = new Error("network down");
+    const readsBefore = api.get.mock.calls.length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(45_000);
+    });
+    expect(api.get.mock.calls.length).toBe(readsBefore + 2);
+    expect(screen.queryByText("Couldn't play the ad")).toBeNull();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(api.get.mock.calls.length).toBe(readsBefore + 2);
   });
 
   it("given the server answers 404 > then Home keeps its card and says ads are not available", async () => {
