@@ -7264,7 +7264,8 @@
       "file": "src/components/withdraw/WithdrawTable.tsx",
       "rule": "color",
       "token": "text-gray-100",
-      "count": 6
+      "count": 3,
+      "sourceHash": "ffdde49b"
     },
     {
       "file": "src/components/withdraw/WithdrawTable.tsx",
@@ -7336,7 +7337,8 @@
       "file": "src/components/withdraw/WithdrawTable.tsx",
       "rule": "size",
       "token": "text-sm",
-      "count": 22
+      "count": 19,
+      "sourceHash": "ffdde49b"
     },
     {
       "file": "src/components/withdraw/WithdrawTable.tsx",

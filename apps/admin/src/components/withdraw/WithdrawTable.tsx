@@ -11,6 +11,7 @@ import {
 import ModalWithdraw from "./ModalWithdraw";
 import PayoutAccountNameCopy from "./PayoutAccountNameCopy";
 import WithdrawAmountCell from "./WithdrawAmountCell";
+import { withdrawCardFacts } from "./withdrawCardFacts";
 import {
   formatWithdrawAmount,
   sumPendingTransfersByCurrency,
@@ -46,6 +47,7 @@ import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 import RowActionsMenu from "@/components/ui/table/RowActionsMenu";
 
 import { buildWithdrawRowActions } from "./withdrawRowActions";
+import { paysBankAccount } from "./payoutDestination";
 import { AdminListCard } from "@/components/common/AdminListCard";
 import { useAdminCardList } from "@/hooks/useAdminCardList";
 
@@ -75,6 +77,27 @@ function payoutDetailsFacts(
   return lines.length > 0
     ? [{ label: "Bank details request", value: lines.join(" · ") }]
     : [];
+}
+
+/**
+ * One line of the desktop METHOD cell (#9005). A blank value reads "N/A",
+ * and only a real value gets a copy button: a wallet payout has no hash until
+ * it is paid, and copying the placeholder would put "N/A" on the clipboard.
+ */
+function MethodLine({
+  label,
+  value,
+}: {
+  label: string;
+  value: string | null | undefined;
+}) {
+  const text = value?.trim();
+  return (
+    <p className="flex flex-wrap items-center gap-1 text-sm text-gray-900 dark:text-gray-100">
+      {label}: {text || "N/A"}
+      {text ? <CopyButton value={text} /> : null}
+    </p>
+  );
 }
 
 export default function WithdrawTable() {
@@ -418,19 +441,7 @@ export default function WithdrawTable() {
             </span>
           }
           facts={[
-            {
-              label: "Amount / transfer",
-              value: <WithdrawAmountCell row={list} />,
-            },
-            {
-              label: "Method",
-              value:
-                list.method === "web3"
-                  ? list.address || "N/A"
-                  : [list.bank_name, list.account_number]
-                      .filter(Boolean)
-                      .join(" · ") || "N/A",
-            },
+            ...withdrawCardFacts(list),
             { label: "Market", value: marketCellLabel(list.market) },
             {
               label: "Created",
@@ -544,31 +555,22 @@ export default function WithdrawTable() {
 
               {/* METHOD — where the money is going: the destination account (or
                   wallet) and the market it belongs to. Everything an operator
-                  checks against the payout itself lives here. */}
+                  checks against the payout itself lives here. A wallet payout
+                  is any stored method that is not a bank one (#9005): no row
+                  stores `web3`, which is only the list filter's word. */}
               <td className="px-6 py-4 whitespace-nowrap">
-                {list.method === "web3" ? (
+                {!paysBankAccount(list.method) ? (
                   <>
-                    <p className="flex flex-wrap items-center gap-1 text-sm text-gray-900 dark:text-gray-100">
-                      Address: {list.address || "N/A"}
-                      <CopyButton value={list.address?.trim() || "N/A"} />
-                    </p>
-                    <p className="flex flex-wrap items-center gap-1 text-sm text-gray-900 dark:text-gray-100">
-                      Transaction Hash: {list.tx_hash || "N/A"}
-                      <CopyButton value={list.tx_hash?.trim() || "N/A"} />
-                    </p>
+                    <MethodLine label="Address" value={list.address} />
+                    <MethodLine label="Transaction Hash" value={list.tx_hash} />
                   </>
                 ) : (
                   <>
-                    <p className="flex flex-wrap items-center gap-1 text-sm text-gray-900 dark:text-gray-100">
-                      Bank Name: {list.bank_name || "N/A"}
-                      <CopyButton value={list.bank_name?.trim() || "N/A"} />
-                    </p>
-                    <p className="flex flex-wrap items-center gap-1 text-sm text-gray-900 dark:text-gray-100">
-                      Account Number: {list.account_number || "N/A"}
-                      <CopyButton
-                        value={list.account_number?.trim() || "N/A"}
-                      />
-                    </p>
+                    <MethodLine label="Bank Name" value={list.bank_name} />
+                    <MethodLine
+                      label="Account Number"
+                      value={list.account_number}
+                    />
                     <PayoutAccountNameCopy accountName={list.account_name} />
                   </>
                 )}
