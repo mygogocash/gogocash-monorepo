@@ -2239,6 +2239,58 @@ describe('GototrackService customer catalogue (every live brand, 2026-10-19)', (
     expect(fields).not.toContain('commissions');
   });
 
+  it('attaches resolved brand logo_url to both mapped merchants and offer-derived catalog brands (skipping banner duplicates)', async () => {
+    const { service, offerModel } = serviceWithOffers([
+      {
+        offer_id: 101,
+        offer_name: 'Shopee TH - CPS',
+        logo_desktop: 'https://media.gogocash.co/brands/shopee/logo.webp',
+        banner: 'https://media.gogocash.co/brand-banners/shopee/banner.webp',
+      },
+      {
+        offer_id: 3579,
+        offer_name: 'AliExpress (Global) - CPS',
+        offer_name_display: 'AliExpress',
+        logo_desktop: 'https://media.gogocash.co/brand-banners/ali/banner.webp',
+        logo_circle: 'https://media.gogocash.co/brands/ali/circle.webp',
+        banner: 'https://media.gogocash.co/brand-banners/ali/banner.webp',
+      },
+      {
+        offer_id: 4942,
+        offer_name: 'Gother (TH) - CPS',
+        offer_name_display: 'Gother',
+        logo: 'https://media.gogocash.co/brands/gother/legacy.png',
+      },
+    ]);
+
+    const rows = await service.listCatalogMerchants('TH');
+
+    expect(rows.find((row) => row.merchant_name === 'Shopee')?.logo_url).toBe(
+      'https://media.gogocash.co/brands/shopee/logo.webp',
+    );
+    expect(
+      rows.find((row) => row.merchant_name === 'AliExpress')?.logo_url,
+    ).toBe('https://media.gogocash.co/brands/ali/circle.webp');
+    expect(rows.find((row) => row.merchant_name === 'Gother')?.logo_url).toBe(
+      'https://media.gogocash.co/brands/gother/legacy.png',
+    );
+    expect(
+      rows.find((row) => row.merchant_name === 'Lazada')?.logo_url,
+    ).toBeUndefined();
+    const select = offerModel.find.mock.results[0].value.select as jest.Mock;
+    const fields = String(select.mock.calls[0][0]).split(/\s+/);
+    expect(fields).toEqual(
+      expect.arrayContaining([
+        'logo',
+        'logo_desktop',
+        'logo_mobile',
+        'logo_circle',
+        'banner',
+        'banner_mobile',
+      ]),
+    );
+  });
+
   it('reads offers with the customer catalogue live rule for the requested market', async () => {
     const { service, offerModel } = serviceWithOffers();
 

@@ -47,6 +47,7 @@ const MERCHANTS = mapGoGoTrackMerchants([
     merchant_id: "merchant-shopee",
     merchant_name: "Shopee",
     android_packages: ["com.shopee.th"],
+    logo_url: "https://media.gogocash.co/brands/shopee/logo.webp",
     enabled: true,
   },
 ]);
@@ -66,6 +67,7 @@ describe("GoGoTrack merchant guide (#3674)", () => {
     });
 
     expect(screen.getByTestId("gototrack-merchant-guide")).toBeTruthy();
+    expect(screen.getByLabelText("Shopee logo")).toBeTruthy();
     expect(screen.getByText("Shopee")).toBeTruthy();
     expect(screen.getByText(GOTOTRACK_MERCHANT_COPY.reminders)).toBeTruthy();
     expect(screen.getByText(GOTOTRACK_MERCHANT_COPY.remindsForShop)).toBeTruthy();

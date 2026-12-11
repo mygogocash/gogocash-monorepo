@@ -75,7 +75,8 @@ const SCREENSHOT_COLUMNS = pgRaw(
 
 const OFFER_COLUMNS = pgRaw(
   `id, offer_id, offer_name, offer_name_display, source, preview_url,
-   commission_store, product_type`,
+   commission_store, product_type,
+   logo, logo_desktop, logo_mobile, logo_circle, banner, banner_mobile`,
 );
 
 type RawMerchantRow = {
@@ -201,6 +202,12 @@ type RawOfferRow = {
   preview_url: string | null;
   commission_store: string | number | null;
   product_type: unknown;
+  logo: string | null;
+  logo_desktop: string | null;
+  logo_mobile: string | null;
+  logo_circle: string | null;
+  banner: string | null;
+  banner_mobile: string | null;
 };
 
 function isObjectIdLike(value: unknown): value is Types.ObjectId {
@@ -519,6 +526,12 @@ function toLiveCatalogOfferRow(row: RawOfferRow): LiveCatalogOffer {
   if (row.product_type !== null && row.product_type !== undefined) {
     out.product_type = row.product_type;
   }
+  if (row.logo !== null) out.logo = row.logo;
+  if (row.logo_desktop !== null) out.logo_desktop = row.logo_desktop;
+  if (row.logo_mobile !== null) out.logo_mobile = row.logo_mobile;
+  if (row.logo_circle !== null) out.logo_circle = row.logo_circle;
+  if (row.banner !== null) out.banner = row.banner;
+  if (row.banner_mobile !== null) out.banner_mobile = row.banner_mobile;
   return out as LiveCatalogOffer;
 }
 
