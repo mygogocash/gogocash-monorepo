@@ -29,6 +29,7 @@ import {
   TracerProvider,
   type SpanProcessor,
 } from '@opentelemetry/sdk-trace';
+import { readTrustedDeploymentRevision } from '../customer-billing/revenuecat-deployment-environment';
 import {
   ATTR_SERVICE_NAME,
   ATTR_SERVICE_VERSION,
@@ -79,7 +80,7 @@ export function startPostHogTracing(
     resource: resourceFromAttributes({
       [ATTR_SERVICE_NAME]: config.serviceName,
       [ATTR_SERVICE_VERSION]:
-        env.RAILWAY_GIT_COMMIT_SHA?.trim() ||
+        readTrustedDeploymentRevision(env) ||
         env.npm_package_version ||
         '0.0.0',
       'deployment.environment': config.environment,

@@ -42,18 +42,28 @@ export const OAUTH_LANES = Object.freeze([
   Object.freeze({
     name: "production",
     firebaseProject: "gogocash-7518f",
-    clientId: "347313539448-cvrkb4uqvlrsnttru3sfb58v5sf0cq8l.apps.googleusercontent.com",
     sameOriginHosts: Object.freeze(["app.gogocash.co"]),
     controlHost: "gogocash-7518f.firebaseapp.com",
   }),
   Object.freeze({
     name: "staging",
     firebaseProject: "gogocash-staging",
-    clientId: "729804769570-jlg4fpajbbvur587dcv9qpocfhn6aots.apps.googleusercontent.com",
     sameOriginHosts: Object.freeze(["app-staging.gogocash.co", "preview.gogocash.co"]),
     controlHost: "gogocash-staging.firebaseapp.com",
   }),
 ]);
+
+/**
+ * Public Google OAuth web client ids per lane. Kept apart from OAUTH_LANES so
+ * the lane names and hosts the probe prints never share an object with an
+ * identifier (the ids are public, but nothing here should print them).
+ */
+const OAUTH_CLIENT_IDS = Object.freeze({
+  production:
+    "347313539448-cvrkb4uqvlrsnttru3sfb58v5sf0cq8l.apps.googleusercontent.com",
+  staging:
+    "729804769570-jlg4fpajbbvur587dcv9qpocfhn6aots.apps.googleusercontent.com",
+});
 
 export function handlerUrl(host) {
   return `https://${host}/__/auth/handler`;
@@ -208,7 +218,7 @@ async function main(argv) {
 
     // Control first: the *.firebaseapp.com helper is auto-registered, so a
     // failure there means the probe itself is wrong, not the console entry.
-    const controlVerdict = await probe(lane.clientId, lane.controlHost);
+    const controlVerdict = await probe(OAUTH_CLIENT_IDS[lane.name], lane.controlHost);
     console.log(
       `  ${controlVerdict === "registered" ? "ok  " : "BAD "} ${lane.controlHost} (control) -> ${controlVerdict}`,
     );
@@ -219,7 +229,7 @@ async function main(argv) {
     }
 
     for (const host of lane.sameOriginHosts) {
-      const verdict = await probe(lane.clientId, host);
+      const verdict = await probe(OAUTH_CLIENT_IDS[lane.name], host);
       results.push({ lane: lane.name, host, verdict });
       console.log(`  ${verdict === "registered" ? "PASS" : "FAIL"} ${host} -> ${verdict}`);
     }

@@ -1,0 +1,131 @@
+name: Postgres Offsite Backup
+
+# Scheduled offsite disaster-recovery backup: Neon PostgreSQL 19 -> private
+# Cloudflare R2 (AES-256-GCM encrypted + SHA-256 + metadata sidecars).
+# Replaces the Railway postgres-backup cron service as part of the Cloudflare
+# migration so encrypted Neon backups run independently of Railway.
+#
+# Never triggered by pull_request so database credentials, the encryption key,
+# and write-capable R2 backup credentials stay unreachable from PR branches.
+
+on:
+  schedule:
+    - cron: "0 17 * * *" # daily, 17:00 UTC (00:00 Asia/Bangkok)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: postgres-backup
+  cancel-in-progress: false
+
+env:
+  AWSCLI_VERSION: "2.22.35"
+  AWSCLI_X86_64_SHA256: "8119ccf67de875f39d386abea986738fa710be57e20d4df66fa99c7f7fd09997"
+  # Disjoint prefix from legacy Railway postgres-backup ("neon") so neither
+  # prefix overlaps (postgres/depot-neon-* vs postgres/neon-*), preventing
+  # collisions and ensuring rollback selectors never cross-match.
+  BACKUP_LABEL: depot-neon
+
+jobs:
+  backup:
+    name: Encrypted Neon pg_dump 19 -> private R2
+    if: github.event_name == 'schedule' || github.ref == 'refs/heads/main'
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+          package-manager-cache: false
+      - name: Hidden code (before anything executes)
+        run: node scripts/check-hidden-code.mjs --dir scripts/backup
+
+      - name: Guard required Postgres backup secrets
+        env:
+          POSTGRES_BACKUP_URI: ${{ secrets.POSTGRES_BACKUP_URI }}
+          POSTGRES_BACKUP_KEY: ${{ secrets.POSTGRES_BACKUP_KEY }}
+          POSTGRES_BACKUP_R2_ACCOUNT_ID: ${{ secrets.POSTGRES_BACKUP_R2_ACCOUNT_ID }}
+          POSTGRES_BACKUP_R2_WRITE_ACCESS_KEY_ID: ${{ secrets.POSTGRES_BACKUP_R2_WRITE_ACCESS_KEY_ID }}
+          POSTGRES_BACKUP_R2_WRITE_SECRET_ACCESS_KEY: ${{ secrets.POSTGRES_BACKUP_R2_WRITE_SECRET_ACCESS_KEY }}
+          POSTGRES_BACKUP_R2_BUCKET: ${{ secrets.POSTGRES_BACKUP_R2_BUCKET }}
+        run: |
+          set -euo pipefail
+          missing=0
+          for name in \
+            POSTGRES_BACKUP_URI \
+            POSTGRES_BACKUP_KEY \
+            POSTGRES_BACKUP_R2_ACCOUNT_ID \
+            POSTGRES_BACKUP_R2_WRITE_ACCESS_KEY_ID \
+            POSTGRES_BACKUP_R2_WRITE_SECRET_ACCESS_KEY \
+            POSTGRES_BACKUP_R2_BUCKET; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Missing required Postgres backup secret: ${name} (scoped to postgres-backup.yml)."
+              missing=1
+            fi
+          done
+          [ "$missing" -eq 0 ] || exit 1
+          echo "Postgres backup credentials present; values omitted."
+
+      - name: Install PostgreSQL 19 client (PGDG) when absent
+        run: |
+          set -euo pipefail
+          pg19_sys_bin="${PG19_SYSTEM_BIN:-/usr/lib/postgresql/19/bin}"
+          if [ -x "${pg19_sys_bin}/pg_dump" ]; then
+            echo "PostgreSQL 19 client already present."
+            exit 0
+          fi
+          sudo install -d -m 0755 /usr/share/postgresql-common/pgdg
+          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /tmp/pgdg.asc
+          fpr="$(gpg --show-keys --with-colons /tmp/pgdg.asc | awk -F: '$1 == "fpr" { print $10; exit }')"
+          if [ "$fpr" != "B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8" ]; then
+            echo "::error::Unexpected PGDG signing key fingerprint: ${fpr:-none}"
+            exit 1
+          fi
+          sudo install -m 0644 /tmp/pgdg.asc /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+          rm -f /tmp/pgdg.asc
+          # shellcheck source=/dev/null
+          . /etc/os-release
+          test -n "${VERSION_CODENAME:-}"
+          printf 'deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt %s-pgdg main\n' \
+            "$VERSION_CODENAME" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends postgresql-client-19
+          /usr/lib/postgresql/19/bin/pg_dump --version
+
+      # PIN aws-cli to 2.22.35: v2.23.0+ enables default S3 CRC checksums that
+      # Cloudflare R2 rejects with HTTP 501 on high-level `aws s3 cp` uploads.
+      - name: Install pinned aws-cli 2.22.35 (R2-safe, SHA-256 verified)
+        run: |
+          set -euo pipefail
+          arch="$(uname -m)"
+          if [ "$arch" != "x86_64" ]; then
+            echo "::error::Unsupported runner architecture for pinned aws-cli: ${arch}"
+            exit 1
+          fi
+          zip_path="${RUNNER_TEMP}/awscli-${AWSCLI_VERSION}.zip"
+          curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64-${AWSCLI_VERSION}.zip" -o "$zip_path"
+          printf '%s  %s\n' "$AWSCLI_X86_64_SHA256" "$zip_path" | sha256sum -c -
+          unzip -q "$zip_path" -d "${RUNNER_TEMP}/awscli-install"
+          sudo "${RUNNER_TEMP}/awscli-install/aws/install" --update
+          rm -rf "$zip_path" "${RUNNER_TEMP}/awscli-install"
+          aws --version
+
+      - name: Run encrypted Neon PostgreSQL 19 backup to R2
+        env:
+          POSTGRES_TEST_BIN: /usr/lib/postgresql/19/bin
+          POSTGRES_BACKUP_URI: ${{ secrets.POSTGRES_BACKUP_URI }}
+          POSTGRES_BACKUP_KEY: ${{ secrets.POSTGRES_BACKUP_KEY }}
+          POSTGRES_BACKUP_R2_ACCOUNT_ID: ${{ secrets.POSTGRES_BACKUP_R2_ACCOUNT_ID }}
+          POSTGRES_BACKUP_R2_ACCESS_KEY_ID: ${{ secrets.POSTGRES_BACKUP_R2_WRITE_ACCESS_KEY_ID }}
+          POSTGRES_BACKUP_R2_SECRET_ACCESS_KEY: ${{ secrets.POSTGRES_BACKUP_R2_WRITE_SECRET_ACCESS_KEY }}
+          POSTGRES_BACKUP_R2_BUCKET: ${{ secrets.POSTGRES_BACKUP_R2_BUCKET }}
+          BACKUP_DEADMAN_URL: ${{ secrets.POSTGRES_BACKUP_DEADMAN_URL }}
+        run: |
+          set -euo pipefail
+          bash scripts/backup/postgres-r2-backup.sh --dump

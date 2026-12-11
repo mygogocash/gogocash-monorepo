@@ -1,6 +1,8 @@
 import React, { useState } from "react";
 import { twMerge } from "tailwind-merge";
 
+import { isClassicSkinOn, SKIN_FOCUS } from "@/redesign/classicSkin";
+
 interface Option {
   value: string;
   label: string;
@@ -59,6 +61,8 @@ const Select: React.FC<SelectProps> = ({
         selectedValue || !placeholderDisabled
           ? "text-gray-800 dark:text-white/90"
           : "text-gray-400 dark:text-gray-400",
+        // The classic skin adds the kit's focus ring.
+        isClassicSkinOn() && SKIN_FOCUS,
         className,
       )}
       value={selectedValue}

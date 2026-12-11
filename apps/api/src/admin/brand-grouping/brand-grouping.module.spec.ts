@@ -115,10 +115,10 @@ describe('BrandGroupingModule wiring (#2875)', () => {
     expect(providersOf(BrandGroupingModule)).toContain(
       BRAND_GROUPING_PORT_PROVIDER,
     );
-    expect(BRAND_GROUPING_PORT_PROVIDER).toEqual({
+    expect(BRAND_GROUPING_PORT_PROVIDER).toMatchObject({
       provide: BrandGroupingPort,
-      useClass: MongoBrandGroupingAdapter,
     });
+    expect('useFactory' in BRAND_GROUPING_PORT_PROVIDER).toBe(true);
     // The adapter takes the four models, in the order the module registers them.
     expect(
       Reflect.getMetadata('self:paramtypes', MongoBrandGroupingAdapter),
@@ -134,10 +134,10 @@ describe('BrandGroupingModule wiring (#2875)', () => {
     expect(providersOf(BrandGroupingModule)).toContain(
       BRAND_JOIN_PORT_PROVIDER,
     );
-    expect(BRAND_JOIN_PORT_PROVIDER).toEqual({
+    expect(BRAND_JOIN_PORT_PROVIDER).toMatchObject({
       provide: BrandJoinPort,
-      useClass: MongoBrandJoinAdapter,
     });
+    expect('useFactory' in BRAND_JOIN_PORT_PROVIDER).toBe(true);
     // The service takes the port first and holds no model.
     expect(
       Reflect.getMetadata(PARAMTYPES_METADATA, BrandJoinService) as unknown[],

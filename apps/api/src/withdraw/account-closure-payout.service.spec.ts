@@ -100,8 +100,6 @@ function arrange(
     setAccountClosurePayoutSweep: jest.fn(),
   };
   const service = new AccountClosurePayoutService(
-    userModel as never,
-    withdrawModel as never,
     new MongoAccountClosurePayoutAdapter(
       userModel as never,
       withdrawModel as never,

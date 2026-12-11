@@ -1,8 +1,6 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { PrismaPg } from '@prisma/adapter-pg';
-import { raw, sqltag as sql } from '@prisma/client/runtime/client';
 import type { Pool } from 'pg';
 
 import {
@@ -11,7 +9,6 @@ import {
   type TestPostgres,
 } from 'src/test-support/local-postgres';
 
-import { generatePrismaClient } from './generate-prisma-client';
 import {
   applyAllMigrations,
   insertRow,
@@ -19,6 +16,7 @@ import {
   NEW_ROW,
   type MoneyCoreTable,
 } from './money-core.testing';
+import { pgRaw, pgSql, wrapPgExecutor } from './pg-sql';
 
 /**
  * #6409 (Neon S2.2), D11 rule 1 (docs/migration/money-rule.md): each stored
@@ -26,8 +24,7 @@ import {
  *
  * Every vector of packages/contracts/src/money-vectors.json goes into every
  * amount column of the money core and comes back as the same text, through
- * the client the adapters will use (Prisma 7 over @prisma/adapter-pg, raw
- * SQL, read as `::text`: Prisma's Decimal drops the scale). The catalog check
+ * direct `pg` (`pgSql` over `wrapPgExecutor`, read as `::text`). The catalog check
  * below also names every amount column and its type, because the vectors are
  * all values a JavaScript double prints: most of them would also survive a
  * `double precision` column, so only the type check sees that mistake for
@@ -112,14 +109,6 @@ const VECTORS = (
   group.vectors.map((vector) => ({ group: group.name, input: vector.input })),
 );
 
-/** The generated client is loaded at run time, as the other Prisma specs do. */
-interface PrismaHandle {
-  $queryRaw<T>(query: unknown): Promise<T>;
-  $disconnect(): Promise<void>;
-}
-
-const API_DIR = path.resolve(__dirname, '../../..');
-
 const AMOUNT_CASES = MONEY_CORE_TABLES.flatMap((table) =>
   EXACT_COLUMNS[table].map((column) => ({ table, column })),
 );
@@ -129,12 +118,10 @@ describeLive('the money amounts on PostgreSQL (#6409, D11)', () => {
   let server: TestPostgres;
   let schema: string;
   let pool: Pool;
-  let prisma: PrismaHandle;
   /** One stored row per table, whose amount columns the tests rewrite. */
   const ids = new Map<MoneyCoreTable, string>();
 
   beforeAll(async () => {
-    generatePrismaClient();
     server = await startTestPostgres();
     schema = await server.createSchema('moneyamounts');
     pool = server.newPool(2);
@@ -145,20 +132,9 @@ describeLive('the money amounts on PostgreSQL (#6409, D11)', () => {
       await insertRow(pool, schema, table, row);
       ids.set(table, row.id as string);
     }
-    // @prisma/adapter-pg types its pool from its own @types/pg (see
-    // prisma-client.spec.ts), hence the cast.
-    const generated = (await import(
-      path.join(API_DIR, 'node_modules', '.generated', 'prisma', 'client.ts')
-    )) as {
-      PrismaClient: new (options: { adapter: unknown }) => PrismaHandle;
-    };
-    prisma = new generated.PrismaClient({
-      adapter: new PrismaPg(server.newPool(2) as never),
-    });
   });
 
   afterAll(async () => {
-    await prisma?.$disconnect().catch(() => undefined);
     await server?.stop();
   });
 
@@ -222,13 +198,14 @@ describeLive('the money amounts on PostgreSQL (#6409, D11)', () => {
   describe.each(AMOUNT_CASES)('$table: $column', ({ table, column }) => {
     it('stores every D11 vector and reads it back as the same text', async () => {
       const id = ids.get(table) as string;
-      const target = raw(`"${schema}"."${table}"`);
-      const name = raw(`"${column}"`);
+      const target = pgRaw(`"${schema}"."${table}"`);
+      const name = pgRaw(`"${column}"`);
+      const db = wrapPgExecutor(pool);
       const back: Array<{ input: string; stored: string }> = [];
       for (const vector of VECTORS) {
-        const rows = await prisma.$queryRaw<Array<{ stored: string }>>(
-          sql`UPDATE ${target} SET ${name} = ${vector.input}::numeric
-               WHERE id = ${id} RETURNING ${name}::text AS stored`,
+        const rows = await db.query<{ stored: string }>(
+          pgSql`UPDATE ${target} SET ${name} = ${vector.input}::numeric
+                WHERE id = ${id} RETURNING ${name}::text AS stored`,
         );
         back.push({ input: vector.input, stored: rows[0].stored });
       }

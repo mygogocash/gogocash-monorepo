@@ -634,6 +634,15 @@ export const OUTBOUND_CALL_TABLE: Readonly<Record<string, OutboundRow>> = {
     // write and the other chain reads run outside any transaction.
     inTransaction: false,
   },
+  'worker-health.ts': {
+    hits: { sdkImport: 1 },
+    kind: 'tooling',
+    calls:
+      'None: local HTTP server answering only GET /health for Cloudflare Containers worker readiness probes',
+    repeatGuard:
+      'read only: answers GET /health locally and makes no outbound call',
+    inTransaction: false,
+  },
 };
 
 const reachKey = (path: {

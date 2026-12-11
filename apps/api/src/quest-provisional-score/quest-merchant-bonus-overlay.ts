@@ -27,6 +27,70 @@
  * mixed basket now scores higher. Count those before shipping.
  */
 
+/**
+ * The first moment a quest pays extra points from its own task brands only:
+ * 1 January 2027 00:00 Bangkok (UTC+7), the start of the January 2027 GGQ.
+ *
+ * Business rule (product owner, 6 Dec 2026): each monthly GGQ has its own set of
+ * task brands, and there is no default set. A member earns extra points only
+ * for an order at one of that month's task brands, once per brand per month.
+ * A brand's own `extra_point` field is never a source of quest extra points
+ * for a quest starting on or after this instant.
+ *
+ * Quests that start earlier keep the overlay below unchanged, so no running or
+ * closed month (and no frozen payout manifest) is rescored.
+ *
+ * Never move this constant once a quest starting on or after it has closed.
+ * The rule is read again on every request, closed quests included, so a later
+ * constant would re-price months that are already closed and paid, using
+ * brand numbers nobody maintains any more. To end the rule, add an upper bound
+ * in `taskBrandsOnlyAt` (or a per-quest flag) that leaves every closed quest
+ * on the side it was paid on.
+ */
+export const TASK_BRANDS_ONLY_FROM = new Date('2026-12-31T17:00:00.000Z');
+
+/**
+ * Whether an instant falls in the task-brands-only era. Every reader of the
+ * rule comes through here, so this is the one place an end bound would go.
+ */
+export function taskBrandsOnlyAt(instant: Date): boolean {
+  const ms = instant.getTime();
+  if (!Number.isFinite(ms)) return false;
+  return ms >= TASK_BRANDS_ONLY_FROM.getTime();
+}
+
+/**
+ * Whether this quest takes its extra points from its own task brands only.
+ *
+ * Decided from the quest's own start date, never from the clock, so a closed
+ * month keeps the rule it was paid under however long after it is read. A
+ * missing or unreadable start date answers false: such a quest keeps the
+ * behaviour it was scored with before this rule.
+ */
+export function questPaysTaskBrandsOnly(
+  quest: { start_date?: unknown } | null | undefined,
+): boolean {
+  const raw = quest?.start_date;
+  if (raw === undefined || raw === null || raw === '') return false;
+  const start = raw instanceof Date ? raw : new Date(raw as string | number);
+  return taskBrandsOnlyAt(start);
+}
+
+/**
+ * The same rule for a range that no quest covers (a missed covering quest, or
+ * the gap between two GGQs), decided by the range's start.
+ *
+ * The board's route carries Bangkok day strings (`YYYY-MM-DD`). Read as a
+ * date, such a string is UTC midnight of that day, which falls on the same
+ * side of `TASK_BRANDS_ONLY_FROM` (a Bangkok midnight) as the Bangkok day it
+ * names, so no offset is needed. An unreadable start answers false, as before
+ * this rule.
+ */
+export function rangeStartPaysTaskBrandsOnly(start: string): boolean {
+  if (typeof start !== 'string' || start === '') return false;
+  return taskBrandsOnlyAt(new Date(start));
+}
+
 /** A merchant's live Offer price. Narrowed to what pricing needs. */
 export type OfferPrice = {
   merchant_id: number;

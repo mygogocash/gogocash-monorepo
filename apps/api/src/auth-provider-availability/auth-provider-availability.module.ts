@@ -7,10 +7,13 @@ import { AdminScopeModule } from '../admin/scope/admin-scope.module';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
 import { DataAccessModule } from '../data-access/data-access.module';
+import { createStorePortProvider } from '../data-access/postgres/store-provider';
 import { TRANSACTION_PORT_PROVIDER } from '../data-access/transaction.mongo.adapter';
 import { AdminAuthProviderAvailabilityController } from './admin-auth-provider-availability.controller';
-import { AUTH_PROVIDER_AVAILABILITY_PORT_PROVIDER } from './auth-provider-availability.mongo.adapter';
+import { MongoAuthProviderAvailabilityAdapter } from './auth-provider-availability.mongo.adapter';
 import { AuthProviderAvailabilityController } from './auth-provider-availability.controller';
+import { AuthProviderAvailabilityPort } from './auth-provider-availability.port';
+import { PostgresAuthProviderAvailabilityAdapter } from './auth-provider-availability.postgres.adapter';
 import { AuthProviderAvailabilityService } from './auth-provider-availability.service';
 import {
   AuthProviderAvailabilityEntry,
@@ -41,7 +44,11 @@ import {
     AuthProviderAvailabilityController,
   ],
   providers: [
-    AUTH_PROVIDER_AVAILABILITY_PORT_PROVIDER,
+    ...createStorePortProvider(
+      AuthProviderAvailabilityPort,
+      MongoAuthProviderAvailabilityAdapter,
+      (pool) => new PostgresAuthProviderAvailabilityAdapter(pool),
+    ),
     TRANSACTION_PORT_PROVIDER,
     AuthProviderAvailabilityService,
     AuthAdminGuard,

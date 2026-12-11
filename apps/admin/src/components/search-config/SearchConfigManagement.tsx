@@ -21,6 +21,7 @@ import toast from "react-hot-toast";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePermissions } from "@/hooks/usePermissions";
 import { filterCountryOptions } from "@/lib/rbac/geoScope";
+import { isClassicSkinOn, SKIN_CHIP_REMOVE } from "@/redesign/classicSkin";
 import SearchRulesSummary from "./SearchRulesSummary";
 import {
   normalizeSearchRuleKeywords,
@@ -185,15 +186,17 @@ export default function SearchConfigManagement() {
       const normalizedKeywords = addKeywords
         ? normalizeSearchRuleKeywords(keywords)
         : [];
-      for (const shop of selectedShops) {
-        await postSearchRule({
-          offer_id: shop.id,
-          treatment,
-          keywords: normalizedKeywords,
-          ...(treatment === "boost" ? { weight: 5 } : {}),
-          is_active: true,
-        });
-      }
+      await Promise.all(
+        selectedShops.map((shop) =>
+          postSearchRule({
+            offer_id: shop.id,
+            treatment,
+            keywords: normalizedKeywords,
+            ...(treatment === "boost" ? { weight: 5 } : {}),
+            is_active: true,
+          }),
+        ),
+      );
       return selectedShops.length;
     },
     onSuccess: (count) => {
@@ -557,7 +560,13 @@ export default function SearchConfigManagement() {
                               onClick={() =>
                                 setKeywords((p) => p.filter((x) => x !== k))
                               }
-                              className="text-brand-400 hover:text-red-600 dark:hover:text-red-400"
+                              className={
+                                // Under the skin brand-400 is the dark accent
+                                // text, too faint on the chip (classicSkin.ts).
+                                isClassicSkinOn()
+                                  ? SKIN_CHIP_REMOVE
+                                  : "text-brand-400 hover:text-red-600 dark:hover:text-red-400"
+                              }
                               aria-label={`Remove ${k}`}
                             >
                               ×

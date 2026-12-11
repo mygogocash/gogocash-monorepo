@@ -28,6 +28,10 @@ export type MobileAuthHandoffContractHarness = {
   seed(rows: readonly MobileAuthHandoffSeed[]): Promise<void>;
   /** Stored rows by ascending id, without `updatedAt` or `__v`. */
   stored(): Promise<Record<string, unknown>[]>;
+  /** Matcher for duplicate key errors; defaults to `{ code: 11000 }`. */
+  readonly duplicateErrorMatch?: Record<string, unknown>;
+  /** Matcher for store errors; defaults to `{ name: 'MongoServerError' }`. */
+  readonly storeErrorMatch?: Record<string, unknown>;
 };
 
 const STAMP = new Date('2099-01-01T00:00:00.000Z');
@@ -150,7 +154,7 @@ export function describeMobileAuthHandoffPortContract(
         await seed(handoff());
         await expect(
           harness.port().issue({ ...ISSUE, stateHash: 'c'.repeat(64) }),
-        ).rejects.toMatchObject({ code: 11000 });
+        ).rejects.toMatchObject(harness.duplicateErrorMatch ?? { code: 11000 });
         await unchanged(handoff());
       });
     });
@@ -200,16 +204,20 @@ export function describeMobileAuthHandoffPortContract(
     });
 
     describe('store failures', () => {
+      const storeError = harness.storeErrorMatch ?? {
+        name: 'MongoServerError',
+      };
+
       it('issue propagates the store error', async () => {
-        await expect(harness.brokenPort().issue(ISSUE)).rejects.toMatchObject({
-          name: 'MongoServerError',
-        });
+        await expect(harness.brokenPort().issue(ISSUE)).rejects.toMatchObject(
+          storeError,
+        );
       });
 
       it('consume propagates the store error, never null', async () => {
         await expect(
           harness.brokenPort().consume(CONSUME),
-        ).rejects.toMatchObject({ name: 'MongoServerError' });
+        ).rejects.toMatchObject(storeError);
       });
     });
   });

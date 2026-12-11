@@ -12,7 +12,9 @@
     "test": "npm run build && node --test dist/*.test.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "oxlint --deny-warnings .",
-    "lint:ci": "oxlint --deny-warnings ."
+    "lint:ci": "oxlint --deny-warnings .",
+    "deploy:check": "npm run build && node dist/deploy-readiness.js",
+    "bundle:check": "npm run build && node dist/deploy-readiness.js --bundle-only"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

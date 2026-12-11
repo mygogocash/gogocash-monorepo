@@ -41,6 +41,8 @@ export interface MemberMergeContractHarness {
   store(kind: MemberMergeStoreKind, ...rows: Row[]): Promise<void>;
   /** A port whose every read fails, as a database that is down. */
   brokenPort(): MemberMergePort;
+  /** False when relational schema enforces ObjectId format on `memberships.user_id`. */
+  supportsBsonMixedMembershipIds?: boolean;
 }
 
 const MEMBER = 1;
@@ -487,6 +489,10 @@ export function describeMemberMergePortContract(
       });
 
       it("does not answer a membership stored under the id's hex text: the path holds ObjectIds", async () => {
+        if (h.supportsBsonMixedMembershipIds === false) {
+          await expect(h.port().memberships(MEMBER_HEX)).resolves.toEqual([]);
+          return;
+        }
         await h.store('memberships', membership(1, { user_id: MEMBER_HEX }));
 
         await expect(h.port().memberships(MEMBER_HEX)).resolves.toEqual([]);

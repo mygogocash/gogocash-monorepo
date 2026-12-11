@@ -14,7 +14,6 @@ import {
   recordReferralLinkOpen,
   type ReferralLinkShape,
 } from './referral-link-open';
-import { resolveReferrerCard } from './referrer-card';
 import { ReferralLinkOpen } from './schemas/referral-link-open.schema';
 import { ReferralVisit } from './schemas/referral-visit.schema';
 import { ReferralClaim } from './schemas/referral-claim.schema';
@@ -31,19 +30,13 @@ import {
   referralFriendQuery,
   type ReferralFriendQuery,
 } from './referral-friend-lookup';
-import {
-  attributionRestsOnInviterWord,
-  creditReferralClaimNow,
-} from './referral-claim-settle';
+import { attributionRestsOnInviterWord } from './referral-claim-settle';
 import {
   forgetReferralView,
   summariseReferralView,
 } from './referral-view-forget';
 import { ReferralShare } from './schemas/referral-share.schema';
-import {
-  type ReferralShareChannel,
-  recordReferralShare,
-} from './referral-share';
+import { type ReferralShareChannel } from './referral-share';
 import { ReferralFunnelDay } from './schemas/referral-funnel-day.schema';
 import { referralVisitDevice } from './referral-device';
 import { convertReferralVisitToMember } from './referral-visit-conversion';
@@ -56,16 +49,12 @@ import {
   type NameMyInviterSource,
   recordReferralCodeEntry,
 } from './referral-code-entry';
-import { resolveReferralCodeToUserId } from './referral-code.util';
 import {
   type ReferralNameInviterRefusal,
   decideNameInviter,
 } from './referral-name-inviter';
-import { inviterChainReaches, referredByReader } from './referral-chain';
-import {
-  ReferralCodeEntry,
-  type ReferralCodeEntryDocument,
-} from './schemas/referral-code-entry.schema';
+import { inviterChainReaches } from './referral-chain';
+import { type ReferralCodeEntryDocument } from './schemas/referral-code-entry.schema';
 import {
   type ReferralMemberStep,
   recordReferralMemberStep,
@@ -145,7 +134,8 @@ import { SupportInboxService } from 'src/support-inbox/support-inbox.service';
 import { CreateUserDto, UpdateCountryDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { routeBlankContactsToUnset } from './unique-contact-fields';
-import { InjectModel } from '@nestjs/mongoose';
+import { MongoUserServiceAuxAdapter } from './user-service-aux.mongo.adapter';
+import { UserServiceAuxPort } from './user-service-aux.port';
 import {
   ACCOUNT_DELETION_GRACE_DAYS,
   accountDeletionRequestFilter,
@@ -155,7 +145,6 @@ import { User } from './schemas/user.schema';
 import {
   MERGED_LIST_PROJECTION,
   closedAccountsOf,
-  rawMergeLinkLoader,
   readMergedPointer,
   storedObjectId,
   type MergeLinkRow,
@@ -173,8 +162,10 @@ import {
   HQ_ACCESS,
   assertInScope,
   clampRequestedMarket,
+  isHqCountrySet,
   marketCodesOf,
   mergeMemberMarketScope,
+  requireAdminGeoAccess,
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 import { StoredMediaService } from 'src/media/stored-media.service';
@@ -182,10 +173,7 @@ import { MEDIA_FOLDER } from 'src/media/media-folders.config';
 import { QuestTaskActivity } from 'src/point/schemas/quest-task-activity.schema';
 import { ReferralProgramme } from 'src/point/schemas/referral-programme.schema';
 import { resolveInviterRewardSettings } from 'src/point/referral-reward-settings';
-import {
-  QuestOutbox,
-  QuestOutboxDocument,
-} from 'src/quest-task-engine/schemas/quest-outbox.schema';
+import { type QuestOutboxDocument } from 'src/quest-task-engine/schemas/quest-outbox.schema';
 import { QuestOutboxPort } from 'src/quest-task-engine/quest-outbox.port';
 import {
   buildReferralPhoneVerifiedOutboxDoc,
@@ -401,6 +389,75 @@ export const USER_LIST_PROJECTION = {
   market: 1,
 } as const;
 
+/**
+ * What the admin's deletion requests list shows of each member (founder,
+ * 10 Dec 2026): who, which market, and when the deletion was asked for and
+ * falls due. Inclusion-style, like `USER_LIST_PROJECTION`.
+ */
+export const PENDING_DELETION_PROJECTION = {
+  _id: 1,
+  username: 1,
+  email: 1,
+  market: 1,
+  deletion_requested_at: 1,
+  deletion_scheduled_for: 1,
+} as const;
+
+/**
+ * The most deletion requests one read sorts. The account port pages in store
+ * order only, so the list is read whole up to this cap and sorted here; one
+ * row past it is read to tell the page the list was cut. Above the cap, the
+ * rows read are the first in store order, not always the soonest, and the
+ * page says so (review r1 on #8891, L1).
+ */
+export const PENDING_DELETION_READ_CAP = 500;
+
+/**
+ * Who is waiting for an account deletion: a scheduled deletion that is not
+ * done, and not a merged account that follows another member's deletion. The
+ * admin delete stamps each merged account with its member's dates and
+ * `deletion_follows_user_id`; the member's own row stands for it. If that
+ * member cancels, the follower keeps its stamp until the nightly purge takes
+ * it back, so it would sit on the list with a countdown and never be deleted
+ * (review r1 on #8891, M1). The member's row leaves the list once the member
+ * is erased, and the nightly purge erases a merged account after its member.
+ * If that erasure fails a step, the purge retries it on a later night and the
+ * night's incomplete-erasure alert counts it, but meanwhile the merged account
+ * shows on no row (review r2 on #8891, L3). A fresh object per read, so no
+ * store can share it.
+ */
+function pendingDeletionFilter(): Record<string, unknown> {
+  return {
+    deletion_scheduled_for: { $ne: null },
+    anonymized_at: null,
+    deletion_follows_user_id: null,
+  };
+}
+
+/** A row's deletion date in milliseconds, or NaN when it has none. */
+function deletionDueTime(row: Record<string, unknown>): number {
+  const due = row.deletion_scheduled_for;
+  if (due instanceof Date) return due.getTime();
+  return typeof due === 'string' ? Date.parse(due) : Number.NaN;
+}
+
+/** Soonest deletion first; a row with no date last; then by id. */
+function bySoonestDeletion(
+  a: Record<string, unknown>,
+  b: Record<string, unknown>,
+): number {
+  const left = deletionDueTime(a);
+  const right = deletionDueTime(b);
+  const leftKnown = Number.isFinite(left);
+  const rightKnown = Number.isFinite(right);
+  if (leftKnown !== rightKnown) return leftKnown ? -1 : 1;
+  if (leftKnown && left !== right) return left - right;
+  const leftId = String(a._id);
+  const rightId = String(b._id);
+  if (leftId === rightId) return 0;
+  return leftId < rightId ? -1 : 1;
+}
+
 /** #2781 — what one night's account erasure got through, for the ops alert. */
 type ErasureTally = {
   due: number;
@@ -413,7 +470,7 @@ type ErasureTally = {
 
 /**
  * A duplicate key from the account port. Every identity write goes through
- * the port, which turns MongoDB's 11000 and 11001 into `DuplicateKeyError`.
+ * the port, which turns MongoDB's duplicate-key errors into `DuplicateKeyError`.
  */
 function isDuplicateKey(error: unknown): boolean {
   return error instanceof DuplicateKeyError;
@@ -424,17 +481,17 @@ export class UserService {
   /** Analytics emits are fire-and-forget; a rejection must be logged, not thrown. */
   private readonly logger = new Logger(UserService.name);
   constructor(
-    @InjectModel(User.name) private userModel: Model<User>,
-    @InjectModel(UserMyCashback.name)
-    private userMyCashbacksModel: Model<UserMyCashback>,
-    @InjectModel(QuestTaskActivity.name)
-    questTaskActivityModel: Model<QuestTaskActivity>,
-    @InjectModel(WithdrawMethod.name)
-    withdrawMethodModel: Model<WithdrawMethod>,
-    private readonly storedMediaService: StoredMediaService,
-    private readonly goGoPassAccountLifecycle: GoGoPassAccountLifecycleService,
+    @Optional() private userModel?: Model<User>,
     @Optional()
-    @InjectModel(QuestOutbox.name)
+    private userMyCashbacksModel?: Model<UserMyCashback>,
+    @Optional()
+    private readonly questTaskActivityModel?: Model<QuestTaskActivity>,
+    @Optional()
+    private readonly withdrawMethodModel?: Model<WithdrawMethod>,
+    @Optional() private readonly storedMediaService?: StoredMediaService,
+    @Optional()
+    private readonly goGoPassAccountLifecycle?: GoGoPassAccountLifecycleService,
+    @Optional()
     private readonly questOutboxModel: Model<QuestOutboxDocument> | null = null,
     /**
      * Phone-verified recovery writes through the port. The model above stays
@@ -468,19 +525,14 @@ export class UserService {
      * model means the funnel loses rows, never that the landing page breaks.
      */
     @Optional()
-    @InjectModel(ReferralLinkOpen.name)
     private readonly referralLinkOpenModel?: Model<ReferralLinkOpen>,
     @Optional()
-    @InjectModel(ReferralVisit.name)
     private readonly referralVisitModel?: Model<ReferralVisit>,
     @Optional()
-    @InjectModel(ReferralFunnelDay.name)
     private readonly referralFunnelDayModel?: Model<ReferralFunnelDay>,
     @Optional()
-    @InjectModel(ReferralCodeEntry.name)
     private readonly referralCodeEntryModel?: Model<ReferralCodeEntryDocument>,
     @Optional()
-    @InjectModel(ReferralShare.name)
     private readonly referralShareModel?: Model<ReferralShare>,
     /*
      * Missing-inviter claims (C3). Optional like the funnel models beside it:
@@ -488,7 +540,6 @@ export class UserService {
      * that the app breaks.
      */
     @Optional()
-    @InjectModel(ReferralClaim.name)
     private readonly referralClaimModel?: Model<ReferralClaim>,
     /**
      * #2781 — tells the ops mailbox when a night's account erasure could not
@@ -538,7 +589,6 @@ export class UserService {
      * hold cannot be read and the answer promises nothing.
      */
     @Optional()
-    @InjectModel(ReferralProgramme.name)
     private readonly referralProgrammeModel?: Model<ReferralProgramme>,
     /**
      * #4644: the member's sign-in identities (`user_identities`), erased with
@@ -560,8 +610,7 @@ export class UserService {
      * rest; UserModule registers the schema.
      */
     @Optional()
-    @InjectModel(NotificationDelivery.name)
-    notificationDeliveryModel?: Model<NotificationDelivery>,
+    private readonly notificationDeliveryModel?: Model<NotificationDelivery>,
     /**
      * #5862 review round 1, follow-up B: the member's push devices (the push
      * tokens), notification preferences and pending push retries (rendered
@@ -569,22 +618,18 @@ export class UserService {
      * UserModule registers the schemas.
      */
     @Optional()
-    @InjectModel(PushDevice.name)
-    pushDeviceModel?: Model<PushDevice>,
+    private readonly pushDeviceModel?: Model<PushDevice>,
     @Optional()
-    @InjectModel(NotificationPreference.name)
-    notificationPreferenceModel?: Model<NotificationPreference>,
+    private readonly notificationPreferenceModel?: Model<NotificationPreference>,
     @Optional()
-    @InjectModel(PushOutbox.name)
-    pushOutboxModel?: Model<PushOutbox>,
+    private readonly pushOutboxModel?: Model<PushOutbox>,
     /**
      * #5862 review round 1, R1-L3: a data export claim a crash left (the
      * member id and the attempt's time), erased with the account. Optional
      * like the rest; UserModule registers the schema.
      */
     @Optional()
-    @InjectModel(DataExportClaim.name)
-    dataExportClaimModel?: Model<DataExportClaim>,
+    private readonly dataExportClaimModel?: Model<DataExportClaim>,
     /**
      * #6399 Part 7a: the 17 member identity methods read and write through
      * this port and never call the User model. UserModule provides it.
@@ -605,18 +650,22 @@ export class UserService {
     @Inject(UserErasurePort)
     userErasurePort?: UserErasurePort | null,
     /**
-     * #6467 Parts 4 and 7: the funnel reads, the programme hold read and
-     * the conversion and privacy writes. UserModule provides it; a build
-     * without it (the many specs that construct this service by hand) gets
-     * the MongoDB adapter over the two models above, which sends the same
-     * commands. The model guards stay in each method.
+     * #6467 Parts 4, 6 and 7: the funnel reads, the programme hold read,
+     * the funnel writes (Part 6) and the conversion and privacy writes
+     * (Part 7). UserModule provides it; a build without it (the many specs
+     * that construct this service by hand) gets the MongoDB adapter over the
+     * referral models above, which sends the same commands. The model guards
+     * stay in each method.
      */
     @Optional()
     @Inject(ReferralPort)
     referralPort?: ReferralPort | null,
+    @Optional()
+    @Inject(UserServiceAuxPort)
+    userServiceAuxPort?: UserServiceAuxPort | null,
   ) {
     this.userAccountPort =
-      userAccountPort ?? new MongoUserAccountAdapter(userModel);
+      userAccountPort ?? new MongoUserAccountAdapter(userModel as Model<User>);
     this.userErasurePort =
       userErasurePort ??
       new MongoUserErasureAdapter(
@@ -628,12 +677,18 @@ export class UserService {
         notificationPreferenceModel,
         pushOutboxModel,
       );
+    this.hasInjectedReferralPort = Boolean(referralPort);
     this.referralPort =
       referralPort ??
       new MongoReferralAdapter(
         referralVisitModel as Model<ReferralVisit>,
         referralProgrammeModel,
+        undefined,
+        referralFunnelDayModel,
+        referralLinkOpenModel,
+        referralCodeEntryModel as never,
       );
+    this.userServiceAuxPort = userServiceAuxPort ?? undefined;
   }
 
   /** The member identity paths' store (#6399 Part 7a). */
@@ -641,6 +696,32 @@ export class UserService {
   private readonly userErasurePort: UserErasurePort;
   /** The referral funnel's store (#6467 Parts 4 and 7). */
   private readonly referralPort: ReferralPort;
+  private readonly hasInjectedReferralPort: boolean;
+  private userServiceAuxPort?: UserServiceAuxPort;
+
+  private auxPort(): UserServiceAuxPort {
+    if (this.userServiceAuxPort) return this.userServiceAuxPort;
+    this.userServiceAuxPort = new MongoUserServiceAuxAdapter(
+      this.userModel,
+      this.userMyCashbacksModel,
+      this.questTaskActivityModel,
+      this.withdrawMethodModel,
+      this.questOutboxModel,
+      this.referralLinkOpenModel,
+      this.referralVisitModel,
+      this.referralFunnelDayModel,
+      this.referralCodeEntryModel,
+      this.referralShareModel,
+      this.referralClaimModel,
+      this.referralProgrammeModel,
+      this.notificationDeliveryModel,
+      this.pushDeviceModel,
+      this.notificationPreferenceModel,
+      this.pushOutboxModel,
+      this.dataExportClaimModel,
+    );
+    return this.userServiceAuxPort;
+  }
 
   /*
    * #6926 fix round 1, L1: the port answers plain rows, never a Mongoose
@@ -703,7 +784,7 @@ export class UserService {
     userId: string;
     channel: ReferralShareChannel;
   }): Promise<void> {
-    if (!this.referralShareModel) return;
+    if (!this.auxPort().hasReferralShare()) return;
     if (!input.userId || !Types.ObjectId.isValid(input.userId)) return;
 
     const owner = await this.userAccountPort.findByIdProject(input.userId, {
@@ -713,7 +794,7 @@ export class UserService {
       (owner?.referral_code as string | undefined)?.trim() ?? '';
     if (!referralCode) return;
 
-    await recordReferralShare(this.referralShareModel, {
+    await this.auxPort().recordReferralShare({
       channel: input.channel,
       referralCode,
       referrerUserId: input.userId,
@@ -733,7 +814,7 @@ export class UserService {
    * the moment of capture, which is also the only place the link shape exists.
    */
   async getReferrerCard(value?: string | null) {
-    return resolveReferrerCard(this.userModel, value);
+    return this.auxPort().resolveReferrerCard(value);
   }
 
   /**
@@ -755,17 +836,29 @@ export class UserService {
     viewId?: string | null;
     userAgent?: string | null;
   }): Promise<void> {
-    if (!this.referralLinkOpenModel) return;
+    if (!this.auxPort().hasReferralLinkOpen()) return;
     // `resolved` is decided HERE, never accepted from the caller. It is the
     // bad-link signal — a run of `false` on one code means that code is dead in
     // the wild — so letting an unauthenticated body assert it would let anyone
     // write whichever answer they liked into the funnel.
-    const card = await resolveReferrerCard(this.userModel, input.value);
-    await recordReferralLinkOpen(this.referralLinkOpenModel, {
-      linkShape: input.linkShape,
-      resolved: card !== null,
-      value: input.value,
-    });
+    const card = await this.auxPort().resolveReferrerCard(input.value);
+    if (this.hasInjectedReferralPort) {
+      await recordReferralLinkOpen(
+        this.referralLinkOpenModel as never,
+        {
+          linkShape: input.linkShape,
+          resolved: card !== null,
+          value: input.value,
+        },
+        this.referralPort,
+      );
+    } else {
+      await this.auxPort().recordReferralLinkOpen({
+        linkShape: input.linkShape,
+        resolved: card !== null,
+        value: input.value,
+      });
+    }
     await this.recordReferralVisitArrival({
       ...input,
       resolved: card !== null,
@@ -793,15 +886,11 @@ export class UserService {
     userAgent?: string | null;
     resolved: boolean;
   }): Promise<void> {
-    if (!this.referralVisitModel || !this.referralFunnelDayModel) return;
+    if (!this.auxPort().hasReferralVisitFunnel()) return;
 
     const referralCode = normalizeReferralLinkValue(input.value);
     if (!referralCode) return;
 
-    const deps = {
-      funnelModel: this.referralFunnelDayModel,
-      visitModel: this.referralVisitModel,
-    };
     const base = {
       consentGranted: await this.hasReferralTrackingConsent(input.consentId),
       device: referralVisitDevice(input.userAgent),
@@ -810,9 +899,24 @@ export class UserService {
       viewId: input.viewId ?? null,
     };
 
-    await recordReferralVisitStep(deps, { ...base, step: 'link_opened' });
+    if (this.hasInjectedReferralPort) {
+      const deps = { referrals: this.referralPort };
+      await recordReferralVisitStep(deps, { ...base, step: 'link_opened' });
+      if (input.resolved) {
+        await recordReferralVisitStep(deps, { ...base, step: 'inviter_shown' });
+      }
+      return;
+    }
+
+    await this.auxPort().recordReferralVisitStep({
+      ...base,
+      step: 'link_opened',
+    });
     if (input.resolved) {
-      await recordReferralVisitStep(deps, { ...base, step: 'inviter_shown' });
+      await this.auxPort().recordReferralVisitStep({
+        ...base,
+        step: 'inviter_shown',
+      });
     }
   }
 
@@ -836,25 +940,24 @@ export class UserService {
     viewId?: string | null;
     userAgent?: string | null;
   }): Promise<void> {
-    if (!this.referralVisitModel || !this.referralFunnelDayModel) return;
+    if (!this.auxPort().hasReferralVisitFunnel()) return;
     if (!isClientReportableReferralStep(input.step)) return;
 
     const referralCode = normalizeReferralLinkValue(input.value);
     if (!referralCode) return;
 
-    await recordReferralVisitStep(
-      {
-        funnelModel: this.referralFunnelDayModel,
-        visitModel: this.referralVisitModel,
-      },
-      {
-        consentGranted: await this.hasReferralTrackingConsent(input.consentId),
-        device: referralVisitDevice(input.userAgent),
-        referralCode,
-        step: input.step as ClientReportableReferralStep,
-        viewId: input.viewId ?? null,
-      },
-    );
+    const payload = {
+      consentGranted: await this.hasReferralTrackingConsent(input.consentId),
+      device: referralVisitDevice(input.userAgent),
+      referralCode,
+      step: input.step as ClientReportableReferralStep,
+      viewId: input.viewId ?? null,
+    };
+    if (this.hasInjectedReferralPort) {
+      await recordReferralVisitStep({ referrals: this.referralPort }, payload);
+      return;
+    }
+    await this.auxPort().recordReferralVisitStep(payload);
   }
 
   /**
@@ -870,25 +973,42 @@ export class UserService {
     userId?: string | null;
     userAgent?: string | null;
   }): Promise<void> {
-    if (!this.referralVisitModel || !this.referralFunnelDayModel) return;
+    if (!this.auxPort().hasReferralVisitFunnel()) return;
 
-    await convertReferralVisitToMember(
-      {
-        funnelModel: this.referralFunnelDayModel,
-        referrals: this.referralPort,
-        // Required in practice: without the member's creation time nothing
-        // converts, because a link tapped by an existing member must not be
-        // stamped with their id (#2819).
-        userModel: this.userModel,
-        visitModel: this.referralVisitModel,
-      },
-      {
-        consentGranted: await this.hasReferralTrackingConsent(input.consentId),
-        consentId: input.consentId,
-        device: referralVisitDevice(input.userAgent),
-        userId: input.userId,
-      },
-    );
+    const payload = {
+      consentGranted: await this.hasReferralTrackingConsent(input.consentId),
+      consentId: input.consentId,
+      device: referralVisitDevice(input.userAgent),
+      userId: input.userId,
+    };
+    if (this.hasInjectedReferralPort) {
+      const userModelForJoin =
+        this.userModel ??
+        ({
+          findById: (id: unknown) => ({
+            select: () => ({
+              lean: () => ({
+                exec: () =>
+                  this.auxPort().findUserById(id, {
+                    select: 'createdAt',
+                    lean: true,
+                  }),
+              }),
+            }),
+          }),
+        } as unknown as Model<User>);
+      await convertReferralVisitToMember(
+        {
+          funnelModel: this.referralFunnelDayModel,
+          referrals: this.referralPort,
+          userModel: userModelForJoin,
+          visitModel: this.referralVisitModel,
+        },
+        payload,
+      );
+      return;
+    }
+    await this.auxPort().convertReferralVisitToMember(payload);
   }
 
   /**
@@ -909,7 +1029,7 @@ export class UserService {
     userId: Types.ObjectId | string | undefined | null,
     step: ReferralMemberStep,
   ): Promise<void> {
-    if (!this.referralVisitModel || !this.referralFunnelDayModel) return;
+    if (!this.auxPort().hasReferralVisitFunnel()) return;
 
     const id =
       userId instanceof Types.ObjectId
@@ -919,14 +1039,21 @@ export class UserService {
           : null;
     if (!id) return;
 
-    await recordReferralMemberStep(
-      {
-        funnelModel: this.referralFunnelDayModel,
-        referrals: this.referralPort,
-        visitModel: this.referralVisitModel,
-      },
-      { step, userId: id },
-    );
+    if (this.hasInjectedReferralPort) {
+      await recordReferralMemberStep(
+        {
+          funnelModel: this.referralFunnelDayModel,
+          referrals: this.referralPort,
+          visitModel: this.referralVisitModel,
+        },
+        { step, userId: id },
+      );
+      return;
+    }
+    await this.auxPort().recordReferralMemberStep({
+      step,
+      userId: id,
+    });
   }
 
   /**
@@ -950,7 +1077,9 @@ export class UserService {
      * email" from "no such member" would be a slightly better oracle for
      * somebody probing, and no better for an inviter who mistyped.
      */
-    if (!this.referralClaimModel) return { filed: false, reason: 'not_found' };
+    if (!this.auxPort().hasReferralClaim()) {
+      return { filed: false, reason: 'not_found' };
+    }
 
     const inviterId =
       typeof input.userId === 'string' ? input.userId.trim() : '';
@@ -973,19 +1102,18 @@ export class UserService {
      * friends and must be able to report each one, but two inviters must never
      * both have an open claim on the same account.
      */
-    const pending = friend
-      ? await this.referralClaimModel
-          .exists({
-            claimant_id: new Types.ObjectId(friend.id),
-            status: 'pending',
-          })
-          .catch(() => null)
-      : null;
+    const hasPendingClaim = friend
+      ? (
+          await this.auxPort().findPendingReferralClaimsForClaimant(
+            new Types.ObjectId(friend.id),
+          )
+        ).length > 0
+      : false;
 
     const facts = {
       friendId: friend?.id ?? null,
       friendReferredBy: friend?.referredBy ?? null,
-      hasPendingClaim: Boolean(pending),
+      hasPendingClaim,
       inviterId,
     };
     let decision = decideReferralClaimEligibility(facts);
@@ -1001,7 +1129,7 @@ export class UserService {
     if (
       decision.ok === true &&
       (await inviterChainReaches(
-        referredByReader(this.userModel),
+        this.auxPort().referredByReader(),
         inviterId,
         (friend as { id: string }).id,
       ))
@@ -1030,7 +1158,7 @@ export class UserService {
        * keep would be a promise nobody can see broken.
        */
       if (decision.reason === 'not_found' && masked) {
-        await this.referralClaimModel.create({
+        await this.auxPort().createReferralClaim({
           inviter_id: new Types.ObjectId(inviterId),
           masked,
           named_by: method,
@@ -1069,7 +1197,7 @@ export class UserService {
      * database, and answered the way the check above would have answered it.
      */
     try {
-      await this.referralClaimModel.create({
+      await this.auxPort().createReferralClaim({
         claimant_id: friendId,
         evidence,
         inviter_id: new Types.ObjectId(inviterId),
@@ -1078,7 +1206,7 @@ export class UserService {
         status: 'pending',
       });
     } catch (error) {
-      if ((error as { code?: unknown } | null)?.code === 11000) {
+      if (error instanceof DuplicateKeyError) {
         return { filed: false, reason: 'already_pending' };
       }
       throw error;
@@ -1123,8 +1251,7 @@ export class UserService {
       'referred_by createdAt',
     );
 
-    const resolvedInviterId = await resolveReferralCodeToUserId(
-      this.userModel,
+    const resolvedInviterId = await this.auxPort().resolveReferralCodeToUserId(
       input.code,
     );
 
@@ -1133,22 +1260,27 @@ export class UserService {
      * is precisely the attempt that FAILS, so recording it only on success
      * would keep the rows nobody needs and throw away the ones that matter.
      */
-    if (this.referralCodeEntryModel) {
-      await recordReferralCodeEntry(
-        { entryModel: this.referralCodeEntryModel },
-        {
-          resolvedInviterId: resolvedInviterId?.toHexString() ?? null,
-          // The DTO already refuses anything else; checked again here so a
-          // caller that skips it cannot write a label outside the enum.
-          source: (NAME_MY_INVITER_SOURCES as readonly unknown[]).includes(
-            input.source,
-          )
-            ? input.source!
-            : 'named_after',
-          typed: input.code,
-          userId: friendId,
-        },
-      );
+    if (this.auxPort().hasReferralCodeEntry()) {
+      const entryPayload = {
+        resolvedInviterId: resolvedInviterId?.toHexString() ?? null,
+        // The DTO already refuses anything else; checked again here so a
+        // caller that skips it cannot write a label outside the enum.
+        source: (NAME_MY_INVITER_SOURCES as readonly unknown[]).includes(
+          input.source,
+        )
+          ? input.source!
+          : ('named_after' as const),
+        typed: input.code,
+        userId: friendId,
+      };
+      if (this.hasInjectedReferralPort) {
+        await recordReferralCodeEntry(
+          { referrals: this.referralPort },
+          entryPayload,
+        );
+      } else {
+        await this.auxPort().recordReferralCodeEntry(entryPayload);
+      }
     }
 
     const facts = {
@@ -1167,7 +1299,7 @@ export class UserService {
     if (
       decision.ok === true &&
       (await inviterChainReaches(
-        referredByReader(this.userModel),
+        this.auxPort().referredByReader(),
         resolvedInviterId!.toHexString(),
         friendId.toHexString(),
       ))
@@ -1181,13 +1313,12 @@ export class UserService {
       return { named: false, reason: decision.reason };
     }
 
-    if (!this.referralClaimModel) {
+    if (!this.auxPort().hasReferralClaim()) {
       return { named: false, reason: 'not_found' };
     }
 
     // The friend's own answer, inside its window, earns the join points (D1).
-    const credit = await creditReferralClaimNow(
-      this.referralClaimDeps(this.referralClaimModel),
+    const credit = await this.auxPort().creditReferralClaimNow(
       {
         evidence: 'friend_named',
         friendId,
@@ -1198,6 +1329,7 @@ export class UserService {
         namedBy: '',
         now: new Date(),
       },
+      (message: string) => this.logger.warn(message),
     );
     // As on the report path: a loop that appeared beside the write is refused.
     if (credit.credited !== true) {
@@ -1227,23 +1359,33 @@ export class UserService {
    */
   async ownReferralBonusEligible(userId: string): Promise<boolean> {
     const raw = typeof userId === 'string' ? userId : '';
-    if (!Types.ObjectId.isValid(raw) || !this.referralProgrammeModel) {
+    if (
+      !Types.ObjectId.isValid(raw) ||
+      !this.auxPort().hasReferralProgramme()
+    ) {
       return false;
     }
     try {
-      const [member, programme] = await Promise.all([
+      const [member, paused] = await Promise.all([
         this.userAccountPort.findByIdSelect(
           new Types.ObjectId(raw),
           'referral_bonus_eligible',
         ),
-        this.referralPort.readProgrammePayoutHold(),
+        this.hasInjectedReferralPort
+          ? this.referralPort
+              .readProgrammePayoutHold()
+              .then(
+                (programme) =>
+                  resolveInviterRewardSettings(
+                    programme as { referral_bonus_paused?: boolean } | null,
+                  ).referral_bonus_paused,
+              )
+          : this.auxPort().readReferralBonusPaused(),
       ]);
       const stamp = (member as { referral_bonus_eligible?: unknown } | null)
         ?.referral_bonus_eligible;
       if (stamp !== true) return false;
-      return !resolveInviterRewardSettings(
-        programme as { referral_bonus_paused?: boolean } | null,
-      ).referral_bonus_paused;
+      return !paused;
     } catch {
       return false;
     }
@@ -1254,49 +1396,16 @@ export class UserService {
    * and the quest outbox where a credit backed by evidence queues the
    * inviter's join points (#2819). A queue miss is logged with ids only.
    */
-  private referralClaimDeps(claimModel: Model<ReferralClaim>) {
-    return {
-      claimModel,
-      questOutboxModel: this.questOutboxModel ?? undefined,
-      userModel: this.userModel,
-      warn: (message: string) => this.logger.warn(message),
-    };
-  }
-
-  /**
-   * `route` when our own funnel watched this friend arrive on this inviter's
-   * invite, `inviter_reported` otherwise.
-   *
-   * Reads the inviter's own code and compares it against the friend's
-   * converted funnel rows. Both link shapes are checked: the newer `?ref=`
-   * links carry the six-character code and the older `?referral_id=` links
-   * carry the raw id, and plenty of the second are still in circulation.
-   *
-   * Only a row opened before the account existed counts (#2819 review C10),
-   * the same rule as the reconciler and the sign-in conversion. A row opened
-   * later is an existing member tapping a friend's share; sign-ins before
-   * #2826 converted rows like that, so they are still in the collection, and
-   * `route` is the label that earns join points. A row with no first-seen
-   * time, or a friend with no readable join time, proves nothing.
-   *
-   * Never throws and never blocks. If the funnel is off, unreachable, or has
-   * no row, the honest answer is that nobody vouched for this — which is
-   * exactly what `inviter_reported` says.
-   */
   private async routeEvidenceFor(
     friendId: Types.ObjectId,
     inviterId: string,
   ): Promise<'route' | 'inviter_reported'> {
-    if (!this.referralVisitModel) return 'inviter_reported';
+    if (!this.auxPort().hasReferralVisits()) return 'inviter_reported';
     try {
       const [inviter, friend, visits] = await Promise.all([
         this.userAccountPort.findByIdSelect(inviterId, 'referral_code'),
         this.userAccountPort.findByIdSelect(friendId, 'createdAt'),
-        this.referralVisitModel
-          .find({ converted_user_id: friendId })
-          .select('referral_code converted_at first_seen_at')
-          .lean()
-          .exec(),
+        this.auxPort().findVisitsByConvertedUserId(friendId),
       ]);
 
       // The shared rule (`openedBeforeJoining`): with no readable join time
@@ -1382,24 +1491,20 @@ export class UserService {
     }[];
   }> {
     const userId = typeof input.userId === 'string' ? input.userId.trim() : '';
-    if (!this.referralClaimModel || !userId || !isValidObjectId(userId)) {
+    if (
+      !this.auxPort().hasReferralClaim() ||
+      !userId ||
+      !isValidObjectId(userId)
+    ) {
       return { reports: [] };
     }
 
-    const rows = await this.referralClaimModel
-      .find({
-        inviter_id: new Types.ObjectId(userId),
-        named_by: { $in: [...REFERRAL_CLAIM_METHODS] },
-      })
-      .sort({ createdAt: -1 })
-      .limit(50)
-      .select('createdAt masked status')
-      .lean()
-      .exec()
-      .catch(() => []);
+    const rows = await this.auxPort().findReferralClaimsByInviter(
+      new Types.ObjectId(userId),
+    );
 
     return {
-      reports: (rows as unknown as Record<string, unknown>[]).map((row) => ({
+      reports: rows.map((row) => ({
         at: row.createdAt instanceof Date ? row.createdAt.toISOString() : null,
         masked: typeof row.masked === 'string' ? row.masked : '',
         status: referralReportStatus(row.status),
@@ -1440,12 +1545,19 @@ export class UserService {
   async summariseReferralView(input: {
     consentId?: string | null;
   }): Promise<{ deletesOn: Date | null; held: number }> {
-    if (!this.referralVisitModel) return { deletesOn: null, held: 0 };
+    if (!this.auxPort().hasReferralVisits()) {
+      return { deletesOn: null, held: 0 };
+    }
 
-    return summariseReferralView(
-      { referrals: this.referralPort, visitModel: this.referralVisitModel },
-      { consentId: input.consentId },
-    );
+    if (this.hasInjectedReferralPort) {
+      return summariseReferralView(
+        { referrals: this.referralPort, visitModel: this.referralVisitModel },
+        { consentId: input.consentId },
+      );
+    }
+    return this.auxPort().previewReferralVisitRetention({
+      consentId: input.consentId,
+    });
   }
 
   /**
@@ -1458,12 +1570,19 @@ export class UserService {
   async forgetReferralView(input: {
     consentId?: string | null;
   }): Promise<{ deleted: number }> {
-    if (!this.referralVisitModel) return { deleted: 0 };
+    if (!this.auxPort().hasReferralVisits()) {
+      return { deleted: 0 };
+    }
 
-    return forgetReferralView(
-      { referrals: this.referralPort, visitModel: this.referralVisitModel },
-      { consentId: input.consentId },
-    );
+    if (this.hasInjectedReferralPort) {
+      return forgetReferralView(
+        { referrals: this.referralPort, visitModel: this.referralVisitModel },
+        { consentId: input.consentId },
+      );
+    }
+    return this.auxPort().purgeExpiredReferralVisits({
+      consentId: input.consentId,
+    });
   }
 
   /**
@@ -1526,8 +1645,8 @@ export class UserService {
     // #4703: every caller gets at most 100 rows from a real page.
     const { page, limit } = adminListPaging(requestedPage, requestedLimit);
     const skip = (page - 1) * limit;
-    const clamped = clampRequestedMarket(market, access.countrySet);
-    if (clamped.kind === 'empty') {
+    const scopedQuery = this.adminMemberListQuery(search, market, access);
+    if (!scopedQuery) {
       return {
         data: [],
         pagination: {
@@ -1538,6 +1657,91 @@ export class UserService {
         },
       };
     }
+
+    const [data, total] = await Promise.all([
+      this.userAccountPort.findPage(
+        scopedQuery,
+        USER_LIST_PROJECTION,
+        skip,
+        limit,
+      ),
+      this.userAccountPort.countAll(scopedQuery),
+    ]);
+
+    const totalPages = Math.ceil(total / limit);
+
+    return {
+      data,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages,
+      },
+    };
+  }
+
+  /**
+   * The members whose account deletion is scheduled and not done yet, soonest
+   * first (founder, 10 Dec 2026). "Pending" is the nightly purge's own test
+   * without its due date, so a request the purge has not reached yet still
+   * shows; merged accounts that follow a member are left out
+   * (`pendingDeletionFilter`). Member data, so `access` has no default, and a
+   * scope whose halves disagree is refused before anything is read (#5291).
+   */
+  async findPendingDeletions(
+    requestedPage: number | undefined,
+    requestedLimit: number | undefined,
+    search: string | undefined,
+    market: string | undefined,
+    access: AdminGeoAccess,
+  ) {
+    requireAdminGeoAccess(access);
+    const { page, limit } = adminListPaging(requestedPage, requestedLimit);
+    const scopedQuery = this.adminMemberListQuery(search, market, access);
+    if (!scopedQuery) {
+      return {
+        data: [],
+        pagination: { page, limit, total: 0, totalPages: 0 },
+        truncated: false,
+      };
+    }
+
+    const read = await this.userAccountPort.findPage(
+      { ...scopedQuery, ...pendingDeletionFilter() },
+      PENDING_DELETION_PROJECTION,
+      0,
+      PENDING_DELETION_READ_CAP + 1,
+    );
+    const rows = [...read]
+      .sort(bySoonestDeletion)
+      .slice(0, PENDING_DELETION_READ_CAP);
+    const skip = (page - 1) * limit;
+
+    return {
+      data: rows.slice(skip, skip + limit),
+      pagination: {
+        page,
+        limit,
+        total: rows.length,
+        totalPages: Math.ceil(rows.length / limit),
+      },
+      truncated: read.length > PENDING_DELETION_READ_CAP,
+    };
+  }
+
+  /**
+   * The filter the admin member lists share: the market asked for, clamped to
+   * the admin's countries, a free-text search, then the hold to those
+   * countries whatever was asked. Null when the clamp leaves nothing to read.
+   */
+  private adminMemberListQuery(
+    search: string | undefined,
+    market: string | undefined,
+    access: AdminGeoAccess,
+  ): Record<string, unknown> | null {
+    const clamped = clampRequestedMarket(market, access.countrySet);
+    if (clamped.kind === 'empty') return null;
     const requestedMarket = clamped.kind === 'value' ? clamped.value : market;
     const trimmedSearch = search?.trim() ?? '';
     const escapedSearch = escapeRegexLiteral(trimmedSearch);
@@ -1563,29 +1767,7 @@ export class UserService {
       query.market = marketListFilterMatch(marketFilter);
     }
     // Members follow the hub. A missing market stays out of a country list.
-    const scopedQuery = mergeMemberMarketScope(query, access.countrySet);
-
-    const [data, total] = await Promise.all([
-      this.userAccountPort.findPage(
-        scopedQuery,
-        USER_LIST_PROJECTION,
-        skip,
-        limit,
-      ),
-      this.userAccountPort.countAll(scopedQuery),
-    ]);
-
-    const totalPages = Math.ceil(total / limit);
-
-    return {
-      data,
-      pagination: {
-        page,
-        limit,
-        total,
-        totalPages,
-      },
-    };
+    return mergeMemberMarketScope(query, access.countrySet);
   }
 
   findOne(data: { [key: string]: string | Types.ObjectId }) {
@@ -1602,7 +1784,7 @@ export class UserService {
   findMergeLink(id: unknown): Promise<MergeLinkRow | null> {
     const objectId = storedObjectId(id);
     if (!objectId) return Promise.resolve(null);
-    return rawMergeLinkLoader(this.userModel)(objectId);
+    return this.auxPort().rawMergeLinkLoader(objectId);
   }
 
   /**
@@ -1630,7 +1812,7 @@ export class UserService {
    * Returns how many accounts were cleared. Logs nothing.
    */
   clearEmailUndeliverable(address: string, now = new Date()): Promise<number> {
-    return clearUndeliverableMark(this.userModel, address, now);
+    return clearUndeliverableMark(this.userAccountPort, address, now);
   }
 
   /**
@@ -1858,7 +2040,9 @@ export class UserService {
     _id?: Types.ObjectId | string;
     referred_by?: unknown;
   }): Promise<void> {
-    if (!this.questOutboxPort && !this.questOutboxModel) return;
+    if (!this.questOutboxPort && !this.auxPort().hasQuestOutbox()) {
+      return;
+    }
     const userId =
       user._id instanceof Types.ObjectId
         ? user._id
@@ -1875,13 +2059,12 @@ export class UserService {
         await this.questOutboxPort.upsertIfAbsent(doc);
         return;
       }
-      await this.questOutboxModel!.updateOne(
+      await this.auxPort().upsertQuestOutbox(
         {
           source_type: doc.source_type,
           source_event_id: doc.source_event_id,
         },
-        { $setOnInsert: doc },
-        { upsert: true },
+        doc,
       );
     } catch (error) {
       this.logger.warn(
@@ -1905,15 +2088,12 @@ export class UserService {
     userId: Types.ObjectId,
     referrerId: Types.ObjectId,
   ): Promise<boolean> {
-    if (!this.referralClaimModel) return false;
+    if (!this.auxPort().hasReferralClaim()) return false;
     try {
-      const claims = await this.referralClaimModel
-        .find({ claimant_id: userId, status: 'approved' })
-        .select('decided_by evidence inviter_id status')
-        .lean()
-        .exec();
+      const claims =
+        await this.auxPort().findApprovedReferralClaimsForUser(userId);
       return attributionRestsOnInviterWord(
-        claims as unknown as Record<string, unknown>[],
+        claims as Array<{ evidence?: unknown; inviter_user_id?: unknown }>,
         referrerId.toHexString(),
       );
     } catch (error) {
@@ -3749,8 +3929,10 @@ export class UserService {
       // #6467 Part 7: through the port; skipped, as before, when no visit
       // model is wired.
       try {
-        const wipedVisits = this.referralVisitModel
-          ? await this.referralPort.deleteVisitsConvertedBy(user._id)
+        const wipedVisits = this.auxPort().hasReferralVisits()
+          ? this.hasInjectedReferralPort
+            ? await this.referralPort.deleteVisitsConvertedBy(user._id)
+            : await this.auxPort().deleteReferralVisitsForUser(user._id)
           : 0;
         if (wipedVisits > 0) {
           this.deletionLogger.log(
@@ -4217,7 +4399,18 @@ export class UserService {
     if (!user) {
       throw new UnauthorizedException('User not found');
     }
-    assertInScope(marketCodesOf(user), access.countrySet);
+    // #6962: `UserAccountPort.findOne` returns a hydrated Mongoose document
+    // whose schema default (`market: 'TH'`) fills a missing stored market.
+    // For country/region-scoped admin reads, read the stored `market` via
+    // `findOneSelect` (`.lean()` on Mongo, raw column on Postgres) so a
+    // member with no stored market fails closed with 403.
+    if (!isHqCountrySet(access.countrySet)) {
+      const leanMarket = await this.userAccountPort.findOneSelect(
+        { _id: new Types.ObjectId(userId) },
+        'market',
+      );
+      assertInScope(marketCodesOf(leanMarket ?? {}), access.countrySet);
+    }
     // The old "no email AND no mobile => no match" guard is gone with the
     // heuristic it protected (#810). It existed because a phone-OTP customer has
     // no email and the email lookup then built `$regex: undefined`, which
@@ -4269,9 +4462,11 @@ export class UserService {
       return { userMyCashback: null, user };
     }
 
-    const myCashbackDataList = await this.userMyCashbacksModel
-      .find({ _id: { $in: linkedMyCashbackIds } })
-      .lean();
+    const myCashbackDataList = (await this.auxPort().findMyCashbacksByIds(
+      linkedMyCashbackIds,
+    )) as Array<{
+      balance?: Array<{ currency?: string; amount?: number }>;
+    }>;
 
     if (myCashbackDataList.length < 1) {
       return { userMyCashback: null, user };

@@ -12,7 +12,12 @@ const PIPELINE = [
     $group: {
       _id: {
         $cond: [
-          { $or: [{ $eq: ['$source', null] }, { $eq: ['$source', ''] }] },
+          {
+            $or: [
+              { $eq: [{ $ifNull: ['$source', null] }, null] },
+              { $eq: ['$source', ''] },
+            ],
+          },
           'involve',
           '$source',
         ],

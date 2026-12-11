@@ -467,7 +467,7 @@ describe("SponsorsPage below 768px (#5707 S12)", () => {
     expect(cards).toHaveLength(2);
     for (const card of cards) {
       expectCardParts(card, {
-        facts: ["Billable", "Click", "When"],
+        facts: ["Billable", "Click", "Date"],
         folded: [],
       });
     }

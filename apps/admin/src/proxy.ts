@@ -5,9 +5,14 @@ import {
   LEGACY_PRODUCTION_ORIGINS,
   PRODUCTION_ORIGINS,
 } from "@gogocash/contracts";
-import { ADMIN_HEALTH_PATH, accessGateDenial } from "@/lib/cloudflareAccess";
+import { ADMIN_HEALTH_PATH, verifyAccessGate } from "@/lib/cloudflareAccess";
+import { buildAccessSsoRedirectPath } from "@/lib/cloudflareAccessSso";
 import { can, isRole, permissionForRoute } from "@/lib/rbac";
 import { resolveNextAuthSecret } from "@/lib/nextAuthSecret";
+import {
+  DEFAULT_POST_LOGIN_PATH,
+  safeAppPathFromCallback,
+} from "@/lib/safeCallbackUrl";
 
 const PUBLIC_PREFIXES = [
   "/signin",
@@ -15,6 +20,7 @@ const PUBLIC_PREFIXES = [
   "/forgot-password",
   "/reset-password",
   "/accept-invite",
+  "/request-access",
   "/error-404",
   "/api/auth",
   // The BFF calls behind the three pages above. The page being public is not
@@ -99,14 +105,26 @@ function requestHostnames(req: NextRequest): Set<string> {
   return hostnames;
 }
 
+function doesTokenMatchAccessEmail(
+  token: { email?: unknown } | null,
+  accessEmail: string,
+): boolean {
+  const tokenEmail =
+    typeof token?.email === "string" ? token.email.trim().toLowerCase() : null;
+  return Boolean(tokenEmail && tokenEmail === accessEmail);
+}
+
 export async function proxy(req: NextRequest) {
   // Before anything else: the Railway origin is reachable without Cloudflare
   // Access, so every response but the deploy health check requires a verified
   // Access token. See `lib/cloudflareAccess`.
-  if (req.nextUrl.pathname !== ADMIN_HEALTH_PATH) {
-    const denial = await accessGateDenial(req);
-    if (denial) return denial;
-  }
+  const gate =
+    req.nextUrl.pathname === ADMIN_HEALTH_PATH
+      ? ({ denial: null, mode: "off" } as const)
+      : await verifyAccessGate(req);
+  if (gate.denial) return gate.denial;
+  const isHumanAccess = gate.mode === "enforce" && gate.isHuman;
+  const accessEmail = isHumanAccess ? gate.email : null;
 
   const legacyAdminHostname = new URL(LEGACY_PRODUCTION_ORIGINS.admin).hostname;
   if (requestHostnames(req).has(legacyAdminHostname)) {
@@ -120,25 +138,83 @@ export async function proxy(req: NextRequest) {
 
   const { pathname } = req.nextUrl;
 
-  if (isPublicPath(pathname)) {
-    return NextResponse.next();
+  // Source maps are never published on admin hosts. On Cloudflare Workers
+  // (OpenNext), missing /_next/static/chunks/*.js.map assets fall through the
+  // static ASSETS binding to Next.js and would otherwise render an HTML 404
+  // page containing /_next/static/chunks/ markers, which
+  // scripts/probe-public-sourcemaps.mjs flags as an SPA shell fallback.
+  if (pathname.toLowerCase().endsWith(".map")) {
+    return new NextResponse("Not Found\n", {
+      status: 404,
+      headers: {
+        "content-type": "text/plain; charset=utf-8",
+        "cache-control": "no-store",
+      },
+    });
   }
 
   // An unset secret used to force `token` to null, so every protected route
   // redirected to /signin even though the session cookie was valid.
   const secret = resolveNextAuthSecret();
+
+  // Operators entering through human Cloudflare Access (Google Workspace or
+  // Passkey) skip the email/password /signin screen automatically unless an SSO
+  // error or explicit break-glass `?password=1` flag is present. Always route
+  // through `/api/auth/access-sso` even if a NextAuth cookie is still present,
+  // because a revoked Nest bearer redirects to `/signin?callbackUrl=...`
+  // without clearing that cookie and must re-exchange instead of looping.
+  if (
+    isHumanAccess &&
+    pathname === "/signin" &&
+    !req.nextUrl.searchParams.has("sso_error") &&
+    req.nextUrl.searchParams.get("password") !== "1"
+  ) {
+    const requestedCallback =
+      safeAppPathFromCallback(req.nextUrl.searchParams.get("callbackUrl")) ??
+      DEFAULT_POST_LOGIN_PATH;
+    const url = new URL(buildAccessSsoRedirectPath(requestedCallback), req.url);
+    const response = NextResponse.redirect(url, 307);
+    response.headers.set("Cache-Control", "private, no-store");
+    return response;
+  }
+
+  // Never let NextAuth's client session endpoint report or renew a prior user's
+  // identity when a different verified human operator is signed into Cloudflare Access.
+  if (
+    accessEmail &&
+    (req.method === "GET" || req.method === "POST") &&
+    pathname.toLowerCase() === "/api/auth/session"
+  ) {
+    const sessionToken = secret ? await getToken({ req, secret }) : null;
+    if (sessionToken && !doesTokenMatchAccessEmail(sessionToken, accessEmail)) {
+      return NextResponse.json(
+        {},
+        { status: 200, headers: { "Cache-Control": "private, no-store" } },
+      );
+    }
+  }
+
+  if (isPublicPath(pathname)) {
+    return NextResponse.next();
+  }
+
   const token = secret ? await getToken({ req, secret }) : null;
-  if (!token) {
+  const accessIdentityMismatch = Boolean(
+    accessEmail && !doesTokenMatchAccessEmail(token, accessEmail),
+  );
+  if (!token || accessIdentityMismatch) {
     // API requests should get a 401, not an HTML redirect to the sign-in page.
-    if (pathname.startsWith("/api/")) {
+    const lowerPathname = pathname.toLowerCase();
+    if (lowerPathname.startsWith("/api/")) {
       const unauthorized = NextResponse.json(
         { message: "Unauthorized" },
-        { status: 401 },
+        { status: 401, headers: { "Cache-Control": "private, no-store" } },
       );
-      // next.config sets no CSP on /api/backend/*, so this answer forbids
-      // framing itself (#3632). Never set it on NextResponse.next(): that would
-      // replace the sandbox CSP of a proxied file.
-      if (pathname.startsWith("/api/backend/")) {
+      // next.config sets no CSP on /api/backend/* (case-insensitively), so
+      // this answer forbids framing itself (#3632). Never set it on
+      // NextResponse.next(): that would replace the sandbox CSP of a proxied
+      // file.
+      if (lowerPathname.startsWith("/api/backend/")) {
         unauthorized.headers.set(
           "Content-Security-Policy",
           "frame-ancestors 'none'",
@@ -153,6 +229,14 @@ export async function proxy(req: NextRequest) {
     // which is the behaviour that alert's deep link exists to remove.
     // `safeAppPathFromCallback` already accepts a query-bearing relative path.
     const callbackUrl = `${pathname}${req.nextUrl.search}`;
+    if (isHumanAccess) {
+      const response = NextResponse.redirect(
+        new URL(buildAccessSsoRedirectPath(callbackUrl), req.url),
+        307,
+      );
+      response.headers.set("Cache-Control", "private, no-store");
+      return response;
+    }
     const url = req.nextUrl.clone();
     url.pathname = "/signin";
     // The clone still carries the protected route's own params. Left in place
@@ -181,5 +265,8 @@ export async function proxy(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  matcher: [
+    "/((?!_next/static|_next/image|favicon.ico).*)",
+    "/_next/static/:path(.*\\.[mM][aA][pP])",
+  ],
 };

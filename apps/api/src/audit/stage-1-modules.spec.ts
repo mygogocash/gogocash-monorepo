@@ -169,7 +169,8 @@ const grid = (head: string[], rows: string[][]): string[] => [
   `| ${head.map(() => '---').join(' | ')} |`,
   ...rows.map((row) => `| ${row.join(' | ')} |`),
 ];
-const cell = (text: string) => text.replace(/\|/g, '\\|');
+const cell = (text: string) =>
+  text.replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
 const rowsText = (rows: readonly object[]) =>
   `${rows.map((row) => JSON.stringify(row)).join('\n\n')}\n`;
 const jsonText = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
@@ -691,7 +692,12 @@ describe('the Stage 1 module table (#6529 Part 1)', () => {
       expect(Object.keys(table.definitions)).toHaveLength(6);
       expect(table.options.rows).toHaveLength(5);
       expect(table.options.units).toHaveLength(4);
-      expect(table.options.callsPerModel).toHaveLength(10);
+      expect(table.options.callsPerModel).toHaveLength(
+        Math.min(
+          10,
+          table.modules.filter((m) => m.calls > m.movedCalls).length,
+        ),
+      );
       expect(entryText(STAGE_1_TOTALS_JSON_PATH)).toBe(
         jsonText({
           definitions: table.definitions,

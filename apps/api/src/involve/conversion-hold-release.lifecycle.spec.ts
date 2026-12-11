@@ -1471,4 +1471,24 @@ describe('the daily pull accepts an order with no click record for a live member
     await pullWith(needed.service, { conversion_status: 'approved' });
     expect(asksIfLive(needed.findMember.mock.calls)).toBe(true);
   });
+
+  it('#6772: a held unmatched_attribution order matched later by a new link clears flagged and writes a hold_release receipt', async () => {
+    delete process.env[SWITCH];
+    const { service, row, deeplinks } = build(held(), {
+      members: LIVE_MEMBERS,
+    });
+    deeplinks.exists.mockResolvedValue({ _id: new Types.ObjectId() });
+
+    await pullWith(service, { conversion_status: 'approved' });
+
+    expect(row()).toMatchObject({
+      conversion_status: 'approved',
+      flagged: false,
+      hold_release: {
+        at: expect.any(Date),
+        by: 'authoritative_pull',
+        reason: 'unmatched_attribution',
+      },
+    });
+  });
 });

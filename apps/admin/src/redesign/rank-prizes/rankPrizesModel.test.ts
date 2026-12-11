@@ -105,6 +105,20 @@ describe("rank prizes > typing a prize", () => {
     expect(parsePrize("150")).toEqual({ amount: 150 });
     expect(parsePrize(" 1,250.509 ")).toEqual({ amount: 1250.5 });
     expect(parsePrize("0")).toEqual({ amount: 0 });
+    // Cut on the text, before Number() could round it up (#7489 R17).
+    expect(parsePrize("6000.9999999999999")).toEqual({ amount: 6000.99 });
+    expect(parsePrize("0.0099999999999999999")).toEqual({ amount: 0 });
+  });
+
+  it("given hundreds of typed digits > then it is over the limit, never a zero prize", () => {
+    const huge = "9".repeat(400);
+    expect(Number(huge)).toBe(Infinity);
+    expect(parsePrize(huge)).toEqual({
+      error: "The prize can be at most 1,000,000.00 THB.",
+    });
+    expect(parsePrize(`${huge}.5`, "USD")).toEqual({
+      error: "The prize can be at most 1,000,000.00 USD.",
+    });
   });
 
   it("given a prize saved in USD > then the words name USD, not THB", () => {
@@ -859,5 +873,30 @@ describe("rank prizes > review round 5 (#4252)", () => {
       ...gapped,
       { rank: 4, reward: 25, currency: "THB" },
     ]);
+  });
+});
+
+describe("parsePrize: the cut is made on the typed digits (Money Rule, #7489)", () => {
+  it("cuts at two places on the text, whatever a float would round to", () => {
+    expect(parsePrize("0.29")).toEqual({ amount: 0.29 });
+    expect(parsePrize("19.99")).toEqual({ amount: 19.99 });
+    expect(parsePrize("1.005")).toEqual({ amount: 1 });
+    expect(parsePrize("4.355")).toEqual({ amount: 4.35 });
+    expect(parsePrize("000012.349")).toEqual({ amount: 12.34 });
+    expect(parsePrize("999999.9999999999999")).toEqual({ amount: 999999.99 });
+    expect(parsePrize("1000000.009")).toEqual({ amount: 1_000_000 });
+  });
+
+  it("one decimal place is tenths, never hundredths (#7489 review)", () => {
+    expect(parsePrize("12.5")).toEqual({ amount: 12.5 });
+    expect(parsePrize("0.5")).toEqual({ amount: 0.5 });
+    expect(parsePrize("1500.5", "USD")).toEqual({ amount: 1500.5 });
+  });
+
+  it("a whole part longer than any prize is over the limit, never a number", () => {
+    expect(parsePrize("10000000")).toEqual({
+      error: "The prize can be at most 1,000,000.00 THB.",
+    });
+    expect(parsePrize("0000001000000")).toEqual({ amount: 1_000_000 });
   });
 });

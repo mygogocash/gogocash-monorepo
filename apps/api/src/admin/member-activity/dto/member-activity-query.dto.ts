@@ -69,7 +69,7 @@ export class MemberActivityQueryDto {
 
   @ApiPropertyOptional({
     description:
-      'Matches the event title, the related record id, the shop name and the wallet adjustment reason.',
+      'Matches the event title, the related record id, the shop name, the wallet adjustment reason, and GoGoPass billing details.',
     maxLength: MAX_SEARCH_LENGTH,
   })
   @IsOptional()

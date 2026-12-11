@@ -1,5 +1,11 @@
 import React, { ReactNode } from "react";
 
+import {
+  isClassicSkinOn,
+  SKIN_BUTTON,
+  SKIN_FOCUS,
+} from "@/redesign/classicSkin";
+
 interface ButtonProps {
   children: ReactNode; // Button text or content
   type?: "button" | "submit" | "reset";
@@ -37,14 +43,17 @@ const Button: React.FC<ButtonProps> = ({
       "bg-white text-gray-700 ring-1 ring-inset ring-gray-300 hover:bg-gray-50 dark:bg-white/[0.03] dark:text-gray-400 dark:ring-gray-700 dark:hover:bg-white/[0.03] dark:hover:text-gray-300",
   };
 
+  // Under the classic skin: the kit's primary and secondary, and its focus ring.
+  const look = isClassicSkinOn()
+    ? `${SKIN_BUTTON[variant]} ${SKIN_FOCUS}`
+    : variantClasses[variant];
+
   return (
     <button
       type={type}
       className={`inline-flex items-center justify-center gap-2 rounded-lg font-medium transition ${className} ${
         sizeClasses[size]
-      } ${variantClasses[variant]} ${
-        disabled ? "cursor-not-allowed opacity-50" : ""
-      }`}
+      } ${look} ${disabled ? "cursor-not-allowed opacity-50" : ""}`}
       onClick={onClick}
       disabled={disabled}
     >

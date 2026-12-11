@@ -111,6 +111,25 @@ describe('questConfigWarnings', () => {
     expect(warnings[0].message).toContain('automatic brand list');
   });
 
+  // Product rule, 6 Dec 2026: from the January 2027 GGQ there is no default
+  // brand set, so a quest with no tasks shows no brands and pays no extra
+  // points. The warning must say that, not promise an automatic list.
+  it('given a live January 2027 quest with no tasks > then it warns that customers see no brands and no extra points pay', () => {
+    const warnings = questConfigWarnings(
+      liveQuest({
+        start_date: new Date('2027-01-01T00:00:00+07:00'),
+        end_date: new Date('2027-01-31T23:59:00+07:00'),
+        tasks: [],
+      }),
+      new Date('2027-01-15T12:00:00+07:00'),
+    );
+    expect(warnings[0].code).toBe(QUEST_LIVE_WITHOUT_TASKS);
+    expect(warnings[0].message).not.toContain('automatic brand list');
+    expect(warnings[0].message).toBe(
+      'This quest is live with no tasks. Customers see no brands to shop for this quest, and no extra points pay. Add tasks now.',
+    );
+  });
+
   it('given every task disabled > then it counts as empty', () => {
     // A switched-off task is invisible to a customer, which is the only sense
     // of "empty" that matters here.

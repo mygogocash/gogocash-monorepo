@@ -91,7 +91,7 @@ describe('QuestOutboxConsumerService', () => {
     await expect(mocks.consumer.drainOne()).resolves.toBe(true);
     expect(mocks.progress.applyOutboxInSession).toHaveBeenCalledWith(
       expect.objectContaining({ _id: 'outbox-1' }),
-      mocks.session,
+      expect.objectContaining({ kind: 'transaction-token' }),
       mocks.eventFx,
     );
     expect(mocks.outboxModel.updateOne).toHaveBeenCalledWith(

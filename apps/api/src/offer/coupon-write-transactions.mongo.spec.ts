@@ -71,7 +71,7 @@ const EARLIER = new Date('2026-11-14T05:00:00.000Z');
 
 type Row = Record<string, unknown>;
 type Appender = {
-  appendRequired: jest.Mock<Promise<void>, [unknown, unknown]>;
+  appendRequiredInTx: jest.Mock<Promise<void>, [unknown, unknown]>;
   append: jest.Mock;
 };
 
@@ -176,8 +176,8 @@ suite('Coupon write transactions on a real replica set (#6463 Part 15)', () => {
       new MongoAdminActivityAdapter(activityModel),
     );
     return {
-      appendRequired: jest.fn((entry: unknown, session: unknown) =>
-        real.appendRequired(entry as never, session as never),
+      appendRequiredInTx: jest.fn((entry: unknown, tx: unknown) =>
+        real.appendRequiredInTx(entry as never, tx as never),
       ),
       append: jest.fn(),
     };
@@ -189,8 +189,8 @@ suite('Coupon write transactions on a real replica set (#6463 Part 15)', () => {
       new MongoAdminActivityAdapter(activityModel),
     );
     return {
-      appendRequired: jest.fn(async (entry: unknown, session: unknown) => {
-        await real.appendRequired(entry as never, session as never);
+      appendRequiredInTx: jest.fn(async (entry: unknown, tx: unknown) => {
+        await real.appendRequiredInTx(entry as never, tx as never);
         throw error;
       }),
       append: jest.fn(),
@@ -323,7 +323,7 @@ suite('Coupon write transactions on a real replica set (#6463 Part 15)', () => {
       }
       // The refusal ends the run at once: it is not run again.
       expect(fence.sent).toBe(1);
-      expect(activity.appendRequired).toHaveBeenCalledTimes(1);
+      expect(activity.appendRequiredInTx).toHaveBeenCalledTimes(1);
       await expect(
         couponModel.collection.countDocuments({ name }),
       ).resolves.toBe(0);
@@ -345,7 +345,7 @@ suite('Coupon write transactions on a real replica set (#6463 Part 15)', () => {
         await acceptWrites(couponModel as never);
       }
       expect(fence.sent).toBe(1);
-      expect(activity.appendRequired).not.toHaveBeenCalled();
+      expect(activity.appendRequiredInTx).not.toHaveBeenCalled();
       await expect(counts()).resolves.toEqual(before);
     });
 
@@ -360,7 +360,7 @@ suite('Coupon write transactions on a real replica set (#6463 Part 15)', () => {
         service.updateCoupon(body(name, '10') as never, undefined, ACTOR),
       ).rejects.toBe(thrown);
 
-      expect(activity.appendRequired).toHaveBeenCalledTimes(1);
+      expect(activity.appendRequiredInTx).toHaveBeenCalledTimes(1);
       await expect(
         couponModel.collection.countDocuments({ name }),
       ).resolves.toBe(0);
@@ -388,7 +388,7 @@ suite('Coupon write transactions on a real replica set (#6463 Part 15)', () => {
       }
       // The refusal ends the run at once: it is not run again.
       expect(fence.sent).toBe(1);
-      expect(activity.appendRequired).toHaveBeenCalledTimes(1);
+      expect(activity.appendRequiredInTx).toHaveBeenCalledTimes(1);
       await expect(stored(id)).resolves.toEqual(was);
       await expect(counts()).resolves.toEqual(before);
     });
@@ -409,7 +409,7 @@ suite('Coupon write transactions on a real replica set (#6463 Part 15)', () => {
         await acceptWrites(couponModel as never);
       }
       expect(fence.sent).toBe(1);
-      expect(activity.appendRequired).not.toHaveBeenCalled();
+      expect(activity.appendRequiredInTx).not.toHaveBeenCalled();
       await expect(stored(id)).resolves.toEqual(was);
       await expect(counts()).resolves.toEqual(before);
     });
@@ -426,7 +426,7 @@ suite('Coupon write transactions on a real replica set (#6463 Part 15)', () => {
         service.updateCoupon(edit(id, '15') as never, undefined, ACTOR),
       ).rejects.toBe(thrown);
 
-      expect(activity.appendRequired).toHaveBeenCalledTimes(1);
+      expect(activity.appendRequiredInTx).toHaveBeenCalledTimes(1);
       await expect(stored(id)).resolves.toEqual(was);
       await expect(eventsOf(id, 'brand_coupon.updated')).resolves.toEqual([]);
       await expect(counts()).resolves.toEqual(before);
@@ -453,7 +453,7 @@ suite('Coupon write transactions on a real replica set (#6463 Part 15)', () => {
       }
       // The refusal ends the run at once: it is not run again.
       expect(fence.sent).toBe(1);
-      expect(activity.appendRequired).toHaveBeenCalledTimes(1);
+      expect(activity.appendRequiredInTx).toHaveBeenCalledTimes(1);
       await expect(stored(id)).resolves.toEqual(was);
       await expect(counts()).resolves.toEqual(before);
     });
@@ -476,7 +476,7 @@ suite('Coupon write transactions on a real replica set (#6463 Part 15)', () => {
         await acceptWrites(couponModel as never);
       }
       expect(fence.sent).toBe(1);
-      expect(activity.appendRequired).not.toHaveBeenCalled();
+      expect(activity.appendRequiredInTx).not.toHaveBeenCalled();
       await expect(stored(id)).resolves.toEqual(was);
       await expect(counts()).resolves.toEqual(before);
     });
@@ -491,7 +491,7 @@ suite('Coupon write transactions on a real replica set (#6463 Part 15)', () => {
 
       await expect(service.archiveCoupon(id, ARCHIVER)).rejects.toBe(thrown);
 
-      expect(activity.appendRequired).toHaveBeenCalledTimes(1);
+      expect(activity.appendRequiredInTx).toHaveBeenCalledTimes(1);
       await expect(stored(id)).resolves.toEqual(was);
       await expect(eventsOf(id, 'brand_coupon.archived')).resolves.toEqual([]);
       await expect(counts()).resolves.toEqual(before);

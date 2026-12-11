@@ -155,6 +155,16 @@ export abstract class AdminAccountsPort {
   /** The account whose email is exactly `email`, without its hash, or null. */
   abstract findAdminByEmail(email: string): Promise<AdminAccountRow | null>;
 
+  /**
+   * Case-insensitive email lookup used by Cloudflare Access SSO so mixed-case
+   * stored emails still match. Returns up to 2 rows so callers can fail closed
+   * if ambiguous case variants exist.
+   */
+  abstract findAdminsByEmailIgnoreCase?(
+    email: string,
+    tx?: TransactionToken | null,
+  ): Promise<AdminAccountRow[]>;
+
   /** The account of `id`, without its hash, or null. */
   abstract findAdminById(id: AdminAccountId): Promise<AdminAccountRow | null>;
 
@@ -172,7 +182,10 @@ export abstract class AdminAccountsPort {
    * Answers the account as stored, without its hash. A required field
    * missing, or an email another account holds, rejects and stores nothing.
    */
-  abstract createAdmin(fields: object): Promise<AdminAccountRow>;
+  abstract createAdmin(
+    fields: object,
+    tx: TransactionToken | null,
+  ): Promise<AdminAccountRow>;
 
   /**
    * Sets the fields of `patch` the schema knows (it drops the others) on the

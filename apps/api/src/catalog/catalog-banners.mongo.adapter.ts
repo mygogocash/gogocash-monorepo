@@ -1,8 +1,12 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { InjectModel, getModelToken } from '@nestjs/mongoose';
 import type { Model, QueryFilter, Types } from 'mongoose';
+import type { Pool } from 'pg';
 
 import { mongoFilter, mongoSetUpdate } from 'src/common/mongo-query';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
 import {
   CatalogBannersPort,
@@ -12,6 +16,7 @@ import {
   type NewCatalogBanner,
   type PublishedBannersQuery,
 } from './catalog-banners.port';
+import { PostgresCatalogBannersAdapter } from './catalog-banners.postgres.adapter';
 import { CatalogBanner } from './schemas/catalog-banner.schema';
 
 /**
@@ -88,8 +93,28 @@ export class MongoCatalogBannersAdapter extends CatalogBannersPort {
   }
 }
 
-/** Registers the MongoDB adapter as `CatalogBannersPort`. */
+/** Registers `CatalogBannersPort` on MongoDB or PostgreSQL based on `DATA_STORE`. */
 export const CATALOG_BANNERS_PORT_PROVIDER: Provider = {
   provide: CatalogBannersPort,
-  useClass: MongoCatalogBannersAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    bannerModel?: Model<CatalogBanner>,
+  ): CatalogBannersPort => {
+    if (resolveDataStoreConfig(process.env).store !== 'postgres') {
+      if (!bannerModel) {
+        throw new Error(
+          'CatalogBanner model is required when DATA_STORE is mongo.',
+        );
+      }
+      return new MongoCatalogBannersAdapter(bannerModel);
+    }
+    if (!pool) {
+      throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+    }
+    return new PostgresCatalogBannersAdapter(pool);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(CatalogBanner.name), optional: true },
+  ],
 };

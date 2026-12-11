@@ -178,8 +178,11 @@ describeLocalMongo(
         /divide by zero/i.test(error.message),
       transactions: () => transactions,
       activity: () => ({
-        appendRequired: async (input, session) => {
+        appendRequiredInTx: async (input, tx) => {
           if (activityFailure) throw activityFailure;
+          const session: ClientSession | undefined = tx
+            ? mongoSessionOf(tx)
+            : undefined;
           await collection('activity').insertOne(
             {
               _id: new Types.ObjectId(),

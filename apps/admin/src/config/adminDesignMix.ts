@@ -47,6 +47,15 @@ export const ADMIN_DESIGN_MIX_PIECES = [
   "created-conversions",
   "refresh",
   "linked-records",
+  // Conversions pages with no canvas board (#3108 slice 3), built from the
+  // guide so the Conversions section can switch on whole (Dec 2026).
+  "unclaimed",
+  "coupon-insight",
+  // Conversions pages drawn on the leftover-pages review canvas (approved
+  // 3 Dec 2026), so the Conversions section can switch on whole.
+  "shop-orders-watch",
+  "test-orders",
+  "add-conversion",
   "mycashback-users",
   "credit-score",
   "membership",
@@ -83,6 +92,7 @@ export const ADMIN_DESIGN_MIX_PIECES = [
   "quest-home",
   "quest-list",
   "create-quest",
+  "edit-quest",
   "quest-tasks",
   "quest-winners",
   "rank-prizes",
@@ -107,6 +117,19 @@ export const ADMIN_DESIGN_MIX_PIECES = [
   "auth",
   "errors",
   "account",
+  // Not a page: the customer app's motion the admin did not have yet (the owner's
+  // review, 6 Dec 2026): totals that count up, summary frames that rise in
+  // once, a done tick, a Live pulse, and page changes on the kit's timing.
+  "motion-extras",
+  // The founder's request (10 Dec 2026), that each big section open on its own
+  // dashboard for a quick management review: the Money and Inbox overviews,
+  // each the first line of its section, and a desktop rail pick that opens
+  // the section's first page as well as its menu.
+  "section-overview",
+  // Not a page: classic pages inside the frame take the GoGoCash palette,
+  // face and corners through a token bridge, so the frame and the page body
+  // read as one product (src/redesign/classicSkin.ts). Needs "frame".
+  "classic-skin",
 ] as const;
 
 export type AdminDesignMixPiece = (typeof ADMIN_DESIGN_MIX_PIECES)[number];
@@ -131,4 +154,17 @@ export function isAdminDesignMixOn(piece: AdminDesignMixPiece): boolean {
   return resolveAdminDesignMix(process.env.NEXT_PUBLIC_ADMIN_DESIGN_MIX).has(
     piece,
   );
+}
+
+/**
+ * True only when the piece is listed by name, not through "all". For a page
+ * whose redesign does not yet cover everything its classic page does (Edit
+ * quest: no future revisions or backup-brand switching), so a build with
+ * "all", such as preview, keeps the classic page (#7484 and #7489 reviews).
+ */
+export function isAdminDesignMixNamed(piece: AdminDesignMixPiece): boolean {
+  const names = (process.env.NEXT_PUBLIC_ADMIN_DESIGN_MIX ?? "")
+    .split(",")
+    .map((name) => name.trim().toLowerCase());
+  return !names.includes("none") && names.includes(piece);
 }

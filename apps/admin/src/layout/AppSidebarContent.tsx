@@ -104,6 +104,14 @@ export const navItems: NavItem[] = [
         permission: "users:view",
       },
       {
+        // Founder, 10 Dec 2026: members waiting for their account deletion.
+        // GET /user?deletion=pending is the users list's own Viewer route.
+        name: "Deletion requests",
+        path: "/users/deletion-requests",
+        pro: false,
+        permission: "users:view",
+      },
+      {
         name: "MyCashback users",
         path: "/users/mycashback",
         pro: false,

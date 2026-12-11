@@ -31,6 +31,7 @@
 
 import 'dotenv/config';
 import { readFileSync } from 'node:fs';
+import type { Pool } from 'pg';
 
 import {
   calibrateClock,
@@ -51,7 +52,17 @@ import {
   xtraClickQuery,
 } from '../src/involve/unattributed-click-match';
 import {
+  isPostgresScriptStore,
+  openScriptPgPool,
+  pgAsDate,
+  pgAsNumber,
+  pgReadOnlyCursor,
+  pgScriptTable,
+  redactPostgresSecrets,
+} from './pg-script-pool';
+import {
   ReadOnlyAuditUsageError,
+  parseReadOnlyAuditArgs,
   runReadOnlyAuditCli,
   type ReadOnlyAuditDb,
 } from './read-only-audit-cli';
@@ -235,23 +246,265 @@ every click time), may add device, referrer and source columns, and should
 carry the report's tagged orders too. Requires MONGO_URI (use a read-only
 user). Exit codes: 0 ok, 1 runtime error, 2 usage/config.`;
 
-if (require.main === module) {
-  let report: ClickReport | undefined;
-  void runReadOnlyAuditCli({
-    name: 'match-unattributed-clicks',
-    argv: process.argv.slice(2),
-    usage: USAGE,
-    valueOptions: ['report'],
-    // The report is read and checked before any connection is opened.
-    validate: (parsed) => {
-      const paths = parsed.values.report ?? [];
-      if (paths.length !== 1 || paths[0].trim() === '') {
-        throw new ReadOnlyAuditUsageError(REPORT_REQUIRED);
-      }
-      const path = paths[0].trim();
-      report = parseClickReport(readFileSync(path === '-' ? 0 : path, 'utf8'));
+export function createUnattributedClickMatchPostgresDb(
+  pool: Pool,
+  schema?: string,
+): ReadOnlyAuditDb {
+  const conversionsTable = pgScriptTable('conversions', schema);
+  const deeplinksTable = pgScriptTable('deeplinks', schema);
+
+  function mapConversionRow(row: Record<string, unknown>) {
+    return {
+      source: row.source,
+      conversion_status: row.conversion_status,
+      flag_reason: row.flag_reason,
+      user_id: row.user_id,
+      aff_sub1: row.aff_sub1,
+      attribution_source: row.attribution_source,
+      offer_id: pgAsNumber(row.offer_id) ?? row.offer_id,
+      offer_name: row.offer_name,
+      payout: pgAsNumber(row.payout) ?? row.payout,
+      sale_amount: pgAsNumber(row.sale_amount) ?? row.sale_amount,
+      add_point: row.add_point,
+      ingest_fx_pending: row.ingest_fx_pending,
+      legacy_point_payout_key: row.legacy_point_payout_key,
+      legacy_point_reconciled_at: pgAsDate(row.legacy_point_reconciled_at),
+      quest_payout_key: row.quest_payout_key,
+      referral_bonus_payout_key: row.referral_bonus_payout_key,
+      raw: row.raw,
+      adv_sub1: row.adv_sub1,
+      adv_sub2: row.adv_sub2,
+      adv_sub3: row.adv_sub3,
+      adv_sub4: row.adv_sub4,
+      adv_sub5: row.adv_sub5,
+    };
+  }
+
+  function mapDeeplinkRow(row: Record<string, unknown>) {
+    let clickDate: Date[] = [];
+    if (Array.isArray(row.click_date)) {
+      clickDate = row.click_date
+        .map((v) => pgAsDate(v))
+        .filter((d): d is Date => d !== null);
+    } else if (row.click_date_scalar) {
+      const d = pgAsDate(row.click_date_scalar);
+      if (d) clickDate = [d];
+    }
+    return {
+      user_id: row.user_id,
+      offer_id: pgAsNumber(row.offer_id) ?? row.offer_id,
+      source: row.source,
+      click_date: clickDate,
+    };
+  }
+
+  return {
+    collection(name: string) {
+      return {
+        find(
+          filter: Record<string, unknown>,
+          _projection?: Record<string, 0 | 1>,
+          options?: { limit?: number },
+        ) {
+          return pgReadOnlyCursor(async () => {
+            const limit = options?.limit ?? 1000;
+            if (name === 'conversions') {
+              const conversionId = Number(filter.conversion_id);
+              const { rows } = await pool.query<Record<string, unknown>>(
+                `SELECT source, conversion_status, flag_reason, user_id, aff_sub1,
+                        attribution_source, offer_id, offer_name, payout, sale_amount,
+                        add_point, ingest_fx_pending, legacy_point_payout_key,
+                        legacy_point_reconciled_at, quest_payout_key,
+                        referral_bonus_payout_key, raw, adv_sub1, adv_sub2,
+                        adv_sub3, adv_sub4, adv_sub5
+                 FROM ${conversionsTable}
+                 WHERE conversion_id = $1
+                 LIMIT $2`,
+                [conversionId, limit],
+              );
+              return rows.map(mapConversionRow);
+            }
+            if (name === 'deeplinks') {
+              const offerId = Number(filter.offer_id);
+              const elemMatch = (
+                filter.click_date as {
+                  $elemMatch?: { $gte?: Date; $lte?: Date };
+                }
+              )?.$elemMatch;
+              const minAt = elemMatch?.$gte ?? new Date(0);
+              const maxAt = elemMatch?.$lte ?? new Date(8640000000000000);
+              if (typeof filter.source === 'string') {
+                const { rows } = await pool.query<Record<string, unknown>>(
+                  `SELECT user_id, offer_id, source, click_date, click_date_scalar
+                   FROM ${deeplinksTable}
+                   WHERE source = $1
+                     AND offer_id = $2
+                     AND COALESCE(offer_id_kind, 'number') = 'number'
+                     AND (
+                       EXISTS (
+                         SELECT 1 FROM unnest(COALESCE(click_date, ARRAY[]::timestamptz[])) AS t
+                         WHERE t >= $3 AND t <= $4
+                       )
+                       OR (
+                         click_date_kind = 'date'
+                         AND click_date_scalar::timestamptz >= $3
+                         AND click_date_scalar::timestamptz <= $4
+                       )
+                     )
+                   LIMIT $5`,
+                  [filter.source, offerId, minAt, maxAt, limit],
+                );
+                return rows.map(mapDeeplinkRow);
+              }
+              const sources = (
+                (filter.source as { $in?: unknown[] } | undefined)?.$in ?? []
+              ).map(String);
+              const userId = String(filter.user_id ?? '');
+              const { rows } = await pool.query<Record<string, unknown>>(
+                `SELECT user_id, offer_id, source, click_date, click_date_scalar
+                 FROM ${deeplinksTable}
+                 WHERE user_id = $1
+                   AND offer_id = $2
+                   AND COALESCE(offer_id_kind, 'number') = 'number'
+                   AND source = ANY($3::text[])
+                   AND (
+                     EXISTS (
+                       SELECT 1 FROM unnest(COALESCE(click_date, ARRAY[]::timestamptz[])) AS t
+                       WHERE t >= $4 AND t <= $5
+                     )
+                     OR (
+                       click_date_kind = 'date'
+                       AND click_date_scalar::timestamptz >= $4
+                       AND click_date_scalar::timestamptz <= $5
+                     )
+                   )
+                 LIMIT $6`,
+                [userId, offerId, sources, minAt, maxAt, limit],
+              );
+              return rows.map(mapDeeplinkRow);
+            }
+            throw new Error(
+              `Unsupported Postgres unattributed-click collection: "${name}"`,
+            );
+          });
+        },
+        async countDocuments() {
+          throw new Error(
+            'countDocuments is not supported in unattributed-click match PG DB',
+          );
+        },
+      };
     },
-    run: async (db) =>
-      JSON.stringify(await runUnattributedClickMatch(db, report), null, 2),
+  };
+}
+
+export async function runUnattributedClickMatchPostgres(
+  pool: Pool,
+  report: ClickReport,
+  schema?: string,
+) {
+  return runUnattributedClickMatch(
+    createUnattributedClickMatchPostgresDb(pool, schema),
+    report,
+  );
+}
+
+export async function runUnattributedClickMatchCli(
+  argv: readonly string[],
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<number> {
+  let report: ClickReport | undefined;
+  const validateReport = (
+    parsed: ReturnType<typeof parseReadOnlyAuditArgs>,
+  ) => {
+    const paths = parsed.values.report ?? [];
+    if (paths.length !== 1 || paths[0].trim() === '') {
+      throw new ReadOnlyAuditUsageError(REPORT_REQUIRED);
+    }
+    const path = paths[0].trim();
+    report = parseClickReport(readFileSync(path === '-' ? 0 : path, 'utf8'));
+  };
+
+  let usePostgres = false;
+  try {
+    usePostgres = isPostgresScriptStore(env);
+  } catch (error) {
+    console.error(
+      redactPostgresSecrets(
+        error instanceof Error ? error.message : String(error),
+        env.POSTGRES_URL,
+      ),
+    );
+    return 2;
+  }
+
+  if (!usePostgres) {
+    let code = 0;
+    const prevExit = process.exitCode;
+    await runReadOnlyAuditCli({
+      name: 'match-unattributed-clicks',
+      argv: [...argv],
+      usage: USAGE,
+      valueOptions: ['report'],
+      validate: validateReport,
+      run: async (db) =>
+        JSON.stringify(await runUnattributedClickMatch(db, report), null, 2),
+    });
+    if (typeof process.exitCode === 'number') code = process.exitCode;
+    process.exitCode = prevExit;
+    return code;
+  }
+
+  let parsed: ReturnType<typeof parseReadOnlyAuditArgs>;
+  try {
+    parsed = parseReadOnlyAuditArgs(argv, ['report']);
+    if (!parsed.help) validateReport(parsed);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    return 2;
+  }
+  if (parsed.help) {
+    console.log(USAGE);
+    return 0;
+  }
+
+  let opened: ReturnType<typeof openScriptPgPool>;
+  try {
+    opened = openScriptPgPool(env);
+  } catch (error) {
+    console.error(
+      redactPostgresSecrets(
+        error instanceof Error ? error.message : String(error),
+        env.POSTGRES_URL,
+      ),
+    );
+    return 2;
+  }
+  console.error(
+    `match-unattributed-clicks: target ${opened.target.label} (read-only)`,
+  );
+  try {
+    const result = await runUnattributedClickMatchPostgres(
+      opened.pool,
+      report!,
+    );
+    console.log(JSON.stringify(result, null, 2));
+    return 0;
+  } catch (error) {
+    console.error(
+      `match-unattributed-clicks failed: ${redactPostgresSecrets(
+        error instanceof Error ? error.message : String(error),
+        opened.url,
+      )}`,
+    );
+    return 1;
+  } finally {
+    await opened.pool.end().catch(() => undefined);
+  }
+}
+
+if (require.main === module) {
+  void runUnattributedClickMatchCli(process.argv.slice(2)).then((code) => {
+    process.exitCode = code;
   });
 }

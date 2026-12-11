@@ -16,6 +16,8 @@ export type LoggingConfig =
       authorizationHeader: string;
     };
 
+import { readTrustedDeploymentEnvironment } from '../customer-billing/revenuecat-deployment-environment';
+
 export type NestLogLevel = 'log' | 'error' | 'warn' | 'debug' | 'verbose';
 
 const SENSITIVE_ATTRIBUTE_SUBSTRINGS = [
@@ -56,7 +58,9 @@ export function resolveLoggingConfig(
     enabled: true,
     serviceName: env.OTEL_SERVICE_NAME?.trim() || 'gogocash-api',
     environment:
-      env.RAILWAY_ENVIRONMENT_NAME?.trim() || env.NODE_ENV?.trim() || 'unknown',
+      readTrustedDeploymentEnvironment(env) ||
+      env.NODE_ENV?.trim() ||
+      'unknown',
     includeDebug: env.POSTHOG_LOGS_INCLUDE_DEBUG === 'true',
     logsEndpoint: resolvePostHogLogsEndpoint(host),
     authorizationHeader: `Bearer ${apiKey}`,

@@ -47,11 +47,13 @@ import type { Connection, Model } from 'mongoose';
 import { Types } from 'mongoose';
 import { writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import type { Pool } from 'pg';
 import { AppModule } from 'src/app.module';
 import { isQuestWinnerGeneratorEnabled } from 'src/common/quest-winner-generator-gate';
 import { PointService } from 'src/point/point.service';
 import { deriveQuestStatus } from 'src/point/quest-status';
 import { Quest } from 'src/point/schemas/quest.schema';
+import { questPaysTaskBrandsOnly } from 'src/quest-provisional-score/quest-merchant-bonus-overlay';
 import {
   buildLegacyRewardEvidence,
   computeGeneratorSnapshotHash,
@@ -60,6 +62,14 @@ import {
   type LeaderboardEntryInput,
 } from 'src/tasks/legacy-reward-evidence-generator';
 import type { LegacyManifestResolutionEvidence } from 'src/tasks/legacy-reward-manifest-resolution';
+import {
+  isPostgresScriptStore,
+  openScriptPgPool,
+  pgAsDate,
+  pgAsNumber,
+  pgScriptTable,
+  redactPostgresSecrets,
+} from './pg-script-pool';
 
 export interface CliOptions {
   mode: 'dry-run' | 'apply';
@@ -188,7 +198,12 @@ export function parseArgs(argv: string[]): CliOptions {
   return options;
 }
 
-/** Same one-liner as PointService.formatQuestDate (YYYY-MM-DD or ''). */
+/**
+ * The quest window as UTC days (YYYY-MM-DD or ''). PointService cuts Bangkok
+ * days instead, so a quest stored at Bangkok midnight reads here as starting
+ * the day before. That is why `runGenerate` refuses any quest from January
+ * 2027, whose pricing depends on finding the covering quest.
+ */
 function formatQuestWindowDate(
   value: Date | string | null | undefined,
 ): string {
@@ -242,6 +257,18 @@ export async function runGenerate(
   if (quest.provisional_scoring != null) {
     throw new Error(
       'Refuse: legacy reward evidence is disabled for provisional-score Quests. Ranking does not authorize payout; use a separate Finance-approved frozen-manifest workflow.',
+    );
+  }
+
+  // From the January 2027 GGQ only the month's task brands pay extra points,
+  // and the leaderboard decides that rule from the quest covering the window.
+  // The window below is cut as UTC days, so a quest starting at Bangkok
+  // midnight reads as starting the day before: the covering quest is missed
+  // and the brands' own extra_point is priced again. Refuse such a quest until
+  // the window is cut as Bangkok days.
+  if (questPaysTaskBrandsOnly(quest)) {
+    throw new Error(
+      'Refuse: legacy reward evidence is not available for a Quest that starts on or after 1 January 2027 (Bangkok). Its leaderboard window would be cut as UTC days and price brands that are not task brands of that month.',
     );
   }
 
@@ -406,6 +433,89 @@ export async function runGenerate(
   };
 }
 
+export function createLegacyRewardEvidencePostgresReaders(
+  pool: Pool,
+  schema?: string,
+): Pick<GenerateDeps, 'loadQuest' | 'fetchExistingManifests'> {
+  const questsTable = pgScriptTable('quests', schema);
+  const manifestsTable = pgScriptTable('legacy_reward_manifests', schema);
+
+  return {
+    async loadQuest(questId: string) {
+      const { rows } = await pool.query<Record<string, unknown>>(
+        `SELECT id, reward_model, start_date, end_date, rewards,
+                provisional_scoring_policy, provisional_scoring_state,
+                provisional_scoring_projection_version,
+                provisional_scoring_window_start_at,
+                provisional_scoring_window_end_exclusive_at,
+                provisional_scoring_arrival_grace_end_at,
+                provisional_scoring_frozen_at,
+                provisional_scoring_economics_epoch
+         FROM ${questsTable}
+         WHERE id = $1
+         LIMIT 1`,
+        [questId],
+      );
+      const row = rows[0];
+      if (!row) return null;
+      const hasProvisional =
+        row.provisional_scoring_policy != null ||
+        row.provisional_scoring_state != null ||
+        row.provisional_scoring_projection_version != null ||
+        row.provisional_scoring_window_start_at != null ||
+        row.provisional_scoring_frozen_at != null;
+      return {
+        _id: String(row.id),
+        reward_model: (row.reward_model as string | null) ?? null,
+        start_date: pgAsDate(row.start_date),
+        end_date: pgAsDate(row.end_date),
+        rewards: Array.isArray(row.rewards)
+          ? (row.rewards as GeneratorQuestReward[])
+          : undefined,
+        ...(hasProvisional
+          ? {
+              provisional_scoring: {
+                policy: row.provisional_scoring_policy ?? undefined,
+                state: row.provisional_scoring_state ?? undefined,
+                projection_version:
+                  pgAsNumber(row.provisional_scoring_projection_version) ??
+                  undefined,
+                window_start_at:
+                  pgAsDate(row.provisional_scoring_window_start_at) ??
+                  undefined,
+                window_end_exclusive_at:
+                  pgAsDate(row.provisional_scoring_window_end_exclusive_at) ??
+                  undefined,
+                arrival_grace_end_at:
+                  pgAsDate(row.provisional_scoring_arrival_grace_end_at) ??
+                  undefined,
+                frozen_at:
+                  pgAsDate(row.provisional_scoring_frozen_at) ?? undefined,
+                economics_epoch:
+                  pgAsNumber(row.provisional_scoring_economics_epoch) ??
+                  undefined,
+              },
+            }
+          : {}),
+      };
+    },
+    async fetchExistingManifests(questId: string) {
+      const { rows } = await pool.query<{
+        manifest_key: string;
+        reward_type: string;
+        manifest_hash: string;
+        status: string;
+      }>(
+        `SELECT manifest_key, reward_type, manifest_hash, status
+         FROM ${manifestsTable}
+         WHERE quest_id = $1`,
+        [questId],
+      );
+      return rows;
+    },
+  };
+}
+
 async function main() {
   // Fail closed BEFORE booting AppModule (which pulls in ScheduleModule): the
   // gate must be explicitly on or the tool refuses to do anything.
@@ -414,58 +524,96 @@ async function main() {
       'QUEST_WINNER_GENERATOR_ENABLED=true is required to run the legacy reward evidence generator.',
     );
   }
+  const usePostgres = isPostgresScriptStore(process.env);
+  let openedPool: ReturnType<typeof openScriptPgPool> | null = null;
+  if (usePostgres) {
+    // Fail closed BEFORE booting AppModule if POSTGRES_URL/TLS is invalid.
+    openedPool = openScriptPgPool(process.env);
+  }
   const options = parseArgs(process.argv.slice(2));
   if (!Types.ObjectId.isValid(options.questId)) {
+    await openedPool?.pool.end().catch(() => undefined);
     throw new Error('--quest-id is not a valid ObjectId');
   }
 
-  const app = await NestFactory.createApplicationContext(AppModule, {
-    logger: ['error', 'warn'],
-  });
   try {
-    const questModel = app.get<Model<Quest>>(getModelToken(Quest.name));
-    const pointService = app.get(PointService);
-    const connection = app.get<Connection>(getConnectionToken());
-
-    await runGenerate(options, {
-      loadQuest: async (questId) =>
-        (await questModel
-          .findById(new Types.ObjectId(questId))
-          .lean()) as GeneratorQuestDoc | null,
-      fetchLeaderboard: (startDate, endDate) =>
-        pointService.getQuestRankListOfPoint(startDate, endDate) as Promise<
-          Array<{ user_id: unknown; point: number }>
-        >,
-      fetchSpecial: (startDate, endDate) =>
-        pointService.getSpacialPointNextRound(startDate, endDate) as Promise<
-          Array<{ user_id: unknown; special_point_next_round: number }>
-        >,
-      fetchExistingManifests: async (questId) => {
-        if (!connection.db) return [];
-        const questObjectId = new Types.ObjectId(questId);
-        return connection.db
-          .collection('legacyrewardmanifests')
-          .find({ quest_id: { $in: [questObjectId, questId] } })
-          .project({
-            manifest_key: 1,
-            reward_type: 1,
-            manifest_hash: 1,
-            status: 1,
-          })
-          .toArray();
-      },
-      writeFile: (path, data) => writeFile(path, data, 'utf8'),
-      resolvePath: resolve,
+    const app = await NestFactory.createApplicationContext(AppModule, {
+      logger: ['error', 'warn'],
     });
+    try {
+      const pointService = app.get(PointService);
+
+      if (openedPool) {
+        const pgReaders = createLegacyRewardEvidencePostgresReaders(
+          openedPool.pool,
+        );
+        await runGenerate(options, {
+          ...pgReaders,
+          fetchLeaderboard: (startDate, endDate) =>
+            pointService.getQuestRankListOfPoint(startDate, endDate) as Promise<
+              Array<{ user_id: unknown; point: number }>
+            >,
+          fetchSpecial: (startDate, endDate) =>
+            pointService.getSpacialPointNextRound(
+              startDate,
+              endDate,
+            ) as Promise<
+              Array<{ user_id: unknown; special_point_next_round: number }>
+            >,
+          writeFile: (path, data) => writeFile(path, data, 'utf8'),
+          resolvePath: resolve,
+        });
+        return;
+      }
+
+      const questModel = app.get<Model<Quest>>(getModelToken(Quest.name));
+      const connection = app.get<Connection>(getConnectionToken());
+
+      await runGenerate(options, {
+        loadQuest: async (questId) =>
+          (await questModel
+            .findById(new Types.ObjectId(questId))
+            .lean()) as GeneratorQuestDoc | null,
+        fetchLeaderboard: (startDate, endDate) =>
+          pointService.getQuestRankListOfPoint(startDate, endDate) as Promise<
+            Array<{ user_id: unknown; point: number }>
+          >,
+        fetchSpecial: (startDate, endDate) =>
+          pointService.getSpacialPointNextRound(startDate, endDate) as Promise<
+            Array<{ user_id: unknown; special_point_next_round: number }>
+          >,
+        fetchExistingManifests: async (questId) => {
+          if (!connection.db) return [];
+          const questObjectId = new Types.ObjectId(questId);
+          return connection.db
+            .collection('legacyrewardmanifests')
+            .find({ quest_id: { $in: [questObjectId, questId] } })
+            .project({
+              manifest_key: 1,
+              reward_type: 1,
+              manifest_hash: 1,
+              status: 1,
+            })
+            .toArray();
+        },
+        writeFile: (path, data) => writeFile(path, data, 'utf8'),
+        resolvePath: resolve,
+      });
+    } finally {
+      await app.close();
+    }
   } finally {
-    await app.close();
+    await openedPool?.pool.end().catch(() => undefined);
   }
 }
 
 if (require.main === module) {
   void main().catch((error) => {
     process.stderr.write(
-      `${error instanceof Error ? error.message : String(error)}\n`,
+      `${redactPostgresSecrets(
+        error instanceof Error ? error.message : String(error),
+        process.env.POSTGRES_URL,
+      )}\n`,
     );
     process.exitCode = 1;
   });

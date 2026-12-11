@@ -15,6 +15,8 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { resetCountUp } from "../ui/CountUp";
+import { RISE_CLASS, resetRiseOnce } from "../ui/riseOnce";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
@@ -1562,5 +1564,51 @@ describe("Bulk attach: stacked cards below 768px (#5707 S12)", () => {
     chooseFile(FIXTURE_CSV);
     await dryRunShown();
     expect(screen.queryByRole("list", { name: "Dry run" })).toBeNull();
+  });
+});
+
+describe("BulkAttachPage: with motion-extras on, its answers are drawn still", () => {
+  // The dry run and the apply answer an action, so their totals must neither
+  // count up nor rise in (SummaryFrames `still`). The other tests run with the
+  // piece off, where dropping `still` changes nothing.
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_ADMIN_DESIGN_MIX", "frame,motion-extras");
+    resetRiseOnce();
+    resetCountUp();
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  /** No frame rises, and no figure is mid-count (CountUp's digits + words). */
+  function expectStill() {
+    expect(document.querySelector(`.${RISE_CLASS}`)).toBeNull();
+    expect(
+      document.querySelector("span[aria-hidden='true'] + .sr-only"),
+    ).toBeNull();
+  }
+
+  it("the dry run's totals are drawn at once", async () => {
+    renderPage();
+    chooseFile(FIXTURE_CSV);
+    await dryRunShown();
+    expect(screen.getAllByText("Will update the rate").length).toBeGreaterThan(
+      0,
+    );
+    expectStill();
+  });
+
+  it("the apply's totals are drawn at once, even on a fresh visit", async () => {
+    renderPage();
+    chooseFile(FIXTURE_CSV);
+    await dryRunShown();
+    // A fresh session, so only `still` can keep the applied frames from moving.
+    resetRiseOnce();
+    resetCountUp();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Link 2 brands and update 2 rates" }),
+    );
+    await screen.findByRole("heading", { level: 2, name: "Applied" });
+    expectStill();
   });
 });

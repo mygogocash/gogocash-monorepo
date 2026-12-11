@@ -153,3 +153,66 @@ describe('MongoConversionLifecycleAdapter.claimMerchantOrder on a duplicate', ()
     expect(findOne).not.toHaveBeenCalled();
   });
 });
+
+describe('MongoConversionLifecycleAdapter.upsertFirstLegacyConversion (#6501)', () => {
+  const providerKey = {
+    source: 'optimise',
+    provider_account: 'default',
+    provider_conversion_id: 'opt-99',
+  };
+  const immutable = {
+    ...providerKey,
+    user_id: 'user-1',
+    offer_id: 42,
+  };
+  const mutable = {
+    conversion_status: 'pending',
+    payout: 12,
+  };
+
+  function adapterRecordingCalls() {
+    const findOneAndUpdate = jest.fn().mockResolvedValue({});
+    const adapter = new MongoConversionLifecycleAdapter(
+      { findOneAndUpdate } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    return { adapter, findOneAndUpdate };
+  }
+
+  it('does not duplicate key fields into $and on upsertFirstLegacyConversion', async () => {
+    const { adapter, findOneAndUpdate } = adapterRecordingCalls();
+
+    await adapter.upsertFirstLegacyConversion(providerKey, immutable, mutable);
+
+    const [filter, update, options] = findOneAndUpdate.mock.calls[0];
+    expect(filter).toEqual({
+      ...providerKey,
+      $and: [{ user_id: 'user-1' }, { offer_id: 42 }],
+    });
+    expect(update).toEqual({
+      $set: mutable,
+      $setOnInsert: immutable,
+    });
+    expect(options).toEqual({ upsert: true, returnDocument: 'after' });
+  });
+
+  it('omits $and when immutable has only the key fields and keeps non-key fields on retry', async () => {
+    const { adapter, findOneAndUpdate } = adapterRecordingCalls();
+
+    await adapter.upsertFirstLegacyConversion(
+      providerKey,
+      providerKey,
+      mutable,
+    );
+    await adapter.retryFirstLegacyConversion(providerKey, immutable, mutable);
+
+    expect(findOneAndUpdate.mock.calls[0][0]).toEqual(providerKey);
+    expect(findOneAndUpdate.mock.calls[1][0]).toEqual({
+      ...providerKey,
+      $and: [{ user_id: 'user-1' }, { offer_id: 42 }],
+    });
+  });
+});

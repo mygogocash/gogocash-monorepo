@@ -103,13 +103,19 @@ export function withStandInWithdrawReads<T extends WithdrawService>(
   service: T,
 ): T {
   const slots = service as unknown as Record<string, unknown>;
+  const storeSlots =
+    slots.store && typeof slots.store === 'object'
+      ? (slots.store as Record<string, unknown>)
+      : {};
   slots.withdrawReads = standInWithdrawReadPort({
-    userModel: slots.userModel,
-    feeRateModel: slots.feeRateModel,
-    conversionModel: slots.conversionModel,
-    withdrawModel: slots.withdrawModel,
-    walletAdjustmentModel: slots.walletAdjustmentModel,
-    userMyCashbackModel: slots.userMyCashbackModel,
+    userModel: slots.userModel ?? storeSlots.userModel,
+    feeRateModel: slots.feeRateModel ?? storeSlots.feeRateModel,
+    conversionModel: slots.conversionModel ?? storeSlots.conversionModel,
+    withdrawModel: slots.withdrawModel ?? storeSlots.withdrawModel,
+    walletAdjustmentModel:
+      slots.walletAdjustmentModel ?? storeSlots.walletAdjustmentModel,
+    userMyCashbackModel:
+      slots.userMyCashbackModel ?? storeSlots.userMyCashbackModel,
   });
   return service;
 }

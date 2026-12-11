@@ -106,11 +106,22 @@ export async function runPostgresMigrateCli(
     args = parseArguments(options.argv);
     // The store is forced to Postgres so the app's own checks all run: the
     // production gate, the URL, the TLS rule and the PG* variables. Their
-    // messages are fixed text and hold no part of the URL.
-    env = { ...options.env, DATA_STORE: 'postgres' };
+    // messages are fixed text and hold no part of the URL. Prefer
+    // POSTGRES_MIGRATE_URL when set so migrations run on an unpooled host.
+    const migrateUrl = options.env.POSTGRES_MIGRATE_URL?.trim();
+    env = {
+      ...options.env,
+      ...(migrateUrl ? { POSTGRES_URL: migrateUrl } : {}),
+      DATA_STORE: 'postgres',
+    };
     const config = resolveDataStoreConfig(env);
     if (config.postgres === null) {
       throw new CliRefusal('the Postgres settings are not available');
+    }
+    if (new URL(config.postgres.url).hostname.includes('-pooler.')) {
+      throw new CliRefusal(
+        'refusing pooled host (-pooler.): set POSTGRES_MIGRATE_URL to a direct (unpooled) host',
+      );
     }
     target = describeTarget(config.postgres.url);
     if (args.apply && args.confirmTarget !== target) {

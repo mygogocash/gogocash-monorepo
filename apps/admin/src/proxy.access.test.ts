@@ -5,6 +5,7 @@ import {
   type JWK,
   type KeyLike,
 } from "jose";
+import { encode } from "next-auth/jwt";
 import { NextRequest } from "next/server";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -50,8 +51,11 @@ function onRailway(access: boolean) {
   vi.stubEnv("CF_ACCESS_AUD", access ? AUD : "");
 }
 
-async function viaAccess(path: string): Promise<NextRequest> {
-  const token = await new SignJWT({ type: "app" })
+async function viaAccess(
+  path: string,
+  claims: Record<string, unknown> = { type: "app" },
+): Promise<NextRequest> {
+  const token = await new SignJWT(claims)
     .setProtectedHeader({ alg: "RS256", kid: "k1" })
     .setIssuer(TEAM)
     .setAudience(AUD)
@@ -118,5 +122,243 @@ describe("Cloudflare Access gate in the proxy", () => {
   it("stays out of the way for a local run with no Access settings", async () => {
     const response = await proxy(direct("/signin"));
     expect(response.headers.get("x-middleware-next")).toBe("1");
+  });
+
+  it("auto-redirects human Access users to /api/auth/access-sso from protected pages and /signin (even with stale cookie)", async () => {
+    onRailway(true);
+    vi.stubEnv("NEXTAUTH_SECRET", "test-secret-for-proxy-access-spec-32chars");
+    const users = await proxy(
+      await viaAccess("/users?tab=active", {
+        email: "fronk.kunanon@gogocash.co",
+      }),
+    );
+    expect(users.status).toBe(307);
+    expect(users.headers.get("location")).toBe(
+      "https://admin.gogocash.co/api/auth/access-sso?callbackUrl=%2Fusers%3Ftab%3Dactive",
+    );
+
+    const signin = await proxy(
+      await viaAccess("/signin", { email: "fronk.kunanon@gogocash.co" }),
+    );
+    expect(signin.status).toBe(307);
+    expect(signin.headers.get("location")).toBe(
+      "https://admin.gogocash.co/api/auth/access-sso?callbackUrl=%2Fdashboard",
+    );
+
+    // Simulate a NextAuth cookie whose Nest bearer was revoked (apiClient
+    // bounced to /signin?callbackUrl=%2Fusers without clearing the cookie).
+    const staleCookie = await encode({
+      token: {
+        sub: "a1",
+        email: "fronk.kunanon@gogocash.co",
+        role: "super_admin",
+      },
+      secret: "test-secret-for-proxy-access-spec-32chars",
+    });
+    const accessToken = await new SignJWT({
+      email: "fronk.kunanon@gogocash.co",
+    })
+      .setProtectedHeader({ alg: "RS256", kid: "k1" })
+      .setIssuer(TEAM)
+      .setAudience(AUD)
+      .setExpirationTime("5m")
+      .sign(signingKey);
+    const reauthReq = new NextRequest(
+      "https://admin.gogocash.co/signin?callbackUrl=%2Fusers",
+      {
+        headers: {
+          [ACCESS_JWT_HEADER]: accessToken,
+          cookie: `__Secure-next-auth.session-token=${staleCookie}`,
+        },
+      },
+    );
+    const reauthRes = await proxy(reauthReq);
+    expect(reauthRes.status).toBe(307);
+    expect(reauthRes.headers.get("location")).toBe(
+      "https://admin.gogocash.co/api/auth/access-sso?callbackUrl=%2Fusers",
+    );
+  });
+
+  it("keeps /signin reachable on sso_error, password=1 break-glass, or service tokens", async () => {
+    onRailway(true);
+    const errRes = await proxy(
+      await viaAccess("/signin?sso_error=not_whitelisted", {
+        email: "fronk.kunanon@gogocash.co",
+      }),
+    );
+    expect(errRes.status).toBe(200);
+    expect(errRes.headers.get("x-middleware-next")).toBe("1");
+
+    const breakGlass = await proxy(
+      await viaAccess("/signin?password=1", {
+        email: "fronk.kunanon@gogocash.co",
+      }),
+    );
+    expect(breakGlass.status).toBe(200);
+    expect(breakGlass.headers.get("x-middleware-next")).toBe("1");
+
+    const serviceToken = await proxy(
+      await viaAccess("/users", {
+        common_name: "ci-token.access",
+        email: "fronk.kunanon@gogocash.co",
+      }),
+    );
+    expect(serviceToken.status).toBe(307);
+    expect(new URL(serviceToken.headers.get("location") ?? "").pathname).toBe(
+      "/signin",
+    );
+  });
+
+  it("re-authenticates when the Cloudflare Access email differs from an existing NextAuth session cookie", async () => {
+    onRailway(true);
+    const secret = "test-secret-for-proxy-access-spec-32chars";
+    vi.stubEnv("NEXTAUTH_SECRET", secret);
+    vi.stubEnv("NEXTAUTH_URL", "https://admin.gogocash.co");
+
+    const infoCookie = await encode({
+      token: {
+        sub: "a2",
+        email: "info@gogocash.co",
+        role: "super_admin",
+      },
+      secret,
+    });
+    const accessToken = await new SignJWT({
+      email: "FRONK.KUNANON@GoGoCash.co",
+    })
+      .setProtectedHeader({ alg: "RS256", kid: "k1" })
+      .setIssuer(TEAM)
+      .setAudience(AUD)
+      .setExpirationTime("5m")
+      .sign(signingKey);
+
+    const dashboardRes = await proxy(
+      new NextRequest("https://admin.gogocash.co/dashboard?tab=1", {
+        headers: {
+          [ACCESS_JWT_HEADER]: accessToken,
+          cookie: `__Secure-next-auth.session-token=${infoCookie}`,
+        },
+      }),
+    );
+    expect(dashboardRes.status).toBe(307);
+    expect(dashboardRes.headers.get("location")).toBe(
+      "https://admin.gogocash.co/api/auth/access-sso?callbackUrl=%2Fdashboard%3Ftab%3D1",
+    );
+    expect(dashboardRes.headers.get("cache-control")).toBe("private, no-store");
+
+    const apiRes = await proxy(
+      new NextRequest("https://admin.gogocash.co/api/backend/admin/users", {
+        headers: {
+          [ACCESS_JWT_HEADER]: accessToken,
+          cookie: `__Secure-next-auth.session-token=${infoCookie}`,
+        },
+      }),
+    );
+    expect(apiRes.status).toBe(401);
+    expect(apiRes.headers.get("Content-Security-Policy")).toBe(
+      "frame-ancestors 'none'",
+    );
+
+    const sessionRes = await proxy(
+      new NextRequest("https://admin.gogocash.co/api/auth/session", {
+        headers: {
+          [ACCESS_JWT_HEADER]: accessToken,
+          cookie: `__Secure-next-auth.session-token=${infoCookie}`,
+        },
+      }),
+    );
+    expect(sessionRes.status).toBe(200);
+    expect(sessionRes.headers.get("cache-control")).toBe("private, no-store");
+    expect(await sessionRes.json()).toEqual({});
+
+    const postSessionRes = await proxy(
+      new NextRequest("https://admin.gogocash.co/api/auth/session", {
+        method: "POST",
+        headers: {
+          [ACCESS_JWT_HEADER]: accessToken,
+          cookie: `__Secure-next-auth.session-token=${infoCookie}`,
+        },
+      }),
+    );
+    expect(postSessionRes.status).toBe(200);
+    expect(postSessionRes.headers.get("cache-control")).toBe(
+      "private, no-store",
+    );
+    expect(postSessionRes.headers.get("set-cookie")).toBeNull();
+    expect(await postSessionRes.json()).toEqual({});
+
+    const noEmailCookie = await encode({
+      token: { sub: "a3", role: "super_admin" },
+      secret,
+    });
+    const missingEmailRes = await proxy(
+      new NextRequest("https://admin.gogocash.co/dashboard", {
+        headers: {
+          [ACCESS_JWT_HEADER]: accessToken,
+          cookie: `__Secure-next-auth.session-token=${noEmailCookie}`,
+        },
+      }),
+    );
+    expect(missingEmailRes.status).toBe(307);
+    expect(missingEmailRes.headers.get("location")).toBe(
+      "https://admin.gogocash.co/api/auth/access-sso?callbackUrl=%2Fdashboard",
+    );
+
+    const matchingCookie = await encode({
+      token: {
+        sub: "a1",
+        email: "fronk.kunanon@gogocash.co",
+        role: "super_admin",
+      },
+      secret,
+    });
+    for (const path of [
+      "/dashboard",
+      "/api/backend/admin/users",
+      "/api/auth/session",
+    ]) {
+      const okRes = await proxy(
+        new NextRequest(`https://admin.gogocash.co${path}`, {
+          headers: {
+            [ACCESS_JWT_HEADER]: accessToken,
+            cookie: `__Secure-next-auth.session-token=${matchingCookie}`,
+          },
+        }),
+      );
+      expect(okRes.status).toBe(200);
+      expect(okRes.headers.get("x-middleware-next")).toBe("1");
+    }
+
+    const okPostSessionRes = await proxy(
+      new NextRequest("https://admin.gogocash.co/api/auth/session", {
+        method: "POST",
+        headers: {
+          [ACCESS_JWT_HEADER]: accessToken,
+          cookie: `__Secure-next-auth.session-token=${matchingCookie}`,
+        },
+      }),
+    );
+    expect(okPostSessionRes.status).toBe(200);
+    expect(okPostSessionRes.headers.get("x-middleware-next")).toBe("1");
+
+    const svcToken = await new SignJWT({
+      common_name: "ci-token.access",
+      email: "other@gogocash.co",
+    })
+      .setProtectedHeader({ alg: "RS256", kid: "k1" })
+      .setIssuer(TEAM)
+      .setAudience(AUD)
+      .setExpirationTime("5m")
+      .sign(signingKey);
+    const svcRes = await proxy(
+      new NextRequest("https://admin.gogocash.co/dashboard", {
+        headers: {
+          [ACCESS_JWT_HEADER]: svcToken,
+          cookie: `__Secure-next-auth.session-token=${infoCookie}`,
+        },
+      }),
+    );
+    expect(svcRes.status).toBe(200);
+    expect(svcRes.headers.get("x-middleware-next")).toBe("1");
   });
 });

@@ -16,15 +16,19 @@ const WITHDRAW_QUERY_KEY = ["admin", "withdraw"] as const;
 /**
  * The overview frames (#3523). `enabled` is false for an admin with no
  * market in scope: the old page never asked the API for such an admin.
+ * `refetchOnMount: "always"` reads it again each time a page opens, for the
+ * Money overview, whose counts this page's own decisions change.
  */
 export function useWithdrawSummary(
   market: string | undefined,
   enabled: boolean,
+  refetchOnMount?: "always",
 ) {
   return useQuery({
     queryKey: [...WITHDRAW_QUERY_KEY, "summary", market ?? "all"],
     queryFn: () => apiClient.getWithdrawSummary(market),
     enabled,
+    ...(refetchOnMount ? { refetchOnMount } : {}),
   });
 }
 

@@ -8,6 +8,8 @@ import type { Cache } from 'cache-manager';
 import { TelegramMemberPort } from './telegram-member.port';
 
 export type LoginType = 'email' | 'mobile' | 'password' | null;
+// cache-manager@7.2.9 takes TTL in milliseconds.
+export const LOGIN_SESSION_TTL_MS = 60 * 60 * 1000;
 interface LoginSession {
   telegramUserId: number;
   username?: string;
@@ -49,25 +51,15 @@ export class TelegramBotService {
       .set(
         `telegram_login_session_${telegramUserId}`,
         data,
-        60 * 60, //1hr expiration time in seconds
+        LOGIN_SESSION_TTL_MS,
       )
       .catch((error: unknown) => this.logSessionCacheError('store', error));
-    setTimeout(
-      () => {
-        this.cacheManager
-          .del(`telegram_login_session_${telegramUserId}`)
-          .catch((error: unknown) =>
-            this.logSessionCacheError('expire', error),
-          );
-      },
-      60 * 60 * 1000, //1hr expiration time in seconds
-    );
   }
 
   // The warning names the error's class, never its message: a store error can
   // repeat the key, and the key carries the member's Telegram user ID.
   private logSessionCacheError(
-    action: 'store' | 'expire' | 'delete',
+    action: 'store' | 'delete',
     error: unknown,
   ): void {
     const kind = error instanceof Error ? error.name : typeof error;
@@ -103,10 +95,14 @@ export class TelegramBotService {
       `telegram_login_session_${telegramUserId}`,
     );
     if (session) {
-      await this.cacheManager.set(`telegram_login_session_${telegramUserId}`, {
-        ...session,
-        ...updates,
-      });
+      await this.cacheManager.set(
+        `telegram_login_session_${telegramUserId}`,
+        {
+          ...session,
+          ...updates,
+        },
+        LOGIN_SESSION_TTL_MS,
+      );
     }
   }
 

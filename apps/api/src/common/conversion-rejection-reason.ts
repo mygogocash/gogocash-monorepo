@@ -236,14 +236,23 @@ function lowerStatus(value: unknown): string {
  * network does not keep its own casing steady.
  */
 export function partnerNoteKey(note: string): string {
-  const firstLine = note.trim().split(/[\r\n]/)[0] ?? '';
-  return firstLine
+  const trimmed = note.trim();
+  const cr = trimmed.indexOf('\r');
+  const lf = trimmed.indexOf('\n');
+  let lineEnd = trimmed.length;
+  if (cr >= 0 && cr < lineEnd) lineEnd = cr;
+  if (lf >= 0 && lf < lineEnd) lineEnd = lf;
+
+  const collapsed = trimmed
+    .slice(0, lineEnd)
     .trim()
     .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .replace(/\.+$/, '')
-    .slice(0, MAX_PARTNER_NOTE_KEY_LENGTH)
-    .trim();
+    .replace(/\s+/g, ' ');
+  let end = collapsed.length;
+  while (end > 0 && collapsed.charCodeAt(end - 1) === 46) {
+    end -= 1;
+  }
+  return collapsed.slice(0, end).slice(0, MAX_PARTNER_NOTE_KEY_LENGTH).trim();
 }
 
 /**

@@ -48,6 +48,19 @@ export const AUDIT_OFFER_FILTER = {
   ...SEED_OFFER_FILTER,
 };
 
+/**
+ * The quest fields the audit reads. `start_date` decides the task-brands-only
+ * rule: without it a 2027 quest reads as starting before the rule and is
+ * audited as if brand numbers still priced it.
+ */
+export const AUDIT_QUEST_PROJECTION = {
+  _id: 1,
+  title: 1,
+  reward_model: 1,
+  tasks: 1,
+  start_date: 1,
+} as const;
+
 async function main() {
   const mongoUri = process.env.MONGO_URI;
   if (!mongoUri) throw new Error('MONGO_URI is not set. Aborting.');
@@ -61,7 +74,7 @@ async function main() {
 
     const quests = (await QuestModel.find(
       {},
-      { _id: 1, title: 1, reward_model: 1, tasks: 1 },
+      AUDIT_QUEST_PROJECTION,
     ).lean()) as unknown as DivergenceQuestInput[];
 
     const offers = (await OfferModel.find(AUDIT_OFFER_FILTER as any)

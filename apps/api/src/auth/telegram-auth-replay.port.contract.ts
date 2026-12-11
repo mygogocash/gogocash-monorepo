@@ -29,6 +29,8 @@ export type TelegramAuthReplayContractHarness = {
   seed(rows: readonly TelegramAuthReplaySeed[]): Promise<void>;
   /** Stored rows by ascending id, without store timestamps or `__v`. */
   stored(): Promise<Record<string, unknown>[]>;
+  /** Matcher for store errors; defaults to `{ name: 'MongoServerError' }`. */
+  readonly storeErrorMatch?: Record<string, unknown>;
 };
 
 /** The expiry the duplicate port's store already holds on another row. */
@@ -143,7 +145,9 @@ export function describeTelegramAuthReplayPortContract(
       it('redeemOnce propagates the store error, never an answer', async () => {
         await expect(
           harness.brokenPort().redeemOnce(REDEEM),
-        ).rejects.toMatchObject({ name: 'MongoServerError' });
+        ).rejects.toMatchObject(
+          harness.storeErrorMatch ?? { name: 'MongoServerError' },
+        );
       });
     });
   });

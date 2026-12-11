@@ -232,6 +232,8 @@ const PINNED_FEATURE_ERROR_CODES = [
   'PROBLEM_REPORT_DAILY_LIMIT',
   'PROBLEM_REPORT_SEND_FAILED',
   'PROBLEM_REPORT_SEND_UNCONFIRMED',
+  'ADMIN_ACCESS_NOT_WHITELISTED',
+  'ADMIN_ACCESS_ALREADY_WHITELISTED',
 ] as const;
 
 /** Non-spec TypeScript files under apps/api/src, found recursively. */
@@ -1542,5 +1544,41 @@ describe('SanitisedExceptionFilter: body-parser refusals', () => {
     expect(body.message).toBe('Internal server error');
     expect(errorSpy).toHaveBeenCalledTimes(1);
     expect(warnSpy).not.toHaveBeenCalled();
+  });
+
+  it('preserves boolean canRequestAccess only on ADMIN_ACCESS_NOT_WHITELISTED', () => {
+    const allowedTrue = invoke(
+      new ForbiddenException({
+        code: 'ADMIN_ACCESS_NOT_WHITELISTED',
+        canRequestAccess: true,
+        message: 'This Google account is not whitelisted for GoGoCash Admin.',
+      }),
+      '/admin/session/access/exchange',
+    );
+    expect(allowedTrue.status).toBe(403);
+    expect(allowedTrue.body.code).toBe('ADMIN_ACCESS_NOT_WHITELISTED');
+    expect(allowedTrue.body.canRequestAccess).toBe(true);
+
+    const allowedFalse = invoke(
+      new ForbiddenException({
+        code: 'ADMIN_ACCESS_NOT_WHITELISTED',
+        canRequestAccess: false,
+        message: 'Multiple admin accounts match this Google email.',
+      }),
+      '/admin/session/access/exchange',
+    );
+    expect(allowedFalse.status).toBe(403);
+    expect(allowedFalse.body.canRequestAccess).toBe(false);
+
+    const otherCode = invoke(
+      new BadRequestException({
+        code: 'ADMIN_ACCESS_ALREADY_WHITELISTED',
+        canRequestAccess: true,
+        message: 'Already whitelisted.',
+      }),
+      '/admin/access-requests/submit',
+    );
+    expect(otherCode.status).toBe(400);
+    expect(otherCode.body.canRequestAccess).toBeUndefined();
   });
 });

@@ -261,6 +261,9 @@ export function describeMemberMergeWriteSwitch(
         appendRequired: async (entry) => {
           appended.push(entry as unknown as Row);
         },
+        appendRequiredInTx: async (entry) => {
+          appended.push(entry as unknown as Row);
+        },
         appendRead: async (entry) => {
           reads.push(entry as unknown as Row);
         },

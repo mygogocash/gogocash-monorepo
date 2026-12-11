@@ -543,7 +543,7 @@ function DryRun({ view }: { view: PreviewView }) {
   );
   return (
     <div className="flex flex-col gap-4">
-      <SummaryFrames totals={totals} />
+      <SummaryFrames totals={totals} still />
       <LinesTable title="Dry run" lines={view.lines} />
     </div>
   );
@@ -749,7 +749,7 @@ function AppliedSection({
           Choose another file
         </Button>
       </div>
-      <SummaryFrames totals={totals} />
+      <SummaryFrames totals={totals} still />
       {saved ? (
         <Notice tone="confirmation">
           {`${addresses}Saved in Platform activity. Linked brands show on Brands now.`}

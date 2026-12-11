@@ -484,6 +484,9 @@ function fixtures() {
   const feeRates = new FakeModel([{ _id: 'fee', system: 30, max_cap: 500 }]);
   const billingData = {
     pageForMember: jest.fn().mockResolvedValue(BILLING_PAGE),
+    activityEventsForMember: jest
+      .fn()
+      .mockResolvedValue({ rows: [], total: 0 }),
   };
   const signInsData = {
     pageForMember: jest.fn().mockResolvedValue(SIGN_INS_PAGE),
@@ -1446,6 +1449,331 @@ describe('MemberActivityService: the referral bonus clawback (18B #4812, R119)',
     expect(pipeline[pipeline.length - 1].$project).toMatchObject({
       referral_bonus_reversal_open_at: 1,
       referral_bonus_reversal_final_at: 1,
+    });
+  });
+
+  describe('GoGoPass billing events in Activity (#4069 S1d)', () => {
+    const billingRow = (
+      id: string,
+      overrides: Record<string, unknown> = {},
+    ) => ({
+      id,
+      event_type: 'renewal',
+      occurred_at: '2026-03-26T05:00:00.000Z',
+      product_id: 'gogopass_monthly_thb_v2',
+      new_product_id: null,
+      period_type: 'normal',
+      store: 'app_store',
+      environment: 'production',
+      price_minor: 9900,
+      currency: 'THB',
+      reason: null,
+      is_family_share: null,
+      purchased_at: '2026-03-26T05:00:00.000Z',
+      expires_at: '2026-04-26T05:00:00.000Z',
+      ...overrides,
+    });
+
+    it('maps all 10 billing event types with Option A money rules and allowlisted detail', async () => {
+      const { service, billingData } = fixtures();
+      const rows = [
+        billingRow('000000000000000000000b10', {
+          event_type: 'transfer',
+          occurred_at: '2026-03-30T10:00:00.000Z',
+          store: 'unknown',
+          product_id: null,
+          price_minor: 9900,
+          currency: 'THB',
+        }),
+        billingRow('000000000000000000000b09', {
+          event_type: 'refund_reversed',
+          occurred_at: '2026-03-30T09:00:00.000Z',
+          price_minor: 1239,
+          currency: 'KWD',
+          store: 'stripe',
+        }),
+        billingRow('000000000000000000000b08', {
+          event_type: 'refund',
+          occurred_at: '2026-03-30T08:00:00.000Z',
+          price_minor: -9900,
+          currency: 'THB',
+          store: 'app_store',
+        }),
+        billingRow('000000000000000000000b07', {
+          event_type: 'expiration',
+          occurred_at: '2026-03-30T07:00:00.000Z',
+          reason: 'billing_error',
+          price_minor: 9900,
+          currency: 'THB',
+        }),
+        billingRow('000000000000000000000b06', {
+          event_type: 'billing_issue',
+          occurred_at: '2026-03-30T06:00:00.000Z',
+          store: 'play_store',
+          price_minor: 9900,
+          currency: 'THB',
+        }),
+        billingRow('000000000000000000000b05', {
+          event_type: 'uncancel',
+          occurred_at: '2026-03-30T05:00:00.000Z',
+          store: 'rc_billing',
+          price_minor: 9900,
+          currency: 'THB',
+        }),
+        billingRow('000000000000000000000b04', {
+          event_type: 'cancel',
+          occurred_at: '2026-03-30T04:00:00.000Z',
+          reason: 'unsubscribe',
+          environment: 'sandbox',
+          price_minor: 9900,
+          currency: 'THB',
+        }),
+        billingRow('000000000000000000000b03', {
+          event_type: 'product_change',
+          occurred_at: '2026-03-30T03:00:00.000Z',
+          product_id: 'gogopass_monthly',
+          new_product_id: 'gogopass_yearly',
+          price_minor: 9900,
+          currency: 'THB',
+        }),
+        billingRow('000000000000000000000b02', {
+          event_type: 'renewal',
+          occurred_at: '2026-03-30T02:00:00.000Z',
+          price_minor: 9900,
+          currency: 'THB',
+          period_type: 'intro',
+        }),
+        billingRow('000000000000000000000b01', {
+          event_type: 'initial',
+          occurred_at: '2026-03-30T01:00:00.000Z',
+          period_type: 'trial',
+          price_minor: 0,
+          currency: 'THB',
+        }),
+        billingRow('000000000000000000000b00', {
+          event_type: 'initial',
+          occurred_at: '2026-03-30T00:00:00.000Z',
+          period_type: 'normal',
+          price_minor: 1200,
+          currency: 'JPY',
+        }),
+      ];
+      billingData.activityEventsForMember.mockResolvedValue({
+        rows,
+        total: rows.length,
+      });
+
+      const page = await service.list(
+        MEMBER.toHexString(),
+        {
+          type: [
+            'gogopass_initial',
+            'gogopass_renewal',
+            'gogopass_product_change',
+            'gogopass_cancel',
+            'gogopass_uncancel',
+            'gogopass_billing_issue',
+            'gogopass_expiration',
+            'gogopass_refund',
+            'gogopass_refund_reversed',
+            'gogopass_transfer',
+          ],
+          limit: 100,
+        },
+        HQ_ACCESS,
+      );
+
+      expect(page.meta.total).toBe(rows.length);
+      expect(
+        page.data.map((e) => [
+          e.type,
+          e.title,
+          e.amount,
+          e.currency,
+          e.status,
+          e.related_type,
+          e.detail,
+        ]),
+      ).toEqual([
+        [
+          'gogopass_transfer',
+          'GoGoPass transferred',
+          null,
+          null,
+          null,
+          'gogopass_billing',
+          null,
+        ],
+        [
+          'gogopass_refund_reversed',
+          'GoGoPass refund reversed',
+          1.23,
+          'KWD',
+          null,
+          'gogopass_billing',
+          'Stripe · gogopass_monthly_thb_v2',
+        ],
+        [
+          'gogopass_refund',
+          'GoGoPass refunded',
+          -99,
+          'THB',
+          null,
+          'gogopass_billing',
+          'App Store · gogopass_monthly_thb_v2',
+        ],
+        [
+          'gogopass_expiration',
+          'GoGoPass expired',
+          null,
+          null,
+          null,
+          'gogopass_billing',
+          'App Store · gogopass_monthly_thb_v2 · billing error',
+        ],
+        [
+          'gogopass_billing_issue',
+          'GoGoPass billing issue',
+          null,
+          null,
+          null,
+          'gogopass_billing',
+          'Play Store · gogopass_monthly_thb_v2',
+        ],
+        [
+          'gogopass_uncancel',
+          'GoGoPass reactivated',
+          null,
+          null,
+          null,
+          'gogopass_billing',
+          'Web · gogopass_monthly_thb_v2',
+        ],
+        [
+          'gogopass_cancel',
+          'GoGoPass cancelled',
+          null,
+          null,
+          null,
+          'gogopass_billing',
+          'App Store · gogopass_monthly_thb_v2 · unsubscribe · Sandbox',
+        ],
+        [
+          'gogopass_product_change',
+          'GoGoPass plan changed',
+          null,
+          null,
+          null,
+          'gogopass_billing',
+          'App Store · gogopass_monthly → gogopass_yearly',
+        ],
+        [
+          'gogopass_renewal',
+          'GoGoPass renewed',
+          99,
+          'THB',
+          null,
+          'gogopass_billing',
+          'App Store · gogopass_monthly_thb_v2 · Intro',
+        ],
+        [
+          'gogopass_initial',
+          'GoGoPass trial started',
+          0,
+          'THB',
+          null,
+          'gogopass_billing',
+          'App Store · gogopass_monthly_thb_v2',
+        ],
+        [
+          'gogopass_initial',
+          'GoGoPass started',
+          1200,
+          'JPY',
+          null,
+          'gogopass_billing',
+          'App Store · gogopass_monthly_thb_v2',
+        ],
+      ]);
+    });
+
+    it('leaves amount and currency null when a money event lacks a valid currency or integer price', async () => {
+      const { service, billingData } = fixtures();
+      billingData.activityEventsForMember.mockResolvedValue({
+        rows: [
+          billingRow('000000000000000000000b11', {
+            price_minor: 9900,
+            currency: null,
+          }),
+          billingRow('000000000000000000000b12', {
+            price_minor: null,
+            currency: 'THB',
+          }),
+        ],
+        total: 2,
+      });
+
+      const page = await service.list(
+        MEMBER.toHexString(),
+        { type: ['gogopass_renewal'] },
+        HQ_ACCESS,
+      );
+
+      expect(page.data.map((e) => [e.amount, e.currency])).toEqual([
+        [null, null],
+        [null, null],
+      ]);
+    });
+
+    it('keeps new_product_id in product_change detail when product_id is missing (#4069 S1d)', async () => {
+      const { service, billingData } = fixtures();
+      billingData.activityEventsForMember.mockResolvedValue({
+        rows: [
+          billingRow('000000000000000000000b13', {
+            event_type: 'product_change',
+            product_id: null,
+            new_product_id: 'gogopass_yearly',
+            store: 'app_store',
+          }),
+        ],
+        total: 1,
+      });
+
+      const page = await service.list(
+        MEMBER.toHexString(),
+        { type: ['gogopass_product_change'] },
+        HQ_ACCESS,
+      );
+
+      expect(page.data[0].detail).toBe('App Store · gogopass_yearly');
+    });
+
+    it('merges billing events newest-first alongside core events and sums totals', async () => {
+      const { service, billingData } = fixtures();
+      const basePage = await service.list(
+        MEMBER.toHexString(),
+        { limit: 100 },
+        HQ_ACCESS,
+      );
+      const newestBilling = billingRow('000000000000000000000b99', {
+        occurred_at: '2026-12-10T00:00:00.000Z',
+      });
+      billingData.activityEventsForMember.mockResolvedValue({
+        rows: [newestBilling],
+        total: 1,
+      });
+
+      const merged = await service.list(
+        MEMBER.toHexString(),
+        { limit: 100 },
+        HQ_ACCESS,
+      );
+
+      expect(merged.meta.total).toBe(basePage.meta.total + 1);
+      expect(merged.data[0].id).toBe(
+        'gogopass_billing:000000000000000000000b99:renewal',
+      );
+      expect(merged.data[0].title).toBe('GoGoPass renewed');
     });
   });
 });

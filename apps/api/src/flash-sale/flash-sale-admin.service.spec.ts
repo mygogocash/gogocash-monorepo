@@ -9,7 +9,10 @@ import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
-import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
+import {
+  TRANSACTION_PORT_PROVIDER,
+  mongoSessionOf,
+} from 'src/data-access/transaction.mongo.adapter';
 import {
   HQ_ACCESS,
   type AdminGeoAccess,
@@ -171,6 +174,7 @@ describe('FlashSaleAdminService', () => {
   };
   const connection = { startSession: jest.fn(async () => session) };
   const appendRequired = jest.fn(async () => undefined);
+  let recordedSessions: unknown[] = [];
   const assertRegistered = jest.fn();
   const invalidate = jest.fn();
 
@@ -192,7 +196,10 @@ describe('FlashSaleAdminService', () => {
           useValue: lockModel,
         },
         { provide: getConnectionToken(), useValue: connection },
-        { provide: AdminActivityService, useValue: { appendRequired } },
+        {
+          provide: AdminActivityService,
+          useValue: { appendRequiredInTx: appendRequired },
+        },
         { provide: CountriesService, useValue: { assertRegistered } },
         { provide: FlashSaleService, useValue: { invalidate } },
       ],
@@ -249,6 +256,14 @@ describe('FlashSaleAdminService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    recordedSessions = [];
+    appendRequired.mockImplementation(
+      async (_entry?: unknown, tx?: unknown) => {
+        if (tx && typeof tx === 'object' && 'kind' in tx) {
+          recordedSessions.push(mongoSessionOf(tx as never));
+        }
+      },
+    );
     lockModel.updateOne.mockImplementation(() => query({ acknowledged: true }));
     assertRegistered.mockImplementation(async (value: string) => {
       const code = value.trim().toUpperCase();
@@ -304,8 +319,9 @@ describe('FlashSaleAdminService', () => {
             item_count: 2,
           },
         },
-        session,
+        expect.objectContaining({ kind: 'transaction-token' }),
       );
+      expect(recordedSessions).toEqual([session]);
       expect(session.endSession).toHaveBeenCalled();
       expect(invalidate).toHaveBeenCalledWith('TH');
       expect(result).toEqual({
@@ -756,8 +772,9 @@ describe('FlashSaleAdminService', () => {
             },
           }),
         }),
-        session,
+        expect.objectContaining({ kind: 'transaction-token' }),
       );
+      expect(recordedSessions).toEqual([session]);
       expect(result.title).toBe('Renamed');
       expect(invalidate).toHaveBeenCalledWith('TH');
     });
@@ -897,8 +914,9 @@ describe('FlashSaleAdminService', () => {
             item_count: 2,
           }),
         }),
-        session,
+        expect.objectContaining({ kind: 'transaction-token' }),
       );
+      expect(recordedSessions).toEqual([session]);
       expect(result).toEqual({ id: CAMPAIGN_ID.toHexString(), deleted: true });
       expect(invalidate).toHaveBeenCalledWith('TH');
     });

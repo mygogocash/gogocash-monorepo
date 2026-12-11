@@ -66,6 +66,21 @@ describe('resolveIsolationAttestation — 503 fail-closed', () => {
       'generic fallbacks only (not Railway)',
       { APP_ENV: 'preview', COMMIT_SHA: FULL_SHA },
     ],
+    [
+      'Cloudflare preview pair without runtime CLOUDFLARE_APPLICATION_ID',
+      {
+        CLOUDFLARE_DEPLOYMENT_ENVIRONMENT: 'preview',
+        CLOUDFLARE_GIT_COMMIT_SHA: FULL_SHA,
+      },
+    ],
+    [
+      'Cloudflare production environment',
+      {
+        CLOUDFLARE_APPLICATION_ID: 'a03d0795-2895-4812-80e8-a6ebb07d4168',
+        CLOUDFLARE_DEPLOYMENT_ENVIRONMENT: 'production',
+        CLOUDFLARE_GIT_COMMIT_SHA: FULL_SHA,
+      },
+    ],
   ])('throws 503 for %s', (_label, env) => {
     let thrown: unknown;
     try {
@@ -91,6 +106,22 @@ describe('resolveIsolationAttestation — happy path (isolated)', () => {
     expect(result.schema).toBe(PREVIEW_ISOLATION_ATTESTATION_SCHEMA);
     expect(result.environment).toBe('preview');
     expect(result.revision).toBe(FULL_SHA);
+  });
+
+  it('emits schema and preview metadata on Cloudflare Containers when CLOUDFLARE_APPLICATION_ID is present', () => {
+    const cfResult = resolveIsolationAttestation({
+      CLOUDFLARE_APPLICATION_ID: 'a03d0795-2895-4812-80e8-a6ebb07d4168',
+      CLOUDFLARE_DEPLOYMENT_ENVIRONMENT: 'preview',
+      CLOUDFLARE_GIT_COMMIT_SHA: FULL_SHA,
+      MONGO_URI: 'mongodb://mongo-staging.railway.internal/gogocash',
+      R2_BUCKET: 'gogocash-catalog-staging',
+      R2_PUBLIC_BASE_URL: 'https://media-staging.gogocash.co',
+      FIREBASE_PROJECT_ID: 'gogocash-staging',
+      STRIPE_SECRET_KEY: 'sk_test_abc123',
+    });
+    expect(cfResult.schema).toBe(PREVIEW_ISOLATION_ATTESTATION_SCHEMA);
+    expect(cfResult.environment).toBe('preview');
+    expect(cfResult.revision).toBe(FULL_SHA);
   });
 
   it('classifies staging mongo correctly', () => {

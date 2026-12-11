@@ -1,6 +1,10 @@
 import { URL } from 'node:url';
 
-import { isProductionDeployment } from '../customer-billing/revenuecat-deployment-environment';
+import {
+  isProductionDeployment,
+  KNOWN_NON_PRODUCTION_ENVIRONMENTS,
+  readTrustedDeploymentEnvironment,
+} from '../customer-billing/revenuecat-deployment-environment';
 import {
   driverRereadsConnectionString,
   POSTGRES_URL_DRIVER_MESSAGES,
@@ -56,19 +60,12 @@ const REFUSED_PG_SESSION_VARIABLES = [
   'PGSSLNEGOTIATION',
 ] as const;
 
-const KNOWN_NON_PRODUCTION_RAILWAY_ENVIRONMENTS: ReadonlySet<string> = new Set([
-  'preview',
-  'staging',
-  'dev',
-  'development',
-  'local',
-  'test',
-]);
-
 /**
  * Fail-closed production gate check: returns true when `isProductionDeployment`
  * identifies production, or when `NODE_ENV=production` without a positively
- * identified non-production `RAILWAY_ENVIRONMENT_NAME`.
+ * identified non-production platform environment (`RAILWAY_ENVIRONMENT_NAME`,
+ * or `CLOUDFLARE_DEPLOYMENT_ENVIRONMENT` when `CLOUDFLARE_APPLICATION_ID` is
+ * present).
  */
 function isProductionDataStoreDeployment(env: NodeJS.ProcessEnv): boolean {
   if (isProductionDeployment(env)) {
@@ -78,10 +75,10 @@ function isProductionDataStoreDeployment(env: NodeJS.ProcessEnv): boolean {
   if (nodeEnv !== 'production') {
     return false;
   }
-  const railwayEnvironment = env.RAILWAY_ENVIRONMENT_NAME?.trim().toLowerCase();
+  const trustedEnvironment = readTrustedDeploymentEnvironment(env);
   return (
-    !railwayEnvironment ||
-    !KNOWN_NON_PRODUCTION_RAILWAY_ENVIRONMENTS.has(railwayEnvironment)
+    !trustedEnvironment ||
+    !KNOWN_NON_PRODUCTION_ENVIRONMENTS.has(trustedEnvironment)
   );
 }
 
@@ -228,11 +225,12 @@ export function resolveDataStoreConfig(
     return { store, postgresProductionEnabled, postgres: null };
   }
 
-  // In production (or under NODE_ENV=production unless RAILWAY_ENVIRONMENT_NAME
-  // positively identifies a known non-production environment), DATA_STORE=postgres
-  // refuses to start until Stage 4 (#6440) sets POSTGRES_PRODUCTION_ENABLED=1.
-  // Outside production, selecting Postgres is allowed for pre-cutover testing.
-  // The transaction port then uses the Postgres adapter on the shared pool.
+  // In production (or under NODE_ENV=production unless Railway or Cloudflare
+  // Containers positively identifies a known non-production environment),
+  // DATA_STORE=postgres refuses to start until Stage 4 (#6440) sets
+  // POSTGRES_PRODUCTION_ENABLED=1. Outside production, selecting Postgres is
+  // allowed for pre-cutover testing. The transaction port then uses the
+  // Postgres adapter on the shared pool.
   if (isProductionDataStoreDeployment(env) && !postgresProductionEnabled) {
     throw new Error(
       `Refusing to start in production with DATA_STORE=postgres unless ${POSTGRES_PRODUCTION_ENABLED_ENV}=1`,

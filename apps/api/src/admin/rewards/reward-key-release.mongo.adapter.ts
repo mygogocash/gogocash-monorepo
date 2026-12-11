@@ -1,11 +1,16 @@
-import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { Injectable, type FactoryProvider } from '@nestjs/common';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Types, type ClientSession, type Model } from 'mongoose';
+import type { Pool } from 'pg';
 
+import { requireObjectId, requirePlainString } from 'src/common/mongo-query';
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
 import {
   duplicateIn,
   isMongoDuplicateKey,
   mongoSessionOf,
+  POSTGRES_POOL_MISSING_MESSAGE,
 } from 'src/data-access/transaction.mongo.adapter';
 import type { TransactionToken } from 'src/data-access/transaction.port';
 import { User } from 'src/user/schemas/user.schema';
@@ -19,6 +24,7 @@ import {
   type RewardKeyRefusalRow,
   type RewardKeyReleaseRecord,
 } from './reward-key-release.port';
+import { PostgresRewardKeyReleaseAdapter } from './reward-key-release.postgres.adapter';
 import {
   RewardKeyRefusal,
   RewardKeyRelease,
@@ -210,6 +216,8 @@ export class MongoRewardKeyReleaseAdapter extends RewardKeyReleasePort {
     refusal: RewardKeyRefusalRecord,
   ): Promise<'recorded' | 'kept'> {
     const model: Model<RewardKeyRefusal> = this.refusals();
+    const safeKey = requirePlainString(refusal.key, 'idempotency key');
+    const safeUserId = requireObjectId(refusal.userId.toLowerCase(), 'user id');
     // As main: the index build and the upsert share one catch. A racing
     // refusal of the same key does not reach it: the server (MongoDB 4.2 and
     // later) retries an upsert on the unique key, so the loser answers 'kept'
@@ -220,10 +228,10 @@ export class MongoRewardKeyReleaseAdapter extends RewardKeyReleasePort {
       await ensureRewardKeyIndexes(model);
       const result = await model
         .updateOne(
-          { idempotency_key: refusal.key },
+          { idempotency_key: safeKey },
           {
             $setOnInsert: {
-              user_id: new Types.ObjectId(refusal.userId.toLowerCase()),
+              user_id: safeUserId,
               actor_id: refusal.actorId,
               actor_label: refusal.actorLabel,
               code: refusal.code,
@@ -243,8 +251,9 @@ export class MongoRewardKeyReleaseAdapter extends RewardKeyReleasePort {
 
   async isReleased(key: string, session: ClientSession): Promise<boolean> {
     const model: Model<RewardKeyRelease> = this.releases();
+    const safeKey = requirePlainString(key, 'idempotency key');
     const released = await model
-      .findOne({ idempotency_key: key }, { _id: 1 }, { session })
+      .findOne({ idempotency_key: safeKey }, { _id: 1 }, { session })
       .lean()
       .exec();
     return Boolean(released);
@@ -255,8 +264,9 @@ export class MongoRewardKeyReleaseAdapter extends RewardKeyReleasePort {
     session: ClientSession,
   ): Promise<RewardKeyRefusalHolder | null> {
     const model: Model<RewardKeyRefusal> = this.refusals();
+    const safeKey = requirePlainString(key, 'idempotency key');
     return (await model
-      .findOne({ idempotency_key: key }, { user_id: 1 }, { session })
+      .findOne({ idempotency_key: safeKey }, { user_id: 1 }, { session })
       .lean()
       .exec()) as RewardKeyRefusalHolder | null;
   }
@@ -281,10 +291,43 @@ export class MongoRewardKeyReleaseAdapter extends RewardKeyReleasePort {
 }
 
 /**
- * The reward key store's port for a module's providers (#6405 Part 15b):
- * the MongoDB adapter on the six models the module registers.
+ * The reward key store's port provider (#6405 Part 15b), selecting MongoDB
+ * or PostgreSQL from `DATA_STORE` (failing closed when `DATA_STORE=postgres`
+ * lacks `POSTGRES_POOL`).
  */
-export const REWARD_KEY_RELEASE_PORT_PROVIDER: Provider = {
+export const REWARD_KEY_RELEASE_PORT_PROVIDER: FactoryProvider = {
   provide: RewardKeyReleasePort,
-  useClass: MongoRewardKeyReleaseAdapter,
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(RewardKeyRelease.name), optional: true },
+    { token: getModelToken(RewardKeyRefusal.name), optional: true },
+    { token: getModelToken(User.name), optional: true },
+    { token: getModelToken(Conversion.name), optional: true },
+    { token: getModelToken(WalletAdjustment.name), optional: true },
+    { token: getModelToken(ScheduledReward.name), optional: true },
+  ],
+  useFactory: (
+    pool: Pool | null | undefined,
+    releaseModel: Model<RewardKeyRelease> | undefined,
+    refusalModel: Model<RewardKeyRefusal> | undefined,
+    userModel: Model<User> | undefined,
+    conversionModel: Model<Conversion> | undefined,
+    walletAdjustmentModel: Model<WalletAdjustment> | undefined,
+    scheduledRewardModel: Model<ScheduledReward> | undefined,
+  ): RewardKeyReleasePort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresRewardKeyReleaseAdapter(pool);
+    }
+    return new MongoRewardKeyReleaseAdapter(
+      releaseModel,
+      refusalModel,
+      userModel,
+      conversionModel,
+      walletAdjustmentModel,
+      scheduledRewardModel,
+    );
+  },
 };

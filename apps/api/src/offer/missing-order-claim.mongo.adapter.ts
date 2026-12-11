@@ -1,6 +1,11 @@
-import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { type FactoryProvider, Injectable } from '@nestjs/common';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { type Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
+
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { TrackingTap } from 'src/tracking-tap/schemas/tracking-tap.schema';
@@ -459,8 +464,39 @@ function documentOf(id: unknown, byId: ReadonlyMap<string, Row>) {
   return id === null ? null : (byId.get(String(id)) ?? null);
 }
 
-/** The claims port, on MongoDB, for OfferModule's providers. */
-export const MISSING_ORDER_CLAIM_PORT_PROVIDER: Provider = {
+import { PostgresMissingOrderClaimAdapter } from './missing-order-claim.postgres.adapter';
+
+/** The claims port, switched on `DATA_STORE`, for OfferModule's providers. */
+export const MISSING_ORDER_CLAIM_PORT_PROVIDER: FactoryProvider = {
   provide: MissingOrderClaimPort,
-  useClass: MongoMissingOrderClaimAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    missionOrderModel: Model<MissionOrder>,
+    offerModel: Model<Offer>,
+    userModel: Model<User>,
+    trackingTapModel: Model<TrackingTap>,
+    conversionModel: Model<Conversion>,
+  ) => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresMissingOrderClaimAdapter(pool);
+    }
+    return new MongoMissingOrderClaimAdapter(
+      missionOrderModel,
+      offerModel,
+      userModel,
+      trackingTapModel,
+      conversionModel,
+    );
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(MissionOrder.name), optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+    { token: getModelToken(User.name), optional: true },
+    { token: getModelToken(TrackingTap.name), optional: true },
+    { token: getModelToken(Conversion.name), optional: true },
+  ],
 };

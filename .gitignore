@@ -93,6 +93,8 @@ apps/app/public/_md/
 .agents/
 # Local Mimosa review ledger — per-session hook runs, not product source.
 .mimosa/
+# Personal Claude Code instructions (#7369) — never commit to shared repo.
+**/CLAUDE.local.md
 # Cursor hook bookkeeping — per-machine run timestamps and local transcript
 # mtimes. Rewritten every session, so tracking it dirties the tree constantly
 # and blocks branch switches.

@@ -1,7 +1,11 @@
 import { Injectable, Optional, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
+import type { Pool } from 'pg';
 
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 
@@ -14,6 +18,7 @@ import {
   WithdrawCronjobPort,
   type StoredInvolveConversionRow,
 } from './withdraw-cronjob.port';
+import { PostgresWithdrawCronjobAdapter } from './withdraw-cronjob.postgres.adapter';
 
 /** Involve rows only; legacy Involve rows have no `source`. */
 const INVOLVE_SOURCE_MATCH = { $in: ['involve', null] };
@@ -188,5 +193,26 @@ export class MongoWithdrawCronjobAdapter extends WithdrawCronjobPort {
 
 export const WITHDRAW_CRONJOB_PORT_PROVIDER: Provider = {
   provide: WithdrawCronjobPort,
-  useClass: MongoWithdrawCronjobAdapter,
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Conversion.name), optional: true },
+    { token: getModelToken(MissionOrder.name), optional: true },
+  ],
+  useFactory: (
+    pool?: Pool,
+    conversionModel?: Model<Conversion>,
+    missionOrderModel?: Model<MissionOrder>,
+  ): WithdrawCronjobPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      return new PostgresWithdrawCronjobAdapter(
+        pool,
+        Boolean(missionOrderModel),
+      );
+    }
+    if (!conversionModel) {
+      throw new Error('Conversion model is required when DATA_STORE is mongo');
+    }
+    return new MongoWithdrawCronjobAdapter(conversionModel, missionOrderModel);
+  },
 };

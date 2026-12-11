@@ -27,6 +27,8 @@ import { GototrackSettingsDto } from './dto/gototrack-settings.dto';
 import { assertGototrackEnabled, isGototrackEnabled } from './gototrack-gate';
 import { customerLiveOfferFilter } from 'src/offer/customer-live-offer-filter';
 import { assertInvolveCardAllowsCashback } from 'src/offer/cashback-allowed';
+import { resolveCustomerOfferName } from 'src/offer/offer-display-name';
+import { resolvePublicOfferLogo } from 'src/offer/offer-logo.util';
 import { GototrackActivationDuplicateError } from './gototrack-activation-duplicate.error';
 import { GototrackPort, type LeanMerchant } from './gototrack.port';
 import {
@@ -280,6 +282,28 @@ export class GototrackService {
       this.listMerchants() as Promise<LeanMerchant[]>,
       this.port.readLiveCatalogOffers(liveFilter),
     ]);
+    const logoByOfferKey = new Map<string, string>();
+    const logoByName = new Map<string, string>();
+    for (const offer of offers) {
+      const logoUrl = resolvePublicOfferLogo(offer);
+      if (!logoUrl) continue;
+      const offerId = Number(offer.offer_id);
+      if (Number.isFinite(offerId) && offerId > 0) {
+        const key = catalogOfferKey(offer.source, offerId);
+        if (!logoByOfferKey.has(key)) {
+          logoByOfferKey.set(key, logoUrl);
+        }
+      }
+      const offerName = resolveCustomerOfferName({
+        offer_name_display: offer.offer_name_display,
+        offer_name: offer.offer_name,
+      })
+        .trim()
+        .toLowerCase();
+      if (offerName && !logoByName.has(offerName)) {
+        logoByName.set(offerName, logoUrl);
+      }
+    }
     const mapped = new Set(
       merchants
         .filter((merchant) => Number(merchant.offer_id) > 0)
@@ -310,7 +334,17 @@ export class GototrackService {
         listedNames.add(name);
         return true;
       });
-    return [...merchants.map(toPublicMerchant), ...fromOffers];
+    const publicMapped = merchants.map((merchant) => {
+      const logoUrl =
+        (Number(merchant.offer_id) > 0
+          ? logoByOfferKey.get(
+              catalogOfferKey(merchant.affiliate_network, merchant.offer_id),
+            )
+          : undefined) ??
+        logoByName.get(merchant.merchant_name.trim().toLowerCase());
+      return toPublicMerchant(merchant, logoUrl);
+    });
+    return [...publicMapped, ...fromOffers];
   }
 
   async searchPublicMerchants(

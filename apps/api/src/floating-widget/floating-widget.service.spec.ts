@@ -12,7 +12,10 @@ import {
   type AdminGeoAccess,
 } from 'src/admin/scope/admin-geo-scope';
 import { CountriesService } from 'src/countries/countries.service';
-import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
+import {
+  TRANSACTION_PORT_PROVIDER,
+  mongoSessionOf,
+} from 'src/data-access/transaction.mongo.adapter';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
 import { R2ObjectStorageService } from 'src/media/r2-object-storage.service';
 import { StoredMediaService } from 'src/media/stored-media.service';
@@ -160,6 +163,7 @@ describe('FloatingWidgetService', () => {
 
   /** Sessions each `findOne` was bound to, in call order (undefined = none). */
   let readSessions: unknown[] = [];
+  let recordedActivitySessions: unknown[] = [];
 
   function stubRead(docsByKey: Record<string, unknown>) {
     findOne.mockImplementation((filter: { key?: string }) => {
@@ -189,13 +193,18 @@ describe('FloatingWidgetService', () => {
     delete process.env.R2_PUBLIC_BASE_URL;
     listIso2Codes.mockResolvedValue([...SEEDED_COUNTRY_CODES]);
     append.mockResolvedValue(undefined);
-    appendRequired.mockResolvedValue(undefined);
+    appendRequired.mockImplementation(async (_entry: unknown, tx: unknown) => {
+      if (tx && typeof tx === 'object' && 'kind' in tx) {
+        recordedActivitySessions.push(mongoSessionOf(tx as never));
+      }
+    });
     session.withTransaction.mockImplementation(
       async (work: () => Promise<unknown>) => work(),
     );
     session.endSession.mockResolvedValue(undefined);
     startSession.mockResolvedValue(session);
     readSessions = [];
+    recordedActivitySessions = [];
     stubRead({});
 
     const moduleRef = await Test.createTestingModule({
@@ -210,7 +219,10 @@ describe('FloatingWidgetService', () => {
         { provide: StoredMediaService, useValue: { upload } },
         { provide: R2ObjectStorageService, useValue: { uploadFile } },
         { provide: CountriesService, useValue: { listIso2Codes } },
-        { provide: AdminActivityService, useValue: { append, appendRequired } },
+        {
+          provide: AdminActivityService,
+          useValue: { append, appendRequiredInTx: appendRequired },
+        },
         { provide: getConnectionToken(), useValue: { startSession } },
       ],
     }).compile();
@@ -474,8 +486,9 @@ describe('FloatingWidgetService', () => {
       expect(findOneAndUpdate.mock.calls[0][2]).toMatchObject({ session });
       expect(appendRequired).toHaveBeenCalledWith(
         expect.objectContaining({ action: 'floating_widget.replaced' }),
-        session,
+        expect.objectContaining({ kind: 'transaction-token' }),
       );
+      expect(recordedActivitySessions).toEqual([session]);
       expect(append).not.toHaveBeenCalled();
       expect(session.endSession).toHaveBeenCalledTimes(1);
     });

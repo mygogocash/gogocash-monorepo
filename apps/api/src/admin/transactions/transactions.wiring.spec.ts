@@ -4,6 +4,8 @@ import path from 'node:path';
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
@@ -14,6 +16,7 @@ import {
   TRANSACTIONS_PORT_PROVIDER,
 } from './transactions.mongo.adapter';
 import { TransactionsPort } from './transactions.port';
+import { PostgresTransactionsAdapter } from './transactions.postgres.adapter';
 
 /**
  * #6405 Part 2: Nest builds `TransactionsPort` from `TRANSACTIONS_PORT_PROVIDER`
@@ -93,6 +96,39 @@ describe('TransactionsPort wiring (#6405 Part 2)', () => {
   it('provides the port as the MongoDB adapter', async () => {
     const { port } = await portWired();
     expect(port).toBeInstanceOf(MongoTransactionsAdapter);
+  });
+
+  it('switches to PostgresTransactionsAdapter when DATA_STORE=postgres and fails closed without pool', async () => {
+    const savedDataStore = process.env.DATA_STORE;
+    const savedPostgresUrl = process.env.POSTGRES_URL;
+    try {
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL =
+        'postgresql://user:pass@localhost:5432/db?sslmode=require';
+      const pgModule = await Test.createTestingModule({
+        providers: [
+          TRANSACTIONS_PORT_PROVIDER,
+          { provide: POSTGRES_POOL, useValue: { query: jest.fn() } },
+        ],
+      }).compile();
+      expect(pgModule.get(TransactionsPort)).toBeInstanceOf(
+        PostgresTransactionsAdapter,
+      );
+
+      await expect(
+        Test.createTestingModule({
+          providers: [
+            TRANSACTIONS_PORT_PROVIDER,
+            { provide: POSTGRES_POOL, useValue: null },
+          ],
+        }).compile(),
+      ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
+    } finally {
+      if (savedDataStore === undefined) delete process.env.DATA_STORE;
+      else process.env.DATA_STORE = savedDataStore;
+      if (savedPostgresUrl === undefined) delete process.env.POSTGRES_URL;
+      else process.env.POSTGRES_URL = savedPostgresUrl;
+    }
   });
 
   const cases: Array<[string, (port: TransactionsPort) => unknown, Name]> = [

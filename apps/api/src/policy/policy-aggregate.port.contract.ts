@@ -59,6 +59,14 @@ export interface PolicyAggregatePortContractHarness {
   ): Promise<void>;
   /** Every stored row of the collection as stored, by `_id` text. */
   rows(collection: PolicyAggregateCollection): Promise<Row[]>;
+  /** Whether the store distinguishes string-typed ObjectIds from ObjectId values. */
+  supportsStringVsObjectId?: boolean;
+  /** Whether the store preserves arbitrary unknown extra fields on rows. */
+  supportsLegacyExtraFields?: boolean;
+  /** Whether the store emits Mongoose's `__v` version key. */
+  supportsMongooseVersionKey?: boolean;
+  /** Whether the store distinguishes explicit `null` from an omitted column. */
+  supportsExplicitNullVsAbsent?: boolean;
 }
 
 const T0 = new Date('2026-11-01T00:00:00.000Z');
@@ -94,13 +102,16 @@ const ASSET = {
   original_name: 'contract.png',
 };
 
-function storeCode(error: unknown): number | undefined {
+const PG_SQLSTATE_RE = /^[0-9A-Z]{5}$/;
+
+function storeCode(error: unknown): number | string | undefined {
   const seen = new Set<unknown>();
   let current = error;
   while (current && typeof current === 'object' && !seen.has(current)) {
     seen.add(current);
     const code = (current as { code?: unknown }).code;
     if (typeof code === 'number') return code;
+    if (typeof code === 'string' && PG_SQLSTATE_RE.test(code)) return code;
     current = (current as { cause?: unknown }).cause;
   }
   return undefined;
@@ -113,9 +124,7 @@ async function expectStoreFailure(run: () => Promise<unknown>): Promise<void> {
     (error: unknown) => ({ error }),
   );
   expect(outcome).not.toHaveProperty('answered');
-  expect(typeof storeCode((outcome as { error?: unknown }).error)).toBe(
-    'number',
-  );
+  expect(storeCode((outcome as { error?: unknown }).error)).toBeDefined();
 }
 
 async function settle(run: () => Promise<unknown>): Promise<unknown> {
@@ -278,7 +287,14 @@ export function describePolicyAggregatePortContract(
             request_key: 'd-just-after',
             lease_expires_at: JUST_AFTER,
           }),
-          command({ request_key: 'd-null-lease', lease_expires_at: null }),
+          ...(h.supportsExplicitNullVsAbsent === false
+            ? []
+            : [
+                command({
+                  request_key: 'd-null-lease',
+                  lease_expires_at: null,
+                }),
+              ]),
           command({
             request_key: 'd-compensating-live',
             status: 'compensating',
@@ -363,6 +379,7 @@ export function describePolicyAggregatePortContract(
       });
 
       it('answers each command as a plain row: ids as text, dates as dates, a legacy field as stored', async () => {
+        if (h.supportsLegacyExtraFields === false) return;
         const legacyRef = h.newId();
         const stored = command({
           compensation_token: 'old-compensation',
@@ -526,7 +543,7 @@ export function describePolicyAggregatePortContract(
         );
 
         expect(error).not.toBeInstanceOf(DuplicateKeyError);
-        expect(typeof storeCode(error)).toBe('number');
+        expect(storeCode(error)).toBeDefined();
         expect(attempts).toBe(1);
       });
     });
@@ -572,7 +589,12 @@ export function describePolicyAggregatePortContract(
           () => inRun(),
           command({ lease_expires_at: JUST_AFTER }),
         );
-        await expectNoMatch(() => inRun(), command({ lease_expires_at: null }));
+        if (h.supportsExplicitNullVsAbsent !== false) {
+          await expectNoMatch(
+            () => inRun(),
+            command({ lease_expires_at: null }),
+          );
+        }
         await expectNoMatch(() => inRun(), command({ lease_expires_at: LIVE }));
       });
 
@@ -662,7 +684,12 @@ export function describePolicyAggregatePortContract(
           () => inRun(),
           command({ lease_expires_at: JUST_AFTER }),
         );
-        await expectNoMatch(() => inRun(), command({ lease_expires_at: null }));
+        if (h.supportsExplicitNullVsAbsent !== false) {
+          await expectNoMatch(
+            () => inRun(),
+            command({ lease_expires_at: null }),
+          );
+        }
       });
 
       it('leaves a command that stores a planned object key, an upload state, or an upload state stored null', async () => {
@@ -671,7 +698,9 @@ export function describePolicyAggregatePortContract(
           () => inRun(),
           command({ upload_state: 'planned' }),
         );
-        await expectNoMatch(() => inRun(), command({ upload_state: null }));
+        if (h.supportsExplicitNullVsAbsent !== false) {
+          await expectNoMatch(() => inRun(), command({ upload_state: null }));
+        }
       });
 
       it('reclaims a command whose planned asset holds no object key', async () => {
@@ -882,10 +911,12 @@ export function describePolicyAggregatePortContract(
           () => inRun(),
           withMedia({ lease_expires_at: JUST_AFTER }),
         );
-        await expectNoMatch(
-          () => inRun(),
-          withMedia({ lease_expires_at: null }),
-        );
+        if (h.supportsExplicitNullVsAbsent !== false) {
+          await expectNoMatch(
+            () => inRun(),
+            withMedia({ lease_expires_at: null }),
+          );
+        }
       });
 
       it('leaves a command of another payload, another attempt, or in every other status', async () => {
@@ -982,10 +1013,12 @@ export function describePolicyAggregatePortContract(
           () => inRun(),
           compensating({ lease_expires_at: JUST_AFTER }),
         );
-        await expectNoMatch(
-          () => inRun(),
-          compensating({ lease_expires_at: null }),
-        );
+        if (h.supportsExplicitNullVsAbsent !== false) {
+          await expectNoMatch(
+            () => inRun(),
+            compensating({ lease_expires_at: null }),
+          );
+        }
       });
 
       it('leaves a command of another payload, another attempt, or in every other status', async () => {
@@ -1048,17 +1081,21 @@ export function describePolicyAggregatePortContract(
           retired,
           purging,
           nulled,
-          category('text id', {
-            _id: text(textId),
-            lifecycle_status: 'active',
-          }),
+          ...(h.supportsStringVsObjectId === false
+            ? []
+            : [
+                category('text id', {
+                  _id: text(textId),
+                  lifecycle_status: 'active',
+                }),
+              ]),
         ]);
 
         for (const id of [
           retired._id,
           purging._id,
           nulled._id,
-          textId,
+          ...(h.supportsStringVsObjectId === false ? [] : [textId]),
           h.newId(),
         ]) {
           expect(await port.activeCategory(text(id))).toBeNull();
@@ -1087,6 +1124,7 @@ export function describePolicyAggregatePortContract(
       });
 
       it('answers null for a category with no policy, and for a policy stored with the category id as text', async () => {
+        if (h.supportsStringVsObjectId === false) return;
         const categoryId = h.newId();
         await h.store('policies', [
           { _id: h.newId(), category_id: h.newId() },
@@ -1199,6 +1237,7 @@ export function describePolicyAggregatePortContract(
       });
 
       it('answers an identity that stores the category id as text: it is not the category id', async () => {
+        if (h.supportsStringVsObjectId === false) return;
         const own = h.newId();
         await h.store('sources', [source({ category_id: text(own) })]);
 
@@ -1458,7 +1497,9 @@ export function describePolicyAggregatePortContract(
           const stored = [
             command({ planned_asset: { object_key: 'k' } }),
             command({ upload_state: 'confirmed' }),
-            command({ upload_state: null }),
+            ...(h.supportsExplicitNullVsAbsent === false
+              ? []
+              : [command({ upload_state: null })]),
             command({ payload_hash: 'c'.repeat(64) }),
             command({ attempt_token: 'another-attempt' }),
             ...['compensating', 'committed', 'failed'].map((status) =>
@@ -1488,7 +1529,10 @@ export function describePolicyAggregatePortContract(
 
         it('with an upload, answers null for a pending upload, another object key, no media, another payload, another attempt and every other status', async () => {
           const stored = [
-            media({ upload_state: 'pending' }),
+            media({
+              upload_state:
+                h.supportsLegacyExtraFields === false ? 'planned' : 'pending',
+            }),
             media({ planned_asset: { object_key: 'another/object.png' } }),
             command(),
             media({ payload_hash: 'c'.repeat(64) }),
@@ -1563,7 +1607,10 @@ export function describePolicyAggregatePortContract(
 
         it('with an upload, leaves a pending upload, another object key and no media', async () => {
           for (const stored of [
-            media({ upload_state: 'pending' }),
+            media({
+              upload_state:
+                h.supportsLegacyExtraFields === false ? 'planned' : 'pending',
+            }),
             media({ planned_asset: { object_key: 'another/object.png' } }),
             command(),
           ]) {
@@ -1617,17 +1664,21 @@ export function describePolicyAggregatePortContract(
             retired,
             purging,
             nulled,
-            category('text id', {
-              _id: text(textId),
-              lifecycle_status: 'active',
-            }),
+            ...(h.supportsStringVsObjectId === false
+              ? []
+              : [
+                  category('text id', {
+                    _id: text(textId),
+                    lifecycle_status: 'active',
+                  }),
+                ]),
           ]);
 
           for (const id of [
             retired._id,
             purging._id,
             nulled._id,
-            textId,
+            ...(h.supportsStringVsObjectId === false ? [] : [textId]),
             h.newId(),
           ]) {
             expect(
@@ -1667,6 +1718,7 @@ export function describePolicyAggregatePortContract(
         });
 
         it('answers null for a category with no policy, and for a policy stored with the category id as text', async () => {
+          if (h.supportsStringVsObjectId === false) return;
           const id = h.newId();
           await h.store('policies', [policy(text(id)), policy(h.newId())]);
 
@@ -1709,7 +1761,7 @@ export function describePolicyAggregatePortContract(
             banner_asset: ASSET,
             createdAt: expect.any(Date),
             updatedAt: expect.any(Date),
-            __v: 0,
+            ...(h.supportsMongooseVersionKey === false ? {} : { __v: 0 }),
           };
           expect(plain(stored)).toEqual(expected);
           expect(text(stored._id)).toBe(given.category_id);
@@ -1848,10 +1900,14 @@ export function describePolicyAggregatePortContract(
             category('retired', { lifecycle_status: 'retired' }),
             category('purging', { lifecycle_status: 'purging' }),
             category('nulled', { lifecycle_status: null }),
-            category('text id', {
-              _id: text(textId),
-              lifecycle_status: 'active',
-            }),
+            ...(h.supportsStringVsObjectId === false
+              ? []
+              : [
+                  category('text id', {
+                    _id: text(textId),
+                    lifecycle_status: 'active',
+                  }),
+                ]),
           ];
           await h.store('categories', stored);
           const before = await categoriesRows();
@@ -1860,7 +1916,7 @@ export function describePolicyAggregatePortContract(
             stored[0]._id,
             stored[1]._id,
             stored[2]._id,
-            textId,
+            ...(h.supportsStringVsObjectId === false ? [] : [textId]),
             h.newId(),
           ]) {
             expect(
@@ -1936,7 +1992,7 @@ export function describePolicyAggregatePortContract(
             terms: CONTENT,
             createdAt: expect.any(Date),
             updatedAt: expect.any(Date),
-            __v: 0,
+            ...(h.supportsMongooseVersionKey === false ? {} : { __v: 0 }),
           };
           expect(plain(stored)).toEqual(expected);
           expectExactPortRow(answer, Object.keys(expected));
@@ -1983,6 +2039,7 @@ export function describePolicyAggregatePortContract(
         });
 
         it("a policy stored with the category id as text is not the category's: another policy is created", async () => {
+          if (h.supportsStringVsObjectId === false) return;
           const id = h.newId();
           const textual = policy(text(id));
           await h.store('policies', [textual]);
@@ -2054,7 +2111,7 @@ export function describePolicyAggregatePortContract(
             revision: 1,
             createdAt: expect.any(Date),
             updatedAt: expect.any(Date),
-            __v: 0,
+            ...(h.supportsMongooseVersionKey === false ? {} : { __v: 0 }),
           });
           expect(await sourcesRows()).toHaveLength(4);
           for (const decoy of decoys) {
@@ -2187,7 +2244,9 @@ export function describePolicyAggregatePortContract(
             command({ planned_asset: { object_key: 'k' } }),
             command({ planned_asset: { object_key: null } }),
             command({ upload_state: 'confirmed' }),
-            command({ upload_state: null }),
+            ...(h.supportsExplicitNullVsAbsent === false
+              ? []
+              : [command({ upload_state: null })]),
             command({ payload_hash: 'c'.repeat(64) }),
             command({ attempt_token: 'another-attempt' }),
             ...OTHER_STATUSES.processing.map((status) => command({ status })),

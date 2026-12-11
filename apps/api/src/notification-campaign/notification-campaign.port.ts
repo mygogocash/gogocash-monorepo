@@ -2,6 +2,7 @@ import type { NotificationCampaignScheduleReviewReason } from '@gogocash/contrac
 import type { Types } from 'mongoose';
 
 import type { MemberCampaignProjection } from './campaign-inbox-rules';
+import type { NotificationCampaignAudienceAuditReport } from './notification-campaign-audience-audit';
 import type { NotificationCampaignDoc } from './schemas/notification-campaign.schema';
 
 /**
@@ -26,10 +27,9 @@ import type { NotificationCampaignDoc } from './schemas/notification-campaign.sc
  *    scheduler's lease on one due campaign, its claim of the leased campaign
  *    for sending, and the three review marks.
  *
- * Not behind the port: the audit's raw handle in
- * `NotificationCampaignService`. That service still injects the model for it
- * until its own Part. `AdminEmailsService` does not use the campaign model at
- * all.
+ * `NotificationCampaignPort` (`auditAudience`) also handles the read-only
+ * audience audit receipt when a send starts. `AdminEmailsService` does not
+ * use the campaign model at all.
  *
  * `MongoNotificationCampaignAdapter` is the MongoDB side, and every adapter
  * runs `notification-campaign.port.contract.ts`.
@@ -472,4 +472,12 @@ export abstract class NotificationCampaignPort {
     reason: NotificationCampaignScheduleReviewReason,
     actualRecipientCount?: number,
   ): Promise<CampaignSendWrite>;
+
+  /**
+   * Read-only campaign audience receipt, captured when a send starts.
+   * Returns `null` if the store cannot perform an independent audit read.
+   */
+  abstract auditAudience(
+    campaignId: string,
+  ): Promise<NotificationCampaignAudienceAuditReport | null>;
 }

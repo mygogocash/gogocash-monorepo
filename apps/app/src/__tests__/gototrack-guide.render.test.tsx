@@ -403,6 +403,38 @@ describe("GoGoTrack page · store build (catalog)", () => {
     expect(screen.getByText(COPY.soonTitle)).toBeTruthy();
     expect(screen.queryByRole("button", { name: COPY.turnOn })).toBeNull();
   });
+
+  it("given merchants with logo_url > then catalog shop rows render brand logos and fall back to first letter when absent", async () => {
+    const api = {
+      ...fakeApi({ enabled: false }),
+      getMerchants: vi.fn(async () => [
+        {
+          merchant_id: "offer-involve-3579",
+          merchant_name: "AliExpress",
+          android_packages: [],
+          cashback_rate: "4.4%",
+          logo_url: "https://media.gogocash.co/brands/aliexpress/logo.webp",
+        },
+        {
+          merchant_id: "offer-involve-4942",
+          merchant_name: "Gother",
+          android_packages: [],
+          cashback_rate: "4%",
+        },
+      ]),
+    } satisfies GoGoTrackGuideApi;
+
+    renderPage({
+      api,
+      capabilityOverride: "catalog",
+      detector: fakeDetector({ notifications: true, usageAccess: false }),
+    });
+
+    await screen.findByText("Supported shops (2)");
+    expect(screen.getByLabelText("AliExpress logo")).toBeTruthy();
+    expect(screen.queryByLabelText("Gother logo")).toBeNull();
+    expect(screen.getByText("G")).toBeTruthy();
+  });
 });
 
 /*

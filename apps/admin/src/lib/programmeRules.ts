@@ -20,9 +20,10 @@ export function methodLabels(
   keys: readonly string[],
   methods: readonly PromotionMethodOption[],
 ): string {
-  return keys
-    .map((key) => methods.find((method) => method.key === key)?.label ?? key)
-    .join(", ");
+  const labelByKey = new Map(
+    methods.map((method) => [method.key, method.label] as const),
+  );
+  return keys.map((key) => labelByKey.get(key) ?? key).join(", ");
 }
 
 export type RulesStatusLine = { tone: "ok" | "warn" | "block"; text: string };

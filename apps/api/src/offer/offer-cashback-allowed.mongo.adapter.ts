@@ -1,9 +1,15 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { getModelToken, InjectModel } from '@nestjs/mongoose';
 import type { Model } from 'mongoose';
+import type { Pool } from 'pg';
+
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
 import { Offer, type OfferSource } from './schemas/offer.schema';
 import { OfferCashbackAllowedPort } from './offer-cashback-allowed.port';
+import { PostgresOfferCashbackAllowedAdapter } from './offer-cashback-allowed.postgres.adapter';
 
 /**
  * `OfferCashbackAllowedPort` on MongoDB (#6463 Part 5). Each method is the
@@ -65,8 +71,28 @@ export class MongoOfferCashbackAllowedAdapter extends OfferCashbackAllowedPort {
   }
 }
 
-/** The cashback-allowed port, on MongoDB, for OfferModule's providers. */
+/** The cashback-allowed port for OfferModule's providers. */
 export const OFFER_CASHBACK_ALLOWED_PORT_PROVIDER: Provider = {
   provide: OfferCashbackAllowedPort,
-  useClass: MongoOfferCashbackAllowedAdapter,
+  useFactory: (
+    pool: Pool | null | undefined,
+    offerModel?: Model<Offer>,
+  ): OfferCashbackAllowedPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) {
+        throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      }
+      return new PostgresOfferCashbackAllowedAdapter(pool);
+    }
+    if (!offerModel) {
+      throw new Error(
+        'OfferCashbackAllowedPort requires Offer model on MongoDB.',
+      );
+    }
+    return new MongoOfferCashbackAllowedAdapter(offerModel);
+  },
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Offer.name), optional: true },
+  ],
 };

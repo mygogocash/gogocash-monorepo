@@ -104,6 +104,14 @@ export interface TasksContractHarness {
   questUpdateStampField: string | null;
   /** A port over a store whose every read and write fails. */
   brokenPort(): TasksPort;
+  /**
+   * False when `conversions.conversion_id` enforces a unique index (Postgres `0006` `conversion_id_1`).
+   */
+  supportsDuplicateConversionId?: boolean;
+  /**
+   * False when `quest_conversion_transitions.quarantined` enforces `NOT NULL` (Postgres `0007`).
+   */
+  supportsAbsentTransitionQuarantined?: boolean;
 }
 
 /** A 24-digit hex id: the text of a row or member id. */
@@ -674,7 +682,15 @@ export function describeTasksPortContract(
           transitionRow(13, { provider_conversion_id: 'p-9002' }),
           transitionRow(1),
           transitionRow(2, { to_status: 'rejected', quarantined: true }),
-          transitionRow(3, { to_status: 'approved' }, ['quarantined']),
+          transitionRow(
+            3,
+            h.supportsAbsentTransitionQuarantined === false
+              ? { to_status: 'approved', quarantined: false }
+              : { to_status: 'approved' },
+            h.supportsAbsentTransitionQuarantined === false
+              ? []
+              : ['quarantined'],
+          ),
         ]);
 
         const rows = await answered(h.port().conversionTransitions(ADDRESS));
@@ -686,7 +702,13 @@ export function describeTasksPortContract(
         expect(byVersion).toEqual([
           { transition_version: 1, to_status: 'approved', quarantined: false },
           { transition_version: 2, to_status: 'rejected', quarantined: true },
-          { transition_version: 3, to_status: 'approved' },
+          h.supportsAbsentTransitionQuarantined === false
+            ? {
+                transition_version: 3,
+                to_status: 'approved',
+                quarantined: false,
+              }
+            : { transition_version: 3, to_status: 'approved' },
         ]);
         for (const each of byVersion) {
           expect(Object.keys(each).sort()).toEqual(
@@ -1747,15 +1769,19 @@ export function describeTasksPortContract(
         await h.storeConversions([
           ...decoys.map(([, row]) => row),
           ...wanted.map(([, row]) => row),
-          // Another row with row 11's partner id: it comes twice.
-          pendingRow(21, { conversion_id: 9311 }),
+          // Another row with row 11's partner id: it comes twice when unique conversion_id is not enforced.
+          ...(h.supportsDuplicateConversionId === false
+            ? []
+            : [pendingRow(21, { conversion_id: 9311 })]),
         ]);
 
         const rows = await answered(h.port().pendingPartnerConversionIds());
 
-        expect(idsOfRows(rows).sort((a, b) => Number(a) - Number(b))).toEqual([
-          9311, 9311, 9312, 9313,
-        ]);
+        expect(idsOfRows(rows).sort((a, b) => Number(a) - Number(b))).toEqual(
+          h.supportsDuplicateConversionId === false
+            ? [9311, 9312, 9313]
+            : [9311, 9311, 9312, 9313],
+        );
       });
 
       it.each(decoys)('leaves out a row with %s', async (_label, row) => {

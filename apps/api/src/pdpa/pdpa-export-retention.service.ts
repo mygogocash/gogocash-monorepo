@@ -90,6 +90,7 @@ export class PdpaExportRetentionService {
       kept: 0,
       unparseable: 0,
     };
+    const keysToDelete: string[] = [];
     for (const key of keys) {
       const parsed = parsePdpaExportObjectKey(key);
       if (!parsed) {
@@ -103,9 +104,10 @@ export class PdpaExportRetentionService {
         result.kept += 1;
         continue;
       }
-      await this.r2.deleteObjectStrict(bucket, key);
-      result.deleted += 1;
+      keysToDelete.push(key);
     }
+    await this.deleteKeysInBatches(bucket, keysToDelete);
+    result.deleted = keysToDelete.length;
     if (result.deleted > 0 || result.unparseable > 0) {
       this.logger.log(
         `PDPA export sweep: scanned=${result.scanned} deleted=${result.deleted} kept=${result.kept} unparseable=${result.unparseable}`,
@@ -133,9 +135,21 @@ export class PdpaExportRetentionService {
       bucket,
       `${PDPA_EXPORT_OBJECT_PREFIX}${hex}/`,
     );
-    for (const key of keys) {
-      await this.r2.deleteObjectStrict(bucket, key);
-    }
+    await this.deleteKeysInBatches(bucket, keys);
     return keys.length;
+  }
+
+  private async deleteKeysInBatches(
+    bucket: string,
+    keys: readonly string[],
+  ): Promise<void> {
+    const batchSize = 10;
+    for (let i = 0; i < keys.length; i += batchSize) {
+      await Promise.all(
+        keys
+          .slice(i, i + batchSize)
+          .map((key) => this.r2.deleteObjectStrict(bucket, key)),
+      );
+    }
   }
 }

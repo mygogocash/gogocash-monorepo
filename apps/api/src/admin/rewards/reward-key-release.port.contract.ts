@@ -63,6 +63,10 @@ export type RewardKeyReleaseContractHarness = {
   >;
   /** Runs `fn` in a new transaction: commits when it resolves, aborts when it rejects. */
   inTransaction: ContractTransaction;
+  /** False on PostgreSQL where unique indexes are created by DDL migrations. */
+  supportsRuntimeIndexBuild?: boolean;
+  /** False on PostgreSQL where Mongoose model helpers are not executed. */
+  supportsModelHelpers?: boolean;
 };
 
 const MEMBER = 'aaaaaaaaaaaaaaaaaaaaaaa1';
@@ -276,6 +280,7 @@ export function describeRewardKeyReleasePortContract(
       });
 
       it('builds the unique key of the refusals before the first record is written', async () => {
+        if (h.supportsRuntimeIndexBuild === false) return;
         expect(
           (await h.refusalIndexes()).map((index) => index.name).sort(),
         ).toEqual(['_id_']);
@@ -391,8 +396,10 @@ export function describeRewardKeyReleasePortContract(
 
     describe('the grant checks of reward-key-release.ts, through the port', () => {
       const actor = { id: 'admin-7', label: 'Admin A', role: 'superadmin' };
+      const skipModelHelper = () => h.supportsModelHelpers === false;
 
       it('recordRewardKeyRefusal records a final refusal once through the port', async () => {
+        if (skipModelHelper()) return;
         // The code, the admin and the source differ from `refusal()`'s
         // defaults, so a helper that hands the port a constant fails here
         // (#7845 M1).
@@ -429,6 +436,7 @@ export function describeRewardKeyReleasePortContract(
       });
 
       it('recordRewardKeyRefusal resolves and records nothing when the store fails', async () => {
+        if (skipModelHelper()) return;
         await expect(
           recordRewardKeyRefusal(h.brokenModels().refusals, {
             code: 'account_closed',
@@ -442,6 +450,7 @@ export function describeRewardKeyReleasePortContract(
       });
 
       it('a grant that meets a released key is refused 409 inside its transaction, and none of its writes is left (rollback)', async () => {
+        if (skipModelHelper()) return;
         await h.storeRelease(releaseRow('admin-reward:gone'));
 
         const outcome = await rejectionOf(
@@ -467,6 +476,7 @@ export function describeRewardKeyReleasePortContract(
       });
 
       it('a grant of a key refused for another member is refused 409 inside its transaction, with none of its writes left', async () => {
+        if (skipModelHelper()) return;
         await h.storeRefusal(refusalRow('admin-reward:held', OTHER_MEMBER));
 
         const outcome = await rejectionOf(
@@ -496,6 +506,7 @@ export function describeRewardKeyReleasePortContract(
       });
 
       it('a grant of an open key, or of a key refused for the same member in any case, passes and its writes commit', async () => {
+        if (skipModelHelper()) return;
         await h.storeRefusal(refusalRow('admin-reward:mine', MEMBER));
 
         await h.inTransaction(async (session) => {
@@ -522,6 +533,7 @@ export function describeRewardKeyReleasePortContract(
       });
 
       it('a grant check whose store fails rejects inside its transaction, and none of its writes is left', async () => {
+        if (skipModelHelper()) return;
         await expect(
           h.inTransaction(async (session) => {
             await h.storeRefusal(

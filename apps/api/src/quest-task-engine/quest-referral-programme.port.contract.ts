@@ -20,8 +20,10 @@ type Row = Record<string, unknown>;
 
 export type QuestReferralProgrammeHarness = {
   port(): QuestReferralProgrammePort;
-  /** The collection refuses every read (code 2). */
+  /** The collection refuses every read (code 2 on Mongo). */
   brokenPort(): QuestReferralProgrammePort;
+  /** Expected error shape from `brokenPort()` (defaults to `{ code: 2 }`). */
+  brokenErrorMatch?: Record<string, unknown>;
   reset(): Promise<void>;
   /** Stores the rows raw, in this order, with nothing cast. */
   seed(rows: Row[]): Promise<void>;
@@ -161,9 +163,10 @@ export function describeQuestReferralProgrammePortContract(
     });
 
     it('readProgramme propagates a refused read and never answers null', async () => {
-      await expect(
-        harness().brokenPort().readProgramme(),
-      ).rejects.toMatchObject({ code: 2 });
+      const h = harness();
+      await expect(h.brokenPort().readProgramme()).rejects.toMatchObject(
+        h.brokenErrorMatch ?? { code: 2 },
+      );
     });
   });
 }

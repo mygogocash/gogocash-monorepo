@@ -19,6 +19,11 @@ import { createPostHogClient } from './create-posthog-client';
 import { GA4MeasurementProtocolDestination } from './destinations/ga4-measurement-protocol';
 import { AnalyticsOutboxService } from './analytics-outbox.service';
 import { ErasedMemberRegistry } from './erased-member-registry';
+import {
+  isProductionDeployment,
+  readTrustedDeploymentEnvironment,
+  readTrustedDeploymentRevision,
+} from '../customer-billing/revenuecat-deployment-environment';
 import { ANALYTICS_SYSTEM_DISTINCT_ID } from 'src/withdraw/withdraw-analytics';
 
 type AnalyticsProperties = Record<string, unknown>;
@@ -59,15 +64,13 @@ export type ConsentGateMode = 'off' | 'shadow' | 'enforce';
 type DestinationDenyReason = ConsentDenyReason | 'purpose_denied';
 
 /**
- * Production is Railway environment name `production` (canonical) or
- * NODE_ENV=production when Railway name is unset. Staging/dev keep soak modes.
+ * Production is any platform environment outside the known non-production set
+ * (including `production`, `prod`, and unknown names), or NODE_ENV=production
+ * when platform environment is unset. Known staging/preview/dev names keep soak
+ * modes.
  */
 function isProductionAnalyticsRuntime(): boolean {
-  const railway = process.env.RAILWAY_ENVIRONMENT_NAME?.trim().toLowerCase();
-  if (railway) {
-    return railway === 'production';
-  }
-  return process.env.NODE_ENV === 'production';
+  return isProductionDeployment(process.env);
 }
 
 /**
@@ -198,14 +201,16 @@ export class AnalyticsService implements OnModuleDestroy {
     // Kept alongside `env` (rather than replacing it) since existing
     // dashboards/destinations already key off `env`.
     const environmentValue =
-      process.env.RAILWAY_ENVIRONMENT_NAME || process.env.NODE_ENV || 'unknown';
+      readTrustedDeploymentEnvironment(process.env) ||
+      process.env.NODE_ENV ||
+      'unknown';
 
     const rawPayload = compactValue({
       ...eventProperties,
       env: environmentValue,
       environment: environmentValue,
       surface: context.surface,
-      release: process.env.RAILWAY_GIT_COMMIT_SHA,
+      release: readTrustedDeploymentRevision(process.env),
       locale: context.locale,
       region: context.region,
       platform: context.platform,

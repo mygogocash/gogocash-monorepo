@@ -1,6 +1,12 @@
 import { Injectable, type Provider } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Types, type Model } from 'mongoose';
+import { type Model } from 'mongoose';
+
+import {
+  requireObjectId,
+  requirePlainString,
+  requireValidDate,
+} from 'src/common/mongo-query';
 
 import {
   SiweNoncePort,
@@ -30,25 +36,34 @@ export class MongoSiweNonceAdapter extends SiweNoncePort {
 
   async issueSignIn(issue: SiweSignInNonceIssue): Promise<void> {
     await this.nonceModel.create({
-      address: issue.address,
-      nonce: issue.nonce,
+      address: requirePlainString(issue.address, 'address'),
+      nonce: requirePlainString(issue.nonce, 'nonce'),
     });
   }
 
   async issueProof(issue: SiweProofNonceIssue): Promise<void> {
     await this.nonceModel.create({
-      nonce: issue.nonce,
-      address: issue.address,
-      user_id: new Types.ObjectId(issue.userId),
-      purpose: issue.purpose,
+      nonce: requirePlainString(issue.nonce, 'nonce'),
+      address: requirePlainString(issue.address, 'address'),
+      user_id: requireObjectId(issue.userId, 'user id'),
+      purpose: requirePlainString(
+        issue.purpose,
+        'purpose',
+      ) as SiweProofNonceIssue['purpose'],
     });
   }
 
   async spendSignIn(spend: SiweSignInNonceSpend): Promise<boolean> {
+    const safeNonce = requirePlainString(spend.nonce, 'nonce');
+    const safeAddress = requirePlainString(
+      spend.address,
+      'address',
+    ).toLowerCase();
+    const safeNotBefore = requireValidDate(spend.notBefore, 'notBefore');
     const consumed = await this.nonceModel.findOneAndDelete({
-      nonce: spend.nonce,
-      address: spend.address.toLowerCase(),
-      createdAt: { $gte: spend.notBefore },
+      nonce: safeNonce,
+      address: safeAddress,
+      createdAt: { $gte: safeNotBefore },
       // #3670 slice 2c: never a nonce minted for a "prove it's you" proof.
       purpose: { $exists: false },
     });
@@ -56,12 +71,20 @@ export class MongoSiweNonceAdapter extends SiweNoncePort {
   }
 
   async spendProof(spend: SiweProofNonceSpend): Promise<boolean> {
+    const safeNonce = requirePlainString(spend.nonce, 'nonce');
+    const safeAddress = requirePlainString(spend.address, 'address');
+    const safeUserId = requireObjectId(spend.userId, 'user id');
+    const safePurpose = requirePlainString(
+      spend.purpose,
+      'purpose',
+    ) as SiweProofNonceSpend['purpose'];
+    const safeNotBefore = requireValidDate(spend.notBefore, 'notBefore');
     const spent = await this.nonceModel.findOneAndDelete({
-      nonce: spend.nonce,
-      address: spend.address,
-      user_id: new Types.ObjectId(spend.userId),
-      purpose: spend.purpose,
-      createdAt: { $gte: spend.notBefore },
+      nonce: safeNonce,
+      address: safeAddress,
+      user_id: safeUserId,
+      purpose: safePurpose,
+      createdAt: { $gte: safeNotBefore },
     });
     return Boolean(spent);
   }

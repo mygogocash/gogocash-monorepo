@@ -4,6 +4,11 @@ import { createPortal } from "react-dom";
 import { twMerge } from "tailwind-merge";
 import { ADMIN_CONTENT_OVERLAY_CLASS } from "@/lib/adminResponsive";
 import { shouldLightDismissDialog } from "@/lib/dialogLightDismiss";
+import {
+  classicSkinScope,
+  isClassicSkinOn,
+  SKIN_MODAL,
+} from "@/redesign/classicSkin";
 
 const subscribeNoop = () => () => {};
 const clientSnapshot = () => true;
@@ -32,7 +37,11 @@ function CloseButton({ onClose }: { onClose: () => void }) {
       type="button"
       onClick={onClose}
       aria-label="Close"
-      className="absolute top-3 right-3 z-999 flex h-9.5 w-9.5 items-center justify-center rounded-full bg-gray-100 text-gray-600 transition-colors duration-200 ease-out hover:bg-gray-200 hover:text-gray-700 active:scale-95 sm:top-6 sm:right-6 sm:h-11 sm:w-11 dark:bg-white/[0.02] dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-white"
+      className={
+        isClassicSkinOn()
+          ? SKIN_MODAL.close
+          : "absolute top-3 right-3 z-999 flex h-9.5 w-9.5 items-center justify-center rounded-full bg-gray-100 text-gray-600 transition-colors duration-200 ease-out hover:bg-gray-200 hover:text-gray-700 active:scale-95 sm:top-6 sm:right-6 sm:h-11 sm:w-11 dark:bg-white/[0.02] dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-white"
+      }
     >
       <svg
         width="24"
@@ -142,7 +151,12 @@ export const Modal: React.FC<ModalProps> = ({
   // classes with the same variant as a conflict, so the default cap is an
   // unprefixed `max-w-2xl`: as `sm:max-w-2xl` it survived the merge and beat
   // every caller's plain `max-w-*` from 640px up.
-  const dialogClasses = twMerge(contentClasses, className);
+  // The classic skin swaps in the kit dialog's surface; a caller still wins.
+  const dialogClasses = twMerge(
+    contentClasses,
+    isClassicSkinOn() && SKIN_MODAL.box,
+    className,
+  );
 
   // Through dialog.close() when native, so the browser hands focus back to
   // the control that opened the dialog; the "close" listener calls onClose.
@@ -176,10 +190,13 @@ export const Modal: React.FC<ModalProps> = ({
     </>
   );
 
+  // The portal leaves the frame's content area, so each root carries the
+  // classic skin's scope itself (src/redesign/classicSkin.ts).
   const modalTree = useNativeDialog ? (
     <dialog
       ref={dialogRef}
       closedby="any"
+      {...classicSkinScope()}
       className={dialogClasses}
       role="dialog"
       aria-modal="true"
@@ -199,7 +216,7 @@ export const Modal: React.FC<ModalProps> = ({
       {body}
     </dialog>
   ) : (
-    <div className={wrapperClasses}>
+    <div {...classicSkinScope()} className={wrapperClasses}>
       {!isFullscreen && !fillsContentArea && (
         <div
           className="fixed inset-0 z-[999] h-full w-full bg-black/30 backdrop-blur-sm"

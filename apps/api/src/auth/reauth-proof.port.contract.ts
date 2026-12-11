@@ -22,6 +22,20 @@ export type ReauthProofContractHarness = {
   seed(rows: readonly ReauthProofSeed[]): Promise<void>;
   /** Stored rows by ascending id, without store timestamps or `__v`. */
   stored(): Promise<Record<string, unknown>[]>;
+  /** Matcher for duplicate key errors; defaults to `{ code: 11000 }`. */
+  readonly duplicateErrorMatch?: Record<string, unknown>;
+  /** Matcher for store errors; defaults to `{ name: 'MongoServerError' }`. */
+  readonly storeErrorMatch?: Record<string, unknown>;
+  /**
+   * False on PostgreSQL, where `0049` marks `status`, `issued_at`, and
+   * `expires_at` `NOT NULL`.
+   */
+  readonly supportsMissingRequiredFields?: boolean;
+  /**
+   * False on PostgreSQL, where `0049` stores `user_id` as `text CHECK (24-hex)`
+   * without a BSON `user_id_kind` discriminator.
+   */
+  readonly supportsTextUserId?: boolean;
 };
 
 const NOW = new Date('2099-01-01T00:00:00.000Z');
@@ -137,7 +151,7 @@ export function describeReauthProofPortContract(
             issuedAt: NOW,
             expiresAt: at(MINUTE),
           }),
-        ).rejects.toMatchObject({ code: 11000 });
+        ).rejects.toMatchObject(harness.duplicateErrorMatch ?? { code: 11000 });
         await unchanged(proof());
       });
     });
@@ -167,33 +181,56 @@ export function describeReauthProofPortContract(
 
       it.each([
         ['an old issue time', { issued_at: at(-60 * MINUTE) }],
-        ['no issue time', { issued_at: undefined }],
-      ])('spends a proof with %s without issuedAfter', async (_, fields) => {
-        await seed(proof(fields));
-        expect(await harness.port().spend(SPEND)).not.toBeNull();
-      });
+        ...(harness.supportsMissingRequiredFields === false
+          ? []
+          : [['no issue time', { issued_at: undefined }] as const]),
+      ] as const)(
+        'spends a proof with %s without issuedAfter',
+        async (_, fields) => {
+          await seed(proof(fields));
+          expect(await harness.port().spend(SPEND)).not.toBeNull();
+        },
+      );
 
       it.each([
         ['of another member', { user_id: OTHER_MEMBER }, {}],
-        ['whose member id is stored as text', { user_id: String(MEMBER) }, {}],
+        ...(harness.supportsTextUserId === false
+          ? []
+          : [
+              [
+                'whose member id is stored as text',
+                { user_id: String(MEMBER) },
+                {},
+              ] as const,
+            ]),
         ['for another purpose', { purpose: 'email_change' }, {}],
         ['with another hash', { proof_hash: 'proof-hash-target-2' }, {}],
         ['already consumed', { status: 'consumed', consumed_at: at(-1) }, {}],
-        ['without a status', { status: undefined }, {}],
-        ['with a null status', { status: null }, {}],
+        ...(harness.supportsMissingRequiredFields === false
+          ? []
+          : [
+              ['without a status', { status: undefined }, {}] as const,
+              ['with a null status', { status: null }, {}] as const,
+            ]),
         ['expiring at now', { expires_at: NOW }, {}],
-        ['without an expiry', { expires_at: undefined }, {}],
+        ...(harness.supportsMissingRequiredFields === false
+          ? []
+          : [['without an expiry', { expires_at: undefined }, {}] as const]),
         [
           'issued before issuedAfter',
           { issued_at: at(-MINUTE - 1) },
           { issuedAfter: at(-MINUTE) },
         ],
-        [
-          'without an issue time when issuedAfter is set',
-          { issued_at: undefined },
-          { issuedAfter: at(-MINUTE) },
-        ],
-      ])(
+        ...(harness.supportsMissingRequiredFields === false
+          ? []
+          : [
+              [
+                'without an issue time when issuedAfter is set',
+                { issued_at: undefined },
+                { issuedAfter: at(-MINUTE) },
+              ] as const,
+            ]),
+      ] as const)(
         'writes nothing to a proof %s',
         async (_, fields, spend: Partial<ReauthProofSpend>) => {
           const stored = proof(fields);
@@ -214,6 +251,10 @@ export function describeReauthProofPortContract(
     });
 
     describe('store failures', () => {
+      const storeError = harness.storeErrorMatch ?? {
+        name: 'MongoServerError',
+      };
+
       it('insertIssued propagates the store error', async () => {
         await expect(
           harness.brokenPort().insertIssued({
@@ -225,13 +266,13 @@ export function describeReauthProofPortContract(
             issuedAt: NOW,
             expiresAt: at(MINUTE),
           }),
-        ).rejects.toMatchObject({ name: 'MongoServerError' });
+        ).rejects.toMatchObject(storeError);
       });
 
       it('spend propagates the store error', async () => {
-        await expect(harness.brokenPort().spend(SPEND)).rejects.toMatchObject({
-          name: 'MongoServerError',
-        });
+        await expect(harness.brokenPort().spend(SPEND)).rejects.toMatchObject(
+          storeError,
+        );
       });
     });
   });

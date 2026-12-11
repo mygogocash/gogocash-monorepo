@@ -1,8 +1,14 @@
 import 'reflect-metadata';
 import { Test, TestingModule } from '@nestjs/testing';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { Request } from 'express';
+import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
+import {
+  ADMIN_GEO_OUT_OF_SCOPE,
+  HQ_ACCESS,
+  type AdminGeoAccess,
+} from 'src/admin/scope/admin-geo-scope';
 import { InvolveController } from './involve.controller';
 import { InvolveService } from './involve.service';
 import { ConversionIngestService } from './conversion-ingest.service';
@@ -65,6 +71,7 @@ describe('InvolveController', () => {
   };
   let conversionIngestService: { upsertFromPostback: jest.Mock };
   let analytics: { capture: jest.Mock };
+  let adminScope: { resolveFromRequest: jest.Mock };
 
   const makeRequest = (
     overrides: Partial<Request> & { user?: unknown } = {},
@@ -110,6 +117,10 @@ describe('InvolveController', () => {
       upsertFromPostback: jest.fn().mockResolvedValue('upserted'),
     };
 
+    adminScope = {
+      resolveFromRequest: jest.fn().mockResolvedValue(HQ_ACCESS),
+    };
+
     // The route guards (AuthAdminGuard / FirebaseAuthGuard) inject JwtService and
     // are not the subject under test — we call the controller methods directly,
     // so stub the guards to keep the test module free of auth/Jwt wiring.
@@ -121,6 +132,10 @@ describe('InvolveController', () => {
         {
           provide: ConversionIngestService,
           useValue: conversionIngestService,
+        },
+        {
+          provide: AdminScopeService,
+          useValue: adminScope,
         },
       ],
     })
@@ -312,10 +327,10 @@ describe('InvolveController', () => {
     // The :id path param arrives as a string but the service signature is
     // (id: number, ...). The `+id` coercion is the contract — a regression to a
     // raw string would silently break every downstream numeric lookup.
-    it('update > given a string id param > then it coerces to a number before calling the service', () => {
+    it('update > given a string id param > then it coerces to a number before calling the service', async () => {
       const dto = { offer_name: 'Renamed' } as unknown as UpdateInvolveDto;
 
-      controller.update('42', dto);
+      await controller.update('42', dto);
 
       expect(involveService.update).toHaveBeenCalledTimes(1);
       expect(involveService.update).toHaveBeenCalledWith(42, dto);
@@ -323,10 +338,10 @@ describe('InvolveController', () => {
       expect(typeof passedId).toBe('number');
     });
 
-    it('update > given a non-numeric id > then it passes NaN (documents current coercion behaviour)', () => {
+    it('update > given a non-numeric id > then it passes NaN (documents current coercion behaviour)', async () => {
       // `+'abc'` is NaN. The controller does no validation, so this documents the
       // actual current behaviour rather than asserting a guard that does not exist.
-      controller.update('abc', {} as UpdateInvolveDto);
+      await controller.update('abc', {} as UpdateInvolveDto);
 
       const [passedId] = involveService.update.mock.calls[0];
       expect(Number.isNaN(passedId)).toBe(true);
@@ -334,8 +349,8 @@ describe('InvolveController', () => {
   });
 
   describe('remove', () => {
-    it('remove > given a string id param > then it coerces to a number before calling the service', () => {
-      controller.remove('7');
+    it('remove > given a string id param > then it coerces to a number before calling the service', async () => {
+      await controller.remove('7');
 
       expect(involveService.remove).toHaveBeenCalledTimes(1);
       expect(involveService.remove).toHaveBeenCalledWith(7);
@@ -633,6 +648,64 @@ describe('InvolveController', () => {
           InvolveController.prototype.handlePostback,
         ),
       ).toEqual([InvolvePostbackTokenGuard, RateLimitGuard]);
+    });
+  });
+
+  describe('superadmin global setting scope (#5650)', () => {
+    const TH_ACCESS: AdminGeoAccess = {
+      scope: { kind: 'country', countryCodes: ['TH'] },
+      countrySet: ['TH'],
+    };
+    const REGION_ACCESS: AdminGeoAccess = {
+      scope: { kind: 'region', regionIds: ['sea'] },
+      countrySet: ['TH', 'VN'],
+    };
+
+    it.each([
+      ['TH-only country admin', TH_ACCESS],
+      ['region admin', REGION_ACCESS],
+    ])(
+      'refuses %s on findAll, importOffer, update, remove with 403 before calling InvolveService',
+      async (_label, access) => {
+        adminScope.resolveFromRequest.mockResolvedValue(access);
+        const req = makeRequest();
+
+        await expect(controller.findAll(req)).rejects.toThrow(
+          ForbiddenException,
+        );
+        await expect(
+          controller.importOffer({ offer_id: 5120 }, req),
+        ).rejects.toThrow(ForbiddenException);
+        await expect(
+          controller.update('42', {} as UpdateInvolveDto, req),
+        ).rejects.toThrow(ForbiddenException);
+        await expect(controller.remove('42', req)).rejects.toThrow(
+          ForbiddenException,
+        );
+
+        expect(involveService.findAll).not.toHaveBeenCalled();
+        expect(involveService.importOfferFromFeed).not.toHaveBeenCalled();
+        expect(involveService.update).not.toHaveBeenCalled();
+        expect(involveService.remove).not.toHaveBeenCalled();
+      },
+    );
+
+    it('refuses no-scope caller with 403 ADMIN_GEO_OUT_OF_SCOPE', async () => {
+      adminScope.resolveFromRequest.mockResolvedValue(null);
+      const req = makeRequest();
+
+      await expect(controller.findAll(req)).rejects.toThrow(
+        new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE),
+      );
+      await expect(
+        controller.importOffer({ offer_id: 5120 }, req),
+      ).rejects.toThrow(new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE));
+      await expect(
+        controller.update('42', {} as UpdateInvolveDto, req),
+      ).rejects.toThrow(new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE));
+      await expect(controller.remove('42', req)).rejects.toThrow(
+        new ForbiddenException(ADMIN_GEO_OUT_OF_SCOPE),
+      );
     });
   });
 });

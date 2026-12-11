@@ -1,9 +1,20 @@
 import { MODULE_METADATA } from '@nestjs/common/constants';
+import type { Provider } from '@nestjs/common';
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 
-import { PDPA_CONSENT_PORT_PROVIDER } from './pdpa-consent.mongo.adapter';
-import { PDPA_EXPORT_PORT_PROVIDER } from './pdpa-export.mongo.adapter';
+import {
+  DataAccessModule,
+  POSTGRES_POOL,
+} from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
+
+import { MongoPdpaConsentAdapter } from './pdpa-consent.mongo.adapter';
+import { PdpaConsentPort } from './pdpa-consent.port';
+import { PostgresPdpaConsentAdapter } from './pdpa-consent.postgres.adapter';
+import { MongoPdpaExportAdapter } from './pdpa-export.mongo.adapter';
+import { PdpaExportPort } from './pdpa-export.port';
+import { PostgresPdpaExportAdapter } from './pdpa-export.postgres.adapter';
 import {
   MongoPdpaGatherAdapter,
   PDPA_GATHER_PORT_PROVIDER,
@@ -11,20 +22,117 @@ import {
 import { PdpaGatherPort } from './pdpa-gather.port';
 import { PdpaGatherService } from './pdpa-gather.service';
 import { PdpaModule } from './pdpa.module';
+import { DataExportClaim } from './schemas/data-export-claim.schema';
+import { DataExportRequest } from './schemas/data-export-request.schema';
+import { PdpaConsent } from './schemas/pdpa-consent.schema';
 
 const MEMBER = '665f0c0ffee0000000006399';
+
+function extractPortProviders(port: unknown, mongoClass: unknown): Provider[] {
+  const providers =
+    (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, PdpaModule) as
+      Provider[] | undefined) ?? [];
+  return providers.filter(
+    (provider) =>
+      provider === mongoClass ||
+      (typeof provider === 'object' &&
+        provider !== null &&
+        'provide' in provider &&
+        provider.provide === port),
+  );
+}
 
 /**
  * #6399 Part 3. Nest builds PdpaConsentService and PdpaExportService only
  * when the module provides their ports. Dropping a provider fails this test.
  */
 describe('PdpaModule ports (#6399 Part 3)', () => {
-  it('provides the consent port and the export port', () => {
-    const providers =
-      (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, PdpaModule) as
+  const prevStore = process.env.DATA_STORE;
+  const prevPostgresUrl = process.env.POSTGRES_URL;
+
+  afterEach(() => {
+    if (prevStore === undefined) delete process.env.DATA_STORE;
+    else process.env.DATA_STORE = prevStore;
+    if (prevPostgresUrl === undefined) delete process.env.POSTGRES_URL;
+    else process.env.POSTGRES_URL = prevPostgresUrl;
+  });
+
+  it('imports DataAccessModule', () => {
+    const imports =
+      (Reflect.getMetadata(MODULE_METADATA.IMPORTS, PdpaModule) as
         unknown[] | undefined) ?? [];
-    expect(providers).toContain(PDPA_CONSENT_PORT_PROVIDER);
-    expect(providers).toContain(PDPA_EXPORT_PORT_PROVIDER);
+    expect(imports).toContain(DataAccessModule);
+  });
+
+  it('provides the consent port and the export port (Mongo default)', async () => {
+    delete process.env.DATA_STORE;
+    delete process.env.POSTGRES_URL;
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        ...extractPortProviders(PdpaConsentPort, MongoPdpaConsentAdapter),
+        ...extractPortProviders(PdpaExportPort, MongoPdpaExportAdapter),
+        { provide: POSTGRES_POOL, useValue: null },
+        { provide: getModelToken(PdpaConsent.name), useValue: {} },
+        { provide: getModelToken(DataExportRequest.name), useValue: {} },
+        { provide: getModelToken(DataExportClaim.name), useValue: {} },
+      ],
+    }).compile();
+
+    try {
+      expect(moduleRef.get(PdpaConsentPort)).toBeInstanceOf(
+        MongoPdpaConsentAdapter,
+      );
+      expect(moduleRef.get(PdpaExportPort)).toBeInstanceOf(
+        MongoPdpaExportAdapter,
+      );
+    } finally {
+      await moduleRef.close();
+    }
+  });
+
+  it('resolves PostgresPdpaConsentAdapter and PostgresPdpaExportAdapter when DATA_STORE=postgres', async () => {
+    process.env.DATA_STORE = 'postgres';
+    process.env.POSTGRES_URL =
+      'postgres://user:pass@localhost:5432/gogocash?sslmode=verify-full';
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        ...extractPortProviders(PdpaConsentPort, MongoPdpaConsentAdapter),
+        ...extractPortProviders(PdpaExportPort, MongoPdpaExportAdapter),
+        { provide: POSTGRES_POOL, useValue: { query: jest.fn() } },
+        { provide: getModelToken(PdpaConsent.name), useValue: {} },
+        { provide: getModelToken(DataExportRequest.name), useValue: {} },
+        { provide: getModelToken(DataExportClaim.name), useValue: {} },
+      ],
+    }).compile();
+
+    try {
+      expect(moduleRef.get(PdpaConsentPort)).toBeInstanceOf(
+        PostgresPdpaConsentAdapter,
+      );
+      expect(moduleRef.get(PdpaExportPort)).toBeInstanceOf(
+        PostgresPdpaExportAdapter,
+      );
+    } finally {
+      await moduleRef.close();
+    }
+  });
+
+  it('fails closed when DATA_STORE=postgres and POSTGRES_POOL is missing', async () => {
+    process.env.DATA_STORE = 'postgres';
+    process.env.POSTGRES_URL =
+      'postgres://user:pass@localhost:5432/gogocash?sslmode=verify-full';
+    await expect(
+      Test.createTestingModule({
+        providers: [
+          ...extractPortProviders(PdpaConsentPort, MongoPdpaConsentAdapter),
+          ...extractPortProviders(PdpaExportPort, MongoPdpaExportAdapter),
+          { provide: POSTGRES_POOL, useValue: null },
+          { provide: getModelToken(PdpaConsent.name), useValue: {} },
+          { provide: getModelToken(DataExportRequest.name), useValue: {} },
+          { provide: getModelToken(DataExportClaim.name), useValue: {} },
+        ],
+      }).compile(),
+    ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
   });
 
   it('provides the gather port (#6399 Part 4)', () => {

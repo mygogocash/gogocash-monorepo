@@ -38,6 +38,7 @@
 
 import 'dotenv/config';
 
+import type { Pool } from 'pg';
 import { UNSENT_SUBMITTED_FILTER } from '../src/admin/missing-orders/missing-orders.unsent-submitted.migration';
 import {
   MULTI_LINK_PARTNER_SOURCES,
@@ -51,7 +52,17 @@ import {
   CATEGORY_INTEGRITY_STATE_KEY,
 } from '../src/policy/policy-integrity-fence.service';
 import {
+  isPostgresScriptStore,
+  openScriptPgPool,
+  pgAsDate,
+  pgAsNumber,
+  pgReadOnlyCursor,
+  pgScriptTable,
+  redactPostgresSecrets,
+} from './pg-script-pool';
+import {
   ReadOnlyAuditUsageError,
+  parseReadOnlyAuditArgs,
   runReadOnlyAuditCli,
   type ReadOnlyAuditDb,
 } from './read-only-audit-cli';
@@ -422,24 +433,214 @@ codes.
 Requires MONGO_URI (use a read-only user). Exit codes: 0 ok, 1 runtime error,
 2 usage/config.`;
 
-if (require.main === module) {
-  void runReadOnlyAuditCli({
-    name: 'check-post-release-partner-syncs',
-    argv: process.argv.slice(2),
-    usage: USAGE,
-    valueOptions: ['since'],
-    validate: (parsed) => void parseSince(parsed.values.since),
-    run: async (db, parsed) => {
-      const summary = await runPostReleaseChecks(db, {
-        since: parseSince(parsed.values.since),
-      });
-      return parsed.json
+export function createPostReleaseChecksPostgresDb(
+  pool: Pool,
+  schema?: string,
+): ReadOnlyAuditDb {
+  const missionOrdersTable = pgScriptTable('mission_orders', schema);
+  const offersTable = pgScriptTable('offers', schema);
+  const policyIntegrityStatesTable = pgScriptTable(
+    'policy_integrity_states',
+    schema,
+  );
+
+  return {
+    collection(name: string) {
+      return {
+        find(filter: Record<string, unknown>) {
+          return pgReadOnlyCursor(async () => {
+            if (name === 'offers') {
+              const sources = (
+                (filter.source as { $in?: unknown[] } | undefined)?.$in ?? []
+              ).map(String);
+              const requireBrand = filter.brand_id !== undefined;
+              const { rows } = await pool.query<Record<string, unknown>>(
+                `SELECT id, brand_id, source, offer_id, offer_name, offer_name_display,
+                        countries, countries_iso, is_global, disabled, status,
+                        partner_availability, cashback_allowed,
+                        partner_last_sync_state, partner_last_synced_at,
+                        partner_last_sync_error, updated_at, created_at
+                 FROM ${offersTable}
+                 WHERE source = ANY($1::text[])
+                   ${requireBrand ? 'AND brand_id IS NOT NULL' : ''}`,
+                [sources],
+              );
+              return rows.map((row) => ({
+                _id: row.id,
+                brand_id: row.brand_id,
+                source: row.source,
+                offer_id: pgAsNumber(row.offer_id) ?? row.offer_id,
+                offer_name: row.offer_name,
+                offer_name_display: row.offer_name_display,
+                countries: row.countries,
+                countries_iso: row.countries_iso,
+                is_global: row.is_global,
+                disabled: row.disabled,
+                status: row.status,
+                partner_availability: row.partner_availability,
+                cashback_allowed: row.cashback_allowed,
+                partner_last_sync_state: row.partner_last_sync_state,
+                partner_last_synced_at: pgAsDate(row.partner_last_synced_at),
+                partner_last_sync_error: row.partner_last_sync_error,
+                updatedAt: pgAsDate(row.updated_at),
+                createdAt: pgAsDate(row.created_at),
+              }));
+            }
+            if (name === 'policy_integrity_states') {
+              const key = String(filter.key ?? CATEGORY_INTEGRITY_STATE_KEY);
+              const { rows } = await pool.query<Record<string, unknown>>(
+                `SELECT key, status, migration_version, updated_at
+                 FROM ${policyIntegrityStatesTable}
+                 WHERE key = $1
+                 LIMIT 1`,
+                [key],
+              );
+              return rows.map((row) => ({
+                key: row.key,
+                status: row.status,
+                migration_version:
+                  pgAsNumber(row.migration_version) ?? row.migration_version,
+                updatedAt: pgAsDate(row.updated_at),
+              }));
+            }
+            throw new Error(
+              `Unsupported Postgres post-release check collection: "${name}"`,
+            );
+          });
+        },
+        async countDocuments() {
+          if (name !== MISSION_ORDER_COLLECTION) {
+            throw new Error(
+              `Unsupported Postgres countDocuments collection: "${name}"`,
+            );
+          }
+          const { rows } = await pool.query<{ cnt: number }>(
+            `SELECT COUNT(*)::int AS cnt
+             FROM ${missionOrdersTable}
+             WHERE status = ANY($1::text[])
+               AND partner_submitted_at IS NULL`,
+            [['under_review', 'investigating']],
+          );
+          return rows[0]?.cnt ?? 0;
+        },
+      };
+    },
+  };
+}
+
+export async function runPostReleaseChecksPostgres(
+  pool: Pool,
+  options: { since: Date },
+  schema?: string,
+): Promise<PostReleaseSummary> {
+  return runPostReleaseChecks(
+    createPostReleaseChecksPostgresDb(pool, schema),
+    options,
+  );
+}
+
+export async function runPostReleaseChecksCli(
+  argv: readonly string[],
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<number> {
+  let usePostgres = false;
+  try {
+    usePostgres = isPostgresScriptStore(env);
+  } catch (error) {
+    console.error(
+      redactPostgresSecrets(
+        error instanceof Error ? error.message : String(error),
+        env.POSTGRES_URL,
+      ),
+    );
+    return 2;
+  }
+
+  if (!usePostgres) {
+    let code = 0;
+    const prevExit = process.exitCode;
+    await runReadOnlyAuditCli({
+      name: 'check-post-release-partner-syncs',
+      argv: [...argv],
+      usage: USAGE,
+      valueOptions: ['since'],
+      validate: (parsed) => void parseSince(parsed.values.since),
+      run: async (db, parsed) => {
+        const summary = await runPostReleaseChecks(db, {
+          since: parseSince(parsed.values.since),
+        });
+        return parsed.json
+          ? JSON.stringify(
+              { check: 'post-release-partner-syncs', issue: 2877, ...summary },
+              null,
+              2,
+            )
+          : formatPostReleaseReport(summary);
+      },
+    });
+    if (typeof process.exitCode === 'number') code = process.exitCode;
+    process.exitCode = prevExit;
+    return code;
+  }
+
+  let parsed: ReturnType<typeof parseReadOnlyAuditArgs>;
+  let since: Date;
+  try {
+    parsed = parseReadOnlyAuditArgs(argv, ['since']);
+    if (!parsed.help) since = parseSince(parsed.values.since);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    return 2;
+  }
+  if (parsed.help) {
+    console.log(USAGE);
+    return 0;
+  }
+
+  let opened: ReturnType<typeof openScriptPgPool>;
+  try {
+    opened = openScriptPgPool(env);
+  } catch (error) {
+    console.error(
+      redactPostgresSecrets(
+        error instanceof Error ? error.message : String(error),
+        env.POSTGRES_URL,
+      ),
+    );
+    return 2;
+  }
+  console.error(
+    `check-post-release-partner-syncs: target ${opened.target.label} (read-only)`,
+  );
+  try {
+    const summary = await runPostReleaseChecksPostgres(opened.pool, {
+      since: since!,
+    });
+    console.log(
+      parsed.json
         ? JSON.stringify(
             { check: 'post-release-partner-syncs', issue: 2877, ...summary },
             null,
             2,
           )
-        : formatPostReleaseReport(summary);
-    },
+        : formatPostReleaseReport(summary),
+    );
+    return 0;
+  } catch (error) {
+    console.error(
+      `check-post-release-partner-syncs failed: ${redactPostgresSecrets(
+        error instanceof Error ? error.message : String(error),
+        opened.url,
+      )}`,
+    );
+    return 1;
+  } finally {
+    await opened.pool.end().catch(() => undefined);
+  }
+}
+
+if (require.main === module) {
+  void runPostReleaseChecksCli(process.argv.slice(2)).then((code) => {
+    process.exitCode = code;
   });
 }

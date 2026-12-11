@@ -1,6 +1,7 @@
 "use client";
 
 import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
+import { cryptoRandomHex } from "@/lib/securityPrimitives";
 import RowActionsMenu from "@/components/ui/table/RowActionsMenu";
 import { AdminListCard } from "@/components/common/AdminListCard";
 import { useAdminCardList } from "@/hooks/useAdminCardList";
@@ -432,6 +433,45 @@ export function withDefaultReferralCap(
   };
 }
 
+/**
+ * Keep the auto-filled referral cap in sync with the task list (#7323):
+ * - Switching a task to `friend_referral` fills the default `10` when empty
+ *   and marks it auto-filled.
+ * - Removing or changing away from the last `friend_referral` task clears an
+ *   auto-filled `10` so the next save does not silently switch to `task_v2`.
+ * - An operator-typed cap stays intact while any `friend_referral` task
+ *   remains (and if left behind without one, `validateTaskConfig` warns).
+ */
+export function syncReferralCapForTasks(
+  draft: TaskConfigDraft,
+  autoFilled: boolean,
+  tasks: readonly Pick<TaskDraft, "task_type">[],
+  switchedToType?: QuestTaskType,
+): { draft: TaskConfigDraft; autoFilled: boolean } {
+  const hasReferralTask = tasks.some(
+    (task) => task.task_type === "friend_referral",
+  );
+  if (switchedToType === "friend_referral" || hasReferralTask) {
+    if (
+      switchedToType === "friend_referral" &&
+      draft.maxReferralsPerUser.trim() === ""
+    ) {
+      return {
+        draft: withDefaultReferralCap(draft, "friend_referral"),
+        autoFilled: true,
+      };
+    }
+    return { draft, autoFilled };
+  }
+  if (autoFilled) {
+    return {
+      draft: { ...draft, maxReferralsPerUser: "" },
+      autoFilled: false,
+    };
+  }
+  return { draft, autoFilled };
+}
+
 function optionalPositiveInteger(value: string): number | null {
   if (!value.trim()) return null;
   return Number(value);
@@ -570,6 +610,13 @@ export function validateTaskConfig(
     ) {
       return `${label} must be a positive whole number or left blank.`;
     }
+  }
+  if (
+    !options.capLocked &&
+    draft.maxReferralsPerUser.trim() &&
+    !tasks.some((task) => task.task_type === "friend_referral")
+  ) {
+    return "Clear Max referrals per user when no friend referral task remains, or add a friend referral task before saving.";
   }
   return null;
 }
@@ -927,7 +974,7 @@ function nextIdempotentQuestCommand(
 function uniqueDraftId(): string {
   return typeof globalThis.crypto?.randomUUID === "function"
     ? globalThis.crypto.randomUUID()
-    : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    : `${Date.now()}-${cryptoRandomHex(8)}`;
 }
 
 function validateQuestRevisionDraft(
@@ -1018,6 +1065,7 @@ export default function QuestTable({
   const [taskConfigDraft, setTaskConfigDraft] = useState<TaskConfigDraft>(
     makeTaskConfigDraft(null),
   );
+  const [referralCapAutoFilled, setReferralCapAutoFilled] = useState(false);
   const [rewardDrafts, setRewardDrafts] = useState<RewardDraft[]>([]);
   const [rewardDistributionDraft, setRewardDistributionDraft] =
     useState<RewardDistributionDraft>(makeRewardDistributionDraft(null));
@@ -1211,6 +1259,7 @@ export default function QuestTable({
     setTaskDrafts(makeTaskDrafts(selectedQuest));
     setHiddenBackupOfferIds(selectedQuest?.hidden_backup_offer_ids ?? []);
     setTaskConfigDraft(makeTaskConfigDraft(selectedQuest));
+    setReferralCapAutoFilled(false);
     setRewardDrafts(makeRewardDrafts(selectedQuest));
     setRewardDistributionDraft(makeRewardDistributionDraft(selectedQuest));
     setSaveError(null);
@@ -1820,15 +1869,19 @@ export default function QuestTable({
   };
 
   const updateTaskType = (index: number, taskType: QuestTaskType) => {
-    setTaskDrafts((current) =>
-      current.map((task, i) =>
-        i === index ? switchQuestTaskType(task, taskType) : task,
-      ),
+    const nextTasks = taskDrafts.map((task, i) =>
+      i === index ? switchQuestTaskType(task, taskType) : task,
     );
+    setTaskDrafts(nextTasks);
     if (canEditQuestEligibility) {
-      setTaskConfigDraft((current) =>
-        withDefaultReferralCap(current, taskType),
+      const synced = syncReferralCapForTasks(
+        taskConfigDraft,
+        referralCapAutoFilled,
+        nextTasks,
+        taskType,
       );
+      setTaskConfigDraft(synced.draft);
+      setReferralCapAutoFilled(synced.autoFilled);
     }
   };
 
@@ -1908,11 +1961,23 @@ export default function QuestTable({
         hiddenAfterRemoving(current, removed),
       );
     }
+    const nextTasks = taskDrafts
+      .filter((_, i) => i !== index)
+      .map((task, i) => ({ ...task, sort_order: i }));
     setRawTaskDrafts((current) =>
       current
         .filter((_, i) => i !== index)
         .map((task, i) => ({ ...task, sort_order: i })),
     );
+    if (canEditQuestEligibility) {
+      const synced = syncReferralCapForTasks(
+        taskConfigDraft,
+        referralCapAutoFilled,
+        nextTasks,
+      );
+      setTaskConfigDraft(synced.draft);
+      setReferralCapAutoFilled(synced.autoFilled);
+    }
   };
 
   /**
@@ -3702,12 +3767,13 @@ export default function QuestTable({
                       )
                     }
                     placeholder={hasEnabledReferralTask ? "Required" : "No cap"}
-                    onChange={(event) =>
+                    onChange={(event) => {
+                      setReferralCapAutoFilled(false);
                       setTaskConfigDraft((current) => ({
                         ...current,
                         maxReferralsPerUser: event.target.value,
-                      }))
-                    }
+                      }));
+                    }}
                   />
                 </div>
               </div>

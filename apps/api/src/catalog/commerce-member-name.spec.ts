@@ -6,6 +6,7 @@ import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
 
 import { CommerceService } from './commerce.service';
 import { MongoCommerceCartAdapter } from './commerce-cart.mongo.adapter';
+import { MongoCommerceOrdersAdapter } from './commerce-orders.mongo.adapter';
 import { MongoCatalogProductsAdapter } from './catalog-products.mongo.adapter';
 import { MongoUserReadAdapter } from '../user/user-read.mongo.adapter';
 
@@ -72,15 +73,15 @@ describe('CommerceService memberName (#3667 BE-01)', () => {
     };
     const service = new CommerceService(
       {} as never,
-      {} as never,
-      orderModel as never,
-      {} as never,
-      {} as never,
-      {} as never,
       new MongoCommerceCartAdapter({} as never),
       new MongoCatalogProductsAdapter({} as never),
+      new MongoCommerceOrdersAdapter(
+        orderModel as never,
+        {} as never,
+        {} as never,
+        userModel as never,
+      ),
       new MongoUserReadAdapter(userModel as never),
-      userModel as never,
     );
 
     const rows = await service.listAdminOrders({}, HQ_ACCESS);
@@ -120,15 +121,15 @@ describe('CommerceService memberName (#3667 BE-01)', () => {
     };
     const service = new CommerceService(
       {} as never,
-      {} as never,
-      orderModel as never,
-      {} as never,
-      {} as never,
-      {} as never,
       new MongoCommerceCartAdapter({} as never),
       new MongoCatalogProductsAdapter({} as never),
+      new MongoCommerceOrdersAdapter(
+        orderModel as never,
+        {} as never,
+        {} as never,
+        userModel as never,
+      ),
       new MongoUserReadAdapter(userModel as never),
-      userModel as never,
     );
 
     const [row] = await service.listAdminOrders({}, HQ_ACCESS);
@@ -164,15 +165,15 @@ describe('CommerceService memberName (#3667 BE-01)', () => {
     };
     const service = new CommerceService(
       {} as never,
-      {} as never,
-      orderModel as never,
-      {} as never,
-      {} as never,
-      {} as never,
       new MongoCommerceCartAdapter({} as never),
       new MongoCatalogProductsAdapter({} as never),
+      new MongoCommerceOrdersAdapter(
+        orderModel as never,
+        {} as never,
+        {} as never,
+        userModel as never,
+      ),
       new MongoUserReadAdapter(userModel as never),
-      userModel as never,
     );
 
     const row = await service.updateOrderStatus(

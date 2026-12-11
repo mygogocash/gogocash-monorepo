@@ -326,6 +326,18 @@ export interface ProductAccessMemberReadsHarness {
   /** A port whose member store fails every read. */
   brokenPort(): ProductAccessPort;
   /**
+   * True when the error indicates a read passed its `maxTimeMS` / server time
+   * limit. Defaults to MongoDB's `MaxTimeMSExpired` (code 50).
+   */
+  isTimeLimitError?(error: unknown): boolean;
+  /**
+   * True when `users` can store BSON mixed scalar types (numeric
+   * `verified_phone_e164`) and distinguish explicit `email: null` from an
+   * omitted key. Defaults to true; PostgreSQL `0005_core_users.sql` types
+   * both columns as `text` where SQL NULL means omitted.
+   */
+  supportsBsonMixedContactTypes?: boolean;
+  /**
    * A port whose member store spends `MEMBER_READ_MS_PER_ACCOUNT` of store
    * time on each stored account a read passes over.
    */
@@ -371,10 +383,13 @@ const group = (market: string | null, count: number): MemberMarketCount => ({
   count,
 });
 
-const expectTimedOut = async (read: Promise<unknown>) => {
+const expectTimedOut = async (
+  read: Promise<unknown>,
+  isTimeLimitError: (error: unknown) => boolean = isMaxTimeMSExpired,
+) => {
   const outcome = await read.then(
     (value) => ({ answered: value }),
-    (error: unknown) => ({ timedOut: isMaxTimeMSExpired(error) }),
+    (error: unknown) => ({ timedOut: isTimeLimitError(error) }),
   );
   expect(outcome).toEqual({ timedOut: true });
 };
@@ -435,15 +450,37 @@ export function describeProductAccessMemberReadsContract(
           disabled: true,
         });
         const bare = await h.storeUser({ market: 'VN', name: 'Synthetic B' });
-        const odd = await h.storeUser({
+        if (h.supportsBsonMixedContactTypes !== false) {
+          const odd = await h.storeUser({
+            market: 'th',
+            email: null,
+            verified_phone_e164: 66800000002,
+          });
+          await h.storeUser({ market: 'TH', email: 'unlisted@example.test' });
+          const answer = await h
+            .port()
+            .findGrantContacts([full, bare, odd, NOBODY], BOUND_MS);
+          expect(contacts(answer)).toStrictEqual(
+            [
+              {
+                user_id: full,
+                email: 'a@example.test',
+                verified_phone_e164: '+66800000001',
+              },
+              { user_id: bare },
+              { user_id: odd, email: null, verified_phone_e164: 66800000002 },
+            ].sort((left, right) => byText(left.user_id, right.user_id)),
+          );
+          return;
+        }
+        const phoneOnly = await h.storeUser({
           market: 'th',
-          email: null,
-          verified_phone_e164: 66800000002,
+          verified_phone_e164: '+66800000002',
         });
         await h.storeUser({ market: 'TH', email: 'unlisted@example.test' });
         const answer = await h
           .port()
-          .findGrantContacts([full, bare, odd, NOBODY], BOUND_MS);
+          .findGrantContacts([full, bare, phoneOnly, NOBODY], BOUND_MS);
         expect(contacts(answer)).toStrictEqual(
           [
             {
@@ -452,7 +489,7 @@ export function describeProductAccessMemberReadsContract(
               verified_phone_e164: '+66800000001',
             },
             { user_id: bare },
-            { user_id: odd, email: null, verified_phone_e164: 66800000002 },
+            { user_id: phoneOnly, verified_phone_e164: '+66800000002' },
           ].sort((left, right) => byText(left.user_id, right.user_id)),
         );
       });
@@ -598,14 +635,22 @@ export function describeProductAccessMemberReadsContract(
           );
         }
         const port = h.slowPort();
-        await expectTimedOut(port.findGrantContacts(listed, SLOW_BOUND_MS));
+        await expectTimedOut(
+          port.findGrantContacts(listed, SLOW_BOUND_MS),
+          h.isTimeLimitError,
+        );
         await expectTimedOut(
           port.listMemberIdsInCountries(listed, ['TH'], SLOW_BOUND_MS),
+          h.isTimeLimitError,
         );
         await expectTimedOut(
           port.countMembersInCountries(listed, ['TH'], SLOW_BOUND_MS),
+          h.isTimeLimitError,
         );
-        await expectTimedOut(port.countMembersByMarket(['TH'], SLOW_BOUND_MS));
+        await expectTimedOut(
+          port.countMembersByMarket(['TH'], SLOW_BOUND_MS),
+          h.isTimeLimitError,
+        );
       });
 
       it('answers each bounded member read in full when the store ends inside the bound', async () => {

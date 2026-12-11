@@ -14,8 +14,8 @@ import {
   type MemberActivitySource,
 } from './member-activity.port';
 import {
-  MEMBER_ACTIVITY_TYPES,
-  type MemberActivityType,
+  MEMBER_ACTIVITY_CORE_TYPES,
+  type MemberActivityCoreType,
 } from './member-activity.types';
 import type {
   MemberMessagesPageQuery,
@@ -50,6 +50,17 @@ export interface MemberActivityContractHarness {
   brokenActivity(): MemberActivityPort;
   /** A Messages port whose database fails every read. */
   brokenMessages(): MemberMessagesPort;
+  /**
+   * False on PostgreSQL, where `0045` `notification_deliveries.user_id` is a
+   * single `text CHECK (24-hex)` column without a BSON `user_id_kind` marker.
+   */
+  readonly supportsTextUserId?: boolean;
+  /**
+   * False on PostgreSQL, where `offers` enforces unique `(source, offer_id)`
+   * `NULLS NOT DISTINCT` (`source_1_offer_id_1`), so duplicate `(involve, 701)`
+   * pairs instead test `(undefined, 701)` alongside `('involve', 701)`.
+   */
+  readonly supportsDuplicateOfferIdentity?: boolean;
 }
 
 /** The collections the two ports read. */
@@ -178,7 +189,7 @@ const BASE: Record<MemberActivitySource, (n: number) => Row> = {
 };
 
 /** What each type needs beyond its record's base row to be wanted. */
-const WANTED: Record<MemberActivityType, Row> = {
+const WANTED: Record<MemberActivityCoreType, Row> = {
   withdrawal_requested: {},
   withdrawal_approved: {},
   withdrawal_paid: {},
@@ -196,7 +207,7 @@ const WANTED: Record<MemberActivityType, Row> = {
 };
 
 /** The text fields a type's search reads, when it has any. */
-const TEXT_FIELD: Partial<Record<MemberActivityType, string>> = {
+const TEXT_FIELD: Partial<Record<MemberActivityCoreType, string>> = {
   cashback_tracked: 'offer_name',
   cashback_approved: 'offer_name',
   wallet_credit: 'reason',
@@ -205,7 +216,7 @@ const TEXT_FIELD: Partial<Record<MemberActivityType, string>> = {
 
 /** A row of `type` wanted for the member, dated `at`, with `over` on top. */
 function eventRow(
-  type: MemberActivityType,
+  type: MemberActivityCoreType,
   n: number,
   at: Date | string,
   over: Row = {},
@@ -220,19 +231,19 @@ function eventRow(
 }
 
 /** The same row, but another member's. */
-const otherMembers = (type: MemberActivityType): Row =>
+const otherMembers = (type: MemberActivityCoreType): Row =>
   MEMBER_ACTIVITY_EVENT_READS[type].source === 'friend'
     ? { referred_by: OTHER_HEX }
     : { user_id: OTHER };
 
 /** The keys a read returns for a stored row of `type`. */
-function keysOf(type: MemberActivityType, stored: Row): string[] {
+function keysOf(type: MemberActivityCoreType, stored: Row): string[] {
   const fields = FIELDS[MEMBER_ACTIVITY_EVENT_READS[type].source];
   return ['_id', ...Object.keys(stored).filter((key) => fields.includes(key))];
 }
 
 const ask = (
-  type: MemberActivityType,
+  type: MemberActivityCoreType,
   over: Partial<MemberActivityEventQuery> = {},
 ): MemberActivityEventQuery => ({
   type,
@@ -289,7 +300,7 @@ export function describeMemberActivityPortContract(
   describe(`MemberActivityPort and MemberMessagesPort contract: ${name}`, () => {
     const harness = harnessOf();
     const timeline = () => harness.activity();
-    const store = (type: MemberActivityType, ...rows: Row[]) =>
+    const store = (type: MemberActivityCoreType, ...rows: Row[]) =>
       harness.store(KIND_OF[MEMBER_ACTIVITY_EVENT_READS[type].source], ...rows);
     const read = async (
       query: MemberActivityEventQuery,
@@ -359,7 +370,7 @@ export function describeMemberActivityPortContract(
       });
     });
 
-    describe.each(MEMBER_ACTIVITY_TYPES)(
+    describe.each(MEMBER_ACTIVITY_CORE_TYPES)(
       'eventRows and countEvents: %s',
       (type) => {
         const { timeField } = MEMBER_ACTIVITY_EVENT_READS[type];
@@ -483,7 +494,7 @@ export function describeMemberActivityPortContract(
     );
 
     describe('what each type keeps of its record', () => {
-      const DECOYS: Array<[MemberActivityType, string, Row]> = [
+      const DECOYS: Array<[MemberActivityCoreType, string, Row]> = [
         [
           'withdrawal_rejected',
           'a withdrawal that is not rejected',
@@ -572,7 +583,7 @@ export function describeMemberActivityPortContract(
         expect(total).toBe(1);
       });
 
-      const BRANCHES: Array<[MemberActivityType, string, Row]> = [
+      const BRANCHES: Array<[MemberActivityCoreType, string, Row]> = [
         ...(
           [
             'cashback_tracked',
@@ -580,7 +591,7 @@ export function describeMemberActivityPortContract(
             'reward',
             'invite_reward',
           ] as const
-        ).flatMap((type): Array<[MemberActivityType, string, Row]> => [
+        ).flatMap((type): Array<[MemberActivityCoreType, string, Row]> => [
           [type, 'the member link alone', {}],
           [
             type,
@@ -738,9 +749,17 @@ export function describeMemberActivityPortContract(
       });
 
       it('takes the first stored row of a shop stored twice, once', async () => {
+        const firstSource =
+          harness.supportsDuplicateOfferIdentity === false
+            ? undefined
+            : 'involve';
         await harness.store(
           'offers',
-          offerRow(1, { offer_id: 701, source: 'involve', max_cap: 80 }),
+          offerRow(1, {
+            offer_id: 701,
+            ...(firstSource ? { source: firstSource } : {}),
+            max_cap: 80,
+          }),
           offerRow(2, { offer_id: 701, source: 'involve', max_cap: 60 }),
         );
         const row = purchase(1, {});
@@ -799,118 +818,134 @@ export function describeMemberActivityPortContract(
       });
     });
 
-    describe('MemberMessagesPort', () => {
-      const messages = () => harness.messages();
-      const page = (
-        over: Partial<MemberMessagesPageQuery> = {},
-      ): MemberMessagesPageQuery => ({
-        memberId: MEMBER_HEX,
-        channel: null,
-        page: 1,
-        limit: 50,
-        ...over,
-      });
+    describeMemberMessagesPortContract(name, () => harness);
+  });
+}
 
-      it("lists the member's rows on the four channels, newest first, the higher id first at one time, a row with no time last", async () => {
-        const email = delivery(1);
-        const push = delivery(2, { channel: 'push' });
-        const line = delivery(3, { channel: 'line', createdAt: T(10, 3000) });
-        const inApp = delivery(4, {
-          channel: 'in_app',
-          createdAt: T(10, 3000),
+export type MemberMessagesContractHarness = Pick<
+  MemberActivityContractHarness,
+  'messages' | 'brokenMessages' | 'reset' | 'store' | 'supportsTextUserId'
+>;
+
+export function describeMemberMessagesPortContract(
+  name: string,
+  harnessOf: () => MemberMessagesContractHarness,
+): void {
+  describe(`MemberMessagesPort (${name})`, () => {
+    const harness = harnessOf();
+    const messages = () => harness.messages();
+    const page = (
+      over: Partial<MemberMessagesPageQuery> = {},
+    ): MemberMessagesPageQuery => ({
+      memberId: MEMBER_HEX,
+      channel: null,
+      page: 1,
+      limit: 50,
+      ...over,
+    });
+
+    beforeEach(async () => {
+      await harness.reset();
+    });
+
+    it("lists the member's rows on the four channels, newest first, the higher id first at one time, a row with no time last", async () => {
+      const email = delivery(1);
+      const push = delivery(2, { channel: 'push' });
+      const line = delivery(3, { channel: 'line', createdAt: T(10, 3000) });
+      const inApp = delivery(4, {
+        channel: 'in_app',
+        createdAt: T(10, 3000),
+      });
+      const noTime = delivery(5, { createdAt: undefined });
+      const capSlot = delivery(6, { channel: 'promo_push_cap' });
+      const others = delivery(7, { user_id: OTHER });
+      const rowsToStore = [
+        email,
+        push,
+        line,
+        inApp,
+        noTime,
+        capSlot,
+        others,
+        ...(harness.supportsTextUserId === false
+          ? []
+          : [delivery(8, { user_id: MEMBER_HEX })]),
+      ].map(stripUndefined);
+      await harness.store('deliveries', ...rowsToStore);
+      const rows = await messages().messageRows(page());
+      expect(idsOf(rows)).toEqual([
+        hex(inApp),
+        hex(line),
+        hex(push),
+        hex(email),
+        hex(noTime),
+      ]);
+      await expect(
+        messages().countMessages({ memberId: MEMBER_HEX, channel: null }),
+      ).resolves.toBe(5);
+    });
+
+    it.each(['email', 'push', 'line', 'in_app'] as const)(
+      'reads the channel %s alone',
+      async (channel) => {
+        const wanted = delivery(1, { channel });
+        const elsewhere = delivery(2, {
+          channel: channel === 'email' ? 'push' : 'email',
         });
-        const noTime = delivery(5, { createdAt: undefined });
-        const capSlot = delivery(6, { channel: 'promo_push_cap' });
-        const others = delivery(7, { user_id: OTHER });
-        const textMember = delivery(8, { user_id: MEMBER_HEX });
-        await harness.store(
-          'deliveries',
-          ...[
-            email,
-            push,
-            line,
-            inApp,
-            noTime,
-            capSlot,
-            others,
-            textMember,
-          ].map(stripUndefined),
-        );
-        const rows = await messages().messageRows(page());
-        expect(idsOf(rows)).toEqual([
-          hex(inApp),
-          hex(line),
-          hex(push),
-          hex(email),
-          hex(noTime),
-        ]);
+        await harness.store('deliveries', wanted, elsewhere);
+        const rows = await messages().messageRows({ ...page(), channel });
+        expect(idsOf(rows)).toEqual([hex(wanted)]);
         await expect(
-          messages().countMessages({ memberId: MEMBER_HEX, channel: null }),
-        ).resolves.toBe(5);
-      });
+          messages().countMessages({ memberId: MEMBER_HEX, channel }),
+        ).resolves.toBe(1);
+        const all = await messages().messageRows(page());
+        expect(idsOf(all)).toContain(hex(wanted));
+      },
+    );
 
-      it.each(['email', 'push', 'line', 'in_app'] as const)(
-        'reads the channel %s alone',
-        async (channel) => {
-          const wanted = delivery(1, { channel });
-          const elsewhere = delivery(2, {
-            channel: channel === 'email' ? 'push' : 'email',
-          });
-          await harness.store('deliveries', wanted, elsewhere);
-          const rows = await messages().messageRows({ ...page(), channel });
-          expect(idsOf(rows)).toEqual([hex(wanted)]);
-          await expect(
-            messages().countMessages({ memberId: MEMBER_HEX, channel }),
-          ).resolves.toBe(1);
-          const all = await messages().messageRows(page());
-          expect(idsOf(all)).toContain(hex(wanted));
-        },
-      );
-
-      it('slices a page and counts every row on it', async () => {
-        const rows = [1, 2, 3, 4, 5].map((n) => delivery(n));
-        await harness.store('deliveries', ...rows);
-        const second = await messages().messageRows({
-          ...page(),
-          page: 2,
-          limit: 2,
-        });
-        expect(idsOf(second)).toEqual([hex(rows[2]), hex(rows[1])]);
-        const past = await messages().messageRows({
-          ...page(),
-          page: 4,
-          limit: 2,
-        });
-        expect(past).toEqual([]);
-        await expect(
-          messages().countMessages({ memberId: MEMBER_HEX, channel: null }),
-        ).resolves.toBe(5);
+    it('slices a page and counts every row on it', async () => {
+      const rows = [1, 2, 3, 4, 5].map((n) => delivery(n));
+      await harness.store('deliveries', ...rows);
+      const second = await messages().messageRows({
+        ...page(),
+        page: 2,
+        limit: 2,
       });
-
-      it('returns exactly the projected fields, the id as text, never the private ones', async () => {
-        const full = delivery(1, {
-          provider_error_kind: 'rate_limited',
-          provider_outcome: { delivered_at: T(10, 9000) },
-        });
-        await harness.store('deliveries', full);
-        const [row] = await messages().messageRows(page());
-        expectExactPortRow(row, [
-          '_id',
-          ...Object.keys(full).filter((key) => MESSAGE_FIELDS.includes(key)),
-        ]);
-        expect(row._id).toBe(hex(full));
-        expect(row).toMatchObject({
-          provider_outcome: { delivered_at: T(10, 9000) },
-        });
+      expect(idsOf(second)).toEqual([hex(rows[2]), hex(rows[1])]);
+      const past = await messages().messageRows({
+        ...page(),
+        page: 4,
+        limit: 2,
       });
+      expect(past).toEqual([]);
+      await expect(
+        messages().countMessages({ memberId: MEMBER_HEX, channel: null }),
+      ).resolves.toBe(5);
+    });
 
-      it('rejects both reads on a store that is down', async () => {
-        const broken = harness.brokenMessages();
-        await expect(broken.messageRows(page())).rejects.toThrow();
-        await expect(
-          broken.countMessages({ memberId: MEMBER_HEX, channel: 'email' }),
-        ).rejects.toThrow();
+    it('returns exactly the projected fields, the id as text, never the private ones', async () => {
+      const full = delivery(1, {
+        provider_error_kind: 'rate_limited',
+        provider_outcome: { delivered_at: T(10, 9000) },
       });
+      await harness.store('deliveries', full);
+      const [row] = await messages().messageRows(page());
+      expectExactPortRow(row, [
+        '_id',
+        ...Object.keys(full).filter((key) => MESSAGE_FIELDS.includes(key)),
+      ]);
+      expect(row._id).toBe(hex(full));
+      expect(row).toMatchObject({
+        provider_outcome: { delivered_at: T(10, 9000) },
+      });
+    });
+
+    it('rejects both reads on a store that is down', async () => {
+      const broken = harness.brokenMessages();
+      await expect(broken.messageRows(page())).rejects.toThrow();
+      await expect(
+        broken.countMessages({ memberId: MEMBER_HEX, channel: 'email' }),
+      ).rejects.toThrow();
     });
   });
 }

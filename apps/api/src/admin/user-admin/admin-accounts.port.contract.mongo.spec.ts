@@ -240,6 +240,7 @@ describeLocalMongo(
             email: 'typed@example.invalid',
             password: 'synthetic-hash-typed',
           },
+          null,
         );
         expect(created._id).toBeInstanceOf(Types.ObjectId);
         expect(created.createdAt).toBeInstanceOf(Date);

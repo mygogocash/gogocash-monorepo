@@ -26,6 +26,7 @@ export type MemberGuardAccountsContractHarness = {
   brokenPort(): MemberGuardAccountsPort;
   reset(): Promise<void>;
   seed(rows: readonly MemberGuardAccountsSeed[]): Promise<void>;
+  brokenErrorMatch?: Record<string, unknown>;
 };
 
 const id = (n: number) =>
@@ -363,30 +364,31 @@ export function describeMemberGuardAccountsPortContract(
 
     describe('store failures', () => {
       // The store's own error, unchanged: never null, never a wrapped error.
-      const storeError = { name: 'MongoServerError' };
+      const storeError = () =>
+        harness.brokenErrorMatch ?? { name: 'MongoServerError' };
 
       it('readSessionState propagates the store error', async () => {
         await expect(
           harness.brokenPort().readSessionState(MEMBER.toHexString()),
-        ).rejects.toMatchObject(storeError);
+        ).rejects.toMatchObject(storeError());
       });
 
       it('readMergedLoginHop propagates the store error', async () => {
         await expect(
           harness.brokenPort().readMergedLoginHop(KEPT),
-        ).rejects.toMatchObject(storeError);
+        ).rejects.toMatchObject(storeError());
       });
 
       it('findLoginByUid propagates the store error', async () => {
         await expect(
           harness.brokenPort().findLoginByUid('uid-member', 'id_google'),
-        ).rejects.toMatchObject(storeError);
+        ).rejects.toMatchObject(storeError());
       });
 
       it('findLoginByVerifiedEmail propagates the store error', async () => {
         await expect(
           harness.brokenPort().findLoginByVerifiedEmail('verified@example.com'),
-        ).rejects.toMatchObject(storeError);
+        ).rejects.toMatchObject(storeError());
       });
     });
   });

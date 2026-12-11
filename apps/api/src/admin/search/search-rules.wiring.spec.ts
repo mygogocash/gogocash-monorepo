@@ -5,6 +5,8 @@ import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
 
 import { Offer } from 'src/offer/schemas/offer.schema';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
 
 import { AdminModule } from '../admin.module';
 import { SearchBoostRule } from './schemas/boost-rule.schema';
@@ -13,6 +15,7 @@ import {
   SEARCH_RULES_PORT_PROVIDER,
 } from './search-rules.mongo.adapter';
 import { SearchRulesPort } from './search-rules.port';
+import { PostgresSearchRulesAdapter } from './search-rules.postgres.adapter';
 import { SearchService } from './search.service';
 import { FakeRulesStore } from './testing/fake-search-rules-store';
 
@@ -73,6 +76,39 @@ describe("the search rules port's wiring (#6402 Part 25b)", () => {
   it('provides the port by its MongoDB adapter', async () => {
     const { port } = await wired();
     expect(port).toBeInstanceOf(MongoSearchRulesAdapter);
+  });
+
+  it('switches to PostgresSearchRulesAdapter when DATA_STORE=postgres and fails closed without pool', async () => {
+    const savedDataStore = process.env.DATA_STORE;
+    const savedPostgresUrl = process.env.POSTGRES_URL;
+    try {
+      process.env.DATA_STORE = 'postgres';
+      process.env.POSTGRES_URL =
+        'postgresql://user:pass@localhost:5432/db?sslmode=require';
+      const pgModule = await Test.createTestingModule({
+        providers: [
+          SEARCH_RULES_PORT_PROVIDER,
+          { provide: POSTGRES_POOL, useValue: { query: jest.fn() } },
+        ],
+      }).compile();
+      expect(pgModule.get(SearchRulesPort)).toBeInstanceOf(
+        PostgresSearchRulesAdapter,
+      );
+
+      await expect(
+        Test.createTestingModule({
+          providers: [
+            SEARCH_RULES_PORT_PROVIDER,
+            { provide: POSTGRES_POOL, useValue: null },
+          ],
+        }).compile(),
+      ).rejects.toThrow(POSTGRES_POOL_MISSING_MESSAGE);
+    } finally {
+      if (savedDataStore === undefined) delete process.env.DATA_STORE;
+      else process.env.DATA_STORE = savedDataStore;
+      if (savedPostgresUrl === undefined) delete process.env.POSTGRES_URL;
+      else process.env.POSTGRES_URL = savedPostgresUrl;
+    }
   });
 
   it.each([

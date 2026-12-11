@@ -1,18 +1,26 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { InjectModel, getModelToken } from '@nestjs/mongoose';
 import type { ClientSession, Model, QueryFilter, Types } from 'mongoose';
+import type { Pool } from 'pg';
+
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
+import { PostgresCatalogProductsAdapter } from './catalog-products.postgres.adapter';
 
 import {
   mongoCaseInsensitiveRegex,
   mongoEq,
   mongoFilter,
   mongoSetUpdate,
+  requireObjectId,
 } from 'src/common/mongo-query';
 
 import {
   CatalogProductsPort,
   type AdminProductsQuery,
   type CatalogProductRow,
+  type InventoryReservationItem,
   type NewCatalogProduct,
   type ProductUpdateAtVersion,
   type PublishedProductByIdQuery,
@@ -149,6 +157,163 @@ export class MongoCatalogProductsAdapter extends CatalogProductsPort {
     return Boolean(existing);
   }
 
+  async reserveInventoryItem(item: InventoryReservationItem): Promise<boolean> {
+    const now = new Date();
+    const variantResult = await this.productModel
+      .updateOne(this.availableVariantFilter(now, item), {
+        $inc: { 'variants.$.reserved_quantity': item.quantity },
+      })
+      .exec();
+    if (variantResult.modifiedCount > 0) return true;
+
+    const defaultResult = await this.productModel
+      .updateOne(this.availableDefaultSkuFilter(now, item), {
+        $inc: { reserved_quantity: item.quantity },
+      })
+      .exec();
+    return defaultResult.modifiedCount > 0;
+  }
+
+  async commitReservedInventoryItem(
+    item: InventoryReservationItem,
+  ): Promise<void> {
+    const variantResult = await this.productModel
+      .updateOne(
+        { _id: item.product_id, 'variants.sku': item.variant_sku },
+        {
+          $inc: {
+            'variants.$.inventory_quantity': -item.quantity,
+            'variants.$.reserved_quantity': -item.quantity,
+          },
+        },
+      )
+      .exec();
+    if (variantResult.modifiedCount > 0) return;
+
+    await this.productModel
+      .updateOne(
+        { _id: item.product_id, default_sku: item.variant_sku },
+        {
+          $inc: {
+            inventory_quantity: -item.quantity,
+            reserved_quantity: -item.quantity,
+          },
+        },
+      )
+      .exec();
+  }
+
+  async releaseReservedInventoryItem(
+    item: InventoryReservationItem,
+  ): Promise<void> {
+    const variantResult = await this.productModel
+      .updateOne(
+        { _id: item.product_id, 'variants.sku': item.variant_sku },
+        { $inc: { 'variants.$.reserved_quantity': -item.quantity } },
+      )
+      .exec();
+    if (variantResult.modifiedCount > 0) return;
+
+    await this.productModel
+      .updateOne(
+        { _id: item.product_id, default_sku: item.variant_sku },
+        { $inc: { reserved_quantity: -item.quantity } },
+      )
+      .exec();
+  }
+
+  async restoreCommittedInventoryItem(
+    item: InventoryReservationItem,
+  ): Promise<void> {
+    const variantResult = await this.productModel
+      .updateOne(
+        { _id: item.product_id, 'variants.sku': item.variant_sku },
+        { $inc: { 'variants.$.inventory_quantity': item.quantity } },
+      )
+      .exec();
+    if (variantResult.modifiedCount > 0) return;
+
+    await this.productModel
+      .updateOne(
+        { _id: item.product_id, default_sku: item.variant_sku },
+        { $inc: { inventory_quantity: item.quantity } },
+      )
+      .exec();
+  }
+
+  private availableVariantFilter(
+    now: Date,
+    item: InventoryReservationItem,
+  ): QueryFilter<CatalogProduct> {
+    return {
+      ...mongoFilter(
+        this.publishedProductFilter(now, {
+          _id: requireObjectId(String(item.product_id), 'product id'),
+          variants: { $elemMatch: { sku: item.variant_sku, active: true } },
+        }),
+      ),
+      $expr: {
+        $gte: [
+          {
+            $let: {
+              vars: {
+                variant: {
+                  $first: {
+                    $filter: {
+                      input: '$variants',
+                      as: 'variant',
+                      cond: {
+                        $and: [
+                          { $eq: ['$$variant.sku', item.variant_sku] },
+                          { $eq: ['$$variant.active', true] },
+                        ],
+                      },
+                    },
+                  },
+                },
+              },
+              in: {
+                $subtract: [
+                  { $ifNull: ['$$variant.inventory_quantity', 0] },
+                  { $ifNull: ['$$variant.reserved_quantity', 0] },
+                ],
+              },
+            },
+          },
+          item.quantity,
+        ],
+      },
+    } as QueryFilter<CatalogProduct>;
+  }
+
+  private availableDefaultSkuFilter(
+    now: Date,
+    item: InventoryReservationItem,
+  ): QueryFilter<CatalogProduct> {
+    return {
+      ...mongoFilter(
+        this.publishedProductFilter(now, {
+          _id: requireObjectId(String(item.product_id), 'product id'),
+          default_sku: item.variant_sku,
+          variants: {
+            $not: { $elemMatch: { sku: item.variant_sku, active: true } },
+          },
+        }),
+      ),
+      $expr: {
+        $gte: [
+          {
+            $subtract: [
+              { $ifNull: ['$inventory_quantity', 0] },
+              { $ifNull: ['$reserved_quantity', 0] },
+            ],
+          },
+          item.quantity,
+        ],
+      },
+    } as QueryFilter<CatalogProduct>;
+  }
+
   /** Published, and inside its schedule at `now` (moved from CatalogService). */
   private publishedProductFilter(
     now: Date,
@@ -175,8 +340,26 @@ export class MongoCatalogProductsAdapter extends CatalogProductsPort {
   }
 }
 
-/** Registers the MongoDB adapter as `CatalogProductsPort`. */
+/** Registers `CatalogProductsPort` for the active data store. */
 export const CATALOG_PRODUCTS_PORT_PROVIDER: Provider = {
   provide: CatalogProductsPort,
-  useClass: MongoCatalogProductsAdapter,
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(CatalogProduct.name), optional: true },
+  ],
+  useFactory: (
+    pool: Pool | null | undefined,
+    productModel: Model<CatalogProduct> | undefined,
+  ): CatalogProductsPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      return new PostgresCatalogProductsAdapter(pool);
+    }
+    if (!productModel) {
+      throw new Error(
+        'CatalogProduct model is required when DATA_STORE is mongo.',
+      );
+    }
+    return new MongoCatalogProductsAdapter(productModel);
+  },
 };

@@ -18,6 +18,7 @@ export type GoGoTrackMerchant = {
   domains: string[];
   cashbackRate?: string;
   affiliateNetwork?: string;
+  logoUrl?: string;
 };
 
 type MerchantApi = {
@@ -107,11 +108,15 @@ export function mapGoGoTrackMerchants(data: unknown): GoGoTrackMerchant[] {
       const cashbackRate = asString(
         pick(record, "cashback_rate", "cashbackRate"),
       );
+      const logoUrl = asString(pick(record, "logo_url", "logoUrl"));
       if (cashbackRate) {
         merchant.cashbackRate = cashbackRate;
       }
       if (affiliateNetwork) {
         merchant.affiliateNetwork = affiliateNetwork;
+      }
+      if (logoUrl) {
+        merchant.logoUrl = logoUrl;
       }
       return merchant;
     })

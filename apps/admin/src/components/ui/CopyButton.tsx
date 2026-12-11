@@ -3,6 +3,8 @@
 import React, { useCallback } from "react";
 import toast from "react-hot-toast";
 
+import { isClassicSkinOn, SKIN_COPY } from "@/redesign/classicSkin";
+
 export default function CopyButton({
   value,
   label,
@@ -31,13 +33,21 @@ export default function CopyButton({
 
   if (!text.trim()) return null;
 
+  const name = title ?? (label ? label : "Copy to clipboard");
+  const skin = isClassicSkinOn();
+  const look = skin
+    ? `${SKIN_COPY.base} ${label ? SKIN_COPY.text : SKIN_COPY.icon}`
+    : `ml-1.5 inline-flex items-center rounded text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-700 dark:hover:text-gray-300 ${
+        label ? "gap-1 px-1.5 py-0.5 text-xs font-medium" : "p-0.5"
+      }`;
   return (
     <button
       onClick={handleCopy}
-      title={title ?? (label ? label : "Copy to clipboard")}
-      className={`ml-1.5 inline-flex items-center rounded text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-700 dark:hover:text-gray-300 ${
-        label ? "gap-1 px-1.5 py-0.5 text-xs font-medium" : "p-0.5"
-      }`}
+      title={name}
+      // The classic skin names the icon-only button as the kit's copy does;
+      // a title alone is not announced by every screen reader.
+      aria-label={skin && !label ? name : undefined}
+      className={look}
     >
       <svg
         xmlns="http://www.w3.org/2000/svg"

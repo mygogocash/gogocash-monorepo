@@ -27,6 +27,8 @@ export type TelegramMemberContractHarness = {
   brokenPort(): TelegramMemberPort;
   reset(): Promise<void>;
   seed(rows: readonly TelegramMemberSeed[]): Promise<void>;
+  /** Expected error shape thrown by `brokenPort()`. Defaults to `{ name: 'MongoServerError' }`. */
+  readonly brokenErrorMatch?: Record<string, unknown>;
 };
 
 const id = (n: number) =>
@@ -146,7 +148,9 @@ export function describeTelegramMemberPortContract(
     it('propagates the store error', async () => {
       await expect(
         harness.brokenPort().findMemberForLogin({ email: 'tg@example.com' }),
-      ).rejects.toMatchObject({ name: 'MongoServerError' });
+      ).rejects.toMatchObject(
+        harness.brokenErrorMatch ?? { name: 'MongoServerError' },
+      );
     });
   });
 }

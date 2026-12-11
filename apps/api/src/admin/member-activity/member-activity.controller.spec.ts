@@ -198,6 +198,10 @@ describe('MemberActivityController (#3477)', () => {
       // Each type reads page x limit rows, so the page is bounded too.
       ['a page past 1000', { page: '1001' }],
       ['an unknown type', { type: 'withdrawal_paid,bank_details' }],
+      [
+        'more types than the 24 defined activity types',
+        { type: Array.from({ length: 25 }, () => 'gogopass_renewal') },
+      ],
       ['a datetime instead of a day', { from: '2026-10-01T00:00:00Z' }],
       ['an over-long search', { search: 'x'.repeat(101) }],
       ['an array search', { search: ['a', 'b'] }],
@@ -209,7 +213,11 @@ describe('MemberActivityController (#3477)', () => {
     it('accepts one or more types, a day range, a search and paging', async () => {
       await expect(
         validate({
-          type: ['withdrawal_paid', 'reward,invite_reward'],
+          type: [
+            'withdrawal_paid',
+            'reward,invite_reward',
+            'gogopass_initial,gogopass_refund',
+          ],
           from: '2026-10-01',
           to: '2026-10-31',
           search: 'Lazada',
@@ -218,7 +226,13 @@ describe('MemberActivityController (#3477)', () => {
         }),
       ).resolves.toEqual(
         expect.objectContaining({
-          type: ['withdrawal_paid', 'reward', 'invite_reward'],
+          type: [
+            'withdrawal_paid',
+            'reward',
+            'invite_reward',
+            'gogopass_initial',
+            'gogopass_refund',
+          ],
           from: '2026-10-01',
           to: '2026-10-31',
           search: 'Lazada',

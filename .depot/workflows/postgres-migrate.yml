@@ -1,0 +1,228 @@
+name: Neon Postgres Migrations
+
+# Guarded Neon PostgreSQL 19 migration workflow for apps/api/src/data-access/postgres/migrations.
+#
+#   push -> preview     : automatically applies pending migrations to Neon preview
+#                         using POSTGRES_PREVIEW_MIGRATE_URL (unpooled owner URI).
+#   push -> production  : dry-run drift gate only — NEVER auto-mutates production
+#                         DDL. Fails loudly if any migration is pending, changed,
+#                         or missing, and prints the exact workflow_dispatch apply
+#                         command with --confirm-target.
+#   workflow_dispatch   : main-only manual dry-run or guarded apply (production
+#                         apply requires exact confirm_target=<host>/<database>).
+#
+# Never triggered by pull_request so database owner credentials stay unreachable
+# from PR branches.
+
+on:
+  push:
+    branches:
+      - preview
+      - production
+    paths:
+      - "apps/api/src/data-access/postgres/migrations/**"
+      - "apps/api/scripts/postgres-migrate.ts"
+      - "apps/api/src/data-access/postgres/migrate-cli.ts"
+      - "apps/api/src/data-access/postgres/migration-runner.ts"
+      - ".depot/workflows/postgres-migrate.yml"
+  workflow_dispatch:
+    inputs:
+      lane:
+        description: "Target Neon lane (preview or production)"
+        required: true
+        default: preview
+        type: choice
+        options:
+          - preview
+          - production
+      mode:
+        description: "dry-run checks status only; apply runs pending SQL files"
+        required: true
+        default: dry-run
+        type: choice
+        options:
+          - dry-run
+          - apply
+      confirm_target:
+        description: "Required for apply: exact <host>/<database> reported by dry-run"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: postgres-migrate-${{ github.event_name == 'workflow_dispatch' && inputs.lane || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    name: Neon Postgres migrations (${{ github.event_name == 'workflow_dispatch' && inputs.lane || github.ref_name }})
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+          package-manager-cache: false
+      - name: Hidden code (before anything executes)
+        run: node scripts/check-hidden-code.mjs
+
+      - name: Resolve migration lane and action
+        id: resolve
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_LANE: ${{ inputs.lane }}
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_CONFIRM_TARGET: ${{ inputs.confirm_target }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if [ "$REF_NAME" != "main" ]; then
+              echo "::error::Manual Neon migrations must run from 'main', not '${REF_NAME}'."
+              exit 1
+            fi
+            lane="$INPUT_LANE"
+            mode="$INPUT_MODE"
+            confirm_target="$INPUT_CONFIRM_TARGET"
+            case "$lane" in
+              preview|production) ;;
+              *)
+                echo "::error::Unsupported lane: ${lane}"
+                exit 1
+                ;;
+            esac
+            case "$mode" in
+              dry-run|apply) ;;
+              *)
+                echo "::error::Unsupported mode: ${mode}"
+                exit 1
+                ;;
+            esac
+            if [ "$mode" = "apply" ]; then
+              if [ -z "$confirm_target" ] || ! printf '%s' "$confirm_target" | grep -Eq '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$'; then
+                echo "::error::Manual apply requires confirm_target=<host>/<database> matching the dry-run output."
+                exit 1
+              fi
+            fi
+          else
+            lane="$REF_NAME"
+            confirm_target=""
+            if [ "$lane" = "preview" ]; then
+              mode="apply"
+            elif [ "$lane" = "production" ]; then
+              # Never auto-mutate production DDL on push; verify zero drift instead.
+              mode="dry-run"
+            else
+              echo "::error::Unsupported push branch for Neon migrations: ${lane}"
+              exit 1
+            fi
+          fi
+          {
+            echo "lane=${lane}"
+            echo "mode=${mode}"
+            echo "confirm_target=${confirm_target}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Neon migration plan: lane=${lane} mode=${mode}"
+
+      - uses: ./.depot/actions/setup-node-monorepo
+
+      - name: Run Neon Postgres migrations
+        env:
+          DOTENV_CONFIG_QUIET: "true"
+          EVENT_NAME: ${{ github.event_name }}
+          LANE: ${{ steps.resolve.outputs.lane }}
+          MODE: ${{ steps.resolve.outputs.mode }}
+          CONFIRM_TARGET: ${{ steps.resolve.outputs.confirm_target }}
+          POSTGRES_PREVIEW_MIGRATE_URL: ${{ secrets.POSTGRES_PREVIEW_MIGRATE_URL }}
+          POSTGRES_PRODUCTION_MIGRATE_URL: ${{ secrets.POSTGRES_PRODUCTION_MIGRATE_URL }}
+        run: |
+          set -euo pipefail
+          if [ "$LANE" = "production" ]; then
+            export POSTGRES_MIGRATE_URL="${POSTGRES_PRODUCTION_MIGRATE_URL:-}"
+            secret_name="POSTGRES_PRODUCTION_MIGRATE_URL"
+          elif [ "$LANE" = "preview" ]; then
+            export POSTGRES_MIGRATE_URL="${POSTGRES_PREVIEW_MIGRATE_URL:-}"
+            secret_name="POSTGRES_PREVIEW_MIGRATE_URL"
+          else
+            echo "::error::Unsupported lane: ${LANE}"
+            exit 1
+          fi
+          if [ -z "${POSTGRES_MIGRATE_URL:-}" ]; then
+            echo "::error::Missing Depot secret ${secret_name} (unpooled Neon owner URI scoped to postgres-migrate.yml)."
+            exit 1
+          fi
+
+          if [ "$LANE" = "production" ]; then
+            export NODE_ENV="production"
+            export POSTGRES_PRODUCTION_ENABLED="1"
+          else
+            export NODE_ENV="staging"
+          fi
+
+          dry_out="${RUNNER_TEMP}/pg-migrate-dry.json"
+          npm run pg:migrate:dry -w gogocash-api --silent > "$dry_out"
+          cat "$dry_out"
+
+          target="$(jq -r '.target // empty' "$dry_out")"
+          pending="$(jq -r '.counts.pending // 0' "$dry_out")"
+          applied="$(jq -r '.counts.applied // 0' "$dry_out")"
+          changed="$(jq -r '.counts.changed // 0' "$dry_out")"
+          missing="$(jq -r '.counts.missing // 0' "$dry_out")"
+
+          {
+            echo "## Neon Postgres migrations (${LANE})"
+            echo "- Mode: \`${MODE}\`"
+            echo "- Target: \`${target:-unknown}\`"
+            echo "- Dry-run counts: applied=${applied}, pending=${pending}, changed=${changed}, missing=${missing}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$changed" -ne 0 ] || [ "$missing" -ne 0 ]; then
+            echo "::error::Migration integrity failure on ${target}: changed=${changed} missing=${missing}"
+            exit 1
+          fi
+
+          if [ "$MODE" = "dry-run" ]; then
+            if [ "$EVENT_NAME" = "push" ] && [ "$LANE" = "production" ] && [ "$pending" -gt 0 ]; then
+              echo "::error::Production Neon (${target}) has ${pending} pending migration(s). Apply deliberately via: depot ci dispatch --repo mygogocash/gogocash-monorepo --workflow postgres-migrate.yml --ref main --input lane=production --input mode=apply --input confirm_target=${target}"
+              exit 1
+            fi
+            echo "Dry-run completed on ${target} (pending=${pending})."
+            exit 0
+          fi
+
+          if [ "$pending" -eq 0 ]; then
+            echo "No pending migrations on ${target}; database is already up to date."
+            exit 0
+          fi
+
+          if [ "$EVENT_NAME" = "push" ] && [ "$LANE" = "preview" ]; then
+            effective_target="$target"
+          else
+            effective_target="$CONFIRM_TARGET"
+          fi
+
+          if [ -z "$effective_target" ] || [ "$effective_target" != "$target" ]; then
+            echo "::error::Refused apply: confirm_target '${effective_target:-none}' does not match resolved target '${target}'."
+            exit 1
+          fi
+
+          apply_out="${RUNNER_TEMP}/pg-migrate-apply.json"
+          npm run pg:migrate -w gogocash-api --silent -- --apply "--confirm-target=${effective_target}" > "$apply_out"
+          cat "$apply_out"
+
+          verify_out="${RUNNER_TEMP}/pg-migrate-verify.json"
+          npm run pg:migrate:dry -w gogocash-api --silent > "$verify_out"
+          verify_pending="$(jq -r '.counts.pending // 1' "$verify_out")"
+          verify_changed="$(jq -r '.counts.changed // 1' "$verify_out")"
+          verify_missing="$(jq -r '.counts.missing // 1' "$verify_out")"
+          if [ "$verify_pending" -ne 0 ] || [ "$verify_changed" -ne 0 ] || [ "$verify_missing" -ne 0 ]; then
+            echo "::error::Post-apply verification failed on ${target}: pending=${verify_pending} changed=${verify_changed} missing=${verify_missing}"
+            exit 1
+          fi
+          echo "- Post-apply verification: PASS (pending=0, changed=0, missing=0)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Neon Postgres migrations applied and verified on ${target}."

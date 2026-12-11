@@ -1657,6 +1657,71 @@ class ApiClient {
     });
   }
 
+  async getAdminAccessRequests(
+    status: "pending" | "approved" | "rejected" | "all" = "pending",
+    limit = 50,
+    token?: string,
+  ): Promise<{
+    items: Array<{
+      id: string;
+      email: string;
+      displayName: string | null;
+      purpose: string;
+      requestedRole: string;
+      requestedMarkets: string[];
+      status: "pending" | "approved" | "rejected";
+      reviewNote: string | null;
+      reviewedAt: string | null;
+      reviewedByLabel: string | null;
+      grantedRole: string | null;
+      grantedScopeKind: string | null;
+      createdAt: string;
+      updatedAt: string;
+    }>;
+  }> {
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const qs = new URLSearchParams({ status, limit: String(limit) });
+    return this.request(`/admin/access-requests?${qs.toString()}`, {
+      method: "GET",
+      headers,
+    });
+  }
+
+  async approveAdminAccessRequest(
+    id: string,
+    payload: { role: string; scope?: AdminGeoScope; note?: string },
+    token?: string,
+  ) {
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return this.request(
+      `/admin/access-requests/${encodeURIComponent(id)}/approve`,
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify(payload),
+      },
+    );
+  }
+
+  async rejectAdminAccessRequest(
+    id: string,
+    payload: { note?: string },
+    token?: string,
+  ) {
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return this.request(
+      `/admin/access-requests/${encodeURIComponent(id)}/reject`,
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify(payload),
+      },
+    );
+  }
+
   async getAdminRegions(token?: string): Promise<AdminRegionRecord[]> {
     const headers: Record<string, string> = {};
     if (token) headers.Authorization = `Bearer ${token}`;

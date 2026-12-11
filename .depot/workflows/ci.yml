@@ -96,6 +96,7 @@ jobs:
           # while GraphQL lists the same files; CI then 403s as "Resource not
           # accessible by integration" and skips every product job).
           fetch-depth: 2
+          persist-credentials: false
       # Hidden code FIRST (#2785). Every job below runs `npm ci` and then tools
       # that execute config files; the September 2026 payload ran on these
       # runners the moment knip loaded apps/admin/postcss.config.js, and hung
@@ -306,6 +307,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.depot/actions/setup-node-monorepo
       # swc build skips typechecking, so tsc must run separately (the cfe33e63 lesson).
       - run: npx tsc -p apps/api/tsconfig.json --noEmit
@@ -318,6 +321,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.depot/actions/setup-node-monorepo
       - run: npm run lint:ci -w gogocash-api
 
@@ -339,6 +344,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.depot/actions/setup-node-monorepo
       # test:ci, never plain test: it carries the same coverage flags and #853 OOM
       # guards as test:cov, with 4 workers on this 4-vCPU runner (test keeps 2).
@@ -371,6 +378,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.depot/actions/setup-node-monorepo
       # test:ci, never plain test: it carries the same coverage flags and #853 OOM
       # guards as test:cov, with 4 workers on this 4-vCPU runner (test keeps 2).
@@ -403,6 +412,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.depot/actions/setup-node-monorepo
       # test:ci, never plain test: it carries the same coverage flags and #853 OOM
       # guards as test:cov, with 4 workers on this 4-vCPU runner (test keeps 2).
@@ -454,6 +465,8 @@ jobs:
             fi
           done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.depot/actions/setup-node-monorepo
       - name: Download every shard's coverage and file lists
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -479,6 +492,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.depot/actions/setup-node-monorepo
       - run: npm run typecheck -w @gogocash/mobile
       # oxlint (#7420 Part 3). lint:ci caps the warnings; the plain lint
@@ -531,6 +546,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.depot/actions/setup-node-monorepo
       - run: npx turbo run typecheck --filter=gogocash-admin
 
@@ -542,6 +559,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.depot/actions/setup-node-monorepo
       - run: npm run lint:ci -w gogocash-admin
 
@@ -556,6 +575,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.depot/actions/setup-node-monorepo
       # test:coverage covers the unit AND render projects (plain `test` does not).
       - run: npm run test:coverage -w gogocash-admin
@@ -568,6 +589,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.depot/actions/setup-node-monorepo
       - run: npm run test -w @gogocash/gototrack-mcp
       - run: npm run test -w @gogocash/admin-mcp
@@ -590,14 +613,23 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.depot/actions/setup-node-monorepo
       - run: npm run typecheck -w @gogocash/analytics-schema
       - run: npm run test -w @gogocash/analytics-schema
       - run: npm run typecheck -w @gogocash/brand-shell
       - run: npm run test -w @gogocash/brand-shell
+      - run: npm run typecheck -w @gogocash/contracts
+      - run: npm run test -w @gogocash/contracts
+      - run: npm run typecheck -w @gogocash/api-container
+      - run: npm run test -w @gogocash/api-container
+      - run: npm run typecheck -w @gogocash/customer-web-worker
+      - run: npm run test -w @gogocash/customer-web-worker
+      - run: node scripts/worker-deploy-gate.mjs --pre-deploy
       # oxlint for every package that has a lint:ci script (#7420 Part 3), in
       # one npm call: it exits non-zero when any one of them fails.
-      - run: npm run lint:ci -w @gogocash/admin-mcp -w @gogocash/analytics-schema -w @gogocash/brand-shell -w @gogocash/contracts -w @gogocash/customer-web-worker -w @gogocash/gototrack-mcp
+      - run: npm run lint:ci -w @gogocash/admin-mcp -w @gogocash/analytics-schema -w @gogocash/api-container -w @gogocash/brand-shell -w @gogocash/contracts -w @gogocash/customer-web-worker -w @gogocash/gototrack-mcp
 
   # #953 Phase 6 — explicit GoGoTrack receipt. Full api/app coverage already
   # exercises most of these files, but the named scripts are what preflight
@@ -614,6 +646,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.depot/actions/setup-node-monorepo
       - run: npm run test:gototrack -w @gogocash/mobile
       - run: npm run test:gototrack:api -w @gogocash/mobile
@@ -628,6 +662,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "26.5.1"
@@ -655,6 +691,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "26.5.1"
@@ -676,6 +714,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.depot/actions/setup-node-monorepo
       - run: npm run test:delivery-scripts
       # The card-delivery skill's closeout, gate, ship and card-check scripts and its
@@ -709,6 +749,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.depot/actions/setup-node-monorepo
       - run: npm run test:api-test-shards
 
@@ -720,6 +762,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "26.5.1"
@@ -738,6 +782,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: ./.depot/actions/setup-node-monorepo
       - run: npm run knip
       - run: npm run test:dependency-hygiene
@@ -756,6 +802,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # NO setup-node / npm ci on purpose. `gitleaks dir .` walks the whole
       # filesystem; over an installed node_modules that trips on dependency
       # test-fixtures (68 false positives). A clean checkout scans only tracked
@@ -797,6 +845,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "26.5.1"
@@ -855,6 +904,7 @@ jobs:
           # The wrapper diffs origin/main...HEAD, which needs the merge base; a
           # shallow clone makes it exit 2 with no report.
           fetch-depth: 0
+          persist-credentials: false
       - uses: ./.depot/actions/setup-node-monorepo
       # Stryker's incremental files, per pull request (by number: one branch
       # name can be the prefix of another): a push that leaves the changed
@@ -916,6 +966,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "26.5.1"

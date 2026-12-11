@@ -1,6 +1,12 @@
 import { Injectable, type Provider } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { InjectModel, getModelToken } from '@nestjs/mongoose';
 import type { Model, Types } from 'mongoose';
+import type { Pool } from 'pg';
+
+import { resolveDataStoreConfig } from 'src/config/data-store.config';
+import { POSTGRES_POOL } from 'src/data-access/data-access.module';
+import { POSTGRES_POOL_MISSING_MESSAGE } from 'src/data-access/transaction.mongo.adapter';
+import { PostgresCommerceCartAdapter } from './commerce-cart.postgres.adapter';
 
 import { ACTIVE_CART_INDEX } from './cart-active-index.migration';
 import {
@@ -156,6 +162,13 @@ export class MongoCommerceCartAdapter extends CommerceCartPort {
       .exec()) as CartRow | null;
   }
 
+  async markActiveConverted(userId: string): Promise<void> {
+    await this.cartModel.updateMany(
+      { user_id: userId, status: 'active' },
+      { status: 'converted' },
+    );
+  }
+
   /** The member's active cart, lean; null when there is none. */
   private async findActive(userId: string): Promise<CartRow | null> {
     return (await this.cartModel
@@ -165,8 +178,24 @@ export class MongoCommerceCartAdapter extends CommerceCartPort {
   }
 }
 
-/** Registers the MongoDB adapter as `CommerceCartPort`. */
+/** Registers `CommerceCartPort` for the active data store. */
 export const COMMERCE_CART_PORT_PROVIDER: Provider = {
   provide: CommerceCartPort,
-  useClass: MongoCommerceCartAdapter,
+  inject: [
+    { token: POSTGRES_POOL, optional: true },
+    { token: getModelToken(Cart.name), optional: true },
+  ],
+  useFactory: (
+    pool: Pool | null | undefined,
+    cartModel: Model<Cart> | undefined,
+  ): CommerceCartPort => {
+    if (resolveDataStoreConfig(process.env).store === 'postgres') {
+      if (!pool) throw new Error(POSTGRES_POOL_MISSING_MESSAGE);
+      return new PostgresCommerceCartAdapter(pool);
+    }
+    if (!cartModel) {
+      throw new Error('Cart model is required when DATA_STORE is mongo.');
+    }
+    return new MongoCommerceCartAdapter(cartModel);
+  },
 };

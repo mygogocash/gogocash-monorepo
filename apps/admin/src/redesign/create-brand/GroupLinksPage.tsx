@@ -293,7 +293,7 @@ function GroupLinksTool({
   const historyColumns: DataTableColumn<BrandGroupingRecord>[] = [
     {
       key: "when",
-      header: "When",
+      header: "Date",
       width: "112px",
       cell: (record) => <DateTimeCell value={record.applied_at} />,
     },
@@ -305,7 +305,7 @@ function GroupLinksTool({
     },
     {
       key: "by",
-      header: "By",
+      header: "Applied by",
       width: "minmax(0, 1fr)",
       cell: (record) => <TextCell>{record.applied_by.label}</TextCell>,
     },

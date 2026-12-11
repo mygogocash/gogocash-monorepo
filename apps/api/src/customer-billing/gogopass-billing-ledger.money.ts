@@ -71,3 +71,35 @@ export function toMinorUnits(amount: number, currency: string): number | null {
   if (!Number.isSafeInteger(minor)) return null;
   return amount < 0 && minor !== 0 ? -minor : minor;
 }
+
+/**
+ * #4069 S1d (founder Option A, 11 Dec 2026): integer minor units to normal
+ * major units with ISO currency code, cut (truncated toward zero, never
+ * rounded) to 2 decimals. Refunds keep their negative sign.
+ *
+ * - 0-decimal currencies (JPY, VND, KRW): integer major units as-is.
+ * - 2-decimal currencies (THB, USD, SGD): exact `priceMinor / 100`.
+ * - 3-decimal currencies (KWD, BHD, OMR): third digit is cut toward zero
+ *   (`Math.trunc(priceMinor / 10) / 100`), never rounded.
+ * Returns null for non-integer input or an invalid/missing currency code.
+ */
+export function minorToMajorCut2(
+  priceMinor: unknown,
+  currency: unknown,
+): { amount: number; currency: string } | null {
+  if (typeof priceMinor !== 'number' || !Number.isSafeInteger(priceMinor)) {
+    return null;
+  }
+  const code = normalizeCurrencyCode(currency);
+  if (!code) return null;
+  const exponent = currencyExponent(code);
+  let amount: number;
+  if (exponent === 0) {
+    amount = priceMinor;
+  } else if (exponent === 2) {
+    amount = priceMinor / 100;
+  } else {
+    amount = Math.trunc(priceMinor / 10) / 100;
+  }
+  return { amount: Object.is(amount, -0) ? 0 : amount, currency: code };
+}

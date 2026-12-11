@@ -32,7 +32,6 @@
     "react-dom",
     "@nestjs/common",
     "@nestjs/core",
-    "@prisma/client",
     "reflect-metadata",
     "rxjs",
     "@fullcalendar/list",
@@ -210,6 +209,14 @@
       ]
     },
     "packages/admin-mcp": {
+      "entry": [
+        "src/worker.ts"
+      ],
+      "project": [
+        "src/**/*.ts"
+      ]
+    },
+    "packages/api-container": {
       "entry": [
         "src/worker.ts"
       ],

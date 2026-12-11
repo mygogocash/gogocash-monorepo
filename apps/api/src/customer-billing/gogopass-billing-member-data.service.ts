@@ -7,6 +7,7 @@ import type {
 import { isGoGoPassBillingLedgerEnabled } from './gogopass-billing-ledger.service';
 import {
   GoGoPassBillingMemberDataPort,
+  type GoGoPassBillingActivityFilter,
   type GoGoPassBillingMemberRowsKey,
 } from './gogopass-billing-member-data.port';
 
@@ -211,6 +212,34 @@ export class GoGoPassBillingMemberDataService {
     const rows = await this.ledger.memberRowsOldestFirst(member);
     return {
       goGoPassBilling: rows.map(toExportRow),
+    };
+  }
+
+  /**
+   * #4069 S1d: one bounded slice of a member's GoGoPass billing rows for the
+   * admin Activity timeline, newest first. Applies the same three member read
+   * rules (anonymized or unknown accounts read empty with zero ledger queries).
+   */
+  async activityEventsForMember(
+    userId: Types.ObjectId | null,
+    query: GoGoPassBillingActivityFilter & { limit: number },
+  ): Promise<{ rows: GoGoPassBillingMemberRow[]; total: number }> {
+    if (!userId || !query.eventTypes.length || query.limit < 1) {
+      return { rows: [], total: 0 };
+    }
+    const member = await this.memberRows(userId);
+    if (!member) return { rows: [], total: 0 };
+    const { limit, ...filter } = query;
+    const [rawRows, total] = await Promise.all([
+      this.ledger.memberActivityRows(member, filter, limit),
+      this.ledger.countMemberActivityRows(member, filter),
+    ]);
+    return {
+      rows: rawRows.flatMap((row) => {
+        const memberRow = toMemberRow(row);
+        return memberRow ? [memberRow] : [];
+      }),
+      total,
     };
   }
 

@@ -59,6 +59,15 @@ export type HarnessRoute = {
 };
 
 /**
+ * The design mix every harness run builds with: every piece through `all`,
+ * plus the pieces a route turns on only when named (`isAdminDesignMixNamed`),
+ * which `all` leaves on the classic page. `edit-quest` is named so the
+ * redesigned Edit quest is measured while `all` (preview) keeps the classic
+ * editor until its last step lands.
+ */
+export const HARNESS_DESIGN_MIX = "all,edit-quest";
+
+/**
  * Redesign folders whose side panel no URL here opens, and why. The routes pin
  * fails when a folder starts drawing a DetailPanel without an opener or an
  * entry here.
@@ -136,12 +145,24 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
   },
   // Inbox
   {
+    route: "/inbox",
+    url: "/inbox",
+    heading: "Inbox overview",
+    pieces: ["section-overview"],
+  },
+  {
     route: "/customer-inbox",
     url: "/customer-inbox",
     heading: "Customer inbox",
     pieces: ["customer-inbox"],
   },
   // Money
+  {
+    route: "/money",
+    url: "/money",
+    heading: "Money overview",
+    pieces: ["section-overview"],
+  },
   {
     route: "/withdraw",
     url: "/withdraw",
@@ -206,6 +227,35 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     panel: { name: /^Review claim for order /, folder: "missing" },
   },
   {
+    route: "/conversion/unclaimed",
+    url: "/conversion/unclaimed",
+    heading: "Unclaimed orders",
+    pieces: ["unclaimed"],
+    stacked: "Unclaimed orders",
+    panel: { name: /^Attach unclaimed order /, folder: "unclaimed" },
+  },
+  {
+    route: "/conversion/shop-orders-watch",
+    url: "/conversion/shop-orders-watch",
+    heading: "Shop orders watch",
+    pieces: ["shop-orders-watch"],
+    stacked: "Runs",
+  },
+  {
+    route: "/conversion/test-orders",
+    url: "/conversion/test-orders",
+    heading: "Test orders",
+    pieces: ["test-orders"],
+    stacked: "Test orders",
+    panel: { name: /^Set result of the test order at /, folder: "test-orders" },
+  },
+  {
+    route: "/conversion/add",
+    url: "/conversion/add",
+    heading: "Add conversion",
+    pieces: ["add-conversion"],
+  },
+  {
     route: "/conversion/untagged",
     url: "/conversion/untagged",
     heading: "Untagged orders",
@@ -251,6 +301,16 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     route: "/users",
     url: "/users",
     heading: "GoGoCash users",
+    pieces: ["frame"],
+  },
+  {
+    // Deletion requests (founder, 10 Dec 2026): a redesign page with no
+    // classic version, so it switches only the frame around it, as `/users`.
+    // Its table opts into stacked cards; `stacked` is left off because the
+    // check reads the piece's folder, and this page is not a piece.
+    route: "/users/deletion-requests",
+    url: "/users/deletion-requests",
+    heading: "Deletion requests",
     pieces: ["frame"],
   },
   {
@@ -432,6 +492,13 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     panel: { name: /^View /, folder: "coupons" },
   },
   {
+    route: "/coupon/[couponId]/insight",
+    url: "/coupon/cp1/insight",
+    heading: "Coupon insight",
+    pieces: ["coupon-insight"],
+    stacked: "Confirmed redemptions",
+  },
+  {
     route: "/coupon/withdraw-fee",
     url: "/coupon/withdraw-fee",
     heading: "Withdraw fee coupons",
@@ -504,6 +571,13 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/quest/create",
     heading: "Create quest",
     pieces: ["create-quest"],
+  },
+  {
+    // Turned on by name only (`HARNESS_DESIGN_MIX`), not through `all`.
+    route: "/quest/[questId]/edit",
+    url: "/quest/q_open_2026_06/edit",
+    heading: "Edit quest",
+    pieces: ["edit-quest"],
   },
   {
     route: "/quest/tasks",
@@ -780,6 +854,14 @@ export const WIDTH_HARNESS_ROUTES: readonly HarnessRoute[] = [
     url: "/accept-invite",
     heading: "Accept invite",
     pieces: ["auth"],
+    signedOut: true,
+    outsideFrame: true,
+  },
+  {
+    route: "/request-access",
+    url: "/request-access",
+    heading: "Request admin access",
+    pieces: [],
     signedOut: true,
     outsideFrame: true,
   },
