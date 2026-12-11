@@ -11,6 +11,7 @@ import {
 import ModalWithdraw from "./ModalWithdraw";
 import PayoutAccountNameCopy from "./PayoutAccountNameCopy";
 import WithdrawAmountCell from "./WithdrawAmountCell";
+import { withdrawCardFacts } from "./withdrawCardFacts";
 import {
   formatWithdrawAmount,
   sumPendingTransfersByCurrency,
@@ -418,19 +419,7 @@ export default function WithdrawTable() {
             </span>
           }
           facts={[
-            {
-              label: "Amount / transfer",
-              value: <WithdrawAmountCell row={list} />,
-            },
-            {
-              label: "Method",
-              value:
-                list.method === "web3"
-                  ? list.address || "N/A"
-                  : [list.bank_name, list.account_number]
-                      .filter(Boolean)
-                      .join(" · ") || "N/A",
-            },
+            ...withdrawCardFacts(list),
             { label: "Market", value: marketCellLabel(list.market) },
             {
               label: "Created",
