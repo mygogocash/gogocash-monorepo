@@ -152,11 +152,22 @@ describe("#3670 s3c-1b Part 2 — web LINE support rule and origin check", () =>
       ),
     ).toBe(true);
 
-    // Alias hosts must return false so web LINE hides on them (T6).
+    expect(
+      isWebLineProofOrigin(
+        "https://preview.gogocash.co/profile/phone",
+        "https://preview.gogocash.co",
+      ),
+    ).toBe(true);
+
+    // Alias hosts, unset EXPO_PUBLIC_FRONTEND_URL, scheme/port mismatches, and
+    // non-canonical preview hosts must all fail closed (T6).
     for (const [href, frontendUrl] of [
+      ["https://app.gogocash.co/profile/phone", ""],
+      ["https://gogocash.co/profile/phone", ""],
       ["https://gogocash.co/profile/phone", "https://gogocash.co"],
       ["https://www.gogocash.co/profile/phone", "https://gogocash.co"],
       ["https://beta.gogocash.co/profile/phone", "https://gogocash.co"],
+      ["https://beta.gogocash.co/profile/phone", "https://beta.gogocash.co"],
       [
         "https://staging.gogocash.co/profile/phone",
         "https://app-staging.gogocash.co",
@@ -165,10 +176,26 @@ describe("#3670 s3c-1b Part 2 — web LINE support rule and origin check", () =>
         "https://gogocash-app-web.up.railway.app/profile/phone",
         "https://app.gogocash.co",
       ],
+      [
+        "https://gogocash-customer-web.mygogocash.workers.dev/profile/phone",
+        "https://app.gogocash.co",
+      ],
+      ["http://app.gogocash.co/profile/phone", "https://app.gogocash.co"],
+      [
+        "https://app.gogocash.co:8443/profile/phone",
+        "https://app.gogocash.co",
+      ],
+      [
+        "https://preview.gogocash.co/profile/phone",
+        "https://app-staging.gogocash.co",
+      ],
       ["", "https://app.gogocash.co"],
       ["not-a-url", "https://app.gogocash.co"],
     ] as const) {
-      expect(isWebLineProofOrigin(href, frontendUrl)).toBe(false);
+      expect(
+        isWebLineProofOrigin(href, frontendUrl),
+        `${href} vs ${frontendUrl}`,
+      ).toBe(false);
     }
   });
 

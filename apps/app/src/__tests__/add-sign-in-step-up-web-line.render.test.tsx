@@ -20,6 +20,10 @@ const mocks = vi.hoisted(() => ({
     _id: string;
     access_token: string;
   } | null,
+  storedSession: { _id: "member-1", access_token: "backend-jwt" } as {
+    _id: string;
+    access_token: string;
+  } | null,
   fetchImpl: vi.fn(),
 }));
 
@@ -40,7 +44,7 @@ vi.mock("@mobile/auth/useMobileSessionSnapshot", () => ({
 }));
 vi.mock("@mobile/auth/sharedSessionStore", () => ({
   getSharedSessionStore: async () => ({
-    getSession: async () => mocks.session,
+    getSession: async () => mocks.storedSession,
   }),
 }));
 vi.mock("@mobile/config/env", () => ({
@@ -140,6 +144,7 @@ const originalUserAgent = window.navigator.userAgent;
 beforeEach(() => {
   dropHeldLineProof();
   mocks.session = { _id: "member-1", access_token: "backend-jwt" };
+  mocks.storedSession = { _id: "member-1", access_token: "backend-jwt" };
   mocks.isLineProofConfigured.mockReset().mockReturnValue(true);
   mocks.isWebLineProofOrigin.mockReset().mockReturnValue(true);
   mocks.beginLineProofConfirm
@@ -347,5 +352,169 @@ describe("useAddSignInStepUp web LINE (#3670 s3c-1b Part 2)", () => {
 
     expect(await screen.findByTestId("step-up-support")).toBeTruthy();
     expect(screen.queryByTestId("step-up-opening-line")).toBeNull();
+  });
+
+  it("double-tap before commit invokes beginLineProofConfirm at most once", async () => {
+    const { requestProof } = renderHost();
+
+    act(() => {
+      void requestProof({
+        again: false,
+        purpose: "phone_add",
+        support: false,
+        webLine: DEFAULT_WEB_LINE,
+      });
+    });
+
+    const button = await screen.findByTestId("step-up-method-line");
+    await settle();
+    await act(async () => {
+      fireEvent.click(button);
+      fireEvent.click(button);
+    });
+
+    expect(await screen.findByTestId("step-up-opening-line")).toBeTruthy();
+    expect(mocks.beginLineProofConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it("again: true -> Opening LINE renders no red error alert banner", async () => {
+    const { requestProof } = renderHost();
+
+    act(() => {
+      void requestProof({
+        again: true,
+        purpose: "phone_add",
+        support: false,
+        webLine: DEFAULT_WEB_LINE,
+      });
+    });
+
+    await screen.findByTestId("step-up-method-line");
+    expect(
+      screen.getByText(
+        "Your last confirmation has expired. Confirm it's you again.",
+      ),
+    ).toBeTruthy();
+
+    await press("step-up-method-line");
+    expect(await screen.findByTestId("step-up-opening-line")).toBeTruthy();
+    expect(
+      screen.queryByText(
+        "Your last confirmation has expired. Confirm it's you again.",
+      ),
+    ).toBeNull();
+  });
+
+  it("live store account switch drops held proof and refuses to release previous account's proof", async () => {
+    const { requestProof } = renderHost();
+    const member1Scope = resolveMobileSessionAccountScope(
+      resolveMobileSessionIdentity(mocks.session),
+    )!;
+    holdLineProof(
+      { addId: "phone-add", ownerScope: member1Scope, purpose: "phone_add" },
+      "member1-proof",
+    );
+
+    // Cross-tab account switch: stored session is now member-2 before snapshot updates.
+    mocks.storedSession = { _id: "member-2", access_token: "other-jwt" };
+
+    act(() => {
+      void requestProof({
+        again: false,
+        purpose: "phone_add",
+        support: false,
+        webLine: DEFAULT_WEB_LINE,
+      });
+    });
+
+    // Must not resolve with member1-proof; opens sheet which fails closed via liveSession().
+    expect(await screen.findByTestId("step-up-load-failed")).toBeTruthy();
+    expect(mocks.beginLineProofConfirm).not.toHaveBeenCalled();
+  });
+
+  it("held proof for another purpose or support: true does not skip the sheet", async () => {
+    const { requestProof } = renderHost();
+    const ownerScope = resolveMobileSessionAccountScope(
+      resolveMobileSessionIdentity(mocks.session),
+    )!;
+    holdLineProof(
+      { addId: "phone-add", ownerScope, purpose: "social_link" },
+      "wrong-purpose-proof",
+    );
+
+    act(() => {
+      void requestProof({
+        again: false,
+        purpose: "phone_add",
+        support: false,
+        webLine: DEFAULT_WEB_LINE,
+      });
+    });
+    await screen.findByTestId("step-up-method-line");
+
+    holdLineProof(
+      { addId: "phone-add", ownerScope, purpose: "phone_add" },
+      "support-proof",
+    );
+    act(() => {
+      void requestProof({
+        again: false,
+        purpose: "phone_add",
+        support: true,
+        webLine: DEFAULT_WEB_LINE,
+      });
+    });
+    expect(await screen.findByTestId("step-up-support")).toBeTruthy();
+  });
+
+  it("mid-flow account switch before tapping Confirm with LINE blocks beginLineProofConfirm", async () => {
+    const { requestProof } = renderHost();
+
+    act(() => {
+      void requestProof({
+        again: false,
+        purpose: "phone_add",
+        support: false,
+        webLine: DEFAULT_WEB_LINE,
+      });
+    });
+    await screen.findByTestId("step-up-method-line");
+
+    // Account changes before the member taps Confirm with LINE.
+    mocks.storedSession = { _id: "member-2", access_token: "other-jwt" };
+    await press("step-up-method-line");
+
+    expect(mocks.beginLineProofConfirm).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("step-up-opening-line")).toBeNull();
+  });
+
+  it("hostile returnPath in LINE in-app browser breakout is sanitized to default safe path on same origin", async () => {
+    setUserAgent(
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1 Line/14.20.0",
+    );
+    const { requestProof } = renderHost();
+
+    act(() => {
+      void requestProof({
+        again: false,
+        purpose: "phone_add",
+        support: false,
+        webLine: {
+          addId: "phone-add",
+          returnPath: "https://evil.example/phish",
+        },
+      });
+    });
+
+    await screen.findByTestId("step-up-open-in-browser");
+    await press("step-up-open-in-browser");
+
+    expect(mocks.openUrlInExternalBrowser).toHaveBeenCalledTimes(1);
+    const [targetUrl] = mocks.openUrlInExternalBrowser.mock.calls[0] as [
+      string,
+      ...unknown[],
+    ];
+    expect(targetUrl).not.toContain("evil.example");
+    expect(targetUrl.endsWith("/profile/info")).toBe(true);
   });
 });

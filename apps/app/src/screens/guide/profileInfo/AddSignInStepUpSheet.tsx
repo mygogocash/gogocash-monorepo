@@ -122,6 +122,9 @@ export function AddSignInStepUpSheet({
   const closedRef = useRef(false);
   // Set while a call runs: a second tap in the same frame starts nothing.
   const inFlightRef = useRef(false);
+  // Set once web LINE begins leaving the page: never unlocks so a rapid second
+  // tap before React commits `stage = "openingLine"` cannot restart the flow.
+  const redirectingRef = useRef(false);
 
   useEffect(() => {
     if (request.support) return;
@@ -159,7 +162,7 @@ export function AddSignInStepUpSheet({
     name: Pending,
     action: () => Promise<StepUpOutcome>,
   ): Promise<StepUpOutcome> => {
-    if (inFlightRef.current) {
+    if (inFlightRef.current || redirectingRef.current) {
       // Starts nothing; the cancelled outcome leaves every caller's state as it is.
       return { cancelled: true, message: "", ok: false };
     }
@@ -167,16 +170,25 @@ export function AddSignInStepUpSheet({
     setPending(name);
     setAlert(null);
     let outcome: StepUpOutcome;
+    let redirecting = false;
     try {
       outcome = await action();
+      redirecting = outcome.ok && outcome.redirecting === true;
+      if (redirecting) {
+        redirectingRef.current = true;
+      }
     } finally {
-      inFlightRef.current = false;
+      if (!redirecting) {
+        inFlightRef.current = false;
+      }
     }
-    setPending(null);
+    if (!redirecting) {
+      setPending(null);
+    }
     // The member closed the sheet while this ran: the outcome goes nowhere.
     if (closedRef.current) return outcome;
     if (outcome.ok) {
-      if (outcome.redirecting) {
+      if (redirecting) {
         setStage("openingLine");
         return outcome;
       }
@@ -354,7 +366,7 @@ export function AddSignInStepUpSheet({
           {tc(STEP_UP_BODY_COPY[request.purpose])}
         </GText>
       ) : null}
-      {request.again && stage !== "support" ? (
+      {request.again && stage !== "support" && stage !== "openingLine" ? (
         <FieldAlert text={tc(COPY.stepUpAgain)} />
       ) : null}
       {stage === "loading" ? (

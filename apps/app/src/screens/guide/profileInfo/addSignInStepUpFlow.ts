@@ -231,6 +231,9 @@ export function createAddSignInStepUpFlow(
   let phoneIdToken = "";
   // #3670: LINE is the only way the sheet shows now (set by loadMethods).
   let onlyLine = false;
+  // #3670 s3c-1b: once web LINE starts leaving the page, a second call must
+  // never restart beginLineProofConfirm (which clears the pending marker).
+  let lineRedirecting = false;
 
   /**
    * #3670: where LINE is the member's only way, a LINE attempt that a new tap
@@ -426,6 +429,9 @@ export function createAddSignInStepUpFlow(
     },
 
     async confirmWithLine() {
+      if (lineRedirecting) {
+        return { ok: true, redirecting: true };
+      }
       try {
         // The account first: LINE's login never opens for another one.
         await liveSession();
@@ -452,6 +458,7 @@ export function createAddSignInStepUpFlow(
         // #3670 s3c-1b: on the web, `beginLineProofConfirm` leaves the page for
         // LINE via `LineLoginRedirectStartedError`. This is not an error.
         if (error instanceof LineLoginRedirectStartedError) {
+          lineRedirecting = true;
           return { ok: true, redirecting: true };
         }
         if (error instanceof LineProofStartError) {

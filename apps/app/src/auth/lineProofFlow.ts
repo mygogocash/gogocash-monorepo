@@ -6,7 +6,7 @@ import {
   type AddSignInPurpose,
 } from "@mobile/auth/addSignInProof";
 import {
-  resolveLineLoginOrigin,
+  getConfiguredFrontendOrigin,
   shouldRedirectToCanonicalWebOrigin,
 } from "@mobile/auth/canonicalWebOrigin";
 import {
@@ -117,11 +117,23 @@ export function isLineProofReturn(
   );
 }
 
+const KNOWN_WEB_ALIAS_HOSTS = new Set([
+  "gogocash.co",
+  "www.gogocash.co",
+  "beta.gogocash.co",
+  "staging.gogocash.co",
+]);
+const RAILWAY_ALIAS_SUFFIX = ".up.railway.app";
+
 export function isWebLineProofOrigin(
   currentHref: string,
-  frontendUrl?: string,
+  frontendUrl = process.env.EXPO_PUBLIC_FRONTEND_URL?.trim() ?? "",
 ): boolean {
   if (!currentHref) {
+    return false;
+  }
+  const configuredOrigin = getConfiguredFrontendOrigin(frontendUrl);
+  if (!configuredOrigin) {
     return false;
   }
   let currentUrl: URL;
@@ -133,23 +145,28 @@ export function isWebLineProofOrigin(
   if (currentUrl.protocol !== "http:" && currentUrl.protocol !== "https:") {
     return false;
   }
-  // Probe the callback route so apex / www / beta / staging / railway aliases
-  // resolve to the registered LIFF return origin even from non-auth paths.
-  const callbackProbe = new URL(
+  const host = currentUrl.hostname.toLowerCase();
+  if (
+    KNOWN_WEB_ALIAS_HOSTS.has(host) ||
+    host.endsWith(RAILWAY_ALIAS_SUFFIX)
+  ) {
+    return false;
+  }
+  // Compute the expected LIFF return origin from the configured frontend
+  // origin by probing the callback route (so apex gogocash.co resolves to
+  // app.gogocash.co). Any mismatch fails closed (T6).
+  const configuredProbe = new URL(
     LINE_AUTH_CALLBACK_PATH,
-    currentUrl.origin,
+    configuredOrigin,
   ).toString();
-  const returnOrigin =
-    frontendUrl !== undefined
-      ? (() => {
-          const target = shouldRedirectToCanonicalWebOrigin(
-            callbackProbe,
-            frontendUrl,
-          );
-          return target ? new URL(target).origin : currentUrl.origin;
-        })()
-      : resolveLineLoginOrigin(callbackProbe);
-  return returnOrigin === currentUrl.origin;
+  const canonicalTarget = shouldRedirectToCanonicalWebOrigin(
+    configuredProbe,
+    frontendUrl,
+  );
+  const expectedReturnOrigin = canonicalTarget
+    ? new URL(canonicalTarget).origin
+    : configuredOrigin;
+  return currentUrl.origin === expectedReturnOrigin;
 }
 
 export class LineProofStartError extends Error {

@@ -53,7 +53,9 @@ describe("the proof modules write nothing they should not", () => {
       "Back to profile",
       STEP_UP_ERROR_COPY.FRESH_SIGN_IN_REQUIRED,
       STEP_UP_ERROR_COPY.AUTH_SERVICE_UNAVAILABLE,
+      STEP_UP_ERROR_COPY.SESSION_REAUTH_REQUIRED,
       STEP_UP_ERROR_COPY.SIGN_IN_MISMATCH,
+      STEP_UP_ERROR_COPY.TERMS_REACCEPTANCE_REQUIRED,
       // The generic words for a trip with no known purpose.
       STEP_UP_BODY_COPY.social_link,
       STEP_UP_SUPPORT_COPY.social_link,

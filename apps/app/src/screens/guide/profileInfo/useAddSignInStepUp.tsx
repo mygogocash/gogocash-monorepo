@@ -23,7 +23,6 @@ import {
   type StepUpMethodSupportContext,
   type StepUpProofRequest,
 } from "@mobile/auth/addSignInProof";
-import { resolveLineLoginOrigin } from "@mobile/auth/canonicalWebOrigin";
 import { isLineProofConfigured } from "@mobile/auth/lineLogin";
 import { isLineInAppBrowser } from "@mobile/auth/lineMiniApp";
 import {
@@ -38,6 +37,7 @@ import {
   LINE_PROOF_DEFAULT_RETURN_PATH,
 } from "@mobile/auth/lineWebProof";
 import { sanitizeCallbackPath } from "@mobile/auth/routeGuard";
+import { hasUsableMobileSessionToken } from "@mobile/auth/sessionValidity";
 import {
   isMiniPayRuntime,
   signMiniPayReauthMessage,
@@ -123,20 +123,39 @@ function stepUpActionsFor(
     webLineProofConfigured: Platform.OS === "web" && isLineProofConfigured(),
     webLineRequestAllowed: Boolean(webLine && ownerScope),
   };
+  const canBreakoutLine = isWebLineExternalBrowserBreakout({
+    ...supportContext,
+    lineInAppBrowser: isLineInAppBrowser(userAgent),
+  });
   return {
     email,
     openLineInExternalBrowser:
-      Platform.OS === "web" && webLine
+      canBreakoutLine && webLine
         ? () => {
             if (!currentHref) return Promise.resolve(false);
-            const safePath = sanitizeCallbackPath(
-              webLine.returnPath,
-              LINE_PROOF_DEFAULT_RETURN_PATH,
-            );
-            const origin = resolveLineLoginOrigin(currentHref);
-            return openUrlInExternalBrowser(`${origin}${safePath}`, {
-              userAgent,
-            });
+            try {
+              const currentUrl = new URL(currentHref);
+              if (
+                currentUrl.protocol !== "https:" &&
+                currentUrl.protocol !== "http:"
+              ) {
+                return Promise.resolve(false);
+              }
+              const safePath = sanitizeCallbackPath(
+                webLine.returnPath,
+                LINE_PROOF_DEFAULT_RETURN_PATH,
+              );
+              const target = new URL(safePath, currentUrl.origin);
+              if (
+                target.origin !== currentUrl.origin ||
+                (target.protocol !== "https:" && target.protocol !== "http:")
+              ) {
+                return Promise.resolve(false);
+              }
+              return openUrlInExternalBrowser(target.toString(), { userAgent });
+            } catch {
+              return Promise.resolve(false);
+            }
           }
         : undefined,
     phone,
@@ -149,11 +168,7 @@ function stepUpActionsFor(
       return createAddSignInStepUpFlow({
         accountDataSource: env.accountDataSource,
         apiUrl: env.apiUrl,
-        canOpenLineInExternalBrowser: () =>
-          isWebLineExternalBrowserBreakout({
-            ...supportContext,
-            lineInAppBrowser: isLineInAppBrowser(userAgent),
-          }),
+        canOpenLineInExternalBrowser: () => canBreakoutLine,
         confirmSms: async (confirmation, code, options) =>
           (await loadFirebasePhoneAuth()).confirmPhoneOtp(
             confirmation,
@@ -234,6 +249,21 @@ export function useAddSignInStepUp(): {
   const session = useMobileSessionSnapshot();
   const sessionRef = useRef(session);
   sessionRef.current = session;
+  const currentOwnerScope = resolveMobileSessionAccountScope(
+    resolveMobileSessionIdentity(session),
+  );
+  const prevOwnerScopeRef = useRef<string | null>(currentOwnerScope);
+  // T15: drop any held web-LINE proof whenever the signed-in account changes
+  // or signs out (including cross-tab / in-place session changes).
+  useEffect(() => {
+    if (
+      prevOwnerScopeRef.current !== null &&
+      prevOwnerScopeRef.current !== currentOwnerScope
+    ) {
+      dropHeldLineProof();
+    }
+    prevOwnerScopeRef.current = currentOwnerScope;
+  }, [currentOwnerScope]);
   const [open, setOpen] = useState<
     | { key: number; kind: "proof"; request: StepUpProofRequest }
     | { key: number; kind: "telegramAgain" }
@@ -267,42 +297,79 @@ export function useAddSignInStepUp(): {
     (request) => {
       // A second request closes the first.
       closeLive();
-      // #3670 s3c-1b: on web, a matching proof already held in memory from a
-      // LINE proof redirect skips the sheet — unless the server asked again
-      // (spent/expired), in which case drop the stale held proof first.
-      if (
-        Platform.OS === "web" &&
-        request.webLine &&
-        !request.support &&
-        isLineWebProofPurpose(request.purpose)
-      ) {
-        const ownerScope = resolveMobileSessionAccountScope(
-          resolveMobileSessionIdentity(sessionRef.current),
-        );
-        if (ownerScope) {
-          const key = {
-            addId: request.webLine.addId,
-            ownerScope,
-            purpose: request.purpose,
-          };
-          if (request.again) {
-            if (getHeldLineProof(key)) {
-              dropHeldLineProof();
-            }
-          } else {
-            const held = getHeldLineProof(key);
-            if (held) {
-              return Promise.resolve(held);
-            }
-          }
-        }
-      }
       if (Platform.OS === "web") void loadWebFacebookAuth();
       return new Promise<string | null>((resolve) => {
         lastKeyRef.current += 1;
-        liveKeyRef.current = lastKeyRef.current;
+        const requestKey = lastKeyRef.current;
+        liveKeyRef.current = requestKey;
         resolveRef.current = resolve;
-        setOpen({ key: lastKeyRef.current, kind: "proof", request });
+
+        // #3670 s3c-1b: on web, verify the live session store before reusing
+        // a held proof (never trust a potentially stale snapshot ref). A
+        // matching usable proof skips the sheet unless `again` or `support`
+        // was requested, in which case drop the stale held proof first.
+        const webLine = request.webLine;
+        if (
+          Platform.OS === "web" &&
+          webLine &&
+          isLineWebProofPurpose(request.purpose)
+        ) {
+          const purpose = request.purpose;
+          void getSharedSessionStore()
+            .then((store) => (store ? store.getSession() : null))
+            .then((liveSession) => {
+              if (requestKey !== liveKeyRef.current) return;
+              const liveIdentity = resolveMobileSessionIdentity(liveSession);
+              const liveScope = resolveMobileSessionAccountScope(liveIdentity);
+              const snapshotScope = resolveMobileSessionAccountScope(
+                resolveMobileSessionIdentity(sessionRef.current),
+              );
+              const usable = Boolean(
+                liveSession &&
+                  liveScope &&
+                  hasUsableMobileSessionToken(
+                    liveSession,
+                    getMobileEnv().accountDataSource,
+                  ),
+              );
+              if (
+                !usable ||
+                (snapshotScope && snapshotScope !== liveScope)
+              ) {
+                dropHeldLineProof();
+                setOpen({ key: requestKey, kind: "proof", request });
+                return;
+              }
+              const key = {
+                addId: webLine.addId,
+                ownerScope: liveScope!,
+                purpose,
+              };
+              if (request.again || request.support) {
+                if (getHeldLineProof(key)) {
+                  dropHeldLineProof();
+                }
+                setOpen({ key: requestKey, kind: "proof", request });
+                return;
+              }
+              const held = getHeldLineProof(key);
+              if (held) {
+                const pendingResolve = resolveRef.current;
+                resolveRef.current = null;
+                pendingResolve?.(held);
+                return;
+              }
+              setOpen({ key: requestKey, kind: "proof", request });
+            })
+            .catch(() => {
+              if (requestKey !== liveKeyRef.current) return;
+              dropHeldLineProof();
+              setOpen({ key: requestKey, kind: "proof", request });
+            });
+          return;
+        }
+
+        setOpen({ key: requestKey, kind: "proof", request });
       });
     },
     [closeLive],
