@@ -1,5 +1,6 @@
 import type { Types } from 'mongoose';
 
+import type { InviterRow } from './referral-chain';
 import type { ReferralMemberStep } from './referral-member-step';
 
 export interface ReconcileVisitCandidate {
@@ -44,9 +45,25 @@ export abstract class ReferralReconcilePort {
 
   abstract resolveCode(code: string): Promise<string | null>;
 
-  abstract readReferredBy(userId: string): Promise<string | null>;
+  /**
+   * One hop of the loop guard's walk: `_id`, `referred_by` and the merge
+   * pointer, as stored, or null when there is no such member. A member with
+   * no inviter still has a row, and the pointer must come back raw: without
+   * it a loop through a merged account reads as clear (#4336 L3).
+   */
+  abstract readInviterLink(userId: string): Promise<InviterRow | null>;
 
   abstract setInviterIfUnset(
+    friendId: Types.ObjectId,
+    inviterId: string,
+  ): Promise<boolean>;
+
+  /**
+   * The loop guard's take-back: clears `referred_by` only while it still
+   * names `inviterId`, so it never removes an inviter somebody else
+   * recorded (#2608). True when it cleared one.
+   */
+  abstract clearInviterIfStill(
     friendId: Types.ObjectId,
     inviterId: string,
   ): Promise<boolean>;

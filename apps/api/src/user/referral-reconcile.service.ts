@@ -139,24 +139,36 @@ export async function executeReferralReconcile(
       }),
       findById: (id) => ({
         select: () => ({
-          lean: () => ({
-            exec: async () => {
-              const referredBy = await port.readReferredBy(String(id));
-              return referredBy === null
-                ? null
-                : { _id: id, referred_by: referredBy };
-            },
-          }),
+          lean: () => ({ exec: () => port.readInviterLink(String(id)) }),
         }),
       }),
+      // `recordInviterIfUnset` sends two shapes: the write and, when the
+      // re-walk finds a loop, the take-back. Any other shape is refused
+      // rather than read as one of them.
       updateOne: async (filter, update) => {
         const friendId = filter._id as Types.ObjectId;
-        const inviterId = String(
-          (update.$set as { referred_by?: unknown } | undefined)?.referred_by ??
-            '',
-        );
-        const modified = await port.setInviterIfUnset(friendId, inviterId);
-        return { modifiedCount: modified ? 1 : 0 };
+        const set = update.$set as { referred_by?: unknown } | undefined;
+        const unset = update.$unset as Record<string, unknown> | undefined;
+        if (!unset && typeof set?.referred_by === 'string') {
+          const modified = await port.setInviterIfUnset(
+            friendId,
+            set.referred_by,
+          );
+          return { modifiedCount: modified ? 1 : 0 };
+        }
+        if (
+          !set &&
+          unset &&
+          'referred_by' in unset &&
+          typeof filter.referred_by === 'string'
+        ) {
+          const cleared = await port.clearInviterIfStill(
+            friendId,
+            filter.referred_by,
+          );
+          return { modifiedCount: cleared ? 1 : 0 };
+        }
+        throw new Error('Unsupported member update in the referral repair');
       },
     },
     visitModel: {

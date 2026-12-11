@@ -15,6 +15,7 @@ import { withSessionTimeZone } from 'src/test-support/session-time-zone';
 
 import { PostgresReferralReconcileAdapter } from './referral-reconcile.postgres.adapter';
 import { describeReferralReconcilePortContract } from './referral-reconcile.port.contract';
+import { executeReferralReconcile } from './referral-reconcile.service';
 
 const skipReason = postgresTestSkipReason();
 const describePostgres = skipReason === null ? describe : describe.skip;
@@ -68,13 +69,14 @@ describePostgres('PostgresReferralReconcileAdapter on PostgreSQL', () => {
     port: () => adapter,
     seedUser: async (user) => {
       await pool.query(
-        `INSERT INTO "${schema}".users (id, id_firebase, referral_code, referred_by, verified_phone_e164, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6)`,
+        `INSERT INTO "${schema}".users (id, id_firebase, referral_code, referred_by, merged_into_user_id, verified_phone_e164, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
         [
           user._id.toHexString(),
           user.id_firebase ?? `fb-${user._id.toHexString()}`,
           user.referral_code ?? null,
           user.referred_by ?? null,
+          user.merged_into_user_id ?? null,
           user.verified_phone_e164 ?? null,
           user.createdAt ?? null,
         ],
@@ -181,7 +183,107 @@ describePostgres('PostgresReferralReconcileAdapter on PostgreSQL', () => {
 
   it('surfaces errors from broken views instead of swallowing them', async () => {
     await expect(
-      brokenAdapter.readReferredBy(new Types.ObjectId().toHexString()),
+      brokenAdapter.readInviterLink(new Types.ObjectId().toHexString()),
     ).rejects.toThrow();
+  });
+
+  /*
+   * The nightly repair end to end on this adapter (#2608, #4336 L3). The
+   * loop guard's walk and take-back run through the port-backed member
+   * model in `executeReferralReconcile`, so they are proven here, not with
+   * a Mongoose model.
+   */
+  describe('executeReferralReconcile', () => {
+    const JOINED = new Date('2026-11-05T03:00:00.000Z');
+
+    /** A friend who opened the inviter's link before joining, still uncredited. */
+    async function seedUncreditedFriend(): Promise<{
+      friend: string;
+      inviter: string;
+    }> {
+      const friend = new Types.ObjectId().toHexString();
+      const inviter = new Types.ObjectId().toHexString();
+      const visit = new Types.ObjectId().toHexString();
+      await pool.query(
+        `INSERT INTO "${schema}".users (id, id_firebase, referral_code, created_at)
+         VALUES ($1, $2, 'K7M2QX', $5), ($3, $4, NULL, $5)`,
+        [inviter, `fb-${inviter}`, friend, `fb-${friend}`, JOINED],
+      );
+      await pool.query(
+        `INSERT INTO "${schema}".referralvisits
+           (id, view_id, converted_user_id, converted_at, referral_code, device,
+            first_seen_at, last_seen_at, consent_granted, steps_reached, trail)
+         VALUES ($1, $2, $3, $4, 'K7M2QX', 'web', $5, $5, TRUE, '{}', '[]'::jsonb)`,
+        [
+          visit,
+          `view-${visit}`,
+          friend,
+          JOINED,
+          new Date('2026-11-05T02:00:00.000Z'),
+        ],
+      );
+      return { friend, inviter };
+    }
+
+    async function referredBy(id: string): Promise<string | null> {
+      const res = await pool.query<{ referred_by: string | null }>(
+        `SELECT referred_by FROM "${schema}".users WHERE id = $1`,
+        [id],
+      );
+      return res.rows[0]?.referred_by ?? null;
+    }
+
+    it('refuses a route whose inviter chain reaches the friend through a merged account', async () => {
+      const { friend, inviter } = await seedUncreditedFriend();
+      const closed = new Types.ObjectId().toHexString();
+      await pool.query(
+        `INSERT INTO "${schema}".users (id, id_firebase, merged_into_user_id)
+         VALUES ($1, $2, $3)`,
+        [closed, `fb-${closed}`, friend],
+      );
+      await pool.query(
+        `UPDATE "${schema}".users SET referred_by = $2 WHERE id = $1`,
+        [inviter, closed],
+      );
+
+      const { credited } = await executeReferralReconcile(adapter, {
+        apply: true,
+      });
+
+      expect(credited).toMatchObject({ credited: 0, referralCycle: 1 });
+      expect(await referredBy(friend)).toBeNull();
+    });
+
+    it('takes back the inviter it wrote when a write beside it closed a loop', async () => {
+      const { friend, inviter } = await seedUncreditedFriend();
+      await pool.query(`
+        CREATE OR REPLACE FUNCTION "${schema}".close_referral_loop()
+        RETURNS trigger LANGUAGE plpgsql AS $fn$
+        BEGIN
+          UPDATE "${schema}".users SET referred_by = NEW.id
+          WHERE id = NEW.referred_by;
+          RETURN NULL;
+        END
+        $fn$`);
+      await pool.query(`
+        CREATE TRIGGER close_referral_loop
+        AFTER UPDATE OF referred_by ON "${schema}".users
+        FOR EACH ROW
+        WHEN (NEW.id = '${friend}' AND NEW.referred_by = '${inviter}')
+        EXECUTE FUNCTION "${schema}".close_referral_loop()`);
+      try {
+        const { credited } = await executeReferralReconcile(adapter, {
+          apply: true,
+        });
+
+        expect(credited).toMatchObject({ credited: 0, referralCycle: 1 });
+        expect(await referredBy(friend)).toBeNull();
+        expect(await referredBy(inviter)).toBe(friend);
+      } finally {
+        await pool.query(
+          `DROP TRIGGER IF EXISTS close_referral_loop ON "${schema}".users`,
+        );
+      }
+    });
   });
 });

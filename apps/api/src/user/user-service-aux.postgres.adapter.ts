@@ -6,19 +6,27 @@ import { DuplicateKeyError } from 'src/data-access/duplicate-key.error';
 import { resolveInviterRewardSettings } from 'src/point/referral-reward-settings';
 import { buildReferralAttributionRepairedOutboxDoc } from 'src/quest-task-engine/referral-phone-verified-recovery';
 
-import { type MergeLinkRow, storedObjectId } from './merged-account';
+import { type MergeLinkRow } from './merged-account';
 import {
   empty,
   isPostgresUniqueViolation,
   join,
+  PG_INVITER_LINK_COLUMNS,
+  pgInviterLink,
+  type PgInviterLinkRow,
   pgSql,
+  pgStoredMergePointer,
   pgTable,
   raw,
   toObjectIdHex,
   type UserPgPrisma,
   utcCol,
 } from './pg-sql';
-import { inviterChainReaches } from './referral-chain';
+import {
+  type InviterRow,
+  inviterChainReaches,
+  referredByReader,
+} from './referral-chain';
 import { REFERRAL_CLAIM_METHODS } from './referral-claim';
 import { type CreditReferralClaimInput } from './referral-claim-settle';
 import {
@@ -515,27 +523,34 @@ export class PostgresUserServiceAuxAdapter extends UserServiceAuxPort {
   }
 
   async readReferredBy(userId: string): Promise<unknown> {
-    const hex = toObjectIdHex(userId);
-    if (!hex) return null;
-    const rows = await this.prisma.$queryRaw<
-      Array<{ referred_by: string | null }>
-    >(
-      pgSql`SELECT referred_by FROM ${this.usersTable} WHERE id = ${hex} LIMIT 1`,
-    );
-    return rows[0]?.referred_by ?? null;
+    return this.referredByReader()(userId);
   }
 
+  /**
+   * The shared walk reader, as the MongoDB adapter builds it: each hop reads
+   * `referred_by` and the merge pointer, so an inviter that was merged reads
+   * as the account it became (#4336 L3). A plain `referred_by` read made a
+   * loop through a merged account look clear.
+   */
   referredByReader(): (userId: string) => Promise<unknown> {
-    const cache = new Map<string, Promise<unknown>>();
-    return (userId: string) => {
-      const key = userId.trim().toLowerCase();
-      let pending = cache.get(key);
-      if (!pending) {
-        pending = this.readReferredBy(userId);
-        cache.set(key, pending);
-      }
-      return pending;
-    };
+    return referredByReader({
+      findById: (id) => ({
+        select: () => ({
+          lean: () => ({ exec: () => this.readInviterLinkRow(id) }),
+        }),
+      }),
+    });
+  }
+
+  private async readInviterLinkRow(id: unknown): Promise<InviterRow | null> {
+    const hex = toObjectIdHex(id);
+    if (!hex) return null;
+    const rows = await this.prisma.$queryRaw<PgInviterLinkRow[]>(
+      pgSql`SELECT ${PG_INVITER_LINK_COLUMNS}
+            FROM ${this.usersTable}
+            WHERE id = ${hex} LIMIT 1`,
+    );
+    return rows[0] ? pgInviterLink(rows[0]) : null;
   }
 
   async rawMergeLinkLoader(
@@ -544,42 +559,14 @@ export class PostgresUserServiceAuxAdapter extends UserServiceAuxPort {
     const hex = toObjectIdHex(userId);
     if (!hex) return null;
     const rows = await this.prisma.$queryRaw<
-      Array<{
-        id: string;
-        merged_into_user_id: string | null;
-        merged_into_user_id_raw: unknown;
-        stored_null_keys: string[] | null;
-      }>
+      Array<Omit<PgInviterLinkRow, 'referred_by'>>
     >(
       pgSql`SELECT id, merged_into_user_id, merged_into_user_id_raw, stored_null_keys
             FROM ${this.usersTable}
             WHERE id = ${hex} LIMIT 1`,
     );
     const row = rows[0];
-    if (!row) return null;
-    if (
-      row.merged_into_user_id_raw !== null &&
-      row.merged_into_user_id_raw !== undefined
-    ) {
-      return {
-        _id: row.id,
-        merged_into_user_id: row.merged_into_user_id_raw,
-      };
-    }
-    if (
-      Array.isArray(row.stored_null_keys) &&
-      row.stored_null_keys.includes('merged_into_user_id')
-    ) {
-      return {
-        _id: row.id,
-        merged_into_user_id: null,
-      };
-    }
-    const mergedInto = storedObjectId(row.merged_into_user_id);
-    return {
-      _id: row.id,
-      merged_into_user_id: mergedInto ?? undefined,
-    };
+    return row ? { _id: row.id, ...pgStoredMergePointer(row) } : null;
   }
 
   async clearUndeliverableMark(
@@ -1203,7 +1190,7 @@ export class PostgresUserServiceAuxAdapter extends UserServiceAuxPort {
     if (!inviterHex) return { credited: false, reason: 'already_referred' };
     if (
       await inviterChainReaches(
-        (uid) => this.readReferredBy(uid),
+        this.referredByReader(),
         inviterHex,
         input.friendId.toHexString(),
       )
@@ -1219,7 +1206,7 @@ export class PostgresUserServiceAuxAdapter extends UserServiceAuxPort {
     if (updated === 0) return { credited: false, reason: 'already_referred' };
     if (
       await inviterChainReaches(
-        (uid) => this.readReferredBy(uid),
+        this.referredByReader(),
         inviterHex,
         input.friendId.toHexString(),
       )

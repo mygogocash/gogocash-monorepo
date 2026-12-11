@@ -17,6 +17,11 @@ import {
 } from 'src/data-access/postgres/pg-sql';
 import { REFERRAL_BONUS_DEFAULT_PERCENT } from 'src/point/referral-bonus';
 import {
+  PG_INVITER_LINK_COLUMNS,
+  pgInviterLink,
+  type PgInviterLinkRow,
+} from 'src/user/pg-sql';
+import {
   settleReferralClaim,
   type ReferralClaimSettleDeps,
   type ReferralClaimSettleInput,
@@ -1193,6 +1198,8 @@ export class PostgresAdminReferralsAdapter extends AdminReferralsPort {
       },
     };
 
+    // The member collection as `recordInviterIfUnset` uses it on MongoDB:
+    // one hop of the loop walk, the inviter write and its take-back.
     const userModel: ReferralClaimSettleDeps['userModel'] = {
       findById: (id) => ({
         select: () => ({
@@ -1200,22 +1207,15 @@ export class PostgresAdminReferralsAdapter extends AdminReferralsPort {
             exec: async () => {
               const idHex = toHexList([id])[0];
               if (!idHex || !OBJECT_ID_HEX.test(idHex)) return null;
-              const row = await this.db.queryOne<{
-                id: string;
-                referred_by: string | null;
-              }>(pgSql`
-                SELECT id, referred_by
+              // The merge pointer too: without it a loop through a merged
+              // account reads as clear (#4336 L3).
+              const row = await this.db.queryOne<PgInviterLinkRow>(pgSql`
+                SELECT ${PG_INVITER_LINK_COLUMNS}
                 FROM ${this.usersTable}
                 WHERE id = ${idHex}
                 LIMIT 1
               `);
-              if (!row) return null;
-              return {
-                _id: new Types.ObjectId(row.id),
-                ...(row.referred_by !== null
-                  ? { referred_by: row.referred_by }
-                  : {}),
-              };
+              return row ? pgInviterLink(row) : null;
             },
           }),
         }),
@@ -1223,21 +1223,56 @@ export class PostgresAdminReferralsAdapter extends AdminReferralsPort {
       updateOne: async (filter, update) => {
         const idHex = toHexList([filter._id])[0];
         if (!idHex) return { modifiedCount: 0 };
-        const inviter = String(
-          (update.$set as Record<string, unknown>)?.referred_by ?? '',
-        ).toLowerCase();
-        const modifiedCount = await this.db.execute(pgSql`
-          UPDATE ${this.usersTable}
-          SET referred_by = ${inviter},
-              referred_by_kind = NULL,
-              referred_by_raw = NULL,
-              updated_at = now(),
-              ${pgStripUsersMarkersSql(['referred_by', 'updatedAt', 'updated_at'])}
-          WHERE id = ${idHex}
-            AND (referred_by IS NULL OR referred_by = '')
-            AND referred_by_raw IS NULL
-        `);
-        return { modifiedCount };
+        const set = update.$set as Record<string, unknown> | undefined;
+        const unset = update.$unset as Record<string, unknown> | undefined;
+        const strip = pgStripUsersMarkersSql([
+          'referred_by',
+          'updatedAt',
+          'updated_at',
+        ]);
+
+        // The write: this inviter, only while the friend has none.
+        if (!unset && typeof set?.referred_by === 'string') {
+          const modifiedCount = await this.db.execute(pgSql`
+            UPDATE ${this.usersTable}
+            SET referred_by = ${set.referred_by.toLowerCase()},
+                referred_by_kind = NULL,
+                referred_by_raw = NULL,
+                updated_at = now(),
+                ${strip}
+            WHERE id = ${idHex}
+              AND (referred_by IS NULL OR referred_by = '')
+              AND referred_by_raw IS NULL
+          `);
+          return { modifiedCount };
+        }
+
+        // The take-back once the re-walk found a loop: only while the friend
+        // still names this inviter, so it never removes one somebody else
+        // recorded. Matching nothing here left the inviter in place while
+        // the claim read as refused (#2608).
+        if (
+          !set &&
+          unset &&
+          'referred_by' in unset &&
+          typeof filter.referred_by === 'string'
+        ) {
+          const modifiedCount = await this.db.execute(pgSql`
+            UPDATE ${this.usersTable}
+            SET referred_by = NULL,
+                referred_by_kind = NULL,
+                referred_by_raw = NULL,
+                updated_at = now(),
+                ${strip}
+            WHERE id = ${idHex}
+              AND referred_by = ${filter.referred_by.toLowerCase()}
+              AND referred_by_raw IS NULL
+          `);
+          return { modifiedCount };
+        }
+
+        // Any other shape would silently match nothing: refuse it instead.
+        throw new Error('Unsupported member update in referral claim settle');
       },
     };
 

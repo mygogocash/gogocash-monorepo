@@ -9,6 +9,7 @@ export interface ReferralReconcileContractHarness {
     id_firebase?: string;
     referral_code?: string;
     referred_by?: string | null;
+    merged_into_user_id?: string | null;
     verified_phone_e164?: string | null;
     createdAt?: Date;
   }) => Promise<void>;
@@ -121,9 +122,10 @@ export function describeReferralReconcilePortContract(
       expect(await harness.readUserReferredBy(friend)).toBe(
         inviter1.toHexString(),
       );
-      expect(await harness.port().readReferredBy(friend.toHexString())).toBe(
-        inviter1.toHexString(),
-      );
+      expect(
+        (await harness.port().readInviterLink(friend.toHexString()))
+          ?.referred_by,
+      ).toBe(inviter1.toHexString());
 
       expect(
         await harness.port().setInviterIfUnset(friend, inviter2.toHexString()),
@@ -131,6 +133,65 @@ export function describeReferralReconcilePortContract(
       expect(await harness.readUserReferredBy(friend)).toBe(
         inviter1.toHexString(),
       );
+    });
+
+    /*
+     * One hop of the loop guard's walk (#2608, #4336 L3): the inviter and
+     * the merge pointer, and a row for a member with no inviter, so a merge
+     * into that member can still be followed.
+     */
+    it('readInviterLink returns the inviter and merge pointer, and null only for no member', async () => {
+      const kept = new Types.ObjectId();
+      const closed = new Types.ObjectId();
+      const inviter = new Types.ObjectId();
+      await harness.seedUser({ _id: kept });
+      await harness.seedUser({
+        _id: closed,
+        referred_by: inviter.toHexString(),
+        merged_into_user_id: kept.toHexString(),
+      });
+
+      const closedLink = await harness
+        .port()
+        .readInviterLink(closed.toHexString());
+      expect(String(closedLink?._id)).toBe(closed.toHexString());
+      expect(closedLink?.referred_by).toBe(inviter.toHexString());
+      expect(String(closedLink?.merged_into_user_id)).toBe(kept.toHexString());
+
+      const keptLink = await harness.port().readInviterLink(kept.toHexString());
+      expect(String(keptLink?._id)).toBe(kept.toHexString());
+      expect(keptLink?.referred_by ?? null).toBeNull();
+      expect(keptLink?.merged_into_user_id ?? null).toBeNull();
+
+      expect(
+        await harness
+          .port()
+          .readInviterLink(new Types.ObjectId().toHexString()),
+      ).toBeNull();
+      expect(await harness.port().readInviterLink('not-an-id')).toBeNull();
+    });
+
+    /* The take-back after a loop: only its own value, never another inviter. */
+    it('clearInviterIfStill clears referred_by only while it still names that inviter', async () => {
+      const friend = new Types.ObjectId();
+      const inviter = new Types.ObjectId();
+      const other = new Types.ObjectId();
+      await harness.seedUser({
+        _id: friend,
+        referred_by: inviter.toHexString(),
+      });
+
+      expect(
+        await harness.port().clearInviterIfStill(friend, other.toHexString()),
+      ).toBe(false);
+      expect(await harness.readUserReferredBy(friend)).toBe(
+        inviter.toHexString(),
+      );
+
+      expect(
+        await harness.port().clearInviterIfStill(friend, inviter.toHexString()),
+      ).toBe(true);
+      expect(await harness.readUserReferredBy(friend)).toBeNull();
     });
 
     it('upsertQuestOutboxRepaired is idempotent on (source_type, source_event_id)', async () => {

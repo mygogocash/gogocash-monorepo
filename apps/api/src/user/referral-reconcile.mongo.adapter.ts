@@ -24,6 +24,8 @@ import {
   type QuestOutboxDocument,
 } from 'src/quest-task-engine/schemas/quest-outbox.schema';
 
+import { storedObjectId } from './merged-account';
+import type { InviterRow } from './referral-chain';
 import { NO_INVITER_YET } from './referral-claim-settle';
 import {
   type ReferralMemberStep,
@@ -159,14 +161,14 @@ export class MongoReferralReconcileAdapter extends ReferralReconcilePort {
     }
   }
 
-  async readReferredBy(userId: string): Promise<string | null> {
-    if (!this.userModel) return null;
-    const doc = (await this.userModel
-      .findById(userId)
-      .select('_id referred_by')
+  async readInviterLink(userId: string): Promise<InviterRow | null> {
+    const id = storedObjectId(userId);
+    if (!this.userModel || !id) return null;
+    return (await this.userModel
+      .findById(id)
+      .select('_id referred_by merged_into_user_id')
       .lean()
-      .exec()) as { referred_by?: unknown } | null;
-    return typeof doc?.referred_by === 'string' ? doc.referred_by : null;
+      .exec()) as InviterRow | null;
   }
 
   async setInviterIfUnset(
@@ -177,6 +179,18 @@ export class MongoReferralReconcileAdapter extends ReferralReconcilePort {
     const result = await this.userModel.updateOne(
       { _id: friendId, $or: NO_INVITER_YET },
       { $set: { referred_by: inviterId } },
+    );
+    return (result?.modifiedCount ?? 0) > 0;
+  }
+
+  async clearInviterIfStill(
+    friendId: Types.ObjectId,
+    inviterId: string,
+  ): Promise<boolean> {
+    if (!this.userModel) return false;
+    const result = await this.userModel.updateOne(
+      { _id: friendId, referred_by: inviterId },
+      { $unset: { referred_by: '' } },
     );
     return (result?.modifiedCount ?? 0) > 0;
   }

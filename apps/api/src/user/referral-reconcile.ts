@@ -49,7 +49,10 @@ export interface ReferralReconcileDeps {
         lean(): { exec(): Promise<Record<string, unknown>[]> };
       };
     };
-    /** One hop of the loop guard's walk: `_id` and `referred_by` only. */
+    /**
+     * One hop of the loop guard's walk: `_id`, `referred_by` and the merge
+     * pointer.
+     */
     findById(id: unknown): {
       select(fields: string): {
         lean(): { exec(): Promise<unknown> };

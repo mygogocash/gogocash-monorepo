@@ -10,6 +10,7 @@ import {
   startTestPostgres,
   type TestPostgres,
 } from 'src/test-support/local-postgres';
+import { MergedAccountUnresolvedError } from 'src/user/merged-account';
 import { REFERRAL_VISIT_CODE_CONVERTED_AT_INDEX } from 'src/user/referral-visit-converted-index.migration';
 
 import { PostgresAdminReferralsAdapter } from './admin-referrals.postgres.adapter';
@@ -427,6 +428,160 @@ describePostgres(
           () => undefined,
         );
         expect(cycleRes).toEqual({ settled: false, status: 'referral_cycle' });
+      });
+
+      async function seedPendingClaim(
+        friend: string,
+        inviter: string,
+      ): Promise<string> {
+        const claimId = hexId();
+        await pool.query(
+          `INSERT INTO "${schema}".referralclaims (
+            id, claimant_id, inviter_id, status, evidence, created_at
+          ) VALUES ($1, $2, $3, 'pending', 'friend_named', now())`,
+          [claimId, friend, inviter],
+        );
+        return claimId;
+      }
+
+      /** What an approval left behind: the claim, the friend's inviter, join points. */
+      async function afterApproval(claimId: string, friend: string) {
+        const claim = await pool.query<{
+          status: string;
+          decided_at: Date | null;
+        }>(
+          `SELECT status, decided_at FROM "${schema}".referralclaims WHERE id = $1`,
+          [claimId],
+        );
+        const user = await pool.query<{ referred_by: string | null }>(
+          `SELECT referred_by FROM "${schema}".users WHERE id = $1`,
+          [friend],
+        );
+        const outbox = await pool.query<{ c: number }>(
+          `SELECT COUNT(*)::int AS c FROM "${schema}".quest_outbox`,
+        );
+        return {
+          status: claim.rows[0]?.status,
+          decidedAt: claim.rows[0]?.decided_at,
+          referredBy: user.rows[0]?.referred_by,
+          outbox: Number(outbox.rows[0]?.c),
+        };
+      }
+
+      const untouched = {
+        status: 'pending',
+        decidedAt: null,
+        referredBy: null,
+        outbox: 0,
+      };
+
+      /*
+       * #4336 review round 1 money L3: the inviter's inviter is an account
+       * that was merged into the friend, so recording the inviter would make
+       * the friend their own inviter's inviter.
+       */
+      it('refuses an approval whose inviter chain reaches the friend through a merged account', async () => {
+        const adapter = new PostgresAdminReferralsAdapter(getPool(), schema);
+        const friend = await seedUser({ username: 'MergeLoopFriend' });
+        const closed = await seedUser({ username: 'MergeLoopClosed' });
+        const inviter = await seedUser({
+          username: 'MergeLoopInviter',
+          referredBy: closed,
+        });
+        await pool.query(
+          `UPDATE "${schema}".users SET merged_into_user_id = $2 WHERE id = $1`,
+          [closed, friend],
+        );
+        const claimId = await seedPendingClaim(friend, inviter);
+
+        const result = await adapter.settleClaim(
+          {
+            adminId: 'admin-1',
+            approve: true,
+            claimId,
+            now: new Date('2026-11-07T00:00:00.000Z'),
+          },
+          () => undefined,
+        );
+
+        expect(result).toEqual({ settled: false, status: 'referral_cycle' });
+        expect(await afterApproval(claimId, friend)).toEqual(untouched);
+      });
+
+      it('fails closed when a merge link on the inviter chain cannot be followed', async () => {
+        const adapter = new PostgresAdminReferralsAdapter(getPool(), schema);
+        const friend = await seedUser({ username: 'BrokenLinkFriend' });
+        const closed = await seedUser({ username: 'BrokenLinkClosed' });
+        const inviter = await seedUser({
+          username: 'BrokenLinkInviter',
+          referredBy: closed,
+        });
+        // A pointer MongoDB held as a name, kept raw by the import.
+        await pool.query(
+          `UPDATE "${schema}".users
+           SET merged_into_user_id_raw = '"closed by support"'::jsonb
+           WHERE id = $1`,
+          [closed],
+        );
+        const claimId = await seedPendingClaim(friend, inviter);
+
+        await expect(
+          adapter.settleClaim(
+            {
+              adminId: 'admin-1',
+              approve: true,
+              claimId,
+              now: new Date('2026-11-07T00:00:00.000Z'),
+            },
+            () => undefined,
+          ),
+        ).rejects.toThrow(MergedAccountUnresolvedError);
+        expect(await afterApproval(claimId, friend)).toEqual(untouched);
+      });
+
+      /*
+       * #2608: another door records the friend as the inviter's inviter the
+       * moment this approval's write lands. The re-walk sees the loop and
+       * must take its own write back, so neither member earns on the other.
+       */
+      it('takes back the inviter it wrote when a write beside it closed a loop', async () => {
+        const adapter = new PostgresAdminReferralsAdapter(getPool(), schema);
+        const friend = await seedUser({ username: 'TakeBackFriend' });
+        const inviter = await seedUser({ username: 'TakeBackInviter' });
+        const claimId = await seedPendingClaim(friend, inviter);
+        await pool.query(`
+          CREATE OR REPLACE FUNCTION "${schema}".close_referral_loop()
+          RETURNS trigger LANGUAGE plpgsql AS $fn$
+          BEGIN
+            UPDATE "${schema}".users SET referred_by = NEW.id
+            WHERE id = NEW.referred_by;
+            RETURN NULL;
+          END
+          $fn$`);
+        await pool.query(`
+          CREATE TRIGGER close_referral_loop
+          AFTER UPDATE OF referred_by ON "${schema}".users
+          FOR EACH ROW
+          WHEN (NEW.id = '${friend}' AND NEW.referred_by = '${inviter}')
+          EXECUTE FUNCTION "${schema}".close_referral_loop()`);
+        try {
+          const result = await adapter.settleClaim(
+            {
+              adminId: 'admin-1',
+              approve: true,
+              claimId,
+              now: new Date('2026-11-07T00:00:00.000Z'),
+            },
+            () => undefined,
+          );
+
+          expect(result).toEqual({ settled: false, status: 'referral_cycle' });
+          expect(await afterApproval(claimId, friend)).toEqual(untouched);
+        } finally {
+          await pool.query(
+            `DROP TRIGGER IF EXISTS close_referral_loop ON "${schema}".users`,
+          );
+        }
       });
 
       it('checks invite-code journey index readiness accurately and reads journey visits', async () => {

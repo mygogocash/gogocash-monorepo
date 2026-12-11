@@ -6,6 +6,9 @@ import { normalizeReferralCode } from 'src/common/referral-code';
 import {
   empty,
   join,
+  PG_INVITER_LINK_COLUMNS,
+  pgInviterLink,
+  type PgInviterLinkRow,
   pgSql,
   pgTable,
   raw,
@@ -13,6 +16,7 @@ import {
   type UserPgPrisma,
   utcCol,
 } from './pg-sql';
+import type { InviterRow } from './referral-chain';
 import {
   isReferralMemberStep,
   type ReferralMemberStep,
@@ -181,18 +185,15 @@ export class PostgresReferralReconcileAdapter extends ReferralReconcilePort {
     }
   }
 
-  async readReferredBy(userId: string): Promise<string | null> {
+  async readInviterLink(userId: string): Promise<InviterRow | null> {
     const hex = toObjectIdHex(userId);
     if (!hex) return null;
-    const rows = await this.prisma.$queryRaw<
-      Array<{ referred_by: string | null }>
-    >(
-      pgSql`SELECT referred_by FROM ${this.usersTable}
+    const rows = await this.prisma.$queryRaw<PgInviterLinkRow[]>(
+      pgSql`SELECT ${PG_INVITER_LINK_COLUMNS} FROM ${this.usersTable}
             WHERE id = ${hex}
             LIMIT 1`,
     );
-    const referredBy = rows[0]?.referred_by;
-    return typeof referredBy === 'string' ? referredBy : null;
+    return rows[0] ? pgInviterLink(rows[0]) : null;
   }
 
   async setInviterIfUnset(
@@ -204,6 +205,19 @@ export class PostgresReferralReconcileAdapter extends ReferralReconcilePort {
             SET referred_by = ${inviterId}
             WHERE id = ${friendId.toHexString()}
               AND (referred_by IS NULL OR referred_by = '')`,
+    );
+    return updated > 0;
+  }
+
+  async clearInviterIfStill(
+    friendId: Types.ObjectId,
+    inviterId: string,
+  ): Promise<boolean> {
+    const updated = await this.prisma.$executeRaw(
+      pgSql`UPDATE ${this.usersTable}
+            SET referred_by = NULL
+            WHERE id = ${friendId.toHexString()}
+              AND referred_by = ${inviterId}`,
     );
     return updated > 0;
   }

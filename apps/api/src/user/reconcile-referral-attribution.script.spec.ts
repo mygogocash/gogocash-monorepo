@@ -54,12 +54,19 @@ function makeStubPort(): ReferralReconcilePort & {
     ],
     resolveCode: async (code) =>
       code.trim().toUpperCase() === 'INV123' ? inviterId.toHexString() : null,
-    readReferredBy: async (userId) =>
-      userId === friendId.toHexString() ? referredBy : null,
+    readInviterLink: async (userId) =>
+      userId === friendId.toHexString()
+        ? { _id: friendId, referred_by: referredBy ?? undefined }
+        : null,
     setInviterIfUnset: async (_friendId, id) => {
       if (referredBy !== null) return false;
       referredBy = id;
       writes.setInviter += 1;
+      return true;
+    },
+    clearInviterIfStill: async (_friendId, id) => {
+      if (referredBy !== id) return false;
+      referredBy = null;
       return true;
     },
     upsertQuestOutboxRepaired: async () => {
