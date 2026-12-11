@@ -70,6 +70,7 @@ import {
 } from "@mobile/auth/rememberedSignIn";
 import { ToastProvider } from "@mobile/components/Toast";
 import { LocaleProvider } from "@mobile/i18n/LocaleProvider";
+import { translateCopy } from "@mobile/i18n/messages";
 import { CustomerAccountSettingsScreen } from "@mobile/screens/CustomerAccountSettingsScreen";
 import { ThemeProvider } from "@mobile/theme/ThemeProvider";
 
@@ -375,5 +376,194 @@ describe("Account Settings · deletion across the desktop line", () => {
     await waitFor(() => expect(mockLogout).toHaveBeenCalledTimes(1));
     expect(clientPost).toHaveBeenCalledTimes(1);
     expect(await screen.findAllByText(/deletion scheduled/i)).toHaveLength(1);
+  });
+});
+
+/*
+ * #9044 review (CodeRabbit, six Minor findings): one owner now holds export
+ * and deletion for both widths, so what a remount used to repair by accident
+ * has to hold on its own.
+ */
+describe("Account Settings · export and deletion with one owner for both widths", () => {
+  const scheduledFor = "2026-11-16T10:00:00.000Z";
+
+  /** Profile reads answer in turn; the rest of the page reads as usual. */
+  function serveProfileReads(...answers: Array<() => Promise<unknown>>) {
+    let reads = 0;
+    clientGet.mockImplementation((path: string) => {
+      if (path === "/user/profile") {
+        const answer = answers[Math.min(reads, answers.length - 1)];
+        reads += 1;
+        return answer();
+      }
+      return Promise.resolve(path === "/customer-billing/gogopass" ? passInactive : notificationsOff);
+    });
+    return { reads: () => reads };
+  }
+
+  function signInAs(account: "user-a" | "user-b") {
+    session._id = account;
+    session.access_token = `backend-${account}`;
+  }
+
+  async function openWideConfirmStep(word: string) {
+    fireEvent.click(screen.getByRole("button", { name: "Request account deletion" }));
+    fireEvent.change(await screen.findByLabelText("Type DELETE to confirm"), { target: { value: word } });
+  }
+
+  beforeEach(() => {
+    clientGet.mockClear();
+  });
+
+  afterEach(() => {
+    signInAs("user-a");
+  });
+
+  it("delete > given the deletion sent but sign-out not finished > Keep account shows the date the server set", async () => {
+    clientPost.mockImplementation(async (path: string) =>
+      path === "/user/account-deletion" ? { deletionScheduledFor: "2027-01-10T10:00:00.000Z" } : {},
+    );
+    await renderSettings();
+    await openDeletePage();
+    fireEvent.change(screen.getByLabelText("Type DELETE to confirm"), { target: { value: "DELETE" } });
+    fireEvent.click(screen.getByRole("button", { name: "Delete account permanently" }));
+    await waitFor(() => expect(mockLogout).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText("Permanently deleted on 10 Jan 2027")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Keep account" })).toBeTruthy();
+  });
+
+  it("delete > given the first profile read failed > crossing the desktop line reads it again and keeps the typed word", async () => {
+    const profile = serveProfileReads(
+      () => Promise.reject(new Error("offline")),
+      () => Promise.resolve({ deletion_scheduled_for: scheduledFor }),
+    );
+    const view = await renderSettings();
+    await openDeletePage();
+    fireEvent.change(screen.getByLabelText("Type DELETE to confirm"), { target: { value: "DELETE" } });
+
+    await resizeTo(view, 1280);
+    expect(await screen.findByRole("button", { name: "Keep my account" })).toBeTruthy();
+    expect((screen.getByLabelText("Type DELETE to confirm") as HTMLInputElement).value).toBe("DELETE");
+    expect(profile.reads()).toBe(2);
+  });
+
+  it("delete > given the profile read worked > crossing the desktop line does not read it again", async () => {
+    const profile = serveProfileReads(() => Promise.resolve({ deletion_scheduled_for: scheduledFor }));
+    const view = await renderSettings();
+    await resizeTo(view, 1280);
+    await resizeTo(view, 390);
+    expect(await screen.findByText("Permanently deleted on 16 Nov 2026")).toBeTruthy();
+    expect(profile.reads()).toBe(1);
+  });
+
+  it("delete > given another account signs in while the page is open > the first account's date and Keep account go", async () => {
+    serve({ scheduledFor });
+    const view = await renderSettings();
+    expect(await screen.findByText("Permanently deleted on 16 Nov 2026")).toBeTruthy();
+
+    signInAs("user-b");
+    view.rerender(settingsTree());
+    await act(async () => {});
+    expect(screen.queryByText("Permanently deleted on 16 Nov 2026")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Keep account" })).toBeNull();
+  });
+
+  it("delete > given the profile answer lands after another account signed in > it is not shown, and the read was the first account's", async () => {
+    let answerProfile: (value: unknown) => void = () => {};
+    serveProfileReads(
+      () =>
+        new Promise((resolve) => {
+          answerProfile = resolve;
+        }),
+    );
+    const view = await renderSettings();
+    signInAs("user-b");
+    view.rerender(settingsTree());
+    await act(async () => {
+      answerProfile({ deletion_scheduled_for: scheduledFor });
+    });
+    expect(screen.queryByText("Permanently deleted on 16 Nov 2026")).toBeNull();
+    expect(clientGet).toHaveBeenCalledWith(
+      "/user/profile",
+      expect.objectContaining({ expectedSessionIdentity: expect.objectContaining({ accountId: "user-a" }) }),
+    );
+  });
+
+  it("delete > given the confirm step on the wide page > Cancel closes it, sends nothing, and the word is gone next time", async () => {
+    screenSize.width = 1280;
+    await renderSettings();
+    await openWideConfirmStep("DEL");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByLabelText("Type DELETE to confirm")).toBeNull();
+    expect(clientPost).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Request account deletion" }));
+    expect(((await screen.findByLabelText("Type DELETE to confirm")) as HTMLInputElement).value).toBe("");
+  });
+
+  it("delete > given a deletion on its way from the wide page > Cancel waits for it", async () => {
+    clientPost.mockImplementation((path: string) =>
+      path === "/user/account-deletion" ? new Promise(() => {}) : Promise.resolve({}),
+    );
+    screenSize.width = 1280;
+    await renderSettings();
+    await openWideConfirmStep("DELETE");
+    fireEvent.click(screen.getByRole("button", { name: "Permanently delete my account" }));
+    await waitFor(() => expect(clientPost).toHaveBeenCalledTimes(1));
+    const cancel = screen.getByRole("button", { name: "Cancel" });
+    expect(cancel.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(cancel);
+    expect(screen.getByLabelText("Type DELETE to confirm")).toBeTruthy();
+  });
+
+  it("words > the wide page's Cancel > reads in Thai and Vietnamese", () => {
+    expect(translateCopy("Cancel", "th")).not.toBe("Cancel");
+    expect(translateCopy("Cancel", "vi")).not.toBe("Cancel");
+  });
+
+  it("delete > given a deletion already set and the confirm step open on the wide page > the phone shows Keep account, and keeping it ends the step", async () => {
+    serve({ scheduledFor });
+    screenSize.width = 1280;
+    const view = await renderSettings();
+    await openWideConfirmStep("DEL");
+
+    await resizeTo(view, 390);
+    expect(screen.queryByTestId("delete-guide-screen")).toBeNull();
+    expect(screen.getByTestId("settings-guide-scheduled")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Keep account" }));
+    expect(await screen.findByText("Your account will not be deleted.")).toBeTruthy();
+    expect(screen.queryByTestId("delete-guide-screen")).toBeNull();
+    expect(screen.getByTestId("settings-guide-screen")).toBeTruthy();
+  });
+
+  it("download > given an export on its way > both Download rows stay shut until it settles", async () => {
+    let finishExport: (value: unknown) => void = () => {};
+    clientPost.mockImplementation((path: string) =>
+      path === "/pdpa/data-export"
+        ? new Promise((resolve) => {
+            finishExport = resolve;
+          })
+        : Promise.resolve({}),
+    );
+    const view = await renderSettings();
+    fireEvent.click(screen.getByRole("button", { name: "Download my data" }));
+    fireEvent.click(screen.getByRole("button", { name: "Request data export" }));
+    await waitFor(() => expect(clientPost).toHaveBeenCalledTimes(1));
+
+    await resizeTo(view, 1280);
+    await resizeTo(view, 390);
+    const download = screen.getByRole("button", { name: "Download my data" });
+    expect(download.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(download);
+    expect(screen.queryByRole("button", { name: "Request data export" })).toBeNull();
+
+    await openDeletePage();
+    expect(screen.getByRole("button", { name: "Download my data first" }).getAttribute("aria-disabled")).toBe("true");
+
+    await act(async () => {
+      finishExport({});
+    });
+    expect(screen.getByRole("button", { name: "Download my data first" }).getAttribute("aria-disabled")).not.toBe("true");
   });
 });

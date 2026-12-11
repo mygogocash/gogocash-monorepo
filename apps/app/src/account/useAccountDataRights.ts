@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useAccountClosurePayoutStep } from "@mobile/account/useAccountClosurePayoutStep";
 import { isGoGoPassSubscriptionStatus } from "@mobile/api/billingTypes";
@@ -6,7 +6,11 @@ import type { UserProfileResponse } from "@mobile/api/profileTypes";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import { maskEmailForDisplay } from "@mobile/auth/maskEmail";
 import { forgetRememberedSignIn } from "@mobile/auth/rememberedSignIn";
-import { mobileSessionMatchesIdentity, resolveMobileSessionIdentity } from "@mobile/auth/session";
+import {
+  type MobileSessionIdentity,
+  mobileSessionMatchesIdentity,
+  resolveMobileSessionIdentity,
+} from "@mobile/auth/session";
 import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
 import { useMobileLogout } from "@mobile/auth/useMobileLogout";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
@@ -46,6 +50,13 @@ export type DataRightsWords = {
   deletionScheduled: string;
   exportSent: (maskedEmail: string | null) => string;
 };
+
+/** A purge date and the account it belongs to. */
+type DeletionSchedule = { readonly date: string; readonly owner: MobileSessionIdentity };
+
+function scheduledDate(value: unknown): string | null {
+  return typeof value === "string" && value ? value : null;
+}
 
 /**
  * PDPA data portability + erasure, shared by today's page and the design-mix
@@ -91,8 +102,13 @@ export function useAccountDataRights(words?: DataRightsWords) {
    *
    * Absent means no deletion pending: Mongo omits unset fields, so a profile
    * response without the key is the normal case and must render nothing.
+   *
+   * Kept with its account (#9044 review): it shows only while that account is
+   * signed in, so another account signing in under an open page never sees it.
    */
-  const [deletionScheduledFor, setDeletionScheduledFor] = useState<string | null>(null);
+  const [deletionSchedule, setDeletionSchedule] = useState<DeletionSchedule | null>(null);
+  const deletionReadRef = useRef<"failed" | "idle" | "loaded" | "reading">("idle");
+  const [deletionReadAttempt, setDeletionReadAttempt] = useState(0);
   const [cancelPending, setCancelPending] = useState(false);
   const [exportPending, setExportPending] = useState(false);
   const exportPendingRef = useRef(false);
@@ -105,6 +121,8 @@ export function useAccountDataRights(words?: DataRightsWords) {
   const sectionReady = Boolean(sectionOwnerRef.current);
   const deletionConfirmed = !confirmingDeletion || deletionConfirmText === ACCOUNT_DELETION_CONFIRM_WORD;
   const deletionOwnerRef = useRef(sectionOwnerRef.current);
+  const deletionScheduledFor =
+    deletionSchedule && mobileSessionMatchesIdentity(sessionSnapshot, deletionSchedule.owner) ? deletionSchedule.date : null;
 
   useEffect(() => {
     if (
@@ -124,29 +142,56 @@ export function useAccountDataRights(words?: DataRightsWords) {
 
   // Read the pending-deletion state so the grace window is visible and
   // cancellable. Best-effort: a failed profile read must not block the export or
-  // deletion actions, so it simply leaves the notice hidden.
+  // deletion actions, so it simply leaves the notice hidden until a retry.
+  // It is the section owner's read: the client refuses it once another account
+  // holds the session, so an answer is never filed under the wrong account.
+  // The owner is set once, so sectionReady turning true is the owner arriving.
   useEffect(() => {
+    const sectionOwner = sectionOwnerRef.current;
+    if (!sectionReady || !sectionOwner) {
+      return;
+    }
     let cancelled = false;
+    deletionReadRef.current = "reading";
     const readDeletionState = async () => {
       try {
         const client = await getSharedMobileApiClient(getMobileEnv().apiUrl);
         if (!client) {
-          return;
+          throw new Error("No session client");
         }
-        const profile = (await client.get("/user/profile")) as UserProfileResponse | null | undefined;
+        const profile = (await client.get("/user/profile", { expectedSessionIdentity: sectionOwner })) as
+          | UserProfileResponse
+          | null
+          | undefined;
         if (cancelled) {
           return;
         }
-        const scheduledFor = profile?.deletion_scheduled_for;
-        setDeletionScheduledFor(typeof scheduledFor === "string" && scheduledFor ? scheduledFor : null);
+        const date = scheduledDate(profile?.deletion_scheduled_for);
+        setDeletionSchedule(date ? { date, owner: sectionOwner } : null);
+        deletionReadRef.current = "loaded";
       } catch {
         // Leave the notice hidden rather than guessing at deletion state.
+        if (!cancelled) {
+          deletionReadRef.current = "failed";
+        }
       }
     };
     void readDeletionState();
     return () => {
       cancelled = true;
     };
+  }, [deletionReadAttempt, sectionReady]);
+
+  /**
+   * Reads the deletion state again, but only after a read failed: a read that
+   * worked or is still on its way is left alone, and nothing the member typed
+   * or sent is touched. The screen calls it when the width crosses the desktop
+   * line, the moment a remount used to repeat the read (#9044 review).
+   */
+  const retryDeletionStateRead = useCallback(() => {
+    if (deletionReadRef.current === "failed") {
+      setDeletionReadAttempt((attempt) => attempt + 1);
+    }
   }, []);
 
   const submitExportRequest = async () => {
@@ -258,6 +303,9 @@ export function useAccountDataRights(words?: DataRightsWords) {
       return;
     }
     setDeletionPending(true);
+    // The date the server set, kept for this account once the step closes, so
+    // Keep my account still shows if sign-out does not finish (#9044 review).
+    let committedSchedule: DeletionSchedule | null = null;
     try {
       const sessionStore = await getSharedSessionStore();
       const initiatingSession = await sessionStore?.getSession();
@@ -272,9 +320,14 @@ export function useAccountDataRights(words?: DataRightsWords) {
       if (!client) {
         throw new Error("No session client");
       }
-      await client.post("/user/account-deletion", undefined, undefined, {
-        expectedSessionIdentity: requestIdentity,
-      });
+      const response = await client.post<{ deletionScheduledFor?: unknown } | null | undefined>(
+        "/user/account-deletion",
+        undefined,
+        undefined,
+        { expectedSessionIdentity: requestIdentity },
+      );
+      const committed = scheduledDate(response?.deletionScheduledFor);
+      committedSchedule = committed ? { date: committed, owner: requestIdentity } : null;
       // Sign-in B1: Welcome back must not greet a deleted account by name.
       // Forgotten whoever is signed in by now: the phone holds one memory.
       await forgetRememberedSignIn();
@@ -290,6 +343,9 @@ export function useAccountDataRights(words?: DataRightsWords) {
     } catch {
       toast.show(tc("Could not complete your request. Please try again."));
     } finally {
+      if (committedSchedule) {
+        setDeletionSchedule(committedSchedule);
+      }
       setDeletionPending(false);
       setConfirmingDeletion(false);
       setDeletionConfirmText("");
@@ -332,7 +388,10 @@ export function useAccountDataRights(words?: DataRightsWords) {
       // Clear locally rather than refetching: the member needs immediate
       // confirmation that the account is staying, and the server has already
       // cleared both deletion fields.
-      setDeletionScheduledFor(null);
+      setDeletionSchedule(null);
+      // Keeping the account also ends a delete step still open from the wide
+      // page, so the phone does not open it the moment the date goes.
+      closeDeletion();
       toast.show(tc("Your account will not be deleted."));
     } catch {
       // Leave the notice in place on failure — clearing it would tell the member
@@ -358,6 +417,7 @@ export function useAccountDataRights(words?: DataRightsWords) {
     deletionScheduledFor,
     exportPending,
     requestAccountDeletion,
+    retryDeletionStateRead,
     sectionReady,
     setDeletionConfirmText,
     submitExportRequest,

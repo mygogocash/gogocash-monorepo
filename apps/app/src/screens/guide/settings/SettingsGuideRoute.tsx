@@ -153,9 +153,13 @@ export function SettingsGuideRoute({ rights }: { rights: AccountDataRights }) {
       }
     : null;
 
-  const page = rights.confirmingDeletion ? (
+  // A deletion already set wins over a delete step opened on the wide page and
+  // not sent: Keep account must stay in reach (#9044 review). Without one, the
+  // step and its typed word carry across the desktop line as before.
+  const page = rights.confirmingDeletion && !rights.deletionScheduledFor ? (
     <DeleteAccountGuide
       closure={closurePayoutNotice(rights.closurePayout)}
+      downloadPending={rights.exportPending}
       onBack={rights.closeDeletion}
       onCancel={rights.closeDeletion}
       onDelete={() => void rights.requestAccountDeletion()}
@@ -179,6 +183,7 @@ export function SettingsGuideRoute({ rights }: { rights: AccountDataRights }) {
         value: activeRegion?.label ?? shownRegion,
       }}
       deletion={{ checking: rights.deletionCheckPending, onDelete: () => void rights.requestAccountDeletion() }}
+      downloadPending={rights.exportPending}
       email={{
         ...emailRowState(notifications.preferences.email, notifications.loaded, channelPending),
         onToggle: (next) => void notifications.submitEmailToggle(next),

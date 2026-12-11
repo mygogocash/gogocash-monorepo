@@ -63,6 +63,8 @@ export type SettingsGuideProps = {
   /** Locked when the account sets the shopping country: shown, not changeable. */
   country: { flag: string; locked: boolean; onPick(code: string): void; options: readonly PickOption[]; picked: string; value: string };
   deletion: { checking: boolean; onDelete(): void };
+  /** An export request is on its way: Download waits, so a second sheet cannot open. */
+  downloadPending?: boolean;
   email: { disabled: boolean; on: boolean; onToggle(next: boolean): void; sub: string | null };
   /** The Haptics switch (on by default, this device only); null hides the row, as on the web, which has none. */
   hapticFeedback: { on: boolean; onToggle(next: boolean): void } | null;
@@ -128,7 +130,7 @@ function ScheduledCard({ scheduled }: { scheduled: NonNullable<SettingsGuideProp
 export function SettingsGuide(props: SettingsGuideProps) {
   const styles = useGuideStyles(createStyles);
   const g = useGuide();
-  const { biometric, community, country, deletion, email, hapticFeedback, language, line, look, membership, navigation, onBack, onDownload, onOpenCommunity, onTerms, password, permissions, promos, push, scheduled, signOut } = props;
+  const { biometric, community, country, deletion, downloadPending = false, email, hapticFeedback, language, line, look, membership, navigation, onBack, onDownload, onOpenCommunity, onTerms, password, permissions, promos, push, scheduled, signOut } = props;
   const tc = useCopy();
   const [sheet, setSheet] = useState<OpenSheet>(null);
   const close = () => setSheet(null);
@@ -310,7 +312,7 @@ export function SettingsGuide(props: SettingsGuideProps) {
         ) : null}
         <GuideSection title={tc(COPY.myData)}>
           <SettingsList>
-            <SettingsRow end={<ValueCaret />} icon={DownloadSimple} label={tc(COPY.download)} onPress={onDownload} />
+            <SettingsRow disabled={downloadPending} end={<ValueCaret />} icon={DownloadSimple} label={tc(COPY.download)} onPress={onDownload} />
             <SettingsRow accessibilityRole="link" end={<ValueCaret />} icon={FileText} label={tc(COPY.terms)} last onPress={onTerms} />
           </SettingsList>
         </GuideSection>
