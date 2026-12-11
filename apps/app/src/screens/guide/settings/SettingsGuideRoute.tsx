@@ -5,7 +5,7 @@ import { Linking, Platform } from "react-native";
 import { safeHttpUrl } from "@mobile/api/safeHttpUrl";
 import { GuideSheetPresence } from "@mobile/design/guide/GuideSheet";
 import { closurePayoutNotice } from "@mobile/account/accountClosurePayout";
-import { useAccountDataRights } from "@mobile/account/useAccountDataRights";
+import type { AccountDataRights, DataRightsWords } from "@mobile/account/useAccountDataRights";
 import { useEmailPasswordReset } from "@mobile/account/useEmailPasswordReset";
 import { useNotificationSettings } from "@mobile/account/useNotificationSettings";
 import { maskEmailForDisplay } from "@mobile/auth/maskEmail";
@@ -76,13 +76,26 @@ function ManageSubscriptionCard() {
 }
 
 /**
+ * The drawn page's words for the export and deletion confirmations, in the
+ * member's language. The screen passes them to its one useAccountDataRights
+ * while this page shows.
+ */
+export function settingsGuideDataRightsWords(tc: ReturnType<typeof useCopy>): DataRightsWords {
+  return {
+    deletionScheduled: tc(COPY.deleteScheduled),
+    exportSent: (email) => (email ? tc(COPY.exportSent, { email }) : tc(COPY.exportSentNoEmail)),
+  };
+}
+
+/**
  * Account Settings look A and the delete steps on the real /language page:
  * today's language, country, display, notification, sign-out-everywhere,
  * export and deletion rules (the hooks today's page uses), today's destinations.
+ * The export and deletion state comes from the screen (`rights`), which keeps
+ * it when the width crosses the desktop line and today's page takes over.
  */
-export function SettingsGuideRoute() {
+export function SettingsGuideRoute({ rights }: { rights: AccountDataRights }) {
   const router = useRouter();
-  const tc = useCopy();
   const { locale, region, setLocale, setRegion } = useLocale();
   const { options: regionOptions } = useRegionPickerOptions();
   const session = useMobileSessionSnapshot();
@@ -92,10 +105,6 @@ export function SettingsGuideRoute() {
   const notifications = useNotificationSettings();
   const channelPending = notifications.pendingChannel !== null;
   const lineRow = lineRowState(notifications.preferences.line, notifications.loaded, channelPending);
-  const rights = useAccountDataRights({
-    deletionScheduled: tc(COPY.deleteScheduled),
-    exportSent: (email) => (email ? tc(COPY.exportSent, { email }) : tc(COPY.exportSentNoEmail)),
-  });
   const signOut = useSignOutEverywhere();
   const [downloadOpen, setDownloadOpen] = useState(false);
   // Today's page parts the drawing left out (owner, 2026-10-18), on today's hooks.

@@ -96,10 +96,20 @@ function serve({ pass = passInactive, scheduledFor }: { pass?: object; scheduled
   });
 }
 
+function settingsTree() {
+  return createElement(ThemeProvider, {}, createElement(LocaleProvider, {}, createElement(ToastProvider, {}, createElement(CustomerAccountSettingsScreen))));
+}
+
 async function renderSettings() {
-  render(
-    createElement(ThemeProvider, {}, createElement(LocaleProvider, {}, createElement(ToastProvider, {}, createElement(CustomerAccountSettingsScreen)))),
-  );
+  const view = render(settingsTree());
+  await act(async () => {});
+  return view;
+}
+
+/** A window resized across the desktop line (1024): a new width, the same tree. */
+async function resizeTo(view: ReturnType<typeof render>, width: number) {
+  screenSize.width = width;
+  view.rerender(settingsTree());
   await act(async () => {});
 }
 
@@ -301,5 +311,69 @@ describe("Account Settings look A · today's parts the drawing left out (owner, 
     expect(screen.queryByRole("switch", { name: "Unlock with Face ID or fingerprint" })).toBeNull();
     expect(await screen.findByRole("heading", { name: "Device permissions" })).toBeTruthy();
     expect(screen.getByTestId("settings-guide-permissions").textContent).toContain("Notifications");
+  });
+});
+
+/*
+ * Slice 1.4: crossing the desktop line swaps the drawn page for today's page.
+ * Export and deletion have one owner above that switch, so a typed DELETE, an
+ * open confirm step and a deletion in flight are not lost on the way.
+ */
+describe("Account Settings · deletion across the desktop line", () => {
+  it("delete > given DELETE typed on the phone > the wide page keeps the confirm step and the word, and so does the phone again", async () => {
+    const view = await renderSettings();
+    await openDeletePage();
+    fireEvent.change(screen.getByLabelText("Type DELETE to confirm"), { target: { value: "DELETE" } });
+
+    await resizeTo(view, 1280);
+    expect(screen.queryByTestId("delete-guide-screen")).toBeNull();
+    expect((screen.getByLabelText("Type DELETE to confirm") as HTMLInputElement).value).toBe("DELETE");
+    expect(screen.getByRole("button", { name: "Permanently delete my account" })).toBeTruthy();
+
+    await resizeTo(view, 390);
+    expect(await screen.findByTestId("delete-guide-screen")).toBeTruthy();
+    expect((screen.getByLabelText("Type DELETE to confirm") as HTMLInputElement).value).toBe("DELETE");
+    expect(clientPost).not.toHaveBeenCalled();
+  });
+
+  it("delete > given the confirm step opened on the wide page > the phone opens the drawn delete page with the typed letters", async () => {
+    screenSize.width = 1280;
+    const view = await renderSettings();
+    fireEvent.click(screen.getByRole("button", { name: "Request account deletion" }));
+    fireEvent.change(await screen.findByLabelText("Type DELETE to confirm"), { target: { value: "DEL" } });
+
+    await resizeTo(view, 390);
+    expect(await screen.findByTestId("delete-guide-screen")).toBeTruthy();
+    expect((screen.getByLabelText("Type DELETE to confirm") as HTMLInputElement).value).toBe("DEL");
+    expect(clientPost).not.toHaveBeenCalled();
+  });
+
+  it("delete > given a deletion sent on the phone > the wide page waits on it, sends nothing more, and it finishes once", async () => {
+    let finishDeletion: (value: unknown) => void = () => {};
+    clientPost.mockImplementation((path: string) =>
+      path === "/user/account-deletion"
+        ? new Promise((resolve) => {
+            finishDeletion = resolve;
+          })
+        : Promise.resolve({}),
+    );
+    const view = await renderSettings();
+    await openDeletePage();
+    fireEvent.change(screen.getByLabelText("Type DELETE to confirm"), { target: { value: "DELETE" } });
+    fireEvent.click(screen.getByRole("button", { name: "Delete account permanently" }));
+    await waitFor(() => expect(clientPost).toHaveBeenCalledTimes(1));
+
+    await resizeTo(view, 1280);
+    const wideDelete = screen.getByRole("button", { name: "Permanently delete my account" });
+    expect(wideDelete.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(wideDelete);
+    expect(clientPost).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      finishDeletion({});
+    });
+    await waitFor(() => expect(mockLogout).toHaveBeenCalledTimes(1));
+    expect(clientPost).toHaveBeenCalledTimes(1);
+    expect(await screen.findAllByText(/deletion scheduled/i)).toHaveLength(1);
   });
 });
