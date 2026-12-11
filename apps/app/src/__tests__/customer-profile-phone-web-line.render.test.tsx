@@ -1,5 +1,5 @@
-import { createElement } from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { StrictMode, createElement } from "react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -11,12 +11,13 @@ const mocks = vi.hoisted(() => ({
   isRestrictedInAppBrowser: vi.fn(() => false),
   isWebLineProofOrigin: vi.fn(() => true),
   linkVerifiedPhone: vi.fn(),
+  pathname: "/profile/verify-phone",
   requestProof: vi.fn(),
   routerPush: vi.fn(),
   routerReplace: vi.fn(),
   sendPhoneOtpWithRecaptcha: vi.fn(),
   sessionSnapshot: {
-    _id: "user-1",
+    _id: "user-1" as string | undefined,
     access_token: "stored-backend-jwt",
     mobile: undefined as string | undefined,
   },
@@ -50,6 +51,7 @@ vi.mock("expo-router", async (importOriginal) => {
   return {
     ...actual,
     router: mockedRouter,
+    usePathname: () => mocks.pathname,
     useRouter: () => mockedRouter,
   };
 });
@@ -145,6 +147,7 @@ vi.mock("@mobile/screens/guide/profileInfo/useAddSignInStepUp", () => ({
   }),
 }));
 
+import { StepUpError } from "@mobile/auth/addSignInProof";
 import {
   dropHeldLineProof,
   getHeldLineProof,
@@ -152,6 +155,7 @@ import {
   LINE_PROOF_HELD_MAX_MS,
   LINE_PROOF_SMS_WINDOW_MS,
   peekPhoneAddLineGate,
+  requestPhoneAddLineGate,
   setLineWebProofClocksForTests,
 } from "@mobile/auth/lineWebProof";
 import { PhoneLinkError } from "@mobile/auth/phoneLink";
@@ -176,6 +180,16 @@ const PROOF_KEY = {
 
 const T0 = 1_760_000_000_000;
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, reject, resolve };
+}
+
 describe("#3670 s3c-1b Part 3 — CustomerProfilePhoneScreen web LINE add-phone gate", () => {
   const clocks = { date: T0, mono: 10_000 };
 
@@ -186,6 +200,8 @@ describe("#3670 s3c-1b Part 3 — CustomerProfilePhoneScreen web LINE add-phone 
       date: () => clocks.date,
       mono: () => clocks.mono,
     });
+    window.history.replaceState(null, "", "/profile/verify-phone");
+    mocks.pathname = "/profile/verify-phone";
     clearProfilePhoneAttempt();
     dropHeldLineProof();
     platformState.OS = "web";
@@ -223,12 +239,28 @@ describe("#3670 s3c-1b Part 3 — CustomerProfilePhoneScreen web LINE add-phone 
 
   afterEach(() => {
     setLineWebProofClocksForTests(null);
+    window.history.replaceState(null, "", "/");
     clearProfilePhoneAttempt();
     dropHeldLineProof();
   });
 
-  it("shows the entry gate and keeps Send code disabled when web LINE is listed and account has no phone", async () => {
+  it("blocks SMS while GET /auth/social-links is in flight, then shows the entry gate when LINE is listed", async () => {
+    const methodsDeferred = deferred<string[]>();
+    mocks.fetchStepUpMethods.mockReturnValueOnce(methodsDeferred.promise);
+
     render(createElement(CustomerProfilePhoneScreen, { mode: "phone" }));
+
+    // While checking, Continue must refuse to send SMS.
+    fireEvent.change(screen.getByPlaceholderText("08x xxx xxxx"), {
+      target: { value: "063 123 4567" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+    expect(mocks.sendPhoneOtpWithRecaptcha).not.toHaveBeenCalled();
+
+    await act(async () => {
+      methodsDeferred.resolve(["line"]);
+      await methodsDeferred.promise;
+    });
 
     expect(await screen.findByTestId("phone-add-line-gate")).toBeTruthy();
     expect(mocks.requestProof).toHaveBeenCalledWith({
@@ -241,16 +273,12 @@ describe("#3670 s3c-1b Part 3 — CustomerProfilePhoneScreen web LINE add-phone 
       },
     });
 
-    fireEvent.change(screen.getByPlaceholderText("08x xxx xxxx"), {
-      target: { value: "063 123 4567" },
-    });
     fireEvent.click(screen.getByText("Continue"));
-
     expect(mocks.sendPhoneOtpWithRecaptcha).not.toHaveBeenCalled();
   });
 
-  it("skips the entry gate on non-LINE accounts, alias hosts, unconfigured proof LIFF, native apps, and accounts that already show a phone", async () => {
-    // Email/password member (no "line" in step_up_methods)
+  it("skips the entry gate on non-LINE accounts, alias hosts, unconfigured proof LIFF, restricted non-LINE browsers, native apps, and accounts that already show a phone", async () => {
+    // 1. Non-LINE account
     mocks.fetchStepUpMethods.mockResolvedValueOnce(["password"]);
     const first = render(
       createElement(CustomerProfilePhoneScreen, { mode: "phone" }),
@@ -268,40 +296,54 @@ describe("#3670 s3c-1b Part 3 — CustomerProfilePhoneScreen web LINE add-phone 
     );
     first.unmount();
 
-    // Alias host hides web LINE gate completely
+    // 2. Alias host
     mocks.fetchStepUpMethods.mockClear();
     mocks.isWebLineProofOrigin.mockReturnValueOnce(false);
-    const second = render(
-      createElement(CustomerProfilePhoneScreen, { mode: "phone" }),
-    );
-    expect(screen.queryByTestId("phone-add-line-gate")).toBeNull();
+    render(createElement(CustomerProfilePhoneScreen, { mode: "phone" })).unmount();
     expect(mocks.fetchStepUpMethods).not.toHaveBeenCalled();
-    second.unmount();
 
-    // Account already shows a valid phone: skips gate without calling social-links
+    // 3. Unconfigured proof LIFF id
+    mocks.isLineProofConfigured.mockReturnValueOnce(false);
+    render(createElement(CustomerProfilePhoneScreen, { mode: "phone" })).unmount();
+    expect(mocks.fetchStepUpMethods).not.toHaveBeenCalled();
+
+    // 4. Restricted non-LINE in-app browser (e.g. Facebook WebView)
+    mocks.isRestrictedInAppBrowser.mockReturnValueOnce(true);
+    mocks.isLineInAppBrowser.mockReturnValueOnce(false);
+    render(createElement(CustomerProfilePhoneScreen, { mode: "phone" })).unmount();
+    expect(mocks.fetchStepUpMethods).not.toHaveBeenCalled();
+
+    // 5. Native apps (iOS and Android)
+    for (const os of ["ios", "android"]) {
+      platformState.OS = os;
+      render(createElement(CustomerProfilePhoneScreen, { mode: "phone" })).unmount();
+      expect(mocks.fetchStepUpMethods).not.toHaveBeenCalled();
+    }
+    platformState.OS = "web";
+
+    // 6. Account already shows a valid phone
     mocks.sessionSnapshot = {
       _id: "user-1",
       access_token: "stored-backend-jwt",
       mobile: "+66812345678",
     };
-    const third = render(
-      createElement(CustomerProfilePhoneScreen, { mode: "phone" }),
-    );
-    expect(screen.queryByTestId("phone-add-line-gate")).toBeNull();
+    render(createElement(CustomerProfilePhoneScreen, { mode: "phone" })).unmount();
     expect(mocks.fetchStepUpMethods).not.toHaveBeenCalled();
-    third.unmount();
   });
 
-  it("falls back to today's behaviour when GET /auth/social-links fails on entry", async () => {
-    mocks.fetchStepUpMethods.mockRejectedValueOnce(new Error("network down"));
+  it("does not deadlock in checking for a legacy opaque backend session with no resolvable ownerScope", async () => {
+    mocks.sessionSnapshot = {
+      _id: undefined,
+      access_token: "opaque-legacy-token",
+      mobile: undefined,
+    };
+    mocks.getSession.mockResolvedValue({
+      access_token: "opaque-legacy-token",
+      provider: "line",
+      session_realm: "normal",
+    });
 
     render(createElement(CustomerProfilePhoneScreen, { mode: "phone" }));
-
-    await waitFor(() =>
-      expect(mocks.fetchStepUpMethods).toHaveBeenCalledTimes(1),
-    );
-    expect(screen.queryByTestId("phone-add-line-gate")).toBeNull();
-
     fireEvent.change(screen.getByPlaceholderText("08x xxx xxxx"), {
       target: { value: "063 123 4567" },
     });
@@ -312,6 +354,44 @@ describe("#3670 s3c-1b Part 3 — CustomerProfilePhoneScreen web LINE add-phone 
         "+66631234567",
       ),
     );
+    expect(mocks.fetchStepUpMethods).not.toHaveBeenCalled();
+  });
+
+  it("falls back to today's behaviour when GET /auth/social-links fails on first arrival, but keeps gate locked if forcedGate was set", async () => {
+    mocks.fetchStepUpMethods.mockRejectedValueOnce(new Error("network down"));
+
+    const first = render(
+      createElement(CustomerProfilePhoneScreen, { mode: "phone" }),
+    );
+    await waitFor(() =>
+      expect(mocks.fetchStepUpMethods).toHaveBeenCalledTimes(1),
+    );
+    expect(screen.queryByTestId("phone-add-line-gate")).toBeNull();
+    fireEvent.change(screen.getByPlaceholderText("08x xxx xxxx"), {
+      target: { value: "063 123 4567" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+    await waitFor(() =>
+      expect(mocks.sendPhoneOtpWithRecaptcha).toHaveBeenCalledTimes(1),
+    );
+    first.unmount();
+
+    // When forcedGate was set by PhoneOtpScreen, a transient social-links error
+    // keeps the entry gate active so another SMS is never wasted.
+    mocks.sendPhoneOtpWithRecaptcha.mockClear();
+    requestPhoneAddLineGate(OWNER_SCOPE, { expired: true });
+    mocks.fetchStepUpMethods.mockRejectedValueOnce(new Error("network down"));
+    render(createElement(CustomerProfilePhoneScreen, { mode: "phone" }));
+
+    expect(await screen.findByTestId("phone-add-line-gate")).toBeTruthy();
+    expect(
+      screen.getByText("This confirmation expired. Start again."),
+    ).toBeTruthy();
+    fireEvent.change(screen.getByPlaceholderText("08x xxx xxxx"), {
+      target: { value: "063 123 4567" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+    expect(mocks.sendPhoneOtpWithRecaptcha).not.toHaveBeenCalled();
   });
 
   it("happy path: fresh held proof enables ONE SMS and sends reauthProof on the first linkVerifiedPhone call, then drops it", async () => {
@@ -328,14 +408,21 @@ describe("#3670 s3c-1b Part 3 — CustomerProfilePhoneScreen web LINE add-phone 
     fireEvent.change(screen.getByPlaceholderText("08x xxx xxxx"), {
       target: { value: "063 123 4567" },
     });
-    fireEvent.click(screen.getByText("Continue"));
+    // Same-frame double-tap sends at most ONE SMS.
+    const continueButton = screen.getByText("Continue");
+    fireEvent.click(continueButton);
+    fireEvent.click(continueButton);
 
     await waitFor(() =>
       expect(mocks.routerPush).toHaveBeenCalledWith("/profile/cf-phone"),
     );
     expect(mocks.sendPhoneOtpWithRecaptcha).toHaveBeenCalledTimes(1);
-    expect(getHeldLineProof(PROOF_KEY)).toBe("line-reauth-proof-1");
+
+    // Navigating to /profile/cf-phone keeps the held proof alive on unmount.
+    window.history.replaceState(null, "", "/profile/cf-phone");
+    mocks.pathname = "/profile/cf-phone";
     phoneView.unmount();
+    expect(getHeldLineProof(PROOF_KEY)).toBe("line-reauth-proof-1");
 
     // OTP screen sends held proof on the first linkVerifiedPhone call
     // even if 4 minutes have passed since proof arrival (within 9.5m).
@@ -344,7 +431,9 @@ describe("#3670 s3c-1b Part 3 — CustomerProfilePhoneScreen web LINE add-phone 
     fireEvent.change(screen.getByPlaceholderText("000000"), {
       target: { value: "123456" },
     });
-    fireEvent.click(screen.getByText("Continue"));
+    const otpContinue = screen.getByText("Continue");
+    fireEvent.click(otpContinue);
+    fireEvent.click(otpContinue);
 
     await waitFor(() =>
       expect(mocks.routerReplace).toHaveBeenCalledWith("/profile/info"),
@@ -360,15 +449,15 @@ describe("#3670 s3c-1b Part 3 — CustomerProfilePhoneScreen web LINE add-phone 
     expect(getHeldLineProof(PROOF_KEY)).toBeNull();
   });
 
-  it("blocks SMS once 3 minutes elapse after proof arrival and asks to confirm again", async () => {
+  it("blocks SMS once 3 minutes elapse after proof arrival and preserves expired gate under React StrictMode", async () => {
     holdLineProof(PROOF_KEY, "line-reauth-proof-1");
 
-    render(createElement(CustomerProfilePhoneScreen, { mode: "phone" }));
+    const first = render(
+      createElement(CustomerProfilePhoneScreen, { mode: "phone" }),
+    );
     fireEvent.change(screen.getByPlaceholderText("08x xxx xxxx"), {
       target: { value: "063 123 4567" },
     });
-
-    // Advance past the 3-minute SMS window right before tapping Continue.
     clocks.mono += LINE_PROOF_SMS_WINDOW_MS;
     fireEvent.click(screen.getByText("Continue"));
 
@@ -379,15 +468,47 @@ describe("#3670 s3c-1b Part 3 — CustomerProfilePhoneScreen web LINE add-phone 
     );
     expect(mocks.sendPhoneOtpWithRecaptcha).not.toHaveBeenCalled();
     expect(getHeldLineProof(PROOF_KEY)).toBeNull();
+    first.unmount();
+
+    // Returning to /profile/verify-phone under StrictMode with an aged 3m-9.5m
+    // proof (even with a stale local phone) keeps the gate locked & expired.
+    mocks.sessionSnapshot = {
+      _id: "user-1",
+      access_token: "stored-backend-jwt",
+      mobile: "+66812345678",
+    };
+    holdLineProof(PROOF_KEY, "line-reauth-proof-aged");
+    clocks.mono += LINE_PROOF_SMS_WINDOW_MS + 10_000;
+
+    render(
+      createElement(
+        StrictMode,
+        null,
+        createElement(CustomerProfilePhoneScreen, { mode: "phone" }),
+      ),
+    );
+    expect(await screen.findByTestId("phone-add-line-gate")).toBeTruthy();
+    expect(
+      screen.getByText("This confirmation expired. Start again."),
+    ).toBeTruthy();
+    fireEvent.change(screen.getByPlaceholderText("08x xxx xxxx"), {
+      target: { value: "063 123 4567" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+    expect(mocks.sendPhoneOtpWithRecaptcha).not.toHaveBeenCalled();
   });
 
-  it("routes back to the entry gate (never support) when a held proof fails with post-spend 500 or ADD_PHONE_PROOF_REQUIRED", async () => {
+  it("routes back to the entry gate (never support) on post-spend 500, ADD_PHONE_PROOF_REQUIRED, or aged >9.5m held proof without needing social-links", async () => {
+    window.history.replaceState(null, "", "/profile/cf-phone");
+    mocks.pathname = "/profile/cf-phone";
+
     for (const failure of [
       new PhoneLinkError("AUTH_SERVICE_UNAVAILABLE", 500),
       new PhoneLinkError("ADD_PHONE_PROOF_REQUIRED", 400),
     ]) {
       mocks.routerReplace.mockClear();
       mocks.requestProof.mockClear();
+      mocks.fetchStepUpMethods.mockClear();
       holdLineProof(PROOF_KEY, "line-reauth-proof-spent");
       setProfilePhoneAttempt({
         confirmation: { confirm: vi.fn() },
@@ -414,14 +535,92 @@ describe("#3670 s3c-1b Part 3 — CustomerProfilePhoneScreen web LINE add-phone 
         ),
       );
       expect(mocks.requestProof).not.toHaveBeenCalled();
+      expect(mocks.fetchStepUpMethods).not.toHaveBeenCalled();
       expect(getHeldLineProof(PROOF_KEY)).toBeNull();
       expect(getProfilePhoneAttempt()).toBeNull();
       expect(peekPhoneAddLineGate(OWNER_SCOPE)).toEqual({ expired: true });
       view.unmount();
     }
+
+    // Proof aged past 9.5m on OTP screen: routes back to entry gate even if
+    // fetchStepUpMethods would fail (never sends to support).
+    mocks.routerReplace.mockClear();
+    mocks.fetchStepUpMethods.mockRejectedValueOnce(new Error("503"));
+    holdLineProof(PROOF_KEY, "line-reauth-proof-expiring");
+    setProfilePhoneAttempt({
+      confirmation: { confirm: vi.fn() },
+      maskedDestination: "+66 ••• ••• 4567",
+      ownerIdentity: {
+        accessToken: "stored-backend-jwt",
+        accountId: "user-1",
+      },
+      phoneE164: "+66631234567",
+    });
+    mocks.linkVerifiedPhone.mockRejectedValueOnce(
+      new PhoneLinkError("ADD_PHONE_PROOF_REQUIRED", 400),
+    );
+
+    render(createElement(CustomerProfilePhoneScreen, { mode: "otp" }));
+    clocks.mono += LINE_PROOF_HELD_MAX_MS;
+    fireEvent.change(screen.getByPlaceholderText("000000"), {
+      target: { value: "123456" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+
+    await waitFor(() =>
+      expect(mocks.routerReplace).toHaveBeenCalledWith("/profile/verify-phone"),
+    );
+    expect(mocks.fetchStepUpMethods).not.toHaveBeenCalled();
+    expect(mocks.requestProof).not.toHaveBeenCalled();
+    expect(peekPhoneAddLineGate(OWNER_SCOPE)).toEqual({ expired: true });
+  });
+
+  it("never routes a LINE member to Support when fetchStepUpMethods fails after ADD_PHONE_PROOF_REQUIRED on PhoneOtpScreen", async () => {
+    window.history.replaceState(null, "", "/profile/cf-phone");
+    mocks.pathname = "/profile/cf-phone";
+
+    for (const [err, expectedText] of [
+      [
+        new StepUpError("SESSION_REAUTH_REQUIRED", 401),
+        "Your sign-in session expired. Sign in again with your original method, then return to Profile > Verify Phone.",
+      ],
+      [
+        new StepUpError("AUTH_SERVICE_UNAVAILABLE", 503),
+        "We couldn't finish linking your phone. Please try again. Your original sign-in still works.",
+      ],
+    ] as const) {
+      mocks.requestProof.mockClear();
+      setProfilePhoneAttempt({
+        confirmation: { confirm: vi.fn() },
+        maskedDestination: "+66 ••• ••• 4567",
+        ownerIdentity: {
+          accessToken: "stored-backend-jwt",
+          accountId: "user-1",
+        },
+        phoneE164: "+66631234567",
+      });
+      mocks.linkVerifiedPhone.mockRejectedValueOnce(
+        new PhoneLinkError("ADD_PHONE_PROOF_REQUIRED", 400),
+      );
+      mocks.fetchStepUpMethods.mockRejectedValueOnce(err);
+
+      const view = render(
+        createElement(CustomerProfilePhoneScreen, { mode: "otp" }),
+      );
+      fireEvent.change(screen.getByPlaceholderText("000000"), {
+        target: { value: "123456" },
+      });
+      fireEvent.click(screen.getByText("Continue"));
+
+      expect(await screen.findByText(expectedText)).toBeTruthy();
+      expect(mocks.requestProof).not.toHaveBeenCalled();
+      view.unmount();
+    }
   });
 
   it("returns a LINE member with a stale local phone back to the entry gate on ADD_PHONE_PROOF_REQUIRED", async () => {
+    window.history.replaceState(null, "", "/profile/cf-phone");
+    mocks.pathname = "/profile/cf-phone";
     mocks.sessionSnapshot = {
       _id: "user-1",
       access_token: "stored-backend-jwt",
@@ -453,18 +652,22 @@ describe("#3670 s3c-1b Part 3 — CustomerProfilePhoneScreen web LINE add-phone 
       expect(mocks.routerReplace).toHaveBeenCalledWith("/profile/verify-phone"),
     );
     expect(mocks.requestProof).not.toHaveBeenCalled();
+    window.history.replaceState(null, "", "/profile/verify-phone");
+    mocks.pathname = "/profile/verify-phone";
     otpView.unmount();
 
-    // Mounting /profile/verify-phone now forces the entry gate even though the
-    // session snapshot still displays the stale phone.
     render(createElement(CustomerProfilePhoneScreen, { mode: "phone" }));
     expect(await screen.findByTestId("phone-add-line-gate")).toBeTruthy();
   });
 
-  it("keeps the held proof intact on pre-spend failures (409 conflict and network error) for retry", async () => {
+  it("keeps the held proof intact on pre-spend failures (409, network, 503) and drops it on terminal CURRENT_PHONE_PROOF_REQUIRED", async () => {
+    window.history.replaceState(null, "", "/profile/cf-phone");
+    mocks.pathname = "/profile/cf-phone";
+
     for (const failure of [
       new PhoneLinkError("PHONE_ALREADY_LINKED", 409),
       new PhoneLinkError("AUTH_SERVICE_UNAVAILABLE"),
+      new PhoneLinkError("AUTH_SERVICE_UNAVAILABLE", 503),
     ]) {
       mocks.routerReplace.mockClear();
       holdLineProof(PROOF_KEY, "line-reauth-proof-keep");
@@ -494,9 +697,32 @@ describe("#3670 s3c-1b Part 3 — CustomerProfilePhoneScreen web LINE add-phone 
       expect(getHeldLineProof(PROOF_KEY)).toBe("line-reauth-proof-keep");
       view.unmount();
     }
+
+    // Terminal CURRENT_PHONE_PROOF_REQUIRED drops the unusable held proof.
+    holdLineProof(PROOF_KEY, "line-reauth-proof-terminal");
+    setProfilePhoneAttempt({
+      confirmation: { confirm: vi.fn() },
+      maskedDestination: "+66 ••• ••• 4567",
+      ownerIdentity: {
+        accessToken: "stored-backend-jwt",
+        accountId: "user-1",
+      },
+      phoneE164: "+66631234567",
+    });
+    mocks.linkVerifiedPhone.mockRejectedValueOnce(
+      new PhoneLinkError("CURRENT_PHONE_PROOF_REQUIRED", 400),
+    );
+    render(createElement(CustomerProfilePhoneScreen, { mode: "otp" }));
+    fireEvent.change(screen.getByPlaceholderText("000000"), {
+      target: { value: "123456" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+    await waitFor(() => expect(getHeldLineProof(PROOF_KEY)).toBeNull());
   });
 
   it("keeps the post-SMS step-up sheet (without webLine) for non-LINE web members", async () => {
+    window.history.replaceState(null, "", "/profile/cf-phone");
+    mocks.pathname = "/profile/cf-phone";
     mocks.fetchStepUpMethods.mockResolvedValueOnce(["password"]);
     setProfilePhoneAttempt({
       confirmation: { confirm: vi.fn() },
@@ -530,7 +756,10 @@ describe("#3670 s3c-1b Part 3 — CustomerProfilePhoneScreen web LINE add-phone 
     });
   });
 
-  it("drops the held proof when leaving to /profile/info and keeps it when going back to /profile/verify-phone", async () => {
+  it("drops the held proof on every exit path (top bar, Back button, browser Back / SPA nav, account mismatch) and never resurrects after unmount", async () => {
+    // 1. Moving /profile/cf-phone -> /profile/verify-phone keeps proof
+    window.history.replaceState(null, "", "/profile/cf-phone");
+    mocks.pathname = "/profile/cf-phone";
     holdLineProof(PROOF_KEY, "line-reauth-proof-nav");
     setProfilePhoneAttempt({
       confirmation: { confirm: vi.fn() },
@@ -541,25 +770,38 @@ describe("#3670 s3c-1b Part 3 — CustomerProfilePhoneScreen web LINE add-phone 
       },
       phoneE164: "+66631234567",
     });
-
     const otpView = render(
       createElement(CustomerProfilePhoneScreen, { mode: "otp" }),
     );
     fireEvent.click(screen.getByText("Back"));
     expect(mocks.routerPush).toHaveBeenCalledWith("/profile/verify-phone");
-    expect(getHeldLineProof(PROOF_KEY)).toBe("line-reauth-proof-nav");
+    window.history.replaceState(null, "", "/profile/verify-phone");
+    mocks.pathname = "/profile/verify-phone";
     otpView.unmount();
+    expect(getHeldLineProof(PROOF_KEY)).toBe("line-reauth-proof-nav");
 
-    const phoneView = render(
+    // 2. Top bar exit to /profile/info drops proof
+    const phoneView1 = render(
       createElement(CustomerProfilePhoneScreen, { mode: "phone" }),
     );
     fireEvent.click(screen.getByText("Verify Phone"));
     expect(mocks.routerPush).toHaveBeenCalledWith("/profile/info");
     expect(getHeldLineProof(PROOF_KEY)).toBeNull();
-    phoneView.unmount();
+    phoneView1.unmount();
 
-    // Also verify dropping after 9.5m expiry routes LINE member back with expired flag.
-    holdLineProof(PROOF_KEY, "line-reauth-proof-expiring");
+    // 3. Browser Back / sidebar nav leaving /profile/verify-phone drops proof on unmount
+    holdLineProof(PROOF_KEY, "line-reauth-proof-browser-back");
+    const phoneView2 = render(
+      createElement(CustomerProfilePhoneScreen, { mode: "phone" }),
+    );
+    window.history.replaceState(null, "", "/profile/info");
+    phoneView2.unmount();
+    expect(getHeldLineProof(PROOF_KEY)).toBeNull();
+
+    // 4. Account mismatch on PhoneOtpScreen drops held proof
+    window.history.replaceState(null, "", "/profile/cf-phone");
+    mocks.pathname = "/profile/cf-phone";
+    holdLineProof(PROOF_KEY, "line-reauth-proof-wrong-user");
     setProfilePhoneAttempt({
       confirmation: { confirm: vi.fn() },
       maskedDestination: "+66 ••• ••• 4567",
@@ -569,22 +811,62 @@ describe("#3670 s3c-1b Part 3 — CustomerProfilePhoneScreen web LINE add-phone 
       },
       phoneE164: "+66631234567",
     });
-    mocks.linkVerifiedPhone.mockRejectedValueOnce(
-      new PhoneLinkError("ADD_PHONE_PROOF_REQUIRED", 400),
+    mocks.sessionSnapshot = {
+      _id: "user-2",
+      access_token: "other-jwt",
+      mobile: undefined,
+    };
+    const wrongUserOtp = render(
+      createElement(CustomerProfilePhoneScreen, { mode: "otp" }),
     );
-    mocks.fetchStepUpMethods.mockResolvedValueOnce(["line"]);
-    mocks.routerReplace.mockClear();
+    await waitFor(() => expect(getHeldLineProof(PROOF_KEY)).toBeNull());
+    wrongUserOtp.unmount();
 
-    render(createElement(CustomerProfilePhoneScreen, { mode: "otp" }));
-    clocks.mono += LINE_PROOF_HELD_MAX_MS;
-    fireEvent.change(screen.getByPlaceholderText("000000"), {
-      target: { value: "123456" },
+    // 5. Post-unmount proof-resurrection guard on openEntryGateSheet
+    window.history.replaceState(null, "", "/profile/verify-phone");
+    mocks.pathname = "/profile/verify-phone";
+    mocks.sessionSnapshot = {
+      _id: "user-1",
+      access_token: "stored-backend-jwt",
+      mobile: undefined,
+    };
+    const proofDeferred = deferred<string | null>();
+    const sessionDeferred = deferred<Record<string, unknown>>();
+    mocks.requestProof.mockReturnValueOnce(proofDeferred.promise);
+    mocks.getSession
+      .mockResolvedValueOnce({
+        _id: "user-1",
+        access_token: "stored-backend-jwt",
+        provider: "line",
+        session_realm: "normal",
+      })
+      .mockResolvedValueOnce({
+        _id: "user-1",
+        access_token: "stored-backend-jwt",
+        provider: "line",
+        session_realm: "normal",
+      })
+      .mockReturnValueOnce(sessionDeferred.promise);
+
+    const raceView = render(
+      createElement(CustomerProfilePhoneScreen, { mode: "phone" }),
+    );
+    await screen.findByTestId("phone-add-line-gate");
+    await act(async () => {
+      proofDeferred.resolve("late-proof");
     });
-    fireEvent.click(screen.getByText("Continue"));
-
-    await waitFor(() =>
-      expect(mocks.routerReplace).toHaveBeenCalledWith("/profile/verify-phone"),
-    );
-    expect(peekPhoneAddLineGate(OWNER_SCOPE)).toEqual({ expired: true });
+    // Exit to /profile/info while store.getSession() inside openEntryGateSheet is pending.
+    window.history.replaceState(null, "", "/profile/info");
+    raceView.unmount();
+    await act(async () => {
+      sessionDeferred.resolve({
+        _id: "user-1",
+        access_token: "stored-backend-jwt",
+        provider: "line",
+        session_realm: "normal",
+      });
+      await sessionDeferred.promise;
+    });
+    expect(getHeldLineProof(PROOF_KEY)).toBeNull();
   });
 });
