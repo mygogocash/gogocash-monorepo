@@ -108,7 +108,17 @@
           "distinct": "withdraws",
           "key": "user_id",
           "query": {
-            "idempotency_key": "account-closure:v1",
+            "$or": [
+              {
+                "idempotency_key": "account-closure:v1"
+              },
+              {
+                "idempotency_key": {
+                  "$gte": "account-closure:v1:",
+                  "$lt": "account-closure:v1;"
+                }
+              }
+            ],
             "status": {
               "$in": [
                 "pending",
@@ -146,18 +156,27 @@
         "command": {
           "find": "withdraws",
           "filter": {
+            "$or": [
+              {
+                "idempotency_key": "account-closure:v1"
+              },
+              {
+                "idempotency_key": {
+                  "$gte": "account-closure:v1:",
+                  "$lt": "account-closure:v1;"
+                }
+              }
+            ],
             "user_id": {
               "$oid": "64052b010000000000000001"
-            },
-            "idempotency_key": "account-closure:v1"
+            }
           },
           "projection": {
             "_id": 1,
+            "idempotency_key": 1,
             "status": 1,
             "coupon_id": 1
           },
-          "limit": 1,
-          "singleBatch": true,
           "autocommit": false,
           "startTransaction": true
         }
@@ -324,18 +343,27 @@
         "command": {
           "find": "withdraws",
           "filter": {
+            "$or": [
+              {
+                "idempotency_key": "account-closure:v1"
+              },
+              {
+                "idempotency_key": {
+                  "$gte": "account-closure:v1:",
+                  "$lt": "account-closure:v1;"
+                }
+              }
+            ],
             "user_id": {
               "$oid": "64052b010000000000000002"
-            },
-            "idempotency_key": "account-closure:v1"
+            }
           },
           "projection": {
             "_id": 1,
+            "idempotency_key": 1,
             "status": 1,
             "coupon_id": 1
           },
-          "limit": 1,
-          "singleBatch": true,
           "autocommit": false,
           "startTransaction": true
         }

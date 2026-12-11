@@ -180,6 +180,18 @@ export abstract class WithdrawStorePort {
     tx: unknown,
   ): Promise<boolean>;
 
+  /**
+   * #3113 Call 4: true inside `runSerializedWithdraw` when `userId` already
+   * holds any account-closure payout (under `baseKey` or `${baseKey}:*`) whose
+   * canonical status is not released (`rejected` | `returned`). Fails closed on
+   * missing/unknown status.
+   */
+  abstract hasBlockingAccountClosurePayout(
+    userId: string,
+    baseKey: string,
+    tx: unknown,
+  ): Promise<boolean>;
+
   abstract rejectAccountClosurePayoutOnCancel(
     userId: string,
     source: AccountClosurePayoutCancelSource,
