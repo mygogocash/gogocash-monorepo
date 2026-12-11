@@ -41,7 +41,11 @@ describe('UserService reporting a missing friend: referral loops (#2608)', () =>
   const C = '6a78a0fa0b79a708a0800c03';
   const JOINED = new Date('2026-09-20T10:00:00.000Z');
 
-  type Row = { referred_by?: string | null; createdAt?: Date };
+  type Row = {
+    referred_by?: string | null;
+    createdAt?: Date;
+    merged_into_user_id?: unknown;
+  };
 
   let users: Map<string, Row>;
   /** Hold every inviter write until this many are waiting (0 = never). */
@@ -289,6 +293,53 @@ describe('UserService reporting a missing friend: referral loops (#2608)', () =>
     expect(hasLoop()).toBe(false);
     expect(outboxUpdateOne).not.toHaveBeenCalled();
     expect(claimCreate).toHaveBeenCalledTimes(2);
+  });
+
+  /*
+   * #9000 (CodeRabbit, #9003): a merge link above the reporter that the walk
+   * cannot follow. The chain has not been shown loop-free, like a chain too
+   * long to walk, so the report gets the same refusal instead of a server
+   * error, and the log names nobody by their whole id (P-L3, #5862).
+   */
+  describe('a merge link the walk cannot follow', () => {
+    const warnings = () =>
+      (
+        service as unknown as { logger: { warn: jest.Mock } }
+      ).logger.warn.mock.calls.map(([line]) => String(line));
+
+    it('given one above the reporter > then the report is refused as a loop and logged by short refs', async () => {
+      users.get(A)!.referred_by = C;
+      users.get(C)!.merged_into_user_id = 'not-an-account';
+
+      await expect(report(A, B)).resolves.toEqual({
+        filed: false,
+        reason: 'referral_cycle',
+      });
+      expect(inviterWrites()).toEqual([]);
+      expect(claimCreate).not.toHaveBeenCalled();
+      expect(outboxUpdateOne).not.toHaveBeenCalled();
+
+      expect(warnings()).toHaveLength(1);
+      expect(warnings()[0]).toContain('malformed');
+      expect(warnings()[0]).toContain(`userRef=${C.slice(-6)}`);
+      for (const id of [A, B, C]) expect(warnings()[0]).not.toContain(id);
+    });
+
+    it('given any other read failure in the walk > then the report still fails', async () => {
+      users.get(A)!.referred_by = C;
+      const failing = {
+        exec: () => Promise.reject(new Error('connection reset')),
+        lean: () => failing,
+        select: () => failing,
+      };
+      const ordinary = userModel.findById.getMockImplementation()!;
+      userModel.findById.mockImplementation((id: unknown) =>
+        String(id) === C ? failing : ordinary(id),
+      );
+
+      await expect(report(A, B)).rejects.toThrow('connection reset');
+      expect(claimCreate).not.toHaveBeenCalled();
+    });
   });
 
   it('given B already has A as inviter > then B naming A is refused at once', async () => {
