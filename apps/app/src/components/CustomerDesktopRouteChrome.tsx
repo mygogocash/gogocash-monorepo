@@ -60,6 +60,12 @@ export function CustomerDesktopRouteChrome({ children }: { children: ReactNode }
 
   return (
     <View
+      // A real native view at every width. Without it, Fabric flattens this
+      // View away while the header is hidden (it then has only layout styles)
+      // and creates it when the header shows (a background colour and a test
+      // id), so the navigator's native views would move to a new parent at the
+      // desktop line. react-native-web drops the prop.
+      collapsable={false}
       style={showDesktopChrome ? styles.desktopViewport : styles.routeContent}
       testID={showDesktopChrome ? "desktop-route-chrome" : undefined}
     >

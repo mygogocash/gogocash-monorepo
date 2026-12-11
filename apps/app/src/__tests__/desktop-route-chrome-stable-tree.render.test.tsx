@@ -1,4 +1,5 @@
 import { createElement, useEffect, useState } from "react";
+import type { ComponentType } from "react";
 import { Text } from "react-native";
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -20,8 +21,26 @@ const lifecycle = vi.hoisted(() => ({ mounts: 0, unmounts: 0 }));
 vi.mock("react-native", async () => {
   const actual =
     await vi.importActual<typeof import("react-native")>("react-native");
+  const { createElement: create, forwardRef } = await import("react");
+  // View flattening happens only on native, and react-native-web drops the
+  // `collapsable` prop, so this View passes the value it receives on as a
+  // data attribute that the DOM keeps.
+  const BaseView = actual.View as unknown as ComponentType<
+    Record<string, unknown>
+  >;
+  const View = forwardRef<unknown, Record<string, unknown>>((props, ref) =>
+    create(BaseView, {
+      ...props,
+      dataSet: {
+        ...(props.dataSet as object | undefined),
+        collapsable: String(props.collapsable),
+      },
+      ref,
+    }),
+  );
   return {
     ...actual,
+    View,
     useWindowDimensions: () => ({
       fontScale: 1,
       height: 768,
@@ -89,6 +108,10 @@ function rerenderAt(
 
 const headerShown = () => screen.queryByTestId("desktop-header") !== null;
 
+/** The chrome's root View: the parent of the View that holds the routed screens. */
+const chromeRoot = () =>
+  screen.getByTestId("screen-state").parentElement?.parentElement ?? null;
+
 describe("CustomerDesktopRouteChrome keeps the routed screens mounted", () => {
   beforeEach(() => {
     windowSize.width = 390;
@@ -140,6 +163,17 @@ describe("CustomerDesktopRouteChrome keeps the routed screens mounted", () => {
 
     expect(screen.getByTestId("screen-state").textContent).toBe("draft-1");
     expect(lifecycle).toEqual({ mounts: 1, unmounts: 0 });
+  });
+
+  it("given either side of the desktop line > then the root View is never flattened on native, so the navigator keeps one native parent", () => {
+    windowSize.width = 1023;
+    const view = render(tree());
+    const root = chromeRoot();
+    expect(root?.dataset.collapsable).toBe("false");
+
+    rerenderAt(view, { width: 1024 });
+    expect(screen.getByTestId("desktop-route-chrome")).toBe(root);
+    expect(root?.dataset.collapsable).toBe("false");
   });
 
   it("given the same inputs as before the fix > then the header shows exactly where it did", () => {
