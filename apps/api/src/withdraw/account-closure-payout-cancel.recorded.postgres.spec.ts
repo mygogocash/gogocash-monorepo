@@ -527,11 +527,11 @@ describePgOfferRecorded(
       const store = storeAdapter();
       const innerClosure = closureAdapter();
       const origRead =
-        innerClosure.closurePayoutInTransaction.bind(innerClosure);
+        innerClosure.closurePayoutsInTransaction.bind(innerClosure);
       (store as unknown as { closureAdapter: unknown }).closureAdapter =
         new Proxy(innerClosure, {
           get(target, prop, receiver) {
-            if (prop === 'closurePayoutInTransaction') {
+            if (prop === 'closurePayoutsInTransaction') {
               return async (
                 tx: TransactionToken,
                 ownerId: Types.ObjectId,

@@ -2299,5 +2299,6 @@
   "stepUpOpeningLine": "กำลังเปิด LINE",
   "stepUpLineOpenExternalBrowser": "เปิด GoGoCash ใน Safari หรือ Chrome เพื่อยืนยันตัวตนด้วย LINE",
   "stepUpLineGateExpired": "การยืนยันนี้หมดอายุแล้ว กรุณาเริ่มต้นใหม่",
-  "stepUpLineGateConfirmed": "ยืนยันด้วย LINE แล้ว เพิ่มเบอร์โทรของคุณได้เลย"
+  "stepUpLineGateConfirmed": "ยืนยันด้วย LINE แล้ว เพิ่มเบอร์โทรของคุณได้เลย",
+  "dualPaneSelectItemEmpty": "เลือกรายการเพื่อดูรายละเอียด"
 }

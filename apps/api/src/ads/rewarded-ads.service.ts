@@ -43,8 +43,12 @@ import {
   parseRewardedAdUnitAllowlist,
   parseRewardedAdsDailyCap,
   parseRewardedAdsPoints,
+  rewardedAdUnitKey,
 } from './rewarded-ads-enabled';
-import { RewardedAdsSsvError } from './rewarded-ads-ssv';
+import {
+  RewardedAdsSsvError,
+  type VerifiedRewardedSsv,
+} from './rewarded-ads-ssv';
 import { RewardedAdsSsvVerifier } from './rewarded-ads-ssv-verifier';
 
 export type RewardedAdPermitResult = {
@@ -66,7 +70,8 @@ export type RewardedAdSsvResult = {
     | 'disabled'
     | 'misconfigured'
     | 'already_doubled'
-    | 'grant_ineligible';
+    | 'grant_ineligible'
+    | 'no_permit';
 };
 
 /** `GET /ads/rewarded/status` `double`: `null` while the double is off. */
@@ -323,11 +328,26 @@ export class RewardedAdsService {
     now?: Date;
   }): Promise<RewardedAdSsvResult> {
     const now = input.now ?? new Date();
-    const verified = await this.ssv.verify(input.queryString);
+    let verified: VerifiedRewardedSsv;
+    try {
+      verified = await this.ssv.verify(input.queryString);
+    } catch (error) {
+      // Google expects 200 and retries anything else. A signed callback with
+      // no permit can never mint, and the console's Verify URL check must
+      // pass before SSV setup can finish, so answer it 200 with no mint.
+      if (error instanceof RewardedAdsSsvError && error.code === 'no_permit') {
+        this.logger.log('rewarded_ads_ssv_no_permit');
+        return { ok: true, minted: false, reason: 'no_permit' };
+      }
+      throw error;
+    }
     const ourAdUnits = parseRewardedAdUnitAllowlist();
-    if (ourAdUnits.size > 0 && !ourAdUnits.has(verified.ad_unit ?? '')) {
+    if (
+      ourAdUnits.size > 0 &&
+      !ourAdUnits.has(rewardedAdUnitKey(verified.ad_unit ?? ''))
+    ) {
       throw new RewardedAdsSsvError(
-        'mismatch',
+        'foreign_ad_unit',
         'SSV callback ad unit is not one of ours.',
       );
     }

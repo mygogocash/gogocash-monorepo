@@ -1,8 +1,20 @@
 import { type KeyboardEvent, type ReactNode } from "react";
 
+import CopyButton from "@/components/ui/CopyButton";
+
 export type AdminListCardFact = {
   label: string;
   value: ReactNode;
+  /**
+   * #9005: the text a one-tap copy button at the end of the row puts on the
+   * clipboard (a bare amount, an account number). Spaces around it are
+   * dropped. Blank or missing means no button.
+   */
+  copy?: string | null;
+  /** The copy button's name; defaults to "Copy <label>". */
+  copyTitle?: string;
+  /** Draws the value large: the one figure the card is read for. */
+  emphasis?: boolean;
 };
 
 export type AdminListCardProps = {
@@ -44,21 +56,35 @@ export function AdminListCard({
       onKeyDown={onClick ? handleKeyDown : undefined}
       tabIndex={onClick ? 0 : undefined}
     >
-      <div className="flex items-start gap-3">
-        {leading ? <div className="shrink-0">{leading}</div> : null}
-        <div className="min-w-0 flex-1">
-          <div className="flex items-start justify-between gap-2">
-            <h3 className="min-w-0 text-sm font-medium text-gray-900 dark:text-white">
+      {/*
+        #9005: at 390px the name, the status badge and the Actions menu shared
+        one row, so a long unbroken name ran under the badge. Below 640px the
+        name block now takes its own row and wraps anywhere, and the status and
+        Actions share the row under it (Actions at the end). From 640px the
+        three fit side by side again. The DOM keeps reading order, so focus
+        order matches what is drawn. The status wrapper carries
+        `data-slot="status"`, so tests find the slot by name, not by its
+        place next to the title.
+      */}
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
+        <div className="flex min-w-0 flex-1 items-start gap-3 max-sm:basis-full">
+          {leading ? <div className="shrink-0">{leading}</div> : null}
+          <div className="min-w-0 flex-1">
+            <h3 className="min-w-0 text-sm font-medium [overflow-wrap:anywhere] text-gray-900 dark:text-white">
               {title}
             </h3>
-            {status ? <div className="shrink-0">{status}</div> : null}
+            {subtitle ? (
+              <div className="mt-1 text-xs [overflow-wrap:anywhere] text-gray-500 dark:text-gray-400">
+                {subtitle}
+              </div>
+            ) : null}
           </div>
-          {subtitle ? (
-            <div className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-              {subtitle}
-            </div>
-          ) : null}
         </div>
+        {status ? (
+          <div className="shrink-0 max-sm:self-center" data-slot="status">
+            {status}
+          </div>
+        ) : null}
         {actions ? (
           /*
             Both events, not just the click. `handleKeyDown` above fires the row
@@ -68,7 +94,7 @@ export function AdminListCard({
             guard alone had hidden that for pointer users only.
           */
           <div
-            className="shrink-0"
+            className="ml-auto shrink-0"
             onClick={(event) => event.stopPropagation()}
             onKeyDown={(event) => event.stopPropagation()}
           >
@@ -77,17 +103,46 @@ export function AdminListCard({
         ) : null}
       </div>
       {facts && facts.length > 0 ? (
-        <dl className="mt-3 grid grid-cols-1 gap-2">
-          {facts.map((fact) => (
-            <div key={fact.label} className="min-w-0">
-              <dt className="text-xs font-medium text-gray-500 dark:text-gray-400">
-                {fact.label}
-              </dt>
-              <dd className="mt-0.5 text-sm break-words text-gray-900 dark:text-gray-100">
-                {fact.value}
-              </dd>
-            </div>
-          ))}
+        /*
+          #9005: one line per fact, the label in a fixed column and the value
+          beside it, so a phone reads the card top to bottom without the
+          label-above-value stack doubling its height. A copy button sits at
+          the end of its own row, so every copy lands in one column.
+        */
+        <dl className="mt-3 grid grid-cols-1 gap-2 border-t border-gray-100 pt-3 dark:border-gray-800">
+          {facts.map((fact) => {
+            const copy = fact.copy?.trim();
+            return (
+              <div
+                key={fact.label}
+                className="grid min-w-0 grid-cols-[5.5rem_minmax(0,1fr)] items-baseline gap-x-3"
+              >
+                <dt className="text-xs font-medium text-gray-500 dark:text-gray-400">
+                  {fact.label}
+                </dt>
+                <dd
+                  className={`flex min-w-0 items-center justify-between gap-2 text-gray-900 dark:text-gray-100 ${
+                    fact.emphasis
+                      ? "text-head-md font-semibold tabular-nums"
+                      : "text-sm"
+                  }`}
+                >
+                  <span className="min-w-0 break-words">{fact.value}</span>
+                  {/* The card grows with its rows, so it can take the 44px
+                      phone chip that a table row cannot. */}
+                  {copy ? (
+                    <CopyButton
+                      value={copy}
+                      title={
+                        fact.copyTitle ?? `Copy ${fact.label.toLowerCase()}`
+                      }
+                      phoneTarget
+                    />
+                  ) : null}
+                </dd>
+              </div>
+            );
+          })}
         </dl>
       ) : null}
     </article>

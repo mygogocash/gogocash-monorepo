@@ -25,8 +25,10 @@ import {
   type AccountClosurePayoutSkipReason,
   closurePayoutAmountThb,
   closurePayoutSkipReasonOf,
+  isAccountClosureBalanceChangedError,
   isAccountClosurePayoutEnabled,
   pickClosurePayoutMethod,
+  resolveClosurePayoutFilingSlot,
   toAccountClosurePayoutAnswer,
 } from './account-closure-payout';
 import {
@@ -247,7 +249,8 @@ export class AccountClosurePayoutService implements OnModuleInit {
     userId: string,
     fx?: FxReadOptions,
   ): Promise<AccountClosurePayoutPlan> {
-    return this.planFor(userId, await this.loadMember(userId), fx);
+    return (await this.planWithSlot(userId, await this.loadMember(userId), fx))
+      .plan;
   }
 
   /**
@@ -278,37 +281,55 @@ export class AccountClosurePayoutService implements OnModuleInit {
       return { kind: 'skipped', reason: 'switch_off' };
     }
     try {
-      const member = await this.loadMember(userId);
-      if (!(member.deletion_requested_at instanceof Date)) {
-        return this.skip('not_pending_deletion', userId);
+      // Bounded single re-plan when locked balance changed after pre-lock read
+      // (e.g. prior attempt released between plan's checkWithdraw and lock).
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const member = await this.loadMember(userId);
+        if (!(member.deletion_requested_at instanceof Date)) {
+          return this.skip('not_pending_deletion', userId);
+        }
+        const planned = await this.planWithSlot(userId, member);
+        if (planned.plan.kind === 'not_payable') {
+          return this.skip(planned.plan.reason, userId);
+        }
+        const { plan, idempotencyKey } = planned;
+        const dto: CreateWithdrawDto = {
+          account_name: plan.method.account_name,
+          account_number: plan.method.account_number,
+          bank_name: plan.method.bank_name,
+          amount_net: plan.amount,
+          amount_total: plan.amount,
+          currency: 'THB',
+        };
+        try {
+          const result = await this.withdrawService.createBankTransfer(
+            dto,
+            userId,
+            idempotencyKey,
+            { accountClosure: true },
+          );
+          const replayed = result.reused === true;
+          this.logger.log(
+            `account_closure_payout filed replayed=${replayed} userRef=${closureUserRef(userId)}`,
+          );
+          return {
+            kind: 'filed',
+            withdrawId: String(result.data._id),
+            amount: plan.amount,
+            currency: 'THB',
+            replayed,
+          };
+        } catch (innerError) {
+          if (
+            attempt === 0 &&
+            isAccountClosureBalanceChangedError(innerError)
+          ) {
+            continue;
+          }
+          throw innerError;
+        }
       }
-      const plan = await this.planFor(userId, member);
-      if (plan.kind === 'not_payable') return this.skip(plan.reason, userId);
-      const dto: CreateWithdrawDto = {
-        account_name: plan.method.account_name,
-        account_number: plan.method.account_number,
-        bank_name: plan.method.bank_name,
-        amount_net: plan.amount,
-        amount_total: plan.amount,
-        currency: 'THB',
-      };
-      const result = await this.withdrawService.createBankTransfer(
-        dto,
-        userId,
-        ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
-        { accountClosure: true },
-      );
-      const replayed = result.reused === true;
-      this.logger.log(
-        `account_closure_payout filed replayed=${replayed} userRef=${closureUserRef(userId)}`,
-      );
-      return {
-        kind: 'filed',
-        withdrawId: String(result.data._id),
-        amount: plan.amount,
-        currency: 'THB',
-        replayed,
-      };
+      return this.skip('balance_changed', userId);
     } catch (error) {
       const reason = closurePayoutSkipReasonOf(error);
       if (reason) return this.skip(reason, userId);
@@ -330,13 +351,19 @@ export class AccountClosurePayoutService implements OnModuleInit {
     reason: AccountClosurePayoutSkipReason,
     amount = 0,
     minWithdraw: number | null = null,
-  ): AccountClosurePayoutPlan {
+  ): {
+    plan: Extract<AccountClosurePayoutPlan, { kind: 'not_payable' }>;
+    idempotencyKey: null;
+  } {
     return {
-      kind: 'not_payable',
-      reason,
-      amount,
-      currency: 'THB',
-      minWithdraw,
+      plan: {
+        kind: 'not_payable',
+        reason,
+        amount,
+        currency: 'THB',
+        minWithdraw,
+      },
+      idempotencyKey: null,
     };
   }
 
@@ -348,11 +375,20 @@ export class AccountClosurePayoutService implements OnModuleInit {
     return member;
   }
 
-  private async planFor(
+  private async planWithSlot(
     userId: string,
     member: AccountClosureMember,
     fx?: FxReadOptions,
-  ): Promise<AccountClosurePayoutPlan> {
+  ): Promise<
+    | {
+        plan: Extract<AccountClosurePayoutPlan, { kind: 'payable' }>;
+        idempotencyKey: string;
+      }
+    | {
+        plan: Extract<AccountClosurePayoutPlan, { kind: 'not_payable' }>;
+        idempotencyKey: null;
+      }
+  > {
     if (member.anonymized_at) return this.notPayable('anonymized');
     if (member.wallet_frozen === true) return this.notPayable('wallet_frozen');
     const market =
@@ -384,11 +420,15 @@ export class AccountClosurePayoutService implements OnModuleInit {
       return this.notPayable('below_minimum', amount, minWithdraw);
     }
     const ownerId = new Types.ObjectId(userId);
-    const existing = await this.store.filedClosurePayout(
+    const priorPayouts = await this.store.filedClosurePayouts(
       ownerId,
       ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
     );
-    if (existing) {
+    const slot = resolveClosurePayoutFilingSlot(
+      priorPayouts,
+      ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY,
+    );
+    if (slot.kind === 'blocked') {
       return this.notPayable('already_filed', amount, minWithdraw);
     }
     const method = pickClosurePayoutMethod(
@@ -415,6 +455,9 @@ export class AccountClosurePayoutService implements OnModuleInit {
     ) {
       return this.notPayable('withdrawals_paused', amount, minWithdraw);
     }
-    return { kind: 'payable', amount, currency: 'THB', minWithdraw, method };
+    return {
+      plan: { kind: 'payable', amount, currency: 'THB', minWithdraw, method },
+      idempotencyKey: slot.idempotencyKey,
+    };
   }
 }

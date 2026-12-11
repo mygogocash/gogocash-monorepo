@@ -6,13 +6,18 @@ import { normalizeReferralCode } from 'src/common/referral-code';
 import {
   empty,
   join,
+  PG_INVITER_LINK_COLUMNS,
+  pgInviterLink,
+  type PgInviterLinkRow,
   pgSql,
+  pgStoredMergePointer,
   pgTable,
   raw,
   toObjectIdHex,
   type UserPgPrisma,
   utcCol,
 } from './pg-sql';
+import type { InviterRow } from './referral-chain';
 import {
   isReferralMemberStep,
   type ReferralMemberStep,
@@ -44,6 +49,9 @@ interface UserRow {
   id: string;
   created_at: Date | null;
   referred_by: string | null;
+  merged_into_user_id: string | null;
+  merged_into_user_id_raw: unknown;
+  stored_null_keys: string[] | null;
   verified_phone_e164?: string | null;
 }
 
@@ -115,17 +123,28 @@ export class PostgresReferralReconcileAdapter extends ReferralReconcilePort {
       Number.isFinite(limit) && limit > 0
         ? pgSql`LIMIT ${Math.trunc(limit)}`
         : empty;
+    // A closed (merged) member is left out before the LIMIT (#9000), as the
+    // MongoDB read's `NO_MERGE_POINTER` does: an id, or any pointer the import
+    // kept raw (an array included).
+    // The repair never writes to one, so it would hold the same place every
+    // night.
     const rows = await this.prisma.$queryRaw<UserRow[]>(
-      pgSql`SELECT id, ${raw(utcCol('created_at'))}, referred_by
+      pgSql`SELECT id, ${raw(utcCol('created_at'))}, referred_by,
+                   merged_into_user_id, merged_into_user_id_raw,
+                   stored_null_keys
             FROM ${this.usersTable}
             WHERE id IN (${join(hexIds)})
               AND (referred_by IS NULL OR referred_by = '')
+              AND merged_into_user_id IS NULL
+              AND merged_into_user_id_raw IS NULL
             ${limitClause}`,
     );
     return rows.map((row) => ({
       _id: new Types.ObjectId(row.id),
       createdAt: row.created_at ?? undefined,
       referred_by: row.referred_by,
+      // As stored, so the repair's own check still sees one (#9000).
+      ...pgStoredMergePointer(row),
     }));
   }
 
@@ -181,18 +200,15 @@ export class PostgresReferralReconcileAdapter extends ReferralReconcilePort {
     }
   }
 
-  async readReferredBy(userId: string): Promise<string | null> {
+  async readInviterLink(userId: string): Promise<InviterRow | null> {
     const hex = toObjectIdHex(userId);
     if (!hex) return null;
-    const rows = await this.prisma.$queryRaw<
-      Array<{ referred_by: string | null }>
-    >(
-      pgSql`SELECT referred_by FROM ${this.usersTable}
+    const rows = await this.prisma.$queryRaw<PgInviterLinkRow[]>(
+      pgSql`SELECT ${PG_INVITER_LINK_COLUMNS} FROM ${this.usersTable}
             WHERE id = ${hex}
             LIMIT 1`,
     );
-    const referredBy = rows[0]?.referred_by;
-    return typeof referredBy === 'string' ? referredBy : null;
+    return rows[0] ? pgInviterLink(rows[0]) : null;
   }
 
   async setInviterIfUnset(
@@ -204,6 +220,19 @@ export class PostgresReferralReconcileAdapter extends ReferralReconcilePort {
             SET referred_by = ${inviterId}
             WHERE id = ${friendId.toHexString()}
               AND (referred_by IS NULL OR referred_by = '')`,
+    );
+    return updated > 0;
+  }
+
+  async clearInviterIfStill(
+    friendId: Types.ObjectId,
+    inviterId: string,
+  ): Promise<boolean> {
+    const updated = await this.prisma.$executeRaw(
+      pgSql`UPDATE ${this.usersTable}
+            SET referred_by = NULL
+            WHERE id = ${friendId.toHexString()}
+              AND referred_by = ${inviterId}`,
     );
     return updated > 0;
   }

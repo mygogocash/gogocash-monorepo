@@ -54,12 +54,19 @@ function makeStubPort(): ReferralReconcilePort & {
     ],
     resolveCode: async (code) =>
       code.trim().toUpperCase() === 'INV123' ? inviterId.toHexString() : null,
-    readReferredBy: async (userId) =>
-      userId === friendId.toHexString() ? referredBy : null,
+    readInviterLink: async (userId) =>
+      userId === friendId.toHexString()
+        ? { _id: friendId, referred_by: referredBy ?? undefined }
+        : null,
     setInviterIfUnset: async (_friendId, id) => {
       if (referredBy !== null) return false;
       referredBy = id;
       writes.setInviter += 1;
+      return true;
+    },
+    clearInviterIfStill: async (_friendId, id) => {
+      if (referredBy !== id) return false;
+      referredBy = null;
       return true;
     },
     upsertQuestOutboxRepaired: async () => {
@@ -128,7 +135,7 @@ describe('reconcile-referral-attribution script (#6423)', () => {
       steps: 0,
     });
     expect(lines).toEqual([
-      '[reconcile-referral-attribution] dry run — examined 1, creditable 1, credited 0, unknown code 0, self-referral 0, referral loop 0, already referred 0',
+      '[reconcile-referral-attribution] dry run — examined 1, creditable 1, credited 0, unknown code 0, self-referral 0, referral loop 0, broken merge link 0, already referred 0',
       '[reconcile-referral-attribution] dry run — forward funnel: 1 invited friends examined, 3 steps claimed',
       'Nothing was written. Re-run with --apply to credit these inviters.',
     ]);
@@ -156,7 +163,7 @@ describe('reconcile-referral-attribution script (#6423)', () => {
       steps: 3,
     });
     expect(lines).toEqual([
-      '[reconcile-referral-attribution] applied — examined 1, creditable 1, credited 1, unknown code 0, self-referral 0, referral loop 0, already referred 0',
+      '[reconcile-referral-attribution] applied — examined 1, creditable 1, credited 1, unknown code 0, self-referral 0, referral loop 0, broken merge link 0, already referred 0',
       '[reconcile-referral-attribution] applied — forward funnel: 1 invited friends examined, 3 steps claimed',
     ]);
   });

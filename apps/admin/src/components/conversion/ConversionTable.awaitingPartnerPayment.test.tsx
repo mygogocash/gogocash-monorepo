@@ -149,15 +149,25 @@ describe("ConversionTable > waiting for partner payment (#3107 follow-up 6)", ()
       level: 3,
       name: /Lazada/,
     });
-    const header = title.parentElement as HTMLElement;
     const card = title.closest("article") as HTMLElement;
+    // #9005: the slot is found by its hook; on a phone it sits on the row
+    // under the name, so it is no longer the title's next sibling. The full
+    // label is the card's subtitle, so it must stay out of both the name and
+    // the status slot (the two parts the old title-row check covered). Each
+    // part's own text is read, so a label joined into the name's text fails
+    // too, not only an element whose whole text is the label. The card count
+    // reads the card's whole text too, so a second copy anywhere in the card
+    // fails, even inside a longer line such as "View <label>".
+    const statusSlot = card.querySelector<HTMLElement>('[data-slot="status"]');
     expect({
-      statusSlot: title.nextElementSibling?.textContent ?? null,
-      labelInHeader: header.textContent?.includes(LABEL) ?? null,
-      labelInCard: within(card).queryAllByText(LABEL).length,
+      statusSlot: statusSlot?.textContent ?? null,
+      labelInTitle: (title.textContent ?? "").includes(LABEL),
+      labelInStatusSlot: (statusSlot?.textContent ?? "").includes(LABEL),
+      labelInCard: (card.textContent ?? "").split(LABEL).length - 1,
     }).toEqual({
       statusSlot: "Approved",
-      labelInHeader: false,
+      labelInTitle: false,
+      labelInStatusSlot: false,
       labelInCard: 1,
     });
   });

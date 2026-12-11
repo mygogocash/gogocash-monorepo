@@ -1,9 +1,12 @@
 import { Types } from 'mongoose';
 
+import { memberLogRef } from '../common/member-log-ref';
 import {
   buildReferralAttributionRepairedOutboxDoc,
   parseReferredBy,
 } from '../quest-task-engine/referral-phone-verified-recovery';
+import { MergedAccountUnresolvedError } from './merged-account';
+import { hasMergePointer, mergedAccountRefusal } from './merged-account-lock';
 import {
   type ReferredByLookup,
   inviterChainReaches,
@@ -54,7 +57,19 @@ import {
  *
  * NO LOOPS (#2608). An approval whose inviter was themselves invited by the
  * friend, directly or further up, is refused as `referral_cycle` and the claim
- * keeps waiting, like `already_referred`, for the operator to reject.
+ * keeps waiting, like `already_referred`, for the operator to reject. So is
+ * one whose chain is too long to walk, or runs through a merge link the walk
+ * cannot follow (#9000): neither has been shown loop-free.
+ *
+ * A FRIEND WHOSE ACCOUNT WAS MERGED INTO ANOTHER ONE IS REFUSED (#9000). The
+ * walk follows each inviter it reads through merges before comparing it with
+ * the friend, so it never meets a closed friend: a loop back through one
+ * reads as clear, and the write would land on the closed row. An approval
+ * naming one answers 409 `MEMBER_ACCOUNT_MERGED` before the stamp, so the
+ * claim keeps waiting and nothing is written; a rejection still settles.
+ * Following the pointer to the kept account (#4336 AC 10) is a separate
+ * change. The check is a read, not a lock: it narrows the window, and a merge
+ * landing between it and the write is not caught here.
  *
  * A REPORT THAT MATCHED NOBODY (#3672) waits as `unmatched`, with no friend on
  * it. The operator approves it only by naming the account they found by hand
@@ -342,6 +357,18 @@ export function attributionRestsOnInviterWord(
   );
 }
 
+/**
+ * The log line for an approval refused over a merge link the walk cannot
+ * follow (#9000): the claim, the reason and the member's `memberLogRef`, never
+ * the whole id the error's own message carries (P-L3, #5862).
+ */
+function unfollowableMergeLinkNote(
+  claimId: unknown,
+  error: MergedAccountUnresolvedError,
+): string {
+  return `Referral claim ${String(claimId)} not approved: the inviter chain runs through a merge link that cannot be followed (${error.reason} at userRef=${memberLogRef(error.at)}). The claim keeps waiting.`;
+}
+
 export async function settleReferralClaim(
   deps: ReferralClaimSettleDeps,
   input: ReferralClaimSettleInput,
@@ -378,7 +405,7 @@ export async function settleReferralClaim(
 
     const claimant = await deps.userModel
       .findById(claimantId)
-      .select('referred_by')
+      .select('referred_by merged_into_user_id')
       .lean()
       .exec();
     // A pending claim's friend was found when it was sent; an id typed by
@@ -386,6 +413,10 @@ export async function settleReferralClaim(
     if (waitingAs === 'unmatched' && !claimant) {
       return { settled: false, status: 'no_account' };
     }
+    // A friend whose account was merged into another one (#9000): the walk
+    // below never meets a closed friend, and the write would land on it. Any
+    // stored pointer counts, a malformed one included.
+    if (hasMergePointer(claimant)) throw mergedAccountRefusal();
 
     const existing =
       typeof claimant?.referred_by === 'string'
@@ -393,16 +424,22 @@ export async function settleReferralClaim(
         : '';
     if (existing) return { settled: false, status: 'already_referred' };
 
-    // The claimant invited the inviter, directly or further up (#2608).
-    if (
-      await inviterChainReaches(
+    // The claimant invited the inviter, directly or further up (#2608). A
+    // merge link the walk cannot follow has not been shown loop-free, like a
+    // chain too long to walk, so it is refused the same way (#9000).
+    let loops: boolean;
+    try {
+      loops = await inviterChainReaches(
         referredByReader(deps.userModel),
         inviterId,
         String(claimantId),
-      )
-    ) {
-      return { settled: false, status: 'referral_cycle' };
+      );
+    } catch (error) {
+      if (!(error instanceof MergedAccountUnresolvedError)) throw error;
+      deps.warn?.(unfollowableMergeLinkNote(claim._id, error));
+      loops = true;
     }
+    if (loops) return { settled: false, status: 'referral_cycle' };
   }
 
   // The stamp decides who wins (#5225). It is a compare-and-set on the status
@@ -466,10 +503,16 @@ export async function settleReferralClaim(
       inviterId,
     });
   } catch (error) {
-    // The write failed, or took itself back and rethrew: that error is the
-    // answer. A put-back that fails too has already been reported.
-    await putBack().catch(() => undefined);
-    throw error;
+    if (!(error instanceof MergedAccountUnresolvedError)) {
+      // The write failed, or took itself back and rethrew: that error is the
+      // answer. A put-back that fails too has already been reported.
+      await putBack().catch(() => undefined);
+      throw error;
+    }
+    // A merge link that broke beside the write (#9000). The write has taken
+    // itself back, so this is the loop refusal below: the claim is put back.
+    deps.warn?.(unfollowableMergeLinkNote(claim._id, error));
+    written = 'referral_cycle';
   }
   // Somebody won the race between the read above and this write, or a write
   // landing beside it closed a loop. Either way the claim goes back to

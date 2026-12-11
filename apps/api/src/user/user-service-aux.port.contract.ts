@@ -74,6 +74,33 @@ export function describeUserServiceAuxPortContract(
       );
     });
 
+    /*
+     * #4336 review round 1 money L3: an inviter merged into another account
+     * is that account, so the loop guard's walk follows the merge pointer.
+     * Otherwise a loop through a merged account reads as clear.
+     */
+    it('readReferredBy and referredByReader follow a merged inviter to the account it became', async () => {
+      const kept = new Types.ObjectId();
+      const closed = new Types.ObjectId();
+      const member = new Types.ObjectId();
+      await harness.seedUser({ _id: kept });
+      await harness.seedUser({
+        _id: closed,
+        merged_into_user_id: kept.toHexString(),
+      });
+      await harness.seedUser({
+        _id: member,
+        referred_by: closed.toHexString(),
+      });
+
+      expect(await harness.port().readReferredBy(member.toHexString())).toBe(
+        kept.toHexString(),
+      );
+      expect(
+        await harness.port().referredByReader()(member.toHexString()),
+      ).toBe(kept.toHexString());
+    });
+
     it('findByIdAndUpdateUser and findOneAndUpdateUser throw DuplicateKeyError on unique violation', async () => {
       const u1 = new Types.ObjectId();
       const u2 = new Types.ObjectId();

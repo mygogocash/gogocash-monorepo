@@ -312,5 +312,45 @@ describeLocalMongo(
       expect(row.status).toBe('pending');
       expect(await activityModel.countDocuments({})).toBe(0);
     });
+
+    it('#3113 Call 4: a re-filed pending closure payout (account-closure:v1:2) after a rejected/returned attempt 1 > sweep finds it and cancel rejects attempt 2 only', async () => {
+      const { member, payout: attempt1 } = await file('returned');
+      const attempt2 = new Types.ObjectId();
+      await withdrawModel.collection.insertOne({
+        _id: attempt2,
+        user_id: new Types.ObjectId(member),
+        idempotency_key: `${ACCOUNT_CLOSURE_PAYOUT_IDEMPOTENCY_KEY}:2`,
+        method: 'bank_transfer',
+        status: 'pending',
+        currency: 'THB',
+        amount_net: 1234.56,
+        amount_total: 1234.56,
+        withdraw_fee_final: 0,
+        account_closure_payout: true,
+      });
+
+      await expect(
+        findClosurePayoutsOfCancelledDeletions(sweepStore()),
+      ).resolves.toEqual([member]);
+
+      await expect(
+        rejectPendingAccountClosurePayout(deps, member, 'daily_sweep'),
+      ).resolves.toEqual({
+        kind: 'rejected',
+        withdrawId: String(attempt2),
+        companions: 0,
+      });
+
+      const stored1 = await withdrawModel.collection.findOne({ _id: attempt1 });
+      const stored2 = await withdrawModel.collection.findOne({ _id: attempt2 });
+      expect(stored1?.status).toBe('returned');
+      expect(stored2?.status).toBe('rejected');
+      expect(stored2?.rejection_reason).toBe(
+        ACCOUNT_CLOSURE_PAYOUT_CANCELLED_REASON,
+      );
+      await expect(
+        findClosurePayoutsOfCancelledDeletions(sweepStore()),
+      ).resolves.toEqual([]);
+    });
   },
 );

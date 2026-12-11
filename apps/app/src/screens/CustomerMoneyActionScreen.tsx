@@ -641,8 +641,14 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   const [couponError, setCouponError] = useState<string | null>(null);
   const [couponApplying, setCouponApplying] = useState(false);
   const [couponFocused, setCouponFocused] = useState(false);
-  /** #1159 — opt-in; default OFF so MCB is never invisible. */
-  const [includeMyCashback, setIncludeMyCashback] = useState(false);
+  /*
+   * #1159: the desktop page's MyCashback switch is opt-in, default OFF, so
+   * MyCashback is never invisible. One choice for the whole visit (D1 c, set
+   * below): null until the page first offers MyCashback.
+   */
+  const [myCashbackChoice, setMyCashbackChoice] = useState<boolean | null>(
+    null,
+  );
   const couponApplyGenerationRef = useRef(0);
   // The code the coupon page handed over, upper-cased.
   const [arrivedCouponCode, setArrivedCouponCode] = useState(
@@ -703,10 +709,21 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     !minipayRuntime &&
     defaultPayoutTab !== "crypto";
   // Design B has no MyCashback switch: whatever is available is added
-  // automatically (owner, 2026-10-14). Everyone else keeps today's opt-in.
-  const includeMyCashbackNow = guideWithdraw
-    ? (linkedMyCashbackTHB ?? 0) > 0
-    : includeMyCashback;
+  // automatically (owner, 2026-10-14). The desktop page keeps today's opt-in.
+  // D1 c (founder, 11 Dec 2026): the layout the member first sees with
+  // MyCashback on offer sets the choice once, and after that only the desktop
+  // switch changes it. Crossing the desktop line (a fold, a turn, a resized
+  // window) used to swap one layout's rule for the other's, so MyCashback
+  // joined or left the withdrawal without the member touching anything.
+  if (
+    myCashbackChoice === null &&
+    mode === "withdraw" &&
+    !blockWithdrawForm &&
+    (linkedMyCashbackTHB ?? 0) > 0
+  ) {
+    setMyCashbackChoice(guideWithdraw);
+  }
+  const includeMyCashbackNow = myCashbackChoice ?? false;
   const [guideReceipt, setGuideReceipt] = useState<WithdrawGuideReceipt | null>(
     null,
   );
@@ -868,10 +885,15 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   );
   const selectedMethod = payableMethods.find((m) => m.id === selectedMethodId);
 
+  // D1 c (founder, 11 Dec 2026): a saved pick stays picked at every width.
+  // Design B lists no crypto wallet, so a crypto pick reads there as "Choose a
+  // payout method" and Next refuses it until the member picks a listed method.
+  // The default fills only an empty pick or one that is no longer saved, so a
+  // crypto destination is replaced only by the member's own pick.
   useEffect(() => {
     if (
       selectedMethodId &&
-      payableMethods.some((method) => method.id === selectedMethodId)
+      methods.some((method) => method.id === selectedMethodId)
     ) {
       return;
     }
@@ -881,7 +903,12 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     if (defaultMethodId) {
       clearWithdrawMethodValidation();
     }
-  }, [clearWithdrawMethodValidation, payableMethods, selectedMethodId]);
+  }, [
+    clearWithdrawMethodValidation,
+    methods,
+    payableMethods,
+    selectedMethodId,
+  ]);
   // "You will receive" = entered amount minus the flat withdraw fee (never negative).
   // null when no valid positive amount is entered yet, so the row reads "—" instead of a
   // misleading "0.00 THB" on the empty form.
@@ -1902,7 +1929,9 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
           }}
           errors={errors}
           fee={displayFee}
-          hasMyCashback={(linkedMyCashbackTHB ?? 0) > 0}
+          hasMyCashback={
+            includeMyCashbackNow && (linkedMyCashbackTHB ?? 0) > 0
+          }
           mcbFloor={MCB_WITHDRAW_MIN_AVAILABLE_GGC_THB}
           methods={methods}
           minimum={effectiveMinWithdraw}
@@ -1956,25 +1985,14 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
         </View>
       );
 
-      if (isDesktop) {
-        return (
-          <AccountPageShell
-            activeRouteId="wallet"
-            showProfileRail
-            showTitle={false}
-            title={tc(withdrawCopy.screenTitle)}
-          >
-            {blockedBody}
-          </AccountPageShell>
-        );
-      }
-
-      // The blocked state needs the back row MORE than the form does: a member who
-      // cannot withdraw yet would otherwise be on a page with no way out.
+      // One frame at every width, as for the form below. The blocked state needs
+      // the back row MORE than the form does: a member who cannot withdraw yet
+      // would otherwise be on a page with no way out. Desktop shows the rail instead.
       return (
         <ProfileSubPageFrame
           activeRouteId="wallet"
           onBackPress={goBackToOrigin}
+          showProfileRail={isDesktop}
           title={tc(withdrawCopy.screenTitle)}
         >
           {blockedBody}
@@ -2071,9 +2089,11 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
               <View style={styles.fieldBlock}>
                 <Pressable
                   accessibilityRole="switch"
-                  accessibilityState={{ checked: includeMyCashback }}
+                  accessibilityState={{ checked: includeMyCashbackNow }}
+                  // RN Web does not turn accessibilityState into aria-checked.
+                  aria-checked={includeMyCashbackNow}
                   accessibilityLabel={tc(withdrawCopy.myCashbackToggleLabel)}
-                  onPress={() => setIncludeMyCashback((on) => !on)}
+                  onPress={() => setMyCashbackChoice((on) => !(on ?? false))}
                   style={[
                     styles.myCashbackToggleRow,
                     stackMyCashbackToggle
@@ -2090,7 +2110,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                       {formatThb(linkedMyCashbackTHB ?? 0)} THB{" "}
                       {tc("available")}
                     </Text>
-                    {includeMyCashback && myCashbackInclusionBlocker ? (
+                    {includeMyCashbackNow && myCashbackInclusionBlocker ? (
                       <Text
                         style={[
                           styles.availableCaption,
@@ -2100,7 +2120,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                       >
                         {myCashbackInclusionBlocker}
                       </Text>
-                    ) : includeMyCashback ? null : (
+                    ) : includeMyCashbackNow ? null : (
                       <Text style={styles.availableCaption}>
                         {tc(withdrawCopy.myCashbackEarnHint)}
                       </Text>
@@ -2112,13 +2132,13 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                       stackMyCashbackToggle
                         ? styles.myCashbackToggleSwitchStacked
                         : null,
-                      includeMyCashback && styles.switchOuterOn,
+                      includeMyCashbackNow && styles.switchOuterOn,
                     ]}
                   >
                     <View
                       style={[
                         styles.switchInner,
-                        includeMyCashback && styles.switchInnerOn,
+                        includeMyCashbackNow && styles.switchInnerOn,
                       ]}
                     />
                   </View>
@@ -2546,24 +2566,18 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
       </View>
     );
 
-    if (isDesktop) {
-      return (
-        <AccountPageShell
-          activeRouteId="wallet"
-          showProfileRail
-          showTitle={false}
-          title={tc(withdrawCopy.screenTitle)}
-        >
-          {withdrawBody}
-        </AccountPageShell>
-      );
-    }
-
+    // One frame at every width (foldable plan, slice 1.4). Desktop used to return
+    // AccountPageShell here, so a fold, a rotation or a resized window that crossed
+    // the desktop line swapped the element above withdrawBody and React remounted
+    // it: the "Confirm it's you" sheet lost a typed password or code and started
+    // its proof step again. The frame renders one tree at both widths (#9012); the
+    // rail shows on desktop only, so the phone page is unchanged.
     return (
       <ProfileSubPageFrame
         activeRouteId="wallet"
         keyboardAware
         onBackPress={goBackToOrigin}
+        showProfileRail={isDesktop}
         title={tc(withdrawCopy.screenTitle)}
       >
         {withdrawBody}

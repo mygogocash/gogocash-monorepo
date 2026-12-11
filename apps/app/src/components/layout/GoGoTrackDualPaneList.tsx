@@ -56,11 +56,11 @@ export function GoGoTrackDualPaneList({
                 {tc(merchant.name)}
               </Text>
               <Text numberOfLines={1} style={styles.meta}>
-                {tc(
-                  merchant.cashbackRate
-                    ? `Up to ${merchant.cashbackRate} cashback`
-                    : "Cashback available",
-                )}
+                {merchant.cashbackRate
+                  ? tc("Up to {rate} cashback", {
+                      rate: merchant.cashbackRate,
+                    })
+                  : tc("Cashback available")}
               </Text>
             </View>
           </MotionPressable>

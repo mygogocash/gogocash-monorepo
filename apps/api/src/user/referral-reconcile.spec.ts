@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 
 import { REFERRAL_CHAIN_WALK_LIMIT } from './referral-chain';
+import { NO_INVITER_YET } from './referral-claim-settle';
 import {
   INVITATION_SCAN_LIMIT,
   reconcileReferralAttribution,
@@ -613,5 +614,359 @@ describe('referral reconciliation > never records a loop', () => {
     });
 
     expect(summary).toMatchObject({ credited: 1, referralCycle: 0 });
+  });
+});
+
+/*
+ * The loop guard follows merges (#9000), so a merge pointer it cannot follow
+ * (a value that is not an account id, a merge that loops, one too deep to walk,
+ * an account that is gone) refuses that friend, as a loop does. It must not
+ * end the pass. The nightly job reads its candidates in the same order every
+ * night, so a pass that stopped on the first broken link would stop on it
+ * every night, and every friend after it, and the forward funnel after them,
+ * would wait until somebody repaired the link by hand.
+ */
+describe('referral reconciliation > a broken merge link refuses one friend, not the pass', () => {
+  const STUCK_FRIEND = new Types.ObjectId('6a78a0fa0b79a708a0801116');
+  const STUCK_INVITER = '6a78a0fa0b79a708a0801998';
+  const MERGED_AWAY = '6a78a0fa0b79a708a0801997';
+
+  /** The walk's rows by id: `_id`, `referred_by` and the merge pointer. */
+  function rowsAbove(rows: Record<string, Record<string, unknown>>) {
+    return jest.fn((id: unknown) => ({
+      select: () => ({
+        lean: () => ({
+          exec: () => Promise.resolve(rows[String(id)] ?? null),
+        }),
+      }),
+    }));
+  }
+
+  /** The stuck inviter's own inviter, merged into something that is no account. */
+  function brokenAboveStuckInviter(): Record<string, Record<string, unknown>> {
+    return {
+      [STUCK_INVITER]: { _id: STUCK_INVITER, referred_by: MERGED_AWAY },
+      [MERGED_AWAY]: {
+        _id: MERGED_AWAY,
+        merged_into_user_id: 'not-an-account',
+      },
+    };
+  }
+
+  /**
+   * Two friends, the stuck one first. By default its inviter was invited by
+   * an account whose merge pointer is not an account id; `rows` replaces the
+   * walk's rows, read as they stand at each read.
+   */
+  function twoFriends(
+    rows: Record<string, Record<string, unknown>> = brokenAboveStuckInviter(),
+  ) {
+    const stuckVisits = [
+      {
+        ...VISITS[0],
+        converted_user_id: STUCK_FRIEND,
+        referral_code: 'B7M2QX',
+      },
+    ];
+    const visitsFor = (wanted: unknown) => {
+      if (String(wanted) === String(STUCK_FRIEND)) return stuckVisits;
+      if (String(wanted) === String(FRIEND)) return VISITS;
+      return [...stuckVisits, ...VISITS];
+    };
+    return deps({
+      resolveCode: jest.fn((code: string) =>
+        Promise.resolve(
+          code === 'B7M2QX' ? STUCK_INVITER : INVITER.toHexString(),
+        ),
+      ),
+      userModel: {
+        findById: rowsAbove(rows),
+        find: jest.fn().mockReturnValue({
+          limit: () => ({
+            lean: () => ({
+              exec: () =>
+                Promise.resolve([
+                  { _id: STUCK_FRIEND, createdAt: JOINED, referred_by: '' },
+                  { _id: FRIEND, createdAt: JOINED, referred_by: '' },
+                ]),
+            }),
+          }),
+        }),
+        updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
+      },
+      visitModel: {
+        find: jest.fn((filter: Record<string, unknown>) => {
+          const found = visitsFor(filter.converted_user_id);
+          return {
+            lean: () => ({ exec: () => Promise.resolve(found) }),
+            limit: () => ({
+              lean: () => ({ exec: () => Promise.resolve(found) }),
+            }),
+          };
+        }),
+      },
+    });
+  }
+
+  it('given the first friend is stuck on a broken merge link > then only that friend is refused and the next is credited', async () => {
+    const d = twoFriends();
+
+    const summary = await reconcileReferralAttribution(d, {
+      apply: true,
+      now: NOW,
+    });
+
+    expect(d.userModel.updateOne).toHaveBeenCalledTimes(1);
+    expect(d.userModel.updateOne).toHaveBeenCalledWith(
+      expect.objectContaining({ _id: FRIEND }),
+      { $set: { referred_by: INVITER.toHexString() } },
+    );
+    expect(d.claimModel.create).toHaveBeenCalledTimes(1);
+    expect(summary).toMatchObject({
+      examined: 2,
+      creditable: 1,
+      credited: 1,
+      mergeUnresolved: 1,
+      referralCycle: 0,
+    });
+  });
+
+  /* The report-only run must reach the same friends and count the same refusal. */
+  it('given a dry run > then the broken link is counted and the rest are still reported', async () => {
+    const d = twoFriends();
+
+    const summary = await reconcileReferralAttribution(d, {
+      apply: false,
+      now: NOW,
+    });
+
+    expect(d.userModel.updateOne).not.toHaveBeenCalled();
+    expect(summary).toMatchObject({
+      examined: 2,
+      creditable: 1,
+      credited: 0,
+      mergeUnresolved: 1,
+    });
+  });
+
+  /*
+   * The link breaks between the walk and the write: the write re-walks, cannot
+   * follow the link, takes its own value back, and the pass goes on to the
+   * next friend, whose chain is clear (CodeRabbit, #9003: with one friend a
+   * pass that stopped here would read the same).
+   */
+  it('given the link breaks beside the write > then the write is taken back and the next friend is still credited', async () => {
+    const rows: Record<string, Record<string, unknown>> = {};
+    const d = twoFriends(rows);
+    d.userModel.updateOne = jest.fn((filter: Record<string, unknown>) => {
+      if (filter.$or && String(filter._id) === String(STUCK_FRIEND)) {
+        Object.assign(rows, brokenAboveStuckInviter());
+      }
+      return Promise.resolve({ modifiedCount: 1 });
+    });
+
+    const summary = await reconcileReferralAttribution(d, {
+      apply: true,
+      now: NOW,
+    });
+
+    // The stuck friend's write, then its take-back, then the next friend.
+    expect(d.userModel.updateOne).toHaveBeenCalledTimes(3);
+    expect(d.userModel.updateOne).toHaveBeenNthCalledWith(
+      2,
+      { _id: STUCK_FRIEND, referred_by: STUCK_INVITER },
+      { $unset: { referred_by: '' } },
+    );
+    expect(d.userModel.updateOne).toHaveBeenLastCalledWith(
+      expect.objectContaining({ _id: FRIEND }),
+      { $set: { referred_by: INVITER.toHexString() } },
+    );
+    // Only the next friend is recorded and queued.
+    expect(d.claimModel.create).toHaveBeenCalledTimes(1);
+    expect(d.claimModel.create).toHaveBeenCalledWith(
+      expect.objectContaining({ claimant_id: FRIEND }),
+    );
+    expect(d.questOutboxModel.updateOne).toHaveBeenCalledTimes(1);
+    expect(summary).toMatchObject({
+      examined: 2,
+      creditable: 2,
+      credited: 1,
+      mergeUnresolved: 1,
+      referralCycle: 0,
+    });
+  });
+
+  /* Only the broken link is contained. A failed read still ends the pass. */
+  it('given any other read failure > then the pass still stops', async () => {
+    const d = deps();
+    (d.userModel as Record<string, unknown>).findById = jest.fn(() => ({
+      select: () => ({
+        lean: () => ({
+          exec: () => Promise.reject(new Error('connection reset')),
+        }),
+      }),
+    }));
+
+    await expect(
+      reconcileReferralAttribution(d, { apply: true, now: NOW }),
+    ).rejects.toThrow('connection reset');
+    expect(d.userModel.updateOne).not.toHaveBeenCalled();
+  });
+
+  /* The same holds after the write: taken back, then the pass stops. */
+  it('given any other read failure beside the write > then the write is taken back and the pass still stops', async () => {
+    let written = false;
+    const d = deps();
+    (d.userModel as Record<string, unknown>).findById = jest.fn(() => ({
+      select: () => ({
+        lean: () => ({
+          exec: () =>
+            written
+              ? Promise.reject(new Error('connection reset'))
+              : Promise.resolve(null),
+        }),
+      }),
+    }));
+    d.userModel.updateOne = jest.fn((filter: Record<string, unknown>) => {
+      if (filter.$or) written = true;
+      return Promise.resolve({ modifiedCount: 1 });
+    });
+
+    await expect(
+      reconcileReferralAttribution(d, { apply: true, now: NOW }),
+    ).rejects.toThrow('connection reset');
+    expect(d.userModel.updateOne).toHaveBeenLastCalledWith(
+      { _id: FRIEND, referred_by: INVITER.toHexString() },
+      { $unset: { referred_by: '' } },
+    );
+  });
+});
+
+/*
+ * #9000 (CodeRabbit on #9003, round 3): a friend whose own account was
+ * merged into another one. The walk follows each inviter it reads through
+ * merges before comparing it with the friend, so it never meets a closed
+ * friend: a loop back through one read as clear, and the pass wrote onto the
+ * closed row and queued join points. A closed account is no friend still
+ * missing an inviter. The read leaves them out before the pass's limit
+ * (round 4: nothing is ever written to one, so they would hold the same
+ * places every night), and one that still arrives is counted as examined
+ * and left, like a friend with no link opened before joining.
+ */
+describe('referral reconciliation > a friend whose account was merged into another one', () => {
+  const KEPT = '6a78a0fa0b79a708a0801333';
+
+  /** The walk's rows by id: `_id`, `referred_by` and the merge pointer. */
+  function rowsById(rows: Record<string, Record<string, unknown>>) {
+    return jest.fn((id: unknown) => ({
+      select: () => ({
+        lean: () => ({
+          exec: () => Promise.resolve(rows[String(id)] ?? null),
+        }),
+      }),
+    }));
+  }
+
+  /** The friend the pass reads, with `pointer` as its stored merge pointer. */
+  function friendHolding(
+    pointer: unknown,
+    rows: Record<string, Record<string, unknown>> = {},
+  ) {
+    const d = deps();
+    Object.assign(d.userModel, {
+      findById: rowsById(rows),
+      find: jest.fn().mockReturnValue({
+        limit: () => ({
+          lean: () => ({
+            exec: () =>
+              Promise.resolve([
+                {
+                  _id: FRIEND,
+                  createdAt: JOINED,
+                  referred_by: '',
+                  merged_into_user_id: pointer,
+                },
+              ]),
+          }),
+        }),
+      }),
+    });
+    return d;
+  }
+
+  it.each([
+    ['an account id', new Types.ObjectId(KEPT)],
+    ['a pointer that is not an account id', 'not-an-account'],
+    ['an empty pointer', ''],
+  ])(
+    'given the friend holds a merge pointer (%s) > then nothing is credited or written',
+    async (_label, pointer) => {
+      const d = friendHolding(pointer);
+
+      const summary = await reconcileReferralAttribution(d, {
+        apply: true,
+        now: NOW,
+      });
+
+      expect(d.userModel.updateOne).not.toHaveBeenCalled();
+      expect(d.claimModel.create).not.toHaveBeenCalled();
+      expect(d.questOutboxModel.updateOne).not.toHaveBeenCalled();
+      expect(summary).toMatchObject({
+        examined: 1,
+        creditable: 0,
+        credited: 0,
+      });
+    },
+  );
+
+  /* CodeRabbit's case: the inviter's own inviter is the closed friend. */
+  it('given the inviter was invited by the closed friend > then nothing is written', async () => {
+    const friend = FRIEND.toHexString();
+    const inviter = INVITER.toHexString();
+    const d = friendHolding(new Types.ObjectId(KEPT), {
+      [inviter]: { _id: inviter, referred_by: friend },
+      [friend]: { _id: friend, merged_into_user_id: new Types.ObjectId(KEPT) },
+      [KEPT]: { _id: KEPT },
+    });
+
+    const summary = await reconcileReferralAttribution(d, {
+      apply: true,
+      now: NOW,
+    });
+
+    expect(d.userModel.updateOne).not.toHaveBeenCalled();
+    expect(d.questOutboxModel.updateOne).not.toHaveBeenCalled();
+    expect(summary).toMatchObject({ examined: 1, creditable: 0, credited: 0 });
+  });
+
+  it('given any pass > then the read leaves closed friends out before the limit', async () => {
+    const d = friendHolding(null);
+
+    await reconcileReferralAttribution(d, { apply: false, now: NOW });
+
+    expect(d.userModel.find).toHaveBeenCalledTimes(1);
+    // Spelled out, not imported: CI runs no real MongoDB, so this pin is what
+    // keeps the array guard there (referral-reconcile.merged-window.mongo.spec).
+    expect(d.userModel.find).toHaveBeenCalledWith(
+      expect.objectContaining({
+        $or: NO_INVITER_YET,
+        merged_into_user_id: { $eq: null, $not: { $type: 'array' } },
+      }),
+    );
+  });
+
+  it('given a stored null pointer > then the friend is still credited', async () => {
+    const d = friendHolding(null);
+
+    const summary = await reconcileReferralAttribution(d, {
+      apply: true,
+      now: NOW,
+    });
+
+    expect(d.userModel.updateOne).toHaveBeenCalledWith(
+      expect.objectContaining({ _id: FRIEND }),
+      { $set: { referred_by: INVITER.toHexString() } },
+    );
+    expect(summary).toMatchObject({ examined: 1, credited: 1 });
   });
 });
