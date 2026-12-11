@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
-import { Platform, useWindowDimensions } from "react-native";
+import { useEffect, useMemo, useState } from "react";
+import { PixelRatio, Platform, useWindowDimensions } from "react-native";
 
 import {
   type FoldFeatureSnapshot,
+  foldSnapshotInDp,
   getWindowLayoutState,
   type WindowLayoutState,
 } from "@mobile/design/webDesignParity";
@@ -33,5 +34,11 @@ export function useWindowLayout(): WindowLayoutState {
     return foldingFeature.subscribeFoldingFeature(setFold);
   }, []);
 
-  return getWindowLayoutState(width, height, fold);
+  // The native module sends window pixels; layout math runs in dp.
+  const foldInDp = useMemo(
+    () => foldSnapshotInDp(fold, PixelRatio.get()),
+    [fold],
+  );
+
+  return getWindowLayoutState(width, height, foldInDp);
 }
