@@ -1,16 +1,11 @@
 {
   "file": "user/referral-visit-conversion.ts",
   "module": "user",
-  "calls": 2,
+  "calls": 1,
   "inTransaction": 0,
   "moved": false,
   "locked": true,
   "models": [
-    {
-      "model": "funnelModel",
-      "calls": 1,
-      "passingSession": 0
-    },
     {
       "model": "userModel",
       "calls": 1,

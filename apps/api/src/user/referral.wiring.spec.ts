@@ -359,10 +359,18 @@ describe('UserService referral write wiring (#6467 Part 7)', () => {
             viewId: VIEW_ID,
           },
         ],
+        [
+          'port.countFunnelStep',
+          {
+            consent_granted: false,
+            day: expect.any(String),
+            device: 'unknown',
+            step: 'signup_completed',
+          },
+        ],
         ['port.deleteAnonymousVisitsOfView', VIEW_ID],
       ]);
-      // Wave 4D-4c moved ReferralFunnelDay.name injection out of UserService
-      // into UserServiceAuxPort, so UserService no longer injects funnelModel.
+      // The injected port also writes the signup tally.
       expect(
         calls.filter(([name]) => name === 'funnel.updateOne'),
       ).toHaveLength(0);
