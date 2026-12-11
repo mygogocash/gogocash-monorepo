@@ -8,10 +8,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * guideFaqs design mix on, /faqs is the drawn guide; from 1024 up it is today's page. The
  * screen returns one or the other, so a crossing unmounts the layout it leaves. Each
  * layout's place (the guide's search, open questions and topic, today's open questions)
- * is the screen's now, so a fold, an unfold or a rotation keeps it.
+ * is the screen's now, so a fold, an unfold or a rotation keeps it. A kept topic whose group
+ * the market has hidden since falls back, so the guide never selects a button it does not draw.
  */
 const state = vi.hoisted(() => ({
   params: {} as Record<string, string | undefined>,
+  referral: "live" as "hidden" | "live",
   width: 390,
 }));
 
@@ -52,6 +54,22 @@ vi.mock("@mobile/components/openExternalUrl", () => ({
   openExternalUrl: vi.fn(),
 }));
 
+// The market's referral switch, so a case can hide the Invite friends group.
+vi.mock("@mobile/navigation/appChrome", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@mobile/navigation/appChrome")>();
+  return {
+    ...actual,
+    useSessionAppChrome: () => {
+      const chrome = actual.useSessionAppChrome();
+      return {
+        ...chrome,
+        features: { ...chrome.features, referral: state.referral },
+      };
+    },
+  };
+});
+
 import { ToastProvider } from "@mobile/components/Toast";
 import { CustomerFaqsScreen } from "@mobile/screens/CustomerFaqsScreen";
 
@@ -68,10 +86,12 @@ function drawFaqs(width: number) {
       createElement(ToastProvider, null, createElement(CustomerFaqsScreen)),
     );
   const view = render(tree());
+  const redraw = () => act(() => view.rerender(tree()));
   return {
+    redraw,
     resizeTo(next: number) {
       state.width = next;
-      act(() => view.rerender(tree()));
+      redraw();
     },
   };
 }
@@ -80,6 +100,8 @@ const searchBox = () =>
   screen.getByPlaceholderText("Search questions") as HTMLInputElement;
 const expanded = (element: HTMLElement) =>
   element.getAttribute("aria-expanded");
+const selected = (topic: string) =>
+  screen.getByRole("button", { name: topic }).getAttribute("aria-selected");
 const todaysQuestion = (group: string, index: number) =>
   within(screen.getByTestId(`faq-group-${group}`)).getByTestId(
     `faq-question-${index}`,
@@ -87,6 +109,7 @@ const todaysQuestion = (group: string, index: number) =>
 
 beforeEach(() => {
   state.params = {};
+  state.referral = "live";
   state.width = 390;
   vi.stubEnv("EXPO_PUBLIC_DESIGN_MIX", "guideFaqs");
 });
@@ -161,5 +184,42 @@ describe("FAQs across the desktop line (1024)", () => {
     expect(expanded(todaysQuestion("cashback", 1))).toBe("true");
     expect(expanded(todaysQuestion("cashback", 0))).toBe("false");
     expect(expanded(todaysQuestion("referral", 0))).toBe("true");
+  });
+
+  it("guide > Invite friends picked after a link to GoGoPass, 1280 wide, referral hidden there, then 390 > the guide opens on GoGoPass, the topic it opened on", () => {
+    state.params = { section: "membership" };
+    const page = drawFaqs(390);
+    fireEvent.click(screen.getByRole("button", { name: "Invite friends" }));
+    expect(selected("Invite friends")).toBe("true");
+
+    page.resizeTo(1280);
+    state.referral = "hidden";
+    page.resizeTo(1280);
+    page.resizeTo(390);
+    expect(screen.queryByRole("button", { name: "Invite friends" })).toBeNull();
+    expect(selected("GoGoPass")).toBe("true");
+    expect(
+      screen.getByRole("heading", { name: "GoGoPass membership" }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("heading", { name: "Earning cashback" }),
+    ).toBeNull();
+  });
+
+  it("guide > a link to Invite friends, then referral hidden while the page is open > the guide falls back to All", () => {
+    state.params = { section: "referral" };
+    const page = drawFaqs(390);
+    expect(selected("Invite friends")).toBe("true");
+
+    state.referral = "hidden";
+    page.redraw();
+    expect(screen.queryByRole("button", { name: "Invite friends" })).toBeNull();
+    expect(selected("All")).toBe("true");
+    expect(
+      screen.getByRole("heading", { name: "Earning cashback" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { name: "GoGoPass membership" }),
+    ).toBeTruthy();
   });
 });
