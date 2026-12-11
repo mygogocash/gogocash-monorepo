@@ -80,6 +80,7 @@ import { CustomerFaqAccordion } from "@mobile/components/CustomerFaqAccordion";
 import { MISSING_ORDER_EVIDENCE_MAX_FILES, cutMoney2 } from "@gogocash/contracts";
 import { isDesignMixOn } from "@mobile/design/designMix";
 import {
+  createScreenStateStores,
   ScreenStateScope,
   useScreenRef,
   useScreenState,
@@ -277,12 +278,16 @@ type MissingOrdersSectionId = "create" | "review";
  * account (the same scope the account data caches use), so another account signing in
  * while the screen stays open starts from a fresh scope: no old draft or receipts, and
  * the form's owner is the new account. A token refresh keeps the same account scope.
+ * Each account keeps its own store while the screen stays open, so an account that
+ * signs back in finds its own draft: a claim it still has sending keeps that form shut,
+ * and settles into it when it lands.
  */
 export function CustomerMissingOrdersScreen() {
   const accountScope =
     resolveMobileSessionAccountScope(useMobileSessionSnapshot()) ?? "signed-out";
+  const [storeFor] = useState(createScreenStateStores);
   return (
-    <ScreenStateScope key={accountScope}>
+    <ScreenStateScope key={accountScope} store={storeFor(accountScope)}>
       <MissingOrdersScreenBody />
     </ScreenStateScope>
   );
@@ -805,6 +810,9 @@ function MissingOrdersFormPanel({
       setSubmitError(null);
       setEvidenceRejection(null);
       void (async () => {
+        // Set once the claim is filed and its draft cleared; the claim list is read
+        // again only then, after the lock ends (the end of this function).
+        let filed = false;
         try {
           const sessionStore = await getSharedSessionStore();
           if (
@@ -878,9 +886,7 @@ function MissingOrdersFormPanel({
           // claim clears it: the next claim starts empty. The draft was shut while
           // the claim ran, so what this clears is exactly what was sent.
           clearDraft();
-          await queryClient.invalidateQueries({
-            queryKey: resolveMissingOrderHistoryQueryKey(env.apiUrl, formOwner),
-          });
+          filed = true;
         } catch (error) {
           if (error instanceof Error && error.name === "AbortError") {
             // Member-initiated cancel: back to an editable form with the
@@ -912,6 +918,14 @@ function MissingOrdersFormPanel({
           uploadAbortRef.current = null;
           setUploadProgress(null);
           setSubmitting(false);
+        }
+        // The claim list is read again after the lock ends. The read is a POST with
+        // no client time limit, and a slow one must not keep the next claim's form
+        // shut. Its own failure stays with the list (it never rejects here).
+        if (filed) {
+          await queryClient.invalidateQueries({
+            queryKey: resolveMissingOrderHistoryQueryKey(env.apiUrl, formOwner),
+          });
         }
       })();
       return;

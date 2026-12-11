@@ -71,9 +71,38 @@ export function createScreenStateStore(): ScreenStateStore {
 
 const ScreenStateContext = createContext<ScreenStateStore | null>(null);
 
-/** Owns the screen's store for as long as the screen stays mounted. */
-export function ScreenStateScope({ children }: { children: ReactNode }) {
-  const [store] = useState(createScreenStateStore);
+/**
+ * One store per name, made on first use and kept by the returned function. A
+ * screen whose scope is keyed by account holds one of these for as long as it
+ * stays mounted and passes the account's store to the scope: another account
+ * starts empty, and an account that comes back finds its own values, including
+ * the lock of a request it still has running, which then settles into them.
+ */
+export function createScreenStateStores(): (name: string) => ScreenStateStore {
+  const stores = new Map<string, ScreenStateStore>();
+  return (name) => {
+    let store = stores.get(name);
+    if (!store) {
+      store = createScreenStateStore();
+      stores.set(name, store);
+    }
+    return store;
+  };
+}
+
+/**
+ * Owns the screen's store for as long as the screen stays mounted, or uses the
+ * store it is given (see createScreenStateStores).
+ */
+export function ScreenStateScope({
+  children,
+  store: givenStore,
+}: {
+  children: ReactNode;
+  store?: ScreenStateStore;
+}) {
+  const [ownStore] = useState(createScreenStateStore);
+  const store = givenStore ?? ownStore;
   return (
     <ScreenStateContext.Provider value={store}>
       {children}

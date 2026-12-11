@@ -5,6 +5,7 @@ import { act, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import {
+  createScreenStateStores,
   ScreenStateScope,
   useScreenRef,
   useScreenState,
@@ -125,5 +126,25 @@ describe("ScreenStateScope", () => {
 
     expect(shown("a")).toBe("only in a");
     expect(shown("b")).toBe("(empty)");
+  });
+
+  it("given a store per account > when another account signs in and the first comes back > then the first finds its own values and ref, and the other starts empty", () => {
+    const storeFor = createScreenStateStores();
+    const AccountScreen = ({ account }: { account: string }) => (
+      <ScreenStateScope key={account} store={storeFor(account)}>
+        <Draft />
+      </ScreenStateScope>
+    );
+    const view = render(createElement(AccountScreen, { account: "account-a" }));
+    act(() => lastSetter()("ORDER-A"));
+    const firstRef = seen.refs[seen.refs.length - 1];
+
+    view.rerender(createElement(AccountScreen, { account: "account-b" }));
+    expect(shown()).toBe("(empty)");
+    expect(seen.refs[seen.refs.length - 1]).not.toBe(firstRef);
+
+    view.rerender(createElement(AccountScreen, { account: "account-a" }));
+    expect(shown()).toBe("ORDER-A");
+    expect(seen.refs[seen.refs.length - 1]).toBe(firstRef);
   });
 });

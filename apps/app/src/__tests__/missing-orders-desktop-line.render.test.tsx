@@ -337,6 +337,73 @@ describe("Missing orders across the desktop line", () => {
     await sendWideClaim(client);
     expect(await wideClaimList()).toBeTruthy();
   });
+
+  it("given a claim that lands while the claim list reads again > when the claim form opens again > then it is empty and open, however long the read takes", async () => {
+    screenSize.width = 1024;
+    const client = backendClient();
+    let land: (value: { id: string }) => void = () => undefined;
+    client.postFormData.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          land = resolve;
+        }),
+    );
+    mountScreen();
+    await fillWideForm();
+    await sendWideClaim(client);
+
+    // The member opens the claim list while the claim sends, and the list loads.
+    fireEvent.click(screen.getByRole("tab", { name: webMissingOrdersPage.sectionTabs.review }));
+    expect(await wideClaimList()).toBeTruthy();
+    await waitFor(() => expect(client.post).toHaveBeenCalled());
+    // The list's read after the claim lands never answers (it is a POST, with no client time limit).
+    const reads = client.post.mock.calls.length;
+    client.post.mockImplementation(() => new Promise<never>(() => undefined));
+    await act(async () => {
+      land({ id: "claim-new-77" });
+    });
+    await waitFor(() => expect(client.post.mock.calls.length).toBeGreaterThan(reads));
+
+    fireEvent.click(screen.getByRole("tab", { name: webMissingOrdersPage.sectionTabs.create }));
+    expect(wideOrderId()).toBe("");
+    expect((screen.getByPlaceholderText("Order ID *") as HTMLInputElement).readOnly).toBe(false);
+  });
+
+  it("given a claim still sending > when another account signs in and the first signs back in before it lands > then the first finds its claim still shut, sends nothing more, and the landing clears it", async () => {
+    screenSize.width = 1024;
+    const client = backendClient();
+    let land: (value: { id: string }) => void = () => undefined;
+    client.postFormData.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          land = resolve;
+        }),
+    );
+    const app = mountScreen();
+    await fillWideForm();
+    await sendWideClaim(client);
+
+    const first = session.current;
+    session.current = { _id: "second-user", access_token: "second-user-token" };
+    app.at(1024);
+    expect(screen.queryByDisplayValue("GC-2026-0001")).toBeNull();
+    session.current = first;
+    app.at(1024);
+
+    // The first account returns to the claim it sent, still shut: another tap sends nothing.
+    const sentOrderId = screen.getByDisplayValue("GC-2026-0001") as HTMLInputElement;
+    expect(sentOrderId.readOnly).toBe(true);
+    fireEvent.click(screen.getByText("Loading…"));
+    expect(client.postFormData).toHaveBeenCalledTimes(1);
+
+    // The claim lands into the form it was sent from: the form clears and opens.
+    await act(async () => {
+      land({ id: "claim-new-77" });
+    });
+    await waitFor(() => expect(wideOrderId()).toBe(""));
+    expect((screen.getByPlaceholderText("Order ID *") as HTMLInputElement).readOnly).toBe(false);
+    expect(client.postFormData).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("Missing orders receipts across the desktop line", () => {
