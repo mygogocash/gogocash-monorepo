@@ -208,10 +208,11 @@ function ExampleLine({ label, note, value }: { label: string; note: string; valu
 }
 
 /**
- * Rewarded ads pay bonus coins, which never count toward the quest's points or
- * rank (founder, 11 Nov 2026, option A; AdMob does not allow ad rewards that
- * turn into cash). So ads are their own section, not a way to earn points, and
- * only when an ad can run for this member, with the server's numbers.
+ * Rewarded ads pay bonus points (bonus coins until 11 Dec 2026), which never
+ * count toward the quest's points or rank (founder, 11 Nov 2026, option A;
+ * AdMob does not allow ad rewards that turn into cash). So ads are their own
+ * section, not a way to earn quest points, and only when an ad can run for
+ * this member, with the server's numbers.
  */
 function QuestHowAdsNote() {
   return (
@@ -226,13 +227,13 @@ function QuestHowAdsNoteLive() {
   const allowance = useRewardedAdsAllowance();
   if (!allowance) return null;
   return (
-    <GuideSection title={tc("Bonus coins")}>
+    <GuideSection title={tc("Bonus points")}>
       <Way
         icon={PlayCircle}
         line={
           allowance.pointsPerAd === 1
-            ? tc("+1 bonus coin each time. It doesn't count toward your rank.")
-            : tc("+{points} bonus coins each time. They don't count toward your rank.", { points: allowance.pointsPerAd })
+            ? tc("+1 bonus point each time. It doesn't count toward your rank.")
+            : tc("+{points} bonus points each time. They don't count toward your rank.", { points: allowance.pointsPerAd })
         }
         tag={{ label: tc("Up to {count} a day", { count: allowance.dailyCap }), tone: "grey" }}
         title={tc("Watch ads")}
