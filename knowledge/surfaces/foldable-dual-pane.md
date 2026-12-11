@@ -296,6 +296,18 @@ concern, at most about 400 changed lines, and opens as a Draft PR.
 | D7 | The half-open tabletop posture shows one pane. |
 | D8 | The iOS portrait lock is tested in Xcode's Device Hub simulator before anything changes. |
 
+### Slice 1.4 triage decisions (11 Dec 2026)
+
+The slice 1.4 triage numbers its own questions, separate from D1 to D8
+above. The founder answered three of them: "D1 c, D2 ok, D4 phone".
+
+| ID | Decision |
+| --- | --- |
+| Triage D1 | The withdraw page keeps one MyCashback value and one payout destination for the whole visit; a width change alters neither, and the page asks the member to confirm before it replaces a destination. Today the phone guide always adds linked MyCashback while the desktop form uses the opt-in toggle, and on a phone a crypto destination is swapped for a payable method without asking. |
+| Triage D2 | The desktop withdraw page takes the profile frame: one `ProfileSubPageFrame` at both widths, with the profile rail only on desktop, so the wallet step-up sheet keeps a typed password or code across 1024. The PR carries before and after screenshots. |
+| Triage D4 | Changing the password asks for the current password first at both widths (the phone's two-step flow). The desktop section that sets a new password in one step goes. |
+| Triage D3 | Open: where the profile detail sheets live (one host above the layout switch, or close the sheet and keep the draft). It blocks only the profile sheets PR. |
+
 ### Slices
 
 | Slice | Change | Ships as |
@@ -306,7 +318,7 @@ concern, at most about 400 changed lines, and opens as a Draft PR.
 | 1.1 | The root route chrome keeps one component tree on both sides of the 1024 line, so routed screens keep their state when the window crosses it (#9006) | OTA |
 | 1.2 | Folded into 3.4: the `DualPaneLayout` collapse path has no production caller yet, and the shops dual pane is off. The GoGoTrack merchant pane keeps no state, but its list keeps a scroll position: below 840 dp the screen shows only the merchant, so crossing that line and back remounts the list at the top (`CustomerGoGoTrackScreen.tsx`) | none |
 | 1.3 | `AccountPageShell` keeps the page body mounted when the profile rail appears or goes (#9012) | OTA |
-| 1.4 | The same fix for the screens that still swap layouts at 1024. The triage found 7 HIGH rows (money or account security), 19 MEDIUM rows and 5 LOW groups: one PR per concern, money and account security first. The MyCashback flag and payout destination that change with width wait for a founder decision. Money screens get a full review | OTA, about 26 PRs |
+| 1.4 | The same fix for the screens that still swap layouts at 1024. The triage found 7 HIGH rows (money or account security), 19 MEDIUM rows and 5 LOW groups: one PR per concern, money and account security first. The MyCashback flag, the payout destination and the password flow follow the triage decisions above. The first PR keeps a Missing orders claim across the line (#9022). Money screens get a full review | OTA, about 26 PRs |
 | 1.5 | Hinge geometry, first part: one pane in the half-open tabletop posture (D7); no hinge gutter for a horizontal hinge, which runs across both panes rather than between them; the fold bounds converted from window pixels to dp in JS; and a failed first fold read handled (#9019). The list edge at the hinge in book posture moves to 3.5 and an honest minimum height to 3.1 | OTA |
 | 1.6 | Thai and Vietnamese for the dual pane's empty line and the GoGoTrack cashback line (#9014) | OTA |
 | 2.1 | Fold module: re-subscription after the activity restarts, and `occlusionType`. The module keeps sending `FoldingFeature.bounds` in window pixels; the JS converts them to dp (1.5) | native build |
