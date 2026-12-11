@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { router } from "expo-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -14,6 +14,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const ads = vi.hoisted(() => ({
   client: {
     supportsRewardedAd: true,
+    /** True only in the web build's client (web option A): the slot points to the app stores. */
+    storeAppOnly: false as boolean,
     configure: vi.fn(async () => undefined),
     load: vi.fn(async () => undefined),
     show: vi.fn(async () => ({ outcome: "rewarded" as const, grantId: "grant-1" })),
@@ -89,6 +91,7 @@ let push: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
   delete process.env.EXPO_PUBLIC_ENABLE_REWARDED_ADS;
   ads.client.supportsRewardedAd = true;
+  ads.client.storeAppOnly = false;
   ads.client.configure.mockClear();
   ads.client.load.mockClear();
   ads.client.show.mockReset();
@@ -554,7 +557,7 @@ describe("Quest tab > Watch ads card (#4000)", () => {
     expect(api.get).not.toHaveBeenCalled();
   });
 
-  it("given a platform with no rewarded ads (web) > then there is no card and no status call", async () => {
+  it("given a platform with no rewarded ads that does not point to the app stores > then there is no card and no status call", async () => {
     ads.client.supportsRewardedAd = false;
     renderQuestTasks();
     expect(await screen.findByText("Invite 1 friend = 50 points")).toBeTruthy();
@@ -632,6 +635,149 @@ describe("Quest tab > Watch ads card (#4000)", () => {
     expect(translateCopy("Loading ad…", "vi")).toBe("Đang tải quảng cáo…");
     expect(translateCopy("Checking your points…", "th")).toBe("กำลังตรวจสอบคะแนน…");
     expect(translateCopy("Checking your points…", "vi")).toBe("Đang kiểm tra điểm…");
+  });
+});
+
+/*
+ * Web option A (founder, 11 Dec 2026): AdMob plays rewarded ads only in the
+ * phone app, so the web build's Watch ads slot says so and links to both app
+ * stores. The web build pins EXPO_PUBLIC_ENABLE_REWARDED_ADS to 0, so each test
+ * here pins it too: the card must not depend on it. It shows on the phone
+ * card's terms otherwise (a signed-in member, the server's numbers), and it
+ * plays nothing, asks for no permit and routes nowhere inside the app.
+ */
+describe("Quest tab > Watch ads on the web build points to the app stores (web option A)", () => {
+  const WEB_CARD = "guide-quest-watch-ads-in-app";
+  const APP_STORE = "https://apps.apple.com/app/id6795988412";
+  const PLAY_STORE = "https://play.google.com/store/apps/details?id=co.gogocash.app";
+  let open: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    process.env.EXPO_PUBLIC_ENABLE_REWARDED_ADS = "0";
+    ads.client.supportsRewardedAd = false;
+    ads.client.storeAppOnly = true;
+    api.status = { remainingToday: 3, dailyCap: 5, lastGrantAt: null, pointsPerAd: 10 };
+    open = vi.spyOn(window, "open").mockImplementation(() => null);
+  });
+
+  afterEach(() => {
+    open.mockRestore();
+  });
+
+  it("given the server's numbers > then the card says ads play in the app, what one pays and the daily cap, with both stores", async () => {
+    renderQuestTasks();
+    const card = await screen.findByTestId(WEB_CARD);
+    expect(within(card).getByText("Watch ads, get bonus points")).toBeTruthy();
+    expect(within(card).getByText("Ads play only in the GoGoCash app. +10 bonus points each time.")).toBeTruthy();
+    expect(within(card).getByText("Up to 5 a day")).toBeTruthy();
+    expect(within(card).getByRole("link", { name: "Apple Store" })).toBeTruthy();
+    expect(within(card).getByRole("link", { name: "Play Store" })).toBeTruthy();
+    // Not the phone card: nothing on it plays an ad.
+    expect(screen.queryByLabelText(CARD)).toBeNull();
+  });
+
+  it("given one bonus point per ad > then the line says it in the singular", async () => {
+    api.status = { ...api.status, pointsPerAd: 1 };
+    renderQuestTasks();
+    const card = await screen.findByTestId(WEB_CARD);
+    expect(within(card).getByText("Ads play only in the GoGoCash app. +1 bonus point each time.")).toBeTruthy();
+  });
+
+  it("when a store link is pressed > then that store's GoGoCash page opens in a new tab, and no ad, permit or route starts", async () => {
+    renderQuestTasks();
+    const card = await screen.findByTestId(WEB_CARD);
+    fireEvent.click(within(card).getByRole("link", { name: "Apple Store" }));
+    expect(open).toHaveBeenLastCalledWith(APP_STORE, "_blank", "noopener,noreferrer");
+    fireEvent.click(within(card).getByRole("link", { name: "Play Store" }));
+    expect(open).toHaveBeenLastCalledWith(PLAY_STORE, "_blank", "noopener,noreferrer");
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(api.post).not.toHaveBeenCalled();
+    expect(ads.client.configure).not.toHaveBeenCalled();
+    expect(ads.client.show).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  /*
+   * #9013 review: a browser opens a focused link on Enter by sending it a
+   * click, but only when the link is a real anchor. The pills were divs with
+   * role="link", and react-native-web skips onPress on Enter for that role,
+   * so Enter did nothing. Each pill is now an anchor to its store's page.
+   */
+  it("given a keyboard > then each store pill is a real link to its page in a new tab, so Enter opens it, and once", async () => {
+    renderQuestTasks();
+    const card = await screen.findByTestId(WEB_CARD);
+    for (const [name, url] of [
+      ["Apple Store", APP_STORE],
+      ["Play Store", PLAY_STORE],
+    ] as const) {
+      const link = within(card).getByRole("link", { name });
+      expect(link.tagName).toBe("A");
+      expect(link.getAttribute("href")).toBe(url);
+      expect(link.getAttribute("target")).toBe("_blank");
+      expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+      open.mockClear();
+      fireEvent.keyDown(link, { key: "Enter" });
+      fireEvent.keyUp(link, { key: "Enter" });
+      // The key alone opens nothing: the browser's click for it is the one way in.
+      expect(open).not.toHaveBeenCalled();
+      const click = createEvent.click(link);
+      fireEvent(link, click);
+      // One tab: ours opens, and the anchor's own navigation is cancelled.
+      expect(click.defaultPrevented).toBe(true);
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(open).toHaveBeenLastCalledWith(url, "_blank", "noopener,noreferrer");
+    }
+  });
+
+  it("given a signed-out guest > then there is no card and no status call", async () => {
+    auth.session = null;
+    renderQuestTasks();
+    expect(await screen.findByText("Invite 1 friend = 50 points")).toBeTruthy();
+    await act(async () => {});
+    expect(screen.queryByTestId(WEB_CARD)).toBeNull();
+    expect(api.get).not.toHaveBeenCalled();
+  });
+
+  it("given the server answers 404 (ads off) > then there is no card", async () => {
+    api.statusError = new ApiError("Not found", 404);
+    renderQuestTasks();
+    await settle();
+    expect(screen.queryByTestId(WEB_CARD)).toBeNull();
+  });
+
+  it("given the status cannot load (not a 404) > then there is no card", async () => {
+    api.statusError = new Error("network down");
+    renderQuestTasks();
+    await settle();
+    expect(screen.queryByTestId(WEB_CARD)).toBeNull();
+  });
+
+  it("given an older server that does not say what an ad pays > then there is no card rather than an invented number", async () => {
+    api.status = { remainingToday: 3, dailyCap: 5, lastGrantAt: null };
+    renderQuestTasks();
+    await settle();
+    expect(screen.queryByTestId(WEB_CARD)).toBeNull();
+  });
+
+  it("copy > the card's words resolve in Thai and Vietnamese", () => {
+    expect(translateCopy("Ads play only in the GoGoCash app. +{points} bonus points each time.", "th")).toBe(
+      "โฆษณาเล่นได้เฉพาะในแอป GoGoCash +{points} คะแนนโบนัสต่อครั้ง",
+    );
+    expect(translateCopy("Ads play only in the GoGoCash app. +{points} bonus points each time.", "vi")).toBe(
+      "Quảng cáo chỉ phát trong ứng dụng GoGoCash. +{points} điểm thưởng mỗi lần.",
+    );
+    expect(translateCopy("Ads play only in the GoGoCash app. +1 bonus point each time.", "th")).toBe(
+      "โฆษณาเล่นได้เฉพาะในแอป GoGoCash +1 คะแนนโบนัสต่อครั้ง",
+    );
+    expect(translateCopy("Ads play only in the GoGoCash app. +1 bonus point each time.", "vi")).toBe(
+      "Quảng cáo chỉ phát trong ứng dụng GoGoCash. +1 điểm thưởng mỗi lần.",
+    );
+    expect(translateCopy("Up to {count} a day", "th")).toBe("สูงสุด {count} ครั้งต่อวัน");
+    expect(translateCopy("Up to {count} a day", "vi")).toBe("Tối đa {count} lần một ngày");
+    expect(translateCopy("Apple Store", "th")).toBe("ไป Apple Store");
+    expect(translateCopy("Apple Store", "vi")).toBe("Mở Apple Store");
+    expect(translateCopy("Play Store", "th")).toBe("ไป Play Store");
+    expect(translateCopy("Play Store", "vi")).toBe("Mở Play Store");
   });
 });
 

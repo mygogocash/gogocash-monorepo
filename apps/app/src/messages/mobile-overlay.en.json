@@ -1884,6 +1884,8 @@
   "guideQuestBonusCoinsCount": "{count} bonus points",
   "guideQuestBonusCoinsOne": "1 bonus point",
   "guideQuestWayAdsLineOne": "+1 bonus point each time. It doesn't count toward your rank.",
+  "guideQuestWatchAdsInApp": "Ads play only in the GoGoCash app. +{points} bonus points each time.",
+  "guideQuestWatchAdsInAppOne": "Ads play only in the GoGoCash app. +1 bonus point each time.",
   "guideQuestWayFirst": "Shop a listed brand for the first time",
   "guideQuestWayFirstLine": "Extra +50 points, once per brand",
   "guideQuestWayInviteLine": "+50 points per friend",
