@@ -4,11 +4,11 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /*
- * Rewarded ads pay bonus coins, which never count toward the quest's points
- * (founder, 11 Nov 2026, option A; AdMob does not allow ad rewards that turn
- * into cash). How to earn lists three ways to earn points. It says what one ad
- * really pays, and how many a day, only when an ad can run for this member,
- * and only with the server's numbers.
+ * Rewarded ads pay bonus points (bonus coins until 11 Dec 2026), which never
+ * count toward the quest's points (founder, 11 Nov 2026, option A; AdMob does
+ * not allow ad rewards that turn into cash). How to earn lists three ways to
+ * earn points. It says what one ad really pays, and how many a day, only when
+ * an ad can run for this member, and only with the server's numbers.
  */
 
 const ads = vi.hoisted(() => ({
@@ -52,7 +52,7 @@ import { translateCopy } from "@mobile/i18n/messages";
 import { QuestHowSheet } from "@mobile/screens/guide/quest/QuestGuideHow";
 
 const STATUS_PATH = "/ads/rewarded/status";
-const AD_LINE = "+10 bonus coins each time. They don't count toward your rank.";
+const AD_LINE = "+10 bonus points each time. They don't count toward your rank.";
 
 function renderHowSheet() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -95,21 +95,21 @@ describe("How to earn > rewarded ads (option A, 11 Nov 2026)", () => {
     expect(screen.getByText("550 points")).toBeTruthy();
   });
 
-  it("given an ad can run > then Bonus coins says what one ad pays and the daily limit, as the server sends them", async () => {
+  it("given an ad can run > then Bonus points says what one ad pays and the daily limit, as the server sends them", async () => {
     api.status = { ...api.status, pointsPerAd: 7, dailyCap: 4 };
     renderHowSheet();
-    expect(await screen.findByText("+7 bonus coins each time. They don't count toward your rank.")).toBeTruthy();
-    expect(screen.getByText("Bonus coins")).toBeTruthy();
+    expect(await screen.findByText("+7 bonus points each time. They don't count toward your rank.")).toBeTruthy();
+    expect(screen.getByText("Bonus points")).toBeTruthy();
     expect(screen.getByText("Watch ads")).toBeTruthy();
     expect(screen.getByText("Up to 4 a day")).toBeTruthy();
     // Still three ways to earn points: the ad note is its own section.
     expect(screen.getByText("3 ways to earn points")).toBeTruthy();
   });
 
-  it("given one coin per ad > then the line says it in the singular", async () => {
+  it("given one point per ad > then the line says it in the singular", async () => {
     api.status = { ...api.status, pointsPerAd: 1 };
     renderHowSheet();
-    expect(await screen.findByText("+1 bonus coin each time. It doesn't count toward your rank.")).toBeTruthy();
+    expect(await screen.findByText("+1 bonus point each time. It doesn't count toward your rank.")).toBeTruthy();
   });
 
   it("given the note is showing > then opening How to earn sends no Watch ads card event", async () => {
@@ -133,7 +133,7 @@ describe("How to earn > rewarded ads (option A, 11 Nov 2026)", () => {
     auth.session = null;
     renderHowSheet();
     await settle();
-    expect(screen.queryByText("Bonus coins")).toBeNull();
+    expect(screen.queryByText("Bonus points")).toBeNull();
     expect(screen.queryByText("Watch ads")).toBeNull();
     expect(api.get).not.toHaveBeenCalled();
   });
@@ -159,7 +159,7 @@ describe("How to earn > rewarded ads (option A, 11 Nov 2026)", () => {
     renderHowSheet();
     await waitFor(() => expect(api.get).toHaveBeenCalledWith(STATUS_PATH, expect.anything()));
     await settle();
-    expect(screen.queryByText("Bonus coins")).toBeNull();
+    expect(screen.queryByText("Bonus points")).toBeNull();
   });
 
   it("given an older server that does not send the amount > then no ad note rather than a number of its own", async () => {
@@ -167,28 +167,28 @@ describe("How to earn > rewarded ads (option A, 11 Nov 2026)", () => {
     renderHowSheet();
     await waitFor(() => expect(api.get).toHaveBeenCalledWith(STATUS_PATH, expect.anything()));
     await settle();
-    expect(screen.queryByText("Bonus coins")).toBeNull();
-    expect(screen.queryByText(/bonus coins each time/)).toBeNull();
+    expect(screen.queryByText("Bonus points")).toBeNull();
+    expect(screen.queryByText(/bonus points each time/)).toBeNull();
   });
 
   it("copy > the new words resolve in Thai and Vietnamese", () => {
     expect(translateCopy("3 ways to earn points", "th")).toBe("ได้คะแนนจาก 3 ทาง");
     expect(translateCopy("3 ways to earn points", "vi")).toBe("3 cách nhận điểm");
-    expect(translateCopy("Bonus coins", "th")).toBe("เหรียญโบนัส");
-    expect(translateCopy("Bonus coins", "vi")).toBe("Xu thưởng");
-    expect(translateCopy("+{points} bonus coins each time. They don't count toward your rank.", "th")).toBe(
-      "+{points} เหรียญโบนัสต่อครั้ง ไม่นับรวมในอันดับ",
+    expect(translateCopy("Bonus points", "th")).toBe("คะแนนโบนัส");
+    expect(translateCopy("Bonus points", "vi")).toBe("Điểm thưởng");
+    expect(translateCopy("+{points} bonus points each time. They don't count toward your rank.", "th")).toBe(
+      "+{points} คะแนนโบนัสต่อครั้ง ไม่นับรวมในอันดับ",
     );
-    expect(translateCopy("+{points} bonus coins each time. They don't count toward your rank.", "vi")).toBe(
-      "+{points} xu thưởng mỗi lần. Không tính vào thứ hạng.",
+    expect(translateCopy("+{points} bonus points each time. They don't count toward your rank.", "vi")).toBe(
+      "+{points} điểm thưởng mỗi lần. Không tính vào thứ hạng.",
     );
     expect(translateCopy("Up to {count} a day", "th")).toBe("สูงสุด {count} ครั้งต่อวัน");
     expect(translateCopy("Up to {count} a day", "vi")).toBe("Tối đa {count} lần một ngày");
-    expect(translateCopy("+1 bonus coin each time. It doesn't count toward your rank.", "th")).toBe(
-      "+1 เหรียญโบนัสต่อครั้ง ไม่นับรวมในอันดับ",
+    expect(translateCopy("+1 bonus point each time. It doesn't count toward your rank.", "th")).toBe(
+      "+1 คะแนนโบนัสต่อครั้ง ไม่นับรวมในอันดับ",
     );
-    expect(translateCopy("+1 bonus coin each time. It doesn't count toward your rank.", "vi")).toBe(
-      "+1 xu thưởng mỗi lần. Không tính vào thứ hạng.",
+    expect(translateCopy("+1 bonus point each time. It doesn't count toward your rank.", "vi")).toBe(
+      "+1 điểm thưởng mỗi lần. Không tính vào thứ hạng.",
     );
   });
 });

@@ -11,7 +11,13 @@ import { useToast } from "@mobile/hooks/useToast";
 import { useCopy } from "@mobile/i18n/useCopy";
 
 import { DAILY_BONUS_COPY } from "./dailyBonusCopy";
-import { dailyBonusToastForPlay } from "./dailyBonusPlay";
+import {
+  DAILY_BONUS_CAP_TOAST,
+  DAILY_BONUS_ERROR_TOAST,
+  DAILY_BONUS_NO_FILL_TOAST,
+  dailyBonusToastForPlay,
+  type DailyBonusToast,
+} from "./dailyBonusPlay";
 import {
   isDailyBonusIdentityCurrent,
   isDailyBonusPlayable,
@@ -67,8 +73,9 @@ export type RewardedAdPlayState = {
   /** The offer whose ad is loading or showing, by `doubleOfferKey`. */
   doublePlayingKey: string | null;
   /**
-   * The member's bonus coins (rewarded-ad points) from the server's status;
-   * null until it arrives, or from a server that does not send it.
+   * The member's bonus points (rewarded-ad points, never quest points) from
+   * the server's status; null until it arrives, or from a server that does
+   * not send it.
    */
   earnedPoints: number | null;
   /** Signed in with an account id, so an ad can be credited. */
@@ -160,6 +167,16 @@ export function useRewardedAdPlay(
     (...args: Parameters<typeof showLatest>) => showRef.current(...args),
     [],
   );
+  const showDailyBonusToast = useCallback(
+    (toast: DailyBonusToast) => {
+      show(tc(toast.title, toast.titleValues), {
+        detail: tc(toast.detail, toast.detailValues),
+        icon: toast.icon,
+        variant: toast.variant,
+      });
+    },
+    [show, tc],
+  );
   const session = useMobileSessionSnapshot();
   const identity = useMemo(
     () => resolveMobileSessionIdentity(session),
@@ -213,12 +230,12 @@ export function useRewardedAdPlay(
           return null;
         }
         if (toastStatusErrors) {
-          show(tc(DAILY_BONUS_COPY.error), { variant: "error" });
+          showDailyBonusToast(DAILY_BONUS_ERROR_TOAST);
         }
         return null;
       }
     },
-    [show, tc, toastStatusErrors],
+    [showDailyBonusToast, toastStatusErrors],
   );
 
   useEffect(() => {
@@ -235,7 +252,7 @@ export function useRewardedAdPlay(
     void loadStatus(identity, gen);
   }, [identity, loadStatus, playable]);
 
-  // Coins belong to the account: a new member (or none) never sees the last
+  // Bonus points belong to the account: a new member (or none) never sees the last
   // member's total, while a token refresh for the same member keeps it on
   // screen until the next status answers.
   useEffect(() => {
@@ -273,7 +290,7 @@ export function useRewardedAdPlay(
     const adUnitId = resolveAdUnitId();
     if (!adUnitId) {
       trackRewardedAdOutcome(funnel, "error");
-      show(tc(DAILY_BONUS_COPY.unavailable), { variant: "error" });
+      show(tc(DAILY_BONUS_COPY.unavailable), { icon: "alert", variant: "error" });
       return;
     }
     inFlight.current = true;
@@ -285,7 +302,7 @@ export function useRewardedAdPlay(
       if (!apiClient) {
         if (stillOwner()) {
           trackRewardedAdOutcome(funnel, "error");
-          show(tc(DAILY_BONUS_COPY.error), { variant: "error" });
+          showDailyBonusToast(DAILY_BONUS_ERROR_TOAST);
         }
         return;
       }
@@ -305,9 +322,7 @@ export function useRewardedAdPlay(
       trackRewardedAdOutcome(funnel, rewardedAdOutcomeForPlay(result));
       await loadStatus(started, loadGen.current);
       if (!stillOwner()) return;
-      show(tc(dailyBonusToastForPlay(result)), {
-        variant: result.minted ? "success" : "info",
-      });
+      showDailyBonusToast(dailyBonusToastForPlay(result));
     } catch (error) {
       if (!stillOwner()) return;
       if (isAdsOffError(error)) {
@@ -318,19 +333,19 @@ export function useRewardedAdPlay(
       if (error instanceof ApiError && error.code === "REWARDED_ADS_DAILY_CAP") {
         trackRewardedAdOutcome(funnel, "daily_cap");
         await loadStatus(started, loadGen.current);
-        if (stillOwner()) show(tc(DAILY_BONUS_COPY.cap), { variant: "info" });
+        if (stillOwner()) showDailyBonusToast(DAILY_BONUS_CAP_TOAST);
       } else if (error instanceof RewardedAdError && error.code === "no_fill") {
         trackRewardedAdOutcome(funnel, "no_fill");
-        show(tc(DAILY_BONUS_COPY.noFill), { variant: "info" });
+        showDailyBonusToast(DAILY_BONUS_NO_FILL_TOAST);
       } else {
         trackRewardedAdOutcome(funnel, "error");
-        show(tc(DAILY_BONUS_COPY.error), { variant: "error" });
+        showDailyBonusToast(DAILY_BONUS_ERROR_TOAST);
       }
     } finally {
       inFlight.current = false;
       if (stillOwner()) setPlaying(false);
     }
-  }, [client, funnel, identity, loadStatus, playable, show, tc, userId]);
+  }, [client, funnel, identity, loadStatus, playable, show, showDailyBonusToast, tc, userId]);
 
   const onWatchDouble = useCallback(
     async (offer: RewardedAdsDoubleOffer) => {
@@ -339,7 +354,7 @@ export function useRewardedAdPlay(
       const key = doubleOfferKey(offer);
       const adUnitId = resolveAdUnitId();
       if (!adUnitId) {
-        show(tc(REWARDED_AD_DOUBLE_COPY.unavailable), { variant: "info" });
+        show(tc(REWARDED_AD_DOUBLE_COPY.unavailable), { icon: "info", variant: "neutral" });
         return;
       }
       inFlight.current = true;
@@ -350,7 +365,7 @@ export function useRewardedAdPlay(
       try {
         const apiClient = await getSharedMobileApiClient(getMobileEnv().apiUrl);
         if (!apiClient) {
-          if (stillOwner()) show(tc(REWARDED_AD_DOUBLE_COPY.error), { variant: "error" });
+          if (stillOwner()) show(tc(REWARDED_AD_DOUBLE_COPY.error), { icon: "alert", variant: "error" });
           return;
         }
         const result = await playRewardedAd({
@@ -367,11 +382,12 @@ export function useRewardedAdPlay(
         const stillOffered =
           next?.double?.offers.some((candidate) => doubleOfferKey(candidate) === key) ?? true;
         if (!result.minted && result.reason === "no_fill") {
-          show(tc(REWARDED_AD_DOUBLE_COPY.noFill), { variant: "info" });
+          show(tc(REWARDED_AD_DOUBLE_COPY.noFill), { icon: "info", variant: "neutral" });
         } else if (!result.minted && result.reason === "dismissed_early") {
-          show(tc(REWARDED_AD_DOUBLE_COPY.dismissed), { variant: "info" });
+          show(tc(REWARDED_AD_DOUBLE_COPY.dismissed), { icon: "info", variant: "neutral" });
         } else if (result.minted || !stillOffered) {
           show(tc(REWARDED_AD_DOUBLE_COPY.granted, { points: offer.points }), {
+            icon: "points",
             variant: "success",
           });
         } else {
@@ -386,18 +402,20 @@ export function useRewardedAdPlay(
         }
         if (error instanceof ApiError && error.code === "REWARDED_ADS_DAILY_CAP") {
           await loadStatus(started, loadGen.current);
-          if (stillOwner()) show(tc(DAILY_BONUS_COPY.cap), { variant: "info" });
+          if (stillOwner()) showDailyBonusToast(DAILY_BONUS_CAP_TOAST);
         } else if (
           error instanceof ApiError &&
           error.code === "REWARDED_ADS_DOUBLE_UNAVAILABLE"
         ) {
           // Already doubled, reversed or past its day: re-read the offers.
           await loadStatus(started, loadGen.current);
-          if (stillOwner()) show(tc(REWARDED_AD_DOUBLE_COPY.unavailable), { variant: "info" });
+          if (stillOwner()) {
+            show(tc(REWARDED_AD_DOUBLE_COPY.unavailable), { icon: "info", variant: "neutral" });
+          }
         } else if (error instanceof RewardedAdError && error.code === "no_fill") {
-          show(tc(REWARDED_AD_DOUBLE_COPY.noFill), { variant: "info" });
+          show(tc(REWARDED_AD_DOUBLE_COPY.noFill), { icon: "info", variant: "neutral" });
         } else {
-          show(tc(REWARDED_AD_DOUBLE_COPY.error), { variant: "error" });
+          show(tc(REWARDED_AD_DOUBLE_COPY.error), { icon: "alert", variant: "error" });
         }
       } finally {
         inFlight.current = false;
@@ -407,7 +425,7 @@ export function useRewardedAdPlay(
         }
       }
     },
-    [client, identity, loadStatus, playable, show, tc, userId],
+    [client, identity, loadStatus, playable, show, showDailyBonusToast, tc, userId],
   );
 
   const watch = useCallback(() => {

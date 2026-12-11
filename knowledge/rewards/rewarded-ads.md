@@ -50,11 +50,11 @@ reports remaining slots.
 
 Point row `{ type: "add", action: "ad_reward", idempotency_key: "ssv:…" }`.
 `checkWithdraw` sums approved conversions and wallet adjustments — it does not
-read Point rows — so ad coins cannot become withdrawable GGC.
+read Point rows — so ad bonus points cannot become withdrawable GGC.
 
 ## Never a quest score (AdMob policy)
 
-Ad coins never count toward GoGoQuest points or rank. The quest board pays cash
+Ad bonus points never count toward GoGoQuest points or rank. The quest board pays cash
 prizes, and AdMob's rewarded-ad policy says "Direct monetary items may not be
 offered as rewards under any circumstance"; points are allowed only when they
 are used inside the app, are non-transferable and are "not directly convertible
@@ -64,11 +64,14 @@ into direct monetary items"
 board risks the whole AdMob account, not one feature.
 
 The founder chose this on 11 Nov 2026 (option A), after the Quest page had
-promised "+10 points each time" for ads. The app now calls them bonus coins.
+promised "+10 points each time" for ads. The app called them bonus coins until
+11 Dec 2026, when the founder asked for "points" instead of "coins": the app
+now says bonus points (Thai คะแนนโบนัส, Vietnamese điểm thưởng), and "bonus"
+plus "doesn't count toward your rank" keep them apart from quest points.
 `GET /ads/rewarded/status` also returns `pointsPerAd` (`REWARDED_ADS_POINTS`)
 and `earnedPoints` (the member's net `ad_reward` points, null when the ledger
 read fails). The Quest Watch ads card shows that total, and How to earn lists
-ads in their own Bonus coins section with the server's amount and daily cap,
+ads in their own Bonus points section with the server's amount and daily cap,
 only when an ad can run.
 
 ## Client fork (#2310)
@@ -90,8 +93,11 @@ Surface B. Home composer module `quest_promo` mounts `DailyBonusSection`.
 `RewardedAdsSurface` unmounts the card when the JS flag is off or the
 platform `supportsRewardedAd` is false (web). Android and iOS Watch ask
 for a permit, show the ad, then refresh status — the client
-`rewarded` outcome is a toast hint, not a mint. Ad coins stay
-non-withdrawable `ad_reward` points. Hide the composer slot per market
+`rewarded` outcome is a toast hint, not a mint. Ad bonus points stay
+non-withdrawable `ad_reward` points. Its toasts are a title plus a detail line
+(`ToastOptions.detail`, `icon`): success only for a grant the status shows,
+neutral for pending, early close, no fill and the daily cap, error for a
+failure. Hide the composer slot per market
 to drop the card without a flag change.
 
 `withFacebookStorePrivacy` still strips Privacy Sandbox `ACCESS_ADSERVICES_*`
