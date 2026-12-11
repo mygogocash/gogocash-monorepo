@@ -1,17 +1,23 @@
+import { Platform } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { StepUpError, type StepUpErrorCode } from "@mobile/auth/addSignInProof";
-import { LineLoginRedirectStartedError } from "@mobile/auth/lineLogin";
+import {
+  LineLoginRedirectStartedError,
+  type LineProofInitResult,
+} from "@mobile/auth/lineLogin";
 import {
   beginLineProofConfirm,
   completeLineProofReturn,
   abandonLineProof,
   isLineProofIntent,
+  isLineProofReturn,
   LineProofStartError,
   resetLineProofReturnForTests,
   runLineProofReturnOnce,
   type BeginLineProofDeps,
   type LineProofReturnDeps,
+  type LineProofSession,
 } from "@mobile/auth/lineProofFlow";
 import {
   dropHeldLineProof,
@@ -19,7 +25,10 @@ import {
   holdLineProof,
   LINE_PROOF_DEFAULT_RETURN_PATH,
   peekLineProofMarker,
+  setLineProofPhase,
   setLineWebProofClocksForTests,
+  spendLineProofMarker,
+  startLineProofMarker,
   type LineProofMarker,
 } from "@mobile/auth/lineWebProof";
 
@@ -29,6 +38,40 @@ import {
 const ORIGIN = "https://app.gogocash.co";
 const FINAL_URL = `${ORIGIN}/auth/line-callback?intent=proof`;
 const T0 = 1_760_000_000_000;
+
+// The browser storage the real marker helpers and clearLineAuthState read, for
+// the tests that call abandonLineProof() or the real marker.
+function stubBrowserStorage(): Map<string, string> {
+  const storage = new Map<string, string>();
+  vi.stubGlobal("window", {
+    liff: undefined,
+    localStorage: {
+      getItem: () => null,
+      key: () => null,
+      length: 0,
+      removeItem: () => undefined,
+      setItem: () => undefined,
+    },
+    sessionStorage: {
+      getItem: (k: string) => storage.get(k) ?? null,
+      key: (i: number) => [...storage.keys()][i] ?? null,
+      get length() {
+        return storage.size;
+      },
+      removeItem: (k: string) => void storage.delete(k),
+      setItem: (k: string, v: string) => void storage.set(k, v),
+    },
+  });
+  return storage;
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
 
 function marker(
   phase: "started" | "redeeming",
@@ -92,6 +135,67 @@ describe("isLineProofIntent", () => {
         ORIGIN,
       ),
     ).toBe(false);
+  });
+});
+
+describe("isLineProofReturn (what the callback route asks)", () => {
+  const PROOF_LIFF = "2008237916-PROOF001";
+  const originalOS = Platform.OS;
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    (Platform as { OS: string }).OS = originalOS;
+  });
+
+  it("the web, the proof LIFF id set and a proof intent > yes", () => {
+    vi.stubEnv("EXPO_PUBLIC_LIFF_PROOF_ID", PROOF_LIFF);
+    (Platform as { OS: string }).OS = "web";
+
+    expect(isLineProofReturn({ intent: "proof" }, ORIGIN)).toBe(true);
+    expect(
+      isLineProofReturn(
+        { liffRedirectUri: `${ORIGIN}/auth/line-callback?intent=proof` },
+        ORIGIN,
+      ),
+    ).toBe(true);
+  });
+
+  it.each(["ios", "android"])(
+    "the %s app, not the web > no, even with the id set and a proof intent (LINE's phone apps confirm in process)",
+    (os) => {
+      vi.stubEnv("EXPO_PUBLIC_LIFF_PROOF_ID", PROOF_LIFF);
+      (Platform as { OS: string }).OS = os;
+
+      expect(isLineProofReturn({ intent: "proof" }, ORIGIN)).toBe(false);
+    },
+  );
+
+  it.each([
+    ["not set", undefined],
+    ["empty", ""],
+    ["only blanks", "   "],
+  ])(
+    "the proof LIFF id %s > no: with it unset the route is exactly what it was",
+    (_name, value) => {
+      vi.stubEnv("EXPO_PUBLIC_LIFF_PROOF_ID", value as string);
+      (Platform as { OS: string }).OS = "web";
+
+      expect(isLineProofReturn({ intent: "proof" }, ORIGIN)).toBe(false);
+      expect(
+        isLineProofReturn(
+          { liffRedirectUri: `${ORIGIN}/auth/line-callback?intent=proof` },
+          ORIGIN,
+        ),
+      ).toBe(false);
+    },
+  );
+
+  it("a sign-in or link return > no, whatever else is set", () => {
+    vi.stubEnv("EXPO_PUBLIC_LIFF_PROOF_ID", PROOF_LIFF);
+    (Platform as { OS: string }).OS = "web";
+
+    expect(isLineProofReturn({}, ORIGIN)).toBe(false);
+    expect(isLineProofReturn({ intent: "link" }, ORIGIN)).toBe(false);
   });
 });
 
@@ -726,7 +830,7 @@ describe("completeLineProofReturn", () => {
         async () => ({ backendAccessToken: "jwt-b", ownerScope: "user-b" }),
       ],
     ])(
-      "%s > then no POST, the marker stays spent, and everything is cleared",
+      "%s > then no POST, the marker stays spent, everything is cleared, and the member is told the session ended",
       async (_name, readSession) => {
         const { deps } = makeDeps({ readSession: vi.fn(readSession) });
 
@@ -734,7 +838,7 @@ describe("completeLineProofReturn", () => {
           completeLineProofReturn(FINAL, deps),
         ).resolves.toMatchObject({
           kind: "failed",
-          reason: "expired",
+          reason: "session",
         });
 
         expect(deps.spendMarker).toHaveBeenCalledTimes(1);
@@ -756,7 +860,7 @@ describe("completeLineProofReturn", () => {
       await expect(completeLineProofReturn(FINAL, deps)).resolves.toMatchObject(
         {
           kind: "failed",
-          reason: "expired",
+          reason: "session",
         },
       );
 
@@ -783,14 +887,15 @@ describe("completeLineProofReturn", () => {
 
     it.each<[StepUpErrorCode, string]>([
       ["FRESH_SIGN_IN_REQUIRED", "expired"],
-      ["SESSION_REAUTH_REQUIRED", "expired"],
+      ["SESSION_REAUTH_REQUIRED", "session"],
       ["SIGN_IN_MISMATCH", "mismatch"],
       ["SUPPORT_REQUIRED", "cannot-confirm"],
       ["PROOF_METHOD_NOT_AVAILABLE", "cannot-confirm"],
       ["PROOF_METHOD_REQUIRED", "cannot-confirm"],
       ["AUTH_SERVICE_UNAVAILABLE", "unavailable"],
       ["STEP_UP_FAILED", "unavailable"],
-      ["TERMS_REACCEPTANCE_REQUIRED", "unavailable"],
+      // Retrying cannot help until the Terms are accepted, so it has its own words.
+      ["TERMS_REACCEPTANCE_REQUIRED", "terms"],
     ])(
       "the server answers %s > then the member sees %s, once, with no second login and nothing held",
       async (code, reason) => {
@@ -921,6 +1026,7 @@ describe("completeLineProofReturn", () => {
     });
 
     afterEach(() => {
+      vi.unstubAllGlobals();
       resetLineProofReturnForTests();
     });
 
@@ -950,38 +1056,181 @@ describe("completeLineProofReturn", () => {
       expect(deps.setPhase).toHaveBeenCalledTimes(1);
     });
 
-    it("Start again forgets the run, so the next trip is judged afresh", async () => {
-      const storage = new Map<string, string>();
-      vi.stubGlobal("window", {
-        liff: undefined,
-        localStorage: {
-          getItem: () => null,
-          key: () => null,
-          length: 0,
-          removeItem: () => undefined,
-          setItem: () => undefined,
-        },
-        sessionStorage: {
-          getItem: (k: string) => storage.get(k) ?? null,
-          key: (i: number) => [...storage.keys()][i] ?? null,
-          get length() {
-            return storage.size;
-          },
-          removeItem: (k: string) => void storage.delete(k),
-          setItem: (k: string, v: string) => void storage.set(k, v),
-        },
+    it("Start again ends this document's run for good: asking again gets 'expired' at once, with no second init and no second marker read", async () => {
+      stubBrowserStorage();
+      const { deps } = makeDeps({
+        peekMarker: vi.fn(() => marker("started")),
+        runInit: vi.fn(() => new Promise<never>(() => undefined)),
       });
-      const { deps } = makeDeps();
-      const first = runLineProofReturnOnce(FINAL, deps);
-      await first;
+      void runLineProofReturnOnce(CODE, deps);
+      await vi.waitFor(() => expect(deps.runInit).toHaveBeenCalledTimes(1));
 
       await abandonLineProof();
-      const again = runLineProofReturnOnce(FINAL, deps);
-      await again;
+      const again = await runLineProofReturnOnce(CODE, deps);
       vi.unstubAllGlobals();
 
-      expect(again).not.toBe(first);
-      expect(deps.peekMarker).toHaveBeenCalledTimes(2);
+      expect(again).toEqual({
+        kind: "failed",
+        purpose: null,
+        reason: "expired",
+        returnPath: LINE_PROOF_DEFAULT_RETURN_PATH,
+      });
+      expect(deps.runInit).toHaveBeenCalledTimes(1);
+      expect(deps.peekMarker).toHaveBeenCalledTimes(1);
+      expect(deps.setPhase).toHaveBeenCalledTimes(1);
     });
+  });
+
+  describe("Start again while a run is still in flight", () => {
+    beforeEach(() => {
+      resetLineProofReturnForTests();
+      stubBrowserStorage();
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      resetLineProofReturnForTests();
+    });
+
+    it("a code load whose init settles after Start again replaces nothing, sets no address bar and clears once more", async () => {
+      const init = deferred<LineProofInitResult>();
+      const { deps } = makeDeps({
+        peekMarker: vi.fn(() => marker("started")),
+        runInit: vi.fn(() => init.promise),
+      });
+      const run = completeLineProofReturn(CODE, deps);
+      await vi.waitFor(() => expect(deps.runInit).toHaveBeenCalledTimes(1));
+
+      await abandonLineProof();
+      init.resolve({ kind: "code-load" });
+
+      await expect(run).resolves.toMatchObject({
+        kind: "failed",
+        reason: "expired",
+      });
+      expect(deps.setAddressBar).not.toHaveBeenCalled();
+      expect(deps.replaceLocation).not.toHaveBeenCalled();
+      // LIFF may have written its tokens after the Start again clear ran.
+      expect(deps.clearAll).toHaveBeenCalledTimes(1);
+    });
+
+    it("a final load whose init settles after Start again spends nothing, posts nothing and clears once more", async () => {
+      const init = deferred<LineProofInitResult>();
+      const { deps } = makeDeps({ runInit: vi.fn(() => init.promise) });
+      const run = completeLineProofReturn(FINAL, deps);
+      await vi.waitFor(() => expect(deps.runInit).toHaveBeenCalledTimes(1));
+
+      await abandonLineProof();
+      init.resolve({ idToken: "line-id-token-1", kind: "final" });
+
+      await expect(run).resolves.toMatchObject({ kind: "failed" });
+      expect(deps.spendMarker).not.toHaveBeenCalled();
+      expect(deps.prove).not.toHaveBeenCalled();
+      expect(deps.hold).not.toHaveBeenCalled();
+      expect(deps.clearAll).toHaveBeenCalledTimes(1);
+    });
+
+    it("Start again while the session is being read after the spend > no POST", async () => {
+      const session = deferred<LineProofSession | null>();
+      const { deps } = makeDeps({ readSession: vi.fn(() => session.promise) });
+      const run = completeLineProofReturn(FINAL, deps);
+      await vi.waitFor(() => expect(deps.readSession).toHaveBeenCalledTimes(1));
+
+      await abandonLineProof();
+      session.resolve({ backendAccessToken: "jwt-a", ownerScope: "user-a" });
+
+      await expect(run).resolves.toMatchObject({ kind: "failed" });
+      expect(deps.prove).not.toHaveBeenCalled();
+      expect(deps.hold).not.toHaveBeenCalled();
+      expect(deps.clearAll).toHaveBeenCalledTimes(1);
+    });
+
+    it("Start again while the POST is in flight > the proof it returns is dropped, never held", async () => {
+      const post = deferred<{ reauthProof: string }>();
+      const { deps } = makeDeps({ prove: vi.fn(() => post.promise) });
+      const run = completeLineProofReturn(FINAL, deps);
+      await vi.waitFor(() => expect(deps.prove).toHaveBeenCalledTimes(1));
+
+      await abandonLineProof();
+      post.resolve({ reauthProof: "proof-1" });
+
+      await expect(run).resolves.toMatchObject({ kind: "failed" });
+      expect(deps.hold).not.toHaveBeenCalled();
+      expect(getHeldLineProof(key)).toBeNull();
+    });
+
+    it("Start again while the clear after a good POST is pending > the proof is not held", async () => {
+      const clear = deferred<void>();
+      const { deps } = makeDeps();
+      (deps.clearAll as ReturnType<typeof vi.fn>).mockImplementationOnce(
+        () => clear.promise,
+      );
+      const run = completeLineProofReturn(FINAL, deps);
+      await vi.waitFor(() => expect(deps.clearAll).toHaveBeenCalledTimes(1));
+
+      await abandonLineProof();
+      clear.resolve();
+
+      await expect(run).resolves.toMatchObject({ kind: "failed" });
+      expect(deps.hold).not.toHaveBeenCalled();
+      expect(getHeldLineProof(key)).toBeNull();
+    });
+
+    it("a run that starts after Start again is not affected by it", async () => {
+      await abandonLineProof();
+      const { deps } = makeDeps();
+
+      await expect(completeLineProofReturn(FINAL, deps)).resolves.toEqual({
+        kind: "proof",
+        returnPath: "/profile/verify-phone",
+      });
+      expect(deps.hold).toHaveBeenCalledTimes(1);
+      expect(getHeldLineProof(key)).toBe("proof-1");
+    });
+  });
+
+  describe("a skewed device clock", () => {
+    beforeEach(() => {
+      stubBrowserStorage();
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    // The server decides freshness from the token's own `iat`. The client reads
+    // the device date only for the marker's 15 minutes, which decides "start
+    // again" and never refuses a token.
+    it.each([
+      ["60 seconds slow", -60_000],
+      ["4 minutes fast", 240_000],
+    ])(
+      "%s > the real marker is still live, the token is posted once and the proof is held",
+      async (_name, skew) => {
+        startLineProofMarker(
+          {
+            addId: "phone_add",
+            ownerScope: "user-a",
+            purpose: "phone_add",
+            returnPath: "/profile/verify-phone",
+          },
+          T0,
+        );
+        setLineProofPhase("redeeming", T0);
+        const { deps } = makeDeps({
+          now: vi.fn(() => T0 + skew),
+          peekMarker: (now: number) => peekLineProofMarker(now),
+          spendMarker: (now: number) => spendLineProofMarker(now),
+        });
+
+        await expect(completeLineProofReturn(FINAL, deps)).resolves.toEqual({
+          kind: "proof",
+          returnPath: "/profile/verify-phone",
+        });
+
+        expect(deps.prove).toHaveBeenCalledTimes(1);
+        expect(getHeldLineProof(key)).toBe("proof-1");
+      },
+    );
   });
 });

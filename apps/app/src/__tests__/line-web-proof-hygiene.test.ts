@@ -129,10 +129,12 @@ describe("the proof modules write nothing they should not", () => {
     expect(source).not.toMatch(/export (?:let|var)\b/);
   });
 
-  it("lineProofFlow.ts > the ID token only ever goes to the one prove call", () => {
+  it("lineProofFlow.ts > the ID token is read from init in two places only, the null check and the one prove argument, and no secret-named key reaches a URL, the address bar or storage", () => {
     const source = read("auth/lineProofFlow.ts");
 
-    expect(source.match(/lineIdToken/g) ?? []).not.toHaveLength(0);
+    expect(source.match(/init\.idToken/g) ?? []).toHaveLength(2);
+    expect(source).toMatch(/if \(init\.idToken === null\) \{/);
+    expect(source).toMatch(/lineIdToken: init\.idToken,/);
     // A key that names a secret; the one literal key it sets is "intent".
     expect(source).not.toMatch(
       /searchParams\.set\(\s*["'][^"']*(?:token|proof|code|phone)/i,

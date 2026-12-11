@@ -185,6 +185,15 @@ describe("the pending marker", () => {
       JSON.stringify({ ...stored(), startedAt: "now" }),
     ],
     ["start time not finite", '{"v":1,"startedAt":1e999}'],
+    [
+      // Valid in every other field, so only the finite check can refuse it. JSON
+      // reads 1e999 as Infinity, and an Infinity start time would never expire.
+      "start time not finite on an otherwise valid record",
+      JSON.stringify(stored()).replace(
+        `"startedAt":${T0}`,
+        '"startedAt":1e999',
+      ),
+    ],
     ["an array", "[]"],
     ["null", "null"],
   ])(

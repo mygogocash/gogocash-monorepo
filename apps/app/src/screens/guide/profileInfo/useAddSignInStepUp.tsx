@@ -11,13 +11,33 @@ import {
   resolveProfileEmail,
   resolveProfilePhone,
 } from "@mobile/account/profileIdentity";
-import { isRestrictedInAppBrowser } from "@mobile/account/socialLinkInAppBrowser";
 import {
+  isRestrictedInAppBrowser,
+  openUrlInExternalBrowser,
+} from "@mobile/account/socialLinkInAppBrowser";
+import {
+  isWebLineExternalBrowserBreakout,
   type RequestStepUpProof,
   type RequestTelegramAgain,
   resolveStepUpMethodSupport,
+  type StepUpMethodSupportContext,
   type StepUpProofRequest,
 } from "@mobile/auth/addSignInProof";
+import { resolveLineLoginOrigin } from "@mobile/auth/canonicalWebOrigin";
+import { isLineProofConfigured } from "@mobile/auth/lineLogin";
+import { isLineInAppBrowser } from "@mobile/auth/lineMiniApp";
+import {
+  beginLineProofConfirm,
+  isWebLineProofOrigin,
+  LineProofStartError,
+} from "@mobile/auth/lineProofFlow";
+import {
+  dropHeldLineProof,
+  getHeldLineProof,
+  isLineWebProofPurpose,
+  LINE_PROOF_DEFAULT_RETURN_PATH,
+} from "@mobile/auth/lineWebProof";
+import { sanitizeCallbackPath } from "@mobile/auth/routeGuard";
 import {
   isMiniPayRuntime,
   signMiniPayReauthMessage,
@@ -29,6 +49,7 @@ import {
   requestNativeLineIdToken,
 } from "@mobile/auth/nativeLineAuth";
 import {
+  resolveMobileSessionAccountScope,
   resolveMobileSessionIdentity,
   type MobileSession,
 } from "@mobile/auth/session";
@@ -74,8 +95,50 @@ function stepUpActionsFor(
   const email = lower(resolveProfileEmail(session));
   const phone = resolveProfilePhone(session).trim();
   const identity = resolveMobileSessionIdentity(session);
+  const ownerScope = resolveMobileSessionAccountScope(identity);
+  const webLine = request.webLine;
+  const currentHref =
+    Platform.OS === "web" && typeof window !== "undefined"
+      ? window.location.href
+      : "";
+  const userAgent =
+    Platform.OS === "web" && typeof navigator !== "undefined"
+      ? navigator.userAgent
+      : "";
+  const supportContext: StepUpMethodSupportContext = {
+    hasEmail: email !== "",
+    hasPhone: toAccountPhoneE164(phone) !== "",
+    miniPayRuntime: isMiniPayRuntime(),
+    nativeFacebookConfigured: isNativeFacebookSignInEnabled(),
+    // #3670 s3b: the same check as the native LINE sign-in button.
+    nativeLineConfigured: isNativeLineSignInEnabled(),
+    platform: Platform.OS,
+    purpose: request.purpose,
+    restrictedInAppBrowser:
+      Platform.OS === "web" && isRestrictedInAppBrowser(userAgent),
+    telegramLoginConfigured: isTelegramLoginConfigured(),
+    telegramMiniApp: isTelegramMiniAppLaunch(),
+    webLineOriginMatches:
+      Platform.OS === "web" && isWebLineProofOrigin(currentHref),
+    webLineProofConfigured: Platform.OS === "web" && isLineProofConfigured(),
+    webLineRequestAllowed: Boolean(webLine && ownerScope),
+  };
   return {
     email,
+    openLineInExternalBrowser:
+      Platform.OS === "web" && webLine
+        ? () => {
+            if (!currentHref) return Promise.resolve(false);
+            const safePath = sanitizeCallbackPath(
+              webLine.returnPath,
+              LINE_PROOF_DEFAULT_RETURN_PATH,
+            );
+            const origin = resolveLineLoginOrigin(currentHref);
+            return openUrlInExternalBrowser(`${origin}${safePath}`, {
+              userAgent,
+            });
+          }
+        : undefined,
     phone,
     start: (sendSms) => {
       // #3670 review F3: this sheet's release logs out only the LINE login its
@@ -86,6 +149,11 @@ function stepUpActionsFor(
       return createAddSignInStepUpFlow({
         accountDataSource: env.accountDataSource,
         apiUrl: env.apiUrl,
+        canOpenLineInExternalBrowser: () =>
+          isWebLineExternalBrowserBreakout({
+            ...supportContext,
+            lineInAppBrowser: isLineInAppBrowser(userAgent),
+          }),
         confirmSms: async (confirmation, code, options) =>
           (await loadFirebasePhoneAuth()).confirmPhoneOtp(
             confirmation,
@@ -95,22 +163,7 @@ function stepUpActionsFor(
         email,
         getStore: () => getSharedSessionStore(),
         isMethodSupported: (method) =>
-          resolveStepUpMethodSupport(method, {
-            hasEmail: email !== "",
-            hasPhone: toAccountPhoneE164(phone) !== "",
-            miniPayRuntime: isMiniPayRuntime(),
-            nativeFacebookConfigured: isNativeFacebookSignInEnabled(),
-            // #3670 s3b: the same check as the native LINE sign-in button.
-            nativeLineConfigured: isNativeLineSignInEnabled(),
-            platform: Platform.OS,
-            purpose: request.purpose,
-            restrictedInAppBrowser:
-              Platform.OS === "web" &&
-              typeof navigator !== "undefined" &&
-              isRestrictedInAppBrowser(navigator.userAgent),
-            telegramLoginConfigured: isTelegramLoginConfigured(),
-            telegramMiniApp: isTelegramMiniAppLaunch(),
-          }),
+          resolveStepUpMethodSupport(method, supportContext),
         owner: {
           accessToken: identity?.accessToken ?? "",
           accountId: identity?.accountId ?? null,
@@ -136,17 +189,30 @@ function stepUpActionsFor(
         signInWithTelegram: () => requestTelegramLogin(getTelegramBotId()),
         // #3670 s3a: MiniPay signs the proof nonce; nothing is kept.
         signWithMiniPay: (nonce) => signMiniPayReauthMessage(nonce),
-        // #3670 s3b: a proof-only LINE login; only its ID token comes back.
+        // #3670 s3b (native) and s3c-1b (web): on native, a proof-only LINE
+        // SDK login; on web, clears proof LIFF state, writes the marker and
+        // leaves for LINE through the dedicated proof LIFF app.
         signInWithLine: async () => {
+          if (Platform.OS === "web") {
+            if (!webLine || !ownerScope) {
+              throw new LineProofStartError("not-configured");
+            }
+            return beginLineProofConfirm({
+              addId: webLine.addId,
+              ownerScope,
+              purpose: request.purpose,
+              returnPath: webLine.returnPath,
+            });
+          }
           proofLogin = requestNativeLineIdToken();
           return { idToken: await proofLogin };
         },
-        // #3670: that login's own LINE session goes once the proof request
-        // has settled; best effort, it never rejects.
+        // #3670: on native, that login's own LINE session goes once the proof
+        // request has settled; on web, beginLineProofConfirm clears LIFF state.
         releaseLine: () =>
-          proofLogin
-            ? logoutNativeLineAfterProof(proofLogin)
-            : Promise.resolve(),
+          Platform.OS === "web" || !proofLogin
+            ? Promise.resolve()
+            : logoutNativeLineAfterProof(proofLogin),
       });
     },
   };
@@ -201,6 +267,36 @@ export function useAddSignInStepUp(): {
     (request) => {
       // A second request closes the first.
       closeLive();
+      // #3670 s3c-1b: on web, a matching proof already held in memory from a
+      // LINE proof redirect skips the sheet — unless the server asked again
+      // (spent/expired), in which case drop the stale held proof first.
+      if (
+        Platform.OS === "web" &&
+        request.webLine &&
+        !request.support &&
+        isLineWebProofPurpose(request.purpose)
+      ) {
+        const ownerScope = resolveMobileSessionAccountScope(
+          resolveMobileSessionIdentity(sessionRef.current),
+        );
+        if (ownerScope) {
+          const key = {
+            addId: request.webLine.addId,
+            ownerScope,
+            purpose: request.purpose,
+          };
+          if (request.again) {
+            if (getHeldLineProof(key)) {
+              dropHeldLineProof();
+            }
+          } else {
+            const held = getHeldLineProof(key);
+            if (held) {
+              return Promise.resolve(held);
+            }
+          }
+        }
+      }
       if (Platform.OS === "web") void loadWebFacebookAuth();
       return new Promise<string | null>((resolve) => {
         lastKeyRef.current += 1;

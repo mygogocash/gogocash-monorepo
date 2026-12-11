@@ -41,6 +41,8 @@ export type AddSignInStepUpActions = {
   email: string;
   /** The account's phone on this device, shown masked; "" when none. */
   phone: string;
+  /** #3670 s3c-1b: opens this add's return page in Safari/Chrome from LINE's browser. */
+  openLineInExternalBrowser?: () => Promise<boolean>;
   /** A new flow for each opening; it holds the code token and the phone sign-in in memory only. */
   start(sendSms: SendSms): AddSignInStepUpFlow;
 };
@@ -48,6 +50,7 @@ export type AddSignInStepUpActions = {
 type Stage =
   | "loading"
   | "methods"
+  | "openingLine"
   | "password"
   | "emailCode"
   | "phoneCode"
@@ -173,6 +176,10 @@ export function AddSignInStepUpSheet({
     // The member closed the sheet while this ran: the outcome goes nowhere.
     if (closedRef.current) return outcome;
     if (outcome.ok) {
+      if (outcome.redirecting) {
+        setStage("openingLine");
+        return outcome;
+      }
       if (outcome.proof) {
         playHaptic("saveLanded");
         onProven(outcome.proof);
@@ -374,6 +381,17 @@ export function AddSignInStepUpSheet({
           ))}
         </View>
       ) : null}
+      {stage === "openingLine" ? (
+        <View style={styles.body} testID="step-up-opening-line">
+          <ActivityIndicator
+            accessibilityLabel={tc(COPY.stepUpOpeningLine)}
+            color={g.ink3}
+          />
+          <GText color={g.ink2} size={14}>
+            {tc(COPY.stepUpOpeningLine)}
+          </GText>
+        </View>
+      ) : null}
       {stage === "password" ? (
         <View style={styles.body}>
           <Field label={tc(COPY.currentPassword)}>
@@ -430,6 +448,13 @@ export function AddSignInStepUpSheet({
                 : socialLinkFailureCopy.UNSUPPORTED_PLATFORM,
             )}
           </GText>
+          {elsewhere === "line" && actions.openLineInExternalBrowser ? (
+            <GuideButton
+              label={tc(COPY.stepUpOpenInBrowser)}
+              onPress={() => void actions.openLineInExternalBrowser?.()}
+              testID="step-up-open-in-browser"
+            />
+          ) : null}
           {/* #3670 s3a (D19): a member who cannot confirm here can still reach support. */}
           <GuideButton
             kind="outline"

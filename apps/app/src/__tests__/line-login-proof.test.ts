@@ -565,11 +565,22 @@ describe("the liff.init( call sites", () => {
     });
   }
 
-  it("lists every `await liff.init({` site in the app source", () => {
+  // A doc comment that talks about `liff.init()` is not a site.
+  function stripComments(text: string): string {
+    return text
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/(^|[^:])\/\/.*$/gm, "$1");
+  }
+
+  it("lists every call to liff.init( in the app source, awaited or not, and any other receiver given a liffId", () => {
     const found: Record<string, number> = {};
     for (const file of walk(sourceRoot)) {
+      // `void liff.init({`, `liff.init({...}).then(` and `window.liff.init(` are
+      // sites too, and so is an alias such as `sdk.init({ liffId })`.
       const count = (
-        readFileSync(file, "utf8").match(/await liff\.init\(\{/g) ?? []
+        stripComments(readFileSync(file, "utf8")).match(
+          /\bliff\.init\(|\.init\(\s*\{\s*liffId/g,
+        ) ?? []
       ).length;
       if (count > 0) found[relative(sourceRoot, file)] = count;
     }

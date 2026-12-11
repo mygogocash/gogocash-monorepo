@@ -152,7 +152,9 @@ function removeMarker(storage: Storage): void {
   try {
     storage.removeItem(LINE_PROOF_MARKER_KEY);
   } catch {
-    // Best effort: a store that cannot delete also cannot have been written.
+    // Best effort: a store that refuses the delete leaves the record to expire
+    // after 15 minutes. spendLineProofMarker does not rely on this helper: it
+    // returns nothing when its own delete throws, so single flight fails closed.
   }
 }
 
