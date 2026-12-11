@@ -33,11 +33,27 @@ export type CustomerFaqItem = {
   readonly values?: CopyValues;
 };
 
-export function CustomerFaqAccordion({ items }: { items: readonly CustomerFaqItem[] }) {
+export function CustomerFaqAccordion({
+  items,
+  openState,
+}: {
+  items: readonly CustomerFaqItem[];
+  /**
+   * The open question's place in the list (-1: none) and its setter, when the page keeps
+   * it: FAQs keeps it across the desktop line. Left out, the list keeps its own, with the
+   * first question open.
+   */
+  openState?: {
+    readonly index: number;
+    readonly setIndex: (index: number) => void;
+  };
+}) {
   const styles = useThemedStyles(createCustomerFaqAccordionStyles);
   const { colors } = useTheme();
   const tc = useCopy();
-  const [openIndex, setOpenIndex] = useState(0);
+  const [ownOpenIndex, setOwnOpenIndex] = useState(0);
+  const openIndex = openState ? openState.index : ownOpenIndex;
+  const setOpenIndex = openState ? openState.setIndex : setOwnOpenIndex;
 
   return (
     <View style={styles.faqStack}>

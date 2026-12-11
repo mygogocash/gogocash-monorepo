@@ -31,6 +31,7 @@ import { useCopy } from "@mobile/i18n/useCopy";
 import { HowItWorksFaqRow } from "@mobile/howItWorks/HowItWorksFaqRow";
 import { useHowItWorksEntry } from "@mobile/howItWorks/useHowItWorksEntry";
 import { FaqsGuideRoute } from "@mobile/screens/guide/faqs/FaqsGuideRoute";
+import { useFaqsView } from "@mobile/screens/guide/faqs/faqsView";
 import { useQuestTaskRows } from "@mobile/quest/questTaskResource";
 import { liveReferralRules } from "@mobile/referral/referralRewardCards";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
@@ -56,6 +57,9 @@ export function CustomerFaqsScreen() {
   const { width } = useWindowDimensions();
   // FAQs design A (owner, 2026-10-15): phones only, behind its design-mix piece.
   const guide = width < mobileShellLayout.desktopBreakpoint && isDesignMixOn("guideFaqs");
+  // Each layout's place (the guide's search, open questions and topic, today's open
+  // questions) sits above that switch, so a crossing of the desktop line keeps it.
+  const faqsView = useFaqsView();
   const tc = useCopy();
   // "How GoGoCash works" heads the page (design C1) while `how-it-works-v1` is on.
   const openHowItWorks = useHowItWorksEntry();
@@ -123,6 +127,7 @@ export function CustomerFaqsScreen() {
         onBack={goBackFromFaqs}
         onHowItWorks={openHowItWorks ?? undefined}
         section={section}
+        viewState={faqsView}
       />
     );
   }
@@ -148,7 +153,17 @@ export function CustomerFaqsScreen() {
           testID={faqSectionAnchorTestId(group.id)}
         >
           <Text style={styles.groupHeading}>{tc(group.heading)}</Text>
-          <CustomerFaqAccordion items={group.items} />
+          <CustomerFaqAccordion
+            items={group.items}
+            openState={{
+              index: faqsView.view.accordion[group.id] ?? 0,
+              setIndex: (index) =>
+                faqsView.setView((current) => ({
+                  ...current,
+                  accordion: { ...current.accordion, [group.id]: index },
+                })),
+            }}
+          />
         </View>
       ))}
       {/*

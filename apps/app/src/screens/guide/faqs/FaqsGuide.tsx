@@ -37,6 +37,7 @@ import {
   type FaqsGuideFilter,
   type FaqsGuideGroupId,
 } from "./faqsGuideModel";
+import { useFaqsView, type FaqsViewState } from "./faqsView";
 
 export type FaqsGuideLinkId = "cashback" | "missingOrders" | "withdraw" | "terms";
 
@@ -50,6 +51,11 @@ export type FaqsGuideProps = {
   onLink(id: FaqsGuideLinkId): void;
   /** "How GoGoCash works" as the first row (design C1); absent while its flag is off. */
   onHowItWorks?: () => void;
+  /**
+   * The page's place (search, open questions, topic), kept by CustomerFaqsScreen across the
+   * desktop line. Left out, the page keeps its own.
+   */
+  viewState?: FaqsViewState;
 };
 
 /** Today's picture cards, as the drawn rows (same destinations). */
@@ -72,17 +78,28 @@ export function FaqsGuide(props: FaqsGuideProps) {
   const g = useGuide();
   const tc = useCopy();
   const insets = useSafeAreaInsets();
-  const [filter, setFilter] = useState<FaqsGuideFilter>(props.initialFilter);
-  const [query, setQuery] = useState("");
-  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const ownViewState = useFaqsView();
+  const { view, setView } = props.viewState ?? ownViewState;
+  const { open, query } = view;
+  // The topic the page opened on (a ?section= link's group, or All), read once as before.
+  // A topic pressed since is kept with it, so a link to another group still opens there.
+  const [openedOn] = useState<FaqsGuideFilter>(props.initialFilter);
+  const filter =
+    view.topic !== null && view.topic.openedOn === openedOn
+      ? view.topic.filter
+      : openedOn;
+  const setFilter = (next: FaqsGuideFilter) =>
+    setView((current) => ({ ...current, topic: { filter: next, openedOn } }));
+  const setQuery = (next: string) =>
+    setView((current) => ({ ...current, query: next }));
   const searching = query.trim().length > 0;
   const found = searching ? faqsGuideMatches(props.groups, query, tc) : [];
   const toggle = (key: string) =>
-    setOpen((current) => {
-      const next = new Set(current);
+    setView((current) => {
+      const next = new Set(current.open);
       if (next.has(key)) next.delete(key);
       else next.add(key);
-      return next;
+      return { ...current, open: next };
     });
   const row = (groupId: FaqsGuideGroupId, item: CustomerFaqItem, index: number, last: boolean, label?: string) => {
     const key = `${groupId}:${item.question}`;
