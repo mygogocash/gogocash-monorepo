@@ -5908,6 +5908,44 @@ describe('WithdrawService', () => {
       expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
     });
 
+    it('#3113 Call 4: createBankTransfer > given accountClosure when a conversion is reversed between the two locked balance reads (500 -> 200) > throws 409 ACCOUNT_CLOSURE_BALANCE_CHANGED, not insufficient_balance, and writes nothing', async () => {
+      arrangeBankTransfer();
+      // The mirror of the case above. The first locked read equals the
+      // 500 THB plan; the reversal lands before the second locked read, which
+      // sees 200 THB. The plan comparison must run on that read before the
+      // generic upper-bound refusal, so `fileForDeletion` gets its one
+      // re-plan instead of a skipped closure.
+      let lockedReads = 0;
+      jest
+        .spyOn(mocks.service, 'checkWithdraw')
+        .mockImplementation(async (_id, _access, fx) => {
+          if ((fx as { warmInto?: unknown } | undefined)?.warmInto) {
+            return { netAmount: 15, netAmountTHB: 500 } as never;
+          }
+          lockedReads += 1;
+          return {
+            netAmount: 15,
+            netAmountTHB: lockedReads === 1 ? 500 : 200,
+          } as never;
+        });
+
+      await expect(
+        mocks.service.createBankTransfer(
+          { ...closureDto, amount_net: 500, amount_total: 500 } as never,
+          VALID_USER_ID,
+          'account-closure:v1:2',
+          { accountClosure: true },
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: expect.objectContaining({
+          code: 'ACCOUNT_CLOSURE_BALANCE_CHANGED',
+        }),
+      });
+      expect(lockedReads).toBe(2);
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+    });
+
     it('#3113 Call 4: createBankTransfer > given accountClosure same-key replay after balance later changed > replays without throwing ACCOUNT_CLOSURE_BALANCE_CHANGED', async () => {
       arrangeBankTransfer();
       mocks.withdrawModel.findOne.mockReturnValue(
