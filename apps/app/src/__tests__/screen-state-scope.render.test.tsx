@@ -5,7 +5,6 @@ import { act, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import {
-  createScreenStateStores,
   ScreenStateScope,
   useScreenRef,
   useScreenState,
@@ -128,10 +127,10 @@ describe("ScreenStateScope", () => {
     expect(shown("b")).toBe("(empty)");
   });
 
-  it("given a store per account > when another account signs in and the first comes back > then the first finds its own values and ref, and the other starts empty", () => {
-    const storeFor = createScreenStateStores();
+  it("given a scope keyed by account > when another account signs in and the first comes back > then each mount starts empty with its own ref", () => {
+    // The store lives as long as the scope's mount: a new key is a new mount.
     const AccountScreen = ({ account }: { account: string }) => (
-      <ScreenStateScope key={account} store={storeFor(account)}>
+      <ScreenStateScope key={account}>
         <Draft />
       </ScreenStateScope>
     );
@@ -144,7 +143,7 @@ describe("ScreenStateScope", () => {
     expect(seen.refs[seen.refs.length - 1]).not.toBe(firstRef);
 
     view.rerender(createElement(AccountScreen, { account: "account-a" }));
-    expect(shown()).toBe("ORDER-A");
-    expect(seen.refs[seen.refs.length - 1]).toBe(firstRef);
+    expect(shown()).toBe("(empty)");
+    expect(seen.refs[seen.refs.length - 1]).not.toBe(firstRef);
   });
 });

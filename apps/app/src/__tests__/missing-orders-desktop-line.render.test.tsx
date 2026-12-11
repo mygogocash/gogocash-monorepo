@@ -1,4 +1,4 @@
-import { createElement } from "react";
+import { createElement, Fragment, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -53,6 +53,8 @@ vi.mock("@mobile/auth/sharedSessionStore", () => ({
 
 import { CustomerMissingOrdersScreen } from "@mobile/screens/CustomerMissingOrdersScreen";
 import { ToastProvider } from "@mobile/components/Toast";
+import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
+import { useAccountTreeKeyForSession } from "@mobile/providers/accountTreeKey";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import { webMissingOrdersPage } from "@mobile/design/webDesignParity";
 import { ApiError } from "@mobile/api/client";
@@ -72,14 +74,31 @@ function backendClient() {
   return client;
 }
 
-/** One QueryClient for the whole test, so a rerender is the same app at a new width. */
-function mountScreen() {
+/**
+ * The account boundary AppProviders draws around the routed screens (#1302): another
+ * account signing in, or a sign-out, remounts everything under it, this screen included.
+ */
+function AccountTree({ children }: { children: ReactNode }) {
+  const treeKey = useAccountTreeKeyForSession(useMobileSessionSnapshot());
+  return createElement(Fragment, { key: treeKey }, children);
+}
+
+/**
+ * One QueryClient for the whole test, so a rerender is the same app at a new width.
+ * `accountTree` puts the screen under the app's account boundary; without it, a test
+ * sees only what the screen does on its own.
+ */
+function mountScreen({ accountTree = false }: { accountTree?: boolean } = {}) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const missingOrders = () =>
+    accountTree
+      ? createElement(AccountTree, null, createElement(CustomerMissingOrdersScreen))
+      : createElement(CustomerMissingOrdersScreen);
   const tree = () =>
     createElement(
       QueryClientProvider,
       { client: queryClient },
-      createElement(ToastProvider, null, createElement(CustomerMissingOrdersScreen)),
+      createElement(ToastProvider, null, missingOrders()),
     );
   const view = render(tree());
   return {
@@ -87,6 +106,7 @@ function mountScreen() {
       screenSize.width = width;
       view.rerender(tree());
     },
+    queryClient,
   };
 }
 
@@ -323,6 +343,7 @@ describe("Missing orders across the desktop line", () => {
   it("given a claim typed by one account > when another account signs in while the screen stays open > then the form starts empty and sends as the new account", async () => {
     screenSize.width = 1024;
     const client = backendClient();
+    // No account boundary here: the screen's own account key is what empties the form.
     const app = mountScreen();
     await fillWideForm();
     expect(screen.getByDisplayValue("GC-2026-0001")).toBeTruthy();
@@ -369,7 +390,7 @@ describe("Missing orders across the desktop line", () => {
     expect((screen.getByPlaceholderText("Order ID *") as HTMLInputElement).readOnly).toBe(false);
   });
 
-  it("given a claim still sending > when another account signs in and the first signs back in before it lands > then the first finds its claim still shut, sends nothing more, and the landing clears it", async () => {
+  it("given a claim still sending, under the app's account boundary > when another account signs in and the first signs back in before it lands > then the first starts an empty, open form, and the landing leaves its new claim alone", async () => {
     screenSize.width = 1024;
     const client = backendClient();
     let land: (value: { id: string }) => void = () => undefined;
@@ -379,7 +400,7 @@ describe("Missing orders across the desktop line", () => {
           land = resolve;
         }),
     );
-    const app = mountScreen();
+    const app = mountScreen({ accountTree: true });
     await fillWideForm();
     await sendWideClaim(client);
 
@@ -390,18 +411,24 @@ describe("Missing orders across the desktop line", () => {
     session.current = first;
     app.at(1024);
 
-    // The first account returns to the claim it sent, still shut: another tap sends nothing.
-    const sentOrderId = screen.getByDisplayValue("GC-2026-0001") as HTMLInputElement;
-    expect(sentOrderId.readOnly).toBe(true);
-    fireEvent.click(screen.getByText("Loading…"));
-    expect(client.postFormData).toHaveBeenCalledTimes(1);
+    // The boundary dropped the first account's tree with its draft: the form is empty and open.
+    expect(wideOrderId()).toBe("");
+    expect((screen.getByPlaceholderText("Order ID *") as HTMLInputElement).readOnly).toBe(false);
+    fireEvent.change(screen.getByPlaceholderText("Order ID *"), { target: { value: "GC-2026-0002" } });
 
-    // The claim lands into the form it was sent from: the form clears and opens.
+    // The sent claim lands into the form it was sent from, which is gone.
+    const invalidate = vi.spyOn(app.queryClient, "invalidateQueries");
     await act(async () => {
       land({ id: "claim-new-77" });
     });
-    await waitFor(() => expect(wideOrderId()).toBe(""));
-    expect((screen.getByPlaceholderText("Order ID *") as HTMLInputElement).readOnly).toBe(false);
+    // The landing ends by reading the claim list again, so it has run in full here.
+    await waitFor(() =>
+      expect(invalidate).toHaveBeenCalledWith(
+        expect.objectContaining({ queryKey: expect.arrayContaining(["missing-orders"]) }),
+      ),
+    );
+    const newOrderId = screen.getByDisplayValue("GC-2026-0002") as HTMLInputElement;
+    expect(newOrderId.readOnly).toBe(false);
     expect(client.postFormData).toHaveBeenCalledTimes(1);
   });
 });

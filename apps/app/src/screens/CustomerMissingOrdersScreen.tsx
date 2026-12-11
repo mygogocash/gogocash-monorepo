@@ -80,7 +80,6 @@ import { CustomerFaqAccordion } from "@mobile/components/CustomerFaqAccordion";
 import { MISSING_ORDER_EVIDENCE_MAX_FILES, cutMoney2 } from "@gogocash/contracts";
 import { isDesignMixOn } from "@mobile/design/designMix";
 import {
-  createScreenStateStores,
   ScreenStateScope,
   useScreenRef,
   useScreenState,
@@ -278,16 +277,16 @@ type MissingOrdersSectionId = "create" | "review";
  * account (the same scope the account data caches use), so another account signing in
  * while the screen stays open starts from a fresh scope: no old draft or receipts, and
  * the form's owner is the new account. A token refresh keeps the same account scope.
- * Each account keeps its own store while the screen stays open, so an account that
- * signs back in finds its own draft: a claim it still has sending keeps that form shut,
- * and settles into it when it lands.
+ * The app's account boundary (#1302, AppProviders) also remounts the screen when
+ * another account signs in or the member signs out, so no draft outlives its account:
+ * an account that signs back in starts an empty, open form, and a claim it left
+ * sending settles into the form it was sent from, which is no longer shown.
  */
 export function CustomerMissingOrdersScreen() {
   const accountScope =
     resolveMobileSessionAccountScope(useMobileSessionSnapshot()) ?? "signed-out";
-  const [storeFor] = useState(createScreenStateStores);
   return (
-    <ScreenStateScope key={accountScope} store={storeFor(accountScope)}>
+    <ScreenStateScope key={accountScope}>
       <MissingOrdersScreenBody />
     </ScreenStateScope>
   );
