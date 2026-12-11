@@ -14,7 +14,7 @@ import {
 } from "@mobile/theme/icons";
 import { Text, TextInput } from "@mobile/theme/AppText";
 import type { ReactNode } from "react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Image,
   Modal,
@@ -78,6 +78,11 @@ import { MotionPressable } from "@mobile/components/MotionPressable";
 import { CustomerFaqAccordion } from "@mobile/components/CustomerFaqAccordion";
 import { MISSING_ORDER_EVIDENCE_MAX_FILES, cutMoney2 } from "@gogocash/contracts";
 import { isDesignMixOn } from "@mobile/design/designMix";
+import {
+  ScreenStateScope,
+  useScreenRef,
+  useScreenState,
+} from "@mobile/navigation/ScreenStateScope";
 import { MissingClaimsWithChat } from "@mobile/screens/guide/missing/MissingClaimsWithChat";
 import { MissingFillGuide } from "@mobile/screens/guide/missing/MissingFillGuide";
 import type { MissingSection } from "@mobile/screens/guide/missing/MissingGuideParts";
@@ -260,7 +265,22 @@ const MISSING_ORDER_STATUS_TONE: Record<
 /** The page's two sub-sections. */
 type MissingOrdersSectionId = "create" | "review";
 
+/*
+ * Foldable plan, slice 1.4: the picked phone page draws the claim form at the root
+ * and the wide page draws it inside the Profile frame, so crossing the desktop line
+ * (a tablet turned sideways, a window resize) remounts the form. The scope keeps the
+ * claim being typed, its receipts and its in-flight state while the screen is open,
+ * so the typed claim survives and a claim still sending keeps the next submit locked.
+ */
 export function CustomerMissingOrdersScreen() {
+  return (
+    <ScreenStateScope>
+      <MissingOrdersScreenBody />
+    </ScreenStateScope>
+  );
+}
+
+function MissingOrdersScreenBody() {
   const styles = useThemedStyles(createMissingOrdersScreenStyles);
   const tc = useCopy();
   /*
@@ -278,6 +298,22 @@ export function CustomerMissingOrdersScreen() {
   const [guideReceipt, setGuideReceipt] = useState<MissingSentReceipt | null>(
     null,
   );
+  /*
+   * A claim can finish sending after the window crossed the desktop line, so a sent
+   * claim shows on the page drawn when it lands, not the page that sent it: the
+   * phone page opens its "claim sent" page, and both pages move to the claim list
+   * (on the wide page the new row is the confirmation).
+   */
+  const guideNow = useRef(guide);
+  useEffect(() => {
+    guideNow.current = guide;
+  }, [guide]);
+  const showSentClaim = (receipt: MissingSentReceipt) => {
+    if (guideNow.current) {
+      setGuideReceipt(receipt);
+    }
+    setSection("review");
+  };
 
   if (guide) {
     if (guideReceipt) {
@@ -300,7 +336,7 @@ export function CustomerMissingOrdersScreen() {
     return section === "create" ? (
       <MissingOrdersFormPanel
         guide={shell}
-        onSent={setGuideReceipt}
+        onSent={showSentClaim}
         // The picked page stays put: its "claim sent" page leads to the list.
         onSubmitted={() => undefined}
       />
@@ -344,7 +380,10 @@ export function CustomerMissingOrdersScreen() {
         <>
           {/* Sending a member to their claim the moment one is filed is the point of
               splitting the page: the new row IS the confirmation. */}
-          <MissingOrdersFormPanel onSubmitted={() => setSection("review")} />
+          <MissingOrdersFormPanel
+            onSent={showSentClaim}
+            onSubmitted={() => setSection("review")}
+          />
           {/* FAQ first (owner call 2026-08-15): it answers the question a member arrives
               with. The cards are where they go next, once the FAQ has not settled it. */}
           <MissingOrdersFaqSection />
@@ -472,7 +511,7 @@ function MissingOrdersFormPanel({
     resourceId: "profile",
   });
   const requestIdentity = profileResource.requestIdentity;
-  const formOwnerRef = useRef(requestIdentity);
+  const formOwnerRef = useScreenRef("missingOrders.form.owner", requestIdentity);
   if (!formOwnerRef.current && requestIdentity) {
     formOwnerRef.current = requestIdentity;
   }
@@ -549,11 +588,19 @@ function MissingOrdersFormPanel({
     liveBackend,
     shopOptions,
   ]);
-  const [attachments, setAttachments] = useState<readonly MissingOrderImage[]>(
-    [],
+  const [attachments, setAttachments] = useScreenState<
+    readonly MissingOrderImage[]
+  >("missingOrders.form.attachments", []);
+  const [submitError, setSubmitError] = useScreenState<string | null>(
+    "missingOrders.form.submitError",
+    null,
   );
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const [submitting, setSubmitting] = useScreenState(
+    "missingOrders.form.submitting",
+    false,
+  );
+  // The success modal stays with this panel, not the scope: both pages leave the
+  // form when a claim is sent, and a kept flag would reopen it over the next claim.
   const [submittedOpen, setSubmittedOpen] = useState(false);
   // UX-13-AC05 — the reference the server returned for the accepted claim, or
   // null when the transport answered without one (the row is then omitted —
@@ -562,31 +609,46 @@ function MissingOrdersFormPanel({
   // #1861 slice 2 — ONE aggregate progress figure for the claim: the server
   // contract is one atomic multipart request that succeeds or 400s whole, so
   // per-file progress would be fiction (per-file status is slice 3's contract).
-  const [uploadProgress, setUploadProgress] = useState<{
+  const [uploadProgress, setUploadProgress] = useScreenState<{
     loaded: number;
     total: number;
-  } | null>(null);
+  } | null>("missingOrders.form.uploadProgress", null);
   // Retry is offered only after a real evidence-submit failure — never after a
   // local validation refusal, where "try again" would just re-run validation.
-  const [submitRetryAvailable, setSubmitRetryAvailable] = useState(false);
+  const [submitRetryAvailable, setSubmitRetryAvailable] = useScreenState(
+    "missingOrders.form.submitRetryAvailable",
+    false,
+  );
   // #1861 slice 3 — the one file the server's 400 named, or null. Null means
   // no chip is marked (the flag-off tree and every unparseable failure stay
   // exactly as shipped). The whole claim was refused — nothing stored — so at
   // most ONE chip carries a failed mark and none may claim success.
   const [evidenceRejection, setEvidenceRejection] =
-    useState<MissingOrderEvidenceRejection | null>(null);
-  const uploadAbortRef = useRef<(() => void) | null>(null);
-  const [shop, setShop] = useState("");
-  const [selectedOfferId, setSelectedOfferId] = useState("");
-  const [orderId, setOrderId] = useState("");
-  const [amount, setAmount] = useState("");
-  const [purchaseDate, setPurchaseDate] = useState("");
-  const [note, setNote] = useState("");
+    useScreenState<MissingOrderEvidenceRejection | null>(
+      "missingOrders.form.evidenceRejection",
+      null,
+    );
+  const uploadAbortRef = useScreenRef<(() => void) | null>(
+    "missingOrders.form.uploadAbort",
+    null,
+  );
+  const [shop, setShop] = useScreenState("missingOrders.form.shop", "");
+  const [selectedOfferId, setSelectedOfferId] = useScreenState(
+    "missingOrders.form.offerId",
+    "",
+  );
+  const [orderId, setOrderId] = useScreenState("missingOrders.form.orderId", "");
+  const [amount, setAmount] = useScreenState("missingOrders.form.amount", "");
+  const [purchaseDate, setPurchaseDate] = useScreenState(
+    "missingOrders.form.purchaseDate",
+    "",
+  );
+  const [note, setNote] = useScreenState("missingOrders.form.note", "");
   const [shopOpen, setShopOpen] = useState(false);
   const [shopAnchor, setShopAnchor] = useState<LayoutRectangle | null>(null);
   // #1093 — type-to-filter. The full brand list ships in one response, so the
   // combobox filters locally instead of a request per keystroke.
-  const [shopQuery, setShopQuery] = useState("");
+  const [shopQuery, setShopQuery] = useScreenState("missingOrders.form.shopQuery", "");
   const filteredShopOptions = useMemo(() => {
     const needle = shopQuery.trim().toLowerCase();
     if (!needle) {
@@ -773,6 +835,9 @@ function MissingOrdersFormPanel({
           setSubmittedOpen(true);
           onSent?.(receiptFor(readMissingOrderClaimId(response)));
           onSubmitted();
+          // The form's state outlives this panel (ScreenStateScope), so a sent
+          // claim clears it: the next claim starts empty.
+          handleClear();
           await queryClient.invalidateQueries({
             queryKey: resolveMissingOrderHistoryQueryKey(env.apiUrl, formOwner),
           });
@@ -816,6 +881,7 @@ function MissingOrdersFormPanel({
     setSubmittedOpen(true);
     onSent?.(receiptFor(null));
     onSubmitted();
+    handleClear();
   };
 
   /*
