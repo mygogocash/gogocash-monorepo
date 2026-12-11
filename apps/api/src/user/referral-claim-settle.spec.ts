@@ -358,7 +358,7 @@ describe('settleReferralClaim', () => {
 
       await expect(
         settleReferralClaim(d, {
-          adminId: 'ops@gogocash.co',
+          adminId: 'ops@example.com',
           approve: true,
           claimId: CLAIM_ID,
           friendId: CLAIMANT,
