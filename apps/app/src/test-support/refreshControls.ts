@@ -21,6 +21,8 @@ type Fiber = {
 export type MountedRefreshControl = {
   /** The View react-native-web draws for the control; the ScrollView it guards is inside it. */
   element: HTMLElement | null;
+  /** False where the page has no pull (desktop widths); Android honours it, the web has no pull. */
+  enabled: boolean | undefined;
   onRefresh: (() => unknown) | undefined;
   /** How far down the spinner sits (below the status bar on a phone). */
   progressViewOffset: number | undefined;
@@ -58,6 +60,7 @@ export function findRefreshControls(container: HTMLElement): MountedRefreshContr
         const props = node.memoizedProps ?? {};
         found.push({
           element: firstHostNode(node),
+          enabled: props.enabled as boolean | undefined,
           onRefresh: props.onRefresh as (() => unknown) | undefined,
           progressViewOffset: props.progressViewOffset as number | undefined,
           refreshing: props.refreshing as boolean | undefined,

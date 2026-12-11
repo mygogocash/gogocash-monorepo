@@ -317,7 +317,7 @@ const WITHDRAWALS: Row[] = [
   withdrawal(3, 14, { idempotency_key: CLOSURE_KEY }),
   // 13: a key in another letter case is not the closure key.
   withdrawal(4, 13, { idempotency_key: 'ACCOUNT-CLOSURE:V1' }),
-  // 21: a rejected closure payout still counts as filed.
+  // 21: a rejected closure payout allows re-filing (#3113 Call 4 Option A).
   withdrawal(5, 21, { idempotency_key: CLOSURE_KEY, status: 'rejected' }),
 ];
 
@@ -450,7 +450,7 @@ const NOT_PAYABLE_STEPS: Step[] = [
     get(),
     { as: 13 },
   ],
-  ['36-a-rejected-closure-payout-still-counts-as-filed', get(), { as: 21 }],
+  ['36-a-rejected-closure-payout-is-refileable', get(), { as: 21 }],
   ['37-member-with-no-saved-method', get(), { as: 15 }],
   ['38-member-whose-every-method-is-unusable', get(), { as: 16 }],
   [
@@ -547,7 +547,7 @@ const FAILURE_STEPS: Step[] = [
   [
     '81-closure-payout-read-failing-is-a-server-error',
     get(),
-    read(Withdraw.name, 'findOne'),
+    read(Withdraw.name, 'find'),
   ],
   [
     '82-method-read-failing-is-a-server-error',

@@ -615,8 +615,44 @@ export function mapFoldPosture(
 }
 
 /**
+ * Jetpack WindowManager reports FoldingFeature bounds in window pixels, and
+ * React Native lays out in dp. Divide by the device pixel ratio before any
+ * layout math. Bounds that are not finite numbers are dropped.
+ */
+export function foldSnapshotInDp(
+  fold: FoldFeatureSnapshot | null | undefined,
+  pixelRatio: number,
+): FoldFeatureSnapshot | null {
+  if (!fold) {
+    return null;
+  }
+  const { bounds } = fold;
+  if (!bounds) {
+    return fold;
+  }
+  const finite = [bounds.x, bounds.y, bounds.width, bounds.height].every(
+    (value) => typeof value === "number" && Number.isFinite(value),
+  );
+  if (!finite) {
+    return { ...fold, bounds: null };
+  }
+  if (!Number.isFinite(pixelRatio) || pixelRatio <= 0) {
+    return fold;
+  }
+  return {
+    ...fold,
+    bounds: {
+      x: bounds.x / pixelRatio,
+      y: bounds.y / pixelRatio,
+      width: bounds.width / pixelRatio,
+      height: bounds.height / pixelRatio,
+    },
+  };
+}
+
+/**
  * Window size class + dual-pane / early-rail eligibility from viewport and
- * optional Android FoldingFeature snapshot.
+ * optional Android FoldingFeature snapshot (bounds in dp, see foldSnapshotInDp).
  */
 export function getWindowLayoutState(
   width: number,
@@ -644,13 +680,16 @@ export function getWindowLayoutState(
     sizeClass = "medium";
   }
 
+  // Founder decision D7 (11 Dec 2026): the half-open tabletop posture shows
+  // one pane. Only the book posture relaxes the width floor.
   const foldRelaxesWidth =
     isSeparating &&
-    (posture === "book" || posture === "tabletop") &&
+    posture === "book" &&
     width >= mobileShellLayout.tabletBreakpoint;
 
   const canDualPane =
     sizeClass !== "compact" &&
+    posture !== "tabletop" &&
     height >= windowLayoutTokens.dualPaneMinHeight &&
     (width >= windowLayoutTokens.dualPaneMinWidth || foldRelaxesWidth);
 
@@ -692,16 +731,23 @@ export function shouldShowProfileRail({
   return (isDesktop || canEarlyProfileRail) && onProfileSurface;
 }
 
-/** Hinge gutter width when FoldingFeature is separating; optional override. */
+/**
+ * Hinge gutter width when FoldingFeature is separating; optional override.
+ * Only a vertical hinge runs between side-by-side panes. A horizontal hinge
+ * runs across both, and its bounds are as wide as the window, so it adds no
+ * gutter.
+ */
 export function resolveHingeGutterWidth(
   isSeparating: boolean,
-  hingeBounds: { width: number } | null | undefined,
+  hingeBounds: { width: number; height: number } | null | undefined,
   hingeGutter?: number,
 ): number {
   if (typeof hingeGutter === "number" && Number.isFinite(hingeGutter)) {
     return Math.max(0, hingeGutter);
   }
-  if (isSeparating && hingeBounds) {
+  const verticalHinge =
+    hingeBounds != null && hingeBounds.height >= hingeBounds.width;
+  if (isSeparating && hingeBounds && verticalHinge) {
     return Math.max(hingeBounds.width, 16);
   }
   return 0;

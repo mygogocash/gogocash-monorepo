@@ -194,7 +194,7 @@ export function describeAccountClosurePayoutPortContract(
       });
     });
 
-    it('filedClosurePayout answers only the _id of the member closure payout, whatever its status', async () => {
+    it('filedClosurePayouts answers _id, idempotency_key and status of every member closure payout in the key family, whatever its status', async () => {
       const {
         port,
         seed,
@@ -210,45 +210,153 @@ export function describeAccountClosurePayoutPortContract(
           withdrawRow(oid(0x103), { idempotency_key: 'account-closure:v2' }),
           withdrawRow(oid(0x104), { idempotency_key: KEY.toUpperCase() }),
           withdrawRow(oid(0x105), { idempotency_key: undefined }),
+          withdrawRow(oid(0x106), { idempotency_key: 'account-closure:v10' }),
+          withdrawRow(oid(0x107), {
+            idempotency_key: `${KEY.toUpperCase()}:2`,
+          }),
           withdrawRow(oid(0x110), { status: 'rejected' }),
+          withdrawRow(oid(0x111), {
+            idempotency_key: `${KEY}:2`,
+            status: 'returned',
+          }),
         ].map(absentKeysOut),
       });
 
-      const filed = await port().filedClosurePayout(MEMBER, KEY);
+      const filed = await port().filedClosurePayouts(MEMBER, KEY);
 
-      expectPlainRow(filed);
-      expect(filed).toStrictEqual({ _id: oid(0x110) });
+      filed.forEach((row) => expectPlainRow(row));
+      expect(byId(filed)).toStrictEqual([
+        { _id: oid(0x110), idempotency_key: KEY, status: 'rejected' },
+        { _id: oid(0x111), idempotency_key: `${KEY}:2`, status: 'returned' },
+      ]);
     });
 
-    it('filedClosurePayout answers null when only decoys are stored', async () => {
+    it('filedClosurePayouts answers an empty list when only decoys are stored', async () => {
       const { port, seed } = harness();
-      await expect(port().filedClosurePayout(MEMBER, KEY)).resolves.toBeNull();
+      await expect(port().filedClosurePayouts(MEMBER, KEY)).resolves.toEqual(
+        [],
+      );
       await seed({
         withdraws: [
           withdrawRow(oid(0x101), { user_id: OTHER_MEMBER }),
           withdrawRow(oid(0x102), { user_id: MEMBER.toHexString() }),
           withdrawRow(oid(0x103), { idempotency_key: 'account-closure:v2' }),
+          withdrawRow(oid(0x106), { idempotency_key: 'account-closure:v10' }),
         ],
       });
 
-      await expect(port().filedClosurePayout(MEMBER, KEY)).resolves.toBeNull();
+      await expect(port().filedClosurePayouts(MEMBER, KEY)).resolves.toEqual(
+        [],
+      );
       await expect(
-        port().filedClosurePayout(OTHER_MEMBER, 'account-closure:v2'),
-      ).resolves.toBeNull();
+        port().filedClosurePayouts(OTHER_MEMBER, 'account-closure:v2'),
+      ).resolves.toEqual([]);
     });
 
-    it('filedClosurePayout matches the key it is given, not a fixed one', async () => {
+    it('filedClosurePayouts matches the key family it is given, not a fixed one', async () => {
       const { port, seed } = harness();
       await seed({
         withdraws: [
-          withdrawRow(oid(0x120), { idempotency_key: 'account-closure:v2' }),
+          withdrawRow(oid(0x120), {
+            idempotency_key: 'account-closure:v2',
+            status: 'pending',
+          }),
+          withdrawRow(oid(0x121), {
+            idempotency_key: 'account-closure:v2:2',
+            status: 'rejected',
+          }),
         ],
       });
 
-      await expect(
-        port().filedClosurePayout(MEMBER, 'account-closure:v2'),
-      ).resolves.toStrictEqual({ _id: oid(0x120) });
-      await expect(port().filedClosurePayout(MEMBER, KEY)).resolves.toBeNull();
+      const matched = await port().filedClosurePayouts(
+        MEMBER,
+        'account-closure:v2',
+      );
+      expect(byId(matched)).toStrictEqual([
+        {
+          _id: oid(0x120),
+          idempotency_key: 'account-closure:v2',
+          status: 'pending',
+        },
+        {
+          _id: oid(0x121),
+          idempotency_key: 'account-closure:v2:2',
+          status: 'rejected',
+        },
+      ]);
+      await expect(port().filedClosurePayouts(MEMBER, KEY)).resolves.toEqual(
+        [],
+      );
+    });
+
+    it('filedClosurePayouts surfaces a live non-released MyCashback companion of a released closure parent so re-filing blocks, while ignoring unrelated, voided or released companions (#3113 Call 4 H1)', async () => {
+      const { port, seed } = harness();
+      const parentId = oid(0x130);
+      const otherParentId = oid(0x139);
+      const paidCompanionId = oid(0x131);
+      const voidedCompanionId = oid(0x132);
+      const rejectedCompanionId = oid(0x133);
+      const unrelatedCompanionId = oid(0x134);
+      await seed({
+        withdraws: [
+          withdrawRow(parentId, {
+            idempotency_key: KEY,
+            status: 'rejected',
+          }),
+          {
+            _id: paidCompanionId,
+            user_id: MEMBER,
+            parent_withdraw_id: parentId,
+            mycashback_voided_at: null,
+            status: 'paid',
+          },
+          {
+            _id: voidedCompanionId,
+            user_id: MEMBER,
+            parent_withdraw_id: parentId,
+            mycashback_voided_at: new Date('2026-10-02T00:00:00.000Z'),
+            status: 'pending',
+          },
+          {
+            _id: rejectedCompanionId,
+            user_id: MEMBER,
+            parent_withdraw_id: parentId,
+            mycashback_voided_at: null,
+            status: 'rejected',
+          },
+          {
+            _id: unrelatedCompanionId,
+            user_id: MEMBER,
+            parent_withdraw_id: otherParentId,
+            mycashback_voided_at: null,
+            status: 'paid',
+          },
+        ],
+      });
+
+      const filed = await port().filedClosurePayouts(MEMBER, KEY);
+      expect(byId(filed)).toStrictEqual([
+        { _id: parentId, idempotency_key: KEY, status: 'rejected' },
+        { _id: paidCompanionId, status: 'paid' },
+      ]);
+    });
+
+    it('filedClosurePayouts preserves non-string stored statuses as stored so re-filing blocks (#3113 Call 4)', async () => {
+      const { port, seed } = harness();
+      const nonStringId = oid(0x135);
+      await seed({
+        withdraws: [
+          withdrawRow(nonStringId, {
+            idempotency_key: KEY,
+            status: ['returned'],
+          }),
+        ],
+      });
+
+      const filed = await port().filedClosurePayouts(MEMBER, KEY);
+      expect(byId(filed)).toStrictEqual([
+        { _id: nonStringId, idempotency_key: KEY, status: ['returned'] },
+      ]);
     });
 
     it('savedMethods answers every method saved under the member, whole and as stored', async () => {
@@ -297,10 +405,10 @@ export function describeAccountClosurePayoutPortContract(
       );
     });
 
-    it('filedClosurePayout propagates a refused withdrawal read', async () => {
+    it('filedClosurePayouts propagates a refused withdrawal read', async () => {
       const h = harness();
       await expect(
-        h.brokenPort().filedClosurePayout(MEMBER, KEY),
+        h.brokenPort().filedClosurePayouts(MEMBER, KEY),
       ).rejects.toMatchObject(h.readErrorMatch ?? { code: 2 });
     });
 

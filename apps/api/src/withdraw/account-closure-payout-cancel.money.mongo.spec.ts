@@ -235,7 +235,7 @@ describeLocalMongo(
       const store = {} as Record<StoreMethod, unknown>;
       const methods: StoreMethod[] = [
         'assertWriteFence',
-        'closurePayoutInTransaction',
+        'closurePayoutsInTransaction',
         'lockMemberWithNoDeletion',
         'rejectClosurePayoutInStatus',
         'liveHalvesOf',
@@ -344,10 +344,10 @@ describeLocalMongo(
       const { member, payout, half } = await file();
       const bothRead = barrier(2);
       const cancel = storeWith({
-        closurePayoutInTransaction: { after: () => bothRead.arrive() },
+        closurePayoutsInTransaction: { after: () => bothRead.arrive() },
       });
       const sweep = storeWith({
-        closurePayoutInTransaction: { after: () => bothRead.arrive() },
+        closurePayoutsInTransaction: { after: () => bothRead.arrive() },
       });
 
       const outcomes = await Promise.all([
@@ -365,9 +365,9 @@ describeLocalMongo(
 
       // Both first attempts read it pending: the race was forced.
       for (const side of [cancel, sweep]) {
-        expect(side.answers.closurePayoutInTransaction?.[0]).toMatchObject({
-          status: 'pending',
-        });
+        expect(side.answers.closurePayoutsInTransaction?.[0]).toEqual([
+          expect.objectContaining({ status: 'pending' }),
+        ]);
       }
       const rejected: AccountClosurePayoutCancelOutcome = {
         kind: 'rejected',
