@@ -66,8 +66,33 @@ class Outer extends Component<
 const FAILED_LINE =
   /Could not load the member page\. Reload to try again, or open the classic page\./;
 
+/**
+ * Draws the failure line for a part that throws a chunk error inside the
+ * boundary, and returns its classic page link.
+ */
+async function classicLink(): Promise<HTMLAnchorElement> {
+  const { ChunkFailure } = await import("./MemberRouteLazy");
+  function Broken(): never {
+    throw new Error("Loading chunk 123 failed");
+  }
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    render(
+      <ChunkFailure>
+        <Broken />
+      </ChunkFailure>,
+    );
+  } finally {
+    quiet.mockRestore();
+  }
+  return screen.getByRole("link", {
+    name: "Open the classic page",
+  }) as HTMLAnchorElement;
+}
+
 afterEach(() => {
   cleanup();
+  window.history.replaceState(null, "", "/");
   h.search = "";
   vi.doUnmock("./MemberRoute");
   vi.resetModules();
@@ -207,27 +232,32 @@ describe("Member page: its own chunk (#8970)", () => {
   it("given a part that throws a chunk error inside the boundary > the same words, and the classic page at the same address", async () => {
     // The link keeps every parameter: the classic page reads `from` for its
     // breadcrumbs and `section=scoring` to scroll to the score.
+    // It carries only the query, so the browser keeps the path.
     h.search = "from=users&section=scoring";
-    const { ChunkFailure } = await import("./MemberRouteLazy");
-    function Broken(): never {
-      throw new Error("Loading chunk 123 failed");
-    }
-    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
-    try {
-      render(
-        <ChunkFailure>
-          <Broken />
-        </ChunkFailure>,
-      );
-      expect(screen.getByRole("alert").textContent).toMatch(FAILED_LINE);
-      expect(
-        screen
-          .getByRole("link", { name: "Open the classic page" })
-          .getAttribute("href"),
-      ).toBe("/withdraw/user-1?from=users&section=scoring&classic=1");
-    } finally {
-      quiet.mockRestore();
-    }
+    expect((await classicLink()).getAttribute("href")).toBe(
+      "?from=users&section=scoring&classic=1",
+    );
+    expect(screen.getByRole("alert").textContent).toMatch(FAILED_LINE);
+  });
+
+  it("given an address that already says classic=0 > the link replaces it, never adds a second", async () => {
+    // `get("classic")` reads the first value, so a second one would lead back
+    // to the chunk that failed (#8972 review round 2).
+    h.search = "classic=0&from=users";
+    expect((await classicLink()).getAttribute("href")).toBe(
+      "?classic=1&from=users",
+    );
+  });
+
+  it("given an admin served from a subpath > the classic page link keeps the path the browser shows", async () => {
+    // `usePathname()` leaves a base path out, and a plain link gets none back
+    // from Next (#8972 review). The browser's own address keeps it.
+    window.history.replaceState(null, "", "/admin/withdraw/user-1/?from=users");
+    h.search = "from=users";
+    const to = new URL((await classicLink()).href);
+    expect(to.pathname + to.search).toBe(
+      "/admin/withdraw/user-1/?from=users&classic=1",
+    );
   });
 
   it("given a crash in a part that is not a chunk > thrown on to the boundary above", async () => {

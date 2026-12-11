@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { usePathname, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { Component, type ReactNode } from "react";
 
 /**
@@ -64,10 +64,11 @@ export function isChunkLoadError(error: unknown): boolean {
  * classic page needs none of the redesign's code, so it is offered too: the
  * same address plus `classic=1`, every other parameter kept (the classic page
  * reads `from`, `tab` and `section=scoring` itself), as a full load, so a
- * deploy's new files are read.
+ * deploy's new files are read. The link carries only the query, so the
+ * browser keeps the path it shows, a base path included, which
+ * `usePathname()` leaves out (#8972 review).
  */
 function ChunkFailed() {
-  const pathname = usePathname() || "";
   const classic = new URLSearchParams(useSearchParams().toString());
   classic.set("classic", "1");
   return (
@@ -85,7 +86,7 @@ function ChunkFailed() {
           Reload
         </button>
         <a
-          href={`${pathname}?${classic.toString()}`}
+          href={`?${classic.toString()}`}
           className="text-ggc-accent focus-visible:outline-ggc-focus rounded-sm font-bold focus-visible:outline-2 focus-visible:outline-offset-2"
         >
           Open the classic page
