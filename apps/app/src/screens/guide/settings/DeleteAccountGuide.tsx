@@ -19,6 +19,8 @@ import { DangerButton, SettingsHeader, SettingsList, SettingsRow, UnderlineButto
 export type DeleteAccountGuideProps = {
   /** #3113 decision 17: the balance box, or null while there is nothing to show. */
   closure?: ClosurePayoutNotice | null;
+  /** An export request is on its way: its row waits, so a second sheet cannot open. */
+  downloadPending?: boolean;
   onBack(): void;
   onCancel(): void;
   onDelete(): void;
@@ -135,7 +137,7 @@ function ConfirmWordBox({ onText, text }: { onText: (text: string) => void; text
  * will happen, download first, type DELETE, then ลบบัญชีถาวร — Surface and not
  * ready until the word is exact, Red once it is, working while it is sent.
  */
-export function DeleteAccountGuide({ closure = null, onBack, onCancel, onDelete, onDownload, onText, onWithdrawFirst, pass, pending, text }: DeleteAccountGuideProps) {
+export function DeleteAccountGuide({ closure = null, downloadPending = false, onBack, onCancel, onDelete, onDownload, onText, onWithdrawFirst, pass, pending, text }: DeleteAccountGuideProps) {
   const styles = useGuideStyles(createStyles);
   const tc = useCopy();
   const ready = text === ACCOUNT_DELETION_CONFIRM_WORD;
@@ -152,7 +154,7 @@ export function DeleteAccountGuide({ closure = null, onBack, onCancel, onDelete,
         </GuideSection>
         <View style={styles.afterFacts}>
           <SettingsList>
-            <SettingsRow end={<ValueCaret />} icon={DownloadSimple} label={tc(COPY.downloadFirst)} last onPress={onDownload} />
+            <SettingsRow disabled={downloadPending} end={<ValueCaret />} icon={DownloadSimple} label={tc(COPY.downloadFirst)} last onPress={onDownload} />
           </SettingsList>
         </View>
         {pass ? <PassNote pass={pass} /> : null}

@@ -158,6 +158,13 @@ export function CustomerAccountSettingsScreen() {
   const rights = useAccountDataRights(
     guide ? settingsGuideDataRightsWords(tc) : undefined,
   );
+  // A crossing used to remount the section, which repeated a profile read that
+  // had failed. The section has one owner now, so the crossing asks for that
+  // retry itself; a read that worked is not repeated (#9044 review).
+  const { retryDeletionStateRead } = rights;
+  useEffect(() => {
+    retryDeletionStateRead();
+  }, [guide, retryDeletionStateRead]);
   if (guide) {
     return <SettingsGuideRoute rights={rights} />;
   }
@@ -896,6 +903,7 @@ function PdpaDataRightsSection({ rights }: { rights: AccountDataRights }) {
   const {
     cancelPending,
     cancelScheduledDeletion,
+    closeDeletion,
     closurePayout,
     confirmingDeletion,
     deletionBillingCheck,
@@ -1151,6 +1159,27 @@ function PdpaDataRightsSection({ rights }: { rights: AccountDataRights }) {
               )}
             </Text>
           </Pressable>
+          {confirmingDeletion ? (
+            // Leaves the step without deleting, as the phone's Cancel does: a
+            // step carried over from the phone has no other way out here
+            // (#9044 review). Inert once the deletion is on its way.
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ disabled: deletionPending }}
+              disabled={deletionPending}
+              onPress={closeDeletion}
+              style={[styles.pdpaDangerButton, styles.pdpaCancelButton]}
+            >
+              <Text
+                style={[
+                  styles.pdpaDangerButtonText,
+                  styles.pdpaCancelButtonText,
+                ]}
+              >
+                {tc("Cancel")}
+              </Text>
+            </Pressable>
+          ) : null}
           <Text style={styles.pdpaFootnote}>
             {tc(
               "Some records may be anonymized instead of deleted where the law requires retention.",
@@ -1479,6 +1508,10 @@ function createAccountSettingsScreenStyles(colors: ThemeColors) {
       fontSize: 15,
       fontWeight: "600",
     },
+    // The confirm step's way out: drawn over the delete button's own styles
+    // (its shape and size), in quiet ink.
+    pdpaCancelButton: { borderColor: colors.controlLine },
+    pdpaCancelButtonText: { color: colors.ink },
     pdpaFootnote: {
       color: colors.muted,
       fontFamily: typography.family,
