@@ -141,15 +141,18 @@ describe("ConversionTable > taken back by the partner (#3107 D3-B follow-up 2)",
       level: 3,
       name: /Lazada/,
     });
-    const header = title.parentElement as HTMLElement;
     const card = title.closest("article") as HTMLElement;
+    // #9005: the slot is found by its hook; on a phone it sits on the row
+    // under the name, so it is no longer the title's next sibling.
+    const statusSlot = card.querySelector<HTMLElement>('[data-slot="status"]');
+    const labels = within(card).queryAllByText(LABEL);
     expect({
-      statusSlot: title.nextElementSibling?.textContent ?? null,
-      labelInHeader: header.textContent?.includes(LABEL) ?? null,
-      labelInCard: within(card).queryAllByText(LABEL).length,
+      statusSlot: statusSlot?.textContent ?? null,
+      labelInStatusSlot: labels.some((node) => statusSlot?.contains(node)),
+      labelInCard: labels.length,
     }).toEqual({
       statusSlot: "Approved",
-      labelInHeader: false,
+      labelInStatusSlot: false,
       labelInCard: 1,
     });
   });

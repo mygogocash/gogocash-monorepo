@@ -224,3 +224,93 @@ describe("AdminListCard > facts on a phone (#9005)", () => {
     expect(row?.querySelector("dd")).toHaveTextContent("TH");
   });
 });
+
+/**
+ * #9005 follow-up: at 390px the title, the status badge and the Actions menu
+ * shared one row, so a long unbroken name (`olivia_anderson_15`) ran under the
+ * badge. On a phone the name now takes its own row and wraps anywhere; the
+ * status and Actions share the row under it. The DOM keeps reading order
+ * (name, subtitle, status, Actions), so focus order matches what is drawn.
+ */
+describe("AdminListCard phone header (#9005)", () => {
+  const LONG = "olivia_anderson_15_member_with_a_long_unbroken_name";
+
+  /** The block that holds the name: the one that takes a full row below 640px. */
+  function identityOf(heading: HTMLElement): HTMLElement | null {
+    let node: HTMLElement | null = heading.parentElement;
+    while (node && node.tagName !== "ARTICLE") {
+      if (node.classList.contains("max-sm:basis-full")) return node;
+      node = node.parentElement;
+    }
+    return null;
+  }
+
+  it("given a long unbroken name and email > then both wrap anywhere instead of running under the badge", () => {
+    render(
+      <AdminListCard
+        title={LONG}
+        subtitle="olivia_anderson_15@example.com"
+        status={<span>Pending</span>}
+        actions={<button type="button">Actions</button>}
+      />,
+    );
+    expect(screen.getByRole("heading", { name: LONG })).toHaveClass(
+      "[overflow-wrap:anywhere]",
+    );
+    expect(screen.getByText("olivia_anderson_15@example.com")).toHaveClass(
+      "[overflow-wrap:anywhere]",
+    );
+  });
+
+  it("given a status and actions > then below 640px the name takes its own row, and the status and Actions share the next one", () => {
+    render(
+      <AdminListCard
+        leading={<span>OA</span>}
+        title="Ada User"
+        subtitle="ada@example.com"
+        status={<span>Pending</span>}
+        actions={<button type="button">Actions</button>}
+      />,
+    );
+    const heading = screen.getByRole("heading", { name: "Ada User" });
+    const identity = identityOf(heading);
+    expect(identity).not.toBeNull();
+    // The avatar and subtitle stay with the name; the status and Actions do not.
+    expect(identity).toContainElement(screen.getByText("OA"));
+    expect(identity).toContainElement(screen.getByText("ada@example.com"));
+    expect(identity).not.toContainElement(screen.getByText("Pending"));
+    expect(identity).not.toContainElement(
+      screen.getByRole("button", { name: "Actions" }),
+    );
+    // One wrapping row holds all three, so a tablet still draws them side by side.
+    const row = identity?.parentElement;
+    expect(row).toHaveClass("flex", "flex-wrap");
+    expect(row).toContainElement(screen.getByText("Pending"));
+    expect(row).toContainElement(
+      screen.getByRole("button", { name: "Actions" }),
+    );
+  });
+
+  it("given a status and actions > then the DOM reads name, subtitle, status, then Actions", () => {
+    render(
+      <AdminListCard
+        title="Ada User"
+        subtitle="ada@example.com"
+        status={<span>Pending</span>}
+        actions={<button type="button">Actions</button>}
+      />,
+    );
+    const order = [
+      screen.getByRole("heading", { name: "Ada User" }),
+      screen.getByText("ada@example.com"),
+      screen.getByText("Pending"),
+      screen.getByRole("button", { name: "Actions" }),
+    ];
+    for (let i = 1; i < order.length; i += 1) {
+      expect(
+        order[i - 1].compareDocumentPosition(order[i]) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
+  });
+});
