@@ -14,7 +14,7 @@ import {
 } from "@mobile/theme/icons";
 import { Text, TextInput } from "@mobile/theme/AppText";
 import type { ReactNode } from "react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Image,
   Modal,
@@ -67,6 +67,7 @@ import { ApiError } from "@mobile/api/client";
 import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
 import {
   mobileSessionMatchesIdentity,
+  resolveMobileSessionAccountScope,
   resolveMobileSessionIdentity,
 } from "@mobile/auth/session";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
@@ -78,6 +79,12 @@ import { MotionPressable } from "@mobile/components/MotionPressable";
 import { CustomerFaqAccordion } from "@mobile/components/CustomerFaqAccordion";
 import { MISSING_ORDER_EVIDENCE_MAX_FILES, cutMoney2 } from "@gogocash/contracts";
 import { isDesignMixOn } from "@mobile/design/designMix";
+import {
+  createScreenStateStores,
+  ScreenStateScope,
+  useScreenRef,
+  useScreenState,
+} from "@mobile/navigation/ScreenStateScope";
 import { MissingClaimsWithChat } from "@mobile/screens/guide/missing/MissingClaimsWithChat";
 import { MissingFillGuide } from "@mobile/screens/guide/missing/MissingFillGuide";
 import type { MissingSection } from "@mobile/screens/guide/missing/MissingGuideParts";
@@ -260,7 +267,33 @@ const MISSING_ORDER_STATUS_TONE: Record<
 /** The page's two sub-sections. */
 type MissingOrdersSectionId = "create" | "review";
 
+/*
+ * Foldable plan, slice 1.4: the picked phone page draws the claim form at the root
+ * and the wide page draws it inside the Profile frame, so crossing the desktop line
+ * (a tablet turned sideways, a window resize) remounts the form. The scope keeps the
+ * claim being typed, its receipts and its in-flight state while the screen is open,
+ * so the typed claim survives and a claim still sending keeps the next submit locked.
+ *
+ * A draft belongs to the account that typed it. The scope is keyed by the signed-in
+ * account (the same scope the account data caches use), so another account signing in
+ * while the screen stays open starts from a fresh scope: no old draft or receipts, and
+ * the form's owner is the new account. A token refresh keeps the same account scope.
+ * Each account keeps its own store while the screen stays open, so an account that
+ * signs back in finds its own draft: a claim it still has sending keeps that form shut,
+ * and settles into it when it lands.
+ */
 export function CustomerMissingOrdersScreen() {
+  const accountScope =
+    resolveMobileSessionAccountScope(useMobileSessionSnapshot()) ?? "signed-out";
+  const [storeFor] = useState(createScreenStateStores);
+  return (
+    <ScreenStateScope key={accountScope} store={storeFor(accountScope)}>
+      <MissingOrdersScreenBody />
+    </ScreenStateScope>
+  );
+}
+
+function MissingOrdersScreenBody() {
   const styles = useThemedStyles(createMissingOrdersScreenStyles);
   const tc = useCopy();
   /*
@@ -278,6 +311,22 @@ export function CustomerMissingOrdersScreen() {
   const [guideReceipt, setGuideReceipt] = useState<MissingSentReceipt | null>(
     null,
   );
+  /*
+   * A claim can finish sending after the window crossed the desktop line, so a sent
+   * claim shows on the page drawn when it lands, not the page that sent it: the
+   * phone page opens its "claim sent" page, and both pages move to the claim list
+   * (on the wide page the new row is the confirmation).
+   */
+  const guideNow = useRef(guide);
+  useEffect(() => {
+    guideNow.current = guide;
+  }, [guide]);
+  const showSentClaim = (receipt: MissingSentReceipt) => {
+    if (guideNow.current) {
+      setGuideReceipt(receipt);
+    }
+    setSection("review");
+  };
 
   if (guide) {
     if (guideReceipt) {
@@ -300,7 +349,7 @@ export function CustomerMissingOrdersScreen() {
     return section === "create" ? (
       <MissingOrdersFormPanel
         guide={shell}
-        onSent={setGuideReceipt}
+        onSent={showSentClaim}
         // The picked page stays put: its "claim sent" page leads to the list.
         onSubmitted={() => undefined}
       />
@@ -344,7 +393,10 @@ export function CustomerMissingOrdersScreen() {
         <>
           {/* Sending a member to their claim the moment one is filed is the point of
               splitting the page: the new row IS the confirmation. */}
-          <MissingOrdersFormPanel onSubmitted={() => setSection("review")} />
+          <MissingOrdersFormPanel
+            onSent={showSentClaim}
+            onSubmitted={() => setSection("review")}
+          />
           {/* FAQ first (owner call 2026-08-15): it answers the question a member arrives
               with. The cards are where they go next, once the FAQ has not settled it. */}
           <MissingOrdersFaqSection />
@@ -472,7 +524,7 @@ function MissingOrdersFormPanel({
     resourceId: "profile",
   });
   const requestIdentity = profileResource.requestIdentity;
-  const formOwnerRef = useRef(requestIdentity);
+  const formOwnerRef = useScreenRef("missingOrders.form.owner", requestIdentity);
   if (!formOwnerRef.current && requestIdentity) {
     formOwnerRef.current = requestIdentity;
   }
@@ -549,11 +601,19 @@ function MissingOrdersFormPanel({
     liveBackend,
     shopOptions,
   ]);
-  const [attachments, setAttachments] = useState<readonly MissingOrderImage[]>(
-    [],
+  const [attachments, setAttachments] = useScreenState<
+    readonly MissingOrderImage[]
+  >("missingOrders.form.attachments", []);
+  const [submitError, setSubmitError] = useScreenState<string | null>(
+    "missingOrders.form.submitError",
+    null,
   );
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const [submitting, setSubmitting] = useScreenState(
+    "missingOrders.form.submitting",
+    false,
+  );
+  // The success modal stays with this panel, not the scope: both pages leave the
+  // form when a claim is sent, and a kept flag would reopen it over the next claim.
   const [submittedOpen, setSubmittedOpen] = useState(false);
   // UX-13-AC05 — the reference the server returned for the accepted claim, or
   // null when the transport answered without one (the row is then omitted —
@@ -562,31 +622,46 @@ function MissingOrdersFormPanel({
   // #1861 slice 2 — ONE aggregate progress figure for the claim: the server
   // contract is one atomic multipart request that succeeds or 400s whole, so
   // per-file progress would be fiction (per-file status is slice 3's contract).
-  const [uploadProgress, setUploadProgress] = useState<{
+  const [uploadProgress, setUploadProgress] = useScreenState<{
     loaded: number;
     total: number;
-  } | null>(null);
+  } | null>("missingOrders.form.uploadProgress", null);
   // Retry is offered only after a real evidence-submit failure — never after a
   // local validation refusal, where "try again" would just re-run validation.
-  const [submitRetryAvailable, setSubmitRetryAvailable] = useState(false);
+  const [submitRetryAvailable, setSubmitRetryAvailable] = useScreenState(
+    "missingOrders.form.submitRetryAvailable",
+    false,
+  );
   // #1861 slice 3 — the one file the server's 400 named, or null. Null means
   // no chip is marked (the flag-off tree and every unparseable failure stay
   // exactly as shipped). The whole claim was refused — nothing stored — so at
   // most ONE chip carries a failed mark and none may claim success.
   const [evidenceRejection, setEvidenceRejection] =
-    useState<MissingOrderEvidenceRejection | null>(null);
-  const uploadAbortRef = useRef<(() => void) | null>(null);
-  const [shop, setShop] = useState("");
-  const [selectedOfferId, setSelectedOfferId] = useState("");
-  const [orderId, setOrderId] = useState("");
-  const [amount, setAmount] = useState("");
-  const [purchaseDate, setPurchaseDate] = useState("");
-  const [note, setNote] = useState("");
+    useScreenState<MissingOrderEvidenceRejection | null>(
+      "missingOrders.form.evidenceRejection",
+      null,
+    );
+  const uploadAbortRef = useScreenRef<(() => void) | null>(
+    "missingOrders.form.uploadAbort",
+    null,
+  );
+  const [shop, setShop] = useScreenState("missingOrders.form.shop", "");
+  const [selectedOfferId, setSelectedOfferId] = useScreenState(
+    "missingOrders.form.offerId",
+    "",
+  );
+  const [orderId, setOrderId] = useScreenState("missingOrders.form.orderId", "");
+  const [amount, setAmount] = useScreenState("missingOrders.form.amount", "");
+  const [purchaseDate, setPurchaseDate] = useScreenState(
+    "missingOrders.form.purchaseDate",
+    "",
+  );
+  const [note, setNote] = useScreenState("missingOrders.form.note", "");
   const [shopOpen, setShopOpen] = useState(false);
   const [shopAnchor, setShopAnchor] = useState<LayoutRectangle | null>(null);
   // #1093 — type-to-filter. The full brand list ships in one response, so the
   // combobox filters locally instead of a request per keystroke.
-  const [shopQuery, setShopQuery] = useState("");
+  const [shopQuery, setShopQuery] = useScreenState("missingOrders.form.shopQuery", "");
   const filteredShopOptions = useMemo(() => {
     const needle = shopQuery.trim().toLowerCase();
     if (!needle) {
@@ -596,6 +671,31 @@ function MissingOrdersFormPanel({
       option.label.toLowerCase().includes(needle),
     );
   }, [shopOptions, shopQuery]);
+
+  /*
+   * A claim in flight owns the draft it sent. Its success clears the form and its
+   * refusal marks a chip by file name, so an edit made while it runs would be wiped
+   * by the one or judged by the other. The draft is shut from the moment a validated
+   * claim starts until it settles, on whichever page is drawn: these guards refuse
+   * every edit, and the pages show it (read-only fields on the wide page, the check
+   * pop-up on the phone page). A screen ref, not state, so a claim started in this
+   * same frame, or on the page this one replaced, already counts.
+   */
+  const claimInFlightRef = useScreenRef("missingOrders.form.claimInFlight", false);
+  const unlessSending =
+    <Args extends unknown[]>(edit: (...args: Args) => void) =>
+    (...args: Args) => {
+      if (claimInFlightRef.current) return;
+      edit(...args);
+    };
+  const editShop = unlessSending((option: { label: string; offerId: string }) => {
+    setShop(option.label);
+    setSelectedOfferId(option.offerId);
+  });
+  const editOrderId = unlessSending(setOrderId);
+  const editAmount = unlessSending(setAmount);
+  const editPurchaseDate = unlessSending(setPurchaseDate);
+  const editNote = unlessSending(setNote);
 
   const hasAttachment = attachments.length > 0;
   // 0% until the transport reports a computable total — never a fake estimate.
@@ -607,7 +707,7 @@ function MissingOrdersFormPanel({
         )
       : 0;
 
-  const addImages = (images: MissingOrderImage[]) => {
+  const addImages = unlessSending((images: MissingOrderImage[]) => {
     // #1861: the cap refuses OUT LOUD. The old .slice() kept the limit but ate
     // the overflow silently, so a member who picked 8 images saw 5 with no
     // explanation. The copy already exists in both locales
@@ -623,22 +723,22 @@ function MissingOrdersFormPanel({
     // A fresh pick may re-add a file with the failed one's name; the old
     // verdict belongs to the old bytes, not the new pick.
     setEvidenceRejection(null);
-  };
-  const removeImage = (id: string) => {
+  });
+  const removeImage = unlessSending((id: string) => {
     // Removing the failed file IS the recovery — its mark leaves with it.
     const removed = attachments.find((image) => image.id === id);
     if (removed && evidenceRejection && removed.name === evidenceRejection.file) {
       setEvidenceRejection(null);
     }
     setAttachments((prev) => prev.filter((image) => image.id !== id));
-  };
+  });
 
   /*
    * Clears the whole claim, with no confirm step (founder call 2026-08-14, taken knowing
    * a mis-tap loses what was typed). Resets the DRAFT only: the submitted-claim modal and
    * the brand catalog are not this button's business.
    */
-  const handleClear = () => {
+  const clearDraft = () => {
     setShop("");
     setSelectedOfferId("");
     setOrderId("");
@@ -651,6 +751,8 @@ function MissingOrdersFormPanel({
     setShopOpen(false);
     setShopQuery("");
   };
+  // The Clear button is an edit like any other; only a landed claim clears a sent draft.
+  const handleClear = unlessSending(clearDraft);
 
   // What the picked page's "claim sent" shows: this claim as it was sent.
   const receiptFor = (claimId: string | null): MissingSentReceipt => ({
@@ -671,6 +773,9 @@ function MissingOrdersFormPanel({
      * lock.
      */
     if (submitting) return;
+    // The same-frame second tap: `submitting` changes on the next render,
+    // the ref at once.
+    if (claimInFlightRef.current) return;
     // The field and attachment checks below run before any request: the
     // message says what is missing, and they make no haptic. Only the server's
     // refusal (the catch further down) is a failure.
@@ -696,6 +801,7 @@ function MissingOrdersFormPanel({
         return;
       }
 
+      claimInFlightRef.current = true;
       setSubmitting(true);
       setSubmitRetryAvailable(false);
       // A validated submit starts clean: an earlier refusal's message must not
@@ -704,6 +810,9 @@ function MissingOrdersFormPanel({
       setSubmitError(null);
       setEvidenceRejection(null);
       void (async () => {
+        // Set once the claim is filed and its draft cleared; the claim list is read
+        // again only then, after the lock ends (the end of this function).
+        let filed = false;
         try {
           const sessionStore = await getSharedSessionStore();
           if (
@@ -773,9 +882,11 @@ function MissingOrdersFormPanel({
           setSubmittedOpen(true);
           onSent?.(receiptFor(readMissingOrderClaimId(response)));
           onSubmitted();
-          await queryClient.invalidateQueries({
-            queryKey: resolveMissingOrderHistoryQueryKey(env.apiUrl, formOwner),
-          });
+          // The form's state outlives this panel (ScreenStateScope), so a sent
+          // claim clears it: the next claim starts empty. The draft was shut while
+          // the claim ran, so what this clears is exactly what was sent.
+          clearDraft();
+          filed = true;
         } catch (error) {
           if (error instanceof Error && error.name === "AbortError") {
             // Member-initiated cancel: back to an editable form with the
@@ -803,9 +914,18 @@ function MissingOrdersFormPanel({
           );
           playHaptic("saveFailed");
         } finally {
+          claimInFlightRef.current = false;
           uploadAbortRef.current = null;
           setUploadProgress(null);
           setSubmitting(false);
+        }
+        // The claim list is read again after the lock ends. The read is a POST with
+        // no client time limit, and a slow one must not keep the next claim's form
+        // shut. Its own failure stays with the list (it never rejects here).
+        if (filed) {
+          await queryClient.invalidateQueries({
+            queryKey: resolveMissingOrderHistoryQueryKey(env.apiUrl, formOwner),
+          });
         }
       })();
       return;
@@ -816,6 +936,7 @@ function MissingOrdersFormPanel({
     setSubmittedOpen(true);
     onSent?.(receiptFor(null));
     onSubmitted();
+    clearDraft();
   };
 
   /*
@@ -862,15 +983,12 @@ function MissingOrdersFormPanel({
         note={note}
         onBack={guide.onBack}
         onCancelUpload={() => uploadAbortRef.current?.()}
-        onChangeAmount={setAmount}
-        onChangeNote={setNote}
-        onChangeOrderId={setOrderId}
-        onChangePurchaseDate={setPurchaseDate}
+        onChangeAmount={editAmount}
+        onChangeNote={editNote}
+        onChangeOrderId={editOrderId}
+        onChangePurchaseDate={editPurchaseDate}
         onNext={handleGuideNext}
-        onPickShop={(option) => {
-          setShop(option.label);
-          setSelectedOfferId(option.offerId);
-        }}
+        onPickShop={editShop}
         onRetryShops={() => browseResource.retry?.()}
         onSection={guide.onSection}
         onSubmit={handleSubmit}
@@ -890,7 +1008,10 @@ function MissingOrdersFormPanel({
             : null,
           items: attachments,
           max: MAX_MISSING_ORDER_IMAGES,
-          onAdd: () => pickMissingOrderImages(addImages),
+          onAdd: () => {
+            if (claimInFlightRef.current) return;
+            pickMissingOrderImages(addImages);
+          },
           onRemove: removeImage,
         }}
         purchaseDate={purchaseDate}
@@ -921,6 +1042,8 @@ function MissingOrdersFormPanel({
             headerAction={
               <Pressable
                 accessibilityRole="button"
+                accessibilityState={{ disabled: submitting }}
+                disabled={submitting}
                 hitSlop={TAP_TARGET_HIT_SLOP}
                 onPress={handleClear}
                 style={styles.clearDataButton}
@@ -944,8 +1067,9 @@ function MissingOrdersFormPanel({
             ) : null}
             <MissingOrdersSelectField
               disabled={
-                env.accountDataSource === "backend" &&
-                catalogStateResource.status !== "ready"
+                submitting ||
+                (env.accountDataSource === "backend" &&
+                  catalogStateResource.status !== "ready")
               }
               helper={purchaseSection.fields[0].helper}
               label={purchaseSection.fields[0].label}
@@ -963,7 +1087,8 @@ function MissingOrdersFormPanel({
             <MissingOrdersTextField
               helper={purchaseSection.fields[1].helper}
               label={purchaseSection.fields[1].label}
-              onChangeText={setOrderId}
+              onChangeText={editOrderId}
+              readOnly={submitting}
               required
               value={orderId}
             />
@@ -971,14 +1096,16 @@ function MissingOrdersFormPanel({
               helper={purchaseSection.fields[2].helper}
               keyboardType="decimal-pad"
               label={purchaseSection.fields[2].label}
-              onChangeText={setAmount}
+              onChangeText={editAmount}
+              readOnly={submitting}
               required
               value={amount}
             />
             <MissingOrdersDateField
               helper={purchaseSection.fields[3].helper}
               label={purchaseSection.fields[3].label}
-              onChange={setPurchaseDate}
+              onChange={editPurchaseDate}
+              readOnly={submitting}
               required
               value={purchaseDate}
             />
@@ -997,7 +1124,8 @@ function MissingOrdersFormPanel({
               helper={extraSection.fields[0].helper}
               label={extraSection.fields[0].label}
               multiline
-              onChangeText={setNote}
+              onChangeText={editNote}
+              readOnly={submitting}
               value={note}
             />
             {receiptBoxHidden ? null : (
@@ -1009,6 +1137,7 @@ function MissingOrdersFormPanel({
               // evidence flag is on for this web build.
               <MissingOrdersAttachmentField
                 attachments={attachments}
+                disabled={submitting}
                 helper={extraSection.fields[1].helper}
                 label={extraSection.fields[1].label}
                 onAdd={addImages}
@@ -1170,10 +1299,10 @@ function MissingOrdersFormPanel({
                     accessibilityState={{ selected }}
                     key={option.offerId || option.label}
                     onPress={() => {
+                      if (claimInFlightRef.current) return;
                       // Only a real change ticks: the store already chosen changes nothing.
                       if (!selected) playHaptic("segmentChange");
-                      setShop(option.label);
-                      setSelectedOfferId(option.offerId);
+                      editShop(option);
                       setShopOpen(false);
                     }}
                     style={styles.dropdownOption}
@@ -1442,12 +1571,14 @@ function MissingOrdersDateField({
   helper,
   label,
   onChange,
+  readOnly,
   required,
   value,
 }: {
   helper: string;
   label: string;
   onChange: (value: string) => void;
+  readOnly?: boolean;
   required?: boolean;
   value: string;
 }) {
@@ -1474,6 +1605,7 @@ function MissingOrdersDateField({
         <BirthDateField
           accessibilityLabel={tc(label)}
           defaultDate={new Date()}
+          editable={!readOnly}
           maxToday
           minDate={earliestClaimablePurchaseDate()}
           onBlur={() => setFocused(false)}
@@ -1493,6 +1625,7 @@ function MissingOrdersDateField({
 // byte-identical to the shipped one.
 function MissingOrdersAttachmentField({
   attachments,
+  disabled = false,
   helper,
   label,
   onAdd,
@@ -1500,6 +1633,8 @@ function MissingOrdersAttachmentField({
   rejection = null,
 }: {
   attachments: readonly MissingOrderImage[];
+  /** While a claim sends, its receipts can be neither added nor removed. */
+  disabled?: boolean;
   helper: string;
   label: string;
   onAdd: (images: MissingOrderImage[]) => void;
@@ -1518,9 +1653,14 @@ function MissingOrdersAttachmentField({
       <Pressable
         accessibilityLabel={tc("Add images")}
         accessibilityRole="button"
+        accessibilityState={{ disabled }}
+        disabled={disabled}
         hitSlop={8}
         onPress={() => pickMissingOrderImages(onAdd)}
-        style={styles.attachmentButton}
+        style={[
+          styles.attachmentButton,
+          disabled ? styles.disabledButton : null,
+        ]}
       >
         <ImageIcon
           color={colors.primaryDark}
@@ -1553,6 +1693,8 @@ function MissingOrdersAttachmentField({
                 <Pressable
                   accessibilityLabel={`${tc("Remove")} ${image.name}`}
                   accessibilityRole="button"
+                  accessibilityState={{ disabled }}
+                  disabled={disabled}
                   hitSlop={TAP_TARGET_HIT_SLOP}
                   onPress={() => onRemove(image.id)}
                   style={styles.attachmentRemove}
