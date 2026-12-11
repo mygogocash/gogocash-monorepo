@@ -63,9 +63,9 @@ function row(overrides: Record<string, unknown>) {
     address: "",
     account_name: "Somchai Jaidee",
     bank_name: "Krungthai Bank",
-    account_number: "6609840458",
-    amount_total: 184.36,
-    amount_net: 164.36,
+    account_number: "1234567890",
+    amount_total: 150.37,
+    amount_net: 130.37,
     percent_fee: 0,
     withdraw_fee_final: 20,
     status: "pending",
@@ -87,11 +87,11 @@ function member(username: string) {
   };
 }
 
-// 184.36 GGC + 80.59 MCB - 20.00 fee = 244.95 to send.
+// 150.37 GGC + 70.41 MCB - 20.00 fee = 200.78 to send.
 const bankRow = row({
   _id: "w_bank",
-  account_number: " 6609840458 ",
-  mycashback_companion: { amount_total: 80.59 },
+  account_number: " 1234567890 ",
+  mycashback_companion: { amount_total: 70.41 },
   user_id: member("somchai"),
 });
 
@@ -149,7 +149,7 @@ const usdcRow = row({
 const noCurrencyRow = row({
   _id: "w_nocode",
   currency: "",
-  mycashback_companion: { amount_total: 80.59 },
+  mycashback_companion: { amount_total: 70.41 },
   user_id: member("nocode"),
 });
 
@@ -226,9 +226,9 @@ describe("WithdrawTable > the phone card (#9005)", () => {
 
     const transfer = factValue(cardOf("somchai"), "Transfer");
     expect(transfer).toHaveClass("text-head-md", "font-semibold");
-    expect(transfer).toHaveTextContent("244.95 THB");
-    expect(transfer).toHaveTextContent("GGC 184.36 THB");
-    expect(transfer).toHaveTextContent("MCB 80.59 THB");
+    expect(transfer).toHaveTextContent("200.78 THB");
+    expect(transfer).toHaveTextContent("GGC 150.37 THB");
+    expect(transfer).toHaveTextContent("MCB 70.41 THB");
     expect(transfer).toHaveTextContent("Fee 20.00 THB");
   });
 
@@ -275,11 +275,11 @@ describe("WithdrawTable > the phone card (#9005)", () => {
     ).not.toBeInTheDocument();
 
     const account = factValue(card, "Account no.");
-    expect(account).toHaveTextContent("6609840458");
+    expect(account).toHaveTextContent("1234567890");
     await tap(
       within(account).getByRole("button", { name: "Copy account number" }),
     );
-    expect(writeText).toHaveBeenCalledWith("6609840458");
+    expect(writeText).toHaveBeenCalledWith("1234567890");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
@@ -386,7 +386,7 @@ describe("WithdrawTable > the phone card (#9005)", () => {
       const card = cardOf("somchai");
 
       expect(factValue(card, "Bank")).toHaveTextContent("Krungthai Bank");
-      expect(factValue(card, "Account no.")).toHaveTextContent("6609840458");
+      expect(factValue(card, "Account no.")).toHaveTextContent("1234567890");
       expect(
         within(card).queryByText("Wallet", { selector: "dt" }),
       ).not.toBeInTheDocument();
@@ -406,13 +406,13 @@ describe("WithdrawTable > the phone card (#9005)", () => {
     await renderQueue([noCurrencyRow]);
 
     const transfer = factValue(cardOf("nocode"), "Transfer");
-    expect(transfer).toHaveTextContent("244.95");
-    expect(transfer).toHaveTextContent("GGC 184.36 · MCB 80.59 · Fee 20.00");
+    expect(transfer).toHaveTextContent("200.78");
+    expect(transfer).toHaveTextContent("GGC 150.37 · MCB 70.41 · Fee 20.00");
     expect(transfer).not.toHaveTextContent("THB");
     await tap(
       within(transfer).getByRole("button", { name: "Copy transfer amount" }),
     );
-    expect(writeText).toHaveBeenCalledWith("244.95");
+    expect(writeText).toHaveBeenCalledWith("200.78");
   });
 
   it("given a tap on the card body > then the request opens", async () => {

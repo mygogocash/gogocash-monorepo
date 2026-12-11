@@ -131,7 +131,7 @@ describe("CopyButton > copying (#9005)", () => {
     const onRow = vi.fn();
     render(
       <div onClick={onRow}>
-        <CopyButton value="6609840458" title="Copy account number" />
+        <CopyButton value="1234567890" title="Copy account number" />
       </div>,
     );
 
@@ -141,9 +141,9 @@ describe("CopyButton > copying (#9005)", () => {
       );
     });
 
-    expect(writeText).toHaveBeenCalledWith("6609840458");
+    expect(writeText).toHaveBeenCalledWith("1234567890");
     expect(toastMock.success).toHaveBeenCalledWith(
-      "Copied: 6609840458",
+      "Copied: 1234567890",
       expect.anything(),
     );
     expect(onRow).not.toHaveBeenCalled();
@@ -152,7 +152,7 @@ describe("CopyButton > copying (#9005)", () => {
   it("given a copy > then the button shows a tick, and the copy icon again after 1.5s", async () => {
     vi.useFakeTimers();
     stubClipboard({ writeText: vi.fn().mockResolvedValue(undefined) });
-    render(<CopyButton value="244.95" title="Copy transfer amount" />);
+    render(<CopyButton value="200.78" title="Copy transfer amount" />);
     const button = screen.getByRole("button", { name: "Copy transfer amount" });
     expect(button).toHaveAttribute("data-copied", "false");
 
@@ -174,7 +174,7 @@ describe("CopyButton > copying (#9005)", () => {
   it("given a second copy before the tick goes > then the tick stays 1.5s from the second copy", async () => {
     vi.useFakeTimers();
     stubClipboard({ writeText: vi.fn().mockResolvedValue(undefined) });
-    render(<CopyButton value="244.95" title="Copy transfer amount" />);
+    render(<CopyButton value="200.78" title="Copy transfer amount" />);
     const button = screen.getByRole("button", { name: "Copy transfer amount" });
 
     await act(async () => {
@@ -210,7 +210,7 @@ describe("CopyButton > copying (#9005)", () => {
       ),
     });
     const { unmount } = render(
-      <CopyButton value="244.95" title="Copy transfer amount" />,
+      <CopyButton value="200.78" title="Copy transfer amount" />,
     );
     fireEvent.click(
       screen.getByRole("button", { name: "Copy transfer amount" }),
@@ -223,7 +223,7 @@ describe("CopyButton > copying (#9005)", () => {
     });
 
     expect(toastMock.success).toHaveBeenCalledWith(
-      "Copied: 244.95",
+      "Copied: 200.78",
       expect.anything(),
     );
     expect(vi.getTimerCount()).toBe(timersBefore);

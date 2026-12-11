@@ -79,6 +79,27 @@ function payoutDetailsFacts(
     : [];
 }
 
+/**
+ * One line of the desktop METHOD cell (#9005). A blank value reads "N/A",
+ * and only a real value gets a copy button: a wallet payout has no hash until
+ * it is paid, and copying the placeholder would put "N/A" on the clipboard.
+ */
+function MethodLine({
+  label,
+  value,
+}: {
+  label: string;
+  value: string | null | undefined;
+}) {
+  const text = value?.trim();
+  return (
+    <p className="flex flex-wrap items-center gap-1 text-sm text-gray-900 dark:text-gray-100">
+      {label}: {text || "N/A"}
+      {text ? <CopyButton value={text} /> : null}
+    </p>
+  );
+}
+
 export default function WithdrawTable() {
   const cardList = useAdminCardList();
   const { loading, error, getWithdraws, clearError } = useApi();
@@ -540,27 +561,16 @@ export default function WithdrawTable() {
               <td className="px-6 py-4 whitespace-nowrap">
                 {!paysBankAccount(list.method) ? (
                   <>
-                    <p className="flex flex-wrap items-center gap-1 text-sm text-gray-900 dark:text-gray-100">
-                      Address: {list.address || "N/A"}
-                      <CopyButton value={list.address?.trim() || "N/A"} />
-                    </p>
-                    <p className="flex flex-wrap items-center gap-1 text-sm text-gray-900 dark:text-gray-100">
-                      Transaction Hash: {list.tx_hash || "N/A"}
-                      <CopyButton value={list.tx_hash?.trim() || "N/A"} />
-                    </p>
+                    <MethodLine label="Address" value={list.address} />
+                    <MethodLine label="Transaction Hash" value={list.tx_hash} />
                   </>
                 ) : (
                   <>
-                    <p className="flex flex-wrap items-center gap-1 text-sm text-gray-900 dark:text-gray-100">
-                      Bank Name: {list.bank_name || "N/A"}
-                      <CopyButton value={list.bank_name?.trim() || "N/A"} />
-                    </p>
-                    <p className="flex flex-wrap items-center gap-1 text-sm text-gray-900 dark:text-gray-100">
-                      Account Number: {list.account_number || "N/A"}
-                      <CopyButton
-                        value={list.account_number?.trim() || "N/A"}
-                      />
-                    </p>
+                    <MethodLine label="Bank Name" value={list.bank_name} />
+                    <MethodLine
+                      label="Account Number"
+                      value={list.account_number}
+                    />
                     <PayoutAccountNameCopy accountName={list.account_name} />
                   </>
                 )}
