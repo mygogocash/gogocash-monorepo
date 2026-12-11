@@ -85,11 +85,46 @@ function Alert({ text }: { text: string }) {
  */
 export function ProfileInfoPasswordSheet({ actions, onClose }: { actions: ProfileInfoPasswordActions; onClose(): void }) {
   const styles = useGuideStyles(createStyles);
-  const g = useGuide();
-  const tc = useCopy();
   // The guide sheet's slide in and out, with this sheet's own layout (founder option B, 2026-10-23).
   const sheetMotion = useGuideSheetMotion({ visible: true });
   const insets = useSafeAreaInsets();
+  // Each opening gets its own steps. Opened again while it still slides out,
+  // this is the same pop-up, so the old steps, and a save sent before the
+  // close, would carry into the new opening, and that save's answer could close
+  // it. A new key starts the steps afresh and drops that answer.
+  const [opening, setOpening] = useState(0);
+  const [shown, setShown] = useState(sheetMotion.visible);
+  if (shown !== sheetMotion.visible) {
+    setShown(sheetMotion.visible);
+    if (sheetMotion.visible) setOpening((count) => count + 1);
+  }
+
+  return (
+    <Modal animationType="none" onDismiss={sheetMotion.onModalDismiss} onRequestClose={onClose} transparent visible={sheetMotion.mounted}>
+      {/* Sliding out, it takes no taps (as GuideSheet). */}
+      <View style={[styles.dim, { pointerEvents: sheetMotion.visible ? "auto" : "none" }]}>
+        <Animated.View style={[StyleSheet.absoluteFill, styles.dimLayer, sheetMotion.dimStyle]} />
+        <Pressable accessible={false} onPress={onClose} style={styles.grow} />
+        <Animated.View
+          onLayout={sheetMotion.onPanelLayout}
+          style={[styles.sheet, { paddingBottom: 40 + insets.bottom }, sheetMotion.panelStyle]}
+          testID="profile-info-password-sheet"
+        >
+          <View style={styles.handle} />
+          <PasswordSteps actions={actions} key={opening} onClose={onClose} />
+          {/* Notices while the pop-up is open sit just above it, not behind its modal (as GuideSheet). */}
+          {sheetMotion.visible ? <ToastSheetSlot /> : null}
+        </Animated.View>
+      </View>
+    </Modal>
+  );
+}
+
+/** The pop-up's title and its two steps, for one opening. */
+function PasswordSteps({ actions, onClose }: { actions: ProfileInfoPasswordActions; onClose(): void }) {
+  const styles = useGuideStyles(createStyles);
+  const g = useGuide();
+  const tc = useCopy();
   const [step, setStep] = useState<1 | 2>(1);
   const [current, setCurrent] = useState("");
   const [wrong, setWrong] = useState(false);
@@ -97,9 +132,9 @@ export function ProfileInfoPasswordSheet({ actions, onClose }: { actions: Profil
   const [again, setAgain] = useState("");
   const [stepError, setStepError] = useState<"short" | "mismatch" | null>(null);
   const [busy, setBusy] = useState(false);
-  // A save's answer belongs to the pop-up that sent it. Once that pop-up has
-  // gone (closed while the save was out), a late answer must not close the next
-  // one the member opens.
+  // A save's answer belongs to the opening that sent it. Once these steps have
+  // gone (the pop-up closed while the save was out, then went or was opened
+  // again), a late answer must not close the pop-up the member has open now.
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -131,69 +166,55 @@ export function ProfileInfoPasswordSheet({ actions, onClose }: { actions: Profil
   };
 
   return (
-    <Modal animationType="none" onDismiss={sheetMotion.onModalDismiss} onRequestClose={onClose} transparent visible={sheetMotion.mounted}>
-      {/* Sliding out, it takes no taps (as GuideSheet). */}
-      <View style={[styles.dim, { pointerEvents: sheetMotion.visible ? "auto" : "none" }]}>
-        <Animated.View style={[StyleSheet.absoluteFill, styles.dimLayer, sheetMotion.dimStyle]} />
-        <Pressable accessible={false} onPress={onClose} style={styles.grow} />
-        <Animated.View
-          onLayout={sheetMotion.onPanelLayout}
-          style={[styles.sheet, { paddingBottom: 40 + insets.bottom }, sheetMotion.panelStyle]}
-          testID="profile-info-password-sheet"
-        >
-          <View style={styles.handle} />
-          <View style={styles.head}>
-            <View style={styles.headWords}>
-              <GText accessibilityRole="header" bold size={22}>
-                {tc(COPY.passwordTitle)}
-              </GText>
-              <GText color={g.ink2} size={12}>
-                {tc(step === 1 ? COPY.passwordStep1 : COPY.passwordStep2)}
-              </GText>
-            </View>
-            <GuideRoundButton accessibilityLabel={tc("Close")} icon={X} onPress={onClose} />
-          </View>
-          {/* Each step keyed: the eye on the current password never carries into the new one. */}
-          {step === 1 ? (
-            <View key="current" style={styles.body}>
-              <PasswordBox
-                error={wrong}
-                label={tc(COPY.currentPassword)}
-                onChange={(value) => {
-                  setCurrent(value);
-                  setWrong(false);
-                }}
-                testID="profile-info-password-current"
-                value={current}
-              />
-              {wrong ? <Alert text={tc(COPY.wrongPassword)} /> : null}
-              <View style={styles.forgotRow}>
-                <MotionPressable hoverLift={false} accessibilityRole="button" onPress={actions.onForgot} style={styles.forgot} testID="profile-info-password-forgot">
-                  <GText color={g.greenText} size={14}>
-                    {tc(COPY.forgotPassword)}
-                  </GText>
-                </MotionPressable>
-              </View>
-              <GuideButton disabled={!current} label={tc(COPY.confirm)} loading={busy} onPress={() => void confirm()} style={styles.mainAfterLink} testID="profile-info-password-confirm" />
-            </View>
-          ) : (
-            <View key="new" style={styles.body}>
-              <PasswordBox error={stepError === "short"} label={tc(COPY.newPassword)} onChange={setNext} testID="profile-info-password-new" value={next} />
-              <GText color={stepError === "short" ? g.red : g.ink2} size={12} style={styles.hint}>
-                {tc(COPY.passwordHint)}
-              </GText>
-              <View style={styles.second}>
-                <PasswordBox error={stepError === "mismatch"} label={tc(COPY.confirmNewPassword)} onChange={setAgain} testID="profile-info-password-again" value={again} />
-                {stepError === "mismatch" ? <Alert text={tc(COPY.passwordMismatch)} /> : null}
-              </View>
-              <GuideButton disabled={!next || !again} label={tc(COPY.passwordTitle)} loading={busy} onPress={() => void change()} style={styles.mainAfterFields} testID="profile-info-password-save" />
-            </View>
-          )}
-          {/* Notices while the pop-up is open sit just above it, not behind its modal (as GuideSheet). */}
-          {sheetMotion.visible ? <ToastSheetSlot /> : null}
-        </Animated.View>
+    <>
+      <View style={styles.head}>
+        <View style={styles.headWords}>
+          <GText accessibilityRole="header" bold size={22}>
+            {tc(COPY.passwordTitle)}
+          </GText>
+          <GText color={g.ink2} size={12}>
+            {tc(step === 1 ? COPY.passwordStep1 : COPY.passwordStep2)}
+          </GText>
+        </View>
+        <GuideRoundButton accessibilityLabel={tc("Close")} icon={X} onPress={onClose} />
       </View>
-    </Modal>
+      {/* Each step keyed: the eye on the current password never carries into the new one. */}
+      {step === 1 ? (
+        <View key="current" style={styles.body}>
+          <PasswordBox
+            error={wrong}
+            label={tc(COPY.currentPassword)}
+            onChange={(value) => {
+              setCurrent(value);
+              setWrong(false);
+            }}
+            testID="profile-info-password-current"
+            value={current}
+          />
+          {wrong ? <Alert text={tc(COPY.wrongPassword)} /> : null}
+          <View style={styles.forgotRow}>
+            <MotionPressable hoverLift={false} accessibilityRole="button" onPress={actions.onForgot} style={styles.forgot} testID="profile-info-password-forgot">
+              <GText color={g.greenText} size={14}>
+                {tc(COPY.forgotPassword)}
+              </GText>
+            </MotionPressable>
+          </View>
+          <GuideButton disabled={!current} label={tc(COPY.confirm)} loading={busy} onPress={() => void confirm()} style={styles.mainAfterLink} testID="profile-info-password-confirm" />
+        </View>
+      ) : (
+        <View key="new" style={styles.body}>
+          <PasswordBox error={stepError === "short"} label={tc(COPY.newPassword)} onChange={setNext} testID="profile-info-password-new" value={next} />
+          <GText color={stepError === "short" ? g.red : g.ink2} size={12} style={styles.hint}>
+            {tc(COPY.passwordHint)}
+          </GText>
+          <View style={styles.second}>
+            <PasswordBox error={stepError === "mismatch"} label={tc(COPY.confirmNewPassword)} onChange={setAgain} testID="profile-info-password-again" value={again} />
+            {stepError === "mismatch" ? <Alert text={tc(COPY.passwordMismatch)} /> : null}
+          </View>
+          <GuideButton disabled={!next || !again} label={tc(COPY.passwordTitle)} loading={busy} onPress={() => void change()} style={styles.mainAfterFields} testID="profile-info-password-save" />
+        </View>
+      )}
+    </>
   );
 }
 

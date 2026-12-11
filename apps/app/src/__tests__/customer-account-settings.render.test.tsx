@@ -167,6 +167,7 @@ import {
   readRememberedSignIn,
   resetRememberedSignInForTests,
 } from "@mobile/auth/rememberedSignIn";
+import { holdAnimationCallbacks } from "@mobile/test-support/reanimatedStub";
 
 /** Sign-in B1: what Welcome back remembers on this phone. */
 function rememberMemberOnPhone() {
@@ -1585,6 +1586,52 @@ describe("CustomerAccountSettingsScreen change-password (render)", () => {
     await act(async () => {});
 
     expect(screen.getByTestId("profile-info-password-sheet")).toBeTruthy();
+    expect(
+      (screen.getByTestId("profile-info-password-current") as HTMLInputElement).value,
+    ).toBe("typing-again");
+  });
+
+  // CodeRabbit on #9028 (architecture note): opened again while it still slid
+  // out, the pop-up was the same one, so the first save's late answer could
+  // still close it. Each opening now gets its own steps.
+  it("given the pop-up reopened while still sliding out, with a save out > then that save's answer leaves a fresh pop-up open", async () => {
+    vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
+    let finishSave = () => {};
+    changeEmailPassword.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          finishSave = resolve;
+        }),
+    );
+    renderScreen();
+
+    await passStepOne("old-secret");
+    await fillNewPassword("brand-new-pw");
+    fireEvent.click(screen.getByTestId("profile-info-password-save"));
+    await waitFor(() => expect(changeEmailPassword).toHaveBeenCalledTimes(1));
+
+    // Close, then open again before the slide out ends, with the page's own
+    // button (step 2's save button has the same name).
+    const flush = holdAnimationCallbacks();
+    fireEvent.click(within(passwordSheet()).getByRole("button", { name: "Close" }));
+    const launcher = screen
+      .getAllByRole("button", { name: "Change password" })
+      .find((button) => !passwordSheet().contains(button));
+    fireEvent.click(launcher as HTMLElement);
+    act(() => flush());
+
+    await act(async () => {
+      finishSave();
+    });
+    // The first save did land, so its notice still shows.
+    expect(await screen.findByText(/Password updated/)).toBeTruthy();
+    await act(async () => {});
+
+    // Still open, and fresh: step 1, empty, ready to type.
+    expect(passwordSheet()).toBeTruthy();
+    const current = screen.getByTestId("profile-info-password-current") as HTMLInputElement;
+    expect(current.value).toBe("");
+    fireEvent.change(current, { target: { value: "typing-again" } });
     expect(
       (screen.getByTestId("profile-info-password-current") as HTMLInputElement).value,
     ).toBe("typing-again");
