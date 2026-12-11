@@ -4,6 +4,8 @@ import { expectPlainRow } from 'src/test-support/mongo-port-contract';
 import type {
   NewRewardedAdPermit,
   RewardedAdPermitPort,
+  StoredRewardedAdPermit,
+  UnsettledCursor,
 } from './rewarded-ad-permit.port';
 
 /**
@@ -38,6 +40,15 @@ const LATER = (ms: number) => new Date(NOW.getTime() + ms);
 const GRANT = `daily_checkin:${MEMBER.toHexString()}:${DAY}`;
 const DAY_MS = 24 * 60 * 60_000;
 const MINUTE = 60_000;
+/** `findUnsettled` from the oldest permit. */
+const FROM_OLDEST: UnsettledCursor = { updatedAt: new Date(0), permitId: '' };
+const idsOf = (permits: StoredRewardedAdPermit[]) =>
+  permits.map((permit) => permit.permit_id);
+/** The cursor after this permit, as the sweep builds it. */
+const cursorAfter = (permit: StoredRewardedAdPermit | undefined) => ({
+  updatedAt: permit?.updatedAt as Date,
+  permitId: String(permit?.permit_id),
+});
 
 function issued(
   overrides: Partial<NewRewardedAdPermit> = {},
@@ -107,7 +118,7 @@ export function describeRewardedAdPermitPortContract(
       await expect(port.isGrantConsumed(GRANT)).resolves.toBe(false);
       await expect(port.consumedGrantKeys([GRANT])).resolves.toEqual([]);
       await expect(
-        port.findUnsettled(new Date(0), LATER(DAY_MS), 10),
+        port.findUnsettled(FROM_OLDEST, LATER(DAY_MS), 10),
       ).resolves.toEqual([]);
     });
 
@@ -282,7 +293,6 @@ export function describeRewardedAdPermitPortContract(
         }),
       );
       expect(consumed?.reward_points).toBe(5);
-      expect(consumed?.points_settled_at).toBeUndefined();
       expect(await h.stored()).toEqual([
         {
           permit_id: 'permit-a',
@@ -572,9 +582,10 @@ export function describeRewardedAdPermitPortContract(
       );
       const port = h.port();
       await port.markSettled('used', NOW);
+      const [stored] = await h.stored();
+      expect(stored?.points_settled_at).toEqual(NOW);
       const settled = await port.findByPermitId('used');
       expectPlainRow(settled);
-      expect(settled?.points_settled_at?.toISOString()).toBe(NOW.toISOString());
       expect(settled?.updatedAt?.toISOString()).toBe(
         LATER(-5 * MINUTE).toISOString(),
       );
@@ -595,10 +606,9 @@ export function describeRewardedAdPermitPortContract(
       const port = h.port();
       await port.markSettled('used', NOW);
       const first = await h.stored();
+      expect(first[0]?.points_settled_at).toEqual(NOW);
       await port.markSettled('used', LATER(MINUTE));
       expect(await h.stored()).toEqual(first);
-      const settled = await port.findByPermitId('used');
-      expect(settled?.points_settled_at?.toISOString()).toBe(NOW.toISOString());
     });
 
     it('markSettled changes nothing on an issued, an expired or an unknown permit', async () => {
@@ -614,7 +624,7 @@ export function describeRewardedAdPermitPortContract(
       expect(await h.stored()).toEqual(before);
     });
 
-    it('findUnsettled lists consumed permits with a ledger key and no settle time, strictly inside the window, oldest first, any member', async () => {
+    it('findUnsettled lists consumed permits with a ledger key and no settle time, strictly after the cursor permit and before the end, oldest first, any member', async () => {
       const after = LATER(-60 * MINUTE);
       const before = LATER(-10 * MINUTE);
       await h.store(
@@ -678,7 +688,9 @@ export function describeRewardedAdPermitPortContract(
           updatedAt: LATER(-40 * MINUTE),
         }),
       );
-      const found = await h.port().findUnsettled(after, before, 10);
+      const found = await h
+        .port()
+        .findUnsettled({ updatedAt: after, permitId: 'at-after' }, before, 10);
       for (const permit of found) expectPlainRow(permit);
       expect(found.map((permit) => permit.permit_id)).toEqual([
         'first',
@@ -698,7 +710,6 @@ export function describeRewardedAdPermitPortContract(
       expect(found[0]?.updatedAt?.toISOString()).toBe(
         LATER(-50 * MINUTE).toISOString(),
       );
-      expect(found[0]?.points_settled_at).toBeUndefined();
     });
 
     it('findUnsettled answers at most the limit, oldest first, and nothing for a limit under 1', async () => {
@@ -720,15 +731,68 @@ export function describeRewardedAdPermitPortContract(
         }),
       );
       const port = h.port();
-      const page = await port.findUnsettled(new Date(0), NOW, 2);
-      expect(page.map((permit) => permit.permit_id)).toEqual(['a', 'b']);
-      const cursor = page[page.length - 1]?.updatedAt;
-      expect(cursor).toBeInstanceOf(Date);
-      const next = await port.findUnsettled(cursor as Date, NOW, 2);
-      expect(next.map((permit) => permit.permit_id)).toEqual(['c']);
-      await expect(port.findUnsettled(new Date(0), NOW, 0)).resolves.toEqual(
+      const page = await port.findUnsettled(FROM_OLDEST, NOW, 2);
+      expect(idsOf(page)).toEqual(['a', 'b']);
+      const cursor = cursorAfter(page[page.length - 1]);
+      expect(cursor.updatedAt).toBeInstanceOf(Date);
+      const next = await port.findUnsettled(cursor, NOW, 2);
+      expect(idsOf(next)).toEqual(['c']);
+      await expect(port.findUnsettled(FROM_OLDEST, NOW, 0)).resolves.toEqual(
         [],
       );
+    });
+
+    it('findUnsettled orders permits that share an updatedAt by permit_id and resumes strictly after the cursor permit, so a page boundary never skips a tie', async () => {
+      const tied = LATER(-30 * MINUTE);
+      await h.store(
+        row({
+          permit_id: 't-b',
+          point_idempotency_key: 'ssv:tb',
+          updatedAt: tied,
+        }),
+        row({
+          permit_id: 'z-earlier',
+          point_idempotency_key: 'ssv:ze',
+          updatedAt: LATER(-31 * MINUTE),
+        }),
+        row({
+          permit_id: 't-c',
+          point_idempotency_key: 'ssv:tc',
+          updatedAt: tied,
+        }),
+        row({
+          permit_id: 'a-later',
+          point_idempotency_key: 'ssv:al',
+          updatedAt: LATER(-29 * MINUTE),
+        }),
+        row({
+          permit_id: 't-a',
+          point_idempotency_key: 'ssv:ta',
+          updatedAt: tied,
+        }),
+      );
+      const port = h.port();
+      const first = await port.findUnsettled(FROM_OLDEST, NOW, 2);
+      expect(idsOf(first)).toEqual(['z-earlier', 't-a']);
+      const second = await port.findUnsettled(
+        cursorAfter(first[first.length - 1]),
+        NOW,
+        2,
+      );
+      expect(idsOf(second)).toEqual(['t-b', 't-c']);
+      const third = await port.findUnsettled(
+        cursorAfter(second[second.length - 1]),
+        NOW,
+        2,
+      );
+      expect(idsOf(third)).toEqual(['a-later']);
+      // An earlier updatedAt comes first, whatever its permit_id.
+      const later = await port.findUnsettled(
+        { updatedAt: LATER(-31 * MINUTE), permitId: 'zzz' },
+        NOW,
+        10,
+      );
+      expect(idsOf(later)).toEqual(['t-a', 't-b', 't-c', 'a-later']);
     });
 
     it('a settled permit drops out of findUnsettled', async () => {
@@ -746,8 +810,8 @@ export function describeRewardedAdPermitPortContract(
       );
       const port = h.port();
       await port.markSettled('a', NOW);
-      const left = await port.findUnsettled(new Date(0), NOW, 10);
-      expect(left.map((permit) => permit.permit_id)).toEqual(['b']);
+      const left = await port.findUnsettled(FROM_OLDEST, NOW, 10);
+      expect(idsOf(left)).toEqual(['b']);
     });
 
     it('throws from every method when the database fails, never an empty answer, a zero, a false or a duplicate', async () => {
@@ -773,7 +837,7 @@ export function describeRewardedAdPermitPortContract(
       await expect(port.isGrantConsumed(GRANT)).rejects.toThrow();
       await expect(port.consumedGrantKeys([GRANT])).rejects.toThrow();
       await expect(port.markSettled('permit-a', NOW)).rejects.toThrow();
-      await expect(port.findUnsettled(new Date(0), NOW, 10)).rejects.toThrow();
+      await expect(port.findUnsettled(FROM_OLDEST, NOW, 10)).rejects.toThrow();
     });
   });
 }

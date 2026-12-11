@@ -19,6 +19,7 @@ import {
   type DoubleReceipt,
   type NewRewardedAdPermit,
   type StoredRewardedAdPermit,
+  type UnsettledCursor,
 } from './rewarded-ad-permit.port';
 import type { RewardedAdPermitStatus } from './schemas/rewarded-ad-permit.schema';
 
@@ -35,16 +36,20 @@ type PermitSqlRow = {
   grant_source: 'daily_checkin' | 'quest_task_v2' | null;
   grant_key: string | null;
   reward_points: string | null;
-  points_settled_at: Date | null;
   created_at: Date | null;
   updated_at: Date | null;
 };
 
-/** Every column a `PermitSqlRow` reads, in one place. */
+/**
+ * Every column a `PermitSqlRow` reads, in one place. Never
+ * `points_settled_at`: only `markSettled` and `findUnsettled` touch it, so
+ * every other method (the SSV callback's included) runs on a database that
+ * migration 0067 has not reached yet.
+ */
 const PERMIT_COLUMNS = pgRaw(
   `id, permit_id, user_id, placement_id, status, day_key, expires_at,
    ssv_transaction_id, point_idempotency_key, grant_source, grant_key,
-   reward_points, points_settled_at, created_at, updated_at`,
+   reward_points, created_at, updated_at`,
 );
 
 type CountSqlRow = {
@@ -79,9 +84,6 @@ function mapPermitRow(row: PermitSqlRow): StoredRewardedAdPermit {
   }
   if (row.reward_points !== null) {
     mapped.reward_points = Number(row.reward_points);
-  }
-  if (row.points_settled_at !== null) {
-    mapped.points_settled_at = row.points_settled_at;
   }
   if (row.created_at !== null) {
     mapped.createdAt = row.created_at;
@@ -297,21 +299,26 @@ export class PostgresRewardedAdPermitAdapter extends RewardedAdPermitPort {
   }
 
   async findUnsettled(
-    after: Date,
+    after: UnsettledCursor,
     before: Date,
     limit: number,
   ): Promise<StoredRewardedAdPermit[]> {
     // The MongoDB adapter's limit of 0 would mean no limit: both answer none.
     if (!Number.isSafeInteger(limit) || limit < 1) return [];
+    // permit_id is COLLATE "C" (byte order, as MongoDB compares strings), so
+    // both stores walk one order; idx_rewarded_ad_permits_unsettled serves it.
     const rows = await this.db.query<PermitSqlRow>(
       pgSql`SELECT ${PERMIT_COLUMNS}
             FROM ${this.table}
             WHERE status = 'consumed'
               AND points_settled_at IS NULL
               AND point_idempotency_key <> ''
-              AND updated_at > ${after.toISOString()}::timestamptz
+              AND (updated_at, permit_id) > (
+                ${after.updatedAt.toISOString()}::timestamptz,
+                ${after.permitId}::text
+              )
               AND updated_at < ${before.toISOString()}::timestamptz
-            ORDER BY updated_at ASC, seq ASC
+            ORDER BY updated_at ASC, permit_id ASC
             LIMIT ${limit}`,
     );
     return rows.map(mapPermitRow);

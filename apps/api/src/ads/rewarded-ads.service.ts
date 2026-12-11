@@ -17,6 +17,7 @@ import { PointService } from 'src/point/point.service';
 import {
   RewardedAdPermitPort,
   type StoredRewardedAdPermit,
+  type UnsettledCursor,
 } from './rewarded-ad-permit.port';
 import { bangkokDayKey } from './rewarded-ads-day';
 import {
@@ -98,6 +99,11 @@ export type RewardedAdsSettlementResult = {
 const AD_REWARD_SETTLE_GRACE_MS = 10 * 60 * 1000;
 const SETTLE_PAGE_SIZE = 100;
 const SETTLE_MAX_PAGES = 10;
+/** The sweep's cursor before its oldest permit. */
+const SETTLE_FROM_OLDEST: UnsettledCursor = {
+  updatedAt: new Date(0),
+  permitId: '',
+};
 
 /** `GET /ads/rewarded/status` `double`: `null` while the double is off. */
 export type RewardedAdsDoubleStatus = {
@@ -218,6 +224,13 @@ function parsePermitRequest(
 @Injectable()
 export class RewardedAdsService {
   private readonly logger = new Logger(RewardedAdsService.name);
+  /**
+   * Where the next settlement run starts: after the last permit a run read
+   * when it spent its page budget, or null (the oldest) once a run reached
+   * the end. In memory only: a restart starts from the oldest, which is safe
+   * (each write is keyed), and each worker keeps its own.
+   */
+  private settleResumeAfter: UnsettledCursor | null = null;
 
   constructor(
     private readonly permits: RewardedAdPermitPort,
@@ -536,9 +549,18 @@ export class RewardedAdsService {
     const maxPages = limits.maxPages ?? SETTLE_MAX_PAGES;
     const doubleOn = isRewardedAdsDoubleEnabled();
     const before = new Date(now.getTime() - AD_REWARD_SETTLE_GRACE_MS);
-    let after = new Date(0);
+    // Resume where the last run spent its budget: permits that stay unpaid
+    // (a write that keeps failing, doubles while the double is off) then
+    // never hold back the ones after them. Reaching the end sends the next
+    // run back to the oldest, which retries them.
+    let cursor = this.settleResumeAfter ?? SETTLE_FROM_OLDEST;
+    let reachedEnd = false;
     for (let page = 0; page < maxPages; page += 1) {
-      const permits = await this.permits.findUnsettled(after, before, pageSize);
+      const permits = await this.permits.findUnsettled(
+        cursor,
+        before,
+        pageSize,
+      );
       for (const permit of permits) {
         result.scanned += 1;
         if (
@@ -557,10 +579,14 @@ export class RewardedAdsService {
           );
         }
       }
-      const last = permits[permits.length - 1]?.updatedAt;
-      if (permits.length < pageSize || !(last instanceof Date)) break;
-      after = last;
+      const last = permits[permits.length - 1];
+      if (permits.length < pageSize || !(last?.updatedAt instanceof Date)) {
+        reachedEnd = true;
+        break;
+      }
+      cursor = { updatedAt: last.updatedAt, permitId: last.permit_id };
     }
+    this.settleResumeAfter = reachedEnd ? null : cursor;
     if (result.scanned > 0) {
       this.logger.log(
         `rewarded_ads_settlement scanned=${result.scanned} settled=${result.settled} final=${result.final} failed=${result.failed} deferred=${result.deferred}`,

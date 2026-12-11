@@ -70,7 +70,13 @@ consumed permit that paid nothing, and Google's retry was answered
   crons run (`CRON_ENABLED`; the API container pins it off, so the worker lane
   runs it). It writes the points of each consumed, unmarked permit that has a
   ledger key and is more than 10 minutes old, oldest first, at most 10 pages
-  of 100 per run, then marks it.
+  of 100 per run, then marks it. Permits consumed at the same moment are read
+  in `permit_id` order, so a page boundary never skips one.
+- A run that uses its whole budget leaves the next run to resume after the
+  last permit it read; a run that reaches the end sends the next one back to
+  the oldest. So permits that stay unpaid (a write that keeps failing, doubles
+  while the double is off) are retried but never hold back newer ones. The
+  place is kept in memory: a restart starts from the oldest again.
 - It reads nothing unless `REWARDED_ADS_ENABLED=1` with a valid
   `REWARDED_ADS_POINTS` and `REWARDED_ADS_DAILY_CAP`. A double waits while
   `REWARDED_ADS_DOUBLE_ENABLED` is off.
@@ -84,7 +90,10 @@ consumed permit that paid nothing, and Google's retry was answered
 No settlement log carries a member, permit or transaction id. A run that found
 work logs `rewarded_ads_settlement scanned= settled= final= failed= deferred=`.
 
-Count what the next run would pick up (read-only, Postgres):
+Count consumed, unmarked permits with a ledger key, the whole backlog
+(read-only, Postgres). The next run takes only those more than 10 minutes
+old, none while ads are off or misconfigured, no double while the double is
+off, and at most 1,000:
 
 ```sql
 SELECT count(*) AS unsettled
@@ -99,8 +108,13 @@ mark existed. Where the points landed it adds no row; where they did not, it
 pays them. An old daily permit has no stored amount and pays today's rate. If
 `REWARDED_ADS_POINTS` changed since it was consumed and its points landed,
 its key already holds the amount paid then, so it ends `final` and nothing new
-is written. A run looks at no more than 1,000 permits, so 1,000 or more that
-fail on every run would hold back the rest.
+is written. A larger backlog than 1,000 is worked through over the next runs.
+
+Migration 0067 adds `points_settled_at`. Only the mark and the sweep's read
+use it, so the code may reach a database before the migration: callbacks
+still pay (each logs `rewarded_ads_settle_mark_failed`) and every sweep run
+fails with `rewarded_ads_settlement_run_failed` until 0067 is applied. The
+first run after it replays the permits consumed in between, as above.
 
 ## Never a quest score (AdMob policy)
 

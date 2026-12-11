@@ -124,13 +124,25 @@ function row(overrides: Row = {}): Row {
 
 const count = (filter: Filter): Step => ({ kind: 'count', filter });
 const MINUTE = 60_000;
-/** The settlement sweep's read (`findUnsettled`) between two times. */
-const unsettled = (after: Date, before: Date): Filter => ({
+/**
+ * The settlement sweep's read (`findUnsettled`): strictly after the cursor
+ * (`updatedAt`, `permit_id`) and strictly before `before`.
+ */
+const unsettled = (
+  after: { updatedAt: Date; permitId: string },
+  before: Date,
+): Filter => ({
   status: 'consumed',
   points_settled_at: null,
   point_idempotency_key: { $type: 'string', $gt: '' },
-  updatedAt: { $gt: after, $lt: before },
+  updatedAt: { $lt: before },
+  $or: [
+    { updatedAt: { $gt: after.updatedAt } },
+    { updatedAt: after.updatedAt, permit_id: { $gt: after.permitId } },
+  ],
 });
+/** The sweep's first read starts here: its cursor at `at(-60 * MINUTE)`. */
+const SWEEP_START = { updatedAt: at(-60 * MINUTE), permitId: '' };
 /** The settle mark (`markSettled`) of permit `p`. */
 const settleP = {
   kind: 'updateOne',
@@ -950,14 +962,14 @@ const FIDELITY_CASES: readonly FidelityCase[] = [
   // The settlement sweep: its read and its settle mark.
   {
     id: 'ST1',
-    what: 'findUnsettled shape: consumed, no settle time, a non-empty string key, updatedAt strictly inside the window, oldest first',
+    what: 'findUnsettled shape: consumed, no settle time, a non-empty string key, after the cursor (a tie on its updatedAt with any permit_id), updatedAt strictly before the end, oldest first',
     rows: SWEEP_ROWS,
     step: {
       kind: 'find',
-      filter: unsettled(at(-60 * MINUTE), at(-10 * MINUTE)),
+      filter: unsettled(SWEEP_START, at(-10 * MINUTE)),
       sort: { updatedAt: 1, permit_id: 1 },
     },
-    expected: ['a', 'b', 'c'],
+    expected: ['at-after', 'a', 'b', 'c'],
   },
   {
     id: 'ST2',
@@ -965,11 +977,11 @@ const FIDELITY_CASES: readonly FidelityCase[] = [
     rows: SWEEP_ROWS,
     step: {
       kind: 'find',
-      filter: unsettled(at(-60 * MINUTE), at(-10 * MINUTE)),
+      filter: unsettled(SWEEP_START, at(-10 * MINUTE)),
       sort: { updatedAt: 1, permit_id: 1 },
       limit: 2,
     },
-    expected: ['a', 'b'],
+    expected: ['at-after', 'a'],
   },
   {
     id: 'ST3',
@@ -977,11 +989,11 @@ const FIDELITY_CASES: readonly FidelityCase[] = [
     rows: SWEEP_ROWS,
     step: {
       kind: 'find',
-      filter: unsettled(at(-60 * MINUTE), at(-10 * MINUTE)),
+      filter: unsettled(SWEEP_START, at(-10 * MINUTE)),
       sort: { updatedAt: 1, permit_id: 1 },
       limit: 0,
     },
-    expected: ['a', 'b', 'c'],
+    expected: ['at-after', 'a', 'b', 'c'],
   },
   {
     id: 'ST4',
@@ -1028,6 +1040,46 @@ const FIDELITY_CASES: readonly FidelityCase[] = [
     ],
     step: settleP,
     expected: [['p', at(-5 * MINUTE).toISOString(), 'missing']],
+  },
+  {
+    id: 'ST8',
+    what: 'findUnsettled shape after a cursor: a tie on its updatedAt resumes after its permit_id; an earlier updatedAt never, whatever its permit_id',
+    rows: [
+      row({
+        permit_id: 't-b',
+        point_idempotency_key: 'k-tb',
+        updatedAt: at(-30 * MINUTE),
+      }),
+      row({
+        permit_id: 'zz-earlier',
+        point_idempotency_key: 'k-e',
+        updatedAt: at(-31 * MINUTE),
+      }),
+      row({
+        permit_id: 't-c',
+        point_idempotency_key: 'k-tc',
+        updatedAt: at(-30 * MINUTE),
+      }),
+      row({
+        permit_id: 'a-later',
+        point_idempotency_key: 'k-l',
+        updatedAt: at(-29 * MINUTE),
+      }),
+      row({
+        permit_id: 't-a',
+        point_idempotency_key: 'k-ta',
+        updatedAt: at(-30 * MINUTE),
+      }),
+    ],
+    step: {
+      kind: 'find',
+      filter: unsettled(
+        { updatedAt: at(-30 * MINUTE), permitId: 't-b' },
+        at(-10 * MINUTE),
+      ),
+      sort: { updatedAt: 1, permit_id: 1 },
+    },
+    expected: ['t-c', 'a-later'],
   },
 ];
 

@@ -204,6 +204,15 @@ function matchesCondition(value: unknown, condition: unknown): boolean {
 
 function matches(doc: Doc, filter: Record<string, unknown>): boolean {
   return Object.entries(filter).every(([field, condition]) => {
+    if (field === '$or') {
+      // MongoDB refuses an `$or` that is not a non-empty array of filters.
+      if (!Array.isArray(condition) || condition.length === 0) {
+        throw new Error('fake-ads-store: $or needs a non-empty array');
+      }
+      return condition.some((branch: Record<string, unknown>) =>
+        matches(doc, branch),
+      );
+    }
     if (field.startsWith('$')) {
       throw new Error(`fake-ads-store: unsupported top-level ${field}`);
     }

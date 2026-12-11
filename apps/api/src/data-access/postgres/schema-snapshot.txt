@@ -5802,7 +5802,7 @@ table rewarded_ad_permits
   constraint rewarded_ad_permits_status_not_null NOT NULL status
   constraint rewarded_ad_permits_user_id_not_null NOT NULL user_id
   constraint rewarded_ad_permits_user_id_objectid CHECK (user_id ~ '^[0-9a-f]{24}$'::text)
-  index idx_rewarded_ad_permits_unsettled CREATE INDEX idx_rewarded_ad_permits_unsettled ON <schema>.rewarded_ad_permits USING btree (updated_at, seq) WHERE ((status = 'consumed'::text) AND (points_settled_at IS NULL))
+  index idx_rewarded_ad_permits_unsettled CREATE INDEX idx_rewarded_ad_permits_unsettled ON <schema>.rewarded_ad_permits USING btree (updated_at, permit_id) WHERE ((status = 'consumed'::text) AND (points_settled_at IS NULL))
   index idx_rewarded_ad_permits_user_day_status CREATE INDEX idx_rewarded_ad_permits_user_day_status ON <schema>.rewarded_ad_permits USING btree (user_id, day_key, status)
   index rewarded_ad_permits_pkey CREATE UNIQUE INDEX rewarded_ad_permits_pkey ON <schema>.rewarded_ad_permits USING btree (id)
   index uniq_rewarded_ad_consumed_grant CREATE UNIQUE INDEX uniq_rewarded_ad_consumed_grant ON <schema>.rewarded_ad_permits USING btree (grant_key) WHERE ((status = 'consumed'::text) AND (grant_key IS NOT NULL) AND (grant_key <> ''::text))

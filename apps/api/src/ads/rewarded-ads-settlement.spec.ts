@@ -706,5 +706,79 @@ describe('rewarded-ad points settlement (C1)', () => {
         ),
       ).toEqual([false, false, true, true]);
     });
+
+    it('never skips a permit that shares its consumed time with the last one on a page', async () => {
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const h = makeHarness();
+      for (const id of ['t2', 't3', 't1']) {
+        seedConsumedDaily(h.store, {
+          id,
+          tx: `tx-${id}`,
+          at: ago(30),
+          points: 1,
+        });
+      }
+      h.store.pointService.addPointsToUser
+        .mockRejectedValueOnce(new Error('write failed'))
+        .mockRejectedValueOnce(new Error('write failed'));
+
+      await expect(
+        h.service.settleUnsettledPermits(NOW, { pageSize: 2, maxPages: 3 }),
+      ).resolves.toEqual({ ...NONE, scanned: 3, settled: 1, failed: 2 });
+      expect(
+        ['t1', 't2', 't3'].map(
+          (id) => permitRow(h.store, id)?.points_settled_at !== undefined,
+        ),
+      ).toEqual([false, false, true]);
+    });
+
+    it('reaches the permits past a run budget that older unpaid ones fill, then retries those from the oldest', async () => {
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const h = makeHarness();
+      seedConsumedDouble(h.store, { at: ago(50), points: 20 });
+      seedConsumedDaily(h.store, {
+        id: 'p2',
+        tx: 'tx-2',
+        at: ago(40),
+        points: 1,
+      });
+      seedConsumedDaily(h.store, {
+        id: 'p3',
+        tx: 'tx-3',
+        at: ago(30),
+        points: 1,
+      });
+      const write = h.store.pointService.addPointsToUser;
+      const ledger = write.getMockImplementation();
+      if (!ledger) throw new Error('the fake ledger writes for itself');
+      write.mockImplementation(async (...args) => {
+        if (args[4] === 'ssv:tx-2') throw new Error('write failed');
+        return ledger(...args);
+      });
+      const limits = { pageSize: 2, maxPages: 1 };
+
+      // A double while the double is off and a write that keeps failing
+      // fill the whole budget...
+      await expect(
+        h.service.settleUnsettledPermits(NOW, limits),
+      ).resolves.toEqual({ ...NONE, scanned: 2, deferred: 1, failed: 1 });
+      // ...so the next run resumes after them and pays the newer permit.
+      await expect(
+        h.service.settleUnsettledPermits(NOW, limits),
+      ).resolves.toEqual({ ...NONE, scanned: 1, settled: 1 });
+      expect(permitRow(h.store, 'p3')?.points_settled_at).toEqual(NOW);
+      expect(permitRow(h.store, 'p2')?.points_settled_at).toBeUndefined();
+
+      // Having reached the end, the next run starts from the oldest again.
+      process.env.REWARDED_ADS_DOUBLE_ENABLED = '1';
+      write.mockImplementation(ledger);
+      await expect(
+        h.service.settleUnsettledPermits(NOW, limits),
+      ).resolves.toEqual({ ...NONE, scanned: 2, settled: 2 });
+      expect(doubleRows(h.store)).toEqual([
+        expect.objectContaining({ point: 20, idempotency_key: DOUBLE_KEY }),
+      ]);
+      expect(permitRow(h.store, 'p2')?.points_settled_at).toEqual(NOW);
+    });
   });
 });

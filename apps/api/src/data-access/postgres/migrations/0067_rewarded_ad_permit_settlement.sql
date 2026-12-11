@@ -20,8 +20,9 @@ SET LOCAL statement_timeout = '4s';
 ALTER TABLE rewarded_ad_permits
   ADD COLUMN IF NOT EXISTS points_settled_at timestamptz;
 
--- The sweep's read: consumed, not yet settled, oldest consume first.
+-- The sweep's read: consumed, not yet settled, oldest consume first, ties in
+-- permit_id order (unique, so the sweep's cursor never skips a tied permit).
 -- squawk-ignore require-concurrent-index-creation -- apply-migration runs every migration in one transaction (CONCURRENTLY cannot run inside one), and rewarded_ad_permits is small
 CREATE INDEX IF NOT EXISTS idx_rewarded_ad_permits_unsettled
-  ON rewarded_ad_permits (updated_at, seq)
+  ON rewarded_ad_permits (updated_at, permit_id)
   WHERE status = 'consumed' AND points_settled_at IS NULL;

@@ -9,6 +9,7 @@ import {
   type DoubleReceipt,
   type NewRewardedAdPermit,
   type StoredRewardedAdPermit,
+  type UnsettledCursor,
 } from './rewarded-ad-permit.port';
 import {
   RewardedAdPermit,
@@ -210,7 +211,7 @@ export class MongoRewardedAdPermitAdapter extends RewardedAdPermitPort {
   }
 
   async findUnsettled(
-    after: Date,
+    after: UnsettledCursor,
     before: Date,
     limit: number,
   ): Promise<StoredRewardedAdPermit[]> {
@@ -221,7 +222,12 @@ export class MongoRewardedAdPermitAdapter extends RewardedAdPermitPort {
         status: 'consumed',
         points_settled_at: null,
         point_idempotency_key: { $type: 'string', $gt: '' },
-        updatedAt: { $gt: after, $lt: before },
+        updatedAt: { $lt: before },
+        // Strictly after the cursor in the sort order below.
+        $or: [
+          { updatedAt: { $gt: after.updatedAt } },
+          { updatedAt: after.updatedAt, permit_id: { $gt: after.permitId } },
+        ],
       })
       .sort({ updatedAt: 1, permit_id: 1 })
       .limit(limit)

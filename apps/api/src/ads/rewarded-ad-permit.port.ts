@@ -42,14 +42,20 @@ export type StoredRewardedAdPermit = {
    * amount was stored has none.
    */
   reward_points?: number;
-  /**
-   * When the consumed permit's points write was found finished. A consumed
-   * permit without it may still owe its points: the settlement sweep
-   * finishes it under the permit's ledger key.
-   */
-  points_settled_at?: Date;
   createdAt?: Date;
   updatedAt?: Date;
+};
+
+/**
+ * Where the settlement sweep's read resumes: strictly after this permit in
+ * the read's (`updatedAt`, `permit_id`) order. `permit_id` is unique, so the
+ * order is total and a permit that shares its `updatedAt` with the cursor's
+ * is never skipped. `{ updatedAt: new Date(0), permitId: '' }` starts from
+ * the oldest.
+ */
+export type UnsettledCursor = {
+  readonly updatedAt: Date;
+  readonly permitId: string;
 };
 
 /** A permit to add, as `RewardedAdsService.issuePermit` builds it. */
@@ -172,17 +178,21 @@ export abstract class RewardedAdPermitPort {
    * Records that this consumed permit's points write finished, at `at`. Only
    * a consumed permit with no such record changes: the first record stays.
    * The permit's `updatedAt` stays the consume time, the member's last grant
-   * time the status reports.
+   * time the status reports. No caller reads the record back: a settled
+   * permit only drops out of `findUnsettled`. So only these two methods need
+   * the store to hold it (a Postgres database before migration 0067 serves
+   * every other method).
    */
   abstract markSettled(permitId: string, at: Date): Promise<void>;
 
   /**
    * The settlement sweep's read: consumed permits that carry a ledger key
-   * and no settled record, with `updatedAt` strictly after `after` and
-   * strictly before `before`, oldest first, at most `limit` of them.
+   * and no settled record, with `updatedAt` strictly before `before`, in
+   * (`updatedAt`, `permit_id`) order strictly after `after`, at most `limit`
+   * of them.
    */
   abstract findUnsettled(
-    after: Date,
+    after: UnsettledCursor,
     before: Date,
     limit: number,
   ): Promise<StoredRewardedAdPermit[]>;

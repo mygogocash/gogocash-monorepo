@@ -178,6 +178,94 @@ describePostgres('PostgresRewardedAdPermitAdapter on PostgreSQL 19', () => {
     createHarness(pool, schema, brokenSchema),
   );
 
+  // C1 ships in either order with migration 0067: until it is applied, the
+  // SSV callback still issues, reads and consumes permits (its settle mark
+  // fails and is only logged), and only the settlement sweep's read fails.
+  describe('before migration 0067 adds points_settled_at', () => {
+    let pre0067: string;
+
+    beforeAll(async () => {
+      pre0067 = await server.createSchema('rewardedadpermitspre0067');
+      await applyAllMigrations(pool, pre0067);
+      await pool.query(
+        `ALTER TABLE "${pre0067}".rewarded_ad_permits DROP COLUMN points_settled_at`,
+      );
+    });
+
+    it('serves every method but the settle pair, the SSV callback reads and consumes included', async () => {
+      const port = new PostgresRewardedAdPermitAdapter(pool, pre0067);
+      const member = new Types.ObjectId('6550cc000000000000000001');
+      const now = new Date('2026-11-15T05:00:00.000Z');
+      const day = '2026-11-15';
+      const expiresAt = new Date(now.getTime() + 15 * 60_000);
+      const grant = `daily_checkin:${member.toHexString()}:${day}`;
+
+      await expect(
+        port.issue({
+          permit_id: 'daily',
+          user_id: member,
+          placement_id: 'daily_bonus',
+          status: 'issued',
+          day_key: day,
+          expires_at: expiresAt,
+        }),
+      ).resolves.toBe('issued');
+      await expect(port.findOutstanding(member, now)).resolves.toEqual(
+        expect.objectContaining({ permit_id: 'daily' }),
+      );
+      await expect(
+        port.consumeDailyBonus('daily', now, {
+          ssvTransactionId: 'tx-1',
+          pointIdempotencyKey: 'ssv:tx-1',
+          rewardPoints: 1,
+        }),
+      ).resolves.toEqual(
+        expect.objectContaining({ status: 'consumed', reward_points: 1 }),
+      );
+      await expect(port.findByPermitId('daily')).resolves.toEqual(
+        expect.objectContaining({ status: 'consumed' }),
+      );
+      await expect(port.findLastConsumed(member)).resolves.toEqual(
+        expect.objectContaining({ permit_id: 'daily' }),
+      );
+      await expect(port.countConsumedOnDay(member, day)).resolves.toBe(1);
+
+      await expect(
+        port.issue({
+          permit_id: 'double',
+          user_id: member,
+          placement_id: 'double_reward',
+          status: 'issued',
+          day_key: day,
+          expires_at: expiresAt,
+          grant_source: 'daily_checkin',
+          grant_key: grant,
+          reward_points: 10,
+        }),
+      ).resolves.toBe('issued');
+      await expect(
+        port.consumeDouble('double', now, {
+          ssvTransactionId: 'tx-2',
+          pointIdempotencyKey: `ad_double:v1:${grant}`,
+          rewardPoints: 10,
+        }),
+      ).resolves.toEqual(expect.objectContaining({ outcome: 'consumed' }));
+      await expect(port.isGrantConsumed(grant)).resolves.toBe(true);
+      await expect(port.consumedGrantKeys([grant])).resolves.toEqual([grant]);
+      await expect(port.expire('none')).resolves.toBeUndefined();
+      await expect(port.expireStale(member, now)).resolves.toBeUndefined();
+
+      // 42703: undefined_column (driver errors carry the code, not the text).
+      const undefinedColumn = { code: '42703' };
+      await expect(port.markSettled('daily', now)).rejects.toMatchObject(
+        undefinedColumn,
+      );
+      await expect(
+        port.findUnsettled({ updatedAt: new Date(0), permitId: '' }, now, 10),
+      ).rejects.toMatchObject(undefinedColumn);
+    });
+  });
+
   describeZones(`non-UTC TimeZone (${ZONE})`, () => {
     let zonedPool: Pool;
     let database: string;
