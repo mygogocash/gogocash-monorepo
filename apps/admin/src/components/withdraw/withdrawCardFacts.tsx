@@ -2,6 +2,7 @@ import type { AdminListCardFact } from "@/components/common/AdminListCard";
 import type { DataWithdrawsList } from "@/types/api";
 
 import { payoutAccountNameRows } from "./payoutAccountName";
+import { paysBankAccount } from "./payoutDestination";
 import {
   formatWithdrawAmount,
   formatWithdrawTransferCopyAmount,
@@ -128,6 +129,6 @@ function bankFacts(row: DataWithdrawsList): AdminListCardFact[] {
 export function withdrawCardFacts(row: DataWithdrawsList): AdminListCardFact[] {
   return [
     transferFact(row),
-    ...(row.method === "web3" ? walletFacts(row) : bankFacts(row)),
+    ...(paysBankAccount(row.method) ? bankFacts(row) : walletFacts(row)),
   ];
 }

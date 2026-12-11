@@ -111,18 +111,39 @@ const noNameRow = row({
   user_id: member("noname"),
 });
 
+// The shape the API stores for a manual crypto payout (withdraw.service.ts):
+// method `minipay_manual`, the wallet in `address`, the member's username in
+// `account_name`, and blank bank fields. No stored row says `web3`: that is
+// only the list filter's word for these methods.
 const walletRow = row({
   _id: "w_wallet",
-  method: "web3",
+  method: "minipay_manual",
   address: "  0xAbC1230000000000000000000000000000000Def  ",
   tx_hash: "0xfeedbeef",
-  account_name: "",
+  account_name: "walletuser",
   account_number: "",
   bank_name: "",
   currency: "USDT",
   amount_total: 25,
   withdraw_fee_final: 1,
   user_id: member("walletuser"),
+});
+
+// The desktop amount cell's six-decimal fixture (#3106 owner call 3):
+// 10.5555 GGC + 0.123456 MCB (cut from 0.1234567) - 0.335 fee = 10.343956.
+const usdcRow = row({
+  _id: "w_usdc",
+  method: "on_chain",
+  address: "0x19c4e7a2b5d8f0a3c6e9b2d5f8a1c4e7b0d3f6a9",
+  account_name: "usdcuser",
+  account_number: "",
+  bank_name: "",
+  currency: "USDC",
+  amount_total: 10.5555,
+  amount_net: 10.2205,
+  withdraw_fee_final: 0.335,
+  mycashback_companion: { amount_total: 0.1234567 },
+  user_id: member("usdcuser"),
 });
 
 const noCurrencyRow = row({
@@ -217,12 +238,30 @@ describe("WithdrawTable > the phone card (#9005)", () => {
 
     const transfer = factValue(cardOf("napat"), "Transfer");
     expect(transfer).toHaveTextContent("2,272.23 THB");
+    // No MyCashback companion on this request: no MCB leg at all, not "MCB 0.00".
+    expect(transfer).toHaveTextContent("GGC 2,292.23 THB · Fee 20.00 THB");
+    expect(transfer).not.toHaveTextContent("MCB");
     await tap(
       within(transfer).getByRole("button", { name: "Copy transfer amount" }),
     );
 
     expect(writeText).toHaveBeenCalledWith("2272.23");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("given a USDC request past 2 decimals > then every amount keeps six decimals, cut, and the copy is the exact transfer (#3106 owner call 3)", async () => {
+    const writeText = stubClipboard();
+    await renderQueue([usdcRow]);
+
+    const transfer = factValue(cardOf("usdcuser"), "Transfer");
+    expect(transfer).toHaveTextContent("10.343956 USDC");
+    expect(transfer).toHaveTextContent(
+      "GGC 10.5555 USDC · MCB 0.123456 USDC · Fee 0.335 USDC",
+    );
+    await tap(
+      within(transfer).getByRole("button", { name: "Copy transfer amount" }),
+    );
+    expect(writeText).toHaveBeenCalledWith("10.343956");
   });
 
   it("given a bank request > then the account number copies trimmed, and the bank name has no copy", async () => {
@@ -306,10 +345,53 @@ describe("WithdrawTable > the phone card (#9005)", () => {
     );
     expect(writeText).toHaveBeenLastCalledWith("0xfeedbeef");
 
+    // The stored account_name is the member's username, never a beneficiary:
+    // no bank row and no account-name copy.
+    for (const label of ["Bank", "Account no.", "Account Name"]) {
+      expect(
+        within(card).queryByText(label, { selector: "dt" }),
+      ).not.toBeInTheDocument();
+    }
     expect(
-      within(card).queryByText("Account no.", { selector: "dt" }),
+      within(card).queryByRole("button", { name: "Copy account name" }),
     ).not.toBeInTheDocument();
   });
+
+  it.each([
+    "minipay_manual",
+    "minipay_auto",
+    "on_chain",
+    "on_chain_signature",
+    "solana_usdc",
+    "crypto",
+  ])(
+    "given a stored %s request > then the card shows the wallet and no bank rows",
+    async (method) => {
+      await renderQueue([{ ...walletRow, method }]);
+      const card = cardOf("walletuser");
+
+      expect(factValue(card, "Wallet")).toHaveTextContent(
+        "0xAbC1230000000000000000000000000000000Def",
+      );
+      expect(
+        within(card).queryByText("Bank", { selector: "dt" }),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it.each([["bank_transfer"], ["BANK_TRANSFER"], ["bank"], [""], [undefined]])(
+    "given a stored method of %j > then the card shows the bank rows and no wallet",
+    async (method) => {
+      await renderQueue([{ ...bankRow, method }]);
+      const card = cardOf("somchai");
+
+      expect(factValue(card, "Bank")).toHaveTextContent("Krungthai Bank");
+      expect(factValue(card, "Account no.")).toHaveTextContent("6609840458");
+      expect(
+        within(card).queryByText("Wallet", { selector: "dt" }),
+      ).not.toBeInTheDocument();
+    },
+  );
 
   it("given a crypto request with no hash yet > then there is no hash row", async () => {
     await renderQueue([{ ...walletRow, tx_hash: "  " }]);

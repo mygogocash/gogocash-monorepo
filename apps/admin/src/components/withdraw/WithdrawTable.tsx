@@ -47,6 +47,7 @@ import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 import RowActionsMenu from "@/components/ui/table/RowActionsMenu";
 
 import { buildWithdrawRowActions } from "./withdrawRowActions";
+import { paysBankAccount } from "./payoutDestination";
 import { AdminListCard } from "@/components/common/AdminListCard";
 import { useAdminCardList } from "@/hooks/useAdminCardList";
 
@@ -533,9 +534,11 @@ export default function WithdrawTable() {
 
               {/* METHOD — where the money is going: the destination account (or
                   wallet) and the market it belongs to. Everything an operator
-                  checks against the payout itself lives here. */}
+                  checks against the payout itself lives here. A wallet payout
+                  is any stored method that is not a bank one (#9005): no row
+                  stores `web3`, which is only the list filter's word. */}
               <td className="px-6 py-4 whitespace-nowrap">
-                {list.method === "web3" ? (
+                {!paysBankAccount(list.method) ? (
                   <>
                     <p className="flex flex-wrap items-center gap-1 text-sm text-gray-900 dark:text-gray-100">
                       Address: {list.address || "N/A"}
