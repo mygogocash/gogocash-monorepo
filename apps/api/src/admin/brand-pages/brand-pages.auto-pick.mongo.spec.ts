@@ -460,4 +460,363 @@ suite('Main-link auto-pick on a real Mongo (#3883)', () => {
     expect(await extraStore(cps)).toBeUndefined();
     expect(await curated()).toEqual({ desktop: full, mobile: full });
   });
+
+  describe('Option A replacements and races on a real Mongo (#3883)', () => {
+    const YESTERDAY = new Date('2026-11-05T22:30:00.000Z');
+
+    it('replaces a broken admin pick (including a legacy entry with no set_at) and writes the history line', async () => {
+      const { brandId, cps, app } = await seed();
+      const mallId = new Types.ObjectId();
+      await offerModel.collection.insertOne({
+        _id: mallId,
+        brand_id: brandId,
+        source: 'involve',
+        offer_name: 'Shopee TH - Mall',
+        countries_iso: ['TH'],
+        disabled: false,
+        status: 'approved',
+        partner_availability: 'available',
+        cashback_allowed: true,
+        partner_last_sync_state: 'succeeded',
+        commission_store: 9,
+        validation_terms: 60,
+        payment_terms: 45,
+      });
+      await offerModel.collection.updateOne(
+        { _id: app },
+        { $set: { disabled: true } },
+      );
+      await brandModel.collection.updateOne(
+        { _id: brandId },
+        {
+          $set: {
+            main_links: [{ country: 'TH', offer_id: app, set_by: 'ploy.k' }],
+          },
+        },
+      );
+
+      const results = await service.autoPickMainLinks(String(brandId), ['TH'], {
+        apply: true,
+        now: NOW,
+      });
+
+      expect(results).toEqual([
+        expect.objectContaining({
+          offer_id: String(cps),
+          applied: true,
+          replaced: {
+            offer_id: String(app),
+            name: 'Shopee TH - App',
+            by: 'admin',
+            reason: 'not_live',
+          },
+        }),
+      ]);
+      expect((await readBrand(brandId))?.main_links).toEqual([
+        { country: 'TH', offer_id: cps, set_by: 'the system', set_at: NOW },
+      ]);
+      const rows = await autoPickRows(brandId);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        summary:
+          'Made Shopee TH - CPS primary in Thailand (replaced Shopee TH - App, no longer live): it has the highest member rate (15%)',
+        metadata: expect.objectContaining({
+          previous_offer_id: String(app),
+          previous_set_by: 'admin',
+          replaced_reason: 'not_live',
+        }),
+      });
+    });
+
+    it('replaces the system pick when another link wins outside 0.1 point, and aborts if an admin updates TH meanwhile', async () => {
+      const { brandId, cps, app } = await seed();
+      const prevSystem = {
+        country: 'TH',
+        offer_id: app,
+        set_by: 'the system',
+        set_at: YESTERDAY,
+      };
+      await brandModel.collection.updateOne(
+        { _id: brandId },
+        { $set: { main_links: [prevSystem] } },
+      );
+      const adminOverride = {
+        country: 'TH',
+        offer_id: app,
+        set_by: 'ploy.k',
+        set_at: new Date('2026-11-06T22:29:59.000Z'),
+      };
+      meanwhile = () =>
+        brandModel.collection.updateOne(
+          { _id: brandId },
+          { $set: { main_links: [adminOverride] } },
+        );
+
+      const raced = await service.autoPickMainLinks(String(brandId), ['TH'], {
+        apply: true,
+        now: NOW,
+      });
+
+      expect(raced).toEqual([expect.objectContaining({ applied: false })]);
+      expect((await readBrand(brandId))?.main_links).toEqual([adminOverride]);
+      expect(await autoPickRows(brandId)).toHaveLength(0);
+
+      // Without a race, the replacement succeeds.
+      await brandModel.collection.updateOne(
+        { _id: brandId },
+        { $set: { main_links: [prevSystem] } },
+      );
+      const saved = await service.autoPickMainLinks(String(brandId), ['TH'], {
+        apply: true,
+        now: NOW,
+      });
+      expect(saved).toEqual([expect.objectContaining({ applied: true })]);
+      expect((await readBrand(brandId))?.main_links).toEqual([
+        { country: 'TH', offer_id: cps, set_by: 'the system', set_at: NOW },
+      ]);
+    });
+
+    it('replaces a broken All-tab pick with a TH pick while refusing if an admin refreshes the All pick meanwhile', async () => {
+      const { brandId, cps, app } = await seed();
+      const mallId = new Types.ObjectId();
+      await offerModel.collection.insertOne({
+        _id: mallId,
+        brand_id: brandId,
+        source: 'involve',
+        offer_name: 'Shopee TH - Mall',
+        countries_iso: ['TH'],
+        disabled: false,
+        status: 'approved',
+        partner_availability: 'available',
+        cashback_allowed: true,
+        partner_last_sync_state: 'succeeded',
+        commission_store: 9,
+        validation_terms: 60,
+        payment_terms: 45,
+      });
+      await offerModel.collection.updateOne(
+        { _id: app },
+        { $set: { disabled: true } },
+      );
+      const brokenAll = {
+        country: 'ALL',
+        offer_id: app,
+        set_by: 'ploy.k',
+        set_at: YESTERDAY,
+      };
+      await brandModel.collection.updateOne(
+        { _id: brandId },
+        { $set: { main_links: [brokenAll] } },
+      );
+
+      const freshAll = {
+        country: 'ALL',
+        offer_id: mallId,
+        set_by: 'nok.s',
+        set_at: NOW,
+      };
+      meanwhile = () =>
+        brandModel.collection.updateOne(
+          { _id: brandId },
+          { $set: { main_links: [freshAll] } },
+        );
+
+      const raced = await service.autoPickMainLinks(String(brandId), ['TH'], {
+        apply: true,
+        now: NOW,
+      });
+      expect(raced).toEqual([expect.objectContaining({ applied: false })]);
+      expect((await readBrand(brandId))?.main_links).toEqual([freshAll]);
+
+      // Without a race, TH gets its pick beside the untouched broken All entry.
+      await brandModel.collection.updateOne(
+        { _id: brandId },
+        { $set: { main_links: [brokenAll] } },
+      );
+      const saved = await service.autoPickMainLinks(String(brandId), ['TH'], {
+        apply: true,
+        now: NOW,
+      });
+      expect(saved).toEqual([expect.objectContaining({ applied: true })]);
+      expect((await readBrand(brandId))?.main_links).toEqual([
+        brokenAll,
+        { country: 'TH', offer_id: cps, set_by: 'the system', set_at: NOW },
+      ]);
+    });
+
+    it('restores the previous TH pick if Top Brands is full when replacing a system pick', async () => {
+      const { brandId, cps, app, sg } = await seed();
+      const sgPick = {
+        country: 'SG',
+        offer_id: sg,
+        set_by: 'ploy.k',
+        set_at: new Date('2026-10-01T00:00:00.000Z'),
+      };
+      const prevSystem = {
+        country: 'TH',
+        offer_id: app,
+        set_by: 'the system',
+        set_at: YESTERDAY,
+      };
+      await brandModel.collection.updateOne(
+        { _id: brandId },
+        { $set: { main_links: [sgPick, prevSystem] } },
+      );
+      await offerModel.collection.updateOne(
+        { _id: sg },
+        { $set: { extra_store: true } },
+      );
+      const full = [
+        { offerId: String(sg), cashback: '' },
+        ...Array.from({ length: 29 }, () => ({
+          offerId: new Types.ObjectId().toHexString(),
+          cashback: '',
+        })),
+      ];
+      await topBrandModel.collection.insertOne({
+        market: 'TH',
+        brands: full,
+        brandsDesktop: full,
+        brandsMobile: full,
+      });
+
+      await expect(
+        service.autoPickMainLinks(String(brandId), ['TH'], {
+          apply: true,
+          now: NOW,
+        }),
+      ).rejects.toThrow('Top brands is limited to 30 offers');
+
+      expect((await readBrand(brandId))?.main_links).toEqual([
+        sgPick,
+        prevSystem,
+      ]);
+      expect(await autoPickRows(brandId)).toHaveLength(0);
+      expect(await extraStore(cps)).toBeUndefined();
+    });
+
+    it('replaces a gone (deleted/ungrouped) stored pick and respects mint-circuit cooldown + live-but-broken TH over working ALL', async () => {
+      const { brandId, cps, app } = await seed();
+      const deletedId = new Types.ObjectId();
+      await brandModel.collection.updateOne(
+        { _id: brandId },
+        {
+          $set: {
+            main_links: [
+              { country: 'TH', offer_id: deletedId, set_by: 'ploy.k' },
+            ],
+          },
+        },
+      );
+
+      const replacedGone = await service.autoPickMainLinks(
+        String(brandId),
+        ['TH'],
+        { apply: true, now: NOW },
+      );
+      expect(replacedGone).toEqual([
+        expect.objectContaining({
+          offer_id: String(cps),
+          applied: true,
+          replaced: {
+            offer_id: String(deletedId),
+            name: null,
+            by: 'admin',
+            reason: 'gone',
+          },
+        }),
+      ]);
+
+      // Half-open mint circuit (> 6h cooldown) on an admin pick is preserved.
+      await offerModel.collection.updateOne(
+        { _id: app },
+        {
+          $set: {
+            consecutive_mint_failures: 10,
+            mint_circuit_last_failure_at: new Date(
+              NOW.getTime() - 7 * 60 * 60 * 1000,
+            ),
+          },
+        },
+      );
+      await brandModel.collection.updateOne(
+        { _id: brandId },
+        {
+          $set: {
+            main_links: [{ country: 'TH', offer_id: app, set_by: 'ploy.k' }],
+          },
+        },
+      );
+      const halfOpen = await service.autoPickMainLinks(
+        String(brandId),
+        ['TH'],
+        { apply: true, now: NOW },
+      );
+      expect(halfOpen).toEqual([
+        expect.objectContaining({ offer_id: null, skipped: 'already_chosen' }),
+      ]);
+
+      // Open mint circuit (< 6h cooldown) on live TH pick STILL shadows a working ALL pick -> replaced.
+      const mallId = new Types.ObjectId();
+      await offerModel.collection.insertOne({
+        _id: mallId,
+        brand_id: brandId,
+        source: 'involve',
+        offer_name: 'Shopee TH - Mall',
+        countries_iso: ['TH'],
+        disabled: false,
+        status: 'approved',
+        partner_availability: 'available',
+        cashback_allowed: true,
+        partner_last_sync_state: 'succeeded',
+        commission_store: 9,
+        validation_terms: 60,
+        payment_terms: 45,
+      });
+      await offerModel.collection.updateOne(
+        { _id: app },
+        {
+          $set: {
+            consecutive_mint_failures: 10,
+            mint_circuit_last_failure_at: new Date(
+              NOW.getTime() - 60 * 60 * 1000,
+            ),
+          },
+        },
+      );
+      const workingAll = { country: 'ALL', offer_id: mallId, set_by: 'ploy.k' };
+      await brandModel.collection.updateOne(
+        { _id: brandId },
+        {
+          $set: {
+            main_links: [
+              workingAll,
+              { country: 'TH', offer_id: app, set_by: 'ploy.k' },
+            ],
+          },
+        },
+      );
+      const openOverAll = await service.autoPickMainLinks(
+        String(brandId),
+        ['TH'],
+        { apply: true, now: NOW },
+      );
+      expect(openOverAll).toEqual([
+        expect.objectContaining({
+          offer_id: String(cps),
+          applied: true,
+          replaced: {
+            offer_id: String(app),
+            name: 'Shopee TH - App',
+            by: 'admin',
+            reason: 'taps_failing',
+          },
+        }),
+      ]);
+      expect((await readBrand(brandId))?.main_links).toEqual([
+        workingAll,
+        { country: 'TH', offer_id: cps, set_by: 'the system', set_at: NOW },
+      ]);
+    });
+  });
 });

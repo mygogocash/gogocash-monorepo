@@ -77,14 +77,21 @@ export type SystemPick = {
 };
 
 /**
- * What must still be true for the system's pick to be saved: nobody chose for
- * the pick's country since it was read. The brand holds no main link and no
- * saved order for that country, and no brand-wide pick (a main link whose
- * country is `brandWide`) of any of `offerIds`, the links that work there.
+ * What must still be true for the system's pick to be saved:
+ * - No saved program order exists for `pick.country`.
+ * - For `pick.country` in `main_links`: when `replacing` is omitted or empty,
+ *   no entry exists for `pick.country`; when `replacing` is non-empty (#3883
+ *   Option A: replacing a broken stored pick or a prior system pick), every
+ *   stored entry for `pick.country` still matches `replacing` exactly.
+ * - For `brandWide` (`ALL`) entries in `main_links` naming any of `offerIds`
+ *   (the links that work in `pick.country`): none exists except any exact
+ *   broken entries already seen and listed in `allowedBrandWide`.
  */
 export type SystemPickGuard = {
   readonly brandWide: string;
   readonly offerIds: readonly string[];
+  readonly replacing?: readonly MainLinkEntry[];
+  readonly allowedBrandWide?: readonly MainLinkEntry[];
 };
 
 /** One main-link save (Make main link, or an order move that changes the Primary). */
@@ -261,9 +268,15 @@ export abstract class BrandPagesPort {
 
   /**
    * Takes the system's pick back: removes every main link equal to `pick` in
-   * its country, offer id, who and when, and nothing else.
+   * its country, offer id, who and when, and nothing else. When `restore` is
+   * non-empty (rolling back a replacement pick), restores those entries only
+   * while `pick` is still stored, so a concurrent write is never overwritten.
    */
-  abstract takeBackSystemPick(brandId: string, pick: SystemPick): Promise<void>;
+  abstract takeBackSystemPick(
+    brandId: string,
+    pick: SystemPick,
+    restore?: readonly MainLinkEntry[],
+  ): Promise<void>;
 
   /**
    * Sets the in-use offer id on the saved order that still matches the

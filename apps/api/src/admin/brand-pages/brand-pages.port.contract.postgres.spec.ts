@@ -972,5 +972,80 @@ describePostgres('PostgresBrandPagesAdapter contract on PostgreSQL', () => {
         upsize_max_cap: null,
       });
     });
+
+    it('hydrates and replaces raw JSONB main_links with non-Z offset set_at and uppercase hex offer_id inputs', async () => {
+      const h = harness();
+      await h.reset();
+      const port = h.port();
+
+      const BRAND_ID = '6466d0000000000000000410';
+      const PREV_OFFER = '6466d000000000000000041a';
+      const NEXT_OFFER = '6466d000000000000000041b';
+      const PREV_AT_OFFSET = '2026-11-05T22:30:00+07:00';
+      const PREV_AT_DATE = new Date('2026-11-05T15:30:00.000Z');
+      const NEXT_AT = new Date('2026-11-06T05:30:00.000Z');
+
+      await pool.query(
+        `
+        INSERT INTO "${schema}".brands (id, brand_name, main_links)
+        VALUES ($1, 'Offset Brand', $2::jsonb)
+        `,
+        [
+          BRAND_ID,
+          JSON.stringify([
+            {
+              country: 'TH',
+              offer_id: PREV_OFFER,
+              set_by: 'the system',
+              set_at: PREV_AT_OFFSET,
+            },
+          ]),
+        ],
+      );
+
+      const loaded = await port.brandForPage(BRAND_ID);
+      expect(loaded?.main_links).toEqual([
+        {
+          country: 'TH',
+          offer_id: PREV_OFFER,
+          set_by: 'the system',
+          set_at: PREV_AT_DATE,
+        },
+      ]);
+
+      await expect(
+        port.saveSystemPick(
+          BRAND_ID,
+          {
+            country: 'TH',
+            offer_id: NEXT_OFFER.toUpperCase(),
+            set_by: 'the system',
+            set_at: NEXT_AT,
+          },
+          {
+            brandWide: 'ALL',
+            offerIds: [PREV_OFFER.toUpperCase(), NEXT_OFFER.toUpperCase()],
+            replacing: [
+              {
+                country: 'TH',
+                offer_id: PREV_OFFER.toUpperCase(),
+                set_by: 'the system',
+                set_at: PREV_AT_DATE,
+              },
+            ],
+          },
+        ),
+      ).resolves.toBe(true);
+
+      const after = await port.brandForPage(BRAND_ID);
+      expect(after?.main_links).toEqual([
+        {
+          country: 'TH',
+          offer_id: NEXT_OFFER,
+          set_by: 'the system',
+          set_at: NEXT_AT,
+        },
+      ]);
+    });
   });
 });
