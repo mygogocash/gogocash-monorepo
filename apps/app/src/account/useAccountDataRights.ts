@@ -92,6 +92,15 @@ export function useAccountDataRights(words?: DataRightsWords) {
   const [deletionConfirmText, setDeletionConfirmText] = useState("");
   const [deletionPending, setDeletionPending] = useState(false);
   /*
+   * The deletion request is on its way and has not answered; the sign-out after
+   * it is not counted. One change to the deletion goes to the server at a time
+   * (#9048 review): Keep my account waits while this is true and a deletion
+   * waits while a Keep is on its way, so the server takes the two in the order
+   * they were pressed and the answer filed last is the newest. Keep opens again
+   * once the answer is in, even while sign-out runs (#9044 review).
+   */
+  const [deletionSending, setDeletionSending] = useState(false);
+  /*
    * The scheduled purge date, read from GET /user/profile.
    *
    * `POST /user/account-deletion/cancel` shipped without a caller, so the 30-day
@@ -314,10 +323,11 @@ export function useAccountDataRights(words?: DataRightsWords) {
     if (deletionConfirmText !== ACCOUNT_DELETION_CONFIRM_WORD) {
       return;
     }
-    if (deletionPending) {
+    if (deletionPending || cancelPending) {
       return;
     }
     setDeletionPending(true);
+    setDeletionSending(true);
     try {
       const sessionStore = await getSharedSessionStore();
       const initiatingSession = await sessionStore?.getSession();
@@ -344,6 +354,7 @@ export function useAccountDataRights(words?: DataRightsWords) {
       if (committed) {
         commitDeletionSchedule({ date: committed, owner: requestIdentity });
       }
+      setDeletionSending(false);
       // Sign-in B1: Welcome back must not greet a deleted account by name.
       // Forgotten whoever is signed in by now: the phone holds one memory.
       await forgetRememberedSignIn();
@@ -360,6 +371,7 @@ export function useAccountDataRights(words?: DataRightsWords) {
       toast.show(tc("Could not complete your request. Please try again."));
     } finally {
       setDeletionPending(false);
+      setDeletionSending(false);
       setConfirmingDeletion(false);
       setDeletionConfirmText("");
       setDeletionBillingCheck("idle");
@@ -368,11 +380,8 @@ export function useAccountDataRights(words?: DataRightsWords) {
     }
   };
 
-  /** Leaves the confirm step without deleting (the design-mix page's ยกเลิก and back arrow). */
-  const closeDeletion = () => {
-    if (deletionPending) {
-      return;
-    }
+  /** Ends the confirm step: its owner, the typed word, the GoGoPass check and the balance box. */
+  const endDeletionStep = () => {
     deletionOwnerRef.current = null;
     setConfirmingDeletion(false);
     setDeletionConfirmText("");
@@ -381,8 +390,16 @@ export function useAccountDataRights(words?: DataRightsWords) {
     resetClosurePayout();
   };
 
+  /** Leaves the confirm step without deleting (the design-mix page's ยกเลิก and back arrow). */
+  const closeDeletion = () => {
+    if (deletionPending) {
+      return;
+    }
+    endDeletionStep();
+  };
+
   const cancelScheduledDeletion = async () => {
-    if (cancelPending) {
+    if (cancelPending || deletionSending) {
       return;
     }
     setCancelPending(true);
@@ -403,8 +420,11 @@ export function useAccountDataRights(words?: DataRightsWords) {
       // cleared both deletion fields.
       commitDeletionSchedule(null);
       // Keeping the account also ends a delete step still open from the wide
-      // page, so the phone does not open it the moment the date goes.
-      closeDeletion();
+      // page, so the phone does not open it the moment the date goes. It ends
+      // even while the sign-out a deletion started is still on its way, which
+      // Cancel waits for: the phone would otherwise open the delete page, its
+      // DELETE still typed, until sign-out settles (#9048 review).
+      endDeletionStep();
       toast.show(tc("Your account will not be deleted."));
     } catch {
       // Leave the notice in place on failure — clearing it would tell the member
@@ -428,6 +448,7 @@ export function useAccountDataRights(words?: DataRightsWords) {
     deletionManageLink,
     deletionPending,
     deletionScheduledFor,
+    deletionSending,
     exportPending,
     requestAccountDeletion,
     retryDeletionStateRead,

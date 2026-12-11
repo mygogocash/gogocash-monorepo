@@ -267,7 +267,7 @@ export function SettingsGuideRoute({ rights }: { rights: AccountDataRights }) {
       }}
       scheduled={
         rights.deletionScheduledFor
-          ? { date: deletionDateWords(rights.deletionScheduledFor, locale), onKeep: () => void rights.cancelScheduledDeletion(), pending: rights.cancelPending }
+          ? { date: deletionDateWords(rights.deletionScheduledFor, locale), disabled: rights.deletionSending, onKeep: () => void rights.cancelScheduledDeletion(), pending: rights.cancelPending }
           : null
       }
       signOut={{ onConfirm: signOut.signOutEverywhere, pending: signOut.pending }}
