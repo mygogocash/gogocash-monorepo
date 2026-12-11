@@ -6,6 +6,7 @@ import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { isDesignMixOn } from "@mobile/design/designMix";
 import { SavedGuideScreen } from "@mobile/screens/guide/saved/SavedGuideScreen";
+import { useSavedListView, type SavedListViewState } from "@mobile/screens/guide/saved/savedListView";
 import { ShortcutCardGroup } from "@mobile/components/ShortcutCardGroup";
 import { ListFilterBar } from "@mobile/components/ListFilterBar";
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
@@ -69,10 +70,13 @@ export function CustomerFavoriteBrandsScreen() {
   const { width } = useWindowDimensions();
   // Local design mix: รายการโปรด, layout A (owner, 2026-10-11), phone width only.
   const savedGuide = width < mobileShellLayout.desktopBreakpoint && isDesignMixOn("guideSaved");
-  return savedGuide ? <SavedGuideScreen /> : <CustomerFavoriteBrandsPage />;
+  // The search and the guide's tab live here, above the switch: crossing the desktop line
+  // unmounts the layout it leaves, and a fold, an unfold or a rotation must not lose them.
+  const listView = useSavedListView();
+  return savedGuide ? <SavedGuideScreen viewState={listView} /> : <CustomerFavoriteBrandsPage viewState={listView} />;
 }
 
-function CustomerFavoriteBrandsPage() {
+function CustomerFavoriteBrandsPage({ viewState }: { readonly viewState?: SavedListViewState }) {
   const styles = useThemedStyles(createFavoriteBrandsScreenStyles);
   const tc = useCopy();
   const { width } = useWindowDimensions();
@@ -143,6 +147,7 @@ function CustomerFavoriteBrandsPage() {
             brands={brands}
             favoriteBrands={favoriteBrands}
             favoriteIds={favoriteIds}
+            viewState={viewState}
           />
           <RecentlyVisitedBrandsGrid brands={brands} />
         </>
@@ -170,10 +175,13 @@ function FavoriteBrandsListPreview({
   brands,
   favoriteBrands,
   favoriteIds,
+  viewState,
 }: {
   brands: readonly FavoriteBrand[];
   favoriteBrands: readonly FavoriteBrand[] | null;
   favoriteIds: readonly string[];
+  /** The screen's search, shared with the guide; left out, the list keeps its own. */
+  viewState?: SavedListViewState;
 }) {
   const styles = useThemedStyles(createFavoriteBrandsScreenStyles);
   const { colors } = useTheme();
@@ -206,8 +214,14 @@ function FavoriteBrandsListPreview({
    * Filtering happens HERE, unlike the claim list, and correctly so: every saved brand is
    * already in memory and there is no pagination to disagree with. Nothing is hidden past
    * a page boundary, so there is no server round-trip to justify.
+   *
+   * The words are the screen's (viewState): one search at both widths, kept across the
+   * desktop line.
    */
-  const [search, setSearch] = useState("");
+  const ownViewState = useSavedListView();
+  const { view, setView } = viewState ?? ownViewState;
+  const search = view.query;
+  const setSearch = (next: string) => setView((current) => ({ ...current, query: next }));
   const query = search.trim().toLowerCase();
   const visibleBrands = query
     ? savedBrands.filter(
